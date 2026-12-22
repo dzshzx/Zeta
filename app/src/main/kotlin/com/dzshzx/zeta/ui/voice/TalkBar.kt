@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.voice
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -18,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +41,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -54,6 +57,7 @@ import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -67,6 +71,7 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -96,17 +101,33 @@ internal data class TalkLine(val text: String, val tone: Tone) {
     }
 }
 
-internal fun talkLine(state: SpeechState, holding: Boolean, cancelling: Boolean): TalkLine {
+internal fun talkLine(
+    state: SpeechState,
+    holding: Boolean,
+    holdZone: HoldZone,
+    locked: Boolean = false,
+): TalkLine {
     val finishing = state.phase == SpeechPhase.Finishing
     return when {
-        holding && cancelling && !finishing ->
+        holding && holdZone == HoldZone.LeftCancel && !finishing ->
             TalkLine(Strings.composerTalkReleaseCancel(), TalkLine.Tone.Cancel)
+        holding && holdZone == HoldZone.RightDraft && !finishing ->
+            TalkLine(Strings.composerTalkReleaseDraft(), TalkLine.Tone.Lead)
         state.text.isNotEmpty() -> TalkLine(state.text, TalkLine.Tone.Plain)
         finishing -> TalkLine(Strings.composerRecognizing(), TalkLine.Tone.Plain)
         holding -> TalkLine(Strings.composerTalkReleaseSend(), TalkLine.Tone.Lead)
+        locked -> TalkLine(Strings.composerTalkLocked(), TalkLine.Tone.Lead)
         else -> TalkLine(Strings.composerListening(), TalkLine.Tone.Plain)
     }
 }
+
+internal fun talkLine(state: SpeechState, holding: Boolean, cancelling: Boolean): TalkLine =
+    talkLine(
+        state = state,
+        holding = holding,
+        holdZone = if (cancelling) HoldZone.LeftCancel else HoldZone.CenterSend,
+        locked = false,
+    )
 
 /** 输入栏上面的语音状态条：左边音量条，中间是提示或正在识别出的字（只留最新的一截），听写时右边是取消和完成；出错时换成一个红点加原因， 能去设置的给入口，过几秒自己收起。 */
 @Composable
@@ -161,46 +182,152 @@ private fun BarRow(edge: Color, end: Boolean, content: @Composable RowScope.() -
 @Composable
 private fun ActiveRow(state: SpeechState, talk: Talk) {
     val colors = MiuixTheme.colorScheme
-    val line = talkLine(state, talk.holding, talk.cancelling)
+    val zone = talk.holdZone
+    val locked = talk.locked
+    val line = talkLine(state, talk.holding, zone, locked)
     val cancelling = line.tone == TalkLine.Tone.Cancel
+    val drafting =
+        talk.holding && zone == HoldZone.RightDraft && state.phase != SpeechPhase.Finishing
     val finishing = state.phase == SpeechPhase.Finishing
     val edge =
         when {
             cancelling -> colors.error.copy(alpha = 0.48f)
-            talk.holding -> colors.primary.copy(alpha = 0.36f)
+            drafting -> colors.primary.copy(alpha = 0.28f)
+            talk.holding || locked -> colors.primary.copy(alpha = 0.36f)
             else -> Color.Transparent
         }
-    BarRow(edge, end = !talk.holding || finishing) {
-        if (cancelling) Dot(colors.error) else LevelBars(state)
-        AnimatedContent(
-            // 字一个个来时不做过场，只在换一种话时过场
-            targetState = line,
-            contentKey = { it.tone to (it.text == state.text) },
-            transitionSpec = {
-                (fadeIn(tween(130)) + slideInVertically(tween(150)) { it / 4 }) togetherWith
-                    (fadeOut(tween(90)) + slideOutVertically(tween(100)) { -it / 4 })
-            },
-            modifier = Modifier.weight(1f),
-            label = "talk-line",
-        ) { shown ->
-            BarText(
-                shown.text,
-                color =
-                    when (shown.tone) {
-                        TalkLine.Tone.Cancel -> colors.error
-                        TalkLine.Tone.Lead -> colors.primary
-                        TalkLine.Tone.Plain -> colors.onSurfaceVariantSummary
-                    },
-                strong = shown.tone != TalkLine.Tone.Plain,
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (talk.holding && !finishing) {
+            HoldZoneFanRow(activeZone = zone)
         }
-        when {
-            finishing -> CloseKey(Strings.composerCancelVoiceInput(), talk::cancel)
-            !talk.holding -> {
-                BarAction(Strings.commonCancel(), primary = false, onClick = talk::cancel)
-                BarAction(Strings.commonDone(), primary = true) { talk.finish() }
+        BarRow(edge, end = !talk.holding || finishing) {
+            when {
+                cancelling -> Dot(colors.error)
+                locked && !finishing ->
+                    Icon(
+                        imageVector = MiuixSymbolIcons.Lock,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                else -> LevelBars(state)
+            }
+            AnimatedContent(
+                // 字一个个来时不做过场，只在换一种话时过场
+                targetState = line,
+                contentKey = { it.tone to (it.text == state.text) },
+                transitionSpec = {
+                    (fadeIn(tween(130)) + slideInVertically(tween(150)) { it / 4 }) togetherWith
+                        (fadeOut(tween(90)) + slideOutVertically(tween(100)) { -it / 4 })
+                },
+                modifier = Modifier.weight(1f),
+                label = "talk-line",
+            ) { shown ->
+                BarText(
+                    shown.text,
+                    color =
+                        when (shown.tone) {
+                            TalkLine.Tone.Cancel -> colors.error
+                            TalkLine.Tone.Lead -> colors.primary
+                            TalkLine.Tone.Plain -> colors.onSurfaceVariantSummary
+                        },
+                    strong = shown.tone != TalkLine.Tone.Plain,
+                )
+            }
+            when {
+                finishing -> CloseKey(Strings.composerCancelVoiceInput(), talk::cancel)
+                !talk.holding && locked -> {
+                    BarAction(Strings.commonCancel(), primary = false, onClick = talk::cancel)
+                    BarAction(
+                        Strings.composerTalkZoneDraft(),
+                        primary = false,
+                        onClick = talk::finishDraft,
+                    )
+                    BarAction(Strings.composerSend(), primary = true) { talk.finish(send = true) }
+                }
+                !talk.holding -> {
+                    BarAction(Strings.commonCancel(), primary = false, onClick = talk::cancel)
+                    BarAction(Strings.commonDone(), primary = true) { talk.finish() }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun HoldZoneFanRow(activeZone: HoldZone) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HoldZoneCueChip(
+            label = "← ${Strings.commonCancel()}",
+            active = activeZone == HoldZone.LeftCancel,
+            destructive = true,
+        )
+        HoldZoneCueChip(
+            label = "↑ ${Strings.composerTalkZoneLock()}",
+            active = activeZone == HoldZone.UpLock,
+            destructive = false,
+        )
+        HoldZoneCueChip(
+            label = "→ ${Strings.composerTalkZoneDraft()}",
+            active = activeZone == HoldZone.RightDraft,
+            destructive = false,
+        )
+    }
+}
+
+@Composable
+private fun HoldZoneCueChip(label: String, active: Boolean, destructive: Boolean) {
+    val colors = MiuixTheme.colorScheme
+    val scale =
+        animateFloatAsState(
+            targetValue = if (active) 1.08f else 1f,
+            animationSpec = ZetaMotion.spatialFast(),
+            label = "zone-cue-scale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue =
+                when {
+                    active && destructive -> colors.error
+                    active -> colors.primary
+                    else -> colors.surface.copy(alpha = if (colors.isDark) 0.88f else 0.94f)
+                },
+            animationSpec = ZetaMotion.effectsFast(),
+            label = "zone-cue-bg",
+        )
+    val ink by
+        animateColorAsState(
+            targetValue =
+                when {
+                    active -> colors.onPrimary
+                    else -> colors.onSurfaceVariantSummary
+                },
+            animationSpec = ZetaMotion.effectsFast(),
+            label = "zone-cue-ink",
+        )
+    Box(
+        modifier =
+            Modifier.graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                }
+                .clip(CircleShape)
+                .background(bg)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = ink,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = if (active) ZetaFontWeight.Action else ZetaFontWeight.Body,
+            maxLines = 1,
+        )
     }
 }
 

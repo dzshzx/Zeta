@@ -4,17 +4,21 @@ import android.Manifest
 import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Bundle
 import android.os.Looper
+import android.speech.SpeechRecognizer
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -27,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 import org.robolectric.shadows.ShadowAudioManager
 import org.robolectric.shadows.ShadowSpeechRecognizer
 
@@ -411,5 +416,142 @@ class CloudSpeechTest {
         assertEquals(AudioRecord.RECORDSTATE_STOPPED, record.recordingState)
         assertEquals(AudioRecord.STATE_UNINITIALIZED, record.state)
         phoneMic.close()
+    }
+
+    @Test
+    fun cloudSpeechSetAutoEndMidSessionStopsAfterSilenceWindow() {
+        hub.answer = { push ->
+            if (push <= 2) SpeechProgress("你好世界", 0.6f, stop = false)
+            else SpeechProgress("你好世界", 0.05f, stop = false)
+        }
+        val speech = cloud()
+        speech.begin(autoEnd = false)
+        until("收到前两帧语音") { hub.pushes >= 2 }
+        assertEquals("启动时未开自动收尾", 0, hub.opened!!.endSilenceMs)
+
+        // 中途切换开启 autoEnd（模拟 150-350ms settle()）
+        speech.setAutoEnd(true)
+        until("静音满 1500ms 后自动收尾并交付结果") { results.isNotEmpty() }
+        assertEquals(listOf("用配森写"), results)
+        assertTrue("应在静音 15 帧（1500ms）后停止，收到 ${hub.pushes} 帧", hub.pushes in 17..22)
+        assertTrue(mic.closed)
+    }
+
+    @Test
+    fun speechInputSetAutoEndMidSessionDeliversOnNextResult() {
+        val backend =
+            SpeechBackend.Service(ComponentName("com.example.asr", "com.example.asr.AsrService"))
+        val input = SpeechInput(app, backend = backend)
+        input.start(autoEnd = false, onResult = { results += it }, onError = { errors += it })
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val recognizer = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        val shadowRec = shadowOf(recognizer)
+        shadowRec.triggerOnReadyForSpeech(Bundle())
+        input.setAutoEnd(true)
+        val bundle =
+            Bundle().apply {
+                putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("中途开启自动收尾"))
+            }
+        shadowRec.triggerOnResults(bundle)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf("中途开启自动收尾"), results)
+        assertEquals(SpeechPhase.Idle, input.state.value.phase)
+    }
+
+    @Test
+    fun phoneMicrophoneAttachesAndReleasesEffectsAndBluetoothCommRoute() {
+        val effectReleases = AtomicInteger(0)
+        val routeReleases = AtomicInteger(0)
+        var capturedOptions: MicrophoneOptions? = null
+
+        val mic =
+            PhoneMicrophone.start(
+                options =
+                    MicrophoneOptions(
+                        noiseSuppression = true,
+                        echoCancellation = true,
+                        preferBluetoothMic = true,
+                    ),
+                effectFactory = { _, opts ->
+                    capturedOptions = opts
+                    listOf(
+                        AudioEffectHandle { effectReleases.incrementAndGet() },
+                        AudioEffectHandle { effectReleases.incrementAndGet() },
+                    )
+                },
+                commRouter = { _, _ -> AutoCloseable { routeReleases.incrementAndGet() } },
+            )
+        assertNotNull(mic)
+        assertEquals(MicrophoneOptions(true, true, true), capturedOptions)
+        assertEquals(0, effectReleases.get())
+        assertEquals(0, routeReleases.get())
+
+        mic!!.close()
+        assertEquals("close() 必须释放全部音效句柄", 2, effectReleases.get())
+        assertEquals("close() 必须释放蓝牙通信路由", 1, routeReleases.get())
+
+        // 幂等重复关闭不得重复释放
+        mic.close()
+        assertEquals(2, effectReleases.get())
+        assertEquals(1, routeReleases.get())
+    }
+
+    @Test
+    fun phoneMicrophoneStartupFailureStillReleasesEffectsAndCommRoute() {
+        val effectReleases = AtomicInteger(0)
+        val routeReleases = AtomicInteger(0)
+        val started =
+            PhoneMicrophone.start(
+                options = MicrophoneOptions(),
+                effectFactory = { _, _ ->
+                    listOf(AudioEffectHandle { effectReleases.incrementAndGet() })
+                },
+                commRouter = { _, _ ->
+                    routeReleases.incrementAndGet()
+                    throw IllegalStateException("simulated routing error")
+                },
+            )
+        assertNull("启动期异常应返回 null", started)
+        assertEquals("启动失败时已挂音效也必须立即释放", 1, effectReleases.get())
+        assertEquals(1, routeReleases.get())
+    }
+
+    @Test
+    fun systemCommDeviceRouterPrefersBleOverScoAndClearsOnClose() {
+        val audio = app.getSystemService(AudioManager::class.java)
+        val shadowAudio: ShadowAudioManager = shadowOf(audio)
+        val sco =
+            AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build()
+        val ble =
+            AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLE_HEADSET).build()
+        shadowAudio.setAvailableCommunicationDevices(listOf(sco, ble))
+
+        val router = SystemCommDeviceRouter(app)
+        val record =
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                Microphone.SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                Microphone.FRAME_BYTES * 4,
+            )
+        try {
+            // 关闭开关时不接管蓝牙通信路由
+            assertNull(router.route(record, MicrophoneOptions(preferBluetoothMic = false)))
+            assertNull(audio.communicationDevice)
+
+            // 开启开关时严格优先 BLE Headset > SCO
+            val handle = router.route(record, MicrophoneOptions(preferBluetoothMic = true))
+            assertNotNull(handle)
+            assertEquals(AudioDeviceInfo.TYPE_BLE_HEADSET, audio.communicationDevice?.type)
+
+            // 关闭时无条件清理通信设备，不残留路由泄漏
+            handle!!.close()
+            assertNull("退出录音后必须调用 clearCommunicationDevice()", audio.communicationDevice)
+        } finally {
+            record.release()
+        }
     }
 }

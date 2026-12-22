@@ -52,21 +52,32 @@ internal enum class MicFace {
     /** 按住说话中。 */
     Holding,
 
-    /** 按住时移开了，松手取消。 */
+    /** 按住时左滑取消，松手丢弃。 */
     Cancelling,
+
+    /** 按住时右滑转草稿，松手写入草稿不直发。 */
+    Drafting,
 
     /** 等最后的文字，不能点。 */
     Finishing,
 }
 
-internal fun micFace(phase: SpeechPhase, holding: Boolean, cancelling: Boolean): MicFace =
+internal fun micFace(phase: SpeechPhase, holding: Boolean, holdZone: HoldZone): MicFace =
     when {
         phase == SpeechPhase.Idle -> MicFace.Idle
         phase == SpeechPhase.Finishing -> MicFace.Finishing
-        holding && cancelling -> MicFace.Cancelling
+        holding && holdZone == HoldZone.LeftCancel -> MicFace.Cancelling
+        holding && holdZone == HoldZone.RightDraft -> MicFace.Drafting
         holding -> MicFace.Holding
         else -> MicFace.Dictating
     }
+
+internal fun micFace(phase: SpeechPhase, holding: Boolean, cancelling: Boolean): MicFace =
+    micFace(
+        phase = phase,
+        holding = holding,
+        holdZone = if (cancelling) HoldZone.LeftCancel else HoldZone.CenterSend,
+    )
 
 /**
  * 输入栏的麦克风键：轻点听写，按住说话松手发送（[talkGesture]）。听写时用柔和次级容器底色、图标变成对勾，把实心主色留给右下角直接发送键；按住时变成实心主色圆，外面两圈光晕跟着音量起伏，
@@ -75,8 +86,8 @@ internal fun micFace(phase: SpeechPhase, holding: Boolean, cancelling: Boolean):
 @Composable
 internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifier) {
     val state by talk.state.collectAsStateWithLifecycle()
-    val face = micFace(state.phase, talk.holding, talk.cancelling)
-    val held = face == MicFace.Holding || face == MicFace.Cancelling
+    val face = micFace(state.phase, talk.holding, talk.holdZone)
+    val held = face == MicFace.Holding || face == MicFace.Cancelling || face == MicFace.Drafting
     val colors = MiuixTheme.colorScheme
     val grow = animateFloatAsState(if (held) 1f else 0f, spring(0.72f, 420f), label = "mic-hold")
     val wash =
@@ -87,7 +98,11 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
         )
     val fill =
         animateColorAsState(
-            if (face == MicFace.Cancelling) colors.error else colors.primary,
+            when (face) {
+                MicFace.Cancelling -> colors.error
+                MicFace.Drafting -> colors.secondaryContainer
+                else -> colors.primary
+            },
             tween(160),
             label = "mic-fill",
         )
@@ -98,6 +113,7 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
             when (face) {
                 MicFace.Holding,
                 MicFace.Cancelling -> colors.onPrimary
+                MicFace.Drafting,
                 MicFace.Dictating -> colors.onSecondaryContainer
                 MicFace.Finishing -> colors.onSurfaceVariantSummary.copy(alpha = 0.72f)
                 MicFace.Idle -> if (enabled) colors.onBackground else colors.disabledOnSurface
@@ -153,6 +169,7 @@ private fun MicGlyph(face: MicFace, tint: Color) {
     val icon =
         when (face) {
             MicFace.Cancelling -> MiuixSymbolIcons.Close1
+            MicFace.Drafting -> MiuixSymbolIcons.Edit
             MicFace.Dictating -> MiuixSymbolIcons.Ok
             MicFace.Idle,
             MicFace.Holding,

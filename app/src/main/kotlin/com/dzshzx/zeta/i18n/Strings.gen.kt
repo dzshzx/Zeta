@@ -1093,11 +1093,53 @@ object Strings {
     fun composerTalkReleaseCancel(): String = catalog.say("composerTalkReleaseCancel")
 
     /**
+     * 「松开转草稿」
+     *
+     * 按住说话：手指右滑进转草稿区时。
+     */
+    fun composerTalkReleaseDraft(): String = catalog.say("composerTalkReleaseDraft")
+
+    /**
+     * 「锁定」
+     *
+     * 按住说话扇形提示：上滑进入免提录音。
+     */
+    fun composerTalkZoneLock(): String = catalog.say("composerTalkZoneLock")
+
+    /**
+     * 「转草稿」
+     *
+     * 按住说话扇形提示与免提录音按钮：结束录音并写入草稿。
+     */
+    fun composerTalkZoneDraft(): String = catalog.say("composerTalkZoneDraft")
+
+    /**
+     * 「免提录音中」
+     *
+     * 上滑锁定进入免提录音且尚未出字时的状态条提示。
+     */
+    fun composerTalkLocked(): String = catalog.say("composerTalkLocked")
+
+    /**
      * 「松开发送，移开取消」
      *
      * 按住说话时底栏的提示。
      */
     fun composerTalkReleaseSend(): String = catalog.say("composerTalkReleaseSend")
+
+    /**
+     * 「全屏编辑」
+     *
+     * 输入框超过三行时右上角展开全屏编辑器的按钮说明与弹窗标题。
+     */
+    fun composerExpandEditor(): String = catalog.say("composerExpandEditor")
+
+    /**
+     * 「收起全屏编辑」
+     *
+     * 全屏编辑器顶栏收起按钮的无障碍说明。
+     */
+    fun composerCollapseEditor(): String = catalog.say("composerCollapseEditor")
 
     /**
      * 「停止」
@@ -6726,6 +6768,62 @@ object Strings {
      * 设置页语音输入：放行不加密地址的风险。
      */
     fun voiceAllowPlainSummary(): String = catalog.say("voiceAllowPlainSummary")
+
+    /**
+     * 「音频处理」
+     *
+     * 设置页语音输入：硬件降噪、回声消除与蓝牙麦分组标题。
+     */
+    fun voiceAudioProcessing(): String = catalog.say("voiceAudioProcessing")
+
+    /**
+     * 「仅作用于云端录音；手机自带识别由系统服务处理。」
+     *
+     * 设置页语音输入：音频处理分组说明。
+     */
+    fun voiceAudioProcessingFooter(): String = catalog.say("voiceAudioProcessingFooter")
+
+    /**
+     * 「硬件降噪」
+     *
+     * 设置页语音输入：开启系统硬件降噪开关标题。
+     */
+    fun voiceNoiseSuppression(): String = catalog.say("voiceNoiseSuppression")
+
+    /**
+     * 「录音时启用系统噪声抑制，减少环境杂音」
+     *
+     * 设置页语音输入：开启系统硬件降噪开关说明。
+     */
+    fun voiceNoiseSuppressionSummary(): String = catalog.say("voiceNoiseSuppressionSummary")
+
+    /**
+     * 「回声消除」
+     *
+     * 设置页语音输入：开启系统声学回声消除开关标题。
+     */
+    fun voiceEchoCancellation(): String = catalog.say("voiceEchoCancellation")
+
+    /**
+     * 「录音时启用系统声学回声消除」
+     *
+     * 设置页语音输入：开启系统声学回声消除开关说明。
+     */
+    fun voiceEchoCancellationSummary(): String = catalog.say("voiceEchoCancellationSummary")
+
+    /**
+     * 「优先蓝牙麦克风」
+     *
+     * 设置页语音输入：优先蓝牙耳机麦克风开关标题。
+     */
+    fun voicePreferBluetoothMic(): String = catalog.say("voicePreferBluetoothMic")
+
+    /**
+     * 「连接蓝牙耳机时优先路由至蓝牙通信麦（BLE 优先于 SCO）」
+     *
+     * 设置页语音输入：优先蓝牙耳机麦克风开关说明。
+     */
+    fun voicePreferBluetoothMicSummary(): String = catalog.say("voicePreferBluetoothMicSummary")
 
     /**
      * 「术语」

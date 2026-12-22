@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -49,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.InputField
@@ -136,6 +139,31 @@ fun ChatFindDriver(
     val latestLeading by rememberUpdatedState(leading)
     val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
     val latestOnJump by rememberUpdatedState(onJump)
+    val shortcuts = LocalChatShortcutHost.current
+    val jumpScope = rememberCoroutineScope()
+    DisposableEffect(shortcuts, listState, jumpScope) {
+        if (shortcuts == null) return@DisposableEffect onDispose {}
+        val jumpHandler: (Int) -> Boolean = { delta ->
+            val target =
+                resolveAdjacentUserTurnIndex(
+                    items = latestItems,
+                    firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                    leading = latestLeading,
+                    delta = delta,
+                )
+            if (target == null) {
+                false
+            } else {
+                latestOnJump()
+                jumpScope.launch { listState.animateScrollToItem(target) }
+                true
+            }
+        }
+        shortcuts.jumpUserTurnAction = jumpHandler
+        onDispose {
+            if (shortcuts.jumpUserTurnAction === jumpHandler) shortcuts.jumpUserTurnAction = null
+        }
+    }
     LaunchedEffect(find, find.active, inline) {
         if (!find.active) return@LaunchedEffect
         val segments = FindSegments(inline)

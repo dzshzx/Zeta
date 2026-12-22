@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.SessionSearchFocus
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ClearGlass
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
@@ -199,6 +200,13 @@ internal fun PaneBottomBar(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val searchRequest = SessionSearchFocus.request
+    LaunchedEffect(searchRequest) {
+        if (searchRequest > 0) {
+            onSearchExpandedChange(true)
+            SessionSearchFocus.consume(searchRequest)
+        }
+    }
     val mode =
         when {
             searchExpanded -> PaneBottomActionMode.Cancel

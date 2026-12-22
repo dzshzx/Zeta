@@ -61,3 +61,34 @@ func TestMobileFilesArchiveRPCs(t *testing.T) {
 		t.Fatal("files.archive_entry missing entry/local should fail")
 	}
 }
+
+func TestMobileFilesListRPC(t *testing.T) {
+	c, d := newCore(t)
+	devID := addDevice(t, c, d)
+
+	d.Handle("files.ls", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		return json.Marshal(coreapi.Listing{
+			Path:  req.Str("path"),
+			Total: 2,
+			Entries: []coreapi.DirEntry{
+				{Name: "src", Dir: true, Kind: "dir"},
+				{Name: "README.md", Dir: false, Kind: "file", Size: 128, Mtime: 1700000000},
+			},
+		})
+	})
+
+	got := call[coreapi.Listing](t, c, "files.ls", map[string]any{
+		"backend": devID,
+		"path":    "/home/box/repo",
+	})
+	if got.Path != "/home/box/repo" || got.Total != 2 || len(got.Entries) != 2 {
+		t.Fatalf("files.ls = %+v", got)
+	}
+	if !got.Entries[0].Dir || got.Entries[0].Name != "src" || got.Entries[1].Name != "README.md" {
+		t.Fatalf("files.ls entries = %+v", got.Entries)
+	}
+
+	if msg := failure(c, "files.ls", `{"backend":"`+devID+`"}`); msg == "" {
+		t.Fatal("files.ls missing path should fail")
+	}
+}

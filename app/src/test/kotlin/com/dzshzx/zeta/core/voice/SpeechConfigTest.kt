@@ -1,10 +1,13 @@
 package com.dzshzx.zeta.core.voice
 
+import android.media.AudioDeviceInfo
 import com.dzshzx.zeta.core.SecretBox
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -80,5 +83,61 @@ class SpeechConfigTest {
         assertEquals("Python、JSON、Zeta、Python 3、Compose、坏的", terms.prompt)
         assertEquals("原样", SpeechTerms("").apply("原样"))
         assertEquals("换出来的不再换", "b", SpeechTerms("a=b\nb=c").apply("a"))
+    }
+
+    @Test
+    fun legacyJsonWithoutAudioFlagsDefaultsToEnabled() {
+        val file = File(folder.root, "legacy.enc")
+        val legacyJson = """{"provider":"dashscope","dailyMinutes":60}"""
+        file.writeBytes(FlipBox.seal(legacyJson.toByteArray()))
+        val loaded = SpeechConfigStore(file, FlipBox).apply { load() }.config.value
+        assertEquals(SpeechProvider.DashScope, loaded.provider)
+        assertEquals(60, loaded.dailyMinutes)
+        assertTrue(loaded.noiseSuppression)
+        assertTrue(loaded.echoCancellation)
+        assertTrue(loaded.preferBluetoothMic)
+    }
+
+    @Test
+    fun audioFlagsRoundTripThroughStore() = runBlocking {
+        val file = File(folder.root, "audio_flags.enc")
+        val custom =
+            config.copy(
+                noiseSuppression = false,
+                echoCancellation = true,
+                preferBluetoothMic = false,
+            )
+        SpeechConfigStore(file, FlipBox).save(custom)
+        val loaded = SpeechConfigStore(file, FlipBox).apply { load() }.config.value
+        assertEquals(custom, loaded)
+        val opts = MicrophoneOptions.from(loaded)
+        assertFalse(opts.noiseSuppression)
+        assertTrue(opts.echoCancellation)
+        assertFalse(opts.preferBluetoothMic)
+    }
+
+    @Test
+    fun bluetoothMicPolicyPrefersBleHeadsetOverSco() {
+        assertEquals(
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            BluetoothMicPolicy.pickPreferredDeviceType(
+                listOf(
+                    AudioDeviceInfo.TYPE_BUILTIN_MIC,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                    AudioDeviceInfo.TYPE_BLE_HEADSET,
+                ),
+            ),
+        )
+        assertEquals(
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            BluetoothMicPolicy.pickPreferredDeviceType(
+                listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC, AudioDeviceInfo.TYPE_BLUETOOTH_SCO),
+            ),
+        )
+        assertNull(
+            BluetoothMicPolicy.pickPreferredDeviceType(
+                listOf(AudioDeviceInfo.TYPE_BUILTIN_MIC, AudioDeviceInfo.TYPE_WIRED_HEADSET),
+            ),
+        )
     }
 }

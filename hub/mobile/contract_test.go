@@ -36,7 +36,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"core", "sessions.lookup", "sessions.lookup_any", "harnesscfg.defaults", "harnesscfg.setdefaults", "harnesscfg.assistant_effort", "harnesscfg.local", "harnesscfg.setlocal", "harnesscfg.models",
 		"settings.archived_automations",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
-		"files.stat", "files.read", "files.download", "files.archive_ls", "files.archive_entry",
+		"files.ls", "files.stat", "files.read", "files.download", "files.archive_ls", "files.archive_entry",
 		"speech.check", "speech.open", "speech.push", "speech.finish", "speech.cancel",
 	} {
 		if !slices.Contains(methods, mustHave) {

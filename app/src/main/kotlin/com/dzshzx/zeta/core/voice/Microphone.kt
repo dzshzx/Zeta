@@ -1,11 +1,101 @@
 package com.dzshzx.zeta.core.voice
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import androidx.compose.runtime.Immutable
 
-/** 正在录音的麦克风，给云端识别用。在录音线程上用，[close] 后系统的录音提示随之消失。 */
+/** 云端录音的硬件预处理与蓝牙通信麦路由选项。 */
+@Immutable
+data class MicrophoneOptions(
+    val noiseSuppression: Boolean = true,
+    val echoCancellation: Boolean = true,
+    val preferBluetoothMic: Boolean = true,
+) {
+    companion object {
+        fun from(config: SpeechConfig): MicrophoneOptions =
+            MicrophoneOptions(
+                noiseSuppression = config.noiseSuppression,
+                echoCancellation = config.echoCancellation,
+                preferBluetoothMic = config.preferBluetoothMic,
+            )
+    }
+}
+
+/** 蓝牙通信麦选择策略：严格优先 LE Audio BLE Headset，其次 Bluetooth SCO；无蓝牙麦时返回 null 保持系统默认。 */
+internal object BluetoothMicPolicy {
+    fun pickPreferredDeviceType(types: List<Int>): Int? =
+        types.firstOrNull { it == AudioDeviceInfo.TYPE_BLE_HEADSET }
+            ?: types.firstOrNull { it == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+
+    fun pickPreferredDevice(devices: List<AudioDeviceInfo>): AudioDeviceInfo? =
+        devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+            ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+}
+
+internal fun interface AudioEffectHandle : AutoCloseable {
+    override fun close()
+}
+
+internal fun interface AudioEffectFactory {
+    fun attach(audioSessionId: Int, options: MicrophoneOptions): List<AudioEffectHandle>
+}
+
+internal object SystemAudioEffectFactory : AudioEffectFactory {
+    override fun attach(audioSessionId: Int, options: MicrophoneOptions): List<AudioEffectHandle> {
+        val handles = mutableListOf<AudioEffectHandle>()
+        if (options.noiseSuppression) {
+            runCatching {
+                if (NoiseSuppressor.isAvailable()) {
+                    NoiseSuppressor.create(audioSessionId)?.let { ns ->
+                        runCatching { ns.enabled = true }
+                        handles += AudioEffectHandle { runCatching { ns.release() } }
+                    }
+                }
+            }
+        }
+        if (options.echoCancellation) {
+            runCatching {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    AcousticEchoCanceler.create(audioSessionId)?.let { aec ->
+                        runCatching { aec.enabled = true }
+                        handles += AudioEffectHandle { runCatching { aec.release() } }
+                    }
+                }
+            }
+        }
+        return handles
+    }
+}
+
+internal fun interface CommDeviceRouter {
+    /** 按 [options] 将通话/录音路由至蓝牙通信麦；返回退出录音时必须调用的清理句柄，未接管路由时返回 null。 */
+    fun route(record: AudioRecord, options: MicrophoneOptions): AutoCloseable?
+}
+
+internal class SystemCommDeviceRouter(private val context: Context) : CommDeviceRouter {
+    override fun route(record: AudioRecord, options: MicrophoneOptions): AutoCloseable? {
+        if (!options.preferBluetoothMic) return null
+        val audio = context.getSystemService(AudioManager::class.java) ?: return null
+        val btDevice =
+            runCatching {
+                BluetoothMicPolicy.pickPreferredDevice(audio.availableCommunicationDevices)
+            }
+                .getOrNull() ?: return null
+        val acquired = runCatching { audio.setCommunicationDevice(btDevice) }.getOrDefault(false)
+        if (!acquired) return null
+        runCatching { record.setPreferredDevice(btDevice) }
+        return AutoCloseable { runCatching { audio.clearCommunicationDevice() } }
+    }
+}
+
+/** 正在录音的麦克风，给云端识别用。在录音线程上用，[close] 后系统的录音提示、音效与蓝牙通信路由随之释放。 */
 interface Microphone : AutoCloseable {
     /** 读下一段 [FRAME_BYTES] 大小的声音（16 kHz 单声道 16 位小端），读不到时返回 null。 */
     fun read(): ByteArray?
@@ -18,10 +108,27 @@ interface Microphone : AutoCloseable {
 
         /** 打开麦克风并开始录，打不开（被别的应用占着、没有权限）时返回 null。 */
         fun open(): Microphone? = runCatching { PhoneMicrophone.start() }.getOrNull()
+
+        /** 打开麦克风并按 [options] 挂载硬件降噪/回声消除与蓝牙通信麦（BLE > SCO）。 */
+        fun open(
+            context: Context,
+            options: MicrophoneOptions = MicrophoneOptions(),
+        ): Microphone? = runCatching {
+            PhoneMicrophone.start(
+                options = options,
+                effectFactory = SystemAudioEffectFactory,
+                commRouter = SystemCommDeviceRouter(context.applicationContext),
+            )
+        }
+            .getOrNull()
     }
 }
 
-internal class PhoneMicrophone(private val record: AudioRecord) : Microphone {
+internal class PhoneMicrophone(
+    private val record: AudioRecord,
+    private val effects: List<AudioEffectHandle> = emptyList(),
+    private val commRoute: AutoCloseable? = null,
+) : Microphone {
     private val lock = Any()
     @Volatile private var stopped = false
     private var reading = false
@@ -44,7 +151,7 @@ internal class PhoneMicrophone(private val record: AudioRecord) : Microphone {
                         if (shouldRelease) released = true
                         shouldRelease
                     }
-                if (releaseNow) runCatching { record.release() }
+                if (releaseNow) releaseResources()
             }
         return if (n <= 0) null else if (n == frame.size) frame else frame.copyOf(n)
     }
@@ -61,9 +168,15 @@ internal class PhoneMicrophone(private val record: AudioRecord) : Microphone {
                     true
                 }
             }
-        // 在锁外调 stop() 立即唤醒阻塞中的 record.read()，待 read 返回或当前无读时安全 release()
+        // 在锁外调 stop() 立即唤醒阻塞中的 record.read()，待 read 返回或当前无读时安全释放句柄、音效与通信路由
         runCatching { record.stop() }
-        if (releaseNow) runCatching { record.release() }
+        if (releaseNow) releaseResources()
+    }
+
+    private fun releaseResources() {
+        effects.forEach { runCatching { it.close() } }
+        runCatching { commRoute?.close() }
+        runCatching { record.release() }
     }
 
     companion object {
@@ -71,24 +184,43 @@ internal class PhoneMicrophone(private val record: AudioRecord) : Microphone {
         private const val BUFFER_BYTES = Microphone.FRAME_BYTES * 20
 
         @SuppressLint("MissingPermission") // VoiceInput 开始之前查过
-        fun start(): Microphone? {
-            val format = AudioFormat.ENCODING_PCM_16BIT
-            val channel = AudioFormat.CHANNEL_IN_MONO
-            val least = AudioRecord.getMinBufferSize(Microphone.SAMPLE_RATE, channel, format)
-            val record =
+        fun start(
+            options: MicrophoneOptions = MicrophoneOptions(),
+            effectFactory: AudioEffectFactory = SystemAudioEffectFactory,
+            commRouter: CommDeviceRouter? = null,
+            recordFactory: (bufferBytes: Int) -> AudioRecord = { bufferBytes ->
                 AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     Microphone.SAMPLE_RATE,
-                    channel,
-                    format,
-                    maxOf(least, BUFFER_BYTES),
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferBytes,
                 )
-            if (record.state == AudioRecord.STATE_INITIALIZED) {
-                record.startRecording()
-                if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                    return PhoneMicrophone(record)
+            },
+        ): Microphone? {
+            val format = AudioFormat.ENCODING_PCM_16BIT
+            val channel = AudioFormat.CHANNEL_IN_MONO
+            val least = AudioRecord.getMinBufferSize(Microphone.SAMPLE_RATE, channel, format)
+            val record = recordFactory(maxOf(least, BUFFER_BYTES))
+            if (record.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { record.release() }
+                return null
             }
-            record.release()
+            var effects: List<AudioEffectHandle> = emptyList()
+            var commRoute: AutoCloseable? = null
+            try {
+                effects = effectFactory.attach(record.audioSessionId, options)
+                commRoute = commRouter?.route(record, options)
+                record.startRecording()
+                if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    return PhoneMicrophone(record, effects, commRoute)
+                }
+            } catch (_: Throwable) {
+                // 任何启动期异常均走下方统一清理，防止音效句柄或蓝牙通信路由泄漏
+            }
+            effects.forEach { runCatching { it.close() } }
+            runCatching { commRoute?.close() }
+            runCatching { record.release() }
             return null
         }
     }

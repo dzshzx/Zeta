@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -38,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +86,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.LocalPageOccluded
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
@@ -156,6 +159,11 @@ fun Composer(
     modifier: Modifier = Modifier,
     slash: ComposerSlashState = ComposerSlashState(),
     onPickSlash: (String) -> Unit = {},
+    mention: ComposerMentionState = ComposerMentionState(),
+    onPickMention: (MentionFileEntry) -> Unit = {},
+    fullScreenOpen: Boolean? = null,
+    onFullScreenOpenChange: ((Boolean) -> Unit)? = null,
+    enableFullScreenEditor: Boolean = true,
     tools: @Composable () -> Unit = {},
     secondaryTools: List<@Composable () -> Unit> = emptyList(),
     talk: Talk? = null,
@@ -168,6 +176,11 @@ fun Composer(
     val colors = MiuixTheme.colorScheme
     val canSend = hasSomethingToSend(enabled && sendEnabled, state.text, attachments, files)
     val uploading = files.any { it.uploading }
+    var localFullScreen by remember { mutableStateOf(false) }
+    val isFullScreen = fullScreenOpen ?: localFullScreen
+    val setFullScreen: (Boolean) -> Unit = { open ->
+        if (onFullScreenOpenChange != null) onFullScreenOpenChange(open) else localFullScreen = open
+    }
     if (talk != null) {
         SideEffect {
             talk.onText = { text, send ->
@@ -175,6 +188,7 @@ fun Composer(
                 // 还在上传附件时发不了，留在草稿里
                 if (send && enabled && sendEnabled && !uploading) {
                     onSend(if (clearOnSend) state.takeText() else state.text.toString())
+                    if (isFullScreen) setFullScreen(false)
                 }
             }
         }
@@ -191,17 +205,39 @@ fun Composer(
             modifier = Modifier.fillMaxWidth().padding(ChatPanelContentPadding),
         ) {
             OnGlassPanel {
-                if (slash.suggestions.isNotEmpty()) {
-                    SlashSuggestions(
-                        suggestions = slash.suggestions,
-                        trigger = slash.trigger,
-                        onPick = onPickSlash,
-                    )
+                when {
+                    slash.suggestions.isNotEmpty() -> {
+                        SlashSuggestions(
+                            suggestions = slash.suggestions,
+                            trigger = slash.trigger,
+                            onPick = onPickSlash,
+                        )
+                    }
+                    mention.suggestions.isNotEmpty() -> {
+                        FileMentionSuggestions(
+                            suggestions = mention.suggestions,
+                            onPick = onPickMention,
+                        )
+                    }
                 }
                 if (attachments.isNotEmpty() || files.isNotEmpty()) {
                     ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
                 }
-                ComposerField(state, busy, enabled, textStyle, focus, harness, offlineHint)
+                ComposerField(
+                    state = state,
+                    busy = busy,
+                    enabled = enabled,
+                    textStyle = textStyle,
+                    focus = focus,
+                    harness = harness,
+                    offlineHint = offlineHint,
+                    onExpandFullScreen =
+                        if (enableFullScreenEditor) {
+                            { setFullScreen(true) }
+                        } else {
+                            null
+                        },
+                )
                 val lang = com.dzshzx.zeta.i18n.UiLanguage.current
                 val attachEntries =
                     remember(
@@ -235,6 +271,30 @@ fun Composer(
                 )
             }
         }
+    }
+    if (enableFullScreenEditor) {
+        ComposerFullScreenEditor(
+            show = isFullScreen,
+            onDismiss = { setFullScreen(false) },
+            state = state,
+            busy = busy,
+            enabled = enabled,
+            canSend = canSend,
+            textStyle = textStyle,
+            attachments = attachments,
+            files = files,
+            onRemoveAttachment = onRemoveAttachment,
+            onRemoveFile = onRemoveFile,
+            onSend = onSend,
+            onStop = onStop,
+            slash = slash,
+            onPickSlash = onPickSlash,
+            mention = mention,
+            onPickMention = onPickMention,
+            talk = talk,
+            harness = harness,
+            clearOnSend = clearOnSend,
+        )
     }
 }
 
@@ -378,7 +438,7 @@ private fun hasSomethingToSend(
 private val MinSlashSuggestionsHeight = 32.dp
 
 @Composable
-private fun ColumnScope.SlashSuggestions(
+internal fun ColumnScope.SlashSuggestions(
     suggestions: List<SlashCommand>,
     trigger: Char,
     onPick: (String) -> Unit,
@@ -431,7 +491,7 @@ private fun SlashSuggestionRow(
 }
 
 @Composable
-private fun ComposerAttachments(
+internal fun ComposerAttachments(
     attachments: List<Attachment>,
     files: List<FileUpload>,
     onRemoveAttachment: (Attachment) -> Unit,
@@ -556,6 +616,7 @@ private fun ComposerField(
     focus: FocusRequester,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     offlineHint: String? = null,
+    onExpandFullScreen: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val landscapeCompact = rememberWindowLayout().isLandscapeCompact
@@ -569,6 +630,8 @@ private fun ComposerField(
     val backdrop = rememberInlineCodeBackdrop(styled)
     val scroll = rememberScrollState()
     val fieldFocused = remember { mutableStateOf(false) }
+    var lineCount by remember { mutableIntStateOf(1) }
+    val showExpand = onExpandFullScreen != null && state.text.isNotEmpty() && lineCount > 3
     ClearFocusOnImeHide(isFieldFocused = { fieldFocused.value })
     Box(
         modifier =
@@ -588,13 +651,19 @@ private fun ComposerField(
             state = state,
             modifier =
                 Modifier.fillMaxWidth()
+                    .padding(end = if (showExpand) 40.dp else 0.dp)
                     .focusRequester(focus)
                     .onFocusChanged { fieldFocused.value = it.isFocused }
                     .inlineCodeBackdrop(backdrop, scroll),
             enabled = enabled,
             textStyle = textStyle,
             outputTransformation = markdown,
-            onTextLayout = { result -> result()?.let { backdrop?.onTextLayout(it) } },
+            onTextLayout = { result ->
+                result()?.let { layout ->
+                    backdrop?.onTextLayout(layout)
+                    lineCount = layout.lineCount
+                }
+            },
             scrollState = scroll,
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
@@ -604,6 +673,18 @@ private fun ComposerField(
                     maxHeightInLines = if (landscapeCompact) 2 else 6,
                 ),
         )
+        AnimatedVisibility(
+            visible = showExpand,
+            enter =
+                fadeIn(ZetaMotion.effectsFast()) +
+                    scaleIn(ZetaMotion.spatialFast(), initialScale = 0.8f),
+            exit =
+                fadeOut(ZetaMotion.effectsFast()) +
+                    scaleOut(ZetaMotion.effectsFast(), targetScale = 0.8f),
+            modifier = Modifier.align(Alignment.TopEnd),
+        ) {
+            ExpandEditorButton(onClick = { onExpandFullScreen?.invoke() })
+        }
     }
 }
 
@@ -735,7 +816,7 @@ private fun attachmentMenuEntries(
     )
 
 @Composable
-private fun SendButton(
+internal fun SendButton(
     state: TextFieldState,
     talk: Talk?,
     busy: Boolean,
@@ -813,7 +894,7 @@ private fun rememberDictating(talk: Talk): Boolean {
     return dictating
 }
 
-private fun TextFieldState.takeText(): String = text.toString().also { clearText() }
+internal fun TextFieldState.takeText(): String = text.toString().also { clearText() }
 
 private fun permissionIcon(risk: String): ImageVector =
     when (risk) {

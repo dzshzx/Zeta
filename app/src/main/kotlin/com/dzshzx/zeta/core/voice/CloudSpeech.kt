@@ -70,6 +70,10 @@ class CloudSpeech(
         DiagLog.info(DiagTopic.App, "语音识别：开始（云端 ${request.provider.wire}）")
     }
 
+    override fun setAutoEnd(enabled: Boolean) {
+        run?.setAutoEnd(enabled)
+    }
+
     override fun finish() {
         val current = mutableState.value
         if (!current.active || current.phase == SpeechPhase.Finishing) return
@@ -92,8 +96,13 @@ class CloudSpeech(
         private val lock = Any()
         @Volatile var stopping = false
         @Volatile var cancelled = false
+        @Volatile private var dynamicEndSilenceMs = request.endSilenceMs
         private var activeMic: Microphone? = null
         private var worker: Thread? = null
+
+        fun setAutoEnd(enabled: Boolean) {
+            dynamicEndSilenceMs = if (enabled) END_SILENCE_MS else 0
+        }
 
         fun begin() {
             val t = thread(name = "zeta-speech", isDaemon = true, start = false) { record() }
@@ -157,6 +166,9 @@ class CloudSpeech(
                 val opened = hub.open(request).also { id = it }
                 if (cancelled) return
                 onMain { update { it.copy(phase = SpeechPhase.Listening) } }
+                var spoke = false
+                var quietBytes = 0L
+                var lastText = ""
                 do {
                     // 先记下再读：松手后还多录一段，最后一个字不会被切掉
                     val last = stopping
@@ -165,8 +177,21 @@ class CloudSpeech(
                     bytes += pcm.size
                     val progress = hub.push(opened, pcm)
                     if (cancelled) return
+                    val textChanged = progress.text.isNotEmpty() && progress.text != lastText
+                    if (textChanged) lastText = progress.text
+                    if (progress.level >= END_SILENCE_LEVEL || textChanged) {
+                        spoke = true
+                        quietBytes = 0L
+                    } else {
+                        quietBytes += pcm.size
+                    }
+                    val endMs = dynamicEndSilenceMs
+                    val localAutoEnd =
+                        spoke &&
+                            endMs > 0 &&
+                            quietBytes >= endMs.toLong() * Microphone.SAMPLE_RATE * 2L / 1000L
                     onMain { update { it.copy(text = progress.text, level = progress.level) } }
-                } while (!last && !progress.stop)
+                } while (!last && !progress.stop && !localAutoEnd)
                 closeMic()
                 if (cancelled) return
                 onMain { finish() }
@@ -220,5 +245,8 @@ class CloudSpeech(
     companion object {
         /** 自动收尾时说完后停多久算结束。 */
         const val END_SILENCE_MS = 1_500
+
+        /** 判定有声音的音量阈值，与 `hub/speech/speech.go` 的 `silenceLevel` 保持一致。 */
+        internal const val END_SILENCE_LEVEL = 0.18f
     }
 }

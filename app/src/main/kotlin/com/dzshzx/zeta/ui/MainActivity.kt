@@ -13,14 +13,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.ConversationStore
@@ -37,9 +41,14 @@ import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.chat.ArtifactsScreen
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.chat.ChatShortcutHandlers
+import com.dzshzx.zeta.ui.chat.ChatShortcutHost
 import com.dzshzx.zeta.ui.chat.HarnessConfigCommand
 import com.dzshzx.zeta.ui.chat.IntakeChooser
+import com.dzshzx.zeta.ui.chat.LocalChatShortcutHost
+import com.dzshzx.zeta.ui.chat.SessionSearchFocus
 import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.chat.chatKeyboardShortcuts
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.LocalConversations
@@ -253,6 +262,7 @@ internal fun ZetaApp(conversationRequests: Int) {
     var permanentPaneExpanded by rememberSaveable { mutableStateOf(true) }
     val paneVisible = if (permanentPane) permanentPaneExpanded else paneOpen
     val pages = rememberPageStack()
+    val shortcuts = remember { ChatShortcutHost() }
     fun showChat() {
         pages.closeAll()
         if (!permanentPane) paneOpen = false
@@ -267,84 +277,152 @@ internal fun ZetaApp(conversationRequests: Int) {
         if (SettingsLink.pending != null || SettingsLink.pendingHost != null)
             pages.open(AppPage.Settings)
     }
-    CompositionLocalProvider(LocalIndicatorsActive provides !pages.any) {
-        ProvidePageOcclusion(
-            occluded = { pages.occludesUnderlying },
-            isolateNavigation = { pages.hasVisiblePages },
+    CompositionLocalProvider(
+        LocalIndicatorsActive provides !pages.any,
+        LocalChatShortcutHost provides shortcuts,
+    ) {
+        Box(
+            modifier =
+                Modifier.fillMaxSize()
+                    .chatKeyboardShortcuts(
+                        ChatShortcutHandlers(
+                            onSend = {
+                                !pages.any &&
+                                    !(!permanentPane && paneOpen) &&
+                                    shortcuts.isChatBlockedByOverlay?.invoke() != true &&
+                                    shortcuts.sendAction?.invoke() == true
+                            },
+                            onOpenSessionSearch = {
+                                pages.closeAll()
+                                if (permanentPane) permanentPaneExpanded = true else paneOpen = true
+                                sessionList.refresh()
+                                SessionSearchFocus.trigger()
+                                true
+                            },
+                            onNewChat = {
+                                conversations.startNew()
+                                showChat()
+                                true
+                            },
+                            onOpenFind = {
+                                !pages.any &&
+                                    !(!permanentPane && paneOpen) &&
+                                    shortcuts.isChatBlockedByOverlay?.invoke() != true &&
+                                    shortcuts.openFindAction?.invoke() == true
+                            },
+                            onEscape = {
+                                when {
+                                    pages.any -> {
+                                        pages.pop()
+                                        true
+                                    }
+                                    shortcuts.escapeChatAction?.invoke() == true -> true
+                                    !permanentPane && paneOpen -> {
+                                        paneOpen = false
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            },
+                            onPrevUserTurn = {
+                                !pages.any &&
+                                    !(!permanentPane && paneOpen) &&
+                                    shortcuts.isChatBlockedByOverlay?.invoke() != true &&
+                                    shortcuts.jumpUserTurnAction?.invoke(-1) == true
+                            },
+                            onNextUserTurn = {
+                                !pages.any &&
+                                    !(!permanentPane && paneOpen) &&
+                                    shortcuts.isChatBlockedByOverlay?.invoke() != true &&
+                                    shortcuts.jumpUserTurnAction?.invoke(1) == true
+                            },
+                        ),
+                    ),
         ) {
-            ConversationSidePaneScaffold(
-                visible = paneVisible,
-                backHandlerEnabled = !pages.hasVisiblePages,
-                onOpen = {
-                    if (permanentPane) permanentPaneExpanded = true else paneOpen = true
-                    sessionList.refresh()
-                },
-                onDismiss = {
-                    if (permanentPane) permanentPaneExpanded = false else paneOpen = false
-                },
-                pane = { width, revealed, modifier ->
-                    SessionPane(
-                        width = width,
-                        sessions = whileStarted { sessionList.sessions },
-                        currentSessionId = whileStarted { conversations.current.sessionId },
-                        revealed = revealed,
-                        active = paneVisible || revealed,
-                        statusOf = sessionList::sessionStatus,
-                        onNewChat = {
-                            conversations.startNew()
-                            if (!permanentPane) paneOpen = false
-                        },
-                        onOpen = {
-                            conversations.open(it)
-                            if (!permanentPane) paneOpen = false
-                        },
-                        onDelete = sessionList::delete,
-                        onRename = sessionList::rename,
-                        onOpenSettings = { pages.open(AppPage.Settings) },
-                        onOpenBackgroundTasks = {
-                            pages.open(AppPage.Tasks(AllConversations))
-                            if (!permanentPane) paneOpen = false
-                        },
-                        backHandlerEnabled = !pages.hasVisiblePages,
-                        modifier = modifier,
-                    )
-                },
+            ProvidePageOcclusion(
+                occluded = { pages.occludesUnderlying },
+                isolateNavigation = { pages.hasVisiblePages },
             ) {
-                ChatScreen(
-                    onOpenPane = {
-                        if (permanentPane) {
-                            permanentPaneExpanded = !permanentPaneExpanded
-                            if (permanentPaneExpanded) sessionList.refresh()
-                        } else {
-                            paneOpen = true
-                            sessionList.refresh()
-                        }
+                ConversationSidePaneScaffold(
+                    visible = paneVisible,
+                    backHandlerEnabled = !pages.hasVisiblePages,
+                    onOpen = {
+                        if (permanentPane) permanentPaneExpanded = true else paneOpen = true
+                        sessionList.refresh()
                     },
-                    onOpenSettings = { pages.open(AppPage.Settings) },
-                    onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
-                    onOpenTasks = { pages.open(AppPage.Tasks(it)) },
-                    onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
-                    onOpenAgentTree = { pages.open(AppPage.AgentTreeBoard(it)) },
-                    onOpenWorkflow = { conversation, run ->
-                        pages.open(AppPage.Workflow(conversation, run))
+                    onDismiss = {
+                        if (permanentPane) permanentPaneExpanded = false else paneOpen = false
                     },
-                    onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
-                    onOpenSubagent = { conversation, use ->
-                        pages.open(AppPage.Subagent(conversation, use))
-                    },
-                    onOpenTask = { conversation, task ->
-                        pages.open(AppPage.Tasks(conversation, task))
-                    },
-                    paneOpen = !permanentPane && paneOpen,
-                    pagesOpen = pages.any,
-                    onOpenHarnessConfig = { conversation, command ->
-                        val cwd =
-                            conversation.cwd.takeIf { command == HarnessConfigCommand.Permissions }
-                        pages.open(
-                            AppPage.HarnessConfig(conversation.backend, cwd, conversation.harness),
+                    pane = { width, revealed, modifier ->
+                        SessionPane(
+                            width = width,
+                            sessions = whileStarted { sessionList.sessions },
+                            currentSessionId = whileStarted { conversations.current.sessionId },
+                            revealed = revealed,
+                            active = paneVisible || revealed,
+                            statusOf = sessionList::sessionStatus,
+                            onNewChat = {
+                                conversations.startNew()
+                                if (!permanentPane) paneOpen = false
+                            },
+                            onOpen = {
+                                conversations.open(it)
+                                if (!permanentPane) paneOpen = false
+                            },
+                            onDelete = sessionList::delete,
+                            onRename = sessionList::rename,
+                            onOpenSettings = { pages.open(AppPage.Settings) },
+                            onOpenBackgroundTasks = {
+                                pages.open(AppPage.Tasks(AllConversations))
+                                if (!permanentPane) paneOpen = false
+                            },
+                            backHandlerEnabled = !pages.hasVisiblePages,
+                            modifier = modifier,
                         )
                     },
-                )
+                ) {
+                    ChatScreen(
+                        onOpenPane = {
+                            if (permanentPane) {
+                                permanentPaneExpanded = !permanentPaneExpanded
+                                if (permanentPaneExpanded) sessionList.refresh()
+                            } else {
+                                paneOpen = true
+                                sessionList.refresh()
+                            }
+                        },
+                        onOpenSettings = { pages.open(AppPage.Settings) },
+                        onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
+                        onOpenTasks = { pages.open(AppPage.Tasks(it)) },
+                        onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
+                        onOpenAgentTree = { pages.open(AppPage.AgentTreeBoard(it)) },
+                        onOpenWorkflow = { conversation, run ->
+                            pages.open(AppPage.Workflow(conversation, run))
+                        },
+                        onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
+                        onOpenSubagent = { conversation, use ->
+                            pages.open(AppPage.Subagent(conversation, use))
+                        },
+                        onOpenTask = { conversation, task ->
+                            pages.open(AppPage.Tasks(conversation, task))
+                        },
+                        paneOpen = !permanentPane && paneOpen,
+                        pagesOpen = pages.any,
+                        onOpenHarnessConfig = { conversation, command ->
+                            val cwd =
+                                conversation.cwd.takeIf {
+                                    command == HarnessConfigCommand.Permissions
+                                }
+                            pages.open(
+                                AppPage.HarnessConfig(
+                                    conversation.backend,
+                                    cwd,
+                                    conversation.harness,
+                                ),
+                            )
+                        },
+                    )
+                }
             }
         }
     }

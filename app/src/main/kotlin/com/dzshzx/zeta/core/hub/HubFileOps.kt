@@ -33,6 +33,23 @@ data class RemoteFileText(
 )
 
 @Immutable
+data class RemoteFileEntry(
+    val name: String,
+    val isDir: Boolean,
+    val kind: String = "",
+    val size: Long = 0L,
+    val mtime: Long = 0L,
+)
+
+@Immutable
+data class RemoteFileListing(
+    val path: String,
+    val total: Int,
+    val truncated: Boolean,
+    val entries: List<RemoteFileEntry>,
+)
+
+@Immutable
 data class ArchiveEntry(
     val path: String,
     val isDir: Boolean,
@@ -54,6 +71,10 @@ data class ArchiveListing(
 
 /** 合并进统一 [HubBridge] 的远端文件元信息、文本读取与流式下载操作子模块。 */
 class HubFileOps internal constructor(private val runtime: HubBridgeRuntime) {
+    fun listDir(backend: String, path: String): Result<RemoteFileListing> = runCatching {
+        parseDirListing(call("files.ls", backend, path, LIST_TIMEOUT_MS), fallbackPath = path)
+    }
+
     fun stat(backend: String, path: String): Result<RemoteFileStat> = runCatching {
         parseStat(call("files.stat", backend, path, STAT_TIMEOUT_MS), fallbackPath = path)
     }
@@ -134,10 +155,31 @@ class HubFileOps internal constructor(private val runtime: HubBridgeRuntime) {
     }
 
     companion object {
+        private const val LIST_TIMEOUT_MS = 15_000L
         private const val STAT_TIMEOUT_MS = 70_000L
         private const val READ_TIMEOUT_MS = 90_000L
         private const val DOWNLOAD_TIMEOUT_MS = 6L * 60_000L
         const val DEFAULT_TEXT_READ_BYTES = 4L * 1024 * 1024
+
+        internal fun parseDirListing(obj: JsonObject, fallbackPath: String): RemoteFileListing {
+            val entries =
+                obj.arr("entries").orEmpty().filterIsInstance<JsonObject>().mapNotNull { e ->
+                    val name = e.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    RemoteFileEntry(
+                        name = name,
+                        isDir = e.flag("dir"),
+                        kind = e.str("kind").orEmpty(),
+                        size = e.long("size") ?: 0L,
+                        mtime = e.long("mtime") ?: 0L,
+                    )
+                }
+            return RemoteFileListing(
+                path = obj.str("path").orEmpty().ifBlank { fallbackPath },
+                total = obj.int("total") ?: entries.size,
+                truncated = obj.flag("truncated"),
+                entries = entries,
+            )
+        }
 
         internal fun parseStat(obj: JsonObject, fallbackPath: String): RemoteFileStat {
             val resolvedPath = obj.str("path").orEmpty().ifBlank { fallbackPath }

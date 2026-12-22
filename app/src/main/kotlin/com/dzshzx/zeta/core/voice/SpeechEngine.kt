@@ -19,6 +19,9 @@ interface SpeechEngine {
         onError: (SpeechInputError) -> Unit,
     )
 
+    /** 动态切换当前进行中场次的静音自动收尾（如 150–350ms 短按松手切为轻点听写时同步开启）。 */
+    fun setAutoEnd(enabled: Boolean) = Unit
+
     fun finish()
 
     fun cancel()

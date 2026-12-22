@@ -15,9 +15,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -39,6 +41,7 @@ import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalConversations
@@ -138,6 +141,77 @@ internal fun ConversationBottomOverlay(
 ) {
     val pending = whileStarted { conversation.pending }
     val blockedByExternal = whileStarted { conversation.blockedByExternal }
+    var fullScreenEditorOpen by remember(conversation, draft) { mutableStateOf(false) }
+    val shortcuts = LocalChatShortcutHost.current
+    val currentHasItems by rememberUpdatedState(hasItems)
+    val currentPaneOpen by rememberUpdatedState(paneOpen)
+    val currentPagesOpen by rememberUpdatedState(pagesOpen)
+    val currentHasFullScreenPreview by rememberUpdatedState(hasFullScreenPreview)
+    DisposableEffect(shortcuts, conversation, find, flow) {
+        if (shortcuts == null) return@DisposableEffect onDispose {}
+        val overlayCheck: () -> Boolean = {
+            fullScreenEditorOpen || currentHasFullScreenPreview || flow.overlay != ChatOverlay.None
+        }
+        val openFind: () -> Boolean = {
+            if (
+                !canDispatchChatShortcut(
+                    pagesOpen = currentPagesOpen,
+                    paneOpen = currentPaneOpen,
+                    hasOverlay = currentHasFullScreenPreview || flow.overlay != ChatOverlay.None,
+                    fullScreenEditorOpen = fullScreenEditorOpen,
+                ) || !currentHasItems
+            ) {
+                false
+            } else {
+                find.open()
+                true
+            }
+        }
+        val escapeChat: () -> Boolean = {
+            if (currentPagesOpen) {
+                false
+            } else {
+                when (
+                    resolveEscapeAction(
+                        fullScreenEditorOpen = fullScreenEditorOpen,
+                        hasOverlay = flow.overlay != ChatOverlay.None,
+                        findOpen = find.active,
+                        paneOpen = currentPaneOpen,
+                        streaming = conversation.busy,
+                    )
+                ) {
+                    EscapeAction.DismissFullScreenEditor -> {
+                        fullScreenEditorOpen = false
+                        true
+                    }
+                    EscapeAction.DismissOverlay -> {
+                        flow.dismiss()
+                        true
+                    }
+                    EscapeAction.CloseFind -> {
+                        find.close()
+                        true
+                    }
+                    EscapeAction.ClosePane -> false // 交由 MainActivity 关闭侧栏
+                    EscapeAction.StopStreaming -> {
+                        conversation.interrupt()
+                        true
+                    }
+                    EscapeAction.None -> false
+                }
+            }
+        }
+        shortcuts.isChatBlockedByOverlay = overlayCheck
+        shortcuts.openFindAction = openFind
+        shortcuts.escapeChatAction = escapeChat
+        onDispose {
+            if (shortcuts.isChatBlockedByOverlay === overlayCheck) {
+                shortcuts.isChatBlockedByOverlay = null
+            }
+            if (shortcuts.openFindAction === openFind) shortcuts.openFindAction = null
+            if (shortcuts.escapeChatAction === escapeChat) shortcuts.escapeChatAction = null
+        }
+    }
     if (
         flow.isPromptSheetVisible(
             pending = pending,
@@ -232,6 +306,8 @@ internal fun ConversationBottomOverlay(
                             backToBottom.bottomBarHeightPx = totalPx
                             backToBottom.anchorBottomBarHeightPx = anchorPx
                         },
+                        fullScreenEditorOpen = fullScreenEditorOpen,
+                        onFullScreenEditorOpenChange = { fullScreenEditorOpen = it },
                         modifier = horizontalModifier,
                     )
             }
@@ -257,6 +333,8 @@ private fun ConversationInput(
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     bottomInsets: WindowInsets,
     onBarHeights: (totalPx: Int, anchorPx: Int) -> Unit,
+    fullScreenEditorOpen: Boolean,
+    onFullScreenEditorOpenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val conversations = LocalConversations.current
@@ -319,7 +397,9 @@ private fun ConversationInput(
                 val talk = rememberTalk()
                 // 换了对话就丢掉这一场，免得话进了别的对话的草稿
                 DisposableEffect(talk, draft) { onDispose { talk?.cancel() } }
-                if (talk != null) TalkBar(talk, Modifier.padding(bottom = 6.dp))
+                if (talk != null && !fullScreenEditorOpen) {
+                    TalkBar(talk, Modifier.padding(bottom = 6.dp))
+                }
                 val openConfig = onOpenHarnessConfig
                 val slashController =
                     rememberHubSlash(
@@ -328,9 +408,82 @@ private fun ConversationInput(
                         allowSettings = openConfig != null,
                         bridge = bridge,
                     )
+                val mentionController =
+                    rememberFileMention(
+                        conversation = conversation,
+                        input = input,
+                        bridge = bridge,
+                        slashActive = slashController.state.suggestions.isNotEmpty(),
+                    )
                 val busy = whileStarted { conversation.busy }
                 val loadingHistory = whileStarted { conversation.loadingHistory }
                 val harness = whileStarted { conversation.harness }
+                val shortcuts = LocalChatShortcutHost.current
+                val currentLoading by rememberUpdatedState(loadingHistory)
+                val currentReadOnlyOffline by rememberUpdatedState(readOnlyOffline)
+                val currentOpenConfig by rememberUpdatedState(openConfig)
+                val currentFullScreen by rememberUpdatedState(fullScreenEditorOpen)
+                DisposableEffect(
+                    shortcuts,
+                    conversation,
+                    draft,
+                    follow,
+                    bridge,
+                    scope,
+                    slashSend,
+                    flow,
+                    talk,
+                ) {
+                    if (shortcuts == null) return@DisposableEffect onDispose {}
+                    val sendHandler: () -> Boolean = {
+                        if (
+                            flow.overlay != ChatOverlay.None ||
+                                currentFullScreen ||
+                                currentReadOnlyOffline
+                        ) {
+                            false
+                        } else {
+                            val dictating =
+                                talk != null &&
+                                    talk.state.value.active &&
+                                    talk.state.value.phase != SpeechPhase.Finishing &&
+                                    !talk.holding
+                            if (dictating) {
+                                talk.finish(send = true)
+                                true
+                            } else {
+                                val canSendNow =
+                                    !currentLoading &&
+                                        uploads.none { it.uploading } &&
+                                        (input.text.isNotBlank() ||
+                                            attachments.isNotEmpty() ||
+                                            uploads.any { it.path != null })
+                                if (!canSendNow) {
+                                    false
+                                } else {
+                                    sendDraft(
+                                        text = input.text.toString(),
+                                        conversations = conversations,
+                                        drafts = drafts,
+                                        conversation = conversation,
+                                        draft = draft,
+                                        follow = follow,
+                                        openConfig = currentOpenConfig,
+                                        bridge = bridge,
+                                        scope = scope,
+                                        slashSend = slashSend,
+                                        flow = flow,
+                                    )
+                                    true
+                                }
+                            }
+                        }
+                    }
+                    shortcuts.sendAction = sendHandler
+                    onDispose {
+                        if (shortcuts.sendAction === sendHandler) shortcuts.sendAction = null
+                    }
+                }
                 Composer(
                     state = input,
                     busy = busy,
@@ -342,6 +495,10 @@ private fun ConversationInput(
                     modifier = Modifier.weight(1f, fill = false),
                     slash = slashController.state,
                     onPickSlash = slashController.onPick,
+                    mention = mentionController.state,
+                    onPickMention = mentionController.onPick,
+                    fullScreenOpen = fullScreenEditorOpen,
+                    onFullScreenOpenChange = onFullScreenEditorOpenChange,
                     onPickImages = onPickImages,
                     onTakePhoto = onTakePhoto,
                     onPickFiles = onPickFiles,

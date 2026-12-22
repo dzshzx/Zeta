@@ -57,6 +57,12 @@ data class SpeechConfig(
     val terms: String = "",
     /** 云端识别一天最多录多少分钟。 */
     val dailyMinutes: Int = DEFAULT_DAILY_MINUTES,
+    /** 云端录音开启硬件降噪（NoiseSuppressor，硬件支持时生效）。 */
+    val noiseSuppression: Boolean = true,
+    /** 云端录音开启硬件回声消除（AcousticEchoCanceler，硬件支持时生效）。 */
+    val echoCancellation: Boolean = true,
+    /** 云端录音优先路由至蓝牙通信麦（BLE Headset 优先于 Bluetooth SCO）。 */
+    val preferBluetoothMic: Boolean = true,
 ) {
     /** 现在用的云端服务，用系统识别时为 null。 */
     val cloud: CloudSpeechService?

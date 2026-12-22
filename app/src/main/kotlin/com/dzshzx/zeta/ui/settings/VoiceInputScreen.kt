@@ -157,6 +157,7 @@ internal fun VoiceInputScreen(onBack: () -> Unit) {
     ) {
         item(key = "provider") { ProviderGroup(draft.provider, editor::pick) }
         draft.cloud?.let { service -> cloudItems(draft, service, editor::update) }
+        item(key = "audio") { AudioProcessingGroup(draft, editor::update) }
         item(key = "terms") { TermsField(draft, editor::update) }
         editor.problem?.let { text ->
             item(key = "problem") { ListNotice(text, StatusTone.Error) }
@@ -332,6 +333,39 @@ private fun ModelField(
                 showClearButton = true,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AudioProcessingGroup(config: SpeechConfig, update: (SpeechConfig) -> Unit) {
+    PreferenceGroup(
+        title = Strings.voiceAudioProcessing(),
+        footer = Strings.voiceAudioProcessingFooter(),
+    ) {
+        item {
+            SwitchPreference(
+                title = Strings.voiceNoiseSuppression(),
+                summary = Strings.voiceNoiseSuppressionSummary(),
+                checked = config.noiseSuppression,
+                onCheckedChange = { update(config.copy(noiseSuppression = it)) },
+            )
+        }
+        item {
+            SwitchPreference(
+                title = Strings.voiceEchoCancellation(),
+                summary = Strings.voiceEchoCancellationSummary(),
+                checked = config.echoCancellation,
+                onCheckedChange = { update(config.copy(echoCancellation = it)) },
+            )
+        }
+        item {
+            SwitchPreference(
+                title = Strings.voicePreferBluetoothMic(),
+                summary = Strings.voicePreferBluetoothMicSummary(),
+                checked = config.preferBluetoothMic,
+                onCheckedChange = { update(config.copy(preferBluetoothMic = it)) },
             )
         }
     }

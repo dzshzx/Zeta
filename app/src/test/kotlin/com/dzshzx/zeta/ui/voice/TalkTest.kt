@@ -53,6 +53,9 @@ class TalkTest : ComposeUiTest() {
         override val state = MutableStateFlow(SpeechState())
         var starts = 0
         var autoEnd = false
+            private set
+
+        val autoEndChanges = mutableListOf<Boolean>()
         var finishes = 0
         var cancels = 0
         lateinit var deliver: (String) -> Unit
@@ -65,6 +68,7 @@ class TalkTest : ComposeUiTest() {
         ) {
             starts++
             this.autoEnd = autoEnd
+            autoEndChanges += autoEnd
             state.value = SpeechState(SpeechPhase.Listening)
             deliver = {
                 state.value = SpeechState()
@@ -74,6 +78,11 @@ class TalkTest : ComposeUiTest() {
                 state.value = SpeechState()
                 onError(it)
             }
+        }
+
+        override fun setAutoEnd(enabled: Boolean) {
+            this.autoEnd = enabled
+            autoEndChanges += enabled
         }
 
         override fun finish() {
@@ -182,9 +191,10 @@ class TalkTest : ComposeUiTest() {
         showComposer()
         hold()
         node(Strings.composerFinishVoiceInput()).performTouchInput {
-            moveBy(androidx.compose.ui.geometry.Offset(0f, -height * 4f))
+            moveBy(androidx.compose.ui.geometry.Offset(-80.dp.toPx(), 0f))
         }
         compose.waitForIdle()
+        assertEquals(HoldZone.LeftCancel, talk.holdZone)
         compose.onNodeWithText(Strings.composerTalkReleaseCancel()).assertExists()
         node(Strings.composerFinishVoiceInput()).performTouchInput { up() }
         compose.waitForIdle()
@@ -193,15 +203,125 @@ class TalkTest : ComposeUiTest() {
     }
 
     @Test
-    fun quickPressKeepsDictating() {
+    fun slidingRightFinishesIntoDraftWithoutAutoSending() {
         showComposer()
-        hold(ms = 200)
-        assertTrue(talk.holding)
+        hold()
+        node(Strings.composerFinishVoiceInput()).performTouchInput {
+            moveBy(androidx.compose.ui.geometry.Offset(80.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        assertEquals(HoldZone.RightDraft, talk.holdZone)
+        compose.onNodeWithText(Strings.composerTalkReleaseDraft()).assertExists()
         node(Strings.composerFinishVoiceInput()).performTouchInput { up() }
         compose.waitForIdle()
-        assertEquals("短短一按当轻点", false, talk.holding)
+        assertEquals(1, engine.finishes)
+        assertEquals(0, engine.cancels)
+        compose.runOnIdle { engine.deliver("右滑写入草稿") }
+        assertEquals("右滑写入草稿", draft.text.toString())
+        assertTrue("右滑转草稿绝不自动发送", sent.isEmpty())
+    }
+
+    @Test
+    fun slidingUpImmediatelyLocksHandsFreeAndLiftIsNoOp() {
+        showComposer()
+        hold()
+        node(Strings.composerFinishVoiceInput()).performTouchInput {
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -80.dp.toPx()))
+        }
+        compose.waitForIdle()
+        assertTrue("上滑 >=64dp 必须立刻锁定免提", talk.locked)
+        assertFalse("锁定后退出按住态", talk.holding)
+        compose.onNodeWithText(Strings.composerTalkZoneDraft()).assertExists()
+        compose.onNodeWithText(Strings.composerSend()).assertExists()
+
+        // 手指松开必须是无操作，录音保持活跃
+        node(Strings.composerFinishVoiceInput()).performTouchInput { up() }
+        compose.waitForIdle()
         assertTrue(engine.state.value.active)
         assertEquals(0, engine.finishes)
+        assertEquals(0, engine.cancels)
+
+        // 点击「转草稿」仅写入草稿不发送
+        compose.onNodeWithText(Strings.composerTalkZoneDraft()).performClick()
+        compose.waitForIdle()
+        assertEquals(1, engine.finishes)
+        compose.runOnIdle { engine.deliver("免提录完进草稿") }
+        assertEquals("免提录完进草稿", draft.text.toString())
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun holdZoneHysteresisPreventsBoundaryJitter() {
+        showComposer()
+        hold()
+        // 左滑 70dp 进入 LeftCancel，回撤 12dp（距按下点 -58dp >= 52dp）仍保留 LeftCancel，再回撤至 -40dp 回到 CenterSend
+        node(Strings.composerFinishVoiceInput()).performTouchInput {
+            moveBy(androidx.compose.ui.geometry.Offset(-70.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        assertEquals(HoldZone.LeftCancel, talk.holdZone)
+
+        node(Strings.composerFinishVoiceInput()).performTouchInput {
+            moveBy(androidx.compose.ui.geometry.Offset(12.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        assertEquals("52dp 退出迟滞区内不得抖动退回中心", HoldZone.LeftCancel, talk.holdZone)
+
+        node(Strings.composerFinishVoiceInput()).performTouchInput {
+            moveBy(androidx.compose.ui.geometry.Offset(18.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        assertEquals(HoldZone.CenterSend, talk.holdZone)
+
+        node(Strings.composerFinishVoiceInput()).performTouchInput { up() }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun quickPressKeepsDictatingAndSyncsAutoEnd() {
+        val directEngine = FakeEngine()
+        val directTalk = Talk(directEngine, autoSend = true)
+        val autoSent = mutableListOf<String>()
+        compose.setContent {
+            ZetaTheme {
+                Column {
+                    TalkBar(directTalk)
+                    Composer(
+                        state = draft,
+                        busy = false,
+                        enabled = true,
+                        attachments = emptyList(),
+                        files = emptyList(),
+                        onPickImages = {},
+                        onTakePhoto = {},
+                        onPickFiles = {},
+                        onEnterPath = {},
+                        onOpenPrompts = {},
+                        onRemoveAttachment = {},
+                        onRemoveFile = {},
+                        onSend = { autoSent += it },
+                        onStop = {},
+                        talk = directTalk,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        mic().performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(200)
+        compose.waitForIdle()
+        assertTrue(directTalk.holding)
+        assertFalse(directEngine.autoEnd)
+
+        node(Strings.composerFinishVoiceInput()).performTouchInput { up() }
+        compose.waitForIdle()
+        assertFalse("150-350ms 短按松手当轻点", directTalk.holding)
+        assertTrue(directEngine.state.value.active)
+        assertTrue("settle() 必须把 autoEnd=true 同步给引擎（P1-02）", directEngine.autoEnd)
+        assertEquals(0, directEngine.finishes)
+
+        compose.runOnIdle { directEngine.deliver("短按自动发送") }
+        assertEquals(listOf("短按自动发送"), autoSent)
     }
 
     /** 还没松手就录满了：只进草稿，不替用户发出去。 */

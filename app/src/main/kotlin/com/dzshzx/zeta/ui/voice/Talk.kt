@@ -25,7 +25,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntSize
@@ -48,15 +54,72 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.settings.SettingsLink
 import com.dzshzx.zeta.ui.settings.SettingsSubPage
+import kotlin.math.abs
 import kotlinx.coroutines.flow.StateFlow
 
 /** 语音输入没成的原因；[configure] 时给一个去语音输入设置的入口。 */
 @Immutable data class TalkProblem(val message: String, val configure: Boolean)
 
+/** 按住说话四态扇区：默认居中松手发送，左滑取消，右滑转草稿，上滑立刻进入免提锁定。 */
+enum class HoldZone {
+    CenterSend,
+    LeftCancel,
+    RightDraft,
+    UpLock,
+}
+
+/** 麦克风手势显式状态机相位。 */
+sealed interface VoiceGesturePhase {
+    data object Idle : VoiceGesturePhase
+
+    /** 轻点听写或上滑锁定免提录音。 */
+    data object Dictating : VoiceGesturePhase
+
+    /** 手指按住录音中，位于 [zone] 扇区。 */
+    data class Holding(val zone: HoldZone) : VoiceGesturePhase
+
+    /** 收尾等待最终识别文本；[directSend] 为真时拿到结果后直接发送。 */
+    data class Finishing(val directSend: Boolean) : VoiceGesturePhase
+}
+
+/**
+ * 以按下瞬间坐标为锚点的四态扇区判定：
+ * - 进入左/右/上扇区阈值 [enterPx]（64dp），返回 [HoldZone.CenterSend] 迟滞阈值 [exitPx]（52dp）；
+ * - 水平与垂直按主导轴分割，避免对角线抖动误触；向下滑不触发任何退出动作，留在中心区。
+ */
+internal fun resolveHoldZone(
+    dx: Float,
+    dy: Float,
+    current: HoldZone,
+    enterPx: Float,
+    exitPx: Float,
+): HoldZone {
+    val absX = abs(dx)
+    val absY = abs(dy)
+    val entered =
+        when {
+            dx <= -enterPx && absX >= absY -> HoldZone.LeftCancel
+            dx >= enterPx && absX >= absY -> HoldZone.RightDraft
+            dy <= -enterPx && absY > absX -> HoldZone.UpLock
+            else -> null
+        }
+    if (entered != null) return entered
+    return when (current) {
+        HoldZone.CenterSend -> HoldZone.CenterSend
+        HoldZone.LeftCancel ->
+            if (-dx >= exitPx && absX >= absY) HoldZone.LeftCancel else HoldZone.CenterSend
+        HoldZone.RightDraft ->
+            if (dx >= exitPx && absX >= absY) HoldZone.RightDraft else HoldZone.CenterSend
+        HoldZone.UpLock ->
+            if (-dy >= exitPx && absY > absX) HoldZone.UpLock else HoldZone.CenterSend
+    }
+}
+
 /**
  * 麦克风键背后的一场语音输入，聊天的输入栏和助理浮窗共用：
  * - 轻点：开始听写，再点一次（或点「完成」）说完，文字进草稿；[autoSend] 时说完一句就自己收尾并直接发送。
- * - 按住：松手就发送，移开再松手是取消。没等松手就自己停了的（录满时长、静音太久）只进草稿。
+ * - 按住：默认松手直接发送；左滑（≥64dp）松手取消；右滑（≥64dp）松手转草稿不直发；上滑（≥64dp）立刻锁定进入免提听写，松手为空操作。
+ * - 没等松手就自己停了的（录满时长、静音太久）只进草稿。
  *
  * [permitted] 查麦克风权限，没有时去要并返回 false；给了回调的，用户同意后接着做。
  */
@@ -69,16 +132,37 @@ class Talk(
     val state: StateFlow<SpeechState>
         get() = engine.state
 
-    /** 这一场是按住说的，松手后等结果时也还算。 */
+    /** 这一场是按住说的，松手后等结果时也还算（上滑锁定时转为免提听写，此项为 false）。 */
     var holding by mutableStateOf(false)
+        private set
+
+    /** 已通过上滑锁定进入免提听写：抬手不再结束录音，由状态条显式操作取消 / 转草稿 / 发送。 */
+    var locked by mutableStateOf(false)
         private set
 
     /** 手指正按在麦克风键上（含进入按住前的 150ms 窗口），避免助理自动聚焦在按下瞬间顶走按钮。 */
     var pressing by mutableStateOf(false)
         internal set
 
-    /** 手指移开了，这时松手是取消。 */
-    var cancelling by mutableStateOf(false)
+    /** 按住说话当前所处扇区。 */
+    var holdZone by mutableStateOf(HoldZone.CenterSend)
+        internal set
+
+    /** 兼容读取：手指是否位于左滑取消扇区。 */
+    val cancelling: Boolean
+        get() = holdZone == HoldZone.LeftCancel
+
+    /** 显式四态手势相位视图。 */
+    val gesturePhase: VoiceGesturePhase
+        get() =
+            when (state.value.phase) {
+                SpeechPhase.Idle -> VoiceGesturePhase.Idle
+                SpeechPhase.Finishing -> VoiceGesturePhase.Finishing(directSend = send)
+                SpeechPhase.Starting,
+                SpeechPhase.Listening ->
+                    if (holding) VoiceGesturePhase.Holding(holdZone)
+                    else VoiceGesturePhase.Dictating
+            }
 
     var problem by mutableStateOf<TalkProblem?>(null)
         private set
@@ -118,6 +202,17 @@ class Talk(
         )
     }
 
+    /** 上滑锁定进入免提听写态：保持持续录音且不自动收尾，松手变为无操作。 */
+    fun lockHandsFree() {
+        val phase = state.value.phase
+        if (!holding || phase == SpeechPhase.Idle || phase == SpeechPhase.Finishing) return
+        holding = false
+        locked = true
+        holdZone = HoldZone.CenterSend
+        send = false
+        engine.setAutoEnd(false)
+    }
+
     /** 说完了，等最后的文字；[send] 时收到就发送。引擎已自行进入收尾态时不再把结果改写成自动发送。 */
     fun finish(send: Boolean = false) {
         val phase = state.value.phase
@@ -126,16 +221,32 @@ class Talk(
         engine.finish()
     }
 
-    /** 按住的手松开了。 */
-    fun release() {
-        if (cancelling) cancel() else finish(send = true)
+    /** 显式收尾并写入草稿，绝不自动发送（用于右滑转草稿与免提锁定「转草稿」按钮）。 */
+    fun finishDraft() {
+        val phase = state.value.phase
+        if (phase == SpeechPhase.Idle || phase == SpeechPhase.Finishing) return
+        this.send = false
+        engine.finish()
     }
 
-    /** 按了一下就松手：当成轻点，接着听写。 */
+    /** 按住的手松开了：按当前扇区决定直发、取消或转草稿；若已上滑锁定免提则松手为空操作。 */
+    fun release() {
+        if (!holding) return
+        when (holdZone) {
+            HoldZone.LeftCancel -> cancel()
+            HoldZone.RightDraft -> finishDraft()
+            HoldZone.CenterSend -> finish(send = true)
+            HoldZone.UpLock -> lockHandsFree()
+        }
+    }
+
+    /** 按了一下就松手（150–350ms 窗口）：当成轻点，接着听写并同步引擎 autoEnd 策略（P1-02）。 */
     fun settle() {
         holding = false
-        cancelling = false
+        locked = false
+        holdZone = HoldZone.CenterSend
         send = autoSend
+        engine.setAutoEnd(autoSend)
     }
 
     fun cancel() {
@@ -149,7 +260,8 @@ class Talk(
 
     private fun reset() {
         holding = false
-        cancelling = false
+        locked = false
+        holdZone = HoldZone.CenterSend
         send = false
         problem = null
     }
@@ -161,7 +273,14 @@ class Talk(
         /** 从按下算，这么久之内松手的都当轻点。 */
         const val TAP_MS = 350L
 
+        /** 轻点结束听写时按钮周边的容错外扩。 */
         val CancelMargin = 36.dp
+
+        /** 进入左/右/上扇区的位移阈值（以按下点为锚点）。 */
+        val HoldZoneEnter = 64.dp
+
+        /** 离开左/右/上扇区回到中心区的迟滞阈值（12dp 防抖死区）。 */
+        val HoldZoneExit = 52.dp
     }
 }
 
@@ -242,47 +361,118 @@ internal fun TextFieldState.insertSpoken(spoken: String) = edit {
     selection = TextRange(range.min + piece.length)
 }
 
-/** 麦克风键上的手势：轻点、按住说话、移开取消（[Talk]）。手势被打断（页面切走、来电）时丢掉按住的这一场。 */
+/** 麦克风键上的手势：轻点、按住四态扇区说话（居中发送 / 左滑取消 / 右滑转草稿 / 上滑免提锁定）。手势被打断（页面切走、来电）时丢掉按住的这一场。 */
 internal fun Modifier.talkGesture(talk: Talk, haptics: HapticFeedback): Modifier =
-    pointerInput(talk) {
-        val margin = Talk.CancelMargin.toPx()
-        awaitEachGesture {
-            val down = awaitFirstDown()
-            down.consume()
-            talk.pressing = true
-            try {
-                val before = talk.state.value
-                when {
-                    before.phase == SpeechPhase.Finishing -> Unit
-                    before.active -> {
-                        if (awaitUp(down)?.position?.nearby(size, margin) == true) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            talk.finish()
-                        }
-                    }
-                    else -> {
-                        var lifted = false
-                        val quick =
-                            withTimeoutOrNull(Talk.HOLD_MS) {
-                                lifted = awaitUp(down) != null
-                                true
-                            } ?: false
-                        if (quick) {
-                            if (lifted) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                talk.tap()
-                            }
-                        } else if (talk.hold()) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            followHold(down, talk, haptics, margin)
-                        }
+    this then TalkGestureElement(talk, haptics)
+
+private data class TalkGestureElement(
+    val talk: Talk,
+    val haptics: HapticFeedback,
+) : ModifierNodeElement<TalkGestureNode>() {
+    override fun create(): TalkGestureNode = TalkGestureNode(talk, haptics)
+
+    override fun update(node: TalkGestureNode) {
+        node.update(talk, haptics)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "talkGesture"
+    }
+}
+
+/** 每个麦克风节点独立持有自己的 [LayoutCoordinates]，避免底栏与全屏编辑器共用同一 [Talk] 时坐标互相覆盖退化。 */
+private class TalkGestureNode(
+    private var talk: Talk,
+    private var haptics: HapticFeedback,
+) : DelegatingNode(), GlobalPositionAwareModifierNode {
+    private var coordinates: LayoutCoordinates? = null
+
+    private val pointerNode =
+        delegate(
+            SuspendingPointerInputModifierNode {
+                handleTalkGestures(
+                    talk = { talk },
+                    haptics = { haptics },
+                    coordinates = { coordinates },
+                )
+            },
+        )
+
+    fun update(newTalk: Talk, newHaptics: HapticFeedback) {
+        val talkChanged = talk !== newTalk
+        talk = newTalk
+        haptics = newHaptics
+        if (talkChanged) pointerNode.resetPointerInputHandler()
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+    }
+
+    override fun onDetach() {
+        coordinates = null
+    }
+}
+
+private suspend fun PointerInputScope.handleTalkGestures(
+    talk: () -> Talk,
+    haptics: () -> HapticFeedback,
+    coordinates: () -> LayoutCoordinates?,
+) {
+    val margin = Talk.CancelMargin.toPx()
+    val enterPx = Talk.HoldZoneEnter.toPx()
+    val exitPx = Talk.HoldZoneExit.toPx()
+    awaitEachGesture {
+        val currentTalk = talk()
+        val currentHaptics = haptics()
+        val down = awaitFirstDown()
+        down.consume()
+        val anchorRoot = down.rootPosition(coordinates)
+        currentTalk.pressing = true
+        try {
+            val before = currentTalk.state.value
+            when {
+                before.phase == SpeechPhase.Finishing -> Unit
+                before.active -> {
+                    if (awaitUp(down)?.position?.nearby(size, margin) == true) {
+                        currentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentTalk.finish()
                     }
                 }
-            } finally {
-                talk.pressing = false
+                else -> {
+                    var lifted = false
+                    val quick =
+                        withTimeoutOrNull(Talk.HOLD_MS) {
+                            lifted = awaitUp(down) != null
+                            true
+                        } ?: false
+                    if (quick) {
+                        if (lifted) {
+                            currentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentTalk.tap()
+                        }
+                    } else if (currentTalk.hold()) {
+                        currentHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        followHold(
+                            down = down,
+                            anchorRoot = anchorRoot,
+                            talk = currentTalk,
+                            haptics = currentHaptics,
+                            coordinates = coordinates,
+                            enterPx = enterPx,
+                            exitPx = exitPx,
+                        )
+                    }
+                }
             }
+        } finally {
+            currentTalk.pressing = false
         }
     }
+}
+
+private fun PointerInputChange.rootPosition(coordinates: () -> LayoutCoordinates?): Offset =
+    coordinates()?.takeIf { it.isAttached }?.localToRoot(position) ?: position
 
 /** 等这根手指抬起来；手势被别处接走时返回 null。 */
 private suspend fun AwaitPointerEventScope.awaitUp(down: PointerInputChange): PointerInputChange? {
@@ -296,9 +486,12 @@ private suspend fun AwaitPointerEventScope.awaitUp(down: PointerInputChange): Po
 
 private suspend fun AwaitPointerEventScope.followHold(
     down: PointerInputChange,
+    anchorRoot: Offset,
     talk: Talk,
     haptics: HapticFeedback,
-    margin: Float,
+    coordinates: () -> LayoutCoordinates?,
+    enterPx: Float,
+    exitPx: Float,
 ) {
     var done = false
     try {
@@ -306,19 +499,40 @@ private suspend fun AwaitPointerEventScope.followHold(
             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return
             change.consume()
             if (!talk.holding || !talk.state.value.active) {
-                // 这一场已经自己停了或被全局单活抢占：等手抬起来，免得同一根手指又开一场
+                // 已锁定免提、自己停了或被全局单活抢占：等这根手指抬起即可，松手不触发额外动作
                 done = true
                 if (change.pressed) continue else return
             }
-            val away = !change.position.nearby(size, margin)
-            if (away != talk.cancelling) {
-                talk.cancelling = away
+            val delta = change.rootPosition(coordinates) - anchorRoot
+            val nextZone =
+                resolveHoldZone(
+                    dx = delta.x,
+                    dy = delta.y,
+                    current = talk.holdZone,
+                    enterPx = enterPx,
+                    exitPx = exitPx,
+                )
+            if (nextZone == HoldZone.UpLock) {
+                talk.lockHandsFree()
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                done = true
+                if (!change.pressed) return
+                continue
+            }
+            if (nextZone != talk.holdZone) {
+                talk.holdZone = nextZone
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }
             if (!change.pressed) {
                 done = true
-                if (!away && change.uptimeMillis - down.uptimeMillis < Talk.TAP_MS) talk.settle()
-                else talk.release()
+                if (
+                    talk.holdZone == HoldZone.CenterSend &&
+                        change.uptimeMillis - down.uptimeMillis < Talk.TAP_MS
+                ) {
+                    talk.settle()
+                } else {
+                    talk.release()
+                }
                 return
             }
         }

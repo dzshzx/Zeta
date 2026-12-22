@@ -28,7 +28,7 @@ class VoiceInput(
     private val config: () -> SpeechConfig,
     private val hub: () -> SpeechHub?,
     private val usage: SpeechUsage,
-    private val microphone: () -> Microphone? = { Microphone.open() },
+    private val microphone: (() -> Microphone?)? = null,
     private val systemBackend: SpeechBackend? = null,
 ) : SpeechEngine {
     private val mutableState = MutableStateFlow(SpeechState())
@@ -95,11 +95,17 @@ class VoiceInput(
             return if (phone) system() else null
         }
         val request = SpeechRequest(config.provider, service, terms.prompt, maxSeconds = left)
-        return CloudSpeech(hub, request, usage, mutableState, microphone)
+        val openMic: () -> Microphone? =
+            microphone ?: { Microphone.open(context, MicrophoneOptions.from(config)) }
+        return CloudSpeech(hub, request, usage, mutableState, openMic)
     }
 
     private fun system() =
         SpeechInput(context, backend = systemBackend, mutableState = mutableState)
+
+    override fun setAutoEnd(enabled: Boolean) {
+        engine?.setAutoEnd(enabled)
+    }
 
     override fun finish() {
         engine?.finish()

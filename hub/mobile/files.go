@@ -49,6 +49,19 @@ func (c *Core) fileClient(backend string) (fc hub.FileClient, err error) {
 }
 
 func init() {
+	blocking("files.ls", func(c *Core, p fileStatParams) (any, error) {
+		if p.Path == "" {
+			return nil, errors.New("path required")
+		}
+		fc, err := c.fileClient(p.Backend)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+		defer cancel()
+		return fc.ListDir(ctx, p.Path)
+	})
+
 	blocking("files.stat", func(c *Core, p fileStatParams) (any, error) {
 		if p.Path == "" {
 			return nil, errors.New("path required")

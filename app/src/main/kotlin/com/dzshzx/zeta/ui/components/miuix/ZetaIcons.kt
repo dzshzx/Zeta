@@ -701,6 +701,20 @@ object ZetaIcons {
         }
     }
 
+    /** 展开全屏：右上与左下向外对角箭头。 */
+    val Expand: ImageVector by lazy {
+        icon {
+            line("M14.5 4.5H19.5V9.5M19.5 4.5L13.5 10.5M9.5 19.5H4.5V14.5M4.5 19.5L10.5 13.5")
+        }
+    }
+
+    /** 收起全屏：右上与左下向内对角箭头。 */
+    val Collapse: ImageVector by lazy {
+        icon {
+            line("M19.5 4.5L14 10M14 5.5V10H18.5M4.5 19.5L10 14M10 18.5V14H5.5")
+        }
+    }
+
     private fun polar(cx: Float, cy: Float, r: Float, degrees: Float): Pair<Float, Float> {
         val rad = Math.toRadians(degrees.toDouble())
         return (cx + r * cos(rad)).toFloat() to (cy + r * sin(rad)).toFloat()

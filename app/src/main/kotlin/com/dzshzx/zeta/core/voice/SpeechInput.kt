@@ -101,6 +101,20 @@ class SpeechInput(
         DiagLog.info(DiagTopic.App, "语音识别：开始（$chosen）")
     }
 
+    override fun setAutoEnd(enabled: Boolean) {
+        this.autoEnd = enabled
+        val current = mutableState.value
+        if (
+            enabled &&
+                current.phase == SpeechPhase.Listening &&
+                !listening &&
+                segments.text().isNotEmpty()
+        ) {
+            main.removeCallbacks(relisten)
+            deliver()
+        }
+    }
+
     /** 松手：停止收音，等识别服务交回最后一句。服务一直不回时几秒后用已有的文字收尾。 服务还没准备好就松手的，什么也没录到，直接交空串。 */
     override fun finish() {
         val current = mutableState.value
