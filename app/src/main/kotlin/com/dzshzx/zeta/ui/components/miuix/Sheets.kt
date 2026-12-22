@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -20,18 +18,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -69,41 +67,160 @@ internal val SheetBlockGap = 12.dp
 
 private val SheetBottomPadding = CardGroupHorizontalPadding
 
-@Immutable
-private data class SheetWindowMetrics(
-    val overlayOutsideBottom: Dp = SheetFloatingNavGap,
-    val bottomFloatGap: Dp = SheetFloatingNavGap,
-    val imeBottom: Dp = 0.dp,
-    val maxHeight: Dp = SheetMinMaxHeight,
+private data class SheetWindowMetricsPx(
+    val overlayOutsideBottomPx: Int,
+    val bottomFloatGapPx: Int,
+    val imeBottomPx: Int,
+    val maxHeightPx: Int,
 )
 
-private class SheetMetricsCache(var value: SheetWindowMetrics)
+private class SheetMetricsPxCache(var value: SheetWindowMetricsPx? = null)
 
 /**
- * 仅在弹层可见时订阅软键盘与窗口安全区，避免页面里常驻的关闭态弹层在打字期间逐帧重组；关闭退场动画期间沿用上一帧尺寸。 底部占用按键盘与导航栏取较大值，避免键盘弹出/收起经过 `0 <
- * imeBottom < navBottom` 过渡帧时向下跌进导航栏。
+ * 在 Layout 阶段读取软键盘、导航栏与窗口高度，避免键盘 120Hz 升降期间引发弹层整树重组；关闭退场动画期间沿用上一帧尺寸。 底部占用按键盘与导航栏取较大值，避免键盘弹出/收起经过 `0
+ * < imeBottom < navBottom` 过渡帧时向下跌进导航栏。
  */
-@Composable
-private fun rememberSheetWindowMetrics(show: Boolean, outsideMargin: DpSize): SheetWindowMetrics {
-    val cache = remember { SheetMetricsCache(SheetWindowMetrics()) }
-    if (!show) return cache.value
-    val density = LocalDensity.current
-    val topSafe = barSafeInsets().asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val imeBottom = with(density) { WindowInsets.ime.getBottom(density).toDp() }
-    val imeShown = imeBottom > 0.dp
-    val navGap = maxOf(outsideMargin.height, SheetFloatingNavGap)
-    val floatingGap = if (imeShown) maxOf(outsideMargin.height, SheetFloatingImeGap) else navGap
-    val bottomOccupied = maxOf(maxOf(imeBottom, navBottom) + floatingGap, navBottom + navGap)
-    val bottomFloatGap = (bottomOccupied - imeBottom).coerceAtLeast(floatingGap)
-    val overlayOutsideBottom =
-        (bottomOccupied - maxOf(imeBottom, navBottom)).coerceAtLeast(floatingGap)
-    val topClearance = topSafe + if (imeShown) SheetTopClearanceIme else SheetTopClearance
-    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val maxHeight = (windowHeight - topClearance - bottomOccupied).coerceAtLeast(SheetMinMaxHeight)
-    val next = SheetWindowMetrics(overlayOutsideBottom, bottomFloatGap, imeBottom, maxHeight)
-    SideEffect { cache.value = next }
+private fun Density.resolveSheetWindowMetricsPx(
+    show: Boolean,
+    outsideMarginHeight: Dp,
+    safeInsets: WindowInsets,
+    navInsets: WindowInsets,
+    imeInsets: WindowInsets,
+    windowInfo: WindowInfo,
+    cache: SheetMetricsPxCache,
+): SheetWindowMetricsPx {
+    if (!show)
+        cache.value?.let {
+            return it
+        }
+    val topSafePx = safeInsets.getTop(this)
+    val navBottomPx = navInsets.getBottom(this)
+    val imeBottomPx = imeInsets.getBottom(this)
+    val imeShown = imeBottomPx > 0
+    val outsideBottomPx = outsideMarginHeight.roundToPx()
+    val navGapPx = maxOf(outsideBottomPx, SheetFloatingNavGap.roundToPx())
+    val floatingGapPx =
+        if (imeShown) maxOf(outsideBottomPx, SheetFloatingImeGap.roundToPx()) else navGapPx
+    val bottomOccupiedPx =
+        maxOf(maxOf(imeBottomPx, navBottomPx) + floatingGapPx, navBottomPx + navGapPx)
+    val bottomFloatGapPx = (bottomOccupiedPx - imeBottomPx).coerceAtLeast(floatingGapPx)
+    val overlayOutsideBottomPx =
+        (bottomOccupiedPx - maxOf(imeBottomPx, navBottomPx)).coerceAtLeast(floatingGapPx)
+    val topClearancePx =
+        topSafePx + (if (imeShown) SheetTopClearanceIme else SheetTopClearance).roundToPx()
+    val windowHeightPx = windowInfo.containerSize.height
+    val maxHeightPx =
+        (windowHeightPx - topClearancePx - bottomOccupiedPx).coerceAtLeast(
+            SheetMinMaxHeight.roundToPx(),
+        )
+    val next =
+        SheetWindowMetricsPx(
+            overlayOutsideBottomPx = overlayOutsideBottomPx,
+            bottomFloatGapPx = bottomFloatGapPx,
+            imeBottomPx = imeBottomPx,
+            maxHeightPx = maxHeightPx,
+        )
+    if (show) cache.value = next
     return next
+}
+
+private fun Modifier.sheetFloatingConstraints(
+    show: Boolean,
+    outsideMarginHeight: Dp,
+    safeInsets: WindowInsets,
+    navInsets: WindowInsets,
+    imeInsets: WindowInsets,
+    windowInfo: WindowInfo,
+    cache: SheetMetricsPxCache,
+): Modifier = layout { measurable, constraints ->
+    val metrics =
+        resolveSheetWindowMetricsPx(
+            show = show,
+            outsideMarginHeight = outsideMarginHeight,
+            safeInsets = safeInsets,
+            navInsets = navInsets,
+            imeInsets = imeInsets,
+            windowInfo = windowInfo,
+            cache = cache,
+        )
+    val bottomPadPx = metrics.bottomFloatGapPx
+    val availableMaxHeight =
+        if (constraints.hasBoundedHeight) {
+            (constraints.maxHeight - bottomPadPx).coerceAtLeast(0)
+        } else {
+            Int.MAX_VALUE
+        }
+    val sheetMaxHeight = minOf(availableMaxHeight, metrics.maxHeightPx + metrics.imeBottomPx)
+    val childMinHeight = constraints.minHeight.coerceAtMost(sheetMaxHeight)
+    val placeable =
+        measurable.measure(constraints.copy(minHeight = childMinHeight, maxHeight = sheetMaxHeight))
+    val layoutHeight =
+        (placeable.height + bottomPadPx).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(placeable.width, layoutHeight) { placeable.placeRelative(0, 0) }
+}
+
+private fun Modifier.floatingCardOutsideGap(
+    show: Boolean,
+    outsideMarginHeight: Dp,
+    safeInsets: WindowInsets,
+    navInsets: WindowInsets,
+    imeInsets: WindowInsets,
+    windowInfo: WindowInfo,
+    cache: SheetMetricsPxCache,
+): Modifier = layout { measurable, constraints ->
+    val metrics =
+        resolveSheetWindowMetricsPx(
+            show = show,
+            outsideMarginHeight = outsideMarginHeight,
+            safeInsets = safeInsets,
+            navInsets = navInsets,
+            imeInsets = imeInsets,
+            windowInfo = windowInfo,
+            cache = cache,
+        )
+    val bottomGapPx = metrics.overlayOutsideBottomPx
+    val childMaxHeight =
+        if (constraints.hasBoundedHeight) {
+            (constraints.maxHeight - bottomGapPx).coerceAtLeast(0)
+        } else {
+            constraints.maxHeight
+        }
+    val childMinHeight = constraints.minHeight.coerceAtMost(childMaxHeight)
+    val placeable =
+        measurable.measure(constraints.copy(minHeight = childMinHeight, maxHeight = childMaxHeight))
+    val layoutHeight =
+        (placeable.height + bottomGapPx).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(placeable.width, layoutHeight) { placeable.placeRelative(0, 0) }
+}
+
+private fun Modifier.floatingCardMaxHeight(
+    show: Boolean,
+    outsideMarginHeight: Dp,
+    safeInsets: WindowInsets,
+    navInsets: WindowInsets,
+    imeInsets: WindowInsets,
+    windowInfo: WindowInfo,
+    cache: SheetMetricsPxCache,
+): Modifier = layout { measurable, constraints ->
+    val metrics =
+        resolveSheetWindowMetricsPx(
+            show = show,
+            outsideMarginHeight = outsideMarginHeight,
+            safeInsets = safeInsets,
+            navInsets = navInsets,
+            imeInsets = imeInsets,
+            windowInfo = windowInfo,
+            cache = cache,
+        )
+    val clampedMax = minOf(constraints.maxHeight, metrics.maxHeightPx)
+    val placeable =
+        measurable.measure(
+            constraints.copy(
+                minHeight = constraints.minHeight.coerceAtMost(clampedMax),
+                maxHeight = clampedMax,
+            ),
+        )
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }
 
 /**
@@ -133,7 +250,11 @@ fun PageBottomSheet(
     onDismissFinished: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val metrics = rememberSheetWindowMetrics(show, outsideMargin)
+    val safeInsets = barSafeInsets()
+    val navInsets = WindowInsets.navigationBars
+    val imeInsets = WindowInsets.ime
+    val windowInfo = LocalWindowInfo.current
+    val metricsCache = remember { SheetMetricsPxCache() }
     val buttonCorner = (cornerRadius - insideMargin.width).coerceAtLeast(ZetaCorner.Nested)
     val sheetShape = remember(cornerRadius) { clearGlassShape(cornerRadius) }
     val panelColor = ClearGlass.panelFill()
@@ -159,7 +280,16 @@ fun PageBottomSheet(
         FloatingCardSheet(
             show = show,
             onDismissRequest = onDismissRequest,
-            modifier = modifier,
+            modifier =
+                modifier.floatingCardOutsideGap(
+                    show = show,
+                    outsideMarginHeight = outsideMargin.height,
+                    safeInsets = safeInsets,
+                    navInsets = navInsets,
+                    imeInsets = imeInsets,
+                    windowInfo = windowInfo,
+                    cache = metricsCache,
+                ),
             title = title,
             startAction = resolvedStartAction,
             endAction = resolvedEndAction,
@@ -168,9 +298,18 @@ fun PageBottomSheet(
             cornerRadius = cornerRadius,
             sheetShape = sheetShape,
             buttonCorner = buttonCorner,
-            outsideMargin = DpSize(outsideMargin.width, metrics.overlayOutsideBottom),
+            outsideMargin = DpSize(outsideMargin.width, 0.dp),
             insideMargin = insideMargin,
-            maxHeight = metrics.maxHeight,
+            contentMaxHeightModifier =
+                Modifier.floatingCardMaxHeight(
+                    show = show,
+                    outsideMarginHeight = outsideMargin.height,
+                    safeInsets = safeInsets,
+                    navInsets = navInsets,
+                    imeInsets = imeInsets,
+                    windowInfo = windowInfo,
+                    cache = metricsCache,
+                ),
             allowDismiss = allowDismiss,
             scrollable = scrollable,
             onDismissFinished = onDismissFinished,
@@ -186,9 +325,15 @@ fun PageBottomSheet(
     BottomSheetOverlayLayout(
         show = show,
         modifier =
-            modifier
-                .padding(bottom = metrics.bottomFloatGap)
-                .heightIn(max = metrics.maxHeight + metrics.imeBottom),
+            modifier.sheetFloatingConstraints(
+                show = show,
+                outsideMarginHeight = outsideMargin.height,
+                safeInsets = safeInsets,
+                navInsets = navInsets,
+                imeInsets = imeInsets,
+                windowInfo = windowInfo,
+                cache = metricsCache,
+            ),
         title = null,
         startAction = null,
         endAction = null,
@@ -240,7 +385,7 @@ private fun FloatingCardSheet(
     buttonCorner: Dp,
     outsideMargin: DpSize,
     insideMargin: DpSize,
-    maxHeight: Dp,
+    contentMaxHeightModifier: Modifier,
     allowDismiss: Boolean,
     scrollable: Boolean,
     onDismissFinished: (() -> Unit)?,
@@ -264,7 +409,7 @@ private fun FloatingCardSheet(
         dimColor = GlassBottomSheetDefaults.ScrimColor,
         surface = surface,
     ) {
-        Column(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
+        Column(Modifier.fillMaxWidth().then(contentMaxHeightModifier)) {
             SheetHeaderRow(
                 title = title,
                 startAction = startAction,

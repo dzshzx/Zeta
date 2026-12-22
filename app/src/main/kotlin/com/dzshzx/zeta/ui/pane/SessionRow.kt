@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -151,10 +152,11 @@ internal fun SessionItem(
         } else {
             null
         }
+    val status = whileStarted { rows.statusOf(session.id) }
     SessionRow(
         session = session,
         selected = current || session.id == rows.flash,
-        status = rows.statusOf(session.id),
+        status = status,
         draft = rowDraft(rows, session),
         pinned = session.pinKey in rows.pins,
         showPinMark = showPinMark,

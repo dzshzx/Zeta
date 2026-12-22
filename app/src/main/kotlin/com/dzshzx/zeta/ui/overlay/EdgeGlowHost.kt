@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
+import com.dzshzx.zeta.ui.components.scaledPlatformDelayMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -93,8 +94,9 @@ object EdgeGlowHost {
             visible.value = false
             main.removeCallbacks(removeWindow)
             if (window != null) {
-                if (ScreenLock.hides(service)) removeWindow.run()
-                else main.postDelayed(removeWindow, EdgeGlowFadeOutMs + 80L)
+                val fadeDelayMs = scaledPlatformDelayMs(EdgeGlowFadeOutMs + 80L)
+                if (ScreenLock.hides(service) || fadeDelayMs <= 0L) removeWindow.run()
+                else main.postDelayed(removeWindow, fadeDelayMs)
             }
             return
         }

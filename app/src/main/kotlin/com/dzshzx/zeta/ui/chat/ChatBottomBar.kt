@@ -80,15 +80,10 @@ internal fun ConversationBottomOverlay(
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
 ) {
-    val pending = conversation.pending
+    val pending = whileStarted { conversation.pending }
+    val blockedByExternal = whileStarted { conversation.blockedByExternal }
     val promptMinimized = flow.isPromptMinimized(pending)
-    if (
-        pending != null &&
-            !promptMinimized &&
-            !paneOpen &&
-            !find.active &&
-            !conversation.blockedByExternal
-    ) {
+    if (pending != null && !promptMinimized && !paneOpen && !find.active && !blockedByExternal) {
         return
     }
     val bottomInsets =
@@ -123,16 +118,20 @@ internal fun ConversationBottomOverlay(
                     .then(horizontalModifier)
                     .padding(top = 4.dp, bottom = BottomBarVerticalPadding)
             when {
-                find.active ->
+                find.active -> {
+                    val earlierLeft = whileStarted { conversation.skippedHistory }
+                    val earlierProblem = whileStarted {
+                        (conversation.earlierState as? EarlierState.Failed)?.message
+                    }
                     ChatFindBar(
                         find = find,
-                        earlierLeft = conversation.skippedHistory,
-                        earlierProblem =
-                            (conversation.earlierState as? EarlierState.Failed)?.message,
+                        earlierLeft = earlierLeft,
+                        earlierProblem = earlierProblem,
                         modifier = solidBottomModifier,
                         backEnabled = !paneOpen,
                     )
-                conversation.blockedByExternal ->
+                }
+                blockedByExternal ->
                     ExternalSessionNotice(conversation, modifier = solidBottomModifier)
                 pending != null && !pending.asyncQuestion ->
                     PendingPromptBar(
@@ -217,24 +216,27 @@ private fun ConversationInput(
                     Modifier.windowInsetsPadding(bottomInsets)
                         .padding(bottom = BottomBarVerticalPadding),
             ) {
+                val queued = whileStarted { conversation.queued }
+                val steering = whileStarted { conversation.steering }
                 QueueStrip(
-                    queued = conversation.queued,
-                    steering = conversation.steering,
+                    queued = queued,
+                    steering = steering,
                     waitNote = { conversation.turnActivity?.queueNote },
                     onSteer = conversation::steerNow,
                     onRecall = { conversation.cancelQueued(it.uuid, recall = true) },
                     onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
-                conversation.pending
-                    ?.takeIf { it.asyncQuestion }
-                    ?.let { question ->
-                        PendingPromptBar(
-                            question,
-                            onExpand = { flow.expandPrompt(question) },
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
-                    }
+                val asyncQuestion = whileStarted {
+                    conversation.pending?.takeIf { it.asyncQuestion }
+                }
+                asyncQuestion?.let { question ->
+                    PendingPromptBar(
+                        question,
+                        onExpand = { flow.expandPrompt(question) },
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
                 val talk = rememberTalk()
                 // 换了对话就丢掉这一场，免得话进了别的对话的草稿
                 DisposableEffect(talk, draft) { onDispose { talk?.cancel() } }
@@ -247,10 +249,13 @@ private fun ConversationInput(
                         allowSettings = openConfig != null,
                         bridge = bridge,
                     )
+                val busy = whileStarted { conversation.busy }
+                val loadingHistory = whileStarted { conversation.loadingHistory }
+                val harness = whileStarted { conversation.harness }
                 Composer(
                     state = input,
-                    busy = conversation.busy,
-                    enabled = !conversation.loadingHistory,
+                    busy = busy,
+                    enabled = !loadingHistory,
                     attachments = attachments,
                     files = uploads,
                     modifier = Modifier.weight(1f, fill = false),
@@ -277,32 +282,12 @@ private fun ConversationInput(
                         )
                     },
                     onStop = conversation::interrupt,
-                    harness = conversation.harness,
+                    harness = harness,
                     tools = {
-                        val shownMode = conversation.shownPermissionMode
-                        val shownModeLabel = conversation.permissionModeLabel
-                        PermissionModeChip(
-                            harness = conversation.harness,
-                            mode = shownMode,
-                            modes = conversation.permissionModes,
-                            allowAll = conversation.allowAll,
-                            onChange = conversation::choosePermissionMode,
-                            onAllowAll = conversation::setAllowAll,
-                            permissions = conversation.permissions,
-                            onPermission = conversation::togglePermission,
-                            modeLabel = shownModeLabel,
-                        )
+                        LivePermissionModeChip(conversation)
                         ModelButton(conversation)
-                        EffortChip(
-                            effort = conversation.appliedEffort,
-                            modes = conversation.effortModes,
-                            enabled = !conversation.loadingHistory,
-                            allowed = conversation.effortLevels.orEmpty(),
-                            onChange = conversation::chooseEffort,
-                            speed = conversation.speed,
-                            onSpeed = conversation::chooseSpeed,
-                        )
-                        UsageButton(conversation.usage, onClick = flow::openUsage)
+                        LiveEffortChip(conversation)
+                        LiveUsageButton(conversation, onClick = flow::openUsage)
                     },
                     secondaryTools =
                         if (hasItems) {
@@ -427,11 +412,56 @@ private class BottomBarHeightTracker {
 }
 
 @Composable
+private fun LivePermissionModeChip(conversation: Conversation) {
+    val harness = whileStarted { conversation.harness }
+    val shownMode = whileStarted { conversation.shownPermissionMode }
+    val shownModeLabel = whileStarted { conversation.permissionModeLabel }
+    val modes = whileStarted { conversation.permissionModes }
+    val allowAll = whileStarted { conversation.allowAll }
+    val permissions = whileStarted { conversation.permissions }
+    PermissionModeChip(
+        harness = harness,
+        mode = shownMode,
+        modes = modes,
+        allowAll = allowAll,
+        onChange = conversation::choosePermissionMode,
+        onAllowAll = conversation::setAllowAll,
+        permissions = permissions,
+        onPermission = conversation::togglePermission,
+        modeLabel = shownModeLabel,
+    )
+}
+
+@Composable
+private fun LiveEffortChip(conversation: Conversation) {
+    val effort = whileStarted { conversation.appliedEffort }
+    val modes = whileStarted { conversation.effortModes }
+    val enabled = whileStarted { !conversation.loadingHistory }
+    val allowed = whileStarted { conversation.effortLevels.orEmpty() }
+    val speed = whileStarted { conversation.speed }
+    EffortChip(
+        effort = effort,
+        modes = modes,
+        enabled = enabled,
+        allowed = allowed,
+        onChange = conversation::chooseEffort,
+        speed = speed,
+        onSpeed = conversation::chooseSpeed,
+    )
+}
+
+@Composable
+private fun LiveUsageButton(conversation: Conversation, onClick: () -> Unit) {
+    val usage = whileStarted { conversation.usage }
+    UsageButton(usage, onClick = onClick)
+}
+
+@Composable
 internal fun rememberBottomBarPadding(
     base: PaddingValues,
     topExtra: Dp = 0.dp,
     bottomExtra: Dp = 0.dp,
-    bottomPx: Int,
+    bottomPx: () -> Int,
 ): PaddingValues {
     val density = LocalDensity.current
     return remember(base, topExtra, bottomExtra, bottomPx, density) {
@@ -440,7 +470,7 @@ internal fun rememberBottomBarPadding(
             base = base,
             topExtra = topExtra,
             bottomExtra = bottomExtra,
-            bottomPx = { bottomPx },
+            bottomPx = bottomPx,
         )
     }
 }

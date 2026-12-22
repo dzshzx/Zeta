@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -66,6 +67,7 @@ import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -241,11 +243,24 @@ private fun DockPanel(
 }
 
 @Composable
-private fun dockContentMaxHeight(): Dp {
-    val density = LocalDensity.current
-    val window = LocalWindowInfo.current.containerSize.height
-    val ime = WindowInsets.ime.getBottom(density)
-    return with(density) { ((window - ime) * 0.42f).toDp() }.coerceAtLeast(96.dp)
+private fun Modifier.dockContentMaxHeight(): Modifier {
+    val windowInfo = LocalWindowInfo.current
+    val imeInsets = WindowInsets.ime
+    return layout { measurable, constraints ->
+        val windowHeight = windowInfo.containerSize.height
+        val imeBottom = imeInsets.getBottom(this)
+        val maxHeight =
+            ((windowHeight - imeBottom) * 0.42f).roundToInt().coerceAtLeast(96.dp.roundToPx())
+        val clampedMax = minOf(constraints.maxHeight, maxHeight)
+        val placeable =
+            measurable.measure(
+                constraints.copy(
+                    minHeight = constraints.minHeight.coerceAtMost(clampedMax),
+                    maxHeight = clampedMax,
+                ),
+            )
+        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
 }
 
 @Composable
@@ -253,7 +268,7 @@ private fun ColumnScope.DockBody(content: @Composable () -> Unit) {
     val scroll = rememberScrollState()
     Column(
         Modifier.weight(1f, fill = false)
-            .heightIn(max = dockContentMaxHeight())
+            .dockContentMaxHeight()
             .overflowFade(scroll)
             .verticalScroll(scroll)
             .padding(bottom = 6.dp),

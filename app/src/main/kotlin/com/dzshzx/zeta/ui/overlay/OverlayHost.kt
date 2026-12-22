@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.overlay
 
 import android.accessibilityservice.AccessibilityService
-import android.animation.ValueAnimator
 import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -46,6 +45,9 @@ import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
+import com.dzshzx.zeta.ui.components.platformMotionScale
+import com.dzshzx.zeta.ui.components.scaledPlatformDelayMs
+import com.dzshzx.zeta.ui.components.scaledPlatformSafetyTimeoutMs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
@@ -229,7 +231,7 @@ object OverlayHost {
         val expanded: Boolean,
     )
 
-    /** 基于 [FloatSpringSpec] + [Choreographer] 的纯 `lp.x/y` 物理弹簧，零额外依赖、统一 `uptimeMillis`。 */
+    /** 基于 [FloatSpringSpec] + [Choreographer] 的纯 `lp.x/y` 物理弹簧，按系统 `MotionDurationScale` 缩放时长。 */
     private class WindowSpring(
         private val window: OverlayWindow,
         private val fromX: Int,
@@ -240,6 +242,7 @@ object OverlayHost {
         private val vy: Float,
         private val spec: FloatSpringSpec,
         private val maxDurationMs: Long,
+        private val durationScale: Float = platformMotionScale(),
         private val onUpdate: () -> Unit,
         private val onEnd: () -> Unit,
     ) {
@@ -271,8 +274,8 @@ object OverlayHost {
             object : Choreographer.FrameCallback {
                 override fun doFrame(frameTimeNanos: Long) {
                     if (cancelled || finished) return
-                    val elapsedMs = (SystemClock.uptimeMillis() - startMs).coerceAtLeast(0L)
-                    val elapsedNanos = elapsedMs * 1_000_000L
+                    val wallElapsedMs = (SystemClock.uptimeMillis() - startMs).coerceAtLeast(0L)
+                    val elapsedNanos = windowSpringElapsedNanos(wallElapsedMs, durationScale)
                     val done = elapsedNanos >= durationNanos
                     val nextX =
                         if (done) toX
@@ -303,7 +306,7 @@ object OverlayHost {
             }
 
         fun start() {
-            if (!ValueAnimator.areAnimatorsEnabled() || durationNanos <= 0L) {
+            if (durationScale <= 0f || durationNanos <= 0L) {
                 main.post(snapRunnable)
                 return
             }
@@ -318,6 +321,11 @@ object OverlayHost {
         }
     }
 
+    internal fun windowSpringElapsedNanos(wallElapsedMs: Long, durationScale: Float): Long {
+        if (!durationScale.isFinite() || durationScale <= 0f) return Long.MAX_VALUE
+        return ((wallElapsedMs.coerceAtLeast(0L) * 1_000_000.0) / durationScale).toLong()
+    }
+
     private var drag: Drag? = null
     private var settle: WindowSpring? = null
 
@@ -330,6 +338,7 @@ object OverlayHost {
     /** 窗口当前的紧凑形态；展开、拖动或流变前先切回 [WindowForm.Normal]，落位完成后立刻收紧。 */
     private var windowForm = WindowForm.Normal
     private var pendingShrink = false
+    private var morphSettled = true
     private var pendingRevealOnCollapse = false
     private var pendingSpotOnCollapse: CapsuleSpot? = null
     private var appliedExclusion: List<Rect>? = null
@@ -455,7 +464,7 @@ object OverlayHost {
             } else {
                 applyWindow()
                 main.removeCallbacks(retireOverdue)
-                main.postDelayed(retireOverdue, RetireTimeoutMs)
+                main.postDelayed(retireOverdue, scaledPlatformSafetyTimeoutMs(RetireTimeoutMs))
             }
             return
         }
@@ -735,6 +744,7 @@ object OverlayHost {
         }
         if (clearPendingShrink) {
             pendingShrink = false
+            morphSettled = true
             main.removeCallbacks(shrinkFallback)
         }
         if (cancelAutoDock) {
@@ -1021,6 +1031,7 @@ object OverlayHost {
             }
 
             override fun onMorphSettled() {
+                morphSettled = true
                 shrinkIfReady()
             }
 
@@ -1481,6 +1492,7 @@ object OverlayHost {
         }
         main.removeCallbacks(shrinkFallback)
         pendingShrink = !windowExpanded && spot.isSideMini && !immediateDockShrink
+        morphSettled = !pendingShrink || !changed
         val keepVisualAnchor = !spot.isEdgePeek && (anchor != null || !old.isEdgePeek)
         val fallbackPos = Point(lp.x, lp.y)
         applyWindow { width, height ->
@@ -1503,7 +1515,9 @@ object OverlayHost {
         if (changed) haptic(HapticFeedbackConstants.GESTURE_END)
         syncAutoDock()
         if (from == to) {
-            if (pendingShrink) main.postDelayed(shrinkFallback, ShrinkFallbackMs)
+            if (pendingShrink) {
+                main.postDelayed(shrinkFallback, scaledPlatformDelayMs(ShrinkFallbackMs))
+            }
             return
         }
         startSettleSpring(
@@ -1517,7 +1531,15 @@ object OverlayHost {
             spec = LandSpringSpec,
             maxDurationMs = LandSpringMaxMs,
         ) {
-            if (pendingShrink) shrinkIfReady(force = true) else applyWindow()
+            if (pendingShrink) {
+                if (morphSettled || platformMotionScale() <= 0f) {
+                    shrinkIfReady(force = true)
+                } else {
+                    main.postDelayed(shrinkFallback, scaledPlatformDelayMs(ShrinkFallbackMs))
+                }
+            } else {
+                applyWindow()
+            }
         }
     }
 
@@ -1625,7 +1647,10 @@ object OverlayHost {
             finishMaterialize()
             return
         }
-        main.postDelayed(materializeTimeout, MaterializeTimeoutMs)
+        main.postDelayed(
+            materializeTimeout,
+            scaledPlatformSafetyTimeoutMs(MaterializeTimeoutMs, minMs = 500L),
+        )
     }
 
     private fun handOff() {

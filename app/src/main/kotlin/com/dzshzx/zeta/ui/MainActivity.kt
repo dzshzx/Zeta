@@ -47,6 +47,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.pane.SessionReveal
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -273,8 +274,8 @@ internal fun ZetaApp(conversationRequests: Int) {
                 pane = { width, revealed, modifier ->
                     SessionPane(
                         width = width,
-                        sessions = sessionList.sessions,
-                        currentSessionId = conversations.current.sessionId,
+                        sessions = whileStarted { sessionList.sessions },
+                        currentSessionId = whileStarted { conversations.current.sessionId },
                         revealed = revealed,
                         active = paneOpen || revealed,
                         statusOf = sessionList::sessionStatus,

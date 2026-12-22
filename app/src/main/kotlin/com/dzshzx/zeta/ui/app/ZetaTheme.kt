@@ -8,15 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.normalizeInterfaceScale
 import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
@@ -79,40 +79,36 @@ private fun rememberScaledDensity(
     settings: Settings,
     scaled: Boolean,
 ): Pair<Density, Density> {
-    val initialDensity = remember(context) { context.resources.displayMetrics.density }
-    val baseDensity = baseDensity(configuration.densityDpi, initialDensity)
-    val targetDensity =
-        baseDensity * (if (scaled) normalizeInterfaceScale(settings.interfaceScale) else 1f)
+    // 只读构造系统 Density（保留 Android 14+ 非线性 FontScaleConverter），绝不改写共享 resources.displayMetrics
+    val systemDensity = remember(context, configuration) { Density(context) }
+    val baseDensity = baseDensity(configuration.densityDpi, systemDensity.density)
+    val scale = if (scaled) normalizeInterfaceScale(settings.interfaceScale) else 1f
+    val targetDensity = baseDensity * scale
     val platformDensity =
-        remember(context, baseDensity, configuration.fontScale) {
-            val metrics = context.resources.displayMetrics
-            val saved = metrics.density
-            metrics.density = baseDensity
-            Density(context).also { metrics.density = saved }
+        remember(systemDensity, baseDensity) {
+            if (systemDensity.density == baseDensity) systemDensity
+            else ScaledDensity(systemDensity, baseDensity)
         }
-    if (scaled) {
-        // 对话框、弹出菜单是另起的窗口，新窗口从宿主 Context 的 resources 取密度；同步写进去，两边缩放才一致
-        applyDensity(context, targetDensity, configuration.fontScale)
-    }
-    // 离开时恢复成系统密度；只跟着 context 走，免得键变化时旧的 onDispose 把刚写进去的新值又改回去
-    val restore by rememberUpdatedState(baseDensity to configuration.fontScale)
-    DisposableEffect(context, scaled) {
-        onDispose { if (scaled) applyDensity(context, restore.first, restore.second) }
-    }
-    // 悬浮窗也显式给出系统密度：即使 resources 的 DisplayMetrics 与 Activity 共用、被上面改过，悬浮窗也不跟着缩放
     val appDensity =
-        remember(context, targetDensity, configuration.fontScale, platformDensity) {
-            if (scaled) Density(context) else platformDensity
+        remember(platformDensity, targetDensity) {
+            if (platformDensity.density == targetDensity) platformDensity
+            else ScaledDensity(platformDensity, targetDensity)
         }
     return platformDensity to appDensity
 }
 
+@Immutable
+private data class ScaledDensity(
+    private val base: Density,
+    override val density: Float,
+) : Density {
+    override val fontScale: Float
+        get() = base.fontScale
+
+    override fun Dp.toSp(): TextUnit = with(base) { this@toSp.toSp() }
+
+    override fun TextUnit.toDp(): Dp = with(base) { this@toDp.toDp() }
+}
+
 private fun baseDensity(densityDpi: Int, initialDensity: Float) =
     if (densityDpi > 0) densityDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT else initialDensity
-
-@Suppress("DEPRECATION")
-private fun applyDensity(context: android.content.Context, density: Float, fontScale: Float) {
-    val metrics = context.resources.displayMetrics
-    metrics.density = density
-    metrics.scaledDensity = density * fontScale
-}

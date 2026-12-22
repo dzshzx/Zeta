@@ -86,8 +86,8 @@ import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
+import com.dzshzx.zeta.ui.components.scaledDelay
 import kotlin.math.hypot
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -603,7 +603,7 @@ internal fun MaterializeOverlay(
         snapshotFlow { progress.value }.first { it >= 0.97f }
         still = (latestLive?.value ?: latestInitial)?.let(::freezeFrame)
         latestOnFull()
-        delay(HandoffHoldMs)
+        scaledDelay(HandoffHoldMs)
         grow.join()
         fade.animateTo(0f, tween(220))
         latestOnDone()

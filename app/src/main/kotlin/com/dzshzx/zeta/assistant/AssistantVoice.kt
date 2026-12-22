@@ -7,13 +7,13 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,11 +24,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,7 +47,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
@@ -69,6 +74,9 @@ import com.dzshzx.zeta.ui.voice.rememberLoudness
 import com.dzshzx.zeta.ui.voice.talkGesture
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -271,28 +279,40 @@ private fun RoundKey(
     }
 }
 
-/** 声音球：一颗渐变小球，外面一圈光晕，跟着音量胀缩。 */
+/** 声音球：一颗渐变小球，外面一圈光晕，跟着音量胀缩。渐变 Brush 按尺寸缓存，避免每帧分配。 */
 @Composable
 private fun VoiceOrb(state: SpeechState, modifier: Modifier) {
     val level = rememberLoudness(state, shown = true)
-    Canvas(modifier) {
-        val r = size.minDimension / 2
-        val v = level.value
-        drawCircle(Violet.copy(alpha = 0.18f + 0.2f * v), r * (0.8f + 0.35f * v))
-        drawCircle(
-            Brush.linearGradient(
-                listOf(Sky, Violet, Rose),
-                start = Offset(center.x - r, center.y - r),
-                end = Offset(center.x + r, center.y + r),
-            ),
-            r * (0.6f + 0.16f * v),
-        )
-    }
+    Spacer(
+        modifier.drawWithCache {
+            val r = size.minDimension / 2f
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val coreBrush =
+                Brush.linearGradient(
+                    listOf(Sky, Violet, Rose),
+                    start = Offset(cx - r, cy - r),
+                    end = Offset(cx + r, cy + r),
+                )
+            onDrawBehind {
+                val v = level.value
+                drawCircle(Violet.copy(alpha = 0.18f + 0.2f * v), r * (0.8f + 0.35f * v))
+                drawCircle(coreBrush, r * (0.6f + 0.16f * v))
+            }
+        },
+    )
 }
 
-/** 说话时屏幕底边的声波：三层半透明的波叠着往前走，音量越大波越高。只在录音时逐帧画，停下后淡出就不再占帧。 */
+/**
+ * 说话时屏幕底边的声波：三层半透明的波叠着往前走，音量越大波越高。只在录音且可见时逐帧推进； 关闭动画（`MotionDurationScale <=
+ * 0f`）时熔断帧循环画静态波形，[Brush] 与 [Path] 在 `drawWithCache` 内复用。
+ */
 @Composable
-internal fun VoiceWave(talk: Talk, modifier: Modifier = Modifier) {
+internal fun VoiceWave(
+    talk: Talk,
+    modifier: Modifier = Modifier,
+    onPhaseChange: ((Float) -> Unit)? = null,
+) {
     val state by talk.state.collectAsStateWithLifecycle()
     val on = state.phase == SpeechPhase.Listening || state.phase == SpeechPhase.Starting
     val shown =
@@ -302,45 +322,67 @@ internal fun VoiceWave(talk: Talk, modifier: Modifier = Modifier) {
             label = "wave",
         )
     val level = rememberLoudness(state, shown = on)
-    var seconds by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(on) {
+    val seconds = remember { mutableFloatStateOf(0f) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(on, lifecycle) {
         if (!on) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (true) withFrameNanos { now ->
-            seconds += (now - last) / 1e9f
-            last = now
+        val motionScale = currentCoroutineContext()[MotionDurationScale]
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow { motionScale?.scaleFactor ?: 1f }
+                .distinctUntilChanged()
+                .collectLatest { scale ->
+                    if (!scale.isFinite() || scale <= 0f) return@collectLatest
+                    var last = withFrameNanos { it }
+                    while (true) withFrameNanos { now ->
+                        val next = seconds.floatValue + ((now - last) / 1e9f) / scale
+                        seconds.floatValue = next
+                        onPhaseChange?.invoke(next)
+                        last = now
+                    }
+                }
         }
     }
-    val path = remember { Path() }
-    Canvas(modifier.fillMaxWidth().height(84.dp)) {
-        val alpha = shown.value
-        if (alpha <= 0.005f) return@Canvas
-        WaveLayers.forEach { layer ->
-            val crest = size.height * (0.16f + 0.5f * level.value) * layer.reach * alpha
-            path.rewind()
-            path.moveTo(0f, size.height)
-            for (i in 0..WaveSteps) {
-                val x = i / WaveSteps.toFloat()
-                // 两头收低，中间最高
-                val swell = sin(PI.toFloat() * x)
-                val ripple =
-                    0.62f +
-                        0.38f * sin(2 * PI.toFloat() * (layer.turns * x - layer.speed * seconds))
-                path.lineTo(x * size.width, size.height - crest * (0.3f + 0.7f * swell * ripple))
-            }
-            path.lineTo(size.width, size.height)
-            path.close()
-            drawPath(
-                path,
+    Spacer(
+        modifier.fillMaxWidth().height(84.dp).drawWithCache {
+            val path = Path()
+            val brushes = WaveLayers.map { layer ->
+                val maxCrest = size.height * 0.66f * layer.reach
                 Brush.verticalGradient(
-                    0f to layer.color.copy(alpha = 0.55f * alpha),
-                    1f to layer.color.copy(alpha = 0.08f * alpha),
-                    startY = size.height - crest,
+                    0f to layer.color.copy(alpha = 0.55f),
+                    1f to layer.color.copy(alpha = 0.08f),
+                    startY = (size.height - maxCrest).coerceAtLeast(0f),
                     endY = size.height,
-                ),
-            )
-        }
-    }
+                )
+            }
+            onDrawBehind {
+                val alpha = shown.value
+                if (alpha <= 0.005f) return@onDrawBehind
+                val phase = seconds.floatValue
+                val v = level.value
+                WaveLayers.forEachIndexed { index, layer ->
+                    val crest = size.height * (0.16f + 0.5f * v) * layer.reach * alpha
+                    path.rewind()
+                    path.moveTo(0f, size.height)
+                    for (i in 0..WaveSteps) {
+                        val x = i / WaveSteps.toFloat()
+                        // 两头收低，中间最高
+                        val swell = sin(PI.toFloat() * x)
+                        val ripple =
+                            0.62f +
+                                0.38f *
+                                    sin(2 * PI.toFloat() * (layer.turns * x - layer.speed * phase))
+                        path.lineTo(
+                            x * size.width,
+                            size.height - crest * (0.3f + 0.7f * swell * ripple),
+                        )
+                    }
+                    path.lineTo(size.width, size.height)
+                    path.close()
+                    drawPath(path = path, brush = brushes[index], alpha = alpha)
+                }
+            }
+        },
+    )
 }
 
 private class WaveLayer(val color: Color, val reach: Float, val turns: Float, val speed: Float)

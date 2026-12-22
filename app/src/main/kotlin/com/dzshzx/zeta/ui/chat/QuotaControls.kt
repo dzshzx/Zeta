@@ -18,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.AccountsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
@@ -54,10 +57,13 @@ fun severityColor(severity: QuotaSeverity, normal: Color): Color =
 
 @Composable
 fun KeepQuotaCurrent(quota: QuotaService) {
-    LaunchedEffect(quota) {
-        while (true) {
-            delay(QUOTA_REREAD_MS)
-            quota.reread()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(quota, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(QUOTA_REREAD_MS)
+                quota.reread()
+            }
         }
     }
 }
@@ -65,10 +71,14 @@ fun KeepQuotaCurrent(quota: QuotaService) {
 @Composable
 fun KeepWatchedQuotasCurrent() {
     val bridge = LocalHubBridge.current
-    LaunchedEffect(bridge) {
-        while (true) {
-            delay(QUOTA_REREAD_MS)
-            bridge?.accounts?.rereadQuota()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(bridge, lifecycle) {
+        if (bridge == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(QUOTA_REREAD_MS)
+                bridge.accounts.rereadQuota()
+            }
         }
     }
 }

@@ -37,6 +37,7 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -84,11 +85,11 @@ fun QueueStrip(
 
 @Composable
 private fun QueueWaitNote(steering: Boolean, waitNote: () -> String?) {
-    val note by
+    val noteState =
         remember(steering, waitNote) {
             derivedStateOf { if (steering) null else waitNote()?.takeIf { it.isNotBlank() } }
         }
-    val text = note ?: return
+    val text = whileStarted { noteState.value } ?: return
     SmallNote(
         text,
         maxLines = 1,

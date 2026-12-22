@@ -49,6 +49,7 @@ import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
+import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -133,7 +134,8 @@ private fun SessionPaneBody(
     val cancelDrag: () -> Unit = reorderState::cancel
     val dropFar: (Collection<SessionSummary>) -> Unit = { flow = flow.dropFarRevealed(it) }
     val exporter = rememberSessionExporter(onSavedMany = exitSelection)
-    val pins = sessionList.pinnedKeys
+    val pins = whileStarted { sessionList.pinnedKeys }
+    val problem = whileStarted { sessionList.problem }
 
     LaunchedEffect(deviceSettings.backend, deviceSettings.allHosts) {
         reorderState.cancel()
@@ -202,7 +204,7 @@ private fun SessionPaneBody(
             revealed = revealed,
             all = all,
             listedGroups = groups.listed,
-            problem = sessionList.problem,
+            problem = problem,
             deviceSettings = deviceSettings,
             sessionList = sessionList,
             platform = platform,

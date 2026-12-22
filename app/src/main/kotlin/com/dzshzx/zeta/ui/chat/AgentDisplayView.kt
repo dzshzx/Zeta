@@ -157,17 +157,17 @@ private fun AgentDisplayTopBar(
     )
 }
 
-/** 后台屏幕的实时画面；在屏上的时候才登记要帧，离开就停。[keepAwake]：看的期间让它醒着。 */
+/** 后台屏幕的实时画面；在屏上的时候才登记要帧，离开就停；帧读取推迟至 Canvas 绘制阶段避免 30–60fps 重组。[keepAwake]：看的期间让它醒着。 */
 @Composable
-private fun LiveScreen(
+internal fun LiveScreen(
     screen: VirtualScreen,
     rate: FrameRate,
     modifier: Modifier = Modifier,
     keepAwake: Boolean = false,
 ) {
     LiveFrames(screen, rate, keepAwake)
-    val frame by screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
+    val frame = screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     Canvas(modifier.background(Color.Black)) {
-        frame?.let { drawFrame(it, Rect(Offset.Zero, size)) }
+        frame.value?.let { drawFrame(it, Rect(Offset.Zero, size)) }
     }
 }

@@ -25,6 +25,7 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -34,7 +35,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun ModelButton(conversation: Conversation) {
     val deviceSettings = LocalDeviceSettings.current
-    val menu = conversation.composerModel
+    val menu = whileStarted { conversation.composerModel }
+    val modelName = whileStarted { conversation.shownModelName }
     val enabled = menu.canOpen
     var expanded by remember(conversation) { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) expanded = false }
@@ -42,7 +44,7 @@ internal fun ModelButton(conversation: Conversation) {
     val entries = rememberModelMenuEntries(conversation, menu, show)
     Box {
         BarButton(
-            description = Strings.composerModelDescription(conversation.shownModelName),
+            description = Strings.composerModelDescription(modelName),
             onClick = {
                 deviceSettings.ensureHarnessDefaults(conversation.backend, conversation.harness)
                 expanded = true

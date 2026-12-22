@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -185,7 +186,8 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             .collect { hidden -> if (hidden) controls.onExitSettled() }
     }
 
-    val collapsedWidth = remember(focus) { mutableStateOf<Dp?>(null) }
+    val step = focus.step.ifBlank { phaseLabel(phase) }
+    val collapsedWidth = rememberCollapsedWidth(step, focus.thought, screen != null)
     val collapsedHeight = remember(focus) { mutableStateOf<Dp?>(null) }
     val morph =
         rememberMorphProgress(
@@ -198,11 +200,10 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             expanded = expanded,
             inputMode = state.inputMode,
             hasScreen = screen != null,
-            collapsedWidth = collapsedWidth.value,
+            collapsedWidth = collapsedWidth,
             onCollapsedSettled = controls::onCollapsedSettled,
         )
     val accent = animateColorAsState(phaseAccent(phase), tween(240), label = "capsule_accent")
-    val step = focus.step.ifBlank { phaseLabel(phase) }
 
     val verticalBleedPx = with(LocalDensity.current) { (CapsuleVerticalBleed * 2).roundToPx() }
     // 在顶部时从屏幕上沿滑进滑出；挪到别处或贴边后原地淡入淡出
@@ -488,7 +489,7 @@ private fun CapsuleCard(
     accent: State<Color>,
     motion: CapsuleMotion,
     morph: State<Float>,
-    collapsedWidth: MutableState<Dp?>,
+    collapsedWidth: Dp,
     collapsedHeight: MutableState<Dp?>,
     headerSource: MutableInteractionSource,
     toggle: Modifier,
@@ -563,10 +564,9 @@ private fun CapsuleCard(
         }
     // 拖动时居中于紧凑拖曳窗，确保流变缩窄/放大紧跟手指；稳态按 spot.x 对齐避免窗体变更时跳位。
     val align = if (isDragging) Alignment.TopCenter else BiasAlignment(state.spot.x * 2 - 1, -1f)
-    val measuredW = collapsedWidth.value
     val cachedHomeW =
         when {
-            measuredW != null && measuredW > 0.dp -> measuredW
+            collapsedWidth > 0.dp -> collapsedWidth
             state.homePillWidthDp > 0f -> state.homePillWidthDp.dp
             else -> CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp
         }
@@ -662,7 +662,6 @@ private fun CapsuleCard(
                     nominalPillHeight = cachedHomeH,
                     miniWidth = miniW,
                     miniHeight = miniH,
-                    collapsedWidth = collapsedWidth,
                     collapsedHeight = collapsedHeight,
                     controls = controls,
                     onMeasureHome = onMeasureHome,
@@ -676,7 +675,6 @@ private fun CapsuleCard(
                     thumbnail = lensThumbnail,
                     touch = latestTouch,
                     accent = accent,
-                    collapsedWidth = collapsedWidth,
                     collapsedHeight = collapsedHeight,
                     controls = controls,
                     onMeasureHome = onMeasureHome,
@@ -718,7 +716,6 @@ private fun MorphingCollapsedSurface(
     nominalPillHeight: Dp,
     miniWidth: Dp,
     miniHeight: Dp,
-    collapsedWidth: MutableState<Dp?>,
     collapsedHeight: MutableState<Dp?>,
     controls: CapsuleControls,
     onMeasureHome: (Int, Int) -> Unit,
@@ -731,12 +728,7 @@ private fun MorphingCollapsedSurface(
                 val m = morph.value
                 val targetWidth = lerp(nominalPillWidth, miniWidth, m)
                 val targetHeight = lerp(nominalPillHeight, miniHeight, m)
-                val w =
-                    if (m <= 0.001f && collapsedWidth.value == null) {
-                        constraints.maxWidth
-                    } else {
-                        targetWidth.roundToPx().coerceIn(0, constraints.maxWidth)
-                    }
+                val w = targetWidth.roundToPx().coerceIn(0, constraints.maxWidth)
                 val h =
                     if (m <= 0.001f && collapsedHeight.value == null) {
                         constraints.minHeight
@@ -793,7 +785,6 @@ private fun MorphingCollapsedSurface(
                     thumbnail = lensThumbnail,
                     touch = touch,
                     accent = accent,
-                    collapsedWidth = collapsedWidth,
                     collapsedHeight = collapsedHeight,
                     controls = controls,
                     onMeasureHome = onMeasureHome,
@@ -820,6 +811,36 @@ private fun MorphingCollapsedSurface(
 }
 
 @Composable
+private fun rememberCollapsedWidth(step: String, thought: String, hasScreen: Boolean): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val stepStyle = MiuixTheme.textStyles.footnote1.copy(fontWeight = ZetaFontWeight.Label)
+    val thoughtStyle = MiuixTheme.textStyles.main.copy(fontSize = 11.sp, lineHeight = 14.sp)
+    return remember(step, thought, hasScreen, density, stepStyle, thoughtStyle, measurer) {
+        with(density) {
+            val chrome =
+                HeaderStart.roundToPx() +
+                    StatusMarkSize.Compact.diameter.roundToPx() +
+                    MarkGap.roundToPx() +
+                    if (hasScreen) {
+                        LensGap.roundToPx() + MicroLensWidth.roundToPx() + HeaderEndLens.roundToPx()
+                    } else {
+                        HeaderEnd.roundToPx()
+                    }
+            val stepPx = measurer.measure(step, stepStyle, maxLines = 1).size.width
+            val thoughtPx =
+                if (thought.isNotBlank()) {
+                    measurer.measure(thought, thoughtStyle, maxLines = 1).size.width
+                } else {
+                    0
+                }
+            val totalDp = (chrome + maxOf(stepPx, thoughtPx) + 1).toDp().value
+            CapsuleLayout.capsuleWidth(false, hasScreen, totalDp).dp
+        }
+    }
+}
+
+@Composable
 private fun CapsuleHeader(
     focus: OverlayFocus,
     step: String,
@@ -828,7 +849,6 @@ private fun CapsuleHeader(
     thumbnail: ThumbnailFeed?,
     touch: State<TouchMark?>,
     accent: State<Color>,
-    collapsedWidth: MutableState<Dp?>,
     collapsedHeight: MutableState<Dp?>,
     controls: CapsuleControls,
     onMeasureHome: (Int, Int) -> Unit,
@@ -850,19 +870,6 @@ private fun CapsuleHeader(
             label = "capsule_header_start",
         )
     val density = LocalDensity.current
-    val chrome =
-        remember(hasScreen, density) {
-            with(density) {
-                HeaderStart.roundToPx() +
-                    StatusMarkSize.Compact.diameter.roundToPx() +
-                    MarkGap.roundToPx() +
-                    if (hasScreen) {
-                        LensGap.roundToPx() + MicroLensWidth.roundToPx() + HeaderEndLens.roundToPx()
-                    } else {
-                        HeaderEnd.roundToPx()
-                    }
-            }
-        }
     val trailing =
         when {
             expanded && focus.inZeta -> HeaderTrailing.TitlePill
@@ -892,19 +899,7 @@ private fun CapsuleHeader(
     ) {
         StatusMark(phaseMark(phase), StatusMarkSize.Compact)
         Spacer(Modifier.width(MarkGap))
-        Column(
-            Modifier.weight(1f).clipToBounds().layout { measurable, constraints ->
-                if (!expanded) {
-                    val text = measurable.maxIntrinsicWidth(constraints.maxHeight)
-                    val width =
-                        CapsuleLayout.capsuleWidth(false, hasScreen, (chrome + text).toDp().value)
-                            .dp
-                    if (collapsedWidth.value != width) collapsedWidth.value = width
-                }
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-            },
-        ) {
+        Column(Modifier.weight(1f).clipToBounds()) {
             StepText(step)
             ThoughtLine(focus.thought)
         }

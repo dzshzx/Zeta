@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,10 +32,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.dzshzx.zeta.i18n.Strings
@@ -72,9 +71,16 @@ fun MiuixPageScaffold(
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val density = LocalDensity.current
     val imePadding = if (windowFocused) Modifier.imePadding() else Modifier
-    val safeBottomPx = barSafeInsets().getBottom(density)
-    val imeBottomPx = if (windowFocused) WindowInsets.ime.getBottom(density) else 0
-    val bottomInset = with(density) { (safeBottomPx - imeBottomPx).coerceAtLeast(0).toDp() }
+    val safeInsets = barSafeInsets()
+    val imeInsets = WindowInsets.ime
+    val remainingBottomPx: () -> Int =
+        remember(windowFocused, density, safeInsets, imeInsets) {
+            {
+                val safeBottom = safeInsets.getBottom(density)
+                val imeBottom = if (windowFocused) imeInsets.getBottom(density) else 0
+                (safeBottom - imeBottom).coerceAtLeast(0)
+            }
+        }
     Scaffold(
         modifier = modifier.fillMaxSize().imeInsetBackground(windowFocused).then(imePadding),
         containerColor = Color.Transparent,
@@ -91,26 +97,48 @@ fun MiuixPageScaffold(
         },
         bottomBar = {
             if (bottomBar != null) {
-                MiuixPageBottomBar(bottomInset = bottomInset, bottomBar = bottomBar)
+                MiuixPageBottomBar(bottomInsetPx = remainingBottomPx, bottomBar = bottomBar)
             }
         },
     ) { innerPadding ->
-        val layoutDirection = LocalLayoutDirection.current
         WidePageContent(modifier = Modifier.background(MiuixTheme.colorScheme.surface)) {
             sidePadding ->
-            val top = innerPadding.calculateTopPadding() + 12.dp
-            val bottom = max(innerPadding.calculateBottomPadding(), bottomInset)
-            val start = innerPadding.calculateStartPadding(layoutDirection) + sidePadding
-            val end = innerPadding.calculateEndPadding(layoutDirection) + sidePadding
             val scope =
-                remember(top, bottom, start, end) {
+                remember(innerPadding, sidePadding, density, remainingBottomPx) {
                     MiuixPageContentScope(
-                        PaddingValues(start = start, top = top, end = end, bottom = bottom),
+                        MiuixPagePadding(
+                            innerPadding = innerPadding,
+                            sidePadding = sidePadding,
+                            density = density,
+                            remainingBottomPx = remainingBottomPx,
+                        ),
                     )
                 }
             content(scope)
         }
     }
+}
+
+@Stable
+private class MiuixPagePadding(
+    private val innerPadding: PaddingValues,
+    private val sidePadding: Dp,
+    private val density: Density,
+    private val remainingBottomPx: () -> Int,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+        innerPadding.calculateLeftPadding(layoutDirection) + sidePadding
+
+    override fun calculateTopPadding(): Dp = innerPadding.calculateTopPadding() + 12.dp
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+        innerPadding.calculateRightPadding(layoutDirection) + sidePadding
+
+    override fun calculateBottomPadding(): Dp =
+        max(
+            innerPadding.calculateBottomPadding(),
+            with(density) { remainingBottomPx().toDp() },
+        )
 }
 
 @Composable
@@ -237,7 +265,7 @@ private fun LazyListState.readTopAnchor(): TopAnchor? {
 private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
 
 @Composable
-private fun MiuixPageBottomBar(bottomInset: Dp, bottomBar: @Composable () -> Unit) {
+private fun MiuixPageBottomBar(bottomInsetPx: () -> Int, bottomBar: @Composable () -> Unit) {
     val bgModifier = Modifier.bottomBarSurface()
     EdgeBarHost {
         Layout(
@@ -249,10 +277,10 @@ private fun MiuixPageBottomBar(bottomInset: Dp, bottomBar: @Composable () -> Uni
                 }
             },
         ) { measurables, constraints ->
-            val bottomInsetPx = bottomInset.roundToPx().coerceAtLeast(0)
+            val insetPx = bottomInsetPx().coerceAtLeast(0)
             val contentMaxHeight =
                 if (constraints.hasBoundedHeight) {
-                    (constraints.maxHeight - bottomInsetPx).coerceAtLeast(0)
+                    (constraints.maxHeight - insetPx).coerceAtLeast(0)
                 } else {
                     Constraints.Infinity
                 }
@@ -265,7 +293,7 @@ private fun MiuixPageBottomBar(bottomInset: Dp, bottomBar: @Composable () -> Uni
                 layout(width, 0) {}
             } else {
                 val totalHeight =
-                    (contentPlaceable.height + bottomInsetPx).coerceIn(
+                    (contentPlaceable.height + insetPx).coerceIn(
                         constraints.minHeight,
                         constraints.maxHeight,
                     )

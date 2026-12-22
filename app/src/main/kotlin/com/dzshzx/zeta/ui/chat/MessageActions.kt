@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +34,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
@@ -318,9 +319,11 @@ fun TurnActionButtons(
     actions: MessageActions,
 ) {
     val turn = turns.byLast[itemId] ?: return
-    if (turn === turns.last && conversation.busy) return
-    val enabled =
+    val busy = whileStarted { conversation.busy }
+    if (turn === turns.last && busy) return
+    val enabled = whileStarted {
         !conversation.busy && !conversation.loadingHistory && !conversation.blockedByExternal
+    }
     if (turn.user.forkable) {
         ActionButton(ZetaIcons.Branch, Strings.composerBranch(), enabled) { actions.branch(turn) }
     }
@@ -329,7 +332,8 @@ fun TurnActionButtons(
 @Composable
 fun ReadAloudButton(answer: AnswerItem) {
     val context = LocalContext.current
-    val reading by ReadAloud.state.collectAsState()
+    val reading by
+        ReadAloud.state.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     val active = reading.id == answer.id
     FlatIconButton(
         icon = if (active) ZetaIcons.Stop else MiuixSymbolIcons.VolumeUp,

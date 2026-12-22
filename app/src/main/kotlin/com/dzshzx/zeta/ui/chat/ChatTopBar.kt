@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.harnessBadge
 import top.yukonga.miuix.kmp.basic.Text
@@ -49,7 +51,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun ChatTopBarTitle(conversation: Conversation, usable: Boolean, lane: Boolean) {
-    if (usable && !conversation.hasItems && !conversation.loadingHistory) {
+    val showSwitcher = whileStarted {
+        usable && !conversation.hasItems && !conversation.loadingHistory
+    }
+    if (showSwitcher) {
         HostSwitcher()
     } else {
         ChatHeader(conversation = conversation, lane = lane)
@@ -124,41 +129,55 @@ internal fun ChatTopBar(
     )
 }
 
+@Immutable
+private data class ChatHeaderSnapshot(
+    val title: String,
+    val staticSubtitle: String,
+    val liveActivity: TurnActivity?,
+)
+
 @Composable
 private fun ChatHeader(conversation: Conversation, lane: Boolean) {
-    val liveActivity =
-        conversation.turnActivity?.takeIf {
-            !lane && conversation.busy && it.prominent && it.text.isNotEmpty()
-        }
     val deviceSettings = LocalDeviceSettings.current
     val colors = MiuixTheme.colorScheme
-    val harness = conversation.harness
-    val host =
-        deviceSettings.backendName(conversation.backend).takeIf {
-            conversation.backend.isNotEmpty()
-        }
-    val modelName = conversation.shownModelName
-    val titled = !conversation.untitled
-    val title = if (titled) conversation.title else "${Harnesses.shortTitle(harness)} · $modelName"
-    val staticSubtitle =
-        when {
-            lane -> ""
-            titled -> listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · ")
-            else -> host.orEmpty()
-        }
+    val header = whileStarted {
+        val liveActivity =
+            conversation.turnActivity?.takeIf {
+                !lane && conversation.busy && it.prominent && it.text.isNotEmpty()
+            }
+        val harness = conversation.harness
+        val host =
+            deviceSettings.backendName(conversation.backend).takeIf {
+                conversation.backend.isNotEmpty()
+            }
+        val modelName = conversation.shownModelName
+        val titled = !conversation.untitled
+        val title =
+            if (titled) conversation.title else "${Harnesses.shortTitle(harness)} · $modelName"
+        val staticSubtitle =
+            when {
+                lane -> ""
+                titled -> listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · ")
+                else -> host.orEmpty()
+            }
+        ChatHeaderSnapshot(title, staticSubtitle, liveActivity)
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
     ) {
         Text(
-            text = title,
+            text = header.title,
             style = MiuixTheme.textStyles.headline2,
             fontWeight = ZetaFontWeight.PageTitle,
             color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        ChatHeaderSubtitle(liveActivity = liveActivity, staticSubtitle = staticSubtitle)
+        ChatHeaderSubtitle(
+            liveActivity = header.liveActivity,
+            staticSubtitle = header.staticSubtitle,
+        )
     }
 }
 

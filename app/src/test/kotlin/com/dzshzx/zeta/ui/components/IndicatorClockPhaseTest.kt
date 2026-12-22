@@ -5,12 +5,16 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dzshzx.zeta.ui.ComposeUiTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class IndicatorClockPhaseTest : ComposeUiTest() {
+class IndicatorClockPhaseTest : ComposeUiTest(motionScale = 1f) {
     @Test
     fun laterClockIsInPhaseWithEarlierOne() {
         compose.mainClock.autoAdvance = false
@@ -151,6 +155,40 @@ class IndicatorClockPhaseTest : ComposeUiTest() {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         assertEquals("二次暂停应冻结在最新时间而不倒退", resumedFirst, first)
+    }
+
+    @Test
+    fun lifecycleStopFreezesClockAndResumeRestartsIt() {
+        compose.mainClock.autoAdvance = false
+        val owner =
+            object : LifecycleOwner {
+                val registry =
+                    LifecycleRegistry.createUnsafe(this).apply {
+                        currentState = Lifecycle.State.RESUMED
+                    }
+                override val lifecycle: Lifecycle
+                    get() = registry
+            }
+        var fast: State<Long>? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                ProvideIndicatorClock { fast = rememberIndicatorClock(IndicatorPace.Fast) }
+            }
+        }
+        compose.mainClock.advanceTimeBy(300)
+        val whileVisible = fast!!.value
+        assertTrue("前台应推进时钟", whileVisible > 0L)
+
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
+        compose.waitForIdle()
+        val atStop = fast!!.value
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals("退到后台后时钟应停止推进", atStop, fast!!.value)
+
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        assertTrue("回到前台后时钟应恢复推进", fast!!.value > atStop)
     }
 
     private fun sampleDistinctValues(frames: Int, read: () -> Long): List<Long> {

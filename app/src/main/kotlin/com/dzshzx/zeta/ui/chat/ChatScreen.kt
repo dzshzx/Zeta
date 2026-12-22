@@ -12,9 +12,11 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -23,8 +25,8 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.layout.SubcomposeMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -35,6 +37,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
@@ -48,6 +51,7 @@ import com.dzshzx.zeta.ui.components.isSettledVisible
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
@@ -112,14 +116,19 @@ fun ChatScreen(
                 },
         ) {
             Box(Modifier.fillMaxSize()) {
-                val visibleCompaction =
-                    (flow.visibleOverlay(
-                            usable = usable,
-                            hasItems = conversation.hasItems,
-                            paneOpen = paneOpen,
-                            pending = conversation.pending,
-                        ) as? ChatOverlay.Compaction)
-                        ?.notice
+                val visibleCompaction = whileStarted {
+                    if (flow.overlay !is ChatOverlay.Compaction) {
+                        null
+                    } else {
+                        (flow.visibleOverlay(
+                                usable = usable,
+                                hasItems = conversation.hasItems,
+                                paneOpen = paneOpen,
+                                pending = conversation.pending,
+                            ) as? ChatOverlay.Compaction)
+                            ?.notice
+                    }
+                }
                 ProvidePageOcclusion(
                     occluded = {
                         (flow.overlay is ChatOverlay.RemoteDirPicker &&
@@ -152,27 +161,36 @@ fun ChatScreen(
                                 remember(onOpenArtifacts, conversation.key) {
                                     { onOpenArtifacts(conversation.key) }
                                 }
+                            val topBarSnapshot = whileStarted {
+                                ChatTopBarSnapshot(
+                                    sessionLink = conversation.sessionLink,
+                                    canEnd = canEnd(usable, conversation),
+                                    hasItems = conversation.hasItems,
+                                    canEditLaunch = canEditLaunch(usable, conversation),
+                                    launchActive = conversation.hasLaunchOptions(),
+                                    artifactCount = conversation.artifacts.size,
+                                )
+                            }
                             val copyLinkAction =
-                                remember(context, conversation.sessionLink) {
-                                    copySessionLinkAction(context, conversation.sessionLink)
+                                remember(context, topBarSnapshot.sessionLink) {
+                                    copySessionLinkAction(context, topBarSnapshot.sessionLink)
                                 }
                             val statusSummary = rememberComposerStatusSummary(conversation)
                             ChatTopBar(
                                 listState = listState.takeIf { usable },
                                 onOpenPane = onOpenPane,
                                 onNewChat = conversations::startNew,
-                                onEnd = endAction.takeIf { canEnd(usable, conversation) },
+                                onEnd = endAction.takeIf { topBarSnapshot.canEnd },
                                 onOpenSettings = onOpenSettings,
-                                onFind = find::open.takeIf { usable && conversation.hasItems },
-                                onLaunch =
-                                    flow::openLaunch.takeIf { canEditLaunch(usable, conversation) },
-                                launchActive = conversation.hasLaunchOptions(),
+                                onFind = find::open.takeIf { usable && topBarSnapshot.hasItems },
+                                onLaunch = flow::openLaunch.takeIf { topBarSnapshot.canEditLaunch },
+                                launchActive = topBarSnapshot.launchActive,
                                 backgroundCount = statusSummary.background?.total,
                                 onBackground =
                                     remember(flow) {
                                         { flow.openStatusSheet(StatusSheetTab.Agents) }
                                     },
-                                artifactCount = conversation.artifacts.size,
+                                artifactCount = topBarSnapshot.artifactCount,
                                 onArtifacts = openArtifactsAction,
                                 onCopyLink = copyLinkAction,
                             ) {
@@ -398,7 +416,7 @@ private fun ConversationBody(
             .collect { backToBottom.visible = it }
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
-    val showEmpty = !conversation.loadingHistory && !hasItems
+    val showEmpty = whileStarted { !conversation.loadingHistory } && !hasItems
     val openUsage = remember(flow) { flow::openUsage }
     val openCompaction = remember(flow) { flow::openCompaction }
     ChatBottomAwareLayout(
@@ -448,9 +466,10 @@ private fun ConversationBody(
                         bottomExtra = 24.dp,
                         bottomPx = measuredBottomHeightPx,
                     )
+                val cwd = whileStarted { conversation.cwd }
                 EmptyState(
                     conversation = conversation,
-                    cwd = conversation.cwd,
+                    cwd = cwd,
                     flow = flow,
                     contentPadding = emptyPadding,
                 )
@@ -467,6 +486,23 @@ private fun ConversationBody(
     }
 }
 
+@Immutable
+private data class ChatTopBarSnapshot(
+    val sessionLink: String,
+    val canEnd: Boolean,
+    val hasItems: Boolean,
+    val canEditLaunch: Boolean,
+    val launchActive: Boolean,
+    val artifactCount: Int,
+)
+
+@Immutable
+private data class UsageDialogSnapshot(
+    val usage: UsageView,
+    val canCompact: Boolean,
+    val harness: String,
+)
+
 @Composable
 private fun ConversationUsageDialog(
     conversation: Conversation,
@@ -474,17 +510,30 @@ private fun ConversationUsageDialog(
     hasItems: Boolean,
 ) {
     val viewingUsage = flow.overlay is ChatOverlay.Usage
+    val live =
+        if (viewingUsage) {
+            whileStarted {
+                UsageDialogSnapshot(
+                    usage = conversation.usage,
+                    canCompact = !conversation.busy && !conversation.loadingHistory && hasItems,
+                    harness = conversation.harness,
+                )
+            }
+        } else {
+            null
+        }
+    val shown = rememberRetained(live) ?: return
     UsageDialog(
         visible = viewingUsage,
-        usage = conversation.usage,
-        canCompact = !conversation.busy && !conversation.loadingHistory && hasItems,
+        usage = shown.usage,
+        canCompact = shown.canCompact,
         onCompact = conversation::compact,
         onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
         quota = {
             QuotaDialogSection(
                 backend = conversation.backend,
                 visible = viewingUsage,
-                harness = conversation.harness,
+                harness = shown.harness,
                 onRelogin = flow::openRelogin,
             )
         },
@@ -494,63 +543,65 @@ private fun ConversationUsageDialog(
 private val BottomBarTopBarGap = 8.dp
 
 @Composable
-private fun ChatBottomAwareLayout(
+internal fun ChatBottomAwareLayout(
     modifier: Modifier,
     topPadding: Dp,
     initialBottomBarHeightPx: () -> Int,
     bottomBar: @Composable () -> Unit,
-    content: @Composable (bottomBarHeightPx: Int) -> Unit,
+    content: @Composable (bottomBarHeightPx: () -> Int) -> Unit,
 ) {
-    val retainedBottomHeight = remember {
-        IntArray(1).apply { this[0] = Snapshot.withoutReadObservation(initialBottomBarHeightPx) }
-    }
+    val initialHeight = remember { Snapshot.withoutReadObservation(initialBottomBarHeightPx) }
+    val retainedBottomHeight = remember { IntArray(1).apply { this[0] = initialHeight } }
+    val publishedBottomHeight = remember { IntArray(1).apply { this[0] = initialHeight } }
+    val bottomHeightState = remember { mutableIntStateOf(initialHeight) }
+    val readBottomHeightPx = remember(bottomHeightState) { { bottomHeightState.intValue } }
     val latestTopPadding by rememberUpdatedState(topPadding)
-    val latestBottomBar by rememberUpdatedState(bottomBar)
-    val latestContent by rememberUpdatedState(content)
     val measurePolicy =
-        remember(retainedBottomHeight) {
-            { scope: SubcomposeMeasureScope, constraints: Constraints ->
-                with(scope) {
-                    val topClearancePx =
-                        (latestTopPadding + BottomBarTopBarGap).roundToPx().coerceAtLeast(0)
-                    val maxBottomHeight =
-                        if (constraints.hasBoundedHeight) {
-                            (constraints.maxHeight - topClearancePx).coerceAtLeast(0)
-                        } else {
-                            Constraints.Infinity
-                        }
-                    val loose =
-                        constraints.copy(minWidth = 0, minHeight = 0, maxHeight = maxBottomHeight)
-                    val bottomPlaceables =
-                        subcompose("bottom") { latestBottomBar() }.map { it.measure(loose) }
-                    val bottomHeight =
-                        if (bottomPlaceables.isNotEmpty()) {
-                            bottomPlaceables
-                                .maxOf { it.height }
-                                .also {
-                                    retainedBottomHeight[0] = it
-                                }
-                        } else {
-                            retainedBottomHeight[0]
-                        }
-                    val width = constraints.maxWidth
-                    val height = constraints.maxHeight
-                    val full = Constraints.fixed(width, height)
-                    val contentPlaceables =
-                        subcompose("content") { latestContent(bottomHeight) }
-                            .map { it.measure(full) }
-                    layout(width, height) {
-                        contentPlaceables.forEach { it.placeRelative(0, 0) }
-                        bottomPlaceables.forEach { placeable ->
-                            val x = (width - placeable.width) / 2
-                            val y = height - placeable.height
-                            placeable.placeRelative(x, y)
-                        }
+        remember(retainedBottomHeight, publishedBottomHeight, bottomHeightState) {
+            MeasurePolicy { measurables, constraints ->
+                val topClearancePx =
+                    (latestTopPadding + BottomBarTopBarGap).roundToPx().coerceAtLeast(0)
+                val maxBottomHeight =
+                    if (constraints.hasBoundedHeight) {
+                        (constraints.maxHeight - topClearancePx).coerceAtLeast(0)
+                    } else {
+                        Constraints.Infinity
+                    }
+                val loose =
+                    constraints.copy(minWidth = 0, minHeight = 0, maxHeight = maxBottomHeight)
+                val bottomPlaceables =
+                    measurables.subList(1, measurables.size).map { it.measure(loose) }
+                val bottomHeight =
+                    if (bottomPlaceables.isNotEmpty()) {
+                        bottomPlaceables.maxOf { it.height }.also { retainedBottomHeight[0] = it }
+                    } else {
+                        retainedBottomHeight[0]
+                    }
+                if (publishedBottomHeight[0] != bottomHeight) {
+                    publishedBottomHeight[0] = bottomHeight
+                    bottomHeightState.intValue = bottomHeight
+                }
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                val contentPlaceable = measurables[0].measure(Constraints.fixed(width, height))
+                layout(width, height) {
+                    contentPlaceable.placeRelative(0, 0)
+                    bottomPlaceables.forEach { placeable ->
+                        val x = (width - placeable.width) / 2
+                        val y = height - placeable.height
+                        placeable.placeRelative(x, y)
                     }
                 }
             }
         }
-    SubcomposeLayout(modifier = modifier, measurePolicy = measurePolicy)
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(Modifier.fillMaxSize()) { content(readBottomHeightPx) }
+            bottomBar()
+        },
+        measurePolicy = measurePolicy,
+    )
 }
 
 @Composable
@@ -566,7 +617,7 @@ private fun ConversationMessagesLayer(
     openCompaction: (NoticeItem) -> Unit,
     listState: LazyListState,
     padding: PaddingValues,
-    bottomBarHeightPx: Int,
+    bottomBarHeightPx: () -> Int,
     earlierPaging: NestedScrollConnection,
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
@@ -576,7 +627,7 @@ private fun ConversationMessagesLayer(
     val turnList = remember(items) { userTurns(items) }
     val turns = remember(turnList) { TurnIndex(turnList) }
     val shown = items
-    val leading = if (conversation.earlier != null) 1 else 0
+    val leading = if (whileStarted { conversation.earlier != null }) 1 else 0
     KeepReadingPosition(listState, shown.firstOrNull()?.id) { key ->
         listIndexOf(shown, key, leading)
     }
@@ -586,10 +637,9 @@ private fun ConversationMessagesLayer(
         listState = listState,
         leading = leading,
         topInset = padding.calculateTopPadding(),
-        bottomInsetPx = { bottomBarHeightPx },
+        bottomInsetPx = bottomBarHeightPx,
         onJump = follow::pause,
     )
-    val currentBottomBarHeightPx = rememberUpdatedState(bottomBarHeightPx)
     val rows =
         remember(
             conversation,
@@ -601,6 +651,7 @@ private fun ConversationMessagesLayer(
             openSubagent,
             openUsage,
             openCompaction,
+            bottomBarHeightPx,
         ) {
             ChatRows(
                 conversation,
@@ -612,7 +663,7 @@ private fun ConversationMessagesLayer(
                 openSubagent,
                 openUsage,
                 openCompaction = openCompaction,
-                bottomBarHeightPx = { currentBottomBarHeightPx.value },
+                bottomBarHeightPx = bottomBarHeightPx,
             )
         }
     if (!showEmpty) {

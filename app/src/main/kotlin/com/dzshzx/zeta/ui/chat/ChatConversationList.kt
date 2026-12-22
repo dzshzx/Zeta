@@ -85,13 +85,13 @@ internal fun ChatContent(
     shown: List<ChatItem>,
     listState: LazyListState,
     padding: PaddingValues,
-    bottomBarHeightPx: Int,
+    bottomBarHeightPx: () -> Int,
     earlierPaging: NestedScrollConnection,
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
 ) {
-    if (conversation.loadingHistory) {
+    if (whileStarted { conversation.loadingHistory }) {
         val loadingPadding = rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
         LoadingPlaceholder(Modifier.padding(loadingPadding), fill = true)
     } else {
@@ -129,17 +129,23 @@ private fun ConversationList(
     rows: ChatRows,
 ) {
     val idleReached = rememberIdleReached(conversation)
-    val activityProminent by
+    val activityProminentState =
         remember(conversation) { derivedStateOf { conversation.turnActivity?.prominent == true } }
-    val waitingText by
+    val waitingTextState =
         remember(conversation) {
             derivedStateOf {
                 conversation.turnActivity?.takeIf { it.kind == "waiting" }?.text?.ifEmpty { null }
             }
         }
+    val activityProminent = whileStarted { activityProminentState.value }
+    val waitingText = whileStarted { waitingTextState.value }
     val status = whileStarted { conversation.status }
     val hasWaitingHint = status != null || idleReached || waitingText != null
-    val waiting = showsWaiting(conversation, items.lastOrNull(), hasWaitingHint, activityProminent)
+    val waiting = whileStarted {
+        showsWaiting(conversation, items.lastOrNull(), hasWaitingHint, activityProminent)
+    }
+    val earlier = whileStarted { conversation.earlier }
+    val earlierState = whileStarted { conversation.earlierState }
     ProvideSelectionScrollViewport(
         scrollable = listState,
         contentPadding = contentPadding,
@@ -155,11 +161,11 @@ private fun ConversationList(
                     .followBottom(follow, listState),
             contentPadding = contentPadding,
         ) {
-            conversation.earlier?.let { earlier ->
+            earlier?.let { skipped ->
                 item(key = EarlierRowKey, contentType = EarlierRowKey) {
                     EarlierHistoryRow(
-                        skipped = earlier,
-                        state = conversation.earlierState,
+                        skipped = skipped,
+                        state = earlierState,
                         onLoad = {
                             follow.pause()
                             conversation.loadEarlier()
@@ -345,7 +351,7 @@ private fun ChatRow(
                     remember(conversation, item.id) {
                         { step: ThinkingStep -> conversation.liveThinking(item.id, step) }
                     }
-                val group = conversation.crewRecords[item.id]
+                val group = whileStarted { conversation.crewRecords[item.id] }
                 val hidden = group?.hidden
                 val visible =
                     remember(item, hidden) {

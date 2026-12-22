@@ -123,9 +123,73 @@ class WhileStartedTest : ComposeUiTest() {
         assertEquals(listOf("start:k1", "stop:k1", "start:k2", "stop:k2"), events)
     }
 
-    private class TestOwner : LifecycleOwner {
+    @Test
+    fun doesNotSubscribeOrRecomposeWhenInitiallyCreated() {
+        val owner = TestOwner(Lifecycle.State.CREATED)
+        var source by mutableStateOf(1)
+        var seen = 0
+        var compositions = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                seen = whileStarted { source }
+                SideEffect { compositions++ }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("初始后台也应无订阅捕获首份快照", 1, seen)
+        val initialCompositions = compositions
+
+        compose.runOnUiThread { source = 2 }
+        compose.waitForIdle()
+        assertEquals("初始后台态修改源状态不应触发重组", initialCompositions, compositions)
+        assertEquals("初始后台态值应保持冻结", 1, seen)
+
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
+        compose.waitForIdle()
+        assertEquals("进入前台后应立即同步最新值", 2, seen)
+    }
+
+    @Test
+    fun doesNotSubscribeOrRecomposeWhenPageOccluded() {
+        val owner = TestOwner(Lifecycle.State.RESUMED)
+        var occluded by mutableStateOf(true)
+        var source by mutableStateOf(10)
+        var seen = 0
+        var compositions = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                ProvidePageOcclusion(occluded = { occluded }) {
+                    seen = whileStarted { source }
+                    SideEffect { compositions++ }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(10, seen)
+        val before = compositions
+
+        compose.runOnUiThread { source = 20 }
+        compose.waitForIdle()
+        assertEquals("被顶层页遮挡时不应因底层状态变动重组", before, compositions)
+        assertEquals(10, seen)
+
+        compose.runOnUiThread { occluded = false }
+        compose.waitForIdle()
+        assertEquals("解除遮挡后应同步最新状态", 20, seen)
+
+        compose.runOnUiThread { occluded = true }
+        compose.waitForIdle()
+        val afterReocclude = compositions
+        compose.runOnUiThread { source = 30 }
+        compose.waitForIdle()
+        assertEquals("再次被遮挡后不应继续重组", afterReocclude, compositions)
+        assertEquals(20, seen)
+    }
+
+    private class TestOwner(initialState: Lifecycle.State = Lifecycle.State.RESUMED) :
+        LifecycleOwner {
         val registry: LifecycleRegistry =
-            LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+            LifecycleRegistry.createUnsafe(this).apply { currentState = initialState }
         override val lifecycle: Lifecycle
             get() = registry
     }

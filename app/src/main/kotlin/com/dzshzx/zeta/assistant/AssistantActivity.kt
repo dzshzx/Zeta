@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.assistant
 
-import android.animation.ValueAnimator
 import android.app.ActivityOptions
 import android.app.SearchManager
 import android.content.Context
@@ -56,6 +55,7 @@ import com.dzshzx.zeta.ui.chat.LocalImageContext
 import com.dzshzx.zeta.ui.chat.LocalToolDetailContext
 import com.dzshzx.zeta.ui.chat.ToolDetailContext
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
+import com.dzshzx.zeta.ui.components.platformMotionScale
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.overlay.EdgeGlow
 import com.dzshzx.zeta.ui.voice.rememberTalk
@@ -274,9 +274,7 @@ class AssistantActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun currentAnimationScale(): Float =
-        if (!ValueAnimator.areAnimatorsEnabled()) 0f
-        else ValueAnimator.getDurationScale().coerceAtLeast(0f)
+    private fun currentAnimationScale(): Float = platformMotionScale()
 
     private fun dismiss() {
         val decision = windowState.beginDismiss(currentAnimationScale())

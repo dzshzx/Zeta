@@ -13,10 +13,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -28,7 +30,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.WallClock
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 enum class IndicatorPace(val stepMs: Long) {
     Slow(100L),
@@ -50,8 +55,11 @@ private class IndicatorClockScope {
     val hasAnimation: Boolean
         get() = slowCount > 0 || fastCount > 0
 
+    val hasSecond: Boolean
+        get() = secondCount > 0
+
     val active: Boolean
-        get() = hasAnimation || secondCount > 0
+        get() = hasAnimation || hasSecond
 
     val stepMs: Long
         get() = if (fastCount > 0) IndicatorPace.Fast.stepMs else IndicatorPace.Slow.stepMs
@@ -137,20 +145,46 @@ internal fun shouldUpdateSlowIndicator(frameMs: Long, lastSlowMs: Long): Boolean
         frameMs - lastSlowMs >= IndicatorPace.Slow.stepMs
 }
 
-/** 为当前窗口提供共享的 [rememberIndicatorClock] 与整秒墙钟；仅在有活跃订阅且界面可见时运行唯一一条低频帧循环。 */
+private enum class ClockMode {
+    Idle,
+    SecondOnly,
+    Animation,
+}
+
+/**
+ * 为当前窗口提供共享的 [rememberIndicatorClock] 与整秒墙钟；仅在有活跃订阅且界面可见时运行唯一一条低频帧循环。 当系统关闭动画（`MotionDurationScale
+ * <= 0f`）时熔断 10/20 fps 动画帧循环，仅在存在整秒订阅时保留 1 fps 墙钟。
+ */
 @Composable
 fun ProvideIndicatorClock(content: @Composable () -> Unit) {
     val scope = remember { IndicatorClockScope() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, scope.active, scope.hasAnimation) {
+    LaunchedEffect(lifecycle, scope.active) {
         if (!scope.active) return@LaunchedEffect
+        val motionScale = currentCoroutineContext()[MotionDurationScale]
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (scope.secondCount > 0) scope.refreshNow()
-            if (scope.hasAnimation) {
-                runIndicatorClockLoop(stepMs = { scope.stepMs }) { scope.onTick(it) }
-            } else {
-                runSecondClockLoop { scope.refreshNow() }
+            if (scope.hasSecond) scope.refreshNow()
+            snapshotFlow {
+                val scale = motionScale?.scaleFactor ?: 1f
+                val animEnabled = scope.hasAnimation && scale.isFinite() && scale > 0f
+                when {
+                    animEnabled -> ClockMode.Animation
+                    scope.hasSecond -> ClockMode.SecondOnly
+                    else -> ClockMode.Idle
+                }
             }
+                .distinctUntilChanged()
+                .collectLatest { mode ->
+                    when (mode) {
+                        ClockMode.Animation ->
+                            runIndicatorClockLoop(stepMs = { scope.stepMs }) { scope.onTick(it) }
+                        ClockMode.SecondOnly -> {
+                            scope.refreshNow()
+                            runSecondClockLoop { scope.refreshNow() }
+                        }
+                        ClockMode.Idle -> Unit
+                    }
+                }
         }
     }
     CompositionLocalProvider(LocalIndicatorClock provides scope, content = content)
@@ -201,7 +235,22 @@ fun rememberIndicatorClock(pace: IndicatorPace = IndicatorPace.Slow): State<Long
         }
     }
     val now = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(pace) { runIndicatorClockLoop(stepMs = { pace.stepMs }) { now.longValue = it } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(pace, lifecycle) {
+        val motionScale = currentCoroutineContext()[MotionDurationScale]
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow {
+                val scale = motionScale?.scaleFactor ?: 1f
+                scale.isFinite() && scale > 0f
+            }
+                .distinctUntilChanged()
+                .collectLatest { animEnabled ->
+                    if (animEnabled) {
+                        runIndicatorClockLoop(stepMs = { pace.stepMs }) { now.longValue = it }
+                    }
+                }
+        }
+    }
     return now
 }
 

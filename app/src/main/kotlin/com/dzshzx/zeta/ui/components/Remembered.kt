@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -58,10 +59,18 @@ fun rememberNow(): Long {
 fun <T> whileStarted(read: () -> T): T {
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val occluded = LocalPageOccluded.current
-    val last = remember { LastValue(read()) }
-    if (state.isAtLeast(Lifecycle.State.STARTED) && !occluded) last.value = read()
-    return last.value
+    val active = state.isAtLeast(Lifecycle.State.STARTED) && !occluded
+    val last = remember { LastValue<Any?>(Uninitialized) }
+    if (active) {
+        last.value = read()
+    } else if (last.value === Uninitialized) {
+        last.value = Snapshot.withoutReadObservation(read)
+    }
+    @Suppress("UNCHECKED_CAST")
+    return last.value as T
 }
+
+private object Uninitialized
 
 private class LastValue<T>(var value: T)
 
