@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.toStableList
@@ -242,8 +243,6 @@ private fun ContextRing(fraction: Float?) {
     }
 }
 
-private class RetainedUsage(var value: UsageView = UsageView())
-
 @Composable
 fun UsageDialog(
     visible: Boolean,
@@ -254,9 +253,7 @@ fun UsageDialog(
     hostLoad: (@Composable () -> Unit)? = null,
     quota: (@Composable () -> Unit)? = null,
 ) {
-    val retained = remember { RetainedUsage() }
-    if (usage != null) retained.value = usage
-    val shown = usage ?: retained.value
+    val shown = rememberRetained(usage) ?: UsageView()
     PageBottomSheet(
         show = visible,
         onDismissRequest = onDismissRequest,
@@ -357,22 +354,9 @@ private fun ContextSection(usage: UsageView) {
     UsageSectionHeader(Strings.composerContext(), usage.context.ifEmpty { null })
     val detail = contextNotes(usage)
     usage.fraction?.let { fraction ->
-        val color = levelColor(usage.level)
-        val colors = MiuixTheme.colorScheme
-        val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
-        LinearProgressIndicator(
-            progress = { clamped },
-            modifier =
-                Modifier.semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
-                },
-            colors =
-                ProgressIndicatorDefaults.progressIndicatorColors(
-                    foregroundColor = color,
-                    backgroundColor =
-                        colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.07f),
-                ),
-            height = 6.dp,
+        UsageMeterBar(
+            fraction = fraction,
+            foregroundColor = levelColor(usage.level),
         )
         if (detail.isNotEmpty()) Spacer(Modifier.height(8.dp))
     }
@@ -384,6 +368,28 @@ private fun ContextSection(usage: UsageView) {
 internal val UsageSectionGap = 18.dp
 
 private val UsageCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+
+@Composable
+internal fun UsageMeterBar(
+    fraction: Float,
+    foregroundColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+    LinearProgressIndicator(
+        progress = { clamped },
+        modifier =
+            modifier.semantics { progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f) },
+        colors =
+            ProgressIndicatorDefaults.progressIndicatorColors(
+                foregroundColor = foregroundColor,
+                backgroundColor =
+                    colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.07f),
+            ),
+        height = 6.dp,
+    )
+}
 
 @Composable
 internal fun UsageSectionHeader(

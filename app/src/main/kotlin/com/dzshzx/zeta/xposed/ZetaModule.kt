@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.xposed
 
+import android.content.ContentResolver
+import android.os.Binder
+import android.provider.Settings
 import android.util.Log
 import com.dzshzx.zeta.core.AppVariant
 import io.github.libxposed.api.XposedModule
@@ -56,3 +59,45 @@ internal fun available(type: Class<*>?, name: String): String =
         ?.joinToString("；") { it.returnType.simpleName + " " + it.describe() }
         .orEmpty()
         .ifEmpty { "没有" }
+
+internal inline fun <T> withSystemIdentity(block: () -> T): T {
+    val identity = Binder.clearCallingIdentity()
+    return try {
+        block()
+    } finally {
+        Binder.restoreCallingIdentity(identity)
+    }
+}
+
+private val getCurrentUserMethod: Method? by lazy {
+    runCatching { Class.forName("android.app.ActivityManager").getMethod("getCurrentUser") }
+        .getOrNull()
+}
+
+private val getSecureStringForUserMethod: Method? by lazy {
+    runCatching {
+        Settings.Secure::class
+            .java
+            .getMethod(
+                "getStringForUser",
+                ContentResolver::class.java,
+                String::class.java,
+                Int::class.javaPrimitiveType,
+            )
+    }
+        .getOrNull()
+}
+
+/** 当前用户的 secure 设置。system_server 里用隐藏的 getStringForUser（缓存反射句柄），取不到时退回 getString。 */
+internal fun readSecureString(resolver: ContentResolver, key: String): String? {
+    val userMethod = getCurrentUserMethod
+    val stringMethod = getSecureStringForUserMethod
+    if (userMethod != null && stringMethod != null) {
+        val result = runCatching {
+            val user = userMethod.invoke(null) as Int
+            stringMethod.invoke(null, resolver, key, user) as String?
+        }
+        if (result.isSuccess) return result.getOrNull()
+    }
+    return runCatching { Settings.Secure.getString(resolver, key) }.getOrNull()
+}

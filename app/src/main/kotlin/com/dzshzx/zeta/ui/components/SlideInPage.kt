@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
@@ -80,40 +79,39 @@ fun SlideInPage(
     content: @Composable () -> Unit,
 ) {
     val exiting = !state.targetState && (state.currentState || !state.isIdle)
-    val backProgress = remember { Animatable(0f) }
+    val back = rememberPredictiveBackProgress()
     var gestureInProgress by remember { mutableStateOf(false) }
-    var cancelJob by remember { mutableStateOf<Job?>(null) }
+    var pendingResetJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val latestOnBack by rememberUpdatedState(onBack)
-
-    suspend fun settleBackToRest() {
-        if (currentMotionScale() <= 0f) backProgress.snapTo(0f)
-        else backProgress.animateTo(0f, ZetaMotion.SpatialStandard)
-    }
 
     if (onBack != null) {
         PredictiveBackHandler(
             enabled = state.targetState,
             onProgress = { progress, _ ->
-                cancelJob?.cancel()
+                pendingResetJob?.cancel()
+                pendingResetJob = null
                 gestureInProgress = true
-                backProgress.snapTo(progress)
+                back.update(progress)
             },
             onCancel = {
                 gestureInProgress = false
-                cancelJob?.cancel()
-                cancelJob = scope.launch { settleBackToRest() }
+                pendingResetJob?.cancel()
+                pendingResetJob = null
+                back.settleToZero(ZetaMotion.SpatialStandard)
             },
             onBack = {
                 gestureInProgress = false
-                cancelJob?.cancel()
+                pendingResetJob?.cancel()
+                pendingResetJob = null
+                back.cancel()
                 if (state.targetState) {
                     latestOnBack?.invoke()
                     // 若 onBack 未关闭页面（如弹出未保存确认框），下一帧柔和回弹归位；已退场则保持偏移续播退场。
-                    cancelJob = scope.launch {
+                    pendingResetJob = scope.launch {
                         withFrameNanos {}
-                        if (state.targetState && !gestureInProgress && backProgress.value > 0f) {
-                            settleBackToRest()
+                        if (state.targetState && !gestureInProgress && back.progress > 0f) {
+                            back.settleToZero(ZetaMotion.SpatialStandard)
                         }
                     }
                 }
@@ -125,21 +123,23 @@ fun SlideInPage(
     LaunchedEffect(state.targetState) {
         if (!state.targetState) {
             gestureInProgress = false
-        } else if (!gestureInProgress && backProgress.value > 0f) {
-            cancelJob?.cancel()
-            backProgress.snapTo(0f)
+        } else if (!gestureInProgress && back.progress > 0f) {
+            pendingResetJob?.cancel()
+            pendingResetJob = null
+            back.snapZero()
         }
     }
     val hiddenIdle = !state.targetState && !state.currentState && state.isIdle
     LaunchedEffect(hiddenIdle) {
-        if (hiddenIdle && backProgress.value != 0f) {
-            cancelJob?.cancel()
-            backProgress.snapTo(0f)
+        if (hiddenIdle && back.progress != 0f) {
+            pendingResetJob?.cancel()
+            pendingResetJob = null
+            back.snapZero()
         }
     }
 
     val scrubbing by remember {
-        derivedStateOf { gestureInProgress || backProgress.value > 0.001f }
+        derivedStateOf { gestureInProgress || back.progress > 0.001f }
     }
     val latestScrubChange by rememberUpdatedState(onBackScrubChange)
     LaunchedEffect(scrubbing) { latestScrubChange?.invoke(scrubbing) }
@@ -153,7 +153,7 @@ fun SlideInPage(
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    val p = backProgress.value
+                    val p = back.progress
                     if (p > 0f) {
                         translationX = size.width * BackScrubWidthFraction * p
                         alpha = 1f - BackScrubFadeFraction * p

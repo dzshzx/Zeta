@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,24 +64,37 @@ internal fun MarkdownBlocks(
     modifier: Modifier = Modifier,
     gaps: BlockGaps = BlockGaps.Normal,
 ) {
-    val reveal = scope.reveal
     Column(modifier) {
         var previous: MarkdownBlock? = null
         blocks.forEachIndexed { index, block ->
             val nextStart = blocks.getOrNull(index + 1)?.start
             key(block.start) {
                 previous?.let { GapSpacer(blockGap(it, block, scope.style, gaps)) }
-                val activeReveal =
-                    reveal != null && reveal.isBlockActivelyRevealing(block.start, nextStart)
-                MarkdownBlockView(
-                    block,
-                    scope,
-                    if (activeReveal) Modifier.graphicsLayer() else Modifier,
-                )
+                RevealScopedBlock(block, scope, nextStart)
             }
             previous = block
         }
     }
+}
+
+@Composable
+private fun RevealScopedBlock(
+    block: MarkdownBlock,
+    scope: MarkdownScope,
+    nextStart: Int?,
+) {
+    val reveal = scope.reveal
+    val activeReveal by
+        remember(reveal, block.start, nextStart) {
+            derivedStateOf {
+                reveal != null && reveal.isBlockActivelyRevealing(block.start, nextStart)
+            }
+        }
+    MarkdownBlockView(
+        block,
+        scope,
+        if (activeReveal) Modifier.graphicsLayer() else Modifier,
+    )
 }
 
 @Composable

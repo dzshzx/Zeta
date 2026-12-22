@@ -16,8 +16,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +50,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -83,7 +79,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,12 +111,10 @@ import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
-import com.dzshzx.zeta.ui.components.currentMotionScale
-import com.dzshzx.zeta.ui.components.foldFadeSpec
-import com.dzshzx.zeta.ui.components.foldSpec
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -130,14 +123,12 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.rememberPredictiveBackProgress
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
@@ -201,7 +192,7 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
     }
 
     val step = focus.step.ifBlank { phaseLabel(phase) }
-    val collapsedWidth = rememberCollapsedWidth(step, focus.thought, screen != null)
+    val collapsedWidth = rememberCollapsedWidth(step, focus.thought, screen != null, expanded)
     val collapsedHeight = remember(focus) { mutableStateOf<Dp?>(null) }
     val morph =
         rememberMorphProgress(
@@ -395,7 +386,7 @@ private fun CapsulePanelFold(
     val panelAlpha =
         animateFloatAsState(
             targetValue = if (expanded) 1f else 0f,
-            animationSpec = foldFadeSpec(expanded),
+            animationSpec = ZetaMotion.EffectsFast,
             label = "capsule_panel_alpha",
         )
     val keepPanel by remember(motion) { derivedStateOf { motion.expansion > 0f } }
@@ -448,7 +439,7 @@ private fun rememberCapsuleMotion(
     val expansion =
         animateFloatAsState(
             targetValue = if (expanded) 1f else 0f,
-            animationSpec = foldSpec(expanded),
+            animationSpec = ZetaMotion.spatialSnappy(),
             label = "capsule_expansion",
             finishedListener = { value -> if (value == 0f) onCollapsedSettled() },
         )
@@ -457,26 +448,25 @@ private fun rememberCapsuleMotion(
             target =
                 if (expanded) CapsuleLayout.capsuleWidth(true, hasScreen, 0f).dp
                 else collapsedWidth,
-            expanding = expanded,
         )
     // 补充输入态隐藏画布，外框圆角收回 20dp（不残留画布态 24dp）
     val showStageCorner = expanded && hasScreen && !inputMode
     val corner =
         animateDpAsState(
             targetValue = if (showStageCorner) StageOuterCorner else CapsuleCorner,
-            animationSpec = foldSpec(expanded),
+            animationSpec = ZetaMotion.spatialSnappy(),
             label = "capsule_corner",
         )
     return remember { CapsuleMotion(clearance, expansion, width, corner) }
 }
 
 @Composable
-private fun rememberCapsuleWidth(target: Dp?, expanding: Boolean): State<Dp> {
+private fun rememberCapsuleWidth(target: Dp?): State<Dp> {
     val width = remember { Animatable(0.dp, Dp.VectorConverter) }
     LaunchedEffect(target) {
         if (target == null) return@LaunchedEffect
         if (width.value == 0.dp) width.snapTo(target)
-        else width.animateTo(target, foldSpec(expanding))
+        else width.animateTo(target, ZetaMotion.spatialSnappy())
     }
     return width.asState()
 }
@@ -843,15 +833,26 @@ private fun MorphingCollapsedSurface(
     }
 }
 
+private class CachedDp(var value: Dp)
+
 @Composable
-private fun rememberCollapsedWidth(step: String, thought: String, hasScreen: Boolean): Dp {
+private fun rememberCollapsedWidth(
+    step: String,
+    thought: String,
+    hasScreen: Boolean,
+    expanded: Boolean,
+): Dp {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val stepStyle = MiuixTheme.textStyles.footnote1.copy(fontWeight = ZetaFontWeight.Label)
-    val thoughtStyle = MiuixTheme.textStyles.main.copy(fontSize = 11.sp, lineHeight = 14.sp)
-    return remember(step, thought, hasScreen, density, stepStyle, thoughtStyle, measurer) {
-        with(density) {
-            val chrome =
+    val baseStepStyle = MiuixTheme.textStyles.footnote1
+    val baseThoughtStyle = MiuixTheme.textStyles.main
+    val stepStyle =
+        remember(baseStepStyle) { baseStepStyle.copy(fontWeight = ZetaFontWeight.Label) }
+    val thoughtStyle =
+        remember(baseThoughtStyle) { baseThoughtStyle.copy(fontSize = 11.sp, lineHeight = 14.sp) }
+    val chrome =
+        remember(hasScreen, density) {
+            with(density) {
                 HeaderStart.roundToPx() +
                     StatusMarkSize.Compact.diameter.roundToPx() +
                     MarkGap.roundToPx() +
@@ -860,17 +861,54 @@ private fun rememberCollapsedWidth(step: String, thought: String, hasScreen: Boo
                     } else {
                         HeaderEnd.roundToPx()
                     }
-            val stepPx = measurer.measure(step, stepStyle, maxLines = 1).size.width
-            val thoughtPx =
-                if (thought.isNotBlank()) {
-                    measurer.measure(thought, thoughtStyle, maxLines = 1).size.width
-                } else {
-                    0
-                }
-            val totalDp = (chrome + maxOf(stepPx, thoughtPx) + 1).toDp().value
-            CapsuleLayout.capsuleWidth(false, hasScreen, totalDp).dp
+            }
         }
-    }
+    val cached = remember { CachedDp(CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp) }
+    if (expanded) return cached.value
+    val measured =
+        remember(step, thought, hasScreen, density, stepStyle, thoughtStyle, measurer, chrome) {
+            with(density) {
+                val maxWidthPx = CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp.roundToPx()
+                val maxTextPx = (maxWidthPx - chrome - 1).coerceAtLeast(0)
+                val textConstraints = Constraints(maxWidth = maxTextPx)
+                val stepResult =
+                    measurer.measure(
+                        text = step,
+                        style = stepStyle,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        maxLines = 1,
+                        constraints = textConstraints,
+                    )
+                if (stepResult.didOverflowWidth || stepResult.size.width >= maxTextPx) {
+                    return@with CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp
+                }
+                val thoughtPx =
+                    if (thought.isNotBlank()) {
+                        val thoughtResult =
+                            measurer.measure(
+                                text = thought,
+                                style = thoughtStyle,
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
+                                maxLines = 1,
+                                constraints = textConstraints,
+                            )
+                        if (
+                            thoughtResult.didOverflowWidth || thoughtResult.size.width >= maxTextPx
+                        ) {
+                            return@with CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp
+                        }
+                        thoughtResult.size.width
+                    } else {
+                        0
+                    }
+                val totalDp = (chrome + maxOf(stepResult.size.width, thoughtPx) + 1).toDp().value
+                CapsuleLayout.capsuleWidth(false, hasScreen, totalDp).dp
+            }
+        }
+    cached.value = measured
+    return measured
 }
 
 @Composable
@@ -1092,20 +1130,17 @@ private fun ActionRow(
                 onSupplement,
             )
         }
-        when (focus.phase) {
-            OverlayPhase.RUNNING ->
-                CapsuleAction(MiuixSymbolIcons.Pause, Strings.overlayPause(), colors.onBackground) {
-                    focus.pause()
+        phaseControlAction(focus.phase)?.let { action ->
+            val tint =
+                if (focus.phase == OverlayPhase.RUNNING) colors.onBackground else colors.primary
+            CapsuleAction(action.icon, action.label, tint) {
+                when (focus.phase) {
+                    OverlayPhase.RUNNING -> focus.pause()
+                    OverlayPhase.PAUSED -> focus.resume()
+                    OverlayPhase.CONTROLLING -> focus.resumeAuto()
+                    OverlayPhase.FINISHED -> Unit
                 }
-            OverlayPhase.PAUSED ->
-                CapsuleAction(MiuixSymbolIcons.Play, Strings.overlayResume(), colors.primary) {
-                    focus.resume()
-                }
-            OverlayPhase.CONTROLLING ->
-                CapsuleAction(MiuixSymbolIcons.Play, Strings.overlayHandBack(), colors.primary) {
-                    focus.resumeAuto()
-                }
-            OverlayPhase.FINISHED -> Unit
+            }
         }
         CapsuleAction(ZetaIcons.Stop, Strings.overlayStop(), colors.error) { focus.stop() }
         if (hasScreen) {
@@ -1169,47 +1204,14 @@ private fun TitlePill(title: String, onClick: () -> Unit) {
 
 @Composable
 private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val visualSize = IconButtonSize.Medium.box
-    val iconSize = IconButtonSize.Medium.icon
-    Box(
-        modifier =
-            Modifier.layout { measurable, _ ->
-                    val hitPx = 48.dp.roundToPx()
-                    val slotPx = visualSize.roundToPx()
-                    val placeable = measurable.measure(Constraints.fixed(hitPx, hitPx))
-                    layout(slotPx, slotPx) {
-                        placeable.placeRelative((slotPx - hitPx) / 2, (slotPx - hitPx) / 2)
-                    }
-                }
-                .semantics {
-                    contentDescription = label
-                    role = Role.Button
-                }
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier =
-                Modifier.size(visualSize)
-                    .clip(CircleShape)
-                    .background(MiuixTheme.colorScheme.tonalFill, CircleShape)
-                    .indication(interaction, LocalIndication.current),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(iconSize),
-                tint = tint,
-            )
-        }
-    }
+    FlatIconButton(
+        icon = icon,
+        contentDescription = label,
+        size = IconButtonSize.Medium,
+        backgroundColor = MiuixTheme.colorScheme.tonalFill,
+        tint = tint,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -1225,9 +1227,7 @@ private fun SupplementInput(
     val cancel by rememberUpdatedState(onCancel)
     val blur by rememberUpdatedState(onBlur)
 
-    val backProgress = remember { Animatable(0f) }
-    val backScope = rememberCoroutineScope()
-    var backJob by remember { mutableStateOf<Job?>(null) }
+    val backProgress = rememberPredictiveBackProgress()
 
     LaunchedEffect(Unit) {
         scaledDelay(180)
@@ -1235,22 +1235,10 @@ private fun SupplementInput(
         keyboard?.show()
     }
     OverlayBackHandler(
-        onProgress = { progress ->
-            backJob?.cancel()
-            backJob =
-                backScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    backProgress.snapTo(progress)
-                }
-        },
-        onCancel = {
-            backJob?.cancel()
-            backJob = backScope.launch {
-                if (currentMotionScale() <= 0f) backProgress.snapTo(0f)
-                else backProgress.animateTo(0f, ZetaMotion.SpatialSnappy)
-            }
-        },
+        onProgress = backProgress::update,
+        onCancel = { backProgress.settleToZero(ZetaMotion.SpatialSnappy) },
         onBack = {
-            backJob?.cancel()
+            backProgress.cancel()
             blur()
         },
     )
@@ -1266,7 +1254,7 @@ private fun SupplementInput(
 
     Column(
         Modifier.fillMaxWidth().graphicsLayer {
-            val scale = 1f - 0.04f * backProgress.value
+            val scale = 1f - 0.04f * backProgress.progress
             scaleX = scale
             scaleY = scale
         },

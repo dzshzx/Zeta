@@ -1,11 +1,14 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -176,18 +179,40 @@ internal fun parseDelimitedTable(text: String, delimiter: Char): DelimitedTable 
     )
 }
 
-internal fun csvColumnWidthsDp(table: DelimitedTable): List<Dp> {
-    if (table.columnCount == 0) return emptyList()
-    val sampleRows = table.rows.take(200)
-    return List(table.columnCount) { col ->
-        var maxChars = table.header[col].length
-        for (r in sampleRows) {
-            val len = r.getOrElse(col) { "" }.substringBefore('\n').length
+internal fun <R> sampleTableColumnWidthsDp(
+    headerLengths: List<Int>,
+    rows: List<R>,
+    maxSampleRows: Int,
+    charWidthDp: Float,
+    paddingDp: Float,
+    minWidthDp: Float,
+    maxWidthDp: Float,
+    cellLength: (row: R, col: Int) -> Int,
+): List<Dp> {
+    if (headerLengths.isEmpty()) return emptyList()
+    val sampleRows = rows.take(maxSampleRows)
+    return List(headerLengths.size) { col ->
+        var maxChars = headerLengths[col]
+        for (row in sampleRows) {
+            val len = cellLength(row, col)
             if (len > maxChars) maxChars = len
         }
-        (maxChars * 8.5f + 28f).coerceIn(76f, 240f).dp
+        (maxChars * charWidthDp + paddingDp).coerceIn(minWidthDp, maxWidthDp).dp
     }
 }
+
+internal fun csvColumnWidthsDp(table: DelimitedTable): List<Dp> =
+    sampleTableColumnWidthsDp(
+        headerLengths = table.header.map { it.length },
+        rows = table.rows,
+        maxSampleRows = 200,
+        charWidthDp = 8.5f,
+        paddingDp = 28f,
+        minWidthDp = 76f,
+        maxWidthDp = 240f,
+    ) { row, col ->
+        row.getOrElse(col) { "" }.substringBefore('\n').length
+    }
 
 private class CsvContent(
     val rawText: String,
@@ -308,6 +333,42 @@ internal fun CsvPreviewPage(target: CsvPreviewTarget, onBack: () -> Unit) {
     }
 }
 
+/** 固定表头 + 共享横向滚动状态 + 底部轻量横向滚动条的通用表格容器，供 [CsvStickyTableBody] 与 [TableFullScreenPage] 共用。 */
+@Composable
+internal fun StickyScrollTableFrame(
+    contentPadding: PaddingValues,
+    horizontalScroll: ScrollState,
+    headerContent: @Composable RowScope.() -> Unit,
+    bodyContent: @Composable ColumnScope.(listPadding: PaddingValues) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val direction = LocalLayoutDirection.current
+    val topPad = contentPadding.calculateTopPadding()
+    val bottomPad = contentPadding.calculateBottomPadding()
+    val startPad = contentPadding.calculateStartPadding(direction)
+    val endPad = contentPadding.calculateEndPadding(direction)
+    val listPadding = PaddingValues(bottom = bottomPad + 16.dp)
+
+    Column(
+        modifier =
+            Modifier.fillMaxSize()
+                .padding(start = startPad, end = endPad, top = topPad)
+                .zetaHorizontalScrollbar(horizontalScroll, bottomInset = bottomPad + 4.dp),
+    ) {
+        // 固定表头行与下方数据行共享同一横向滚动状态，确保列宽严格对齐
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .background(colors.secondaryContainer)
+                    .horizontalScroll(horizontalScroll),
+            verticalAlignment = Alignment.CenterVertically,
+            content = headerContent,
+        )
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.dividerLine))
+        bodyContent(listPadding)
+    }
+}
+
 @Composable
 internal fun CsvStickyTableBody(
     table: DelimitedTable,
@@ -317,32 +378,17 @@ internal fun CsvStickyTableBody(
 ) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    val direction = LocalLayoutDirection.current
     val hScroll = rememberScrollState()
     val colWidths = remember(table) { csvColumnWidthsDp(table) }
     val rowNumWidth =
         remember(table.rows.size) {
             (maxOf(table.rows.size.toString().length, 2) * 8 + 20).dp
         }
-    val topPad = contentPadding.calculateTopPadding()
-    val bottomPad = contentPadding.calculateBottomPadding()
-    val startPad = contentPadding.calculateStartPadding(direction)
-    val endPad = contentPadding.calculateEndPadding(direction)
 
-    Column(
-        modifier =
-            Modifier.fillMaxSize()
-                .padding(start = startPad, end = endPad, top = topPad)
-                .zetaHorizontalScrollbar(hScroll, bottomInset = bottomPad + 4.dp),
-    ) {
-        // 固定表头行（与下方列表共用横向滚动状态，保证列宽严格对齐）
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .background(colors.secondaryContainer)
-                    .horizontalScroll(hScroll),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    StickyScrollTableFrame(
+        contentPadding = contentPadding,
+        horizontalScroll = hScroll,
+        headerContent = {
             Box(
                 modifier = Modifier.width(rowNumWidth).padding(horizontal = 8.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterEnd,
@@ -370,13 +416,12 @@ internal fun CsvStickyTableBody(
                     )
                 }
             }
-        }
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.dividerLine))
-
+        },
+    ) { listPadding ->
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().miuixPageScroll(),
-            contentPadding = PaddingValues(bottom = bottomPad + 16.dp),
+            contentPadding = listPadding,
         ) {
             itemsIndexed(
                 table.rows,

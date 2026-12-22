@@ -332,15 +332,15 @@ internal fun CompactInlineAction(
     }
 }
 
-private fun TextStyle.aligned(alignments: List<MarkdownColumnAlign>, column: Int): TextStyle {
-    val align =
-        when (alignments.getOrNull(column)) {
-            MarkdownColumnAlign.Center -> TextAlign.Center
-            MarkdownColumnAlign.End -> TextAlign.End
-            else -> TextAlign.Start
-        }
-    return copy(textAlign = align)
-}
+internal fun MarkdownColumnAlign?.toTextAlign(): TextAlign =
+    when (this) {
+        MarkdownColumnAlign.Center -> TextAlign.Center
+        MarkdownColumnAlign.End -> TextAlign.End
+        else -> TextAlign.Start
+    }
+
+private fun TextStyle.aligned(alignments: List<MarkdownColumnAlign>, column: Int): TextStyle =
+    copy(textAlign = alignments.getOrNull(column).toTextAlign())
 
 @Composable
 private fun Cell(cell: MarkdownTableCell, style: TextStyle, scope: MarkdownScope) {

@@ -19,14 +19,16 @@ private const val WRAP_TAB_WIDTH = 4
  *    不向原文插入任何假空格，保证 `SelectableText` 复制、查找偏移与语法/词级 Diff 高亮 Span 跨折行完全不断裂。
  */
 internal fun computeHangingIndentCols(
-    lineText: String,
+    text: CharSequence,
+    start: Int,
+    end: Int,
     availableCols: Int,
     maxCols: Int = DEFAULT_WRAP_INDENT_MAX_COLS,
 ): Int {
-    if (lineText.isEmpty() || availableCols <= 0 || maxCols <= 0) return 0
+    if (start >= end || availableCols <= 0 || maxCols <= 0) return 0
     var cols = 0
-    for (ch in lineText) {
-        when (ch) {
+    for (i in start until end) {
+        when (text[i]) {
             ' ' -> cols += 1
             '\t' -> cols += WRAP_TAB_WIDTH - (cols % WRAP_TAB_WIDTH)
             else -> break
@@ -36,6 +38,12 @@ internal fun computeHangingIndentCols(
     val cap = minOf(maxCols, (availableCols * WRAP_INDENT_MAX_WIDTH_RATIO).toInt().coerceAtLeast(0))
     return cols.coerceAtMost(cap)
 }
+
+internal fun computeHangingIndentCols(
+    lineText: String,
+    availableCols: Int,
+    maxCols: Int = DEFAULT_WRAP_INDENT_MAX_COLS,
+): Int = computeHangingIndentCols(lineText, 0, lineText.length, availableCols, maxCols)
 
 /** 为单行已着色代码/Diff 文本附加首行 0、续行对齐代码起点的 `ParagraphStyle(TextIndent)`； 不修改任何字符或已有 `SpanStyle`。 */
 internal fun applyHangingIndent(
@@ -72,50 +80,36 @@ internal fun applyMultilineHangingIndent(
 ): AnnotatedString {
     if (code.isEmpty() || charWidthSp.value <= 0f || availableCols <= 0) return code
     val raw = code.text
-    var hasAnyIndent = false
-    var pos = 0
-    while (pos < raw.length) {
-        val nl = raw.indexOf('\n', pos).let { if (it < 0) raw.length else it }
-        if (nl > pos && (raw[pos] == ' ' || raw[pos] == '\t')) {
-            if (computeHangingIndentCols(raw.substring(pos, nl), availableCols, maxCols) > 0) {
-                hasAnyIndent = true
-                break
+    var builder: AnnotatedString.Builder? = null
+    var lineStart = 0
+    while (lineStart < raw.length) {
+        val nl = raw.indexOf('\n', lineStart).let { if (it < 0) raw.length else it }
+        if (nl > lineStart && (raw[lineStart] == ' ' || raw[lineStart] == '\t')) {
+            val cols = computeHangingIndentCols(raw, lineStart, nl, availableCols, maxCols)
+            if (cols > 0) {
+                val target =
+                    builder
+                        ?: AnnotatedString.Builder(code.length)
+                            .apply { append(code) }
+                            .also { builder = it }
+                val end = if (nl < raw.length) nl + 1 else nl
+                target.addStyle(
+                    ParagraphStyle(
+                        textIndent =
+                            TextIndent(
+                                firstLine = 0.sp,
+                                restLine = (charWidthSp.value * cols).sp,
+                            ),
+                    ),
+                    lineStart,
+                    end,
+                )
             }
         }
-        pos = nl + 1
+        if (nl >= raw.length) break
+        lineStart = nl + 1
     }
-    if (!hasAnyIndent) return code
-    return buildAnnotatedString {
-        append(code)
-        var lineStart = 0
-        while (lineStart < raw.length) {
-            val nl = raw.indexOf('\n', lineStart).let { if (it < 0) raw.length else it }
-            if (nl > lineStart && (raw[lineStart] == ' ' || raw[lineStart] == '\t')) {
-                val cols =
-                    computeHangingIndentCols(
-                        raw.substring(lineStart, nl),
-                        availableCols,
-                        maxCols,
-                    )
-                if (cols > 0) {
-                    val end = if (nl < raw.length) nl + 1 else nl
-                    addStyle(
-                        ParagraphStyle(
-                            textIndent =
-                                TextIndent(
-                                    firstLine = 0.sp,
-                                    restLine = (charWidthSp.value * cols).sp,
-                                ),
-                        ),
-                        lineStart,
-                        end,
-                    )
-                }
-            }
-            if (nl >= raw.length) break
-            lineStart = nl + 1
-        }
-    }
+    return builder?.toAnnotatedString() ?: code
 }
 
 /** 返回多行文本中每个逻辑行的起始字符偏移（用于自动折行代码块将左侧固定行号精准对齐各逻辑行的首行视觉位置）。 */

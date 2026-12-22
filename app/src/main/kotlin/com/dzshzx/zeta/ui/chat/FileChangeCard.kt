@@ -758,6 +758,40 @@ internal fun HunkGap(
     onExpand: (() -> Unit)? = null,
 ) {
     DisableSelection {
+        val gapRow: @Composable (Modifier, Modifier, Dp, Boolean) -> Unit =
+            { outerMod, bgMod, minHeight, showIcon ->
+                Row(
+                    modifier =
+                        outerMod
+                            .fillMaxWidth()
+                            .padding(vertical = 1.dp)
+                            .background(palette.gap)
+                            .then(bgMod)
+                            .heightIn(min = minHeight)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (showIcon) {
+                        Icon(
+                            imageVector = MiuixSymbolIcons.ExpandMore1,
+                            contentDescription = null,
+                            modifier = Modifier.size(11.dp),
+                            tint = palette.number,
+                        )
+                    }
+                    Text(
+                        text = text,
+                        style =
+                            MiuixTheme.textStyles.footnote2.copy(
+                                fontSize = 10.5.sp,
+                                lineHeight = 13.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        color = palette.number,
+                    )
+                }
+            }
         if (onExpand != null) {
             val interaction = remember { MutableInteractionSource() }
             Box(
@@ -776,58 +810,15 @@ internal fun HunkGap(
                         ),
                 contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(vertical = 1.dp)
-                            .background(palette.gap)
-                            .indication(interaction, LocalIndication.current)
-                            .heightIn(min = 32.dp)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = MiuixSymbolIcons.ExpandMore1,
-                        contentDescription = null,
-                        modifier = Modifier.size(11.dp),
-                        tint = palette.number,
-                    )
-                    Text(
-                        text = text,
-                        style =
-                            MiuixTheme.textStyles.footnote2.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 13.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        color = palette.number,
-                    )
-                }
-            }
-        } else {
-            Row(
-                modifier =
-                    modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 1.dp)
-                        .background(palette.gap)
-                        .heightIn(min = 16.dp)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = text,
-                    style =
-                        MiuixTheme.textStyles.footnote2.copy(
-                            fontSize = 10.5.sp,
-                            lineHeight = 13.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    color = palette.number,
+                gapRow(
+                    Modifier,
+                    Modifier.indication(interaction, LocalIndication.current),
+                    32.dp,
+                    true,
                 )
             }
+        } else {
+            gapRow(modifier, Modifier, 16.dp, false)
         }
     }
 }

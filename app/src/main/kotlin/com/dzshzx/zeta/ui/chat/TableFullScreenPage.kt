@@ -4,10 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,9 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -41,11 +36,10 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.tonalFill
-import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
-import com.dzshzx.zeta.ui.markdown.MarkdownColumnAlign
 import com.dzshzx.zeta.ui.markdown.MarkdownTable
 import com.dzshzx.zeta.ui.markdown.markdownTableToCsv
 import com.dzshzx.zeta.ui.markdown.markdownTableToMarkdown
+import com.dzshzx.zeta.ui.markdown.toTextAlign
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -55,7 +49,6 @@ internal fun TableFullScreenPage(table: MarkdownTable, onBack: () -> Unit) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    val direction = LocalLayoutDirection.current
     val listState = rememberLazyListState()
     val hScroll = rememberScrollState()
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
@@ -77,25 +70,10 @@ internal fun TableFullScreenPage(table: MarkdownTable, onBack: () -> Unit) {
             }
         },
     ) { scope ->
-        val topPad = scope.contentPadding.calculateTopPadding()
-        val bottomPad = scope.contentPadding.calculateBottomPadding()
-        val startPad = scope.contentPadding.calculateStartPadding(direction)
-        val endPad = scope.contentPadding.calculateEndPadding(direction)
-
-        Column(
-            modifier =
-                Modifier.fillMaxSize()
-                    .padding(start = startPad, end = endPad, top = topPad)
-                    .zetaHorizontalScrollbar(hScroll, bottomInset = bottomPad + 4.dp),
-        ) {
-            // 固定表头行与下方数据行共享同一横向滚动状态，确保列宽严格对齐
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .background(colors.secondaryContainer)
-                        .horizontalScroll(hScroll),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        StickyScrollTableFrame(
+            contentPadding = scope.contentPadding,
+            horizontalScroll = hScroll,
+            headerContent = {
                 table.header.forEachIndexed { col, cell ->
                     val align = table.alignments.getOrNull(col).toTextAlign()
                     Box(
@@ -117,19 +95,18 @@ internal fun TableFullScreenPage(table: MarkdownTable, onBack: () -> Unit) {
                         )
                     }
                 }
-            }
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.dividerLine))
-
+            },
+        ) { listPadding ->
             ProvideSelectionScrollViewport(
                 scrollable = listState,
-                contentPadding = PaddingValues(bottom = bottomPad + 16.dp),
+                contentPadding = listPadding,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().miuixPageScroll(),
-                        contentPadding = PaddingValues(bottom = bottomPad + 16.dp),
+                        contentPadding = listPadding,
                     ) {
                         itemsIndexed(
                             table.rows,
@@ -171,22 +148,15 @@ internal fun TableFullScreenPage(table: MarkdownTable, onBack: () -> Unit) {
     }
 }
 
-private fun MarkdownColumnAlign?.toTextAlign(): TextAlign =
-    when (this) {
-        MarkdownColumnAlign.Center -> TextAlign.Center
-        MarkdownColumnAlign.End -> TextAlign.End
-        else -> TextAlign.Start
+private fun tableFullScreenColumnWidths(table: MarkdownTable): List<Dp> =
+    sampleTableColumnWidthsDp(
+        headerLengths = table.header.map { it.text.length },
+        rows = table.rows,
+        maxSampleRows = 120,
+        charWidthDp = 9f,
+        paddingDp = 32f,
+        minWidthDp = 84f,
+        maxWidthDp = 280f,
+    ) { row, col ->
+        row.getOrNull(col)?.text?.text?.substringBefore('\n')?.length ?: 0
     }
-
-private fun tableFullScreenColumnWidths(table: MarkdownTable): List<Dp> {
-    if (table.header.isEmpty()) return emptyList()
-    val sampleRows = table.rows.take(120)
-    return List(table.header.size) { col ->
-        var maxChars = table.header[col].text.length
-        for (row in sampleRows) {
-            val len = row.getOrNull(col)?.text?.text?.substringBefore('\n')?.length ?: 0
-            if (len > maxChars) maxChars = len
-        }
-        (maxChars * 9f + 32f).coerceIn(84f, 280f).dp
-    }
-}

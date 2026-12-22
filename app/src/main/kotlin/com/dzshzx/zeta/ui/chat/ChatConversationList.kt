@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,13 +21,13 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -53,10 +52,6 @@ import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
-import com.dzshzx.zeta.ui.components.foldEnter
-import com.dzshzx.zeta.ui.components.foldExit
-import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -79,16 +74,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val IdleHintSeconds = 15
 private const val WaitingRowKey = "chat_waiting"
 internal const val TurnTopSpacerKey = "chat_turn_top_spacer"
 private const val MainChatUserCollapsedLines = 12
 internal const val VIRTUALIZE_CHAT_MIN_BLOCKS = 4
-
-private val FlattenedActionsEnter = foldEnter(expandFrom = Alignment.Top)
-private val FlattenedActionsExit = foldExit(shrinkTowards = Alignment.Top)
 
 @Stable
 internal class ChatRows(
@@ -327,8 +318,9 @@ private fun ConversationList(
     val revealCompleted = remember(conversation) { mutableStateMapOf<String, Boolean>() }
     val parsedStaticDocs =
         remember(conversation, answerStyle.inline) {
-            mutableStateMapOf<String, Pair<String, MarkdownDocument>>()
+            mutableMapOf<String, Pair<String, MarkdownDocument>>()
         }
+    var parsedStaticVersion by remember(conversation, answerStyle.inline) { mutableIntStateOf(0) }
     val virtualizedCache = remember(conversation) { HashMap<String, VirtualizedCacheEntry>() }
     var hasListSelection by remember(conversation) { mutableStateOf(false) }
 
@@ -412,58 +404,92 @@ private fun ConversationList(
                         parseStaticDocument(text, answerStyle.inline)
                     }
                 parsedStaticDocs[id] = text to doc
+                parsedStaticVersion++
             }
         }
     }
 
-    // 构建本帧主列表块级虚拟化映射：按 (id, document, answerStyle, reveal) 复用已构建结果，避免流式帧反复重建历史长回答。
-    val virtualizedById = HashMap<String, VirtualizedMarkdownBlocks>()
-    val liveMessageIds = HashSet<String>(shown.size)
-    for (item in shown) {
-        if (item !is AnswerItem && item !is ThoughtItem) continue
-        val id = item.id
-        liveMessageIds += id
-        val doc: MarkdownDocument
-        val reveal: RevealCoordinator?
-        if (id in activeStreamingIds) {
-            val state = rows.markdownCache.states[id] ?: continue
-            val snapshot = state.snapshot ?: continue
-            doc = snapshot.document
-            reveal = state.revealCoordinator
-        } else {
-            val text =
-                if (item is AnswerItem) item.displayText else (item as ThoughtItem).displayText
-            doc =
-                staticMarkdownDocumentCache.get(text, answerStyle.inline)
-                    ?: parsedStaticDocs[id]?.takeIf { it.first == text }?.second
-                    ?: continue
-            reveal = null
-        }
-        val cached = virtualizedCache[id]
-        val blocks =
-            if (
-                cached != null &&
-                    cached.document === doc &&
-                    cached.style == answerStyle &&
-                    cached.reveal === reveal
-            ) {
-                cached.blocks
-            } else {
-                buildVirtualizedMarkdown(
-                        document = doc,
-                        style = answerStyle,
-                        reveal = reveal,
-                        minBlocks = VIRTUALIZE_CHAT_MIN_BLOCKS,
-                    )
-                    .also {
-                        virtualizedCache[id] = VirtualizedCacheEntry(doc, answerStyle, reveal, it)
+    // 静态历史消息虚拟化映射与流式帧解耦：仅随消息列表、样式、活跃流式集合或异步解析版本号变化重算。
+    val staticVirtualizedById =
+        remember(shown, answerStyle, activeStreamingIds, parsedStaticVersion) {
+            val result = HashMap<String, VirtualizedMarkdownBlocks>()
+            val liveMessageIds = HashSet<String>(shown.size)
+            for (item in shown) {
+                if (item !is AnswerItem && item !is ThoughtItem) continue
+                val id = item.id
+                liveMessageIds += id
+                if (id in activeStreamingIds) continue
+                val text =
+                    if (item is AnswerItem) item.displayText else (item as ThoughtItem).displayText
+                val doc =
+                    staticMarkdownDocumentCache.get(text, answerStyle.inline)
+                        ?: parsedStaticDocs[id]?.takeIf { it.first == text }?.second
+                        ?: continue
+                val cached = virtualizedCache[id]
+                val blocks =
+                    if (
+                        cached != null &&
+                            cached.document === doc &&
+                            cached.style == answerStyle &&
+                            cached.reveal == null
+                    ) {
+                        cached.blocks
+                    } else {
+                        buildVirtualizedMarkdown(
+                                document = doc,
+                                style = answerStyle,
+                                reveal = null,
+                                minBlocks = VIRTUALIZE_CHAT_MIN_BLOCKS,
+                            )
+                            .also {
+                                virtualizedCache[id] =
+                                    VirtualizedCacheEntry(doc, answerStyle, null, it)
+                            }
                     }
+                if (blocks != null) result[id] = blocks
             }
-        if (blocks != null) virtualizedById[id] = blocks
-    }
-    if (virtualizedCache.size > liveMessageIds.size) {
-        virtualizedCache.keys.retainAll(liveMessageIds)
-    }
+            if (virtualizedCache.size > liveMessageIds.size) {
+                virtualizedCache.keys.retainAll(liveMessageIds)
+            }
+            result
+        }
+
+    // 流式帧仅合并 0–1 个活跃条目，避免每次 snapshot 变化都重新扫描历史长消息。
+    val virtualizedById =
+        if (activeStreamingIds.isEmpty()) {
+            staticVirtualizedById
+        } else {
+            val merged = HashMap<String, VirtualizedMarkdownBlocks>(staticVirtualizedById)
+            for (id in activeStreamingIds) {
+                val state = rows.markdownCache.states[id] ?: continue
+                val snapshot = state.snapshot ?: continue
+                val doc = snapshot.document
+                val reveal = state.revealCoordinator
+                val cached = virtualizedCache[id]
+                val blocks =
+                    if (
+                        cached != null &&
+                            cached.document === doc &&
+                            cached.style == answerStyle &&
+                            cached.reveal === reveal
+                    ) {
+                        cached.blocks
+                    } else {
+                        buildVirtualizedMarkdown(
+                                document = doc,
+                                style = answerStyle,
+                                reveal = reveal,
+                                minBlocks = VIRTUALIZE_CHAT_MIN_BLOCKS,
+                            )
+                            .also {
+                                virtualizedCache[id] =
+                                    VirtualizedCacheEntry(doc, answerStyle, reveal, it)
+                            }
+                    }
+                if (blocks != null) merged[id] = blocks
+            }
+            merged
+        }
     val leading = if (earlier != null) 1 else 0
     val plan = buildFlattenedChatPlan(shown, leading, virtualizedById)
     indexHolder?.current = plan.index
@@ -695,46 +721,24 @@ private fun FlattenedAnswerFooter(
         Column(
             modifier = Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 6.dp),
         ) {
-            imageGroups.forEach { group ->
-                key(group.first().key) {
-                    if (group.size == 1) ChatImage(group.first(), Modifier.padding(top = 10.dp))
-                    else ImageGallery(group, Modifier.padding(top = 10.dp))
-                }
-            }
-            AnimatedVisibility(
+            AnswerImageGroups(imageGroups)
+            AnswerActionRow(
+                text = item.text,
                 visible = !item.streaming && item.text.isNotBlank(),
-                enter = FlattenedActionsEnter,
-                exit = FlattenedActionsExit,
+                bottomMarginPx = rows.bottomBarHeightPx,
+                trailing =
+                    if (statsData != null) {
+                        {
+                            TurnStatsButton(
+                                data = statsData,
+                                onOpenUsage = rows.openUsage,
+                                bottomMarginPx = rows.bottomBarHeightPx,
+                            )
+                        }
+                    } else null,
             ) {
-                val selectText = LocalSelectText.current
-                ChatActionBar(
-                    modifier = Modifier.padding(top = 9.dp),
-                    trailing =
-                        if (statsData != null) {
-                            {
-                                TurnStatsButton(
-                                    data = statsData,
-                                    onOpenUsage = rows.openUsage,
-                                    bottomMarginPx = rows.bottomBarHeightPx,
-                                )
-                            }
-                        } else null,
-                ) {
-                    ChatActionSlot {
-                        CopyIconButton(
-                            text = item.text,
-                            size = IconButtonSize.Small,
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    MessageCopyMoreButton(
-                        text = item.text,
-                        onSelectText = selectText?.let { open -> { open(item.text) } },
-                        bottomMarginPx = rows.bottomBarHeightPx,
-                    )
-                    ReadAloudButton(item)
-                    TurnActionButtons(item.id, rows.turns, rows.conversation, rows.actions)
-                }
+                ReadAloudButton(item)
+                TurnActionButtons(item.id, rows.turns, rows.conversation, rows.actions)
             }
         }
     }

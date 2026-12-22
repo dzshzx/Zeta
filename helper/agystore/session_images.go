@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -142,7 +143,10 @@ func sessionFileIn(dir, id, name string) (string, os.FileInfo, error) {
 	}
 	p := filepath.Join(dir, name)
 	fi, err := os.Lstat(p)
-	if err != nil || !fi.Mode().IsRegular() {
+	if err != nil {
+		return "", nil, fmt.Errorf("agy image not found: %w", err)
+	}
+	if !fi.Mode().IsRegular() {
 		return "", nil, errors.New("agy image not found")
 	}
 	return p, fi, nil
@@ -283,7 +287,7 @@ func ExtractOffloadedStepImages(agyDir, id, output string) (cleanText string, re
 			kept = append(kept, line)
 			continue
 		}
-		isImg, unready := inspectStepMediaImage(agyDir, id, ref)
+		isImg, unready := inspectMediaImageRef(agyDir, id, ref)
 		if !isImg {
 			if unready {
 				hasUnready = true
@@ -419,7 +423,7 @@ func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, c
 			}
 			ok, seen := checked[ref]
 			if !seen {
-				ok = mediaIsImageRef(agyDir, sessionID, ref)
+				ok, _ = inspectMediaImageRef(agyDir, sessionID, ref)
 				checked[ref] = ok
 			}
 			if ok {
@@ -472,24 +476,15 @@ func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, c
 // imageHeadBytes：认图片类型看文件开头这么多字节（http.DetectContentType 最多看这么多）。
 const imageHeadBytes = 512
 
-func inspectStepMediaImage(agyDir, id, ref string) (isImage, unready bool) {
-	if agyDir == "" || !IsSessionID(id) {
+func inspectMediaImageRef(agyDir, id, ref string) (isImage, unready bool) {
+	file, fi, matched, err := mediaFileByRef(agyDir, id, ref)
+	if !matched {
 		return false, false
 	}
-	spec, ok := strings.CutPrefix(ref, StepMediaImagePrefix)
-	if !ok {
-		return false, false
-	}
-	step, name, ok := strings.Cut(spec, "/")
-	if !ok || !isASCIIPositiveDigits(step) || !safeMediaName(name) {
-		return false, false
-	}
-	p := filepath.Join(agyDir, "brain", id, ".system_generated", "steps", step, name)
-	fi, err := os.Lstat(p)
 	if err != nil {
-		return false, os.IsNotExist(err)
+		return false, errors.Is(err, os.ErrNotExist)
 	}
-	if !fi.Mode().IsRegular() {
+	if fi == nil {
 		return false, false
 	}
 	if fi.Size() == 0 {
@@ -498,9 +493,9 @@ func inspectStepMediaImage(agyDir, id, ref string) (isImage, unready bool) {
 	if fi.Size() > maxSessionImageBytes {
 		return false, false
 	}
-	f, err := os.Open(p)
+	f, err := os.Open(file)
 	if err != nil {
-		return false, os.IsNotExist(err)
+		return false, errors.Is(err, os.ErrNotExist)
 	}
 	defer f.Close()
 	head := make([]byte, imageHeadBytes)
@@ -509,19 +504,4 @@ func inspectStepMediaImage(agyDir, id, ref string) (isImage, unready bool) {
 		return false, true
 	}
 	return sessionproto.ImageOrSVGMime(head[:n]) != "", false
-}
-
-func mediaIsImageRef(agyDir, id, ref string) bool {
-	file, fi, matched, err := mediaFileByRef(agyDir, id, ref)
-	if !matched || err != nil || fi == nil || fi.Size() > maxSessionImageBytes {
-		return false
-	}
-	f, err := os.Open(file)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	head := make([]byte, imageHeadBytes)
-	n, _ := io.ReadFull(f, head)
-	return sessionproto.ImageOrSVGMime(head[:n]) != ""
 }

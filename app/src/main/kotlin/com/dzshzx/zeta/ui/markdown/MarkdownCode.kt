@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -104,6 +105,37 @@ internal fun NestedCodeCardHeader(
 }
 
 @Composable
+internal fun CardHeaderIconSlot(content: @Composable () -> Unit) {
+    Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
+internal fun NestedHeaderIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    maxTopBleed: Dp = 2.dp,
+    wrapSlot: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val button: @Composable () -> Unit = {
+        FlatIconButton(
+            icon = icon,
+            contentDescription = contentDescription,
+            size = IconButtonSize.Small,
+            enabled = enabled,
+            selected = selected,
+            tint = tint,
+            maxTopBleed = maxTopBleed,
+            onClick = onClick,
+        )
+    }
+    if (wrapSlot) CardHeaderIconSlot(button) else button()
+}
+
+@Composable
 internal fun CodeBlockView(
     block: MarkdownCodeBlock,
     scope: MarkdownScope,
@@ -158,7 +190,7 @@ internal fun CodeBlockView(
     val lineCount = lineStarts.size
     val showGutter = lineCount > 0
     val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
+    val textMeasurer = rememberTextMeasurer(cacheSize = 12)
     val charAdvancePx =
         remember(style.code, density) {
             textMeasurer
@@ -181,23 +213,17 @@ internal fun CodeBlockView(
 
     Column(modifier.fillMaxWidth().nestedBlock()) {
         NestedCodeCardHeader(title = block.language ?: Strings.markdownCode(), style = style) {
-            extraHeaderAction?.let { action ->
-                Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { action() }
+            extraHeaderAction?.let { action -> CardHeaderIconSlot(action) }
+            NestedHeaderIconButton(
+                icon = ZetaIcons.WrapText,
+                contentDescription =
+                    if (wrap) Strings.markdownUnwrapLines() else Strings.markdownWrapLines(),
+                tint = style.secondaryColor,
+                selected = wrap,
+            ) {
+                setWrap(!wrap)
             }
-            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
-                FlatIconButton(
-                    icon = ZetaIcons.WrapText,
-                    contentDescription =
-                        if (wrap) Strings.markdownUnwrapLines() else Strings.markdownWrapLines(),
-                    size = IconButtonSize.Small,
-                    selected = wrap,
-                    tint = style.secondaryColor,
-                    maxTopBleed = 2.dp,
-                ) {
-                    setWrap(!wrap)
-                }
-            }
-            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            CardHeaderIconSlot {
                 CopyIconButton(
                     text = block.code,
                     size = IconButtonSize.Small,
@@ -254,81 +280,117 @@ internal fun CodeBlockView(
                                 text = styledText,
                             )
                     }
-                Row(
-                    modifier = Modifier.fillMaxWidth().lockHorizontalDrag(),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    if (showGutter) {
-                        CodeLineGutter(
-                            lineStarts = lineStarts,
-                            textLayout = textLayout,
-                            textLength = displayed.code.length,
-                            numberStyle = numberStyle,
-                            hairline = style.hairline,
-                            gutterWidth = gutterWidth,
-                            height = gutterHeightDp,
-                            topPadding = verticalPad,
-                        )
-                    }
-                    MarkdownTextView(
-                        block = indented,
-                        style = style.code,
-                        scope = scope,
-                        modifier =
-                            Modifier.weight(1f)
-                                .padding(
-                                    start = codeStartPad,
-                                    end = codeEndPad,
-                                    top = verticalPad,
-                                    bottom = verticalPad,
-                                ),
-                        onTextLayout = { textLayout = it },
-                    )
-                }
+                CodeBlockBody(
+                    block = indented,
+                    scope = scope,
+                    softWrap = true,
+                    showGutter = showGutter,
+                    lineStarts = lineStarts,
+                    textLayout = textLayout,
+                    textLength = displayed.code.length,
+                    numberStyle = numberStyle,
+                    gutterWidth = gutterWidth,
+                    gutterHeightDp = gutterHeightDp,
+                    codeStartPad = codeStartPad,
+                    codeEndPad = codeEndPad,
+                    verticalPad = verticalPad,
+                    measurer = textMeasurer,
+                    onTextLayout = { textLayout = it },
+                )
             }
         } else {
-            val hScroll = rememberScrollState()
-            Row(
-                modifier = Modifier.fillMaxWidth().lockHorizontalDrag(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                if (showGutter) {
-                    CodeLineGutter(
-                        lineStarts = lineStarts,
-                        textLayout = textLayout,
-                        textLength = displayed.code.length,
-                        numberStyle = numberStyle,
-                        hairline = style.hairline,
-                        gutterWidth = gutterWidth,
-                        height = gutterHeightDp,
-                        topPadding = verticalPad,
-                    )
-                }
-                Box(
-                    modifier =
-                        Modifier.weight(1f)
-                            .zetaHorizontalScrollbar(hScroll)
-                            .horizontalScrollOnOverflow(hScroll),
-                    propagateMinConstraints = true,
-                ) {
-                    MarkdownTextView(
-                        block = displayed,
-                        style = style.code,
-                        scope = scope,
-                        modifier =
-                            Modifier.padding(
-                                start = codeStartPad,
-                                end = codeEndPad,
-                                top = verticalPad,
-                                bottom = verticalPad,
-                            ),
-                        softWrap = false,
-                        onTextLayout = { textLayout = it },
-                    )
-                }
-            }
+            CodeBlockBody(
+                block = displayed,
+                scope = scope,
+                softWrap = false,
+                showGutter = showGutter,
+                lineStarts = lineStarts,
+                textLayout = textLayout,
+                textLength = displayed.code.length,
+                numberStyle = numberStyle,
+                gutterWidth = gutterWidth,
+                gutterHeightDp = gutterHeightDp,
+                codeStartPad = codeStartPad,
+                codeEndPad = codeEndPad,
+                verticalPad = verticalPad,
+                measurer = textMeasurer,
+                onTextLayout = { textLayout = it },
+            )
         }
         ContentFoldToggle(fold, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
+private fun CodeBlockBody(
+    block: MarkdownCodeBlock,
+    scope: MarkdownScope,
+    softWrap: Boolean,
+    showGutter: Boolean,
+    lineStarts: IntArray,
+    textLayout: TextLayoutResult?,
+    textLength: Int,
+    numberStyle: TextStyle,
+    gutterWidth: Dp,
+    gutterHeightDp: Dp,
+    codeStartPad: Dp,
+    codeEndPad: Dp,
+    verticalPad: Dp,
+    measurer: TextMeasurer,
+    onTextLayout: (TextLayoutResult) -> Unit,
+) {
+    val style = scope.style
+    val textPadding =
+        Modifier.padding(
+            start = codeStartPad,
+            end = codeEndPad,
+            top = verticalPad,
+            bottom = verticalPad,
+        )
+    Row(
+        modifier = Modifier.fillMaxWidth().lockHorizontalDrag(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (showGutter) {
+            CodeLineGutter(
+                lineStarts = lineStarts,
+                textLayout = textLayout,
+                textLength = textLength,
+                numberStyle = numberStyle,
+                hairline = style.hairline,
+                gutterWidth = gutterWidth,
+                height = gutterHeightDp,
+                topPadding = verticalPad,
+                measurer = measurer,
+            )
+        }
+        if (softWrap) {
+            MarkdownTextView(
+                block = block,
+                style = style.code,
+                scope = scope,
+                modifier = Modifier.weight(1f).then(textPadding),
+                onTextLayout = onTextLayout,
+            )
+        } else {
+            val hScroll = rememberScrollState()
+            Box(
+                modifier =
+                    Modifier.weight(1f)
+                        .zetaHorizontalScrollbar(hScroll)
+                        .horizontalScrollOnOverflow(hScroll),
+                propagateMinConstraints = true,
+            ) {
+                MarkdownTextView(
+                    block = block,
+                    style = style.code,
+                    scope = scope,
+                    modifier = textPadding,
+                    softWrap = false,
+                    onTextLayout = onTextLayout,
+                )
+            }
+        }
     }
 }
 
@@ -336,7 +398,7 @@ internal fun CodeBlockView(
  * 固定左侧行号槽（自动换行与横滚模式共用）：
  * - 置入 [DisableSelection]，绝不混入复制或全选文本；
  * - 按 `textLayout` 中每个逻辑行的真实首行 Y 坐标绘制行号，折行续行留空且后续逻辑行号精准顶对齐；
- * - 仅在 `drawWithCache` 内预测量 `'0'..'9'` 十个等宽数字字形并按可见裁切区跳过视口外行，重绘期零 `measure()` 与 `String` 分配；
+ * - 预测量 `'0'..'9'` 十个等宽数字字形并按可见裁切区二分定位首行跳过视口外行，重绘期零 `measure()` 与 `String` 分配；
  * - 右侧绘制 `0.5.dp` 发丝分割线。
  */
 @Composable
@@ -349,8 +411,20 @@ private fun CodeLineGutter(
     gutterWidth: Dp,
     height: Dp,
     topPadding: Dp,
+    measurer: TextMeasurer,
 ) {
-    val measurer = rememberTextMeasurer(cacheSize = 12)
+    val digits =
+        remember(measurer, numberStyle) {
+            Array(10) { digit ->
+                measurer.measure(
+                    text = digit.toString(),
+                    style = numberStyle,
+                    softWrap = false,
+                    maxLines = 1,
+                )
+            }
+        }
+    val clipBounds = remember { AndroidRect() }
     DisableSelection {
         Box(
             modifier =
@@ -358,21 +432,11 @@ private fun CodeLineGutter(
                     .width(gutterWidth)
                     .height(height)
                     .drawWithCache {
-                        val digits =
-                            Array(10) { digit ->
-                                measurer.measure(
-                                    text = digit.toString(),
-                                    style = numberStyle,
-                                    softWrap = false,
-                                    maxLines = 1,
-                                )
-                            }
                         val digitHeight = digits[0].size.height.toFloat()
                         val strokePx = 0.5.dp.toPx()
                         val topOffset = topPadding.toPx()
                         val endPad = 6.dp.toPx()
                         val minX = 2.dp.toPx()
-                        val clipBounds = AndroidRect()
                         onDrawBehind {
                             val dividerX = size.width - strokePx
                             drawLine(
@@ -388,7 +452,15 @@ private fun CodeLineGutter(
                             val clipBottom =
                                 if (hasClip) clipBounds.bottom.toFloat() else size.height
                             val rightEdge = dividerX - endPad
-                            for (i in lineStarts.indices) {
+                            val firstVisualLine =
+                                layout.getLineForVerticalPosition(
+                                    (clipTop - topOffset).coerceAtLeast(0f),
+                                )
+                            val firstCharOffset = layout.getLineStart(firstVisualLine)
+                            val search = lineStarts.binarySearch(firstCharOffset)
+                            val startIndex =
+                                if (search >= 0) search else (search.inv() - 1).coerceAtLeast(0)
+                            for (i in startIndex until lineStarts.size) {
                                 val charOffset = lineStarts[i]
                                 val visualLine =
                                     when {

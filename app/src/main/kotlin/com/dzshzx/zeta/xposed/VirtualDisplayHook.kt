@@ -97,6 +97,8 @@ internal class ManagedDisplayRegistry(val managedName: String) {
 
     fun hasActiveSurfaceByToken(appToken: Any?): Boolean = getByToken(appToken)?.hasSurface == true
 
+    fun isEmpty(): Boolean = byId.isEmpty()
+
     fun size(): Int = byId.size
 
     fun clear() {
@@ -786,7 +788,8 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.focus.no-steal")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped) return@intercept orig
+                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
+                            return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val displayId = readDisplayId(displayIdField, chain.getThisObject())
                             VirtualDisplayPolicy.canStealTopFocus(
@@ -808,7 +811,8 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.focus.own")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped) return@intercept orig
+                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
+                            return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val displayId = readDisplayId(displayIdField, chain.getThisObject())
                             VirtualDisplayPolicy.hasOwnFocus(
@@ -847,7 +851,8 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.ime.dc-policy")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped) return@intercept orig
+                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
+                            return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val id = readDisplayId(dcIdField, chain.getThisObject())
                             VirtualDisplayPolicy.effectiveImePolicy(
@@ -873,7 +878,8 @@ internal object VirtualDisplayHook {
                     .intercept { chain ->
                         // 先放行原方法，完整保留 WMS 自身的权限校验（checkCallingPermission）
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped) return@intercept orig
+                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
+                            return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val displayId = (chain.getArg(0) as? Int) ?: Display.INVALID_DISPLAY
                             VirtualDisplayPolicy.effectiveImePolicy(
@@ -904,7 +910,8 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.ime.imms-$idx")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped) return@intercept orig
+                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
+                            return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val targetDisplayId =
                                 (chain.getArg(0) as? Int) ?: Display.INVALID_DISPLAY
@@ -953,7 +960,8 @@ internal object VirtualDisplayHook {
                             !enabled.get() ||
                                 !screenOffKeepAlive.get() ||
                                 breaker.isTripped ||
-                                reentrancy.isActive
+                                reentrancy.isActive ||
+                                registry.isEmpty()
                         ) {
                             return@intercept orig
                         }
@@ -1000,7 +1008,12 @@ internal object VirtualDisplayHook {
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .setId("${variant.packageName}.vd.screenoff.state")
                     .intercept { chain ->
-                        if (!enabled.get() || !screenOffKeepAlive.get() || breaker.isTripped) {
+                        if (
+                            !enabled.get() ||
+                                !screenOffKeepAlive.get() ||
+                                breaker.isTripped ||
+                                registry.isEmpty()
+                        ) {
                             return@intercept chain.proceed()
                         }
                         val nextArgs =
@@ -1093,7 +1106,7 @@ internal object VirtualDisplayHook {
                             enabled.get() &&
                                 !breaker.isTripped &&
                                 !reentrancy.isActive &&
-                                registry.size() > 0
+                                !registry.isEmpty()
                         val targetDisplayId =
                             if (active) (chain.getArg(1) as? Int) ?: Display.INVALID_DISPLAY
                             else Display.INVALID_DISPLAY

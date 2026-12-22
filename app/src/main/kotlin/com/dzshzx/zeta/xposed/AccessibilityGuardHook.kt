@@ -7,7 +7,6 @@ import android.content.SharedPreferences
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.database.ContentObserver
-import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.SystemClock
@@ -387,8 +386,7 @@ internal object PackageIntegrityVerifier {
         moduleSourceDir: String?,
     ): SelfIdentityResult {
         if (pm == null) return SelfIdentityResult.Unavailable
-        val identity = Binder.clearCallingIdentity()
-        return try {
+        return withSystemIdentity {
             val info =
                 try {
                     pm.getPackageInfo(
@@ -398,9 +396,11 @@ internal object PackageIntegrityVerifier {
                         ),
                     )
                 } catch (_: PackageManager.NameNotFoundException) {
-                    return SelfIdentityResult.Mismatch("packageNotFound:$packageName")
+                    return@withSystemIdentity SelfIdentityResult.Mismatch(
+                        "packageNotFound:$packageName",
+                    )
                 } catch (_: Throwable) {
-                    return SelfIdentityResult.Unavailable
+                    return@withSystemIdentity SelfIdentityResult.Unavailable
                 }
             val installedUid = info.applicationInfo?.uid ?: -1
             val installedSourceDir = info.applicationInfo?.sourceDir
@@ -410,7 +410,9 @@ internal object PackageIntegrityVerifier {
                     if (moduleSourceDir.isNullOrBlank()) {
                         null
                     } else if (!File(moduleSourceDir).isFile) {
-                        return SelfIdentityResult.Mismatch("archiveMissing:$moduleSourceDir")
+                        return@withSystemIdentity SelfIdentityResult.Mismatch(
+                            "archiveMissing:$moduleSourceDir",
+                        )
                     } else {
                         val archiveInfo =
                             try {
@@ -421,7 +423,7 @@ internal object PackageIntegrityVerifier {
                                     ),
                                 )
                             } catch (_: Throwable) {
-                                return SelfIdentityResult.Unavailable
+                                return@withSystemIdentity SelfIdentityResult.Unavailable
                             }
                         extractCertDigests(archiveInfo)
                     }
@@ -449,8 +451,6 @@ internal object PackageIntegrityVerifier {
                     )
                 is BootstrapIdentityResult.Mismatch -> SelfIdentityResult.Mismatch(res.reason)
             }
-        } finally {
-            Binder.restoreCallingIdentity(identity)
         }
     }
 
@@ -463,8 +463,7 @@ internal object PackageIntegrityVerifier {
         expectedSourceDir: String? = null,
     ): IntegrityCheckResult {
         if (pm == null || expectedCertDigests.isEmpty()) return IntegrityCheckResult.UNAVAILABLE
-        val identity = Binder.clearCallingIdentity()
-        return try {
+        return withSystemIdentity {
             val info =
                 try {
                     pm.getPackageInfo(
@@ -474,11 +473,12 @@ internal object PackageIntegrityVerifier {
                         ),
                     )
                 } catch (_: PackageManager.NameNotFoundException) {
-                    return IntegrityCheckResult.MISMATCH
+                    return@withSystemIdentity IntegrityCheckResult.MISMATCH
                 } catch (_: Throwable) {
-                    return IntegrityCheckResult.UNAVAILABLE
+                    return@withSystemIdentity IntegrityCheckResult.UNAVAILABLE
                 }
-            val installedUid = info.applicationInfo?.uid ?: return IntegrityCheckResult.MISMATCH
+            val installedUid =
+                info.applicationInfo?.uid ?: return@withSystemIdentity IntegrityCheckResult.MISMATCH
             val installedSourceDir = info.applicationInfo?.sourceDir
             val installedDigests = extractCertDigests(info)
             val matched =
@@ -493,8 +493,6 @@ internal object PackageIntegrityVerifier {
                     expectedSourceDir = expectedSourceDir,
                 )
             if (matched) IntegrityCheckResult.VERIFIED else IntegrityCheckResult.MISMATCH
-        } finally {
-            Binder.restoreCallingIdentity(identity)
         }
     }
 }
@@ -721,15 +719,6 @@ internal object AccessibilityGuardHook {
     @Volatile private var lastMismatchReason: String? = null
     @Volatile private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     @Volatile private var secureObserverScheduled = false
-
-    private inline fun <T> withSystemIdentity(block: () -> T): T {
-        val token = Binder.clearCallingIdentity()
-        return try {
-            block()
-        } finally {
-            Binder.restoreCallingIdentity(token)
-        }
-    }
 
     private fun cancelPendingRebind(resetBackoff: Boolean, markConnected: Boolean = false) {
         rebindGeneration.incrementAndGet()
@@ -1423,26 +1412,6 @@ internal object AccessibilityGuardHook {
     }
 
     private fun readSecureInt(resolver: ContentResolver, key: String): Int? = withSystemIdentity {
-        runCatching {
-            val user =
-                Class.forName("android.app.ActivityManager")
-                    .getMethod("getCurrentUser")
-                    .invoke(null) as Int
-            val value =
-                Settings.Secure::class
-                    .java
-                    .getMethod(
-                        "getStringForUser",
-                        ContentResolver::class.java,
-                        String::class.java,
-                        Int::class.javaPrimitiveType,
-                    )
-                    .invoke(null, resolver, key, user) as String?
-            value?.trim()?.toIntOrNull()
-        }
-            .getOrElse {
-                runCatching { Settings.Secure.getString(resolver, key)?.trim()?.toIntOrNull() }
-                    .getOrNull()
-            }
+        readSecureString(resolver, key)?.trim()?.toIntOrNull()
     }
 }

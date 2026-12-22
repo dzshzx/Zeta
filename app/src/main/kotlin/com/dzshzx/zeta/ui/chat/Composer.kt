@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -89,7 +90,6 @@ import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ComposerPermission
-import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
@@ -123,6 +123,7 @@ import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.voice.MicButton
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.insertSpoken
+import com.dzshzx.zeta.ui.voice.isDictating
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -210,6 +211,8 @@ fun Composer(
             }
         }
     }
+    val answer = rememberMarkdownStyle(MarkdownTone.Answer)
+    val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
     val textStyle =
         MiuixTheme.textStyles.body1.copy(
             color = colors.onBackground,
@@ -240,26 +243,33 @@ fun Composer(
                     ),
         ) {
             InPanelSurface {
-                when {
-                    slash.suggestions.isNotEmpty() -> {
-                        SlashSuggestions(
-                            suggestions = slash.suggestions.toStableList(),
-                            trigger = slash.trigger,
-                            onPick = onPickSlash,
-                            modifier = contentHorizontalInset,
-                        )
+                if (!isFullScreen) {
+                    when {
+                        slash.suggestions.isNotEmpty() -> {
+                            SlashSuggestions(
+                                suggestions = slash.suggestions.toStableList(),
+                                trigger = slash.trigger,
+                                onPick = onPickSlash,
+                                modifier = contentHorizontalInset,
+                            )
+                        }
+                        mention.suggestions.isNotEmpty() -> {
+                            FileMentionSuggestions(
+                                suggestions = mention.suggestions,
+                                onPick = onPickMention,
+                                modifier = contentHorizontalInset,
+                            )
+                        }
                     }
-                    mention.suggestions.isNotEmpty() -> {
-                        FileMentionSuggestions(
-                            suggestions = mention.suggestions,
-                            onPick = onPickMention,
-                            modifier = contentHorizontalInset,
-                        )
-                    }
-                }
-                if (attachments.isNotEmpty() || files.isNotEmpty()) {
-                    Box(contentHorizontalInset) {
-                        ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
+                    if (attachments.isNotEmpty() || files.isNotEmpty()) {
+                        Box(contentHorizontalInset) {
+                            ComposerAttachments(
+                                attachments,
+                                files,
+                                onRemoveAttachment,
+                                onRemoveFile,
+                            )
+                        }
                     }
                 }
                 ComposerField(
@@ -267,6 +277,7 @@ fun Composer(
                     busy = busy,
                     enabled = enabled,
                     textStyle = textStyle,
+                    markdown = markdown,
                     focus = focus,
                     harness = harness,
                     offlineHint = offlineHint,
@@ -336,6 +347,8 @@ fun Composer(
             talk = talk,
             harness = harness,
             clearOnSend = clearOnSend,
+            offlineHint = offlineHint,
+            markdown = markdown,
         )
     }
 }
@@ -476,7 +489,33 @@ internal fun hasSomethingToSend(
         files.none { it.uploading } &&
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
 
-private val MinSlashSuggestionsHeight = 32.dp
+private val MinSuggestionsHeight = 32.dp
+
+@Composable
+internal fun ColumnScope.ComposerSuggestionsShell(
+    modifier: Modifier = Modifier,
+    content: LazyListScope.() -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().weight(1f, fill = false)) {
+        if (maxHeight < MinSuggestionsHeight) return@BoxWithConstraints
+        Column(Modifier.fillMaxWidth()) {
+            PickerList(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 232.dp)
+                        .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
+                content = content,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 6.dp),
+                color = colors.dividerLine,
+            )
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
 
 @Composable
 internal fun ColumnScope.SlashSuggestions(
@@ -485,30 +524,13 @@ internal fun ColumnScope.SlashSuggestions(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().weight(1f, fill = false)) {
-        if (maxHeight < MinSlashSuggestionsHeight) return@BoxWithConstraints
-        Column(Modifier.fillMaxWidth()) {
-            PickerList(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(max = 232.dp)
-                        .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
-            ) {
-                items(
-                    suggestions,
-                    key = { it.name },
-                    contentType = { "slash_command" },
-                ) { command ->
-                    SlashSuggestionRow(command, trigger) { onPick(command.name) }
-                }
-            }
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 6.dp),
-                color = colors.dividerLine,
-            )
-            Spacer(Modifier.height(4.dp))
+    ComposerSuggestionsShell(modifier = modifier) {
+        items(
+            suggestions,
+            key = { it.name },
+            contentType = { "slash_command" },
+        ) { command ->
+            SlashSuggestionRow(command, trigger) { onPick(command.name) }
         }
     }
 }
@@ -659,6 +681,7 @@ private fun ComposerField(
     busy: Boolean,
     enabled: Boolean,
     textStyle: TextStyle,
+    markdown: ComposerMarkdownStyle,
     focus: FocusRequester,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     offlineHint: String? = null,
@@ -670,8 +693,6 @@ private fun ComposerField(
     val tool = com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
     val hint =
         offlineHint ?: if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
-    val answer = rememberMarkdownStyle(MarkdownTone.Answer)
-    val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
     // 行内代码的圆角底块与 outputTransformation 共用同一份 styled；草稿超限降级时同步清空样式与底块注解
     val styled = markdown.styled(state.text.toString())
     val backdrop = rememberInlineCodeBackdrop(styled)
@@ -732,7 +753,7 @@ private fun ComposerField(
             visible = showExpand,
             enter =
                 fadeIn(ZetaMotion.effectsFast()) +
-                    scaleIn(ZetaMotion.spatialFast(), initialScale = 0.8f),
+                    scaleIn(ZetaMotion.spatialSnappy(), initialScale = 0.8f),
             exit =
                 fadeOut(ZetaMotion.effectsFast()) +
                     scaleOut(ZetaMotion.effectsFast(), targetScale = 0.8f),
@@ -980,7 +1001,8 @@ private fun rememberDictating(talk: Talk): Boolean {
     val dictating by
         remember(talk) {
             derivedStateOf {
-                speech.value.active && speech.value.phase != SpeechPhase.Finishing && !talk.holding
+                // 读取 speech.value 维持生命周期感知订阅，具体判定复用 Talk.isDictating()
+                speech.value.active && talk.isDictating()
             }
         }
     return dictating

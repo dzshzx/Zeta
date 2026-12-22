@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -48,7 +47,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -67,6 +65,7 @@ import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.voice.MicButton
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.TalkBar
+import com.dzshzx.zeta.ui.voice.isDictating
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -82,10 +81,7 @@ internal fun ExpandEditorButton(onClick: () -> Unit, modifier: Modifier = Modifi
                 .size(48.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onClick)
-                .semantics {
-                    role = Role.Button
-                    contentDescription = Strings.composerExpandEditor()
-                },
+                .semantics { contentDescription = Strings.composerExpandEditor() },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -133,6 +129,8 @@ internal fun ComposerFullScreenEditor(
     talk: Talk?,
     harness: String,
     clearOnSend: Boolean,
+    offlineHint: String? = null,
+    markdown: ComposerMarkdownStyle? = null,
 ) {
     if (!show) return
     val colors = MiuixTheme.colorScheme
@@ -152,10 +150,15 @@ internal fun ComposerFullScreenEditor(
             }
         }
     val tool = Harnesses.shortTitle(harness)
-    val hint = if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
-    val answer = rememberMarkdownStyle(MarkdownTone.Answer)
-    val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
-    val styled = markdown.styled(state.text.toString())
+    val hint =
+        offlineHint ?: if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
+    val resolvedMarkdown =
+        markdown
+            ?: run {
+                val answer = rememberMarkdownStyle(MarkdownTone.Answer)
+                remember(answer) { ComposerMarkdownStyle(answer) }
+            }
+    val styled = resolvedMarkdown.styled(state.text.toString())
     val backdrop = rememberInlineCodeBackdrop(styled)
     val scroll = rememberScrollState()
     val editorFocus = remember { FocusRequester() }
@@ -184,12 +187,7 @@ internal fun ComposerFullScreenEditor(
                     .chatKeyboardShortcuts(
                         ChatShortcutHandlers(
                             onSend = {
-                                val dictating =
-                                    talk != null &&
-                                        talk.state.value.active &&
-                                        talk.state.value.phase != SpeechPhase.Finishing &&
-                                        !talk.holding
-                                if (dictating) {
+                                if (talk != null && talk.isDictating()) {
                                     talk.finish(send = true)
                                     return@ChatShortcutHandlers true
                                 }
@@ -272,7 +270,7 @@ internal fun ComposerFullScreenEditor(
                                 .inlineCodeBackdrop(backdrop, scroll),
                         enabled = enabled,
                         textStyle = textStyle,
-                        outputTransformation = markdown,
+                        outputTransformation = resolvedMarkdown,
                         onTextLayout = { result -> result()?.let { backdrop?.onTextLayout(it) } },
                         scrollState = scroll,
                         cursorBrush = SolidColor(colors.primary),

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.phone
 
+import com.dzshzx.zeta.core.PhoneCallKind
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
@@ -120,8 +121,9 @@ class PhoneBridgeTest {
     }
 
     @Test
-    fun serveWithMetaFlagsReleaseGuiCalls() {
-        val events = java.util.Collections.synchronizedList(mutableListOf<Pair<Boolean, Boolean>>())
+    fun serveWithKindFlagsReleaseGuiCalls() {
+        val events =
+            java.util.Collections.synchronizedList(mutableListOf<Pair<Boolean, PhoneCallKind>>())
         val input =
             """
             {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tap"}}
@@ -129,16 +131,21 @@ class PhoneBridgeTest {
             """
                 .trimIndent()
         val out = ByteArrayOutputStream()
-        PhoneBridge.serveWithMeta(
+        PhoneBridge.serveWithKind(
             ByteArrayInputStream(input.toByteArray()),
             out,
             AtomicInteger(),
-            onCall = { started, isReleaseGui -> events += started to isReleaseGui },
+            onCall = { started, callKind -> events += started to callKind },
             handle = ::reply,
         )
-        assertEquals(2, events.count { it == (true to false) || it == (false to false) })
-        assertEquals(2, events.count { it == (true to true) || it == (false to true) })
-        assertEquals(1, events.count { it == (true to true) })
-        assertEquals(1, events.count { it == (false to true) })
+        assertEquals(
+            2,
+            events.count {
+                it == (true to PhoneCallKind.GUI_ENGAGING) ||
+                    it == (false to PhoneCallKind.GUI_ENGAGING)
+            },
+        )
+        assertEquals(1, events.count { it == (true to PhoneCallKind.RELEASE_GUI) })
+        assertEquals(1, events.count { it == (false to PhoneCallKind.RELEASE_GUI) })
     }
 }

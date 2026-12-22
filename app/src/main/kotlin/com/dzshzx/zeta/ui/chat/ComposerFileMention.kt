@@ -1,14 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.os.SystemClock
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
@@ -21,12 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.RemoteFileListing
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PickerList
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -38,7 +29,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -284,33 +274,27 @@ internal class FileMentionCache(
     private val inFlight = HashMap<Pair<String, String>, Deferred<List<MentionFileEntry>>>()
 
     fun get(backend: String, cwd: String): List<MentionFileEntry>? =
-        synchronized(lock) {
-            val key = backend to cwd
-            val item = store[key] ?: return null
-            if (clockMs() - item.fetchedAtMs >= item.ttlMs) {
-                store.remove(key)
-                return null
-            }
-            item.entries
-        }
+        synchronized(lock) { getLocked(backend to cwd) }
 
     fun put(backend: String, cwd: String, entries: List<MentionFileEntry>) {
-        val entryTtl = if (entries.isEmpty()) emptyCooldownMs else ttlMs
-        putWithTtl(backend, cwd, entries, entryTtl)
+        synchronized(lock) { putLocked(backend to cwd, entries) }
     }
 
-    private fun putWithTtl(
-        backend: String,
-        cwd: String,
-        entries: List<MentionFileEntry>,
-        entryTtl: Long,
-    ) {
-        synchronized(lock) {
-            if (store.size >= MAX_CACHED_ROOTS) {
-                store.entries.firstOrNull()?.let { store.remove(it.key) }
-            }
-            store[backend to cwd] = CachedList(clockMs(), entries, entryTtl)
+    private fun getLocked(key: Pair<String, String>): List<MentionFileEntry>? {
+        val item = store[key] ?: return null
+        if (clockMs() - item.fetchedAtMs >= item.ttlMs) {
+            store.remove(key)
+            return null
         }
+        return item.entries
+    }
+
+    private fun putLocked(key: Pair<String, String>, entries: List<MentionFileEntry>) {
+        if (store.size >= MAX_CACHED_ROOTS) {
+            store.entries.firstOrNull()?.let { store.remove(it.key) }
+        }
+        val entryTtl = if (entries.isEmpty()) emptyCooldownMs else ttlMs
+        store[key] = CachedList(clockMs(), entries, entryTtl)
     }
 
     /**
@@ -322,39 +306,30 @@ internal class FileMentionCache(
         cwd: String,
         loader: suspend () -> List<MentionFileEntry>,
     ): List<MentionFileEntry> {
-        get(backend, cwd)?.let {
-            return it
-        }
         val key = backend to cwd
         val deferred =
             synchronized(lock) {
-                store[key]?.let { item ->
-                    if (clockMs() - item.fetchedAtMs < item.ttlMs) return item.entries
-                    store.remove(key)
+                getLocked(key)?.let {
+                    return it
                 }
                 inFlight[key]?.takeIf { !it.isCancelled }
                     ?: run {
                         lateinit var created: Deferred<List<MentionFileEntry>>
-                        created =
-                            fetchScope.async(dispatcher) {
-                                val fetched =
-                                    try {
-                                        loader()
-                                    } catch (ce: CancellationException) {
-                                        throw ce
-                                    } catch (_: Throwable) {
-                                        emptyList()
-                                    }
-                                val entryTtl = if (fetched.isEmpty()) emptyCooldownMs else ttlMs
-                                synchronized(lock) {
-                                    if (store.size >= MAX_CACHED_ROOTS) {
-                                        store.entries.firstOrNull()?.let { store.remove(it.key) }
-                                    }
-                                    store[key] = CachedList(clockMs(), fetched, entryTtl)
-                                    if (inFlight[key] === created) inFlight.remove(key)
+                        created = fetchScope.async {
+                            val fetched =
+                                try {
+                                    loader()
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (_: Throwable) {
+                                    emptyList()
                                 }
-                                fetched
+                            synchronized(lock) {
+                                putLocked(key, fetched)
+                                if (inFlight[key] === created) inFlight.remove(key)
                             }
+                            fetched
+                        }
                         inFlight[key] = created
                         created.invokeOnCompletion {
                             synchronized(lock) {
@@ -483,38 +458,19 @@ internal fun rememberFileMention(
     return FileMentionController(state = mentionState, onPick = onPick)
 }
 
-private val MinMentionSuggestionsHeight = 32.dp
-
 @Composable
 internal fun ColumnScope.FileMentionSuggestions(
     suggestions: List<MentionFileEntry>,
     onPick: (MentionFileEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().weight(1f, fill = false)) {
-        if (maxHeight < MinMentionSuggestionsHeight) return@BoxWithConstraints
-        Column(Modifier.fillMaxWidth()) {
-            PickerList(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(max = 232.dp)
-                        .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
-            ) {
-                items(
-                    items = suggestions,
-                    key = { it.relativePath },
-                    contentType = { "mention_suggestion" },
-                ) { entry ->
-                    FileMentionRow(entry) { onPick(entry) }
-                }
-            }
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 6.dp),
-                color = colors.dividerLine,
-            )
-            Spacer(Modifier.height(4.dp))
+    ComposerSuggestionsShell(modifier = modifier) {
+        items(
+            items = suggestions,
+            key = { it.relativePath },
+            contentType = { "mention_suggestion" },
+        ) { entry ->
+            FileMentionRow(entry) { onPick(entry) }
         }
     }
 }

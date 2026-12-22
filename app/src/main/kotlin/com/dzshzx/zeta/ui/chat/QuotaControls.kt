@@ -18,10 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -36,7 +33,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
@@ -45,8 +41,6 @@ import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -172,20 +166,9 @@ private fun QuotaLine(
         StatLine(label, value, valueColor = severityColor(severity, colors.onBackground))
         if (fraction != null) {
             Spacer(Modifier.height(5.dp))
-            val clamped = if (fraction.isFinite()) fraction.toFloat().coerceIn(0f, 1f) else 0f
-            LinearProgressIndicator(
-                progress = { clamped },
-                modifier =
-                    Modifier.semantics {
-                        progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
-                    },
-                colors =
-                    ProgressIndicatorDefaults.progressIndicatorColors(
-                        foregroundColor = statusColor(severityTone(severity), colors.primary),
-                        backgroundColor =
-                            colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.07f),
-                    ),
-                height = 6.dp,
+            UsageMeterBar(
+                fraction = if (fraction.isFinite()) fraction.toFloat().coerceIn(0f, 1f) else 0f,
+                foregroundColor = statusColor(severityTone(severity), colors.primary),
             )
         }
         if (detail != null) {

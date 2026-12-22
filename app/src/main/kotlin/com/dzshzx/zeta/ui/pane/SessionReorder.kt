@@ -123,8 +123,6 @@ internal class SessionReorderState(
         if (draggingSession == null) source
         else if (farChats.isEmpty()) previewChats else previewChats + farChats
 
-    fun isDragging(sessionKey: String): Boolean = draggingKey == sessionKey
-
     /** 拖动中或松手落位动画期间底层槽位保持隐藏，防止浮层与原行双影。 */
     fun isHiddenInList(sessionKey: String): Boolean =
         draggingKey == sessionKey || settling?.targetKey == sessionKey

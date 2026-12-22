@@ -23,22 +23,10 @@ internal data class HunkGapRange(
  * 计算两个相邻 hunk 之间被省略的未改动行数（对齐 `hub/chat/items.HunkGapLines`）： 仅在 [numbered]
  * 为真时计算；优先用新文件行号（`newLine`），若任一段为纯删除 hunk（无正数 `newLine`）则回退旧文件行号（`oldLine`）。
  */
-internal fun hunkGapLines(prev: DiffHunk, next: DiffHunk, numbered: Boolean): Int {
-    if (!numbered || prev.lines.isEmpty() || next.lines.isEmpty()) return 0
-    val prevNew = prev.lines.lastOrNull { (it.newLine ?: 0) > 0 }?.newLine ?: 0
-    val nextNew = next.lines.firstOrNull { (it.newLine ?: 0) > 0 }?.newLine ?: 0
-    if (prevNew > 0 && nextNew > 0) {
-        return (nextNew - prevNew - 1).coerceAtLeast(0)
-    }
-    val prevOld = prev.lines.lastOrNull { (it.oldLine ?: 0) > 0 }?.oldLine ?: 0
-    val nextOld = next.lines.firstOrNull { (it.oldLine ?: 0) > 0 }?.oldLine ?: 0
-    if (prevOld > 0 && nextOld > 0) {
-        return (nextOld - prevOld - 1).coerceAtLeast(0)
-    }
-    return 0
-}
+internal fun hunkGapLines(prev: DiffHunk, next: DiffHunk, numbered: Boolean): Int =
+    hunkGapRange(prev, next, numbered, gapId = "")?.count ?: 0
 
-/** 计算可展开间隙的精确 1-based 行号区间（用于从远端源文件读取上下文行）；不可定位时返回 null。 */
+/** 计算可展开间隙的精确 1-based 行号区间（用于从远端源文件读取上下文行）；不可定位或无间隙时返回 null。 */
 internal fun hunkGapRange(
     prev: DiffHunk,
     next: DiffHunk,
@@ -50,26 +38,25 @@ internal fun hunkGapRange(
     val nextNewLine = next.lines.firstOrNull { (it.newLine ?: 0) > 0 }
     val prevNew = prevNewLine?.newLine ?: 0
     val nextNew = nextNewLine?.newLine ?: 0
-    if (prevNew > 0 && nextNew > prevNew + 1) {
-        val count = nextNew - prevNew - 1
+    if (prevNew > 0 && nextNew > 0) {
+        if (nextNew <= prevNew + 1) return null
         val prevOld = prevNewLine?.oldLine ?: prevNew
         return HunkGapRange(
             gapId = gapId,
             startLine = prevNew + 1,
             endLine = nextNew - 1,
-            count = count,
+            count = nextNew - prevNew - 1,
             oldLineOffset = prevOld - prevNew,
         )
     }
     val prevOld = prev.lines.lastOrNull { (it.oldLine ?: 0) > 0 }?.oldLine ?: 0
     val nextOld = next.lines.firstOrNull { (it.oldLine ?: 0) > 0 }?.oldLine ?: 0
     if (prevOld > 0 && nextOld > prevOld + 1) {
-        val count = nextOld - prevOld - 1
         return HunkGapRange(
             gapId = gapId,
             startLine = prevOld + 1,
             endLine = nextOld - 1,
-            count = count,
+            count = nextOld - prevOld - 1,
             oldLineOffset = 0,
         )
     }

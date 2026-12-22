@@ -240,7 +240,7 @@ func parseOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 	return out, nil
 }
 
-func scanCodexProcs(home string) []accounts.Proc {
+func scanCodexProcs(_ context.Context, home string) []accounts.Proc {
 	seenPID := map[int]bool{}
 	seenMark := map[string]bool{}
 	out := scanHostedCodexProcs(home, seenPID, seenMark)

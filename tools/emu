@@ -93,18 +93,15 @@ EOF
 }
 
 host_proxy=${https_proxy:-${http_proxy:-}}
+running_flag() {
+  local flag=$1 pid=${2:-}
+  [[ -n $pid ]] || pid=$(emu_pid)
+  [[ -n $pid ]] && tr '\0' '\n' 2>/dev/null <"/proc/$pid/cmdline" | grep -A1 -x -- "$flag" | tail -n +2 || true
+}
 # 开着的模拟器带的代理；别的项目（比如抓包）用别的 -http-proxy 开它时，Zeta 的联网都经那个代理
-running_proxy() {
-  local pid=${1:-}
-  [[ -n $pid ]] || pid=$(emu_pid)
-  [[ -n $pid ]] && tr '\0' '\n' 2>/dev/null <"/proc/$pid/cmdline" | grep -A1 -x -- -http-proxy | tail -n +2 || true
-}
+running_proxy() { running_flag -http-proxy "$@"; }
 # 开着的模拟器带的渲染模式（-gpu <mode>）
-running_gpu() {
-  local pid=${1:-}
-  [[ -n $pid ]] || pid=$(emu_pid)
-  [[ -n $pid ]] && tr '\0' '\n' 2>/dev/null <"/proc/$pid/cmdline" | grep -A1 -x -- -gpu | tail -n +2 || true
-}
+running_gpu() { running_flag -gpu "$@"; }
 # 开着的是不是这里按本机配置开的（带宿主代理）：只有这样的才按登记关机
 ours() {
   local pid=${1:-}

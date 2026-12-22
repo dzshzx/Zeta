@@ -1,6 +1,12 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
@@ -9,7 +15,9 @@ import com.dzshzx.zeta.core.PermissionOption
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.ui.components.currentMotionScale
 import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
 
 internal const val ApprovalSwitchGuardBaseMs = 250L
 internal const val ApprovalSwitchGuardMinMs = 150L
@@ -134,6 +142,43 @@ internal fun approvalSwitchGuardDelayMs(motionScale: Float): Long {
     val safeScale = if (motionScale.isFinite()) motionScale.coerceAtLeast(0f) else 1f
     val scaled = (ApprovalSwitchGuardBaseMs * safeScale).roundToLong()
     return maxOf(ApprovalSwitchGuardMinMs, scaled)
+}
+
+/**
+ * 审批请求连续切换 `requestId` 时武装防误点守卫窗口（默认 250ms，0x 动效缩放下保底 150ms）， 供面板与停靠条复用。`activeRequestId == null`
+ * 时清空上一次记录；`!active` 时仅解除守卫而保留 `lastRequestId`。
+ */
+@Composable
+internal fun rememberApprovalSwitchGuard(
+    activeRequestId: String?,
+    active: Boolean = true,
+    resetKey: Any? = Unit,
+): Boolean {
+    var lastRequestId by remember(resetKey) { mutableStateOf<String?>(null) }
+    var guardActive by remember(resetKey) { mutableStateOf(false) }
+    val switchedNow =
+        active && activeRequestId != null && shouldArmSwitchGuard(lastRequestId, activeRequestId)
+    LaunchedEffect(activeRequestId, active, resetKey) {
+        if (activeRequestId == null) {
+            lastRequestId = null
+            guardActive = false
+            return@LaunchedEffect
+        }
+        if (!active) {
+            guardActive = false
+            return@LaunchedEffect
+        }
+        val shouldGuard = shouldArmSwitchGuard(lastRequestId, activeRequestId)
+        lastRequestId = activeRequestId
+        if (shouldGuard) {
+            guardActive = true
+            delay(approvalSwitchGuardDelayMs(currentMotionScale()))
+            guardActive = false
+        } else {
+            guardActive = false
+        }
+    }
+    return guardActive || switchedNow
 }
 
 /**

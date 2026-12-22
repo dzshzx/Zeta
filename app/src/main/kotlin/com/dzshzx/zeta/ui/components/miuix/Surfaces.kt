@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.solidCapsuleFill
@@ -47,7 +48,7 @@ object ZetaCorner {
 
 /** B2 纯实色表面样式表（alpha = 1f + 0.5dp 细描边 + 原生超椭圆；底部面板锁定 `EXP-B2-SHEET` S1 参数）。 */
 object SolidSurface {
-    val StrokeWidth: Dp = 0.5.dp
+    val StrokeWidth: Dp = ZetaStroke.Hairline
 
     @Composable
     @ReadOnlyComposable

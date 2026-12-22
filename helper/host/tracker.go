@@ -43,78 +43,49 @@ type waitingItem struct {
 	raw       json.RawMessage
 }
 
-type taskCallRecord struct {
-	order []string
-	byKey map[string]map[string]any
+type boundedMap[K comparable, V any] struct {
+	limit int
+	order []K
+	byKey map[K]V
 }
 
-func (c *taskCallRecord) set(key string, call map[string]any) {
-	if c.byKey == nil {
-		c.byKey = map[string]map[string]any{}
-	}
-	if _, ok := c.byKey[key]; !ok {
-		c.order = append(c.order, key)
-	}
-	c.byKey[key] = call
-	if len(c.order) > maxTrackedTaskCalls {
-		delete(c.byKey, c.order[0])
-		c.order = c.order[1:]
-	}
+func newBoundedMap[K comparable, V any](limit int) boundedMap[K, V] {
+	return boundedMap[K, V]{limit: limit}
 }
 
-func (c *taskCallRecord) get(key string) (map[string]any, bool) {
-	v, ok := c.byKey[key]
-	return v, ok
-}
-
-func (c *taskCallRecord) delete(key string) {
-	if _, ok := c.byKey[key]; !ok {
-		return
-	}
-	delete(c.byKey, key)
-	if idx := slices.Index(c.order, key); idx >= 0 {
-		c.order = slices.Delete(c.order, idx, idx+1)
-	}
-}
-
-type mcpCallKey struct {
-	agentID string
-	id      string
-}
-
-type mcpCallTable struct {
-	order []mcpCallKey
-	byKey map[mcpCallKey]string
-}
-
-func (m *mcpCallTable) set(key mcpCallKey, tool string) {
+func (m *boundedMap[K, V]) set(key K, val V) {
 	if m.byKey == nil {
-		m.byKey = map[mcpCallKey]string{}
+		m.byKey = map[K]V{}
 	}
 	if _, ok := m.byKey[key]; !ok {
 		m.order = append(m.order, key)
 	}
-	m.byKey[key] = tool
-	for len(m.byKey) > maxTrackedMCPCalls && len(m.order) > 0 {
-		oldest := m.order[0]
+	m.byKey[key] = val
+	for m.limit > 0 && len(m.order) > m.limit {
+		delete(m.byKey, m.order[0])
 		m.order = m.order[1:]
-		delete(m.byKey, oldest)
 	}
 }
 
-func (m *mcpCallTable) delete(key mcpCallKey) (string, bool) {
-	tool, ok := m.byKey[key]
+func (m *boundedMap[K, V]) get(key K) (V, bool) {
+	v, ok := m.byKey[key]
+	return v, ok
+}
+
+func (m *boundedMap[K, V]) delete(key K) (V, bool) {
+	v, ok := m.byKey[key]
 	if !ok {
-		return "", false
+		var zero V
+		return zero, false
 	}
 	delete(m.byKey, key)
 	if idx := slices.Index(m.order, key); idx >= 0 {
 		m.order = slices.Delete(m.order, idx, idx+1)
 	}
-	return tool, true
+	return v, true
 }
 
-func (m *mcpCallTable) deleteWhere(drop func(mcpCallKey) bool) {
+func (m *boundedMap[K, V]) deleteWhere(drop func(K) bool) {
 	if len(m.byKey) == 0 {
 		return
 	}
@@ -124,18 +95,25 @@ func (m *mcpCallTable) deleteWhere(drop func(mcpCallKey) bool) {
 			delete(m.byKey, k)
 			continue
 		}
-		if _, ok := m.byKey[k]; ok {
-			kept = append(kept, k)
-		}
+		kept = append(kept, k)
 	}
 	clear(m.order[len(kept):])
 	m.order = kept
 }
 
-func (m *mcpCallTable) clear() {
+func (m *boundedMap[K, V]) clear() {
 	clear(m.byKey)
 	clear(m.order)
 	m.order = m.order[:0]
+}
+
+type mcpCallKey struct {
+	agentID string
+	id      string
+}
+
+type mcpCallTable struct {
+	boundedMap[mcpCallKey, string]
 }
 
 func (m *mcpCallTable) hasServer(prefix, agentID string) bool {
@@ -161,7 +139,7 @@ type Tracker struct {
 	taskIDs  []string
 	started  map[string]json.RawMessage
 	progress map[string]json.RawMessage
-	calls    taskCallRecord
+	calls    boundedMap[string, map[string]any]
 	stamp    int64
 }
 
@@ -169,8 +147,10 @@ type Tracker struct {
 func NewTracker(initialSession string) *Tracker {
 	return &Tracker{
 		session:  initialSession,
+		mcpCalls: mcpCallTable{boundedMap: newBoundedMap[mcpCallKey, string](maxTrackedMCPCalls)},
 		started:  map[string]json.RawMessage{},
 		progress: map[string]json.RawMessage{},
+		calls:    newBoundedMap[string, map[string]any](maxTrackedTaskCalls),
 	}
 }
 

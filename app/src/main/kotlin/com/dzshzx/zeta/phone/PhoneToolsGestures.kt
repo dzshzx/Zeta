@@ -23,44 +23,20 @@ internal fun PhoneTools.act(
     readyFailure()?.let {
         return it
     }
-    val pinned =
-        try {
-            pinTargetForAction()
-        } catch (unavailable: DisplayUnavailableException) {
-            return CanvasRouter.displayUnavailableFailure(
-                unavailable.reason,
-                unavailable.lostDisplayId,
-                unavailable.message,
-            )
-        }
+    val pinned = pinTargetForAction()
     val screen =
-        try {
-            pinned.screen?.let { bound ->
-                ensureTargetAlive(pinned)
-                Screen(bound.width, bound.height)
-            }
-                ?: screen()
-                ?: return lostAgentDisplayUnavailable()
-                    ?: toolFailure("找不到编号为 ${pinned.displayId} 的屏幕")
-        } catch (unavailable: DisplayUnavailableException) {
-            return CanvasRouter.displayUnavailableFailure(
-                unavailable.reason,
-                unavailable.lostDisplayId,
-                unavailable.message,
-            )
+        pinned.screen?.let { bound ->
+            ensureTargetAlive(pinned)
+            Screen(bound.width, bound.height)
         }
+            ?: screen()
+            ?: return lostAgentDisplayUnavailable() ?: toolFailure("找不到编号为 ${pinned.displayId} 的屏幕")
     val notes = ArrayList<String>()
     val before = lastLines.takeIf { visible }
     val settleToken = if (settleMs > 0) UiSettleTracker.beginAction(pinned.displayId) else null
     val error =
         try {
             action(screen, notes)
-        } catch (unavailable: DisplayUnavailableException) {
-            return CanvasRouter.displayUnavailableFailure(
-                unavailable.reason,
-                unavailable.lostDisplayId,
-                unavailable.message,
-            )
         } catch (missing: Missing) {
             val seen =
                 observe(

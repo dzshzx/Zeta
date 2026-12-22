@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,13 +35,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileActivityKind
@@ -326,16 +330,7 @@ private fun FileActivityReadPageBody(
     val horizontalScrollState = rememberScrollState()
     val noWrapLayout = rememberNoWrapLayout(lines = rawTexts, style = mono, wrapLines = wrapLines)
     val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
-    val charAdvancePx =
-        remember(mono, density) {
-            measurer
-                .measure("0", style = mono, softWrap = false, maxLines = 1)
-                .size
-                .width
-                .coerceAtLeast(1)
-                .toFloat()
-        }
+    val charAdvancePx = rememberDiffCharAdvancePx(mono)
     val charWidthSp = remember(charAdvancePx, density) { with(density) { charAdvancePx.toSp() } }
     val scrollbarMod =
         if (!wrapLines) {
@@ -372,78 +367,111 @@ private fun FileActivityReadPageBody(
                 key = { index, _ -> index },
                 contentType = { _, _ -> "file_code_line" },
             ) { index, annotated ->
-                val lineNumber = lines[index].lineNumber
-                val displayAnnotated =
-                    remember(annotated, wrapLines, charWidthSp, availableCols) {
-                        if (wrapLines) {
-                            applyHangingIndent(annotated, charWidthSp, availableCols)
-                        } else {
-                            annotated
-                        }
-                    }
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    if (hasNumbers) {
-                        DisableSelection {
-                            Text(
-                                text = lineNumber.orEmpty(),
-                                style = numberStyle,
-                                color = colors.onBackgroundVariant,
-                                textAlign = TextAlign.End,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier =
-                                    Modifier.width(gutterWidth)
-                                        .drawBehind {
-                                            val x = size.width - 0.5.dp.toPx()
-                                            drawLine(
-                                                color = dividerColor,
-                                                start = Offset(x, 0f),
-                                                end = Offset(x, size.height),
-                                                strokeWidth = 0.5.dp.toPx(),
-                                            )
-                                        }
-                                        .padding(end = 8.dp),
-                            )
-                        }
-                    }
-                    if (wrapLines) {
-                        SelectableText(
-                            text = displayAnnotated,
-                            style = mono,
-                            color = colors.onBackground,
-                            softWrap = true,
-                            modifier =
-                                Modifier.weight(1f)
-                                    .padding(
-                                        start = codePadStart,
-                                        end = 12.dp,
-                                    ),
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier.weight(1f).horizontalScroll(horizontalScrollState),
-                        ) {
-                            SelectableText(
-                                text = displayAnnotated,
-                                style = mono,
-                                color = colors.onBackground,
-                                softWrap =
-                                    noWrapLayout.hasOverflow &&
-                                        estimateVisualColumns(displayAnnotated.text) >
-                                            noWrapLayout.maxColumns,
-                                modifier =
-                                    Modifier.width(noWrapLayout.width)
-                                        .padding(
-                                            start = codePadStart,
-                                            end = 16.dp,
-                                        ),
-                            )
-                        }
-                    }
-                }
+                CodeGutterLineRow(
+                    text = annotated,
+                    lineNumber = lines[index].lineNumber,
+                    showGutter = hasNumbers,
+                    gutterWidth = gutterWidth,
+                    dividerColor = dividerColor,
+                    style = mono,
+                    numberStyle = numberStyle,
+                    textColor = colors.onBackground,
+                    numberColor = colors.onBackgroundVariant,
+                    wrapLines = wrapLines,
+                    charWidthSp = charWidthSp,
+                    availableCols = availableCols,
+                    horizontalScrollState = horizontalScrollState,
+                    noWrapWidth = noWrapLayout.width,
+                    noWrapSoftWrap =
+                        noWrapLayout.hasOverflow &&
+                            estimateVisualColumns(annotated.text) > noWrapLayout.maxColumns,
+                    codePadStart = codePadStart,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 固定左侧行号槽（可选）+ 右侧代码/终端文本行，供 [FileActivityPage] 与 [TerminalFullScreenPage] 共用：
+ * - `wrapLines = true` 时正文应用 [applyHangingIndent] 续行缩进；
+ * - `wrapLines = false` 时右侧绑定共享 [horizontalScrollState] 并保持左侧行号槽固定。
+ */
+@Composable
+internal fun CodeGutterLineRow(
+    text: AnnotatedString,
+    lineNumber: String?,
+    showGutter: Boolean,
+    gutterWidth: Dp,
+    dividerColor: Color,
+    style: TextStyle,
+    numberStyle: TextStyle,
+    textColor: Color,
+    numberColor: Color,
+    wrapLines: Boolean,
+    charWidthSp: TextUnit,
+    availableCols: Int,
+    horizontalScrollState: ScrollState,
+    noWrapWidth: Dp,
+    noWrapSoftWrap: Boolean = false,
+    codePadStart: Dp = if (showGutter) 10.dp else 16.dp,
+) {
+    val displayAnnotated =
+        remember(text, wrapLines, charWidthSp, availableCols) {
+            if (wrapLines) {
+                applyHangingIndent(text, charWidthSp, availableCols)
+            } else {
+                text
+            }
+        }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (showGutter) {
+            DisableSelection {
+                Text(
+                    text = lineNumber.orEmpty(),
+                    style = numberStyle,
+                    color = numberColor,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier.width(gutterWidth)
+                            .drawBehind {
+                                val x = size.width - 0.5.dp.toPx()
+                                drawLine(
+                                    color = dividerColor,
+                                    start = Offset(x, 0f),
+                                    end = Offset(x, size.height),
+                                    strokeWidth = 0.5.dp.toPx(),
+                                )
+                            }
+                            .padding(end = 8.dp),
+                )
+            }
+        }
+        if (wrapLines) {
+            SelectableText(
+                text = displayAnnotated,
+                style = style,
+                color = textColor,
+                softWrap = true,
+                modifier = Modifier.weight(1f).padding(start = codePadStart, end = 12.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier.weight(1f).horizontalScroll(horizontalScrollState),
+            ) {
+                SelectableText(
+                    text = displayAnnotated,
+                    style = style,
+                    color = textColor,
+                    softWrap = noWrapSoftWrap,
+                    modifier =
+                        Modifier.width(noWrapWidth).padding(start = codePadStart, end = 16.dp),
+                )
             }
         }
     }

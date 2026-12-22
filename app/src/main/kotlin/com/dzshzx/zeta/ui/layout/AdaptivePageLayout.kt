@@ -1,8 +1,5 @@
 package com.dzshzx.zeta.ui.layout
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +24,7 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import com.dzshzx.zeta.ui.app.findActivity
 
 /** 系统原始密度，不随「界面缩放」变；由 ZetaTheme 提供，没提供时按当前 LocalDensity 算。 */
 val LocalPlatformDensity: ProvidableCompositionLocal<Density?> = staticCompositionLocalOf { null }
@@ -166,7 +164,7 @@ fun rememberWindowLayout(): ZetaWindowLayout {
 @Composable
 fun rememberTrackedWindowLayout(platformDensity: Density): ZetaWindowLayout {
     val context = LocalContext.current
-    val activity = remember(context) { context.findActivityOrNull() }
+    val activity = remember(context) { context.findActivity() }
     var posture by remember(activity) { mutableStateOf<FoldPosture>(FoldPosture.Flat) }
     LaunchedEffect(activity) {
         if (activity == null) {
@@ -186,13 +184,6 @@ fun rememberTrackedWindowLayout(platformDensity: Density): ZetaWindowLayout {
         resolveZetaWindowLayout(size.width, size.height, platformDensity, posture)
     }
 }
-
-private tailrec fun Context.findActivityOrNull(): Activity? =
-    when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivityOrNull()
-        else -> null
-    }
 
 /** 当前窗口是不是宽屏。用系统密度换算窗口宽度：界面缩放改了 LocalDensity 后，同一个窗口的判断不跟着翻转（不然调大缩放会让平板突然变成手机排版）。 窗口尺寸变了会重新算。 */
 @Composable fun rememberIsWideScreen(): Boolean = rememberWindowLayout().isWide

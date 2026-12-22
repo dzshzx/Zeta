@@ -1,15 +1,73 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+@Stable
+internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
+    var progress by mutableFloatStateOf(0f)
+        private set
+
+    private var settleJob: Job? = null
+
+    fun update(value: Float) {
+        settleJob?.cancel()
+        settleJob = null
+        progress = value
+    }
+
+    fun snapZero() {
+        settleJob?.cancel()
+        settleJob = null
+        progress = 0f
+    }
+
+    fun settleToZero(spec: AnimationSpec<Float> = ZetaMotion.SpatialSnappy) {
+        settleJob?.cancel()
+        val start = progress
+        if (start == 0f) {
+            settleJob = null
+            return
+        }
+        settleJob = scope.launch {
+            if (currentMotionScale() <= 0f) {
+                progress = 0f
+                return@launch
+            }
+            animate(start, 0f, animationSpec = spec) { value, _ -> progress = value }
+            progress = 0f
+        }
+    }
+
+    fun cancel() {
+        settleJob?.cancel()
+        settleJob = null
+    }
+}
+
+@Composable
+internal fun rememberPredictiveBackProgress(): PredictiveBackProgressState {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { PredictiveBackProgressState(scope) }
+}
 
 /**
  * 预测性返回处理：[enabled] 为真时接管返回手势，在手势拖曳期经 [onProgress] 持续透出归一化进度（`0f..1f`）与边缘方向， 取消时回调

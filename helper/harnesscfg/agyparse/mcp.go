@@ -67,6 +67,18 @@ func ExplicitlyDisabledPlugins(home string) map[string]bool {
 	return out
 }
 
+// PluginDisabledState 读取 ~/.gemini/config/config.json 中插件 name 的停用状态：
+// explicit 表示用户显式停用（enabled=false 且非 disabledForReview）；
+// pendingReview 表示待审查停用（disabledForReview=true）。
+func PluginDisabledState(home, name string) (explicit, pendingReview bool) {
+	p, ok := readPluginConfigs(home)[name]
+	if !ok {
+		return false, false
+	}
+	explicit = p.Enabled != nil && !*p.Enabled && !p.DisabledForReview
+	return explicit, p.DisabledForReview
+}
+
 // MCPConfigFile 描述一份待扫描的 Antigravity MCP 配置文件及其作用域。
 type MCPConfigFile struct {
 	Path  string

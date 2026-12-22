@@ -529,7 +529,6 @@ private fun SendKey(state: ComposerState) {
     Box(
         modifier =
             Modifier.size(48.dp)
-                .pressScale()
                 .clickable(
                     interactionSource = null,
                     indication = null,
@@ -543,7 +542,7 @@ private fun SendKey(state: ComposerState) {
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            modifier = Modifier.size(38.dp).drawBehind { drawCircle(fill) },
+            modifier = Modifier.size(38.dp).pressScale().drawBehind { drawCircle(fill) },
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(

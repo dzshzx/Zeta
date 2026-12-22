@@ -160,7 +160,7 @@ object PermissionHealthCore {
     /** HyperOS / MIUI 自启动的 appop。没有它时开机广播和闹钟都拉不起没在运行的 Zeta。 */
     const val MIUI_AUTO_START = 10008
 
-    fun snapshot(context: Context): PermissionSnapshot {
+    fun snapshot(context: Context, includeShizuku: Boolean = false): PermissionSnapshot {
         val packageName = context.packageName
         val power = context.getSystemService(PowerManager::class.java)
         val activity = context.getSystemService(ActivityManager::class.java)
@@ -208,7 +208,8 @@ object PermissionHealthCore {
                 if (HealthReader.available(context))
                     HealthReader.granted(context).containsAll(HealthSummary.PERMISSIONS)
                 else null,
-            shizuku = ShizukuProbe.probe(context),
+            shizuku =
+                if (includeShizuku) ShizukuProbe.probe(context) else ShizukuState.NotInstalled,
         )
     }
 

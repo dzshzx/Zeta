@@ -228,7 +228,9 @@ func (r *Reducer) applyBusToolResult(b bridgeproto.ToolResultBody, now int64, se
 	s.Result = text
 	var incomingImages []Image
 	var seenRef, seenData map[string]bool
+	var firstInlineData string
 	var existingKeyByData map[string]string
+	existingKeysLoaded := false
 	for _, blk := range b.Content {
 		if blk.Type != "image" {
 			continue
@@ -243,19 +245,27 @@ func (r *Reducer) applyBusToolResult(b bridgeproto.ToolResultBody, now int64, se
 			seenRef[blk.Ref] = true
 			incomingImages = append(incomingImages, Image{Kind: "session", Ref: blk.Ref, File: sessionFile})
 		} else if blk.Data != "" {
-			if seenData == nil {
-				seenData = map[string]bool{}
-				existingKeyByData = map[string]string{}
+			if firstInlineData == "" {
+				firstInlineData = blk.Data
+			} else if blk.Data == firstInlineData || seenData[blk.Data] {
+				continue
+			} else {
+				if seenData == nil {
+					seenData = map[string]bool{}
+				}
+				seenData[blk.Data] = true
+			}
+			if !existingKeysLoaded {
+				existingKeysLoaded = true
 				for _, im := range s.Images {
 					if im.Kind == "inline" && im.Data != "" && im.Key != "" {
+						if existingKeyByData == nil {
+							existingKeyByData = map[string]string{}
+						}
 						existingKeyByData[im.Data] = im.Key
 					}
 				}
 			}
-			if seenData[blk.Data] {
-				continue
-			}
-			seenData[blk.Data] = true
 			key := existingKeyByData[blk.Data]
 			if key == "" {
 				key = r.nextID("i")

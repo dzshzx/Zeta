@@ -22,8 +22,20 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+
+@Composable
+internal fun rememberSyncNavigationEventDispatcherOwner(
+    enabled: Boolean,
+    parent: NavigationEventDispatcherOwner? = LocalNavigationEventDispatcherOwner.current,
+): NavigationEventDispatcherOwner =
+    rememberNavigationEventDispatcherOwner(enabled = enabled, parent = parent).also { owner ->
+        // rememberNavigationEventDispatcherOwner 内部用 LaunchedEffect 切换 isEnabled，
+        // 补一次同步 SideEffect 消除进/退场首帧的 1 帧返回劫持窗口。
+        SideEffect { owner.navigationEventDispatcher.isEnabled = enabled }
+    }
 
 val LocalPageOccluded = compositionLocalOf { false }
 
@@ -129,17 +141,10 @@ fun ProvidePageOcclusion(
     val parentNavOwner = LocalNavigationEventDispatcherOwner.current
     val childNavOwner =
         if (parentNavOwner != null) {
-            rememberNavigationEventDispatcherOwner(
-                    enabled = !layer.navigationIsolated,
-                    parent = parentNavOwner,
-                )
-                .also { owner ->
-                    // rememberNavigationEventDispatcherOwner 内部用 LaunchedEffect 切换 isEnabled，
-                    // 补一次同步 SideEffect 消除进/退场首帧的 1 帧返回劫持窗口。
-                    SideEffect {
-                        owner.navigationEventDispatcher.isEnabled = !layer.navigationIsolated
-                    }
-                }
+            rememberSyncNavigationEventDispatcherOwner(
+                enabled = !layer.navigationIsolated,
+                parent = parentNavOwner,
+            )
         } else {
             null
         }

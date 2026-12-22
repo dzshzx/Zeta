@@ -17,13 +17,13 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.rememberSyncNavigationEventDispatcherOwner
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -306,10 +306,9 @@ fun <T : Any> SlideInPageStack(
                 entryState.active && visibility.isSettledVisible && scrubbingPages[entry] != true
             LaunchedEffect(settled) { currentOnSettledChange?.invoke(entry, settled) }
             val back =
-                rememberNavigationEventDispatcherOwner(enabled = entryState.backDispatcherEnabled)
-            SideEffect {
-                back.navigationEventDispatcher.isEnabled = entryState.backDispatcherEnabled
-            }
+                rememberSyncNavigationEventDispatcherOwner(
+                    enabled = entryState.backDispatcherEnabled,
+                )
             CompositionLocalProvider(
                 LocalNavigationEventDispatcherOwner provides back,
                 LocalIndicatorsActive provides entryState.indicatorsActive,

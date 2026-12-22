@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,7 +23,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
@@ -45,7 +45,6 @@ import com.dzshzx.zeta.core.PeerHoldRequest
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.hub.HubBridge
-import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalConversations
@@ -63,6 +62,7 @@ import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.voice.TalkBar
+import com.dzshzx.zeta.ui.voice.isDictating
 import com.dzshzx.zeta.ui.voice.rememberTalk
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -372,28 +372,11 @@ private fun ConversationInput(
             findBarOpen = false,
         )
     val pinnedPrompt = pending.takeIf { canShowPrompt && flow.isPromptMinimized(it) }
-    var lastPinnedRequestId by remember(conversation) { mutableStateOf<String?>(null) }
-    var pinnedGuardActive by remember(conversation) { mutableStateOf(false) }
-    val pinnedRequestId = pinnedPrompt?.requestId
-    val pinnedSwitchedNow =
-        pinnedRequestId != null && shouldArmSwitchGuard(lastPinnedRequestId, pinnedRequestId)
-    LaunchedEffect(pinnedRequestId) {
-        if (pinnedRequestId == null) {
-            lastPinnedRequestId = null
-            pinnedGuardActive = false
-            return@LaunchedEffect
-        }
-        val shouldGuard = shouldArmSwitchGuard(lastPinnedRequestId, pinnedRequestId)
-        lastPinnedRequestId = pinnedRequestId
-        if (shouldGuard) {
-            pinnedGuardActive = true
-            val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-            delay(approvalSwitchGuardDelayMs(scale))
-            pinnedGuardActive = false
-        } else {
-            pinnedGuardActive = false
-        }
-    }
+    val pinnedGuardActive =
+        rememberApprovalSwitchGuard(
+            activeRequestId = pinnedPrompt?.requestId,
+            resetKey = conversation,
+        )
     val hasLiveCrew = whileStarted {
         conversation.workflows.any { it.running } || conversation.swarmCrew?.live == true
     }
@@ -439,7 +422,7 @@ private fun ConversationInput(
                         onExpand = { flow.expandPrompt(pinnedPrompt) },
                         queueIndex = 0,
                         queueCount = promptsQueue.size.coerceAtLeast(1),
-                        guardActive = pinnedGuardActive || pinnedSwitchedNow,
+                        guardActive = pinnedGuardActive,
                         onQuickDeny = quickDeny,
                         onQuickAllow = quickAllow,
                         modifier = Modifier.padding(bottom = 6.dp),
@@ -532,11 +515,7 @@ private fun ConversationInput(
                         ) {
                             false
                         } else {
-                            val dictating =
-                                talk != null &&
-                                    talk.state.value.active &&
-                                    talk.state.value.phase != SpeechPhase.Finishing &&
-                                    !talk.holding
+                            val dictating = talk != null && talk.isDictating()
                             if (dictating) {
                                 talk.finish(send = true)
                                 true
@@ -574,14 +553,17 @@ private fun ConversationInput(
                         if (shortcuts.sendAction === sendHandler) shortcuts.sendAction = null
                     }
                 }
+                val stableAttachments by
+                    remember(attachments) { derivedStateOf { attachments.toStableList() } }
+                val stableUploads by remember(uploads) { derivedStateOf { uploads.toStableList() } }
                 Composer(
                     state = input,
                     busy = busy,
                     enabled = !loadingHistory,
                     sendEnabled = !loadingHistory && !readOnlyOffline,
                     offlineHint = if (readOnlyOffline) Strings.chatOfflineReadOnlyHint() else null,
-                    attachments = attachments.toStableList(),
-                    files = uploads.toStableList(),
+                    attachments = stableAttachments,
+                    files = stableUploads,
                     modifier = Modifier.weight(1f, fill = false),
                     slash = slashController.state,
                     onPickSlash = slashController.onPick,

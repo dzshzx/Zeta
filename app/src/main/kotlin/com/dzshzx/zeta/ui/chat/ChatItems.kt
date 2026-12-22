@@ -659,32 +659,12 @@ fun AnswerBlock(
             }
         }
         AnswerImageGroups(imageGroups)
-        AnimatedVisibility(
+        AnswerActionRow(
+            text = item.text,
             visible = copyable && !item.streaming && item.text.isNotBlank(),
-            enter = AnswerActionsEnter,
-            exit = AnswerActionsExit,
-        ) {
-            val selectText = LocalSelectText.current
-            val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
-            ChatActionBar(
-                modifier = Modifier.padding(top = 9.dp),
-                trailing = trailing,
-            ) {
-                ChatActionSlot {
-                    CopyIconButton(
-                        text = item.text,
-                        size = IconButtonSize.Small,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                MessageCopyMoreButton(
-                    text = item.text,
-                    onSelectText = selectText?.let { open -> { open(item.text) } },
-                    bottomMarginPx = bottomBarHeightPx,
-                )
-                actions?.invoke()
-            }
-        }
+            trailing = trailing,
+            actions = actions,
+        )
     }
 }
 
@@ -745,7 +725,44 @@ fun ThoughtBlock(
 }
 
 @Composable
-private fun AnswerImageGroups(groups: List<List<ImageRef>>) {
+internal fun AnswerActionRow(
+    text: String,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    bottomMarginPx: () -> Int = LocalChatBottomBarHeightPx.current,
+    trailing: (@Composable () -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = AnswerActionsEnter,
+        exit = AnswerActionsExit,
+    ) {
+        val selectText = LocalSelectText.current
+        ChatActionBar(
+            modifier = Modifier.padding(top = 9.dp),
+            trailing = trailing,
+        ) {
+            ChatActionSlot {
+                CopyIconButton(
+                    text = text,
+                    size = IconButtonSize.Small,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            MessageCopyMoreButton(
+                text = text,
+                onSelectText = selectText?.let { open -> { open(text) } },
+                bottomMarginPx = bottomMarginPx,
+            )
+            actions?.invoke()
+        }
+    }
+}
+
+@Composable
+internal fun AnswerImageGroups(groups: List<List<ImageRef>>) {
     groups.forEach { group ->
         key(group.first().key) {
             if (group.size == 1) ChatImage(group.first(), Modifier.padding(top = 10.dp))

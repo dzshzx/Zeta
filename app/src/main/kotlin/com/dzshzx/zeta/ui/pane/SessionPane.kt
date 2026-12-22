@@ -183,17 +183,48 @@ private fun SessionPaneBody(
                 onUpdateFlow = { transform -> flow = transform(flow) },
             )
         }
-    val quickFilterCounts = countSessionsForQuickFilter(all, statusOf)
-    val filteredVisible =
-        if (!flow.showArchived && flow.quickFilter != SessionQuickFilter.All) {
-            filterSessionsByQuickFilter(all.filterNot { it.archived }, flow.quickFilter, statusOf)
-        } else {
-            null
+    val (archivedSessions, activeSessions) = remember(all) { all.partition { it.archived } }
+    val latestStatusOf by rememberUpdatedState(statusOf)
+    val showQuickFilters = !flow.showArchived && !flow.selecting && !searching
+    val quickFilterCountsState =
+        remember(activeSessions, showQuickFilters) {
+            derivedStateOf {
+                if (!showQuickFilters) {
+                    SessionQuickFilterCounts(0, 0)
+                } else {
+                    countSessionsForQuickFilter(activeSessions, latestStatusOf)
+                }
+            }
         }
+    val quickFilterCounts = whileStarted { quickFilterCountsState.value }
+    val needQuickFilter = !flow.showArchived && flow.quickFilter != SessionQuickFilter.All
+    val filteredVisibleState =
+        remember(activeSessions, flow.quickFilter, needQuickFilter) {
+            derivedStateOf {
+                if (needQuickFilter) {
+                    filterSessionsByQuickFilter(
+                        activeSessions,
+                        flow.quickFilter,
+                        latestStatusOf,
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+    val filteredVisible = whileStarted { filteredVisibleState.value }
     val groups =
-        remember(all, filteredVisible, pins, flow.showArchived, flow.quickFilter) {
+        remember(
+            archivedSessions,
+            activeSessions,
+            filteredVisible,
+            pins,
+            flow.showArchived,
+            flow.quickFilter,
+        ) {
             SessionGroups(
-                all = all,
+                archivedList = archivedSessions,
+                activeList = activeSessions,
                 pins = pins,
                 showArchived = flow.showArchived,
                 quickFilter = flow.quickFilter,

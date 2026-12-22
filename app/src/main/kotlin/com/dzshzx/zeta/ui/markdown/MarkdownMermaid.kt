@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +49,6 @@ import com.dzshzx.zeta.ui.components.destroySandboxedWebView
 import com.dzshzx.zeta.ui.components.forbiddenWebResponse
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -521,12 +519,11 @@ internal fun MermaidBlockView(
             scope = scope,
             modifier = modifier,
             extraHeaderAction = {
-                FlatIconButton(
+                NestedHeaderIconButton(
                     icon = MiuixSymbolIcons.MindMap,
                     contentDescription = Strings.markdownMermaidShowDiagram(),
-                    size = IconButtonSize.Small,
                     tint = style.secondaryColor,
-                    maxTopBleed = 2.dp,
+                    wrapSlot = false,
                 ) {
                     showSource = false
                 }
@@ -541,18 +538,14 @@ internal fun MermaidBlockView(
             style = style,
             icon = MiuixSymbolIcons.MindMap,
         ) {
-            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
-                FlatIconButton(
-                    icon = ZetaIcons.Code,
-                    contentDescription = Strings.markdownMermaidShowSource(),
-                    size = IconButtonSize.Small,
-                    tint = style.secondaryColor,
-                    maxTopBleed = 2.dp,
-                ) {
-                    showSource = true
-                }
+            NestedHeaderIconButton(
+                icon = ZetaIcons.Code,
+                contentDescription = Strings.markdownMermaidShowSource(),
+                tint = style.secondaryColor,
+            ) {
+                showSource = true
             }
-            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+            CardHeaderIconSlot {
                 CopyIconButton(
                     text = block.code,
                     size = IconButtonSize.Small,

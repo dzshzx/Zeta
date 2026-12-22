@@ -27,10 +27,11 @@ const (
 )
 
 type awaitingTool struct {
-	callID       string
-	tr           *trackedTool
-	expectsImage bool
-	tries        int
+	callID         string
+	tr             *trackedTool
+	expectsImage   bool
+	offloadUnready bool
+	tries          int
 }
 
 // toolMedia 记着会话媒体目录里哪些文件已经看过、哪些还没配上调用、已认领的记录步骤号、
@@ -111,22 +112,22 @@ func (m *toolMedia) isAwaiting(callID string) bool {
 	return slices.ContainsFunc(m.awaiting, func(a awaitingTool) bool { return a.callID == callID })
 }
 
-func (m *toolMedia) hasExpectedImage(includeExpired bool, skip map[string]bool) bool {
+func (m *toolMedia) hasExpectedImage(force bool) bool {
 	for _, a := range m.awaiting {
-		if skip[a.callID] {
+		if !force && a.offloadUnready {
 			continue
 		}
-		if a.expectsImage && (includeExpired || a.tries < mediaLookupTries) {
+		if a.expectsImage && (force || a.tries < mediaLookupTries) {
 			return true
 		}
 	}
 	return false
 }
 
-func (m *toolMedia) claim(step agystore.MediaStep, skip map[string]bool) (a awaitingTool, ok bool) {
+func (m *toolMedia) claim(step agystore.MediaStep, force bool) (a awaitingTool, ok bool) {
 	best, level := -1, agystore.NoMatch
 	for i, a := range m.awaiting {
-		if skip[a.callID] {
+		if !force && a.offloadUnready {
 			continue
 		}
 		switch l := step.Match(a.tr.name, a.callID, a.tr.rawInput); {
@@ -187,11 +188,6 @@ func toolHasOffloadPlaceholder(tr *trackedTool) bool {
 	return false
 }
 
-func toolExpectsDiskImage(outputText string) bool {
-	return strings.Contains(outputText, "Showing binary file of type image/") ||
-		strings.Contains(outputText, "[Resource offloaded to ")
-}
-
 func applyOffloadedImagesToTool(agyDir, sid string, tr *trackedTool, rawText string) (matched bool, hasUnready bool) {
 	cleanText, refs, unready := agystore.ExtractOffloadedStepImages(agyDir, sid, rawText)
 	if len(refs) == 0 {
@@ -226,11 +222,12 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, rawOutpu
 			return
 		}
 	}
-	expectsImage := toolExpectsDiskImage(outputText)
+	expectsImage := strings.Contains(outputText, "Showing binary file of type image/") || hasUnready
 	b.media.await(callID, tr, expectsImage)
+	b.media.awaiting[len(b.media.awaiting)-1].offloadUnready = hasUnready
 	if hasUnready {
 		if len(b.media.awaiting) > 1 {
-			b.claimToolMediaWithSkip(expectsImage, callID)
+			b.claimToolMedia(false)
 		}
 	} else {
 		b.claimToolMedia(expectsImage)
@@ -242,33 +239,21 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, rawOutpu
 }
 
 func (b *bridge) claimToolMedia(force bool) {
-	b.claimToolMediaWithSkip(force, "")
-}
-
-func (b *bridge) claimToolMediaWithSkip(force bool, skipOffloadCallID string) {
 	m := &b.media
 	sid := b.SessionID()
 	// 先直接尝试解析仍在等待的 offload 截图占位行（文件刚刷完时无需等 transcript.jsonl 变更）。
-	var unreadyOffload map[string]bool
-	markUnready := func(id string) {
-		if unreadyOffload == nil {
-			unreadyOffload = map[string]bool{}
-		}
-		unreadyOffload[id] = true
-	}
+	unreadyCount := 0
 	for i := len(m.awaiting) - 1; i >= 0; i-- {
 		a := m.awaiting[i]
-		if !force && a.callID == skipOffloadCallID {
-			markUnready(a.callID)
+		if !toolHasOffloadPlaceholder(a.tr) {
+			m.awaiting[i].offloadUnready = false
 			continue
 		}
 		joined := strings.Join(a.tr.texts, "\n")
-		if !strings.Contains(joined, "[Resource offloaded to ") {
-			continue
-		}
 		matched, hasUnready := applyOffloadedImagesToTool(b.agyDir, sid, a.tr, joined)
+		m.awaiting[i].offloadUnready = hasUnready
 		if hasUnready {
-			markUnready(a.callID)
+			unreadyCount++
 		}
 		if matched {
 			if !hasUnready {
@@ -279,15 +264,11 @@ func (b *bridge) claimToolMediaWithSkip(force bool, skipOffloadCallID string) {
 			}
 		}
 	}
-	var skipForScan map[string]bool
-	if !force {
-		if len(m.awaiting) > 0 && len(unreadyOffload) == len(m.awaiting) {
-			return
-		}
-		skipForScan = unreadyOffload
+	if !force && len(m.awaiting) > 0 && unreadyCount == len(m.awaiting) {
+		return
 	}
 	hasNewFiles := m.arrived(agystore.MediaFiles(b.agyDir, sid))
-	wantsStepScan := m.hasExpectedImage(force, skipForScan)
+	wantsStepScan := m.hasExpectedImage(force)
 	if !hasNewFiles && !wantsStepScan {
 		return
 	}
@@ -301,11 +282,12 @@ func (b *bridge) claimToolMediaWithSkip(force bool, skipOffloadCallID string) {
 	}
 	steps, complete := agystore.FindMediaStepsAfter(b.agyDir, sid, refs, m.minStep, m.claimed, wantsStepScan)
 	for _, step := range steps {
-		a, ok := m.claim(step, skipForScan)
+		a, ok := m.claim(step, force)
 		if !ok {
 			continue
 		}
-		if joined := strings.Join(a.tr.texts, "\n"); strings.Contains(joined, "[Resource offloaded to ") {
+		if toolHasOffloadPlaceholder(a.tr) {
+			joined := strings.Join(a.tr.texts, "\n")
 			if clean, _, _ := agystore.ExtractOffloadedStepImages(b.agyDir, sid, joined); clean != joined {
 				if clean == "" {
 					a.tr.texts = nil

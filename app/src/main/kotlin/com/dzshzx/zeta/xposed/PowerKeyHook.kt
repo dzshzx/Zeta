@@ -3,12 +3,10 @@ package com.dzshzx.zeta.xposed
 import android.app.KeyguardManager
 import android.content.ContentResolver
 import android.content.Context
-import android.os.Binder
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
-import android.provider.Settings
 import android.service.voice.VoiceInteractionSession
 import com.dzshzx.zeta.assistant.ZetaVoiceInteractionSession
 import com.dzshzx.zeta.core.AppVariant
@@ -121,37 +119,23 @@ internal object PowerKeyHook {
     }
 
     /** 当前用户的 secure 设置。system_server 里用隐藏的 getStringForUser，取不到时退回 getString。 */
-    private fun secureString(resolver: ContentResolver, key: String): String? = runCatching {
-        val user =
-            Class.forName("android.app.ActivityManager").getMethod("getCurrentUser").invoke(null)
-                as Int
-        Settings.Secure::class
-            .java
-            .getMethod(
-                "getStringForUser",
-                ContentResolver::class.java,
-                String::class.java,
-                Int::class.javaPrimitiveType,
-            )
-            .invoke(null, resolver, key, user) as String?
-    }
-        .getOrElse { runCatching { Settings.Secure.getString(resolver, key) }.getOrNull() }
+    private fun secureString(resolver: ContentResolver, key: String): String? =
+        readSecureString(resolver, key)
 
-    private fun showSession(source: String?): String? {
-        val identity = Binder.clearCallingIdentity()
-        return try {
+    private fun showSession(source: String?): String? = withSystemIdentity {
+        try {
             val binder =
                 Class.forName("android.os.ServiceManager")
                     .getMethod("getService", String::class.java)
                     .invoke(null, "voiceinteraction") as? IBinder
-                    ?: return "取不到 voiceinteraction 服务"
+                    ?: return@withSystemIdentity "取不到 voiceinteraction 服务"
             val service =
                 Class.forName("com.android.internal.app.IVoiceInteractionManagerService\$Stub")
                     .getMethod("asInterface", IBinder::class.java)
-                    .invoke(null, binder) ?: return "解析不了 voiceinteraction 服务"
+                    .invoke(null, binder) ?: return@withSystemIdentity "解析不了 voiceinteraction 服务"
             val method =
                 showMethod(service.javaClass)
-                    ?: return "voiceinteraction 没有 showSessionForActiveService"
+                    ?: return@withSystemIdentity "voiceinteraction 没有 showSessionForActiveService"
             val args =
                 Bundle().apply {
                     putInt(INVOCATION_TYPE, INVOCATION_POWER_LONG_PRESS)
@@ -170,8 +154,6 @@ internal object PowerKeyHook {
         } catch (e: Exception) {
             val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
             cause.javaClass.simpleName + (cause.message?.let { ": $it" } ?: "")
-        } finally {
-            Binder.restoreCallingIdentity(identity)
         }
     }
 

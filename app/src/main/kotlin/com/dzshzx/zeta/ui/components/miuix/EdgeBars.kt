@@ -79,14 +79,53 @@ internal fun computeBottomFadeGeometry(
     return BottomFadeGeometry(top, bottom)
 }
 
-private data class FadeKey(
-    val top: Float,
-    val bottom: Float,
-    val surface: Color,
-    val midStop: Float,
-    val midAlpha: Float,
-    val edgeAlpha: Float,
-)
+private class BottomFadeBrushCache {
+    var top: Float = Float.NaN
+    var bottom: Float = Float.NaN
+    var surface: Color = Color.Unspecified
+    var midStop: Float = Float.NaN
+    var midAlpha: Float = Float.NaN
+    var edgeAlpha: Float = Float.NaN
+    var brush: Brush? = null
+
+    fun resolve(
+        top: Float,
+        bottom: Float,
+        surface: Color,
+        midStop: Float,
+        midAlpha: Float,
+        edgeAlpha: Float,
+    ): Brush {
+        val cached = brush
+        if (
+            cached != null &&
+                this.top == top &&
+                this.bottom == bottom &&
+                this.surface == surface &&
+                this.midStop == midStop &&
+                this.midAlpha == midAlpha &&
+                this.edgeAlpha == edgeAlpha
+        ) {
+            return cached
+        }
+        return Brush.verticalGradient(
+                0f to Color.Transparent,
+                midStop to surface.copy(alpha = midAlpha),
+                1f to surface.copy(alpha = edgeAlpha),
+                startY = top,
+                endY = bottom,
+            )
+            .also {
+                this.top = top
+                this.bottom = bottom
+                this.surface = surface
+                this.midStop = midStop
+                this.midAlpha = midAlpha
+                this.edgeAlpha = edgeAlpha
+                this.brush = it
+            }
+    }
+}
 
 /** 跟随底部安全区/软键盘平滑升降的底边渐隐，软键盘背后区域铺实底色。 */
 @Composable
@@ -99,7 +138,7 @@ fun Modifier.floatingBottomEdgeFade(
     edgeAlpha: Float = 1f,
 ): Modifier {
     val navBars = WindowInsets.navigationBars
-    val cache = remember { arrayOfNulls<Any>(2) }
+    val cache = remember { BottomFadeBrushCache() }
     val solidColor = surface.copy(alpha = edgeAlpha)
     return drawBehind {
         val geom =
@@ -110,29 +149,15 @@ fun Modifier.floatingBottomEdgeFade(
                 if (fadeSpan == Dp.Unspecified) -1f else fadeSpan.toPx(),
             )
         if (geom.gradientBottom > geom.gradientTop) {
-            val key =
-                FadeKey(
-                    geom.gradientTop,
-                    geom.gradientBottom,
-                    surface,
-                    midStop,
-                    midAlpha,
-                    edgeAlpha,
-                )
             val brush =
-                if (cache[0] == key) cache[1] as Brush
-                else
-                    Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            midStop to surface.copy(alpha = midAlpha),
-                            1f to surface.copy(alpha = edgeAlpha),
-                            startY = geom.gradientTop,
-                            endY = geom.gradientBottom,
-                        )
-                        .also {
-                            cache[0] = key
-                            cache[1] = it
-                        }
+                cache.resolve(
+                    top = geom.gradientTop,
+                    bottom = geom.gradientBottom,
+                    surface = surface,
+                    midStop = midStop,
+                    midAlpha = midAlpha,
+                    edgeAlpha = edgeAlpha,
+                )
             drawRect(
                 brush,
                 Offset(0f, geom.gradientTop),

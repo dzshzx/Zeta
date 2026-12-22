@@ -83,9 +83,9 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
-import com.dzshzx.zeta.ui.components.currentMotionScale
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.rememberPredictiveBackProgress
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.voice.Talk
@@ -156,31 +156,19 @@ internal fun AssistantScreen(
             ZetaMotion.effectsStandard(),
         )
     val actions = rememberActions(onSend, onToggleScreen, onOpen, onDismiss, onStop, sending)
-    val backProgress = remember { Animatable(0f) }
-    val backScope = rememberCoroutineScope()
-    var backCancelJob by remember { mutableStateOf<Job?>(null) }
+    val backProgress = rememberPredictiveBackProgress()
     PredictiveBackHandler(
         enabled = visible,
-        onProgress = { progress, _ ->
-            backCancelJob?.cancel()
-            backProgress.snapTo(progress)
-        },
-        onCancel = {
-            backCancelJob?.cancel()
-            backCancelJob = backScope.launch {
-                if (currentMotionScale() <= 0f) backProgress.snapTo(0f)
-                else backProgress.animateTo(0f, ZetaMotion.SpatialSnappy)
-            }
-        },
+        onProgress = { progress, _ -> backProgress.update(progress) },
+        onCancel = { backProgress.settleToZero(ZetaMotion.SpatialSnappy) },
         onBack = {
-            backCancelJob?.cancel()
+            backProgress.cancel()
             actions.dismiss()
         },
     )
     LaunchedEffect(visible) {
-        if (visible && backProgress.value > 0f) {
-            backCancelJob?.cancel()
-            backProgress.snapTo(0f)
+        if (visible && backProgress.progress > 0f) {
+            backProgress.snapZero()
         }
     }
     val focus = remember { FocusRequester() }
@@ -209,7 +197,7 @@ internal fun AssistantScreen(
     }
     val layers =
         remember(motion, exit, panel, backProgress) {
-            ContentLayers(motion, exit, panel, backProgress.asState())
+            ContentLayers(motion, exit, panel) { backProgress.progress }
         }
     AutoFocus(motion, autoFocus && visible && !hasReply && editable, talk, focus)
     Box(modifier = Modifier.fillMaxSize()) {
@@ -345,7 +333,7 @@ private fun Scrim(
     motion: EntryMotion,
     panel: State<Float>,
     exit: State<Float>,
-    back: State<Float>,
+    back: () -> Float,
 ) {
     val colors = MiuixTheme.colorScheme
     val dark = colors.isDark
@@ -362,7 +350,7 @@ private fun Scrim(
                 var cachedTop = Float.NaN
                 var cachedBrush: Brush? = null
                 onDrawBehind {
-                    val backDim = 1f - 0.45f * back.value
+                    val backDim = 1f - 0.45f * back()
                     val shown = motion.dim.value * (1f - exit.value) * backDim
                     val p = panel.value
                     val dimAlpha = (idleDimAlpha + (panelDimAlpha - idleDimAlpha) * p) * shown
@@ -414,7 +402,7 @@ private class ContentLayers(
     val motion: EntryMotion,
     val exit: State<Float>,
     val panel: State<Float>,
-    val back: State<Float>,
+    val back: () -> Float,
 )
 
 @Composable
@@ -457,7 +445,7 @@ private fun ContentColumn(
                 Modifier.fillMaxWidth()
                     .graphicsLayer {
                         val exit = layers.exit.value
-                        val back = layers.back.value
+                        val back = layers.back()
                         val backScale = 1f - 0.05f * back
                         alpha = layers.motion.fade.value * (1f - exit)
                         scaleX = backScale

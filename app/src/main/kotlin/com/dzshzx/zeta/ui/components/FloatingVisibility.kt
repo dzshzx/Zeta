@@ -210,7 +210,7 @@ private fun Transition<Boolean>.animateBarProgress(label: String): State<Float> 
 @Composable
 private fun Transition<Boolean>.animateBarFade(label: String): State<Float> =
     animateFloat(
-        transitionSpec = { foldFadeSpec(targetState) },
+        transitionSpec = { ZetaMotion.EffectsFast },
         label = label,
     ) { shown ->
         if (shown) 1f else 0f

@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.LocalTimeSerializer
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
+import com.dzshzx.zeta.core.decodeJsonList
 import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
@@ -25,7 +26,6 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -434,19 +434,8 @@ object NotifyRules {
     }
 
     /** 容错：整段不是 JSON 数组时当成没有规则；忽略归档或工具不合法的条目并按 id 去重。 */
-    fun decode(text: String?): List<NotifyRule> {
-        if (text.isNullOrBlank()) return emptyList()
-        val array =
-            runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
-                ?: return emptyList()
-        val active = ArrayList<NotifyRule>()
-        val seen = HashSet<String>()
-        for (element in array) {
-            val item = runCatching { decodeRule(element) }.getOrNull() ?: continue
-            if (seen.add(item.id)) active += item
-        }
-        return active
-    }
+    fun decode(text: String?): List<NotifyRule> =
+        decodeJsonList(json, text, id = { it.id }, decodeItem = ::decodeRule)
 
     /** 一条活跃规则；归档项、缺了必要的字段或工具不合法时为 null，格式不对可能抛异常（[decode] 兜着）。 */
     internal fun decodeRule(element: JsonElement): NotifyRule? {

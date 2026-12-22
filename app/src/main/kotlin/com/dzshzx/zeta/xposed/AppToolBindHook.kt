@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.xposed
 
 import android.content.pm.PackageManager
-import android.os.Binder
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.phone.tools.AppToolCall
 import io.github.libxposed.api.XposedInterface
@@ -78,8 +77,7 @@ internal object AppToolBindHook {
 
     private fun isMine(uid: Int, log: ModuleLog, self: String): Boolean =
         mine.getOrPut(uid) {
-            val identity = Binder.clearCallingIdentity()
-            val packages =
+            val packages = withSystemIdentity {
                 try {
                     val pm =
                         Class.forName("android.app.AppGlobals")
@@ -90,9 +88,8 @@ internal object AppToolBindHook {
                         .invoke(pm, uid) as Array<*>?
                 } catch (_: Exception) {
                     null
-                } finally {
-                    Binder.restoreCallingIdentity(identity)
                 }
+            }
             (packages?.contains(self) == true).also {
                 if (it) log.info("放行 uid $uid 绑定系统应用的工具服务")
             }

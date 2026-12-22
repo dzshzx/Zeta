@@ -1,41 +1,28 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ToolTerminalBlock
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
-import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
-import com.dzshzx.zeta.ui.components.applyHangingIndent
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
@@ -44,7 +31,6 @@ import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val TERMINAL_FULLSCREEN_MIN_CHARS = 1_200
@@ -123,16 +109,7 @@ internal fun TerminalFullScreenPage(
         val numberStyle = remember(mono) { mono.copy(fontFeatureSettings = "tnum") }
         val direction = LocalLayoutDirection.current
         val density = LocalDensity.current
-        val measurer = rememberTextMeasurer()
-        val charAdvancePx =
-            remember(mono, density) {
-                measurer
-                    .measure("0", style = mono, softWrap = false, maxLines = 1)
-                    .size
-                    .width
-                    .coerceAtLeast(1)
-                    .toFloat()
-            }
+        val charAdvancePx = rememberDiffCharAdvancePx(mono)
         val charWidthSp =
             remember(charAdvancePx, density) { with(density) { charAdvancePx.toSp() } }
         val gutterDigits = remember(lines.size) { maxOf(lines.size.toString().length, 2) }
@@ -201,69 +178,24 @@ internal fun TerminalFullScreenPage(
                             key = { idx, _ -> idx },
                             contentType = { _, _ -> "term_line" },
                         ) { index, rawLine ->
-                            val clean = remember(rawLine) { displayLine(rawLine, 4_000) }
-                            val indented =
-                                remember(clean, wrapLines, charWidthSp, availableCols) {
-                                    if (wrapLines) {
-                                        applyHangingIndent(
-                                            AnnotatedString(clean),
-                                            charWidthSp,
-                                            availableCols,
-                                        )
-                                    } else {
-                                        AnnotatedString(clean)
-                                    }
-                                }
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                DisableSelection {
-                                    Text(
-                                        text = (index + 1).toString(),
-                                        style = numberStyle,
-                                        color = colors.onBackgroundVariant,
-                                        textAlign = TextAlign.End,
-                                        maxLines = 1,
-                                        modifier =
-                                            Modifier.width(gutterWidth)
-                                                .drawBehind {
-                                                    val x = size.width - 0.5.dp.toPx()
-                                                    drawLine(
-                                                        color = dividerColor,
-                                                        start = Offset(x, 0f),
-                                                        end = Offset(x, size.height),
-                                                        strokeWidth = 0.5.dp.toPx(),
-                                                    )
-                                                }
-                                                .padding(end = 8.dp),
-                                    )
-                                }
-                                if (wrapLines) {
-                                    SelectableText(
-                                        text = indented,
-                                        style = mono,
-                                        color = colors.onBackground,
-                                        softWrap = true,
-                                        modifier =
-                                            Modifier.weight(1f).padding(start = 10.dp, end = 12.dp),
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier.weight(1f).horizontalScroll(hScroll),
-                                    ) {
-                                        SelectableText(
-                                            text = indented,
-                                            style = mono,
-                                            color = colors.onBackground,
-                                            softWrap = false,
-                                            modifier =
-                                                Modifier.width(noWrapLayout.width)
-                                                    .padding(start = 10.dp, end = 16.dp),
-                                        )
-                                    }
-                                }
-                            }
+                            val clean =
+                                remember(rawLine) { AnnotatedString(displayLine(rawLine, 4_000)) }
+                            CodeGutterLineRow(
+                                text = clean,
+                                lineNumber = (index + 1).toString(),
+                                showGutter = true,
+                                gutterWidth = gutterWidth,
+                                dividerColor = dividerColor,
+                                style = mono,
+                                numberStyle = numberStyle,
+                                textColor = colors.onBackground,
+                                numberColor = colors.onBackgroundVariant,
+                                wrapLines = wrapLines,
+                                charWidthSp = charWidthSp,
+                                availableCols = availableCols,
+                                horizontalScrollState = hScroll,
+                                noWrapWidth = noWrapLayout.width,
+                            )
                         }
                     }
                 }

@@ -106,14 +106,13 @@ internal fun TalkKey(talk: Talk) {
     Box(
         modifier =
             Modifier.size(48.dp)
-                .pressScale()
                 .micSemantics(talk, state, enabled = true)
                 .talkGesture(talk, LocalHapticFeedback.current),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier =
-                Modifier.size(38.dp).drawBehind {
+                Modifier.size(38.dp).pressScale().drawBehind {
                     drawCircle(colors.tonalFill)
                     drawHeld(fill, grow.value, level.value)
                 },

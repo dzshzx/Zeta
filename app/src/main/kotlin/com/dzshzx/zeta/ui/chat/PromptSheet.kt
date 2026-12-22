@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -93,7 +91,6 @@ import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -118,34 +115,10 @@ fun PromptSheet(
 ) {
     val current = rememberRetained(prompt) ?: return
     val visible = prompt != null && prompt.requestId == current.requestId && !minimized
-    val activeRequestId = prompt?.requestId
-    var lastRequestId by remember { mutableStateOf<String?>(null) }
-    var switchGuardActive by remember { mutableStateOf(false) }
     // 队列连续切换 requestId 时武装 250ms（0x 下保底 150ms）防误点窗口，期间仅禁用允许主操作（P2-04）。
-    val switchedNow =
-        visible && activeRequestId != null && shouldArmSwitchGuard(lastRequestId, activeRequestId)
-    LaunchedEffect(activeRequestId, visible) {
-        if (activeRequestId == null) {
-            lastRequestId = null
-            switchGuardActive = false
-            return@LaunchedEffect
-        }
-        if (!visible) {
-            switchGuardActive = false
-            return@LaunchedEffect
-        }
-        val shouldGuard = shouldArmSwitchGuard(lastRequestId, activeRequestId)
-        lastRequestId = activeRequestId
-        if (shouldGuard) {
-            switchGuardActive = true
-            val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-            delay(approvalSwitchGuardDelayMs(scale))
-            switchGuardActive = false
-        } else {
-            switchGuardActive = false
-        }
-    }
-    val allowEnabled = !(switchGuardActive || switchedNow)
+    val switchGuardActive =
+        rememberApprovalSwitchGuard(activeRequestId = prompt?.requestId, active = visible)
+    val allowEnabled = !switchGuardActive
     when (current) {
         is ElicitationRequest ->
             ElicitationSheet(

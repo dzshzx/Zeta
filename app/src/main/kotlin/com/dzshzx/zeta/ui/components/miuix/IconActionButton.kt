@@ -111,6 +111,20 @@ fun IconActionButton(
     )
 }
 
+@Composable
+private fun HoldDownEffect(interaction: MutableInteractionSource, active: Boolean) {
+    if (!active) return
+    LaunchedEffect(interaction) {
+        val press = PressInteraction.Press(Offset.Zero)
+        interaction.emit(press)
+        try {
+            awaitCancellation()
+        } finally {
+            interaction.tryEmit(PressInteraction.Release(press))
+        }
+    }
+}
+
 /** B2 纯实色圆钮（顶栏与聊天底栏圆钮共用）。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -127,17 +141,7 @@ fun SolidCircleButton(
 ) {
     val active = enabled && !busy
     val interaction = remember { MutableInteractionSource() }
-    if (active && holdDownState) {
-        LaunchedEffect(interaction) {
-            val press = PressInteraction.Press(Offset.Zero)
-            interaction.emit(press)
-            try {
-                awaitCancellation()
-            } finally {
-                interaction.tryEmit(PressInteraction.Release(press))
-            }
-        }
-    }
+    HoldDownEffect(interaction, active && holdDownState)
     val click =
         when {
             !active -> Modifier.disabledButton(active = false, busy = busy, label = busyLabel)
@@ -356,17 +360,7 @@ fun FlatIconButton(
     val iconTint =
         if (!enabled) colors.disabledOnSurface else if (selected) colors.onBackground else tint
     val interaction = remember { MutableInteractionSource() }
-    if (holdDownState && enabled) {
-        LaunchedEffect(interaction) {
-            val press = PressInteraction.Press(Offset.Zero)
-            interaction.emit(press)
-            try {
-                awaitCancellation()
-            } finally {
-                interaction.tryEmit(PressInteraction.Release(press))
-            }
-        }
-    }
+    HoldDownEffect(interaction, holdDownState && enabled)
     TransparentTouchTargetBox(
         visualWidth = size.box,
         visualHeight = size.box,

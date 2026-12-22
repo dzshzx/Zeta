@@ -44,11 +44,14 @@ import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.diag.LogKind
 import com.dzshzx.zeta.core.diag.Redact
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.notify.NotifyRuleStore
+import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalNotifyRules
+import com.dzshzx.zeta.ui.components.LocalSchedules
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SelectableText
@@ -108,6 +111,8 @@ internal fun DiagnosticsScreen(
     val settings = LocalSettings.current
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
+    val schedules = LocalSchedules.current
+    val notifyRules = LocalNotifyRules.current
     val scope = rememberCoroutineScope()
     val backends = deviceSettings.backends
     var selectedBackend by rememberSaveable {
@@ -158,6 +163,8 @@ internal fun DiagnosticsScreen(
                         uri,
                         targetBackend,
                         knownFiles,
+                        schedules,
+                        notifyRules,
                     )
                 exporting = false
                 reportExport(context, result)
@@ -342,14 +349,15 @@ private fun EnvironmentGroup(hasRoot: Boolean?) {
 @Composable
 private fun PermissionsGroup(snapshot: PermissionSnapshot?, hasRoot: Boolean?) {
     val settings = LocalSettings.current
-    val platform = LocalPlatform.current
+    val schedules = LocalSchedules.current
+    val notifyRules = LocalNotifyRules.current
     PreferenceGroup(title = Strings.diagPermissions(), footer = Strings.diagPermissionsFooter()) {
         PermissionHealth.items(
                 snapshot,
                 settings,
                 hasRoot,
-                platform.schedules,
-                platform.notifyRules,
+                schedules,
+                notifyRules,
             )
             .forEach { entry ->
                 item(key = entry.id) {
@@ -647,6 +655,8 @@ private suspend fun exportDiagnostics(
     uri: Uri,
     backend: String,
     knownFiles: List<LogFile>?,
+    schedules: ScheduleStore,
+    notifyRules: NotifyRuleStore,
 ): Result<Int> =
     withContext(Dispatchers.IO) {
         try {
@@ -660,6 +670,8 @@ private suspend fun exportDiagnostics(
                     uri,
                     backend = backend,
                     knownFiles = knownFiles,
+                    schedules = schedules,
+                    notifyRules = notifyRules,
                 ),
             )
         } catch (e: CancellationException) {

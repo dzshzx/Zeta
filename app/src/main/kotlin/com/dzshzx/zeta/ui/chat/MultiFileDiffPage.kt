@@ -159,7 +159,8 @@ internal fun MultiFileDiffPage(
             diffPath = currentDiff.path,
             cacheKey = "$safeIndex:${currentDiff.path}",
         )
-    val activeStarts = computeRenderedDiffStarts(page, expander)
+    val rendered = rememberRenderedDiffPage(currentDiff, page, expander)
+    val activeStarts = rendered.hunkStarts
     val listState = rememberLazyListState()
     val tabRowState = rememberLazyListState()
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
@@ -199,6 +200,7 @@ internal fun MultiFileDiffPage(
                 scope = scope,
                 extraTopPadding = FileTabStripHeight,
                 expander = expander,
+                rendered = rendered,
             )
             Column(
                 modifier =

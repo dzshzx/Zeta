@@ -562,10 +562,10 @@ func descendantRunStatus(rootID string, rows map[string]dbSummaryRow, children m
 	}
 	waiting := false
 	var queue []string
-	for _, cid := range direct {
+	inspect := func(cid string) bool {
 		if row, ok := rows[cid]; ok && !bool(row.Killed) {
 			if isRowRunning(row) {
-				return sessionproto.StatusBusy
+				return true
 			}
 			if isRowWaiting(row) {
 				waiting = true
@@ -574,34 +574,28 @@ func descendantRunStatus(rootID string, rows map[string]dbSummaryRow, children m
 		if len(children[cid]) > 0 {
 			queue = append(queue, cid)
 		}
+		return false
 	}
-	if len(queue) == 0 {
-		if waiting {
-			return sessionproto.StatusWaiting
-		}
-		return sessionproto.StatusIdle
-	}
-	visited := make(map[string]bool, len(direct)+1)
-	visited[rootID] = true
 	for _, cid := range direct {
-		visited[cid] = true
+		if inspect(cid) {
+			return sessionproto.StatusBusy
+		}
 	}
-	for head := 0; head < len(queue); head++ {
-		for _, cid := range children[queue[head]] {
-			if visited[cid] {
-				continue
-			}
+	if len(queue) > 0 {
+		visited := make(map[string]bool, len(direct)+1)
+		visited[rootID] = true
+		for _, cid := range direct {
 			visited[cid] = true
-			if row, ok := rows[cid]; ok && !bool(row.Killed) {
-				if isRowRunning(row) {
+		}
+		for head := 0; head < len(queue); head++ {
+			for _, cid := range children[queue[head]] {
+				if visited[cid] {
+					continue
+				}
+				visited[cid] = true
+				if inspect(cid) {
 					return sessionproto.StatusBusy
 				}
-				if isRowWaiting(row) {
-					waiting = true
-				}
-			}
-			if len(children[cid]) > 0 {
-				queue = append(queue, cid)
 			}
 		}
 	}

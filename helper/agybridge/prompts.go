@@ -861,7 +861,8 @@ func jsonValueEqual(a, b json.RawMessage) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return false
 	}
-	if bytes.Equal(trimJSONSpace(a), trimJSONSpace(b)) && json.Valid(a) && json.Valid(b) {
+	ta := trimJSONSpace(a)
+	if bytes.Equal(ta, trimJSONSpace(b)) && json.Valid(ta) {
 		return true
 	}
 	va, okA := fsutil.ParseJSON(a)

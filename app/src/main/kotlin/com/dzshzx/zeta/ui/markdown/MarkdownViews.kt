@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -167,23 +168,6 @@ private fun rememberVirtualizedMarkdown(
     return remember(entries, scope) { VirtualizedMarkdownBlocks(entries, scope) }
 }
 
-/** 为正在流式解析的 Markdown 准备块级虚拟化句柄；块数少于 [minBlocks] 时返回 null。 */
-@Composable
-internal fun rememberStreamingVirtualizedMarkdown(
-    state: StreamingMarkdownState,
-    tone: MarkdownTone,
-    minBlocks: Int = 4,
-): VirtualizedMarkdownBlocks? {
-    val style = rememberMarkdownStyle(tone)
-    val snapshot = state.snapshot ?: return null
-    val document = snapshot.document
-    if (document.blocks.size < minBlocks) return null
-    val reveal = state.revealCoordinator.takeIf { tone == MarkdownTone.Answer }
-    val scope = remember(style, reveal) { MarkdownScope(style, reveal) }
-    val entries = remember(document, style) { lazyEntries(document, style) }
-    return remember(entries, scope) { VirtualizedMarkdownBlocks(entries, scope) }
-}
-
 /** 从已解析的 [MarkdownDocument] 直接构造虚拟化块列表（供主聊天列表同步复用已缓存或流式快照，避免重复组合解析）。 */
 internal fun buildVirtualizedMarkdown(
     document: MarkdownDocument,
@@ -197,10 +181,7 @@ internal fun buildVirtualizedMarkdown(
     return VirtualizedMarkdownBlocks(entries, scope)
 }
 
-/**
- * 将 [rememberVirtualizedMarkdown] 或 [rememberStreamingVirtualizedMarkdown] 产出的分块条目挂入外部
- * `LazyColumn`。
- */
+/** 将 [rememberVirtualizedMarkdown] 或 [buildVirtualizedMarkdown] 产出的分块条目挂入外部 `LazyColumn`。 */
 fun LazyListScope.markdownItems(
     blocks: VirtualizedMarkdownBlocks,
     keyPrefix: String = "",
@@ -392,6 +373,68 @@ fun StreamingMarkdownPreview(
     )
 }
 
+@Composable
+private fun rememberDrivenStreamingMarkdown(
+    state: StreamingMarkdownState,
+    contentProvider: () -> String,
+    isStreaming: Boolean,
+    tone: MarkdownTone,
+    recordHandoff: Boolean,
+    enableReveal: Boolean,
+    attachContent: Boolean,
+    onRevealCompleteChange: (Boolean) -> Unit,
+): Pair<MarkdownStyle, StreamingGfmSnapshot?> {
+    val style = rememberMarkdownStyle(tone)
+    val reveal = state.revealCoordinator.takeIf { enableReveal }
+    val latestContentProvider = rememberUpdatedState(contentProvider)
+    if (attachContent) {
+        DisposableEffect(state) {
+            state.attachContent()
+            onDispose { state.detachContent() }
+        }
+    }
+    SubmitMarkdown(state, contentProvider, isStreaming, style.inline)
+    LaunchedEffect(state) { state.runParser() }
+    if (reveal != null) {
+        LifecycleResumeEffect(reveal) {
+            reveal.onResume(latestContentProvider.value())
+            onPauseOrDispose { reveal.onPause() }
+        }
+        LaunchedEffect(reveal) { reveal.run() }
+    }
+    val snapshot = state.snapshot
+    RevealCompletion(state, snapshot, contentProvider, isStreaming, reveal, onRevealCompleteChange)
+    if (snapshot == null) return style to null
+    val lastRecorded = remember(state) { arrayOfNulls<StreamingGfmSnapshot>(1) }
+    if (recordHandoff && lastRecorded[0] !== snapshot) {
+        SideEffect {
+            lastRecorded[0] = snapshot
+            staticMarkdownDocumentCache.recordHandoff(state, snapshot)
+        }
+    }
+    if (reveal != null) {
+        val epoch = reveal.epoch
+        SideEffect { reveal.retain(snapshot.document) }
+        if (reveal.awaitingResumeShow) {
+            LaunchedEffect(reveal, epoch) {
+                snapshotFlow { state.snapshot }
+                    .filterNotNull()
+                    .first { shown ->
+                        if (!reveal.awaitingResumeShow) return@first true
+                        withFrameNanos {}
+                        reveal.onDocumentShown(
+                            shown.originalSource,
+                            epoch,
+                            latestContentProvider.value(),
+                        )
+                        !reveal.awaitingResumeShow
+                    }
+            }
+        }
+    }
+    return style to snapshot
+}
+
 /**
  * 无界面流式 Markdown 驱动：供主聊天列表在块级虚拟化模式下挂载于 `LazyColumn` 外侧，避免首块滚出视口时卸载 [StreamingMarkdownState]
  * 或中断逐字显现与交接缓存记录。
@@ -406,52 +449,16 @@ internal fun StreamingMarkdownDriver(
     enableReveal: Boolean = tone == MarkdownTone.Answer,
     onRevealCompleteChange: (Boolean) -> Unit = {},
 ) {
-    val style = rememberMarkdownStyle(tone)
-    val reveal = state.revealCoordinator.takeIf { enableReveal }
-    val latestContentProvider = rememberUpdatedState(contentProvider)
-    DisposableEffect(state) {
-        state.attachContent()
-        onDispose { state.detachContent() }
-    }
-    SubmitMarkdown(state, contentProvider, isStreaming, style.inline)
-    LaunchedEffect(state) { state.runParser() }
-    if (reveal != null) {
-        LifecycleResumeEffect(reveal) {
-            reveal.onResume(latestContentProvider.value())
-            onPauseOrDispose { reveal.onPause() }
-        }
-        LaunchedEffect(reveal) { reveal.run() }
-    }
-    val snapshot = state.snapshot
-    RevealCompletion(state, snapshot, contentProvider, isStreaming, reveal, onRevealCompleteChange)
-    if (snapshot == null) return
-    val lastRecorded = remember(state) { arrayOfNulls<StreamingGfmSnapshot>(1) }
-    if (recordHandoff && lastRecorded[0] !== snapshot) {
-        SideEffect {
-            lastRecorded[0] = snapshot
-            staticMarkdownDocumentCache.recordHandoff(state, snapshot)
-        }
-    }
-    if (reveal != null) {
-        val epoch = reveal.epoch
-        SideEffect { reveal.retain(snapshot.document) }
-        if (reveal.awaitingResumeShow) {
-            LaunchedEffect(reveal, epoch) {
-                snapshotFlow { state.snapshot }
-                    .filterNotNull()
-                    .first { shown ->
-                        if (!reveal.awaitingResumeShow) return@first true
-                        withFrameNanos {}
-                        reveal.onDocumentShown(
-                            shown.originalSource,
-                            epoch,
-                            latestContentProvider.value(),
-                        )
-                        !reveal.awaitingResumeShow
-                    }
-            }
-        }
-    }
+    rememberDrivenStreamingMarkdown(
+        state = state,
+        contentProvider = contentProvider,
+        isStreaming = isStreaming,
+        tone = tone,
+        recordHandoff = recordHandoff,
+        enableReveal = enableReveal,
+        attachContent = true,
+        onRevealCompleteChange = onRevealCompleteChange,
+    )
 }
 
 @Composable
@@ -466,50 +473,21 @@ private fun StreamingMarkdownImpl(
     enableReveal: Boolean,
     onRevealCompleteChange: (Boolean) -> Unit,
 ) {
-    val style = rememberMarkdownStyle(tone)
     val reveal = state.revealCoordinator.takeIf { enableReveal }
-    val latestContentProvider = rememberUpdatedState(contentProvider)
-    SubmitMarkdown(state, contentProvider, isStreaming, style.inline)
-    LaunchedEffect(state) { state.runParser() }
-    if (reveal != null) {
-        LifecycleResumeEffect(reveal) {
-            reveal.onResume(latestContentProvider.value())
-            onPauseOrDispose { reveal.onPause() }
-        }
-        LaunchedEffect(reveal) { reveal.run() }
-    }
-    val snapshot = state.snapshot
-    RevealCompletion(state, snapshot, contentProvider, isStreaming, reveal, onRevealCompleteChange)
+    val (style, snapshot) =
+        rememberDrivenStreamingMarkdown(
+            state = state,
+            contentProvider = contentProvider,
+            isStreaming = isStreaming,
+            tone = tone,
+            recordHandoff = recordHandoff,
+            enableReveal = enableReveal,
+            attachContent = false,
+            onRevealCompleteChange = onRevealCompleteChange,
+        )
     if (snapshot == null) {
         placeholder?.invoke()
         return
-    }
-    val lastRecorded = remember(state) { arrayOfNulls<StreamingGfmSnapshot>(1) }
-    if (recordHandoff && lastRecorded[0] !== snapshot) {
-        SideEffect {
-            lastRecorded[0] = snapshot
-            staticMarkdownDocumentCache.recordHandoff(state, snapshot)
-        }
-    }
-    if (reveal != null) {
-        val epoch = reveal.epoch
-        SideEffect { reveal.retain(snapshot.document) }
-        if (reveal.awaitingResumeShow) {
-            LaunchedEffect(reveal, epoch) {
-                snapshotFlow { state.snapshot }
-                    .filterNotNull()
-                    .first { shown ->
-                        if (!reveal.awaitingResumeShow) return@first true
-                        withFrameNanos {}
-                        reveal.onDocumentShown(
-                            shown.originalSource,
-                            epoch,
-                            latestContentProvider.value(),
-                        )
-                        !reveal.awaitingResumeShow
-                    }
-            }
-        }
     }
     val scope =
         remember(style, reveal) {
@@ -651,8 +629,12 @@ private fun LazyEntryView(
     nextEntryStart: Int? = null,
 ) {
     val reveal = scope.reveal
-    val activeReveal =
-        reveal != null && reveal.isBlockActivelyRevealing(entry.startOffset, nextEntryStart)
+    val activeReveal by
+        remember(reveal, entry.startOffset, nextEntryStart) {
+            derivedStateOf {
+                reveal != null && reveal.isBlockActivelyRevealing(entry.startOffset, nextEntryStart)
+            }
+        }
     val entryModifier =
         if (activeReveal) modifier.fillMaxWidth().graphicsLayer() else modifier.fillMaxWidth()
     Column(entryModifier) {

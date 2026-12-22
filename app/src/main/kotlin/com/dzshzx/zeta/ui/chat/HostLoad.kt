@@ -8,9 +8,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -20,14 +17,11 @@ import com.dzshzx.zeta.core.hostCpu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.statusColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val HOST_CPU_POLL_MS = 5_000L
@@ -73,21 +67,9 @@ internal fun HostCpuSection(host: String, cpu: HostCpu?) {
     )
     val percent = cpu?.percent
     if (percent != null) {
-        val colors = MiuixTheme.colorScheme
-        val fraction = (percent / 100f).coerceIn(0f, 1f)
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier =
-                Modifier.semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                },
-            colors =
-                ProgressIndicatorDefaults.progressIndicatorColors(
-                    foregroundColor = statusColor(cpuLoadTone(percent)),
-                    backgroundColor =
-                        colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.07f),
-                ),
-            height = 6.dp,
+        UsageMeterBar(
+            fraction = percent / 100f,
+            foregroundColor = statusColor(cpuLoadTone(percent)),
         )
         Spacer(Modifier.height(8.dp))
         SmallNote(

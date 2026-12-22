@@ -52,11 +52,7 @@ internal class BridgeFocus(
      * 一个工具调用开始了。在主线程上调用。 仅 [PhoneCallKind.GUI_ENGAGING] 与 [PhoneCallKind.RELEASE_GUI] 参与胶囊状态驱动； 非
      * GUI 工具（shell/device_info/find_apps 等）绝不抢占浮窗，也绝不刷写 [usedAt]。
      */
-    fun callStarted(
-        isReleaseGui: Boolean = false,
-        callKind: PhoneCallKind =
-            if (isReleaseGui) PhoneCallKind.RELEASE_GUI else PhoneCallKind.GUI_ENGAGING,
-    ) {
+    fun callStarted(callKind: PhoneCallKind = PhoneCallKind.GUI_ENGAGING) {
         if (callKind == PhoneCallKind.NON_GUI) return
         if (callKind != PhoneCallKind.RELEASE_GUI) releasedThisCycle = false
         calls++

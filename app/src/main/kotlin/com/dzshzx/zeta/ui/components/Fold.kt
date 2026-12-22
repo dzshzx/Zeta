@@ -33,11 +33,3 @@ val FoldEnter: EnterTransition = foldEnter()
 val FoldExit: ExitTransition = foldExit()
 
 val FoldResize: FiniteAnimationSpec<IntSize> = FoldSizeSpec
-
-/** 与 [FoldEnter]、[FoldExit] 同档的空间弹簧，供外框尺寸、圆角与展开度同步；展开与收起同曲线，[expanding] 仅为调用处保留。 */
-@Suppress("UNUSED_PARAMETER")
-fun <T> foldSpec(expanding: Boolean): FiniteAnimationSpec<T> = ZetaMotion.spatialSnappy()
-
-/** 与 [FoldEnter]、[FoldExit] 的淡入淡出段同档；进出同曲线，[entering] 仅为调用处保留。 */
-@Suppress("UNUSED_PARAMETER")
-fun foldFadeSpec(entering: Boolean): FiniteAnimationSpec<Float> = ZetaMotion.EffectsFast

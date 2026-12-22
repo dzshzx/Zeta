@@ -1,11 +1,9 @@
 package com.dzshzx.zeta.phone
 
 import android.view.Display
+import com.dzshzx.zeta.phone.tools.toolFailure
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 
 /** 后台虚拟屏失联或关闭的原因（写入 `DISPLAY_UNAVAILABLE` 结构化元数据）。 */
 enum class DisconnectReason(val wire: String) {
@@ -256,22 +254,11 @@ internal object CanvasRouter {
         val tagged =
             if (message.startsWith("[$ERROR_CODE_DISPLAY_UNAVAILABLE]")) message
             else "[$ERROR_CODE_DISPLAY_UNAVAILABLE] $message"
-        return buildJsonObject {
-            putJsonArray("content") {
-                add(
-                    buildJsonObject {
-                        put("type", "text")
-                        put("text", tagged)
-                    },
-                )
-            }
-            put("isError", true)
-            putJsonObject("_meta") {
-                put("error_code", ERROR_CODE_DISPLAY_UNAVAILABLE)
-                put("reason", reason.wire)
-                if (lostDisplayId >= 0) put("lost_display_id", lostDisplayId)
-                put("stale_observations_cleared", true)
-            }
+        return toolFailure(tagged) {
+            put("error_code", ERROR_CODE_DISPLAY_UNAVAILABLE)
+            put("reason", reason.wire)
+            if (lostDisplayId >= 0) put("lost_display_id", lostDisplayId)
+            put("stale_observations_cleared", true)
         }
     }
 }

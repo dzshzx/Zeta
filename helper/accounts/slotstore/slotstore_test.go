@@ -94,7 +94,7 @@ func newTestRig(t *testing.T, mutate func(*Spec)) *testRig {
 			return []accounts.RelayModel{{ID: "m1", DisplayName: baseURL + ":" + key[:2]}}, nil
 		},
 		ActiveCredPath: func(h string) string { return filepath.Join(h, ".eng", "cred") },
-		ScanProcs: func(string) []accounts.Proc {
+		ScanProcs: func(context.Context, string) []accounts.Proc {
 			rig.mu.Lock()
 			defer rig.mu.Unlock()
 			return slices.Clone(rig.procs)

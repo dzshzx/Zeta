@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -130,7 +131,7 @@ internal class DismissTargetOverlay {
             OverlayWindow.params(
                     width = widthPx,
                     height = heightPx,
-                    flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    flags = WINDOW_FLAGS,
                     gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
                 )
                 .apply {
@@ -151,33 +152,16 @@ internal fun DismissTargetContent(
     safeBottomDp: Float,
 ) {
     val zeroMotion = platformMotionScale() <= 0f
-    val revealTarget = if (visible) 1f else 0f
     val reveal =
-        if (zeroMotion) {
-            revealTarget
-        } else {
-            animateFloatAsState(
-                    targetValue = revealTarget,
-                    animationSpec = ZetaMotion.effectsFast(),
-                    label = "drag_targets_reveal",
-                )
-                .value
-        }
+        animateFloatAsState(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = if (zeroMotion) snap() else ZetaMotion.effectsFast(),
+            label = "drag_targets_reveal",
+        )
 
-    val pauseIcon =
-        when (phase) {
-            OverlayPhase.RUNNING -> MiuixSymbolIcons.Pause
-            OverlayPhase.PAUSED,
-            OverlayPhase.CONTROLLING,
-            OverlayPhase.FINISHED -> MiuixSymbolIcons.Play
-        }
-    val pauseLabel =
-        when (phase) {
-            OverlayPhase.RUNNING -> Strings.overlayPause()
-            OverlayPhase.PAUSED -> Strings.overlayResume()
-            OverlayPhase.CONTROLLING -> Strings.overlayHandBack()
-            OverlayPhase.FINISHED -> Strings.overlayPause()
-        }
+    val pauseAction = phaseControlAction(phase)
+    val pauseIcon = pauseAction?.icon ?: MiuixSymbolIcons.Play
+    val pauseLabel = pauseAction?.label ?: Strings.overlayPause()
     val hideLabel = Strings.overlayEdgePeek()
     val colors = MiuixTheme.colorScheme
 
@@ -186,8 +170,9 @@ internal fun DismissTargetContent(
             Modifier.fillMaxSize()
                 .padding(bottom = (DragTargetZones.BOTTOM_OFFSET_DP + safeBottomDp).dp)
                 .graphicsLayer {
-                    alpha = reveal
-                    translationY = (1f - reveal) * 16.dp.toPx()
+                    val r = reveal.value
+                    alpha = r
+                    translationY = (1f - r) * 16.dp.toPx()
                 },
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -231,18 +216,12 @@ private fun DragTargetRing(
     circleTestTag: String,
 ) {
     val colors = MiuixTheme.colorScheme
-    val scaleTarget = if (captured) 1.18f else 1f
     val scale =
-        if (zeroMotion) {
-            scaleTarget
-        } else {
-            animateFloatAsState(
-                    targetValue = scaleTarget,
-                    animationSpec = ZetaMotion.spatialSnappy(),
-                    label = "drag_target_ring_scale",
-                )
-                .value
-        }
+        animateFloatAsState(
+            targetValue = if (captured) 1.18f else 1f,
+            animationSpec = if (zeroMotion) snap() else ZetaMotion.spatialSnappy(),
+            label = "drag_target_ring_scale",
+        )
     val bg = if (captured) activeContainer else colors.surfaceContainer
     val fg = if (captured) activeContent else colors.onBackground
     val borderColor = if (captured) activeBorder else colors.outline
@@ -256,8 +235,9 @@ private fun DragTargetRing(
                 Modifier.testTag(circleTestTag)
                     .size(DragTargetZones.RING_DIAMETER_DP.dp)
                     .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
+                        val s = scale.value
+                        scaleX = s
+                        scaleY = s
                     }
                     .clip(CircleShape)
                     .background(bg)

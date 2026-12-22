@@ -102,8 +102,7 @@ type Spec struct {
 	// 改登录的操作仍等它做完才开始（见 lockRestart）。期间若 ctx 取消（如核心热交班排空），应立即中止等待。
 	AfterAuthChanged func(ctx context.Context, home string)
 
-	ScanProcs        func(home string) []accounts.Proc
-	ScanProcsContext func(ctx context.Context, home string) []accounts.Proc
+	ScanProcs func(ctx context.Context, home string) []accounts.Proc
 }
 
 // SavedMeta 是持久化在 state.json 里的账号元数据（不含凭据原文）。
@@ -1450,16 +1449,13 @@ func (h *Host) Procs() []accounts.Proc {
 }
 
 func (h *Host) procsContext(ctx context.Context) []accounts.Proc {
-	if h.Store.spec.ScanProcsContext != nil {
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		return h.Store.spec.ScanProcsContext(ctx, h.Home)
-	}
 	if h.Store.spec.ScanProcs == nil {
 		return nil
 	}
-	return h.Store.spec.ScanProcs(h.Home)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return h.Store.spec.ScanProcs(ctx, h.Home)
 }
 
 // Blocker 构造挡住换号的本地化提示；无阻碍时 Key 为空。

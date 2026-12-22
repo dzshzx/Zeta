@@ -49,7 +49,7 @@ internal class HookCircuitBreaker(
     fun register(handle: XposedInterface.HookHandle) = register(handle.asUnhookable())
 
     fun recordSuccess() {
-        consecutive.set(0)
+        if (consecutive.get() != 0) consecutive.set(0)
     }
 
     /** 记录一次 Hook 内部异常；达到阈值时触发熔断并解绑全部句柄，返回是否本次触发了熔断。 */

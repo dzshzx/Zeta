@@ -218,9 +218,17 @@ class BridgeFocusTest {
         assertSame(client, rt.platform.alerts.overlayFocus)
 
         // release_gui 结束周期：直接收起胶囊且不触发 30 秒停留
-        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = true, isReleaseGui = true)
+        rt.platform.phoneHost.onLocalBridgeCall(
+            "workstation",
+            started = true,
+            callKind = PhoneCallKind.RELEASE_GUI,
+        )
         client.releaseGui()
-        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = false, isReleaseGui = true)
+        rt.platform.phoneHost.onLocalBridgeCall(
+            "workstation",
+            started = false,
+            callKind = PhoneCallKind.RELEASE_GUI,
+        )
         rt.platform.phoneHost.onLocalBridgeCall("workstation", started = false)
         assertFalse("release_gui 后外部胶囊必须立刻收起", client.shown)
         assertNull(rt.platform.alerts.overlayFocus)

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.content.Context
 import android.os.Build
+import com.dzshzx.zeta.phone.PhoneDeviceProfile
 
 /**
  * 前台运行态焦点通知的双轨路由结果：
@@ -66,17 +67,23 @@ object NotificationTrackPolicy {
 internal object NotificationEnvDetector {
     @Volatile internal var envOverrideForTest: NotificationEnv? = null
 
+    private val isHyperOs: Boolean by lazy {
+        NotificationTrackPolicy.isHyperOsOrMiui(
+            manufacturer = Build.MANUFACTURER,
+            brand = Build.BRAND,
+            systemProperty = PhoneDeviceProfile::systemProp,
+        )
+    }
+
     fun detect(context: Context): NotificationEnv {
         envOverrideForTest?.let {
             return it
         }
-        val hyperOs =
-            NotificationTrackPolicy.isHyperOsOrMiui(
-                manufacturer = Build.MANUFACTURER,
-                brand = Build.BRAND,
-                systemProperty = ::readSystemProperty,
-            )
-        val canPromote = if (hyperOs) false else LiveUpdateAdapter.canPostPromoted(context)
+        val hyperOs = isHyperOs
+        val canPromote =
+            if (hyperOs || Build.VERSION.SDK_INT < NotificationTrackPolicy.MIN_LIVE_UPDATE_SDK)
+                false
+            else LiveUpdateAdapter.canPostPromoted(context)
         return NotificationEnv(
             isHyperOsOrMiui = hyperOs,
             sdkInt = Build.VERSION.SDK_INT,
@@ -87,11 +94,4 @@ internal object NotificationEnvDetector {
     internal fun resetForTest() {
         envOverrideForTest = null
     }
-
-    private fun readSystemProperty(key: String): String? = runCatching {
-        val sp = Class.forName("android.os.SystemProperties")
-        val get = sp.getMethod("get", String::class.java, String::class.java)
-        (get.invoke(null, key, "") as? String)?.trim()?.takeIf { it.isNotEmpty() }
-    }
-        .getOrNull()
 }

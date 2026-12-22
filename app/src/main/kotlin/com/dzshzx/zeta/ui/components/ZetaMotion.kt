@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -25,7 +24,6 @@ import top.yukonga.miuix.kmp.anim.folmeSpring
  */
 object ZetaMotion {
     val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val ExitEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
 
     const val SpatialStandardDamping = 0.95f
     const val SpatialStandardResponse = 0.35f
@@ -49,14 +47,9 @@ object ZetaMotion {
     const val PressUpResponse = 0.50f
 
     const val EffectsFastMs = 140
-    const val EffectsDefaultMs = 200
-    const val EffectsExitMs = 180
 
     val SpatialStandard: FiniteAnimationSpec<Float> =
         folmeSpring(damping = SpatialStandardDamping, response = SpatialStandardResponse)
-
-    val SpatialStandardExit: FiniteAnimationSpec<Float> =
-        folmeSpring(damping = SpatialStandardDamping, response = SpatialStandardExitResponse)
 
     val SpatialSnappy: FiniteAnimationSpec<Float> =
         folmeSpring(damping = SpatialSnappyDamping, response = SpatialSnappyResponse)
@@ -87,18 +80,12 @@ object ZetaMotion {
             visibilityThreshold = visibilityThreshold,
         )
 
-    fun <T> spatialDefault(visibilityThreshold: T? = null): FiniteAnimationSpec<T> =
-        spatialStandard(visibilityThreshold)
-
     fun <T> spatialSnappy(visibilityThreshold: T? = null): FiniteAnimationSpec<T> =
         folmeSpring(
             damping = SpatialSnappyDamping,
             response = SpatialSnappyResponse,
             visibilityThreshold = visibilityThreshold,
         )
-
-    fun <T> spatialFast(visibilityThreshold: T? = null): FiniteAnimationSpec<T> =
-        spatialSnappy(visibilityThreshold)
 
     fun <T> spatialSlow(visibilityThreshold: T? = null): FiniteAnimationSpec<T> =
         folmeSpring(
@@ -121,17 +108,8 @@ object ZetaMotion {
             visibilityThreshold = visibilityThreshold,
         )
 
-    fun pressDown(): FiniteAnimationSpec<Float> = PressDown
-
-    fun pressUp(): FiniteAnimationSpec<Float> = PressUp
-
     fun <T> effectsTweenFast(delayMillis: Int = 0): FiniteAnimationSpec<T> =
         tween(EffectsFastMs, delayMillis = delayMillis, easing = FastOutSlowInEasing)
-
-    fun <T> effectsTweenDefault(delayMillis: Int = 0): FiniteAnimationSpec<T> =
-        tween(EffectsDefaultMs, delayMillis = delayMillis, easing = LinearOutSlowInEasing)
-
-    fun <T> effectsTweenExit(): FiniteAnimationSpec<T> = tween(EffectsExitMs, easing = ExitEasing)
 }
 
 internal fun pressedScale(shortSideDp: Float): Float =

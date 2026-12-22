@@ -35,16 +35,7 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
     val notes = ArrayList<String>()
     val screen =
         if (requested != DisplayRequest.MAIN) {
-            val resolved =
-                try {
-                    backgroundFor(requested, wasDisconnected, handled, notes)
-                } catch (unavailable: DisplayUnavailableException) {
-                    return CanvasRouter.displayUnavailableFailure(
-                        unavailable.reason,
-                        unavailable.lostDisplayId,
-                        unavailable.message,
-                    )
-                }
+            val resolved = backgroundFor(requested, wasDisconnected, handled, notes)
             resolved.problem?.let {
                 return toolFailure(it)
             }

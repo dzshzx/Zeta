@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 
 /** 严格 4dp 基线网格间距表与语义边距槽。 */
@@ -14,10 +13,6 @@ object ZetaSpacing {
     val Xxl = 24.dp
 
     val ScreenGutter = Lg
-    val CardRowHorizontal = Lg
-    val CardRowVertical = Md
-    val CardRowPadding = PaddingValues(horizontal = Lg, vertical = Md)
-    val PanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = Md)
     val SectionGap = Md
     val ControlGap = Sm
 }

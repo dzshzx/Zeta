@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -57,10 +58,15 @@ internal fun classifyHorizontalDrag(
  * - 内容未溢出（如短表格、短代码块）时消费水平拖曳，防止在代码/表格上横滑误拉出侧栏抽屉（P1-07）；
  * - 纵向滑动、点击与长按选字均不拦截，正常透传。
  */
-internal fun Modifier.lockHorizontalDrag(): Modifier =
-    pointerInput(Unit) {
+internal fun Modifier.lockHorizontalDrag(
+    key1: Any? = Unit,
+    key2: Any? = Unit,
+    shouldLock: (PointerInputChange) -> Boolean = { true },
+): Modifier =
+    pointerInput(key1, key2) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+            if (!shouldLock(down)) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             val longPressTimeout = viewConfiguration.longPressTimeoutMillis
             var totalX = 0f

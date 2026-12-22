@@ -65,9 +65,7 @@ interface PhoneRegistry {
         key: String,
         started: Boolean,
         backend: String,
-        isReleaseGui: Boolean = false,
-        callKind: PhoneCallKind =
-            if (isReleaseGui) PhoneCallKind.RELEASE_GUI else PhoneCallKind.GUI_ENGAGING,
+        callKind: PhoneCallKind = PhoneCallKind.GUI_ENGAGING,
     ) {}
 
     /** 通知外部客户端已退出：它的标识不会再来，手机工具和后台虚拟屏收掉，还有调用在处理的等最后一个结束。需在主线程上调用。 */
@@ -129,12 +127,7 @@ internal class PhoneHost(
             { key, busy -> openLocalBridged(key, busy) },
             { onLocalBridgeClosed() },
             { key, started, callKind ->
-                onLocalBridgeCall(
-                    key,
-                    started,
-                    isReleaseGui = callKind == PhoneCallKind.RELEASE_GUI,
-                    callKind = callKind,
-                )
+                onLocalBridgeCall(key, started, callKind = callKind)
             },
         )
     }
@@ -173,9 +166,7 @@ internal class PhoneHost(
     fun onLocalBridgeCall(
         key: String,
         started: Boolean,
-        isReleaseGui: Boolean = false,
-        callKind: PhoneCallKind =
-            if (isReleaseGui) PhoneCallKind.RELEASE_GUI else PhoneCallKind.GUI_ENGAGING,
+        callKind: PhoneCallKind = PhoneCallKind.GUI_ENGAGING,
     ) = focusCall(localBridgeKey(key), started, callKind)
 
     /**
@@ -232,7 +223,6 @@ internal class PhoneHost(
         key: String,
         started: Boolean,
         backend: String,
-        isReleaseGui: Boolean,
         callKind: PhoneCallKind,
     ) = focusCall(remoteBridgeKey(backend, key), started, callKind)
 

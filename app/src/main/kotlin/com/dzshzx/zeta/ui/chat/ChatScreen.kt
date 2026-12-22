@@ -540,13 +540,15 @@ private fun ConversationBody(
         if (!turnTopReading) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow {
-                val pending = pendingTurnTopScroll
+                if (!pendingTurnTopScroll) return@snapshotFlow null
                 val rowsList = conversation.messageRows
                 val lastUser = rowsList.lastOrNull { it is UserItem } as? UserItem
-                Triple(pending, lastUser?.id, rowsList)
+                lastUser?.id?.let { it to rowsList }
             }
-                .collect { (pending, latestUserId, rowsList) ->
-                    if (!pending || latestUserId == null || latestUserId == lastTurnTopUserId) {
+                .collect { payload ->
+                    if (payload == null) return@collect
+                    val (latestUserId, rowsList) = payload
+                    if (latestUserId == lastTurnTopUserId) {
                         return@collect
                     }
                     lastTurnTopUserId = latestUserId
@@ -579,22 +581,22 @@ private fun ConversationBody(
         var seenTailId: String? = conversation.messageRows.lastOrNull()?.id
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow {
-                Triple(
-                    conversation.busy,
-                    conversation.pending != null,
-                    conversation.messageRows to follow.following,
+                BackToBottomTick(
+                    busy = conversation.busy,
+                    hasPending = conversation.pending != null,
+                    rows = conversation.messageRows,
+                    following = follow.following,
                 )
             }
-                .collect { (busy, hasPending, rowsAndFollow) ->
-                    val (rows, following) = rowsAndFollow
-                    backToBottom.streaming = busy
-                    backToBottom.hasPendingApproval = hasPending
-                    if (following) {
+                .collect { tick ->
+                    backToBottom.streaming = tick.busy
+                    backToBottom.hasPendingApproval = tick.hasPending
+                    if (tick.following) {
                         backToBottom.unreadCount = 0
                     } else {
-                        backToBottom.unreadCount += countAppendedTailItems(seenTailId, rows)
+                        backToBottom.unreadCount += countAppendedTailItems(seenTailId, tick.rows)
                     }
-                    seenTailId = rows.lastOrNull()?.id
+                    seenTailId = tick.rows.lastOrNull()?.id
                 }
         }
     }
@@ -778,10 +780,18 @@ private fun ConversationUsageDialog(
 
 private val BottomBarTopBarGap = 8.dp
 
+private data class BackToBottomTick(
+    val busy: Boolean,
+    val hasPending: Boolean,
+    val rows: List<ChatItem>,
+    val following: Boolean,
+)
+
 /** 仅统计出现在 [previousTailId] 之后的新增尾部消息数；头部 prepend 更早历史时返回 0。 */
 internal fun countAppendedTailItems(previousTailId: String?, currentRows: List<ChatItem>): Int {
     if (currentRows.isEmpty()) return 0
     if (previousTailId == null) return currentRows.size
+    if (currentRows.last().id == previousTailId) return 0
     val prevIdx = currentRows.indexOfLast { it.id == previousTailId }
     if (prevIdx < 0) return 0
     return (currentRows.lastIndex - prevIdx).coerceAtLeast(0)
@@ -918,9 +928,10 @@ private fun ConversationMessagesLayer(
             )
         }
     if (!showEmpty) {
+        val stableShown = remember(shown) { shown.toStableList() }
         ChatContent(
             conversation = conversation,
-            shown = shown.toStableList(),
+            shown = stableShown,
             listState = listState,
             padding = padding,
             bottomBarHeightPx = bottomBarHeightPx,

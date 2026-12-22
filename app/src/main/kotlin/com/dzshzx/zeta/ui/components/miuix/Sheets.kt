@@ -233,7 +233,7 @@ fun PageBottomSheet(
             visible = dialogVisible,
             enterTransition =
                 fadeIn(ZetaMotion.effectsTweenFast()) +
-                    slideInVertically(ZetaMotion.spatialDefault()) { it / 2 },
+                    slideInVertically(ZetaMotion.spatialStandard()) { it / 2 },
             exitTransition =
                 fadeOut(ZetaMotion.effectsTweenFast()) +
                     slideOutVertically(ZetaMotion.spatialSnappy()) { it / 2 },

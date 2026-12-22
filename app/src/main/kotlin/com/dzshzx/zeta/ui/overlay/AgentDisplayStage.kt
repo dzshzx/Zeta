@@ -5,10 +5,12 @@ import android.os.SystemClock
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,16 +62,13 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -94,6 +93,7 @@ import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.hypot
@@ -177,10 +177,7 @@ internal fun MicroLens(
             Box(
                 modifier =
                     Modifier.requiredSize(48.dp)
-                        .semantics {
-                            contentDescription = handoffLabel
-                            role = Role.Button
-                        }
+                        .semantics { contentDescription = handoffLabel }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -399,37 +396,8 @@ private fun StageActionPill(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier =
-            Modifier.layout { measurable, constraints ->
-                    val minHit = 48.dp.roundToPx()
-                    val visualH = 28.dp.roundToPx()
-                    val childMinW = maxOf(constraints.minWidth, minHit)
-                    val childMinH = maxOf(constraints.minHeight, minHit)
-                    val childMaxW =
-                        if (constraints.hasBoundedWidth) maxOf(constraints.maxWidth, childMinW)
-                        else Constraints.Infinity
-                    val childMaxH =
-                        if (constraints.hasBoundedHeight) maxOf(constraints.maxHeight, childMinH)
-                        else Constraints.Infinity
-                    val placeable =
-                        measurable.measure(
-                            constraints.copy(
-                                minWidth = childMinW,
-                                maxWidth = childMaxW,
-                                minHeight = childMinH,
-                                maxHeight = childMaxH,
-                            ),
-                        )
-                    val slotW = placeable.width.coerceIn(constraints.minWidth, constraints.maxWidth)
-                    val slotH =
-                        minOf(visualH, placeable.height)
-                            .coerceIn(constraints.minHeight, constraints.maxHeight)
-                    layout(slotW, slotH) {
-                        placeable.placeRelative(
-                            (slotW - placeable.width) / 2,
-                            (slotH - placeable.height) / 2,
-                        )
-                    }
-                }
+            Modifier.widthIn(min = 48.dp)
+                .transparentTouchHeight(28.dp)
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
@@ -444,6 +412,7 @@ private fun StageActionPill(
                     .widthIn(min = 28.dp)
                     .clip(CircleShape)
                     .background(background, CircleShape)
+                    .indication(interaction, LocalIndication.current)
                     .padding(horizontal = 12.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {

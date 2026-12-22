@@ -263,11 +263,20 @@ internal fun ZetaApp(conversationRequests: Int) {
     var paneOpen by rememberSaveable { mutableStateOf(false) }
     var permanentPaneExpanded by rememberSaveable { mutableStateOf(true) }
     val paneVisible = if (permanentPane) permanentPaneExpanded else paneOpen
+    val overlayPaneOpen = !permanentPane && paneOpen
     val pages = rememberPageStack()
     val shortcuts = remember { ChatShortcutHost() }
+    fun setPaneVisible(open: Boolean) {
+        if (permanentPane) permanentPaneExpanded = open else paneOpen = open
+    }
+    fun closeOverlayPane() {
+        if (!permanentPane) paneOpen = false
+    }
+    fun canRunChatShortcut(): Boolean =
+        !pages.any && !overlayPaneOpen && shortcuts.isChatBlockedByOverlay?.invoke() != true
     fun showChat() {
         pages.closeAll()
-        if (!permanentPane) paneOpen = false
+        closeOverlayPane()
     }
     LaunchedEffect(permanentPane) {
         if (permanentPane && permanentPaneExpanded) sessionList.refresh()
@@ -289,14 +298,11 @@ internal fun ZetaApp(conversationRequests: Int) {
                     .chatKeyboardShortcuts(
                         ChatShortcutHandlers(
                             onSend = {
-                                !pages.any &&
-                                    !(!permanentPane && paneOpen) &&
-                                    shortcuts.isChatBlockedByOverlay?.invoke() != true &&
-                                    shortcuts.sendAction?.invoke() == true
+                                canRunChatShortcut() && shortcuts.sendAction?.invoke() == true
                             },
                             onOpenSessionSearch = {
                                 pages.closeAll()
-                                if (permanentPane) permanentPaneExpanded = true else paneOpen = true
+                                setPaneVisible(true)
                                 sessionList.refresh()
                                 SessionSearchFocus.trigger()
                                 true
@@ -307,10 +313,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                                 true
                             },
                             onOpenFind = {
-                                !pages.any &&
-                                    !(!permanentPane && paneOpen) &&
-                                    shortcuts.isChatBlockedByOverlay?.invoke() != true &&
-                                    shortcuts.openFindAction?.invoke() == true
+                                canRunChatShortcut() && shortcuts.openFindAction?.invoke() == true
                             },
                             onEscape = {
                                 when {
@@ -319,23 +322,19 @@ internal fun ZetaApp(conversationRequests: Int) {
                                         true
                                     }
                                     shortcuts.escapeChatAction?.invoke() == true -> true
-                                    !permanentPane && paneOpen -> {
-                                        paneOpen = false
+                                    overlayPaneOpen -> {
+                                        closeOverlayPane()
                                         true
                                     }
                                     else -> false
                                 }
                             },
                             onPrevUserTurn = {
-                                !pages.any &&
-                                    !(!permanentPane && paneOpen) &&
-                                    shortcuts.isChatBlockedByOverlay?.invoke() != true &&
+                                canRunChatShortcut() &&
                                     shortcuts.jumpUserTurnAction?.invoke(-1) == true
                             },
                             onNextUserTurn = {
-                                !pages.any &&
-                                    !(!permanentPane && paneOpen) &&
-                                    shortcuts.isChatBlockedByOverlay?.invoke() != true &&
+                                canRunChatShortcut() &&
                                     shortcuts.jumpUserTurnAction?.invoke(1) == true
                             },
                         ),
@@ -349,12 +348,10 @@ internal fun ZetaApp(conversationRequests: Int) {
                     visible = paneVisible,
                     backHandlerEnabled = !pages.hasVisiblePages,
                     onOpen = {
-                        if (permanentPane) permanentPaneExpanded = true else paneOpen = true
+                        setPaneVisible(true)
                         sessionList.refresh()
                     },
-                    onDismiss = {
-                        if (permanentPane) permanentPaneExpanded = false else paneOpen = false
-                    },
+                    onDismiss = { setPaneVisible(false) },
                     pane = { width, revealed, modifier ->
                         SessionPane(
                             width = width,
@@ -365,18 +362,18 @@ internal fun ZetaApp(conversationRequests: Int) {
                             statusOf = sessionList::sessionStatus,
                             onNewChat = {
                                 conversations.startNew()
-                                if (!permanentPane) paneOpen = false
+                                closeOverlayPane()
                             },
                             onOpen = {
                                 conversations.open(it)
-                                if (!permanentPane) paneOpen = false
+                                closeOverlayPane()
                             },
                             onDelete = sessionList::delete,
                             onRename = sessionList::rename,
                             onOpenSettings = { pages.open(AppPage.Settings) },
                             onOpenBackgroundTasks = {
                                 pages.open(AppPage.Tasks(AllConversations))
-                                if (!permanentPane) paneOpen = false
+                                closeOverlayPane()
                             },
                             backHandlerEnabled = !pages.hasVisiblePages,
                             modifier = modifier,
@@ -385,13 +382,9 @@ internal fun ZetaApp(conversationRequests: Int) {
                 ) {
                     ChatScreen(
                         onOpenPane = {
-                            if (permanentPane) {
-                                permanentPaneExpanded = !permanentPaneExpanded
-                                if (permanentPaneExpanded) sessionList.refresh()
-                            } else {
-                                paneOpen = true
-                                sessionList.refresh()
-                            }
+                            val next = if (permanentPane) !permanentPaneExpanded else true
+                            setPaneVisible(next)
+                            if (next) sessionList.refresh()
                         },
                         onOpenSettings = { pages.open(AppPage.Settings) },
                         onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
@@ -408,7 +401,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                         onOpenTask = { conversation, task ->
                             pages.open(AppPage.Tasks(conversation, task))
                         },
-                        paneOpen = !permanentPane && paneOpen,
+                        paneOpen = overlayPaneOpen,
                         pagesOpen = pages.any,
                         onOpenHarnessConfig = { conversation, command ->
                             val cwd =

@@ -65,7 +65,6 @@ var store = slotstore.New(slotstore.Spec{
 	OnAuthChanged:       onAuthChanged,
 	AfterAuthChanged:    restartSharedServer,
 	ScanProcs:           scanAgyProcs,
-	ScanProcsContext:    scanAgyProcsContext,
 })
 
 func parseAgyCred(data []byte) slotstore.CredInfo {
@@ -368,11 +367,7 @@ func isAgySessionActive(status string) bool {
 	return status == sessionproto.StatusBusy || status == sessionproto.StatusWaiting
 }
 
-func scanAgyProcs(home string) []accounts.Proc {
-	return scanAgyProcsContext(context.Background(), home)
-}
-
-func scanAgyProcsContext(ctx context.Context, home string) []accounts.Proc {
+func scanAgyProcs(ctx context.Context, home string) []accounts.Proc {
 	if ctx == nil {
 		ctx = context.Background()
 	}

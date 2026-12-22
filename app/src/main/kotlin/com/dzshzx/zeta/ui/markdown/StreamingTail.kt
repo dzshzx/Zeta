@@ -45,10 +45,10 @@ internal fun streamingEnd(text: String): StreamingEnd {
     return StreamingEnd(linkCut, inlineClosers(visible, code))
 }
 
-private const val EMBED_OPEN = "<agent-embed"
+internal const val EMBED_OPEN = "<agent-embed"
 private const val EMBED_CLOSE = "</agent-embed>"
-private const val VISUALIZE_OPEN = "\uE200visualize"
-private const val VISUALIZE_CLOSE = '\uE201'
+internal const val VISUALIZE_OPEN = "\uE200visualize"
+internal const val VISUALIZE_CLOSE = '\uE201'
 
 /** 末尾还没写完的嵌入标记从哪里开始，没有时 -1。规则同 Go 侧 `sessionproto.StripIncompleteEmbedTail`。 */
 private fun pendingEmbedStart(text: String): Int {
@@ -64,13 +64,25 @@ private fun pendingEmbedStart(text: String): Int {
 }
 
 /** 开始标签写完后接着写起了别的正文的不算没写完：漏写了结束标签，再等下去后面的正文一直不显示。 */
-private fun embedTagPending(tail: String): Boolean {
-    if ("/>" in tail || tail.contains(EMBED_CLOSE, ignoreCase = true)) return false
-    val open = tail.indexOf('>')
-    return open < 0 || EMBED_CLOSE.startsWith(tail.substring(open + 1).trim(), ignoreCase = true)
+internal fun embedTagPending(tail: String): Boolean = embedTagPending(tail, 0, tail.length)
+
+internal fun embedTagPending(text: String, from: Int, to: Int): Boolean {
+    if (text.indexOf("/>", from).let { it in from until to }) return false
+    if (text.indexOf(EMBED_CLOSE, from, ignoreCase = true).let { it in from until to }) {
+        return false
+    }
+    val open = text.indexOf('>', from)
+    if (open < 0 || open >= to) return true
+    var s = open + 1
+    var e = to
+    while (s < e && text[s].isWhitespace()) s++
+    while (e > s && text[e - 1].isWhitespace()) e--
+    val len = e - s
+    if (len > EMBED_CLOSE.length) return false
+    return EMBED_CLOSE.regionMatches(0, text, s, len, ignoreCase = true)
 }
 
-private fun contentStart(text: String, start: Int, end: Int): Int {
+internal fun contentStart(text: String, start: Int, end: Int): Int {
     var i = start
     while (i < end && text[i].let { it == ' ' || it == '\t' || it == '>' }) i++
     return i
@@ -130,7 +142,7 @@ private fun looksLikeDelimiterRow(text: String, from: Int, to: Int): Boolean {
     return true
 }
 
-private enum class MathLine {
+internal enum class MathLine {
     Continues,
     Closes,
     NotFormula,
@@ -194,7 +206,7 @@ private class TailLines(private val text: String) {
     }
 
     private fun resolvePending(start: Int, end: Int, content: Int): Boolean =
-        when (pendingMathLine(start, end, content)) {
+        when (pendingMathLine(text, start, end, content)) {
             MathLine.Closes -> {
                 mathPending = false
                 false
@@ -209,18 +221,6 @@ private class TailLines(private val text: String) {
                 !openMath
             }
         }
-
-    private fun pendingMathLine(start: Int, end: Int, content: Int): MathLine {
-        if (scanFenceToken(text, start, end).isOpen) return MathLine.NotFormula
-        val closeAt = closingDollars(text, content, end)
-        return when {
-            closeAt == null ->
-                if (findUnescapedDollars(text, content, end) >= 0) MathLine.NotFormula
-                else MathLine.Continues
-            closeAt >= 0 -> MathLine.Closes
-            else -> MathLine.NotFormula
-        }
-    }
 
     /**
      * 最后一个块里还没确认的表格从哪里藏起，按原文的行算，只在末尾没有开着的围栏时调用；块级公式还开着时公式里的竖线不当表格，和不用藏时一样返回文本长度。上一行带竖线（像表头）时：
@@ -242,7 +242,19 @@ private class TailLines(private val text: String) {
     }
 }
 
-private fun opensBlockMath(text: String, content: Int, end: Int): Boolean =
+internal fun pendingMathLine(text: String, start: Int, end: Int, content: Int): MathLine {
+    if (scanFenceToken(text, start, end).isOpen) return MathLine.NotFormula
+    val closeAt = closingDollars(text, content, end)
+    return when {
+        closeAt == null ->
+            if (findUnescapedDollars(text, content, end) >= 0) MathLine.NotFormula
+            else MathLine.Continues
+        closeAt >= 0 -> MathLine.Closes
+        else -> MathLine.NotFormula
+    }
+}
+
+internal fun opensBlockMath(text: String, content: Int, end: Int): Boolean =
     text.startsWith("$$", content) &&
         !text.startsWith("$$$", content) &&
         findUnescapedDollars(text, content + 2, end) < 0

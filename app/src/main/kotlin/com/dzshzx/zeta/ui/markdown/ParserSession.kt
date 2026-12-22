@@ -314,14 +314,28 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
         projection: StreamingEnd,
     ): FreezeCut? {
         val maxFreeze = groups.size - SAFE_TAIL_BLOCKS
-        for (freezeCount in maxFreeze downTo 1) {
+        if (maxFreeze < 1) return null
+        var fence = FenceToken.NONE
+        var openBracketMath = false
+        var mathPending = false
+        var bracketWhilePending = false
+        var scanPos = 0
+        var nextVizOpen = tail.indexOf(VISUALIZE_OPEN, 0)
+        var lastVizOpen = -1
+        var lastVizCheckedFor = -1
+        var lastVizCloseAt = -1
+        var nextEmbedOpen = tail.indexOf(EMBED_OPEN, 0, ignoreCase = true)
+        var lastEmbedOpen = -1
+        var lastEmbedResolvedFor = -1
+        var best: FreezeCut? = null
+        for (freezeCount in 1..maxFreeze) {
             val prevEnd = ends[freezeCount - 1]
             val nextStart = starts[freezeCount]
             val nextEnd = ends[freezeCount]
             if (nextStart > projection.keep || nextEnd > projection.keep) continue
             if (projection.openFence in 0 until nextStart) continue
             val lineStart = tail.lastIndexOf('\n', nextStart - 1) + 1
-            if (lineStart <= prevEnd || lineStart >= tail.length) continue
+            if (lineStart <= prevEnd || lineStart >= tail.length || lineStart < scanPos) continue
             val firstChar = tail[lineStart]
             if (firstChar == ' ' || firstChar == '\t' || firstChar == '>') continue
             if (!hasBlankLineBetween(tail, prevEnd, lineStart)) continue
@@ -331,10 +345,76 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
             ) {
                 continue
             }
-            if (!isSafeFrozenSlice(tail, 0, lineStart)) continue
-            return FreezeCut(freezeCount, lineStart)
+            // 单遍前向推进跨块语法状态（围栏、块级公式、嵌入标记），避免对历史片段反复重扫。
+            while (scanPos < lineStart) {
+                val lineEnd =
+                    tail.indexOf('\n', scanPos).let {
+                        if (it < 0 || it > lineStart) lineStart else it
+                    }
+                val content = contentStart(tail, scanPos, lineEnd)
+                val before = fence
+                fence = fenceAfterRange(before, tail, scanPos, lineEnd)
+                val inFence = before.isOpen || fence.isOpen
+                var checkMath = !inFence
+                if (mathPending) {
+                    when (pendingMathLine(tail, scanPos, lineEnd, content)) {
+                        MathLine.Closes -> {
+                            mathPending = false
+                            checkMath = false
+                        }
+                        MathLine.Continues -> {
+                            if (
+                                tail.startsWith("\\[", content) &&
+                                    !closesBracketMath(tail, content + 2, lineEnd)
+                            ) {
+                                bracketWhilePending = true
+                            }
+                            checkMath = false
+                        }
+                        MathLine.NotFormula -> {
+                            mathPending = false
+                            openBracketMath = bracketWhilePending
+                            if (openBracketMath) checkMath = false
+                        }
+                    }
+                }
+                if (checkMath) {
+                    if (openBracketMath) {
+                        if (closesBracketMath(tail, content, lineEnd)) openBracketMath = false
+                    } else if (tail.startsWith("\\[", content)) {
+                        if (!closesBracketMath(tail, content + 2, lineEnd)) openBracketMath = true
+                    } else if (opensBlockMath(tail, content, lineEnd)) {
+                        mathPending = true
+                        bracketWhilePending = false
+                    }
+                }
+                scanPos =
+                    if (lineEnd < tail.length && tail[lineEnd] == '\n') lineEnd + 1 else lineEnd
+            }
+            if (fence.isOpen || mathPending || openBracketMath) continue
+            while (nextVizOpen in 0 until lineStart) {
+                lastVizOpen = nextVizOpen
+                nextVizOpen = tail.indexOf(VISUALIZE_OPEN, nextVizOpen + VISUALIZE_OPEN.length)
+            }
+            if (lastVizOpen >= 0 && lastVizCheckedFor != lastVizOpen) {
+                lastVizCheckedFor = lastVizOpen
+                lastVizCloseAt = tail.indexOf(VISUALIZE_CLOSE, lastVizOpen)
+            }
+            if (lastVizOpen >= 0 && (lastVizCloseAt < 0 || lastVizCloseAt >= lineStart)) continue
+            while (nextEmbedOpen in 0 until lineStart) {
+                lastEmbedOpen = nextEmbedOpen
+                nextEmbedOpen =
+                    tail.indexOf(EMBED_OPEN, nextEmbedOpen + EMBED_OPEN.length, ignoreCase = true)
+            }
+            if (lastEmbedOpen >= 0 && lastEmbedResolvedFor != lastEmbedOpen) {
+                if (!embedTagPending(tail, lastEmbedOpen, lineStart)) {
+                    lastEmbedResolvedFor = lastEmbedOpen
+                }
+            }
+            if (lastEmbedOpen >= 0 && lastEmbedResolvedFor != lastEmbedOpen) continue
+            best = FreezeCut(freezeCount, lineStart)
         }
-        return null
+        return best
     }
 
     /** 尾段仍是单行普通文字，或还在同一顶格代码围栏里时，前面已排好的块和行内样式都不需要重算。 */
@@ -503,89 +583,15 @@ private fun isListMarkerAt(text: String, lineStart: Int): Boolean {
     return false
 }
 
-/**
- * 检验待冻结片段 `[from, to)` 结束时所有跨块语法均已完全闭合：
- * - 无未闭合围栏代码块（`` ` `` / `~`）；
- * - 无未闭合块级公式（`$$` 或 `\[`）；
- * - 无未闭合嵌入标记（`<agent-embed` 或 `\uE200visualize`）。
- */
-private fun isSafeFrozenSlice(text: String, from: Int, to: Int): Boolean {
-    var fence = FenceToken.NONE
-    var openDollarMath = false
-    var openBracketMath = false
-    var lineStart = from
-    while (lineStart < to) {
-        val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0 || it > to) to else it }
-        val before = fence
-        fence = fenceAfterRange(before, text, lineStart, lineEnd)
-        val inFence = before.isOpen || fence.isOpen
-        if (!inFence) {
-            var content = lineStart
-            while (
-                content < lineEnd &&
-                    (text[content] == ' ' || text[content] == '\t' || text[content] == '>')
-            ) {
-                content++
-            }
-            if (openBracketMath) {
-                var j = content
-                while (j + 1 < lineEnd) {
-                    if (text[j] == '\\' && text[j + 1] == ']') {
-                        if (isBlankRange(text, j + 2, lineEnd)) {
-                            openBracketMath = false
-                        }
-                        break
-                    }
-                    j++
-                }
-            } else if (openDollarMath) {
-                val close = closingDollars(text, content, lineEnd)
-                if (close != null && close >= 0) {
-                    openDollarMath = false
-                }
-            } else {
-                if (text.startsWith("\\[", content)) {
-                    var closedSameLine = false
-                    var j = content + 2
-                    while (j + 1 < lineEnd) {
-                        if (text[j] == '\\' && text[j + 1] == ']') {
-                            if (isBlankRange(text, j + 2, lineEnd)) closedSameLine = true
-                            break
-                        }
-                        j++
-                    }
-                    if (!closedSameLine) openBracketMath = true
-                } else if (
-                    text.startsWith("$$", content) &&
-                        !text.startsWith("$$$", content) &&
-                        findUnescapedDollars(text, content + 2, lineEnd) < 0
-                ) {
-                    openDollarMath = true
-                }
-            }
+private fun closesBracketMath(text: String, content: Int, lineEnd: Int): Boolean {
+    var j = content
+    while (j + 1 < lineEnd) {
+        if (text[j] == '\\' && text[j + 1] == ']') {
+            return isBlankRange(text, j + 2, lineEnd)
         }
-        lineStart = lineEnd + 1
+        j++
     }
-    if (fence.isOpen || openDollarMath || openBracketMath) return false
-    // 检查是否有未闭合嵌入标记（极低概率，仅在出现标记字符时检查）
-    val vizAt = text.lastIndexOf('\uE200', to - 1)
-    if (vizAt >= from && text.indexOf('\uE201', vizAt).let { it < 0 || it >= to }) return false
-    val embedAt = text.lastIndexOf("<agent-embed", to - 1, ignoreCase = true)
-    if (embedAt >= from) {
-        val slice = text.substring(embedAt, to)
-        val hasClose = "/>" in slice || slice.contains("</agent-embed>", ignoreCase = true)
-        if (!hasClose) {
-            val openGt = slice.indexOf('>')
-            if (
-                openGt < 0 ||
-                    "</agent-embed>"
-                        .startsWith(slice.substring(openGt + 1).trim(), ignoreCase = true)
-            ) {
-                return false
-            }
-        }
-    }
-    return true
+    return false
 }
 
 /** 扫描 `[from, to)` 是否存在疑似 CommonMark 引用式链接定义行（`^[ ]{0,3}\[[^\]]+\]:`）。 */

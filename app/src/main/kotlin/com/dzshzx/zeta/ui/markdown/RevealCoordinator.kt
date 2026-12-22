@@ -81,7 +81,7 @@ class RevealCoordinator internal constructor() {
         return active >= blockStart && (nextBlockStart == null || active < nextBlockStart)
     }
 
-    internal fun refreshActiveRevealKey() {
+    internal fun refreshActiveRevealKey(): Boolean {
         var found = Int.MIN_VALUE
         for (i in ordered.indices) {
             val tracker = ordered[i]
@@ -91,6 +91,7 @@ class RevealCoordinator internal constructor() {
             }
         }
         if (activeRevealKey != found) activeRevealKey = found
+        return found != Int.MIN_VALUE
     }
 
     internal fun tracker(key: Int): RevealTracker =
@@ -135,9 +136,7 @@ class RevealCoordinator internal constructor() {
     }
 
     internal fun refreshDrained() {
-        refreshActiveRevealKey()
-        for (i in ordered.indices) if (ordered[i].pendingAny) return
-        drainedFlow.value = true
+        if (!refreshActiveRevealKey()) drainedFlow.value = true
     }
 
     internal fun catchUp() {

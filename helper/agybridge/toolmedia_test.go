@@ -360,19 +360,24 @@ func TestToolMediaExpiresExpectedImageAndPrunesClaimedSteps(t *testing.T) {
 	m.await("call-doc", &trackedTool{name: "read_file"}, true)
 	for i := 1; i < mediaLookupTries; i++ {
 		m.rechecked()
-		if !m.hasExpectedImage(false, nil) {
+		if !m.hasExpectedImage(false) {
 			t.Fatalf("才复查 %d 次，expectsImage 不应提前过期", i)
 		}
 	}
 	m.rechecked()
-	if m.hasExpectedImage(false, nil) {
+	if m.hasExpectedImage(false) {
 		t.Fatal("复查达到上限后定期扫描应停止 expectsImage 轮询")
 	}
-	if !m.hasExpectedImage(true, nil) {
+	if !m.hasExpectedImage(true) {
 		t.Fatal("轮末强制收尾仍应能为已过期的 expectsImage 调用兜底扫描")
 	}
-	if m.hasExpectedImage(true, map[string]bool{"call-doc": true}) {
-		t.Fatal("skip 列表命中的未就绪 offload 调用不应触发步骤扫描")
+	m.awaiting[0].tries = 0
+	m.awaiting[0].offloadUnready = true
+	if m.hasExpectedImage(false) {
+		t.Fatal("未就绪 offload 调用在非 force 扫描时不应触发步骤扫描")
+	}
+	if !m.hasExpectedImage(true) {
+		t.Fatal("轮末 force=true 应放开未就绪 offload 调用的步骤扫描兜底")
 	}
 
 	m.claimed = map[int]bool{2: true, 5: true, 8: true}

@@ -88,7 +88,10 @@ internal fun toolText(value: String): JsonObject = buildJsonObject {
     }
 }
 
-internal fun toolFailure(value: String): JsonObject = buildJsonObject {
+internal fun toolFailure(
+    value: String,
+    meta: (JsonObjectBuilder.() -> Unit)? = null,
+): JsonObject = buildJsonObject {
     putJsonArray("content") {
         add(
             buildJsonObject {
@@ -98,6 +101,7 @@ internal fun toolFailure(value: String): JsonObject = buildJsonObject {
         )
     }
     put("isError", true)
+    if (meta != null) putJsonObject("_meta", meta)
 }
 
 /** 执行一次调用：[ToolError]（含参数不对的 [BadInput]）照原话交给 Claude，别的异常报「执行失败」加原因。 */

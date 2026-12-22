@@ -166,8 +166,6 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]Plugin, err
 	if err != nil {
 		return nil, err
 	}
-	explicitDisabled := agyparse.ExplicitlyDisabledPlugins(s.Home())
-	pendingReview := s.agyDisabledPlugins()[name] && !explicitDisabled[name]
 	var rawPath string
 	var wasDisabled bool
 	found := false
@@ -175,13 +173,16 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]Plugin, err
 		if it.Name == name {
 			found = true
 			rawPath = it.Path
-			// disabledForReview 待审查态由 agy 审查门禁管理，更新后不补跑 agy plugin disable 以免覆盖为显式禁用。
-			wasDisabled = !it.Enabled && !pendingReview
+			if !it.Enabled {
+				_, pendingReview := agyparse.PluginDisabledState(s.Home(), name)
+				// disabledForReview 待审查态由 agy 审查门禁管理，更新后不补跑 agy plugin disable 以免覆盖为显式禁用。
+				wasDisabled = !pendingReview
+			}
 			break
 		}
 	}
 	if !found {
-		wasDisabled = explicitDisabled[name]
+		wasDisabled, _ = agyparse.PluginDisabledState(s.Home(), name)
 	}
 	pluginDir, remoteURL := agyPluginRemote(s.Home(), name, rawPath)
 	if remoteURL == "" {

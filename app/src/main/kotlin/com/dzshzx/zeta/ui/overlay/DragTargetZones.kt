@@ -107,51 +107,62 @@ internal object DragTargetZones {
         val distHide = hypot(capsuleCenterX - geom.hideCenterX, capsuleCenterY - geom.hideCenterY)
 
         val nextZone =
-            when (previousZone) {
-                DragTargetZone.PAUSE_TOGGLE ->
-                    when {
-                        distHide <= geom.enterRadiusPx && distHide < distPause ->
-                            DragTargetZone.HIDE_EDGE
-                        distPause <= geom.exitRadiusPx -> DragTargetZone.PAUSE_TOGGLE
-                        distHide <= geom.enterRadiusPx -> DragTargetZone.HIDE_EDGE
-                        else -> DragTargetZone.NONE
-                    }
-                DragTargetZone.HIDE_EDGE ->
-                    when {
-                        distPause <= geom.enterRadiusPx && distPause < distHide ->
-                            DragTargetZone.PAUSE_TOGGLE
-                        distHide <= geom.exitRadiusPx -> DragTargetZone.HIDE_EDGE
-                        distPause <= geom.enterRadiusPx -> DragTargetZone.PAUSE_TOGGLE
-                        else -> DragTargetZone.NONE
-                    }
-                DragTargetZone.NONE -> {
-                    val inPause = distPause <= geom.enterRadiusPx
-                    val inHide = distHide <= geom.enterRadiusPx
-                    when {
-                        inPause && inHide ->
-                            if (distPause <= distHide) DragTargetZone.PAUSE_TOGGLE
-                            else DragTargetZone.HIDE_EDGE
-                        inPause -> DragTargetZone.PAUSE_TOGGLE
-                        inHide -> DragTargetZone.HIDE_EDGE
-                        else -> DragTargetZone.NONE
-                    }
-                }
-            }
+            resolveZone(
+                previousZone = previousZone,
+                distPause = distPause,
+                distHide = distHide,
+                enterRadiusPx = geom.enterRadiusPx,
+                exitRadiusPx = geom.exitRadiusPx,
+            )
 
-        return when (nextZone) {
-            DragTargetZone.PAUSE_TOGGLE ->
-                DragTargetEvaluation(
-                    activeZone = nextZone,
-                    pullX = (geom.pauseCenterX - capsuleCenterX) * MAGNETIC_PULL_FACTOR,
-                    pullY = (geom.pauseCenterY - capsuleCenterY) * MAGNETIC_PULL_FACTOR,
-                )
-            DragTargetZone.HIDE_EDGE ->
-                DragTargetEvaluation(
-                    activeZone = nextZone,
-                    pullX = (geom.hideCenterX - capsuleCenterX) * MAGNETIC_PULL_FACTOR,
-                    pullY = (geom.hideCenterY - capsuleCenterY) * MAGNETIC_PULL_FACTOR,
-                )
-            DragTargetZone.NONE -> DragTargetEvaluation(DragTargetZone.NONE, 0f, 0f)
+        val targetX: Float
+        val targetY: Float
+        when (nextZone) {
+            DragTargetZone.PAUSE_TOGGLE -> {
+                targetX = geom.pauseCenterX
+                targetY = geom.pauseCenterY
+            }
+            DragTargetZone.HIDE_EDGE -> {
+                targetX = geom.hideCenterX
+                targetY = geom.hideCenterY
+            }
+            DragTargetZone.NONE -> return DragTargetEvaluation(DragTargetZone.NONE, 0f, 0f)
+        }
+        return DragTargetEvaluation(
+            activeZone = nextZone,
+            pullX = (targetX - capsuleCenterX) * MAGNETIC_PULL_FACTOR,
+            pullY = (targetY - capsuleCenterY) * MAGNETIC_PULL_FACTOR,
+        )
+    }
+
+    private fun resolveZone(
+        previousZone: DragTargetZone,
+        distPause: Float,
+        distHide: Float,
+        enterRadiusPx: Float,
+        exitRadiusPx: Float,
+    ): DragTargetZone {
+        if (previousZone == DragTargetZone.NONE) {
+            val inPause = distPause <= enterRadiusPx
+            val inHide = distHide <= enterRadiusPx
+            return when {
+                inPause && inHide ->
+                    if (distPause <= distHide) DragTargetZone.PAUSE_TOGGLE
+                    else DragTargetZone.HIDE_EDGE
+                inPause -> DragTargetZone.PAUSE_TOGGLE
+                inHide -> DragTargetZone.HIDE_EDGE
+                else -> DragTargetZone.NONE
+            }
+        }
+        val isPause = previousZone == DragTargetZone.PAUSE_TOGGLE
+        val currentDist = if (isPause) distPause else distHide
+        val otherDist = if (isPause) distHide else distPause
+        val otherZone = if (isPause) DragTargetZone.HIDE_EDGE else DragTargetZone.PAUSE_TOGGLE
+        return when {
+            otherDist <= enterRadiusPx && otherDist < currentDist -> otherZone
+            currentDist <= exitRadiusPx -> previousZone
+            otherDist <= enterRadiusPx -> otherZone
+            else -> DragTargetZone.NONE
         }
     }
 

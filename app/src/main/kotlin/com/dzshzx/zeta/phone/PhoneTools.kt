@@ -413,16 +413,6 @@ internal constructor(
         return target.displayId
     }
 
-    /** 要操作当前屏幕之前：后台屏幕没了返回说明；在休眠就先唤醒（等到新画面出来）。 */
-    internal fun ready(): String? {
-        lostAgentDisplay()?.let {
-            return it
-        }
-        if (!onAgentDisplay) return null
-        val screen = screenRef ?: return null
-        return slot.wakeIfAsleep(screen, ::lostAgentDisplay)
-    }
-
     /** 一次正在进行的手机工具调用，用人话说是在做什么（“点按「搜索」”）。[toolUseId] 对上聊天里正在跑的那一步时胶囊用它。 */
     data class CallInfo(val toolUseId: String?, val tool: String, val text: String)
 

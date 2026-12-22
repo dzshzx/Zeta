@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
+import com.dzshzx.zeta.core.decodeJsonList
 import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
@@ -24,7 +25,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -597,19 +597,8 @@ object Schedules {
     }
 
     /** 容错：整段不是 JSON 数组时当成没有任务；忽略归档或工具不合法的条目并按 id 去重。 */
-    fun decode(text: String?): List<ScheduledTask> {
-        if (text.isNullOrBlank()) return emptyList()
-        val array =
-            runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
-                ?: return emptyList()
-        val active = ArrayList<ScheduledTask>()
-        val seen = HashSet<String>()
-        for (element in array) {
-            val item = runCatching { decodeTask(element) }.getOrNull() ?: continue
-            if (seen.add(item.id)) active += item
-        }
-        return active
-    }
+    fun decode(text: String?): List<ScheduledTask> =
+        decodeJsonList(json, text, id = { it.id }, decodeItem = ::decodeTask)
 
     /** 一个活跃任务；归档项、缺了必要的字段或工具不合法时为 null，格式不对可能抛异常（[decode] 兜着）。 */
     internal fun decodeTask(element: JsonElement): ScheduledTask? {

@@ -149,23 +149,7 @@ internal class PhoneBridge(
             inFlight: AtomicInteger,
             onCall: (started: Boolean) -> Unit = {},
             handle: (JsonObject) -> JsonObject,
-        ) = serveWithMeta(input, output, inFlight, { started, _ -> onCall(started) }, handle)
-
-        /** 同 [serve]，额外传递本次调用是否为 `release_gui` 供外部胶囊跳过停留。 */
-        fun serveWithMeta(
-            input: InputStream,
-            output: OutputStream,
-            inFlight: AtomicInteger,
-            onCall: (started: Boolean, isReleaseGui: Boolean) -> Unit,
-            handle: (JsonObject) -> JsonObject,
-        ) =
-            serveWithKind(
-                input,
-                output,
-                inFlight,
-                { started, kind -> onCall(started, kind == PhoneCallKind.RELEASE_GUI) },
-                handle,
-            )
+        ) = serveWithKind(input, output, inFlight, { started, _ -> onCall(started) }, handle)
 
         /** 同 [serve]，细粒度传递 [PhoneCallKind]（区分 GUI 交互 / `release_gui` / 非 GUI 工具，杜绝纯数据工具抢占浮窗）。 */
         fun serveWithKind(

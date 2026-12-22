@@ -16,6 +16,8 @@ import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.notify.NotifyRuleStore
+import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.SshBridge
 
 val LocalSettings = compositionLocalOf<Settings> { error("未提供 LocalSettings") }
@@ -44,6 +46,14 @@ val LocalPrompts = compositionLocalOf<SavedPromptStore> { error("未提供 Local
 val LocalAccounts = compositionLocalOf<AccountsStore> { error("未提供 LocalAccounts") }
 
 val LocalPlatform = compositionLocalOf<PlatformCoordinator> { error("未提供 LocalPlatform") }
+
+internal val LocalSchedules =
+    compositionLocalOf<ScheduleStore> { ZetaRuntime.ifCreated()?.schedules ?: ScheduleStore() }
+
+internal val LocalNotifyRules =
+    compositionLocalOf<NotifyRuleStore> {
+        ZetaRuntime.ifCreated()?.notifyRules ?: NotifyRuleStore()
+    }
 
 /** 唯一统一中枢桥接（在未装配桥接的纯离线单元测试中可为 null）。 */
 val LocalHubBridge = compositionLocalOf<HubBridge?> { null }
@@ -83,6 +93,8 @@ fun ProvideAppModules(
         LocalPrompts provides runtime.prompts,
         LocalAccounts provides runtime.accounts,
         LocalPlatform provides runtime.platform,
+        LocalSchedules provides runtime.schedules,
+        LocalNotifyRules provides runtime.notifyRules,
         LocalHubBridge provides runtime.host.hubBridge,
         LocalSsh provides runtime.host.ssh,
         *extra,

@@ -398,8 +398,7 @@ object OverlayHost {
         state.spot = CapsuleSpot.decode(runtime.settings.capsuleSpot)
         state.autoDockBlocked = false
         zetaForeground = runtime.conversations.foreground
-        foregroundRetreatedFromHome = false
-        restoreSpotOnRetire = null
+        clearForegroundRetreat()
         scope =
             MainScope().apply {
                 launch {
@@ -482,8 +481,7 @@ object OverlayHost {
         state.autoDockBlocked = false
         platform = null
         zetaForeground = false
-        foregroundRetreatedFromHome = false
-        restoreSpotOnRetire = null
+        clearForegroundRetreat()
         service = null
     }
 
@@ -511,8 +509,7 @@ object OverlayHost {
                 land(CapsuleSpot.docked(1f, CapsuleLayout.AUTO_DOCK_Y), persist = false)
             }
         } else if (foregroundRetreatedFromHome) {
-            foregroundRetreatedFromHome = false
-            restoreSpotOnRetire = null
+            clearForegroundRetreat()
             if (state.shown && !state.materializing && drag == null && state.spot.isSideMini) {
                 if (state.expanded || windowExpanded) {
                     if (pendingSpotOnCollapse == null) {
@@ -1243,31 +1240,13 @@ object OverlayHost {
             }
 
             override fun reportEdgePeekRect(left: Int, top: Int, right: Int, bottom: Int) {
-                val prev = edgePeekExclusion
-                if (
-                    prev != null &&
-                        prev.left == left &&
-                        prev.top == top &&
-                        prev.right == right &&
-                        prev.bottom == bottom
-                ) {
-                    return
-                }
+                if (sameRect(edgePeekExclusion, left, top, right, bottom)) return
                 edgePeekExclusion = Rect(left, top, right, bottom)
                 updateGestureExclusion()
             }
 
             override fun reportSideMiniRect(left: Int, top: Int, right: Int, bottom: Int) {
-                val prev = sideMiniExclusion
-                if (
-                    prev != null &&
-                        prev.left == left &&
-                        prev.top == top &&
-                        prev.right == right &&
-                        prev.bottom == bottom
-                ) {
-                    return
-                }
+                if (sameRect(sideMiniExclusion, left, top, right, bottom)) return
                 sideMiniExclusion = Rect(left, top, right, bottom)
                 updateGestureExclusion()
             }
@@ -1288,8 +1267,7 @@ object OverlayHost {
                 val density = window.context.resources.displayMetrics.density
                 val hasScreen = state.focus?.screen != null
                 clearTransientMotion(cancelAutoDock = true, clearDrag = false)
-                foregroundRetreatedFromHome = false
-                restoreSpotOnRetire = null
+                clearForegroundRetreat()
                 pendingSpotOnCollapse = null
                 state.autoDockBlocked = true
 
@@ -1612,8 +1590,7 @@ object OverlayHost {
 
             override fun moveTo(spot: CapsuleSpot) {
                 if (drag != null || !state.shown || state.materializing) return
-                foregroundRetreatedFromHome = false
-                restoreSpotOnRetire = null
+                clearForegroundRetreat()
                 state.autoDockBlocked = true
                 pendingSpotOnCollapse = null
                 clearTransientMotion(cancelAutoDock = true)
@@ -1621,16 +1598,14 @@ object OverlayHost {
             }
 
             override fun edgePeek() {
-                foregroundRetreatedFromHome = false
-                restoreSpotOnRetire = null
+                clearForegroundRetreat()
                 val side = state.spot.edgeSide
                 val y = state.spot.y.takeIf { it > 0f } ?: DefaultPeekY
                 collapseOrLand(CapsuleSpot.edgePeek(side, y))
             }
 
             override fun restoreHome() {
-                foregroundRetreatedFromHome = false
-                restoreSpotOnRetire = null
+                clearForegroundRetreat()
                 collapseOrLand(CapsuleSpot.Home)
             }
 
@@ -1660,6 +1635,18 @@ object OverlayHost {
                 focus.openInZeta()
             }
         }
+
+    private fun clearForegroundRetreat() {
+        foregroundRetreatedFromHome = false
+        restoreSpotOnRetire = null
+    }
+
+    private fun sameRect(rect: Rect?, left: Int, top: Int, right: Int, bottom: Int): Boolean =
+        rect != null &&
+            rect.left == left &&
+            rect.top == top &&
+            rect.right == right &&
+            rect.bottom == bottom
 
     private fun collapseOrLand(target: CapsuleSpot) {
         if (!state.shown || state.materializing) return

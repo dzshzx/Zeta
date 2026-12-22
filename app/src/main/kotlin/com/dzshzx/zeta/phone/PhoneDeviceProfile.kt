@@ -96,7 +96,7 @@ internal data class PhoneDeviceProfile(
         private fun sanitize(value: String): String =
             value.replace('\n', ' ').replace('\r', ' ').replace('|', '/').trim()
 
-        private fun systemProp(key: String): String? = runCatching {
+        internal fun systemProp(key: String): String? = runCatching {
             val cls = Class.forName("android.os.SystemProperties")
             val get = cls.getMethod("get", String::class.java, String::class.java)
             (get.invoke(null, key, "") as? String)?.trim()?.takeIf { it.isNotEmpty() }

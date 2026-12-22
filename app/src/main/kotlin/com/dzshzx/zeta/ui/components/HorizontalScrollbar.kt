@@ -9,7 +9,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -115,7 +114,7 @@ fun Modifier.zetaHorizontalScrollbar(
     bottomInset: Dp = ZetaScrollbarDefaults.BottomInset,
     horizontalInset: Dp = ZetaScrollbarDefaults.HorizontalInset,
     startInset: Dp = 0.dp,
-): Modifier = composed {
+): Modifier {
     val colorScheme = MiuixTheme.colorScheme
     val onBackground = colorScheme.onBackground
     val isDark = colorScheme.isDark
@@ -149,33 +148,35 @@ fun Modifier.zetaHorizontalScrollbar(
             }
     }
 
-    drawWithContent {
+    return this.drawWithContent {
         drawContent()
+        val maxScrollValue = scrollState.maxValue
         val startPx = startInset.toPx().coerceAtLeast(0f)
         val viewportWidth = (size.width - startPx).coerceAtLeast(0f)
-        val metrics =
-            computeHorizontalThumbMetrics(
-                scrollValue = scrollState.value,
-                maxScrollValue = scrollState.maxValue,
-                viewportWidthPx = viewportWidth,
-                horizontalInsetPx = horizontalInset.toPx(),
-                minThumbWidthPx = ZetaScrollbarDefaults.MinThumbWidth.toPx(),
-            )
-        if (!metrics.visible) return@drawWithContent
+        if (maxScrollValue !in 1 until Int.MAX_VALUE || viewportWidth <= 0f) return@drawWithContent
+        val trackLeft = horizontalInset.toPx().coerceAtLeast(0f)
+        val trackWidth = (viewportWidth - trackLeft * 2f).coerceAtLeast(0f)
+        if (trackWidth <= 0f) return@drawWithContent
+        val totalContentWidth = viewportWidth + maxScrollValue.toFloat()
+        val minThumbWidthPx = ZetaScrollbarDefaults.MinThumbWidth.toPx()
+        val rawThumb = trackWidth * (viewportWidth / totalContentWidth)
+        val thumbWidth = rawThumb.coerceIn(minOf(minThumbWidthPx, trackWidth), trackWidth)
+        val fraction = (scrollState.value.toFloat() / maxScrollValue.toFloat()).coerceIn(0f, 1f)
+        val thumbLeft = trackLeft + (trackWidth - thumbWidth) * fraction
         val thickness = ZetaScrollbarDefaults.Thickness.toPx()
         val radius = ZetaScrollbarDefaults.CornerRadius.toPx()
         val top = (size.height - bottomInset.toPx() - thickness).coerceAtLeast(0f)
         val corner = CornerRadius(radius, radius)
         drawRoundRect(
             color = ZetaScrollbarDefaults.trackColor(onBackground, isDark),
-            topLeft = Offset(startPx + metrics.trackLeft, top),
-            size = Size(metrics.trackWidth, thickness),
+            topLeft = Offset(startPx + trackLeft, top),
+            size = Size(trackWidth, thickness),
             cornerRadius = corner,
         )
         drawRoundRect(
             color = ZetaScrollbarDefaults.thumbColor(onBackground, isDark, activeFraction.value),
-            topLeft = Offset(startPx + metrics.thumbLeft, top),
-            size = Size(metrics.thumbWidth, thickness),
+            topLeft = Offset(startPx + thumbLeft, top),
+            size = Size(thumbWidth, thickness),
             cornerRadius = corner,
         )
     }

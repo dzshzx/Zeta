@@ -88,6 +88,7 @@ private fun computeSideAwareSyntaxSpans(
     val result = Array<List<SyntaxSpan>>(lines.size) { emptyList() }
     val newIndices = ArrayList<Int>(lines.size)
     val oldIndices = ArrayList<Int>(lines.size)
+    var hasRemoved = false
     for (i in lines.indices) {
         when (lines[i].kind) {
             DiffKind.Context -> {
@@ -95,11 +96,16 @@ private fun computeSideAwareSyntaxSpans(
                 oldIndices += i
             }
             DiffKind.Added -> newIndices += i
-            DiffKind.Removed -> oldIndices += i
+            DiffKind.Removed -> {
+                oldIndices += i
+                hasRemoved = true
+            }
         }
     }
-    fillSideSyntax(oldIndices, displayTexts, filePath, result, overwrite = true)
-    fillSideSyntax(newIndices, displayTexts, filePath, result, overwrite = true)
+    if (hasRemoved) {
+        fillSideSyntax(oldIndices, displayTexts, filePath, result)
+    }
+    fillSideSyntax(newIndices, displayTexts, filePath, result)
     return result
 }
 
@@ -108,7 +114,6 @@ private fun fillSideSyntax(
     displayTexts: List<String>,
     filePath: String,
     out: Array<List<SyntaxSpan>>,
-    overwrite: Boolean,
 ) {
     if (indices.isEmpty()) return
     val joined = buildString {
@@ -125,18 +130,16 @@ private fun fillSideSyntax(
         val len = displayTexts[lineIndex].length
         val lineEnd = lineStart + len
         while (spanIdx < spans.size && spans[spanIdx].end <= lineStart) spanIdx++
-        if (overwrite || out[lineIndex].isEmpty()) {
-            if (spanIdx < spans.size && spans[spanIdx].start < lineEnd) {
-                val lineSpans = ArrayList<SyntaxSpan>()
-                var j = spanIdx
-                while (j < spans.size && spans[j].start < lineEnd) {
-                    val s = maxOf(spans[j].start, lineStart) - lineStart
-                    val e = minOf(spans[j].end, lineEnd) - lineStart
-                    if (e > s) lineSpans += SyntaxSpan(s, e, spans[j].kind)
-                    j++
-                }
-                out[lineIndex] = lineSpans
+        if (spanIdx < spans.size && spans[spanIdx].start < lineEnd) {
+            val lineSpans = ArrayList<SyntaxSpan>()
+            var j = spanIdx
+            while (j < spans.size && spans[j].start < lineEnd) {
+                val s = maxOf(spans[j].start, lineStart) - lineStart
+                val e = minOf(spans[j].end, lineEnd) - lineStart
+                if (e > s) lineSpans += SyntaxSpan(s, e, spans[j].kind)
+                j++
             }
+            out[lineIndex] = lineSpans
         }
         lineStart = lineEnd + 1
     }
@@ -180,32 +183,36 @@ internal fun computeHunkWordDiffRanges(
                 }
             }
         } else {
-            // 不等长块：按相似度 >= 0.45 保持相对顺序贪心配对
+            // 不等长块：预分词并按相似度 >= 0.45 保持相对顺序贪心配对，避免胜出对重复分词与跑 LCS
+            val remTokenized =
+                Array(remCount) { k -> prepareTokenizedLine(displayTexts[remStart + k]) }
+            val addTokenized =
+                Array(addCount) { k -> prepareTokenizedLine(displayTexts[addStart + k]) }
             var nextAdd = 0
             for (r in 0 until remCount) {
-                val rIdx = remStart + r
-                val rText = displayTexts[rIdx]
+                val rTok = remTokenized[r] ?: continue
                 var bestAdd = -1
                 var bestSim = MIN_PAIR_SIMILARITY_UNEQUAL
+                var bestRanges: Pair<List<IntRange>, List<IntRange>>? = null
                 for (a in nextAdd until addCount) {
-                    val aText = displayTexts[addStart + a]
-                    val sim = lineSimilarity(rText, aText)
-                    if (sim >= bestSim) {
-                        bestSim = sim
+                    val aTok = addTokenized[a] ?: continue
+                    val match =
+                        matchTokenizedLines(
+                            rTok,
+                            aTok,
+                            minSimilarity = bestSim,
+                            computeRanges = true,
+                        )
+                    if (match != null) {
+                        bestSim = match.similarity
                         bestAdd = a
+                        bestRanges = match.ranges
                     }
                 }
                 if (bestAdd >= 0) {
-                    val aIdx = addStart + bestAdd
-                    val pair =
-                        computeInlineWordDiff(
-                            rText,
-                            displayTexts[aIdx],
-                            minSimilarity = MIN_PAIR_SIMILARITY_UNEQUAL,
-                        )
-                    if (pair != null) {
-                        out[rIdx] = pair.first
-                        out[aIdx] = pair.second
+                    if (bestRanges != null) {
+                        out[remStart + r] = bestRanges.first
+                        out[addStart + bestAdd] = bestRanges.second
                     }
                     nextAdd = bestAdd + 1
                     if (nextAdd >= addCount) break
@@ -216,6 +223,59 @@ internal fun computeHunkWordDiffRanges(
     return out
 }
 
+private class TokenizedLine(
+    val text: String,
+    val tokens: List<WordToken>,
+    val nonBlankCount: Int,
+)
+
+private class WordDiffMatch(
+    val similarity: Float,
+    val ranges: Pair<List<IntRange>, List<IntRange>>?,
+)
+
+private fun prepareTokenizedLine(line: String): TokenizedLine? {
+    if (line.isEmpty() || line.length > MAX_WORD_DIFF_LINE_CHARS) return null
+    val tokens = tokenizeWords(line)
+    if (tokens.isEmpty() || tokens.size > MAX_WORD_DIFF_TOKENS) return null
+    val nonBlank = line.count { !it.isWhitespace() }
+    if (nonBlank == 0) return null
+    return TokenizedLine(line, tokens, nonBlank)
+}
+
+private fun matchTokenizedLines(
+    oldLine: TokenizedLine,
+    newLine: TokenizedLine,
+    minSimilarity: Float,
+    computeRanges: Boolean = true,
+): WordDiffMatch? {
+    if (oldLine.text == newLine.text) {
+        return if (1f >= minSimilarity) WordDiffMatch(1f, null) else null
+    }
+    val denom = oldLine.nonBlankCount + newLine.nonBlankCount
+    if (denom == 0) return null
+    val lcs = computeTokenLcs(oldLine.tokens, newLine.tokens)
+    var commonChars = 0
+    for (pair in lcs) {
+        val tok = oldLine.tokens[pair.first]
+        if (!tok.text.isBlank()) commonChars += tok.end - tok.start
+    }
+    val similarity = (2f * commonChars) / denom.toFloat()
+    if (similarity < minSimilarity) return null
+    if (!computeRanges) return WordDiffMatch(similarity = similarity, ranges = null)
+
+    val matchedOld = BooleanArray(oldLine.tokens.size)
+    val matchedNew = BooleanArray(newLine.tokens.size)
+    for ((oi, ni) in lcs) {
+        matchedOld[oi] = true
+        matchedNew[ni] = true
+    }
+    val oldRanges = buildChangedRanges(oldLine.tokens, matchedOld)
+    val newRanges = buildChangedRanges(newLine.tokens, matchedNew)
+    val ranges = if (oldRanges.isEmpty() && newRanges.isEmpty()) null else oldRanges to newRanges
+    return WordDiffMatch(similarity = similarity, ranges = ranges)
+}
+
 /** 计算单对增/删行的词级差异区间；若行过长、完全相同或相似度低于 [minSimilarity] 返回 null。 */
 internal fun computeInlineWordDiff(
     oldLine: String,
@@ -223,59 +283,17 @@ internal fun computeInlineWordDiff(
     minSimilarity: Float = MIN_PAIR_SIMILARITY_EQUAL,
 ): Pair<List<IntRange>, List<IntRange>>? {
     if (oldLine == newLine || oldLine.isEmpty() || newLine.isEmpty()) return null
-    if (oldLine.length > MAX_WORD_DIFF_LINE_CHARS || newLine.length > MAX_WORD_DIFF_LINE_CHARS) {
-        return null
-    }
-    val oldTokens = tokenizeWords(oldLine)
-    val newTokens = tokenizeWords(newLine)
-    if (
-        oldTokens.isEmpty() ||
-            newTokens.isEmpty() ||
-            oldTokens.size > MAX_WORD_DIFF_TOKENS ||
-            newTokens.size > MAX_WORD_DIFF_TOKENS
-    ) {
-        return null
-    }
-    val lcs = computeTokenLcs(oldTokens, newTokens)
-    var commonChars = 0
-    for (pair in lcs) {
-        val tok = oldTokens[pair.first]
-        if (!tok.text.isBlank()) commonChars += tok.end - tok.start
-    }
-    val oldNonBlank = oldLine.count { !it.isWhitespace() }
-    val newNonBlank = newLine.count { !it.isWhitespace() }
-    val denom = oldNonBlank + newNonBlank
-    if (denom == 0) return null
-    val similarity = (2f * commonChars) / denom.toFloat()
-    if (similarity < minSimilarity) return null
-
-    val matchedOld = BooleanArray(oldTokens.size)
-    val matchedNew = BooleanArray(newTokens.size)
-    for ((oi, ni) in lcs) {
-        matchedOld[oi] = true
-        matchedNew[ni] = true
-    }
-    val oldRanges = buildChangedRanges(oldTokens, matchedOld)
-    val newRanges = buildChangedRanges(newTokens, matchedNew)
-    if (oldRanges.isEmpty() && newRanges.isEmpty()) return null
-    return oldRanges to newRanges
+    val oldTok = prepareTokenizedLine(oldLine) ?: return null
+    val newTok = prepareTokenizedLine(newLine) ?: return null
+    return matchTokenizedLines(oldTok, newTok, minSimilarity, computeRanges = true)?.ranges
 }
 
 internal fun lineSimilarity(a: String, b: String): Float {
     if (a.isEmpty() || b.isEmpty()) return 0f
     if (a == b) return 1f
-    if (a.length > MAX_WORD_DIFF_LINE_CHARS || b.length > MAX_WORD_DIFF_LINE_CHARS) return 0f
-    val ta = tokenizeWords(a)
-    val tb = tokenizeWords(b)
-    if (ta.size > MAX_WORD_DIFF_TOKENS || tb.size > MAX_WORD_DIFF_TOKENS) return 0f
-    val lcs = computeTokenLcs(ta, tb)
-    var commonChars = 0
-    for ((ai, _) in lcs) {
-        val tok = ta[ai]
-        if (!tok.text.isBlank()) commonChars += tok.end - tok.start
-    }
-    val denom = a.count { !it.isWhitespace() } + b.count { !it.isWhitespace() }
-    return if (denom == 0) 0f else (2f * commonChars) / denom.toFloat()
+    val ta = prepareTokenizedLine(a) ?: return 0f
+    val tb = prepareTokenizedLine(b) ?: return 0f
+    return matchTokenizedLines(ta, tb, minSimilarity = 0f, computeRanges = false)?.similarity ?: 0f
 }
 
 private fun tokenizeWords(line: String): List<WordToken> {

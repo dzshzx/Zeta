@@ -541,5 +541,10 @@ private suspend fun AwaitPointerEventScope.followHold(
     }
 }
 
+internal fun Talk.isDictating(): Boolean {
+    val s = state.value
+    return s.active && s.phase != SpeechPhase.Finishing && !holding
+}
+
 internal fun Offset.nearby(size: IntSize, margin: Float): Boolean =
     x in -margin..size.width + margin && y in -margin..size.height + margin

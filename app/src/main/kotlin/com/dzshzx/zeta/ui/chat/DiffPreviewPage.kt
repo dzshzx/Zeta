@@ -120,7 +120,8 @@ internal fun DiffPreviewPage(diff: FileDiff, onBack: () -> Unit) {
     val setWrap = rememberSetWrapLines()
     val page = remember(diff) { diffPageRows(diff) }
     val expander = rememberDiffContextExpander(diff.path)
-    val activeStarts = computeRenderedDiffStarts(page, expander)
+    val rendered = rememberRenderedDiffPage(diff, page, expander)
+    val activeStarts = rendered.hunkStarts
     val listState = rememberLazyListState()
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     MiuixPageScaffold(
@@ -142,7 +143,15 @@ internal fun DiffPreviewPage(diff: FileDiff, onBack: () -> Unit) {
         },
     ) { scope ->
         Box(Modifier.fillMaxSize()) {
-            DiffPageBody(diff, page, wrap, listState, scope, expander = expander)
+            DiffPageBody(
+                diff = diff,
+                page = page,
+                wrap = wrap,
+                listState = listState,
+                scope = scope,
+                expander = expander,
+                rendered = rendered,
+            )
             if (activeStarts.size > 1) {
                 DiffJumpBar(
                     starts = activeStarts,
@@ -168,10 +177,10 @@ internal fun DiffPageBody(
     extraTopPadding: Dp = 0.dp,
     bottomBarClearance: Dp = 80.dp,
     expander: DiffContextExpander = rememberDiffContextExpander(diff.path),
+    rendered: RenderedDiffPage = rememberRenderedDiffPage(diff, page, expander),
 ) {
     val direction = LocalLayoutDirection.current
     val palette = rememberDiffPalette()
-    val syntaxPalette = rememberSyntaxPalette()
     val style = rememberDiffTextStyle()
     val density = LocalDensity.current
     val charAdvancePx = rememberDiffCharAdvancePx(style)
@@ -180,32 +189,7 @@ internal fun DiffPageBody(
     val gutterWidth = rememberDiffGutterWidth(diff.numbered, numberWidth, charAdvancePx)
     val hScroll = rememberScrollState()
     val widestCode = if (wrap) Dp.Unspecified else widestCodeWidth(diff, style)
-
-    // 预高亮各 hunk（含语法着色 + 词级行内 Diff）
-    val hunkHighlights =
-        remember(diff, syntaxPalette, palette) {
-            diff.hunks.map { hunk ->
-                highlightDiffHunkLines(
-                    lines = hunk.lines,
-                    filePath = diff.path,
-                    syntaxPalette = syntaxPalette,
-                    diffPalette = palette,
-                    maxLineChars = PageLineChars,
-                )
-            }
-        }
-
-    // 合成当前展示行（含点击展开后的上下文行，同步高亮）
-    val renderedRows =
-        buildRenderedDiffPage(
-                diff = diff,
-                page = page,
-                hunkHighlights = hunkHighlights,
-                expander = expander,
-                syntaxPalette = syntaxPalette,
-                palette = palette,
-            )
-            .rows
+    val renderedRows = rendered.rows
 
     val padding =
         PaddingValues(
@@ -309,6 +293,98 @@ internal fun DiffPageBody(
     }
 }
 
+private data class GapStepState(
+    val initial: HunkGapRange?,
+    val expanded: List<DiffLine>,
+    val active: HunkGapRange?,
+    val shownGap: Int,
+    val showGapBar: Boolean,
+)
+
+private fun resolveGapStep(
+    rowIndex: Int,
+    gap: Int,
+    page: DiffPageRows,
+    expander: DiffContextExpander,
+): GapStepState {
+    val initial = page.gapRanges[rowIndex]
+    val expanded =
+        if (initial != null) expander.expandedByGapId[initial.gapId].orEmpty() else emptyList()
+    val active = if (initial != null) expander.currentRange(initial) else null
+    val shownGap = active?.count ?: if (expanded.isNotEmpty()) 0 else gap
+    val showGapBar = shownGap > 0 || (expanded.isEmpty() && gap == 0)
+    return GapStepState(initial, expanded, active, shownGap, showGapBar)
+}
+
+private class ExpandedGapHighlightCache(
+    private val filePath: String,
+    private val syntaxPalette: SyntaxPalette,
+    private val diffPalette: DiffPalette,
+) {
+    private data class Entry(
+        val lines: List<DiffLine>,
+        val highlighted: List<AnnotatedString>,
+    )
+
+    private val entries = HashMap<String, Entry>()
+
+    fun getOrHighlight(gapId: String, lines: List<DiffLine>): List<AnnotatedString> {
+        val cached = entries[gapId]
+        if (cached != null && (cached.lines === lines || cached.lines == lines)) {
+            return cached.highlighted
+        }
+        val computed =
+            highlightDiffHunkLines(
+                lines = lines,
+                filePath = filePath,
+                syntaxPalette = syntaxPalette,
+                diffPalette = diffPalette,
+                maxLineChars = PageLineChars,
+            )
+        entries[gapId] = Entry(lines = lines, highlighted = computed)
+        return computed
+    }
+}
+
+/** 记忆化构造整页 Diff 行列表与各 hunk 起始下标：按 gapId 缓存展开行高亮，且仅在展开状态变化时重组合成结果。 */
+@Composable
+internal fun rememberRenderedDiffPage(
+    diff: FileDiff,
+    page: DiffPageRows,
+    expander: DiffContextExpander,
+    syntaxPalette: SyntaxPalette = rememberSyntaxPalette(),
+    palette: DiffPalette = rememberDiffPalette(),
+): RenderedDiffPage {
+    val hunkHighlights =
+        remember(diff, syntaxPalette, palette) {
+            diff.hunks.map { hunk ->
+                highlightDiffHunkLines(
+                    lines = hunk.lines,
+                    filePath = diff.path,
+                    syntaxPalette = syntaxPalette,
+                    diffPalette = palette,
+                    maxLineChars = PageLineChars,
+                )
+            }
+        }
+    val expandedCache =
+        remember(diff.path, expander, syntaxPalette, palette) {
+            ExpandedGapHighlightCache(diff.path, syntaxPalette, palette)
+        }
+    val rendered by
+        remember(page, hunkHighlights, expander, expandedCache) {
+            derivedStateOf {
+                assembleRenderedDiffPage(
+                    page = page,
+                    hunkHighlights = hunkHighlights,
+                    expander = expander,
+                    highlightExpanded = expandedCache::getOrHighlight,
+                )
+            }
+        }
+    return rendered
+}
+
 /** 计算当前上下文展开状态下，每个 hunk 首行在渲染 `LazyColumn` 中的精确下标（与 [buildRenderedDiffPage] 严格同构）。 */
 internal fun computeRenderedDiffStarts(
     page: DiffPageRows,
@@ -321,16 +397,9 @@ internal fun computeRenderedDiffStarts(
     page.rows.forEachIndexed { rowIndex, row ->
         when (row) {
             is DiffPageRow.Gap -> {
-                val initial = page.gapRanges[rowIndex]
-                val expanded =
-                    if (initial != null) expander.expandedByGapId[initial.gapId].orEmpty()
-                    else emptyList()
-                cursor += expanded.size
-                val active = if (initial != null) expander.currentRange(initial) else null
-                val shownGap = active?.count ?: if (expanded.isNotEmpty()) 0 else row.gap
-                if (shownGap > 0 || (expanded.isEmpty() && row.gap == 0)) {
-                    cursor++
-                }
+                val step = resolveGapStep(rowIndex, row.gap, page, expander)
+                cursor += step.expanded.size
+                if (step.showGapBar) cursor++
                 starts += cursor
             }
             is DiffPageRow.Line -> cursor++
@@ -346,6 +415,27 @@ internal fun buildRenderedDiffPage(
     expander: DiffContextExpander,
     syntaxPalette: SyntaxPalette,
     palette: DiffPalette,
+): RenderedDiffPage =
+    assembleRenderedDiffPage(
+        page = page,
+        hunkHighlights = hunkHighlights,
+        expander = expander,
+        highlightExpanded = { _, expanded ->
+            highlightDiffHunkLines(
+                lines = expanded,
+                filePath = diff.path,
+                syntaxPalette = syntaxPalette,
+                diffPalette = palette,
+                maxLineChars = PageLineChars,
+            )
+        },
+    )
+
+private fun assembleRenderedDiffPage(
+    page: DiffPageRows,
+    hunkHighlights: List<List<AnnotatedString>>,
+    expander: DiffContextExpander,
+    highlightExpanded: (gapId: String, lines: List<DiffLine>) -> List<AnnotatedString>,
 ): RenderedDiffPage {
     val out = ArrayList<RenderedDiffRow>(page.rows.size + 16)
     val hunkStarts = ArrayList<Int>(page.starts.size)
@@ -355,37 +445,26 @@ internal fun buildRenderedDiffPage(
     page.rows.forEachIndexed { rowIndex, row ->
         when (row) {
             is DiffPageRow.Gap -> {
-                val initial = page.gapRanges[rowIndex]
-                val expanded =
-                    if (initial != null) expander.expandedByGapId[initial.gapId].orEmpty()
-                    else emptyList()
-                if (expanded.isNotEmpty()) {
-                    val ctxHighlighted =
-                        highlightDiffHunkLines(
-                            lines = expanded,
-                            filePath = diff.path,
-                            syntaxPalette = syntaxPalette,
-                            diffPalette = palette,
-                            maxLineChars = PageLineChars,
-                        )
-                    expanded.forEachIndexed { idx, ctxLine ->
+                val step = resolveGapStep(rowIndex, row.gap, page, expander)
+                if (step.expanded.isNotEmpty()) {
+                    val gapId = step.initial!!.gapId
+                    val ctxHighlighted = highlightExpanded(gapId, step.expanded)
+                    step.expanded.forEachIndexed { idx, ctxLine ->
                         out +=
                             RenderedDiffRow.CodeLine(
-                                key = "exp:${initial!!.gapId}:$idx",
+                                key = "exp:$gapId:$idx",
                                 line = ctxLine,
                                 highlighted = ctxHighlighted[idx],
                             )
                     }
                 }
-                val active = if (initial != null) expander.currentRange(initial) else null
-                val shownGap = active?.count ?: if (expanded.isNotEmpty()) 0 else row.gap
-                if (shownGap > 0 || (expanded.isEmpty() && row.gap == 0)) {
+                if (step.showGapBar) {
                     out +=
                         RenderedDiffRow.GapBar(
                             key = "gap:$rowIndex",
-                            gapCount = shownGap,
-                            initialRange = initial,
-                            activeRange = active,
+                            gapCount = step.shownGap,
+                            initialRange = step.initial,
+                            activeRange = step.active,
                         )
                 }
                 hunkStarts += out.size

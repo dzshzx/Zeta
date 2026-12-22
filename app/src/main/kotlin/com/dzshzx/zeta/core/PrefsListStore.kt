@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 
 /**
  * 存在 Zeta 自己的设置（shared_prefs/zeta.xml）里 [key] 下的一份清单（JSON 文本，由 [decode]、[encode] 换算）。
@@ -92,4 +95,24 @@ open class PrefsListStore<T>(
             }
         }
     }
+}
+
+/** 容错解码 JSON 数组清单：非数组或空串返回空表，忽略单条解码失败或返回 null 的条目并按 [id] 去重。 */
+internal inline fun <T> decodeJsonList(
+    json: Json,
+    text: String?,
+    id: (T) -> String,
+    decodeItem: (JsonElement) -> T?,
+): List<T> {
+    if (text.isNullOrBlank()) return emptyList()
+    val array =
+        runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
+            ?: return emptyList()
+    val active = ArrayList<T>()
+    val seen = HashSet<String>()
+    for (element in array) {
+        val item = runCatching { decodeItem(element) }.getOrNull() ?: continue
+        if (seen.add(id(item))) active += item
+    }
+    return active
 }

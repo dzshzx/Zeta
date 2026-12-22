@@ -313,7 +313,6 @@ internal class HubPhoneBridge(
                 pending.externalKey,
                 started = true,
                 backend = pending.backend,
-                isReleaseGui = pending.callKind == PhoneCallKind.RELEASE_GUI,
                 callKind = pending.callKind,
             )
         }
@@ -326,7 +325,6 @@ internal class HubPhoneBridge(
                 externalKey,
                 started = false,
                 backend = backend,
-                isReleaseGui = callKind == PhoneCallKind.RELEASE_GUI,
                 callKind = callKind,
             )
         }

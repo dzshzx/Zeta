@@ -8,8 +8,6 @@ import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -22,6 +20,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,8 +34,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -137,15 +135,30 @@ private fun PermanentDualPane(
     val density = LocalDensity.current
     val targetWidth =
         remember(windowLayout, density) { permanentSidePaneWidth(windowLayout, density) }
-    val animatedWidth by
+    val animatedWidthState =
         animateDpAsState(
             targetValue = if (visible) targetWidth else 0.dp,
             animationSpec = ZetaMotion.spatialStandard(Dp.VisibilityThreshold),
             label = "permanent-side-pane-width",
         )
+    val showPane by remember { derivedStateOf { animatedWidthState.value > 0.dp } }
     Row(Modifier.fillMaxSize()) {
-        if (animatedWidth > 0.dp) {
-            Box(Modifier.width(animatedWidth).fillMaxHeight().clipToBounds()) {
+        if (showPane) {
+            Box(
+                Modifier.layout { measurable, constraints ->
+                        val widthPx =
+                            animatedWidthState.value
+                                .roundToPx()
+                                .coerceIn(constraints.minWidth, constraints.maxWidth)
+                        val placeable =
+                            measurable.measure(
+                                constraints.copy(minWidth = widthPx, maxWidth = widthPx),
+                            )
+                        layout(widthPx, placeable.height) { placeable.placeRelative(0, 0) }
+                    }
+                    .fillMaxHeight()
+                    .clipToBounds(),
+            ) {
                 ProvidePageOcclusion(occluded = { !visible }, modifier = Modifier) {
                     pane(
                         targetWidth,
@@ -269,50 +282,12 @@ private fun Modifier.yieldLeftEdgeToSystemBack(
     drawerRevealed: () -> Boolean,
     leftEdgeYieldPx: () -> Float,
 ): Modifier =
-    pointerInput(drawerRevealed, leftEdgeYieldPx) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
-            if (
-                !shouldYieldLeftEdgeToSystemBack(
-                    downX = down.position.x,
-                    leftEdgeYieldPx = leftEdgeYieldPx(),
-                    drawerRevealed = drawerRevealed(),
-                )
-            ) {
-                return@awaitEachGesture
-            }
-            val slop = viewConfiguration.touchSlop
-            val longPressTimeout = viewConfiguration.longPressTimeoutMillis
-            var totalX = 0f
-            var totalY = 0f
-            var lockedHorizontal = false
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Main)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) {
-                    if (lockedHorizontal) change.consume()
-                    break
-                }
-                if (lockedHorizontal) {
-                    change.consume()
-                    continue
-                }
-                if (change.uptimeMillis - down.uptimeMillis >= longPressTimeout) {
-                    break
-                }
-                val delta = change.position - change.previousPosition
-                totalX += delta.x
-                totalY += delta.y
-                when (classifyHorizontalDrag(totalX, totalY, slop)) {
-                    HorizontalDragDecision.YieldVertical -> break
-                    HorizontalDragDecision.LockHorizontal -> {
-                        lockedHorizontal = true
-                        change.consume()
-                    }
-                    HorizontalDragDecision.Undecided -> Unit
-                }
-            }
-        }
+    lockHorizontalDrag(drawerRevealed, leftEdgeYieldPx) { down ->
+        shouldYieldLeftEdgeToSystemBack(
+            downX = down.position.x,
+            leftEdgeYieldPx = leftEdgeYieldPx(),
+            drawerRevealed = drawerRevealed(),
+        )
     }
 
 @Composable
