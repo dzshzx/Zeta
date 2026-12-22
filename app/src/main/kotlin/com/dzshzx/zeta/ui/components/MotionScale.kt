@@ -23,14 +23,9 @@ internal suspend fun scaledDelay(millis: Long) {
     if (wait > 0L) delay(wait)
 }
 
-/** 测试覆写 View 侧动画时长倍率的钩子；生产环境始终为 null，直接读 [ValueAnimator.getDurationScale]。 */
-internal var platformMotionScaleOverride: (() -> Float)? = null
-
 /** 无 Compose 协程上下文的 `Handler` / `Choreographer` / `Activity` 读取系统动画时长倍率。 关闭动画或异常值统一收敛为 `0f`。 */
 internal fun platformMotionScale(): Float {
-    val raw =
-        platformMotionScaleOverride?.invoke()
-            ?: runCatching { ValueAnimator.getDurationScale() }.getOrDefault(1f)
+    val raw = runCatching { ValueAnimator.getDurationScale() }.getOrDefault(1f)
     return if (raw.isFinite() && raw > 0f) raw else 0f
 }
 

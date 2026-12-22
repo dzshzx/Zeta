@@ -343,9 +343,6 @@ internal class SelectableBlockRegistry {
             if (!value) invalidate()
         }
 
-    internal var sortCount = 0
-        private set
-
     fun register(block: SelectableTextBlock) {
         blocks.add(block)
         invalidate()
@@ -448,7 +445,6 @@ internal class SelectableBlockRegistry {
                 }
             aligned.add(AlignedBlock(block, layout, coords, bounds))
         }
-        sortCount++
         aligned.sortWith { a, b ->
             compareSelectionBounds(a.boundsInContainer, b.boundsInContainer)
         }

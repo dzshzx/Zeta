@@ -56,12 +56,6 @@ internal object GestureIndicator {
     internal val activeCount: Int
         get() = host?.view?.activeCount ?: 0
 
-    internal val windowAttached: Boolean
-        get() = host != null
-
-    internal val windowVisibility: Int
-        get() = host?.view?.visibility ?: View.GONE
-
     /** 按当前主题深浅解析主强调色（随暗色模式与 Zeta 设置切换，不写死裸单色）。 */
     internal fun resolveAccentColor(context: Context): Int {
         val app = context.applicationContext as? Application
@@ -327,7 +321,6 @@ internal class GestureCanvasView(
     private var ticking = false
 
     internal var accentColor: Int = LightAccentColor
-    internal var overrideNowUptimeMs: Long? = null
 
     internal val activeCount: Int
         get() {
@@ -403,11 +396,9 @@ internal class GestureCanvasView(
         return slots[oldestIndex]
     }
 
-    internal fun advanceFrameForTest() = onFrameTick()
-
     private fun onFrameTick() {
         if (!ticking) return
-        val now = overrideNowUptimeMs ?: SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
         var remaining = 0
         for (i in 0 until slots.size) {
             val slot = slots[i]
@@ -429,7 +420,7 @@ internal class GestureCanvasView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val now = overrideNowUptimeMs ?: SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
         for (i in 0 until slots.size) {
             val slot = slots[i]
             if (!slot.active) continue

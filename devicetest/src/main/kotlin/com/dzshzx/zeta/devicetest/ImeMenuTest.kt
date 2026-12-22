@@ -8,6 +8,7 @@ import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.tap
 import com.dzshzx.zeta.devicetest.kit.waitFor
+import com.dzshzx.zeta.devicetest.kit.waitSettled
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import com.dzshzx.zeta.devicetest.kit.within
 import java.util.regex.Pattern
@@ -39,12 +40,15 @@ class ImeMenuTest {
         input.tap("输入框")
         waitUntil("输入法弹出来", 10_000) { Keyboard.visible() }
         // 等 + 号上移并停稳（键盘弹出的动画走完）再点：动画途中点的位置跟不上它
-        var last: Int? = null
-        waitUntil("输入栏随键盘上移并停稳（+ 号原来在 y=$low）", 10_000) {
-            val y = plusY()
-            (y != null && y < low && y == last).also { last = y }
-        }
-        Device.ui.findObject(plus()).tap("+ 号")
+        waitSettled(
+                "输入栏随键盘上移并停稳（+ 号原来在 y=$low）",
+                10_000,
+                key = { it.visibleBounds.centerY() },
+                accept = { it.visibleBounds.centerY() < low },
+            ) {
+                Device.ui.findObject(plus())
+            }
+            .tap("+ 号")
         waitUntil("附件菜单弹出来", 10_000) { Device.ui.hasObject(menuItem()) }
         assertTrue("点 + 号后键盘收起了", Keyboard.shown())
 
