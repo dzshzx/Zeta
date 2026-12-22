@@ -307,4 +307,156 @@ class AccessibilityGuardHookTest {
             ),
         )
     }
+
+    @Test
+    fun bootstrapIdentityAnchorsRealUidWhenLsposedPassesZeroUidAndRejectsTampering() {
+        val devPkg = "com.dzshzx.zeta.dev"
+        val apkPath = "/data/app/~~abc==/com.dzshzx.zeta.dev-xyz==/base.apk"
+        val otherPath = "/data/app/~~def==/com.dzshzx.zeta.dev-new==/base.apk"
+        val cert = PackageIntegrityVerifier.sha256Hex("zeta-dev-cert".toByteArray())
+        val tamperedCert = PackageIntegrityVerifier.sha256Hex("attacker-cert".toByteArray())
+
+        // 真实 LSPosed v2.2.3 onSystemServerStarting 传 moduleApplicationInfo.uid == 0：
+        // 核验 sourceDir 一致 + 离线 APK 证书集合完全相等后，锚定真实应用 UID（10240）与证书
+        val anchored =
+            PackageIntegrityVerifier.bootstrapIdentity(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = 0,
+                installedSourceDir = apkPath,
+                expectedSourceDir = apkPath,
+                installedCertDigests = setOf(cert),
+                archiveCertDigests = setOf(cert),
+            )
+        assertEquals(BootstrapIdentityResult.Anchored(10_240, setOf(cert)), anchored)
+
+        // 锚定之后后续校验严格绑定真实 UID + sourceDir + 证书，换签/换路径/换 UID 均立即拒绝
+        val locked = anchored as BootstrapIdentityResult.Anchored
+        assertTrue(
+            PackageIntegrityVerifier.verify(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = locked.uid,
+                installedCertDigests = setOf(cert),
+                expectedCertDigests = locked.certDigests,
+                installedSourceDir = apkPath,
+                expectedSourceDir = apkPath,
+            ),
+        )
+        assertFalse(
+            "锚定后覆盖安装换路径必须拒绝",
+            PackageIntegrityVerifier.verify(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = locked.uid,
+                installedCertDigests = setOf(cert),
+                expectedCertDigests = locked.certDigests,
+                installedSourceDir = otherPath,
+                expectedSourceDir = apkPath,
+            ),
+        )
+        assertFalse(
+            "锚定后换 UID 必须拒绝",
+            PackageIntegrityVerifier.verify(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_999,
+                expectedUid = locked.uid,
+                installedCertDigests = setOf(cert),
+                expectedCertDigests = locked.certDigests,
+                installedSourceDir = apkPath,
+                expectedSourceDir = apkPath,
+            ),
+        )
+        assertFalse(
+            "锚定后重签证书必须拒绝",
+            PackageIntegrityVerifier.verify(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = locked.uid,
+                installedCertDigests = setOf(tamperedCert),
+                expectedCertDigests = locked.certDigests,
+                installedSourceDir = apkPath,
+                expectedSourceDir = apkPath,
+            ),
+        )
+        assertFalse(
+            "verify 绝不接受未锚定的 expectedUid=0",
+            PackageIntegrityVerifier.verify(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = 0,
+                installedCertDigests = setOf(cert),
+                expectedCertDigests = setOf(cert),
+            ),
+        )
+
+        // moduleUid == 0 但缺少 sourceDir、路径不一致、离线证书为空或与已安装包证书不相等时必须严格拒绝
+        assertTrue(
+            PackageIntegrityVerifier.bootstrapIdentity(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = 0,
+                installedSourceDir = apkPath,
+                expectedSourceDir = null,
+                installedCertDigests = setOf(cert),
+                archiveCertDigests = setOf(cert),
+            ) is BootstrapIdentityResult.Mismatch,
+        )
+        assertTrue(
+            PackageIntegrityVerifier.bootstrapIdentity(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = 0,
+                installedSourceDir = otherPath,
+                expectedSourceDir = apkPath,
+                installedCertDigests = setOf(cert),
+                archiveCertDigests = setOf(cert),
+            ) is BootstrapIdentityResult.Mismatch,
+        )
+        assertTrue(
+            PackageIntegrityVerifier.bootstrapIdentity(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = 0,
+                installedSourceDir = apkPath,
+                expectedSourceDir = apkPath,
+                installedCertDigests = setOf(cert),
+                archiveCertDigests = setOf(tamperedCert),
+            ) is BootstrapIdentityResult.Mismatch,
+        )
+        assertTrue(
+            PackageIntegrityVerifier.bootstrapIdentity(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 10_240,
+                expectedUid = 0,
+                installedSourceDir = apkPath,
+                expectedSourceDir = apkPath,
+                installedCertDigests = setOf(cert),
+                archiveCertDigests = emptySet(),
+            ) is BootstrapIdentityResult.Mismatch,
+        )
+        assertTrue(
+            "installedUid 非应用 UID（<10000）必须拒绝",
+            PackageIntegrityVerifier.bootstrapIdentity(
+                packageName = devPkg,
+                expectedPackage = devPkg,
+                installedUid = 1_000,
+                expectedUid = 0,
+                installedSourceDir = apkPath,
+                expectedSourceDir = apkPath,
+                installedCertDigests = setOf(cert),
+                archiveCertDigests = setOf(cert),
+            ) is BootstrapIdentityResult.Mismatch,
+        )
+    }
 }

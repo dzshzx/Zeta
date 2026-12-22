@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.xposed
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.display.VirtualDisplayConfig
 import android.os.Binder
@@ -14,6 +15,7 @@ import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 后台虚拟屏注册项：仅记录由本包（[AppVariant.virtualDisplayName]）创建的虚拟屏，绝不触碰系统或其他应用虚拟屏。 [hasSurface]
@@ -119,14 +121,20 @@ internal object VirtualDisplayPolicy {
     const val SYSTEM_UID = 1000
 
     /**
-     * 双重身份认证（名称 + 创建者 UID）： 只放行 `VdHelper`（`ROOT_UID`/`SYSTEM_UID`）或本包同 `appId` 进程创建的虚拟屏，
-     * 防止第三方应用伪造同名虚拟屏越权套用焦点隔离、IME 阻断或息屏保活。
+     * 双重身份认证（名称 + 创建者 UID）： 只放行 `VdHelper`（`ROOT_UID`/`SYSTEM_UID`）或经核验的本包同 `appId`（`>= 10_000`）
+     * 进程创建的虚拟屏，防止第三方应用伪造同名虚拟屏越权套用焦点隔离、IME 阻断或息屏保活； 同时严防 LSPosed API 102 `onSystemServerStarting` 传
+     * `moduleUid == 0` 误匹配非应用 UID。
      */
     fun isTrustedCreatorUid(ownerUid: Int, moduleUid: Int): Boolean {
         if (ownerUid == SYSTEM_UID || ownerUid == ROOT_UID) return true
-        val ownerAppId = PackageIntegrityVerifier.appIdOf(ownerUid)
-        val moduleAppId = PackageIntegrityVerifier.appIdOf(moduleUid)
-        return ownerAppId >= 0 && moduleAppId >= 0 && ownerAppId == moduleAppId
+        if (
+            !PackageIntegrityVerifier.isValidAppUid(ownerUid) ||
+                !PackageIntegrityVerifier.isValidAppUid(moduleUid)
+        ) {
+            return false
+        }
+        return PackageIntegrityVerifier.appIdOf(ownerUid) ==
+            PackageIntegrityVerifier.appIdOf(moduleUid)
     }
 
     fun shouldResumeAfterHandoff(
@@ -210,6 +218,12 @@ internal object VirtualDisplaySignature {
     const val IMMS_CLASS = "com.android.server.inputmethod.InputMethodManagerService"
     const val ATMS_CLASS = "com.android.server.wm.ActivityTaskManagerService"
     const val RWC_CLASS = "com.android.server.wm.RootWindowContainer"
+
+    fun contextFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mContext"),
+            fieldType = Context::class.java,
+        )
 
     fun createVirtualDisplayQuery(configClass: Class<*>?): StructuralMatcher.MethodQuery =
         StructuralMatcher.MethodQuery(
@@ -603,7 +617,14 @@ internal object VirtualDisplayHook {
                 VirtualDisplaySignature.createVirtualDisplayQuery(vdcClass),
             ) ?: return false
         val ownerUidIndex = VirtualDisplaySignature.ownerUidArgIndex(createMethod)
-        val moduleUid = module.moduleApplicationInfo.uid
+        val contextField =
+            StructuralMatcher.findField(dms, VirtualDisplaySignature.contextFieldQuery())
+        val rawModuleUid = module.moduleApplicationInfo.uid
+        val rawModuleSourceDir = module.moduleApplicationInfo.sourceDir
+        val resolvedModuleUid =
+            AtomicInteger(
+                if (PackageIntegrityVerifier.isValidAppUid(rawModuleUid)) rawModuleUid else -1,
+            )
         val removeMethod =
             StructuralMatcher.findMethod(vda, VirtualDisplaySignature.removeDeviceQuery())
                 ?: return false
@@ -633,8 +654,44 @@ internal object VirtualDisplayHook {
                                     } else {
                                         Binder.getCallingUid()
                                     }
+                                var effectiveModuleUid = resolvedModuleUid.get()
                                 if (
-                                    !VirtualDisplayPolicy.isTrustedCreatorUid(ownerUid, moduleUid)
+                                    ownerUid != VirtualDisplayPolicy.SYSTEM_UID &&
+                                        ownerUid != VirtualDisplayPolicy.ROOT_UID &&
+                                        !PackageIntegrityVerifier.isValidAppUid(effectiveModuleUid)
+                                ) {
+                                    val pm = runCatching {
+                                        (contextField?.get(chain.getThisObject()) as? Context)
+                                            ?.packageManager
+                                    }
+                                        .getOrNull()
+                                    when (
+                                        val booted =
+                                            PackageIntegrityVerifier.bootstrapInstalled(
+                                                pm = pm,
+                                                packageName = variant.packageName,
+                                                moduleUid = rawModuleUid,
+                                                moduleSourceDir = rawModuleSourceDir,
+                                            )
+                                    ) {
+                                        is SelfIdentityResult.Anchored -> {
+                                            resolvedModuleUid.compareAndSet(-1, booted.uid)
+                                            effectiveModuleUid = resolvedModuleUid.get()
+                                        }
+                                        is SelfIdentityResult.Mismatch -> {
+                                            log.info(
+                                                "拒绝未通过身份核验的虚拟屏创建者：ownerUid=$ownerUid reason=${booted.reason}",
+                                            )
+                                            return@runGuarded
+                                        }
+                                        SelfIdentityResult.Unavailable -> Unit
+                                    }
+                                }
+                                if (
+                                    !VirtualDisplayPolicy.isTrustedCreatorUid(
+                                        ownerUid,
+                                        effectiveModuleUid,
+                                    )
                                 ) {
                                     log.info(
                                         "忽略非可信创建者的同名虚拟屏：displayId=$displayId name=$name ownerUid=$ownerUid",
@@ -650,7 +707,7 @@ internal object VirtualDisplayHook {
                                     appToken = token,
                                     hasSurface = hasSurface,
                                     ownerUid = ownerUid,
-                                    moduleUid = moduleUid,
+                                    moduleUid = effectiveModuleUid,
                                     nowMs = SystemClock.uptimeMillis(),
                                 )
                                 log.info(

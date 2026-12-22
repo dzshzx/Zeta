@@ -372,4 +372,32 @@ class VirtualDisplayHookTest {
             ),
         )
     }
+
+    @Test
+    fun trustedCreatorUidRejectsZeroModuleUidForAppsAndAcceptsAnchoredAppUid() {
+        // VdHelper（SYSTEM_UID / ROOT_UID）无论 moduleUid 是否已锚定均放行
+        assertTrue(
+            VirtualDisplayPolicy.isTrustedCreatorUid(
+                ownerUid = VirtualDisplayPolicy.SYSTEM_UID,
+                moduleUid = 0,
+            ),
+        )
+        assertTrue(
+            VirtualDisplayPolicy.isTrustedCreatorUid(
+                ownerUid = VirtualDisplayPolicy.ROOT_UID,
+                moduleUid = -1,
+            ),
+        )
+
+        // LSPosed onSystemServerStarting 传 moduleUid == 0 未锚定前，绝不误放行应用 UID 或非系统 UID（如 shell 2000）
+        assertFalse(VirtualDisplayPolicy.isTrustedCreatorUid(ownerUid = 10_240, moduleUid = 0))
+        assertFalse(VirtualDisplayPolicy.isTrustedCreatorUid(ownerUid = 2_000, moduleUid = 2_000))
+
+        // 锚定真实本包 UID（10240）后，放行同 appId（含多用户 1010240），拒绝其他第三方应用（10999）
+        assertTrue(VirtualDisplayPolicy.isTrustedCreatorUid(ownerUid = 10_240, moduleUid = 10_240))
+        assertTrue(
+            VirtualDisplayPolicy.isTrustedCreatorUid(ownerUid = 1_010_240, moduleUid = 10_240),
+        )
+        assertFalse(VirtualDisplayPolicy.isTrustedCreatorUid(ownerUid = 10_999, moduleUid = 10_240))
+    }
 }

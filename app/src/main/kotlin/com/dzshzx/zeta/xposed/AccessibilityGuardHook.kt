@@ -18,6 +18,7 @@ import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
+import java.io.File
 import java.lang.reflect.Field
 import java.security.MessageDigest
 import java.util.Locale
@@ -246,13 +247,38 @@ internal class IntegrityVerificationCache(
 }
 
 /**
- * 包完整性核验器（纯 JVM 可测）： 核对目标包名、UID appId（`uid % 100_000`）与 APK 签名证书 SHA-256 指纹，
- * 防止包被篡改、重签或覆盖安装后仍享受无障碍守护。
+ * 首次锚定模块身份的纯裁决结果（兼容 LSPosed API 102 `onSystemServerStarting` 时 `moduleApplicationInfo.uid == 0`）。
+ */
+internal sealed interface BootstrapIdentityResult {
+    data class Anchored(val uid: Int, val certDigests: Set<String>) : BootstrapIdentityResult
+
+    data class Mismatch(val reason: String) : BootstrapIdentityResult
+}
+
+/** `PackageManager` 首次锚定本包真实 UID、路径与证书指纹的结果（区分真实不匹配与瞬态不可达）。 */
+internal sealed interface SelfIdentityResult {
+    data class Anchored(
+        val uid: Int,
+        val sourceDir: String?,
+        val certDigests: Set<String>,
+    ) : SelfIdentityResult
+
+    data class Mismatch(val reason: String) : SelfIdentityResult
+
+    data object Unavailable : SelfIdentityResult
+}
+
+/**
+ * 包完整性核验器（纯 JVM 可测）： 核对目标包名、UID appId（`uid % 100_000`）、APK 路径与签名证书 SHA-256 指纹，
+ * 防止包被篡改、重签或覆盖安装后仍享受无障碍守护或虚拟屏增强。
  */
 internal object PackageIntegrityVerifier {
     const val PER_USER_RANGE = 100_000
+    const val FIRST_APPLICATION_UID = 10_000
 
     fun appIdOf(uid: Int): Int = if (uid >= 0) uid % PER_USER_RANGE else -1
+
+    fun isValidAppUid(uid: Int): Boolean = appIdOf(uid) >= FIRST_APPLICATION_UID
 
     fun sha256Hex(certBytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
@@ -266,12 +292,80 @@ internal object PackageIntegrityVerifier {
         expectedUid: Int,
         installedCertDigests: Set<String>,
         expectedCertDigests: Set<String>,
+        installedSourceDir: String? = null,
+        expectedSourceDir: String? = null,
     ): Boolean {
         if (packageName != expectedPackage) return false
-        if (expectedUid < 0 || installedUid < 0) return false
+        if (!isValidAppUid(expectedUid) || !isValidAppUid(installedUid)) return false
         if (appIdOf(installedUid) != appIdOf(expectedUid)) return false
+        if (!expectedSourceDir.isNullOrBlank() && installedSourceDir != expectedSourceDir) {
+            return false
+        }
         if (expectedCertDigests.isEmpty() || installedCertDigests.isEmpty()) return false
         return installedCertDigests.any { it in expectedCertDigests }
+    }
+
+    /**
+     * 首次核验锚定本包真实应用 UID 与签名指纹：
+     * - 当 `expectedUid` 已为有效应用 UID（`appId >= 10_000`）时，直接比对 `appId`（及可选 `sourceDir`/离线证书）；
+     * - 当 `expectedUid < 10_000`（LSPosed API 102 `onSystemServerStarting` 传 `uid == 0`）时， 严格核验已安装包
+     *   `sourceDir == expectedSourceDir` 且离线模块 APK 证书集与已安装包证书集完全相等， 首次通过后锚定真实 `installedUid` 与
+     *   `installedCertDigests`，后续任何换签/换路径/换 UID 均严格拒绝。
+     */
+    fun bootstrapIdentity(
+        packageName: String?,
+        expectedPackage: String,
+        installedUid: Int,
+        expectedUid: Int,
+        installedSourceDir: String?,
+        expectedSourceDir: String?,
+        installedCertDigests: Set<String>,
+        archiveCertDigests: Set<String>?,
+    ): BootstrapIdentityResult {
+        if (packageName != expectedPackage) {
+            return BootstrapIdentityResult.Mismatch(
+                "packageMismatch:$packageName!=$expectedPackage",
+            )
+        }
+        if (!isValidAppUid(installedUid)) {
+            return BootstrapIdentityResult.Mismatch("invalidInstalledUid:$installedUid")
+        }
+        if (installedCertDigests.isEmpty()) {
+            return BootstrapIdentityResult.Mismatch("emptyInstalledCerts")
+        }
+        if (isValidAppUid(expectedUid)) {
+            if (appIdOf(installedUid) != appIdOf(expectedUid)) {
+                return BootstrapIdentityResult.Mismatch(
+                    "uidMismatch:${appIdOf(installedUid)}!=${appIdOf(expectedUid)}",
+                )
+            }
+            if (
+                !expectedSourceDir.isNullOrBlank() &&
+                    !installedSourceDir.isNullOrBlank() &&
+                    installedSourceDir != expectedSourceDir
+            ) {
+                return BootstrapIdentityResult.Mismatch("sourceDirMismatch")
+            }
+            if (archiveCertDigests != null && archiveCertDigests != installedCertDigests) {
+                return BootstrapIdentityResult.Mismatch("archiveCertMismatch")
+            }
+            return BootstrapIdentityResult.Anchored(installedUid, installedCertDigests)
+        }
+        if (expectedSourceDir.isNullOrBlank()) {
+            return BootstrapIdentityResult.Mismatch("missingModuleSourceDir")
+        }
+        if (installedSourceDir != expectedSourceDir) {
+            return BootstrapIdentityResult.Mismatch(
+                "sourceDirMismatch:$installedSourceDir!=$expectedSourceDir",
+            )
+        }
+        if (archiveCertDigests.isNullOrEmpty()) {
+            return BootstrapIdentityResult.Mismatch("emptyArchiveCerts")
+        }
+        if (archiveCertDigests != installedCertDigests) {
+            return BootstrapIdentityResult.Mismatch("archiveCertMismatch")
+        }
+        return BootstrapIdentityResult.Anchored(installedUid, installedCertDigests)
     }
 
     fun extractCertDigests(info: PackageInfo?): Set<String> {
@@ -282,12 +376,91 @@ internal object PackageIntegrityVerifier {
         return signers.orEmpty().mapTo(HashSet()) { sha256Hex(it.toByteArray()) }
     }
 
-    /** 在 `Binder.clearCallingIdentity()` 保护下核验目标包签名与 UID，区分真实不匹配与瞬态不可达。 */
+    /**
+     * 在 `Binder.clearCallingIdentity()` 保护下完成首次身份锚定（支持 `moduleUid == 0` 经 `sourceDir` + 离线 APK
+     * 证书双重核验）。
+     */
+    fun bootstrapInstalled(
+        pm: PackageManager?,
+        packageName: String,
+        moduleUid: Int,
+        moduleSourceDir: String?,
+    ): SelfIdentityResult {
+        if (pm == null) return SelfIdentityResult.Unavailable
+        val identity = Binder.clearCallingIdentity()
+        return try {
+            val info =
+                try {
+                    pm.getPackageInfo(
+                        packageName,
+                        PackageManager.PackageInfoFlags.of(
+                            PackageManager.GET_SIGNING_CERTIFICATES.toLong(),
+                        ),
+                    )
+                } catch (_: PackageManager.NameNotFoundException) {
+                    return SelfIdentityResult.Mismatch("packageNotFound:$packageName")
+                } catch (_: Throwable) {
+                    return SelfIdentityResult.Unavailable
+                }
+            val installedUid = info.applicationInfo?.uid ?: -1
+            val installedSourceDir = info.applicationInfo?.sourceDir
+            val installedDigests = extractCertDigests(info)
+            val archiveDigests =
+                if (!isValidAppUid(moduleUid)) {
+                    if (moduleSourceDir.isNullOrBlank()) {
+                        null
+                    } else if (!File(moduleSourceDir).isFile) {
+                        return SelfIdentityResult.Mismatch("archiveMissing:$moduleSourceDir")
+                    } else {
+                        val archiveInfo =
+                            try {
+                                pm.getPackageArchiveInfo(
+                                    moduleSourceDir,
+                                    PackageManager.PackageInfoFlags.of(
+                                        PackageManager.GET_SIGNING_CERTIFICATES.toLong(),
+                                    ),
+                                )
+                            } catch (_: Throwable) {
+                                return SelfIdentityResult.Unavailable
+                            }
+                        extractCertDigests(archiveInfo)
+                    }
+                } else {
+                    null
+                }
+            when (
+                val res =
+                    bootstrapIdentity(
+                        packageName = info.packageName,
+                        expectedPackage = packageName,
+                        installedUid = installedUid,
+                        expectedUid = moduleUid,
+                        installedSourceDir = installedSourceDir,
+                        expectedSourceDir = moduleSourceDir,
+                        installedCertDigests = installedDigests,
+                        archiveCertDigests = archiveDigests,
+                    )
+            ) {
+                is BootstrapIdentityResult.Anchored ->
+                    SelfIdentityResult.Anchored(
+                        uid = res.uid,
+                        sourceDir = installedSourceDir,
+                        certDigests = res.certDigests,
+                    )
+                is BootstrapIdentityResult.Mismatch -> SelfIdentityResult.Mismatch(res.reason)
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    /** 在 `Binder.clearCallingIdentity()` 保护下核验目标包签名、路径与 UID，区分真实不匹配与瞬态不可达。 */
     fun verifyInstalled(
         pm: PackageManager?,
         packageName: String,
         expectedUid: Int,
         expectedCertDigests: Set<String>,
+        expectedSourceDir: String? = null,
     ): IntegrityCheckResult {
         if (pm == null || expectedCertDigests.isEmpty()) return IntegrityCheckResult.UNAVAILABLE
         val identity = Binder.clearCallingIdentity()
@@ -306,6 +479,7 @@ internal object PackageIntegrityVerifier {
                     return IntegrityCheckResult.UNAVAILABLE
                 }
             val installedUid = info.applicationInfo?.uid ?: return IntegrityCheckResult.MISMATCH
+            val installedSourceDir = info.applicationInfo?.sourceDir
             val installedDigests = extractCertDigests(info)
             val matched =
                 verify(
@@ -315,6 +489,8 @@ internal object PackageIntegrityVerifier {
                     expectedUid = expectedUid,
                     installedCertDigests = installedDigests,
                     expectedCertDigests = expectedCertDigests,
+                    installedSourceDir = installedSourceDir,
+                    expectedSourceDir = expectedSourceDir,
                 )
             if (matched) IntegrityCheckResult.VERIFIED else IntegrityCheckResult.MISMATCH
         } finally {
@@ -535,12 +711,14 @@ internal object AccessibilityGuardHook {
     private val reentrancy = ReentrancyGuard()
     private val backoff = RebindBackoffPolicy()
     private val amsInstanceRef = AtomicReference<Any?>(null)
-    private val expectedCertsRef = AtomicReference<Set<String>>(emptySet())
+    private val anchoredIdentityRef = AtomicReference<SelfIdentityResult.Anchored?>(null)
     private val rebindGeneration = AtomicLong(0L)
     private val pendingRebindLock = Any()
     @Volatile private var pendingRebindHandler: Handler? = null
     @Volatile private var pendingRebindTask: Runnable? = null
-    @Volatile private var expectedUid: Int = -1
+    @Volatile private var rawModuleUid: Int = -1
+    @Volatile private var rawModuleSourceDir: String? = null
+    @Volatile private var lastMismatchReason: String? = null
     @Volatile private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     @Volatile private var secureObserverScheduled = false
 
@@ -573,7 +751,10 @@ internal object AccessibilityGuardHook {
     fun install(module: XposedModule, loader: ClassLoader, variant: AppVariant) {
         val log = ModuleLog(module, variant.a11yGuardTag)
         try {
-            expectedUid = module.moduleApplicationInfo.uid
+            rawModuleUid = module.moduleApplicationInfo.uid
+            rawModuleSourceDir = module.moduleApplicationInfo.sourceDir
+            anchoredIdentityRef.set(null)
+            lastMismatchReason = null
             val prefs = runCatching {
                 module.getRemotePreferences(AccessibilityGuardConfig.PREFS_GROUP)
             }
@@ -676,24 +857,44 @@ internal object AccessibilityGuardHook {
                         ?: (runCatching { (contextField?.get(ams) as? Context)?.packageManager }
                             .getOrNull())
                         ?: return IntegrityCheckResult.UNAVAILABLE
-                var expected = expectedCertsRef.get()
-                if (expected.isEmpty()) {
-                    val booted = captureSelfCerts(pm, variant.packageName, expectedUid)
-                    when (booted) {
-                        is SelfCertResult.Loaded -> {
-                            expectedCertsRef.compareAndSet(emptySet(), booted.digests)
-                            expected = expectedCertsRef.get()
+                var anchored = anchoredIdentityRef.get()
+                if (anchored == null) {
+                    when (
+                        val booted =
+                            PackageIntegrityVerifier.bootstrapInstalled(
+                                pm = pm,
+                                packageName = variant.packageName,
+                                moduleUid = rawModuleUid,
+                                moduleSourceDir = rawModuleSourceDir,
+                            )
+                    ) {
+                        is SelfIdentityResult.Anchored -> {
+                            if (anchoredIdentityRef.compareAndSet(null, booted)) {
+                                log.info(
+                                    "已锚定本包身份：uid=${booted.uid} certs=${booted.certDigests.size}",
+                                )
+                            }
+                            anchored = anchoredIdentityRef.get() ?: booted
                         }
-                        SelfCertResult.Mismatch -> return IntegrityCheckResult.MISMATCH
-                        SelfCertResult.Unavailable -> return IntegrityCheckResult.UNAVAILABLE
+                        is SelfIdentityResult.Mismatch -> {
+                            lastMismatchReason = booted.reason
+                            return IntegrityCheckResult.MISMATCH
+                        }
+                        SelfIdentityResult.Unavailable -> return IntegrityCheckResult.UNAVAILABLE
                     }
                 }
-                return PackageIntegrityVerifier.verifyInstalled(
-                    pm = pm,
-                    packageName = variant.packageName,
-                    expectedUid = expectedUid,
-                    expectedCertDigests = expected,
-                )
+                val result =
+                    PackageIntegrityVerifier.verifyInstalled(
+                        pm = pm,
+                        packageName = variant.packageName,
+                        expectedUid = anchored.uid,
+                        expectedCertDigests = anchored.certDigests,
+                        expectedSourceDir = anchored.sourceDir,
+                    )
+                if (result == IntegrityCheckResult.MISMATCH) {
+                    lastMismatchReason = "verifyMismatch:expectedUid=${anchored.uid}"
+                }
+                return result
             }
 
             fun applyIntegrityResult(result: IntegrityCheckResult, nowMs: Long): Boolean {
@@ -702,7 +903,8 @@ internal object AccessibilityGuardHook {
                     armed.set(false)
                     cancelPendingRebind(resetBackoff = true)
                     breaker.unhookAll()
-                    log.info("已解除武装：包签名或 UID 核验不通过，立即解绑全部无障碍守护 Hook")
+                    val reason = lastMismatchReason?.let { "($it)" }.orEmpty()
+                    log.info("已解除武装：包签名或 UID 核验不通过$reason，立即解绑全部无障碍守护 Hook")
                     return false
                 }
                 return result == IntegrityCheckResult.VERIFIED
@@ -1242,41 +1444,5 @@ internal object AccessibilityGuardHook {
                 runCatching { Settings.Secure.getString(resolver, key)?.trim()?.toIntOrNull() }
                     .getOrNull()
             }
-    }
-
-    private sealed interface SelfCertResult {
-        data class Loaded(val digests: Set<String>) : SelfCertResult
-
-        data object Mismatch : SelfCertResult
-
-        data object Unavailable : SelfCertResult
-    }
-
-    private fun captureSelfCerts(
-        pm: PackageManager,
-        packageName: String,
-        expectedUid: Int,
-    ): SelfCertResult = withSystemIdentity {
-        val info =
-            try {
-                pm.getPackageInfo(
-                    packageName,
-                    PackageManager.PackageInfoFlags.of(
-                        PackageManager.GET_SIGNING_CERTIFICATES.toLong(),
-                    ),
-                )
-            } catch (_: PackageManager.NameNotFoundException) {
-                return@withSystemIdentity SelfCertResult.Mismatch
-            } catch (_: Throwable) {
-                return@withSystemIdentity SelfCertResult.Unavailable
-            }
-        val uid = info.applicationInfo?.uid ?: return@withSystemIdentity SelfCertResult.Mismatch
-        if (
-            PackageIntegrityVerifier.appIdOf(uid) != PackageIntegrityVerifier.appIdOf(expectedUid)
-        ) {
-            return@withSystemIdentity SelfCertResult.Mismatch
-        }
-        val digests = PackageIntegrityVerifier.extractCertDigests(info)
-        if (digests.isEmpty()) SelfCertResult.Mismatch else SelfCertResult.Loaded(digests)
     }
 }
