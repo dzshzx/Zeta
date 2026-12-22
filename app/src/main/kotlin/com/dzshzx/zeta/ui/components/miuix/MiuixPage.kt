@@ -1,10 +1,8 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,14 +27,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -49,7 +44,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.layout.WidePageContent
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -61,10 +55,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 fun Modifier.miuixPageScroll(): Modifier =
     this.scrollEndHaptic().overScrollVertical().fillMaxHeight()
 
-/**
- * Miuix 页面骨架：标准字符串标题二级页直接走 `miuix-ui` 原生 `SmallTopAppBar`（B2 纯实色 + 滚动 0.5dp 细线），自定义 `titleContent`
- * 走 [PageTopBar]。
- */
+/** Miuix 页面骨架：顶栏统一走带平滑渐隐色带的居中悬浮 [PageTopBar]，底栏附带对称底边渐隐。 */
 @Composable
 fun MiuixPageScaffold(
     title: String,
@@ -93,7 +84,7 @@ fun MiuixPageScaffold(
         }
     Scaffold(
         modifier = modifier.fillMaxSize().imeInsetBackground(windowFocused).then(imePadding),
-        containerColor = Color.Transparent,
+        containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             MiuixPageTopBar(
                 title = title,
@@ -321,65 +312,24 @@ private fun MiuixPageTopBar(
     bottomContent: @Composable () -> Unit,
     titleContent: (@Composable () -> Unit)?,
 ) {
-    val backButton: @Composable () -> Unit = {
-        if (onBack != null) {
-            IconActionButton(
-                MiuixSymbolIcons.ChevronBackward,
-                Strings.commonBack(),
-                onClick = onBack,
-            )
-        }
-    }
-    if (titleContent != null) {
-        PageTopBar(
-            title = title,
-            subtitle = subtitle,
-            isContentScrolled = isContentScrolled,
-            centeredTitle = true,
-            navigationIcon = backButton,
-            actions = actions,
-            bottomContent = bottomContent,
-            titleContent = titleContent,
-        )
-        return
-    }
-    val stroke = SolidSurface.strokeColor()
-    FloatingBarHost {
-        SmallTopAppBar(
-            title = title,
-            subtitle = subtitle,
-            modifier =
-                Modifier.semantics {
-                        heading()
-                        isTraversalGroup = true
-                    }
-                    .then(
-                        if (isContentScrolled) {
-                            Modifier.drawWithContent {
-                                drawContent()
-                                val h = SolidSurface.StrokeWidth.toPx()
-                                drawRect(
-                                    color = stroke,
-                                    topLeft = Offset(0f, size.height - h),
-                                    size = Size(size.width, h),
-                                )
-                            }
-                        } else {
-                            Modifier
-                        },
-                    ),
-            color = MiuixTheme.colorScheme.surface,
-            navigationIcon = backButton,
-            actions = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions,
+    PageTopBar(
+        title = title,
+        subtitle = subtitle,
+        isContentScrolled = isContentScrolled,
+        modifier = Modifier.semantics { isTraversalGroup = true },
+        centeredTitle = true,
+        navigationIcon = {
+            if (onBack != null) {
+                IconActionButton(
+                    MiuixSymbolIcons.ChevronBackward,
+                    Strings.commonBack(),
+                    onClick = onBack,
                 )
-            },
-            navigationIconPadding = TopBarHorizontalPadding,
-            actionIconPadding = TopBarHorizontalPadding,
-            bottomContent = bottomContent,
-        )
-    }
+            }
+        },
+        actions = actions,
+        bottomContent = bottomContent,
+        titleContent = titleContent,
+        absorbEmptyTaps = true,
+    )
 }

@@ -46,6 +46,24 @@ object ZetaIcons {
         }
     }
 
+    val ArrowDown: ImageVector by lazy {
+        icon {
+            line("M12 2.85v18.3M5 14.15l7 7 7-7")
+        }
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        icon {
+            line("M3.5 7.75 12 16.25 20.5 7.75")
+        }
+    }
+
+    val ChevronUp: ImageVector by lazy {
+        icon {
+            line("M3.5 16.25 12 7.75 20.5 16.25")
+        }
+    }
+
     val Stop: ImageVector by lazy {
         icon {
             solid(

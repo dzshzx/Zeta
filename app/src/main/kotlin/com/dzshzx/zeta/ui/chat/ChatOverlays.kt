@@ -50,8 +50,8 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
@@ -176,11 +176,12 @@ internal fun ChatCompactionOverlay(
     notice: NoticeItem?,
     flow: ChatFlowState,
     state: MutableTransitionState<Boolean>,
+    onBackScrubChange: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit = { flow.dismissIf<ChatOverlay.Compaction>() },
 ) {
     state.targetState = notice != null
     val shown = rememberRetained(notice)
-    SlideInPage(state, onBack = onDismiss) {
+    SlideInPage(state, onBack = onDismiss, onBackScrubChange = onBackScrubChange) {
         shown?.let { target ->
             val currentNotice = whileStarted {
                 conversation.messageRows.firstOrNull { row ->
@@ -201,6 +202,7 @@ internal fun ChatReloginOverlay(
     conversation: Conversation,
     flow: ChatFlowState,
     state: MutableTransitionState<Boolean>,
+    onBackScrubChange: ((Boolean) -> Unit)? = null,
 ) {
     state.targetState = flow.overlay is ChatOverlay.Relogin
     val accounts = LocalAccounts.current
@@ -209,7 +211,7 @@ internal fun ChatReloginOverlay(
         accounts.accounts(conversation.backend, conversation.harness).login.cancel()
         dismiss()
     }
-    SlideInPage(state, onBack = leave) {
+    SlideInPage(state, onBack = leave, onBackScrubChange = onBackScrubChange) {
         LoginScreen(
             backend = conversation.backend,
             harness = conversation.harness,
@@ -223,13 +225,14 @@ internal fun ChatRemoteDirPickerOverlay(
     conversation: Conversation,
     flow: ChatFlowState,
     state: MutableTransitionState<Boolean>,
+    onBackScrubChange: ((Boolean) -> Unit)? = null,
 ) {
     val conversations = LocalConversations.current
     val picker = flow.overlay as? ChatOverlay.RemoteDirPicker
     val visible = picker != null
     state.targetState = visible
     val dismiss = { flow.dismissIf<ChatOverlay.RemoteDirPicker>() }
-    SlideInPage(state, onBack = dismiss) {
+    SlideInPage(state, onBack = dismiss, onBackScrubChange = onBackScrubChange) {
         RemoteDirPickerScreen(
             backend = conversation.backend,
             mode = RemoteDirPickerMode.NewChat,
@@ -322,7 +325,7 @@ internal fun BackToBottomButton(
                 visualModifier = ringModifier,
                 stateDescription = buttonStateDescription,
             ) {
-                Icon(imageVector = MiuixSymbolIcons.ArrowDown, contentDescription = null)
+                Icon(imageVector = ZetaIcons.ArrowDown, contentDescription = null)
             }
             if (hasPendingApproval || unreadCount > 0) {
                 val badgeBg =

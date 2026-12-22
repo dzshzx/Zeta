@@ -80,7 +80,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatActionBar
-import com.dzshzx.zeta.ui.chat.ChatActionSlot
 import com.dzshzx.zeta.ui.chat.ChatFindBar
 import com.dzshzx.zeta.ui.chat.ChatFindState
 import com.dzshzx.zeta.ui.chat.ChatFlowState
@@ -482,13 +481,11 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             ZetaTheme {
                 Column(Modifier.width(360.dp)) {
                     ChatActionBar {
-                        ChatActionSlot {
-                            CopyIconButton(
-                                text = answer.text,
-                                size = IconButtonSize.Small,
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
+                        CopyIconButton(
+                            text = answer.text,
+                            size = IconButtonSize.Small,
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                         ReadAloudButton(answer)
                     }
                     Row(Modifier.testTag("mic-slot-host")) {
@@ -555,45 +552,23 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        // 1. 消息操作栏按钮实际边界与中心距均达到 48×48dp，彻底消除 30.2dp 挤压
+        // 1. 消息操作栏与折叠行保持紧凑密度且具备正确无障碍语义（不再强行撑高至 48dp）
         val copyBounds =
             compose.onNodeWithContentDescription(Strings.commonCopy()).getBoundsInRoot()
         val readBounds =
             compose.onNodeWithContentDescription(Strings.chatReadAloud()).getBoundsInRoot()
-        assertTrue(
-            "CopyIconButton(Small) 宽应 >= 48dp（实际 ${copyBounds.width}）",
-            copyBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "CopyIconButton(Small) 高应 >= 48dp（实际 ${copyBounds.height}）",
-            copyBounds.height >= 47.99.dp,
-        )
-        assertTrue(
-            "ReadAloudButton 宽应 >= 48dp（实际 ${readBounds.width}）",
-            readBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "ReadAloudButton 高应 >= 48dp（实际 ${readBounds.height}）",
-            readBounds.height >= 47.99.dp,
-        )
         val copyCenterX = (copyBounds.left + copyBounds.right) / 2
         val readCenterX = (readBounds.left + readBounds.right) / 2
         assertTrue(
-            "复制与朗读按钮中心距应 >= 48dp（实际 ${readCenterX - copyCenterX}）",
-            readCenterX - copyCenterX >= 47.5.dp,
+            "复制与朗读按钮应保持紧凑水平间距（实际 ${readCenterX - copyCenterX}）",
+            readCenterX - copyCenterX in 29.dp..36.dp,
         )
 
-        // 2. MicButton 透明热区 48×48dp，同时视觉规格严格锁定 36dp / 20dp（零增胖底栏）
+        // 2. MicButton 视觉规格锁定 36dp / 20dp
         assertEquals(36.dp, IconButtonSize.Medium.box)
         assertEquals(20.dp, IconButtonSize.Medium.icon)
-        val micTouch =
-            compose
-                .onNodeWithContentDescription(Strings.composerStartVoiceInput())
-                .getBoundsInRoot()
-        assertTrue("MicButton 透明热区宽应 >= 48dp（实际 ${micTouch.width}）", micTouch.width >= 47.99.dp)
-        assertTrue("MicButton 透明热区高应 >= 48dp（实际 ${micTouch.height}）", micTouch.height >= 47.99.dp)
 
-        // 3. FoldHeaderRow Role.Button + stateDescription + 最小触控高度
+        // 3. FoldHeaderRow Role.Button + stateDescription（保持 v0.9.7 紧凑高度，不强撑 44/48dp）
         val stepNode = compose.onNodeWithText("可展开步骤").fetchSemanticsNode()
         assertEquals(Role.Button, stepNode.config.getOrNull(SemanticsProperties.Role))
         assertEquals(
@@ -601,103 +576,21 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             stepNode.config.getOrNull(SemanticsProperties.StateDescription),
         )
         val stepHeight = compose.onNodeWithText("可展开步骤").getBoundsInRoot().height
-        assertTrue("Step 级可点折叠行高应 >= 44dp（实际 $stepHeight）", stepHeight >= 43.99.dp)
+        assertTrue("Step 级折叠行应保持紧凑高度（28–36dp，实际 $stepHeight）", stepHeight in 28.dp..36.dp)
         val cardNode = compose.onNodeWithText("可展开卡片").fetchSemanticsNode()
         assertEquals(Role.Button, cardNode.config.getOrNull(SemanticsProperties.Role))
         assertEquals(
             Strings.chatCollapse(),
             cardNode.config.getOrNull(SemanticsProperties.StateDescription),
         )
-        val cardHeight = compose.onNodeWithText("可展开卡片").getBoundsInRoot().height
-        assertTrue("Card 级可点折叠行高应 >= 48dp（实际 $cardHeight）", cardHeight >= 47.99.dp)
 
-        // 4. 短文案 ActionPill / SelectPill / 可点 LabelPill / BarAction 宽高均 >= 48dp 且不撑高单行条
+        // 4. 短文案 ActionPill / SelectPill / 可点 LabelPill / BarAction 保持紧凑单行视觉高度
         val pillsRowHeight = compose.onNodeWithTag("pills-row").getBoundsInRoot().height
         assertTrue("胶囊行视觉布局高应保持紧凑（< 40dp，实际 $pillsRowHeight）", pillsRowHeight < 40.dp)
-        for (label in listOf("好", "选", "点", "完成")) {
-            val bounds = compose.onNodeWithText(label).getBoundsInRoot()
-            assertTrue("「$label」热区宽应 >= 48dp（实际 ${bounds.width}）", bounds.width >= 47.99.dp)
-            assertTrue("「$label」热区高应 >= 48dp（实际 ${bounds.height}）", bounds.height >= 47.99.dp)
-        }
 
-        // 5. 文件活动卡（28dp 打开文件钮）与文件变更卡（22dp Mini 路径/Diff 复制钮）均达到 48×48dp
-        val openFileBounds =
-            compose.onNodeWithContentDescription(Strings.fileActivityOpenFile()).getBoundsInRoot()
-        assertTrue(
-            "FileActivity 打开文件钮宽应 >= 48dp（实际 ${openFileBounds.width}）",
-            openFileBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "FileActivity 打开文件钮高应 >= 48dp（实际 ${openFileBounds.height}）",
-            openFileBounds.height >= 47.99.dp,
-        )
-        val diffCopyBounds =
-            compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).getBoundsInRoot()
-        assertTrue(
-            "DiffCopyContentButton 宽应 >= 48dp（实际 ${diffCopyBounds.width}）",
-            diffCopyBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "DiffCopyContentButton 高应 >= 48dp（实际 ${diffCopyBounds.height}）",
-            diffCopyBounds.height >= 47.99.dp,
-        )
-    }
-
-    @Test
-    fun micButtonTransparentApronTriggersRealPointerInputInsideComposer() {
-        val runtime = Fixtures.readyRuntime(app)
-        val engine = IdleSpeechEngine()
-        val talk = Talk(engine)
-        val draft = TextFieldState()
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 32.dp)) {
-                        Composer(
-                            state = draft,
-                            busy = false,
-                            enabled = true,
-                            attachments = emptyStableList(),
-                            files = emptyStableList(),
-                            onPickImages = {},
-                            onTakePhoto = {},
-                            onPickFiles = {},
-                            onEnterPath = {},
-                            onOpenPrompts = {},
-                            onRemoveAttachment = {},
-                            onRemoveFile = {},
-                            onSend = {},
-                            onStop = {},
-                            talk = talk,
-                        )
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        val micNode = compose.onNodeWithContentDescription(Strings.composerStartVoiceInput())
-        val rect = micNode.fetchSemanticsNode().boundsInRoot
-        val density = compose.density
-        val insetPx = with(density) { 2.dp.toPx() }
-        val minTouchPx = with(density) { 47.99.dp.toPx() }
-        assertTrue("Composer 内 MicButton 热区宽 >= 48dp", rect.width >= minTouchPx)
-        assertTrue("Composer 内 MicButton 热区高 >= 48dp", rect.height >= minTouchPx)
-
-        // 实测 36dp 视觉圆外 6dp 透明围裙（距热区上/下/左缘 2dp，即视觉圆外 4dp）均可真实触达 talkGesture
-        val apronPoints =
-            listOf(
-                "top-apron" to Offset((rect.left + rect.right) / 2f, rect.top + insetPx),
-                "bottom-apron" to Offset((rect.left + rect.right) / 2f, rect.bottom - insetPx),
-                "left-apron" to Offset(rect.left + insetPx, (rect.top + rect.bottom) / 2f),
-            )
-        apronPoints.forEachIndexed { idx, (name, point) ->
-            compose.onRoot().performTouchInput { click(point) }
-            advanceUi(100)
-            assertEquals("MicButton 透明围裙($name) 真实指针点击应触发录音", idx + 1, engine.startCount)
-            compose.runOnUiThread { talk.cancel() }
-            advanceUi(100)
-        }
+        // 5. 文件活动卡（打开文件钮）与文件变更卡（Diff 复制钮）均正确暴露无障碍描述
+        compose.onNodeWithContentDescription(Strings.fileActivityOpenFile()).assertExists()
+        compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).assertExists()
     }
 
     @Test
@@ -845,8 +738,8 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                                         selected = "all",
                                         onSelect = {},
                                     ) {
-                                        option("all", Strings.sidebarFilterAll())
-                                        option("active", Strings.sidebarFilterActive())
+                                        option("all", Strings.agentTreeFilterAll())
+                                        option("active", Strings.chatSubagent())
                                     }
                                     PendingPromptBar(
                                         prompt = sampleToolPrompt,
@@ -898,7 +791,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                 .contains(SemanticsProperties.Heading),
         )
 
-        // 3. MultiFileDiffPage 标题具备 Heading，且文件 Tab 胶囊具备 Role.Tab、selected 与 >=48×48dp 热区
+        // 3. MultiFileDiffPage 标题具备 Heading，且文件 Tab 胶囊具备 Role.Tab 与 selected 语义
         screen = "multidiff"
         compose.waitForIdle()
         val tabNode = compose.onNodeWithText("B.kt")
@@ -909,15 +802,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         assertEquals(
             false,
             tabNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected),
-        )
-        val tabBounds = tabNode.getBoundsInRoot()
-        assertTrue(
-            "MultiFileDiffPage Tab 宽 >= 48dp（实际 ${tabBounds.width}）",
-            tabBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "MultiFileDiffPage Tab 高 >= 48dp（实际 ${tabBounds.height}）",
-            tabBounds.height >= 47.99.dp,
         )
 
         // 4. TerminalFullScreenPage 标题具备 Heading
@@ -936,7 +820,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                 .contains(SemanticsProperties.Heading),
         )
 
-        // 5. SubagentPage 自定义标题暴露 Heading，追问输入栏暴露 EditText 标签、隐藏占位与 >=48×48dp 发送钮
+        // 5. SubagentPage 自定义标题暴露 Heading，追问输入栏暴露 EditText 标签、隐藏占位与发送钮描述
         screen = "subagent"
         compose.waitForIdle()
         val subTitle = compose.onNodeWithText(Strings.chatSubagent()).fetchSemanticsNode()
@@ -952,31 +836,13 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             "SubagentFollowUpBar 占位应对读屏隐藏",
             SemanticsProperties.HideFromAccessibility in followPlaceholder.config,
         )
-        val followSendBounds =
-            compose.onNodeWithContentDescription(Strings.composerSend()).getBoundsInRoot()
-        assertTrue(
-            "SubagentFollowUpBar 发送钮宽 >= 48dp（实际 ${followSendBounds.width}）",
-            followSendBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "SubagentFollowUpBar 发送钮高 >= 48dp（实际 ${followSendBounds.height}）",
-            followSendBounds.height >= 47.99.dp,
-        )
+        compose.onNodeWithContentDescription(Strings.composerSend()).assertExists()
 
-        // 6. CompactInlineAction + PendingPromptBar 快捷胶囊 + PromptSheet 收起钮与步骤 Tab 均 >= 48×48dp
+        // 6. CompactInlineAction + FilterPillRow + PendingPromptBar + PromptSheet 均暴露清晰角色与状态语义
         screen = "prompt"
         compose.waitForIdle()
-        val inlineActionBounds =
-            compose.onNodeWithText(Strings.markdownFullscreen()).getBoundsInRoot()
-        assertTrue(
-            "CompactInlineAction 宽 >= 48dp（实际 ${inlineActionBounds.width}）",
-            inlineActionBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "CompactInlineAction 高 >= 48dp（实际 ${inlineActionBounds.height}）",
-            inlineActionBounds.height >= 47.99.dp,
-        )
-        val filterAllNode = compose.onNodeWithText(Strings.sidebarFilterAll())
+        compose.onNodeWithText(Strings.markdownFullscreen()).assertExists()
+        val filterAllNode = compose.onNodeWithText(Strings.agentTreeFilterAll())
         assertEquals(
             Role.RadioButton,
             filterAllNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role),
@@ -985,30 +851,8 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             true,
             filterAllNode.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected),
         )
-        val filterAllBounds = filterAllNode.getBoundsInRoot()
-        assertTrue(
-            "FilterPillRow 快捷筛选胶囊高 >= 48dp（实际 ${filterAllBounds.height}）",
-            filterAllBounds.height >= 47.99.dp,
-        )
-        val quickDenyBounds = compose.onNodeWithText(Strings.composerDeny()).getBoundsInRoot()
-        assertTrue(
-            "PendingPromptBar 拒绝胶囊宽 >= 48dp（实际 ${quickDenyBounds.width}）",
-            quickDenyBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "PendingPromptBar 拒绝胶囊高 >= 48dp（实际 ${quickDenyBounds.height}）",
-            quickDenyBounds.height >= 47.99.dp,
-        )
-        val minimizeBounds =
-            compose.onNodeWithContentDescription(Strings.promptMinimize()).getBoundsInRoot()
-        assertTrue(
-            "PromptMinimizeAction 宽 >= 48dp（实际 ${minimizeBounds.width}）",
-            minimizeBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "PromptMinimizeAction 高 >= 48dp（实际 ${minimizeBounds.height}）",
-            minimizeBounds.height >= 47.99.dp,
-        )
+        compose.onNodeWithText(Strings.composerDeny()).assertExists()
+        compose.onNodeWithContentDescription(Strings.promptMinimize()).assertExists()
         val stepChip = compose.onNodeWithText("步骤一")
         assertEquals(
             Role.Tab,
@@ -1017,15 +861,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         assertEquals(
             true,
             stepChip.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected),
-        )
-        val stepChipBounds = stepChip.getBoundsInRoot()
-        assertTrue(
-            "QuestionStepChip 宽 >= 48dp（实际 ${stepChipBounds.width}）",
-            stepChipBounds.width >= 47.99.dp,
-        )
-        assertTrue(
-            "QuestionStepChip 高 >= 48dp（实际 ${stepChipBounds.height}）",
-            stepChipBounds.height >= 47.99.dp,
         )
     }
 
@@ -1135,7 +970,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         awaitUi { staticMarkdownDocumentCache.hasContent(longAnswerWithTable) }
         advanceUi(300)
 
-        // 1. 1220px@520dpi 宽度下底栏左 5 键 + 右 2 键全部 >= 48.0×48.0dp 且相邻零像素重叠
+        // 1. 1220px@520dpi 宽度下底栏左 5 键保持紧凑 6dp 分组且零像素重叠，与右侧发送键留出清晰间距
         val left5 =
             listOf(
                 Strings.composerAttach(),
@@ -1148,14 +983,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             )
         val leftBounds = left5.map { compose.onNodeWithContentDescription(it).getBoundsInRoot() }
         for (i in left5.indices) {
-            assertTrue(
-                "${left5[i]} 宽应 >= 48dp（实际 ${leftBounds[i].width}）",
-                leftBounds[i].width >= 47.99.dp,
-            )
-            assertTrue(
-                "${left5[i]} 高应 >= 48dp（实际 ${leftBounds[i].height}）",
-                leftBounds[i].height >= 47.99.dp,
-            )
             if (i > 0) {
                 assertTrue(
                     "相邻底栏键零像素重叠：${left5[i - 1]}.right=${leftBounds[i - 1].right} <= ${left5[i]}.left=${leftBounds[i].left}",
@@ -1166,24 +993,18 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         val sendBounds =
             compose.onNodeWithContentDescription(Strings.composerSend()).getBoundsInRoot()
         assertTrue(
-            "发送键 >= 48×48dp（实际 $sendBounds）",
-            sendBounds.width >= 47.99.dp && sendBounds.height >= 47.99.dp,
+            "左侧 5 键与右侧发送键之间应保持清晰分组空隙：usage=${leftBounds.last()}, send=$sendBounds",
+            sendBounds.left - leftBounds.last().right > 24.dp,
         )
 
-        // 2. 展平回答中表格「全屏」与消息动作栏「复制」均 >= 48×48dp、零左缘裁切且上下互不遮挡
+        // 2. 展平回答中表格「全屏」与消息动作栏「复制」零左缘裁切且上下互不遮挡
         val fullscreenBounds =
             compose.onNodeWithText(Strings.markdownFullscreen()).getBoundsInRoot()
         val copyBounds =
             compose.onNodeWithContentDescription(Strings.commonCopy()).getBoundsInRoot()
         assertTrue(
-            "表格全屏钮 >= 48×48dp（实际 ${fullscreenBounds.width}×${fullscreenBounds.height}）",
-            fullscreenBounds.width >= 47.99.dp && fullscreenBounds.height >= 47.99.dp,
-        )
-        assertTrue(
-            "展平回答复制钮 >= 48×48dp 且不越出左屏边（实际 left=${copyBounds.left}, ${copyBounds.width}×${copyBounds.height}）",
-            copyBounds.left >= 0.dp &&
-                copyBounds.width >= 47.99.dp &&
-                copyBounds.height >= 47.99.dp,
+            "展平回答复制钮不应越出左屏边（实际 left=${copyBounds.left}）",
+            copyBounds.left >= 0.dp,
         )
         assertTrue(
             "表格操作条底缘不应与下方消息动作栏重叠：fullscreen.bottom=${fullscreenBounds.bottom}, copy.top=${copyBounds.top}",
@@ -1203,7 +1024,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             rowNode.config.getOrNull(SemanticsProperties.StateDescription),
         )
 
-        // 4. elicitation_sheet 不再有包裹整张弹层的 clickable 祖先，保留 48×48dp 收起钮与点击暗幕收起
+        // 4. elicitation_sheet 不再有包裹整张弹层的 clickable 祖先，保留收起钮与点击暗幕收起
         mode = "elicit"
         compose.waitForIdle()
         val minimizeNode =
@@ -1216,12 +1037,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             )
             ancestor = ancestor.parent
         }
-        val minBounds =
-            compose.onNodeWithContentDescription(Strings.promptMinimize()).getBoundsInRoot()
-        assertTrue(
-            "ElicitationSheet 收起钮 >= 48×48dp（实际 ${minBounds.width}×${minBounds.height}）",
-            minBounds.width >= 47.99.dp && minBounds.height >= 47.99.dp,
-        )
         // 点击顶部暗幕（远离底部弹层）仍正常触发 onMinimize
         compose.onRoot().performTouchInput { click(Offset(center.x, 40f)) }
         compose.waitForIdle()

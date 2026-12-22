@@ -2287,12 +2287,6 @@
   "chatTerminalFullscreen": "View terminal output fullscreen",
   "promptQueueBadge": "Pending {current}/{total}",
   "promptHighRiskWarning": "High-risk command ({risk}). Review carefully before allowing.",
-  "sidebarFilterAll": "All",
-  "sidebarFilterActive": "Active",
-  "sidebarFilterActiveCount": "Active ({count})",
-  "sidebarFilterPending": "Pending",
-  "sidebarFilterPendingCount": "Pending ({count})",
-  "sidebarFilterEmpty": "No conversations match this filter",
   "subagentSendHint": "Send a follow-up to this subagent…",
   "subagentSendFailed": "Couldn't send to subagent: {reason}",
   "settingsHomeTurnTopReading": "Pin new turns to top"

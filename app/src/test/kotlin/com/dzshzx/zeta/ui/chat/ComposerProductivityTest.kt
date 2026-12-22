@@ -153,13 +153,16 @@ class ComposerProductivityTest : ComposeUiTest() {
         // 3 行以内不显示全屏展开按钮
         compose.onNodeWithContentDescription(Strings.composerExpandEditor()).assertDoesNotExist()
 
-        // 增至 4 行后展开按钮浮现且满足 48dp 无障碍热区
+        // 增至 4 行后展开按钮浮现且保持紧凑 32dp 视觉圆
         compose.runOnIdle { draft.edit { append("\nline 4") } }
         compose.waitForIdle()
         val expandNode = compose.onNodeWithContentDescription(Strings.composerExpandEditor())
         expandNode.assertExists()
         val bounds = expandNode.getBoundsInRoot()
-        assertTrue("展开钮触控热区须 >= 48dp", bounds.width >= 47.5.dp && bounds.height >= 47.5.dp)
+        assertTrue(
+            "展开钮尺寸应为紧凑 32dp（实际 ${bounds.width}×${bounds.height}）",
+            bounds.width >= 31.5.dp && bounds.height >= 31.5.dp,
+        )
 
         // 点击展开全屏编辑器，修改同一份 TextFieldState 后收起并验证零丢失
         expandNode.performClick()

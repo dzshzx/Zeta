@@ -71,35 +71,28 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 超过 3 行时浮在输入框右上角的紧凑展开钮：视觉 32dp，无障碍透明热区 48dp。 */
+/** 超过 3 行时浮在输入框右上角的紧凑展开钮：视觉 32dp 与底栏发送键中轴对齐。 */
 @Composable
 internal fun ExpandEditorButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     Box(
         modifier =
             modifier
-                .size(48.dp)
+                .size(32.dp)
                 .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = Strings.composerExpandEditor() },
+                .background(
+                    colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.07f),
+                )
+                .semantics { contentDescription = Strings.composerExpandEditor() }
+                .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier =
-                Modifier.size(32.dp)
-                    .clip(CircleShape)
-                    .background(
-                        colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.07f),
-                    ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = ZetaIcons.Expand,
-                contentDescription = null,
-                tint = colors.onSurfaceVariantSummary,
-                modifier = Modifier.size(16.dp),
-            )
-        }
+        Icon(
+            imageVector = ZetaIcons.Expand,
+            contentDescription = null,
+            tint = colors.onSurfaceVariantSummary,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 

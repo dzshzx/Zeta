@@ -46,6 +46,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
@@ -418,7 +419,7 @@ private fun ArchiveTreeRow(
         } else {
             Icon(
                 imageVector =
-                    if (expanded) MiuixSymbolIcons.ExpandMore1 else MiuixSymbolIcons.ChevronForward,
+                    if (expanded) ZetaIcons.ChevronDown else MiuixSymbolIcons.ChevronForward,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = colors.onSurfaceVariantSummary,

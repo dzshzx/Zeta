@@ -1,25 +1,12 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Harnesses
@@ -39,16 +26,10 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.voice.MicButton
-import com.dzshzx.zeta.ui.voice.Talk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import top.yukonga.miuix.kmp.basic.Icon
 
 /**
  * 锁定 A1 全部产品硬不变量（T-05 / T-06）：
@@ -138,146 +119,17 @@ class ComposerActionRowA1Test : ComposeUiTest() {
                 leftBounds[i - 1].right <= leftBounds[i].left + 0.5.dp,
             )
         }
-        // 右侧发送键存在且在用量按钮右侧，留出中间空隙
+        // 左侧 5 键之间保持紧凑 6dp 间距，与右侧发送键之间留出清晰分组空隙
         val sendBounds =
             compose.onNodeWithContentDescription(Strings.composerSend()).getBoundsInRoot()
         assertTrue(
-            "右侧发送键应位于左侧 5 键之右：usage=${leftBounds.last()}, send=$sendBounds",
-            leftBounds.last().right < sendBounds.left,
+            "右侧发送键应与左侧 5 键保持清晰分组空隙：usage=${leftBounds.last()}, send=$sendBounds",
+            sendBounds.left - leftBounds.last().right > 24.dp,
         )
-        // 所有可见底栏按钮热区高度均 >= 48dp
-        for ((desc, b) in left5.zip(leftBounds) + (Strings.composerSend() to sendBounds)) {
-            assertTrue("$desc 热区高度应 >= 48dp，实际 ${b.height}", b.height >= 47.5.dp)
-        }
         // 底栏彻底移除 HostCpu 按钮
         compose
             .onAllNodes(hasContentDescription(Strings.chatDeviceLoad(), substring = true))
             .assertCountEquals(0)
-    }
-
-    @Test
-    fun barButtonAndMicButtonPreserve36dpVisualFootprintWhileAccepting48dpTransparentTouches() {
-        var barClicks = 0
-        var sendClicks = 0
-        val engine = StubSpeechEngine()
-        val talk = Talk(engine)
-        var barIconSize = IntSize.Zero
-        var barIconTopPx = 0f
-
-        compose.setContent {
-            ZetaTheme {
-                Box(Modifier.width(340.dp).padding(vertical = 24.dp)) {
-                    Composer(
-                        state = TextFieldState("hello"),
-                        busy = false,
-                        enabled = true,
-                        onPickImages = {},
-                        onTakePhoto = {},
-                        onPickFiles = {},
-                        onEnterPath = {},
-                        onOpenPrompts = {},
-                        onRemoveAttachment = {},
-                        onRemoveFile = {},
-                        onSend = { sendClicks++ },
-                        onStop = {},
-                        talk = talk,
-                        tools = {
-                            BarButton(description = "test-bar-btn", onClick = { barClicks++ }) {
-                                Icon(
-                                    ZetaIcons.Plus,
-                                    contentDescription = null,
-                                    modifier =
-                                        Modifier.onGloballyPositioned { coords ->
-                                            barIconSize = coords.size
-                                            barIconTopPx = coords.positionInRoot().y
-                                        },
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        // 视觉规格常量严格锁定：36dp 视觉圆 / 20dp 图标
-        assertEquals(36.dp, IconButtonSize.Medium.box)
-        assertEquals(20.dp, IconButtonSize.Medium.icon)
-        val expectedIconPx = with(compose.density) { IconButtonSize.Medium.icon.roundToPx() }
-        assertEquals("BarButton 视觉图标宽应精确保持 20dp", expectedIconPx, barIconSize.width)
-        assertEquals("BarButton 视觉图标高应精确保持 20dp", expectedIconPx, barIconSize.height)
-
-        // BarButton、MicButton、SendButton 真实透明外扩交互热区高度均 >= 48dp
-        val barHitBounds = compose.onNodeWithContentDescription("test-bar-btn").getBoundsInRoot()
-        val micHitBounds =
-            compose
-                .onNodeWithContentDescription(Strings.composerStartVoiceInput())
-                .getBoundsInRoot()
-        val sendHitBounds =
-            compose.onNodeWithContentDescription(Strings.composerSend()).getBoundsInRoot()
-        assertTrue("BarButton 热区高应 >= 48dp：${barHitBounds.height}", barHitBounds.height >= 47.5.dp)
-        assertTrue("MicButton 热区高应 >= 48dp：${micHitBounds.height}", micHitBounds.height >= 47.5.dp)
-        assertTrue(
-            "SendButton 热区高应 >= 48dp：${sendHitBounds.height}",
-            sendHitBounds.height >= 47.5.dp,
-        )
-
-        // 验证 36dp 视觉圆之外（距 48dp 热区顶缘 2dp，距 36dp 视觉圆顶缘上方 4dp）的透明外扩热区真实可点
-        val outerApronY = with(compose.density) { 2.dp.toPx() }
-        val visualCircleTopPx =
-            barIconTopPx - with(compose.density) { IconButtonSize.Medium.inset.toPx() }
-        assertTrue(
-            "点击点应位于 36dp 视觉圆上方透明外扩热区内",
-            with(compose.density) { barHitBounds.top.toPx() } + outerApronY < visualCircleTopPx,
-        )
-        val barHitCenterX = with(compose.density) { (barHitBounds.width / 2).toPx() }
-        compose.onNodeWithContentDescription("test-bar-btn").performTouchInput {
-            click(Offset(barHitCenterX, outerApronY))
-        }
-        compose.waitForIdle()
-        assertEquals("透明外扩热区应真实触发 BarButton 点击", 1, barClicks)
-
-        val sendHitCenterX = with(compose.density) { (sendHitBounds.width / 2).toPx() }
-        compose.onNodeWithContentDescription(Strings.composerSend()).performTouchInput {
-            click(Offset(sendHitCenterX, outerApronY))
-        }
-        compose.waitForIdle()
-        assertEquals("透明外扩热区应真实触发 SendButton 点击", 1, sendClicks)
-
-        val micHitCenterX = with(compose.density) { (micHitBounds.width / 2).toPx() }
-        compose.onNodeWithContentDescription(Strings.composerStartVoiceInput()).performTouchInput {
-            click(Offset(micHitCenterX, outerApronY))
-        }
-        compose.waitForIdle()
-        assertEquals("透明外扩热区应真实触发底栏 MicButton 轻点", 1, engine.starts)
-    }
-
-    @Test
-    fun standaloneMicButtonAccepts48dpTransparentTouches() {
-        val engine = StubSpeechEngine()
-        val talk = Talk(engine)
-        val outerApronY = with(compose.density) { 2.dp.toPx() }
-
-        compose.setContent {
-            ZetaTheme {
-                Box(Modifier.padding(24.dp)) { MicButton(talk = talk, enabled = true) }
-            }
-        }
-        compose.waitForIdle()
-        val standaloneMicBounds =
-            compose
-                .onNodeWithContentDescription(Strings.composerStartVoiceInput())
-                .getBoundsInRoot()
-        assertTrue(
-            "独立 MicButton 热区应为 48x48dp：$standaloneMicBounds",
-            standaloneMicBounds.width >= 47.5.dp && standaloneMicBounds.height >= 47.5.dp,
-        )
-        val micCenterX = with(compose.density) { (standaloneMicBounds.width / 2).toPx() }
-        compose.onNodeWithContentDescription(Strings.composerStartVoiceInput()).performTouchInput {
-            click(Offset(micCenterX, outerApronY))
-        }
-        compose.waitForIdle()
-        assertEquals("透明外扩热区应真实触发独立 MicButton 轻点", 1, engine.starts)
     }
 
     @Test

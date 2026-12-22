@@ -39,7 +39,7 @@ private fun RotatingChevron(
 ) {
     val rotation = animateFloatAsState(targetDegrees, ZetaMotion.SpatialSnappy, label = "chevron")
     Icon(
-        imageVector = MiuixSymbolIcons.ExpandMore1,
+        imageVector = ZetaIcons.ChevronDown,
         contentDescription = null,
         modifier =
             modifier.size(size).drawWithContent {

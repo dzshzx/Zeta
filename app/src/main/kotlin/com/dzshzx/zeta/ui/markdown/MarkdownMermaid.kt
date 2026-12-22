@@ -524,7 +524,6 @@ internal fun MermaidBlockView(
                     icon = MiuixSymbolIcons.MindMap,
                     contentDescription = Strings.markdownMermaidShowDiagram(),
                     tint = style.secondaryColor,
-                    wrapSlot = false,
                 ) {
                     showSource = false
                 }
@@ -546,15 +545,12 @@ internal fun MermaidBlockView(
             ) {
                 showSource = true
             }
-            CardHeaderIconSlot {
-                CopyIconButton(
-                    text = block.code,
-                    size = IconButtonSize.Small,
-                    tint = style.secondaryColor,
-                    contentDescription = Strings.markdownCopyCode(),
-                    maxTopBleed = 2.dp,
-                )
-            }
+            CopyIconButton(
+                text = block.code,
+                size = IconButtonSize.Small,
+                tint = style.secondaryColor,
+                contentDescription = Strings.markdownCopyCode(),
+            )
         }
         when (val current = renderState) {
             MermaidRenderResult.Loading -> {

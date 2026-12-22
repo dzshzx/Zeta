@@ -1,18 +1,14 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,7 +45,6 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
-import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.tonalFill
@@ -57,7 +52,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val FileTabStripHeight = 48.dp
+private val FileTabStripHeight = 46.dp
 
 @Immutable
 internal data class MultiFileDiffTarget(
@@ -95,7 +90,6 @@ internal fun MultiFileDiffSummaryRow(
             modifier
                 .fillMaxWidth()
                 .pageBlock()
-                .heightIn(min = 48.dp)
                 .clickable(role = Role.Button) {
                     host.openMultiDiff = MultiFileDiffTarget(diffs = diffs, initialIndex = 0)
                 }
@@ -213,7 +207,7 @@ internal fun MultiFileDiffPage(
                 LazyRow(
                     state = tabRowState,
                     modifier = Modifier.fillMaxWidth().height(FileTabStripHeight),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -226,47 +220,31 @@ internal fun MultiFileDiffPage(
                         val bg =
                             if (active) colors.primary.copy(alpha = 0.14f) else colors.tonalFill
                         val borderColor = if (active) colors.primary else colors.dividerLine
-                        val interaction = remember { MutableInteractionSource() }
-                        Box(
+                        Row(
                             modifier =
-                                Modifier.defaultMinSize(minWidth = 48.dp)
-                                    .transparentTouchHeight(visualMinHeight = 30.dp)
+                                Modifier.heightIn(min = 30.dp)
+                                    .clip(CircleShape)
+                                    .background(bg, CircleShape)
+                                    .border(0.5.dp, borderColor, CircleShape)
                                     .semantics { selected = active }
-                                    .clickable(
-                                        interactionSource = interaction,
-                                        indication = null,
-                                        role = Role.Tab,
-                                    ) {
-                                        selectedIndex = index
-                                    },
-                            contentAlignment = Alignment.Center,
+                                    .clickable(role = Role.Tab) { selectedIndex = index }
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Row(
-                                modifier =
-                                    Modifier.heightIn(min = 30.dp)
-                                        .clip(CircleShape)
-                                        .background(bg, CircleShape)
-                                        .border(0.5.dp, borderColor, CircleShape)
-                                        .indication(interaction, LocalIndication.current)
-                                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text =
-                                        pathName(diff.path).ifEmpty {
-                                            Strings.filePreviewFallbackTitle()
-                                        },
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    fontWeight =
-                                        if (active) ZetaFontWeight.ItemTitle
-                                        else ZetaFontWeight.Body,
-                                    color = if (active) colors.primary else colors.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                ChangeCounts(diff.added, diff.removed)
-                            }
+                            Text(
+                                text =
+                                    pathName(diff.path).ifEmpty {
+                                        Strings.filePreviewFallbackTitle()
+                                    },
+                                style = MiuixTheme.textStyles.footnote1,
+                                fontWeight =
+                                    if (active) ZetaFontWeight.ItemTitle else ZetaFontWeight.Body,
+                                color = if (active) colors.primary else colors.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            ChangeCounts(diff.added, diff.removed)
                         }
                     }
                 }

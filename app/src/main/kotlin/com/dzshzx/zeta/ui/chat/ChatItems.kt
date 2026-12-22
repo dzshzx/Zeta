@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -125,7 +124,6 @@ import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberTextOverflowFoldState
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
-import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.nextSecondDelayMs
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -765,16 +763,14 @@ internal fun AnswerActionRow(
     ) {
         val selectText = LocalSelectText.current
         ChatActionBar(
-            modifier = Modifier.padding(top = 9.dp),
+            modifier = Modifier.padding(top = 6.dp),
             trailing = trailing,
         ) {
-            ChatActionSlot {
-                CopyIconButton(
-                    text = text,
-                    size = IconButtonSize.Small,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
+            CopyIconButton(
+                text = text,
+                size = IconButtonSize.Small,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
             MessageCopyMoreButton(
                 text = text,
                 onSelectText = selectText?.let { open -> { open(text) } },
@@ -873,16 +869,14 @@ fun NoticeRow(
                 if (clickable) {
                     Box(
                         modifier =
-                            Modifier.defaultMinSize(minWidth = 48.dp)
-                                .transparentTouchHeight(visualMinHeight = 28.dp)
-                                .clickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                    role = Role.Button,
-                                    onClickLabel = clickLabel,
-                                ) {
-                                    onOpenCompaction(item)
-                                },
+                            Modifier.clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = clickLabel,
+                            ) {
+                                onOpenCompaction(item)
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         pillRow()
@@ -1303,19 +1297,12 @@ internal fun WorkStepRow(
         },
     ) {
         if (subagent != null && images.isNotEmpty()) {
-            Box(
-                modifier =
-                    Modifier.defaultMinSize(minWidth = 48.dp)
-                        .transparentTouchHeight(visualMinHeight = 32.dp)
-                        .clickable(role = Role.Button) { subagent(step.id) },
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = Strings.chatViewSubagentSteps(),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            }
+            Text(
+                text = Strings.chatViewSubagentSteps(),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.clickable(role = Role.Button) { subagent(step.id) },
+            )
         }
         if (showLocations) {
             ToolLocationsSection(locations, place)
@@ -1849,21 +1836,15 @@ private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: Step
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(
+                            Text(
+                                text = Strings.chatTerminalFullscreen(),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.primary,
                                 modifier =
-                                    Modifier.defaultMinSize(minWidth = 48.dp)
-                                        .transparentTouchHeight(visualMinHeight = 32.dp)
-                                        .clickable(role = Role.Button) {
-                                            filePreview.openTerminal = term
-                                        },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = Strings.chatTerminalFullscreen(),
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.primary,
-                                )
-                            }
+                                    Modifier.clickable(role = Role.Button) {
+                                        filePreview.openTerminal = term
+                                    },
+                            )
                         }
                     }
                 }

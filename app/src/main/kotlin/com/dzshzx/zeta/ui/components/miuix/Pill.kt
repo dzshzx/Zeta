@@ -50,8 +50,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val PillHeight = 32.dp
 
-private val InteractivePillMinWidth = 48.dp
-
 internal val PillMaxWidth = 240.dp
 
 private val SelectPillMaxWidth = 160.dp
@@ -71,14 +69,12 @@ fun FilterPillRow(
     spacing: Dp = 8.dp,
     content: @Composable FilterPillScope.() -> Unit,
 ) {
-    val scrollTouchBleed = 8.dp
     Row(
         modifier =
             modifier
-                .transparentHorizontalScrollTouchBleed(scrollTouchBleed)
                 .selectableGroup()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = edgePadding, vertical = scrollTouchBleed),
+                .padding(horizontal = edgePadding),
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -249,7 +245,7 @@ fun LabelPill(
         background = MiuixTheme.colorScheme.tonalFill,
         hasIcon = icon != null,
         hasTrailing = trailing != null,
-        minWidth = if (onClick != null) InteractivePillMinWidth else PillHeight,
+        minWidth = PillHeight,
     ) {
         PillIcon(icon, null)
         PillText(text, null, overflow, Modifier.weight(1f, fill = false))
@@ -328,46 +324,35 @@ private fun PillFrame(
     hasTrailing: Boolean,
     interactionSource: MutableInteractionSource? = null,
     interactive: Boolean = true,
-    minWidth: Dp = InteractivePillMinWidth,
+    minWidth: Dp = PillHeight,
     maxWidth: Dp = PillMaxWidth,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val visualPill: @Composable (Modifier) -> Unit = { pillModifier ->
-        Row(
-            modifier =
-                pillModifier
-                    .heightIn(min = PillHeight)
-                    .widthIn(min = minWidth, max = maxWidth)
-                    .clip(CircleShape)
-                    .background(background, CircleShape)
-                    .then(
-                        if (interactionSource != null) {
-                            Modifier.indication(interactionSource, LocalIndication.current)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(
-                        start = if (hasIcon) 10.dp else 12.dp,
-                        end = if (hasTrailing) 8.dp else 12.dp,
-                        top = 4.dp,
-                        bottom = 4.dp,
-                    ),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
-    if (!interactive) {
-        visualPill(modifier)
-        return
-    }
-    Box(
-        modifier = modifier.transparentTouchHeight(PillHeight).then(interaction),
-        contentAlignment = Alignment.Center,
-    ) {
-        visualPill(Modifier)
-    }
+    Row(
+        modifier =
+            modifier
+                .heightIn(min = PillHeight)
+                .widthIn(min = minWidth, max = maxWidth)
+                .clip(CircleShape)
+                .background(background, CircleShape)
+                .then(
+                    if (interactionSource != null) {
+                        Modifier.indication(interactionSource, LocalIndication.current)
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(interaction)
+                .padding(
+                    start = if (hasIcon) 10.dp else 12.dp,
+                    end = if (hasTrailing) 8.dp else 12.dp,
+                    top = 4.dp,
+                    bottom = 4.dp,
+                ),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
 @Composable

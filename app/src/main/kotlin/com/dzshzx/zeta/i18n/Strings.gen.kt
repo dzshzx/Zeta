@@ -16017,48 +16017,6 @@ object Strings {
     fun promptHighRiskWarning(risk: String): String = catalog.say("promptHighRiskWarning", mapOf("risk" to risk))
 
     /**
-     * 「全部」
-     *
-     * 侧栏会话列表快筛胶囊：显示全部会话。
-     */
-    fun sidebarFilterAll(): String = catalog.say("sidebarFilterAll")
-
-    /**
-     * 「活跃」
-     *
-     * 侧栏会话列表快筛胶囊：当前正在运行或有后台任务的会话（数量为 0 时）。
-     */
-    fun sidebarFilterActive(): String = catalog.say("sidebarFilterActive")
-
-    /**
-     * 「活跃 ({count})」
-     *
-     * 侧栏会话列表快筛胶囊：带数量的活跃会话选项。
-     */
-    fun sidebarFilterActiveCount(count: Int): String = catalog.say("sidebarFilterActiveCount", mapOf("count" to count))
-
-    /**
-     * 「待审批」
-     *
-     * 侧栏会话列表快筛胶囊：等待用户审批的会话（数量为 0 时）。
-     */
-    fun sidebarFilterPending(): String = catalog.say("sidebarFilterPending")
-
-    /**
-     * 「待审批 ({count})」
-     *
-     * 侧栏会话列表快筛胶囊：带数量的待审批会话选项。
-     */
-    fun sidebarFilterPendingCount(count: Int): String = catalog.say("sidebarFilterPendingCount", mapOf("count" to count))
-
-    /**
-     * 「当前筛选下没有会话」
-     *
-     * 侧栏会话快筛结果为空时的占位提示。
-     */
-    fun sidebarFilterEmpty(): String = catalog.say("sidebarFilterEmpty")
-
-    /**
      * 「直接追问或引导此子代理…」
      *
      * 子代理详情页底部直连追问输入框占位提示。

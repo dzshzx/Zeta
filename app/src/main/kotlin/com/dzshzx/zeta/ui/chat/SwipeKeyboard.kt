@@ -35,10 +35,16 @@ class SwipeKeyboard(
 
     private var travel = 0f
     private var fired = false
+    private var openingGesture = false
     private var downwardWithIme = false
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (source != NestedScrollSource.UserInput || !imeVisible) return Offset.Zero
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (openingGesture) {
+            // 本次上拉已经触发呼出键盘：吞掉手势结束前的残留位移，避免外层 imeNestedScroll 抢走半升起的键盘动画。
+            return Offset(0f, available.y)
+        }
+        if (!imeVisible) return Offset.Zero
         if (available.y > 0f) {
             if (!downwardWithIme) {
                 downwardWithIme = true
@@ -55,21 +61,40 @@ class SwipeKeyboard(
         available: Offset,
         source: NestedScrollSource,
     ): Offset {
-        if (source != NestedScrollSource.UserInput || fired || imeVisible) return Offset.Zero
-        travel = if (consumed.y < 0f) 0f else (travel - available.y).coerceAtLeast(0f)
-        if (travel >= openPx) {
-            fired = true
-            onOpen()
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (imeVisible && !openingGesture) return Offset.Zero
+        if (available.y >= 0f) return if (openingGesture) Offset(0f, available.y) else Offset.Zero
+        if (!fired) {
+            travel = if (consumed.y < 0f) 0f else (travel - available.y).coerceAtLeast(0f)
+            if (travel >= openPx) {
+                fired = true
+                openingGesture = true
+                onOpen()
+            }
         }
-        return Offset.Zero
+        // 键盘未开或本次上拉刚呼出键盘时消费底端向上过滚，防止外层 imeNestedScroll 接管窗口动画导致未聚焦或把键盘拽回关闭。
+        return Offset(0f, available.y)
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
         if (downwardWithIme) onBeforeClose?.invoke()
+        downwardWithIme = false
+        if (openingGesture) {
+            // 保持 openingGesture 到 onPostFling 结束，先吞掉向上惯性速度，防止外层 imeNestedScroll 把刚弹出的键盘甩回关闭。
+            return Velocity(0f, available.y)
+        }
         travel = 0f
         fired = false
-        downwardWithIme = false
         return Velocity.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        val suppressImeFling = openingGesture || (!imeVisible && available.y < 0f)
+        travel = 0f
+        fired = false
+        openingGesture = false
+        downwardWithIme = false
+        return if (suppressImeFling) Velocity(0f, available.y) else Velocity.Zero
     }
 }
 
@@ -83,15 +108,22 @@ val OpenDistance = 72.dp
 fun rememberSwipeKeyboard(
     field: FocusRequester,
     onBeforeClose: (() -> Unit)? = null,
+    onOpened: (() -> Unit)? = null,
 ): NestedScrollConnection {
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val latestOnBeforeClose by rememberUpdatedState(onBeforeClose)
+    val latestOnOpened by rememberUpdatedState(onOpened)
     val connection =
         remember(density, keyboard, field) {
             SwipeKeyboard(
                 openPx = with(density) { OpenDistance.toPx() },
-                onOpen = { if (field.requestFocus()) keyboard?.show() },
+                onOpen = {
+                    if (field.requestFocus()) {
+                        latestOnOpened?.invoke()
+                        keyboard?.show()
+                    }
+                },
                 onBeforeClose = { latestOnBeforeClose?.invoke() },
             )
         }

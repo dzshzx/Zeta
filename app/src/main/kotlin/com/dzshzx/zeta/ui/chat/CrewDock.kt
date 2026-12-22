@@ -61,7 +61,6 @@ import com.dzshzx.zeta.ui.components.WorkflowMarkIcon
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -306,8 +305,7 @@ private fun DockHeader(
         content()
         Spacer(Modifier.width(DockGap))
         Icon(
-            imageVector =
-                if (expanded) MiuixSymbolIcons.ExpandMore1 else MiuixSymbolIcons.ExpandLess,
+            imageVector = if (expanded) ZetaIcons.ChevronDown else ZetaIcons.ChevronUp,
             contentDescription = null,
             modifier = Modifier.size(12.dp),
             tint = colors.onSurfaceVariantActions,

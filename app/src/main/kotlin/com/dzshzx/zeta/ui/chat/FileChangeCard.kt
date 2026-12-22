@@ -1,12 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.graphics.Rect as AndroidRect
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -90,10 +87,10 @@ import com.dzshzx.zeta.ui.components.miuix.WorkCardDivider
 import com.dzshzx.zeta.ui.components.miuix.WorkCardFooter
 import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterMinHeight
 import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterPadding
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
-import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -363,17 +360,14 @@ internal fun FilePathBar(
                 Spacer(Modifier.weight(1f))
             }
             if (hasPath) {
-                ChatActionSlot {
-                    CopyIconButton(
-                        text = path,
-                        size = IconButtonSize.Mini,
-                        tint = colors.onSurfaceVariantSummary,
-                        contentDescription = Strings.chatCopyFilePath(),
-                        icon = copyPathButtonIcon,
-                        clipLabel = "path",
-                        maxTopBleed = 4.dp,
-                    )
-                }
+                CopyIconButton(
+                    text = path,
+                    size = IconButtonSize.Mini,
+                    tint = colors.onSurfaceVariantSummary,
+                    contentDescription = Strings.chatCopyFilePath(),
+                    icon = copyPathButtonIcon,
+                    clipLabel = "path",
+                )
             }
             trailing?.invoke()
         }
@@ -402,20 +396,16 @@ private fun DiffCopyContentButton(
 ) {
     val context = LocalContext.current
     val (copied, markCopied) = rememberCopiedFeedback(copyKey)
-    ChatActionSlot {
-        FlatIconButton(
-            icon = if (copied) MiuixSymbolIcons.Ok else copyDiffContentButtonIcon,
-            contentDescription =
-                if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent(),
-            size = IconButtonSize.Mini,
-            tint = if (copied) MiuixTheme.colorScheme.primary else tint,
-            maxTopBleed = 4.dp,
-        ) {
-            val text = onCopyContent()
-            if (text.isNotEmpty()) {
-                copyText(context, "diff", text)
-                markCopied()
-            }
+    FlatIconButton(
+        icon = if (copied) MiuixSymbolIcons.Ok else copyDiffContentButtonIcon,
+        contentDescription = if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent(),
+        size = IconButtonSize.Mini,
+        tint = if (copied) MiuixTheme.colorScheme.primary else tint,
+    ) {
+        val text = onCopyContent()
+        if (text.isNotEmpty()) {
+            copyText(context, "diff", text)
+            markCopied()
         }
     }
 }
@@ -843,7 +833,7 @@ internal fun HunkGap(
                 ) {
                     if (showIcon) {
                         Icon(
-                            imageVector = MiuixSymbolIcons.ExpandMore1,
+                            imageVector = ZetaIcons.ChevronDown,
                             contentDescription = null,
                             modifier = Modifier.size(11.dp),
                             tint = palette.number,
@@ -862,30 +852,17 @@ internal fun HunkGap(
                 }
             }
         if (onExpand != null) {
-            val interaction = remember { MutableInteractionSource() }
-            Box(
-                modifier =
-                    modifier
-                        .fillMaxWidth()
-                        .transparentTouchHeight(visualMinHeight = 32.dp)
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Button,
-                            onClickLabel =
-                                if (gapCount > 0) Strings.chatExpandContextLines(gapCount)
-                                else null,
-                            onClick = onExpand,
-                        ),
-                contentAlignment = Alignment.Center,
-            ) {
-                gapRow(
-                    Modifier,
-                    Modifier.indication(interaction, LocalIndication.current),
-                    32.dp,
-                    true,
-                )
-            }
+            gapRow(
+                modifier,
+                Modifier.clickable(
+                    role = Role.Button,
+                    onClickLabel =
+                        if (gapCount > 0) Strings.chatExpandContextLines(gapCount) else null,
+                    onClick = onExpand,
+                ),
+                32.dp,
+                true,
+            )
         } else {
             gapRow(modifier, Modifier, 16.dp, false)
         }

@@ -104,27 +104,22 @@ internal val NestedBulletGutter = BulletSize + BulletGap
 /** 时间轴竖线在图标处的上下断口半径：从 [StepHaloRadius] 推导，有光晕时多留一圈空隙。 */
 internal fun stepRailGap(halo: Boolean): Dp = StepHaloRadius + if (halo) 2.5.dp else 1.25.dp
 
-private val CardTextPad = 6.dp
-private val StepTopPad = 13.dp
-private val StepBottomPad = 7.dp
+private val StepTextPad = 6.dp
 private val StepTitleLine = 18.sp
 
 /** 步骤一级标题行首行文字的高度连同上下留白：图标、竖线断开处都对着它的中线，下面还有小字时不跟着往下挪。 */
 @Composable
 internal fun stepLineHeight(): Dp =
-    with(LocalDensity.current) { StepTitleLine.toDp() } + StepTopPad * 2
+    with(LocalDensity.current) { StepTitleLine.toDp() } + StepTextPad * 2
 
 enum class FoldHeaderLevel(
     internal val minHeight: Dp,
-    internal val clickableMinHeight: Dp,
     internal val inset: Dp,
     internal val bodyBottom: Dp,
     internal val chevron: Dp,
 ) {
-    Card(42.dp, 48.dp, 14.dp, 10.dp, 17.dp),
-
-    /** Step 级全员与 [stepLineHeight]（44dp）统一等高，保证时间轴竖线断口中线对可点与不可点步骤均不漂移。 */
-    Step(44.dp, 44.dp, 0.dp, 8.dp, 13.dp),
+    Card(42.dp, 14.dp, 10.dp, 17.dp),
+    Step(30.dp, 0.dp, 8.dp, 13.dp),
 }
 
 /**
@@ -198,12 +193,11 @@ fun FoldHeaderRow(
                     .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
         }
     val step = level == FoldHeaderLevel.Step
-    val minHeight = if (onClick != null) level.clickableMinHeight else level.minHeight
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = minHeight)
+                .heightIn(min = level.minHeight)
                 .then(press)
                 .padding(horizontal = level.inset),
         verticalAlignment = Alignment.CenterVertically,
@@ -248,7 +242,6 @@ fun FoldHeaderRow(
             sweepColor = ink.sweep,
             active = active,
             fillTitle = fillTitle,
-            step = step,
         )
         trailing?.invoke(this)
         if (expanded != null) {
@@ -309,7 +302,6 @@ private fun RowScope.FoldHeaderTitle(
     sweepColor: Color,
     active: Boolean,
     fillTitle: Boolean,
-    step: Boolean,
 ) {
     val style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp, lineHeight = StepTitleLine)
     if (hint.isEmpty()) {
@@ -323,14 +315,7 @@ private fun RowScope.FoldHeaderTitle(
         )
         return
     }
-    Column(
-        modifier =
-            Modifier.weight(1f, fill = fillTitle)
-                .then(
-                    if (step) Modifier.padding(top = StepTopPad, bottom = StepBottomPad)
-                    else Modifier.padding(vertical = CardTextPad),
-                ),
-    ) {
+    Column(modifier = Modifier.weight(1f, fill = fillTitle).padding(vertical = StepTextPad)) {
         Text(
             text = title,
             style = style,

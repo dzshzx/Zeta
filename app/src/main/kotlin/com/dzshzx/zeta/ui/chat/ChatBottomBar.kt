@@ -139,6 +139,7 @@ internal fun ConversationBottomOverlay(
     paneOpen: Boolean,
     flow: ChatFlowState,
     composerFocus: FocusRequester,
+    onInputFocused: (() -> Unit)? = null,
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
     pagesOpen: Boolean = false,
@@ -310,6 +311,7 @@ internal fun ConversationBottomOverlay(
                         onPickFiles = pickers.pickFiles,
                         onRemoveFile = sink::remove,
                         composerFocus = composerFocus,
+                        onInputFocused = onInputFocused,
                         onOpenHarnessConfig = onOpenHarnessConfig,
                         onUserMessageSent = onUserMessageSent,
                         onUserMessageSendCancelled = onUserMessageSendCancelled,
@@ -345,6 +347,7 @@ private fun ConversationInput(
     onPickFiles: () -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
     composerFocus: FocusRequester,
+    onInputFocused: (() -> Unit)? = null,
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     onUserMessageSent: (() -> Unit)?,
     onUserMessageSendCancelled: (() -> Unit)?,
@@ -615,6 +618,7 @@ private fun ConversationInput(
                     },
                     talk = talk,
                     focus = composerFocus,
+                    onInputFocused = onInputFocused,
                 )
             }
         },

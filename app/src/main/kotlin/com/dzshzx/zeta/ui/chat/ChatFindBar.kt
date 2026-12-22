@@ -40,6 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
@@ -313,13 +314,13 @@ private fun ChatFindInputRow(
             )
         }
         BarButton(
-            MiuixSymbolIcons.ExpandLess,
+            ZetaIcons.ChevronUp,
             Strings.chatPrevious(),
             enabled = count > 0,
             onClick = find::previous,
         )
         BarButton(
-            MiuixSymbolIcons.ExpandMore1,
+            ZetaIcons.ChevronDown,
             Strings.chatNext(),
             enabled = count > 0,
             onClick = find::next,

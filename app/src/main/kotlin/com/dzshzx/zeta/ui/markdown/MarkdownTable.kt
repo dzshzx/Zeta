@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -304,31 +303,27 @@ internal fun CompactInlineAction(
 ) {
     val colors = MiuixTheme.colorScheme
     val tint = if (active) colors.primary else colors.onSurfaceVariantSummary
-    Box(
+    Row(
         modifier =
-            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
+            Modifier.heightIn(min = 28.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.heightIn(min = 28.dp).padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(13.dp),
-                tint = tint,
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = label,
-                style = ZetaType.Caption,
-                color = tint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(13.dp),
+            tint = tint,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = ZetaType.Caption,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

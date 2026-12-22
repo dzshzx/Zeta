@@ -234,7 +234,7 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
                             ),
                             MenuItem(
                                 Strings.composerMoveDown(),
-                                MiuixSymbolIcons.ArrowDown,
+                                ZetaIcons.ArrowDown,
                                 { ui.move(current, 1) },
                                 enabled = !last,
                             ),

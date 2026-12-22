@@ -119,7 +119,7 @@ val Colors.solidCapsuleFill: Color
     get() = if (isDark) Color(0xFF242426) else Color(0xFFFFFFFF)
 
 val Colors.solidSearchCapsuleFill: Color
-    get() = if (isDark) Color(0xFF303033) else Color(0xFFECEEEF)
+    get() = if (isDark) Color(0xFF2E2E31) else Color(0xFFF5F6F8)
 
 val Colors.solidFloatPanelFill: Color
     get() = if (isDark) Color(0xFF222224) else Color(0xFFFFFFFF)

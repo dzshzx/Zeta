@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -61,6 +60,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageTopBarBottomPadding
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
 import com.dzshzx.zeta.ui.components.miuix.SearchInputField
 import com.dzshzx.zeta.ui.components.miuix.SolidSurface
+import com.dzshzx.zeta.ui.components.miuix.TopBarBand
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
@@ -82,9 +82,11 @@ internal fun BoxScope.PaneTopOverlay(
                 .semantics { isTraversalGroup = true }
                 .onSizeChanged { onHeightChanged(it.height) },
     ) {
-        if (isScrolled()) {
-            Box(Modifier.matchParentSize().background(surface))
-        }
+        TopBarBand(
+            surface = surface,
+            visible = isScrolled(),
+            modifier = Modifier.matchParentSize(),
+        )
         FloatingBarHost {
             Box(
                 Modifier.fillMaxWidth().windowInsetsPadding(barSafeInsets().only(topInsets)),
@@ -121,7 +123,13 @@ internal fun BoxScope.PaneBottomOverlay(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .semantics { isTraversalGroup = true }
-                .floatingBottomEdgeFade(bottomInsets = resolvedBottomInsets, surface = surface)
+                .floatingBottomEdgeFade(
+                    bottomInsets = resolvedBottomInsets,
+                    surface = surface,
+                    fadeSpan = 48.dp,
+                    midStop = 0.72f,
+                    midAlpha = 0.92f,
+                )
                 .onSizeChanged { onHeightChanged(it.height) },
     ) {
         FloatingBarHost {

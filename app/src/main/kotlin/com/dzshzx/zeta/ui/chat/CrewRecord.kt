@@ -58,7 +58,7 @@ private fun CrewRecordRow(
         Row(
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(min = FoldHeaderLevel.Card.clickableMinHeight)
+                    .heightIn(min = FoldHeaderLevel.Card.minHeight)
                     .clickable(role = Role.Button, onClick = onClick)
                     .padding(horizontal = FoldHeaderLevel.Card.inset, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,

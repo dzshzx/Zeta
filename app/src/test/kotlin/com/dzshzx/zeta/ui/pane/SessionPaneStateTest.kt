@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.pane
 
-import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -192,48 +191,5 @@ class SessionPaneStateTest {
         val reselected = selecting.exitSelection().enterSelection("b")
         assertEquals(SessionPaneDialog.None, reselected.openConfirmIfCurrent(epoch, prompt).dialog)
         assertTrue(reselected.exitSelectionIfCurrent(epoch).selecting)
-    }
-
-    @Test
-    fun quickFilterCountsFiltersAndResetsOnContextChanges() {
-        val idle = session("idle")
-        val statuses =
-            mapOf(
-                "a" to SessionStatus(SessionStatus.Activity.Answering),
-                "b" to SessionStatus(SessionStatus.Activity.Waiting),
-                "idle" to SessionStatus(SessionStatus.Activity.Idle),
-            )
-        val statusOf: (String) -> SessionStatus? = { statuses[it] }
-        val all = listOf(a, b, idle)
-
-        val counts = countSessionsForQuickFilter(all, statusOf)
-        assertEquals(2, counts.active)
-        assertEquals(1, counts.pending)
-
-        assertEquals(
-            listOf(a, b),
-            filterSessionsByQuickFilter(all, SessionQuickFilter.Active, statusOf),
-        )
-        assertEquals(
-            listOf(b),
-            filterSessionsByQuickFilter(all, SessionQuickFilter.Pending, statusOf),
-        )
-        assertEquals(all, filterSessionsByQuickFilter(all, SessionQuickFilter.All, statusOf))
-
-        val filteredGroups =
-            SessionGroups(
-                all = all,
-                pins = emptySet(),
-                showArchived = false,
-                quickFilter = SessionQuickFilter.Pending,
-                statusOf = statusOf,
-            )
-        assertEquals(listOf(b), filteredGroups.visible)
-
-        val state = SessionPaneFlowState().setQuickFilter(SessionQuickFilter.Pending)
-        assertEquals(SessionQuickFilter.Pending, state.quickFilter)
-        assertEquals(SessionQuickFilter.All, state.setShowArchived(true).quickFilter)
-        assertEquals(SessionQuickFilter.All, state.onHostChanged().quickFilter)
-        assertEquals(SessionQuickFilter.All, state.onRevealTarget(archived = false).quickFilter)
     }
 }

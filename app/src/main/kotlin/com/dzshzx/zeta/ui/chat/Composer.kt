@@ -179,6 +179,7 @@ fun Composer(
     tools: @Composable () -> Unit = {},
     talk: Talk? = null,
     focus: FocusRequester = remember { FocusRequester() },
+    onInputFocused: (() -> Unit)? = null,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     clearOnSend: Boolean = true,
     sendEnabled: Boolean = enabled,
@@ -224,10 +225,8 @@ fun Composer(
     val baseEnd = ChatPanelContentPadding.calculateEndPadding(layoutDirection)
     val baseTop = ChatPanelContentPadding.calculateTopPadding()
     val baseBottom = ChatPanelContentPadding.calculateBottomPadding()
-    // 给底栏按钮行左右各多留 1dp 透明外扩余量（仍严守卡片内边距且不改输入框 14dp 缩进），
-    // 使 1220px@520dpi（375.4dp）窄屏下 7 键透明热区合计 1092px <= 1096px 零重叠、每键严格达到 48.0×48.0dp。
     val outerHorizontalExpand =
-        (ComposerButtonHorizontalExpansion + 1.dp).coerceAtMost(minOf(baseStart, baseEnd))
+        ComposerButtonHorizontalExpansion.coerceAtMost(minOf(baseStart, baseEnd))
     val outerVerticalExpand = ComposerButtonVerticalExpansion.coerceAtMost(baseBottom)
     val contentHorizontalInset = Modifier.padding(horizontal = outerHorizontalExpand)
     Box(modifier = modifier.fillMaxWidth()) {
@@ -279,6 +278,7 @@ fun Composer(
                     textStyle = textStyle,
                     markdown = markdown,
                     focus = focus,
+                    onInputFocused = onInputFocused,
                     harness = harness,
                     offlineHint = offlineHint,
                     onExpandFullScreen =
@@ -422,8 +422,8 @@ private fun ComposerActionRow(
                 } else {
                     ComposerToolGap
                 }
-            // 每个按钮已含左右透明热区（合计 totalExpandX）；相邻热区间距 = 视觉间距 - totalExpandX（标准 12dp 时刚好贴合无死区不重叠）
-            val hitGapPx = gapDp.toPx().toInt() - totalExpandX
+            // 每个按钮已含左右透明热区（合计 totalExpandX）；相邻热区间距 = 视觉间距 - totalExpandX（标准 6dp 时刚好贴合无死区不重叠）
+            val hitGapPx = gapDp.roundToPx() - totalExpandX
             val loose = constraints.copy(minWidth = 0, minHeight = 0)
             val attachPlaceables = attachMeasurables.map { it.measure(loose) }
             val toolPlaceables = toolMeasurables.map { it.measure(loose) }
@@ -464,7 +464,7 @@ private fun ComposerActionRow(
     }
 }
 
-private val ComposerToolGap = 12.dp
+private val ComposerToolGap = 6.dp
 
 private val ComposerToolGapLeast = 2.dp
 
@@ -683,6 +683,7 @@ private fun ComposerField(
     textStyle: TextStyle,
     markdown: ComposerMarkdownStyle,
     focus: FocusRequester,
+    onInputFocused: (() -> Unit)? = null,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     offlineHint: String? = null,
     onExpandFullScreen: (() -> Unit)? = null,
@@ -698,6 +699,7 @@ private fun ComposerField(
     val backdrop = rememberInlineCodeBackdrop(styled)
     val scroll = rememberScrollState()
     val fieldFocused = remember { mutableStateOf(false) }
+    val latestOnInputFocused by rememberUpdatedState(onInputFocused)
     var lineCount by remember { mutableIntStateOf(1) }
     val showExpand = onExpandFullScreen != null && state.text.isNotEmpty() && lineCount > 3
     ClearFocusOnImeHide(isFieldFocused = { fieldFocused.value })
@@ -705,50 +707,61 @@ private fun ComposerField(
         modifier =
             modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = if (landscapeCompact) 26.dp else 38.dp)
-                .padding(
-                    start = 6.dp,
-                    end = 6.dp,
-                    top = if (landscapeCompact) 2.dp else 5.dp,
-                    bottom = if (landscapeCompact) 0.dp else 1.dp,
-                ),
+                .defaultMinSize(minHeight = if (landscapeCompact) 26.dp else 32.dp),
         contentAlignment = Alignment.TopStart,
     ) {
-        if (state.text.isEmpty()) {
-            Text(
-                text = hint,
-                style = textStyle,
-                color = colors.fieldPlaceholder,
-                modifier = Modifier.semantics { hideFromAccessibility() },
-            )
-        }
-        BasicTextField(
-            state = state,
+        Box(
             modifier =
                 Modifier.fillMaxWidth()
-                    .padding(end = if (showExpand) 40.dp else 0.dp)
-                    .focusRequester(focus)
-                    .onFocusChanged { fieldFocused.value = it.isFocused }
-                    .semantics { contentDescription = hint }
-                    .inlineCodeBackdrop(backdrop, scroll),
-            enabled = enabled,
-            textStyle = textStyle,
-            outputTransformation = markdown,
-            onTextLayout = { result ->
-                result()?.let { layout ->
-                    backdrop?.onTextLayout(layout)
-                    lineCount = layout.lineCount
-                }
-            },
-            scrollState = scroll,
-            cursorBrush = SolidColor(colors.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-            lineLimits =
-                TextFieldLineLimits.MultiLine(
-                    minHeightInLines = 1,
-                    maxHeightInLines = if (landscapeCompact) 2 else 6,
-                ),
-        )
+                    .padding(
+                        start = 6.dp,
+                        end = if (showExpand) 40.dp else 6.dp,
+                        top = if (landscapeCompact) 2.dp else 5.dp,
+                        bottom = if (landscapeCompact) 0.dp else 1.dp,
+                    ),
+            contentAlignment = Alignment.TopStart,
+        ) {
+            if (state.text.isEmpty()) {
+                Text(
+                    text = hint,
+                    style = textStyle,
+                    color = colors.fieldPlaceholder,
+                    modifier = Modifier.semantics { hideFromAccessibility() },
+                )
+            }
+            BasicTextField(
+                state = state,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .focusRequester(focus)
+                        .onFocusChanged { focusState ->
+                            val wasFocused = fieldFocused.value
+                            fieldFocused.value = focusState.isFocused
+                            if (focusState.isFocused && !wasFocused) {
+                                latestOnInputFocused?.invoke()
+                            }
+                        }
+                        .semantics { contentDescription = hint }
+                        .inlineCodeBackdrop(backdrop, scroll),
+                enabled = enabled,
+                textStyle = textStyle,
+                outputTransformation = markdown,
+                onTextLayout = { result ->
+                    result()?.let { layout ->
+                        backdrop?.onTextLayout(layout)
+                        lineCount = layout.lineCount
+                    }
+                },
+                scrollState = scroll,
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                lineLimits =
+                    TextFieldLineLimits.MultiLine(
+                        minHeightInLines = 1,
+                        maxHeightInLines = if (landscapeCompact) 2 else 6,
+                    ),
+            )
+        }
         AnimatedVisibility(
             visible = showExpand,
             enter =
@@ -757,7 +770,7 @@ private fun ComposerField(
             exit =
                 fadeOut(ZetaMotion.effectsFast()) +
                     scaleOut(ZetaMotion.effectsFast(), targetScale = 0.8f),
-            modifier = Modifier.align(Alignment.TopEnd),
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp),
         ) {
             ExpandEditorButton(onClick = { onExpandFullScreen?.invoke() })
         }

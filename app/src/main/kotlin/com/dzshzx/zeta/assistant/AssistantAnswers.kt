@@ -38,7 +38,6 @@ import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.AnswerBlock
 import com.dzshzx.zeta.ui.chat.ChatActionBar
-import com.dzshzx.zeta.ui.chat.ChatActionSlot
 import com.dzshzx.zeta.ui.chat.ChatItemInsets
 import com.dzshzx.zeta.ui.chat.LocalChatItemInsets
 import com.dzshzx.zeta.ui.chat.NoticeRow
@@ -221,15 +220,13 @@ internal fun ReplyArea(
                                                         bottom = 6.dp,
                                                     ),
                                             ) {
-                                                ChatActionSlot {
-                                                    CopyIconButton(
-                                                        text = item.copyText,
-                                                        size = IconButtonSize.Small,
-                                                        tint =
-                                                            MiuixTheme.colorScheme
-                                                                .onSurfaceVariantSummary,
-                                                    )
-                                                }
+                                                CopyIconButton(
+                                                    text = item.copyText,
+                                                    size = IconButtonSize.Small,
+                                                    tint =
+                                                        MiuixTheme.colorScheme
+                                                            .onSurfaceVariantSummary,
+                                                )
                                             }
                                         }
                                     }

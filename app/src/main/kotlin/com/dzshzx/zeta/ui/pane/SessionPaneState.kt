@@ -1,58 +1,8 @@
 package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.runtime.Immutable
-import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.clipChars
-import com.dzshzx.zeta.core.conv.SessionActivity
-
-internal enum class SessionQuickFilter(val key: String) {
-    All(""),
-    Active("active"),
-    Pending("pending");
-
-    companion object {
-        fun fromKey(key: String): SessionQuickFilter = entries.firstOrNull { it.key == key } ?: All
-    }
-}
-
-internal fun isSessionActive(status: SessionStatus?): Boolean =
-    status != null && SessionActivity(status.activity, status.tasks).active
-
-internal fun isSessionPendingApproval(status: SessionStatus?): Boolean =
-    status?.activity == SessionStatus.Activity.Waiting
-
-@Immutable
-internal data class SessionQuickFilterCounts(
-    val active: Int,
-    val pending: Int,
-)
-
-internal fun countSessionsForQuickFilter(
-    sessions: List<SessionSummary>,
-    statusOf: (String) -> SessionStatus?,
-): SessionQuickFilterCounts {
-    var active = 0
-    var pending = 0
-    for (session in sessions) {
-        if (session.archived) continue
-        val st = statusOf(session.id)
-        if (isSessionActive(st)) active++
-        if (isSessionPendingApproval(st)) pending++
-    }
-    return SessionQuickFilterCounts(active = active, pending = pending)
-}
-
-internal fun filterSessionsByQuickFilter(
-    sessions: List<SessionSummary>,
-    filter: SessionQuickFilter,
-    statusOf: (String) -> SessionStatus?,
-): List<SessionSummary> =
-    when (filter) {
-        SessionQuickFilter.All -> sessions
-        SessionQuickFilter.Active -> sessions.filter { isSessionActive(statusOf(it.id)) }
-        SessionQuickFilter.Pending -> sessions.filter { isSessionPendingApproval(statusOf(it.id)) }
-    }
 
 @Immutable
 internal sealed interface SessionPaneMode {
@@ -83,7 +33,6 @@ internal data class SessionPaneFlowState(
     val mode: SessionPaneMode = SessionPaneMode.Browse,
     val dialog: SessionPaneDialog = SessionPaneDialog.None,
     val showArchived: Boolean = false,
-    val quickFilter: SessionQuickFilter = SessionQuickFilter.All,
     val searchExpanded: Boolean = false,
     val farRevealed: List<SessionSummary> = emptyList(),
     val actionEpoch: Long = 0L,
@@ -168,15 +117,7 @@ internal data class SessionPaneFlowState(
         if (!searchExpanded) this else copy(searchExpanded = false)
 
     fun setShowArchived(show: Boolean): SessionPaneFlowState =
-        if (showArchived == show) this
-        else
-            copy(
-                showArchived = show,
-                quickFilter = if (show) SessionQuickFilter.All else quickFilter,
-            )
-
-    fun setQuickFilter(filter: SessionQuickFilter): SessionPaneFlowState =
-        if (quickFilter == filter) this else copy(quickFilter = filter)
+        if (showArchived == show) this else copy(showArchived = show)
 
     fun resetArchivedIfEmpty(archivedEmpty: Boolean): SessionPaneFlowState =
         if (showArchived && archivedEmpty) copy(showArchived = false) else this
@@ -192,7 +133,6 @@ internal data class SessionPaneFlowState(
             mode = SessionPaneMode.Browse,
             dialog = SessionPaneDialog.None,
             showArchived = false,
-            quickFilter = SessionQuickFilter.All,
             farRevealed = emptyList(),
             actionEpoch = actionEpoch + 1,
         )
@@ -212,7 +152,6 @@ internal data class SessionPaneFlowState(
             mode = SessionPaneMode.Browse,
             dialog = SessionPaneDialog.None,
             showArchived = archived,
-            quickFilter = SessionQuickFilter.All,
             searchExpanded = false,
             actionEpoch = actionEpoch + 1,
         )
@@ -227,57 +166,34 @@ internal class SessionGroups(
     activeList: List<SessionSummary>,
     pins: Set<String>,
     val showArchived: Boolean,
-    val quickFilter: SessionQuickFilter = SessionQuickFilter.All,
-    statusOf: ((String) -> SessionStatus?)? = null,
-    filteredVisible: List<SessionSummary>? = null,
 ) {
     constructor(
         all: List<SessionSummary>,
         pins: Set<String>,
         showArchived: Boolean,
-        quickFilter: SessionQuickFilter = SessionQuickFilter.All,
-        statusOf: ((String) -> SessionStatus?)? = null,
-        filteredVisible: List<SessionSummary>? = null,
     ) : this(
         partitioned = all.partition { it.archived },
         pins = pins,
         showArchived = showArchived,
-        quickFilter = quickFilter,
-        statusOf = statusOf,
-        filteredVisible = filteredVisible,
     )
 
     private constructor(
         partitioned: Pair<List<SessionSummary>, List<SessionSummary>>,
         pins: Set<String>,
         showArchived: Boolean,
-        quickFilter: SessionQuickFilter,
-        statusOf: ((String) -> SessionStatus?)?,
-        filteredVisible: List<SessionSummary>?,
     ) : this(
         archivedList = partitioned.first,
         activeList = partitioned.second,
         pins = pins,
         showArchived = showArchived,
-        quickFilter = quickFilter,
-        statusOf = statusOf,
-        filteredVisible = filteredVisible,
     )
 
     val archived: List<SessionSummary> = archivedList
-    val visible: List<SessionSummary>
+    val visible: List<SessionSummary> = if (showArchived) archivedList else activeList
     val pinned: List<SessionSummary>
     val chats: List<SessionSummary>
 
     init {
-        val base = if (showArchived) archivedList else activeList
-        visible =
-            when {
-                showArchived || quickFilter == SessionQuickFilter.All -> base
-                filteredVisible != null -> filteredVisible
-                statusOf != null -> filterSessionsByQuickFilter(base, quickFilter, statusOf)
-                else -> base
-            }
         if (showArchived) {
             pinned = emptyList()
             chats = visible

@@ -74,6 +74,49 @@ object Step {
             if (delayMs > 0) put("delayMs", delayMs)
         }
 
+    fun tool(
+        name: String,
+        title: String = name,
+        kind: String = "read",
+        rawInput: Map<String, Any> = emptyMap(),
+        locations: List<String> = emptyList(),
+        outputText: String = "",
+    ): JSONObject =
+        JSONObject()
+            .put(
+                "tool",
+                JSONObject()
+                    .put("name", name)
+                    .put("title", title)
+                    .put("kind", kind)
+                    .put("status", "completed")
+                    .apply {
+                        if (rawInput.isNotEmpty()) put("rawInput", JSONObject(rawInput))
+                        if (locations.isNotEmpty()) {
+                            put(
+                                "locations",
+                                JSONArray(locations.map { JSONObject().put("path", it) }),
+                            )
+                        }
+                        if (outputText.isNotEmpty()) {
+                            put(
+                                "content",
+                                JSONArray()
+                                    .put(
+                                        JSONObject()
+                                            .put("type", "content")
+                                            .put(
+                                                "content",
+                                                JSONObject()
+                                                    .put("type", "text")
+                                                    .put("text", outputText),
+                                            ),
+                                    ),
+                            )
+                        }
+                    },
+            )
+
     fun phone(tool: String, vararg input: Pair<String, Any>): JSONObject =
         JSONObject()
             .put(

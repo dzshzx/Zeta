@@ -31,6 +31,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -151,8 +152,11 @@ fun ChatScreen(
                     },
             ) {
                 Box(Modifier.fillMaxSize()) {
+                    val remoteDirScrubbing = remember(conversation) { mutableStateOf(false) }
+                    val reloginScrubbing = remember(conversation) { mutableStateOf(false) }
+                    val compactionScrubbing = remember(conversation) { mutableStateOf(false) }
                     val hasFullScreenPreview =
-                        filePreview.hasOverlayOpen ||
+                        filePreview.hasVisibleOverlay ||
                             flow.overlay is ChatOverlay.RemoteDirPicker ||
                             flow.overlay is ChatOverlay.Relogin
                     val visibleCompaction = whileStarted {
@@ -174,12 +178,15 @@ fun ChatScreen(
                     ProvidePageOcclusion(
                         occluded = {
                             (flow.overlay is ChatOverlay.RemoteDirPicker &&
-                                remoteDirTransition.isSettledVisible) ||
+                                remoteDirTransition.isSettledVisible &&
+                                !remoteDirScrubbing.value) ||
                                 (flow.overlay is ChatOverlay.Relogin &&
-                                    reloginTransition.isSettledVisible) ||
+                                    reloginTransition.isSettledVisible &&
+                                    !reloginScrubbing.value) ||
                                 (visibleCompaction != null &&
-                                    compactionTransition.isSettledVisible) ||
-                                filePreview.hasOverlayOpen
+                                    compactionTransition.isSettledVisible &&
+                                    !compactionScrubbing.value) ||
+                                filePreview.occludesUnderlying
                         },
                         isolateNavigation = {
                             hasFullScreenPreview ||
@@ -317,17 +324,20 @@ fun ChatScreen(
                         conversation = conversation,
                         flow = flow,
                         state = remoteDirTransition,
+                        onBackScrubChange = { remoteDirScrubbing.value = it },
                     )
                     ChatReloginOverlay(
                         conversation = conversation,
                         flow = flow,
                         state = reloginTransition,
+                        onBackScrubChange = { reloginScrubbing.value = it },
                     )
                     ChatCompactionOverlay(
                         conversation = conversation,
                         notice = visibleCompaction,
                         flow = flow,
                         state = compactionTransition,
+                        onBackScrubChange = { compactionScrubbing.value = it },
                     )
                     FilePreviewOverlays(filePreview)
                 }
@@ -522,7 +532,11 @@ private fun ConversationBody(
     val earlierPaging = rememberEarlierPaging(conversation, listState, onLoad = follow::pause)
     val composerFocus = remember { FocusRequester() }
     val swipeKeyboard =
-        rememberSwipeKeyboard(composerFocus, onBeforeClose = follow::suppressNextAutoResume)
+        rememberSwipeKeyboard(
+            field = composerFocus,
+            onBeforeClose = follow::suppressNextAutoResume,
+            onOpened = { if (!listState.canScrollForward) follow.resume() },
+        )
     val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
     LoadEarlierWhileFinding(find, conversation, onLoadEarlier = follow::pause)
 
@@ -575,13 +589,20 @@ private fun ConversationBody(
         }
     }
 
-    LaunchedEffect(follow, listState, backToBottom, conversation) {
+    val backToBottomThresholdPx = with(LocalDensity.current) { BackToBottomMinDistance.roundToPx() }
+    LaunchedEffect(follow, listState, backToBottom, conversation, backToBottomThresholdPx) {
         backToBottom.onClick = {
             turnTopAnchorUserId = null
             pendingTurnTopScroll = false
             follow.resume()
         }
-        snapshotFlow { !follow.following && listState.canScrollForward && conversation.hasItems }
+        snapshotFlow {
+            !follow.following &&
+                conversation.hasItems &&
+                (listState.isScrolledAwayFromBottom(backToBottomThresholdPx) ||
+                    (listState.canScrollForward &&
+                        (backToBottom.unreadCount > 0 || backToBottom.hasPendingApproval)))
+        }
             .collect { visible ->
                 backToBottom.visible = visible
                 if (!visible) backToBottom.unreadCount = 0
@@ -652,6 +673,9 @@ private fun ConversationBody(
                 hasFullScreenPreview = hasFullScreenPreview,
                 flow = flow,
                 composerFocus = composerFocus,
+                onInputFocused = {
+                    if (!listState.canScrollForward && !pendingTurnTopScroll) follow.resume()
+                },
                 onOpenHarnessConfig = onOpenHarnessConfig,
                 backToBottom = backToBottom,
                 onUserMessageSent = {
@@ -791,6 +815,19 @@ private fun ConversationUsageDialog(
 }
 
 private val BottomBarTopBarGap = 8.dp
+private val BackToBottomMinDistance = 56.dp
+
+internal fun LazyListState.isScrolledAwayFromBottom(thresholdPx: Int): Boolean {
+    if (!canScrollForward) return false
+    val info = layoutInfo
+    val total = info.totalItemsCount
+    if (total <= 0) return false
+    val lastVisible = info.visibleItemsInfo.lastOrNull() ?: return true
+    if (lastVisible.index < total - 1) return true
+    val viewportContentEnd = info.viewportEndOffset - info.afterContentPadding
+    val remainingPx = (lastVisible.offset + lastVisible.size) - viewportContentEnd
+    return remainingPx > thresholdPx
+}
 
 private data class BackToBottomTick(
     val busy: Boolean,

@@ -1,9 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -88,7 +85,6 @@ import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SolidSurface
-import com.dzshzx.zeta.ui.components.miuix.TransparentTouchTargetBox
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
@@ -527,41 +523,28 @@ private fun SubagentFollowUpBar(
             if (canSend) colors.primary
             else colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
         val iconTint = if (canSend) colors.onPrimary else colors.disabledOnSurface
-        val sendInteraction = remember { MutableInteractionSource() }
         val sendDescription = Strings.composerSend()
-        TransparentTouchTargetBox(
-            visualWidth = IconButtonSize.Medium.box,
-            visualHeight = IconButtonSize.Medium.box,
-            interactiveModifier =
-                Modifier.semantics { contentDescription = sendDescription }
+        Box(
+            modifier =
+                Modifier.size(IconButtonSize.Medium.box)
+                    .clip(CircleShape)
+                    .semantics { contentDescription = sendDescription }
                     .then(
                         if (canSend) {
-                            Modifier.clickable(
-                                interactionSource = sendInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = ::dispatch,
-                            )
+                            Modifier.clickable(role = Role.Button, onClick = ::dispatch)
                         } else {
                             Modifier.disabledButton(active = false)
                         },
-                    ),
+                    )
+                    .drawBehind { drawCircle(fillColor, 16.dp.toPx()) },
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier =
-                    Modifier.size(IconButtonSize.Medium.box)
-                        .clip(CircleShape)
-                        .indication(sendInteraction, LocalIndication.current)
-                        .drawBehind { drawCircle(fillColor, 16.dp.toPx()) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = ZetaIcons.ArrowUp,
-                    contentDescription = null,
-                    modifier = Modifier.size(IconButtonSize.Medium.icon),
-                    tint = iconTint,
-                )
-            }
+            Icon(
+                imageVector = ZetaIcons.ArrowUp,
+                contentDescription = null,
+                modifier = Modifier.size(IconButtonSize.Medium.icon),
+                tint = iconTint,
+            )
         }
     }
 }

@@ -6,9 +6,10 @@
 
 ## 测试分层
 
-1. **Zeta 自身逻辑与界面（无设备）**：跨端逻辑写 Go 测试（含纯 Go `tools/fake-agy` / `helper/tests/contract/fakeagy` 端到端），Android 纯逻辑写纯 JVM 单测，涉及 Android 框架/渲染写 `@Category(RobolectricTests::class)`。
+1. **Zeta 自身逻辑与核心状态（无设备）**：跨端逻辑写 Go 测试（含纯 Go `tools/fake-agy` / `helper/tests/contract/fakeagy` 端到端），Android 纯逻辑写纯 JVM 单测，涉及 Android 框架/导航栈/异步 RPC 绑定/无障碍语义底线才写 `@Category(RobolectricTests::class)`。
+   - **Robolectric 红线**：禁止用 Robolectric 伪造系统手势、软键盘/IME 焦点与 `imeNestedScroll`、系统预测性返回、动画中间帧、大字号排版、像素采样或视觉渐变/阴影；这些在 Robolectric 中既测不出真机缺陷又制造虚假安全感，且不得为了凑 48dp 单测断言而拉散信息密度。
    - **测试替身与上游契约（`fake-agy` / `cli-contracts`）**：已移除 `tools/fake-claude` 并全面切换为零外部依赖的纯 Go `tools/fake-agy`（与 `helper/tests/contract/fakeagy` 共用 ACP 协议与剧本引擎）。CI 的 `cli-contracts` 覆盖 **Antigravity 与 Codex** 双引擎契约与真机握手，包括 `helper/tests/contract/agy`（含 `TestLiveAgyMCPMode`：`fakeagy` 路径恒跑，`live` 路径在真 CLI 环境下跑）、`TestLiveAgyACPHandshake` 与 `TestLiveCodexAppServerHandshake`；执行时强制 `ZETA_REQUIRE_LIVE_CLI=1`，凡出现 `--- SKIP:`、`[no tests to run]` 或前提假设不成立一律判为失败。
-2. **原生 Android 系统接线（模拟器 `devicetest/`）**：悬浮窗、虚拟屏、覆盖安装、force-stop、root 提权、真实输入法与相机等，只验系统接线、逻辑留第 1 层；只在模拟器装测试版（`com.dzshzx.zeta.dev`）跑，不在真机跑回归。访问 `:app` `internal` 对象的极少数 ART 运行时核验测试可放在 `app/src/androidTest/`（受 `scripts/source-rules.sh` 扫描）。
+2. **原生 Android 系统接线与真实 UI 交互动效（模拟器 `devicetest/`）**：悬浮窗、虚拟屏、覆盖安装、force-stop、root 提权、真实输入法（含底端上拉聚焦打字与下拉跟手收起）、系统手势预测性返回与全宿主解遮挡、相机等，只在模拟器装测试版（`com.dzshzx.zeta.dev`）跑，不在真机跑回归。凡涉及视觉观感、间距、渐隐、阴影或动效的改动，必须同步在模拟器实拍截图/录屏并逐帧肉眼核对。访问 `:app` `internal` 对象的极少数 ART 运行时核验测试可放在 `app/src/androidTest/`（受 `scripts/source-rules.sh` 扫描）。
 3. **查实过的 HyperOS 差异（真机手动 `docs/manual-checks.md`）**：仅当查清真机与模拟器确属 HyperOS 行为差异时才迁入手动清单并附证据；未查实的留在模拟器。
 
 ## 本机配置

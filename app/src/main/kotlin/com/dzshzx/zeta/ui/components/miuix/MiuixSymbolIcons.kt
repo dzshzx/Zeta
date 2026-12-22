@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Ai
-import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.icon.symbol.Camera1
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -19,8 +18,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Error1
 import top.yukonga.miuix.kmp.icon.symbol.Error2
-import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.Folder
@@ -79,7 +76,6 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 object MiuixSymbolIcons {
     val Add by symbol { MiuixIcons.Symbol.Add }
     val Ai by symbol { MiuixIcons.Symbol.Ai }
-    val ArrowDown by symbol { MiuixIcons.Symbol.ArrowDown }
     val Camera1 by symbol { MiuixIcons.Symbol.Camera1 }
     val ChevronBackward by symbol { MiuixIcons.Symbol.ChevronBackward }
     val ChevronForward by symbol { MiuixIcons.Symbol.ChevronForward }
@@ -94,8 +90,6 @@ object MiuixSymbolIcons {
     val Edit by symbol { MiuixIcons.Symbol.Edit }
     val Error1 by symbol { MiuixIcons.Symbol.Error1 }
     val Error2 by symbol { MiuixIcons.Symbol.Error2 }
-    val ExpandLess by symbol { MiuixIcons.Symbol.ExpandLess }
-    val ExpandMore1 by symbol { MiuixIcons.Symbol.ExpandMore1 }
     val Favorites by symbol { MiuixIcons.Symbol.Favorites }
     val File by symbol { MiuixIcons.Symbol.File }
     val Folder by symbol { MiuixIcons.Symbol.Folder }

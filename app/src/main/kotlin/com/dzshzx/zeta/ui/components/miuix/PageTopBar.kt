@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -28,15 +31,17 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 自定义标题/浮层页面的精简顶栏（专供 `ChatTopBar`、`SubagentScreen`、`ImageViewer`、`AgentDisplayView`）；
- * 标准字符串标题二级页均已迁至 `miuix-ui` 原生 `SmallTopAppBar`（见 [MiuixPageScaffold]）。
- * - 滚动后显示 B2 纯实色底板 + 0.5dp 底边细线（无 16 阶渐隐遮罩）；[band] 可覆盖背景（如看图页透明底）。
- * - 顶栏容器本身不拦截空白处触摸，仅按钮槽与 [titleContent]/[bottomContent] 内交互件响应点击；大字号标题弹性撑高防裁切。
+ * 统一悬浮顶栏（页面骨架 [MiuixPageScaffold]、`ChatTopBar`、`SubagentScreen`、`ImageViewer`、`AgentDisplayView`
+ * 共用）：
+ * - [isContentScrolled] 后铺一条上方保底不透明、底端按固定高度五次平滑渐隐并向下延展 [TopBarBandOverhang] 的渐变色带；[band]
+ *   可覆盖默认色带（如看图页透明底）。
+ * - [absorbEmptyTaps] 为 true 时（标准二级页）空白处吸收点按防止误触底下滚入的列表项，为 false 时（聊天页/看图页）空白处透传触摸；大字号标题弹性撑高防裁切。
  */
 @Composable
 fun PageTopBar(
@@ -50,10 +55,10 @@ fun PageTopBar(
     band: Brush? = null,
     titleContent: (@Composable () -> Unit)? = null,
     subtitle: String = "",
+    absorbEmptyTaps: Boolean = false,
 ) {
     val useCentered = centeredTitle || titleContent != null
     val surface = MiuixTheme.colorScheme.surface
-    val stroke = SolidSurface.strokeColor()
     val barInsets = barSafeInsets()
     FloatingBarHost {
         SubcomposeLayout(modifier = modifier) { constraints ->
@@ -123,21 +128,19 @@ fun PageTopBar(
             val totalHeight = topInset + contentTop + bottom.height
             val bg =
                 subcompose("bg") {
-                        Box(
-                            Modifier.testTag(PageTopBarBackgroundTag).drawBehind {
-                                if (!isContentScrolled) return@drawBehind
-                                if (band != null) {
-                                    drawRect(brush = band)
-                                } else {
-                                    drawRect(color = surface)
-                                    val h = SolidSurface.StrokeWidth.toPx()
-                                    drawRect(
-                                        color = stroke,
-                                        topLeft = Offset(0f, size.height - h),
-                                        size = Size(size.width, h),
-                                    )
-                                }
-                            },
+                        TopBarBand(
+                            surface = surface,
+                            visible = isContentScrolled,
+                            band = band,
+                            modifier =
+                                Modifier.testTag(PageTopBarBackgroundTag)
+                                    .then(
+                                        if (absorbEmptyTaps) {
+                                            Modifier.pointerInput(Unit) { detectTapGestures {} }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                         )
                     }
                     .first()
@@ -184,11 +187,11 @@ private fun PageTopBarTitle(
         titleContent()
     } else if (title.isNotEmpty()) {
         Column(
+            modifier = Modifier.semantics(mergeDescendants = true) { heading() },
             horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             Text(
                 text = title,
-                modifier = Modifier.semantics { heading() },
                 style =
                     if (subtitle.isEmpty()) MiuixTheme.textStyles.title3
                     else MiuixTheme.textStyles.headline2,
@@ -216,6 +219,57 @@ val TopBarHorizontalPadding = 12.dp
 private val CenteredTitleMinEdgePadding = 16.dp
 private val PageTopBarActionGap = 8.dp
 internal const val PageTopBarBackgroundTag = "page_top_bar_background"
+
+private val TopBarBandOverhang = 24.dp
+private val TopBarBandFadeInset = 8.dp
+private const val TopBarBandMaxAlpha = 1f
+private const val TopBarBandSteps = 16
+
+@Composable
+internal fun TopBarBand(
+    surface: Color,
+    visible: Boolean,
+    band: Brush? = null,
+    modifier: Modifier = Modifier,
+) {
+    val bandProgress =
+        animateFloatAsState(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = ZetaMotion.EffectsFast,
+            label = "pageTopBarBand",
+        )
+    Box(
+        modifier =
+            modifier.drawWithCache {
+                val overhangPx = TopBarBandOverhang.toPx()
+                val totalHeight = size.height + overhangPx
+                val drawSize = Size(size.width, totalHeight)
+                val resolvedBrush =
+                    band
+                        ?: topBarFixedFadeBrush(
+                            surface = surface,
+                            totalHeight = totalHeight,
+                            fadeHeight = overhangPx + TopBarBandFadeInset.toPx(),
+                        )
+                onDrawBehind {
+                    val alpha = bandProgress.value
+                    if (alpha <= 0f) return@onDrawBehind
+                    drawRect(brush = resolvedBrush, size = drawSize, alpha = alpha)
+                }
+            },
+    )
+}
+
+private fun topBarFixedFadeBrush(surface: Color, totalHeight: Float, fadeHeight: Float): Brush {
+    val startY = (totalHeight - fadeHeight).coerceAtLeast(0f)
+    val stops =
+        Array(TopBarBandSteps + 1) { i ->
+            val t = i.toFloat() / TopBarBandSteps
+            val smooth = t * t * t * (t * (t * 6f - 15f) + 10f)
+            t to surface.copy(alpha = TopBarBandMaxAlpha * (1f - smooth))
+        }
+    return Brush.verticalGradient(colorStops = stops, startY = startY, endY = totalHeight)
+}
 
 @Composable
 fun barSafeInsets(): WindowInsets {

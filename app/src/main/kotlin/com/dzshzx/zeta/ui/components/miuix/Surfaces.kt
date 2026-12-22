@@ -100,6 +100,22 @@ fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 @Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
 
 private val CardShadowShape: Shape = RoundedCornerShape(CardDefaults.CornerRadius)
+private val FloatingCapsuleShadow: Dp = 4.dp
+private val FloatingPanelShadow: Dp = 8.dp
+internal val PopupMenuShadow: Dp = 12.dp
+
+@Composable
+internal fun Modifier.floatingShadow(shape: Shape, elevation: Dp): Modifier {
+    if (elevation <= 0.dp) return this
+    val dark = MiuixTheme.colorScheme.isDark
+    return shadow(
+        elevation = elevation,
+        shape = shape,
+        clip = false,
+        ambientColor = Color.Black.copy(alpha = if (dark) 0.36f else 0.10f),
+        spotColor = Color.Black.copy(alpha = if (dark) 0.48f else 0.16f),
+    )
+}
 
 @Composable
 private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
@@ -160,9 +176,12 @@ fun Modifier.solidCapsule(
     fallbackFill: Color = Color.Unspecified,
 ): Modifier =
     if (LocalInPanelSurface.current) {
-        background(fallbackFill.takeOrElse { MiuixTheme.colorScheme.tonalFill }, CircleShape)
+        clip(CircleShape)
+            .background(fallbackFill.takeOrElse { MiuixTheme.colorScheme.tonalFill }, CircleShape)
     } else {
-        background(fill.takeOrElse { SolidSurface.capsuleFill() }, CircleShape)
+        floatingShadow(CircleShape, FloatingCapsuleShadow)
+            .clip(CircleShape)
+            .background(fill.takeOrElse { SolidSurface.capsuleFill() }, CircleShape)
             .border(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), CircleShape)
     }
 
@@ -171,9 +190,12 @@ val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp
 
 @Composable
 fun Modifier.solidFloatSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier {
-    val fill =
-        if (LocalInPanelSurface.current) floatSurfaceColor() else SolidSurface.floatPanelFill()
-    return squircleSurface(fill, cornerRadius)
+    if (LocalInPanelSurface.current) {
+        return squircleSurface(floatSurfaceColor(), cornerRadius)
+            .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
+    }
+    return floatingShadow(RoundedCornerShape(cornerRadius), FloatingPanelShadow)
+        .squircleSurface(SolidSurface.floatPanelFill(), cornerRadius)
         .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
 }
 

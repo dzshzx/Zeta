@@ -5,12 +5,12 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -26,15 +26,27 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEvent
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 盖在下面那页上的一层整页：从右侧滑入，触摸不漏到下面那页。 [onBack] 不为空时，打开期间返回手势交给它并支持跟手预测性返回； 它先于页面内容注册，页面里再往下的一层先收到返回键。
@@ -87,10 +99,10 @@ fun SlideInPage(
 
     PredictiveBackHandler(
         enabled = state.targetState && onBack != null,
-        onProgress = { progress, _ ->
+        onProgress = { progress, edge ->
             pendingReset.cancel()
             gestureInProgress = true
-            back.update(progress)
+            back.update(progress, edge)
         },
         onCancel = {
             gestureInProgress = false
@@ -146,23 +158,72 @@ fun SlideInPage(
     DisposableEffect(Unit) { onDispose { latestScrubChange?.invoke(false) } }
 
     val leaving = !state.targetState || LocalPageLeaving.current
+    val surfaceColor = MiuixTheme.colorScheme.surface
+    val dark = MiuixTheme.colorScheme.isDark
+    val clipShapeCache = remember { CachedScrubCardShape() }
+    val edgeShadowBrush =
+        remember(dark) {
+            val alpha = if (dark) 0.28f else 0.10f
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.65f to Color.Black.copy(alpha = alpha * 0.35f),
+                1f to Color.Black.copy(alpha = alpha),
+            )
+        }
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = PageExit) {
         var focused by remember { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
         LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus(force = true) }
+        val maxScrimAlpha = if (dark) 0.26f else 0.12f
+        val shadowAmbient = Color.Black.copy(alpha = if (dark) 0.45f else 0.14f)
+        val shadowSpot = Color.Black.copy(alpha = if (dark) 0.60f else 0.22f)
         Box(
-            Modifier.fillMaxSize()
-                .graphicsLayer {
-                    val p = back.progress
-                    if (p > 0f) {
-                        translationX = size.width * BackScrubWidthFraction * p
-                        alpha = 1f - BackScrubFadeFraction * p
-                    }
+            Modifier.fillMaxSize().drawBehind {
+                val p = back.progress
+                if (p > 0.001f) {
+                    drawRect(Color.Black, alpha = maxScrimAlpha * (1f - p * 0.85f))
+                } else if (!state.isIdle) {
+                    val shadowW = PageEdgeShadowWidth.toPx()
+                    drawRect(
+                        brush = edgeShadowBrush,
+                        topLeft = Offset(-shadowW, 0f),
+                        size = Size(shadowW, size.height),
+                    )
                 }
-                .pointerInput(leaving) { if (leaving) swallowAll() }
-                .onFocusChanged { focused = it.hasFocus },
+            },
         ) {
-            CompositionLocalProvider(LocalPageLeaving provides leaving, content = content)
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val p = back.progress
+                        if (p > 0.001f) {
+                            val scale = 1f - BackScrubScaleFraction * p
+                            val dir = if (back.swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = dir * size.width * BackScrubShiftFraction * p
+                            val cornerProgress = (p * 3f).coerceAtMost(1f)
+                            shape = clipShapeCache.forProgress(cornerProgress)
+                            clip = true
+                            shadowElevation =
+                                BackScrubShadowElevation.toPx() * (p * 2f).coerceAtMost(1f)
+                            ambientShadowColor = shadowAmbient
+                            spotShadowColor = shadowSpot
+                        } else {
+                            scaleX = 1f
+                            scaleY = 1f
+                            translationX = 0f
+                            shape = RectangleShape
+                            clip = false
+                            shadowElevation = 0f
+                        }
+                    }
+                    .background(surfaceColor)
+                    .pointerInput(leaving) { if (leaving) swallowAll() }
+                    .onFocusChanged { focused = it.hasFocus },
+            ) {
+                CompositionLocalProvider(LocalPageLeaving provides leaving, content = content)
+            }
         }
     }
 }
@@ -180,18 +241,37 @@ private class JobHolder(var job: Job? = null) {
     }
 }
 
+private class CachedScrubCardShape {
+    private var lastHalfDp = -1
+    private var cached: Shape = RectangleShape
+
+    fun forProgress(progress: Float): Shape {
+        if (progress <= 0f) return RectangleShape
+        val radiusDp = BackScrubMaxCorner.value * progress.coerceIn(0f, 1f)
+        val halfDp = (radiusDp * 2f).roundToInt().coerceAtLeast(1)
+        if (halfDp != lastHalfDp) {
+            lastHalfDp = halfDp
+            cached = RoundedCornerShape((halfDp / 2f).dp)
+        }
+        return cached
+    }
+}
+
 private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
     while (true) {
         awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 
-private const val BackScrubWidthFraction = 0.38f
-private const val BackScrubFadeFraction = 0.12f
+private const val BackScrubScaleFraction = 0.12f
+private const val BackScrubShiftFraction = 0.10f
+private val BackScrubMaxCorner = ZetaCorner.Panel
+private val BackScrubShadowElevation = 16.dp
+private val PageEdgeShadowWidth = 14.dp
 
 private val PageEnter: EnterTransition =
-    slideInHorizontally(ZetaMotion.spatialStandard(IntOffset.VisibilityThreshold)) { it / 3 } +
-        fadeIn(ZetaMotion.effectsStandard())
+    slideInHorizontally(ZetaMotion.spatialStandard(IntOffset.VisibilityThreshold)) { it }
 private val PageExit: ExitTransition =
-    slideOutHorizontally(ZetaMotion.spatialStandardExit(IntOffset.VisibilityThreshold)) { it / 3 } +
-        fadeOut(ZetaMotion.effectsStandard())
+    slideOutHorizontally(ZetaMotion.spatialStandardExit(IntOffset.VisibilityThreshold)) {
+        (it * 1.16f).roundToInt()
+    }

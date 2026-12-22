@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,11 +27,15 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
     var progress by mutableFloatStateOf(0f)
         private set
 
+    var swipeEdge by mutableIntStateOf(0)
+        private set
+
     private var settleJob: Job? = null
 
-    fun update(value: Float) {
+    fun update(value: Float, edge: Int = swipeEdge) {
         settleJob?.cancel()
         settleJob = null
+        swipeEdge = edge
         progress = clampProgress(value)
     }
 
@@ -72,9 +77,14 @@ internal fun rememberPredictiveBackProgress(): PredictiveBackProgressState {
     return remember(scope) { PredictiveBackProgressState(scope) }
 }
 
+private class PredictiveBackGestureTracker {
+    var inProgress: Boolean = false
+    var settled: Boolean = false
+}
+
 /**
  * 预测性返回处理：[enabled] 为真时接管返回手势，在手势拖曳期经 [onProgress] 持续透出归一化进度（`0f..1f`）与边缘方向， 取消时回调
- * [onCancel]，提交完成时回调 [onBack]。
+ * [onCancel]，提交完成时回调 [onBack]。当系统手势异常中断直接回到 `Idle` 而未触发 `onBackCancelled` 时兜底复位，防止页面卡死在半途。
  */
 @Composable
 fun PredictiveBackHandler(
@@ -87,6 +97,7 @@ fun PredictiveBackHandler(
     val latestProgress by rememberUpdatedState(onProgress)
     val latestCancel by rememberUpdatedState(onCancel)
     val latestBack by rememberUpdatedState(onBack)
+    val tracker = remember { PredictiveBackGestureTracker() }
     LaunchedEffect(state) {
         snapshotFlow { state.transitionState }
             .collectLatest { transition ->
@@ -94,16 +105,41 @@ fun PredictiveBackHandler(
                     transition is NavigationEventTransitionState.InProgress &&
                         transition.direction == NavigationEventTransitionState.TRANSITIONING_BACK
                 ) {
+                    tracker.inProgress = true
+                    tracker.settled = false
                     val event = transition.latestEvent
                     latestProgress(clampProgress(event.progress), event.swipeEdge)
+                } else if (tracker.inProgress) {
+                    tracker.inProgress = false
+                    if (!tracker.settled) {
+                        tracker.settled = true
+                        latestCancel()
+                    }
                 }
             }
+    }
+    LaunchedEffect(enabled) {
+        if (!enabled && tracker.inProgress && !tracker.settled) {
+            tracker.inProgress = false
+            tracker.settled = true
+            latestCancel()
+        }
     }
     NavigationBackHandler(
         state = state,
         isBackEnabled = enabled,
-        onBackCancelled = { latestCancel() },
-        onBackCompleted = { latestBack() },
+        onBackCancelled = {
+            tracker.inProgress = false
+            if (!tracker.settled) {
+                tracker.settled = true
+                latestCancel()
+            }
+        },
+        onBackCompleted = {
+            tracker.inProgress = false
+            tracker.settled = true
+            latestBack()
+        },
     )
 }
 

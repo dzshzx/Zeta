@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -139,6 +140,7 @@ fun BoxScope.AnchoredCardPopup(
         ) {
             Column(
                 Modifier.widthIn(minWidth, maxWidth)
+                    .floatingShadow(RoundedCornerShape(MenuPopupCorner), PopupMenuShadow)
                     .squircleSurface(SolidSurface.floatPanelFill(), MenuPopupCorner)
                     .squircleBorder(
                         SolidSurface.StrokeWidth,
@@ -262,9 +264,8 @@ private fun rememberAvailableMenuHeight(
         return if (fullAvailable > 0) minOf(MenuMaxHeight, with(density) { fullAvailable.toDp() })
         else MenuMaxHeight
     }
-    val above = (anchorTopPx - topInsetPx - verticalMarginPx * 2).coerceAtLeast(0)
-    val below =
-        (windowHeightPx - bottomInsetPx - verticalMarginPx * 2 - anchorBottomPx).coerceAtLeast(0)
+    val above = (anchorBottomPx - topInsetPx - verticalMarginPx).coerceAtLeast(0)
+    val below = (windowHeightPx - bottomInsetPx - verticalMarginPx - anchorTopPx).coerceAtLeast(0)
     val chosen = maxOf(above, below)
     val minAnchoredPx = with(density) { 160.dp.roundToPx() }
     val effective = if (chosen >= minAnchoredPx) chosen else fullAvailable
@@ -283,6 +284,7 @@ private fun MenuPanel(
         Modifier.width(IntrinsicSize.Max)
             .widthIn(min = minWidth, max = MenuMaxWidth)
             .heightIn(max = maxHeight)
+            .floatingShadow(RoundedCornerShape(MenuPopupCorner), PopupMenuShadow)
             .squircleSurface(fill, MenuPopupCorner)
             .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), MenuPopupCorner)
             .verticalScroll(rememberScrollState())
@@ -509,18 +511,11 @@ private class AnchoredMenuPositionProvider(
         val minX = windowBounds.left + popupMargin.left
         val maxX =
             (windowBounds.right - popupContentSize.width - popupMargin.right).coerceAtLeast(minX)
-        val below =
-            (windowBounds.bottom - popupMargin.bottom - anchorBounds.bottom).coerceAtLeast(0)
-        val above = (anchorBounds.top - windowBounds.top - popupMargin.top).coerceAtLeast(0)
-        val rawY =
-            when {
-                below >= popupContentSize.height + popupMargin.bottom ->
-                    anchorBounds.bottom + popupMargin.bottom
-                above >= popupContentSize.height + popupMargin.top ->
-                    anchorBounds.top - popupContentSize.height - popupMargin.top
-                above > below -> windowBounds.top + popupMargin.top
-                else -> windowBounds.bottom - popupMargin.bottom - popupContentSize.height
-            }
+        val spaceBelow =
+            (windowBounds.bottom - popupMargin.bottom - anchorBounds.top).coerceAtLeast(0)
+        val spaceAbove = (anchorBounds.bottom - windowBounds.top - popupMargin.top).coerceAtLeast(0)
+        val alignTop = popupContentSize.height <= spaceBelow || spaceBelow >= spaceAbove
+        val rawY = if (alignTop) anchorBounds.top else anchorBounds.bottom - popupContentSize.height
         val minY = windowBounds.top + popupMargin.top
         val maxY =
             (windowBounds.bottom - popupContentSize.height - popupMargin.bottom).coerceAtLeast(minY)
@@ -589,9 +584,10 @@ fun DropdownPill(
     val disabled = if (elevated) scheme.disabledOnSurface else scheme.disabledOnSecondaryVariant
     val surface =
         when {
-            elevated && cornerRadius == null -> Modifier.clip(CircleShape).solidCapsule()
+            elevated && cornerRadius == null -> Modifier.solidCapsule()
             elevated ->
-                Modifier.squircleSurface(SolidSurface.capsuleFill(), cornerRadius!!)
+                Modifier.floatingShadow(RoundedCornerShape(cornerRadius!!), 4.dp)
+                    .squircleSurface(SolidSurface.capsuleFill(), cornerRadius)
                     .squircleBorder(
                         SolidSurface.StrokeWidth,
                         SolidSurface.strokeColor(),
@@ -642,7 +638,7 @@ fun DropdownPill(
         )
         Spacer(Modifier.width(4.dp))
         Icon(
-            MiuixSymbolIcons.ExpandMore1,
+            ZetaIcons.ChevronDown,
             null,
             Modifier.size(14.dp),
             if (enabled) scheme.onSurfaceVariantActions else disabled,

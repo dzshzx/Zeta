@@ -174,7 +174,10 @@ internal fun DiagnosticsScreen(
     val loadedFiles = filesState?.getOrNull()
     val grouped = remember(loadedFiles) { loadedFiles?.partition { it.kind == LogKind.Debug } }
     val filesError = filesState?.exceptionOrNull()?.message
-    ProvidePageOcclusion(occluded = { page != null && pageTransition.isSettledVisible }) {
+    var pageScrubbing by remember { mutableStateOf(false) }
+    ProvidePageOcclusion(
+        occluded = { page != null && pageTransition.isSettledVisible && !pageScrubbing },
+    ) {
         val hubRevision by
             HubExitLog.shared.revision.collectAsStateWithLifecycle(
                 minActiveState = Lifecycle.State.STARTED,
@@ -239,7 +242,11 @@ internal fun DiagnosticsScreen(
     }
 
     val shownPage = rememberRetained(page)
-    SlideInPage(state = pageTransition, onBack = { page = null }) {
+    SlideInPage(
+        state = pageTransition,
+        onBack = { page = null },
+        onBackScrubChange = { pageScrubbing = it },
+    ) {
         when (val shown = shownPage) {
             DiagPage.Log -> DiagLogPage(entries = entries, onBack = { page = null })
             is DiagPage.HubExitDetail -> HubExitPage(shown.exit, onBack = { page = null })

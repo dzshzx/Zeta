@@ -13,12 +13,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -73,7 +69,6 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberRetained
 import kotlin.math.PI
@@ -425,46 +420,32 @@ private fun BarText(
 @Composable
 internal fun Dot(color: Color) = Box(Modifier.size(6.5.dp).background(color, CircleShape))
 
-/** 状态条上的小胶囊按钮，[primary] 用主色淡底；视觉高保持 30dp，外层经透明热区扩展至 >= 48dp。 */
+/** 状态条上的小胶囊按钮，[primary] 用主色淡底。 */
 @Composable
 internal fun BarAction(text: String, primary: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val ink = if (primary) colors.primary else colors.onSurfaceVariantSummary
-    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier =
-            Modifier.transparentTouchHeight(IconButtonSize.Small.box)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                ),
+            Modifier.heightIn(min = IconButtonSize.Small.box)
+                .clip(CircleShape)
+                .background(
+                    if (primary) ink.copy(alpha = if (colors.isDark) 0.22f else 0.12f)
+                    else colors.onBackground.copy(alpha = 0.06f),
+                )
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 11.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier =
-                Modifier.heightIn(min = IconButtonSize.Small.box)
-                    .widthIn(min = 48.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (primary) ink.copy(alpha = if (colors.isDark) 0.22f else 0.12f)
-                        else colors.onBackground.copy(alpha = 0.06f),
-                    )
-                    .indication(interactionSource, LocalIndication.current)
-                    .padding(horizontal = 11.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                color = ink,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                fontWeight = ZetaFontWeight.Action,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = text,
+            color = ink,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = ZetaFontWeight.Action,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -65,6 +65,7 @@ internal fun SettingsScreen(
     var host by rememberSaveable { mutableStateOf<String?>(null) }
     val hostTransition = remember { MutableTransitionState(host != null) }
     hostTransition.targetState = host != null
+    var hostScrubbing by remember { mutableStateOf(false) }
     val settledSubPages = remember { SettledPageSet<SettingsSubPage>() }
     var shownSubPages by remember { mutableStateOf<List<SettingsSubPage>>(emptyList()) }
     LaunchedEffect(subPages) { settledSubPages.retainOnly(subPages) }
@@ -73,7 +74,7 @@ internal fun SettingsScreen(
     Box(Modifier.fillMaxSize()) {
         ProvidePageOcclusion(
             occluded = {
-                (host != null && hostTransition.isSettledVisible) ||
+                (host != null && hostTransition.isSettledVisible && !hostScrubbing) ||
                     settledSubPages.anySettledIn(subPages)
             },
             isolateNavigation = {
@@ -86,7 +87,11 @@ internal fun SettingsScreen(
                 onOpenSubPage = pushSubPage,
             )
         }
-        SlideInPage(hostTransition, onBack = { host = null }) {
+        SlideInPage(
+            state = hostTransition,
+            onBack = { host = null },
+            onBackScrubChange = { hostScrubbing = it },
+        ) {
             retainedHost?.let { id ->
                 ProvidePageOcclusion(
                     occluded = { settledSubPages.anySettledIn(subPages) },

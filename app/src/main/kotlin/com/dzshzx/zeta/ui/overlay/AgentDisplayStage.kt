@@ -5,7 +5,6 @@ import android.os.SystemClock
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -93,7 +92,6 @@ import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
-import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.hypot
@@ -393,37 +391,23 @@ private fun StageActionPill(
     val colors = MiuixTheme.colorScheme
     val background = if (primary) colors.primary else colors.tonalFill
     val ink = if (primary) colors.onPrimary else colors.onBackground
-    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier =
-            Modifier.widthIn(min = 48.dp)
-                .transparentTouchHeight(28.dp)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                ),
+            Modifier.heightIn(min = 28.dp)
+                .widthIn(min = 28.dp)
+                .clip(CircleShape)
+                .background(background, CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier =
-                Modifier.heightIn(min = 28.dp)
-                    .widthIn(min = 28.dp)
-                    .clip(CircleShape)
-                    .background(background, CircleShape)
-                    .indication(interaction, LocalIndication.current)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                style = MiuixTheme.textStyles.footnote1,
-                color = ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

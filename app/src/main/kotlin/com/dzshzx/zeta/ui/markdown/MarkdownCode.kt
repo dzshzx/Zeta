@@ -105,34 +105,23 @@ internal fun NestedCodeCardHeader(
 }
 
 @Composable
-internal fun CardHeaderIconSlot(content: @Composable () -> Unit) {
-    Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { content() }
-}
-
-@Composable
 internal fun NestedHeaderIconButton(
     icon: ImageVector,
     contentDescription: String,
     tint: Color,
     enabled: Boolean = true,
     selected: Boolean = false,
-    maxTopBleed: Dp = 2.dp,
-    wrapSlot: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val button: @Composable () -> Unit = {
-        FlatIconButton(
-            icon = icon,
-            contentDescription = contentDescription,
-            size = IconButtonSize.Small,
-            enabled = enabled,
-            selected = selected,
-            tint = tint,
-            maxTopBleed = maxTopBleed,
-            onClick = onClick,
-        )
-    }
-    if (wrapSlot) CardHeaderIconSlot(button) else button()
+    FlatIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        size = IconButtonSize.Small,
+        enabled = enabled,
+        selected = selected,
+        tint = tint,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -213,7 +202,7 @@ internal fun CodeBlockView(
 
     Column(modifier.fillMaxWidth().nestedBlock()) {
         NestedCodeCardHeader(title = block.language ?: Strings.markdownCode(), style = style) {
-            extraHeaderAction?.let { action -> CardHeaderIconSlot(action) }
+            extraHeaderAction?.invoke()
             NestedHeaderIconButton(
                 icon = ZetaIcons.WrapText,
                 contentDescription =
@@ -223,15 +212,12 @@ internal fun CodeBlockView(
             ) {
                 setWrap(!wrap)
             }
-            CardHeaderIconSlot {
-                CopyIconButton(
-                    text = block.code,
-                    size = IconButtonSize.Small,
-                    tint = style.secondaryColor,
-                    contentDescription = Strings.markdownCopyCode(),
-                    maxTopBleed = 2.dp,
-                )
-            }
+            CopyIconButton(
+                text = block.code,
+                size = IconButtonSize.Small,
+                tint = style.secondaryColor,
+                contentDescription = Strings.markdownCopyCode(),
+            )
         }
         val verticalPad = 11.dp
         val codeStartPad = 14.dp
