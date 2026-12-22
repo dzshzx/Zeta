@@ -68,6 +68,11 @@ class HubWireTest {
         val label: OptionalField<String?> = OptionalField.Absent,
     )
 
+    @Serializable
+    private data class HarnessesFixtureWire(
+        val harnesses: List<HarnessInfoWire>? = null,
+    )
+
     private fun readFixture(name: String): String =
         File(fixtureDir, name).also { assertTrue("${it.absolutePath} 不存在", it.isFile) }.readText()
 
@@ -441,7 +446,7 @@ class HubWireTest {
 
         val harnessesWire =
             decodeStrict(
-                HarnessesReplyWire.serializer(),
+                HarnessesFixtureWire.serializer(),
                 "system_harnesses.json",
                 SYSTEM_HARNESSES_IGNORED_PATHS,
             )

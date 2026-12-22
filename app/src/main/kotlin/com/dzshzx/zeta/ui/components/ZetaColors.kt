@@ -109,3 +109,18 @@ val Colors.codeLineHighlight: Color
 
 val Colors.codeLineHighlightBar: Color
     get() = primary.copy(alpha = if (isDark) 0.85f else 0.75f)
+
+/** 数字助理唤醒边缘流光与语音声波的专属光谱色（集中登记在此，避免业务文件分散硬编码色值）。 */
+internal object AssistantGlowColors {
+    val Sky = Color(0xFF60A5FA)
+    val Violet = Color(0xFFA78BFA)
+    val Rose = Color(0xFFF472B6)
+    val Amber = Color(0xFFFBBF24)
+    val Cream = Color(0xFFFFF3DC)
+    val PowerKeyInner = Color(0xFF93C5FD)
+    val PowerKeyMid = Color(0xFFC4B5FD)
+    val StreakHeadCenter = Color(0xFFFFF8EB)
+    val FieldBlue = Color(0xFF4F8BFF)
+    val FieldPink = Color(0xFFFF7AC6)
+    val FieldPeach = Color(0xFFFFE4B5)
+}

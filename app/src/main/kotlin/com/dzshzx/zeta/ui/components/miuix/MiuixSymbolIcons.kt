@@ -3,22 +3,17 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
-import top.yukonga.miuix.kmp.icon.symbol.Back
-import top.yukonga.miuix.kmp.icon.symbol.Backup
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Clear
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Community
 import top.yukonga.miuix.kmp.icon.symbol.Compress
-import top.yukonga.miuix.kmp.icon.symbol.Contacts
-import top.yukonga.miuix.kmp.icon.symbol.ContactsBook
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Error2
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.Folder
@@ -27,7 +22,6 @@ import top.yukonga.miuix.kmp.icon.symbol.GeneratePdf
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Image
-import top.yukonga.miuix.kmp.icon.symbol.Import
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Link
@@ -46,17 +40,14 @@ import top.yukonga.miuix.kmp.icon.symbol.Ppt
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Rename
 import top.yukonga.miuix.kmp.icon.symbol.ReplyAll
-import top.yukonga.miuix.kmp.icon.symbol.Report
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.icon.symbol.Sidebar
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.icon.symbol.Theme
-import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Translate
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Unpin
@@ -75,22 +66,17 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
  */
 object MiuixSymbolIcons {
     val Add by symbol { MiuixIcons.Symbol.Add }
-    val Back by symbol { MiuixIcons.Symbol.Back }
-    val Backup by symbol { MiuixIcons.Symbol.Backup }
     val ChevronBackward by symbol { MiuixIcons.Symbol.ChevronBackward }
     val ChevronForward by symbol { MiuixIcons.Symbol.ChevronForward }
     val Clear by symbol { MiuixIcons.Symbol.Clear }
     val Close1 by symbol { MiuixIcons.Symbol.Close1 }
     val Community by symbol { MiuixIcons.Symbol.Community }
     val Compress by symbol { MiuixIcons.Symbol.Compress }
-    val Contacts by symbol { MiuixIcons.Symbol.Contacts }
-    val ContactsBook by symbol { MiuixIcons.Symbol.ContactsBook }
     val Copy by symbol { MiuixIcons.Symbol.Copy }
     val Delete by symbol { MiuixIcons.Symbol.Delete }
     val Download by symbol { MiuixIcons.Symbol.Download }
     val Edit by symbol { MiuixIcons.Symbol.Edit }
     val Error2 by symbol { MiuixIcons.Symbol.Error2 }
-    val ExpandMore1 by symbol { MiuixIcons.Symbol.ExpandMore1 }
     val Favorites by symbol { MiuixIcons.Symbol.Favorites }
     val File by symbol { MiuixIcons.Symbol.File }
     val Folder by symbol { MiuixIcons.Symbol.Folder }
@@ -99,7 +85,6 @@ object MiuixSymbolIcons {
     val GridView by symbol { MiuixIcons.Symbol.GridView }
     val Hide by symbol { MiuixIcons.Symbol.Hide }
     val Image by symbol { MiuixIcons.Symbol.Image }
-    val Import by symbol { MiuixIcons.Symbol.Import }
     val Info by symbol { MiuixIcons.Symbol.Info }
     val Layers by symbol { MiuixIcons.Symbol.Layers }
     val Link by symbol { MiuixIcons.Symbol.Link }
@@ -118,17 +103,14 @@ object MiuixSymbolIcons {
     val Refresh by symbol { MiuixIcons.Symbol.Refresh }
     val Rename by symbol { MiuixIcons.Symbol.Rename }
     val ReplyAll by symbol { MiuixIcons.Symbol.ReplyAll }
-    val Report by symbol { MiuixIcons.Symbol.Report }
     val Search by symbol { MiuixIcons.Symbol.Search }
     val SelectAll by symbol { MiuixIcons.Symbol.SelectAll }
     val Settings by symbol { MiuixIcons.Symbol.Settings }
     val Share by symbol { MiuixIcons.Symbol.Share }
     val Show by symbol { MiuixIcons.Symbol.Show }
     val Sidebar by symbol { MiuixIcons.Symbol.Sidebar }
-    val Sort1 by symbol { MiuixIcons.Symbol.Sort1 }
     val Tasks by symbol { MiuixIcons.Symbol.Tasks }
     val Theme by symbol { MiuixIcons.Symbol.Theme }
-    val Timer by symbol { MiuixIcons.Symbol.Timer }
     val Translate by symbol { MiuixIcons.Symbol.Translate }
     val Tune by symbol { MiuixIcons.Symbol.Tune }
     val Unpin by symbol { MiuixIcons.Symbol.Unpin }

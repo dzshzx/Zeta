@@ -872,24 +872,6 @@ func (msgs Messages) NoticeSetEffortFailed() string {
 	return Catalog.Format(msgs.locale, "noticeSetEffortFailed", nil)
 }
 
-// NoticeSetUltracodeFailed says "开关 Ultracode 失败"
-// in the language the app shows.
-//
-// 控制请求出错：在对话里开关 Ultracode
-// 失败（历史兼容键）。Ultracode 是产品名，不翻译。
-func NoticeSetUltracodeFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeSetUltracodeFailed() })
-}
-
-// NoticeSetUltracodeFailed says "开关 Ultracode 失败"
-// in the language of msgs.
-//
-// 控制请求出错：在对话里开关 Ultracode
-// 失败（历史兼容键）。Ultracode 是产品名，不翻译。
-func (msgs Messages) NoticeSetUltracodeFailed() string {
-	return Catalog.Format(msgs.locale, "noticeSetUltracodeFailed", nil)
-}
-
 // NoticeSetSpeedFailed says "切换速度失败"
 // in the language the app shows.
 //
@@ -926,22 +908,6 @@ func NoticeSpeedNeedsNewProcess() string {
 // 是在输入框里发的命令，不翻译。
 func (msgs Messages) NoticeSpeedNeedsNewProcess() string {
 	return Catalog.Format(msgs.locale, "noticeSpeedNeedsNewProcess", nil)
-}
-
-// NoticePeerHandleFailed says "处理跨对话消息失败"
-// in the language the app shows.
-//
-// 控制请求出错：放行或丢弃另一个对话发来的消息失败。
-func NoticePeerHandleFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticePeerHandleFailed() })
-}
-
-// NoticePeerHandleFailed says "处理跨对话消息失败"
-// in the language of msgs.
-//
-// 控制请求出错：放行或丢弃另一个对话发来的消息失败。
-func (msgs Messages) NoticePeerHandleFailed() string {
-	return Catalog.Format(msgs.locale, "noticePeerHandleFailed", nil)
 }
 
 // NoticePeerDeliverFailed says "投递待打开的跨对话消息失败"
@@ -1074,26 +1040,6 @@ func (msgs Messages) NoticeStartFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "noticeStartFailed", map[string]any{"reason": reason})
 }
 
-// NoticePluginError says "插件 {plugin} 未能加载：{message}"
-// in the language the app shows.
-//
-// 对话里的出错提示：引擎启动时有插件没加载上，plugin
-// 是插件名，message
-// 是引擎给的原文。同一个进程每条只提示一次。
-func NoticePluginError(plugin string, message string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticePluginError(plugin, message) })
-}
-
-// NoticePluginError says "插件 {plugin} 未能加载：{message}"
-// in the language of msgs.
-//
-// 对话里的出错提示：引擎启动时有插件没加载上，plugin
-// 是插件名，message
-// 是引擎给的原文。同一个进程每条只提示一次。
-func (msgs Messages) NoticePluginError(plugin string, message string) string {
-	return Catalog.Format(msgs.locale, "noticePluginError", map[string]any{"plugin": plugin, "message": message})
-}
-
 // NoticeNoWorkDir says "{tool} 无法启动：无法进入工作目录 {cwd}…"
 // in the language the app shows.
 //
@@ -1200,22 +1146,6 @@ func (msgs Messages) NoticeHandedToTerminal() string {
 	return Catalog.Format(msgs.locale, "noticeHandedToTerminal", nil)
 }
 
-// NoticeNotDeleted says "未能删除：{reason}"
-// in the language the app shows.
-//
-// 对话里的出错提示：删除一轮没成，reason 是原因。
-func NoticeNotDeleted(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeNotDeleted(reason) })
-}
-
-// NoticeNotDeleted says "未能删除：{reason}"
-// in the language of msgs.
-//
-// 对话里的出错提示：删除一轮没成，reason 是原因。
-func (msgs Messages) NoticeNotDeleted(reason string) string {
-	return Catalog.Format(msgs.locale, "noticeNotDeleted", map[string]any{"reason": reason})
-}
-
 // NoticeNotSent says "发送失败：{reason}"
 // in the language the app shows.
 //
@@ -1232,22 +1162,6 @@ func NoticeNotSent(reason string) string {
 // 是原因。
 func (msgs Messages) NoticeNotSent(reason string) string {
 	return Catalog.Format(msgs.locale, "noticeNotSent", map[string]any{"reason": reason})
-}
-
-// NoticeCodeRestored says "代码已还原到这条消息之前"
-// in the language the app shows.
-//
-// 对话里的灰色提示：还原代码成功。
-func NoticeCodeRestored() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeCodeRestored() })
-}
-
-// NoticeCodeRestored says "代码已还原到这条消息之前"
-// in the language of msgs.
-//
-// 对话里的灰色提示：还原代码成功。
-func (msgs Messages) NoticeCodeRestored() string {
-	return Catalog.Format(msgs.locale, "noticeCodeRestored", nil)
 }
 
 // NoticeForkStarted says "已从此处分支出新对话，原对话保持不变。发送消息后保存。"
@@ -1352,280 +1266,6 @@ func NoticeHookContext(event string, text string) string {
 // 事件名，text 是 hook 给的原文。
 func (msgs Messages) NoticeHookContext(event string, text string) string {
 	return Catalog.Format(msgs.locale, "noticeHookContext", map[string]any{"event": event, "text": text})
-}
-
-// ForkFailed says "无法创建分支：{reason}"
-// in the language the app shows.
-//
-// 「没有发出：」后面的原因：分支第一次发消息时剪会话没成，reason
-// 是原因。
-func ForkFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).ForkFailed(reason) })
-}
-
-// ForkFailed says "无法创建分支：{reason}"
-// in the language of msgs.
-//
-// 「没有发出：」后面的原因：分支第一次发消息时剪会话没成，reason
-// 是原因。
-func (msgs Messages) ForkFailed(reason string) string {
-	return Catalog.Format(msgs.locale, "forkFailed", map[string]any{"reason": reason})
-}
-
-// RewindProcessExited says "Claude Code 进程已退出"
-// in the language the app shows.
-//
-// 剪会话或还原代码没成的原因：等应答时进程没了。
-func RewindProcessExited() string {
-	return i18n.Say(func(l string) string { return In(l).RewindProcessExited() })
-}
-
-// RewindProcessExited says "Claude Code 进程已退出"
-// in the language of msgs.
-//
-// 剪会话或还原代码没成的原因：等应答时进程没了。
-func (msgs Messages) RewindProcessExited() string {
-	return Catalog.Format(msgs.locale, "rewindProcessExited", nil)
-}
-
-// RewindRefused says "Claude Code 拒绝了这次操作：{detail}"
-// in the language the app shows.
-//
-// 剪会话没成的原因：引擎答了出错，detail 是它的原文。
-func RewindRefused(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).RewindRefused(detail) })
-}
-
-// RewindRefused says "Claude Code 拒绝了这次操作：{detail}"
-// in the language of msgs.
-//
-// 剪会话没成的原因：引擎答了出错，detail 是它的原文。
-func (msgs Messages) RewindRefused(detail string) string {
-	return Catalog.Format(msgs.locale, "rewindRefused", map[string]any{"detail": detail})
-}
-
-// RewindRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
-// in the language the app shows.
-//
-// 剪会话没成的原因：引擎答了出错，没给原文。
-func RewindRefusedUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).RewindRefusedUnknown() })
-}
-
-// RewindRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
-// in the language of msgs.
-//
-// 剪会话没成的原因：引擎答了出错，没给原文。
-func (msgs Messages) RewindRefusedUnknown() string {
-	return Catalog.Format(msgs.locale, "rewindRefusedUnknown", nil)
-}
-
-// RewindNoAnswer says "Claude Code 未返回回退结果"
-// in the language the app shows.
-//
-// 剪会话没成的原因：应答里认不出结果。
-func RewindNoAnswer() string {
-	return i18n.Say(func(l string) string { return In(l).RewindNoAnswer() })
-}
-
-// RewindNoAnswer says "Claude Code 未返回回退结果"
-// in the language of msgs.
-//
-// 剪会话没成的原因：应答里认不出结果。
-func (msgs Messages) RewindNoAnswer() string {
-	return Catalog.Format(msgs.locale, "rewindNoAnswer", nil)
-}
-
-// RewindTurnRunning says "Claude 正在处理消息，请等待本轮结束后再试"
-// in the language the app shows.
-//
-// 剪会话没成的原因：引擎正在一轮里。
-func RewindTurnRunning() string {
-	return i18n.Say(func(l string) string { return In(l).RewindTurnRunning() })
-}
-
-// RewindTurnRunning says "Claude 正在处理消息，请等待本轮结束后再试"
-// in the language of msgs.
-//
-// 剪会话没成的原因：引擎正在一轮里。
-func (msgs Messages) RewindTurnRunning() string {
-	return Catalog.Format(msgs.locale, "rewindTurnRunning", nil)
-}
-
-// RewindTargetNotFound says "对话记录中未找到这条消息（上下文压缩之前的消息无法修改）"
-// in the language the app shows.
-//
-// 剪会话没成的原因：会话记录里没有这条消息。
-func RewindTargetNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).RewindTargetNotFound() })
-}
-
-// RewindTargetNotFound says "对话记录中未找到这条消息（上下文压缩之前的消息无法修改）"
-// in the language of msgs.
-//
-// 剪会话没成的原因：会话记录里没有这条消息。
-func (msgs Messages) RewindTargetNotFound() string {
-	return Catalog.Format(msgs.locale, "rewindTargetNotFound", nil)
-}
-
-// RewindStale says "该对话在其他位置有新内容，请重新打开后再试"
-// in the language the app shows.
-//
-// 剪会话没成的原因：别处给会话加了新内容。
-func RewindStale() string {
-	return i18n.Say(func(l string) string { return In(l).RewindStale() })
-}
-
-// RewindStale says "该对话在其他位置有新内容，请重新打开后再试"
-// in the language of msgs.
-//
-// 剪会话没成的原因：别处给会话加了新内容。
-func (msgs Messages) RewindStale() string {
-	return Catalog.Format(msgs.locale, "rewindStale", nil)
-}
-
-// RewindSplitsToolCall says "这条消息位于工具调用过程中，无法从此处修改"
-// in the language the app shows.
-//
-// 剪会话没成的原因：目标在工具调用中间。
-func RewindSplitsToolCall() string {
-	return i18n.Say(func(l string) string { return In(l).RewindSplitsToolCall() })
-}
-
-// RewindSplitsToolCall says "这条消息位于工具调用过程中，无法从此处修改"
-// in the language of msgs.
-//
-// 剪会话没成的原因：目标在工具调用中间。
-func (msgs Messages) RewindSplitsToolCall() string {
-	return Catalog.Format(msgs.locale, "rewindSplitsToolCall", nil)
-}
-
-// RewindPersistFailed says "无法写入对话记录"
-// in the language the app shows.
-//
-// 剪会话没成的原因：引擎写不进会话记录。
-func RewindPersistFailed() string {
-	return i18n.Say(func(l string) string { return In(l).RewindPersistFailed() })
-}
-
-// RewindPersistFailed says "无法写入对话记录"
-// in the language of msgs.
-//
-// 剪会话没成的原因：引擎写不进会话记录。
-func (msgs Messages) RewindPersistFailed() string {
-	return Catalog.Format(msgs.locale, "rewindPersistFailed", nil)
-}
-
-// RewindNotDone says "Claude Code 未执行回退：{detail}"
-// in the language the app shows.
-//
-// 剪会话没成的原因：引擎给的别的原因，detail 是原文。
-func RewindNotDone(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).RewindNotDone(detail) })
-}
-
-// RewindNotDone says "Claude Code 未执行回退：{detail}"
-// in the language of msgs.
-//
-// 剪会话没成的原因：引擎给的别的原因，detail 是原文。
-func (msgs Messages) RewindNotDone(detail string) string {
-	return Catalog.Format(msgs.locale, "rewindNotDone", map[string]any{"detail": detail})
-}
-
-// RewindNotDoneUnknown says "Claude Code 未执行回退：未知原因"
-// in the language the app shows.
-//
-// 剪会话没成的原因：引擎没说为什么。
-func RewindNotDoneUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).RewindNotDoneUnknown() })
-}
-
-// RewindNotDoneUnknown says "Claude Code 未执行回退：未知原因"
-// in the language of msgs.
-//
-// 剪会话没成的原因：引擎没说为什么。
-func (msgs Messages) RewindNotDoneUnknown() string {
-	return Catalog.Format(msgs.locale, "rewindNotDoneUnknown", nil)
-}
-
-// RestoreRefused says "Claude Code 拒绝了这次操作：{detail}"
-// in the language the app shows.
-//
-// 还原代码没成的提示：引擎答了出错，detail 是原文。
-func RestoreRefused(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).RestoreRefused(detail) })
-}
-
-// RestoreRefused says "Claude Code 拒绝了这次操作：{detail}"
-// in the language of msgs.
-//
-// 还原代码没成的提示：引擎答了出错，detail 是原文。
-func (msgs Messages) RestoreRefused(detail string) string {
-	return Catalog.Format(msgs.locale, "restoreRefused", map[string]any{"detail": detail})
-}
-
-// RestoreRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
-// in the language the app shows.
-//
-// 还原代码没成的提示：引擎答了出错，没给原文。
-func RestoreRefusedUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).RestoreRefusedUnknown() })
-}
-
-// RestoreRefusedUnknown says "Claude Code 拒绝了这次操作：未知错误"
-// in the language of msgs.
-//
-// 还原代码没成的提示：引擎答了出错，没给原文。
-func (msgs Messages) RestoreRefusedUnknown() string {
-	return Catalog.Format(msgs.locale, "restoreRefusedUnknown", nil)
-}
-
-// RestoreNoAnswer says "Claude Code 未返回还原结果"
-// in the language the app shows.
-//
-// 还原代码没成的提示：应答里认不出结果。
-func RestoreNoAnswer() string {
-	return i18n.Say(func(l string) string { return In(l).RestoreNoAnswer() })
-}
-
-// RestoreNoAnswer says "Claude Code 未返回还原结果"
-// in the language of msgs.
-//
-// 还原代码没成的提示：应答里认不出结果。
-func (msgs Messages) RestoreNoAnswer() string {
-	return Catalog.Format(msgs.locale, "restoreNoAnswer", nil)
-}
-
-// RestoreNotDone says "未能还原代码：{detail}"
-// in the language the app shows.
-//
-// 还原代码没成的提示：detail 是引擎的原文。
-func RestoreNotDone(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).RestoreNotDone(detail) })
-}
-
-// RestoreNotDone says "未能还原代码：{detail}"
-// in the language of msgs.
-//
-// 还原代码没成的提示：detail 是引擎的原文。
-func (msgs Messages) RestoreNotDone(detail string) string {
-	return Catalog.Format(msgs.locale, "restoreNotDone", map[string]any{"detail": detail})
-}
-
-// RestoreNoSnapshot says "未能还原代码：缺少这条消息之前的快照"
-// in the language the app shows.
-//
-// 还原代码没成的提示：没有快照。
-func RestoreNoSnapshot() string {
-	return i18n.Say(func(l string) string { return In(l).RestoreNoSnapshot() })
-}
-
-// RestoreNoSnapshot says "未能还原代码：缺少这条消息之前的快照"
-// in the language of msgs.
-//
-// 还原代码没成的提示：没有快照。
-func (msgs Messages) RestoreNoSnapshot() string {
-	return Catalog.Format(msgs.locale, "restoreNoSnapshot", nil)
 }
 
 // PromptMcpUrl says "MCP 服务器 {server} 需要你在网页中完成操作"
@@ -1740,22 +1380,6 @@ func PeerOtherSession() string {
 // 跨对话消息未知发信名时的兜底称呼。
 func (msgs Messages) PeerOtherSession() string {
 	return Catalog.Format(msgs.locale, "peerOtherSession", nil)
-}
-
-// NoticePeerHoldExpired says "来自对话 {peer} 的待放行消息已超时失效"
-// in the language the app shows.
-//
-// 灰色提示：被扣留的对等跨对话消息未及时处理而超时失效。
-func NoticePeerHoldExpired(peer string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticePeerHoldExpired(peer) })
-}
-
-// NoticePeerHoldExpired says "来自对话 {peer} 的待放行消息已超时失效"
-// in the language of msgs.
-//
-// 灰色提示：被扣留的对等跨对话消息未及时处理而超时失效。
-func (msgs Messages) NoticePeerHoldExpired(peer string) string {
-	return Catalog.Format(msgs.locale, "noticePeerHoldExpired", map[string]any{"peer": peer})
 }
 
 // ToolPeerList says "查看可互通对话"
@@ -2196,22 +1820,6 @@ func (msgs Messages) ErrHostReadyTimeout() string {
 	return Catalog.Format(msgs.locale, "errHostReadyTimeout", nil)
 }
 
-// ErrRelayUnknown says "无法确认登录环境使用的中转"
-// in the language the app shows.
-//
-// 出错应答：读模型目录时，用户配置的中转判断脚本没给出明确结果，不知道当前用的是哪个中转。
-func ErrRelayUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayUnknown() })
-}
-
-// ErrRelayUnknown says "无法确认登录环境使用的中转"
-// in the language of msgs.
-//
-// 出错应答：读模型目录时，用户配置的中转判断脚本没给出明确结果，不知道当前用的是哪个中转。
-func (msgs Messages) ErrRelayUnknown() string {
-	return Catalog.Format(msgs.locale, "errRelayUnknown", nil)
-}
-
 // ErrNoArtifacts says "当前对话没有可读取的产物"
 // in the language the app shows.
 //
@@ -2324,210 +1932,6 @@ func (msgs Messages) ErrNoQuotaAnswer(detail string) string {
 	return Catalog.Format(msgs.locale, "errNoQuotaAnswer", map[string]any{"detail": detail})
 }
 
-// ErrMcpClaudeOnly says "仅 Claude Code 对话支持管理 MCP 服务器"
-// in the language the app shows.
-//
-// 出错应答：在 Antigravity 对话里发了 conv.mcp_status
-// 等请求。
-func ErrMcpClaudeOnly() string {
-	return i18n.Say(func(l string) string { return In(l).ErrMcpClaudeOnly() })
-}
-
-// ErrMcpClaudeOnly says "仅 Claude Code 对话支持管理 MCP 服务器"
-// in the language of msgs.
-//
-// 出错应答：在 Antigravity 对话里发了 conv.mcp_status
-// 等请求。
-func (msgs Messages) ErrMcpClaudeOnly() string {
-	return Catalog.Format(msgs.locale, "errMcpClaudeOnly", nil)
-}
-
-// ErrMcpFailed says "Claude Code 未能完成：{detail}"
-// in the language the app shows.
-//
-// 出错应答：管理 MCP
-// 服务器（开关、重连、登录、退出登录）时引擎答了出错，detail
-// 是原文。
-func ErrMcpFailed(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrMcpFailed(detail) })
-}
-
-// ErrMcpFailed says "Claude Code 未能完成：{detail}"
-// in the language of msgs.
-//
-// 出错应答：管理 MCP
-// 服务器（开关、重连、登录、退出登录）时引擎答了出错，detail
-// 是原文。
-func (msgs Messages) ErrMcpFailed(detail string) string {
-	return Catalog.Format(msgs.locale, "errMcpFailed", map[string]any{"detail": detail})
-}
-
-// McpRowConnected says "已连接 · {tools} 个工具 · {scope}"
-// in the language the app shows.
-//
-// MCP 服务器面板一行的小字：已连接的服务器，tools
-// 是工具数，scope 是配置在哪一级（mcpScope*
-// 或引擎原值）。
-func McpRowConnected(tools int, scope string) string {
-	return i18n.Say(func(l string) string { return In(l).McpRowConnected(tools, scope) })
-}
-
-// McpRowConnected says "已连接 · {tools} 个工具 · {scope}"
-// in the language of msgs.
-//
-// MCP 服务器面板一行的小字：已连接的服务器，tools
-// 是工具数，scope 是配置在哪一级（mcpScope*
-// 或引擎原值）。
-func (msgs Messages) McpRowConnected(tools int, scope string) string {
-	return Catalog.Format(msgs.locale, "mcpRowConnected", map[string]any{"tools": tools, "scope": scope})
-}
-
-// McpRowDisabled says "已关闭 · {scope}"
-// in the language the app shows.
-//
-// 同上：在这个对话里关掉的服务器。
-func McpRowDisabled(scope string) string {
-	return i18n.Say(func(l string) string { return In(l).McpRowDisabled(scope) })
-}
-
-// McpRowDisabled says "已关闭 · {scope}"
-// in the language of msgs.
-//
-// 同上：在这个对话里关掉的服务器。
-func (msgs Messages) McpRowDisabled(scope string) string {
-	return Catalog.Format(msgs.locale, "mcpRowDisabled", map[string]any{"scope": scope})
-}
-
-// McpRowNeedsAuth says "需要登录 · {transport}"
-// in the language the app shows.
-//
-// 同上：要 OAuth 登录的服务器，transport 是 http、sse
-// 这类原值。
-func McpRowNeedsAuth(transport string) string {
-	return i18n.Say(func(l string) string { return In(l).McpRowNeedsAuth(transport) })
-}
-
-// McpRowNeedsAuth says "需要登录 · {transport}"
-// in the language of msgs.
-//
-// 同上：要 OAuth 登录的服务器，transport 是 http、sse
-// 这类原值。
-func (msgs Messages) McpRowNeedsAuth(transport string) string {
-	return Catalog.Format(msgs.locale, "mcpRowNeedsAuth", map[string]any{"transport": transport})
-}
-
-// McpRowFailed says "连接失败"
-// in the language the app shows.
-//
-// 同上：连不上、引擎没给原因时。
-func McpRowFailed() string {
-	return i18n.Say(func(l string) string { return In(l).McpRowFailed() })
-}
-
-// McpRowFailed says "连接失败"
-// in the language of msgs.
-//
-// 同上：连不上、引擎没给原因时。
-func (msgs Messages) McpRowFailed() string {
-	return Catalog.Format(msgs.locale, "mcpRowFailed", nil)
-}
-
-// McpRowPending says "连接中"
-// in the language the app shows.
-//
-// 同上：正在连。
-func McpRowPending() string {
-	return i18n.Say(func(l string) string { return In(l).McpRowPending() })
-}
-
-// McpRowPending says "连接中"
-// in the language of msgs.
-//
-// 同上：正在连。
-func (msgs Messages) McpRowPending() string {
-	return Catalog.Format(msgs.locale, "mcpRowPending", nil)
-}
-
-// McpRowBuiltin says "已连接 · Zeta 提供"
-// in the language the app shows.
-//
-// 同上：Zeta 自己挂的服务器（transport 为 sdk）。
-func McpRowBuiltin() string {
-	return i18n.Say(func(l string) string { return In(l).McpRowBuiltin() })
-}
-
-// McpRowBuiltin says "已连接 · Zeta 提供"
-// in the language of msgs.
-//
-// 同上：Zeta 自己挂的服务器（transport 为 sdk）。
-func (msgs Messages) McpRowBuiltin() string {
-	return Catalog.Format(msgs.locale, "mcpRowBuiltin", nil)
-}
-
-// McpRowPhone says "已连接 · 手机工具 · Zeta 提供"
-// in the language the app shows.
-//
-// 同上：Zeta 挂的手机工具那台（phone）。
-func McpRowPhone() string {
-	return i18n.Say(func(l string) string { return In(l).McpRowPhone() })
-}
-
-// McpRowPhone says "已连接 · 手机工具 · Zeta 提供"
-// in the language of msgs.
-//
-// 同上：Zeta 挂的手机工具那台（phone）。
-func (msgs Messages) McpRowPhone() string {
-	return Catalog.Format(msgs.locale, "mcpRowPhone", nil)
-}
-
-// McpScopeUser says "用户级"
-// in the language the app shows.
-//
-// MCP 服务器配置在哪一级：用户级全局配置（user）。
-func McpScopeUser() string {
-	return i18n.Say(func(l string) string { return In(l).McpScopeUser() })
-}
-
-// McpScopeUser says "用户级"
-// in the language of msgs.
-//
-// MCP 服务器配置在哪一级：用户级全局配置（user）。
-func (msgs Messages) McpScopeUser() string {
-	return Catalog.Format(msgs.locale, "mcpScopeUser", nil)
-}
-
-// McpScopeProject says "项目级"
-// in the language the app shows.
-//
-// 同上：项目的 .mcp.json（project）。
-func McpScopeProject() string {
-	return i18n.Say(func(l string) string { return In(l).McpScopeProject() })
-}
-
-// McpScopeProject says "项目级"
-// in the language of msgs.
-//
-// 同上：项目的 .mcp.json（project）。
-func (msgs Messages) McpScopeProject() string {
-	return Catalog.Format(msgs.locale, "mcpScopeProject", nil)
-}
-
-// McpScopeLocal says "仅此项目"
-// in the language the app shows.
-//
-// 同上：只给这个项目、只给自己的本地配置（local）。
-func McpScopeLocal() string {
-	return i18n.Say(func(l string) string { return In(l).McpScopeLocal() })
-}
-
-// McpScopeLocal says "仅此项目"
-// in the language of msgs.
-//
-// 同上：只给这个项目、只给自己的本地配置（local）。
-func (msgs Messages) McpScopeLocal() string {
-	return Catalog.Format(msgs.locale, "mcpScopeLocal", nil)
-}
-
 // ErrLaunchLocked says "对话已经开始，不能再修改启动项"
 // in the language the app shows.
 //
@@ -2564,24 +1968,6 @@ func (msgs Messages) ErrSandboxAgyOnly() string {
 	return Catalog.Format(msgs.locale, "errSandboxAgyOnly", nil)
 }
 
-// ErrUltracodeUnsupported says "仅 Claude Code 对话有 Ultracode"
-// in the language the app shows.
-//
-// 出错应答：当前引擎不支持
-// Ultracode（历史兼容键）。Ultracode 是产品名，不翻译。
-func ErrUltracodeUnsupported() string {
-	return i18n.Say(func(l string) string { return In(l).ErrUltracodeUnsupported() })
-}
-
-// ErrUltracodeUnsupported says "仅 Claude Code 对话有 Ultracode"
-// in the language of msgs.
-//
-// 出错应答：当前引擎不支持
-// Ultracode（历史兼容键）。Ultracode 是产品名，不翻译。
-func (msgs Messages) ErrUltracodeUnsupported() string {
-	return Catalog.Format(msgs.locale, "errUltracodeUnsupported", nil)
-}
-
 // ErrSpeedUnsupported says "此对话不支持这一档速度"
 // in the language the app shows.
 //
@@ -2616,22 +2002,6 @@ func (msgs Messages) ErrAllowAllAgyOnly() string {
 	return Catalog.Format(msgs.locale, "errAllowAllAgyOnly", nil)
 }
 
-// ErrRewinding says "正在等待 Claude Code 回退对话，请等回退完成后再发送"
-// in the language the app shows.
-//
-// 出错应答：正在剪会话时发了消息。
-func ErrRewinding() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRewinding() })
-}
-
-// ErrRewinding says "正在等待 Claude Code 回退对话，请等回退完成后再发送"
-// in the language of msgs.
-//
-// 出错应答：正在剪会话时发了消息。
-func (msgs Messages) ErrRewinding() string {
-	return Catalog.Format(msgs.locale, "errRewinding", nil)
-}
-
 // ErrRewindNotNow says "当前无法修改：请等待本轮结束并回应待处理的请求后再试"
 // in the language the app shows.
 //
@@ -2646,38 +2016,6 @@ func ErrRewindNotNow() string {
 // 出错应答：现在不能编辑、重新生成、删除或分支。
 func (msgs Messages) ErrRewindNotNow() string {
 	return Catalog.Format(msgs.locale, "errRewindNotNow", nil)
-}
-
-// ErrRewindNoTarget says "未找到这条消息"
-// in the language the app shows.
-//
-// 出错应答：要改的消息不在列表里。
-func ErrRewindNoTarget() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRewindNoTarget() })
-}
-
-// ErrRewindNoTarget says "未找到这条消息"
-// in the language of msgs.
-//
-// 出错应答：要改的消息不在列表里。
-func (msgs Messages) ErrRewindNoTarget() string {
-	return Catalog.Format(msgs.locale, "errRewindNoTarget", nil)
-}
-
-// ErrRewindUnknownMessage says "Claude Code 无法识别这条消息（缺少 uuid），无法修改"
-// in the language the app shows.
-//
-// 出错应答：要改的消息还没有 uuid。
-func ErrRewindUnknownMessage() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRewindUnknownMessage() })
-}
-
-// ErrRewindUnknownMessage says "Claude Code 无法识别这条消息（缺少 uuid），无法修改"
-// in the language of msgs.
-//
-// 出错应答：要改的消息还没有 uuid。
-func (msgs Messages) ErrRewindUnknownMessage() string {
-	return Catalog.Format(msgs.locale, "errRewindUnknownMessage", nil)
 }
 
 // ErrForkNoSession says "该对话尚无记录，无法创建分支"
@@ -2824,22 +2162,6 @@ func (msgs Messages) ErrNoNoticeDetail() string {
 	return Catalog.Format(msgs.locale, "errNoNoticeDetail", nil)
 }
 
-// ErrResendImage says "无法获取原消息中的图片：{reason}"
-// in the language the app shows.
-//
-// 出错应答：重新生成时取不回原消息里的图。
-func ErrResendImage(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrResendImage(reason) })
-}
-
-// ErrResendImage says "无法获取原消息中的图片：{reason}"
-// in the language of msgs.
-//
-// 出错应答：重新生成时取不回原消息里的图。
-func (msgs Messages) ErrResendImage(reason string) string {
-	return Catalog.Format(msgs.locale, "errResendImage", map[string]any{"reason": reason})
-}
-
 // ErrCodexImage says "图片没能交给 Codex：{reason}"
 // in the language the app shows.
 //
@@ -2856,86 +2178,6 @@ func ErrCodexImage(reason string) string {
 // 的消息里有图片，解码或存临时文件失败，这条消息没有发出。
 func (msgs Messages) ErrCodexImage(reason string) string {
 	return Catalog.Format(msgs.locale, "errCodexImage", map[string]any{"reason": reason})
-}
-
-// ErrResendEmpty says "这条消息没有可重发的内容"
-// in the language the app shows.
-//
-// 出错应答：重新生成的那条消息是空的。
-func ErrResendEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ErrResendEmpty() })
-}
-
-// ErrResendEmpty says "这条消息没有可重发的内容"
-// in the language of msgs.
-//
-// 出错应答：重新生成的那条消息是空的。
-func (msgs Messages) ErrResendEmpty() string {
-	return Catalog.Format(msgs.locale, "errResendEmpty", nil)
-}
-
-// ErrSessionImageUnsupported says "当前设备不支持获取对话记录中的图片"
-// in the language the app shows.
-//
-// 取不回图的原因：没有取会话记录里的图的办法。
-func ErrSessionImageUnsupported() string {
-	return i18n.Say(func(l string) string { return In(l).ErrSessionImageUnsupported() })
-}
-
-// ErrSessionImageUnsupported says "当前设备不支持获取对话记录中的图片"
-// in the language of msgs.
-//
-// 取不回图的原因：没有取会话记录里的图的办法。
-func (msgs Messages) ErrSessionImageUnsupported() string {
-	return Catalog.Format(msgs.locale, "errSessionImageUnsupported", nil)
-}
-
-// ErrImageNoData says "该图片没有数据"
-// in the language the app shows.
-//
-// 取不回图的原因：图没有数据。
-func ErrImageNoData() string {
-	return i18n.Say(func(l string) string { return In(l).ErrImageNoData() })
-}
-
-// ErrImageNoData says "该图片没有数据"
-// in the language of msgs.
-//
-// 取不回图的原因：图没有数据。
-func (msgs Messages) ErrImageNoData() string {
-	return Catalog.Format(msgs.locale, "errImageNoData", nil)
-}
-
-// ErrImageNotBase64 says "图片数据不是 base64 格式"
-// in the language the app shows.
-//
-// 取不回图的原因：数据不是 base64。
-func ErrImageNotBase64() string {
-	return i18n.Say(func(l string) string { return In(l).ErrImageNotBase64() })
-}
-
-// ErrImageNotBase64 says "图片数据不是 base64 格式"
-// in the language of msgs.
-//
-// 取不回图的原因：数据不是 base64。
-func (msgs Messages) ErrImageNotBase64() string {
-	return Catalog.Format(msgs.locale, "errImageNotBase64", nil)
-}
-
-// ErrImageFormat says "无法识别图片格式"
-// in the language the app shows.
-//
-// 取不回图的原因：认不出格式。
-func ErrImageFormat() string {
-	return i18n.Say(func(l string) string { return In(l).ErrImageFormat() })
-}
-
-// ErrImageFormat says "无法识别图片格式"
-// in the language of msgs.
-//
-// 取不回图的原因：认不出格式。
-func (msgs Messages) ErrImageFormat() string {
-	return Catalog.Format(msgs.locale, "errImageFormat", nil)
 }
 
 // ErrRenameNoSession says "该对话尚未保存，请发送第一条消息后再重命名"
@@ -2986,40 +2228,6 @@ func PreviewImage() string {
 // 推送的 preview_code）；也是这种会话导出时的标题。
 func (msgs Messages) PreviewImage() string {
 	return Catalog.Format(msgs.locale, "previewImage", nil)
-}
-
-// SearchPeerMessage says "来自对话 {name}：{body}"
-// in the language the app shows.
-//
-// 搜索结果的片段：另一个会话发来的消息，name
-// 是发信会话的名字，body 是原文。
-func SearchPeerMessage(name string, body string) string {
-	return i18n.Say(func(l string) string { return In(l).SearchPeerMessage(name, body) })
-}
-
-// SearchPeerMessage says "来自对话 {name}：{body}"
-// in the language of msgs.
-//
-// 搜索结果的片段：另一个会话发来的消息，name
-// 是发信会话的名字，body 是原文。
-func (msgs Messages) SearchPeerMessage(name string, body string) string {
-	return Catalog.Format(msgs.locale, "searchPeerMessage", map[string]any{"name": name, "body": body})
-}
-
-// SearchAttachment says "附件 {name}"
-// in the language the app shows.
-//
-// 搜索结果的片段：消息里附带的文件只写文件名。
-func SearchAttachment(name string) string {
-	return i18n.Say(func(l string) string { return In(l).SearchAttachment(name) })
-}
-
-// SearchAttachment says "附件 {name}"
-// in the language of msgs.
-//
-// 搜索结果的片段：消息里附带的文件只写文件名。
-func (msgs Messages) SearchAttachment(name string) string {
-	return Catalog.Format(msgs.locale, "searchAttachment", map[string]any{"name": name})
 }
 
 // ExportUntitled says "对话"
@@ -3428,44 +2636,6 @@ func (msgs Messages) ErrSwitchBlockedZeta(apps string, count int, busy int) stri
 	return Catalog.Format(msgs.locale, "errSwitchBlockedZeta", map[string]any{"apps": apps, "count": count, "busy": busy})
 }
 
-// ErrSwitchBlockedElsewhere says "其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, …"
-// in the language the app shows.
-//
-// 换号被挡住时的说明：Zeta 之外开着 CLI
-// 进程（历史兼容键）。others 是几个，othersBusy
-// 是其中几个在进行。
-func ErrSwitchBlockedElsewhere(others int, othersBusy int) string {
-	return i18n.Say(func(l string) string { return In(l).ErrSwitchBlockedElsewhere(others, othersBusy) })
-}
-
-// ErrSwitchBlockedElsewhere says "其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, …"
-// in the language of msgs.
-//
-// 换号被挡住时的说明：Zeta 之外开着 CLI
-// 进程（历史兼容键）。others 是几个，othersBusy
-// 是其中几个在进行。
-func (msgs Messages) ErrSwitchBlockedElsewhere(others int, othersBusy int) string {
-	return Catalog.Format(msgs.locale, "errSwitchBlockedElsewhere", map[string]any{"others": others, "othersBusy": othersBusy})
-}
-
-// ErrSwitchBlockedBoth says "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # …"
-// in the language the app shows.
-//
-// 换号被挡住时的说明：两种都有，参数同
-// errSwitchBlockedZeta 和 errSwitchBlockedElsewhere。
-func ErrSwitchBlockedBoth(apps string, count int, busy int, others int, othersBusy int) string {
-	return i18n.Say(func(l string) string { return In(l).ErrSwitchBlockedBoth(apps, count, busy, others, othersBusy) })
-}
-
-// ErrSwitchBlockedBoth says "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # …"
-// in the language of msgs.
-//
-// 换号被挡住时的说明：两种都有，参数同
-// errSwitchBlockedZeta 和 errSwitchBlockedElsewhere。
-func (msgs Messages) ErrSwitchBlockedBoth(apps string, count int, busy int, others int, othersBusy int) string {
-	return Catalog.Format(msgs.locale, "errSwitchBlockedBoth", map[string]any{"apps": apps, "count": count, "busy": busy, "others": others, "othersBusy": othersBusy})
-}
-
 // ZetaRelease says "正式版"
 // in the language the app shows.
 //
@@ -3668,24 +2838,6 @@ func ErrRelayInUse() string {
 // 出错应答：要删的中转正在用。
 func (msgs Messages) ErrRelayInUse() string {
 	return Catalog.Format(msgs.locale, "errRelayInUse", nil)
-}
-
-// ErrRelayUnreadable says "无法解析该中转的设置文件"
-// in the language the app shows.
-//
-// 出错应答：要改的中转设置文件读不了或不是 JSON
-// 对象。
-func ErrRelayUnreadable() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayUnreadable() })
-}
-
-// ErrRelayUnreadable says "无法解析该中转的设置文件"
-// in the language of msgs.
-//
-// 出错应答：要改的中转设置文件读不了或不是 JSON
-// 对象。
-func (msgs Messages) ErrRelayUnreadable() string {
-	return Catalog.Format(msgs.locale, "errRelayUnreadable", nil)
 }
 
 // ErrRelayWrite says "无法写入 {path}"
@@ -4006,24 +3158,6 @@ func (msgs Messages) ErrLoginStart(detail string) string {
 	return Catalog.Format(msgs.locale, "errLoginStart", map[string]any{"detail": detail})
 }
 
-// ErrLogout says "退出登录失败：{detail}"
-// in the language the app shows.
-//
-// 出错应答：退出登录的命令失败了（accounts.logout），detail
-// 是它说的话或原因原文。
-func ErrLogout(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrLogout(detail) })
-}
-
-// ErrLogout says "退出登录失败：{detail}"
-// in the language of msgs.
-//
-// 出错应答：退出登录的命令失败了（accounts.logout），detail
-// 是它说的话或原因原文。
-func (msgs Messages) ErrLogout(detail string) string {
-	return Catalog.Format(msgs.locale, "errLogout", map[string]any{"detail": detail})
-}
-
 // ErrLoginIncomplete says "授权码不完整：请连同中间的 # 及后面的部分一起复制"
 // in the language the app shows.
 //
@@ -4158,40 +3292,6 @@ func ErrCliInstallTimeout() string {
 // 出错应答：CLI 安装脚本超时没跑完。
 func (msgs Messages) ErrCliInstallTimeout() string {
 	return Catalog.Format(msgs.locale, "errCliInstallTimeout", nil)
-}
-
-// ErrClaudeUpdating says "当前设备正在安装或更新 Claude Code"
-// in the language the app shows.
-//
-// 出错应答：当前设备已经有一次 CLI
-// 安装或更新在跑（历史兼容键）。
-func ErrClaudeUpdating() string {
-	return i18n.Say(func(l string) string { return In(l).ErrClaudeUpdating() })
-}
-
-// ErrClaudeUpdating says "当前设备正在安装或更新 Claude Code"
-// in the language of msgs.
-//
-// 出错应答：当前设备已经有一次 CLI
-// 安装或更新在跑（历史兼容键）。
-func (msgs Messages) ErrClaudeUpdating() string {
-	return Catalog.Format(msgs.locale, "errClaudeUpdating", nil)
-}
-
-// ErrClaudeInstallVerify says "Claude Code 安装完成，但未能检测到可执行文件"
-// in the language the app shows.
-//
-// 安装脚本退出码为 0，但安装后仍读不到 claude 版本。
-func ErrClaudeInstallVerify() string {
-	return i18n.Say(func(l string) string { return In(l).ErrClaudeInstallVerify() })
-}
-
-// ErrClaudeInstallVerify says "Claude Code 安装完成，但未能检测到可执行文件"
-// in the language of msgs.
-//
-// 安装脚本退出码为 0，但安装后仍读不到 claude 版本。
-func (msgs Messages) ErrClaudeInstallVerify() string {
-	return Catalog.Format(msgs.locale, "errClaudeInstallVerify", nil)
 }
 
 // ErrIdleMinutes says "闲置时长须为 0～{max} 分钟之间的整数"
@@ -4448,22 +3548,6 @@ func CfgRuleChanged() string {
 // 工具权限页出错：规则在别处被改过。
 func (msgs Messages) CfgRuleChanged() string {
 	return Catalog.Format(msgs.locale, "cfgRuleChanged", nil)
-}
-
-// CfgModelSettingsInvalid says "settings.json 中的 modelSettings 不是对象，请先在终端中修复"
-// in the language the app shows.
-//
-// 新对话默认出错：modelSettings 不对。
-func CfgModelSettingsInvalid() string {
-	return i18n.Say(func(l string) string { return In(l).CfgModelSettingsInvalid() })
-}
-
-// CfgModelSettingsInvalid says "settings.json 中的 modelSettings 不是对象，请先在终端中修复"
-// in the language of msgs.
-//
-// 新对话默认出错：modelSettings 不对。
-func (msgs Messages) CfgModelSettingsInvalid() string {
-	return Catalog.Format(msgs.locale, "cfgModelSettingsInvalid", nil)
 }
 
 // CfgMcpOAuth says "该服务器使用 OAuth 登录，Zeta 无法获取其工具列表"
@@ -5032,24 +4116,6 @@ func (msgs Messages) CfgMcpFailedDetail(reason string, detail string) string {
 	return Catalog.Format(msgs.locale, "cfgMcpFailedDetail", map[string]any{"reason": reason, "detail": detail})
 }
 
-// CfgClaudeExit says "claude 返回退出码 {code}"
-// in the language the app shows.
-//
-// MCP 页出错：claude mcp 命令没成功，也没输出原因，code
-// 是退出码。
-func CfgClaudeExit(code string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgClaudeExit(code) })
-}
-
-// CfgClaudeExit says "claude 返回退出码 {code}"
-// in the language of msgs.
-//
-// MCP 页出错：claude mcp 命令没成功，也没输出原因，code
-// 是退出码。
-func (msgs Messages) CfgClaudeExit(code string) string {
-	return Catalog.Format(msgs.locale, "cfgClaudeExit", map[string]any{"code": code})
-}
-
 // CfgFileTooBig says "文件超过 {mib} MiB，请在终端中编辑"
 // in the language the app shows.
 //
@@ -5450,22 +4516,6 @@ func (msgs Messages) CfgRuleNewline() string {
 	return Catalog.Format(msgs.locale, "cfgRuleNewline", nil)
 }
 
-// CfgRuleMalformed says "括号不匹配，格式应为「工具名」或「工具名(参数)」"
-// in the language the app shows.
-//
-// 工具权限页出错：括号不配对。
-func CfgRuleMalformed() string {
-	return i18n.Say(func(l string) string { return In(l).CfgRuleMalformed() })
-}
-
-// CfgRuleMalformed says "括号不匹配，格式应为「工具名」或「工具名(参数)」"
-// in the language of msgs.
-//
-// 工具权限页出错：括号不配对。
-func (msgs Messages) CfgRuleMalformed() string {
-	return Catalog.Format(msgs.locale, "cfgRuleMalformed", nil)
-}
-
 // CfgBadPath says "路径无效"
 // in the language the app shows.
 //
@@ -5512,22 +4562,6 @@ func CfgNotEditable() string {
 // 记忆页出错：不能编辑这个文件。
 func (msgs Messages) CfgNotEditable() string {
 	return Catalog.Format(msgs.locale, "cfgNotEditable", nil)
-}
-
-// ToolBash says "运行命令"
-// in the language the app shows.
-//
-// 工具权限页 Bash 一行的说明。
-func ToolBash() string {
-	return i18n.Say(func(l string) string { return In(l).ToolBash() })
-}
-
-// ToolBash says "运行命令"
-// in the language of msgs.
-//
-// 工具权限页 Bash 一行的说明。
-func (msgs Messages) ToolBash() string {
-	return Catalog.Format(msgs.locale, "toolBash", nil)
 }
 
 // ToolRead says "读取文件；规则同样适用于按文件名查找和内容搜索"
@@ -5578,22 +4612,6 @@ func (msgs Messages) ToolWrite() string {
 	return Catalog.Format(msgs.locale, "toolWrite", nil)
 }
 
-// ToolNotebookEdit says "修改 Jupyter 笔记本"
-// in the language the app shows.
-//
-// 工具权限页 NotebookEdit 一行的说明。
-func ToolNotebookEdit() string {
-	return i18n.Say(func(l string) string { return In(l).ToolNotebookEdit() })
-}
-
-// ToolNotebookEdit says "修改 Jupyter 笔记本"
-// in the language of msgs.
-//
-// 工具权限页 NotebookEdit 一行的说明。
-func (msgs Messages) ToolNotebookEdit() string {
-	return Catalog.Format(msgs.locale, "toolNotebookEdit", nil)
-}
-
 // ToolWebFetch says "抓取网页"
 // in the language the app shows.
 //
@@ -5624,22 +4642,6 @@ func ToolWebSearch() string {
 // 工具权限页 WebSearch 一行的说明。
 func (msgs Messages) ToolWebSearch() string {
 	return Catalog.Format(msgs.locale, "toolWebSearch", nil)
-}
-
-// ToolAgent says "调用子代理（旧名 Task）"
-// in the language the app shows.
-//
-// 工具权限页 Agent 一行的说明。
-func ToolAgent() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgent() })
-}
-
-// ToolAgent says "调用子代理（旧名 Task）"
-// in the language of msgs.
-//
-// 工具权限页 Agent 一行的说明。
-func (msgs Messages) ToolAgent() string {
-	return Catalog.Format(msgs.locale, "toolAgent", nil)
 }
 
 // ToolSkill says "调用 Skill"
@@ -5690,22 +4692,6 @@ func (msgs Messages) ToolGrep() string {
 	return Catalog.Format(msgs.locale, "toolGrep", nil)
 }
 
-// ToolMonitor says "监听后台命令的输出"
-// in the language the app shows.
-//
-// 工具权限页 Monitor 一行的说明。
-func ToolMonitor() string {
-	return i18n.Say(func(l string) string { return In(l).ToolMonitor() })
-}
-
-// ToolMonitor says "监听后台命令的输出"
-// in the language of msgs.
-//
-// 工具权限页 Monitor 一行的说明。
-func (msgs Messages) ToolMonitor() string {
-	return Catalog.Format(msgs.locale, "toolMonitor", nil)
-}
-
 // ToolWorkflow says "运行编排多个子代理的工作流脚本"
 // in the language the app shows.
 //
@@ -5722,70 +4708,6 @@ func (msgs Messages) ToolWorkflow() string {
 	return Catalog.Format(msgs.locale, "toolWorkflow", nil)
 }
 
-// ToolCronCreate says "新建定时任务"
-// in the language the app shows.
-//
-// 工具权限页 CronCreate 一行的说明。
-func ToolCronCreate() string {
-	return i18n.Say(func(l string) string { return In(l).ToolCronCreate() })
-}
-
-// ToolCronCreate says "新建定时任务"
-// in the language of msgs.
-//
-// 工具权限页 CronCreate 一行的说明。
-func (msgs Messages) ToolCronCreate() string {
-	return Catalog.Format(msgs.locale, "toolCronCreate", nil)
-}
-
-// ToolCronDelete says "删除定时任务"
-// in the language the app shows.
-//
-// 工具权限页 CronDelete 一行的说明。
-func ToolCronDelete() string {
-	return i18n.Say(func(l string) string { return In(l).ToolCronDelete() })
-}
-
-// ToolCronDelete says "删除定时任务"
-// in the language of msgs.
-//
-// 工具权限页 CronDelete 一行的说明。
-func (msgs Messages) ToolCronDelete() string {
-	return Catalog.Format(msgs.locale, "toolCronDelete", nil)
-}
-
-// ToolCronList says "列出定时任务"
-// in the language the app shows.
-//
-// 工具权限页 CronList 一行的说明。
-func ToolCronList() string {
-	return i18n.Say(func(l string) string { return In(l).ToolCronList() })
-}
-
-// ToolCronList says "列出定时任务"
-// in the language of msgs.
-//
-// 工具权限页 CronList 一行的说明。
-func (msgs Messages) ToolCronList() string {
-	return Catalog.Format(msgs.locale, "toolCronList", nil)
-}
-
-// ToolScheduleWakeup says "在 /loop 中定时唤醒并继续执行"
-// in the language the app shows.
-//
-// 工具权限页 ScheduleWakeup 一行的说明。
-func ToolScheduleWakeup() string {
-	return i18n.Say(func(l string) string { return In(l).ToolScheduleWakeup() })
-}
-
-// ToolScheduleWakeup says "在 /loop 中定时唤醒并继续执行"
-// in the language of msgs.
-//
-// 工具权限页 ScheduleWakeup 一行的说明。
-func (msgs Messages) ToolScheduleWakeup() string {
-	return Catalog.Format(msgs.locale, "toolScheduleWakeup", nil)
-}
-
 // ToolSendMessage says "向子代理或其他对话发送消息"
 // in the language the app shows.
 //
@@ -5800,166 +4722,6 @@ func ToolSendMessage() string {
 // 工具权限页 SendMessage 一行的说明。
 func (msgs Messages) ToolSendMessage() string {
 	return Catalog.Format(msgs.locale, "toolSendMessage", nil)
-}
-
-// ToolListAgents says "列出可发送消息的子代理和对话"
-// in the language the app shows.
-//
-// 工具权限页 ListAgents 一行的说明。
-func ToolListAgents() string {
-	return i18n.Say(func(l string) string { return In(l).ToolListAgents() })
-}
-
-// ToolListAgents says "列出可发送消息的子代理和对话"
-// in the language of msgs.
-//
-// 工具权限页 ListAgents 一行的说明。
-func (msgs Messages) ToolListAgents() string {
-	return Catalog.Format(msgs.locale, "toolListAgents", nil)
-}
-
-// ToolTaskStop says "停止后台任务"
-// in the language the app shows.
-//
-// 工具权限页 TaskStop 一行的说明。
-func ToolTaskStop() string {
-	return i18n.Say(func(l string) string { return In(l).ToolTaskStop() })
-}
-
-// ToolTaskStop says "停止后台任务"
-// in the language of msgs.
-//
-// 工具权限页 TaskStop 一行的说明。
-func (msgs Messages) ToolTaskStop() string {
-	return Catalog.Format(msgs.locale, "toolTaskStop", nil)
-}
-
-// ToolEnterWorktree says "进入 git worktree"
-// in the language the app shows.
-//
-// 工具权限页 EnterWorktree 一行的说明。
-func ToolEnterWorktree() string {
-	return i18n.Say(func(l string) string { return In(l).ToolEnterWorktree() })
-}
-
-// ToolEnterWorktree says "进入 git worktree"
-// in the language of msgs.
-//
-// 工具权限页 EnterWorktree 一行的说明。
-func (msgs Messages) ToolEnterWorktree() string {
-	return Catalog.Format(msgs.locale, "toolEnterWorktree", nil)
-}
-
-// ToolExitWorktree says "离开 git worktree"
-// in the language the app shows.
-//
-// 工具权限页 ExitWorktree 一行的说明。
-func ToolExitWorktree() string {
-	return i18n.Say(func(l string) string { return In(l).ToolExitWorktree() })
-}
-
-// ToolExitWorktree says "离开 git worktree"
-// in the language of msgs.
-//
-// 工具权限页 ExitWorktree 一行的说明。
-func (msgs Messages) ToolExitWorktree() string {
-	return Catalog.Format(msgs.locale, "toolExitWorktree", nil)
-}
-
-// ToolEnterPlanMode says "进入计划模式"
-// in the language the app shows.
-//
-// 工具权限页 EnterPlanMode 一行的说明。
-func ToolEnterPlanMode() string {
-	return i18n.Say(func(l string) string { return In(l).ToolEnterPlanMode() })
-}
-
-// ToolEnterPlanMode says "进入计划模式"
-// in the language of msgs.
-//
-// 工具权限页 EnterPlanMode 一行的说明。
-func (msgs Messages) ToolEnterPlanMode() string {
-	return Catalog.Format(msgs.locale, "toolEnterPlanMode", nil)
-}
-
-// ToolExitPlanMode says "提交计划并退出计划模式"
-// in the language the app shows.
-//
-// 工具权限页 ExitPlanMode 一行的说明。
-func ToolExitPlanMode() string {
-	return i18n.Say(func(l string) string { return In(l).ToolExitPlanMode() })
-}
-
-// ToolExitPlanMode says "提交计划并退出计划模式"
-// in the language of msgs.
-//
-// 工具权限页 ExitPlanMode 一行的说明。
-func (msgs Messages) ToolExitPlanMode() string {
-	return Catalog.Format(msgs.locale, "toolExitPlanMode", nil)
-}
-
-// ToolAskUserQuestion says "向你提出选择题"
-// in the language the app shows.
-//
-// 工具权限页 AskUserQuestion 一行的说明。
-func ToolAskUserQuestion() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAskUserQuestion() })
-}
-
-// ToolAskUserQuestion says "向你提出选择题"
-// in the language of msgs.
-//
-// 工具权限页 AskUserQuestion 一行的说明。
-func (msgs Messages) ToolAskUserQuestion() string {
-	return Catalog.Format(msgs.locale, "toolAskUserQuestion", nil)
-}
-
-// ToolToolSearch says "按需加载其余工具，拒绝后其余工具均不可用"
-// in the language the app shows.
-//
-// 工具权限页 ToolSearch 一行的说明。
-func ToolToolSearch() string {
-	return i18n.Say(func(l string) string { return In(l).ToolToolSearch() })
-}
-
-// ToolToolSearch says "按需加载其余工具，拒绝后其余工具均不可用"
-// in the language of msgs.
-//
-// 工具权限页 ToolSearch 一行的说明。
-func (msgs Messages) ToolToolSearch() string {
-	return Catalog.Format(msgs.locale, "toolToolSearch", nil)
-}
-
-// ToolReportFindings says "按格式汇报代码审查结果"
-// in the language the app shows.
-//
-// 工具权限页 ReportFindings 一行的说明。
-func ToolReportFindings() string {
-	return i18n.Say(func(l string) string { return In(l).ToolReportFindings() })
-}
-
-// ToolReportFindings says "按格式汇报代码审查结果"
-// in the language of msgs.
-//
-// 工具权限页 ReportFindings 一行的说明。
-func (msgs Messages) ToolReportFindings() string {
-	return Catalog.Format(msgs.locale, "toolReportFindings", nil)
-}
-
-// ToolDesignSync says "读写 Claude Design 中的项目文件"
-// in the language the app shows.
-//
-// 工具权限页 DesignSync 一行的说明。
-func ToolDesignSync() string {
-	return i18n.Say(func(l string) string { return In(l).ToolDesignSync() })
-}
-
-// ToolDesignSync says "读写 Claude Design 中的项目文件"
-// in the language of msgs.
-//
-// 工具权限页 DesignSync 一行的说明。
-func (msgs Messages) ToolDesignSync() string {
-	return Catalog.Format(msgs.locale, "toolDesignSync", nil)
 }
 
 // CfgMcpExists says "已存在名为 {name} 的服务器"
@@ -8730,22 +7492,6 @@ func (msgs Messages) HarnessModeAuto() string {
 	return Catalog.Format(msgs.locale, "harnessModeAuto", nil)
 }
 
-// HarnessModeDontAsk says "不再询问"
-// in the language the app shows.
-//
-// 权限模式选项：仅放行已配置规则允许的操作，其余直接拒绝而不弹窗。
-func HarnessModeDontAsk() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeDontAsk() })
-}
-
-// HarnessModeDontAsk says "不再询问"
-// in the language of msgs.
-//
-// 权限模式选项：仅放行已配置规则允许的操作，其余直接拒绝而不弹窗。
-func (msgs Messages) HarnessModeDontAsk() string {
-	return Catalog.Format(msgs.locale, "harnessModeDontAsk", nil)
-}
-
 // HarnessModeBypass says "完全放行"
 // in the language the app shows.
 //
@@ -9254,38 +8000,6 @@ func HarnessToolWebSearch() string {
 // Subagent 可用工具的叫法：网页搜索的工具。
 func (msgs Messages) HarnessToolWebSearch() string {
 	return Catalog.Format(msgs.locale, "harnessToolWebSearch", nil)
-}
-
-// HarnessToolNotebookEdit says "编辑 Jupyter 笔记本"
-// in the language the app shows.
-//
-// Subagent 可用工具的叫法：改 Jupyter 笔记本的工具。
-func HarnessToolNotebookEdit() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolNotebookEdit() })
-}
-
-// HarnessToolNotebookEdit says "编辑 Jupyter 笔记本"
-// in the language of msgs.
-//
-// Subagent 可用工具的叫法：改 Jupyter 笔记本的工具。
-func (msgs Messages) HarnessToolNotebookEdit() string {
-	return Catalog.Format(msgs.locale, "harnessToolNotebookEdit", nil)
-}
-
-// HarnessToolSkill says "使用 Skill"
-// in the language the app shows.
-//
-// Subagent 可用工具的叫法：调用 Skill 的工具。
-func HarnessToolSkill() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolSkill() })
-}
-
-// HarnessToolSkill says "使用 Skill"
-// in the language of msgs.
-//
-// Subagent 可用工具的叫法：调用 Skill 的工具。
-func (msgs Messages) HarnessToolSkill() string {
-	return Catalog.Format(msgs.locale, "harnessToolSkill", nil)
 }
 
 // HarnessToolSubagent says "调用子代理"

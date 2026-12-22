@@ -1442,12 +1442,6 @@ private fun classifyWorkItemChange(old: WorkItem, new: WorkItem): SubagentChange
     return if (changed) SubagentChange.LiveTextOnly else SubagentChange.Unchanged
 }
 
-/** 判断子代理快照变化是否仅由非空流式回答/中间说明或折叠思考的纯正文追加引起（零分配并优先快速失败）。 */
-internal fun isSubagentLiveTextUpdateOnly(
-    previous: ConvSubagent,
-    current: ConvSubagent,
-): Boolean = classifySubagentChange(previous, current) == SubagentChange.LiveTextOnly
-
 /** 只有 append 能单独替换回答或中间说明。空白占位切成正文时，列表仍须更新等待提示和排版。 */
 private fun List<ChatItem>.isStreamingTextOnlySince(rows: List<ChatItem>): Boolean {
     val index = singleChangeFrom(rows)

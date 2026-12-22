@@ -25,7 +25,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @ReadOnlyComposable
 fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 
-internal val CardSurfaceShape: Shape = SquircleShape(CardDefaults.CornerRadius)
+private val CardSurfaceShape: Shape = SquircleShape(CardDefaults.CornerRadius)
 
 @Composable
 private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {

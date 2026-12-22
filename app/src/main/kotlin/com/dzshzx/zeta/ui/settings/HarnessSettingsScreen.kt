@@ -258,10 +258,7 @@ private fun hostConfigGroup(harness: String, ready: Boolean, onOpen: (HarnessPag
         fun entry(title: String, page: HarnessPage) = item {
             ArrowPreference(title = title, enabled = ready, onClick = { onOpen(page) })
         }
-        entry(
-            if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.settingsHostMemory(),
-            HarnessPage.Memory,
-        )
+        entry(Strings.settingsHostRules(), HarnessPage.Memory)
         entry("Skills", HarnessPage.Skills)
         entry(Strings.settingsHostMcpServers(), HarnessPage.Mcp)
         entry(Strings.settingsHostSubagents(), HarnessPage.Agents)

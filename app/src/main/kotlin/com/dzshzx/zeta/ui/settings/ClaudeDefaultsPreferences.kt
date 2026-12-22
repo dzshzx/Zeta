@@ -34,18 +34,6 @@ internal fun defaultModelFollowLabel(choices: HubModelChoices, harness: String):
     if (choices.isRelay) harnessFollowLabel(harness)
     else Strings.settingsDefaultsModelBuiltin(Harnesses.title(harness))
 
-internal fun effortFooter(waiting: Boolean, harness: String): String {
-    val desc = Harnesses.desc(harness)
-    val cmd = desc.effortCommand
-    return when {
-        waiting && cmd.isNotEmpty() ->
-            Strings.settingsDefaultsEffortFooterPendingWithCommand(cmd, desc.title)
-        waiting -> Strings.settingsDefaultsEffortFooterPending(desc.title)
-        cmd.isNotEmpty() -> Strings.settingsDefaultsEffortFooterWithCommand(cmd)
-        else -> Strings.settingsDefaultsEffortFooter()
-    }
-}
-
 @Composable
 private fun rememberDefaultsWriter(
     backend: String,

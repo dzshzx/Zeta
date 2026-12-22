@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.AssistantGlowColors
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -168,11 +169,11 @@ private class GlowPaints(private val dp: Float) {
             1f,
             0f,
             intArrayOf(
-                argb(0xFF60A5FA, 0f),
-                argb(0xFF60A5FA, 0.80f),
-                argb(0xFFA78BFA, 0.90f),
-                argb(0xFFF472B6, 0.95f),
-                argb(0xFFFFF3DC, 1f),
+                argb(AssistantGlowColors.Sky, 0f),
+                argb(AssistantGlowColors.Sky, 0.80f),
+                argb(AssistantGlowColors.Violet, 0.90f),
+                argb(AssistantGlowColors.Rose, 0.95f),
+                argb(AssistantGlowColors.Cream, 1f),
             ),
             floatArrayOf(0f, 0.25f, 0.62f, 0.86f, 1f),
             Shader.TileMode.CLAMP,
@@ -186,12 +187,12 @@ private class GlowPaints(private val dp: Float) {
             1f,
             0f,
             intArrayOf(
-                argb(0xFF60A5FA, 0f),
-                argb(0xFF60A5FA, 0.80f),
-                argb(0xFFA78BFA, 0.90f),
-                argb(0xFFF472B6, 0.90f),
-                argb(0xFFFBBF24, 0.80f),
-                argb(0xFFA78BFA, 0f),
+                argb(AssistantGlowColors.Sky, 0f),
+                argb(AssistantGlowColors.Sky, 0.80f),
+                argb(AssistantGlowColors.Violet, 0.90f),
+                argb(AssistantGlowColors.Rose, 0.90f),
+                argb(AssistantGlowColors.Amber, 0.80f),
+                argb(AssistantGlowColors.Violet, 0f),
             ),
             floatArrayOf(0f, 0.18f, 0.42f, 0.64f, 0.84f, 1f),
             Shader.TileMode.CLAMP,
@@ -232,13 +233,13 @@ private class GlowPaints(private val dp: Float) {
         }
 }
 
-private fun argb(rgb: Long, alpha: Float): Int = Color(rgb).copy(alpha = alpha).toArgb()
+private fun argb(color: Color, alpha: Float): Int = color.copy(alpha = alpha).toArgb()
 
 private fun progress(t: Float, start: Float, length: Float): Float =
     ((t - start) / length).coerceIn(0f, 1f)
 
-private val PowerKeyInner = Color(0xFF93C5FD).copy(alpha = 0.42f)
-private val PowerKeyMid = Color(0xFFC4B5FD).copy(alpha = 0.26f)
+private val PowerKeyInner = AssistantGlowColors.PowerKeyInner.copy(alpha = 0.42f)
+private val PowerKeyMid = AssistantGlowColors.PowerKeyMid.copy(alpha = 0.26f)
 
 private fun DrawScope.drawPowerKeyGlow(g: GlowGeometry, t: Float, layer: Float) {
     if (t >= WakeTotalSeconds) return
@@ -273,8 +274,8 @@ private fun DrawScope.drawPowerKeyGlow(g: GlowGeometry, t: Float, layer: Float) 
     )
 }
 
-private val StreakHeadCenter = Color(0xFFFFF8EB)
-private val StreakHeadMid = Color(0xFFF472B6).copy(alpha = 0.58f)
+private val StreakHeadCenter = AssistantGlowColors.StreakHeadCenter
+private val StreakHeadMid = AssistantGlowColors.Rose.copy(alpha = 0.58f)
 
 private fun DrawScope.drawStreak(g: GlowGeometry, paints: GlowPaints, t: Float, layer: Float) {
     if (t < 0.05f || t >= 0.48f) return
@@ -322,10 +323,10 @@ private fun DrawScope.drawStreak(g: GlowGeometry, paints: GlowPaints, t: Float, 
 
 private val FieldBlobs =
     listOf(
-        Triple(0.32f, Color(0xFF4F8BFF), 0.66f),
-        Triple(0.38f, Color(0xFFA78BFA), 0.58f),
-        Triple(0.36f, Color(0xFFFF7AC6), 0.62f),
-        Triple(0.30f, Color(0xFFFFE4B5), 0.54f),
+        Triple(0.32f, AssistantGlowColors.FieldBlue, 0.66f),
+        Triple(0.38f, AssistantGlowColors.Violet, 0.58f),
+        Triple(0.36f, AssistantGlowColors.FieldPink, 0.62f),
+        Triple(0.30f, AssistantGlowColors.FieldPeach, 0.54f),
     )
 
 private fun DrawScope.drawBottomField(

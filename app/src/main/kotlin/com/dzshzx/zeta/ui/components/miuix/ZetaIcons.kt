@@ -307,14 +307,6 @@ object ZetaIcons {
         }
     }
 
-    val Home: ImageVector by lazy {
-        icon {
-            line(
-                "M2.85 10.9 10.3 4.5a2.6 2.6 0 0 1 3.4 0l7.45 6.4M4.6 9.4v8.95a2.8 2.8 0 0 0 2.8 2.8h9.2a2.8 2.8 0 0 0 2.8-2.8V9.4M9.6 21.15v-4.4a2.4 2.4 0 0 1 4.8 0v4.4",
-            )
-        }
-    }
-
     val Clock: ImageVector by lazy {
         icon {
             line("M12 2.85a9.15 9.15 0 1 0 0 18.3 9.15 9.15 0 1 0 0-18.3ZM12 7v5l3.3 2.2")

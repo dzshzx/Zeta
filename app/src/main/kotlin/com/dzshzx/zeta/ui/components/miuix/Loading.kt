@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun LoadingSpinner(
     modifier: Modifier = Modifier,
-    color: Color = Color.Gray,
+    color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
     size: Dp = ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorSize,
 ) {
     val clock = rememberIndicatorClock(IndicatorPace.Fast)

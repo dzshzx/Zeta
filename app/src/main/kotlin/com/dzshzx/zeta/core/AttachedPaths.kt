@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.core
 
-import com.dzshzx.zeta.i18n.Strings
-
 /**
  * 随消息附带的 Linux 路径。[UserItem.files]、发送、排队和撤回时传的都是“附件说明”字符串，有两种：
  * - 以 / 开头：复制到主机上的文件（~/.cache/zeta/files/…）。消息里写成 `[Attached file: 路径]`，Claude 自己用工具去读。
@@ -73,11 +71,4 @@ enum class PathKind {
     Denied,
     /** 查不成。 */
     Unknown,
-}
-
-/** 对话的工作目录进不去（没有这个目录、不是目录或没有权限）时给用户的话。 */
-object CwdProblem {
-    /** 进不去时聊天页上的提示：说清命令行工具没启动、是哪台上的哪个目录、去哪改。 */
-    fun notice(deviceSettings: DeviceSettingsStore, backend: String, cwd: String): String =
-        Strings.coreCwdNoticeRemote(deviceSettings.backendName(backend), cwd)
 }

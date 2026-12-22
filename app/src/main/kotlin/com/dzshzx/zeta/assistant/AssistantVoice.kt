@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.AssistantGlowColors
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -72,9 +73,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val Sky = Color(0xFF60A5FA)
-private val Violet = Color(0xFFA78BFA)
-private val Rose = Color(0xFFF472B6)
+private val Sky = AssistantGlowColors.Sky
+private val Violet = AssistantGlowColors.Violet
+private val Rose = AssistantGlowColors.Rose
 
 /** 输入栏尾部的麦克风键：轻点听写，按住说话。按住时变成主色实心圆，光晕跟着音量。 */
 @Composable

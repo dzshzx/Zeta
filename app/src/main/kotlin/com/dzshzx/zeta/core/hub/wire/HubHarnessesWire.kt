@@ -112,8 +112,3 @@ internal data class HarnessInfoWire(
     @SerialName("hook_events") val hookEvents: List<String>? = null,
     @SerialName("effort_menu") val effortMenu: List<String>? = null,
 )
-
-@Serializable
-internal data class HarnessesReplyWire(
-    val harnesses: List<HarnessInfoWire>? = null,
-)

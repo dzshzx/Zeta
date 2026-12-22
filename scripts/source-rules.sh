@@ -70,11 +70,15 @@ report '任务文档仅命名为 docs/task/YY-MM-DD-<简短主题>.md（做完�
 ban_api 'Android 界面字符串走 Zeta 文字表（Strings / CoreStrings），别用 stringResource' \
   '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.res\.(stringResource|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])stringResource([^[:alnum:]_]|$))' app/src/main/kotlin
 
-ban_code '业务 UI 文件别写死 Color(0x...)，改用 Miuix 配色或 ui/components/ZetaColors.kt 扩展槽' \
-  'Color\(0x' app/src/main/kotlin/com/dzshzx/zeta/ui \
+# 临时白名单仅限待后续重构移除的过渡文件：ClearGlass.kt（待 PR-06 移除）、AssistantLook.kt（待 PR-07 废除）。
+ban_code '业务 UI / 助理文件别写死 Color(0x...)、argb(0x...) 或 Color.Gray，改用 Miuix 配色或 ui/components/ZetaColors.kt 扩展槽' \
+  '(Color\(0[xX]|argb\(0[xX]|Color\.Gray([^[:alnum:]_]|$))' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui \
+  app/src/main/kotlin/com/dzshzx/zeta/assistant \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaColors.kt' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/StatusTone.kt' \
-  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ClearGlass.kt'
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ClearGlass.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantLook.kt'
 
 ban_api '别直接用 Miuix TextButton，改用 ButtonBar / ActionPill / LinkText' \
   '(^[[:space:]]*import[[:space:]]+top\.yukonga\.miuix\.kmp\.basic\.(TextButton|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])TextButton([^[:alnum:]_]|$))' app/src/main/kotlin
@@ -87,9 +91,9 @@ ban_code '业务对话框改用 ConfirmDialog / NoticeDialog / TextInputDialog�
   '(^|[^[:alnum:]_])PageDialog([^[:alnum:]_]|$)' app/src/main/kotlin/com/dzshzx/zeta/ui \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/'
 
-# 换主题时 Miuix 就地修改同一个 colorScheme 对象，remember(colorScheme) 会拿到旧颜色。
-ban_code '别用 remember(colorScheme)（换主题就地修改同一对象会缓存旧色），按具体颜色值做键' \
-  'remember\([^)]*[^[:alnum:]_]colorScheme([[:space:]]*[,)]|$)|remember\(colorScheme([[:space:]]*[,)]|$)' app/src/main/kotlin
+# 换主题时 Miuix 就地修改同一个 colorScheme 对象，remember(colorScheme) 或局部别名 remember(colors) 会拿到旧颜色。
+ban_code '别用 remember(colorScheme) 或局部别名 remember(colors/scheme)（换主题就地修改同一对象会缓存旧色），按具体颜色值做键' \
+  'remember\(([^)]*[^[:alnum:]_])?(colorScheme|colors|scheme)([[:space:]]*[,)]|$)' app/src/main/kotlin
 
 # 启用 Android 16 promoted ongoing 会导致 HyperOS 前台通知栏空白并覆盖焦点参数。
 ban_code '别调 setRequestPromotedOngoing（HyperOS 前台通知栏会空白并覆盖 miui.focus.* 参数）' \
@@ -110,8 +114,7 @@ ban_api '禁止回潮已移除的遗留 Claude 包/符号/替身（claudecfg/cla
   ':!hub/settings/legacy_migrate_test.go' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/core/migration/*' \
   ':!app/src/test/kotlin/com/dzshzx/zeta/core/migration/*' \
-  ':!*/testdata/*' \
-  ':!app/src/test/resources/upgrade-*'
+  ':!*/testdata/*'
 
 # 2. 禁绝运行时 NormalizeHarness 与 HarnessClaude 回退符号。
 ban_api '运行时禁止使用已废弃的 NormalizeHarness 或 HarnessClaude，统一用严格 fail-closed ParseHarness / Lookup 与显式 harness' \
@@ -131,12 +134,68 @@ ban_code '测试代码禁止使用 .claude/ 路径，请改用 Antigravity / Cod
   ':!helper/usagestats/*_test.go' \
   ':!hub/settings/legacy_migrate_test.go' \
   ':!app/src/test/kotlin/com/dzshzx/zeta/core/migration/*' \
-  ':!*/testdata/*' \
-  ':!app/src/test/resources/upgrade-*'
+  ':!*/testdata/*'
 
 # 4. 禁绝 Kotlin 测试里未登记的 @Ignore / Assume.* / AssumptionViolatedException（缺失环境须显式失败而非静默跳过）。
 ban_api 'Kotlin 测试禁止未登记的 @Ignore / Assume.* / AssumptionViolatedException，缺失前置条件应直接失败' \
   '(@Ignore([^[:alnum:]_]|$)|(^|[^[:alnum:]_])Assume\.[[:alnum:]_]+|org\.junit\.Assume([^[:alnum:]_]|$)|AssumptionViolatedException)' \
   app/src/test app/src/androidTest devicetest/src
+
+# ── 多语言孤立词条守门（四份文字表在各自消费域内零引用即报错，防止大重构残留死词条） ──
+
+check_orphan_i18n() {
+  local catalog=$1 f
+  shift
+  local src_files=()
+  while IFS= read -r -d '' f; do
+    [[ -f $f && ! -L $f ]] || continue
+    src_files+=("$f")
+  done < <(git ls-files -z --cached --others --exclude-standard -- "$@")
+  [ ${#src_files[@]} -gt 0 ] || return 0
+  printf '%s\0' "${src_files[@]}" | xargs -0 cat -- | awk -v cat_file="$catalog" '
+    BEGIN {
+      while ((getline line < cat_file) > 0) {
+        if (line ~ /^  "[^@"][^"]*":/) {
+          k = line
+          sub(/^  "/, "", k)
+          sub(/":.*/, "", k)
+          need[k] = 1
+          p = toupper(substr(k, 1, 1)) substr(k, 2)
+          pascal[p] = k
+        }
+      }
+      close(cat_file)
+      FS = "[^A-Za-z0-9_]+"
+    }
+    {
+      for (i = 1; i <= NF; i++) {
+        tok = $i
+        if (tok in need) delete need[tok]
+        if (tok in pascal) delete need[pascal[tok]]
+      }
+    }
+    END {
+      for (k in need) print cat_file ":" k
+    }
+  ' | LC_ALL=C sort
+}
+
+orphan_i18n=$(
+  check_orphan_i18n app/src/main/locales/zh-Hans.json \
+    'app/src/*.kt' 'app/src/*.kts' 'app/src/*.xml' 'devicetest/src/*.kt' \
+    ':!app/src/main/kotlin/com/dzshzx/zeta/i18n/*.gen.kt'
+  check_orphan_i18n helper/locales/zh-Hans.json \
+    'helper/*.go' 'helper/*.json' 'hub/*.go' 'client/*.go' 'windows/*.go' \
+    'app/src/*.kt' 'app/src/*.kts' 'app/src/*.xml' 'devicetest/src/*.kt' \
+    ':!**/catalog_gen.go' ':!app/src/main/kotlin/com/dzshzx/zeta/i18n/*.gen.kt' \
+    ':!helper/locales/*.json' ':!hub/locales/*.json' ':!windows/internal/locales/*.json'
+  check_orphan_i18n hub/locales/zh-Hans.json \
+    'hub/*.go' 'windows/*.go' 'client/*.go' 'app/src/*.kt' \
+    ':!**/catalog_gen.go' ':!app/src/main/kotlin/com/dzshzx/zeta/i18n/*.gen.kt'
+  check_orphan_i18n windows/internal/locales/zh-Hans.json \
+    'windows/*.go' \
+    ':!**/catalog_gen.go'
+)
+report '多语言文字表禁止残留孤立词条（删除无引用键并重跑 mygo generate / ktlocales）' "$orphan_i18n"
 
 exit "$fail"

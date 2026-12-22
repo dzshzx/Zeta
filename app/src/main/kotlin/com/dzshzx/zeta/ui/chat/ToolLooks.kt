@@ -98,10 +98,6 @@ data class ResolvedToolDiff(
 )
 
 @Composable
-fun rememberToolDetail(step: ToolStep, load: Boolean = true): String? =
-    rememberToolDetailData(step, load)?.text
-
-@Composable
 fun rememberToolDetailData(
     step: ToolStep,
     load: Boolean = true,

@@ -351,13 +351,6 @@ object CoreStrings {
     fun noticeSetEffortFailed(): String = catalog.say("noticeSetEffortFailed")
 
     /**
-     * 「开关 Ultracode 失败」
-     *
-     * 控制请求出错：在对话里开关 Ultracode 失败（历史兼容键）。Ultracode 是产品名，不翻译。
-     */
-    fun noticeSetUltracodeFailed(): String = catalog.say("noticeSetUltracodeFailed")
-
-    /**
      * 「切换速度失败」
      *
      * 控制请求出错：在 Codex 对话里切换速度档（标准、Fast、Ultrafast）失败。
@@ -370,13 +363,6 @@ object CoreStrings {
      * Codex 对话里选了速度档（标准、Fast、Ultrafast），但背后的进程是旧版本启动的，不认速度档。/exit 是在输入框里发的命令，不翻译。
      */
     fun noticeSpeedNeedsNewProcess(): String = catalog.say("noticeSpeedNeedsNewProcess")
-
-    /**
-     * 「处理跨对话消息失败」
-     *
-     * 控制请求出错：放行或丢弃另一个对话发来的消息失败。
-     */
-    fun noticePeerHandleFailed(): String = catalog.say("noticePeerHandleFailed")
 
     /**
      * 「投递待打开的跨对话消息失败」
@@ -435,13 +421,6 @@ object CoreStrings {
     fun noticeStartFailed(reason: String): String = catalog.say("noticeStartFailed", mapOf("reason" to reason))
 
     /**
-     * 「插件 {plugin} 未能加载：{message}」
-     *
-     * 对话里的出错提示：引擎启动时有插件没加载上，plugin 是插件名，message 是引擎给的原文。同一个进程每条只提示一次。
-     */
-    fun noticePluginError(plugin: String, message: String): String = catalog.say("noticePluginError", mapOf("plugin" to plugin, "message" to message))
-
-    /**
      * 「{tool} 无法启动：无法进入工作目录 {cwd}（目录不存在或无权限）。新对话可在开始页点击工作目录修改；默认工作目录可在设置中对应设备页修改。」
      *
      * 对话里的出错提示：工具进不去工作目录 cwd，告诉用户去哪改。
@@ -484,25 +463,11 @@ object CoreStrings {
     fun noticeHandedToTerminal(): String = catalog.say("noticeHandedToTerminal")
 
     /**
-     * 「未能删除：{reason}」
-     *
-     * 对话里的出错提示：删除一轮没成，reason 是原因。
-     */
-    fun noticeNotDeleted(reason: String): String = catalog.say("noticeNotDeleted", mapOf("reason" to reason))
-
-    /**
      * 「发送失败：{reason}」
      *
      * 对话里的出错提示：改写、重新生成或分支后的消息没发出去，已放回输入框，reason 是原因。
      */
     fun noticeNotSent(reason: String): String = catalog.say("noticeNotSent", mapOf("reason" to reason))
-
-    /**
-     * 「代码已还原到这条消息之前」
-     *
-     * 对话里的灰色提示：还原代码成功。
-     */
-    fun noticeCodeRestored(): String = catalog.say("noticeCodeRestored")
 
     /**
      * 「已从此处分支出新对话，原对话保持不变。发送消息后保存。」
@@ -545,125 +510,6 @@ object CoreStrings {
      * 对话里的灰色提示：引擎在第一条消息后显示的 hook（比如 SessionStart）附加上下文，event 是 hook 事件名，text 是 hook 给的原文。
      */
     fun noticeHookContext(event: String, text: String): String = catalog.say("noticeHookContext", mapOf("event" to event, "text" to text))
-
-    /**
-     * 「无法创建分支：{reason}」
-     *
-     * 「没有发出：」后面的原因：分支第一次发消息时剪会话没成，reason 是原因。
-     */
-    fun forkFailed(reason: String): String = catalog.say("forkFailed", mapOf("reason" to reason))
-
-    /**
-     * 「Claude Code 进程已退出」
-     *
-     * 剪会话或还原代码没成的原因：等应答时进程没了。
-     */
-    fun rewindProcessExited(): String = catalog.say("rewindProcessExited")
-
-    /**
-     * 「Claude Code 拒绝了这次操作：{detail}」
-     *
-     * 剪会话没成的原因：引擎答了出错，detail 是它的原文。
-     */
-    fun rewindRefused(detail: String): String = catalog.say("rewindRefused", mapOf("detail" to detail))
-
-    /**
-     * 「Claude Code 拒绝了这次操作：未知错误」
-     *
-     * 剪会话没成的原因：引擎答了出错，没给原文。
-     */
-    fun rewindRefusedUnknown(): String = catalog.say("rewindRefusedUnknown")
-
-    /**
-     * 「Claude Code 未返回回退结果」
-     *
-     * 剪会话没成的原因：应答里认不出结果。
-     */
-    fun rewindNoAnswer(): String = catalog.say("rewindNoAnswer")
-
-    /**
-     * 「Claude 正在处理消息，请等待本轮结束后再试」
-     *
-     * 剪会话没成的原因：引擎正在一轮里。
-     */
-    fun rewindTurnRunning(): String = catalog.say("rewindTurnRunning")
-
-    /**
-     * 「对话记录中未找到这条消息（上下文压缩之前的消息无法修改）」
-     *
-     * 剪会话没成的原因：会话记录里没有这条消息。
-     */
-    fun rewindTargetNotFound(): String = catalog.say("rewindTargetNotFound")
-
-    /**
-     * 「该对话在其他位置有新内容，请重新打开后再试」
-     *
-     * 剪会话没成的原因：别处给会话加了新内容。
-     */
-    fun rewindStale(): String = catalog.say("rewindStale")
-
-    /**
-     * 「这条消息位于工具调用过程中，无法从此处修改」
-     *
-     * 剪会话没成的原因：目标在工具调用中间。
-     */
-    fun rewindSplitsToolCall(): String = catalog.say("rewindSplitsToolCall")
-
-    /**
-     * 「无法写入对话记录」
-     *
-     * 剪会话没成的原因：引擎写不进会话记录。
-     */
-    fun rewindPersistFailed(): String = catalog.say("rewindPersistFailed")
-
-    /**
-     * 「Claude Code 未执行回退：{detail}」
-     *
-     * 剪会话没成的原因：引擎给的别的原因，detail 是原文。
-     */
-    fun rewindNotDone(detail: String): String = catalog.say("rewindNotDone", mapOf("detail" to detail))
-
-    /**
-     * 「Claude Code 未执行回退：未知原因」
-     *
-     * 剪会话没成的原因：引擎没说为什么。
-     */
-    fun rewindNotDoneUnknown(): String = catalog.say("rewindNotDoneUnknown")
-
-    /**
-     * 「Claude Code 拒绝了这次操作：{detail}」
-     *
-     * 还原代码没成的提示：引擎答了出错，detail 是原文。
-     */
-    fun restoreRefused(detail: String): String = catalog.say("restoreRefused", mapOf("detail" to detail))
-
-    /**
-     * 「Claude Code 拒绝了这次操作：未知错误」
-     *
-     * 还原代码没成的提示：引擎答了出错，没给原文。
-     */
-    fun restoreRefusedUnknown(): String = catalog.say("restoreRefusedUnknown")
-
-    /**
-     * 「Claude Code 未返回还原结果」
-     *
-     * 还原代码没成的提示：应答里认不出结果。
-     */
-    fun restoreNoAnswer(): String = catalog.say("restoreNoAnswer")
-
-    /**
-     * 「未能还原代码：{detail}」
-     *
-     * 还原代码没成的提示：detail 是引擎的原文。
-     */
-    fun restoreNotDone(detail: String): String = catalog.say("restoreNotDone", mapOf("detail" to detail))
-
-    /**
-     * 「未能还原代码：缺少这条消息之前的快照」
-     *
-     * 还原代码没成的提示：没有快照。
-     */
-    fun restoreNoSnapshot(): String = catalog.say("restoreNoSnapshot")
 
     /**
      * 「MCP 服务器 {server} 需要你在网页中完成操作」
@@ -713,13 +559,6 @@ object CoreStrings {
      * 跨对话消息未知发信名时的兜底称呼。
      */
     fun peerOtherSession(): String = catalog.say("peerOtherSession")
-
-    /**
-     * 「来自对话 {peer} 的待放行消息已超时失效」
-     *
-     * 灰色提示：被扣留的对等跨对话消息未及时处理而超时失效。
-     */
-    fun noticePeerHoldExpired(peer: String): String = catalog.say("noticePeerHoldExpired", mapOf("peer" to peer))
 
     /**
      * 「查看可互通对话」
@@ -897,13 +736,6 @@ object CoreStrings {
     fun errHostReadyTimeout(): String = catalog.say("errHostReadyTimeout")
 
     /**
-     * 「无法确认登录环境使用的中转」
-     *
-     * 出错应答：读模型目录时，用户配置的中转判断脚本没给出明确结果，不知道当前用的是哪个中转。
-     */
-    fun errRelayUnknown(): String = catalog.say("errRelayUnknown")
-
-    /**
      * 「当前对话没有可读取的产物」
      *
      * 出错应答：读对话的产物时，这个对话还没有会话号，或它的工具没有产物。
@@ -953,90 +785,6 @@ object CoreStrings {
     fun errNoQuotaAnswer(detail: String): String = catalog.say("errNoQuotaAnswer", mapOf("detail" to detail))
 
     /**
-     * 「仅 Claude Code 对话支持管理 MCP 服务器」
-     *
-     * 出错应答：在 Antigravity 对话里发了 conv.mcp_status 等请求。
-     */
-    fun errMcpClaudeOnly(): String = catalog.say("errMcpClaudeOnly")
-
-    /**
-     * 「Claude Code 未能完成：{detail}」
-     *
-     * 出错应答：管理 MCP 服务器（开关、重连、登录、退出登录）时引擎答了出错，detail 是原文。
-     */
-    fun errMcpFailed(detail: String): String = catalog.say("errMcpFailed", mapOf("detail" to detail))
-
-    /**
-     * 「已连接 · {tools} 个工具 · {scope}」
-     *
-     * MCP 服务器面板一行的小字：已连接的服务器，tools 是工具数，scope 是配置在哪一级（mcpScope* 或引擎原值）。
-     */
-    fun mcpRowConnected(tools: Int, scope: String): String = catalog.say("mcpRowConnected", mapOf("tools" to tools, "scope" to scope))
-
-    /**
-     * 「已关闭 · {scope}」
-     *
-     * 同上：在这个对话里关掉的服务器。
-     */
-    fun mcpRowDisabled(scope: String): String = catalog.say("mcpRowDisabled", mapOf("scope" to scope))
-
-    /**
-     * 「需要登录 · {transport}」
-     *
-     * 同上：要 OAuth 登录的服务器，transport 是 http、sse 这类原值。
-     */
-    fun mcpRowNeedsAuth(transport: String): String = catalog.say("mcpRowNeedsAuth", mapOf("transport" to transport))
-
-    /**
-     * 「连接失败」
-     *
-     * 同上：连不上、引擎没给原因时。
-     */
-    fun mcpRowFailed(): String = catalog.say("mcpRowFailed")
-
-    /**
-     * 「连接中」
-     *
-     * 同上：正在连。
-     */
-    fun mcpRowPending(): String = catalog.say("mcpRowPending")
-
-    /**
-     * 「已连接 · Zeta 提供」
-     *
-     * 同上：Zeta 自己挂的服务器（transport 为 sdk）。
-     */
-    fun mcpRowBuiltin(): String = catalog.say("mcpRowBuiltin")
-
-    /**
-     * 「已连接 · 手机工具 · Zeta 提供」
-     *
-     * 同上：Zeta 挂的手机工具那台（phone）。
-     */
-    fun mcpRowPhone(): String = catalog.say("mcpRowPhone")
-
-    /**
-     * 「用户级」
-     *
-     * MCP 服务器配置在哪一级：用户级全局配置（user）。
-     */
-    fun mcpScopeUser(): String = catalog.say("mcpScopeUser")
-
-    /**
-     * 「项目级」
-     *
-     * 同上：项目的 .mcp.json（project）。
-     */
-    fun mcpScopeProject(): String = catalog.say("mcpScopeProject")
-
-    /**
-     * 「仅此项目」
-     *
-     * 同上：只给这个项目、只给自己的本地配置（local）。
-     */
-    fun mcpScopeLocal(): String = catalog.say("mcpScopeLocal")
-
-    /**
      * 「对话已经开始，不能再修改启动项」
      *
      * 出错应答：对话已经有会话号或消息后又改 --agent、--add-dir、--sandbox 启动项。
@@ -1049,13 +797,6 @@ object CoreStrings {
      * 出错应答：在不支持终端沙箱的对话里设了 --sandbox 启动项。
      */
     fun errSandboxAgyOnly(): String = catalog.say("errSandboxAgyOnly")
-
-    /**
-     * 「仅 Claude Code 对话有 Ultracode」
-     *
-     * 出错应答：当前引擎不支持 Ultracode（历史兼容键）。Ultracode 是产品名，不翻译。
-     */
-    fun errUltracodeUnsupported(): String = catalog.say("errUltracodeUnsupported")
 
     /**
      * 「此对话不支持这一档速度」
@@ -1072,32 +813,11 @@ object CoreStrings {
     fun errAllowAllAgyOnly(): String = catalog.say("errAllowAllAgyOnly")
 
     /**
-     * 「正在等待 Claude Code 回退对话，请等回退完成后再发送」
-     *
-     * 出错应答：正在剪会话时发了消息。
-     */
-    fun errRewinding(): String = catalog.say("errRewinding")
-
-    /**
      * 「当前无法修改：请等待本轮结束并回应待处理的请求后再试」
      *
      * 出错应答：现在不能编辑、重新生成、删除或分支。
      */
     fun errRewindNotNow(): String = catalog.say("errRewindNotNow")
-
-    /**
-     * 「未找到这条消息」
-     *
-     * 出错应答：要改的消息不在列表里。
-     */
-    fun errRewindNoTarget(): String = catalog.say("errRewindNoTarget")
-
-    /**
-     * 「Claude Code 无法识别这条消息（缺少 uuid），无法修改」
-     *
-     * 出错应答：要改的消息还没有 uuid。
-     */
-    fun errRewindUnknownMessage(): String = catalog.say("errRewindUnknownMessage")
 
     /**
      * 「该对话尚无记录，无法创建分支」
@@ -1163,53 +883,11 @@ object CoreStrings {
     fun errNoNoticeDetail(): String = catalog.say("errNoNoticeDetail")
 
     /**
-     * 「无法获取原消息中的图片：{reason}」
-     *
-     * 出错应答：重新生成时取不回原消息里的图。
-     */
-    fun errResendImage(reason: String): String = catalog.say("errResendImage", mapOf("reason" to reason))
-
-    /**
      * 「图片没能交给 Codex：{reason}」
      *
      * 出错应答：发给 Codex 的消息里有图片，解码或存临时文件失败，这条消息没有发出。
      */
     fun errCodexImage(reason: String): String = catalog.say("errCodexImage", mapOf("reason" to reason))
-
-    /**
-     * 「这条消息没有可重发的内容」
-     *
-     * 出错应答：重新生成的那条消息是空的。
-     */
-    fun errResendEmpty(): String = catalog.say("errResendEmpty")
-
-    /**
-     * 「当前设备不支持获取对话记录中的图片」
-     *
-     * 取不回图的原因：没有取会话记录里的图的办法。
-     */
-    fun errSessionImageUnsupported(): String = catalog.say("errSessionImageUnsupported")
-
-    /**
-     * 「该图片没有数据」
-     *
-     * 取不回图的原因：图没有数据。
-     */
-    fun errImageNoData(): String = catalog.say("errImageNoData")
-
-    /**
-     * 「图片数据不是 base64 格式」
-     *
-     * 取不回图的原因：数据不是 base64。
-     */
-    fun errImageNotBase64(): String = catalog.say("errImageNotBase64")
-
-    /**
-     * 「无法识别图片格式」
-     *
-     * 取不回图的原因：认不出格式。
-     */
-    fun errImageFormat(): String = catalog.say("errImageFormat")
 
     /**
      * 「该对话尚未保存，请发送第一条消息后再重命名」
@@ -1231,20 +909,6 @@ object CoreStrings {
      * 会话列表里一行的预览：第一句话只有图（sessions 推送的 preview_code）；也是这种会话导出时的标题。
      */
     fun previewImage(): String = catalog.say("previewImage")
-
-    /**
-     * 「来自对话 {name}：{body}」
-     *
-     * 搜索结果的片段：另一个会话发来的消息，name 是发信会话的名字，body 是原文。
-     */
-    fun searchPeerMessage(name: String, body: String): String = catalog.say("searchPeerMessage", mapOf("name" to name, "body" to body))
-
-    /**
-     * 「附件 {name}」
-     *
-     * 搜索结果的片段：消息里附带的文件只写文件名。
-     */
-    fun searchAttachment(name: String): String = catalog.say("searchAttachment", mapOf("name" to name))
 
     /**
      * 「对话」
@@ -1415,20 +1079,6 @@ object CoreStrings {
     fun errSwitchBlockedZeta(apps: String, count: Int, busy: Int): String = catalog.say("errSwitchBlockedZeta", mapOf("apps" to apps, "count" to count, "busy" to busy))
 
     /**
-     * 「其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。」
-     *
-     * 换号被挡住时的说明：Zeta 之外开着 CLI 进程（历史兼容键）。others 是几个，othersBusy 是其中几个在进行。
-     */
-    fun errSwitchBlockedElsewhere(others: Int, othersBusy: Int): String = catalog.say("errSwitchBlockedElsewhere", mapOf("others" to others, "othersBusy" to othersBusy))
-
-    /**
-     * 「另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # 个正在进行}}，请先在对应应用中结束对话或关闭应用；其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。」
-     *
-     * 换号被挡住时的说明：两种都有，参数同 errSwitchBlockedZeta 和 errSwitchBlockedElsewhere。
-     */
-    fun errSwitchBlockedBoth(apps: String, count: Int, busy: Int, others: Int, othersBusy: Int): String = catalog.say("errSwitchBlockedBoth", mapOf("apps" to apps, "count" to count, "busy" to busy, "others" to others, "othersBusy" to othersBusy))
-
-    /**
      * 「正式版」
      *
      * 换号被挡住时说的 Zeta 包：正式版。
@@ -1511,13 +1161,6 @@ object CoreStrings {
      * 出错应答：要删的中转正在用。
      */
     fun errRelayInUse(): String = catalog.say("errRelayInUse")
-
-    /**
-     * 「无法解析该中转的设置文件」
-     *
-     * 出错应答：要改的中转设置文件读不了或不是 JSON 对象。
-     */
-    fun errRelayUnreadable(): String = catalog.say("errRelayUnreadable")
 
     /**
      * 「无法写入 {path}」
@@ -1653,13 +1296,6 @@ object CoreStrings {
     fun errLoginStart(detail: String): String = catalog.say("errLoginStart", mapOf("detail" to detail))
 
     /**
-     * 「退出登录失败：{detail}」
-     *
-     * 出错应答：退出登录的命令失败了（accounts.logout），detail 是它说的话或原因原文。
-     */
-    fun errLogout(detail: String): String = catalog.say("errLogout", mapOf("detail" to detail))
-
-    /**
      * 「授权码不完整：请连同中间的 # 及后面的部分一起复制」
      *
      * 出错应答：授权码不完整（要连 # 和后面的一起复制）。
@@ -1714,20 +1350,6 @@ object CoreStrings {
      * 出错应答：CLI 安装脚本超时没跑完。
      */
     fun errCliInstallTimeout(): String = catalog.say("errCliInstallTimeout")
-
-    /**
-     * 「当前设备正在安装或更新 Claude Code」
-     *
-     * 出错应答：当前设备已经有一次 CLI 安装或更新在跑（历史兼容键）。
-     */
-    fun errClaudeUpdating(): String = catalog.say("errClaudeUpdating")
-
-    /**
-     * 「Claude Code 安装完成，但未能检测到可执行文件」
-     *
-     * 安装脚本退出码为 0，但安装后仍读不到 claude 版本。
-     */
-    fun errClaudeInstallVerify(): String = catalog.say("errClaudeInstallVerify")
 
     /**
      * 「闲置时长须为 0～{max} 分钟之间的整数」
@@ -1840,13 +1462,6 @@ object CoreStrings {
      * 工具权限页出错：规则在别处被改过。
      */
     fun cfgRuleChanged(): String = catalog.say("cfgRuleChanged")
-
-    /**
-     * 「settings.json 中的 modelSettings 不是对象，请先在终端中修复」
-     *
-     * 新对话默认出错：modelSettings 不对。
-     */
-    fun cfgModelSettingsInvalid(): String = catalog.say("cfgModelSettingsInvalid")
 
     /**
      * 「该服务器使用 OAuth 登录，Zeta 无法获取其工具列表」
@@ -2094,13 +1709,6 @@ object CoreStrings {
     fun cfgMcpFailedDetail(reason: String, detail: String): String = catalog.say("cfgMcpFailedDetail", mapOf("reason" to reason, "detail" to detail))
 
     /**
-     * 「claude 返回退出码 {code}」
-     *
-     * MCP 页出错：claude mcp 命令没成功，也没输出原因，code 是退出码。
-     */
-    fun cfgClaudeExit(code: String): String = catalog.say("cfgClaudeExit", mapOf("code" to code))
-
-    /**
      * 「文件超过 {mib} MiB，请在终端中编辑」
      *
      * 配置页出错：文件太大。
@@ -2276,13 +1884,6 @@ object CoreStrings {
     fun cfgRuleNewline(): String = catalog.say("cfgRuleNewline")
 
     /**
-     * 「括号不匹配，格式应为「工具名」或「工具名(参数)」」
-     *
-     * 工具权限页出错：括号不配对。
-     */
-    fun cfgRuleMalformed(): String = catalog.say("cfgRuleMalformed")
-
-    /**
      * 「路径无效」
      *
      * 记忆页出错：路径不对。
@@ -2302,13 +1903,6 @@ object CoreStrings {
      * 记忆页出错：不能编辑这个文件。
      */
     fun cfgNotEditable(): String = catalog.say("cfgNotEditable")
-
-    /**
-     * 「运行命令」
-     *
-     * 工具权限页 Bash 一行的说明。
-     */
-    fun toolBash(): String = catalog.say("toolBash")
 
     /**
      * 「读取文件；规则同样适用于按文件名查找和内容搜索」
@@ -2332,13 +1926,6 @@ object CoreStrings {
     fun toolWrite(): String = catalog.say("toolWrite")
 
     /**
-     * 「修改 Jupyter 笔记本」
-     *
-     * 工具权限页 NotebookEdit 一行的说明。
-     */
-    fun toolNotebookEdit(): String = catalog.say("toolNotebookEdit")
-
-    /**
      * 「抓取网页」
      *
      * 工具权限页 WebFetch 一行的说明。
@@ -2351,13 +1938,6 @@ object CoreStrings {
      * 工具权限页 WebSearch 一行的说明。
      */
     fun toolWebSearch(): String = catalog.say("toolWebSearch")
-
-    /**
-     * 「调用子代理（旧名 Task）」
-     *
-     * 工具权限页 Agent 一行的说明。
-     */
-    fun toolAgent(): String = catalog.say("toolAgent")
 
     /**
      * 「调用 Skill」
@@ -2381,13 +1961,6 @@ object CoreStrings {
     fun toolGrep(): String = catalog.say("toolGrep")
 
     /**
-     * 「监听后台命令的输出」
-     *
-     * 工具权限页 Monitor 一行的说明。
-     */
-    fun toolMonitor(): String = catalog.say("toolMonitor")
-
-    /**
      * 「运行编排多个子代理的工作流脚本」
      *
      * 工具权限页 Workflow 一行的说明。
@@ -2395,109 +1968,11 @@ object CoreStrings {
     fun toolWorkflow(): String = catalog.say("toolWorkflow")
 
     /**
-     * 「新建定时任务」
-     *
-     * 工具权限页 CronCreate 一行的说明。
-     */
-    fun toolCronCreate(): String = catalog.say("toolCronCreate")
-
-    /**
-     * 「删除定时任务」
-     *
-     * 工具权限页 CronDelete 一行的说明。
-     */
-    fun toolCronDelete(): String = catalog.say("toolCronDelete")
-
-    /**
-     * 「列出定时任务」
-     *
-     * 工具权限页 CronList 一行的说明。
-     */
-    fun toolCronList(): String = catalog.say("toolCronList")
-
-    /**
-     * 「在 /loop 中定时唤醒并继续执行」
-     *
-     * 工具权限页 ScheduleWakeup 一行的说明。
-     */
-    fun toolScheduleWakeup(): String = catalog.say("toolScheduleWakeup")
-
-    /**
      * 「向子代理或其他对话发送消息」
      *
      * 工具权限页 SendMessage 一行的说明。
      */
     fun toolSendMessage(): String = catalog.say("toolSendMessage")
-
-    /**
-     * 「列出可发送消息的子代理和对话」
-     *
-     * 工具权限页 ListAgents 一行的说明。
-     */
-    fun toolListAgents(): String = catalog.say("toolListAgents")
-
-    /**
-     * 「停止后台任务」
-     *
-     * 工具权限页 TaskStop 一行的说明。
-     */
-    fun toolTaskStop(): String = catalog.say("toolTaskStop")
-
-    /**
-     * 「进入 git worktree」
-     *
-     * 工具权限页 EnterWorktree 一行的说明。
-     */
-    fun toolEnterWorktree(): String = catalog.say("toolEnterWorktree")
-
-    /**
-     * 「离开 git worktree」
-     *
-     * 工具权限页 ExitWorktree 一行的说明。
-     */
-    fun toolExitWorktree(): String = catalog.say("toolExitWorktree")
-
-    /**
-     * 「进入计划模式」
-     *
-     * 工具权限页 EnterPlanMode 一行的说明。
-     */
-    fun toolEnterPlanMode(): String = catalog.say("toolEnterPlanMode")
-
-    /**
-     * 「提交计划并退出计划模式」
-     *
-     * 工具权限页 ExitPlanMode 一行的说明。
-     */
-    fun toolExitPlanMode(): String = catalog.say("toolExitPlanMode")
-
-    /**
-     * 「向你提出选择题」
-     *
-     * 工具权限页 AskUserQuestion 一行的说明。
-     */
-    fun toolAskUserQuestion(): String = catalog.say("toolAskUserQuestion")
-
-    /**
-     * 「按需加载其余工具，拒绝后其余工具均不可用」
-     *
-     * 工具权限页 ToolSearch 一行的说明。
-     */
-    fun toolToolSearch(): String = catalog.say("toolToolSearch")
-
-    /**
-     * 「按格式汇报代码审查结果」
-     *
-     * 工具权限页 ReportFindings 一行的说明。
-     */
-    fun toolReportFindings(): String = catalog.say("toolReportFindings")
-
-    /**
-     * 「读写 Claude Design 中的项目文件」
-     *
-     * 工具权限页 DesignSync 一行的说明。
-     */
-    fun toolDesignSync(): String = catalog.say("toolDesignSync")
 
     /**
      * 「已存在名为 {name} 的服务器」
@@ -3669,13 +3144,6 @@ object CoreStrings {
     fun harnessModeAuto(): String = catalog.say("harnessModeAuto")
 
     /**
-     * 「不再询问」
-     *
-     * 权限模式选项：仅放行已配置规则允许的操作，其余直接拒绝而不弹窗。
-     */
-    fun harnessModeDontAsk(): String = catalog.say("harnessModeDontAsk")
-
-    /**
      * 「完全放行」
      *
      * 权限模式选项：跳过全部权限确认与沙箱限制。
@@ -3884,20 +3352,6 @@ object CoreStrings {
      * Subagent 可用工具的叫法：网页搜索的工具。
      */
     fun harnessToolWebSearch(): String = catalog.say("harnessToolWebSearch")
-
-    /**
-     * 「编辑 Jupyter 笔记本」
-     *
-     * Subagent 可用工具的叫法：改 Jupyter 笔记本的工具。
-     */
-    fun harnessToolNotebookEdit(): String = catalog.say("harnessToolNotebookEdit")
-
-    /**
-     * 「使用 Skill」
-     *
-     * Subagent 可用工具的叫法：调用 Skill 的工具。
-     */
-    fun harnessToolSkill(): String = catalog.say("harnessToolSkill")
 
     /**
      * 「调用子代理」

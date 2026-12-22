@@ -87,7 +87,7 @@ class MenuPopupTest : ComposeUiTest() {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.align(Alignment.TopCenter).padding(top = 200.dp)) {
                             IconMenuButton(
-                                MiuixSymbolIcons.Sort1,
+                                MiuixSymbolIcons.Tune,
                                 "排序",
                                 listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
                             )

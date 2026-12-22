@@ -1114,20 +1114,6 @@ object Strings {
     fun composerSend(): String = catalog.say("composerSend")
 
     /**
-     * 「部分图片无法恢复，未填入输入框」
-     *
-     * 编辑旧消息时，原来的图片有的取不回来（提示条）。
-     */
-    fun composerImagesNotRestored(): String = catalog.say("composerImagesNotRestored")
-
-    /**
-     * 「请等待本轮结束后再发送」
-     *
-     * 改写旧消息后发送，但这一轮还没结束（提示条）。
-     */
-    fun composerWaitTurnEnd(): String = catalog.say("composerWaitTurnEnd")
-
-    /**
      * 「从这里分支到新对话」
      *
      * 消息下方的按钮：从这条消息分出一个新对话。
@@ -1527,27 +1513,6 @@ object Strings {
     fun composerEffortDescriptionSpeed(level: String, speed: String): String = catalog.say("composerEffortDescriptionSpeed", mapOf("level" to level, "speed" to speed))
 
     /**
-     * 「思考强度：{level}，Ultracode 已开」
-     *
-     * 输入栏思考强度按钮的无障碍说明，Ultracode（Claude Code 每个任务都用 Workflow 编排多个子代理的模式）开着时用。Ultracode 是产品名，不翻译。
-     */
-    fun composerEffortDescriptionUltracode(level: String): String = catalog.say("composerEffortDescriptionUltracode", mapOf("level" to level))
-
-    /**
-     * 「已开」
-     *
-     * 思考强度菜单里 Ultracode 一项的读屏状态：开着。
-     */
-    fun composerUltracodeOn(): String = catalog.say("composerUltracodeOn")
-
-    /**
-     * 「已关」
-     *
-     * 思考强度菜单里 Ultracode 一项的读屏状态：关着。
-     */
-    fun composerUltracodeOff(): String = catalog.say("composerUltracodeOff")
-
-    /**
      * 「模型：{name}」
      *
      * 输入栏底栏模型按钮的无障碍说明与长按提示，写模型全名。
@@ -1716,20 +1681,6 @@ object Strings {
     fun composerContextEmpty(): String = catalog.say("composerContextEmpty")
 
     /**
-     * 「接近上限，请手动压缩」
-     *
-     * 上下文一节的说明：快满了且关了自动压缩。
-     */
-    fun composerContextFullNoAuto(): String = catalog.say("composerContextFullNoAuto")
-
-    /**
-     * 「自动压缩已关」
-     *
-     * 上下文一节的说明：关了自动压缩。
-     */
-    fun composerContextNoAuto(): String = catalog.say("composerContextNoAuto")
-
-    /**
      * 「接近上限，即将自动压缩」
      *
      * 上下文一节的说明：快满了。
@@ -1742,20 +1693,6 @@ object Strings {
      * 上下文一节的说明：数是估的。
      */
     fun composerContextEstimated(): String = catalog.say("composerContextEstimated")
-
-    /**
-     * 「自动压缩 {tokens}」
-     *
-     * 上下文一节：到多少 token 时自动压缩。
-     */
-    fun composerCompactAt(tokens: String): String = catalog.say("composerCompactAt", mapOf("tokens" to tokens))
-
-    /**
-     * 「自动压缩 {tokens}（{percent}%）」
-     *
-     * 上下文一节：到多少 token 时自动压缩，占窗口百分之几。
-     */
-    fun composerCompactAtPercent(tokens: String, percent: Int): String = catalog.say("composerCompactAtPercent", mapOf("tokens" to tokens, "percent" to percent))
 
     /**
      * 「已压缩 {count} 次」
@@ -3361,125 +3298,6 @@ object Strings {
     fun coreStorageZetaHostsKept(): String = catalog.say("coreStorageZetaHostsKept")
 
     /**
-     * 「已删对话的残留」
-     *
-     * 存储页能清理的一类：会话记录已删的会话留下的文件。
-     */
-    fun coreStorageClaudeResidueTitle(): String = catalog.say("coreStorageClaudeResidueTitle")
-
-    /**
-     * 「已删除对话残留的改动备份（file-history）、对话环境（session-env）、任务清单（tasks、todos）、上传文件（uploads）以及项目目录中的同名目录」
-     *
-     * 存储页确认框「删除：」后面。括号里是 ~/.claude 下的目录名，不翻译。不带句号。
-     */
-    fun coreStorageClaudeResidueWhat(): String = catalog.say("coreStorageClaudeResidueWhat")
-
-    /**
-     * 「进行中的对话、十分钟内修改过的文件；对话记录本身不会删除」
-     *
-     * 存储页确认框「不删：」后面。不带句号。
-     */
-    fun coreStorageClaudeResidueKept(): String = catalog.say("coreStorageClaudeResidueKept")
-
-    /**
-     * 「调试日志」
-     *
-     * 存储页能清理的一类：Claude Code 的调试日志。
-     */
-    fun coreStorageClaudeDebugTitle(): String = catalog.say("coreStorageClaudeDebugTitle")
-
-    /**
-     * 「Claude Code 的调试日志（~/.claude/debug）」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStorageClaudeDebugWhat(): String = catalog.say("coreStorageClaudeDebugWhat")
-
-    /**
-     * 「进行中的对话以及十分钟内写入的日志」
-     *
-     * 存储页确认框「不删：」后面：调试日志哪些不删。不带句号。
-     */
-    fun coreStorageClaudeDebugKept(): String = catalog.say("coreStorageClaudeDebugKept")
-
-    /**
-     * 「Shell 快照」
-     *
-     * 存储页能清理的一类：Claude Code 的 shell 环境快照。
-     */
-    fun coreStorageClaudeSnapshotsTitle(): String = catalog.say("coreStorageClaudeSnapshotsTitle")
-
-    /**
-     * 「Claude Code 执行命令前载入的 shell 环境快照（~/.claude/shell-snapshots），每次启动都会重建」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStorageClaudeSnapshotsWhat(): String = catalog.say("coreStorageClaudeSnapshotsWhat")
-
-    /**
-     * 「仍在运行的 Claude Code 可能正在使用的快照（创建于最早存活进程启动之后）」
-     *
-     * 存储页确认框「不删：」后面。不带句号。
-     */
-    fun coreStorageClaudeSnapshotsKept(): String = catalog.say("coreStorageClaudeSnapshotsKept")
-
-    /**
-     * 「粘贴缓存」
-     *
-     * 存储页能清理的一类：终端里粘贴的大段文字。
-     */
-    fun coreStorageClaudePasteTitle(): String = catalog.say("coreStorageClaudePasteTitle")
-
-    /**
-     * 「终端中粘贴的大段文字（~/.claude/paste-cache），仅用于在输入历史（上箭头）中调回；删除后历史记录中对应条目仅保留占位」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStorageClaudePasteWhat(): String = catalog.say("coreStorageClaudePasteWhat")
-
-    /**
-     * 「仍在运行的 Claude Code 启动后粘贴的内容」
-     *
-     * 存储页确认框「不删：」后面。不带句号。
-     */
-    fun coreStorageClaudePasteKept(): String = catalog.say("coreStorageClaudePasteKept")
-
-    /**
-     * 「图片副本」
-     *
-     * 存储页能清理的一类：Claude Code 为对话里的图片存的副本。
-     */
-    fun coreStorageClaudeImageCacheTitle(): String = catalog.say("coreStorageClaudeImageCacheTitle")
-
-    /**
-     * 「Claude Code 为对话图片保存的副本（~/.claude/image-cache），Claude Code 启动时也会自行清理其他对话的缓存」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStorageClaudeImageCacheWhat(): String = catalog.say("coreStorageClaudeImageCacheWhat")
-
-    /**
-     * 「进行中的对话」
-     *
-     * 存储页确认框「不删：」后面：只留进行中的会话的（图片副本、未发出的使用统计共用）。不带句号。
-     */
-    fun coreStorageKeptRunningSessions(): String = catalog.say("coreStorageKeptRunningSessions")
-
-    /**
-     * 「未发出的使用统计」
-     *
-     * 存储页能清理的一类：Claude Code 没发出去的使用统计。
-     */
-    fun coreStorageClaudeTelemetryTitle(): String = catalog.say("coreStorageClaudeTelemetryTitle")
-
-    /**
-     * 「发送失败、等待重试的使用统计数据（~/.claude/telemetry）」
-     *
-     * 存储页确认框「删除：」后面。不带句号。
-     */
-    fun coreStorageClaudeTelemetryWhat(): String = catalog.say("coreStorageClaudeTelemetryWhat")
-
-    /**
      * 「其他」
      *
      * 存储页确认框「其中：」列的一个来源：别的。
@@ -3905,13 +3723,6 @@ object Strings {
      * 接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦
      */
     fun coreHandoffBadReply(): String = catalog.say("coreHandoffBadReply")
-
-    /**
-     * 「对话未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
-     *
-     * 远程设备上的工作目录进不去时聊天页上的提示。
-     */
-    fun coreCwdNoticeRemote(host: String, cwd: String): String = catalog.say("coreCwdNoticeRemote", mapOf("host" to host, "cwd" to cwd))
 
     /**
      * 「Zeta 测试版」
@@ -4446,20 +4257,6 @@ object Strings {
     fun setupAdd(): String = catalog.say("setupAdd")
 
     /**
-     * 「用系统文件选择器选择」
-     *
-     * 目录浏览对话框（添加共享文件夹、引用手机上的文件夹）里的链接：打开系统的文件夹选择器。
-     */
-    fun setupSharedSystemPicker(): String = catalog.say("setupSharedSystemPicker")
-
-    /**
-     * 「此处没有子文件夹」
-     *
-     * 目录浏览对话框（添加共享文件夹、引用手机上的文件夹）：当前目录没有子文件夹。
-     */
-    fun setupSharedNoSubfolders(): String = catalog.say("setupSharedNoSubfolders")
-
-    /**
      * 「操作失败」
      *
      * Claude Code 配置页读写出错、又没有具体原因时的说明。
@@ -4642,25 +4439,11 @@ object Strings {
     fun setupMemoryLoadFailed(): String = catalog.say("setupMemoryLoadFailed")
 
     /**
-     * 「记忆」
-     *
-     * 设置里「记忆」页的标题。
-     */
-    fun setupMemoryTitle(): String = catalog.say("setupMemoryTitle")
-
-    /**
      * 「删除这条记忆」
      *
      * 编辑一条记忆时删除确认框的标题。
      */
     fun setupMemoryDeleteTitle(): String = catalog.say("setupMemoryDeleteTitle")
-
-    /**
-     * 「删除 {file}，并从 {index} 中移除对应条目。删除后无法恢复。」
-     *
-     * 删除一条记忆的确认框说明（有记忆索引的工具）；file 是记忆的文件名，index 是记忆索引的文件名。
-     */
-    fun setupMemoryDeleteMessage(file: String, index: String): String = catalog.say("setupMemoryDeleteMessage", mapOf("file" to file, "index" to index))
 
     /**
      * 「删除 {file}。删除后无法恢复。」
@@ -4726,48 +4509,6 @@ object Strings {
     fun setupMemoryInstructionsHint(): String = catalog.say("setupMemoryInstructionsHint")
 
     /**
-     * 「自动记忆」
-     *
-     * 记忆页「自动记忆」一组的标题。
-     */
-    fun setupMemoryAuto(): String = catalog.say("setupMemoryAuto")
-
-    /**
-     * 「{tool} 会在对话中自动记录你的偏好、纠正和项目背景。该开关对所有项目生效；关闭后不再读写，已有记忆会保留。」
-     *
-     * 记忆页「自动记忆」一组下面的说明。{tool} 为命令行工具简称。
-     */
-    fun setupMemoryAutoFooter(tool: String): String = catalog.say("setupMemoryAutoFooter", mapOf("tool" to tool))
-
-    /**
-     * 「启用自动记忆」
-     *
-     * 「自动记忆」开关。
-     */
-    fun setupMemoryAutoEnable(): String = catalog.say("setupMemoryAutoEnable")
-
-    /**
-     * 「已被环境变量关闭，无法在此修改」
-     *
-     * 自动记忆开关的说明：settings.json 的 env 设了 CLAUDE_CODE_DISABLE_AUTO_MEMORY。
-     */
-    fun setupMemoryAutoForcedOff(): String = catalog.say("setupMemoryAutoForcedOff")
-
-    /**
-     * 「记忆目录」
-     *
-     * 自动记忆用了自定义目录时的一行。
-     */
-    fun setupMemoryDir(): String = catalog.say("setupMemoryDir")
-
-    /**
-     * 「所有项目共用」
-     *
-     * 「记忆目录」一行右边的值。
-     */
-    fun setupMemorySharedDir(): String = catalog.say("setupMemorySharedDir")
-
-    /**
      * 「项目」
      *
      * 自动记忆里选看哪个项目的记忆的下拉一行。
@@ -4801,27 +4542,6 @@ object Strings {
      * 项目下拉菜单里的一项：项目目录和记忆条数。
      */
     fun setupMemoryProjectItem(path: String, count: Int): String = catalog.say("setupMemoryProjectItem", mapOf("path" to path, "count" to count))
-
-    /**
-     * 「记忆索引」
-     *
-     * MEMORY.md 一行的说明。
-     */
-    fun setupMemoryIndex(): String = catalog.say("setupMemoryIndex")
-
-    /**
-     * 「记忆索引（尚未创建）」
-     *
-     * MEMORY.md 一行的说明：文件还不存在。
-     */
-    fun setupMemoryIndexMissing(): String = catalog.say("setupMemoryIndexMissing")
-
-    /**
-     * 「一行一条记忆：- [标题](文件名.md) — 一句话说明」
-     *
-     * 编辑 MEMORY.md 时空白处的格式提示。
-     */
-    fun setupMemoryIndexHint(): String = catalog.say("setupMemoryIndexHint")
 
     /**
      * 「记忆 · {count}」
@@ -5011,27 +4731,6 @@ object Strings {
      * Skills 页没有用户 Skill 时的说明。{tool} 为命令行工具简称。
      */
     fun setupSkillsNoneSummary(tool: String): String = catalog.say("setupSkillsNoneSummary", mapOf("tool" to tool))
-
-    /**
-     * 「在 {site} 上管理，此处仅支持查看。」
-     *
-     * 账号同步的 Skill、账号的连接器这些组下面的说明。{site} 为工具账号的网站（如 claude.ai）。
-     */
-    fun setupManagedOnSite(site: String): String = catalog.say("setupManagedOnSite", mapOf("site" to site))
-
-    /**
-     * 「其他目录 · {count}」
-     *
-     * Skills 页用户安装以外那一组的标题（工具没有账号网站时）：工具也加载、这里只读的别的目录和插件里的 Skill，带个数。
-     */
-    fun setupSkillsReadonly(count: Int): String = catalog.say("setupSkillsReadonly", mapOf("count" to count))
-
-    /**
-     * 「来自 {dirs} 等处，此处仅支持查看。」
-     *
-     * Skills 页「其他目录」一组下面的说明。{dirs} 为工具也加载的只读 Skill 目录，用顿号隔开。
-     */
-    fun setupSkillsReadonlyFooter(dirs: String): String = catalog.say("setupSkillsReadonlyFooter", mapOf("dirs" to dirs))
 
     /**
      * 「已停用」
@@ -9220,20 +8919,6 @@ object Strings {
     fun settingsStorageRescan(): String = catalog.say("settingsStorageRescan")
 
     /**
-     * 「Claude Code 启动时会自动删除超过清理期限且未修改的对话记录及上述文件。」
-     *
-     * 存储页 Claude Code 一组下面的说明。
-     */
-    fun settingsStorageClaudeFooter(): String = catalog.say("settingsStorageClaudeFooter")
-
-    /**
-     * 「自动清理期限」
-     *
-     * 存储页 Claude Code 一组的一行：Claude Code 的 cleanupPeriodDays。
-     */
-    fun settingsStorageCleanupPeriod(): String = catalog.say("settingsStorageCleanupPeriod")
-
-    /**
      * 「连接远程主机后才能查看」
      *
      * 存储页 Linux 一侧的行在环境没就绪时的说明。
@@ -9400,13 +9085,6 @@ object Strings {
      * 设备页一组的标题：命令行工具自己的配置（记忆或规则、Skills、MCP、Subagent、工具权限）。{tool} 为工具显示名。
      */
     fun settingsHostClaudeConfig(tool: String): String = catalog.say("settingsHostClaudeConfig", mapOf("tool" to tool))
-
-    /**
-     * 「记忆」
-     *
-     * 设备页的一行：Claude Code 的记忆（CLAUDE.md）。
-     */
-    fun settingsHostMemory(): String = catalog.say("settingsHostMemory")
 
     /**
      * 「MCP 服务器」
@@ -12097,62 +11775,6 @@ object Strings {
     fun settingsDefaultsEffort(): String = catalog.say("settingsDefaultsEffort")
 
     /**
-     * 「此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。」
-     *
-     * 默认思考强度页下面的说明（工具没有对应终端命令时）。
-     */
-    fun settingsDefaultsEffortFooter(): String = catalog.say("settingsDefaultsEffortFooter")
-
-    /**
-     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 {command} 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。」
-     *
-     * 默认思考强度页下面的说明（工具有对应的终端命令时）。{command} 为终端里的命令（如 /effort）。
-     */
-    fun settingsDefaultsEffortFooterWithCommand(command: String): String = catalog.say("settingsDefaultsEffortFooterWithCommand", mapOf("command" to command))
-
-    /**
-     * 「此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型列表，先显示已配置项。」
-     *
-     * 默认思考强度页下面的说明，还没拿到模型清单时多一句（工具没有对应终端命令时）。{tool} 为命令行工具的名字。
-     */
-    fun settingsDefaultsEffortFooterPending(tool: String): String = catalog.say("settingsDefaultsEffortFooterPending", mapOf("tool" to tool))
-
-    /**
-     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 {command} 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型列表，先显示已配置项。」
-     *
-     * 默认思考强度页下面的说明，还没拿到模型清单时多一句（工具有对应的终端命令时）。{command} 为终端里的命令，{tool} 为命令行工具的名字。
-     */
-    fun settingsDefaultsEffortFooterPendingWithCommand(command: String, tool: String): String = catalog.say("settingsDefaultsEffortFooterPendingWithCommand", mapOf("command" to command, "tool" to tool))
-
-    /**
-     * 「，」
-     *
-     * 默认思考强度摘要里各模型之间的分隔，比如「Opus 5.5 超高，Fable 5.2 高」。
-     */
-    fun settingsDefaultsCommaSeparator(): String = catalog.say("settingsDefaultsCommaSeparator")
-
-    /**
-     * 「其他模型」
-     *
-     * 默认思考强度页最后一行：没单独设的模型共用的那一档。
-     */
-    fun settingsDefaultsOtherModels(): String = catalog.say("settingsDefaultsOtherModels")
-
-    /**
-     * 「未设置，使用 {tool} 默认值」
-     *
-     * 默认思考强度一行的摘要：哪个模型都没设。{tool} 为命令行工具的名字。
-     */
-    fun settingsDefaultsEffortUnset(tool: String): String = catalog.say("settingsDefaultsEffortUnset", mapOf("tool" to tool))
-
-    /**
-     * 「{model} {level}」
-     *
-     * 默认思考强度摘要里的一段：模型名和它的档，比如「Opus 5.5 超高」。
-     */
-    fun settingsDefaultsModelEffort(model: String, level: String): String = catalog.say("settingsDefaultsModelEffort", mapOf("model" to model, "level" to level))
-
-    /**
      * 「更多模型」
      *
      * 模型下拉的最后一项，点开是旧版本的模型；默认思考强度页收起旧模型的那一行也用它。
@@ -14057,13 +13679,6 @@ object Strings {
     fun composerLaunchDirs(): String = catalog.say("composerLaunchDirs")
 
     /**
-     * 「MCP 服务器」
-     *
-     * 聊天页「更多」菜单的一项，也是 MCP 服务器面板的标题（只在 Claude Code 对话里）。
-     */
-    fun chatMcpServers(): String = catalog.say("chatMcpServers")
-
-    /**
      * 「复制对话链接」
      *
      * 聊天页「更多」菜单的一项：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。
@@ -14076,111 +13691,6 @@ object Strings {
      * MCP 服务器面板右上的刷新键（读屏念的名字），以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。
      */
     fun chatMcpRefresh(): String = catalog.say("chatMcpRefresh")
-
-    /**
-     * 「仅对此对话生效。如需长期增删服务器，请前往设置中该设备的「工具配置 › MCP 服务器」。」
-     *
-     * MCP 服务器面板标题下的说明。
-     */
-    fun chatMcpHint(): String = catalog.say("chatMcpHint")
-
-    /**
-     * 「此对话未连接 MCP 服务器」
-     *
-     * MCP 服务器面板：一台服务器也没有时。
-     */
-    fun chatMcpEmpty(): String = catalog.say("chatMcpEmpty")
-
-    /**
-     * 「正在读取服务器状态…」
-     *
-     * MCP 服务器面板：第一次取状态还没回来时（可能要起 Claude Code 进程，要几秒）。
-     */
-    fun chatMcpLoading(): String = catalog.say("chatMcpLoading")
-
-    /**
-     * 「登录」
-     *
-     * MCP 服务器面板一行右侧的按钮：服务器要 OAuth 登录。
-     */
-    fun chatMcpLogin(): String = catalog.say("chatMcpLogin")
-
-    /**
-     * 「重连」
-     *
-     * MCP 服务器面板一行右侧的按钮：连接出错时重连。
-     */
-    fun chatMcpReconnect(): String = catalog.say("chatMcpReconnect")
-
-    /**
-     * 「退出登录」
-     *
-     * MCP 服务器面板里长按已连接的远程服务器弹出的菜单项：清掉它的登录。
-     */
-    fun chatMcpLogout(): String = catalog.say("chatMcpLogout")
-
-    /**
-     * 「登录 {name}」
-     *
-     * MCP 服务器面板登录视图的标题，name 是服务器名。
-     */
-    fun chatMcpLoginTitle(name: String): String = catalog.say("chatMcpLoginTitle", mapOf("name" to name))
-
-    /**
-     * 「已在浏览器中打开登录页（如未打开，请点击下方按钮）」
-     *
-     * MCP 登录视图的第一步说明。
-     */
-    fun chatMcpLoginStep1(): String = catalog.say("chatMcpLoginStep1")
-
-    /**
-     * 「登录并同意授权」
-     *
-     * MCP 登录视图的第二步说明。
-     */
-    fun chatMcpLoginStep2(): String = catalog.say("chatMcpLoginStep2")
-
-    /**
-     * 「浏览器会跳转到以 localhost 开头的网址，页面打不开也没关系；复制地址栏中的完整网址并粘贴到这里」
-     *
-     * MCP 登录视图的第三步说明：把 OAuth 回调网址粘回来。
-     */
-    fun chatMcpLoginStep3(): String = catalog.say("chatMcpLoginStep3")
-
-    /**
-     * 「在浏览器中完成登录后，返回此处点击「刷新」」
-     *
-     * MCP 登录视图：不用粘贴网址的登录（claude.ai 连接器）时唯一的说明。
-     */
-    fun chatMcpLoginNoCallback(): String = catalog.say("chatMcpLoginNoCallback")
-
-    /**
-     * 「再次打开登录页」
-     *
-     * MCP 登录视图的按钮：再用浏览器打开登录页。
-     */
-    fun chatMcpLoginReopen(): String = catalog.say("chatMcpLoginReopen")
-
-    /**
-     * 「复制登录网址」
-     *
-     * MCP 登录视图的按钮：把登录页网址复制到剪贴板。
-     */
-    fun chatMcpLoginCopy(): String = catalog.say("chatMcpLoginCopy")
-
-    /**
-     * 「粘贴地址栏里的整段网址」
-     *
-     * MCP 登录视图输入框里的提示。
-     */
-    fun chatMcpLoginPaste(): String = catalog.say("chatMcpLoginPaste")
-
-    /**
-     * 「提交」
-     *
-     * MCP 登录视图的主按钮：交回粘贴的网址。
-     */
-    fun chatMcpLoginSubmit(): String = catalog.say("chatMcpLoginSubmit")
 
     /**
      * 「导入的密钥已失效，请重新导入」
@@ -14993,41 +14503,6 @@ object Strings {
      * 钩子页顶部全局启停开关的说明。
      */
     fun setupAgyHooksGlobalEnableSummary(): String = catalog.say("setupAgyHooksGlobalEnableSummary")
-
-    /**
-     * 「禁用完全放行模式」
-     *
-     * 禁用 bypassPermissions 模式的开关标题。
-     */
-    fun setupToolPermDisableBypassTitle(): String = catalog.say("setupToolPermDisableBypassTitle")
-
-    /**
-     * 「开启后将禁止使用完全放行（bypassPermissions）权限模式」
-     *
-     * 禁用 bypassPermissions 模式开关的说明。
-     */
-    fun setupToolPermDisableBypassSummary(): String = catalog.say("setupToolPermDisableBypassSummary")
-
-    /**
-     * 「{count, plural, other {# 个目录}}」
-     *
-     * 额外工作目录行右侧展示的已配置目录数量。
-     */
-    fun setupToolPermDirCount(count: Int): String = catalog.say("setupToolPermDirCount", mapOf("count" to count))
-
-    /**
-     * 「自动整理记忆」
-     *
-     * 记忆页自动记忆分组里 autoDreamEnabled 的开关标题。
-     */
-    fun setupMemoryAutoDream(): String = catalog.say("setupMemoryAutoDream")
-
-    /**
-     * 「空闲时自动回顾并精简已有记忆」
-     *
-     * 记忆页自动整理记忆开关的说明。
-     */
-    fun setupMemoryAutoDreamSummary(): String = catalog.say("setupMemoryAutoDreamSummary")
 
     /**
      * 「自动压缩阈值」
@@ -16239,13 +15714,6 @@ object Strings {
      * 文件工具预览卡片底部提示完整内容中还有更多行。
      */
     fun fileActivityMoreLines(lines: Int): String = catalog.say("fileActivityMoreLines", mapOf("lines" to lines))
-
-    /**
-     * 「读取详情失败，请稍后重试」
-     *
-     * 文件工具 L3 全量检视拉取详情失败时的提示。
-     */
-    fun fileActivityLoadFailed(): String = catalog.say("fileActivityLoadFailed")
 
     /**
      * 「读取文件」

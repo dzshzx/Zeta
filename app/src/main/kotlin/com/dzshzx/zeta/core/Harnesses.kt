@@ -252,8 +252,6 @@ data class HarnessDesc(
     val relayUrlOptional: Boolean = false,
     /** 工具权限规则的写法举例 */
     val ruleExample: String = "",
-    /** 终端里保存默认思考强度的命令（如 `/effort`），没有时为空 */
-    val effortCommand: String = "",
     val caps: HarnessCaps = HarnessCaps(),
     /** 结构化权限模式选项（含本地化叫法、说明与风险等级） */
     val permissionModeOptions: List<HarnessOption> = emptyList(),
