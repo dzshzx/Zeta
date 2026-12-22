@@ -70,15 +70,14 @@ report '任务文档仅命名为 docs/task/YY-MM-DD-<简短主题>.md（做完�
 ban_api 'Android 界面字符串走 Zeta 文字表（Strings / CoreStrings），别用 stringResource' \
   '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.res\.(stringResource|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])stringResource([^[:alnum:]_]|$))' app/src/main/kotlin
 
-# 临时白名单仅限待后续重构移除的过渡文件：ClearGlass.kt（待 PR-06 移除）、AssistantLook.kt（待 PR-07 废除）。
+# 临时白名单仅限待后续重构移除的过渡文件：ClearGlass.kt（待 PR-06 移除）；assistant/ 已清零硬编码色。
 ban_code '业务 UI / 助理文件别写死 Color(0x...)、argb(0x...) 或 Color.Gray，改用 Miuix 配色或 ui/components/ZetaColors.kt 扩展槽' \
   '(Color\(0[xX]|argb\(0[xX]|Color\.Gray([^[:alnum:]_]|$))' \
   app/src/main/kotlin/com/dzshzx/zeta/ui \
   app/src/main/kotlin/com/dzshzx/zeta/assistant \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaColors.kt' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/StatusTone.kt' \
-  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ClearGlass.kt' \
-  ':!app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantLook.kt'
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ClearGlass.kt'
 
 ban_api '别直接用 Miuix TextButton，改用 ButtonBar / ActionPill / LinkText' \
   '(^[[:space:]]*import[[:space:]]+top\.yukonga\.miuix\.kmp\.basic\.(TextButton|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])TextButton([^[:alnum:]_]|$))' app/src/main/kotlin

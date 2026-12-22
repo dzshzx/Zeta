@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.i18n.Strings
@@ -42,12 +41,15 @@ import com.dzshzx.zeta.ui.chat.ChatItemInsets
 import com.dzshzx.zeta.ui.chat.LocalChatItemInsets
 import com.dzshzx.zeta.ui.chat.NoticeRow
 import com.dzshzx.zeta.ui.chat.ThoughtBlock
+import com.dzshzx.zeta.ui.chat.UserBubbleContainer
 import com.dzshzx.zeta.ui.chat.WorkStepRow
 import com.dzshzx.zeta.ui.chat.followBottom
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.chat.workIcon
-import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.SelectableText
+import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -69,7 +71,7 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val ReplyInset = 16.dp
+private val ReplyInset = ZetaSpacing.Lg
 private const val SplitMarkdownMinBlocks = 12
 private const val QuestionCollapsedLines = 8
 private const val SettleFollowMs = 260L
@@ -94,14 +96,13 @@ private sealed interface PreparedReplyEntry {
 internal fun ReplyArea(
     sheet: SheetState,
     reply: () -> ReplyView?,
-    palette: AssistantPalette,
     onOpen: () -> Unit,
     onRelease: (SheetRelease) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val appear = remember { Animatable(0f) }
     LaunchedEffect(appear) {
-        appear.animateTo(1f, tween(210, delayMillis = 45, easing = EmphasizedEasing))
+        appear.animateTo(1f, tween(210, delayMillis = 45, easing = ZetaMotion.EmphasizedEasing))
     }
     val listState = rememberLazyListState()
     val cache = remember { StreamingMarkdownStateCache() }
@@ -186,7 +187,6 @@ internal fun ReplyArea(
                                     ReplyRow(
                                         item.entry,
                                         cache,
-                                        palette,
                                         onExpandQuestion = follow::pause,
                                         externalSelecting = selecting,
                                     )
@@ -345,12 +345,11 @@ internal fun DiscardFinishedAnswers(
 private fun ReplyRow(
     entry: ReplyEntry,
     cache: StreamingMarkdownStateCache,
-    palette: AssistantPalette,
     onExpandQuestion: () -> Unit,
     externalSelecting: Boolean,
 ) {
     when (entry) {
-        is ReplyEntry.Question -> QuestionRow(entry, palette, onExpandQuestion)
+        is ReplyEntry.Question -> QuestionRow(entry, onExpandQuestion)
         is ReplyEntry.Work -> WorkRow(entry.item)
         is ReplyEntry.Answer ->
             AnswerBlock(
@@ -371,21 +370,12 @@ private fun ReplyRow(
     }
 }
 
-private val QuestionShape =
-    SquircleShape(
-        topStart = ZetaCorner.Card,
-        topEnd = ZetaCorner.Card,
-        bottomEnd = ZetaCorner.Micro,
-        bottomStart = ZetaCorner.Card,
-    )
-
 @Composable
 private fun QuestionRow(
     question: ReplyEntry.Question,
-    palette: AssistantPalette,
     onExpandQuestion: () -> Unit,
 ) {
-    val bubble = MiuixTheme.colorScheme.userBubble
+    val colors = MiuixTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = ReplyInset, vertical = 4.dp),
         horizontalAlignment = Alignment.End,
@@ -396,19 +386,18 @@ private fun QuestionRow(
                 modifier =
                     Modifier.widthIn(max = 260.dp)
                         .clip(SquircleShape(ZetaCorner.Nested))
-                        .background(bubble)
+                        .background(colors.userBubble)
                         .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ScreenThumbnail(screen.thumbnail, palette)
+                ScreenThumbnail(screen.thumbnail)
                 Text(
                     text = screen.app,
-                    fontSize = 14.sp,
-                    lineHeight = 19.sp,
-                    color = palette.secondary,
+                    style = ZetaType.BodyCompact,
+                    color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.padding(start = ZetaSpacing.Sm),
                 )
             }
         }
@@ -426,22 +415,13 @@ private fun QuestionRow(
                     textHash,
                     truncated = truncated,
                 )
-            val textStyle =
-                MiuixTheme.textStyles.body1.copy(
-                    lineHeight = 23.sp,
-                    lineHeightStyle = EditorialLineHeightStyle,
-                )
-            Column(
-                modifier =
-                    Modifier.widthIn(max = 316.dp)
-                        .clip(QuestionShape)
-                        .background(bubble)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+            UserBubbleContainer(
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
             ) {
                 SelectableText(
                     text = if (fold.expanded) question.text else previewText,
-                    style = textStyle,
-                    color = MiuixTheme.colorScheme.onBackground,
+                    style = ZetaType.Body,
+                    color = colors.onBackground,
                     maxLines = if (fold.expanded) Int.MAX_VALUE else QuestionCollapsedLines,
                     overflow = if (fold.expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
                     onTextLayout = {
@@ -452,7 +432,7 @@ private fun QuestionRow(
                 )
                 TextOverflowFoldToggle(
                     state = fold,
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
+                    contentPadding = PaddingValues(top = ZetaSpacing.Sm, bottom = ZetaSpacing.Xxs),
                     onExpand = onExpandQuestion,
                 )
             }

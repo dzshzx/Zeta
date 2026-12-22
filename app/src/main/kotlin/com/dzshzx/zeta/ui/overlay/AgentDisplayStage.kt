@@ -687,5 +687,5 @@ private const val HandoffHoldMs = 450L
 internal val MicroLensWidth = 18.dp
 private val LensCorner = ZetaCorner.Compact
 private val LensShape = SquircleShape(LensCorner)
-private val StageCanvasCorner = 18.dp
+private val StageCanvasCorner = ZetaCorner.Card
 private val StageCanvasShape = SquircleShape(StageCanvasCorner)

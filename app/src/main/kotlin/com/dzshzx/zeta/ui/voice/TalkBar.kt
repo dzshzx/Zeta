@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
@@ -69,7 +70,7 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val BarShape = clearGlassShape(19.dp)
+internal val BarShape = clearGlassShape(ZetaCorner.Surface)
 
 internal val TalkBarEnter =
     fadeIn(tween(170)) + expandVertically(spring(0.85f, 460f), expandFrom = Alignment.Bottom)

@@ -32,12 +32,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.flow.collectLatest
-import top.yukonga.miuix.kmp.anim.folmeSpring
 
 private const val MediumFraction = 0.58f
 
@@ -268,10 +268,8 @@ internal class SheetState(val metrics: SheetMetrics) {
     /** 不拖的时候把高度弹到 [target]（弹簧不回弹，拖过以后快一些）。 */
     suspend fun follow(target: Float) {
         if (abs(heightAnim.value - height) > 0.5f) heightAnim.snapTo(height)
-        val response = if (autoExpand) 0.44f else 0.36f
-        heightAnim.animateTo(target, folmeSpring(damping = 1f, response = response)) {
-            if (!dragging) height = value
-        }
+        val spec = if (autoExpand) ZetaMotion.spatialSlow<Float>() else ZetaMotion.SpatialStandard
+        heightAnim.animateTo(target, spec) { if (!dragging) height = value }
     }
 
     /** 松手后面板整体的位移弹回 0。 */
@@ -281,9 +279,7 @@ internal class SheetState(val metrics: SheetMetrics) {
             return
         }
         rubberAnim.snapTo(rubber)
-        rubberAnim.animateTo(0f, folmeSpring(damping = 0.94f, response = 0.30f)) {
-            if (!dragging) rubber = value
-        }
+        rubberAnim.animateTo(0f, ZetaMotion.SpatialSnappy) { if (!dragging) rubber = value }
     }
 }
 

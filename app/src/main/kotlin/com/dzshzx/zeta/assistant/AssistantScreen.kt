@@ -48,12 +48,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -69,12 +72,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.ZetaType
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.insertSpoken
 import kotlinx.coroutines.CoroutineScope
@@ -85,7 +93,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -121,7 +128,6 @@ internal fun AssistantScreen(
     talk: Talk? = null,
     onExitSettled: () -> Unit = {},
 ) {
-    val palette = assistantPalette()
     val latest = rememberUpdatedState(reply)
     val readReply = remember { { latest.value } }
     val latestVisible = rememberUpdatedState(visible)
@@ -134,7 +140,10 @@ internal fun AssistantScreen(
         animateFloatAsState(
             targetValue = if (visible) 0f else 1f,
             animationSpec =
-                tween(AssistantWindowMachine.EXIT_ANIMATION_MS.toInt(), easing = ExitEasing),
+                tween(
+                    AssistantWindowMachine.EXIT_ANIMATION_MS.toInt(),
+                    easing = ZetaMotion.ExitEasing,
+                ),
             finishedListener = { value ->
                 if (value >= 1f && !latestVisible.value) latestExitSettled.value()
             },
@@ -142,7 +151,7 @@ internal fun AssistantScreen(
     val panel =
         animateFloatAsState(
             if (hasReply) 1f else 0f,
-            tween(220, easing = LinearOutSlowInEasing),
+            ZetaMotion.effectsStandard(),
         )
     val actions = rememberActions(onSend, onToggleScreen, onOpen, onDismiss, onStop, sending)
     val focus = remember { FocusRequester() }
@@ -172,7 +181,7 @@ internal fun AssistantScreen(
     val layers = remember(motion, exit, panel) { ContentLayers(motion, exit, panel) }
     AutoFocus(motion, autoFocus && visible && !hasReply && editable, talk, focus)
     Box(modifier = Modifier.fillMaxSize()) {
-        Scrim(palette, motion, panel, exit)
+        Scrim(motion, panel, exit)
         Spacer(
             modifier =
                 Modifier.fillMaxSize().pointerInput(Unit) {
@@ -183,16 +192,15 @@ internal fun AssistantScreen(
         if (talk != null) VoiceWave(talk, Modifier.align(Alignment.BottomCenter))
         ContentColumn(
             layers = layers,
-            palette = palette,
             reply = readReply,
             hasReply = hasReply,
             onOpen = actions.open,
             onDismiss = actions.dismiss,
         ) {
-            if (!hasReply) screen?.let { ScreenRow(it, palette, actions.toggle) }
-            problem?.let { ProblemBlock(it, palette) }
-            SuggestionRow(suggestions, shown = !hasReply, palette, actions.pick)
-            ComposerRow(composer, keyboardUp(), palette)
+            if (!hasReply) screen?.let { ScreenRow(it, actions.toggle) }
+            problem?.let { ProblemBlock(it) }
+            SuggestionRow(suggestions, shown = !hasReply, actions.pick)
+            ComposerRow(composer, keyboardUp())
         }
     }
 }
@@ -268,7 +276,12 @@ private class EntryMotion {
             launch {
                 fade.animateTo(1f, tween(180, delayMillis = 50, easing = FastOutSlowInEasing))
             }
-            launch { rise.animateTo(1f, tween(210, delayMillis = 50, easing = EmphasizedEasing)) }
+            launch {
+                rise.animateTo(
+                    1f,
+                    tween(210, delayMillis = 50, easing = ZetaMotion.EmphasizedEasing),
+                )
+            }
         }
         settled = true
     }
@@ -305,38 +318,70 @@ private fun AutoFocus(motion: EntryMotion, wanted: Boolean, talk: Talk?, focus: 
 
 @Composable
 private fun Scrim(
-    palette: AssistantPalette,
     motion: EntryMotion,
     panel: State<Float>,
     exit: State<Float>,
 ) {
+    val colors = MiuixTheme.colorScheme
+    val dark = colors.isDark
+    val idleDimAlpha = ZetaAlpha.scrimIdle(dark)
+    val panelDimAlpha = ZetaAlpha.scrimPanel(dark)
+    val scrimBase = colors.windowDimming
+    val backingColor = colors.surface.copy(alpha = ZetaAlpha.Backing)
     val ime = WindowInsets.ime
     val nav = WindowInsets.navigationBars
     Spacer(
         modifier =
-            Modifier.fillMaxSize().drawBehind {
-                val shown = motion.dim.value * (1f - exit.value)
-                val dim = lerp(palette.idleDim, palette.panelDim, panel.value)
-                val dimAlpha = dim.alpha * shown
-                if (dimAlpha >= 0.002f) drawRect(dim.copy(alpha = dimAlpha))
-                val backing = shown * (1f - panel.value)
-                if (backing < 0.005f) return@drawBehind
-                val lift = maxOf(ime.getBottom(this), nav.getBottom(this)).toFloat()
-                val top = size.height - lift - 136.dp.toPx()
-                val c = palette.backing
-                drawRect(
-                    brush =
-                        Brush.verticalGradient(
-                            0f to c.copy(alpha = 0f),
-                            0.58f to c.copy(alpha = c.alpha * 0.5f * backing),
-                            1f to c.copy(alpha = c.alpha * backing),
-                            startY = top,
-                            endY = size.height,
-                        ),
-                    topLeft = Offset(0f, top),
-                )
+            Modifier.fillMaxSize().drawWithCache {
+                val backingBandPx = 136.dp.toPx()
+                var cachedTop = Float.NaN
+                var cachedBrush: Brush? = null
+                onDrawBehind {
+                    val shown = motion.dim.value * (1f - exit.value)
+                    val p = panel.value
+                    val dimAlpha = (idleDimAlpha + (panelDimAlpha - idleDimAlpha) * p) * shown
+                    if (dimAlpha >= 0.002f) drawRect(scrimBase.copy(alpha = dimAlpha))
+                    val backing = shown * (1f - p)
+                    if (backing < 0.005f) return@onDrawBehind
+                    val lift = maxOf(ime.getBottom(this), nav.getBottom(this)).toFloat()
+                    val top = size.height - lift - backingBandPx
+                    val brush =
+                        if (cachedBrush != null && cachedTop == top) {
+                            cachedBrush!!
+                        } else {
+                            cachedTop = top
+                            Brush.verticalGradient(
+                                    0f to backingColor.copy(alpha = 0f),
+                                    0.58f to backingColor.copy(alpha = backingColor.alpha * 0.5f),
+                                    1f to backingColor,
+                                    startY = top,
+                                    endY = size.height,
+                                )
+                                .also { cachedBrush = it }
+                        }
+                    drawRect(brush = brush, topLeft = Offset(0f, top), alpha = backing)
+                }
             },
     )
+}
+
+/** 回答面板 B2 纯实色底板：`surfaceContainer` 实底 + `0.5dp` 细描边，随 [progress] 淡入淡出，无 8 层软件投影。 */
+private fun Modifier.assistantPanelSurface(
+    fill: Color,
+    outlineColor: Color,
+    shape: Shape,
+    progress: State<Float>,
+): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val stroke = Stroke(ZetaStroke.Hairline.toPx())
+    onDrawWithContent {
+        val p = progress.value
+        if (p > 0f) drawOutline(outline, fill, alpha = p)
+        drawContent()
+        if (p > 0f && size.height >= 8f) {
+            drawOutline(outline, outlineColor, alpha = p, style = stroke)
+        }
+    }
 }
 
 private class ContentLayers(
@@ -348,7 +393,6 @@ private class ContentLayers(
 @Composable
 private fun ContentColumn(
     layers: ContentLayers,
-    palette: AssistantPalette,
     reply: () -> ReplyView?,
     hasReply: Boolean,
     onOpen: () -> Unit,
@@ -362,11 +406,13 @@ private fun ContentColumn(
     val opener by rememberUpdatedState(onOpen)
     val dismisser by rememberUpdatedState(onDismiss)
     val drag = remember(density, haptics) { IdleDrag(haptics, density) }
-    val shape = remember { SquircleShape(PanelCorner, PanelCorner, 0.dp, 0.dp) }
-    val strokes = remember(density) { PanelStrokes(density) }
+    val shape = remember { SquircleShape(ZetaCorner.Sheet, ZetaCorner.Sheet, 0.dp, 0.dp) }
+    val colors = MiuixTheme.colorScheme
+    val panelFill = colors.surfaceContainer
+    val panelOutline = colors.outline
     val frame =
-        remember(palette, shape, strokes, layers) {
-            Modifier.panelFrame(palette, shape, strokes, layers.panel)
+        remember(panelFill, panelOutline, shape, layers) {
+            Modifier.assistantPanelSurface(panelFill, panelOutline, shape, layers.panel)
         }
     val framed by remember(hasReply) { derivedStateOf { hasReply || layers.panel.value > 0.001f } }
     Box(
@@ -415,7 +461,6 @@ private fun ContentColumn(
                 PanelTop(
                     sheet,
                     reply,
-                    palette,
                     onOpen,
                     onDismiss,
                     Modifier.weight(1f, fill = false),
@@ -492,7 +537,7 @@ private class IdleDrag(private val haptics: HapticFeedback, density: Density) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 back.snapTo(from)
                 returning = true
-                back.animateTo(0f, tween(220))
+                back.animateTo(0f, ZetaMotion.SpatialSnappy)
             }
     }
 }
@@ -501,7 +546,6 @@ private class IdleDrag(private val haptics: HapticFeedback, density: Density) {
 private fun PanelTop(
     sheet: SheetState,
     reply: () -> ReplyView?,
-    palette: AssistantPalette,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier,
@@ -519,15 +563,14 @@ private fun PanelTop(
             }
         }
     Column(modifier = modifier.fillMaxWidth().sheetHeight(sheet).clipToBounds()) {
-        Handle(sheet, palette, onOpen, onRelease)
-        ReplyArea(sheet, reply, palette, onOpen, onRelease, Modifier.weight(1f))
+        Handle(sheet, onOpen, onRelease)
+        ReplyArea(sheet, reply, onOpen, onRelease, Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun Handle(
     sheet: SheetState,
-    palette: AssistantPalette,
     onOpen: () -> Unit,
     onRelease: (SheetRelease) -> Unit,
 ) {
@@ -535,11 +578,13 @@ private fun Handle(
     val ready by remember(sheet) { derivedStateOf { sheet.handoffReady } }
     val hinting by
         remember(sheet) { derivedStateOf { sheet.handoffProgress > HandoffHintProgress } }
-    val hint = animateFloatAsState(if (hinting) 1f else 0f, tween(140))
+    val hint = animateFloatAsState(if (hinting) 1f else 0f, ZetaMotion.effectsFast())
     val hintShown by remember { derivedStateOf { hint.value > 0f } }
-    val width by animateDpAsState(if (ready) 52.dp else 36.dp, folmeSpring(0.88f, 0.26f))
-    val primary = MiuixTheme.colorScheme.primary
-    val barColor by animateColorAsState(if (ready) primary else palette.handle, tween(160))
+    val width by animateDpAsState(if (ready) 52.dp else 36.dp, ZetaMotion.spatialSnappy())
+    val colors = MiuixTheme.colorScheme
+    val handleColor = colors.onBackground.copy(alpha = ZetaAlpha.handle(colors.isDark))
+    val barColor by
+        animateColorAsState(if (ready) colors.primary else handleColor, ZetaMotion.effectsFast())
     LaunchedEffect(sheet) {
         snapshotFlow { sheet.handoffReady }
             .collect { if (it) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
@@ -569,7 +614,6 @@ private fun Handle(
         if (hintShown) {
             HandoffHint(
                 ready,
-                palette,
                 { hint.value },
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp),
             )
@@ -580,16 +624,14 @@ private fun Handle(
 @Composable
 private fun HandoffHint(
     ready: Boolean,
-    palette: AssistantPalette,
     alpha: () -> Float,
     modifier: Modifier,
 ) {
+    val colors = MiuixTheme.colorScheme
     Text(
         text = if (ready) Strings.assistantReleaseToOpen() else Strings.assistantPullToOpen(),
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        fontWeight = ZetaFontWeight.Label,
-        color = if (ready) MiuixTheme.colorScheme.primary else palette.secondary,
+        style = ZetaType.Micro.copy(fontWeight = ZetaFontWeight.Label),
+        color = if (ready) colors.primary else colors.onSurfaceVariantSummary,
         maxLines = 1,
         modifier = modifier.graphicsLayer { this.alpha = alpha() },
     )

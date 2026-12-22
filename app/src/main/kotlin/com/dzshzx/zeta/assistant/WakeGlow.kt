@@ -29,7 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
@@ -83,7 +83,7 @@ private fun Modifier.wakeGlow(
         paints.prepare(drawContext.canvas.nativeCanvas.isHardwareAccelerated)
         val t = seconds()
         if (geometry.portrait) {
-            drawPowerKeyGlow(geometry, t, layer)
+            drawPowerKeyGlow(geometry, paints, t, layer)
             drawStreak(geometry, paints, t, layer)
         }
         drawBottomField(geometry, paints, t, layer)
@@ -202,6 +202,34 @@ private class GlowPaints(private val dp: Float) {
     val segment = android.graphics.Path()
     val tail = FloatArray(2)
     val head = FloatArray(2)
+    val blobCenters = FloatArray(FieldBlobs.size)
+
+    /** 单位圆空间内预缓存的径向渐变 Brush，逐帧仅经 canvas transform 缩放平移，零每帧分配。 */
+    val powerKeyBrush =
+        Brush.radialGradient(
+            0f to PowerKeyInner,
+            0.46f to PowerKeyMid,
+            1f to Color.Transparent,
+            center = Offset.Zero,
+            radius = 1f,
+        )
+
+    val streakHeadBrush =
+        Brush.radialGradient(
+            0f to StreakHeadCenter,
+            0.5f to StreakHeadMid,
+            1f to Color.Transparent,
+            center = Offset.Zero,
+            radius = 1f,
+        )
+
+    val fieldBlobBrushes = FieldBlobs.map { (_, color, opacity) ->
+        Brush.radialGradient(
+            listOf(color.copy(alpha = opacity), color.copy(alpha = 0f)),
+            center = Offset.Zero,
+            radius = 1f,
+        )
+    }
 
     private val streakBlur = BlurMaskFilter(11f * dp, BlurMaskFilter.Blur.NORMAL)
     private val rimBlur = BlurMaskFilter(8f * dp, BlurMaskFilter.Blur.NORMAL)
@@ -241,11 +269,16 @@ private fun progress(t: Float, start: Float, length: Float): Float =
 private val PowerKeyInner = AssistantGlowColors.PowerKeyInner.copy(alpha = 0.42f)
 private val PowerKeyMid = AssistantGlowColors.PowerKeyMid.copy(alpha = 0.26f)
 
-private fun DrawScope.drawPowerKeyGlow(g: GlowGeometry, t: Float, layer: Float) {
+private fun DrawScope.drawPowerKeyGlow(
+    g: GlowGeometry,
+    paints: GlowPaints,
+    t: Float,
+    layer: Float,
+) {
     if (t >= WakeTotalSeconds) return
     val drift = StandardEasing.transform(progress(t, 0f, 0.46f))
     val cy = g.powerKeyY + 0.55f * (0.62f * g.height - g.powerKeyY) * drift
-    val center = Offset(1.24f * g.width, cy)
+    val cx = 1.24f * g.width
     val swell = 0.06f
     val radius: Float
     val alpha: Float
@@ -258,20 +291,20 @@ private fun DrawScope.drawPowerKeyGlow(g: GlowGeometry, t: Float, layer: Float) 
         radius = (266.7f + 293.3f * p) * g.dp
         alpha = 1f - p
     }
-    if (alpha <= 0f) return
-    drawCircle(
-        brush =
-            Brush.radialGradient(
-                0f to PowerKeyInner,
-                0.46f to PowerKeyMid,
-                1f to Color.Transparent,
-                center = center,
-                radius = radius,
-            ),
-        radius = radius,
-        center = center,
-        alpha = alpha * layer,
-    )
+    if (alpha <= 0f || radius <= 0f) return
+    withTransform(
+        {
+            translate(left = cx, top = cy)
+            scale(scaleX = radius, scaleY = radius, pivot = Offset.Zero)
+        },
+    ) {
+        drawCircle(
+            brush = paints.powerKeyBrush,
+            radius = 1f,
+            center = Offset.Zero,
+            alpha = alpha * layer,
+        )
+    }
 }
 
 private val StreakHeadCenter = AssistantGlowColors.StreakHeadCenter
@@ -304,21 +337,20 @@ private fun DrawScope.drawStreak(g: GlowGeometry, paints: GlowPaints, t: Float, 
     canvas.drawPath(paints.segment, paints.streakGlow)
     paints.streakCore.alpha = (255 * 0.92f * alpha).toInt()
     canvas.drawPath(paints.segment, paints.streakCore)
-    val headCenter = Offset(hx, hy)
     val headRadius = 20f * g.dp
-    drawCircle(
-        brush =
-            Brush.radialGradient(
-                0f to StreakHeadCenter,
-                0.5f to StreakHeadMid,
-                1f to Color.Transparent,
-                center = headCenter,
-                radius = headRadius,
-            ),
-        radius = headRadius,
-        center = headCenter,
-        alpha = 0.72f * alpha,
-    )
+    withTransform(
+        {
+            translate(left = hx, top = hy)
+            scale(scaleX = headRadius, scaleY = headRadius, pivot = Offset.Zero)
+        },
+    ) {
+        drawCircle(
+            brush = paints.streakHeadBrush,
+            radius = 1f,
+            center = Offset.Zero,
+            alpha = 0.72f * alpha,
+        )
+    }
 }
 
 private val FieldBlobs =
@@ -341,20 +373,24 @@ private fun DrawScope.drawBottomField(
     val cy = g.height + 0.12f * h
     val a = 0.045f * sin(0.95f * t)
     val b = 0.03f * cos(0.68f * t)
-    val centers = floatArrayOf(0.12f + a, 0.39f - b, 0.66f + b, 0.88f - 0.8f * a)
-    FieldBlobs.forEachIndexed { i, (fraction, color, opacity) ->
+    val centers = paints.blobCenters
+    centers[0] = 0.12f + a
+    centers[1] = 0.39f - b
+    centers[2] = 0.66f + b
+    centers[3] = 0.88f - 0.8f * a
+    FieldBlobs.forEachIndexed { i, (fraction, _, _) ->
         val rx = max(fraction * g.width, h)
-        val center = Offset(centers[i] * g.width, cy)
-        scale(scaleX = rx / h, scaleY = 1f, pivot = center) {
+        val cx = centers[i] * g.width
+        withTransform(
+            {
+                translate(left = cx, top = cy)
+                scale(scaleX = rx, scaleY = h, pivot = Offset.Zero)
+            },
+        ) {
             drawCircle(
-                brush =
-                    Brush.radialGradient(
-                        listOf(color.copy(alpha = opacity), color.copy(alpha = 0f)),
-                        center = center,
-                        radius = h,
-                    ),
-                radius = h,
-                center = center,
+                brush = paints.fieldBlobBrushes[i],
+                radius = 1f,
+                center = Offset.Zero,
                 alpha = 0.78f * rise * layer,
             )
         }

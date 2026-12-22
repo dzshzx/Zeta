@@ -5,7 +5,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -46,7 +45,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,10 +53,17 @@ import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AssistantGlowColors
+import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
+import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.pressScale
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.voice.AutoDismissTalkProblem
 import com.dzshzx.zeta.ui.voice.BarShape
 import com.dzshzx.zeta.ui.voice.MicFace
@@ -85,46 +90,52 @@ private val Sky = AssistantGlowColors.Sky
 private val Violet = AssistantGlowColors.Violet
 private val Rose = AssistantGlowColors.Rose
 
-/** 输入栏尾部的麦克风键：轻点听写，按住说话。按住时变成主色实心圆，光晕跟着音量。 */
+/** 输入栏尾部的麦克风键：轻点听写，按住说话。按住时变成主色实心圆，光晕跟着音量；外层 48dp 透明热区，内层保持 38dp 视觉尺寸。 */
 @Composable
-internal fun TalkKey(talk: Talk, palette: AssistantPalette) {
+internal fun TalkKey(talk: Talk) {
     val state by talk.state.collectAsStateWithLifecycle()
     val face = micFace(state.phase, talk.holding, talk.cancelling)
     val held = face == MicFace.Holding || face == MicFace.Cancelling
     val colors = MiuixTheme.colorScheme
-    val grow = animateFloatAsState(if (held) 1f else 0f, spring(0.72f, 420f), label = "hold")
+    val grow = animateFloatAsState(if (held) 1f else 0f, ZetaMotion.spatialSnappy(), label = "hold")
     val level = rememberLoudness(state, held)
     val fill = if (face == MicFace.Cancelling) colors.error else colors.primary
     Box(
         modifier =
-            Modifier.pressScale()
-                .size(38.dp)
+            Modifier.size(48.dp)
+                .pressScale()
                 .micSemantics(talk, state, enabled = true)
-                .talkGesture(talk, LocalHapticFeedback.current)
-                .drawBehind {
-                    drawCircle(palette.control)
-                    drawHeld(fill, grow.value, level.value)
-                },
+                .talkGesture(talk, LocalHapticFeedback.current),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector =
-                if (face == MicFace.Cancelling) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Mic,
-            contentDescription = null,
-            tint =
-                when {
-                    held -> colors.onPrimary
-                    face == MicFace.Finishing -> palette.faint
-                    else -> palette.text
+        Box(
+            modifier =
+                Modifier.size(38.dp).drawBehind {
+                    drawCircle(colors.tonalFill)
+                    drawHeld(fill, grow.value, level.value)
                 },
-            modifier = Modifier.size(19.dp),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector =
+                    if (face == MicFace.Cancelling) MiuixSymbolIcons.Close1
+                    else MiuixSymbolIcons.Mic,
+                contentDescription = null,
+                tint =
+                    when {
+                        held -> colors.onPrimary
+                        face == MicFace.Finishing -> colors.fieldPlaceholder
+                        else -> colors.onBackground
+                    },
+                modifier = Modifier.size(19.dp),
+            )
+        }
     }
 }
 
 /** 听写时代替输入栏的一排：左边状态胶囊（声音球加实时文字，随文字变宽），右边两颗圆键，换回键盘和说完了。 */
 @Composable
-internal fun VoiceEntry(talk: Talk, palette: AssistantPalette, onKeyboard: () -> Unit) {
+internal fun VoiceEntry(talk: Talk, onKeyboard: () -> Unit) {
     val state by talk.state.collectAsStateWithLifecycle()
     val finishing = state.phase == SpeechPhase.Finishing
     val colors = MiuixTheme.colorScheme
@@ -137,7 +148,7 @@ internal fun VoiceEntry(talk: Talk, palette: AssistantPalette, onKeyboard: () ->
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.weight(1f).arriving(0), contentAlignment = Alignment.CenterStart) {
-            StatusCapsule(palette) {
+            StatusCapsule {
                 VoiceOrb(state, Modifier.size(22.dp))
                 Text(
                     text =
@@ -146,11 +157,13 @@ internal fun VoiceEntry(talk: Talk, palette: AssistantPalette, onKeyboard: () ->
                             finishing -> Strings.composerRecognizing()
                             else -> Strings.assistantListening()
                         },
-                    fontSize = 14.5.sp,
-                    lineHeight = 20.sp,
-                    fontWeight =
-                        if (state.text.isEmpty()) ZetaFontWeight.Label else ZetaFontWeight.Body,
-                    color = palette.text,
+                    style =
+                        ZetaType.BodyCompact.copy(
+                            fontWeight =
+                                if (state.text.isEmpty()) ZetaFontWeight.Label
+                                else ZetaFontWeight.Body,
+                        ),
+                    color = colors.onBackground,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -159,14 +172,12 @@ internal fun VoiceEntry(talk: Talk, palette: AssistantPalette, onKeyboard: () ->
         RoundKey(
             ZetaIcons.Keyboard,
             Strings.assistantUseKeyboard(),
-            palette,
             modifier = Modifier.arriving(1),
             onClick = onKeyboard,
         )
         RoundKey(
             ZetaIcons.ArrowUp,
             Strings.composerFinishVoiceInput(),
-            palette,
             fill = colors.primary,
             ink = colors.onPrimary,
             enabled = !finishing,
@@ -178,16 +189,15 @@ internal fun VoiceEntry(talk: Talk, palette: AssistantPalette, onKeyboard: () ->
 
 @Composable
 private fun StatusCapsule(
-    palette: AssistantPalette,
-    endPadding: Dp = 16.dp,
-    verticalPadding: Dp = 8.dp,
+    endPadding: Dp = ZetaSpacing.Lg,
+    verticalPadding: Dp = ZetaSpacing.Sm,
     content: @Composable RowScope.() -> Unit,
 ) =
     Row(
         modifier =
-            Modifier.floating(palette, Lift.Chip, shape = BarShape)
+            Modifier.assistantSolidSurface(shape = BarShape)
                 // 在胶囊里面变宽：放外面会把圆角裁平
-                .animateContentSize(spring(0.92f, 480f))
+                .animateContentSize(ZetaMotion.spatialSnappy())
                 .pointerInput(Unit) { detectTapGestures {} }
                 .heightIn(min = 44.dp)
                 .padding(
@@ -197,15 +207,16 @@ private fun StatusCapsule(
                     bottom = verticalPadding,
                 ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
         content = content,
     )
 
 /** 出错时输入栏上面的一颗胶囊，带淡入展开/收起动画与关闭按钮，过几秒自己收起。 */
 @Composable
-internal fun TalkProblemChip(problem: TalkProblem?, talk: Talk, palette: AssistantPalette) {
+internal fun TalkProblemChip(problem: TalkProblem?, talk: Talk) {
     AutoDismissTalkProblem(problem, talk)
     val shown = rememberRetained(problem)
+    val colors = MiuixTheme.colorScheme
     AnimatedVisibility(
         visible = problem != null,
         enter = TalkBarEnter,
@@ -213,15 +224,15 @@ internal fun TalkProblemChip(problem: TalkProblem?, talk: Talk, palette: Assista
     ) {
         Box(
             Modifier.fillMaxWidth()
-                .padding(start = ColumnGutter, end = ColumnGutter, bottom = 8.dp),
+                .padding(start = ColumnGutter, end = ColumnGutter, bottom = ZetaSpacing.Sm),
         ) {
             shown?.let { item ->
-                StatusCapsule(palette, endPadding = 6.dp, verticalPadding = 6.dp) {
+                StatusCapsule(endPadding = 6.dp, verticalPadding = 6.dp) {
                     TalkProblemContent(
                         problem = item,
                         talk = talk,
-                        textColor = palette.text,
-                        closeTint = palette.secondary,
+                        textColor = colors.onBackground,
+                        closeTint = colors.onSurfaceVariantSummary,
                         fillText = false,
                     )
                 }
@@ -235,7 +246,7 @@ internal fun TalkProblemChip(problem: TalkProblem?, talk: Talk, palette: Assista
 private fun Modifier.arriving(order: Int): Modifier {
     val p = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        p.animateTo(1f, tween(220, delayMillis = 50 * order, easing = EmphasizedEasing))
+        p.animateTo(1f, tween(220, delayMillis = 50 * order, easing = ZetaMotion.EmphasizedEasing))
     }
     return graphicsLayer {
         alpha = p.value
@@ -249,10 +260,9 @@ private fun Modifier.arriving(order: Int): Modifier {
 private fun RoundKey(
     icon: ImageVector,
     description: String,
-    palette: AssistantPalette,
     modifier: Modifier = Modifier,
-    fill: Color = palette.capsule,
-    ink: Color = palette.text,
+    fill: Color = MiuixTheme.colorScheme.surfaceContainer,
+    ink: Color = MiuixTheme.colorScheme.onBackground,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -262,7 +272,7 @@ private fun RoundKey(
             modifier
                 .pressScale()
                 .size(44.dp)
-                .floating(palette, Lift.Chip) { fill }
+                .assistantSolidSurface { fill }
                 .clickable(enabled = enabled, role = Role.Button) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
@@ -273,7 +283,7 @@ private fun RoundKey(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (enabled) ink else ink.copy(alpha = 0.42f),
+            tint = if (enabled) ink else ink.copy(alpha = ZetaAlpha.Disabled),
             modifier = Modifier.size(20.dp),
         )
     }

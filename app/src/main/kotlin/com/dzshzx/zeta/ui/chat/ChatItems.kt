@@ -89,6 +89,9 @@ import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
@@ -147,13 +150,37 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 val LocalChatItemInsets = staticCompositionLocalOf { ChatItemInsets() }
 
-private val UserBubbleShape =
+internal val UserBubbleShape =
     SquircleShape(
         topStart = ZetaCorner.Surface,
         topEnd = ZetaCorner.Surface,
         bottomEnd = ZetaCorner.Micro,
         bottomStart = ZetaCorner.Surface,
     )
+
+/** 主应用聊天与数字助理共用的用户消息气泡容器：统一 `20dp / 4dp` 气泡轮廓、`userBubble` 纯实色底板与内边距。 */
+@Composable
+internal fun UserBubbleContainer(
+    modifier: Modifier = Modifier,
+    editing: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(horizontal = ZetaSpacing.Lg, vertical = 10.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier =
+            modifier
+                .widthIn(max = 316.dp)
+                .clip(UserBubbleShape)
+                .background(colors.userBubble, UserBubbleShape)
+                .then(
+                    if (editing) Modifier.border(ZetaStroke.Focus, colors.primary, UserBubbleShape)
+                    else Modifier,
+                )
+                .padding(contentPadding),
+        content = content,
+    )
+}
 
 /**
  * 传入 [onExpandText] 时，己方长消息默认按 [collapsedLines] 行折叠，展开前通知列表暂停贴底；长按菜单含复制，能改写时还有编辑和删除。[editing]
@@ -417,24 +444,11 @@ private fun UserTextBubble(
 ) {
     val colors = MiuixTheme.colorScheme
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
-    Column(
-        modifier =
-            Modifier.widthIn(max = 316.dp)
-                .background(colors.userBubble, UserBubbleShape)
-                .then(
-                    if (editing) Modifier.border(1.dp, colors.primary, UserBubbleShape)
-                    else Modifier,
-                )
-                .padding(horizontal = 16.dp, vertical = 10.5.dp),
-    ) {
-        val style =
-            MiuixTheme.textStyles.body1.copy(
-                lineHeight = 23.sp,
-                lineHeightStyle = EditorialLineHeightStyle,
-            )
+    UserBubbleContainer(editing = editing) {
+        val style = ZetaType.Body
         if (onExpandText == null) {
             UserTextChunks(item, answer, style, colors.onBackground)
-            return@Column
+            return@UserBubbleContainer
         }
         val query = LocalTextFinder.current?.query.orEmpty()
         val found = remember(item.text, query) { hasUserChunkMatch(item.text, query) }

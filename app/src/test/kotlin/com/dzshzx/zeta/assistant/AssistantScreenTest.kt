@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
@@ -348,9 +350,7 @@ class AssistantScreenTest {
         val talk = Talk(engine)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                TalkProblemChip(talk.problem, talk, assistantPalette())
-            }
+            ZetaTheme(darkTheme = false) { TalkProblemChip(talk.problem, talk) }
         }
         compose.waitForIdle()
         compose.onAllNodesWithText("连不上语音识别服务").assertCountEquals(0)
@@ -381,9 +381,7 @@ class AssistantScreenTest {
         engine.state.value = SpeechState(SpeechPhase.Listening, longText)
         compose.setContent {
             ZetaTheme(darkTheme = false) {
-                Box(Modifier.width(300.dp)) {
-                    VoiceEntry(talk, assistantPalette(), onKeyboard = {})
-                }
+                Box(Modifier.width(300.dp)) { VoiceEntry(talk, onKeyboard = {}) }
             }
         }
         compose.waitForIdle()
@@ -593,5 +591,57 @@ class AssistantScreenTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         assertEquals("语音结束后也不得补弹输入法", 0, keyboardShows)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun darkThemeB2SolidPanelAndExpandedTouchTargetsRenderCleanly() {
+        val engine = FakeSpeechEngine()
+        val talk = Talk(engine)
+        val draft = TextFieldState("你好")
+        val reply =
+            AssistantReplies.view(
+                listOf(
+                    UserItem("u-dark", "深色模式验证"),
+                    AnswerItem("a-dark", "纯实色底板已就绪。", streaming = false),
+                ),
+                busy = false,
+                waitingFor = null,
+            )
+        compose.setContent {
+            ZetaTheme(darkTheme = true) {
+                AssistantScreen(
+                    screen = ScreenChip("设置", thumbnail = null, removed = false),
+                    reply = reply,
+                    draft = draft,
+                    suggestions = listOf("总结屏幕"),
+                    sending = false,
+                    problem = null,
+                    visible = true,
+                    onSend = {},
+                    onToggleScreen = {},
+                    onOpen = {},
+                    onDismiss = {},
+                    bottomCornerRadius = 72f,
+                    talk = talk,
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("深色模式验证").assertIsDisplayed()
+        compose.onNodeWithText("纯实色底板已就绪。").assertIsDisplayed()
+        val sendBounds =
+            compose.onNodeWithContentDescription(Strings.assistantSend()).getBoundsInRoot()
+        assertTrue("发送键热区宽度应达到 48dp", sendBounds.width >= 48.dp)
+        assertTrue("发送键热区高度应达到 48dp", sendBounds.height >= 48.dp)
+
+        compose.runOnUiThread { draft.clearText() }
+        compose.waitForIdle()
+        val talkBounds =
+            compose
+                .onNodeWithContentDescription(Strings.composerStartVoiceInput())
+                .getBoundsInRoot()
+        assertTrue("语音键热区宽度应达到 48dp", talkBounds.width >= 48.dp)
+        assertTrue("语音键热区高度应达到 48dp", talkBounds.height >= 48.dp)
     }
 }

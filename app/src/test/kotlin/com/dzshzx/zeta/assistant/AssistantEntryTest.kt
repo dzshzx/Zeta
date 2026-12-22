@@ -333,6 +333,53 @@ class AssistantEntryTest {
         }
     }
 
+    @Test
+    fun onNewIntentAppliesNewAssistQuery() {
+        Settings.of(app).apply { assistantBackend = Fixtures.workstation.id }
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = true,
+            )
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        try {
+            val launch =
+                Intent(app, AssistantActivity::class.java)
+                    .setAction(Intent.ACTION_ASSIST)
+                    .putExtra(SearchManager.QUERY, "first query")
+            ActivityScenario.launch<AssistantActivity>(launch).use { scenario ->
+                compose.mainClock.autoAdvance = false
+                compose.onNodeWithText("first query").assertExists()
+                scenario.onActivity { activity ->
+                    val method =
+                        AssistantActivity::class
+                            .java
+                            .getDeclaredMethod(
+                                "onNewIntent",
+                                Intent::class.java,
+                            )
+                    method.isAccessible = true
+                    method.invoke(
+                        activity,
+                        Intent(app, AssistantActivity::class.java)
+                            .setAction(Intent.ACTION_ASSIST)
+                            .putExtra(SearchManager.QUERY, "updated query"),
+                    )
+                }
+                compose.waitForIdle()
+                compose.onNodeWithText("updated query").assertExists()
+            }
+        } finally {
+            runtime.host.shutdown()
+            ZetaRuntime.setForTest(null)
+            ImageStore.clearMemory()
+        }
+    }
+
     private fun asking(runtime: ZetaRuntime): Conversation {
         val deadline = System.currentTimeMillis() + 5_000
         while (true) {

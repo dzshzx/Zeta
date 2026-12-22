@@ -11,12 +11,12 @@ internal object CapsuleLayout {
     const val DOCKED_HEIGHT_DP = 44f
     const val DOCKED_CORNER_DP = 22f
 
-    /** 有虚拟屏时的侧边磁吸挂件：48×86dp 竖向画中画卡片（3dp 留白衬底 + 10.5dp 内画框 + 顶部 14×5dp 微型状态岛）。 */
+    /** 有虚拟屏时的侧边磁吸挂件：48×86dp 竖向画中画卡片（3dp 留白衬底 + 8dp 内画框 + 顶部 14×5dp 微型状态岛）。 */
     const val DOCKED_PIP_WIDTH_DP = 48f
     const val DOCKED_PIP_HEIGHT_DP = 86f
-    const val DOCKED_PIP_CORNER_DP = 13.5f
+    const val DOCKED_PIP_CORNER_DP = 12f
     const val DOCKED_PIP_PAD_DP = 3f
-    const val DOCKED_PIP_INNER_CORNER_DP = 10.5f
+    const val DOCKED_PIP_INNER_CORNER_DP = 8f
     const val DOCKED_PIP_ISLAND_WIDTH_DP = 14f
     const val DOCKED_PIP_ISLAND_HEIGHT_DP = 5f
 
@@ -99,7 +99,7 @@ internal object CapsuleLayout {
     fun dockedHeight(hasScreen: Boolean): Float =
         if (hasScreen) DOCKED_PIP_HEIGHT_DP else DOCKED_HEIGHT_DP
 
-    /** 侧边磁吸挂件（SideMini）的圆角：无屏 22dp 正圆，有屏 13.5dp。 */
+    /** 侧边磁吸挂件（SideMini）的圆角：无屏 22dp 正圆，有屏 12dp（ZetaCorner.Nested）。 */
     fun dockedCorner(hasScreen: Boolean): Float =
         if (hasScreen) DOCKED_PIP_CORNER_DP else DOCKED_CORNER_DP
 

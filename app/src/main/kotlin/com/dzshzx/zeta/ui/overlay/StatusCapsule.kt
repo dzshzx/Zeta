@@ -116,6 +116,7 @@ import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.TextField
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.uniformRoundedOutline
@@ -431,7 +432,7 @@ private fun rememberCapsuleMotion(
                 else collapsedWidth,
             expanding = expanded,
         )
-    // 补充输入态隐藏画布，外框圆角收回 22dp（不残留画布态 28dp）
+    // 补充输入态隐藏画布，外框圆角收回 20dp（不残留画布态 24dp）
     val showStageCorner = expanded && hasScreen && !inputMode
     val corner =
         animateDpAsState(
@@ -1170,8 +1171,8 @@ private const val MorphSettleMs = 180
 private const val DockedAlpha = 0.88f
 
 private val CapsuleVerticalBleed = CapsuleLayout.CARD_TOP_OFFSET_DP.dp
-private val CapsuleCorner = 22.dp
-private val StageOuterCorner = 28.dp
+private val CapsuleCorner = ZetaCorner.Surface
+private val StageOuterCorner = ZetaCorner.Panel
 private val TitlePillMaxWidth = 128.dp
 
 private val CollapsedMinHeight = CapsuleLayout.COLLAPSED_MIN_HEIGHT_DP.dp

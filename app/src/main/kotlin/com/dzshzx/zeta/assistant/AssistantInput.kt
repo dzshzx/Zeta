@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -73,18 +74,26 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
+import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.ZetaType
+import com.dzshzx.zeta.ui.components.fieldPlaceholder
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.pressScale
+import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.TalkLine
 import com.dzshzx.zeta.ui.voice.talkLine
@@ -92,20 +101,49 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val ColumnGutter = 18.dp
+internal val ColumnGutter = ZetaSpacing.ScreenGutter
+
+/** 数字助理纯实色浮起胶囊表面（B2 规范：`surfaceContainer` 实底 + `0.5dp` 细描边，零半透明透字与多通道投影）。 */
+@Composable
+internal fun Modifier.assistantSolidSurface(
+    shape: Shape = CircleShape,
+    fill: Color = MiuixTheme.colorScheme.surfaceContainer,
+): Modifier {
+    val outline = MiuixTheme.colorScheme.outline
+    return clip(shape).background(fill, shape).border(ZetaStroke.Hairline, outline, shape)
+}
+
+/** 数字助理动态底色纯实色表面：[fill] 仅在绘制期读取，底色过渡不引发组合重组。 */
+@Composable
+internal fun Modifier.assistantSolidSurface(
+    shape: Shape = CircleShape,
+    fill: () -> Color,
+): Modifier {
+    val outlineColor = MiuixTheme.colorScheme.outline
+    return drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val stroke = Stroke(ZetaStroke.Hairline.toPx())
+            onDrawWithContent {
+                drawOutline(outline, fill())
+                drawContent()
+                drawOutline(outline, outlineColor, style = stroke)
+            }
+        }
+        .clip(shape)
+}
 
 @Composable
 internal fun ScreenThumbnail(
     image: ImageBitmap?,
-    palette: AssistantPalette,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MiuixTheme.colorScheme
     Box(
         modifier =
             modifier
                 .size(width = 22.dp, height = 32.dp)
                 .clip(SquircleShape(ZetaCorner.Compact))
-                .background(palette.control),
+                .background(colors.tonalFill),
         contentAlignment = Alignment.Center,
     ) {
         if (image != null) {
@@ -119,7 +157,7 @@ internal fun ScreenThumbnail(
             Icon(
                 imageVector = MiuixSymbolIcons.Image,
                 contentDescription = null,
-                tint = palette.faint,
+                tint = colors.fieldPlaceholder,
                 modifier = Modifier.size(14.dp),
             )
         }
@@ -130,7 +168,7 @@ internal fun ScreenThumbnail(
 internal fun AccentTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MiuixTheme.textStyles.footnote1,
+        style = ZetaType.Secondary,
         color = MiuixTheme.colorScheme.primary,
         maxLines = 1,
         modifier =
@@ -142,25 +180,24 @@ internal fun AccentTextButton(text: String, onClick: () -> Unit, modifier: Modif
 }
 
 @Composable
-internal fun ScreenRow(chip: ScreenChip, palette: AssistantPalette, onToggle: () -> Unit) {
+internal fun ScreenRow(chip: ScreenChip, onToggle: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(start = ColumnGutter, end = ColumnGutter, bottom = 4.dp),
+                .padding(start = ColumnGutter, end = ColumnGutter, bottom = ZetaSpacing.Xs),
     ) {
         Row(
             modifier =
-                Modifier.floating(palette, Lift.Chip)
+                Modifier.assistantSolidSurface()
                     .padding(start = 11.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ScreenThumbnail(chip.thumbnail?.takeUnless { chip.removed }, palette)
+            ScreenThumbnail(chip.thumbnail?.takeUnless { chip.removed })
             Text(
                 text = chip.app,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
-                fontWeight = ZetaFontWeight.Label,
-                color = if (chip.removed) palette.faint else palette.text,
+                style = ZetaType.BodyCompact.copy(fontWeight = ZetaFontWeight.Label),
+                color = if (chip.removed) colors.fieldPlaceholder else colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).padding(horizontal = 10.dp),
@@ -172,8 +209,8 @@ internal fun ScreenRow(chip: ScreenChip, palette: AssistantPalette, onToggle: ()
                     icon = MiuixSymbolIcons.Close1,
                     contentDescription = Strings.assistantExcludeScreen(),
                     size = IconButtonSize.Mini,
-                    backgroundColor = palette.control,
-                    tint = palette.secondary,
+                    backgroundColor = colors.tonalFill,
+                    tint = colors.onSurfaceVariantSummary,
                     onClick = onToggle,
                 )
             }
@@ -182,7 +219,7 @@ internal fun ScreenRow(chip: ScreenChip, palette: AssistantPalette, onToggle: ()
 }
 
 @Composable
-internal fun ProblemBlock(text: String, palette: AssistantPalette) {
+internal fun ProblemBlock(text: String) {
     Box(
         modifier =
             Modifier.fillMaxWidth()
@@ -190,10 +227,10 @@ internal fun ProblemBlock(text: String, palette: AssistantPalette) {
     ) {
         Text(
             text = text,
-            style = MiuixTheme.textStyles.footnote1,
+            style = ZetaType.Secondary,
             color = MiuixTheme.colorScheme.error,
             modifier =
-                Modifier.floating(palette, Lift.Chip, SquircleShape(ZetaCorner.Card))
+                Modifier.assistantSolidSurface(SquircleShape(ZetaCorner.Card))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
         )
     }
@@ -203,7 +240,6 @@ internal fun ProblemBlock(text: String, palette: AssistantPalette) {
 internal fun SuggestionRow(
     suggestions: List<String>,
     shown: Boolean,
-    palette: AssistantPalette,
     onPick: (String) -> Unit,
 ) {
     val lastShown = remember { LastShown(suggestions) }
@@ -214,7 +250,7 @@ internal fun SuggestionRow(
         visible = barVisible,
         placement = FloatingBarPlacement.AboveBottom,
         animateEnter = false,
-        shadowBleed = PaddingValues(top = 12.dp, bottom = 8.dp),
+        shadowBleed = PaddingValues(top = ZetaSpacing.Md, bottom = ZetaSpacing.Sm),
         label = "suggestion-row",
     ) {
         val scroll = rememberScrollState()
@@ -222,14 +258,14 @@ internal fun SuggestionRow(
             modifier =
                 Modifier.fillMaxWidth()
                     .horizontalScroll(scroll)
-                    // 上下留白放在滚动区里面，胶囊的投影和按压回弹不被视口裁平
+                    // 上下留白放在滚动区里面，确保按压回弹不被视口裁平
                     .padding(top = 6.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.width(RowEdge))
             items.forEachIndexed { index, text ->
-                SuggestionChip(text, index, palette, enabled = barVisible) { onPick(text) }
+                SuggestionChip(text, index, enabled = barVisible) { onPick(text) }
             }
             Spacer(Modifier.width(RowEdge))
         }
@@ -247,7 +283,6 @@ private const val ChipStaggerMillis = 90
 private fun SuggestionChip(
     text: String,
     index: Int,
-    palette: AssistantPalette,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -255,12 +290,13 @@ private fun SuggestionChip(
     val fade = remember(text) { Animatable(0f) }
     val delay = ChipDelayMillis + ChipStaggerMillis * index
     LaunchedEffect(rise) {
-        rise.animateTo(1f, tween(250, delayMillis = delay, easing = EmphasizedEasing))
+        rise.animateTo(1f, tween(250, delayMillis = delay, easing = ZetaMotion.EmphasizedEasing))
     }
     LaunchedEffect(fade) {
         fade.animateTo(1f, tween(180, delayMillis = delay, easing = FastOutSlowInEasing))
     }
     val interaction = remember { MutableInteractionSource() }
+    val colors = MiuixTheme.colorScheme
     Box(
         modifier =
             Modifier.graphicsLayer {
@@ -272,7 +308,7 @@ private fun SuggestionChip(
                     alpha = fade.value
                 }
                 .then(if (enabled) Modifier.pressScale() else Modifier)
-                .floating(palette, Lift.Chip)
+                .assistantSolidSurface()
                 .clickable(
                     interactionSource = interaction,
                     indication = if (enabled) LocalIndication.current else null,
@@ -286,10 +322,8 @@ private fun SuggestionChip(
     ) {
         Text(
             text = text,
-            fontSize = 13.5.sp,
-            lineHeight = 18.sp,
-            fontWeight = ZetaFontWeight.Action,
-            color = palette.text.copy(alpha = SuggestionInkAlpha),
+            style = ZetaType.BodyCompact.copy(fontWeight = ZetaFontWeight.Action),
+            color = colors.onBackground.copy(alpha = SuggestionInkAlpha),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -309,12 +343,12 @@ internal class ComposerState(
 
 /** 输入栏。点麦克风键听写时换成 [VoiceEntry]，点那里的键盘键回来并弹出键盘；按住说话时一直是输入栏，换掉会丢了手势。 */
 @Composable
-internal fun ComposerRow(state: ComposerState, keyboardUp: Boolean, palette: AssistantPalette) {
+internal fun ComposerRow(state: ComposerState, keyboardUp: Boolean) {
     val talk = state.talk
     val speech = talk?.state?.collectAsStateWithLifecycle()
     val dictating = talk != null && speech?.value?.active == true && !talk.holding
     var typing by remember { mutableStateOf(false) }
-    if (talk != null) TalkProblemChip(talk.problem, talk, palette)
+    if (talk != null) TalkProblemChip(talk.problem, talk)
     AnimatedContent(
         targetState = dictating,
         transitionSpec = {
@@ -324,12 +358,12 @@ internal fun ComposerRow(state: ComposerState, keyboardUp: Boolean, palette: Ass
         label = "voice-entry",
     ) { voice ->
         if (voice && talk != null) {
-            VoiceEntry(talk, palette) {
+            VoiceEntry(talk) {
                 typing = true
                 talk.cancel()
             }
         } else {
-            InputBar(state, keyboardUp, palette)
+            InputBar(state, keyboardUp)
             val keyboard = LocalSoftwareKeyboardController.current
             LaunchedEffect(typing) {
                 if (!typing) return@LaunchedEffect
@@ -343,59 +377,57 @@ internal fun ComposerRow(state: ComposerState, keyboardUp: Boolean, palette: Ass
 }
 
 @Composable
-private fun InputBar(state: ComposerState, keyboardUp: Boolean, palette: AssistantPalette) {
+private fun InputBar(state: ComposerState, keyboardUp: Boolean) {
     var focused by remember { mutableStateOf(false) }
     val holding = state.talk?.holding == true
     val lit = focused || keyboardUp || holding
     val fill by
         animateFloatAsState(
             if (lit) 1f else 0f,
-            tween(190, easing = LinearOutSlowInEasing),
+            ZetaMotion.effectsStandard(),
             label = "fill",
         )
-    val ring = animateFloatAsState(if (lit) 1f else 0f, tween(210, easing = FastOutSlowInEasing))
-    val primary = MiuixTheme.colorScheme.primary
-    val ringColor = primary.copy(alpha = primary.alpha * if (palette.dark) 0.44f else 0.30f)
+    val ring =
+        animateFloatAsState(if (lit) 1f else 0f, ZetaMotion.effectsStandard(), label = "ring")
+    val colors = MiuixTheme.colorScheme
+    val dark = colors.isDark
+    val idleFill = colors.surfaceContainer
+    val focusedFill = if (dark) colors.surfaceContainerHigh else colors.surface
+    val ringColor = colors.primary.copy(alpha = colors.primary.alpha * ZetaAlpha.focusRing(dark))
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .padding(start = ColumnGutter, end = ColumnGutter, top = 2.dp, bottom = 14.dp)
                 .drawWithCache {
                     val outline = CircleShape.createOutline(size, layoutDirection, this)
-                    val stroke = Stroke(1.15.dp.toPx())
+                    val stroke = Stroke(ZetaStroke.Focus.toPx())
                     onDrawWithContent {
                         drawContent()
                         val p = ring.value
                         if (p > 0f) drawOutline(outline, ringColor, alpha = p, style = stroke)
                     }
                 }
-                .floating(palette, Lift.Input) {
-                    lerp(palette.input, palette.inputFocused, fill)
-                }
+                .assistantSolidSurface { lerp(idleFill, focusedFill, fill) }
                 .pointerInput(Unit) { detectTapGestures {} }
                 .heightIn(min = 50.dp)
-                .padding(start = 18.dp, end = 6.dp),
+                .padding(start = 18.dp, end = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DraftField(state, palette, Modifier.weight(1f).onFocusChanged { focused = it.isFocused })
-        SendKey(state, palette)
+        DraftField(state, Modifier.weight(1f).onFocusChanged { focused = it.isFocused })
+        SendKey(state)
     }
 }
 
 @Composable
-private fun DraftField(state: ComposerState, palette: AssistantPalette, modifier: Modifier) {
-    val style =
-        MiuixTheme.textStyles.body1.copy(
-            fontSize = 15.5.sp,
-            lineHeight = 22.sp,
-            color = palette.text,
-        )
+private fun DraftField(state: ComposerState, modifier: Modifier) {
+    val colors = MiuixTheme.colorScheme
+    val style = ZetaType.Body.copy(color = colors.onBackground)
     val description = Strings.assistantInputDescription()
     BasicTextField(
         state = state.draft,
         enabled = state.editable,
         textStyle = style,
-        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+        cursorBrush = SolidColor(colors.primary),
         lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         onKeyboardAction = { if (canSend(state)) state.submit() },
@@ -403,16 +435,16 @@ private fun DraftField(state: ComposerState, palette: AssistantPalette, modifier
             modifier
                 .focusRequester(state.focus)
                 .semantics { contentDescription = description }
-                .padding(end = 8.dp, top = 9.dp, bottom = 9.dp),
+                .padding(end = ZetaSpacing.Xs, top = 9.dp, bottom = 9.dp),
         decorator = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (state.draft.text.isEmpty()) {
                     if (state.talk?.holding == true) {
-                        HoldHint(state.talk, style, palette)
+                        HoldHint(state.talk, style)
                     } else {
                         Text(
                             text = state.hint,
-                            style = style.copy(color = palette.faint),
+                            style = style.copy(color = colors.fieldPlaceholder),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -429,7 +461,7 @@ private fun canSend(state: ComposerState): Boolean =
 
 /** 按住说话时输入框里的提示：识别出字之前说怎么松手，之后显示最新的一截。 */
 @Composable
-private fun HoldHint(talk: Talk, style: TextStyle, palette: AssistantPalette) {
+private fun HoldHint(talk: Talk, style: TextStyle) {
     val speech by talk.state.collectAsStateWithLifecycle()
     val line = talkLine(speech, talk.holding, talk.cancelling)
     val colors = MiuixTheme.colorScheme
@@ -439,7 +471,7 @@ private fun HoldHint(talk: Talk, style: TextStyle, palette: AssistantPalette) {
             style.copy(
                 color =
                     when (line.tone) {
-                        TalkLine.Tone.Plain -> palette.secondary
+                        TalkLine.Tone.Plain -> colors.onSurfaceVariantSummary
                         TalkLine.Tone.Lead -> colors.primary
                         TalkLine.Tone.Cancel -> colors.error
                     },
@@ -452,21 +484,21 @@ private fun HoldHint(talk: Talk, style: TextStyle, palette: AssistantPalette) {
 
 /** 尾部的圆键：有字时发送，回答时停止，空着又能用语音时是麦克风。 */
 @Composable
-private fun SendKey(state: ComposerState, palette: AssistantPalette) {
+private fun SendKey(state: ComposerState) {
     val talk = state.talk
     if (talk != null && !state.busy && state.editable && state.draft.text.isBlank()) {
-        TalkKey(talk, palette)
+        TalkKey(talk)
         return
     }
     val sendable = canSend(state)
-    val primary = MiuixTheme.colorScheme.primary
-    val spec = tween<Color>(180, easing = FastOutSlowInEasing)
+    val colors = MiuixTheme.colorScheme
+    val spec = ZetaMotion.effectsFast<Color>()
     val fill by
         animateColorAsState(
             when {
-                state.busy -> palette.text
-                sendable -> primary
-                else -> palette.control
+                state.busy -> colors.onBackground
+                sendable -> colors.primary
+                else -> colors.tonalFill
             },
             spec,
             label = "key",
@@ -475,9 +507,9 @@ private fun SendKey(state: ComposerState, palette: AssistantPalette) {
     val ink =
         animateColorAsState(
             when {
-                state.busy -> if (palette.dark) AssistantPalette.Dark.panel else Color.White
-                sendable -> Color.White
-                else -> palette.faint.copy(alpha = DisabledInkAlpha)
+                state.busy -> colors.surface
+                sendable -> colors.onPrimary
+                else -> colors.fieldPlaceholder.copy(alpha = ZetaAlpha.Disabled)
             },
             spec,
             label = "ink",
@@ -486,9 +518,8 @@ private fun SendKey(state: ComposerState, palette: AssistantPalette) {
     val description = if (state.busy) Strings.assistantStop() else Strings.assistantSend()
     Box(
         modifier =
-            Modifier.pressScale()
-                .size(38.dp)
-                .drawBehind { drawCircle(fill) }
+            Modifier.size(48.dp)
+                .pressScale()
                 .clickable(
                     interactionSource = null,
                     indication = null,
@@ -501,18 +532,35 @@ private fun SendKey(state: ComposerState, palette: AssistantPalette) {
                 .semantics(mergeDescendants = true) { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
-            targetState = state.busy,
-            transitionSpec = {
-                (scaleIn(tween(170, easing = EmphasizedEasing), initialScale = 0.72f) +
-                    fadeIn(tween(140))) togetherWith
-                    (scaleOut(tween(110), targetScale = 0.72f) + fadeOut(tween(90)))
-            },
-            label = "keyIcon",
-        ) { busy ->
-            if (busy) StopSquare { ink.value } else SendArrow({ ink.value })
+        Box(
+            modifier = Modifier.size(38.dp).drawBehind { drawCircle(fill) },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = state.busy,
+                transitionSpec = {
+                    (scaleIn(
+                        tween(170, easing = ZetaMotion.EmphasizedEasing),
+                        initialScale = 0.72f,
+                    ) + fadeIn(tween(ZetaMotion.EffectsFastMs))) togetherWith
+                        (scaleOut(tween(110), targetScale = 0.72f) + fadeOut(tween(90)))
+                },
+                label = "keyIcon",
+            ) { busy ->
+                if (busy) StopSquare { ink.value } else SendArrowIcon { ink.value }
+            }
         }
     }
+}
+
+@Composable
+private fun SendArrowIcon(color: () -> Color) {
+    val painter = rememberVectorPainter(ZetaIcons.ArrowUp)
+    Box(
+        Modifier.size(19.dp).drawBehind {
+            with(painter) { draw(size, colorFilter = ColorFilter.tint(color())) }
+        },
+    )
 }
 
 @Composable
@@ -531,7 +579,5 @@ internal fun TextFieldState.takeAll(): String {
     clearText()
     return text
 }
-
-private const val DisabledInkAlpha = 0.42f
 
 private const val SuggestionInkAlpha = 0.88f
