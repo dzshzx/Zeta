@@ -5,6 +5,7 @@ import android.net.LocalSocket
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.dzshzx.zeta.core.PhoneCallKind
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import java.io.BufferedReader
@@ -42,8 +43,8 @@ internal class PhoneBridge(
     private val open: (key: String, busy: () -> Boolean) -> PhoneTools,
     /** 客户端 key 的一条连接断了（在主线程上调用）。 */
     private val closed: (key: String) -> Unit,
-    /** 客户端 key 的一个工具调用（tools/call）开始了（[started] 为 true）或结束了，在主线程上按先后调用。顶部胶囊据此显示它。 */
-    private val calling: (key: String, started: Boolean, isReleaseGui: Boolean) -> Unit,
+    /** 客户端 key 的一个工具调用（tools/call）开始了（[started] 为 true）或结束了，携带 [callKind] 供顶部胶囊仅响应 GUI 交互工具。 */
+    private val calling: (key: String, started: Boolean, callKind: PhoneCallKind) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val clients = AtomicInteger()
@@ -85,12 +86,12 @@ internal class PhoneBridge(
             clients.incrementAndGet()
             try {
                 val phone = onMain { open(key) { calls.get() > 0 } }
-                serveWithMeta(
+                serveWithKind(
                     input,
                     it.outputStream,
                     calls,
-                    onCall = { started, isReleaseGui ->
-                        main.post { calling(key, started, isReleaseGui) }
+                    onCall = { started, callKind ->
+                        main.post { calling(key, started, callKind) }
                     },
                 ) { message ->
                     phone.handle(message)
@@ -157,6 +158,22 @@ internal class PhoneBridge(
             inFlight: AtomicInteger,
             onCall: (started: Boolean, isReleaseGui: Boolean) -> Unit,
             handle: (JsonObject) -> JsonObject,
+        ) =
+            serveWithKind(
+                input,
+                output,
+                inFlight,
+                { started, kind -> onCall(started, kind == PhoneCallKind.RELEASE_GUI) },
+                handle,
+            )
+
+        /** 同 [serve]，细粒度传递 [PhoneCallKind]（区分 GUI 交互 / `release_gui` / 非 GUI 工具，杜绝纯数据工具抢占浮窗）。 */
+        fun serveWithKind(
+            input: InputStream,
+            output: OutputStream,
+            inFlight: AtomicInteger,
+            onCall: (started: Boolean, callKind: PhoneCallKind) -> Unit,
+            handle: (JsonObject) -> JsonObject,
         ) {
             val writer = output.bufferedWriter(Charsets.UTF_8)
             val workers = mutableListOf<Thread>()
@@ -164,9 +181,11 @@ internal class PhoneBridge(
                 for (message in messages(reader)) {
                     if (message["id"] == null) continue
                     val tool = message.str("method") == "tools/call"
-                    val isReleaseGui = tool && message.obj("params")?.str("name") == "release_gui"
+                    val callKind =
+                        if (tool) PhoneCallKind.classify(message.obj("params")?.str("name"))
+                        else PhoneCallKind.NON_GUI
                     inFlight.incrementAndGet()
-                    if (tool) onCall(true, isReleaseGui)
+                    if (tool) onCall(true, callKind)
                     workers.removeAll { !it.isAlive }
                     workers +=
                         thread(name = "zeta-phone-bridge-call", isDaemon = true) {
@@ -175,7 +194,7 @@ internal class PhoneBridge(
                             }
                                 .getOrElse { failed(message, it) }
                             inFlight.decrementAndGet()
-                            if (tool) onCall(false, isReleaseGui)
+                            if (tool) onCall(false, callKind)
                             write(writer, reply)
                         }
                 }

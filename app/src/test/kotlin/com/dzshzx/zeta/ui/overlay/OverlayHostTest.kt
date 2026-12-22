@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.dzshzx.zeta.core.BridgeFocus
+import com.dzshzx.zeta.core.PhoneCallKind
 import com.dzshzx.zeta.core.PhoneHost
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLevel
@@ -1138,6 +1139,132 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             screenW - 120,
             centerOffset + rightX + width,
         )
+    }
+
+    @Test
+    fun foregroundAutoRetreatsHomeCapsuleToSideMiniWithoutPersistingAndRestoresOnBackground() {
+        callPhone()
+        assertEquals("后台初始在顶中 Home", 0, params().x)
+        assertFalse(runtime.platform.overlayState.value.capsuleDocked)
+
+        OverlayHost.onForegroundChangedForTest(true)
+        settleMotion()
+        assertTrue(
+            "切入 Zeta 前台后顶中胶囊立即退避至右侧 SideMini",
+            params().x > 0 && runtime.platform.overlayState.value.capsuleDocked,
+        )
+        assertEquals("前台自动退避不得覆盖用户持久化位置", "", runtime.settings.capsuleSpot)
+
+        OverlayHost.onForegroundChangedForTest(false)
+        settleMotion()
+        assertEquals("离开 Zeta 前台且未手动拖曳时平滑回位 Home", 0, params().x)
+        assertFalse(runtime.platform.overlayState.value.capsuleDocked)
+    }
+
+    @Test
+    fun bottomDragTargetsPauseAndProtectHeldTasksAndCleanUpWindow() {
+        fun dragTargetWindows(): List<View> =
+            WindowInspector.getGlobalWindowViews().filter {
+                (it.layoutParams as? WindowManager.LayoutParams)?.title ==
+                    DismissTargetOverlay.WINDOW_TITLE
+            }
+
+        callPhone()
+        assertTrue("非拖曳态不应常驻底部目标窗口", dragTargetWindows().isEmpty())
+
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        val targetViews = dragTargetWindows()
+        assertEquals("起拖折叠态胶囊时应弹出底部双环目标窗", 1, targetViews.size)
+        val targetParams = targetViews.single().layoutParams as WindowManager.LayoutParams
+        assertTrue(
+            "目标窗不得抢焦点",
+            (targetParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0,
+        )
+        assertTrue(
+            "目标窗不得吞触摸",
+            (targetParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0,
+        )
+
+        val density = app.resources.displayMetrics.density
+        val screenW = app.resources.displayMetrics.widthPixels
+        val screenH = app.resources.displayMetrics.heightPixels
+        val geom = DragTargetZones.geometry(screenW, screenH, safeBottomPx = 0, density = density)
+        val startLp = params()
+        val startCenterX = (screenW - startLp.width) / 2 + startLp.x + startLp.width / 2f
+        val startCenterY = startLp.y + CapsuleLayout.CARD_TOP_OFFSET_DP * density + 18f * density
+
+        // 拖入左环（暂停）并松手：应触发 pause()、销毁目标窗，并落在可见 SideMini
+        controls().onDrag(geom.pauseCenterX - startCenterX, geom.pauseCenterY - startCenterY)
+        idle(16)
+        advanceUi(16)
+        controls().onDragEnd(0f, 0f)
+        settleMotion()
+        assertTrue("松手后底部目标窗立即销毁", dragTargetWindows().isEmpty())
+        assertEquals("拖入左环应暂停任务", OverlayPhase.PAUSED, client.phase)
+        assertTrue(
+            "暂停后应落位可见 SideMini（非 EdgePeek）",
+            runtime.platform.overlayState.value.capsuleDocked,
+        )
+        val sideMiniWidth = params().width
+
+        // 暂停态再拖入右环（收起）：受保护降级为可见 SideMini，绝不藏成窄耳标
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        assertEquals(1, dragTargetWindows().size)
+        val pausedLp = params()
+        val pausedCenterX = (screenW - pausedLp.width) / 2 + pausedLp.x + pausedLp.width / 2f
+        val pausedCenterY = pausedLp.y + CapsuleLayout.CARD_TOP_OFFSET_DP * density + 22f * density
+        controls().onDrag(geom.hideCenterX - pausedCenterX, geom.hideCenterY - pausedCenterY)
+        idle(16)
+        advanceUi(16)
+        controls().onDragEnd(0f, 0f)
+        settleMotion()
+        assertTrue("二次松手后底部目标窗立即销毁", dragTargetWindows().isEmpty())
+        assertEquals("暂停态拖入右环受保护保持 SideMini 宽度", sideMiniWidth, params().width)
+
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+    }
+
+    @Test
+    fun nonGuiBridgeCallDoesNotSpawnCapsuleOrOverwriteActiveGuiFocus() {
+        runtime.platform.phoneHost.onLocalBridgeCall(
+            CLIENT,
+            started = true,
+            callKind = PhoneCallKind.NON_GUI,
+        )
+        runtime.platform.phoneHost.onLocalBridgeCall(
+            CLIENT,
+            started = false,
+            callKind = PhoneCallKind.NON_GUI,
+        )
+        idle()
+        animate()
+        assertFalse("非 GUI 调用绝不点亮 BridgeFocus", client.shown)
+        assertEquals("非 GUI 调用绝不刷新 usedAt", 0L, client.usedAt)
+        assertNull("非 GUI 调用绝不抢占 overlayFocus", runtime.platform.alerts.overlayFocus)
+        assertTrue("非 GUI 调用绝不弹出胶囊窗口", capsuleWindows().isEmpty())
+
+        // 发起真正的 GUI 工具调用后再穿插非 GUI 调用，usedAt 与焦点均保持不变
+        callPhone()
+        val guiUsedAt = client.usedAt
+        assertTrue(guiUsedAt > 0L)
+        runtime.platform.phoneHost.onLocalBridgeCall(
+            CLIENT,
+            started = true,
+            callKind = PhoneCallKind.NON_GUI,
+        )
+        runtime.platform.phoneHost.onLocalBridgeCall(
+            CLIENT,
+            started = false,
+            callKind = PhoneCallKind.NON_GUI,
+        )
+        idle()
+        assertEquals("非 GUI 调用绝不覆盖活跃 GUI 的 usedAt", guiUsedAt, client.usedAt)
+        assertSame(client, runtime.platform.alerts.overlayFocus)
     }
 
     private fun controls() = OverlayHost.controls

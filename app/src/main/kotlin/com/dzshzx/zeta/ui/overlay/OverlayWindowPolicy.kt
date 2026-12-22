@@ -21,6 +21,14 @@ internal enum class OverlayGestureForm {
     EdgePeek,
 }
 
+/** `SideMini` 外侧透明延伸布局：在保持视觉卡片像素位不变的前提下，将窗口透明外缘延至物理屏边（或横屏挖孔边界），消除系统侧滑手势盲区。 */
+internal data class SideMiniPlacement(
+    val windowWidthPx: Int,
+    val windowXPx: Int,
+    val bleedLeftPx: Int,
+    val bleedRightPx: Int,
+)
+
 /**
  * 悬浮窗口焦点与手势排除不变量（纯逻辑，独立于 Android 运行时以便 JVM 单测守护）：
  * 1. 结果卡片窗口始终携带 `FLAG_NOT_FOCUSABLE` 与 `FLAG_NOT_TOUCH_MODAL`，且不带
@@ -56,16 +64,68 @@ internal object OverlayWindowPolicy {
         else screenWidth - safeRight - width - centerOffset
     }
 
+    /**
+     * 计算稳态 `SideMini` 的窗口宽度、相对居中 `lp.x` 与外侧透明延伸像素：
+     * - 竖屏/无挖孔侧：外缘直抵物理屏边（左 `0` / 右 `screenWidth`），使 `systemGestureExclusionRects` 完整覆盖侧缘消除盲区；
+     * - 横屏有挖孔侧：外缘严格止于 `cutoutLeft` / `screenWidth - cutoutRight`，绝不侵入前摄挖孔区；
+     * - 视觉卡片仍稳留在 `[areaLeft, areaLeft + baseWidth]` / `[areaRight - baseWidth, areaRight]`
+     *   原像素位，零视觉偏移。
+     */
+    fun sideMiniWindowPlacement(
+        screenWidth: Int,
+        baseWidth: Int,
+        areaLeft: Int,
+        areaRight: Int,
+        leftEdge: Boolean,
+        cutoutLeft: Int = 0,
+        cutoutRight: Int = 0,
+    ): SideMiniPlacement {
+        val safeBase = baseWidth.coerceAtLeast(1)
+        if (screenWidth <= 0) return SideMiniPlacement(safeBase, 0, 0, 0)
+        return if (leftEdge) {
+            val cardLeft = areaLeft.coerceIn(0, (screenWidth - safeBase).coerceAtLeast(0))
+            val outerEdge = cutoutLeft.coerceIn(0, cardLeft)
+            val bleedLeft = (cardLeft - outerEdge).coerceAtLeast(0)
+            val winW = safeBase + bleedLeft
+            val centerOffset = (screenWidth - winW) / 2
+            SideMiniPlacement(
+                windowWidthPx = winW,
+                windowXPx = outerEdge - centerOffset,
+                bleedLeftPx = bleedLeft,
+                bleedRightPx = 0,
+            )
+        } else {
+            val cardRight = areaRight.coerceIn(safeBase.coerceAtMost(screenWidth), screenWidth)
+            val cardLeft = (cardRight - safeBase).coerceAtLeast(0)
+            val outerEdge =
+                (screenWidth - cutoutRight.coerceAtLeast(0)).coerceIn(cardRight, screenWidth)
+            val bleedRight = (outerEdge - cardRight).coerceAtLeast(0)
+            val winW = safeBase + bleedRight
+            val centerOffset = (screenWidth - winW) / 2
+            SideMiniPlacement(
+                windowWidthPx = winW,
+                windowXPx = cardLeft - centerOffset,
+                bleedLeftPx = 0,
+                bleedRightPx = bleedRight,
+            )
+        }
+    }
+
     fun sideMiniExclusionBounds(
         windowWidthPx: Int,
         windowHeightPx: Int,
         topBleedPx: Int,
         bottomBleedPx: Int,
         maxHeightPx: Int,
+        sideMiniRect: ExclusionBounds? = null,
     ): ExclusionBounds? {
         if (windowWidthPx <= 0 || windowHeightPx <= 0 || maxHeightPx <= 0) return null
-        val rawTop = topBleedPx.coerceIn(0, windowHeightPx)
-        val rawBottom = (windowHeightPx - bottomBleedPx).coerceIn(rawTop, windowHeightPx)
+        val rawTop =
+            sideMiniRect?.takeIf { !it.isEmpty }?.top?.coerceIn(0, windowHeightPx)
+                ?: topBleedPx.coerceIn(0, windowHeightPx)
+        val rawBottom =
+            sideMiniRect?.takeIf { !it.isEmpty }?.bottom?.coerceIn(rawTop, windowHeightPx)
+                ?: (windowHeightPx - bottomBleedPx).coerceIn(rawTop, windowHeightPx)
         val top = if (rawBottom > rawTop) rawTop else 0
         val bottom = if (rawBottom > rawTop) rawBottom else windowHeightPx
         val (clampedTop, clampedBottom) =
@@ -86,6 +146,7 @@ internal object OverlayWindowPolicy {
         topBleedPx: Int,
         bottomBleedPx: Int,
         maxHeightPx: Int,
+        sideMiniRect: ExclusionBounds? = null,
     ): ExclusionBounds? {
         if (!shown || expanded || dragging || materializing || yielded || maxHeightPx <= 0) {
             return null
@@ -106,6 +167,7 @@ internal object OverlayWindowPolicy {
                     topBleedPx = topBleedPx,
                     bottomBleedPx = bottomBleedPx,
                     maxHeightPx = maxHeightPx,
+                    sideMiniRect = sideMiniRect,
                 )
             OverlayGestureForm.Normal -> null
         }

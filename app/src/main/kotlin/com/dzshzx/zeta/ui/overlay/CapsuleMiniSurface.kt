@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +40,7 @@ import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -52,11 +55,27 @@ internal fun SideMiniContent(
     touch: TouchMark?,
     accent: State<Color>,
     modifier: Modifier = Modifier,
+    onBoundsChanged: ((left: Int, top: Int, right: Int, bottom: Int) -> Unit)? = null,
 ) {
+    val positioned =
+        if (onBoundsChanged != null) {
+            modifier.onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
+                val r = coords.boundsInRoot()
+                onBoundsChanged(
+                    r.left.roundToInt(),
+                    r.top.roundToInt(),
+                    r.right.roundToInt(),
+                    r.bottom.roundToInt(),
+                )
+            }
+        } else {
+            modifier
+        }
     if (thumbnail != null) {
-        SideMiniPipCard(phase, thumbnail, touch, accent, modifier)
+        SideMiniPipCard(phase, thumbnail, touch, accent, positioned)
     } else {
-        SideMiniCircleBadge(phase, accent, modifier)
+        SideMiniCircleBadge(phase, accent, positioned)
     }
 }
 

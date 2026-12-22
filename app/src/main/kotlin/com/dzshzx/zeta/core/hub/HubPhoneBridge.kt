@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
+import com.dzshzx.zeta.core.PhoneCallKind
 import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.diag.DiagLog
@@ -189,9 +190,12 @@ internal class HubPhoneBridge(
         val explicitHarness = payload.str("harness").orEmpty()
         val backend = bridgeBackendOf(event)
         val externalKey = externalKeyOf(event, payload)
-        val isReleaseGui =
-            message.str("method") == "tools/call" &&
-                message.obj("params")?.str("name") == "release_gui"
+        val callKind =
+            if (message.str("method") == "tools/call") {
+                PhoneCallKind.classify(message.obj("params")?.str("name"))
+            } else {
+                PhoneCallKind.NON_GUI
+            }
 
         thread(name = "zeta-hub-phone", isDaemon = true) {
             val resolved =
@@ -207,11 +211,10 @@ internal class HubPhoneBridge(
                         explicitHarness,
                         backend,
                         externalKey,
-                        isReleaseGui,
+                        callKind,
                     )
                 }
-            val reply =
-                executeCall(resolved, message, messageId, backend, externalKey, isReleaseGui)
+            val reply = executeCall(resolved, message, messageId, backend, externalKey, callKind)
             sendMcpReply(event, requestId, reply)
         }
     }
@@ -222,7 +225,7 @@ internal class HubPhoneBridge(
         messageId: String?,
         backend: String,
         externalKey: String,
-        isReleaseGui: Boolean,
+        callKind: PhoneCallKind,
     ): JsonElement {
         val phone = resolved.phone ?: return mcpErrorReply(message, "Phone tools unavailable")
         return try {
@@ -239,7 +242,7 @@ internal class HubPhoneBridge(
                 }
         } finally {
             if (resolved.bridged) {
-                finishBridgedCall(backend, externalKey, isReleaseGui)
+                finishBridgedCall(backend, externalKey, callKind)
             }
         }
     }
@@ -249,7 +252,7 @@ internal class HubPhoneBridge(
         val explicitHarness: String,
         val backend: String,
         val externalKey: String,
-        val isReleaseGui: Boolean,
+        val callKind: PhoneCallKind,
     ) {
         val fallbackHarness: String = explicitHarness.ifEmpty { Harnesses.DEFAULT }
         val ref = AtomicReference<ResolvedPhoneCall?>()
@@ -261,10 +264,10 @@ internal class HubPhoneBridge(
         explicitHarness: String,
         backend: String,
         externalKey: String,
-        isReleaseGui: Boolean,
+        callKind: PhoneCallKind,
     ): ResolvedPhoneCall {
         bridgedInFlight.merge(bridgedKey(backend, externalKey), 1, Int::plus)
-        val pending = PendingMainOpen(event, explicitHarness, backend, externalKey, isReleaseGui)
+        val pending = PendingMainOpen(event, explicitHarness, backend, externalKey, callKind)
         val latch = CountDownLatch(1)
         main.post {
             try {
@@ -310,19 +313,21 @@ internal class HubPhoneBridge(
                 pending.externalKey,
                 started = true,
                 backend = pending.backend,
-                isReleaseGui = pending.isReleaseGui,
+                isReleaseGui = pending.callKind == PhoneCallKind.RELEASE_GUI,
+                callKind = pending.callKind,
             )
         }
     }
 
-    private fun finishBridgedCall(backend: String, externalKey: String, isReleaseGui: Boolean) {
+    private fun finishBridgedCall(backend: String, externalKey: String, callKind: PhoneCallKind) {
         bridgedCallDone(backend, externalKey)
         main.post {
             phoneRegistry?.onBridgeCall(
                 externalKey,
                 started = false,
                 backend = backend,
-                isReleaseGui = isReleaseGui,
+                isReleaseGui = callKind == PhoneCallKind.RELEASE_GUI,
+                callKind = callKind,
             )
         }
     }

@@ -912,7 +912,7 @@ internal constructor(
         private const val USER_LONG_PRESS_MS = 650L
 
         /** 看屏、动手的工具：用过就算这一轮在用手机（胶囊据此显示）。 */
-        private val ENGAGING =
+        internal val ENGAGING =
             setOf(
                 "screen",
                 "tap",
@@ -925,6 +925,9 @@ internal constructor(
                 "open_app",
                 "show_to_user",
             )
+
+        /** 判定工具名是否属于交互式 GUI 工具（用于防止纯文本/数据查询工具抢占或覆写 GUI 浮窗控制权）。 */
+        internal fun isGuiEngagingTool(name: String?): Boolean = name != null && name in ENGAGING
 
         /** 总是作用在主屏上的按键。 */
         internal val GLOBAL_KEYS = setOf("wake", "notifications", "quick_settings")

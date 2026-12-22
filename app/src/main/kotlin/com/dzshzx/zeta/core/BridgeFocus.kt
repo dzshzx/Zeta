@@ -48,9 +48,17 @@ internal class BridgeFocus(
     val shown: Boolean
         get() = calls > 0 || lingering || phone.paused || phone.userControlling
 
-    /** 一个工具调用开始了。在主线程上调用。[isReleaseGui] 为 true 时不重置本周期已释放标记。 */
-    fun callStarted(isReleaseGui: Boolean = false) {
-        if (!isReleaseGui) releasedThisCycle = false
+    /**
+     * 一个工具调用开始了。在主线程上调用。 仅 [PhoneCallKind.GUI_ENGAGING] 与 [PhoneCallKind.RELEASE_GUI] 参与胶囊状态驱动； 非
+     * GUI 工具（shell/device_info/find_apps 等）绝不抢占浮窗，也绝不刷写 [usedAt]。
+     */
+    fun callStarted(
+        isReleaseGui: Boolean = false,
+        callKind: PhoneCallKind =
+            if (isReleaseGui) PhoneCallKind.RELEASE_GUI else PhoneCallKind.GUI_ENGAGING,
+    ) {
+        if (callKind == PhoneCallKind.NON_GUI) return
+        if (callKind != PhoneCallKind.RELEASE_GUI) releasedThisCycle = false
         calls++
         usedAt = clock()
     }
@@ -59,7 +67,8 @@ internal class BridgeFocus(
      * 一个工具调用结束了：最后一个结束时若本周期刚调用过 `release_gui` 则直接收起、不重启停留； 否则开始停留，停留期间又有调用就接着显示，重新计时。 在主线程上调用。返回
      * true 表示正常进入停留（调用方应安排后台屏闲置休眠）。
      */
-    fun callEnded(): Boolean {
+    fun callEnded(callKind: PhoneCallKind = PhoneCallKind.GUI_ENGAGING): Boolean {
+        if (callKind == PhoneCallKind.NON_GUI) return false
         if (calls > 0) calls--
         if (calls > 0) return false
         if (releasedThisCycle) {

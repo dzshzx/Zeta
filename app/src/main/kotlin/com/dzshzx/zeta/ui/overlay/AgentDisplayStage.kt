@@ -6,8 +6,10 @@ import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,9 +17,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,10 +60,16 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -81,9 +93,9 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
-import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.scaledDelay
+import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.hypot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -105,46 +117,81 @@ internal fun MicroLens(
     thumbnail: ThumbnailFeed,
     touch: TouchMark?,
     accent: State<Color>,
+    onHandoff: ((Rect, VirtualScreen.Frame?) -> Unit)? = null,
 ) {
     val pulse = rememberTouchPulse(touch)
     val colors = MiuixTheme.colorScheme
     val idleBorder = thumbnailIdleBorder(colors)
+    val view = LocalView.current
+    val placement = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val currentHandoff by rememberUpdatedState(onHandoff)
+    val handoffLabel = Strings.overlayOpenScreen()
     Box(
-        modifier =
-            Modifier.size(width = MicroLensWidth, height = 32.dp)
-                .graphicsLayer {
-                    val scale = 1f + 0.06f * pulse.value
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .drawBehind { drawLensGlow(pulse.value, accent.value) }
-                .clip(LensShape)
-                .background(colors.secondaryContainer)
-                .drawBehind {
-                    val current = thumbnail.frame.value
-                    if (current != null) {
-                        drawThumbnailFrame(current, thumbnail.asleep.value)
-                    } else {
-                        drawCircle(
-                            color = accent.value.copy(alpha = 0.55f),
-                            radius = 2.dp.toPx(),
-                            center = center,
-                        )
+        modifier = Modifier.size(width = MicroLensWidth, height = 32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier.fillMaxSize()
+                    .onGloballyPositioned { placement[0] = it }
+                    .graphicsLayer {
+                        val scale = 1f + 0.06f * pulse.value
+                        scaleX = scale
+                        scaleY = scale
                     }
-                }
-                .drawBehind {
-                    val p = pulse.value
-                    val accentColor = accent.value
-                    if (touch != null && p > 0.02f) {
-                        drawCircle(
-                            accentColor.copy(alpha = 0.85f * p),
-                            2.2.dp.toPx(),
-                            Offset(touch.endX * size.width, touch.endY * size.height),
-                        )
+                    .drawBehind { drawLensGlow(pulse.value, accent.value) }
+                    .clip(LensShape)
+                    .background(colors.secondaryContainer)
+                    .drawBehind {
+                        val current = thumbnail.frame.value
+                        if (current != null) {
+                            drawThumbnailFrame(current, thumbnail.asleep.value)
+                        } else {
+                            drawCircle(
+                                color = accent.value.copy(alpha = 0.55f),
+                                radius = 2.dp.toPx(),
+                                center = center,
+                            )
+                        }
                     }
-                    drawThumbnailBorder(LensCorner, p, idleBorder, accentColor, activeAlpha = 0.78f)
-                },
-    )
+                    .drawBehind {
+                        val p = pulse.value
+                        val accentColor = accent.value
+                        if (touch != null && p > 0.02f) {
+                            drawCircle(
+                                accentColor.copy(alpha = 0.85f * p),
+                                2.2.dp.toPx(),
+                                Offset(touch.endX * size.width, touch.endY * size.height),
+                            )
+                        }
+                        drawThumbnailBorder(
+                            LensCorner,
+                            p,
+                            idleBorder,
+                            accentColor,
+                            activeAlpha = 0.78f,
+                        )
+                    },
+        )
+        if (currentHandoff != null) {
+            Box(
+                modifier =
+                    Modifier.requiredSize(48.dp)
+                        .semantics {
+                            contentDescription = handoffLabel
+                            role = Role.Button
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClickLabel = handoffLabel,
+                        ) {
+                            val cb = currentHandoff ?: return@clickable
+                            openFullscreen(placement[0], view, thumbnail.frame.value, cb)
+                        },
+            )
+        }
+    }
 }
 
 private fun DrawScope.drawLensGlow(p: Float, accent: Color) {
@@ -322,7 +369,7 @@ private fun StageControls(
         }
         Spacer(Modifier.width(8.dp))
         if (held) {
-            ActionPill(
+            StageActionPill(
                 text = Strings.overlayResume(),
                 onClick = {
                     if (phase == OverlayPhase.CONTROLLING) focus.resumeAuto() else focus.resume()
@@ -331,10 +378,82 @@ private fun StageControls(
             )
             Spacer(Modifier.width(6.dp))
         } else {
-            ActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
+            StageActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
             Spacer(Modifier.width(6.dp))
         }
-        ActionPill(text = Strings.overlayFullscreen(), onClick = onFullscreen)
+        StageActionPill(text = Strings.overlayFullscreen(), onClick = onFullscreen)
+    }
+}
+
+/** 保持视觉药丸尺寸与水平对齐不变，仅以透明点击盒将交互热区外扩至 ≥48×48dp。 */
+@Composable
+private fun StageActionPill(
+    text: String,
+    onClick: () -> Unit,
+    primary: Boolean = false,
+) {
+    val colors = MiuixTheme.colorScheme
+    val background = if (primary) colors.primary else colors.tonalFill
+    val ink = if (primary) colors.onPrimary else colors.onBackground
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier =
+            Modifier.layout { measurable, constraints ->
+                    val minHit = 48.dp.roundToPx()
+                    val visualH = 28.dp.roundToPx()
+                    val childMinW = maxOf(constraints.minWidth, minHit)
+                    val childMinH = maxOf(constraints.minHeight, minHit)
+                    val childMaxW =
+                        if (constraints.hasBoundedWidth) maxOf(constraints.maxWidth, childMinW)
+                        else Constraints.Infinity
+                    val childMaxH =
+                        if (constraints.hasBoundedHeight) maxOf(constraints.maxHeight, childMinH)
+                        else Constraints.Infinity
+                    val placeable =
+                        measurable.measure(
+                            constraints.copy(
+                                minWidth = childMinW,
+                                maxWidth = childMaxW,
+                                minHeight = childMinH,
+                                maxHeight = childMaxH,
+                            ),
+                        )
+                    val slotW = placeable.width.coerceIn(constraints.minWidth, constraints.maxWidth)
+                    val slotH =
+                        minOf(visualH, placeable.height)
+                            .coerceIn(constraints.minHeight, constraints.maxHeight)
+                    layout(slotW, slotH) {
+                        placeable.placeRelative(
+                            (slotW - placeable.width) / 2,
+                            (slotH - placeable.height) / 2,
+                        )
+                    }
+                }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier.heightIn(min = 28.dp)
+                    .widthIn(min = 28.dp)
+                    .clip(CircleShape)
+                    .background(background, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.footnote1,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

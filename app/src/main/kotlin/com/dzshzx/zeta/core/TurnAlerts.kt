@@ -124,15 +124,17 @@ internal constructor(
     private var pendingInteractiveOverride: Boolean? = null
 
     private fun pickFocus(): OverlayFocus? {
-        fun visible(c: Conversation) =
-            !(conversations.isWatching(c) && c.phoneTools?.agentDisplay == null)
-        ending
-            ?.takeIf { it.lingering }
-            ?.focus
-            ?.takeIf { !it.conversation.busy && visible(it.conversation) }
-            ?.let {
-                return it
-            }
+        fun visible(c: Conversation): Boolean {
+            val screen = c.phoneTools?.agentDisplay
+            val hasAny = screen != null && screen.alive
+            val hasAwake = hasAny && !screen!!.asleep.value
+            return CapsulePresentationPolicy.resolve(
+                zetaForeground = conversations.foreground,
+                watchingOwner = conversations.isWatching(c),
+                hasAnyVirtualDisplay = hasAny,
+                hasAwakeVirtualDisplay = hasAwake,
+            ) != CapsuleVisibility.HIDDEN
+        }
         val items =
             conversations.liveConversations.mapNotNull { c ->
                 val phone = c.phoneTools ?: return@mapNotNull null
@@ -144,7 +146,18 @@ internal constructor(
             }
         val clients =
             phoneHostProvider().bridgeFoci.filter { it.shown }.map { FocusCandidate(it, it.usedAt) }
-        return choose(items + clients)
+        val candidates = items + clients
+        // 高优先级接管/暂停态绝不被另一会话的 FinishingLinger 压制
+        val heldCandidate = candidates.filter { it.focus.phase.held }
+        if (heldCandidate.isNotEmpty()) return choose(heldCandidate)
+        ending
+            ?.takeIf { it.lingering }
+            ?.focus
+            ?.takeIf { !it.conversation.busy && visible(it.conversation) }
+            ?.let {
+                return it
+            }
+        return choose(candidates)
     }
 
     /** [focus] 上一轮结束的那一句。停留完了也给，退场动画要用；这时又暂停或接管着的除外，胶囊是为它们显示的。 */
@@ -476,11 +489,12 @@ internal constructor(
     internal class FocusCandidate(val focus: OverlayFocus, val usedAt: Long)
 
     internal companion object {
-        /** 几个候选里胶囊显示哪个：接管着的优先，其余取最近用手机的；没有候选时为 null。 */
+        /** 几个候选里胶囊显示哪个：严格按 `USER_CONTROLLING > PAUSED > RUNNING` 排序，同档取最近用手机的；没有候选时为 null。 */
         fun choose(candidates: List<FocusCandidate>): OverlayFocus? =
             candidates
                 .maxWithOrNull(
-                    compareBy<FocusCandidate> { it.focus.userControlling }.thenBy { it.usedAt },
+                    compareBy<FocusCandidate> { GuiControlMode.from(it.focus.phase).priority }
+                        .thenBy { it.usedAt },
                 )
                 ?.focus
 

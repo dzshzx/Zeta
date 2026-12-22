@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +83,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,7 +122,6 @@ import com.dzshzx.zeta.ui.components.foldSpec
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -134,6 +137,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
@@ -825,6 +829,7 @@ private fun MorphingCollapsedSurface(
                 thumbnail = thumbnail,
                 touch = touch.value,
                 accent = accent,
+                onBoundsChanged = controls::reportSideMiniRect,
                 modifier =
                     Modifier.graphicsLayer {
                         val miniAlpha = miniAlphaOf(morph.value)
@@ -942,7 +947,7 @@ private fun CapsuleHeader(
             transitionSpec = {
                 fadeIn(ZetaMotion.effectsTweenFast(delayMillis = 80)) togetherWith
                     fadeOut(ZetaMotion.effectsFast()) using
-                    SizeTransform(clip = true) { _, _ ->
+                    SizeTransform(clip = false) { _, _ ->
                         ZetaMotion.spatialSnappy(IntSize.VisibilityThreshold)
                     }
             },
@@ -953,7 +958,12 @@ private fun CapsuleHeader(
                     if (thumbnail != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Spacer(Modifier.width(LensGap))
-                            MicroLens(thumbnail, touch.value, accent)
+                            MicroLens(
+                                thumbnail = thumbnail,
+                                touch = touch.value,
+                                accent = accent,
+                                onHandoff = controls::fullscreen,
+                            )
                         }
                     }
                 HeaderTrailing.TitlePill ->
@@ -1050,6 +1060,7 @@ private fun CapsulePanel(
                 focus = focus,
                 docked = state.spot.docked,
                 onSupplement = { controls.setInputMode(true) },
+                onHandoff = focus::handoffToMain,
                 onEdgePeek = controls::edgePeek,
                 onRestoreHome = controls::restoreHome,
             )
@@ -1062,13 +1073,16 @@ private fun ActionRow(
     focus: OverlayFocus,
     docked: Boolean,
     onSupplement: () -> Unit,
+    onHandoff: () -> Unit,
     onEdgePeek: () -> Unit,
     onRestoreHome: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val hasScreen = focus.screen != null
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        horizontalArrangement =
+            Arrangement.spacedBy(if (hasScreen) 8.dp else 10.dp, Alignment.CenterHorizontally),
     ) {
         if (focus.inZeta) {
             CapsuleAction(
@@ -1094,6 +1108,14 @@ private fun ActionRow(
             OverlayPhase.FINISHED -> Unit
         }
         CapsuleAction(ZetaIcons.Stop, Strings.overlayStop(), colors.error) { focus.stop() }
+        if (hasScreen) {
+            CapsuleAction(
+                ZetaIcons.Phone,
+                Strings.overlayOpenScreen(),
+                colors.primary,
+                onHandoff,
+            )
+        }
         if (docked) {
             CapsuleAction(
                 ZetaIcons.ArrowUp,
@@ -1147,14 +1169,47 @@ private fun TitlePill(title: String, onClick: () -> Unit) {
 
 @Composable
 private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    FlatIconButton(
-        icon,
-        label,
-        IconButtonSize.Medium,
-        backgroundColor = MiuixTheme.colorScheme.tonalFill,
-        tint = tint,
-        onClick = onClick,
-    )
+    val interaction = remember { MutableInteractionSource() }
+    val visualSize = IconButtonSize.Medium.box
+    val iconSize = IconButtonSize.Medium.icon
+    Box(
+        modifier =
+            Modifier.layout { measurable, _ ->
+                    val hitPx = 48.dp.roundToPx()
+                    val slotPx = visualSize.roundToPx()
+                    val placeable = measurable.measure(Constraints.fixed(hitPx, hitPx))
+                    layout(slotPx, slotPx) {
+                        placeable.placeRelative((slotPx - hitPx) / 2, (slotPx - hitPx) / 2)
+                    }
+                }
+                .semantics {
+                    contentDescription = label
+                    role = Role.Button
+                }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier.size(visualSize)
+                    .clip(CircleShape)
+                    .background(MiuixTheme.colorScheme.tonalFill, CircleShape)
+                    .indication(interaction, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(iconSize),
+                tint = tint,
+            )
+        }
+    }
 }
 
 @Composable

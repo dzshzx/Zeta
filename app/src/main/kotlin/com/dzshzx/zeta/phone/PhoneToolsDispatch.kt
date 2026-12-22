@@ -20,7 +20,10 @@ internal fun PhoneTools.call(
     harness: String,
 ): JsonObject {
     PhoneToolGroups.find(name)?.let { group ->
-        reportCall(toolUseId, name, a)
+        // 纯文本/数据查询类工具不得覆写 GUI 活跃期或暂停/接管态的悬浮胶囊步骤描述
+        if (!engagedThisTurn && !paused && !userControlling) {
+            reportCall(toolUseId, name, a)
+        }
         return group.call(
             CallContext(context, backend, unattended as UnattendedRun?, harness),
             name,

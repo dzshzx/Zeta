@@ -106,6 +106,7 @@ class HubPhoneBridgeTest {
             started: Boolean,
             backend: String,
             isReleaseGui: Boolean,
+            callKind: com.dzshzx.zeta.core.PhoneCallKind,
         ) {
             calls += Triple(key, started, backend)
         }

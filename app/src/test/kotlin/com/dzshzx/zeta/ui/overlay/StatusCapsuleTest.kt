@@ -779,6 +779,93 @@ class StatusCapsuleTest : ComposeUiTest() {
         assertEquals("转屏后松手应正常触发 onDragEnd", 1, ends)
     }
 
+    @Test
+    fun microLensSupportsOneTapHandoffAndActionRowShowsHandoffWhenScreenPresent() {
+        Fixtures.readyRuntime(app)
+        val worker = HandlerThread("capsule-handoff-test").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        var fullscreenCalls = 0
+        var handoffCalls = 0
+        val focus =
+            object :
+                OverlayFocus by FakeOverlayFocus(
+                    OverlayPhase.RUNNING,
+                    step = "在后台操作相册",
+                    thought = "",
+                    screen = screen,
+                ) {
+                override fun handoffToMain() {
+                    handoffCalls++
+                }
+            }
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun fullscreen(stage: Rect, frame: VirtualScreen.Frame?) {
+                    fullscreenCalls++
+                }
+            }
+        val state =
+            CapsuleState().apply {
+                this.focus = focus
+                shown = true
+                expanded = false
+            }
+        try {
+            compose.setContent {
+                ZetaTheme {
+                    Box(
+                        Modifier.width(
+                            CapsuleLayout.windowWidth(expanded = true, hasScreen = true).dp,
+                        ),
+                    ) {
+                        StatusCapsule(state, controls)
+                    }
+                }
+            }
+            advanceUi()
+
+            // 折叠态 MicroLens 提供 ≥48dp 透明一键交回主屏热区
+            val lensNode = compose.onNodeWithContentDescription(Strings.overlayOpenScreen())
+            val lensBounds = bounds(lensNode)
+            assertTrue(
+                "MicroLens 一键交回热区宽 ≥48dp：$lensBounds",
+                lensBounds.right - lensBounds.left >= 48.dp,
+            )
+            assertTrue(
+                "MicroLens 一键交回热区高 ≥48dp：$lensBounds",
+                lensBounds.bottom - lensBounds.top >= 48.dp,
+            )
+            lensNode.performClick()
+            assertEquals("点按 MicroLens 应一键触发全屏接力交回主屏", 1, fullscreenCalls)
+
+            // 展开态 ActionRow 显示独立的一键交回主屏键并具有 ≥48dp 透明热区
+            compose.runOnUiThread { state.expanded = true }
+            advanceUi(300)
+            val actionNode = compose.onNodeWithContentDescription(Strings.overlayOpenScreen())
+            val actionBounds = bounds(actionNode)
+            assertTrue(
+                "ActionRow 交回主屏热区宽 ≥48dp：$actionBounds",
+                actionBounds.right - actionBounds.left >= 48.dp,
+            )
+            assertTrue(
+                "ActionRow 交回主屏热区高 ≥48dp：$actionBounds",
+                actionBounds.bottom - actionBounds.top >= 48.dp,
+            )
+            actionNode.performClick()
+            assertEquals("点按 ActionRow 交回主屏应直调 handoffToMain()", 1, handoffCalls)
+
+            val fsBounds = bounds(compose.onNodeWithText(Strings.overlayFullscreen()))
+            assertTrue(
+                "StageControls 全屏键透明热区高 ≥48dp：$fsBounds",
+                fsBounds.bottom - fsBounds.top >= 48.dp,
+            )
+        } finally {
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
     private fun bounds(node: SemanticsNodeInteraction): DpRect = node.getUnclippedBoundsInRoot()
 
     private fun assertCentered(window: DpRect, capsule: DpRect) {
