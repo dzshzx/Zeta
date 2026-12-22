@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,14 +47,13 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.topBarScrim
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
-private val LiveScreenCardShape = SquircleShape(ZetaCorner.Card)
+private val LiveScreenCardShape = RoundedCornerShape(ZetaCorner.Card)
 
 /**
  * 全屏查看后台屏幕的实时画面（只能看）。开着时后台屏幕保持醒着（在休眠就唤醒，关掉后睡回去）。后台屏幕没了自动关闭。 是一个全屏的黑底窗口，像看图那样，不随深浅色变；Miuix

@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -58,6 +61,7 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -95,16 +99,16 @@ import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
 import com.dzshzx.zeta.ui.components.miuix.ComposerActionCircle
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PickerList
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.glassClickable
+import com.dzshzx.zeta.ui.components.miuix.disabledButton
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -204,7 +208,7 @@ fun Composer(
         Column(
             modifier = Modifier.fillMaxWidth().padding(ChatPanelContentPadding),
         ) {
-            OnGlassPanel {
+            InPanelSurface {
                 when {
                     slash.suggestions.isNotEmpty() -> {
                         SlashSuggestions(
@@ -790,7 +794,11 @@ private fun attachmentMenuEntries(
     listOf(
         MenuEntry(
             listOf(
-                MenuItem(Strings.composerMenuCamera(), ZetaIcons.Camera, onClick = onTakePhoto),
+                MenuItem(
+                    Strings.composerMenuCamera(),
+                    MiuixSymbolIcons.Camera1,
+                    onClick = onTakePhoto,
+                ),
                 MenuItem(
                     Strings.composerMenuImages(),
                     MiuixSymbolIcons.Image,
@@ -839,22 +847,23 @@ internal fun SendButton(
             tween(160),
             label = "send-fill",
         )
+    val active = showStop || sendable
+    val clickMod =
+        if (active)
+            Modifier.clickable(role = Role.Button) {
+                when {
+                    showStop -> onStop()
+                    // 听写没说完就点发送：等最后的字进了草稿再一起发
+                    dictating -> talk.finish(send = true)
+                    else -> onSend(if (clearOnSend) state.takeText() else state.text.toString())
+                }
+            }
+        else Modifier.disabledButton(active = false)
     Box(
         modifier =
-            Modifier.size(IconButtonSize.Medium.box)
-                .glassClickable(
-                    enabled = showStop || sendable,
-                    onClick = {
-                        when {
-                            showStop -> onStop()
-                            // 听写没说完就点发送：等最后的字进了草稿再一起发
-                            dictating -> talk.finish(send = true)
-                            else ->
-                                onSend(if (clearOnSend) state.takeText() else state.text.toString())
-                        }
-                    },
-                )
-                .drawBehind { drawCircle(fill.value, ComposerActionCircle.toPx() / 2) },
+            Modifier.size(IconButtonSize.Medium.box).clip(CircleShape).then(clickMod).drawBehind {
+                drawCircle(fill.value, ComposerActionCircle.toPx() / 2)
+            },
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(

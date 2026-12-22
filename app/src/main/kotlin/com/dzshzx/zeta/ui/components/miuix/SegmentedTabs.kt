@@ -20,8 +20,8 @@ private val SegmentedContourPadding = 5.dp
  * 算给 Miuix `TabRowWithContour` 的内滑块圆角（外槽圆角为该值加 5dp 轮廓留白）：在玻璃面板内跟随 [LocalPanelButtonCorner]
  * 与外框及内容卡片保持同心（底部抽屉外槽 20dp / 滑块 15dp，对话框外槽 16dp / 滑块 11dp）；普通页面维持 Miuix 默认 8dp。
  */
-internal fun segmentedTabCornerRadius(onGlassPanel: Boolean, panelCorner: Dp): Dp =
-    if (onGlassPanel) {
+internal fun segmentedTabCornerRadius(inPanel: Boolean, panelCorner: Dp): Dp =
+    if (inPanel) {
         (panelCorner - SegmentedContourPadding).coerceAtLeast(
             TabRowDefaults.TabRowWithContourCornerRadius,
         )
@@ -47,7 +47,7 @@ fun SegmentedTabs(
     val trackColor = scheme.tonalFill
     val selectedColor = if (scheme.isDark) scheme.fill16 else scheme.surfaceContainer
     val cornerRadius =
-        segmentedTabCornerRadius(LocalOnGlassPanel.current, LocalPanelButtonCorner.current)
+        segmentedTabCornerRadius(LocalInPanelSurface.current, LocalPanelButtonCorner.current)
     val colors =
         if (enabled) {
             TabRowDefaults.tabRowColors(

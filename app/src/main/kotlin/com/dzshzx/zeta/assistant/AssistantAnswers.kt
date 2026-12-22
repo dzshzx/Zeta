@@ -2,7 +2,6 @@ package com.dzshzx.zeta.assistant
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +53,6 @@ import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextOverflowFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -69,6 +66,7 @@ import com.dzshzx.zeta.ui.markdown.markdownItems
 import com.dzshzx.zeta.ui.markdown.rememberVirtualizedMarkdown
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ReplyInset = ZetaSpacing.Lg
@@ -385,8 +383,7 @@ private fun QuestionRow(
             Row(
                 modifier =
                     Modifier.widthIn(max = 260.dp)
-                        .clip(SquircleShape(ZetaCorner.Nested))
-                        .background(colors.userBubble)
+                        .squircleSurface(colors.userBubble, ZetaCorner.Nested)
                         .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -269,7 +269,7 @@ private fun SettingsHome(
                 item {
                     SwitchPreference(
                         title = Strings.settingsHomeKeepScreenOn(),
-                        startAction = { SettingsIcon(ZetaIcons.Sun) },
+                        startAction = { SettingsIcon(MiuixSymbolIcons.DisplayBrightness) },
                         checked = settings.keepScreenOn,
                         onCheckedChange = { settings.keepScreenOn = it },
                     )

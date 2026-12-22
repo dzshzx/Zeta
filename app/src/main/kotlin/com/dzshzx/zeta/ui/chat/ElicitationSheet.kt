@@ -28,7 +28,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.FieldLabel
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 
@@ -116,7 +116,7 @@ private fun ElicitInput(
         listOfNotNull(field.description.ifBlank { null }, error).joinToString("\n").ifBlank { null }
     when (field.kind) {
         ElicitField.Kind.Toggle ->
-            GlassSectionCard {
+            SheetSectionCard {
                 DialogOptionRow(
                     title = title,
                     summary = summary,
@@ -137,7 +137,7 @@ private fun ElicitInput(
                     if (multi) TextTag(Strings.composerQuestionMultiHint())
                 }
                 if (summary != null) SmallNote(summary, error = error != null)
-                GlassSectionCard { ChoiceRows(field, value, onChange) }
+                SheetSectionCard { ChoiceRows(field, value, onChange) }
             }
         }
         else ->

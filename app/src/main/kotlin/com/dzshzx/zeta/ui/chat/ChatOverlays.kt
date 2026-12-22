@@ -31,8 +31,8 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -258,7 +258,7 @@ internal fun BackToBottomButton(
         label = "back-to-bottom",
     ) {
         BarButton(description = Strings.chatScrollToBottom(), onClick = onClick) {
-            Icon(imageVector = ZetaIcons.ArrowDown, contentDescription = null)
+            Icon(imageVector = MiuixSymbolIcons.ArrowDown, contentDescription = null)
         }
     }
 }

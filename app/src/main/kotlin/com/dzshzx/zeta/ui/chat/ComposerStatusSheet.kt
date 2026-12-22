@@ -64,12 +64,12 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SheetBlockGap
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -270,7 +270,7 @@ private fun statusSheetHeaderTabs(
 private fun TodoSheetBody(todos: TodoList) {
     val baseLabelStyle = MiuixTheme.textStyles.body2.copy(fontSize = 15.sp, lineHeight = 22.sp)
     val firstLineHeight = rememberLineHeight(baseLabelStyle)
-    GlassSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
+    SheetSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
         todos.entries.forEachIndexed { index, entry ->
             SheetTodoRow(
                 entry = entry,
@@ -737,7 +737,7 @@ private fun sheetCardTitleStyle() =
 private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
     val colors = MiuixTheme.colorScheme
     val headerClick = card.rowTarget?.let { target -> { onOpen(target) } }
-    GlassSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
+    SheetSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
         BasicComponent(
             startAction =
                 card.dotTone?.let { tone ->

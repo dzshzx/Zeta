@@ -45,20 +45,20 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
-import com.dzshzx.zeta.ui.components.miuix.UsageBar
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.util.concurrent.ConcurrentHashMap
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
@@ -258,15 +258,15 @@ fun UsageDialog(
             )
         },
     ) {
-        GlassSectionCard(insideMargin = UsageCardPadding) {
+        SheetSectionCard(insideMargin = UsageCardPadding) {
             quota?.invoke()
             ContextSection(usage)
         }
         if (usage.showTotals) {
-            GlassSectionCard(insideMargin = UsageCardPadding) { TotalsSection(usage) }
+            SheetSectionCard(insideMargin = UsageCardPadding) { TotalsSection(usage) }
         }
         if (usage.turns.isNotEmpty()) {
-            GlassSectionCard(insideMargin = UsageCardPadding) { TurnsSection(usage) }
+            SheetSectionCard(insideMargin = UsageCardPadding) { TurnsSection(usage) }
         }
     }
 }
@@ -338,7 +338,18 @@ private fun ContextSection(usage: UsageView) {
     val detail = contextNotes(usage)
     usage.fraction?.let { fraction ->
         val color = levelColor(usage.level)
-        UsageBar(fraction, color)
+        val colors = MiuixTheme.colorScheme
+        val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+        LinearProgressIndicator(
+            progress = { clamped },
+            colors =
+                ProgressIndicatorDefaults.progressIndicatorColors(
+                    foregroundColor = color,
+                    backgroundColor =
+                        colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.07f),
+                ),
+            height = 6.dp,
+        )
         if (detail.isNotEmpty()) Spacer(Modifier.height(8.dp))
     }
     if (detail.isNotEmpty()) {

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -47,23 +48,22 @@ import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SessionSearchFocus
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
-import com.dzshzx.zeta.ui.components.miuix.ClearGlass
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.GlassPillActionGap
-import com.dzshzx.zeta.ui.components.miuix.GlassPillEndInset
-import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
-import com.dzshzx.zeta.ui.components.miuix.GlassSearchInputField
+import com.dzshzx.zeta.ui.components.miuix.FloatingBarHost
+import com.dzshzx.zeta.ui.components.miuix.FloatingPillActionGap
+import com.dzshzx.zeta.ui.components.miuix.FloatingPillEndInset
+import com.dzshzx.zeta.ui.components.miuix.FloatingPillHeight
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarBottomPadding
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
-import com.dzshzx.zeta.ui.components.miuix.TopBarBand
+import com.dzshzx.zeta.ui.components.miuix.SearchInputField
+import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
-import com.dzshzx.zeta.ui.components.miuix.glassActionPillSurface
+import com.dzshzx.zeta.ui.components.miuix.solidActionPillSurface
 
 @Composable
 internal fun BoxScope.PaneTopOverlay(
@@ -79,12 +79,10 @@ internal fun BoxScope.PaneTopOverlay(
                 onHeightChanged(it.height)
             },
     ) {
-        TopBarBand(
-            surface = surface,
-            visible = isScrolled(),
-            modifier = Modifier.matchParentSize(),
-        )
-        EdgeBarHost {
+        if (isScrolled()) {
+            Box(Modifier.matchParentSize().background(surface))
+        }
+        FloatingBarHost {
             Box(
                 Modifier.fillMaxWidth().windowInsetsPadding(barSafeInsets().only(topInsets)),
             ) {
@@ -122,7 +120,7 @@ internal fun BoxScope.PaneBottomOverlay(
                 .floatingBottomEdgeFade(bottomInsets = resolvedBottomInsets, surface = surface)
                 .onSizeChanged { onHeightChanged(it.height) },
     ) {
-        EdgeBarHost {
+        FloatingBarHost {
             Column(
                 modifier = Modifier.fillMaxWidth().windowInsetsPadding(resolvedBottomInsets),
             ) {
@@ -255,9 +253,9 @@ private fun PaneBottomActionPill(
 ) {
     val targetWidth =
         if (mode == PaneBottomActionMode.ArchiveAndSettings) {
-            GlassPillGroupHeight + IconButtonSize.Large.box + GlassPillActionGap
+            FloatingPillHeight + IconButtonSize.Large.box + FloatingPillActionGap
         } else {
-            GlassPillGroupHeight
+            FloatingPillHeight
         }
     val pillWidth =
         animateDpAsState(
@@ -275,7 +273,7 @@ private fun PaneBottomActionPill(
                     val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                     layout(w, placeable.height) { placeable.placeRelative(0, 0) }
                 }
-                .glassActionPillSurface(),
+                .solidActionPillSurface(),
         contentAlignment = Alignment.CenterEnd,
     ) {
         AnimatedContent(
@@ -318,7 +316,7 @@ private fun PaneBottomActionIcons(
                 icon = MiuixSymbolIcons.Close1,
                 contentDescription = Strings.commonCancel(),
                 size = IconButtonSize.Large,
-                modifier = Modifier.padding(horizontal = GlassPillEndInset),
+                modifier = Modifier.padding(horizontal = FloatingPillEndInset),
                 onClick = { if (isTarget) onCancelSearch() },
             )
         }
@@ -326,8 +324,8 @@ private fun PaneBottomActionIcons(
             Row(
                 modifier =
                     Modifier.wrapContentWidth(align = Alignment.End, unbounded = true)
-                        .padding(horizontal = GlassPillEndInset),
-                horizontalArrangement = Arrangement.spacedBy(GlassPillActionGap),
+                        .padding(horizontal = FloatingPillEndInset),
+                horizontalArrangement = Arrangement.spacedBy(FloatingPillActionGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ArchiveToggle(
@@ -348,7 +346,7 @@ private fun PaneBottomActionIcons(
                 icon = MiuixSymbolIcons.Settings,
                 contentDescription = Strings.sidebarSettings(),
                 size = IconButtonSize.Large,
-                modifier = Modifier.padding(horizontal = GlassPillEndInset),
+                modifier = Modifier.padding(horizontal = FloatingPillEndInset),
                 onClick = { if (isTarget) onOpenSettings() },
             )
         }
@@ -388,7 +386,7 @@ private fun SearchCapsule(
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    GlassSearchInputField(
+    SearchInputField(
         query = query,
         onQueryChange = onQueryChange,
         expanded = expanded,
@@ -399,7 +397,7 @@ private fun SearchCapsule(
             keyboard?.hide()
             focusManager.clearFocus()
         },
-        color = ClearGlass.searchCapsuleFill(),
-        glass = true,
+        color = SolidSurface.searchCapsuleFill(),
+        elevated = true,
     )
 }

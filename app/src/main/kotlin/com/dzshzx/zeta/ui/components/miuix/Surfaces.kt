@@ -3,21 +3,92 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.solidCapsuleFill
+import com.dzshzx.zeta.ui.components.solidFloatPanelFill
+import com.dzshzx.zeta.ui.components.solidPanelCardFill
+import com.dzshzx.zeta.ui.components.solidPanelFill
+import com.dzshzx.zeta.ui.components.solidPanelStroke
+import com.dzshzx.zeta.ui.components.solidSearchCapsuleFill
+import com.dzshzx.zeta.ui.components.solidSecondaryPopupFill
+import com.dzshzx.zeta.ui.components.solidStroke
+import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+object ZetaCorner {
+    val Micro = 4.dp
+    val Compact = 6.dp
+    val Control = 8.dp
+    val Nested = 12.dp
+    val Card = 16.dp
+    val Surface = 20.dp
+    val Panel = 24.dp
+    val Sheet = 32.dp
+}
+
+/** B2 纯实色表面样式表（alpha = 1f + 0.5dp 细描边 + 原生超椭圆；底部面板锁定 `EXP-B2-SHEET` S1 参数）。 */
+object SolidSurface {
+    val StrokeWidth: Dp = 0.5.dp
+
+    @Composable
+    @ReadOnlyComposable
+    fun capsuleFill(): Color = MiuixTheme.colorScheme.solidCapsuleFill
+
+    @Composable
+    @ReadOnlyComposable
+    fun searchCapsuleFill(): Color = MiuixTheme.colorScheme.solidSearchCapsuleFill
+
+    @Composable
+    @ReadOnlyComposable
+    fun floatPanelFill(): Color = MiuixTheme.colorScheme.solidFloatPanelFill
+
+    @Composable
+    @ReadOnlyComposable
+    fun secondaryPopupFill(): Color = MiuixTheme.colorScheme.solidSecondaryPopupFill
+
+    @Composable @ReadOnlyComposable fun panelFill(): Color = MiuixTheme.colorScheme.solidPanelFill
+
+    @Composable
+    @ReadOnlyComposable
+    fun panelCardColor(): Color = MiuixTheme.colorScheme.solidPanelCardFill
+
+    @Composable @ReadOnlyComposable fun strokeColor(): Color = MiuixTheme.colorScheme.solidStroke
+
+    @Composable
+    @ReadOnlyComposable
+    fun panelStrokeColor(): Color = MiuixTheme.colorScheme.solidPanelStroke
+}
+
+val LocalInPanelSurface = staticCompositionLocalOf { false }
+
+/** 面板内部作用域：标记 [LocalInPanelSurface] 并清除 [LocalInFloatingBar]。 */
+@Composable
+fun InPanelSurface(content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalInPanelSurface provides true,
+        LocalInFloatingBar provides false,
+        content = content,
+    )
+}
 
 @Composable @ReadOnlyComposable fun baseSurfaceColor(): Color = MiuixTheme.colorScheme.surface
 
@@ -25,7 +96,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @ReadOnlyComposable
 fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 
-private val CardSurfaceShape: Shape = SquircleShape(CardDefaults.CornerRadius)
+@Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
+
+private val CardShadowShape: Shape = RoundedCornerShape(CardDefaults.CornerRadius)
 
 @Composable
 private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
@@ -39,106 +112,82 @@ private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
     )
 }
 
-/**
- * 分组卡的表面，给用不了 Card 的地方：16dp 硬件圆角，裁切并铺上 [color]（默认 [cardSurfaceColor]），[elevation] 大于 0
- * 时先画投影。只在要标出状态时才换 [color]（比如协同看板定位到的那条留言）。
- */
 @Composable
-fun Modifier.cardSurface(
-    color: Color = cardSurfaceColor(),
-    elevation: Dp = 0.dp,
-): Modifier =
-    surfaceShadow(CardSurfaceShape, elevation).zetaSquircleSurface(color, CardDefaults.CornerRadius)
+fun Modifier.cardSurface(color: Color = cardSurfaceColor(), elevation: Dp = 0.dp): Modifier =
+    surfaceShadow(CardShadowShape, elevation).squircleSurface(color, CardDefaults.CornerRadius)
 
-private val NestedBlockCorner = ZetaCorner.Nested
-
-/** 内嵌块的合成实底色（以已知实色底板 [backdrop] 为底），供纯实色容器内的 [overflowFade] 跳过 `saveLayer`。 */
 @Composable
 @ReadOnlyComposable
 fun nestedBlockCompositeColor(backdrop: Color): Color = nestedBlockColor().compositeOver(backdrop)
 
 @Composable
 @ReadOnlyComposable
-private fun nestedBlockColor(): Color {
-    val colors = MiuixTheme.colorScheme
-    return colors.onBackground.copy(alpha = if (colors.isDark) 0.06f else 0.04f)
-}
+private fun nestedBlockColor(): Color =
+    MiuixTheme.colorScheme.let { it.onBackground.copy(alpha = if (it.isDark) 0.06f else 0.04f) }
 
-private val NestedBlockShape: Shape = SquircleShape(NestedBlockCorner)
-
-/** 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 硬件圆角（[NestedBlockCorner]）、[nestedBlockColor] 的底，不描边。 */
 @Composable
-fun Modifier.nestedBlock(): Modifier = clip(NestedBlockShape).background(nestedBlockColor())
+fun Modifier.nestedBlock(): Modifier = squircleSurface(nestedBlockColor(), ZetaCorner.Nested)
 
-/** 直接在页面底色上的一块：输出、对比用卡片色的实底（[outlined] 为假），命令这类输入用页面底色描一圈细边；复用 [NestedBlockCorner]（12dp）圆角。 */
 @Composable
 fun Modifier.pageBlock(outlined: Boolean = false): Modifier =
     if (outlined) {
-        clip(NestedBlockShape)
-            .background(baseSurfaceColor())
-            .border(
-                0.5.dp,
-                MiuixTheme.colorScheme.outline.copy(alpha = 0.5f),
-                NestedBlockShape,
-            )
+        squircleSurface(baseSurfaceColor(), ZetaCorner.Nested)
+            .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), ZetaCorner.Nested)
     } else {
-        clip(NestedBlockShape).background(cardSurfaceColor())
+        squircleSurface(cardSurfaceColor(), ZetaCorner.Nested)
     }
 
-@Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
-
-/**
- * 浮层的表面：裁成 [shape]，铺上 [floatSurfaceColor]，描一圈最淡的中性色细边。[elevation] 大于 0 时先画阴影（悬浮窗上的面板， 要和底下别的应用分开）。
- */
 @Composable
-fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
-    val colors = MiuixTheme.colorScheme
-    return surfaceShadow(shape, elevation)
+fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier =
+    surfaceShadow(shape, elevation)
         .clip(shape)
         .background(floatSurfaceColor())
-        .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
-}
+        .border(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), shape)
 
-private val ChatPanelGlassShape = clearGlassShape(ZetaCorner.Sheet)
+@Composable
+fun Modifier.solidPanelSurface(
+    cornerRadius: Dp,
+    fill: Color = SolidSurface.panelFill(),
+    strokeColor: Color = SolidSurface.panelStrokeColor(),
+): Modifier =
+    squircleSurface(fill, cornerRadius)
+        .squircleBorder(SolidSurface.StrokeWidth, strokeColor, cornerRadius)
 
-val ChatPanelShape: Shape = ChatPanelGlassShape
+@Composable
+fun Modifier.solidCapsule(
+    fill: Color = Color.Unspecified,
+    fallbackFill: Color = Color.Unspecified,
+): Modifier =
+    if (LocalInPanelSurface.current) {
+        background(fallbackFill.takeOrElse { MiuixTheme.colorScheme.tonalFill }, CircleShape)
+    } else {
+        background(fill.takeOrElse { SolidSurface.capsuleFill() }, CircleShape)
+            .border(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), CircleShape)
+    }
 
+val ChatPanelShape: Shape = RoundedCornerShape(ZetaCorner.Sheet)
 val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 
-/**
- * 浮在正文或网页上的半透明玻璃面板表面（输入栏、查找栏、状态横条、保存浮条、确认栏共用）：轻量半透明填充 + 边缘高光描边 + 缓存柔和投影，位于玻璃面板内时退回 [floatSurface]。
- */
 @Composable
-fun Modifier.glassFloatSurface(
-    shape: GlassShape = ChatPanelGlassShape,
-    fallbackShape: Shape = shape,
-): Modifier {
-    if (LocalOnGlassPanel.current) return floatSurface(fallbackShape)
-    return clearGlass(
-        shape = shape,
-        fill = ClearGlass.floatPanelFill(),
-        stroke = ClearGlass.middleStroke(),
-        shadow = ClearGlass.shadow(),
-    )
+fun Modifier.solidFloatSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier {
+    val fill =
+        if (LocalInPanelSurface.current) floatSurfaceColor() else SolidSurface.floatPanelFill()
+    return squircleSurface(fill, cornerRadius)
+        .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
 }
 
 @Composable
-fun Modifier.chatPanelSurface(
-    glassShape: GlassShape = ChatPanelGlassShape,
-    fallbackShape: Shape = glassShape,
-): Modifier = glassFloatSurface(shape = glassShape, fallbackShape = fallbackShape)
+fun Modifier.chatPanelSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier =
+    solidFloatSurface(cornerRadius)
 
 @Composable
 @ReadOnlyComposable
-fun paneBaseColor(): Color {
-    val colors = MiuixTheme.colorScheme
-    return if (colors.isDark) colors.surfaceContainer else colors.surface
-}
+fun paneBaseColor(): Color =
+    MiuixTheme.colorScheme.let { if (it.isDark) it.surfaceContainer else it.surface }
 
 @Composable
 @ReadOnlyComposable
-fun paneCardColor(): Color {
-    val colors = MiuixTheme.colorScheme
-    return if (colors.isDark) colors.fill8.compositeOver(colors.surfaceContainer)
-    else colors.surfaceContainer
-}
+fun paneCardColor(): Color =
+    MiuixTheme.colorScheme.let {
+        if (it.isDark) it.fill8.compositeOver(it.surfaceContainer) else it.surfaceContainer
+    }

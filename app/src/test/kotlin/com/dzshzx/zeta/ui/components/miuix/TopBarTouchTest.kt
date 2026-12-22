@@ -9,9 +9,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -24,6 +22,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
@@ -58,26 +57,16 @@ class TopBarTouchTest : ComposeUiTest() {
     }
 
     @Test
-    fun blankPartOfTopBarPassesTapsToTheRowBelow() {
+    fun blankPartOfStandardTopBarAbsorbsTapsWithoutUnderlayMisTap() {
         show()
         val back = compose.onNodeWithContentDescription(Strings.commonBack()).fetchSemanticsNode()
         val y = back.boundsInRoot.center.y
         val x = compose.onRoot().fetchSemanticsNode().boundsInRoot.width * 0.7f
-        val under =
-            compose
-                .onAllNodes(hasText("条目 ", substring = true))
-                .fetchSemanticsNodes()
-                .first { it.boundsInRoot.contains(Offset(x, y)) }
-                .config[SemanticsProperties.Text]
-                .first()
-                .text
-                .removePrefix("条目 ")
-                .toInt()
 
         compose.onRoot().performTouchInput { click(Offset(x, y)) }
         compose.waitForIdle()
 
-        assertEquals("点顶栏空白处应点中下面的条目", under, clicked)
+        assertNull("标准 SmallTopAppBar 顶栏空白处应吸收点击防止误触底下被遮住的列表项", clicked)
         assertEquals(0, backs)
     }
 
@@ -130,23 +119,13 @@ class TopBarTouchTest : ComposeUiTest() {
     }
 
     @Test
-    fun pureTextTitlePassesTapsToTheRowBelow() {
+    fun pureTextTitleAbsorbsTapsWithoutUnderlayMisTap() {
         show()
         val titleBounds = compose.onNodeWithText("设置").fetchSemanticsNode().boundsInRoot
-        val under =
-            compose
-                .onAllNodes(hasText("条目 ", substring = true))
-                .fetchSemanticsNodes()
-                .first { it.boundsInRoot.contains(titleBounds.center) }
-                .config[SemanticsProperties.Text]
-                .first()
-                .text
-                .removePrefix("条目 ")
-                .toInt()
 
         compose.onRoot().performTouchInput { click(titleBounds.center) }
         compose.waitForIdle()
-        assertEquals("点纯文本标题应透给下面的条目", under, clicked)
+        assertNull("标准 SmallTopAppBar 纯文本标题区应吸收点击防止误触底下条目", clicked)
     }
 
     @Test

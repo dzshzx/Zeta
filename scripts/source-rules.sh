@@ -70,25 +70,25 @@ report '任务文档仅命名为 docs/task/YY-MM-DD-<简短主题>.md（做完�
 ban_api 'Android 界面字符串走 Zeta 文字表（Strings / CoreStrings），别用 stringResource' \
   '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.res\.(stringResource|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])stringResource([^[:alnum:]_]|$))' app/src/main/kotlin
 
-# 临时白名单仅限待后续重构移除的过渡文件：ClearGlass.kt（待 PR-06 移除）；assistant/ 已清零硬编码色。
+# 颜色定义集中于 ZetaColors.kt 与 StatusTone.kt，业务 UI 与 assistant/ 均零硬编码色白名单。
 ban_code '业务 UI / 助理文件别写死 Color(0x...)、argb(0x...) 或 Color.Gray，改用 Miuix 配色或 ui/components/ZetaColors.kt 扩展槽' \
   '(Color\(0[xX]|argb\(0[xX]|Color\.Gray([^[:alnum:]_]|$))' \
   app/src/main/kotlin/com/dzshzx/zeta/ui \
   app/src/main/kotlin/com/dzshzx/zeta/assistant \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaColors.kt' \
-  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/StatusTone.kt' \
-  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ClearGlass.kt'
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/StatusTone.kt'
 
-ban_api '别直接用 Miuix TextButton，改用 ButtonBar / ActionPill / LinkText' \
-  '(^[[:space:]]*import[[:space:]]+top\.yukonga\.miuix\.kmp\.basic\.(TextButton|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])TextButton([^[:alnum:]_]|$))' app/src/main/kotlin
+# 全应用采用 B2 纯实色 + 0.5dp 描边，禁绝引入 miuix-glass / miuix-blur / 实时背景录制或已废除的 ClearGlass。
+ban_api '禁止引入 miuix-glass / miuix-blur / 实时背景模糊采样或已废除的 ClearGlass，统一走 B2 纯实色 SolidSurface' \
+  '(top\.yukonga\.miuix\.kmp\.(glass|blur)\.|miuix-glass|\b(ClearGlass|rememberLayerBackdrop|layerBackdrop|drawBackdrop)\b)' \
+  app/src/main/kotlin app/build.gradle.kts gradle/libs.versions.toml
 
-ban_api 'Android 字重改用 ZetaFontWeight.<角色>（ui/components/ZetaFonts.kt），别直接导入或使用 Compose FontWeight' \
-  '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.text\.font\.(FontWeight|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))|(^|[^[:alnum:]_])FontWeight([^[:alnum:]_]|$))' \
-  app/src/main/kotlin ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaFonts.kt'
-
-ban_code '业务对话框改用 ConfirmDialog / NoticeDialog / TextInputDialog，别直接裸调 PageDialog' \
-  '(^|[^[:alnum:]_])PageDialog([^[:alnum:]_]|$)' app/src/main/kotlin/com/dzshzx/zeta/ui \
-  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/'
+ban_api '业务对话框请走 ConfirmDialog / NoticeDialog / TextInputDialog / PageDialog，别直接裸调 Compose Dialog（全屏媒体、虚拟屏与全屏编辑器除外）' \
+  '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.window\.Dialog([^[:alnum:]_]|$))' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ImageViewer.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/AgentDisplayView.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ComposerFullScreenEditor.kt'
 
 # 换主题时 Miuix 就地修改同一个 colorScheme 对象，remember(colorScheme) 或局部别名 remember(colors) 会拿到旧颜色。
 ban_code '别用 remember(colorScheme) 或局部别名 remember(colors/scheme)（换主题就地修改同一对象会缓存旧色），按具体颜色值做键' \

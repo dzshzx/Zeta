@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Compaction
 import com.dzshzx.zeta.core.Conversation
@@ -29,7 +31,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -40,6 +41,8 @@ import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CompactionCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
 
@@ -263,10 +266,13 @@ private fun CompactionSummaryFallback(
                 LoadingPlaceholder(text = Strings.compactionSummaryLoading())
             state is CompactionSummaryState.Failed -> {
                 SmallNote(Strings.compactionSummaryLoadFailed(), error = true)
-                LinkText(
+                Text(
                     text = Strings.commonRetry(),
-                    onClick = onRetry,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier =
+                        Modifier.padding(top = 8.dp)
+                            .clickable(role = Role.Button, onClick = onRetry),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.primary,
                 )
             }
             state is CompactionSummaryState.Loaded ->

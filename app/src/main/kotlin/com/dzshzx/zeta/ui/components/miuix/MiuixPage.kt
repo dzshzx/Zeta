@@ -1,8 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,6 +29,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -43,6 +46,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.layout.WidePageContent
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -54,7 +58,10 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 fun Modifier.miuixPageScroll(): Modifier =
     this.scrollEndHaptic().overScrollVertical().fillMaxHeight()
 
-/** Miuix 页面：居中紧凑玻璃顶栏与渐隐底栏；内容随意排，列表页用 [MiuixPage]。 */
+/**
+ * Miuix 页面骨架：标准字符串标题二级页直接走 `miuix-ui` 原生 `SmallTopAppBar`（B2 纯实色 + 滚动 0.5dp 细线），自定义 `titleContent`
+ * 走 [PageTopBar]。
+ */
 @Composable
 fun MiuixPageScaffold(
     title: String,
@@ -159,13 +166,7 @@ private fun Modifier.imeInsetBackground(enabled: Boolean): Modifier {
     }
 }
 
-/**
- * 内容是一个列表的 [MiuixPageScaffold]：带页面滚动行为和滚动条，末尾留 32dp。
- *
- * @param subtitle 标题下面的一行小字。
- * @param titleContent 自定义顶栏标题，传入时替代标题和副标题。
- * @param dialogs 页面的对话框和底部面板。放在这里、和列表并排，不会在所在的列表项滚出屏幕时被销毁。
- */
+/** 内容是一个列表的 [MiuixPageScaffold]：带页面滚动行为和滚动条，末尾留 32dp。 */
 @Composable
 fun MiuixPage(
     title: String,
@@ -267,7 +268,7 @@ private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
 @Composable
 private fun MiuixPageBottomBar(bottomInsetPx: () -> Int, bottomBar: @Composable () -> Unit) {
     val bgModifier = Modifier.bottomBarSurface()
-    EdgeBarHost {
+    FloatingBarHost {
         Layout(
             modifier = Modifier.fillMaxWidth(),
             content = {
@@ -317,22 +318,59 @@ private fun MiuixPageTopBar(
     bottomContent: @Composable () -> Unit,
     titleContent: (@Composable () -> Unit)?,
 ) {
-    PageTopBar(
-        title = title,
-        subtitle = subtitle,
-        isContentScrolled = isContentScrolled,
-        centeredTitle = true,
-        navigationIcon = {
-            if (onBack != null) {
-                IconActionButton(
-                    MiuixSymbolIcons.ChevronBackward,
-                    Strings.commonBack(),
-                    onClick = onBack,
+    val backButton: @Composable () -> Unit = {
+        if (onBack != null) {
+            IconActionButton(
+                MiuixSymbolIcons.ChevronBackward,
+                Strings.commonBack(),
+                onClick = onBack,
+            )
+        }
+    }
+    if (titleContent != null) {
+        PageTopBar(
+            title = title,
+            subtitle = subtitle,
+            isContentScrolled = isContentScrolled,
+            centeredTitle = true,
+            navigationIcon = backButton,
+            actions = actions,
+            bottomContent = bottomContent,
+            titleContent = titleContent,
+        )
+        return
+    }
+    val stroke = SolidSurface.strokeColor()
+    FloatingBarHost {
+        SmallTopAppBar(
+            title = title,
+            subtitle = subtitle,
+            modifier =
+                if (isContentScrolled) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val h = SolidSurface.StrokeWidth.toPx()
+                        drawRect(
+                            color = stroke,
+                            topLeft = Offset(0f, size.height - h),
+                            size = Size(size.width, h),
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            color = MiuixTheme.colorScheme.surface,
+            navigationIcon = backButton,
+            actions = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions,
                 )
-            }
-        },
-        actions = actions,
-        bottomContent = bottomContent,
-        titleContent = titleContent,
-    )
+            },
+            navigationIconPadding = TopBarHorizontalPadding,
+            actionIconPadding = TopBarHorizontalPadding,
+            bottomContent = bottomContent,
+        )
+    }
 }

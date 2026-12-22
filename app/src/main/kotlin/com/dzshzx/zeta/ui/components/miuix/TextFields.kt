@@ -1,10 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,11 +8,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActionScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,27 +29,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
@@ -61,22 +62,152 @@ import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * Miuix 的输入框（HyperOS 的圆角填充框），文字按 String 传进传出。[label] 是框里的占位提示，框里有字就看不见；说明这一栏填什么的 [title]
- * 放在框上方（[modifier] 这时给标题和框整体）。一组只有一个框时也可以用 [FieldGroup] 的分组标题代替。
- * - [compact]：悬浮层、浏览器工具条这类窄处用的小一档：内边距收小，字用 body2，圆角不变。Miuix 框里的占位字固定 17sp，和 body2
- *   的字放在一起一大一小，所以这一档的占位字由这里按 body2 画。
- * - [leadingIcon]：框前面的一个图标，只表示状态，不能点。
- * - [password]：遮住输入的字，末尾放一个显示、隐藏的切换键；也让输入法换成密码键盘。
- * - [showClearButton]：有字时末尾放 Miuix 搜索框的清除键。
- * - [trailingIcon]：调用方自己的行尾内容（查到的结果、「前往」），排在清除键和显示键后面，和它们并排，不互相盖住。
- *
- * 光标由这里管，用 Miuix 的 TextFieldValue 版本：自己打字时光标和输入法的组合区照常保留；第一次显示、文字从外面变了时（清除键、调用方重设），
- * 光标放到末尾。`TextFieldCursorTest` 固定这几种情况。
- */
+/** 基于 Miuix 原生 `TextField(state: TextFieldState)` 的输入框：同步维护缓冲与光标，彻底移除两帧回流竞态补丁。 */
+@Composable
+fun TextField(
+    state: TextFieldState,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    label: String = "",
+    enabled: Boolean = true,
+    compact: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    password: Boolean = false,
+    showClearButton: Boolean = false,
+    inputTransformation: InputTransformation? = null,
+    outputTransformation: OutputTransformation? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    lineLimits: TextFieldLineLimits = TextFieldLineLimits.Default,
+) {
+    var revealed by rememberSaveable { mutableStateOf(false) }
+    val margin = if (compact) CompactInsideMargin else TextFieldDefaults.InsideMargin
+    val textStyle = if (compact) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.main
+    val colors = MiuixTheme.colorScheme
+    val bgColor =
+        if (!LocalInPanelSurface.current) colors.secondaryContainer
+        else if (colors.isDark) colors.tonalFill else colors.fill8
+    val placeholderColor =
+        if (enabled) colors.fieldPlaceholder else colors.disabledOnSecondaryVariant
+    val hasClear = showClearButton && enabled && state.text.isNotEmpty()
+    val hasReveal = password && enabled
+    val masked = password && !(revealed && enabled)
+    val hasEnds = hasClear || hasReveal || trailingIcon != null
+    val fieldBody: @Composable (Modifier) -> Unit = { mod ->
+        val trailingWidthPx = remember { mutableIntStateOf(0) }
+        val showCompactPlaceholder = compact && label.isNotEmpty() && state.text.isEmpty()
+        Box(mod, propagateMinConstraints = true) {
+            MiuixTextField(
+                state = state,
+                modifier =
+                    if (masked || (compact && label.isNotEmpty()))
+                        Modifier.semantics {
+                            if (masked) password()
+                            if (compact && label.isNotEmpty()) contentDescription = label
+                        }
+                    else Modifier,
+                insideMargin = margin,
+                colors =
+                    TextFieldDefaults.textFieldColors(
+                        backgroundColor = bgColor,
+                        labelColor = placeholderColor,
+                    ),
+                label = if (compact) "" else label,
+                textStyle = textStyle,
+                useLabelAsPlaceholder = true,
+                enabled = enabled,
+                inputTransformation = inputTransformation,
+                outputTransformation = if (masked) PasswordMask else outputTransformation,
+                keyboardOptions =
+                    if (password) keyboardOptions.copy(keyboardType = KeyboardType.Password)
+                    else keyboardOptions,
+                onKeyboardAction = onKeyboardAction,
+                leadingIcon =
+                    leadingIcon?.let { icon ->
+                        {
+                            Icon(
+                                icon,
+                                null,
+                                Modifier.padding(start = margin.width, end = 8.dp).size(IconSize),
+                                colors.onSurfaceContainerHigh,
+                            )
+                        }
+                    },
+                trailingIcon =
+                    if (!hasEnds) null
+                    else
+                        ({
+                            val end =
+                                if (trailingIcon != null) margin.width
+                                else margin.width - ButtonInset
+                            val rowMod =
+                                if (showCompactPlaceholder)
+                                    Modifier.onSizeChanged { trailingWidthPx.intValue = it.width }
+                                        .padding(end = end)
+                                else Modifier.padding(end = end)
+                            Row(rowMod, verticalAlignment = Alignment.CenterVertically) {
+                                if (hasClear)
+                                    SearchClearButton(
+                                        { state.clearText() },
+                                        Modifier.size(ButtonSize),
+                                        Strings.commonClear(),
+                                    )
+                                if (hasReveal) {
+                                    FlatIconButton(
+                                        icon =
+                                            if (revealed) MiuixSymbolIcons.Hide
+                                            else MiuixSymbolIcons.Show,
+                                        contentDescription =
+                                            if (revealed) Strings.textFieldConceal()
+                                            else Strings.textFieldReveal(),
+                                        size = IconButtonSize.Medium,
+                                        modifier = Modifier.size(ButtonSize),
+                                        tint = colors.onSurfaceVariantSummary,
+                                        onClick = { revealed = !revealed },
+                                    )
+                                }
+                                trailingIcon?.invoke()
+                            }
+                        }),
+                lineLimits = lineLimits,
+            )
+            if (showCompactPlaceholder) {
+                val measured = with(LocalDensity.current) { trailingWidthPx.intValue.toDp() }
+                val endPad =
+                    when {
+                        !hasEnds -> margin.width
+                        measured > 0.dp -> measured
+                        else ->
+                            (if (hasReveal) ButtonSize else 0.dp) +
+                                (if (trailingIcon != null) ButtonSize else 0.dp) +
+                                (if (trailingIcon != null) margin.width
+                                else margin.width - ButtonInset)
+                    }
+                SingleLinePlaceholder(
+                    label,
+                    textStyle,
+                    placeholderColor,
+                    Modifier.padding(
+                        start = margin.width + if (leadingIcon != null) IconSize + 8.dp else 0.dp,
+                        top = margin.height,
+                        end = endPad,
+                    ),
+                )
+            }
+        }
+    }
+    if (title == null) fieldBody(modifier)
+    else
+        Column(modifier) {
+            FieldLabel(title, Modifier.padding(horizontal = margin.width).padding(bottom = 4.dp))
+            fieldBody(Modifier.fillMaxWidth())
+        }
+}
+
+/** String 便捷重载：底层委托 `TextField(state: TextFieldState)`，零两帧定时器。 */
 @Composable
 fun TextField(
     value: String,
@@ -89,6 +220,7 @@ fun TextField(
     leadingIcon: ImageVector? = null,
     password: Boolean = false,
     showClearButton: Boolean = false,
+    inputTransformation: InputTransformation? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     trailingIcon: (@Composable () -> Unit)? = null,
@@ -96,10 +228,58 @@ fun TextField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minLines: Int = 1,
 ) {
-    val (shown, handleChange) = rememberSyncedFieldValue(value, onValueChange)
+    val state = remember { TextFieldState(initialText = value) }
+    val bridge = remember { StringStateBridge(value) }
+    var editSeq by remember { mutableIntStateOf(0) }
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    val latestTransform by rememberUpdatedState(inputTransformation)
+    val emitChange: (String) -> Unit = { next ->
+        val expected = bridge.pending.lastOrNull() ?: bridge.lastProp
+        if (next != expected) {
+            bridge.pending.addLast(next)
+            editSeq++
+            latestOnChange(next)
+        }
+    }
+    val syncTransform =
+        remember(state) {
+            InputTransformation {
+                latestTransform?.run { transformInput() }
+                emitChange(asCharSequence().toString())
+            }
+        }
+    val currentSeq = editSeq
+    SideEffect {
+        if (currentSeq < 0) return@SideEffect
+        if (value != bridge.lastProp) {
+            bridge.lastProp = value
+            val idx = bridge.pending.indexOf(value)
+            when {
+                idx >= 0 -> repeat(idx + 1) { bridge.pending.removeFirst() }
+                bridge.pending.size > 1 -> bridge.pending.removeFirst()
+                bridge.pending.isNotEmpty() -> {
+                    bridge.pending.clear()
+                    if (state.text.toString() != value) {
+                        val cursor =
+                            (state.selection.end + (value.length - state.text.length)).coerceIn(
+                                0,
+                                value.length,
+                            )
+                        state.edit {
+                            replace(0, length, value)
+                            selection = TextRange(cursor)
+                        }
+                    }
+                }
+                state.text.toString() != value -> state.setTextAndPlaceCursorAtEnd(value)
+            }
+        } else if (bridge.pending.lastOrNull() == value) {
+            bridge.pending.clear()
+        }
+    }
+    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect(emitChange) }
     TextField(
-        value = shown,
-        onValueChange = handleChange,
+        state = state,
         modifier = modifier,
         title = title,
         label = label,
@@ -108,239 +288,82 @@ fun TextField(
         leadingIcon = leadingIcon,
         password = password,
         showClearButton = showClearButton,
+        inputTransformation = syncTransform,
         keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
+        onKeyboardAction = keyboardActions.toActionHandler(keyboardOptions.imeAction),
         trailingIcon = trailingIcon,
-        singleLine = singleLine,
-        maxLines = maxLines,
-        minLines = minLines,
+        lineLimits =
+            if (singleLine) TextFieldLineLimits.SingleLine
+            else TextFieldLineLimits.MultiLine(minLines, maxLines),
     )
 }
 
-/** 同一个输入框，文字和选区都由调用方管（比如浏览器地址栏开始编辑时全选网址）。参数同上面的 String 版。 */
-@Composable
-fun TextField(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    label: String = "",
-    enabled: Boolean = true,
-    compact: Boolean = false,
-    leadingIcon: ImageVector? = null,
-    password: Boolean = false,
-    showClearButton: Boolean = false,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-    trailingIcon: (@Composable () -> Unit)? = null,
-    singleLine: Boolean = false,
-    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
-    minLines: Int = 1,
-) {
-    var revealed by rememberSaveable { mutableStateOf(false) }
-    val ends =
-        FieldEnds(
-            onClear =
-                { onValueChange(TextFieldValue()) }.takeIf {
-                    showClearButton && enabled && value.text.isNotEmpty()
-                },
-            revealed = revealed.takeIf { password && enabled },
-            onReveal = { revealed = !revealed },
-            trailing = trailingIcon,
-        )
-    val keyboard =
-        if (password) keyboardOptions.copy(keyboardType = KeyboardType.Password)
-        else keyboardOptions
-    TitledField(title, modifier, insideMargin(compact).width) { fieldModifier ->
-        FieldBox(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = fieldModifier,
-            label = label,
-            enabled = enabled,
-            compact = compact,
-            leadingIcon = leadingIcon,
-            ends = ends,
-            masked = password && !(revealed && enabled),
-            keyboardOptions = keyboard,
-            keyboardActions = keyboardActions,
-            lines = FieldLines(singleLine, maxLines, minLines),
-        )
+private class StringStateBridge(var lastProp: String) {
+    val pending = ArrayDeque<String>()
+}
+
+/** 同步移除首尾空白，保持当前光标位置。 */
+val TrimInputTransformation = InputTransformation {
+    var lead = 0
+    while (lead < length && charAt(lead).isWhitespace()) lead++
+    if (lead > 0) delete(0, lead)
+    var trail = length
+    while (trail > 0 && charAt(trail - 1).isWhitespace()) trail--
+    if (trail < length) delete(trail, length)
+}
+
+/** 同步移除首尾空白并转小写，保持当前光标位置。 */
+val TrimLowercaseInputTransformation = InputTransformation {
+    TrimInputTransformation.run { transformInput() }
+    val sel = selection
+    val s = asCharSequence().toString()
+    val lower = s.lowercase()
+    if (lower != s) {
+        replace(0, length, lower)
+        selection = TextRange(sel.start.coerceIn(0, length), sel.end.coerceIn(0, length))
     }
 }
 
-@Composable
-private fun TitledField(
-    title: String?,
-    modifier: Modifier,
-    inset: Dp,
-    field: @Composable (Modifier) -> Unit,
-) {
-    if (title == null) {
-        field(modifier)
-    } else {
-        Column(modifier) {
-            FieldLabel(title, Modifier.padding(horizontal = inset).padding(bottom = 4.dp))
-            field(Modifier.fillMaxWidth())
-        }
+/** 同步限制最大字符长度（按 `clipChars` 安全截断），保持光标不越界。 */
+fun maxLengthTransformation(max: Int) = InputTransformation {
+    if (length > max) {
+        val clipped = asCharSequence().toString().clipChars(max)
+        if (clipped.length < length) delete(clipped.length, length)
+    }
+}
+
+private val PasswordMask = OutputTransformation {
+    if (length > 0) replace(0, length, "\u2022".repeat(length))
+}
+
+private fun KeyboardActions.toActionHandler(imeAction: ImeAction): KeyboardActionHandler? {
+    val action =
+        when (imeAction) {
+            ImeAction.Done -> onDone
+            ImeAction.Go -> onGo
+            ImeAction.Next -> onNext
+            ImeAction.Previous -> onPrevious
+            ImeAction.Search -> onSearch
+            ImeAction.Send -> onSend
+            else -> onDone ?: onGo ?: onSearch ?: onSend
+        } ?: return null
+    return KeyboardActionHandler { performDefault ->
+        action.invoke(
+            object : KeyboardActionScope {
+                override fun defaultKeyboardAction(imeAction: ImeAction) = performDefault()
+            },
+        )
     }
 }
 
 @Composable
 internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = text,
-        modifier = modifier,
-        style = MiuixTheme.textStyles.footnote1,
+        text,
+        modifier,
         color = MiuixTheme.colorScheme.onBackgroundVariant,
+        style = MiuixTheme.textStyles.footnote1,
     )
-}
-
-private class FieldLines(val singleLine: Boolean, val maxLines: Int, val minLines: Int)
-
-@Composable
-private fun FieldBox(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    modifier: Modifier,
-    label: String,
-    enabled: Boolean,
-    compact: Boolean,
-    leadingIcon: ImageVector?,
-    ends: FieldEnds,
-    masked: Boolean,
-    keyboardOptions: KeyboardOptions,
-    keyboardActions: KeyboardActions,
-    lines: FieldLines,
-) {
-    val margin = insideMargin(compact)
-    val textStyle = fieldTextStyle(compact)
-    val trailingWidthPx = remember { mutableIntStateOf(0) }
-    val showCompactPlaceholder = compact && label.isNotEmpty() && value.text.isEmpty()
-    val onTrailingWidthChanged: ((Int) -> Unit)? =
-        if (showCompactPlaceholder) ({ trailingWidthPx.intValue = it }) else null
-    val trailingSlot: (@Composable () -> Unit)? =
-        if (ends.isEmpty) null else ({ TrailingIcons(ends, margin, onTrailingWidthChanged) })
-    val interactionSource = remember { MutableInteractionSource() }
-    val (containerMod, fieldColors) = fieldSurface(modifier, enabled, interactionSource)
-    Box(containerMod, propagateMinConstraints = true) {
-        MiuixTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = compactLabelSemantics(compact, label),
-            insideMargin = margin,
-            colors = fieldColors,
-            label = if (compact) "" else label,
-            textStyle = textStyle,
-            useLabelAsPlaceholder = true,
-            enabled = enabled,
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            leadingIcon = leadingIcon?.let { { LeadingIcon(it, margin) } },
-            trailingIcon = trailingSlot,
-            singleLine = lines.singleLine,
-            maxLines = lines.maxLines,
-            minLines = lines.minLines,
-            visualTransformation =
-                if (masked) PasswordVisualTransformation() else VisualTransformation.None,
-            interactionSource = interactionSource,
-        )
-        if (showCompactPlaceholder) {
-            CompactPlaceholder(
-                text = label,
-                style = textStyle,
-                enabled = enabled,
-                margin = margin,
-                leading = leadingIcon != null,
-                ends = ends,
-                trailingWidthPx = { trailingWidthPx.intValue },
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactPlaceholder(
-    text: String,
-    style: TextStyle,
-    enabled: Boolean,
-    margin: DpSize,
-    leading: Boolean,
-    ends: FieldEnds,
-    trailingWidthPx: () -> Int,
-) {
-    val measuredTrailingWidth = with(LocalDensity.current) { trailingWidthPx().toDp() }
-    SingleLinePlaceholder(
-        text = text,
-        style = style,
-        color = fieldPlaceholderColor(enabled),
-        modifier =
-            compactPlaceholderModifier(
-                margin = margin,
-                leading = leading,
-                endPadding = compactPlaceholderEndPadding(ends, margin, measuredTrailingWidth),
-            ),
-    )
-}
-
-@Composable
-@ReadOnlyComposable
-private fun fieldPlaceholderColor(enabled: Boolean): Color {
-    val colors = MiuixTheme.colorScheme
-    return if (enabled) colors.fieldPlaceholder else colors.disabledOnSecondaryVariant
-}
-
-private fun compactPlaceholderModifier(margin: DpSize, leading: Boolean, endPadding: Dp): Modifier =
-    Modifier.padding(
-        start = margin.width + if (leading) IconSize + LeadingGap else 0.dp,
-        top = margin.height,
-        end = endPadding,
-    )
-
-private fun compactLabelSemantics(compact: Boolean, label: String): Modifier =
-    if (compact && label.isNotEmpty()) Modifier.semantics { contentDescription = label }
-    else Modifier
-
-private val FieldCpuSquircleShape = SquircleShape(TextFieldDefaults.CornerRadius)
-private val FieldFocusBorderWidth = 2.dp
-
-@Composable
-private fun fieldSurface(
-    modifier: Modifier,
-    enabled: Boolean,
-    interactionSource: MutableInteractionSource,
-): Pair<Modifier, top.yukonga.miuix.kmp.basic.TextFieldColors> {
-    val bgColor = fieldBackground()
-    val placeholderColor = fieldPlaceholderColor(enabled)
-    if (LocalSquircleEnabled.current) {
-        return modifier to
-            TextFieldDefaults.textFieldColors(
-                backgroundColor = bgColor,
-                labelColor = placeholderColor,
-            )
-    }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val borderWidth by animateDpAsState(if (focused) FieldFocusBorderWidth else 0.dp)
-    val borderMod =
-        if (borderWidth > 0.dp) {
-            Modifier.border(borderWidth, MiuixTheme.colorScheme.primary, FieldCpuSquircleShape)
-        } else {
-            Modifier
-        }
-    return modifier.clip(FieldCpuSquircleShape).background(bgColor).then(borderMod) to
-        TextFieldDefaults.textFieldColors(
-            backgroundColor = Color.Transparent,
-            labelColor = placeholderColor,
-            borderColor = Color.Transparent,
-        )
-}
-
-@Composable
-@ReadOnlyComposable
-private fun fieldBackground(): Color {
-    val colors = MiuixTheme.colorScheme
-    if (!LocalOnGlassPanel.current) return colors.secondaryContainer
-    return if (colors.isDark) colors.tonalFill else colors.fill8
 }
 
 @Composable
@@ -351,230 +374,20 @@ private fun SingleLinePlaceholder(
     modifier: Modifier = Modifier,
 ) {
     Text(
-        text = text,
-        style = style,
+        text,
+        modifier.semantics { hideFromAccessibility() },
         color = color,
+        style = style,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.semantics { hideFromAccessibility() },
     )
 }
-
-private fun compactPlaceholderEndPadding(
-    ends: FieldEnds,
-    margin: DpSize,
-    measuredTrailingWidth: Dp,
-): Dp {
-    if (ends.isEmpty) return margin.width
-    if (measuredTrailingWidth > 0.dp) return measuredTrailingWidth
-    val revealedWidth = if (ends.revealed != null) ButtonSize else 0.dp
-    val trailingWidth = if (ends.trailing != null) ButtonSize else 0.dp
-    val endInset = if (ends.trailing != null) margin.width else margin.width - ButtonInset
-    return revealedWidth + trailingWidth + endInset
-}
-
-private class FieldEnds(
-    val onClear: (() -> Unit)?,
-    val revealed: Boolean?,
-    val onReveal: () -> Unit,
-    val trailing: (@Composable () -> Unit)?,
-) {
-    val isEmpty
-        get() = onClear == null && revealed == null && trailing == null
-}
-
-/** Miuix 框有前置图标时不留起始内边距，由图标这边留：左边留框的内边距，和文字隔 [LeadingGap]。 */
-@Composable
-private fun LeadingIcon(icon: ImageVector, margin: DpSize) {
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = Modifier.padding(start = margin.width, end = LeadingGap).size(IconSize),
-        tint = MiuixTheme.colorScheme.onSurfaceContainerHigh,
-    )
-}
-
-/** Miuix 框有行尾内容时不留末尾内边距，由这里留：最后一样是键时，键本身四周就空着 [ButtonInset]，只补差额；是调用方的内容时留满框的内边距。 */
-@Composable
-private fun TrailingIcons(
-    ends: FieldEnds,
-    margin: DpSize,
-    onWidthChanged: ((Int) -> Unit)? = null,
-) {
-    val end = if (ends.trailing != null) margin.width else margin.width - ButtonInset
-    val rowModifier =
-        if (onWidthChanged != null) {
-            Modifier.onSizeChanged { onWidthChanged(it.width) }.padding(end = end)
-        } else {
-            Modifier.padding(end = end)
-        }
-    Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
-        ends.onClear?.let {
-            SearchClearButton(
-                onClick = it,
-                modifier = Modifier.size(ButtonSize),
-                contentDescription = Strings.commonClear(),
-            )
-        }
-        ends.revealed?.let { revealed ->
-            FlatIconButton(
-                icon = if (revealed) MiuixSymbolIcons.Hide else MiuixSymbolIcons.Show,
-                contentDescription =
-                    if (revealed) Strings.textFieldConceal() else Strings.textFieldReveal(),
-                size = KeySize,
-                modifier = Modifier.size(ButtonSize),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                onClick = ends.onReveal,
-            )
-        }
-        ends.trailing?.invoke()
-    }
-}
-
-@Composable
-private fun rememberSyncedFieldValue(
-    value: String,
-    onValueChange: (String) -> Unit,
-): Pair<TextFieldValue, (TextFieldValue) -> Unit> {
-    var typed by remember { mutableStateOf(atEnd(value)) }
-    var pendingSeq by remember { mutableIntStateOf(0) }
-    val sync = remember { StringFieldSync(value) }
-    val res = sync.resolve(value, typed)
-    SideEffect {
-        sync.commit(value, res)
-        typed = res.shown
-    }
-    val currentValue by rememberUpdatedState(value)
-    LaunchedEffect(pendingSeq) {
-        if (pendingSeq == 0 || sync.pending.isEmpty()) return@LaunchedEffect
-        // Miuix DialogLayout 在 MainContent 之后的 SideEffect 才写入弹窗状态，外部 value 最多滞后一帧；按 Compose
-        // 帧等两帧再判是否真被调用方拒收。
-        withFrameNanos {}
-        withFrameNanos {}
-        sync.settleStale(currentValue, typed)?.let { typed = it }
-    }
-    val handleChange: (TextFieldValue) -> Unit = { next ->
-        val prev = typed
-        typed = next
-        sync.enqueueIfChanged(prev, next)?.let {
-            pendingSeq++
-            onValueChange(it)
-        }
-    }
-    return res.shown to handleChange
-}
-
-private class StringFieldSync(initial: String) {
-    var lastValue: String = initial
-    val pending: ArrayDeque<TextFieldValue> = ArrayDeque()
-    var beforeEdit: TextFieldValue? = null
-
-    fun resolve(value: String, typed: TextFieldValue): SyncResolution {
-        if (value == lastValue) {
-            return SyncResolution(shown = typed)
-        }
-        val matchIdx = pending.indexOfFirst { it.text == value }
-        if (matchIdx >= 0) {
-            return if (matchIdx == pending.lastIndex) {
-                SyncResolution(shown = typed, clearPending = true)
-            } else {
-                SyncResolution(shown = typed, consumeUpTo = matchIdx)
-            }
-        }
-        if (beforeEdit != null) {
-            if (pending.size > 1) {
-                return SyncResolution(shown = typed, consumeUpTo = 0, rewriteBeforeEdit = true)
-            }
-            return SyncResolution(
-                shown = TextFieldValue(value, adjustedSelection(value, typed)),
-                clearPending = true,
-            )
-        }
-        return SyncResolution(shown = atEnd(value), clearPending = true)
-    }
-
-    fun commit(value: String, res: SyncResolution) {
-        lastValue = value
-        if (res.clearPending) {
-            pending.clear()
-            beforeEdit = null
-        } else if (res.consumeUpTo >= 0) {
-            var lastRemoved = beforeEdit
-            repeat(res.consumeUpTo + 1) { lastRemoved = pending.removeFirst() }
-            beforeEdit =
-                if (res.rewriteBeforeEdit && lastRemoved != null) {
-                    TextFieldValue(value, adjustedSelection(value, lastRemoved))
-                } else {
-                    lastRemoved
-                }
-        }
-    }
-
-    fun enqueueIfChanged(prev: TextFieldValue, next: TextFieldValue): String? {
-        if (next.text == prev.text) return null
-        if (pending.isEmpty()) beforeEdit = prev
-        pending.addLast(next)
-        return next.text
-    }
-
-    fun settleStale(currentValue: String, typed: TextFieldValue): TextFieldValue? {
-        if (pending.isEmpty()) return null
-        val revert =
-            if (currentValue != typed.text) {
-                beforeEdit?.takeIf { it.text == currentValue }
-                    ?: TextFieldValue(currentValue, adjustedSelection(currentValue, typed))
-            } else {
-                null
-            }
-        pending.clear()
-        beforeEdit = null
-        return revert
-    }
-}
-
-private data class SyncResolution(
-    val shown: TextFieldValue,
-    val consumeUpTo: Int = -1,
-    val clearPending: Boolean = false,
-    val rewriteBeforeEdit: Boolean = false,
-)
-
-private fun adjustedSelection(value: String, typed: TextFieldValue): TextRange {
-    if (typed.selection.collapsed && value.length < typed.text.length) {
-        val suffix = typed.text.substring(typed.selection.end)
-        if (suffix.isNotEmpty() && value.endsWith(suffix)) {
-            return TextRange(value.length - suffix.length)
-        }
-    }
-    return TextRange(
-        typed.selection.start.coerceIn(0, value.length),
-        typed.selection.end.coerceIn(0, value.length),
-    )
-}
-
-private fun atEnd(text: String) = TextFieldValue(text, TextRange(text.length))
-
-private fun insideMargin(compact: Boolean) =
-    if (compact) CompactInsideMargin else TextFieldDefaults.InsideMargin
-
-@Composable
-private fun fieldTextStyle(compact: Boolean) =
-    if (compact) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.main
 
 private val CompactInsideMargin = DpSize(12.dp, 10.dp)
-
 private val IconSize = IconButtonSize.Medium.icon
-
-private val LeadingGap = 8.dp
-
-private val KeySize = IconButtonSize.Medium
-
 private val ButtonSize = IconButtonSize.Large.box
-
 private val ButtonInset = (ButtonSize - IconSize) / 2
-
-/** 搜索框单行占位提示的内边距：避开 Miuix `InputField` 默认前置搜索图标与尾部边距。 */
 private val SearchPlaceholderModifier =
     Modifier.padding(
         start =
@@ -584,12 +397,9 @@ private val SearchPlaceholderModifier =
         end = SearchBarDefaults.TrailingIconEndPadding,
     )
 
-/**
- * 统一的胶囊搜索栏（基于 Miuix `SearchBar` + [GlassSearchInputField]）：展开时右侧显示关闭图标按钮（玻璃模式下为同尺寸半透明玻璃 `×`
- * 圆钮，非玻璃模式下为轻量图标钮）。外部容器自行承载右侧操作槽位时直接使用 [GlassSearchInputField]。
- */
+/** B2 纯实色胶囊搜索栏。 */
 @Composable
-fun GlassSearchField(
+fun SearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     expanded: Boolean,
@@ -600,7 +410,7 @@ fun GlassSearchField(
     onCancel: (() -> Unit)? = null,
     cancelDescription: String = Strings.commonCancel(),
     color: Color = Color.Unspecified,
-    glass: Boolean = LocalInGlassTopBar.current,
+    elevated: Boolean = LocalInFloatingBar.current,
 ) {
     val handleCancel =
         onCancel
@@ -611,23 +421,34 @@ fun GlassSearchField(
     SearchBar(
         modifier = modifier.fillMaxWidth(),
         inputField = {
-            GlassSearchInputField(
-                query = query,
-                onQueryChange = onQueryChange,
-                expanded = expanded,
-                onExpandedChange = onExpandedChange,
+            SearchInputField(
+                query,
+                onQueryChange,
+                expanded,
+                onExpandedChange,
                 label = label,
                 onSearch = onSearch,
                 color = color,
-                glass = glass,
+                elevated = elevated,
             )
         },
         outsideEndAction = {
-            SearchCancelIconButton(
-                description = cancelDescription,
-                glass = glass,
-                onClick = handleCancel,
-            )
+            if (elevated)
+                IconActionButton(
+                    MiuixSymbolIcons.Close1,
+                    cancelDescription,
+                    Modifier.padding(start = 8.dp),
+                    elevated = true,
+                    onClick = handleCancel,
+                )
+            else
+                FlatIconButton(
+                    MiuixSymbolIcons.Close1,
+                    cancelDescription,
+                    IconButtonSize.Medium,
+                    Modifier.padding(start = 4.dp),
+                    onClick = handleCancel,
+                )
         },
         expanded = expanded,
         onExpandedChange = onExpandedChange,
@@ -635,13 +456,9 @@ fun GlassSearchField(
     )
 }
 
-/**
- * 纯胶囊搜索输入框（基于 Miuix `InputField` + 单行省略占位提示），不带 `SearchBar` 外壳与内置取消按钮，适合由外层底栏统一管理 边距与右侧操作槽位的场景。高度对齐
- * [GlassPillGroupHeight]（44dp），放大系统字体时允许随内容增高；[glass] 为 true 时统一经 [clearGlassCapsule]
- * 渲染半透明玻璃底色与外沿细线。
- */
+/** 纯胶囊搜索输入框，[elevated] 时采用 B2 纯实色胶囊 + 0.5dp 描边。 */
 @Composable
-fun GlassSearchInputField(
+fun SearchInputField(
     query: String,
     onQueryChange: (String) -> Unit,
     expanded: Boolean,
@@ -650,77 +467,46 @@ fun GlassSearchInputField(
     label: String = "",
     onSearch: (String) -> Unit = onQueryChange,
     color: Color = Color.Unspecified,
-    glass: Boolean = LocalInGlassTopBar.current,
+    elevated: Boolean = LocalInFloatingBar.current,
 ) {
-    val fallbackColor =
+    val fallback =
         when {
             color != Color.Unspecified -> color
-            LocalOnGlassPanel.current -> MiuixTheme.colorScheme.tonalFill
+            LocalInPanelSurface.current -> MiuixTheme.colorScheme.tonalFill
             else -> MiuixTheme.colorScheme.surfaceContainerHigh
         }
     val showPlaceholder = query.isEmpty() && !expanded && label.isNotEmpty()
-    // InputField 自带的最小高度比底栏胶囊高 1dp，常规字号下按底栏高度约束。
     val fieldHeight =
-        if (LocalDensity.current.fontScale > 1f) Modifier.heightIn(min = GlassPillGroupHeight)
-        else Modifier.height(GlassPillGroupHeight)
-    val fieldModifier =
+        if (LocalDensity.current.fontScale > 1f) Modifier.heightIn(min = FloatingPillHeight)
+        else Modifier.height(FloatingPillHeight)
+    val fieldMod =
         fieldHeight
-            .then(
-                if (glass) Modifier.clearGlassCapsule(fill = color, fallbackFill = color)
-                else Modifier,
-            )
+            .then(if (elevated) Modifier.solidCapsule(color, fallback) else Modifier)
             .semantics { if (showPlaceholder) contentDescription = label }
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
         InputField(
-            query = query,
-            onQueryChange = onQueryChange,
-            onSearch = onSearch,
-            expanded = expanded,
-            onExpandedChange = onExpandedChange,
+            query,
+            onQueryChange,
+            onSearch,
+            expanded,
+            onExpandedChange,
+            fieldMod,
             label = "",
-            color = if (glass) Color.Transparent else fallbackColor,
-            modifier = fieldModifier,
+            color = if (elevated) Color.Transparent else fallback,
         )
         if (showPlaceholder) {
-            val baseStyle = MiuixTheme.textStyles.main
-            val style =
-                remember(baseStyle) {
-                    baseStyle.copy(
+            val base = MiuixTheme.textStyles.main
+            SingleLinePlaceholder(
+                label,
+                remember(base) {
+                    base.copy(
                         fontSize = SearchBarDefaults.InputFieldFontSize,
                         fontWeight = ZetaFontWeight.Label,
                     )
-                }
-            SingleLinePlaceholder(
-                text = label,
-                style = style,
-                color = MiuixTheme.colorScheme.fieldPlaceholder,
-                modifier = SearchPlaceholderModifier,
+                },
+                MiuixTheme.colorScheme.fieldPlaceholder,
+                SearchPlaceholderModifier,
             )
         }
-    }
-}
-
-@Composable
-private fun SearchCancelIconButton(
-    description: String,
-    glass: Boolean,
-    onClick: () -> Unit,
-) {
-    if (glass) {
-        IconActionButton(
-            icon = MiuixSymbolIcons.Close1,
-            contentDescription = description,
-            modifier = Modifier.padding(start = 8.dp),
-            glass = true,
-            onClick = onClick,
-        )
-    } else {
-        FlatIconButton(
-            icon = MiuixSymbolIcons.Close1,
-            contentDescription = description,
-            size = IconButtonSize.Medium,
-            modifier = Modifier.padding(start = 4.dp),
-            onClick = onClick,
-        )
     }
 }

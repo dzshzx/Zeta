@@ -1,6 +1,11 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.then
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -28,8 +33,15 @@ internal fun AppearanceScreen(onBack: () -> Unit) {
     val interfaceScale = normalizeInterfaceScale(settings.interfaceScale)
     var scaleDraft by remember(interfaceScale) { mutableFloatStateOf(interfaceScale * 100f) }
     var showScaleDialog by remember { mutableStateOf(false) }
-    var scaleInput by remember { mutableStateOf("") }
-    val parsedScale = scaleInput.toIntOrNull()
+    val scaleInput = remember { TextFieldState() }
+    val parsedScale = scaleInput.text.toString().toIntOrNull()
+    val digitsOnly = remember {
+        InputTransformation {
+                val filtered = asCharSequence().filter(Char::isDigit).toString()
+                if (filtered != asCharSequence().toString()) replace(0, length, filtered)
+            }
+            .then(InputTransformation.maxLength(3))
+    }
 
     fun commitScale(percent: Float) {
         val scale = normalizeInterfaceScale(percent.roundToInt() / 100f)
@@ -46,8 +58,8 @@ internal fun AppearanceScreen(onBack: () -> Unit) {
                 show = showScaleDialog,
                 title = Strings.settingsAppearanceScale(),
                 summary = Strings.settingsAppearanceScaleHint(),
-                value = scaleInput,
-                onValueChange = { value -> scaleInput = value.filter(Char::isDigit).take(3) },
+                state = scaleInput,
+                inputTransformation = digitsOnly,
                 label = Strings.settingsAppearancePercent(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 confirmText = Strings.commonOk(),
@@ -94,7 +106,9 @@ internal fun AppearanceScreen(onBack: () -> Unit) {
                         onValueChangeFinished = { commitScale(scaleDraft) },
                         valueText = "${scaleDraft.roundToInt()}%",
                         onClick = {
-                            scaleInput = scaleDraft.roundToInt().toString()
+                            scaleInput.setTextAndPlaceCursorAtEnd(
+                                scaleDraft.roundToInt().toString(),
+                            )
                             showScaleDialog = true
                         },
                     )

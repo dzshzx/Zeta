@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -91,7 +92,6 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.pressScale
@@ -101,6 +101,7 @@ import com.dzshzx.zeta.ui.voice.TalkLine
 import com.dzshzx.zeta.ui.voice.talkLine
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val ColumnGutter = ZetaSpacing.ScreenGutter
@@ -144,8 +145,7 @@ internal fun ScreenThumbnail(
         modifier =
             modifier
                 .size(width = 22.dp, height = 32.dp)
-                .clip(SquircleShape(ZetaCorner.Compact))
-                .background(colors.tonalFill),
+                .squircleSurface(colors.tonalFill, ZetaCorner.Compact),
         contentAlignment = Alignment.Center,
     ) {
         if (image != null) {
@@ -233,7 +233,7 @@ internal fun ProblemBlock(text: String) {
             style = ZetaType.Secondary,
             color = MiuixTheme.colorScheme.error,
             modifier =
-                Modifier.assistantSolidSurface(SquircleShape(ZetaCorner.Card))
+                Modifier.assistantSolidSurface(RoundedCornerShape(ZetaCorner.Card))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
         )
     }

@@ -52,11 +52,11 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.fill16
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
-import com.dzshzx.zeta.ui.components.miuix.CapsuleGlassShape
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
+import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
-import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
+import com.dzshzx.zeta.ui.components.miuix.floatSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.solidCapsule
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -316,7 +316,7 @@ private fun LaneBadge(
         Box(
             modifier =
                 Modifier.size(size)
-                    .clearGlassCapsule(fallbackFill = cardSurfaceColor())
+                    .solidCapsule(fallbackFill = cardSurfaceColor())
                     .background(fill, CircleShape)
                     .border(0.75.dp, border, CircleShape)
                     .clip(CircleShape)
@@ -364,12 +364,12 @@ private fun AgentStatusRow(
         Box(
             modifier =
                 Modifier.matchParentSize()
-                    .chatPanelSurface(
-                        glassShape = CapsuleGlassShape,
-                        fallbackShape = CircleShape,
+                    .solidCapsule(
+                        fill = SolidSurface.floatPanelFill(),
+                        fallbackFill = floatSurfaceColor(),
                     ),
         )
-        OnGlassPanel {
+        InPanelSurface {
             AgentPillContent(
                 agents = agents,
                 onClick = onClick,
@@ -440,12 +440,12 @@ private fun TodoStatusPill(
         Box(
             modifier =
                 Modifier.matchParentSize()
-                    .chatPanelSurface(
-                        glassShape = CapsuleGlassShape,
-                        fallbackShape = CircleShape,
+                    .solidCapsule(
+                        fill = SolidSurface.floatPanelFill(),
+                        fallbackFill = floatSurfaceColor(),
                     ),
         )
-        OnGlassPanel {
+        InPanelSurface {
             Row(
                 modifier =
                     Modifier.fillMaxWidth()

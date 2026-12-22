@@ -18,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,7 +40,6 @@ import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.WorkCardDivider
 import com.dzshzx.zeta.ui.components.miuix.WorkCardFooter
 import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterMinHeight
@@ -53,6 +51,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.monoTextStyle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val FILE_ACTIVITY_PREVIEW_MAX = 10
@@ -840,7 +839,7 @@ private fun FileActivityHeader(
             Box(
                 modifier =
                     Modifier.size(28.dp)
-                        .clip(SquircleShape(ZetaCorner.Control))
+                        .squircleClip(ZetaCorner.Control)
                         .clickable(
                             role = Role.Button,
                             onClickLabel = Strings.fileActivityOpenFile(),

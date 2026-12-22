@@ -51,7 +51,6 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.mono
@@ -61,6 +60,7 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -302,7 +302,7 @@ private fun NativeMediaPlayerView(
                 Box(
                     modifier =
                         Modifier.aspectRatio(videoRatio)
-                            .clip(SquircleShape(ZetaCorner.Card))
+                            .squircleClip(ZetaCorner.Card)
                             .background(colors.tonalFill),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -404,7 +404,7 @@ private fun NativeMediaPlayerView(
                     icon = if (playing) MiuixSymbolIcons.Pause else MiuixSymbolIcons.Play,
                     contentDescription =
                         if (playing) Strings.filePreviewPause() else Strings.filePreviewPlay(),
-                    glass = false,
+                    elevated = false,
                     backgroundColor = colors.primary,
                     tint = colors.onPrimary,
                     enabled = prepared,

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -140,7 +141,7 @@ class AccessibilityControlsTest : ComposeUiTest() {
                             chevronDescription = "切换设备",
                             onClick = { picked = "glass" },
                             enabled = false,
-                            glass = true,
+                            elevated = true,
                             modifier = Modifier.testTag("glass-dropdown-disabled"),
                         )
                     }
@@ -192,6 +193,44 @@ class AccessibilityControlsTest : ComposeUiTest() {
         assertTrue(
             "紧凑占位文字应对读屏隐藏",
             SemanticsProperties.HideFromAccessibility in placeholderNode.config,
+        )
+    }
+
+    @Test
+    fun passwordFieldExposesPasswordSemanticsAndSyncsOnRevealToggle() {
+        compose.setContent {
+            ZetaTheme {
+                TextField(
+                    value = "secret-token",
+                    onValueChange = {},
+                    label = "密码",
+                    password = true,
+                    singleLine = true,
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        assertTrue(
+            "遮蔽态密码框应暴露 SemanticsProperties.Password",
+            SemanticsProperties.Password in
+                compose.onNode(hasSetTextAction()).fetchSemanticsNode().config,
+        )
+
+        compose.onNodeWithContentDescription(Strings.textFieldReveal()).performClick()
+        compose.waitForIdle()
+        assertFalse(
+            "明文展开态应移除 SemanticsProperties.Password",
+            SemanticsProperties.Password in
+                compose.onNode(hasSetTextAction()).fetchSemanticsNode().config,
+        )
+
+        compose.onNodeWithContentDescription(Strings.textFieldConceal()).performClick()
+        compose.waitForIdle()
+        assertTrue(
+            "重新遮蔽后应恢复 SemanticsProperties.Password",
+            SemanticsProperties.Password in
+                compose.onNode(hasSetTextAction()).fetchSemanticsNode().config,
         )
     }
 }

@@ -35,9 +35,8 @@ import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
@@ -252,7 +251,7 @@ fun ChatFindBar(
             modifier =
                 Modifier.fillMaxWidth().clip(ChatPanelShape).padding(ChatPanelContentPadding),
         ) {
-            OnGlassPanel {
+            InPanelSurface {
                 ChatFindInputRow(find, count, earlierLeft, earlierProblem)
                 ChatFindHintText(earlierLeft, earlierProblem)
             }
@@ -296,13 +295,13 @@ private fun ChatFindInputRow(
             )
         }
         BarButton(
-            ZetaIcons.ChevronUp,
+            MiuixSymbolIcons.ExpandLess,
             Strings.chatPrevious(),
             enabled = count > 0,
             onClick = find::previous,
         )
         BarButton(
-            ZetaIcons.ChevronDown,
+            MiuixSymbolIcons.ExpandMore1,
             Strings.chatNext(),
             enabled = count > 0,
             onClick = find::next,

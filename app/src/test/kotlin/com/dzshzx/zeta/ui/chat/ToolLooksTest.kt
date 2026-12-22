@@ -37,7 +37,7 @@ class ToolLooksTest {
             )
         assertEquals(CoreStrings.chatToolRead("Main.kt"), read.titleFor(null))
 
-        assertEquals(ZetaIcons.Wrench, ToolLook(icon = "later").iconVector())
+        assertEquals(MiuixSymbolIcons.Repair1, ToolLook(icon = "later").iconVector())
         assertEquals(CoreStrings.chatToolGeneric(), ToolLook().titleSaid())
     }
 

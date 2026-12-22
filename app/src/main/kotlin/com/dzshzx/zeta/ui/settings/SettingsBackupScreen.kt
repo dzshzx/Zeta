@@ -44,11 +44,11 @@ import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmButtonBar
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.pane.exportFileName
@@ -296,7 +296,7 @@ private fun PlanDetails(plan: ImportPlan) {
     val body = MiuixTheme.textStyles.body2
     if (plan.changes.isNotEmpty()) {
         DialogSectionTitle(Strings.settingsBackupWillOverwrite(plan.changes.size))
-        GlassSectionCard(insideMargin = CardRowPadding) {
+        SheetSectionCard(insideMargin = CardRowPadding) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (change in plan.changes) {
                     Text(
@@ -310,7 +310,7 @@ private fun PlanDetails(plan: ImportPlan) {
     }
     if (plan.skipped.isNotEmpty()) {
         DialogSectionTitle(Strings.settingsBackupSkipping(plan.skipped.size))
-        GlassSectionCard(insideMargin = CardRowPadding) {
+        SheetSectionCard(insideMargin = CardRowPadding) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (item in plan.skipped) {
                     SmallNote(Strings.settingsBackupSkipReason(item.label, item.reason))
@@ -319,7 +319,7 @@ private fun PlanDetails(plan: ImportPlan) {
         }
     }
     if (plan.unchanged.isNotEmpty()) {
-        GlassSectionCard(insideMargin = CardRowPadding) {
+        SheetSectionCard(insideMargin = CardRowPadding) {
             SmallNote(
                 Strings.settingsBackupUnchanged(
                     plan.unchanged.size,

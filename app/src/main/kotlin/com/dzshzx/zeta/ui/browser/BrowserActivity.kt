@@ -92,16 +92,16 @@ import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
-import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
+import com.dzshzx.zeta.ui.components.miuix.solidFloatSurface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SearchClearButton
@@ -566,12 +566,12 @@ private fun StatusPill(modifier: Modifier = Modifier) {
         modifier =
             modifier
                 .fillMaxWidth()
-                .glassFloatSurface()
+                .solidFloatSurface()
                 .padding(start = 16.dp, end = 6.dp)
                 .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OnGlassPanel {
+        InPanelSurface {
             StatusDot(if (controlling) StatusTone.UserControl else StatusTone.Running)
             Spacer(Modifier.width(8.dp))
             Text(

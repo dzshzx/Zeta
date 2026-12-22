@@ -30,7 +30,6 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -38,8 +37,10 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.maxLengthTransformation
 import com.dzshzx.zeta.ui.components.rememberRetained
 
 /** 正在编辑的一条；[id] 为 null 是新建。 */
@@ -197,7 +198,7 @@ private fun SavedPromptsListDialog(ui: PromptsUi) {
         if (prompts.isEmpty()) {
             DialogSummaryText(Strings.composerPromptsEmpty())
         } else {
-            GlassSectionCard(insideMargin = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+            SheetSectionCard(insideMargin = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                 prompts.forEachIndexed { index, prompt ->
                     PromptRow(
                         prompt,
@@ -233,7 +234,7 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
                             ),
                             MenuItem(
                                 Strings.composerMoveDown(),
-                                ZetaIcons.ArrowDown,
+                                MiuixSymbolIcons.ArrowDown,
                                 { ui.move(current, 1) },
                                 enabled = !last,
                             ),
@@ -300,6 +301,7 @@ private fun PromptEditorDialog(ui: PromptsUi) {
             onValueChange = { name = it.clipChars(SavedPrompts.MAX_NAME) },
             title = Strings.composerPromptNameLabel(),
             showClearButton = true,
+            inputTransformation = maxLengthTransformation(SavedPrompts.MAX_NAME),
         )
         DialogTextField(
             value = text,

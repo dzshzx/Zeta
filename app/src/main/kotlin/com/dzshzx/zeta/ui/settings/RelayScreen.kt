@@ -25,10 +25,12 @@ import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.TextField
+import com.dzshzx.zeta.ui.components.miuix.TrimInputTransformation
+import com.dzshzx.zeta.ui.components.miuix.TrimLowercaseInputTransformation
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberJsonState
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -213,6 +215,7 @@ private fun UrlField(draft: RelayDraft, desc: HarnessDesc, update: (RelayDraft) 
             onValueChange = { update(draft.copy(baseUrl = it.trim())) },
             label = if (desc.relayUrlOptional) Strings.relayBaseUrlOptionalHint() else "https://",
             showClearButton = true,
+            inputTransformation = TrimInputTransformation,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
@@ -247,6 +250,7 @@ private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -
             onValueChange = { update(draft.copy(name = it.trim().lowercase())) },
             label = Strings.relayNameHint(),
             showClearButton = true,
+            inputTransformation = TrimLowercaseInputTransformation,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
         )
@@ -280,6 +284,7 @@ private fun KeyField(
                     original?.hasKey == true -> Strings.relayKeyKeep()
                     else -> desc.relayKeyHint
                 },
+            inputTransformation = TrimInputTransformation,
             singleLine = true,
             password = true,
         )
@@ -301,6 +306,7 @@ private fun ModelGroup(
                 onValueChange = { update(draft.copy(model = it.trim())) },
                 label = Strings.relayModelHint(),
                 showClearButton = true,
+                inputTransformation = TrimInputTransformation,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             )
@@ -337,7 +343,7 @@ private fun ModelPicker(
         onDismissRequest = onDismiss,
         title = Strings.relayPickModel(),
     ) {
-        GlassSectionCard {
+        SheetSectionCard {
             DialogOptionRow(
                 title = Strings.relayModelHint(),
                 checked = current.isBlank(),

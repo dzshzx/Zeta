@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -65,7 +66,6 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberRetained
 import kotlin.math.PI
@@ -75,7 +75,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val BarShape = clearGlassShape(ZetaCorner.Surface)
+internal val BarCorner = ZetaCorner.Surface
+internal val BarShape = RoundedCornerShape(BarCorner)
 
 internal val TalkBarEnter =
     fadeIn(tween(170)) + expandVertically(spring(0.85f, 460f), expandFrom = Alignment.Bottom)
@@ -159,7 +160,7 @@ private const val ProblemMillis = 8_000L
 private fun BarRow(edge: Color, end: Boolean, content: @Composable RowScope.() -> Unit) {
     val shownEdge by animateColorAsState(edge, tween(180), label = "talk-edge")
     Box {
-        Box(Modifier.matchParentSize().chatPanelSurface(glassShape = BarShape))
+        Box(Modifier.matchParentSize().chatPanelSurface(cornerRadius = BarCorner))
         Row(
             modifier =
                 Modifier.fillMaxWidth()

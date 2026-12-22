@@ -46,7 +46,8 @@ import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.TopBarHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.Dispatchers
@@ -54,9 +55,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
-internal val PaneHorizontalPadding = GlassTopAppBarDefaults.HorizontalPadding
+internal val PaneHorizontalPadding = TopBarHorizontalPadding
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -599,13 +599,13 @@ private fun PaneHeaderBar(
 private fun PaneTopHeader(onCancelDrag: () -> Unit, onNewChat: () -> Unit) {
     PaneTopBarRow {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            HostSwitcher(forList = true, glass = true, onSelected = onCancelDrag)
+            HostSwitcher(forList = true, elevated = true, onSelected = onCancelDrag)
         }
         Spacer(Modifier.width(8.dp))
         IconActionButton(
-            icon = ZetaIcons.NewChat,
+            icon = MiuixSymbolIcons.NewMessage,
             contentDescription = Strings.sidebarNewConversation(),
-            glass = true,
+            elevated = true,
             onClick = onNewChat,
         )
     }

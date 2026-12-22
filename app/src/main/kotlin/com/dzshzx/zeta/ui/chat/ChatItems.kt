@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -102,14 +103,12 @@ import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.miuix.TextOverflowFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
@@ -153,7 +152,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 val LocalChatItemInsets = staticCompositionLocalOf { ChatItemInsets() }
 
 internal val UserBubbleShape =
-    SquircleShape(
+    RoundedCornerShape(
         topStart = ZetaCorner.Surface,
         topEnd = ZetaCorner.Surface,
         bottomEnd = ZetaCorner.Micro,
@@ -291,9 +290,14 @@ private fun PeerMessage(
                 )
                 if (peerSession != null && openConversation != null) {
                     Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
-                        LinkText(
+                        Text(
                             text = Strings.chatOpenPeerConversation(),
-                            onClick = { openConversation(peerSession) },
+                            modifier =
+                                Modifier.clickable(role = Role.Button) {
+                                    openConversation(peerSession)
+                                },
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.primary,
                         )
                     }
                 }
@@ -1202,7 +1206,12 @@ internal fun WorkStepRow(
         },
     ) {
         if (subagent != null && images.isNotEmpty()) {
-            LinkText(Strings.chatViewSubagentSteps(), onClick = { subagent(step.id) })
+            Text(
+                text = Strings.chatViewSubagentSteps(),
+                modifier = Modifier.clickable(role = Role.Button) { subagent(step.id) },
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.primary,
+            )
         }
         if (showLocations) {
             ToolLocationsSection(locations, place)

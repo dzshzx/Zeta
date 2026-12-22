@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -50,7 +51,7 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
-import com.dzshzx.zeta.ui.components.miuix.LocalOnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.LocalInPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -690,21 +691,21 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
     }
 
     @Test
-    fun anchoredCardPopupProvidesOnGlassPanelContext() {
-        var onGlass: Boolean? = null
+    fun anchoredCardPopupProvidesInPanelSurfaceContext() {
+        var inPanel: Boolean? = null
         compose.setContent {
             ZetaTheme {
                 Scaffold {
-                    Box {
+                    Box(Modifier.size(40.dp)) {
                         AnchoredCardPopup(show = true, onDismiss = {}) {
-                            onGlass = LocalOnGlassPanel.current
+                            inPanel = LocalInPanelSurface.current
                         }
                     }
                 }
             }
         }
         advanceUi(300)
-        assertEquals(true, onGlass)
+        assertEquals(true, inPanel)
     }
 
     @Test

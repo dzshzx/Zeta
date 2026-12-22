@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -83,9 +85,7 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
-import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
 import com.dzshzx.zeta.ui.components.scaledDelay
 import kotlin.math.hypot
 import kotlinx.coroutines.flow.first
@@ -163,11 +163,11 @@ private fun DrawScope.drawGlowLayer(
     accent: Color,
 ) {
     val s = spread.toPx() * p
-    drawSquircleRect(
+    drawRoundRect(
         color = accent.copy(alpha = alpha * p),
         topLeft = Offset(-s, -s),
         size = Size(size.width + 2 * s, size.height + 2 * s),
-        cornerRadius = LensCorner.toPx() + s,
+        cornerRadius = CornerRadius(LensCorner.toPx() + s),
     )
 }
 
@@ -200,11 +200,11 @@ internal fun DrawScope.drawThumbnailBorder(
     activeAlpha: Float,
 ) {
     val stroke = 0.85.dp.toPx()
-    drawSquircleRect(
+    drawRoundRect(
         color = lerp(idleBorder, accent.copy(alpha = activeAlpha), pulse),
         topLeft = Offset(stroke / 2f, stroke / 2f),
         size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius = (corner.toPx() - stroke / 2f).coerceAtLeast(0f),
+        cornerRadius = CornerRadius((corner.toPx() - stroke / 2f).coerceAtLeast(0f)),
         style = Stroke(stroke),
     )
 }
@@ -248,12 +248,14 @@ internal fun AgentDisplayStage(
                         frame.value?.let { drawFrame(it, Rect(Offset.Zero, size)) }
                         drawContent()
                         val stroke = (if (held) 1.dp else 0.75.dp).toPx()
-                        drawSquircleRect(
+                        drawRoundRect(
                             color = if (held) accent.value.copy(alpha = 0.55f) else colors.fill8,
                             topLeft = Offset(stroke / 2f, stroke / 2f),
                             size = Size(size.width - stroke, size.height - stroke),
                             cornerRadius =
-                                (StageCanvasCorner.toPx() - stroke / 2f).coerceAtLeast(0f),
+                                CornerRadius(
+                                    (StageCanvasCorner.toPx() - stroke / 2f).coerceAtLeast(0f),
+                                ),
                             style = Stroke(stroke),
                         )
                     },
@@ -686,6 +688,6 @@ private const val HandoffHoldMs = 450L
 
 internal val MicroLensWidth = 18.dp
 private val LensCorner = ZetaCorner.Compact
-private val LensShape = SquircleShape(LensCorner)
+private val LensShape = RoundedCornerShape(LensCorner)
 private val StageCanvasCorner = ZetaCorner.Card
-private val StageCanvasShape = SquircleShape(StageCanvasCorner)
+private val StageCanvasShape = RoundedCornerShape(StageCanvasCorner)

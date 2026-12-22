@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -65,7 +64,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -84,6 +82,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class AskSavePrompt(val path: String, val reason: String, val off: Boolean)
@@ -600,7 +599,7 @@ private fun PathInputBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier =
-                            Modifier.clip(SquircleShape(ZetaCorner.Control))
+                            Modifier.squircleClip(ZetaCorner.Control)
                                 .clickable(enabled = enabled, onClick = onSubmit)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
@@ -630,7 +629,9 @@ private fun ShortcutChipsRow(
             ActionPill(
                 text = shortcutLabel(item),
                 onClick = { onSelect(item.path) },
-                icon = if (item.kind == RemoteDirShortcutKind.Recent) ZetaIcons.Clock else null,
+                icon =
+                    if (item.kind == RemoteDirShortcutKind.Recent) MiuixSymbolIcons.Stopwatch
+                    else null,
                 enabled = enabled,
             )
         }

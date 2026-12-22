@@ -31,8 +31,8 @@ import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.miuix.ContentFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
-import com.dzshzx.zeta.ui.components.miuix.zetaSquircleBorder
-import com.dzshzx.zeta.ui.components.miuix.zetaSquircleClip
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 
 private val MinColumn = 72.dp
 private val MaxColumn = 260.dp
@@ -122,8 +122,8 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
                     available = available,
                     grid = grid,
                     modifier =
-                        Modifier.zetaSquircleBorder(Hairline, hairline, TableCorner)
-                            .zetaSquircleClip(TableCorner)
+                        Modifier.squircleBorder(Hairline, hairline, TableCorner)
+                            .squircleClip(TableCorner)
                             .drawBehind { drawGrid(grid, header, hairline) },
                 ) {
                     val alignments = table.alignments

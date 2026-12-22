@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import android.view.WindowInsetsController
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
@@ -8,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
@@ -27,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.window.WindowDialog
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DialogsTest : ComposeUiTest() {
@@ -205,5 +209,36 @@ class DialogsTest : ComposeUiTest() {
         compose.onNodeWithText("取消").performClick()
         compose.waitForIdle()
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun syncDialogSystemBarsAppearanceMatchesThemeLuminance() {
+        var dark by mutableStateOf(false)
+        var dialogWindow: android.view.Window? = null
+        compose.setContent {
+            ZetaTheme(darkTheme = dark) {
+                WindowDialog(show = true, onDismissRequest = {}) {
+                    SyncDialogSystemBarsAppearance()
+                    dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+                }
+            }
+        }
+        compose.waitForIdle()
+        val mask =
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        assertEquals(
+            "浅色主题下应设置深色系统栏图标",
+            mask,
+            dialogWindow!!.insetsController!!.systemBarsAppearance and mask,
+        )
+
+        dark = true
+        compose.waitForIdle()
+        assertEquals(
+            "深色主题下应清除浅色系统栏标记",
+            0,
+            dialogWindow!!.insetsController!!.systemBarsAppearance and mask,
+        )
     }
 }

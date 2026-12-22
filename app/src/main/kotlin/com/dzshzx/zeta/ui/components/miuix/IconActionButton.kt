@@ -1,7 +1,15 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,7 +17,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -24,23 +35,18 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.tonalFill
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.IconButtonDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 是否在玻璃顶栏的按钮槽里：玻璃顶栏给它的按钮槽提供 true，是 [IconActionButton] 的 glass 参数的默认值。 */
-val LocalInGlassTopBar = staticCompositionLocalOf { false }
-
-private val GlassTopBarIconSize = IconButtonSize.Large.icon
+val LocalInFloatingBar = staticCompositionLocalOf { false }
 
 /**
- * 只放一个图标的按钮（顶栏的新建、刷新，侧栏的圆钮）；图标按钮都从它建，不在页面里各自写一份。[glass] 时画成 Miuix 的玻璃圆钮（在玻璃顶栏里默认如此， 见
- * [LocalInGlassTopBar]），否则是 Miuix 的 IconButton，参数照它原样转发；[tint] 是能点时图标的颜色。
- *
- * 不能点时图标换成禁用色，并经 [disabledButton] 接住点按、补上按钮角色和不可用状态：Miuix 的 IconButton 不能点时不加 clickable，
- * 点按会穿到下面那层，读屏只看到一张图片（`MiuixGapsTest` 断言这个缺口还在）。
+ * 单图标按钮：[elevated] 时渲染 B2 纯实色圆钮（[SolidCircleButton]），否则走原生 `IconButton`。 保留 [disabledButton] 薄壳弥补上游
+ * `IconButton` 禁用态穿透与丢语义缺陷（Bug #1）。
  */
 @Composable
 fun IconActionButton(
@@ -56,29 +62,33 @@ fun IconActionButton(
     cornerRadius: Dp = IconButtonDefaults.CornerRadius,
     iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
-    glass: Boolean = LocalInGlassTopBar.current,
+    elevated: Boolean = LocalInFloatingBar.current,
     onClick: () -> Unit,
 ) {
     val active = enabled && !busy
     val iconTint = if (active) tint else MiuixTheme.colorScheme.disabledOnSurface
     val content: @Composable () -> Unit = {
-        IconActionContent(
-            icon = icon,
-            contentDescription = contentDescription,
-            busy = busy,
-            iconModifier =
-                if (glass) Modifier.size(GlassTopBarIconSize).then(iconModifier) else iconModifier,
-            iconTint = iconTint,
-        )
+        if (busy) {
+            LoadingSpinner(color = MiuixTheme.colorScheme.primary)
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier =
+                    if (elevated) Modifier.size(IconButtonSize.Large.icon).then(iconModifier)
+                    else iconModifier,
+                tint = iconTint,
+            )
+        }
     }
-    if (glass) {
-        ClearGlassButton(
-            onClick = onClick,
-            modifier = modifier,
-            enabled = active,
-            busy = busy,
-            busyLabel = contentDescription,
-            holdDownState = holdDownState,
+    if (elevated) {
+        SolidCircleButton(
+            onClick,
+            modifier,
+            active,
+            busy,
+            contentDescription,
+            holdDownState,
             content = content,
         )
         return
@@ -96,10 +106,60 @@ fun IconActionButton(
     )
 }
 
-/**
- * 不能点（[active] 为 false）的按钮：接住点按，不让它落到下面那层（Miuix 的 IconButton 不能点时不加 clickable，点按会穿下去），
- * 再补上按钮角色和不可用状态；[busy] 时读屏念 [label]。所有不能点的按钮都走它，不各自手写拦截。
- */
+/** B2 纯实色圆钮（顶栏与聊天底栏圆钮共用）。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SolidCircleButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    busyLabel: String = "",
+    holdDownState: Boolean = false,
+    size: Dp = FloatingPillHeight,
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val active = enabled && !busy
+    val interaction = remember { MutableInteractionSource() }
+    if (active && holdDownState) {
+        LaunchedEffect(interaction) {
+            val press = PressInteraction.Press(Offset.Zero)
+            interaction.emit(press)
+            try {
+                awaitCancellation()
+            } finally {
+                interaction.tryEmit(PressInteraction.Release(press))
+            }
+        }
+    }
+    val click =
+        when {
+            !active -> Modifier.disabledButton(active = false, busy = busy, label = busyLabel)
+            onLongClick != null ->
+                Modifier.combinedClickable(
+                    interaction,
+                    LocalIndication.current,
+                    role = Role.Button,
+                    onLongClick = onLongClick,
+                    onClick = onClick,
+                )
+            else ->
+                Modifier.clickable(
+                    interaction,
+                    LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+        }
+    Box(
+        modifier.size(size).clip(CircleShape).solidCapsule().then(click),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
 internal fun Modifier.disabledButton(
     active: Boolean,
     busy: Boolean = false,
@@ -114,30 +174,9 @@ internal fun Modifier.disabledButton(
                 if (busy) contentDescription = label
             }
 
-@Composable
-private fun IconActionContent(
-    icon: ImageVector,
-    contentDescription: String,
-    busy: Boolean,
-    iconModifier: Modifier,
-    iconTint: Color,
-) {
-    if (busy) {
-        LoadingSpinner(color = MiuixTheme.colorScheme.primary)
-    } else {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = iconModifier,
-            tint = iconTint,
-        )
-    }
-}
-
-/** 输入栏右侧发送/停止键与麦克风听写底圆共用的直径，小于 [IconButtonSize.Medium] 的点按框以和旁边的图标键视觉协调。 */
 internal val ComposerActionCircle = 32.dp
 
-/** 平的图标按钮的尺寸档位：外框（按下时的圆）和图标的大小。调用处按位置选一档，不各自传数。点按区都由 Compose 补足到 48dp，档位只管看上去多大。 */
+/** 平图标按钮视觉尺寸档位；仅走 `clickable` + `minimumInteractiveComponentSize` 才会把热区补足至 48dp。 */
 enum class IconButtonSize(val box: Dp, val icon: Dp) {
     Mini(22.dp, 14.dp),
     Small(30.dp, 16.dp),
@@ -148,10 +187,6 @@ enum class IconButtonSize(val box: Dp, val icon: Dp) {
         get() = (box - icon) / 2
 }
 
-/**
- * 平的图标按钮（不画成玻璃圆钮）：[size] 档位的圆，平时无底色。[selected] 是开关打开的样子：中性淡底（[tonalFill]）、默认正文色图标，
- * 全应用的「开启态」都是这一种。[backgroundColor] 只给需要常驻底色才看得清的位置（盖在图片上、悬浮胶囊上）。
- */
 @Composable
 fun FlatIconButton(
     icon: ImageVector,
@@ -179,19 +214,17 @@ fun FlatIconButton(
         cornerRadius = size.box / 2,
         iconModifier = Modifier.size(size.icon).then(iconModifier),
         tint = if (selected) colors.onBackground else tint,
-        glass = false,
+        elevated = false,
         onClick = onClick,
     )
 }
-
-private const val CopiedFeedbackMillis = 1_500L
 
 @Composable
 internal fun rememberCopiedFeedback(key: Any?): Pair<Boolean, () -> Unit> {
     var copied by remember(key) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
-            delay(CopiedFeedbackMillis)
+            delay(1_500L)
             copied = false
         }
     }

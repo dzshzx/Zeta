@@ -52,12 +52,12 @@ import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
@@ -478,7 +478,7 @@ private fun SubagentSummary(
     val entry = task?.task
     val (state, color) = stateLabel(log)
     val description = log.meta?.description?.takeIf { it.isNotBlank() } ?: entry?.description
-    GlassSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
+    SheetSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
         BasicComponent(
             title = title,
             summary = description?.takeIf { it.isNotBlank() && it != title },

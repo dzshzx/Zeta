@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -40,7 +41,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
-import com.dzshzx.zeta.ui.components.miuix.AbsoluteSquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -212,7 +212,7 @@ internal fun PaneDrawerLayout(
 private val PaneSheetMaxCorner = ZetaCorner.Panel
 
 private val PaneSheetOpenShape: Shape =
-    AbsoluteSquircleShape(
+    AbsoluteRoundedCornerShape(
         topLeft = 0.dp,
         topRight = PaneSheetMaxCorner,
         bottomRight = PaneSheetMaxCorner,
@@ -285,7 +285,7 @@ private class CachedPaneClipShape {
             lastHalfDp = halfDp
             val r = (halfDp / 2f).dp
             cached =
-                AbsoluteSquircleShape(
+                AbsoluteRoundedCornerShape(
                     topLeft = 0.dp,
                     topRight = r,
                     bottomRight = r,

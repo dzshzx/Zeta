@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import top.yukonga.miuix.kmp.basic.Text
@@ -36,7 +36,7 @@ fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modif
         Spacer(Modifier.height(4.dp))
         SmallNote(card.summary)
         Spacer(Modifier.height(12.dp))
-        OnGlassPanel {
+        InPanelSurface {
             ButtonBar(
                 ButtonBarAction(
                     card.button,

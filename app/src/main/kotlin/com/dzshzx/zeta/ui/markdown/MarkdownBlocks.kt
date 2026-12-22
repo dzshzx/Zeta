@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -38,7 +39,6 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -167,7 +167,7 @@ private fun normalGap(previous: MarkdownBlock, current: MarkdownBlock): Float {
 }
 
 private val QuoteShape =
-    SquircleShape(
+    RoundedCornerShape(
         topStart = ZetaCorner.Micro,
         bottomStart = ZetaCorner.Micro,
         topEnd = ZetaCorner.Nested,
@@ -249,7 +249,7 @@ private fun alertIcon(kind: MarkdownAlertKind) =
         MarkdownAlertKind.Note -> MiuixSymbolIcons.Info
         MarkdownAlertKind.Tip -> ZetaIcons.Lightbulb
         MarkdownAlertKind.Important -> MiuixSymbolIcons.Community
-        MarkdownAlertKind.Warning -> ZetaIcons.Warning
+        MarkdownAlertKind.Warning -> MiuixSymbolIcons.Error1
         MarkdownAlertKind.Caution -> MiuixSymbolIcons.Error2
     }
 

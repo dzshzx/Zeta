@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Harnesses
 import kotlin.math.cos
@@ -47,24 +46,6 @@ object ZetaIcons {
         }
     }
 
-    val ArrowDown: ImageVector by lazy {
-        icon {
-            line("M12 2.85v18.3M5 14.15l7 7 7-7")
-        }
-    }
-
-    val ChevronDown: ImageVector by lazy {
-        icon {
-            line("M3.5 7.75 12 16.25 20.5 7.75")
-        }
-    }
-
-    val ChevronUp: ImageVector by lazy {
-        icon {
-            line("M3.5 16.25 12 7.75 20.5 16.25")
-        }
-    }
-
     val Stop: ImageVector by lazy {
         icon {
             solid(
@@ -77,14 +58,6 @@ object ZetaIcons {
         icon {
             line(
                 "M20.3 11.4 12.3 19.4a5.3 5.3 0 0 1-7.5-7.5L12.9 3.8a3.55 3.55 0 0 1 5.02 5.02L9.9 16.85a1.8 1.8 0 0 1-2.55-2.55L14.7 7",
-            )
-        }
-    }
-
-    val Camera: ImageVector by lazy {
-        icon {
-            line(
-                "M5.85 6.75H7.6L8.75 4.9a1.7 1.7 0 0 1 1.45-.8h3.6a1.7 1.7 0 0 1 1.45.8L16.4 6.75h1.75a3 3 0 0 1 3 3v7.15a3 3 0 0 1-3 3H5.85a3 3 0 0 1-3-3V9.75a3 3 0 0 1 3-3ZM12 9.75a3.35 3.35 0 1 0 0 6.7a3.35 3.35 0 1 0 0-6.7Z",
             )
         }
     }
@@ -105,17 +78,6 @@ object ZetaIcons {
         }
     }
 
-    val Sparkle: ImageVector by lazy {
-        icon {
-            line(
-                "M10.2 6 Q11.57 12.23 17.8 13.6 Q11.57 14.97 10.2 21.2 Q8.83 14.97 2.6 13.6 Q8.83 12.23 10.2 6Z",
-            )
-            line(
-                "M18.2 2.6 Q18.74 5.06 21.2 5.6 Q18.74 6.14 18.2 8.6 Q17.66 6.14 15.2 5.6 Q17.66 5.06 18.2 2.6Z",
-            )
-        }
-    }
-
     val Bolt: ImageVector by lazy {
         icon {
             line("M13.6 2.85 5.2 13.4h6.4l-1.2 7.75 8.4-10.55h-6.4l1.2-7.75Z")
@@ -127,16 +89,6 @@ object ZetaIcons {
             line(
                 "M20.9 17.3V7.35a3.5 3.5 0 0 0-3.5-3.5H7.2M3.6 5.2A3.5 3.5 0 0 0 3.1 7.35v9.3a3.5 3.5 0 0 0 3.5 3.5h11.1M3.2 15.6l4.2-4.2 4 4M3.35 3.35l17.3 17.3",
             )
-        }
-    }
-
-    val Wrench: ImageVector by lazy {
-        icon {
-            group(rotate = 45f, pivotX = 12f, pivotY = 12f) {
-                line(
-                    "M9.9 12.69V19.9A2.1 2.1 0 0 0 14.1 19.9V12.69A5.6 5.6 0 0 0 13.7 2.16V5.7A1.7 1.7 0 0 1 10.3 5.7V2.16A5.6 5.6 0 0 0 9.9 12.69Z",
-                )
-            }
         }
     }
 
@@ -153,14 +105,6 @@ object ZetaIcons {
         icon {
             line(
                 "M5.35 6.75H8.4A2.3 2.3 0 1 1 11.7 6.75H14.75A2.5 2.5 0 0 1 17.25 9.25V12.3A2.3 2.3 0 1 1 17.25 15.6V18.65A2.5 2.5 0 0 1 14.75 21.15H5.35A2.5 2.5 0 0 1 2.85 18.65V9.25A2.5 2.5 0 0 1 5.35 6.75Z",
-            )
-        }
-    }
-
-    val FolderOpen: ImageVector by lazy {
-        icon {
-            line(
-                "M3.4 18.6V6.6a2.75 2.75 0 0 1 2.75-2.75h2.7a1.7 1.7 0 0 1 1.27.57l1.3 1.48h5.7a2.75 2.75 0 0 1 2.75 2.75v1.2M3.4 18.6l2.3-6.7a2.3 2.3 0 0 1 2.17-1.55H20a1.3 1.3 0 0 1 1.23 1.72l-2.2 6.4a2.75 2.75 0 0 1-2.6 1.86H5.1a1.7 1.7 0 0 1-1.7-1.73Z",
             )
         }
     }
@@ -198,14 +142,6 @@ object ZetaIcons {
         }
     }
 
-    val NewChat: ImageVector by lazy {
-        icon {
-            line(
-                "M12 2.85c5.1 0 9.15 3.8 9.15 8.55S17.1 19.95 12 19.95c-1.25 0-2.45-.22-3.55-.63L3.3 20.8l1.35-4.2A8.2 8.2 0 0 1 2.85 11.4C2.85 6.65 6.9 2.85 12 2.85ZM12 7.6v7.6M8.2 11.4h7.6",
-            )
-        }
-    }
-
     val Exit: ImageVector by lazy {
         icon {
             line(
@@ -233,14 +169,6 @@ object ZetaIcons {
             "M12 3.4 4.1 6.65c-0.2 2.2-0.2 4.3 0 6.1 0.5 4.4 3.6 7.4 7.9 8.95 4.3-1.55 7.4-4.55 7.9-8.95 0.2-1.8 0.2-3.9 0-6.1Z",
         )
         line(mark)
-    }
-
-    val Phone: ImageVector by lazy {
-        icon {
-            line(
-                "M8.85 2.85h6.3a3 3 0 0 1 3 3v12.3a3 3 0 0 1-3 3h-6.3a3 3 0 0 1-3-3V5.85a3 3 0 0 1 3-3ZM10.6 18h2.8",
-            )
-        }
     }
 
     val Storage: ImageVector by lazy {
@@ -277,15 +205,6 @@ object ZetaIcons {
         }
     }
 
-    val Keyboard: ImageVector by lazy {
-        icon {
-            line(
-                "M5.6 5.6h12.8a3 3 0 0 1 3 3v6.8a3 3 0 0 1-3 3H5.6a3 3 0 0 1-3-3V8.6a3 3 0 0 1 3-3Z",
-            )
-            line("M6.8 9.6h.01M10.3 9.6h.01M13.8 9.6h.01M17.2 9.6h.01M8.4 14.4h7.2")
-        }
-    }
-
     val Server: ImageVector by lazy {
         icon {
             line(
@@ -294,30 +213,6 @@ object ZetaIcons {
             )
             solid(
                 "M7.4 7m-1.1 0a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 1 0-2.2 0ZM7.4 17m-1.1 0a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 1 0-2.2 0Z",
-            )
-        }
-    }
-
-    val Warning: ImageVector by lazy {
-        icon {
-            line(
-                "M10.3 4.1a1.95 1.95 0 0 1 3.4 0l7.15 12.6a1.95 1.95 0 0 1-1.7 2.9H4.85a1.95 1.95 0 0 1-1.7-2.9ZM12 9.2v4.3",
-            )
-            solid("M12 16.4m-1.1 0a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 1 0-2.2 0Z")
-        }
-    }
-
-    val Clock: ImageVector by lazy {
-        icon {
-            line("M12 2.85a9.15 9.15 0 1 0 0 18.3 9.15 9.15 0 1 0 0-18.3ZM12 7v5l3.3 2.2")
-        }
-    }
-
-    val Sun: ImageVector by lazy {
-        icon {
-            line(
-                "M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 1 0 0-7.2ZM12 2.85v2.85M12 18.3v2.85M2.85 12h2.85M18.3 12h2.85" +
-                    "M5.53 5.53l2.01 2.01M16.46 16.46l2.01 2.01M5.53 18.47l2.01-2.01M16.46 7.54l2.01-2.01",
             )
         }
     }

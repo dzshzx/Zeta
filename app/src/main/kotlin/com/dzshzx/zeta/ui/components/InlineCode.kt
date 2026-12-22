@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -30,7 +31,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
-import com.dzshzx.zeta.ui.components.miuix.drawSquircleRect
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 const val INLINE_CODE_TAG = "zeta.inlineCode"
@@ -158,11 +158,11 @@ class InlineCodeBackdrop internal constructor() {
                 val block = segs[j]
                 if (block.bottom < visTop || block.top > visBottom) continue
                 val radius = minOf(cornerPx, block.height / 2)
-                drawSquircleRect(
+                drawRoundRect(
                     color = fillColor,
                     topLeft = block.topLeft,
                     size = Size(block.width, block.height),
-                    cornerRadius = radius,
+                    cornerRadius = CornerRadius(radius),
                 )
             }
         }

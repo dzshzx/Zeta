@@ -71,11 +71,11 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
-import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
+import com.dzshzx.zeta.ui.components.miuix.FloatingBarHost
+import com.dzshzx.zeta.ui.components.miuix.FloatingPillHeight
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -238,8 +238,8 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, original: ImageOri
             BarExtent(BottomBarBandHeight)
         }
         BarExtent(BottomBarHeight)
-        EdgeBarHost {
-            GlassActionPillGroup(modifier = Modifier.align(Alignment.Center)) {
+        FloatingBarHost {
+            ActionPillGroup(modifier = Modifier.align(Alignment.Center)) {
                 BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
                     export?.let(exporter::save)
                 }
@@ -252,7 +252,7 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, original: ImageOri
             PageDots(
                 pager,
                 Modifier.align(Alignment.Center)
-                    .offset(y = -(GlassPillGroupHeight / 2 + DotsAboveBar)),
+                    .offset(y = -(FloatingPillHeight / 2 + DotsAboveBar)),
             )
         }
     }

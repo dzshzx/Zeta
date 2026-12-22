@@ -22,6 +22,7 @@ import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -55,7 +56,7 @@ val CardTextInset = CardGroupHorizontalPadding + CardRowHorizontalPadding
 /**
  * 设置页的一组：分类标题、圆角卡片里的一组设置行、卡片下面的说明文字。行用 Miuix 的设置项（SwitchPreference、ArrowPreference、
  * DropdownPreference、BasicComponent……）写在 `item { }` 里；HyperOS 的卡片里行与行之间不画分隔线。
- * 在玻璃面板内（[LocalOnGlassPanel]）自动改用 [GlassSectionCard]，普通页面使用 `Card`。
+ * 在面板内（[LocalInPanelSurface]）自动改用 [SheetSectionCard]，普通页面使用 `Card`。
  */
 @Composable
 fun PreferenceGroup(
@@ -65,10 +66,10 @@ fun PreferenceGroup(
     content: PreferenceGroupScope.() -> Unit,
 ) {
     val rows = PreferenceGroupScopeImpl().apply(content).rows
-    val onGlass = LocalOnGlassPanel.current
+    val inPanel = LocalInPanelSurface.current
     GroupFrame(title, footer, modifier) {
-        if (onGlass) {
-            GlassSectionCard { PreferenceRows(rows) }
+        if (inPanel) {
+            SheetSectionCard { PreferenceRows(rows) }
         } else {
             Card { PreferenceRows(rows) }
         }
@@ -148,6 +149,18 @@ fun NoticeRow(
         startAction = { SettingsIcon(noticeIcon(tone), tint = statusColor(tone)) },
         endActions = endActions,
         onClick = onClick,
+    )
+}
+
+/** 列表行 24dp 行首图标。 */
+@Composable
+fun SettingsIcon(icon: ImageVector, enabled: Boolean = true, tint: Color = Color.Unspecified) {
+    val colors = MiuixTheme.colorScheme
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = Modifier.size(24.dp),
+        tint = if (enabled) tint.takeOrElse { colors.primary } else colors.disabledOnSurface,
     )
 }
 

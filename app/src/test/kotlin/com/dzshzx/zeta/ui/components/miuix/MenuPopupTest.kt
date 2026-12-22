@@ -25,12 +25,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 
-/**
- * 挂在元素上的玻璃菜单放在哪：元素比菜单窄时和它水平居中，宽时、挂在图标按钮上时和它右边对齐。弹出动画这里验不了： Robolectric
- * 截下的玻璃弹层打开、收起都是一帧之内整个变过去，要在真机上看。
- */
+/** 挂在元素上的纯实色下拉菜单定位契约：窄锚水平居中，宽锚或行尾图标按钮右对齐，贴近屏边时收缩至安全边距。 */
 class MenuPopupTest : ComposeUiTest() {
     private fun openMenu(width: Dp, align: Alignment = Alignment.TopCenter): Pair<DpRect, DpRect> {
         var show by mutableStateOf(false)
@@ -67,17 +63,13 @@ class MenuPopupTest : ComposeUiTest() {
     @Test
     fun clampedToSafeMarginNearLeftEdge() {
         val (_, menu) = openMenu(110.dp, Alignment.TopStart)
-        assertEquals(
-            (GlassPopupDefaults.SafeMargin + GlassPopupDefaults.ItemPressInset).value,
-            menu.left.value,
-            1f,
-        )
+        assertEquals(PopupSafeMargin.value, menu.left.value, 1f)
     }
 
     @Test
     fun rightAlignedOnWideAnchor() {
         val (anchor, menu) = openMenu(320.dp)
-        assertEquals((anchor.right - GlassPopupDefaults.ItemPressInset).value, menu.right.value, 1f)
+        assertEquals(anchor.right.value, menu.right.value, 1f)
     }
 
     @Test
@@ -88,10 +80,9 @@ class MenuPopupTest : ComposeUiTest() {
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.align(Alignment.TopCenter).padding(top = 200.dp)) {
-                            IconMenuButton(
-                                MiuixSymbolIcons.Tune,
-                                "排序",
-                                listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
+                            RowMoreMenu(
+                                contentDescription = "排序",
+                                entries = listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
                             )
                         }
                     }
@@ -103,7 +94,7 @@ class MenuPopupTest : ComposeUiTest() {
         advanceUi(1000)
         val anchor = compose.onNodeWithContentDescription("排序").getBoundsInRoot()
         val menu = compose.onNodeWithText("复制").getBoundsInRoot()
-        assertEquals(anchor.right.value, menu.right.value, GlassPopupDefaults.ItemPressInset.value)
+        assertEquals(anchor.right.value, menu.right.value, 2f)
     }
 
     @Test

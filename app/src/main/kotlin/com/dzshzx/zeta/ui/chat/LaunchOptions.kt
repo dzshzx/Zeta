@@ -18,7 +18,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -137,7 +137,7 @@ internal fun LaunchDialog(
             maxLines = 6,
         )
         if (sandboxable) {
-            GlassSectionCard {
+            SheetSectionCard {
                 DialogOptionRow(
                     title = Strings.setupAgySandbox(),
                     checked = sandbox,

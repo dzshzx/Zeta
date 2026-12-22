@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,9 +51,9 @@ import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.SyncDialogSystemBarsAppearance
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
-import com.dzshzx.zeta.ui.components.miuix.glassClickable
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
@@ -70,10 +71,14 @@ internal fun ExpandEditorButton(onClick: () -> Unit, modifier: Modifier = Modifi
     val colors = MiuixTheme.colorScheme
     Box(
         modifier =
-            modifier.size(48.dp).glassClickable(enabled = true, onClick = onClick).semantics {
-                role = Role.Button
-                contentDescription = Strings.composerExpandEditor()
-            },
+            modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = Strings.composerExpandEditor()
+                },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -147,6 +152,7 @@ internal fun ComposerFullScreenEditor(
                 decorFitsSystemWindows = false,
             ),
     ) {
+        SyncDialogSystemBarsAppearance()
         Column(
             modifier =
                 Modifier.fillMaxSize()

@@ -28,7 +28,7 @@ import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
-import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
+import com.dzshzx.zeta.ui.components.miuix.solidFloatSurface
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -458,7 +458,7 @@ internal fun DraggedSessionOverlay(
                 },
     ) {
         SessionRowSurface(
-            surfaceModifier = Modifier.glassFloatSurface(shape = RowGlassShape),
+            surfaceModifier = Modifier.solidFloatSurface(cornerRadius = RowCardCorner),
         ) {
             SessionRowContent(
                 session = session,

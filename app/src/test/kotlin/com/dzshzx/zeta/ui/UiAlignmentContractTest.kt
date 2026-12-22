@@ -65,14 +65,15 @@ import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LocalOnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.LocalInPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
+import com.dzshzx.zeta.ui.components.miuix.TopBarHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.pane.PaneHorizontalPadding
 import com.dzshzx.zeta.ui.pane.SelectionHeader
@@ -87,7 +88,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class UiAlignmentContractTest : ComposeUiTest() {
@@ -185,8 +185,8 @@ class UiAlignmentContractTest : ComposeUiTest() {
         assertDpClose("真实状态栏下侧栏与聊天顶栏按钮顶边对齐", chatBefore.top, paneBefore.top)
         assertDpClose("真实状态栏下侧栏与聊天顶栏按钮底边对齐", chatBefore.bottom, paneBefore.bottom)
         assertDpClose(
-            "侧栏水平边距与玻璃顶栏一致",
-            GlassTopAppBarDefaults.HorizontalPadding,
+            "侧栏水平边距与顶栏一致",
+            TopBarHorizontalPadding,
             PaneHorizontalPadding,
         )
 
@@ -338,11 +338,11 @@ class UiAlignmentContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun dialogOptionRowUsesStandardCardPaddingInsideGlassSectionCard() {
+    fun dialogOptionRowUsesStandardCardPaddingInsideSheetSectionCard() {
         setThemedContent {
             Column(Modifier.fillMaxWidth()) {
                 Box(Modifier.fillMaxWidth().testTag("cardWrap")) {
-                    GlassSectionCard {
+                    SheetSectionCard {
                         DialogOptionRow(
                             title = "卡片内选项",
                             checked = true,
@@ -369,7 +369,7 @@ class UiAlignmentContractTest : ComposeUiTest() {
         val dialogTitle =
             compose.onNodeWithText("弹窗全宽选项", useUnmergedTree = true).getUnclippedBoundsInRoot()
 
-        assertDpClose("GlassSectionCard 内选项标题左侧内边距", 16.dp, cardTitle.left - cardWrap.left)
+        assertDpClose("SheetSectionCard 内选项标题左侧内边距", 16.dp, cardTitle.left - cardWrap.left)
         assertDpClose(
             "全宽对话框单选行标题左侧缩进（16dp + 20dp 指示器 + 12dp 间距）",
             DialogContentPadding + 20.dp + 12.dp,
@@ -403,14 +403,14 @@ class UiAlignmentContractTest : ComposeUiTest() {
 
     @Test
     fun pageBottomSheetDoesNotDoubleStackBlockGap() {
-        var headerOnGlassPanel = false
+        var headerInPanelSurface = false
         setThemedContent {
             Scaffold {
                 PageBottomSheet(
                     show = true,
                     onDismissRequest = {},
                     title = "面板标题",
-                    startAction = { headerOnGlassPanel = LocalOnGlassPanel.current },
+                    startAction = { headerInPanelSurface = LocalInPanelSurface.current },
                     bottomBar = { Box(Modifier.fillMaxWidth().height(48.dp).testTag("sheetBar")) },
                 ) {
                     Box(Modifier.fillMaxWidth().height(40.dp).testTag("sheetBody"))
@@ -421,7 +421,7 @@ class UiAlignmentContractTest : ComposeUiTest() {
         val body = compose.onNodeWithTag("sheetBody").getUnclippedBoundsInRoot()
         val bar = compose.onNodeWithTag("sheetBar").getUnclippedBoundsInRoot()
         assertDpClose("PageBottomSheet 正文到底栏只留单份 12dp", 12.dp, bar.top - body.bottom)
-        assertTrue("PageBottomSheet 顶栏按钮槽应处于 LocalOnGlassPanel，禁止二次采样底图", headerOnGlassPanel)
+        assertTrue("PageBottomSheet 顶栏按钮槽应处于 LocalInPanelSurface", headerInPanelSurface)
         assertEquals(
             "PageBottomSheet 默认保留顶部拖拽条，不再自动绘制重复的右上角关闭钮",
             0,
@@ -514,7 +514,7 @@ class UiAlignmentContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun lightModeGlassSectionCardSeparatesAndDisabledPrimaryIsNeutral() {
+    fun lightModeSheetSectionCardSeparatesAndDisabledPrimaryIsNeutral() {
         val bitmap =
             captureBackdropSheetBitmap(
                 darkTheme = false,
@@ -532,14 +532,14 @@ class UiAlignmentContractTest : ComposeUiTest() {
                 },
             ) {
                 Box(Modifier.fillMaxWidth().height(24.dp).testTag("lightSheetGap"))
-                GlassSectionCard {
+                SheetSectionCard {
                     Box(Modifier.fillMaxWidth().height(80.dp).testTag("lightCardBody"))
                 }
             }
         val sheetLuma = pixelLuma(sampleTagPixel(bitmap, "lightSheetGap"))
         val cardLuma = pixelLuma(sampleTagPixel(bitmap, "lightCardBody"))
         assertTrue(
-            "浅色 GlassSectionCard 应与磨砂弹层底板明显拉开层次：sheet=$sheetLuma card=$cardLuma",
+            "浅色 SheetSectionCard 应与纯实色弹层底板明显拉开层次：sheet=$sheetLuma card=$cardLuma",
             cardLuma - sheetLuma >= 0.035,
         )
         assertNeutralGrayButton(

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -26,18 +25,18 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.miuix.ActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 fun allSelected(selected: Set<String>, scope: List<SessionSummary>): Boolean =
@@ -127,7 +126,7 @@ fun SelectionHeader(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        GlassActionPillGroup {
+        ActionPillGroup {
             FlatIconButton(
                 icon = MiuixSymbolIcons.SelectAll,
                 contentDescription =
@@ -209,7 +208,7 @@ fun SelectionActions(
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OnGlassPanel {
+        InPanelSurface {
             items.forEachIndexed { index, item ->
                 if (index > 0) {
                     Box(
@@ -237,7 +236,7 @@ private fun SelectionActionItem(item: SelectionBarItem, modifier: Modifier = Mod
         modifier =
             modifier
                 .heightIn(min = 48.dp)
-                .clip(SquircleShape(ZetaCorner.Panel))
+                .squircleClip(ZetaCorner.Panel)
                 .clickable(enabled = item.enabled, role = Role.Button, onClick = item.onClick)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

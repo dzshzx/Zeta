@@ -17,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
@@ -35,9 +34,10 @@ import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberLineHeight
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val ChatStripGlassShape = clearGlassShape(ZetaCorner.Surface)
+private val ChatStripCorner = ZetaCorner.Surface
 
 private val ChatStripStart = 14.dp
 
@@ -60,11 +60,10 @@ fun ChatStrip(
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
         Box(
-            modifier =
-                Modifier.matchParentSize().chatPanelSurface(glassShape = ChatStripGlassShape),
+            modifier = Modifier.matchParentSize().chatPanelSurface(cornerRadius = ChatStripCorner),
         )
-        Column(modifier = Modifier.fillMaxWidth().clip(ChatStripGlassShape)) {
-            OnGlassPanel {
+        Column(modifier = Modifier.fillMaxWidth().squircleClip(ChatStripCorner)) {
+            InPanelSurface {
                 Row(
                     modifier =
                         Modifier.fillMaxWidth()

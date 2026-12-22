@@ -110,6 +110,35 @@ val Colors.codeLineHighlight: Color
 val Colors.codeLineHighlightBar: Color
     get() = primary.copy(alpha = if (isDark) 0.85f else 0.75f)
 
+/**
+ * B2 纯实色表面色板（全不透明 alpha = 1f + 0.5dp 细描边；零实时模糊与假玻璃阴影）。 底部面板与对话框锁定 EXP-B2-SHEET S1 参数：浅色底 #F2F3F5 +
+ * 10% 描边 / 深色底 #1E1E20 + 18% 描边， 内卡 SheetSectionCard 浅色 #FFFFFF /
+ * 深色 #28282A，在深浅主题下同时保证暗幕边界与卡片层次清晰分离。
+ */
+val Colors.solidCapsuleFill: Color
+    get() = if (isDark) Color(0xFF242426) else Color(0xFFFFFFFF)
+
+val Colors.solidSearchCapsuleFill: Color
+    get() = if (isDark) Color(0xFF303033) else Color(0xFFECEEEF)
+
+val Colors.solidFloatPanelFill: Color
+    get() = if (isDark) Color(0xFF222224) else Color(0xFFFFFFFF)
+
+val Colors.solidSecondaryPopupFill: Color
+    get() = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFFFFFF)
+
+val Colors.solidPanelFill: Color
+    get() = if (isDark) Color(0xFF1E1E20) else Color(0xFFF2F3F5)
+
+val Colors.solidPanelCardFill: Color
+    get() = if (isDark) Color(0xFF28282A) else Color(0xFFFFFFFF)
+
+val Colors.solidStroke: Color
+    get() = onSurface.copy(alpha = if (isDark) 0.16f else 0.10f)
+
+val Colors.solidPanelStroke: Color
+    get() = onSurface.copy(alpha = if (isDark) 0.18f else 0.10f)
+
 /** 数字助理唤醒边缘流光与语音声波的专属光谱色（集中登记在此，避免业务文件分散硬编码色值）。 */
 internal object AssistantGlowColors {
     val Sky = Color(0xFF60A5FA)

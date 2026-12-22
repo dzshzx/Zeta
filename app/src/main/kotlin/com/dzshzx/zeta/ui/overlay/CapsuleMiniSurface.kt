@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -32,8 +34,6 @@ import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
-import com.dzshzx.zeta.ui.components.miuix.AbsoluteSquircleShape
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
@@ -295,10 +295,10 @@ internal fun EdgePeekBlade(
 
 private const val BladeBreathHalfMs = 1_200
 
-private val PipInnerShape = SquircleShape(CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP.dp)
+private val PipInnerShape = RoundedCornerShape(CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP.dp)
 
 private val EdgePeekLeftShape =
-    AbsoluteSquircleShape(
+    AbsoluteRoundedCornerShape(
         topLeft = 0.dp,
         topRight = CapsuleLayout.EDGE_PEEK_CORNER_DP.dp,
         bottomRight = CapsuleLayout.EDGE_PEEK_CORNER_DP.dp,
@@ -306,7 +306,7 @@ private val EdgePeekLeftShape =
     )
 
 private val EdgePeekRightShape =
-    AbsoluteSquircleShape(
+    AbsoluteRoundedCornerShape(
         topLeft = CapsuleLayout.EDGE_PEEK_CORNER_DP.dp,
         topRight = 0.dp,
         bottomRight = 0.dp,

@@ -170,7 +170,7 @@ internal fun VoiceEntry(talk: Talk, onKeyboard: () -> Unit) {
             }
         }
         RoundKey(
-            ZetaIcons.Keyboard,
+            MiuixSymbolIcons.Keyboard,
             Strings.assistantUseKeyboard(),
             modifier = Modifier.arriving(1),
             onClick = onKeyboard,

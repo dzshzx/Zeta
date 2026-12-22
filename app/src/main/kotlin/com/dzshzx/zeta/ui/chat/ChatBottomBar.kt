@@ -51,7 +51,7 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSidePaneProgress
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
-import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
+import com.dzshzx.zeta.ui.components.miuix.FloatingBarHost
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
@@ -249,7 +249,7 @@ internal fun ConversationBottomOverlay(
                     midAlpha = 0.92f,
                 ),
     ) {
-        EdgeBarHost {
+        FloatingBarHost {
             val horizontalModifier =
                 Modifier.windowInsetsPadding(
                         barSafeInsets().only(WindowInsetsSides.Horizontal),

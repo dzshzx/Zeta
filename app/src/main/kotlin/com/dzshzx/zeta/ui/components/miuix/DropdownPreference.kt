@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -14,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -24,14 +24,8 @@ import com.dzshzx.zeta.i18n.Strings
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
-import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 下拉选一个的设置行：右边显示 [items] 里选中的那一项。[selectedIndex] 不在 [items] 里时（存着的值认不出来）照 [unknownValue] 显示，
- * 没给就显示「未知」，菜单里哪项都不打勾，不冒充成第一项。值和菜单项不是一一对应的用另一个重载。
- */
 @Composable
 fun DropdownPreference(
     title: String,
@@ -49,35 +43,23 @@ fun DropdownPreference(
         remember(items, selectedIndex) {
             listOf(
                 MenuEntry(
-                    items.mapIndexed { index, text ->
-                        MenuItem(
-                            text,
-                            selected = index == selectedIndex,
-                            onClick = { onChange(index) },
-                        )
+                    items.mapIndexed { i, text ->
+                        MenuItem(text, selected = i == selectedIndex, onClick = { onChange(i) })
                     },
                 ),
             )
         }
     DropdownPreference(
-        title = title,
-        entries = entries,
-        value = items.getOrNull(selectedIndex) ?: unknownValue ?: Strings.commonUnknown(),
-        modifier = modifier,
-        summary = summary,
-        enabled = enabled,
+        title,
+        entries,
+        items.getOrNull(selectedIndex) ?: unknownValue ?: Strings.commonUnknown(),
+        modifier,
+        summary,
+        enabled,
         startAction = startAction,
     )
 }
 
-/**
- * 设置页的下拉选择行：标题在左，右边是当前值 [value] 和下拉箭头（没有值时只有箭头），点开从值上长出玻璃菜单。行、值的字号和颜色、菜单的弹出位置和动画、项的画法、 点按的震动都照
- * Miuix 的玻璃下拉行（GlassDropdownPreference）；比它多的是菜单内容由 [entries] 给，可以分组、带二级菜单和警示项，值也可以和菜单项不同
- * （共享文件夹这一行显示「可读写」，点开是「复制挂载点路径 / 移除」）。
- *
- * 菜单没有项时整行灰着。要在 Miuix 的 Scaffold 里（MiuixPage、MiuixPageScaffold 都是）。 值要按状态上色（「登录已失效」）时给
- * [valueColor]，和 [PreferenceValue] 的 color 一样只染值，箭头不变；不给时按行是否可用上色。
- */
 @Composable
 fun DropdownPreference(
     title: String,
@@ -93,8 +75,6 @@ fun DropdownPreference(
     var holdDown by remember { mutableStateOf(false) }
     val actualEnabled = enabled && entries.any { it.items.isNotEmpty() }
     LaunchedEffect(actualEnabled) { if (!actualEnabled) expanded = false }
-    val glass = rememberGlassPopupAnchor()
-    val valueAnchor = remember { MenuAnchor() }
     val haptic = LocalHapticFeedback.current
     val color =
         if (actualEnabled) MiuixTheme.colorScheme.onSurfaceVariantActions
@@ -105,24 +85,29 @@ fun DropdownPreference(
         summary = summary,
         startAction = startAction,
         endActions = {
-            Row(
-                Modifier.glassPopupAnchorValue(glass).onGloballyPositioned {
-                    valueAnchor.update(it)
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!value.isNullOrEmpty()) {
-                    Text(
-                        text = value,
-                        modifier = Modifier.padding(end = 8.dp).weight(1f, fill = false),
-                        fontSize = MiuixTheme.textStyles.body2.fontSize,
-                        color = valueColor.takeOrElse { color },
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!value.isNullOrEmpty()) {
+                        Text(
+                            value,
+                            Modifier.padding(end = 8.dp).weight(1f, fill = false),
+                            color = valueColor.takeOrElse { color },
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    DropdownArrowEndAction(actionColor = color)
                 }
-                DropdownArrowEndAction(actionColor = color)
+                anchoredMenu(
+                    show = expanded && actualEnabled,
+                    entries = entries,
+                    onDismiss = { expanded = false },
+                    alignEnd = true,
+                    onDismissFinished = { holdDown = false },
+                    onPicked = { haptic.performHapticFeedback(HapticFeedbackType.Confirm) },
+                )
             }
         },
         onClick = {
@@ -135,14 +120,5 @@ fun DropdownPreference(
         role = Role.DropdownList,
         holdDownState = holdDown,
         enabled = actualEnabled,
-    )
-    GlassDropdownMenu(
-        show = expanded && actualEnabled,
-        entries = entries,
-        glass = glass,
-        valueBounds = valueAnchor::bounds,
-        onDismiss = { expanded = false },
-        onDismissFinished = { holdDown = false },
-        onPicked = { haptic.performHapticFeedback(HapticFeedbackType.Confirm) },
     )
 }

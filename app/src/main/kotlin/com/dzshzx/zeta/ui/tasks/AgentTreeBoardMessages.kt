@@ -29,9 +29,9 @@ import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatusTag
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
@@ -113,7 +113,7 @@ private fun AgentTreeMessageFilterBar(
             choices.forEach { (id, label) -> option(id, label) }
         }
         FlatIconButton(
-            icon = ZetaIcons.ArrowDown,
+            icon = MiuixSymbolIcons.ArrowDown,
             contentDescription = Strings.agentTreeFollowLatest(),
             size = IconButtonSize.Medium,
             selected = followingLatest,

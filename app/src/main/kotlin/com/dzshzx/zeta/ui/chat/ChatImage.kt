@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -35,7 +36,6 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -46,7 +46,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 图片的载入结果：bitmap 为 null 表示取不到。 */
 internal class Loaded(val bitmap: ImageBitmap?, val original: ImageOriginal?)
 
-val ChatImageShape = SquircleShape(ZetaCorner.Nested)
+val ChatImageShape = RoundedCornerShape(ZetaCorner.Nested)
 
 val LocalBackend = staticCompositionLocalOf { "" }
 

@@ -1,8 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +14,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.layout.SubcomposeMeasureScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,18 +28,13 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 页面的玻璃顶栏（对标 Miuix `GlassTopAppBar` 布局），页面骨架（[MiuixPageScaffold]）、聊天页和看图页都用它：
- * - [isContentScrolled] 后铺一条上方保底不透明、底端按固定高度五次平滑渐隐并向下延展 [TopBarBandOverhang] 的渐变色带；[band]
- *   可覆盖默认色带（看图页传透明并自绘暗色渐变）。
- * - 按钮槽里的 [IconActionButton] 呈现半透明玻璃圆钮（无实时背景模糊采样）。
- * - [centeredTitle] 为 true 或提供 [titleContent] 时，标题区按左右 [navigationIcon] / [actions] 实测宽度对称避让并水平居中。
- * - 顶栏容器本身不拦截触摸，只有按钮槽（[navigationIcon]、[actions]）、[bottomContent] 和 [titleContent]
- *   内的可点击件接触摸，空白处和纯文本标题直接透给下面的页面。
- * - [subtitle] 是居中标题下面的一行小字，有它时标题和聊天页顶栏一样小一号。
+ * 自定义标题/浮层页面的精简顶栏（专供 `ChatTopBar`、`SubagentScreen`、`ImageViewer`、`AgentDisplayView`）；
+ * 标准字符串标题二级页均已迁至 `miuix-ui` 原生 `SmallTopAppBar`（见 [MiuixPageScaffold]）。
+ * - 滚动后显示 B2 纯实色底板 + 0.5dp 底边细线（无 16 阶渐隐遮罩）；[band] 可覆盖背景（如看图页透明底）。
+ * - 顶栏容器本身不拦截空白处触摸，仅按钮槽与 [titleContent]/[bottomContent] 内交互件响应点击；大字号标题弹性撑高防裁切。
  */
 @Composable
 fun PageTopBar(
@@ -60,108 +49,126 @@ fun PageTopBar(
     titleContent: (@Composable () -> Unit)? = null,
     subtitle: String = "",
 ) {
-    val useCenteredTitle = centeredTitle || titleContent != null
-    EdgeBarHost {
-        PageTopBarLayout(
-            modifier = modifier,
-            useCenteredTitle = useCenteredTitle,
-            background = {
-                TopBarBand(
-                    surface = MiuixTheme.colorScheme.surface,
-                    visible = isContentScrolled,
-                    band = band,
-                    modifier = Modifier.testTag(PageTopBarBackgroundTag),
-                )
-            },
-            navigationIcon = navigationIcon,
-            title = {
-                PageTopBarTitle(
-                    title = title,
-                    subtitle = subtitle,
-                    centered = useCenteredTitle,
-                    titleContent = titleContent,
-                )
-            },
-            actions = actions,
-            bottomContent = bottomContent,
-        )
-    }
-}
-
-private const val BandFadeDurationMs = 100
-private val CenteredTitleMinEdgePadding = 16.dp
-internal const val PageTopBarBackgroundTag = "page_top_bar_background"
-
-@Composable
-fun barSafeInsets(): WindowInsets {
-    val cutout = WindowInsets.displayCutout
-    val bars = WindowInsets.systemBars
-    return remember(cutout, bars) { cutout.union(bars) }
-}
-
-@Composable fun barSafeWithImeInsets(): WindowInsets = WindowInsets.safeDrawing
-
-val PageTopBarRowHeight = TopAppBarDefaults.CollapsedHeight
-
-val PageTopBarBottomPadding = TopAppBarDefaults.LargeTitleBottomPadding
-
-/** 玻璃顶栏不含顶部状态栏/挖孔的总高度（[PageTopBarRowHeight] + [PageTopBarBottomPadding]）。 */
-val PageTopBarTotalHeight = PageTopBarRowHeight + PageTopBarBottomPadding
-
-private val PageTopBarActionGap = 8.dp
-
-private val TopBarBandOverhang = 16.dp
-
-private val TopBarBandFadeInset = 24.dp
-
-private const val TopBarBandMaxAlpha = 0.96f
-
-private const val TopBarBandSteps = 16
-
-@Composable
-internal fun TopBarBand(
-    surface: Color,
-    visible: Boolean,
-    band: Brush? = null,
-    modifier: Modifier = Modifier,
-) {
-    val bandProgress =
-        animateFloatAsState(
-            targetValue = if (visible) 1f else 0f,
-            animationSpec = tween(durationMillis = BandFadeDurationMs, easing = LinearEasing),
-            label = "pageTopBarBand",
-        )
-    Box(
-        modifier =
-            modifier.drawWithCache {
-                val overhangPx = TopBarBandOverhang.toPx()
-                val totalHeight = size.height + overhangPx
-                val drawSize = Size(size.width, totalHeight)
-                val resolvedBrush =
-                    band
-                        ?: topBarFixedFadeBrush(
-                            surface,
-                            totalHeight,
-                            overhangPx + TopBarBandFadeInset.toPx(),
+    val useCentered = centeredTitle || titleContent != null
+    val surface = MiuixTheme.colorScheme.surface
+    val stroke = SolidSurface.strokeColor()
+    val barInsets = barSafeInsets()
+    FloatingBarHost {
+        SubcomposeLayout(modifier = modifier) { constraints ->
+            val left = barInsets.getLeft(this, layoutDirection)
+            val right = barInsets.getRight(this, layoutDirection)
+            val isLtr = layoutDirection == LayoutDirection.Ltr
+            val topInset = barInsets.getTop(this)
+            val startInset = if (isLtr) left else right
+            val endInset = if (isLtr) right else left
+            val safeHorizontal = maxOf(left, right)
+            val horizontalPad = TopBarHorizontalPadding.roundToPx()
+            val collapsedHeight = PageTopBarRowHeight.roundToPx()
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val nav = subcompose("nav") { Box { navigationIcon() } }.first().measure(loose)
+            val acts =
+                subcompose("actions") {
+                        Row(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(PageTopBarActionGap, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = actions,
                         )
-                onDrawBehind {
-                    val alpha = bandProgress.value
-                    if (alpha <= 0f) return@onDrawBehind
-                    drawRect(brush = resolvedBrush, size = drawSize, alpha = alpha)
+                    }
+                    .first()
+                    .measure(loose)
+            val width =
+                if (constraints.hasBoundedWidth) constraints.maxWidth
+                else nav.width + acts.width + horizontalPad * 2 + startInset + endInset
+            val gap = TopAppBarDefaults.TitleControlSpacing.roundToPx()
+            val titlePad = TopAppBarDefaults.TitlePadding.roundToPx()
+            val leading =
+                if (nav.width > 0) startInset + horizontalPad + nav.width + gap
+                else startInset + titlePad
+            val trailing =
+                if (acts.width > 0) endInset + horizontalPad + acts.width + gap
+                else endInset + titlePad
+            val symmetricInset =
+                maxOf(
+                        if (nav.width > 0) leading else 0,
+                        if (acts.width > 0) trailing else 0,
+                        safeHorizontal + CenteredTitleMinEdgePadding.roundToPx(),
+                    )
+                    .coerceAtMost(width / 2)
+            val titleMaxW =
+                if (useCentered) (width - symmetricInset * 2).coerceAtLeast(0)
+                else (width - leading - trailing).coerceAtLeast(0)
+            val titlePlaceable =
+                subcompose("title") {
+                        Box(contentAlignment = Alignment.Center) {
+                            PageTopBarTitle(title, subtitle, useCentered, titleContent)
+                        }
+                    }
+                    .first()
+                    .measure(Constraints(0, titleMaxW, 0, Constraints.Infinity))
+            val barHeight = maxOf(collapsedHeight, titlePlaceable.height + 8.dp.roundToPx())
+            val contentTop = barHeight + PageTopBarBottomPadding.roundToPx()
+            val bottom =
+                subcompose("bottom") { Box { bottomContent() } }
+                    .first()
+                    .measure(
+                        constraints.copy(
+                            minWidth = 0,
+                            maxWidth = (width - startInset - endInset).coerceAtLeast(0),
+                            minHeight = 0,
+                        ),
+                    )
+            val totalHeight = topInset + contentTop + bottom.height
+            val bg =
+                subcompose("bg") {
+                        Box(
+                            Modifier.testTag(PageTopBarBackgroundTag).drawBehind {
+                                if (!isContentScrolled) return@drawBehind
+                                if (band != null) {
+                                    drawRect(brush = band)
+                                } else {
+                                    drawRect(color = surface)
+                                    val h = SolidSurface.StrokeWidth.toPx()
+                                    drawRect(
+                                        color = stroke,
+                                        topLeft = Offset(0f, size.height - h),
+                                        size = Size(size.width, h),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    .first()
+                    .measure(Constraints.fixed(width, totalHeight))
+            val centerY = topInset + barHeight / 2
+            val centeredX = (width - titlePlaceable.width) / 2
+            val titleX =
+                if (
+                    useCentered ||
+                        (centeredX >= leading &&
+                            centeredX + titlePlaceable.width <= width - trailing)
+                ) {
+                    centeredX
+                } else {
+                    leading
                 }
-            },
-    )
-}
-
-private fun topBarFixedFadeBrush(surface: Color, totalHeight: Float, fadeHeight: Float): Brush {
-    val startY = (totalHeight - fadeHeight).coerceAtLeast(0f)
-    val stops =
-        Array(TopBarBandSteps + 1) { i ->
-            val t = i.toFloat() / TopBarBandSteps
-            val smooth = t * t * t * (t * (t * 6f - 15f) + 10f)
-            t to surface.copy(alpha = TopBarBandMaxAlpha * (1f - smooth))
+            layout(width, totalHeight) {
+                bg.placeRelative(0, 0)
+                if (nav.width > 0)
+                    nav.placeRelative(startInset + horizontalPad, centerY - nav.height / 2)
+                if (acts.width > 0) {
+                    acts.placeRelative(
+                        width - endInset - horizontalPad - acts.width,
+                        centerY - acts.height / 2,
+                    )
+                }
+                if (titlePlaceable.width > 0) {
+                    titlePlaceable.placeRelative(titleX, centerY - titlePlaceable.height / 2)
+                }
+                if (bottom.height > 0) bottom.placeRelative(startInset, topInset + contentTop)
+            }
         }
-    return Brush.verticalGradient(colorStops = stops, startY = startY, endY = totalHeight)
+    }
 }
 
 @Composable
@@ -174,238 +181,48 @@ private fun PageTopBarTitle(
     if (titleContent != null) {
         titleContent()
     } else if (title.isNotEmpty()) {
-        if (centered) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = title,
-                    style =
-                        if (subtitle.isEmpty()) MiuixTheme.textStyles.title3
-                        else MiuixTheme.textStyles.headline2,
-                    fontWeight = ZetaFontWeight.PageTitle,
-                    color = MiuixTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        text = subtitle,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        } else {
+        Column(
+            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
             Text(
                 text = title,
-                color = MiuixTheme.colorScheme.onSurface,
-                fontSize = MiuixTheme.textStyles.title3.fontSize,
+                style =
+                    if (subtitle.isEmpty()) MiuixTheme.textStyles.title3
+                    else MiuixTheme.textStyles.headline2,
                 fontWeight = ZetaFontWeight.PageTitle,
+                color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                softWrap = false,
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
             )
-        }
-    }
-}
-
-@Composable
-private fun PageTopBarLayout(
-    modifier: Modifier,
-    useCenteredTitle: Boolean,
-    background: @Composable () -> Unit,
-    navigationIcon: @Composable () -> Unit,
-    title: @Composable () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-    bottomContent: @Composable () -> Unit,
-) {
-    val barInsets = barSafeInsets()
-    SubcomposeLayout(modifier = modifier) { constraints ->
-        val insets = resolveBarInsets(barInsets)
-        measureTopBar(
-            constraints = constraints,
-            insets = insets,
-            useCenteredTitle = useCenteredTitle,
-            background = background,
-            navigationIcon = navigationIcon,
-            title = title,
-            actions = actions,
-            bottomContent = bottomContent,
-        )
-    }
-}
-
-private data class TopBarInsets(
-    val top: Int,
-    val start: Int,
-    val end: Int,
-    val safeHorizontal: Int,
-)
-
-private fun MeasureScope.resolveBarInsets(barInsets: WindowInsets): TopBarInsets {
-    val left = barInsets.getLeft(this, layoutDirection)
-    val right = barInsets.getRight(this, layoutDirection)
-    val isLtr = layoutDirection == LayoutDirection.Ltr
-    return TopBarInsets(
-        top = barInsets.getTop(this),
-        start = if (isLtr) left else right,
-        end = if (isLtr) right else left,
-        safeHorizontal = maxOf(left, right),
-    )
-}
-
-private fun SubcomposeMeasureScope.measureTopBar(
-    constraints: Constraints,
-    insets: TopBarInsets,
-    useCenteredTitle: Boolean,
-    background: @Composable () -> Unit,
-    navigationIcon: @Composable () -> Unit,
-    title: @Composable () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-    bottomContent: @Composable () -> Unit,
-): MeasureResult {
-    val horizontalPad = GlassTopAppBarDefaults.HorizontalPadding.roundToPx()
-    val collapsedHeight = PageTopBarRowHeight.roundToPx()
-    val loose = constraints.copy(minWidth = 0, minHeight = 0)
-    val nav = subcompose(SlotNavigation) { Box { navigationIcon() } }.first().measure(loose)
-    val actionsPlaceable =
-        subcompose(SlotActions) {
-                Row(
-                    horizontalArrangement =
-                        Arrangement.spacedBy(PageTopBarActionGap, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions,
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                 )
             }
-            .first()
-            .measure(loose)
-    val width =
-        if (constraints.hasBoundedWidth) constraints.maxWidth
-        else nav.width + actionsPlaceable.width + horizontalPad * 2 + insets.start + insets.end
-    val titleSpec =
-        computeTitlePlacement(
-            width = width,
-            useCenteredTitle = useCenteredTitle,
-            insets = insets,
-            horizontalPad = horizontalPad,
-            controlGap = TopAppBarDefaults.TitleControlSpacing.roundToPx(),
-            titlePad = TopAppBarDefaults.TitlePadding.roundToPx(),
-            minEdgePad = CenteredTitleMinEdgePadding.roundToPx(),
-            navWidth = nav.width,
-            actionsWidth = actionsPlaceable.width,
-        )
-    val titlePlaceable =
-        subcompose(SlotTitle) { Box(contentAlignment = Alignment.Center) { title() } }
-            .first()
-            .measure(
-                Constraints(
-                    minWidth = 0,
-                    maxWidth = titleSpec.maxWidth,
-                    minHeight = 0,
-                    maxHeight = Constraints.Infinity,
-                ),
-            )
-    val barHeight = maxOf(collapsedHeight, titlePlaceable.height + 8.dp.roundToPx())
-    val contentTop = barHeight + PageTopBarBottomPadding.roundToPx()
-    val bottom =
-        subcompose(SlotBottom) { Box { bottomContent() } }
-            .first()
-            .measure(
-                constraints.copy(
-                    minWidth = 0,
-                    maxWidth = (width - insets.start - insets.end).coerceAtLeast(0),
-                    minHeight = 0,
-                ),
-            )
-    val totalHeight = insets.top + contentTop + bottom.height
-    val backgroundPlaceable =
-        subcompose(SlotBackground) { background() }
-            .first()
-            .measure(Constraints.fixed(width, totalHeight))
-    val verticalCenter = insets.top + barHeight / 2
-    val bottomTop = insets.top + contentTop
-    val titleX = resolveTitleX(width, titlePlaceable.width, titleSpec)
-    return layout(width, totalHeight) {
-        backgroundPlaceable.placeRelative(0, 0)
-        if (nav.width > 0) {
-            nav.placeRelative(x = insets.start + horizontalPad, y = verticalCenter - nav.height / 2)
-        }
-        if (actionsPlaceable.width > 0) {
-            actionsPlaceable.placeRelative(
-                x = width - insets.end - horizontalPad - actionsPlaceable.width,
-                y = verticalCenter - actionsPlaceable.height / 2,
-            )
-        }
-        if (titlePlaceable.width > 0) {
-            titlePlaceable.placeRelative(
-                x = titleX,
-                y = verticalCenter - titlePlaceable.height / 2,
-            )
-        }
-        if (bottom.height > 0) {
-            bottom.placeRelative(x = insets.start, y = bottomTop)
         }
     }
 }
 
-private const val SlotBackground = "background"
-private const val SlotNavigation = "navigation"
-private const val SlotTitle = "title"
-private const val SlotActions = "actions"
-private const val SlotBottom = "bottom"
+val TopBarHorizontalPadding = 12.dp
+private val CenteredTitleMinEdgePadding = 16.dp
+private val PageTopBarActionGap = 8.dp
+internal const val PageTopBarBackgroundTag = "page_top_bar_background"
 
-private data class TitlePlacementSpec(
-    val centered: Boolean,
-    val leadingInset: Int,
-    val trailingInset: Int,
-    val maxWidth: Int,
-)
-
-private fun computeTitlePlacement(
-    width: Int,
-    useCenteredTitle: Boolean,
-    insets: TopBarInsets,
-    horizontalPad: Int,
-    controlGap: Int,
-    titlePad: Int,
-    minEdgePad: Int,
-    navWidth: Int,
-    actionsWidth: Int,
-): TitlePlacementSpec {
-    if (useCenteredTitle) {
-        val navInset = if (navWidth > 0) insets.start + horizontalPad + navWidth + controlGap else 0
-        val actInset =
-            if (actionsWidth > 0) insets.end + horizontalPad + actionsWidth + controlGap else 0
-        val inset =
-            maxOf(navInset, actInset, insets.safeHorizontal + minEdgePad).coerceAtMost(width / 2)
-        return TitlePlacementSpec(
-            centered = true,
-            leadingInset = inset,
-            trailingInset = inset,
-            maxWidth = (width - inset * 2).coerceAtLeast(0),
-        )
-    }
-    val leading =
-        if (navWidth > 0) insets.start + horizontalPad + navWidth + controlGap
-        else insets.start + titlePad
-    val trailing =
-        if (actionsWidth > 0) insets.end + horizontalPad + actionsWidth + controlGap
-        else insets.end + titlePad
-    return TitlePlacementSpec(
-        centered = false,
-        leadingInset = leading,
-        trailingInset = trailing,
-        maxWidth = (width - leading - trailing).coerceAtLeast(0),
-    )
+@Composable
+fun barSafeInsets(): WindowInsets {
+    val cutout = WindowInsets.displayCutout
+    val bars = WindowInsets.systemBars
+    return remember(cutout, bars) { cutout.union(bars) }
 }
 
-private fun resolveTitleX(width: Int, titleWidth: Int, spec: TitlePlacementSpec): Int {
-    val centeredX = (width - titleWidth) / 2
-    if (spec.centered) return centeredX
-    val canCenter =
-        centeredX >= spec.leadingInset && centeredX + titleWidth <= width - spec.trailingInset
-    return if (canCenter) centeredX else spec.leadingInset
-}
+@Composable fun barSafeWithImeInsets(): WindowInsets = WindowInsets.safeDrawing
+
+val PageTopBarRowHeight = TopAppBarDefaults.CollapsedHeight
+val PageTopBarBottomPadding = TopAppBarDefaults.LargeTitleBottomPadding
+val PageTopBarTotalHeight = PageTopBarRowHeight + PageTopBarBottomPadding

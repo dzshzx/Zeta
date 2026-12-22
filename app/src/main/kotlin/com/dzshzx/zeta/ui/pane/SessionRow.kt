@@ -56,7 +56,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
-import com.dzshzx.zeta.ui.components.miuix.clearGlassShape
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -70,7 +69,7 @@ internal val RowHorizontalPadding = CardRowHorizontalPadding
 internal val SessionRowVerticalMargin = 1.5.dp
 private val SessionHarnessIconSize = 26.dp
 
-internal val RowGlassShape = clearGlassShape(CardDefaults.CornerRadius)
+internal val RowCardCorner = CardDefaults.CornerRadius
 
 @Immutable
 internal class RowActions(

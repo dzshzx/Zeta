@@ -26,7 +26,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 fun HostSwitcher(
     modifier: Modifier = Modifier,
     forList: Boolean = false,
-    glass: Boolean = forList || com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar.current,
+    elevated: Boolean = forList || com.dzshzx.zeta.ui.components.miuix.LocalInFloatingBar.current,
     onSelected: () -> Unit = {},
 ) {
     val deviceSettings = LocalDeviceSettings.current
@@ -41,7 +41,7 @@ fun HostSwitcher(
             chevronDescription = Strings.sidebarSwitchDevice(),
             onClick = { open = true },
             leadIcon = if (all) ZetaIcons.Globe else ZetaIcons.Server,
-            glass = glass,
+            elevated = elevated,
         )
         AnchoredMenu(
             show = open,

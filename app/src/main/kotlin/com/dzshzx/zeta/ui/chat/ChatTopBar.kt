@@ -359,7 +359,7 @@ private fun overflowEntries(
         MenuEntry(
             items =
                 listOfNotNull(
-                    MenuItem(Strings.chatNewChat(), ZetaIcons.NewChat, onNewChat),
+                    MenuItem(Strings.chatNewChat(), MiuixSymbolIcons.NewMessage, onNewChat),
                     onEnd?.let { MenuItem(Strings.chatEndChat(), ZetaIcons.Exit, it) },
                     MenuItem(
                         Strings.chatFindInChat(),

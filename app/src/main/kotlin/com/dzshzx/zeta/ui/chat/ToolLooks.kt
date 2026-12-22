@@ -43,10 +43,10 @@ fun ToolLook.iconVector(): ImageVector =
             "agent" -> MiuixSymbolIcons.MindMap
             "checklist" -> MiuixSymbolIcons.SelectAll
             "question" -> MiuixSymbolIcons.ReplyAll
-            "sparkle" -> ZetaIcons.Sparkle
-            "timer" -> ZetaIcons.Clock
+            "sparkle" -> MiuixSymbolIcons.Ai
+            "timer" -> MiuixSymbolIcons.Stopwatch
             "puzzle" -> ZetaIcons.Puzzle
-            "phone" -> ZetaIcons.Phone
+            "phone" -> MiuixSymbolIcons.Phone
             "tap" -> ZetaIcons.Tap
             "swipe" -> ZetaIcons.Swipe
             "link" -> MiuixSymbolIcons.Link
@@ -54,7 +54,7 @@ fun ToolLook.iconVector(): ImageVector =
             "info" -> MiuixSymbolIcons.Info
             "clipboard" -> MiuixSymbolIcons.Copy
             "delete" -> MiuixSymbolIcons.Delete
-            else -> ZetaIcons.Wrench
+            else -> MiuixSymbolIcons.Repair1
         }
 
 /** 一行标题：手机工具用手机工具目录里那一句（[PhoneToolCatalog.title]），参数取 [ToolLook.phoneArgs]、没有时取 [input]；别的照核心给的。 */

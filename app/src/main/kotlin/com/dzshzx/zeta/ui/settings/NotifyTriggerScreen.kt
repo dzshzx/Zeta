@@ -51,7 +51,6 @@ import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -59,9 +58,11 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.SearchField
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
+import com.dzshzx.zeta.ui.components.miuix.TrimInputTransformation
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberJsonState
@@ -800,7 +801,7 @@ private fun AppPicker(
         title = Strings.notifyPickApp(),
         onBack = onBack,
         topBarBottomContent = {
-            GlassSearchField(
+            SearchField(
                 query = query,
                 onQueryChange = { query = it },
                 expanded = searching,
@@ -963,6 +964,7 @@ private fun ManualPackageDialog(
         label = "com.example.app",
         confirmText = Strings.commonOk(),
         confirmEnabled = input.isNotBlank(),
+        inputTransformation = TrimInputTransformation,
         onConfirm = {
             val pkg = input.trim()
             onPick(

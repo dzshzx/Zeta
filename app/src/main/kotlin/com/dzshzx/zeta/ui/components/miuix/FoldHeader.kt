@@ -27,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -55,6 +54,7 @@ import com.dzshzx.zeta.ui.components.sweeping
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class WorkInk(
@@ -180,7 +180,7 @@ fun FoldHeaderRow(
         when {
             onClick == null -> Modifier
             level == FoldHeaderLevel.Step ->
-                Modifier.clip(SquircleShape(ZetaCorner.Control))
+                Modifier.squircleClip(ZetaCorner.Control)
                     .clickable(onClickLabel = label, onClick = onClick)
             else -> Modifier.clickable(onClickLabel = label, onClick = onClick)
         }

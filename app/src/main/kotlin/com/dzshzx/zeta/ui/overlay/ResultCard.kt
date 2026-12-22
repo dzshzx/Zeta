@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -79,9 +80,7 @@ import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.floatSurfaceColor
 import com.dzshzx.zeta.ui.components.statusColor
@@ -425,7 +424,7 @@ private fun Header(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (failed) ZetaIcons.Warning else MiuixSymbolIcons.Ok,
+                imageVector = if (failed) MiuixSymbolIcons.Error1 else MiuixSymbolIcons.Ok,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = accent,
@@ -480,7 +479,7 @@ private val CardMargin = 12.dp
 private val ShadowRoom = 16.dp
 
 private val CardCorner = ZetaCorner.Sheet
-private val ResultPanelShape = SquircleShape(CardCorner)
+private val ResultPanelShape = RoundedCornerShape(CardCorner)
 
 private val ContentPadding = 16.dp
 

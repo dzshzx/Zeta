@@ -25,7 +25,7 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.components.miuix.GlassSearchInputField
+import com.dzshzx.zeta.ui.components.miuix.SearchInputField
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -328,13 +328,13 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
                 ZetaTheme(darkTheme = false) {
                     Column(Modifier.width(150.dp)) {
                         labels.forEach { label ->
-                            GlassSearchInputField(
+                            SearchInputField(
                                 query = "",
                                 onQueryChange = {},
                                 expanded = false,
                                 onExpandedChange = {},
                                 label = label,
-                                glass = false,
+                                elevated = false,
                             )
                         }
                     }

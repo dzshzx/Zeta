@@ -38,7 +38,6 @@ import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -79,7 +78,7 @@ internal fun EmptyState(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Icon(
-                    ZetaIcons.FolderOpen,
+                    MiuixSymbolIcons.Folder,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
                     tint = colors.onSurfaceVariantSummary,
@@ -124,8 +123,8 @@ private fun AgentPill(
             chevronDescription = Strings.chatSwitchAgent(),
             onClick = { if (canSwitch) expanded = true },
             enabled = canSwitch,
-            leadIcon = ZetaIcons.Sparkle,
-            glass = true,
+            leadIcon = MiuixSymbolIcons.Ai,
+            elevated = true,
         )
         AnchoredMenu(
             show = showMenu,

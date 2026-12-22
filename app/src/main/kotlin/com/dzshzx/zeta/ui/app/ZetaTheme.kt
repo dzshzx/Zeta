@@ -23,7 +23,6 @@ import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity
 import com.dzshzx.zeta.ui.layout.LocalWindowLayout
 import com.dzshzx.zeta.ui.layout.rememberTrackedWindowLayout
-import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -66,10 +65,8 @@ fun ZetaTheme(
         LocalWindowLayout provides windowLayout,
     ) {
         MiuixTheme(controller = controller) {
-            CompositionLocalProvider(LocalSquircleEnabled provides false) {
-                ProvideIndicatorClock {
-                    if (fillMaxSize) Box(Modifier.fillMaxSize()) { content() } else content()
-                }
+            ProvideIndicatorClock {
+                if (fillMaxSize) Box(Modifier.fillMaxSize()) { content() } else content()
             }
         }
     }

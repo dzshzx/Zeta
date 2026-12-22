@@ -16,9 +16,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
-import com.dzshzx.zeta.ui.components.miuix.ClearGlassButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.miuix.SolidCircleButton
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -40,7 +40,7 @@ fun BarButton(
         if (enabled) MiuixTheme.colorScheme.onBackground
         else MiuixTheme.colorScheme.disabledOnSurface
     AnchoredTooltip(text = description, modifier = modifier, enabled = enabled) {
-        ClearGlassButton(
+        SolidCircleButton(
             onClick = onClick,
             modifier = Modifier.semantics { contentDescription = description },
             enabled = enabled,

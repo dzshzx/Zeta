@@ -49,22 +49,20 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
-import com.dzshzx.zeta.ui.components.miuix.ClearGlass
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionExtras
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
+import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -141,9 +139,9 @@ private val PromptMinimizeSize = 34.dp
 private fun PromptMinimizeAction(onMinimize: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     IconActionButton(
-        icon = ZetaIcons.ChevronDown,
+        icon = MiuixSymbolIcons.ExpandMore1,
         contentDescription = Strings.promptMinimize(),
-        glass = false,
+        elevated = false,
         backgroundColor = colors.tonalFill,
         tint = colors.onSurfaceVariantActions,
         minWidth = PromptMinimizeSize,
@@ -176,7 +174,7 @@ fun PendingPromptBar(
             breathing = true,
         )
         Icon(
-            imageVector = ZetaIcons.ChevronUp,
+            imageVector = MiuixSymbolIcons.ExpandLess,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -262,7 +260,7 @@ private fun PeerHoldSheet(
         DialogSummaryText(summary)
         if (request.peerPreview.isNotBlank()) MonoBlock(request.peerPreview)
         if (request.peerCanAlways) {
-            GlassSectionCard {
+            SheetSectionCard {
                 DialogOptionRow(
                     title = Strings.promptPeerHoldAlways(),
                     checked = always,
@@ -373,7 +371,7 @@ private fun ToolSheet(
             }
         } else {
             if (always.isNotEmpty()) {
-                GlassSectionCard {
+                SheetSectionCard {
                     DialogOptionRow(
                         title = Strings.composerDontAskAgain(),
                         summary = always.joinToString("\n"),
@@ -417,7 +415,7 @@ private fun PermissionOptionsCard(
     onSelect: (PermissionOption) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    GlassSectionCard {
+    SheetSectionCard {
         options.forEachIndexed { index, opt ->
             if (index > 0) {
                 PanelRowDivider(startIndent = 14.dp, endIndent = 14.dp)
@@ -540,7 +538,7 @@ private fun PlanSheet(
                 fade = true,
             )
         }
-        GlassSectionCard {
+        SheetSectionCard {
             DialogOptionRow(
                 title = Strings.composerPlanAcceptEdits(),
                 checked = mode == "acceptEdits",
@@ -660,11 +658,15 @@ private fun QuestionSheet(
         )
         QuestionOptions(activeQuestion, answer(safeIndex))
         if (!request.noClarify) {
-            LinkText(
+            Text(
                 text = questionClarifyFor(harness),
-                onClick = { onReply(request, PermissionReply.Clarify(answers(), notes())) },
+                modifier =
+                    Modifier.clickable(role = Role.Button) {
+                            onReply(request, PermissionReply.Clarify(answers(), notes()))
+                        }
+                        .padding(vertical = 2.dp),
                 style = MiuixTheme.textStyles.footnote1,
-                modifier = Modifier.padding(vertical = 2.dp),
+                color = MiuixTheme.colorScheme.primary,
             )
         }
     }
@@ -715,7 +717,7 @@ private fun QuestionStepChip(
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val bg = if (selected) ClearGlass.panelCardColor() else colors.tonalFill
+    val bg = if (selected) SolidSurface.panelCardColor() else colors.tonalFill
     val borderColor =
         when {
             selected -> colors.onSurface.copy(alpha = if (colors.isDark) 0.22f else 0.16f)
@@ -757,7 +759,7 @@ private fun QuestionStepChip(
 
 @Composable
 private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
-    GlassSectionCard {
+    SheetSectionCard {
         question.options.forEachIndexed { index, option ->
             QuestionOptionItem(question, option, answer, showDivider = index > 0)
         }

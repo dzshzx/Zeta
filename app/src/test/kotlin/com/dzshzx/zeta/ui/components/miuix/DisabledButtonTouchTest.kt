@@ -45,7 +45,7 @@ class DisabledButtonTouchTest : ComposeUiTest() {
                 contentDescription = "加",
                 modifier = Modifier.testTag(TAG),
                 enabled = false,
-                glass = false,
+                elevated = false,
                 onClick = {},
             )
         }
@@ -60,7 +60,7 @@ class DisabledButtonTouchTest : ComposeUiTest() {
                 contentDescription = "加",
                 modifier = Modifier.testTag(TAG),
                 busy = true,
-                glass = false,
+                elevated = false,
                 onClick = {},
             )
         }
@@ -75,7 +75,7 @@ class DisabledButtonTouchTest : ComposeUiTest() {
                 contentDescription = "加",
                 modifier = Modifier.testTag(TAG),
                 enabled = false,
-                glass = true,
+                elevated = true,
                 onClick = {},
             )
         }
@@ -91,7 +91,7 @@ class DisabledButtonTouchTest : ComposeUiTest() {
                 onClick = {},
                 modifier = Modifier.testTag(TAG),
                 enabled = false,
-                glass = false,
+                elevated = false,
             )
         }
         assertTapStaysOnButton()

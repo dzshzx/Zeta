@@ -33,8 +33,9 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOutsideMargin
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.SyncDialogSystemBarsAppearance
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.time.LocalDateTime
@@ -287,7 +288,8 @@ fun IntakeChooser() {
         outsideMargin = DialogOutsideMargin,
         insideMargin = DpSize(DialogContentPadding, DialogContentPadding),
     ) {
-        OnGlassPanel {
+        SyncDialogSystemBarsAppearance()
+        InPanelSurface {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ButtonBar(
                     ButtonBarAction(

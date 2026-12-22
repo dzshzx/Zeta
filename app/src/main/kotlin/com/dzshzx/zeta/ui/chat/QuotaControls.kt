@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -31,16 +33,18 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
-import com.dzshzx.zeta.ui.components.miuix.UsageBar
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 fun severityTone(severity: QuotaSeverity): StatusTone? =
@@ -129,7 +133,12 @@ private fun ResetCreditRow(credit: ResetCredit, onReset: (String) -> Unit) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             SmallNote(credit.label, Modifier.weight(1f))
             if (credit.key.isNotEmpty()) {
-                LinkText(credit.action, onClick = { confirming = true })
+                Text(
+                    text = credit.action,
+                    modifier = Modifier.clickable(role = Role.Button) { confirming = true },
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.primary,
+                )
             }
         }
     }
@@ -160,7 +169,17 @@ private fun QuotaLine(
         StatLine(label, value, valueColor = severityColor(severity, colors.onBackground))
         if (fraction != null) {
             Spacer(Modifier.height(5.dp))
-            UsageBar(fraction.toFloat(), statusColor(severityTone(severity), colors.primary))
+            val clamped = if (fraction.isFinite()) fraction.toFloat().coerceIn(0f, 1f) else 0f
+            LinearProgressIndicator(
+                progress = { clamped },
+                colors =
+                    ProgressIndicatorDefaults.progressIndicatorColors(
+                        foregroundColor = statusColor(severityTone(severity), colors.primary),
+                        backgroundColor =
+                            colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.07f),
+                    ),
+                height = 6.dp,
+            )
         }
         if (detail != null) {
             Spacer(Modifier.height(3.dp))
@@ -231,10 +250,11 @@ private fun ReloginLink(
             SmallNote("$working…")
         }
     } else {
-        LinkText(
-            Strings.settingsAccountsRelogin(),
-            onClick = { accounts.prepareLogin(onRelogin) },
+        Text(
+            text = Strings.settingsAccountsRelogin(),
+            modifier = Modifier.clickable(role = Role.Button) { accounts.prepareLogin(onRelogin) },
             style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.primary,
         )
     }
     accounts.problem?.let { SmallNote(it, error = true) }

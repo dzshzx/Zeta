@@ -59,7 +59,8 @@ import com.dzshzx.zeta.ui.components.WorkflowBar
 import com.dzshzx.zeta.ui.components.WorkflowMarkIcon
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -233,7 +234,7 @@ private fun DockPanel(
 ) {
     Box(modifier.testTag(tag)) {
         Box(Modifier.matchParentSize().chatPanelSurface())
-        OnGlassPanel {
+        InPanelSurface {
             Column(
                 Modifier.fillMaxWidth().clip(ChatPanelShape).animateContentSize(FoldResize),
                 content = content,
@@ -304,7 +305,8 @@ private fun DockHeader(
         content()
         Spacer(Modifier.width(DockGap))
         Icon(
-            imageVector = if (expanded) ZetaIcons.ChevronDown else ZetaIcons.ChevronUp,
+            imageVector =
+                if (expanded) MiuixSymbolIcons.ExpandMore1 else MiuixSymbolIcons.ExpandLess,
             contentDescription = null,
             modifier = Modifier.size(12.dp),
             tint = colors.onSurfaceVariantActions,

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,16 +19,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 顶/底玻璃边栏内容容器：标记 [LocalInGlassTopBar]，让栏内按钮与胶囊按边栏半透明玻璃样式呈现。 */
+/** 顶/底浮起边栏内容容器：标记 [LocalInFloatingBar]，让栏内按钮与胶囊默认采用 B2 纯实色浮起样式。 */
 @Composable
-fun EdgeBarHost(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalInGlassTopBar provides true, content = content)
+fun FloatingBarHost(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalInFloatingBar provides true, content = content)
 }
 
 @Composable
@@ -38,6 +35,13 @@ fun Modifier.topBarScrim(
     midAlpha: Float = EdgeScrimMidAlpha,
     edgeAlpha: Float = 1f,
 ): Modifier = edgeScrim(surface, midAlpha, edgeAlpha, fromTop = true)
+
+@Composable
+fun Modifier.bottomBarSurface(
+    surface: Color = MiuixTheme.colorScheme.surface,
+    midAlpha: Float = EdgeScrimMidAlpha,
+    edgeAlpha: Float = 1f,
+): Modifier = edgeScrim(surface, midAlpha, edgeAlpha, fromTop = false)
 
 @Composable
 private fun Modifier.edgeScrim(
@@ -49,35 +53,17 @@ private fun Modifier.edgeScrim(
     val brush =
         remember(surface, midAlpha, edgeAlpha, fromTop) {
             val colors =
-                if (fromTop) {
-                    listOf(
-                        surface.copy(alpha = edgeAlpha),
-                        surface.copy(alpha = midAlpha),
-                        Color.Transparent,
-                    )
-                } else {
-                    listOf(
-                        Color.Transparent,
-                        surface.copy(alpha = midAlpha),
-                        surface.copy(alpha = edgeAlpha),
-                    )
-                }
-            Brush.verticalGradient(colors)
+                listOf(
+                    surface.copy(alpha = edgeAlpha),
+                    surface.copy(alpha = midAlpha),
+                    Color.Transparent,
+                )
+            Brush.verticalGradient(if (fromTop) colors else colors.asReversed())
         }
     return background(brush)
 }
 
-@Composable
-fun Modifier.bottomBarSurface(
-    surface: Color = MiuixTheme.colorScheme.surface,
-    midAlpha: Float = EdgeScrimMidAlpha,
-    edgeAlpha: Float = 1f,
-): Modifier = edgeScrim(surface, midAlpha, edgeAlpha, fromTop = false)
-
-internal data class BottomFadeGeometry(
-    val gradientTop: Float,
-    val gradientBottom: Float,
-)
+internal data class BottomFadeGeometry(val gradientTop: Float, val gradientBottom: Float)
 
 internal fun computeBottomFadeGeometry(
     totalHeight: Float,
@@ -86,70 +72,23 @@ internal fun computeBottomFadeGeometry(
     fadeSpan: Float,
 ): BottomFadeGeometry {
     if (totalHeight <= 0f) return BottomFadeGeometry(0f, 0f)
-    val inset = bottomInset.coerceIn(0f, totalHeight)
-    val anchorBottom = totalHeight - inset
+    val anchorBottom = totalHeight - bottomInset.coerceIn(0f, totalHeight)
     if (anchorBottom <= 0f) return BottomFadeGeometry(0f, 0f)
-    val gradientTop = if (fadeSpan >= 0f) (anchorBottom - fadeSpan).coerceAtLeast(0f) else 0f
-    val gradientBottom = (anchorBottom + navBottom.coerceAtLeast(0f)).coerceAtMost(totalHeight)
-    return BottomFadeGeometry(
-        gradientTop = gradientTop,
-        gradientBottom = gradientBottom,
-    )
+    val top = if (fadeSpan >= 0f) (anchorBottom - fadeSpan).coerceAtLeast(0f) else 0f
+    val bottom = (anchorBottom + navBottom.coerceAtLeast(0f)).coerceAtMost(totalHeight)
+    return BottomFadeGeometry(top, bottom)
 }
 
-private class BottomFadeBrushCache {
-    private var top = Float.NaN
-    private var bottom = Float.NaN
-    private var surface = Color.Unspecified
-    private var midStop = Float.NaN
-    private var midAlpha = Float.NaN
-    private var edgeAlpha = Float.NaN
-    private var brush: Brush? = null
+private data class FadeKey(
+    val top: Float,
+    val bottom: Float,
+    val surface: Color,
+    val midStop: Float,
+    val midAlpha: Float,
+    val edgeAlpha: Float,
+)
 
-    fun resolve(
-        gradientTop: Float,
-        gradientBottom: Float,
-        surface: Color,
-        midStop: Float,
-        midAlpha: Float,
-        edgeAlpha: Float,
-    ): Brush? {
-        if (gradientBottom <= gradientTop) return null
-        if (
-            brush == null ||
-                top != gradientTop ||
-                bottom != gradientBottom ||
-                this.surface != surface ||
-                this.midStop != midStop ||
-                this.midAlpha != midAlpha ||
-                this.edgeAlpha != edgeAlpha
-        ) {
-            top = gradientTop
-            bottom = gradientBottom
-            this.surface = surface
-            this.midStop = midStop
-            this.midAlpha = midAlpha
-            this.edgeAlpha = edgeAlpha
-            brush =
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    midStop to surface.copy(alpha = midAlpha),
-                    1f to surface.copy(alpha = edgeAlpha),
-                    startY = gradientTop,
-                    endY = gradientBottom,
-                )
-        }
-        return brush
-    }
-}
-
-/**
- * 跟随底部安全区/软键盘平滑升降的底边渐隐：渐变始终锚定在浮岛或底栏底缘（`size.height - bottomInset`）附近，
- * 软键盘背后的区域铺实底色，避免键盘升降时渐变被拉长或归零瞬间单帧跳变。
- *
- * 注意：依赖未消费的底部 [bottomInsets] 计算浮岛底缘，仅用于未在上层消费底部安全区/软键盘的容器。 [fadeSpan] 为 [Dp.Unspecified]
- * 时渐变从容器顶部（`0f`）铺到底缘；否则从底缘向上延伸固定高度。
- */
+/** 跟随底部安全区/软键盘平滑升降的底边渐隐，软键盘背后区域铺实底色。 */
 @Composable
 fun Modifier.floatingBottomEdgeFade(
     bottomInsets: WindowInsets,
@@ -160,65 +99,65 @@ fun Modifier.floatingBottomEdgeFade(
     edgeAlpha: Float = 1f,
 ): Modifier {
     val navBars = WindowInsets.navigationBars
-    val cache = remember { BottomFadeBrushCache() }
+    val cache = remember { arrayOfNulls<Any>(2) }
     val solidColor = surface.copy(alpha = edgeAlpha)
     return drawBehind {
         val geom =
             computeBottomFadeGeometry(
-                totalHeight = size.height,
-                bottomInset = bottomInsets.getBottom(this).toFloat(),
-                navBottom = navBars.getBottom(this).toFloat(),
-                fadeSpan = if (fadeSpan == Dp.Unspecified) -1f else fadeSpan.toPx(),
+                size.height,
+                bottomInsets.getBottom(this).toFloat(),
+                navBars.getBottom(this).toFloat(),
+                if (fadeSpan == Dp.Unspecified) -1f else fadeSpan.toPx(),
             )
-        val fadeHeight = geom.gradientBottom - geom.gradientTop
-        val brush =
-            cache.resolve(
-                gradientTop = geom.gradientTop,
-                gradientBottom = geom.gradientBottom,
-                surface = surface,
-                midStop = midStop,
-                midAlpha = midAlpha,
-                edgeAlpha = edgeAlpha,
-            )
-        if (brush != null) {
+        if (geom.gradientBottom > geom.gradientTop) {
+            val key =
+                FadeKey(
+                    geom.gradientTop,
+                    geom.gradientBottom,
+                    surface,
+                    midStop,
+                    midAlpha,
+                    edgeAlpha,
+                )
+            val brush =
+                if (cache[0] == key) cache[1] as Brush
+                else
+                    Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            midStop to surface.copy(alpha = midAlpha),
+                            1f to surface.copy(alpha = edgeAlpha),
+                            startY = geom.gradientTop,
+                            endY = geom.gradientBottom,
+                        )
+                        .also {
+                            cache[0] = key
+                            cache[1] = it
+                        }
             drawRect(
-                brush = brush,
-                topLeft = Offset(0f, geom.gradientTop),
-                size = Size(size.width, fadeHeight),
+                brush,
+                Offset(0f, geom.gradientTop),
+                Size(size.width, geom.gradientBottom - geom.gradientTop),
             )
         }
         val solidHeight = size.height - geom.gradientBottom
-        if (solidHeight > 0f) {
-            drawRect(
-                color = solidColor,
-                topLeft = Offset(0f, geom.gradientBottom),
-                size = Size(size.width, solidHeight),
-            )
-        }
+        if (solidHeight > 0f)
+            drawRect(solidColor, Offset(0f, geom.gradientBottom), Size(size.width, solidHeight))
     }
 }
 
 private const val EdgeScrimMidAlpha = 0.85f
-
 val BottomBarBandHeight: Dp = PageTopBarRowHeight + 12.dp
-
 val BottomBarVerticalPadding: Dp = 8.dp
-
-val GlassPillGroupHeight: Dp = GlassTopAppBarDefaults.ButtonSize
-
-val GlassPillActionGap: Dp = 4.dp
-
-val GlassPillEndInset: Dp = (GlassPillGroupHeight - IconButtonSize.Large.box) / 2
+val FloatingPillHeight: Dp = 44.dp
+val FloatingPillActionGap: Dp = 4.dp
+val FloatingPillEndInset: Dp = (FloatingPillHeight - IconButtonSize.Large.box) / 2
 
 @Composable
-fun Modifier.glassActionPillSurface(): Modifier =
-    this.height(GlassPillGroupHeight).clearGlassCapsule().pointerInput(Unit) {
-        detectTapGestures {}
-    }
+fun Modifier.solidActionPillSurface(): Modifier = height(FloatingPillHeight).solidCapsule()
 
-/** 玻璃操作胶囊容器：把一组操作按钮装进与 [ClearGlassButton] 同材质、同高光边、同高度的半透明玻璃胶囊里。 */
+/** 纯实色操作胶囊容器：B2 纯实色底 + 0.5dp 细描边。 */
 @Composable
-fun GlassActionPillGroup(
+fun ActionPillGroup(
     modifier: Modifier = Modifier,
     outSidePadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable RowScope.() -> Unit,
@@ -227,9 +166,9 @@ fun GlassActionPillGroup(
         modifier =
             modifier
                 .padding(outSidePadding)
-                .glassActionPillSurface()
-                .padding(horizontal = GlassPillEndInset),
-        horizontalArrangement = Arrangement.spacedBy(GlassPillActionGap),
+                .solidActionPillSurface()
+                .padding(horizontal = FloatingPillEndInset),
+        horizontalArrangement = Arrangement.spacedBy(FloatingPillActionGap),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )

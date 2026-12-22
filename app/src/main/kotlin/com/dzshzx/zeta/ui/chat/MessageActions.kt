@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +53,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -64,7 +62,8 @@ import com.dzshzx.zeta.ui.markdown.markdownToPlainText
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -101,8 +100,6 @@ internal fun rememberTurnStatsData(
         }
     return whileStarted { data.value }
 }
-
-private val TurnStatsShape = SquircleShape(ZetaCorner.Control)
 
 @Composable
 internal fun TurnStatsButton(
@@ -150,8 +147,7 @@ internal fun TurnStatsPill(
         modifier =
             modifier
                 .heightIn(min = 32.dp)
-                .clip(TurnStatsShape)
-                .background(fill, TurnStatsShape)
+                .squircleSurface(fill, ZetaCorner.Control)
                 .semantics { stateDescription = stateLabel }
                 .clickable(
                     role = Role.Button,
@@ -238,7 +234,7 @@ private fun TurnStatsPopoverContent(
     }
     HorizontalDivider(
         modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
-        thickness = GlassPopupDefaults.DividerThickness,
+        thickness = SolidSurface.StrokeWidth,
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val hasStructured =
@@ -279,13 +275,13 @@ private fun TurnStatsPopoverContent(
     }
     HorizontalDivider(
         modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
-        thickness = GlassPopupDefaults.DividerThickness,
+        thickness = SolidSurface.StrokeWidth,
     )
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 36.dp)
-                .clip(TurnStatsShape)
+                .squircleClip(ZetaCorner.Control)
                 .clickable(role = Role.Button, onClick = onOpenUsage)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

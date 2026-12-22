@@ -52,7 +52,6 @@ import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.glass.GlassCardDefaults
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -91,13 +90,13 @@ class GlassBackdropContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun glassIconActionButtonDisabledAndBusyClearClickSemantics() {
+    fun elevatedIconActionButtonDisabledAndBusyClearClickSemantics() {
         val enabled = mutableStateOf(true)
         val busy = mutableStateOf(false)
         var clicks = 0
         compose.setContent {
             ZetaTheme {
-                CompositionLocalProvider(LocalInGlassTopBar provides true) {
+                CompositionLocalProvider(LocalInFloatingBar provides true) {
                     IconActionButton(
                         icon = MiuixSymbolIcons.Ok,
                         contentDescription = "保存",
@@ -117,24 +116,24 @@ class GlassBackdropContractTest : ComposeUiTest() {
         compose.waitForIdle()
         val disabledNode = compose.onNodeWithContentDescription("保存").fetchSemanticsNode()
         assertTrue("禁用态应标记 Disabled 语义", SemanticsProperties.Disabled in disabledNode.config)
-        assertFalse("玻璃圆钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in disabledNode.config)
+        assertFalse("实色圆钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in disabledNode.config)
 
         enabled.value = true
         busy.value = true
         compose.waitForIdle()
         val busyNode = compose.onNodeWithContentDescription("保存").fetchSemanticsNode()
         assertTrue("忙态应标记 Disabled 语义", SemanticsProperties.Disabled in busyNode.config)
-        assertFalse("玻璃圆钮忙态不应残留 OnClick 语义", SemanticsActions.OnClick in busyNode.config)
+        assertFalse("实色圆钮忙态不应残留 OnClick 语义", SemanticsActions.OnClick in busyNode.config)
         assertEquals("禁用和忙态都不应触发回调", 1, clicks)
     }
 
     @Test
-    fun glassSearchFieldExpandedUsesIconCancelButtonNotText() {
+    fun searchFieldExpandedUsesIconCancelButtonNotText() {
         val expanded = mutableStateOf(true)
         var cancelled = 0
         compose.setContent {
             ZetaTheme {
-                GlassSearchField(
+                SearchField(
                     query = "",
                     onQueryChange = {},
                     expanded = expanded.value,
@@ -145,7 +144,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
                         cancelled++
                         expanded.value = false
                     },
-                    glass = true,
+                    elevated = true,
                 )
             }
         }
@@ -283,11 +282,11 @@ class GlassBackdropContractTest : ComposeUiTest() {
         compose.waitForIdle()
         val disabledNode = compose.onNodeWithContentDescription("测试底栏钮").fetchSemanticsNode()
         assertTrue("禁用态应标记 Disabled 语义", SemanticsProperties.Disabled in disabledNode.config)
-        assertFalse("玻璃底栏钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in disabledNode.config)
+        assertFalse("实色底栏钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in disabledNode.config)
     }
 
     @Test
-    fun glassDropdownPillAndSearchInputAlignWithGlassPillHeight() {
+    fun elevatedDropdownPillAndSearchInputAlignWithFloatingPillHeight() {
         compose.setContent {
             ZetaTheme {
                 Column {
@@ -295,76 +294,77 @@ class GlassBackdropContractTest : ComposeUiTest() {
                         text = "本机",
                         chevronDescription = "切换设备",
                         onClick = {},
-                        glass = true,
-                        modifier = Modifier.testTag("dropdown-glass"),
+                        elevated = true,
+                        modifier = Modifier.testTag("dropdown-elevated"),
                     )
                     DropdownPill(
-                        text = "非玻璃",
+                        text = "扁平",
                         chevronDescription = "切换选项",
                         onClick = {},
-                        glass = false,
+                        elevated = false,
                         modifier = Modifier.testTag("dropdown-plain"),
                     )
-                    GlassSearchInputField(
+                    SearchInputField(
                         query = "",
                         onQueryChange = {},
                         expanded = false,
                         onExpandedChange = {},
                         label = "搜索",
-                        glass = true,
-                        modifier = Modifier.testTag("search-glass"),
+                        elevated = true,
+                        modifier = Modifier.testTag("search-elevated"),
                     )
                 }
             }
         }
         compose.waitForIdle()
 
-        val glassDropdownHeight = compose.onNodeWithTag("dropdown-glass").getBoundsInRoot().height
+        val elevatedDropdownHeight =
+            compose.onNodeWithTag("dropdown-elevated").getBoundsInRoot().height
         val plainDropdownHeight = compose.onNodeWithTag("dropdown-plain").getBoundsInRoot().height
-        val glassSearchHeight = compose.onNodeWithTag("search-glass").getBoundsInRoot().height
+        val elevatedSearchHeight = compose.onNodeWithTag("search-elevated").getBoundsInRoot().height
         assertEquals(
-            "玻璃态 DropdownPill 高度应对齐 GlassPillGroupHeight",
-            GlassPillGroupHeight.value,
-            glassDropdownHeight.value,
+            "浮起态 DropdownPill 高度应对齐 FloatingPillHeight",
+            FloatingPillHeight.value,
+            elevatedDropdownHeight.value,
             0.5f,
         )
         assertEquals(
-            "非玻璃态 DropdownPill 高度应保持 38dp",
+            "非浮起态 DropdownPill 高度应保持 38dp",
             38.dp.value,
             plainDropdownHeight.value,
             0.5f,
         )
         assertEquals(
-            "GlassSearchInputField 高度应对齐 GlassPillGroupHeight",
-            GlassPillGroupHeight.value,
-            glassSearchHeight.value,
+            "SearchInputField 高度应对齐 FloatingPillHeight",
+            FloatingPillHeight.value,
+            elevatedSearchHeight.value,
             0.5f,
         )
     }
 
     @Test
-    fun disabledGlassIconActionButtonPreservesCallerTestTagAndSemantics() {
+    fun disabledElevatedIconActionButtonPreservesCallerTestTagAndSemantics() {
         var clicks = 0
         compose.setContent {
             ZetaTheme {
                 IconActionButton(
                     icon = MiuixSymbolIcons.Ok,
                     contentDescription = "提交",
-                    modifier = Modifier.testTag("glass-submit-btn"),
+                    modifier = Modifier.testTag("solid-submit-btn"),
                     enabled = false,
                     holdDownState = true,
-                    glass = true,
+                    elevated = true,
                     onClick = { clicks++ },
                 )
             }
         }
         compose.waitForIdle()
 
-        val node = compose.onNodeWithTag("glass-submit-btn").fetchSemanticsNode()
+        val node = compose.onNodeWithTag("solid-submit-btn").fetchSemanticsNode()
         assertEquals(Role.Button, node.config[SemanticsProperties.Role])
         assertTrue("禁用态应标记 Disabled 语义", SemanticsProperties.Disabled in node.config)
-        assertFalse("玻璃圆钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in node.config)
-        compose.onNodeWithTag("glass-submit-btn").performClick()
+        assertFalse("实色圆钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in node.config)
+        compose.onNodeWithTag("solid-submit-btn").performClick()
         compose.waitForIdle()
         assertEquals(0, clicks)
     }
@@ -394,15 +394,15 @@ class GlassBackdropContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun miuixPageBottomBarProvidesInGlassBarContext() {
-        var bottomInGlassBar = false
+    fun miuixPageBottomBarProvidesInFloatingBarContext() {
+        var bottomInFloatingBar = false
         compose.setContent {
             ZetaTheme {
                 MiuixPage(
                     title = "底栏上下文验证",
                     onBack = {},
                     bottomBar = {
-                        bottomInGlassBar = LocalInGlassTopBar.current
+                        bottomInFloatingBar = LocalInFloatingBar.current
                         Box(Modifier.fillMaxWidth().height(48.dp))
                     },
                 ) {}
@@ -410,51 +410,40 @@ class GlassBackdropContractTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        assertTrue("底栏应下发 LocalInGlassTopBar 供栏内玻璃控件使用", bottomInGlassBar)
+        assertTrue("底栏应下发 LocalInFloatingBar 供栏内实色浮起控件使用", bottomInFloatingBar)
     }
 
     @Test
-    fun onGlassPanelClearsTopBarContextAndRoutesNestedGlassToFallback() {
-        var insideOnGlassPanel = false
-        var insideGlassTopBar = true
-        var fallbackInvoked = 0
-        var composerInGlassPanel = false
+    fun inPanelSurfaceClearsFloatingBarContextAndMarksComposerTools() {
+        var insidePanel = false
+        var insideFloatingBar = true
+        var composerInPanel = false
         compose.setContent {
             ZetaTheme {
-                EdgeBarHost {
-                    OnGlassPanel {
-                        insideOnGlassPanel = LocalOnGlassPanel.current
-                        insideGlassTopBar = LocalInGlassTopBar.current
-                        Box(
-                            Modifier.size(48.dp)
-                                .clearGlass(
-                                    shape = CapsuleGlassShape,
-                                    fallback = {
-                                        fallbackInvoked++
-                                        Modifier.testTag("panel-fallback-hit")
-                                    },
-                                ),
-                        )
+                FloatingBarHost {
+                    InPanelSurface {
+                        insidePanel = LocalInPanelSurface.current
+                        insideFloatingBar = LocalInFloatingBar.current
+                        Box(Modifier.size(48.dp).solidCapsule().testTag("panel-capsule-hit"))
                     }
-                    TestComposer(tools = { composerInGlassPanel = LocalOnGlassPanel.current })
+                    TestComposer(tools = { composerInPanel = LocalInPanelSurface.current })
                 }
             }
         }
         compose.waitForIdle()
 
-        assertTrue("OnGlassPanel 内应标记 LocalOnGlassPanel", insideOnGlassPanel)
-        assertFalse("OnGlassPanel 内应清除 LocalInGlassTopBar 防止边栏样式泄漏", insideGlassTopBar)
-        assertTrue("OnGlassPanel 内 clearGlass 应走调用方 fallback", fallbackInvoked > 0)
-        compose.onNodeWithTag("panel-fallback-hit").fetchSemanticsNode()
-        assertTrue("Composer 内部工具槽应位于 OnGlassPanel 内", composerInGlassPanel)
+        assertTrue("InPanelSurface 内应标记 LocalInPanelSurface", insidePanel)
+        assertFalse("InPanelSurface 内应清除 LocalInFloatingBar 防止边栏样式泄漏", insideFloatingBar)
+        compose.onNodeWithTag("panel-capsule-hit").fetchSemanticsNode()
+        assertTrue("Composer 内部工具槽应位于 InPanelSurface 内", composerInPanel)
     }
 
     @Test
-    fun busyClearGlassButtonBlocksClicksEvenWhenEnabledIsTrue() {
+    fun busySolidCircleButtonBlocksClicksEvenWhenEnabledIsTrue() {
         var clicks = 0
         compose.setContent {
             ZetaTheme {
-                ClearGlassButton(
+                SolidCircleButton(
                     onClick = { clicks++ },
                     busy = true,
                     busyLabel = "处理中",
@@ -499,98 +488,97 @@ class GlassBackdropContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun translucentGlassPalettePairsWithLightAndDarkThemes() {
-        var squircleEnabledInTheme = true
+    fun solidPalettePairsWithLightAndDarkThemesAndEnablesNativeSquircle() {
+        var squircleEnabledInTheme = false
         var lightCapsule = Color.Unspecified
         var lightSearchCapsule = Color.Unspecified
         var lightFloat = Color.Unspecified
         var lightPanel = Color.Unspecified
         var lightSecondary = Color.Unspecified
+        var lightPanelStroke = Color.Unspecified
         var darkCapsule = Color.Unspecified
         var darkSearchCapsule = Color.Unspecified
         var darkFloat = Color.Unspecified
         var darkPanel = Color.Unspecified
         var darkSecondary = Color.Unspecified
+        var darkPanelStroke = Color.Unspecified
         var sheetCardColor = Color.Unspecified
         var dialogCardColor = Color.Unspecified
         var darkCardColor = Color.Unspecified
-        var expectedDarkCardColor = Color.Unspecified
 
         compose.setContent {
             ZetaTheme(darkTheme = false) {
                 squircleEnabledInTheme = LocalSquircleEnabled.current
-                lightCapsule = ClearGlass.capsuleFill()
-                lightSearchCapsule = ClearGlass.searchCapsuleFill()
-                lightFloat = ClearGlass.floatPanelFill()
-                lightPanel = ClearGlass.panelFill()
-                lightSecondary = ClearGlass.secondaryPopupFill()
+                lightCapsule = SolidSurface.capsuleFill()
+                lightSearchCapsule = SolidSurface.searchCapsuleFill()
+                lightFloat = SolidSurface.floatPanelFill()
+                lightPanel = SolidSurface.panelFill()
+                lightSecondary = SolidSurface.secondaryPopupFill()
+                lightPanelStroke = SolidSurface.panelStrokeColor()
                 Scaffold {
                     Box(Modifier.fillMaxSize()) {
                         PageBottomSheet(show = true, onDismissRequest = {}) {
-                            GlassSectionCard { sheetCardColor = ClearGlass.panelCardColor() }
+                            SheetSectionCard { sheetCardColor = SolidSurface.panelCardColor() }
                         }
                         PageDialog(
                             show = true,
                             onDismissRequest = {},
                             customContent = {
-                                GlassSectionCard { dialogCardColor = ClearGlass.panelCardColor() }
+                                SheetSectionCard { dialogCardColor = SolidSurface.panelCardColor() }
                             },
                         ) {}
                     }
                 }
             }
             ZetaTheme(darkTheme = true) {
-                darkCapsule = ClearGlass.capsuleFill()
-                darkSearchCapsule = ClearGlass.searchCapsuleFill()
-                darkFloat = ClearGlass.floatPanelFill()
-                darkPanel = ClearGlass.panelFill()
-                darkSecondary = ClearGlass.secondaryPopupFill()
-                darkCardColor = ClearGlass.panelCardColor()
-                expectedDarkCardColor = GlassCardDefaults.color()
+                darkCapsule = SolidSurface.capsuleFill()
+                darkSearchCapsule = SolidSurface.searchCapsuleFill()
+                darkFloat = SolidSurface.floatPanelFill()
+                darkPanel = SolidSurface.panelFill()
+                darkSecondary = SolidSurface.secondaryPopupFill()
+                darkPanelStroke = SolidSurface.panelStrokeColor()
+                darkCardColor = SolidSurface.panelCardColor()
             }
         }
         compose.waitForIdle()
 
-        assertFalse("主界面默认应关闭着色器离屏超椭圆以走硬件解析圆角", squircleEnabledInTheme)
+        assertTrue("主界面应启用 Miuix 原生解析超椭圆（LocalSquircleEnabled = true）", squircleEnabledInTheme)
+        assertEquals("B2 细描边线宽应锁定为 0.5dp", 0.5.dp, SolidSurface.StrokeWidth)
+        val solidFills =
+            listOf(
+                "lightCapsule" to lightCapsule,
+                "lightSearchCapsule" to lightSearchCapsule,
+                "lightFloat" to lightFloat,
+                "lightPanel" to lightPanel,
+                "lightSecondary" to lightSecondary,
+                "sheetCardColor" to sheetCardColor,
+                "darkCapsule" to darkCapsule,
+                "darkSearchCapsule" to darkSearchCapsule,
+                "darkFloat" to darkFloat,
+                "darkPanel" to darkPanel,
+                "darkSecondary" to darkSecondary,
+                "darkCardColor" to darkCardColor,
+            )
+        for ((name, color) in solidFills) {
+            assertEquals("B2 纯实色令牌 $name 必须满足 alpha == 1f", 1f, color.alpha, 1e-4f)
+        }
+        assertNotEquals("浅色搜索胶囊应与默认纯白胶囊有色阶区分", lightCapsule, lightSearchCapsule)
+        assertTrue("深色搜索胶囊应略亮于默认深色胶囊", darkSearchCapsule.red > darkCapsule.red)
         assertTrue(
-            "浅色胶囊底色应保持高可读半透明：alpha=${lightCapsule.alpha}",
-            lightCapsule.alpha in 0.94f..0.98f,
+            "浅色底部弹层 S1 描边透明度应在 8%-12% 区间：alpha=${lightPanelStroke.alpha}",
+            lightPanelStroke.alpha in 0.08f..0.12f,
         )
         assertTrue(
-            "浅色搜索胶囊应与默认白胶囊同透明度且色相有区分",
-            lightSearchCapsule.alpha == lightCapsule.alpha && lightSearchCapsule != lightCapsule,
-        )
-        assertEquals("浅色浮岛与胶囊应统一不透明度档位", lightCapsule.alpha, lightFloat.alpha, 1e-4f)
-        assertTrue(
-            "浅色面板底色应高于浮岛透明度且保持半透明",
-            lightPanel.alpha > lightFloat.alpha && lightPanel.alpha < 0.995f,
-        )
-        assertEquals("浅色二级弹出菜单应使用不透明底色防止叠字重影", 1f, lightSecondary.alpha, 1e-4f)
-        assertTrue("深色胶囊底色应保持高可读半透明：alpha=${darkCapsule.alpha}", darkCapsule.alpha in 0.92f..0.96f)
-        assertTrue(
-            "深色搜索胶囊应与普通胶囊同透明度且略亮于侧栏底板",
-            darkSearchCapsule.alpha == darkCapsule.alpha && darkSearchCapsule.red > darkCapsule.red,
-        )
-        assertEquals("深色浮岛与胶囊应统一不透明度档位", darkCapsule.alpha, darkFloat.alpha, 1e-4f)
-        assertTrue(
-            "深色面板底色应高于浮岛透明度且保持半透明",
-            darkPanel.alpha > darkFloat.alpha && darkPanel.alpha < 0.98f,
-        )
-        assertEquals("深色二级弹出菜单应使用不透明底色防止叠字重影", 1f, darkSecondary.alpha, 1e-4f)
-        val shadow = ClearGlass.shadow()
-        assertTrue("玻璃投影半径应收窄避免大范围灰晕：radius=${shadow.radius}", shadow.radius in 16f..28f)
-        assertTrue(
-            "玻璃投影透明度应柔和克制：alpha=${shadow.color.alpha}",
-            shadow.color.alpha in 0.015f..0.035f,
+            "深色底部弹层 S1 描边透明度应在 16%-20% 区间：alpha=${darkPanelStroke.alpha}",
+            darkPanelStroke.alpha in 0.16f..0.20f,
         )
         assertEquals("BottomSheet 与 PageDialog 应共用同一面板分组卡底色", sheetCardColor, dialogCardColor)
-        assertEquals("深色面板分组卡应复用 GlassCardDefaults.color()", expectedDarkCardColor, darkCardColor)
         assertNotEquals("浅色面板分组卡不应与面板底色同色", lightPanel, sheetCardColor)
         assertNotEquals("深色面板分组卡不应与面板底色同色", darkPanel, darkCardColor)
     }
 
     @Test
-    fun topBarGlassButtonRendersVisibleTranslucentPillOverSurface() {
+    fun topBarSolidButtonRendersVisiblePillOverSurface() {
         compose.setContent {
             ZetaTheme(darkTheme = false) {
                 Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
@@ -620,7 +608,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
         val pillPixel = bitmap.getPixel(pillX, pillY)
         val bgPixel = bitmap.getPixel(bgX, bgY)
         assertNotEquals(
-            "顶栏圆钮应画出与页面底色区分的半透明圆形底板：pill=#${Integer.toHexString(pillPixel)} bg=#${Integer.toHexString(bgPixel)}",
+            "顶栏圆钮应画出与页面底色区分的纯实色圆形底板：pill=#${Integer.toHexString(pillPixel)} bg=#${Integer.toHexString(bgPixel)}",
             bgPixel,
             pillPixel,
         )

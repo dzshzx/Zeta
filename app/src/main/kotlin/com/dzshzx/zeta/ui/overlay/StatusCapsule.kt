@@ -58,6 +58,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -119,7 +123,6 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
-import com.dzshzx.zeta.ui.components.miuix.uniformRoundedOutline
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
@@ -592,7 +595,10 @@ private fun CapsuleCard(
                     val radius =
                         if (isMorphingCollapsed) lerp(CapsuleCorner, miniCorner, morph.value)
                         else motion.corner
-                    return uniformRoundedOutline(size, with(density) { radius.toPx() })
+                    val px =
+                        with(density) { radius.toPx() }
+                            .coerceIn(0f, minOf(size.width, size.height) / 2f)
+                    return Outline.Rounded(RoundRect(Rect(Offset.Zero, size), CornerRadius(px, px)))
                 }
             }
         }

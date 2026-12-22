@@ -35,13 +35,13 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.io.ByteArrayOutputStream
@@ -408,7 +408,7 @@ fun OwnKeyDialog(
             )
         },
     ) {
-        GlassSectionCard(insideMargin = PaddingValues(12.dp)) {
+        SheetSectionCard(insideMargin = PaddingValues(12.dp)) {
             MonoBlock(authorized.orEmpty())
         }
     }
@@ -443,7 +443,7 @@ private fun ImportedKeyDialog(
         },
     ) {
         if (!readable) SmallNote(Strings.sshImportedKeyInvalid(), error = true)
-        GlassSectionCard(insideMargin = PaddingValues(12.dp)) {
+        SheetSectionCard(insideMargin = PaddingValues(12.dp)) {
             MonoBlock(item?.publicKey.orEmpty())
         }
     }

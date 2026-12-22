@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ThumbnailCorner = ZetaCorner.Nested
@@ -37,7 +38,7 @@ fun Thumbnail(
     val colors = MiuixTheme.colorScheme
     Box(modifier) {
         Box(
-            modifier = Modifier.size(size).zetaSquircleSurface(colors.tonalFill, ThumbnailCorner),
+            modifier = Modifier.size(size).squircleSurface(colors.tonalFill, ThumbnailCorner),
             contentAlignment = Alignment.Center,
         ) {
             when {

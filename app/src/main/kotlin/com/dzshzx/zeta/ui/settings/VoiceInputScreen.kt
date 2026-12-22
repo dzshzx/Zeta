@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.TextField
+import com.dzshzx.zeta.ui.components.miuix.TrimInputTransformation
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.voice.TestTalkRow
 import kotlinx.coroutines.CoroutineScope
@@ -291,6 +292,7 @@ private fun ConnectionFields(
             value = service.key,
             onValueChange = { change(service.copy(key = it.trim())) },
             label = Strings.voiceApiKey(),
+            inputTransformation = TrimInputTransformation,
             singleLine = true,
             password = true,
         )
@@ -301,6 +303,7 @@ private fun ConnectionFields(
                 if (provider == SpeechProvider.OpenAI) "https://api.openai.com/v1"
                 else Strings.voiceUrlOptional(),
             showClearButton = true,
+            inputTransformation = TrimInputTransformation,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
@@ -322,6 +325,7 @@ private fun ModelField(
             onValueChange = { change(service.copy(model = it.trim())) },
             label = if (dashScope) "fun-asr-realtime" else "whisper-1",
             showClearButton = true,
+            inputTransformation = TrimInputTransformation,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
         )
@@ -331,6 +335,7 @@ private fun ModelField(
                 onValueChange = { change(service.copy(vocabulary = it.trim())) },
                 label = Strings.voiceVocabulary(),
                 showClearButton = true,
+                inputTransformation = TrimInputTransformation,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             )

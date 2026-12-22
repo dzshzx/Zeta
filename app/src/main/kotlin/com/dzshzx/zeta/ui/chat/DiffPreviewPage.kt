@@ -35,12 +35,12 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.miuix.solidFloatSurface
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import kotlinx.coroutines.launch
@@ -236,10 +236,10 @@ private fun DiffJumpBar(starts: List<Int>, listState: LazyListState, modifier: M
         scope.launch { listState.animateScrollToItem(row) }
     }
     Row(
-        modifier = modifier.glassFloatSurface().height(44.dp).padding(horizontal = 6.dp),
+        modifier = modifier.solidFloatSurface().height(44.dp).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OnGlassPanel {
+        InPanelSurface {
             ActionPill(
                 text = Strings.chatDiffPrevious(),
                 onClick = { jump(current - 1) },

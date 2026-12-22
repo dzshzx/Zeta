@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +85,6 @@ import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.voice.Talk
@@ -411,7 +411,7 @@ private fun ContentColumn(
     val opener by rememberUpdatedState(onOpen)
     val dismisser by rememberUpdatedState(onDismiss)
     val drag = remember(density, haptics) { IdleDrag(haptics, density) }
-    val shape = remember { SquircleShape(ZetaCorner.Sheet, ZetaCorner.Sheet, 0.dp, 0.dp) }
+    val shape = remember { RoundedCornerShape(ZetaCorner.Sheet, ZetaCorner.Sheet, 0.dp, 0.dp) }
     val colors = MiuixTheme.colorScheme
     val panelFill = colors.surfaceContainer
     val panelOutline = colors.outline

@@ -53,8 +53,7 @@ fun MonoBlock(
     val fadeColor =
         when {
             onPage -> if (title == null) cardSurfaceColor() else baseSurfaceColor()
-            containerColor.isSpecified && !LocalOnGlassPanel.current ->
-                nestedBlockCompositeColor(containerColor)
+            containerColor.isSpecified -> nestedBlockCompositeColor(containerColor)
             else -> Color.Unspecified
         }
     val horizontalPad = if (onPage) 12.dp else 14.dp

@@ -24,10 +24,10 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
-import com.dzshzx.zeta.ui.components.miuix.zetaSquircleBorder
-import com.dzshzx.zeta.ui.components.miuix.zetaSquircleSurface
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -39,11 +39,11 @@ fun Modifier.noticeSurface(accent: Color, cornerRadius: Dp): Modifier {
     val colors = MiuixTheme.colorScheme
     val isDark = colors.isDark
     val tint = colors.tintFill(accent, if (isDark) 0.10f else 0.055f)
-    return zetaSquircleSurface(
+    return squircleSurface(
             color = if (isDark) tint.compositeOver(cardSurfaceColor()) else tint,
             cornerRadius = cornerRadius,
         )
-        .zetaSquircleBorder(
+        .squircleBorder(
             width = 0.5.dp,
             color = colors.tintFill(accent, 0.20f),
             cornerRadius = cornerRadius,
@@ -120,6 +120,6 @@ fun noticeIcon(tone: StatusTone, permission: Boolean = false): ImageVector =
     when {
         permission -> ZetaIcons.ShieldAlert
         tone == StatusTone.Error -> MiuixSymbolIcons.Error2
-        tone == StatusTone.Warning || tone == StatusTone.AwaitingUser -> ZetaIcons.Warning
+        tone == StatusTone.Warning || tone == StatusTone.AwaitingUser -> MiuixSymbolIcons.Error1
         else -> MiuixSymbolIcons.Info
     }

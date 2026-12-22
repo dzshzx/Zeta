@@ -17,7 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,11 +33,11 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStripList
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val Whitespace = Regex("\\s+")
@@ -133,7 +132,7 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
     val multiple = count > 1
     Row(
         modifier =
-            Modifier.clip(SquircleShape(ZetaCorner.Control))
+            Modifier.squircleClip(ZetaCorner.Control)
                 .then(
                     if (multiple)
                         Modifier.clickable(
@@ -200,7 +199,7 @@ private fun Preview(
     Box(
         modifier =
             modifier
-                .clip(SquircleShape(ZetaCorner.Control))
+                .squircleClip(ZetaCorner.Control)
                 .then(
                     if (onClick != null)
                         Modifier.clickable(

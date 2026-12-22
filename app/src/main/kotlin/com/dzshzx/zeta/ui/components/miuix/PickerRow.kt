@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -24,9 +23,8 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private val PickerRowShape = SquircleShape(ZetaCorner.Nested)
 
 private val PickerRowBleed = 8.dp
 
@@ -54,7 +52,7 @@ fun PickerRow(
             modifier
                 .fillMaxWidth()
                 .bleed(PickerRowBleed)
-                .clip(PickerRowShape)
+                .squircleClip(ZetaCorner.Nested)
                 .clickable(onClick = onClick)
                 .padding(horizontal = PickerRowBleed, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

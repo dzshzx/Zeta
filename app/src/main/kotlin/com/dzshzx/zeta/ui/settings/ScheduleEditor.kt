@@ -45,6 +45,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.TextField
+import com.dzshzx.zeta.ui.components.miuix.maxLengthTransformation
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -196,6 +197,7 @@ private fun NameField(form: TaskForm) {
             value = form.name,
             onValueChange = { form.name = it.clipChars(Schedules.MAX_NAME) },
             label = Strings.settingsScheduleNameHint(),
+            inputTransformation = maxLengthTransformation(Schedules.MAX_NAME),
             singleLine = true,
         )
     }
