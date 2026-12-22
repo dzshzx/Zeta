@@ -86,11 +86,8 @@ type ModelMark struct {
 }
 
 var modelIcons = map[string]*ui.SVG{
-	"claude.fable":  IconModelClaudeFable,
 	"claude.opus":   IconModelClaudeOpus,
 	"claude.sonnet": IconModelClaudeSonnet,
-	"claude.haiku":  IconModelClaudeHaiku,
-	"claude.mythos": IconModelClaudeMythos,
 	"codex.astra":   IconModelCodexAstra,
 	"codex.sol":     IconModelCodexSol,
 	"codex.terra":   IconModelCodexTerra,

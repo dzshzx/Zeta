@@ -14,7 +14,7 @@ import kotlinx.serialization.json.contentOrNull
  * 默认模型。换过去同换号（accounts.switch）。密钥的值不回传，这里只有配没配、能不能改。
  */
 @Immutable
-data class ClaudeRelay(
+data class HarnessRelay(
     val name: String,
     val baseUrl: String,
     /** 这个中转上新对话的默认模型；没设时为空串。盖过这台 settings.json 的默认模型，对话里选的又盖过它。 */
@@ -89,7 +89,7 @@ data class RelayDraft(
         private const val MAX_MODEL = 200
 
         /** 修改已有的 [relay]：名字只读，密钥留空表示不改。 */
-        fun of(relay: ClaudeRelay): RelayDraft =
+        fun of(relay: HarnessRelay): RelayDraft =
             RelayDraft(name = relay.name, baseUrl = relay.baseUrl, model = relay.model)
 
         /** http(s)、有主机、不带用户名密码（同核心的 validBaseURL）。 */

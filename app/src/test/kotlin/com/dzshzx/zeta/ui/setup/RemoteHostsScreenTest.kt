@@ -70,7 +70,7 @@ class RemoteHostsScreenTest : ComposeUiTest() {
                     RemoteHostScreen(
                         id = Fixtures.workstation.id,
                         onBack = {},
-                        claude = {},
+                        cli = {},
                     )
                 }
             }

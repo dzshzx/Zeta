@@ -12,13 +12,13 @@ func TestModelIconKey(t *testing.T) {
 		"default":                             ModelIconDefault,
 		"opus":                                "claude.opus",
 		"opus[1m]":                            "claude.opus",
-		"fable":                               "claude.fable",
+		"fable":                               ModelIconGeneric,
 		"claude-opus-5-5":                     "claude.opus",
 		"claude-opus-5-5[1m]":                 "claude.opus",
-		"claude-haiku-4-5-20251001":           "claude.haiku",
+		"claude-haiku-4-5-20251001":           ModelIconGeneric,
 		"claude-sonnet-5-5-thinking":          "claude.sonnet",
 		"claude-3-5-sonnet-20241022":          "claude.sonnet",
-		"claude-mythos-1":                     "claude.mythos",
+		"claude-mythos-1":                     ModelIconGeneric,
 		"claude-instant-1":                    ModelIconGeneric,
 		"gemini-4-neon":                       "agy.neon",
 		"gemini-4-neon-high":                  "agy.neon",
@@ -73,8 +73,8 @@ func TestBuildModelMenuIconKey(t *testing.T) {
 		want  string
 	}{
 		{"没选没报看默认指向", State{Models: models}, "claude.opus"},
-		{"在用的优先于默认", State{Models: models, ReportedModel: "claude-haiku-4-5", Process: true}, "claude.haiku"},
-		{"选的优先于在用的", State{Models: models, ReportedModel: "claude-haiku-4-5", Model: &chosen}, "claude.sonnet"},
+		{"在用的优先于默认", State{Models: models, ReportedModel: "claude-sonnet-5-5", Process: true}, "claude.sonnet"},
+		{"选的优先于在用的", State{Models: models, ReportedModel: "claude-opus-5-5", Model: &chosen}, "claude.sonnet"},
 		{"什么都说不出", State{}, ModelIconDefault},
 	}
 	for _, c := range cases {

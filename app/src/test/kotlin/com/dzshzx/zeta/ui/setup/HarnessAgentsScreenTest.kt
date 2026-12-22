@@ -36,7 +36,7 @@ import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ClaudeAgentsScreenTest : ComposeUiTest() {
+class HarnessAgentsScreenTest : ComposeUiTest() {
     private var harness: TestDeviceHarness? = null
 
     @After
@@ -82,7 +82,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
+                    HarnessAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
                 }
             }
         }
@@ -121,7 +121,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
+                    HarnessAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
                 }
             }
         }
@@ -160,7 +160,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
+                    HarnessAgentsScreen(backend = Fixtures.workstation.id, onBack = {})
                 }
             }
         }
@@ -192,7 +192,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(
+                    HarnessAgentsScreen(
                         backend = Fixtures.workstation.id,
                         harness = Harnesses.CODEX,
                         onBack = {},
@@ -219,7 +219,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(
+                    HarnessAgentsScreen(
                         Fixtures.workstation.id,
                         onBack = {},
                         harness = Harnesses.CODEX,
@@ -295,7 +295,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(
+                    HarnessAgentsScreen(
                         backend = Fixtures.workstation.id,
                         harness = Harnesses.CODEX,
                         onBack = {},
@@ -323,7 +323,7 @@ class ClaudeAgentsScreenTest : ComposeUiTest() {
                 LocalHubBridge provides current.bridge,
             ) {
                 ZetaTheme {
-                    ClaudeAgentsScreen(
+                    HarnessAgentsScreen(
                         backend = Fixtures.workstation.id,
                         harness = Harnesses.CODEX,
                         onBack = {},

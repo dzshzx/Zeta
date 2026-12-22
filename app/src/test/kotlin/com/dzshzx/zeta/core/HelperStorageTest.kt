@@ -82,17 +82,17 @@ class HelperStorageTest {
             assertEquals(Harnesses.title(Harnesses.CODEX), report.projects[1].label)
             assertEquals("~/.codex", report.projects[1].subtitlePath)
             assertEquals(1100L, report.projectBytes)
-            assertEquals(8000L, report.linux.getValue("agy-cache").freeable)
+            assertEquals(8000L, report.remote.getValue("agy-cache").freeable)
             assertEquals(
                 listOf("cache", "scratch"),
-                report.linux.getValue("agy-cache").parts.map { it.name },
+                report.remote.getValue("agy-cache").parts.map { it.name },
             )
             assertEquals(
                 listOf("conversations", "brain"),
-                report.linux.getValue("agy-orphan").parts.map { it.name },
+                report.remote.getValue("agy-orphan").parts.map { it.name },
             )
-            assertEquals("agy", report.linux.getValue("agy-logs").busy)
-            assertTrue(report.linux.getValue("codex-logs").failed)
+            assertEquals("agy", report.remote.getValue("agy-logs").busy)
+            assertTrue(report.remote.getValue("codex-logs").failed)
 
             assertEquals(1, h.transport.calls("core").size)
             val (method, params) = h.lastCore()

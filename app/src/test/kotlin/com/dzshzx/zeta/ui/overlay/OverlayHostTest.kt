@@ -17,7 +17,6 @@ import com.dzshzx.zeta.core.PhoneHost
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
-import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
@@ -42,7 +41,8 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 
 /**
- * 胶囊窗口的寿命，看 WindowManager 里还有没有它：退场时 `OverlayBridge.capsuleBounds` 马上就是 null，窗口漏着也看不出来。
+ * 胶囊窗口的寿命，看 WindowManager 里还有没有它：退场时 `PlatformCoordinator.overlayState.value.capsuleBounds` 马上就是
+ * null，窗口漏着也看不出来。
  *
  * 主线程的时间（[idle]）和 Compose 的时钟（[animate]）各走各的：只推前者，就是退场动画一直没有回报的样子。
  */
@@ -163,14 +163,14 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         settleMotion()
         assertTrue("停靠后窗口缩到小标记那么大：${params().width}", params().width < wide / 2)
         assertTrue("在屏幕右半边", params().x > 0)
-        assertTrue("停靠着不算显示：超级岛照常", OverlayBridge.capsuleDocked)
+        assertTrue("停靠着不算显示：超级岛照常", runtime.platform.overlayState.value.capsuleDocked)
 
         controls().toggle()
         settleMotion()
-        assertFalse("展开了就算显示", OverlayBridge.capsuleDocked)
+        assertFalse("展开了就算显示", runtime.platform.overlayState.value.capsuleDocked)
         controls().collapse()
         settleMotion()
-        assertTrue(OverlayBridge.capsuleDocked)
+        assertTrue(runtime.platform.overlayState.value.capsuleDocked)
         val docked = params().x to params().y
 
         stopClient()
@@ -192,10 +192,10 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         controls().moveTo(CapsuleSpot(0.3f, 1f))
         settleMotion()
         val bottom = params().y
-        OverlayBridge.imeTop.value = bottom - 100
+        runtime.platform.updateMainImeTop(bottom - 100)
         idle()
         assertTrue("键盘开着：让到键盘上面", params().y + params().height <= bottom - 100)
-        OverlayBridge.imeTop.value = null
+        runtime.platform.updateMainImeTop(null)
         idle()
         assertEquals("键盘收了：回到原处", bottom, params().y)
         controls().moveTo(CapsuleSpot.Home)
@@ -222,7 +222,10 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             "右侧 EdgePeek 应直贴物理右边缘：winRight=$winRight screenW=$screenW",
             kotlin.math.abs(winRight - screenW) <= 2,
         )
-        assertTrue("EdgePeek 应置 capsuleDocked = true 放行超级岛与完成通知", OverlayBridge.capsuleDocked)
+        assertTrue(
+            "EdgePeek 应置 capsuleDocked = true 放行超级岛与完成通知",
+            runtime.platform.overlayState.value.capsuleDocked,
+        )
 
         controls().moveTo(CapsuleSpot.Home)
         settleMotion()
@@ -233,14 +236,17 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         callPhone()
         controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
         settleMotion()
-        assertTrue(OverlayBridge.capsuleDocked)
+        assertTrue(runtime.platform.overlayState.value.capsuleDocked)
         val peekWidth = params().width
 
         client.pause()
         idle(60)
         settleMotion()
         assertTrue("暂停后应从 EdgePeek 探出为 SideMini", params().width > peekWidth)
-        assertTrue("SideMini 仍保持 capsuleDocked = true", OverlayBridge.capsuleDocked)
+        assertTrue(
+            "SideMini 仍保持 capsuleDocked = true",
+            runtime.platform.overlayState.value.capsuleDocked,
+        )
 
         controls().moveTo(CapsuleSpot.Home)
         settleMotion()
@@ -304,7 +310,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             idle()
             animate()
             assertEquals("初始应位于顶中 Home", 0, params().x)
-            assertFalse(OverlayBridge.capsuleDocked)
+            assertFalse(runtime.platform.overlayState.value.capsuleDocked)
 
             idle(CapsuleLayout.AUTO_DOCK_DELAY_MS - 100)
             advanceUi(100)
@@ -312,7 +318,10 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
 
             idle(200)
             settleMotion()
-            assertTrue("满 1.6s 应自动归至右上 SideMini", params().x > 0 && OverlayBridge.capsuleDocked)
+            assertTrue(
+                "满 1.6s 应自动归至右上 SideMini",
+                params().x > 0 && runtime.platform.overlayState.value.capsuleDocked,
+            )
 
             // 手动挪回 Home 后不应再自动归边
             controls().moveTo(CapsuleSpot.Home)
@@ -357,7 +366,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         controls().moveTo(CapsuleSpot.edgePeek(1f, 0.25f))
         settleMotion()
         val peekWidth = params().width
-        assertTrue(OverlayBridge.capsuleDocked)
+        assertTrue(runtime.platform.overlayState.value.capsuleDocked)
 
         val heldFocus =
             object : OverlayFocus {
@@ -406,7 +415,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
                 "切到 held 焦点后窗口应从 EdgePeek 扩为 SideMini：now=${params().width} peek=$peekWidth",
                 params().width > peekWidth,
             )
-            assertTrue(OverlayBridge.capsuleDocked)
+            assertTrue(runtime.platform.overlayState.value.capsuleDocked)
         } finally {
             controls().moveTo(CapsuleSpot.Home)
             settleMotion()
@@ -510,7 +519,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         advanceUi(16)
         assertEquals(expandedW, params().width)
         assertEquals(expandedH, params().height)
-        assertFalse("展开态拖动不应进入停靠", OverlayBridge.capsuleDocked)
+        assertFalse("展开态拖动不应进入停靠", runtime.platform.overlayState.value.capsuleDocked)
 
         controls().collapse()
         settleMotion()
@@ -612,7 +621,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             peekView.systemGestureExclusionRects.isEmpty(),
         )
         assertTrue("首次轻点耳标应先弹为 SideMini：sideMini=$sideMiniW peek=$peekW", sideMiniW > peekW)
-        assertTrue("SideMini 仍保持停靠收起标记", OverlayBridge.capsuleDocked)
+        assertTrue("SideMini 仍保持停靠收起标记", runtime.platform.overlayState.value.capsuleDocked)
 
         controls().toggle()
         settleMotion()
@@ -621,7 +630,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             "二次轻点 SideMini 应展开完整面板：${params().width} vs $sideMiniW",
             params().width > sideMiniW,
         )
-        assertFalse("展开后不再是停靠态", OverlayBridge.capsuleDocked)
+        assertFalse("展开后不再是停靠态", runtime.platform.overlayState.value.capsuleDocked)
 
         controls().collapse()
         settleMotion()
@@ -749,7 +758,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             advanceUi(16)
             val bottomWithoutIme = params().y
 
-            OverlayBridge.imeTop.value = imeLimit
+            runtime.platform.updateMainImeTop(imeLimit)
             idle(16)
             controls().onDrag(0f, screenH.toFloat())
             idle(16)
@@ -767,7 +776,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
                 params().y + topOffset < imeLimit,
             )
         } finally {
-            OverlayBridge.imeTop.value = null
+            runtime.platform.updateMainImeTop(null)
             idle()
             controls().moveTo(CapsuleSpot.Home)
             settleMotion()
@@ -785,14 +794,14 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         assertFalse("稳态 EdgePeek 应注册排除区", peekView.systemGestureExclusionRects.isEmpty())
 
         try {
-            OverlayBridge.yielded.value = true
+            runtime.platform.setGestureYielded(true)
             idle(16)
             assertTrue("yielded=true 时应清空系统手势排除区", peekView.systemGestureExclusionRects.isEmpty())
-            OverlayBridge.yielded.value = false
+            runtime.platform.setGestureYielded(false)
             idle(16)
             assertFalse("恢复显示后应重新挂回排除区", peekView.systemGestureExclusionRects.isEmpty())
         } finally {
-            OverlayBridge.yielded.value = false
+            runtime.platform.setGestureYielded(false)
             idle()
             controls().moveTo(CapsuleSpot.Home)
             settleMotion()
@@ -918,7 +927,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         controls().collapse()
         settleMotion()
         assertTrue("展开态进入 PAUSED 后收起仍应自动探出为 SideMini", params().width > peekWidth)
-        assertTrue(OverlayBridge.capsuleDocked)
+        assertTrue(runtime.platform.overlayState.value.capsuleDocked)
 
         controls().moveTo(CapsuleSpot.Home)
         settleMotion()
@@ -946,7 +955,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         assertTrue("落定后应缩至 EdgePeek 宽度：${lp.width}", abs(lp.width - expectedW) <= 2)
         val winRight = (screenW - lp.width) / 2 + lp.width + lp.x
         assertTrue("落定后右侧应直贴物理屏边：winRight=$winRight screenW=$screenW", abs(winRight - screenW) <= 2)
-        assertTrue(OverlayBridge.capsuleDocked)
+        assertTrue(runtime.platform.overlayState.value.capsuleDocked)
 
         controls().moveTo(CapsuleSpot.Home)
         settleMotion()
@@ -1013,12 +1022,12 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
 
         controls().toggle()
         settleMotion()
-        assertFalse(OverlayBridge.capsuleDocked)
+        assertFalse(runtime.platform.overlayState.value.capsuleDocked)
 
         controls().restoreHome()
         settleMotion()
         assertEquals("恢复顶部胶囊后应回到顶中 x=0", 0, params().x)
-        assertFalse(OverlayBridge.capsuleDocked)
+        assertFalse(runtime.platform.overlayState.value.capsuleDocked)
         assertEquals("", runtime.settings.capsuleSpot)
     }
 
@@ -1053,7 +1062,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         setDurationScale.invoke(null, 1f)
         try {
             val targetImeTop = bottomY - 120
-            OverlayBridge.imeTop.value = targetImeTop
+            runtime.platform.updateMainImeTop(targetImeTop)
             idle(16)
             assertTrue("键盘避让启动后应开始向目标平滑上移", params().y <= bottomY)
             repeat(12) { idle(20) }
@@ -1063,7 +1072,7 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             )
         } finally {
             setDurationScale.invoke(null, 0f)
-            OverlayBridge.imeTop.value = null
+            runtime.platform.updateMainImeTop(null)
             idle()
             controls().moveTo(CapsuleSpot.Home)
             settleMotion()
@@ -1086,14 +1095,14 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         assertTrue("SideMini 排除区高度不超过 200dp", rects.single().height() <= maxPx)
 
         try {
-            OverlayBridge.yielded.value = true
+            runtime.platform.setGestureYielded(true)
             idle(16)
             assertTrue("SideMini yielded=true 时清空排除区", view.systemGestureExclusionRects.isEmpty())
-            OverlayBridge.yielded.value = false
+            runtime.platform.setGestureYielded(false)
             idle(16)
             assertEquals("恢复后重新注册 SideMini 排除区", 1, view.systemGestureExclusionRects.size)
         } finally {
-            OverlayBridge.yielded.value = false
+            runtime.platform.setGestureYielded(false)
             idle()
         }
 

@@ -22,8 +22,8 @@ import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.ThinkingTailWindow
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
-import com.dzshzx.zeta.ui.markdown.sliceThinkingTail
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -419,7 +419,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
             repeat(24) { i -> append("前序思考第 $i 行：校验状态机与缓存边界。\n") }
             append("尾窗最后一行：$uniqueMarker")
         }
-        val expectedTail = sliceThinkingTail(fullText)
+        val expectedTail = ThinkingTailWindow().slice(fullText)
         var running by mutableStateOf(true)
         var capturedInline: MarkdownInlineStyle? = null
         compose.setContent {

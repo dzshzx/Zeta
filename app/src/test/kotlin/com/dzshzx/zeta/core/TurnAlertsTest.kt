@@ -10,7 +10,6 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
@@ -701,8 +700,8 @@ class TurnAlertsTest {
 
             chat.core { it.copy(busy = true, reportedModel = "claude-sonnet-4-5") }
             chat.usePhone()
-            OverlayBridge.capsuleBounds = Rect(0, 0, 200, 80)
-            OverlayBridge.capsuleDocked = false
+            rt.platform.updateCapsuleBounds(Rect(0, 0, 200, 80))
+            rt.platform.updateCapsuleDocked(false)
 
             chat.applyHubTurnEnding("已完成")
             chat.applyHubTurnFinished(stopped = false, text = "已完成", answer = "处理完成")
@@ -715,7 +714,7 @@ class TurnAlertsTest {
                 statusNotification()?.extras?.getString(FocusParam.EXTRA),
             )
 
-            OverlayBridge.capsuleBounds = null
+            rt.platform.updateCapsuleBounds(null)
             rt.platform.alerts.dismissResultCard(card!!)
             val restored = statusNotification()!!
             assertNotNull(
@@ -729,8 +728,7 @@ class TurnAlertsTest {
                     .contains("后台编译任务"),
             )
         } finally {
-            OverlayBridge.capsuleBounds = null
-            OverlayBridge.capsuleDocked = false
+            rt.platform.clearCapsuleWindow()
             serviceField.set(null, null)
         }
     }
@@ -750,9 +748,8 @@ class TurnAlertsTest {
             chat.usePhone()
             assertTrue(chat.phone.engagedThisTurn)
             assertTrue(chat.phone.usedPhoneInTurn)
-            OverlayBridge.capsuleBounds = Rect(0, 0, 200, 80)
-            OverlayBridge.capsuleDocked = false
-            rt.platform.alerts.sync()
+            rt.platform.updateCapsuleBounds(Rect(0, 0, 200, 80))
+            rt.platform.updateCapsuleDocked(false)
             assertNull(
                 "胶囊展示期间不重复上超级岛",
                 statusNotification()?.extras?.getString(FocusParam.EXTRA),
@@ -765,9 +762,8 @@ class TurnAlertsTest {
             assertTrue("release_gui 应保留 usedPhoneInTurn", chat.phone.usedPhoneInTurn)
             assertNull("release_gui 后胶囊焦点应清空", rt.platform.alerts.overlayFocus)
 
-            // 2. 胶囊退场边沿触发 sync，超级岛回弹显示对话标题与当前步骤
-            OverlayBridge.capsuleBounds = null
-            rt.platform.alerts.activityChanged()
+            // 2. 胶囊退场边沿自动触发 sync，超级岛回弹显示对话标题与当前步骤
+            rt.platform.updateCapsuleBounds(null)
             val rebounded = statusNotification()!!
             assertNotNull(
                 "release_gui 后后台纯文本思考应回弹超级岛",
@@ -790,8 +786,7 @@ class TurnAlertsTest {
             )
             assertFalse("onTurnEnded 后 usedPhoneInTurn 应归零", chat.phone.usedPhoneInTurn)
         } finally {
-            OverlayBridge.capsuleBounds = null
-            OverlayBridge.capsuleDocked = false
+            rt.platform.clearCapsuleWindow()
             serviceField.set(null, null)
         }
     }

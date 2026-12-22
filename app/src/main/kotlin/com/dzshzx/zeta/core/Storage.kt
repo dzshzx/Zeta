@@ -113,7 +113,7 @@ enum class StorageKind(
         get() = keptText()
 
     /** 在远程主机上：没连上时看不了。 */
-    val inLinux: Boolean
+    val onRemoteHost: Boolean
         get() = this != AppCache && this != ImageMemory
 
     companion object {
@@ -179,7 +179,7 @@ data class SessionUsage(
 )
 
 class StorageReport(
-    val linux: Map<String, StorageUsage>,
+    val remote: Map<String, StorageUsage>,
     val projects: List<ProjectUsage>,
 ) {
     val projectBytes: Long
@@ -203,10 +203,10 @@ object Storage {
 
     /** `storage.scan` 的结果。 */
     fun parseReport(result: JsonObject): StorageReport {
-        val linux = LinkedHashMap<String, StorageUsage>()
+        val remote = LinkedHashMap<String, StorageUsage>()
         for (o in result.items("kinds")) {
             val key = o.str("key") ?: continue
-            linux[key] =
+            remote[key] =
                 if (o.bool("error") == true) StorageUsage(0, failed = true)
                 else
                     StorageUsage(
@@ -234,7 +234,7 @@ object Storage {
                 )
             }
         return StorageReport(
-            linux,
+            remote,
             projects.sortedByDescending { it.bytes },
         )
     }

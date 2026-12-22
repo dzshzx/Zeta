@@ -4,6 +4,8 @@ import android.app.Application
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.hub.ZetaHubClient
+import com.dzshzx.zeta.core.notify.NotifyRuleStore
+import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.voice.SpeechConfigStore
@@ -39,6 +41,12 @@ internal constructor(
     /** 常用指令存取入口。 */
     val prompts: SavedPromptStore = SavedPromptStore { host.hubBridge }
 
+    /** 定时任务清单（由本 runtime 持有，测试隔离不串扰）。 */
+    internal val schedules: ScheduleStore = ScheduleStore()
+
+    /** 通知触发规则清单（由本 runtime 持有，测试隔离不串扰）。 */
+    internal val notifyRules: NotifyRuleStore = NotifyRuleStore()
+
     /** Android 运行期宿主：`zeta-hub` 子进程、统一中枢桥、SSH 代理与系统监听。 */
     val host: HubHost =
         HubHost(
@@ -50,6 +58,8 @@ internal constructor(
             draftsProvider = { drafts },
             accountsProvider = { accounts },
             platformProvider = { platform },
+            schedules = schedules,
+            notifyRules = notifyRules,
             keyFactory = keyFactory,
             keyStore = keyStore,
             hubProgram = hubProgram,
@@ -75,6 +85,8 @@ internal constructor(
             conversationsProvider = { conversations },
             sessionListProvider = { sessionList },
             bridgeProvider = { host.hubBridge },
+            schedules = schedules,
+            notifyRules = notifyRules,
             turnEventsOverride = turnEventsOverride,
             phoneRegistryOverride = phoneRegistryOverride,
             focusCoordinator = focusCoordinator,

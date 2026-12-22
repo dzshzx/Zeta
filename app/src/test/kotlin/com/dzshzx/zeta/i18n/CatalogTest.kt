@@ -98,21 +98,28 @@ class CatalogTest {
     fun coreMessagesAreSaidRecursively() {
         fun args(json: String) = Json.parseToJsonElement(json) as JsonObject
         val nested = args("""{"reason":{"code":"noticeStopped"}}""")
-        assertEquals("Not sent: Stopped", inEnglish { coreSaid("noticeNotSent", nested, "x") })
-        val deeper = args("""{"reason":{"code":"noticeNotSent","args":{"reason":"disk full"}}}""")
         assertEquals(
-            "Not sent: Not sent: disk full",
-            inEnglish { coreSaid("noticeNotSent", deeper, "x") },
+            "Couldn't start: Stopped",
+            inEnglish { coreSaid("noticeStartFailed", nested, "x") },
+        )
+        val deeper =
+            args("""{"reason":{"code":"noticeStartFailed","args":{"reason":"disk full"}}}""")
+        assertEquals(
+            "Couldn't start: Couldn't start: disk full",
+            inEnglish { coreSaid("noticeStartFailed", deeper, "x") },
         )
         val list = args("""{"reason":[{"code":"turnDone"},{"code":"noticeStopped"}]}""")
-        assertEquals("Not sent: Done, Stopped", inEnglish { coreSaid("noticeNotSent", list, "x") })
-        assertEquals("发送失败：已完成、已停止", coreSaid("noticeNotSent", list, "x"))
+        assertEquals(
+            "Couldn't start: Done, Stopped",
+            inEnglish { coreSaid("noticeStartFailed", list, "x") },
+        )
+        assertEquals("启动失败：已完成、已停止", coreSaid("noticeStartFailed", list, "x"))
         assertEquals(
             "Request failed, retrying (attempt 2)",
             inEnglish { coreSaid("statusRetrying", args("""{"attempt":2}"""), "x") },
         )
         val unknown = args("""{"reason":{"code":"noticeFromTheFuture"}}""")
-        assertEquals("源语言文字", inEnglish { coreSaid("noticeNotSent", unknown, "源语言文字") })
+        assertEquals("源语言文字", inEnglish { coreSaid("noticeStartFailed", unknown, "源语言文字") })
         assertEquals("原文", inEnglish { coreSaid("", null, "原文") })
         assertEquals("原文", inEnglish { CoreMsg("missing").said("原文") })
     }

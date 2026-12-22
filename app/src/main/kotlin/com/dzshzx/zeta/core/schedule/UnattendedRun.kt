@@ -104,10 +104,33 @@ object ScheduleRecords : RunRecords {
     override val fallbackName: String
         get() = Strings.scheduleFallbackName()
 
-    override fun name(context: Context, id: String): String? = ScheduleStore.find(context, id)?.name
+    override fun name(context: Context, id: String): String? =
+        ScheduleStore.forContext(context).find(context, id)?.name
 
     override fun update(context: Context, id: String, change: (RunRecord) -> RunRecord) {
-        ScheduleStore.updateTask(context, id) { task ->
+        updateIn(ScheduleStore.forContext(context), context, id, change)
+    }
+
+    internal fun forStore(store: ScheduleStore): RunRecords =
+        object : RunRecords {
+            override val kind: String = ScheduleRecords.kind
+            override val fallbackName: String
+                get() = ScheduleRecords.fallbackName
+
+            override fun name(context: Context, id: String): String? = store.find(context, id)?.name
+
+            override fun update(context: Context, id: String, change: (RunRecord) -> RunRecord) {
+                updateIn(store, context, id, change)
+            }
+        }
+
+    private fun updateIn(
+        store: ScheduleStore,
+        context: Context,
+        id: String,
+        change: (RunRecord) -> RunRecord,
+    ) {
+        store.updateTask(context, id) { task ->
             val next = change(RunRecord(task.lastRun, task.skips, task.lastSkip, task.sessionId))
             task.copy(
                 lastRun = next.lastRun,

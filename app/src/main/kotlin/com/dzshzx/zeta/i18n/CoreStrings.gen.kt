@@ -463,13 +463,6 @@ object CoreStrings {
     fun noticeHandedToTerminal(): String = catalog.say("noticeHandedToTerminal")
 
     /**
-     * 「发送失败：{reason}」
-     *
-     * 对话里的出错提示：改写、重新生成或分支后的消息没发出去，已放回输入框，reason 是原因。
-     */
-    fun noticeNotSent(reason: String): String = catalog.say("noticeNotSent", mapOf("reason" to reason))
-
-    /**
      * 「已从此处分支出新对话，原对话保持不变。发送消息后保存。」
      *
      * 对话里的灰色提示：分支出的新对话开头的说明。
@@ -3142,13 +3135,6 @@ object CoreStrings {
      * 权限模式选项：由工具自动判断是否放行。
      */
     fun harnessModeAuto(): String = catalog.say("harnessModeAuto")
-
-    /**
-     * 「完全放行」
-     *
-     * 权限模式选项：跳过全部权限确认与沙箱限制。
-     */
-    fun harnessModeBypass(): String = catalog.say("harnessModeBypass")
 
     /**
      * 「照设置」

@@ -260,10 +260,6 @@
   "@noticeHandedToTerminal": {
     "description": "对话里的灰色提示：用户在终端里用 claude --resume 把会话接过去了。"
   },
-  "noticeNotSent": "发送失败：{reason}",
-  "@noticeNotSent": {
-    "description": "对话里的出错提示：改写、重新生成或分支后的消息没发出去，已放回输入框，reason 是原因。"
-  },
   "noticeForkStarted": "已从此处分支出新对话，原对话保持不变。发送消息后保存。",
   "@noticeForkStarted": {
     "description": "对话里的灰色提示：分支出的新对话开头的说明。"
@@ -1895,10 +1891,6 @@
   "harnessModeAuto": "自动判断",
   "@harnessModeAuto": {
     "description": "权限模式选项：由工具自动判断是否放行。"
-  },
-  "harnessModeBypass": "完全放行",
-  "@harnessModeBypass": {
-    "description": "权限模式选项：跳过全部权限确认与沙箱限制。"
   },
   "harnessModeCodexConfig": "照设置",
   "@harnessModeCodexConfig": {

@@ -83,8 +83,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -110,6 +108,8 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.rememberSetWrapLines
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.FileLinkBase
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
@@ -140,16 +140,14 @@ fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
     val backend = conversation?.backend.orEmpty()
     val linkBase = rememberFileLinkBase(conversation)
     androidx.compose.runtime.key(conversationKey) {
-        CompositionLocalProvider(
-            LocalBackend provides backend,
-            LocalFileLinkBase provides linkBase,
-            LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
-        ) {
-            ArtifactsPage(
-                artifacts = conversation?.artifacts.orEmpty(),
-                read = { name -> conversation?.readArtifact(name) },
-                onBack = onBack,
-            )
+        ProvideConversationRenderContext(backend = backend, conversation = conversation) {
+            CompositionLocalProvider(LocalFileLinkBase provides linkBase) {
+                ArtifactsPage(
+                    artifacts = conversation?.artifacts.orEmpty(),
+                    read = { name -> conversation?.readArtifact(name) },
+                    onBack = onBack,
+                )
+            }
         }
     }
 }
@@ -765,8 +763,8 @@ private fun ArtifactDocumentPageContent(
         }
     val filePreview = LocalFilePreviewHost.current
     val ready = load.ready
-    val wrapLines = LocalWrapLines.current
-    val setWrapLines = LocalSetWrapLines.current
+    val wrapLines = rememberWrapLines()
+    val setWrapLines = rememberSetWrapLines()
     val listState = rememberLazyListState()
     val horizontalScrollState = rememberScrollState()
     val scrolled by

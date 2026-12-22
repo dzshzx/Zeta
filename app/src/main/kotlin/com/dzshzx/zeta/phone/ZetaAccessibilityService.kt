@@ -115,7 +115,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         synchronized(yieldLock) {
             yieldHolds = 0
             main.removeCallbacks(restoreCapsule)
-            OverlayBridge.yielded.value = false
+            ZetaRuntime.ifCreated()?.platform?.setGestureYielded(false)
         }
         ZetaRuntime.ifCreated()?.platform?.phoneHost?.releaseOrphanedOverlayPauses()
     }
@@ -183,7 +183,9 @@ class ZetaAccessibilityService : AccessibilityService() {
 
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // 只有胶囊挂着时才用得上键盘的位置
-            if (OverlayBridge.capsuleBounds != null) trackKeyboard()
+            if (ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null) {
+                trackKeyboard()
+            }
             return
         }
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
@@ -244,16 +246,17 @@ class ZetaAccessibilityService : AccessibilityService() {
         return runCatching { top.root?.packageName?.toString() }.getOrNull()
     }
 
-    /** 重新看一次主屏上的键盘占到哪（[OverlayBridge.imeTop]）。悬浮键盘不贴着屏幕底，不算占地方。 */
+    /** 重新看一次主屏上的键盘占到哪（写入 `PlatformCoordinator.overlayState.imeTopPx`）。悬浮键盘不贴着屏幕底，不算占地方。 */
     fun trackKeyboard() {
         val display = OverlayWindow.mainDisplay(this)
         val height = displaySize(display)?.y ?: return
-        OverlayBridge.imeTop.value =
+        val top =
             windowsOn(display)
                 .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
                 .map(::boundsOf)
                 .firstOrNull { !it.isEmpty && it.bottom >= height - 2 && it.top > height / 5 }
                 ?.top
+        ZetaRuntime.ifCreated()?.platform?.updateMainImeTop(top)
     }
 
     /** 某块屏幕上输入法键盘开着没有。 */
@@ -490,7 +493,8 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
 
     private fun crossesCapsule(path: Path): Boolean {
-        val capsule = OverlayBridge.capsuleBounds ?: return false
+        val capsule =
+            ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds ?: return false
         val margin = CLEARANCE_MARGIN_DP * resources.displayMetrics.density
         val area = RectF(capsule).apply { inset(-margin, -margin) }
         val measure = PathMeasure(path, false)
@@ -522,7 +526,9 @@ class ZetaAccessibilityService : AccessibilityService() {
     private var yieldHolds = 0
     private var yieldedAt = 0L
     private val restoreCapsule = Runnable {
-        synchronized(yieldLock) { if (yieldHolds == 0) OverlayBridge.yielded.value = false }
+        synchronized(yieldLock) {
+            if (yieldHolds == 0) ZetaRuntime.ifCreated()?.platform?.setGestureYielded(false)
+        }
     }
 
     private fun holdCapsule(): Long =
@@ -530,8 +536,9 @@ class ZetaAccessibilityService : AccessibilityService() {
             main.removeCallbacks(restoreCapsule)
             yieldHolds++
             val now = SystemClock.uptimeMillis()
-            if (!OverlayBridge.yielded.value) {
-                OverlayBridge.yielded.value = true
+            val platform = ZetaRuntime.ifCreated()?.platform
+            if (platform != null && !platform.overlayState.value.gestureYielded) {
+                platform.setGestureYielded(true)
                 yieldedAt = now
             }
             (yieldedAt + YIELD_ANIMATION_MS - now).coerceAtLeast(0L)
@@ -636,7 +643,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         // 触摸穿透的窗口（边缘光、触摸指示）不一定出现在无障碍窗口列表里，所以也问一下它们自己
         if (
             displayId == OverlayWindow.mainDisplay(this) &&
-                (OverlayBridge.capsuleBounds != null ||
+                (ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null ||
                     EdgeGlowHost.showing ||
                     GestureIndicator.showing)
         )

@@ -2,11 +2,10 @@ package com.dzshzx.zeta.core.migration
 
 import android.content.Context
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.moveReplacing
-import com.dzshzx.zeta.core.notify.NotifyRuleStore
-import com.dzshzx.zeta.core.schedule.ScheduleStore
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -106,8 +105,10 @@ internal object ZetaPrefsMigration {
         outcome.onSuccess { res ->
             lastStartupError = null
             if (res == MigrationResult.Migrated || res == MigrationResult.RecoveredCommitted) {
-                ScheduleStore.invalidateCache()
-                NotifyRuleStore.invalidateCache()
+                ZetaRuntime.ifCreated()?.let { rt ->
+                    rt.schedules.invalidateCache()
+                    rt.notifyRules.invalidateCache()
+                }
             }
         }
         outcome.onFailure { err ->

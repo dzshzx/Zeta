@@ -57,6 +57,8 @@ class PermissionHealthTest {
                 snapshot,
                 runtime.settings,
                 hasRoot,
+                runtime.schedules,
+                runtime.notifyRules,
             )
             .associateBy { it.id }
 
@@ -84,8 +86,8 @@ class PermissionHealthTest {
 
     @Before
     fun clearRules() {
-        ScheduleStore.update(app) { emptyList() }
-        NotifyRuleStore.update(app) { emptyList() }
+        ScheduleStore().update(app) { emptyList() }
+        NotifyRuleStore().update(app) { emptyList() }
     }
 
     @After
@@ -216,7 +218,7 @@ class PermissionHealthTest {
         val idle = items(lacking, runtime = runtime)
         for (id in ids) assertEquals(id.name, PermissionStatus.Idle, idle.getValue(id).status)
 
-        ScheduleStore.update(app) {
+        runtime.schedules.update(app) {
             listOf(
                 ScheduledTask(
                     id = "t1",
@@ -230,7 +232,7 @@ class PermissionHealthTest {
                 ),
             )
         }
-        NotifyRuleStore.update(app) {
+        runtime.notifyRules.update(app) {
             listOf(
                 NotifyRule(
                     id = "r1",

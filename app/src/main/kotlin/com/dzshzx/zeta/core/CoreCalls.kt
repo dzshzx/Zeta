@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.core
 
-import com.dzshzx.zeta.core.conv.ClaudeUpdate
+import com.dzshzx.zeta.core.conv.CliUpdate
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubTransport
@@ -74,11 +74,11 @@ fun HubBridge.cliVersion(backend: String, harness: String): String? =
         ?.ifEmpty { null }
 
 /** 在主机 [backend] 上更新命令行工具 [harness]（`system.<工具名>_update`）。阻塞几分钟，别在主线程上调用。 */
-fun HubBridge.updateCli(backend: String, harness: String): ClaudeUpdate =
+fun HubBridge.updateCli(backend: String, harness: String): CliUpdate =
     parseCliUpdate(callCore(backend, "system.${harness}_update", JsonObject(emptyMap())))
 
 /** 在主机 [backend] 上通过官方安装脚本安装命令行工具 [harness]（`system.<工具名>_install`）。阻塞几分钟，别在主线程上调用。 */
-fun HubBridge.installCli(backend: String, harness: String): ClaudeUpdate =
+fun HubBridge.installCli(backend: String, harness: String): CliUpdate =
     parseCliUpdate(callCore(backend, "system.${harness}_install", JsonObject(emptyMap())))
 
 /** 主机 [backend] 的整机 CPU 忙碌百分比与核数；读不到返回 null。阻塞，别在主线程上调用。 */
@@ -92,9 +92,9 @@ fun HubBridge.hostCpu(backend: String): HostCpu? {
     return HostCpu(percent, cores)
 }
 
-private fun parseCliUpdate(result: JsonElement?): ClaudeUpdate {
+private fun parseCliUpdate(result: JsonElement?): CliUpdate {
     val obj = result as? JsonObject ?: throw ServeError(Strings.coreConvNoUpdateReply())
-    return ClaudeUpdate(
+    return CliUpdate(
         ok = obj.bool("ok") == true,
         before = obj.str("before")?.ifEmpty { null },
         version = obj.str("version")?.ifEmpty { null },
@@ -103,8 +103,8 @@ private fun parseCliUpdate(result: JsonElement?): ClaudeUpdate {
     )
 }
 
-/** 一次核心 CLI 安装/更新的结果摘要：优先用核心生成的本地化 [ClaudeUpdate.note]，缺失时回退输出最后一行或通用兜底。 */
-internal fun cliActionNote(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String =
+/** 一次核心 CLI 安装/更新的结果摘要：优先用核心生成的本地化 [CliUpdate.note]，缺失时回退输出最后一行或通用兜底。 */
+internal fun cliActionNote(u: CliUpdate, harness: String = Harnesses.DEFAULT): String =
     u.note.ifBlank {
         u.output.lines().lastOrNull { it.isNotBlank() }
             ?: if (u.ok) Strings.updateUpToDate() else cliUpdateFallbackError(harness)

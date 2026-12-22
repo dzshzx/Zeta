@@ -53,6 +53,7 @@ internal fun HarnessRulesScreen(
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
@@ -80,6 +81,7 @@ internal fun HarnessRulesScreen(
                 desc,
                 state.loadError,
                 state::reload,
+                onOpenSetup = onOpenSetup,
                 onOpen = { editing = it },
             )
         }
@@ -134,6 +136,7 @@ private fun InstructionsGroup(
     desc: HarnessDesc,
     loadError: String?,
     onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)?,
     onOpen: (RuleTarget) -> Unit,
 ) {
     val path = o?.instructions?.path?.takeIf { it.isNotBlank() }
@@ -147,7 +150,7 @@ private fun InstructionsGroup(
             ),
     ) {
         if (o == null) {
-            loadPendingItem(loadError, Strings.setupMemoryLoadFailed(), onRetry)
+            loadPendingItem(loadError, Strings.setupMemoryLoadFailed(), onRetry, onOpenSetup)
             return@PreferenceGroup
         }
         item {

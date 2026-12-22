@@ -69,7 +69,7 @@ class ScheduleEditorClosingTest {
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
-    private fun showScreen() {
+    private fun showScreen(): ZetaRuntime {
         val runtime = Fixtures.readyRuntime(app)
         compose.setContent {
             ProvideAppModules(runtime) {
@@ -83,6 +83,7 @@ class ScheduleEditorClosingTest {
             }
         }
         compose.waitForIdle()
+        return runtime
     }
 
     private fun advance(ms: Long) {
@@ -92,8 +93,8 @@ class ScheduleEditorClosingTest {
 
     @Test
     fun tappingSaveTwiceWhileThePageSlidesOutAddsTheTaskOnce() {
-        ScheduleStore.update(app) { emptyList() }
-        showScreen()
+        ScheduleStore().update(app) { emptyList() }
+        val runtime = showScreen()
         compose.onNode(hasContentDescription(Strings.settingsScheduleNew())).performClick()
         advance(600)
         val fields = compose.onAllNodes(hasSetTextAction())
@@ -104,16 +105,16 @@ class ScheduleEditorClosingTest {
         val save = compose.onNode(hasContentDescription(Strings.commonSave()))
         save.performClick()
         advance(40)
-        assertEquals(1, ScheduleStore.observed.count { it.name == "周报" })
+        assertEquals(1, runtime.schedules.observed.count { it.name == "周报" })
         save.performClick()
         advance(600)
-        assertEquals(1, ScheduleStore.observed.count { it.name == "周报" })
+        assertEquals(1, runtime.schedules.observed.count { it.name == "周报" })
     }
 
     @Test
     fun tappingSaveTwiceBeforeTheNextFrameAddsTheTaskOnce() {
-        ScheduleStore.update(app) { emptyList() }
-        showScreen()
+        ScheduleStore().update(app) { emptyList() }
+        val runtime = showScreen()
         compose.onNode(hasContentDescription(Strings.settingsScheduleNew())).performClick()
         advance(600)
         val fields = compose.onAllNodes(hasSetTextAction())
@@ -128,13 +129,13 @@ class ScheduleEditorClosingTest {
             up()
         }
         advance(600)
-        assertEquals(1, ScheduleStore.observed.count { it.name == "日报" })
+        assertEquals(1, runtime.schedules.observed.count { it.name == "日报" })
     }
 
     @Test
     fun deletingKeepsTheEditPageWhileItSlidesOut() {
-        showScreen()
-        ScheduleStore.update(app) {
+        val runtime = showScreen()
+        runtime.schedules.update(app) {
             listOf(
                 ScheduledTask(
                     id = "t-del",
@@ -155,7 +156,7 @@ class ScheduleEditorClosingTest {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText(Strings.commonDelete()).performClick()
         advance(80)
-        assertEquals(0, ScheduleStore.observed.size)
+        assertEquals(0, runtime.schedules.observed.size)
         compose.onAllNodesWithText(Strings.settingsScheduleNew()).assertCountEquals(0)
         compose.onAllNodesWithText(Strings.settingsScheduleEdit()).fetchSemanticsNodes().let {
             assertEquals(true, it.isNotEmpty())

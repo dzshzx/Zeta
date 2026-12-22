@@ -20,7 +20,6 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSettings
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -33,9 +32,8 @@ class PhoneMcpScreenTest : ComposeUiTest() {
         compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
 
     @Test
-    fun displaysStatusUpdatesHarnessAndNavigatesToToolPermissionsForLegacyRules() {
+    fun displaysStatusAndUpdatesHarness() {
         val rpcCalls = CopyOnWriteArrayList<Pair<String, List<String>>>()
-        val openedPermHarness = AtomicReference<String>()
         val transport =
             InMemoryHubTransport()
                 .onCore("config.phone_mcp.status") { Json.parseToJsonElement(INITIAL_STATUS) }
@@ -57,7 +55,6 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                     PhoneMcpScreen(
                         backend = Fixtures.workstation.id,
                         onBack = {},
-                        onOpenToolPermissions = { openedPermHarness.set(it) },
                     )
                 }
             }
@@ -74,11 +71,6 @@ class PhoneMcpScreenTest : ComposeUiTest() {
             }
             assertEquals("install" to listOf(Harnesses.AGY), rpcCalls.single())
             assertTrue(present(hasText(Strings.setupPhoneMcpInstalledLatest())))
-
-            compose.scrollListTo(Strings.setupPhoneMcpGoPermissions())
-            assertTrue(present(hasText(Strings.setupPhoneMcpLegacySummary(2))))
-            compose.tapNode(compose.onNodeWithText(Strings.setupPhoneMcpGoPermissions()))
-            assertEquals(Harnesses.AGY, openedPermHarness.get())
         }
     }
 
@@ -138,7 +130,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
                     LocalHubBridge provides harness.bridge,
                 ) {
                     if (peer) PeerMcpScreen(backend = Fixtures.workstation.id, onBack = {})
-                    else PhoneMcpScreen(Fixtures.workstation.id, {}, {})
+                    else PhoneMcpScreen(Fixtures.workstation.id, {})
                 }
             }
             val uninstall = Strings.setupPhoneMcpUninstall()
@@ -186,7 +178,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
               "binaryReady": true,
               "cachedTools": 28,
               "harnesses": [
-                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/old/path", "upToDate": false, "legacyRulesCount": 2},
+                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/old/path", "upToDate": false},
                 {"harness": "codex", "cliInstalled": false, "configured": false, "upToDate": false}
               ]
             }
@@ -198,7 +190,7 @@ class PhoneMcpScreenTest : ComposeUiTest() {
               "binaryReady": true,
               "cachedTools": 28,
               "harnesses": [
-                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "action": "installed", "legacyRulesCount": 2},
+                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "action": "installed"},
                 {"harness": "codex", "cliInstalled": false, "configured": false, "upToDate": false}
               ]
             }

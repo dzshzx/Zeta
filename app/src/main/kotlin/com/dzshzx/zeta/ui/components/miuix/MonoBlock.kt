@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.safeCut
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
@@ -23,6 +22,7 @@ import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -32,7 +32,7 @@ private const val MONO_BLOCK_MAX_CHARS = 4000
 
 /**
  * 等宽块：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览、SSH 公钥）。外框是内嵌块（[nestedBlock]），字号和留白跟思考里的 Markdown
- * 代码块一样；折行行为跟随全局设置 [LocalWrapLines]（开启时按宽度折行，关闭时块内横向滚），高过 [MonoBlockMaxHeight]
+ * 代码块一样；折行行为跟随全局设置 [rememberWrapLines]（开启时按宽度折行，关闭时块内横向滚），高过 [MonoBlockMaxHeight]
  * 时上下滚，还有内容的那一头渐隐。能选中。给了 [title] 时顶上多一行：小标题和复制键。[onPage] 时直接画在页面底色上（[pageBlock]）：带标题的描边，不带的是卡片色实底。
  * [muted] 为真时用次要灰字（命令输出等结果块），让命令和主回答保持视觉重心。
  */
@@ -47,7 +47,7 @@ fun MonoBlock(
     muted: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
-    val wrap = LocalWrapLines.current
+    val wrap = rememberWrapLines()
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
     val fadeColor =

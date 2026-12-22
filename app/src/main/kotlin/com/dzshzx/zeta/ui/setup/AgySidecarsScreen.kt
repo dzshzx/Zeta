@@ -15,6 +15,7 @@ internal fun AgySidecarsScreen(
     backend: String,
     harness: String,
     onBack: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val file = Harnesses.desc(harness).sidecarsFile
     val client = rememberAgyConfigClient(backend, harness)
@@ -41,6 +42,7 @@ internal fun AgySidecarsScreen(
                             state.loadError,
                             Strings.setupAgySidecarsLoadFailed(),
                             state::reload,
+                            onOpenSetup,
                         )
                     current.isEmpty() -> item { EmptyRow(Strings.setupAgySidecarsEmpty()) }
                     else ->

@@ -48,9 +48,8 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -78,6 +77,8 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.rememberSetWrapLines
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -341,12 +342,24 @@ private fun EnvironmentGroup(hasRoot: Boolean?) {
 @Composable
 private fun PermissionsGroup(snapshot: PermissionSnapshot?, hasRoot: Boolean?) {
     val settings = LocalSettings.current
+    val platform = LocalPlatform.current
     PreferenceGroup(title = Strings.diagPermissions(), footer = Strings.diagPermissionsFooter()) {
-        PermissionHealth.items(snapshot, settings, hasRoot).forEach { entry ->
-            item(key = entry.id) {
-                ValueRow(entry.title, entry.value, color = permissionStatusColor(entry.status))
+        PermissionHealth.items(
+                snapshot,
+                settings,
+                hasRoot,
+                platform.schedules,
+                platform.notifyRules,
+            )
+            .forEach { entry ->
+                item(key = entry.id) {
+                    ValueRow(
+                        entry.title,
+                        entry.value,
+                        color = permissionStatusColor(entry.status),
+                    )
+                }
             }
-        }
     }
 }
 
@@ -535,8 +548,8 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
         failed = loaded == null
     }
     val zone = ZoneId.systemDefault()
-    val wrapLines = LocalWrapLines.current
-    val setWrapLines = LocalSetWrapLines.current
+    val wrapLines = rememberWrapLines()
+    val setWrapLines = rememberSetWrapLines()
     val horizontalScroll = rememberScrollState()
     MiuixPage(
         title = if (file.kind == LogKind.Running) file.title.ifBlank { file.name } else file.name,

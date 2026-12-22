@@ -241,7 +241,7 @@ func TestCodexModes(t *testing.T) {
 	// 空串是没指定，不能变成一种；旧名字换成等价的逐项写法，自动审批不因此变成照设置（没设时是完全访问）
 	const review, full = "approval_policy=on-request,approvals_reviewer=auto_review", "approval_policy=never,sandbox_mode=danger-full-access"
 	for old, want := range map[string]string{
-		"": "", "danger-full-access": full, "bypassPermissions": full,
+		"": "", "danger-full-access": full,
 		"read-only": review, "on-request": review, "full-auto": review,
 		"default": review, "plan": review, "auto": review, "bogus": "bogus", "config": "config", review: review,
 	} {

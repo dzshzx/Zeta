@@ -397,7 +397,6 @@
       "mode_aliases": {
         "acceptEdits": "approval_policy=on-request,approvals_reviewer=auto_review",
         "auto": "approval_policy=on-request,approvals_reviewer=auto_review",
-        "bypassPermissions": "approval_policy=never,sandbox_mode=danger-full-access",
         "danger-full-access": "approval_policy=never,sandbox_mode=danger-full-access",
         "default": "approval_policy=on-request,approvals_reviewer=auto_review",
         "full-auto": "approval_policy=on-request,approvals_reviewer=auto_review",

@@ -50,11 +50,9 @@ import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.pane.SessionPane
-import com.dzshzx.zeta.ui.pane.SessionReveal
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.settings.SettingsLink
 import com.dzshzx.zeta.ui.settings.SettingsScreen
-import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import com.dzshzx.zeta.ui.tasks.AgentTreeBoardScreen
@@ -359,7 +357,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                 SettingsScreen(
                     onBack = { pages.close(page) },
                     onRevealSession = { id ->
-                        SessionReveal.request = id
+                        sessionList.requestReveal(id)
                         pages.close(page)
                         paneOpen = true
                         sessionList.refresh()
@@ -437,14 +435,13 @@ private fun HarnessConfigPage(
             else {
                 { pages.open(AppPage.HarnessConfig(page.backend)) }
             }
-        CompositionLocalProvider(LocalHostSetup provides setup) {
-            ToolPermissionsScreen(
-                page.backend,
-                onBack = close,
-                cwd = cwd,
-                harness = Harnesses.resolveOrDefault(page.harness),
-            )
-        }
+        ToolPermissionsScreen(
+            page.backend,
+            onBack = close,
+            cwd = cwd,
+            harness = Harnesses.resolveOrDefault(page.harness),
+            onOpenSetup = setup,
+        )
     } else {
         HostSettingsScreen(
             backend = page.backend,

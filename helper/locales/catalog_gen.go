@@ -1146,24 +1146,6 @@ func (msgs Messages) NoticeHandedToTerminal() string {
 	return Catalog.Format(msgs.locale, "noticeHandedToTerminal", nil)
 }
 
-// NoticeNotSent says "发送失败：{reason}"
-// in the language the app shows.
-//
-// 对话里的出错提示：改写、重新生成或分支后的消息没发出去，已放回输入框，reason
-// 是原因。
-func NoticeNotSent(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeNotSent(reason) })
-}
-
-// NoticeNotSent says "发送失败：{reason}"
-// in the language of msgs.
-//
-// 对话里的出错提示：改写、重新生成或分支后的消息没发出去，已放回输入框，reason
-// 是原因。
-func (msgs Messages) NoticeNotSent(reason string) string {
-	return Catalog.Format(msgs.locale, "noticeNotSent", map[string]any{"reason": reason})
-}
-
 // NoticeForkStarted says "已从此处分支出新对话，原对话保持不变。发送消息后保存。"
 // in the language the app shows.
 //
@@ -7490,22 +7472,6 @@ func HarnessModeAuto() string {
 // 权限模式选项：由工具自动判断是否放行。
 func (msgs Messages) HarnessModeAuto() string {
 	return Catalog.Format(msgs.locale, "harnessModeAuto", nil)
-}
-
-// HarnessModeBypass says "完全放行"
-// in the language the app shows.
-//
-// 权限模式选项：跳过全部权限确认与沙箱限制。
-func HarnessModeBypass() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeBypass() })
-}
-
-// HarnessModeBypass says "完全放行"
-// in the language of msgs.
-//
-// 权限模式选项：跳过全部权限确认与沙箱限制。
-func (msgs Messages) HarnessModeBypass() string {
-	return Catalog.Format(msgs.locale, "harnessModeBypass", nil)
 }
 
 // HarnessModeCodexConfig says "照设置"

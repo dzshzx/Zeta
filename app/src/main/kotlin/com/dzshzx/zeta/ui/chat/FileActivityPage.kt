@@ -44,8 +44,6 @@ import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
@@ -60,6 +58,8 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.WorkCardDivider
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.rememberSetWrapLines
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.markdown.highlightCodeLines
 import com.dzshzx.zeta.ui.markdown.inferCodeLanguage
 import com.dzshzx.zeta.ui.markdown.rememberSyntaxPalette
@@ -74,7 +74,7 @@ private const val MaxPageLineChars = 4_000
 /**
  * 只读文件工具 L3 全屏阅读页（对齐 [DiffPreviewPage] 与 [ArtifactDocumentPage]）：
  * - 整屏 [MiuixPageScaffold] + [LazyColumn] 无弹窗套卡片，彻底释放横纵视野；
- * - `read` 类型支持语法高亮、真实行号栏、跟随全局 [LocalWrapLines] 切换折行或同步横滚；
+ * - `read` 类型支持语法高亮、真实行号栏、跟随全局 [rememberWrapLines] 切换折行或同步横滚；
  * - `grep` / `glob` / `list_directory` 命中项可直接点击打开对应文件并定位行号；
  * - 右上角菜单统一收口「打开原文件 / 复制全部内容 / 复制路径 / 自动换行」。
  */
@@ -88,8 +88,8 @@ internal fun FileActivityPage(
     val previewDetail = target.previewDetail
     val filePreview = LocalFilePreviewHost.current
     val bridge = LocalHubBridge.current
-    val wrapLines = LocalWrapLines.current
-    val setWrapLines = LocalSetWrapLines.current
+    val wrapLines = rememberWrapLines()
+    val setWrapLines = rememberSetWrapLines()
 
     val shouldFetchFull = !step.running && step.canFetchDetail()
     val fullDetail = rememberToolDetailData(step, load = shouldFetchFull, full = true)

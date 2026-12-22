@@ -12,8 +12,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.AccountService
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.notify.NotifyRuleStore
-import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -27,8 +25,8 @@ import org.junit.Test
 class FormEditorsSafetyTest : ComposeUiTest() {
     @Test
     fun scheduleEditorKeepsInputAndConfirmsUnsavedExit() {
-        ScheduleStore.update(app) { emptyList() }
         val runtime = Fixtures.readyRuntime(app)
+        runtime.schedules.update(app) { emptyList() }
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             ProvideAppModules(runtime) {
@@ -79,8 +77,8 @@ class FormEditorsSafetyTest : ComposeUiTest() {
 
     @Test
     fun notifyRuleEditorKeepsInputAndConfirmsUnsavedExit() {
-        NotifyRuleStore.update(app) { emptyList() }
         val runtime = Fixtures.readyRuntime(app)
+        runtime.notifyRules.update(app) { emptyList() }
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             ProvideAppModules(runtime) {

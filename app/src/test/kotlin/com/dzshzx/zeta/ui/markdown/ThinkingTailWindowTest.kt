@@ -6,6 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThinkingTailWindowTest {
+    private fun sliceThinkingTail(text: String): String = ThinkingTailWindow().slice(text)
+
     @Test
     fun shortTextReturnsOriginalVerbatim() {
         val shortLines = (1..16).joinToString("\n") { "第 $it 行思考" }

@@ -70,6 +70,12 @@ internal object Diagnostics {
         uri: Uri,
         backend: String = DiagnosticsCore.defaultLogBackend(deviceSettings),
         knownFiles: List<LogFile>? = null,
+        schedules: com.dzshzx.zeta.core.schedule.ScheduleStore =
+            com.dzshzx.zeta.core.ZetaRuntime.ifCreated()?.schedules
+                ?: com.dzshzx.zeta.core.schedule.ScheduleStore(),
+        notifyRules: com.dzshzx.zeta.core.notify.NotifyRuleStore =
+            com.dzshzx.zeta.core.ZetaRuntime.ifCreated()?.notifyRules
+                ?: com.dzshzx.zeta.core.notify.NotifyRuleStore(),
     ): Int =
         DiagnosticsCore.export(
             context = context,
@@ -80,7 +86,7 @@ internal object Diagnostics {
             knownFiles = knownFiles,
             envLines = { environment(context, hasRoot) },
             permLines = { snapshot ->
-                PermissionHealth.items(snapshot, settings, hasRoot).map {
+                PermissionHealth.items(snapshot, settings, hasRoot, schedules, notifyRules).map {
                     DiagLine(it.title, it.value)
                 }
             },

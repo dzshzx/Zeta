@@ -19,11 +19,11 @@ func TestModelMarkFor(t *testing.T) {
 		symbol string
 		want   ModelMark
 	}{
-		{"claude.fable", "", ModelMark{Icon: IconModelClaudeFable}},
 		{"claude.opus", "", ModelMark{Icon: IconModelClaudeOpus}},
 		{"claude.sonnet", "", ModelMark{Icon: IconModelClaudeSonnet}},
-		{"claude.haiku", "", ModelMark{Icon: IconModelClaudeHaiku}},
-		{"claude.mythos", "", ModelMark{Icon: IconModelClaudeMythos}},
+		{"claude.fable", "", ModelMark{Icon: IconModelGeneric}},
+		{"claude.haiku", "", ModelMark{Icon: IconModelGeneric}},
+		{"claude.mythos", "", ModelMark{Icon: IconModelGeneric}},
 		{"codex.astra", "", ModelMark{Icon: IconModelCodexAstra}},
 		{"codex.sol", "", ModelMark{Icon: IconModelCodexSol}},
 		{"codex.terra", "", ModelMark{Icon: IconModelCodexTerra}},
@@ -84,8 +84,7 @@ func TestBarIconsMatchAndroid(t *testing.T) {
 		"plus": {"Plus"}, "server": {"Server"},
 		"shield-m": {"ShieldM"}, "shield-a": {"ShieldA"}, "shield-p": {"ShieldP"}, "shield-e": {"ShieldE"}, "shield-alert": {"ShieldAlert"},
 		"harness-agy": {"HarnessAgy"}, "harness-codex": {"HarnessCodex"},
-		"model-claude-fable": {"ModelClaudeFable"}, "model-claude-opus": {"ModelClaudeOpus"}, "model-claude-sonnet": {"ModelClaudeSonnet"},
-		"model-claude-haiku": {"ModelClaudeHaiku"}, "model-claude-mythos": {"ModelClaudeMythos"},
+		"model-claude-opus": {"ModelClaudeOpus"}, "model-claude-sonnet": {"ModelClaudeSonnet"},
 		"model-codex-astra": {"ModelCodexAstra"}, "model-codex-sol": {"ModelCodexSol"}, "model-codex-terra": {"ModelCodexTerra"},
 		"model-codex-luna": {"ModelCodexLuna"}, "model-orchestrator-halo": {"ModelOrchestratorHalo"},
 		"model-default": {"ModelDefault"}, "model-generic": {"ModelGeneric"},

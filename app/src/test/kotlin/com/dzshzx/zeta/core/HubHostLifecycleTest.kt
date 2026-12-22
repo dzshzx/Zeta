@@ -61,8 +61,8 @@ class HubHostLifecycleTest {
     }
 
     private fun resetSharedState() {
-        ScheduleStore.update(app) { emptyList() }
-        NotifyRuleStore.update(app) { emptyList() }
+        ScheduleStore().update(app) { emptyList() }
+        NotifyRuleStore().update(app) { emptyList() }
         Settings.of(app).apply {
             phoneTools = true
             phoneKeepAliveCharging = false
@@ -349,14 +349,14 @@ class HubHostLifecycleTest {
                 )
                 .also(runtimes::add)
 
-        ScheduleStore.update(app) {
+        runtime.schedules.update(app) {
             listOf(
                 sampleTask("t-keep-a", "r-keep-a"),
                 sampleTask("t-keep", "r-keep"),
                 sampleTask("t-gone", "r-gone"),
             )
         }
-        NotifyRuleStore.update(app) {
+        runtime.notifyRules.update(app) {
             listOf(
                 sampleRule("n-keep-a", "r-keep-a"),
                 sampleRule("n-keep", "r-keep"),
@@ -366,14 +366,14 @@ class HubHostLifecycleTest {
 
         runtime.host.hostsRemoved(setOf("r-keep-a", "r-keep"))
 
-        assertEquals(listOf("t-keep-a", "t-keep"), ScheduleStore.load(app).map { it.id })
-        assertEquals(listOf("n-keep-a", "n-keep"), NotifyRuleStore.load(app).map { it.id })
+        assertEquals(listOf("t-keep-a", "t-keep"), runtime.schedules.load(app).map { it.id })
+        assertEquals(listOf("n-keep-a", "n-keep"), runtime.notifyRules.load(app).map { it.id })
     }
 
     @Test
     fun degradedHubDevicesSnapshotDoesNotPruneSchedulesOrNotifyRules() {
-        ScheduleStore.update(app) { listOf(sampleTask("t-keep", "r-work")) }
-        NotifyRuleStore.update(app) { listOf(sampleRule("n-keep", "r-work")) }
+        ScheduleStore().update(app) { listOf(sampleTask("t-keep", "r-work")) }
+        NotifyRuleStore().update(app) { listOf(sampleRule("n-keep", "r-work")) }
         Settings.of(app).assistantBackend = "r-work"
         val transport =
             InMemoryHubTransport()
@@ -389,8 +389,8 @@ class HubHostLifecycleTest {
         runtime.host.flushSync()
         shadowOf(app.mainLooper).idle()
 
-        assertEquals(listOf("t-keep"), ScheduleStore.load(app).map { it.id })
-        assertEquals(listOf("n-keep"), NotifyRuleStore.load(app).map { it.id })
+        assertEquals(listOf("t-keep"), runtime.schedules.load(app).map { it.id })
+        assertEquals(listOf("n-keep"), runtime.notifyRules.load(app).map { it.id })
         assertEquals("r-work", runtime.settings.assistantBackend)
     }
 

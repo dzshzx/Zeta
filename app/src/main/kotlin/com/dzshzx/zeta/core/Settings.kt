@@ -88,26 +88,16 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     private fun stringSet(key: String, commit: Boolean = false) =
         pref({ getStringSet(key, null)?.toSet().orEmpty() }, { putStringSet(key, it) }, commit)
 
-    private val darkThemeCacheState =
-        mutableStateOf(if (prefs.contains(KEY_DARK)) prefs.getBoolean(KEY_DARK, false) else null)
-
-    init {
-        reloads += {
-            darkThemeCacheState.value =
-                if (prefs.contains(KEY_DARK)) prefs.getBoolean(KEY_DARK, false) else null
-        }
-    }
-
     /**
-     * 外观深浅色的冷启动首帧只读缓存（null 跟随系统，true 深色，false 浅色）： 仅由中枢推送/更新 `dark` 时单向刷新（[updateDarkThemeCache]），
-     * 不反向推回中枢，避免 Activity 首帧渲染前等待 `zeta-hub` 拉起而闪屏。
+     * 外观深浅色的冷启动首帧种子（null 跟随系统，true 深色，false 浅色）：仅持久化在本地，不在 [Settings] 侧维护第二份 Compose 状态；运行期唯一真源是
+     * [DeviceSettingsStore.darkTheme]，其写入与中枢推送时经 [writeDarkThemeSeed] 单向同步。
      */
-    val darkThemeCache: Boolean?
-        get() = darkThemeCacheState.value
+    internal fun readDarkThemeSeed(): Boolean? =
+        if (prefs.contains(KEY_DARK)) prefs.getBoolean(KEY_DARK, false) else null
 
-    internal fun updateDarkThemeCache(dark: Boolean?) {
-        if (dark == darkThemeCacheState.value) return
-        darkThemeCacheState.value = dark
+    internal fun writeDarkThemeSeed(dark: Boolean?) {
+        val current = readDarkThemeSeed()
+        if (dark == current) return
         val editor = prefs.edit()
         if (dark == null) editor.remove(KEY_DARK) else editor.putBoolean(KEY_DARK, dark)
         editor.apply()

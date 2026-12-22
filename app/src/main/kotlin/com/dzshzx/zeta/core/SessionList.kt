@@ -10,6 +10,9 @@ import com.dzshzx.zeta.core.hub.HubSessionOps
 import com.dzshzx.zeta.core.hub.HubSessionPatch
 import com.dzshzx.zeta.core.hub.SessionRef
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** 中枢统一投影的跨 Agent 待办中心条目（对齐 `hub/mobile.ActiveChat`）。 */
 @Immutable
@@ -97,6 +100,21 @@ class SessionList(
     private val onCloseSessions: (Set<SessionRef>) -> Unit = {},
 ) {
     private val main = MainHandler()
+
+    private val _revealRequests = MutableStateFlow<String?>(null)
+
+    /** 跨页定位到侧栏会话的待处理请求（如存储页跳转）。 */
+    val revealRequests: StateFlow<String?> = _revealRequests.asStateFlow()
+
+    /** 请求侧栏定位到指定会话：侧栏展示后滚至该行并短暂高亮。 */
+    fun requestReveal(sessionId: String) {
+        _revealRequests.value = sessionId
+    }
+
+    /** 消费已处理的侧栏定位请求（仅当当前请求仍匹配 [sessionId] 时清除）。 */
+    fun consumeReveal(sessionId: String) {
+        _revealRequests.compareAndSet(sessionId, null)
+    }
 
     var sessions by mutableStateOf<List<SessionSummary>>(emptyList())
 

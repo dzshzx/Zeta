@@ -39,10 +39,11 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 private class PickedZip(val name: String, val bytes: ByteArray)
 
 @Composable
-internal fun ClaudeSkillsScreen(
+internal fun HarnessSkillsScreen(
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val client = rememberConfigClient(backend, harness)
     val scope = rememberCoroutineScope()
@@ -162,6 +163,7 @@ internal fun ClaudeSkillsScreen(
                 loaded = l != null,
                 loadError = state.loadError,
                 onRetry = state::reload,
+                onOpenSetup = onOpenSetup,
                 skills = skills,
                 desc = Harnesses.desc(harness),
                 operating = operating,
@@ -226,6 +228,7 @@ private fun UserSkillsGroup(
     loaded: Boolean,
     loadError: String?,
     onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)?,
     skills: List<SkillInfo>,
     desc: HarnessDesc,
     operating: Boolean,
@@ -244,7 +247,8 @@ private fun UserSkillsGroup(
             ),
     ) {
         when {
-            !loaded -> loadPendingItem(loadError, Strings.setupSkillsLoadFailed(), onRetry)
+            !loaded ->
+                loadPendingItem(loadError, Strings.setupSkillsLoadFailed(), onRetry, onOpenSetup)
             skills.isEmpty() ->
                 item {
                     EmptyRow(

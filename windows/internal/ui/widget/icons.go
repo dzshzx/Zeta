@@ -126,11 +126,8 @@ var (
 
 // 输入栏底栏模型按钮的图标（同 ZetaIcons.Model*，按中枢的模型图标键选，见 ModelMarkFor）。
 var (
-	IconModelClaudeFable  = icon("model-claude-fable")
 	IconModelClaudeOpus   = icon("model-claude-opus")
 	IconModelClaudeSonnet = icon("model-claude-sonnet")
-	IconModelClaudeHaiku  = icon("model-claude-haiku")
-	IconModelClaudeMythos = icon("model-claude-mythos")
 	IconModelCodexAstra   = icon("model-codex-astra")
 	IconModelCodexSol     = icon("model-codex-sol")
 	IconModelCodexTerra   = icon("model-codex-terra")

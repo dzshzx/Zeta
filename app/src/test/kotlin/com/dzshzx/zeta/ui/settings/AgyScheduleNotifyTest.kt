@@ -17,10 +17,8 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.notify.NotifyRule
-import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.ScheduleRule
-import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.testRuntime
@@ -62,7 +60,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
     @Test
     fun notifyTriggerShowsHighRiskWarningForAgyAllowAllInSafeMode() {
         val runtime = Fixtures.readyRuntime(app)
-        NotifyRuleStore.update(app) {
+        runtime.notifyRules.update(app) {
             listOf(
                 NotifyRule(
                     id = "r-agy-safe-allow",
@@ -116,7 +114,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
     @Test
     fun notifyTriggerHidesRiskWarningForAgySafeModeWithoutAllowAll() {
         val runtime = Fixtures.readyRuntime(app)
-        NotifyRuleStore.update(app) {
+        runtime.notifyRules.update(app) {
             listOf(
                 NotifyRule(
                     id = "r-agy-safe-off",
@@ -157,7 +155,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
     @Test
     fun scheduleEditorShowsAgyAllowAllToggleAndHidesItForCodex() {
         val runtime = Fixtures.readyRuntime(app)
-        ScheduleStore.update(app) {
+        runtime.schedules.update(app) {
             listOf(
                 ScheduledTask(
                     id = "t-agy",
@@ -204,7 +202,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
     @Test
     fun notifyTriggerPermissionBannerDoesNotShiftListAfterFirstFrame() {
         val runtime = Fixtures.readyRuntime(app)
-        NotifyRuleStore.update(app) {
+        runtime.notifyRules.update(app) {
             listOf(
                 NotifyRule(
                     id = "r-layout",
@@ -244,7 +242,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
     @Test
     fun schedulePermissionBannerDoesNotShiftListAfterFirstFrame() {
         val runtime = Fixtures.readyRuntime(app)
-        ScheduleStore.update(app) {
+        runtime.schedules.update(app) {
             listOf(
                 ScheduledTask(
                     id = "t-layout",
@@ -301,7 +299,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
     fun scheduleScreenShowsGlobalLimitNoticeWhenFull() {
         val runtime = Fixtures.readyRuntime(app)
         try {
-            ScheduleStore.update(app) {
+            runtime.schedules.update(app) {
                 (1..Schedules.MAX_TASKS).map { i ->
                     ScheduledTask(
                         id = "t-limit-$i",
@@ -329,7 +327,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             compose.onNodeWithText(Strings.settingsScheduleLimitReachedSummary()).assertExists()
             compose.onNodeWithContentDescription(Strings.settingsScheduleNew()).assertIsNotEnabled()
         } finally {
-            ScheduleStore.update(app) { emptyList() }
+            runtime.schedules.update(app) { emptyList() }
         }
     }
 
@@ -337,7 +335,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
     fun notifyTriggerScreenShowsGlobalLimitNoticeWhenFull() {
         val runtime = Fixtures.readyRuntime(app)
         try {
-            NotifyRuleStore.update(app) {
+            runtime.notifyRules.update(app) {
                 (1..NotifyRules.MAX_RULES).map { i ->
                     NotifyRule(
                         id = "r-limit-$i",
@@ -364,7 +362,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             compose.onNodeWithText(Strings.notifyLimitReachedSummary()).assertExists()
             compose.onNodeWithContentDescription(Strings.notifyNewRule()).assertIsNotEnabled()
         } finally {
-            NotifyRuleStore.update(app) { emptyList() }
+            runtime.notifyRules.update(app) { emptyList() }
         }
     }
 
@@ -427,7 +425,7 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
         val raw =
             """[{"id":"arch-local-1","name":"本地归档任务","prompt":"本地旧指令","rule":{"kind":"daily","time":"08:00"},"backend":"$backend","harness":"claude","enabled":false,"archived":true},{"id":"active-1","name":"活跃任务","prompt":"巡检","rule":{"kind":"daily","time":"09:00"},"backend":"$backend","harness":"agy","enabled":true}]"""
         app.getSharedPreferences(Settings.FILE, 0).edit().putString(Schedules.KEY, raw).commit()
-        ScheduleStore.reload(app)
+        runtime.schedules.reload(app)
         try {
             compose.setContent {
                 ProvideAppModules(runtime) {
@@ -464,13 +462,13 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             compose.onNodeWithText(Strings.commonDelete()).performClick()
             awaitMain(3_000L) {
                 compose.waitForIdle()
-                ScheduleStore.archivedTasks(app).isEmpty()
+                runtime.schedules.archivedTasks(app).isEmpty()
             }
-            assertEquals(listOf("active-1"), ScheduleStore.load(app).map { it.id })
-            assertTrue(ScheduleStore.archivedTasks(app).isEmpty())
+            assertEquals(listOf("active-1"), runtime.schedules.load(app).map { it.id })
+            assertTrue(runtime.schedules.archivedTasks(app).isEmpty())
         } finally {
             app.getSharedPreferences(Settings.FILE, 0).edit().remove(Schedules.KEY).commit()
-            ScheduleStore.reload(app)
+            runtime.schedules.reload(app)
         }
     }
 }

@@ -27,6 +27,7 @@ internal fun AgyPluginsScreen(
     backend: String,
     harness: String = HarnessExtensionsCore.DEFAULT_HARNESS,
     onBack: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val client = rememberAgyConfigClient(backend, harness)
     val state = rememberConfigState<List<HarnessPlugin>>()
@@ -103,6 +104,7 @@ internal fun AgyPluginsScreen(
                             state.loadError,
                             Strings.setupAgyPluginsLoadFailed(),
                             state::reload,
+                            onOpenSetup,
                         )
                     current.isEmpty() -> item { EmptyRow(Strings.setupAgyPluginsEmpty()) }
                     else ->

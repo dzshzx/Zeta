@@ -92,7 +92,7 @@ private data class StorageView(
             StorageKind.AppCache -> appCache
             StorageKind.ImageMemory ->
                 StorageUsage(imageMemory, imageMemory, if (imageMemory > 0) 1 else 0)
-            else -> report?.linux?.get(kind.key)
+            else -> report?.remote?.get(kind.key)
         }
 }
 
@@ -148,7 +148,7 @@ internal fun StorageScreen(
             val outcome = cleanStorage(context, bridge, backend, kind, keep, quiet)
             view = view.copy(cleaning = null)
             reportClean(context, kind, outcome)?.let { notice = it }
-            if (kind.inLinux) reloads++ else view = withAndroidRescanned(view, context)
+            if (kind.onRemoteHost) reloads++ else view = withAndroidRescanned(view, context)
         }
     }
 
@@ -294,14 +294,14 @@ private fun PreferenceGroupScope.kindItems(
 @Composable
 private fun KindRow(kind: StorageKind, view: StorageView, onAsk: (StorageKind) -> Unit) {
     val usage = view.usageOf(kind)
-    val unavailable = kind.inLinux && !view.ready
+    val unavailable = kind.onRemoteHost && !view.ready
     val value = usage?.takeUnless { it.failed }?.let { Storage.size(it.bytes) }
     val enabled = !unavailable && view.cleaning == null
     val usable = enabled && usage != null
     BasicComponent(
         title = kind.title,
         summary =
-            if (unavailable) Strings.settingsStorageNeedsLinux() else Storage.summary(kind, usage),
+            if (unavailable) Strings.settingsStorageNeedsHost() else Storage.summary(kind, usage),
         endActions = {
             if (view.cleaning == kind) LoadingSpinner()
             if (value != null) PreferenceValue(value, enabled = usable)
@@ -358,7 +358,7 @@ private fun ProjectsGroup(
         when {
             !view.ready ->
                 item {
-                    EmptyRow(Strings.settingsStorageNeedsLinux())
+                    EmptyRow(Strings.settingsStorageNeedsHost())
                 }
             report == null && view.scanFailed ->
                 item { ErrorRow(Strings.settingsStorageCountFailed(), onRetry = onRefresh) }

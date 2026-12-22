@@ -75,10 +75,11 @@ private fun commonTools(desc: HarnessDesc): List<Pair<String, String>> =
 private val AgentEditorTargetSaver = nullableJsonSaver<AgentEditorTarget>()
 
 @Composable
-internal fun ClaudeAgentsScreen(
+internal fun HarnessAgentsScreen(
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val client = rememberConfigClient(backend, harness)
     val state = rememberConfigState<List<Subagent>>()
@@ -180,6 +181,7 @@ internal fun ClaudeAgentsScreen(
                             state.loadError,
                             Strings.setupAgentsLoadFailed(),
                             state::reload,
+                            onOpenSetup,
                         )
                     list.isEmpty() ->
                         item {

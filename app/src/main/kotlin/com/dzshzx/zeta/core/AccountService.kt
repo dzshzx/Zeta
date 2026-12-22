@@ -93,13 +93,13 @@ class AccountService(
         }
 
     /** 换成存着的 [target]；先关掉本包闲着的对话进程，再请中枢切换。在主线程上调用。 */
-    fun switchTo(target: ClaudeAccount) {
+    fun switchTo(target: HarnessAccount) {
         val active = bridge ?: return
         switchViaHub(target.title) { active.switchAccount(backend, harness, target.id) }
     }
 
     /** 换成中转 [target]；先关掉本包闲着的对话进程，再请中枢切换。在主线程上调用。 */
-    fun switchTo(target: ClaudeRelay) {
+    fun switchTo(target: HarnessRelay) {
         val active = bridge ?: return
         switchViaHub(target.name) { active.switchRelay(backend, harness, target.name) }
     }
@@ -142,7 +142,7 @@ class AccountService(
     }
 
     /** 删掉一个不在用的中转；做完在主线程上调 [onDone]（没成时带原因）。在主线程上调用。 */
-    fun removeRelay(target: ClaudeRelay, onDone: (String?) -> Unit) {
+    fun removeRelay(target: HarnessRelay, onDone: (String?) -> Unit) {
         val active = bridge ?: return onDone(deviceSettings.unavailableReason(backend))
         active.removeRelay(backend, harness, target.name, onDone)
     }
@@ -161,7 +161,7 @@ class AccountService(
     }
 
     /** 删掉一个不在用的号的存档与记录。 */
-    fun remove(target: ClaudeAccount) {
+    fun remove(target: HarnessAccount) {
         bridge?.removeAccount(backend, harness, target.id)
     }
 

@@ -42,8 +42,6 @@ import com.dzshzx.zeta.core.readFileTextBounded
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -53,6 +51,8 @@ import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.rememberSetWrapLines
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.tonalFill
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Text
@@ -199,8 +199,8 @@ private class CsvContent(
 internal fun CsvPreviewPage(target: CsvPreviewTarget, onBack: () -> Unit) {
     val hub = LocalHubBridge.current
     val exporter = rememberOptionalFileExporter()
-    val wrapLines = LocalWrapLines.current
-    val setWrapLines = LocalSetWrapLines.current
+    val wrapLines = rememberWrapLines()
+    val setWrapLines = rememberSetWrapLines()
 
     var sourceChosen by
         rememberSaveable(target.backend, target.path, target.localFile) { mutableStateOf(false) }

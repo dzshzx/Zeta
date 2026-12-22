@@ -47,7 +47,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                     LocalHubBridge provides harness.bridge,
                 ) {
                     ZetaTheme {
-                        ClaudeAgentsScreen(
+                        HarnessAgentsScreen(
                             backend = Fixtures.workstation.id,
                             harness = Harnesses.AGY,
                             onBack = {},
@@ -168,7 +168,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                     LocalHubBridge provides harness.bridge,
                 ) {
                     ZetaTheme {
-                        ClaudeSkillsScreen(
+                        HarnessSkillsScreen(
                             backend = Fixtures.workstation.id,
                             harness = Harnesses.AGY,
                             onBack = {},
@@ -207,7 +207,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                     LocalHubBridge provides harness.bridge,
                 ) {
                     ZetaTheme {
-                        ClaudeMcpScreen(
+                        HarnessMcpScreen(
                             backend = Fixtures.workstation.id,
                             harness = Harnesses.AGY,
                             onBack = {},
@@ -298,7 +298,6 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
                         PhoneMcpScreen(
                             backend = Fixtures.workstation.id,
                             onBack = {},
-                            onOpenToolPermissions = {},
                         )
                     }
                 }

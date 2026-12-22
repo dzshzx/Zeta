@@ -32,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
@@ -43,6 +41,8 @@ import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.rememberSetWrapLines
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import kotlinx.coroutines.launch
 
 /** 整页里一行最多画多少字，压缩过的代码一行能有几十万字。 */
@@ -75,8 +75,8 @@ internal fun diffPageRows(diff: FileDiff): DiffPageRows {
 /** 一处文件改动的整页对比：一路滚到底，不再有卡片里套滚动；改了不止一处时底部可以跳到上一处、下一处。 */
 @Composable
 internal fun DiffPreviewPage(diff: FileDiff, onBack: () -> Unit) {
-    val wrap = LocalWrapLines.current
-    val setWrap = LocalSetWrapLines.current
+    val wrap = rememberWrapLines()
+    val setWrap = rememberSetWrapLines()
     val page = remember(diff) { diffPageRows(diff) }
     val listState = rememberLazyListState()
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }

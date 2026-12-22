@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.PermissionHealthCore
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
@@ -37,11 +38,19 @@ internal fun PermissionHealthScreen(
 ) {
     val context = LocalContext.current
     val settings = LocalSettings.current
+    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     val snapshot = rememberPermissionSnapshot()
     var rootReloads by remember { mutableStateOf(0) }
     val hasRoot = rememberHasRoot(rootReloads)
-    val items = PermissionHealth.items(snapshot, settings, hasRoot)
+    val items =
+        PermissionHealth.items(
+            snapshot,
+            settings,
+            hasRoot,
+            platform.schedules,
+            platform.notifyRules,
+        )
     var working by remember { mutableStateOf<Set<PermissionId>>(emptySet()) }
     var granting by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }

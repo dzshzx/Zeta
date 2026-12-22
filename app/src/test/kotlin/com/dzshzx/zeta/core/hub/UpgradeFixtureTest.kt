@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.migration.MigrationResult
 import com.dzshzx.zeta.core.migration.ZetaPrefsMigration
-import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
@@ -43,7 +42,6 @@ class UpgradeFixtureTest : ComposeUiTest() {
             MigrationResult.Migrated,
             ZetaPrefsMigration.migrateOnStartup(app).getOrThrow(),
         )
-        ScheduleStore.reload(app) // 进程级缓存，同一个 JVM 里别的测试可能读过
 
         val runtime =
             ZetaRuntime(
@@ -74,9 +72,9 @@ class UpgradeFixtureTest : ComposeUiTest() {
         assertEquals(
             "旧版无 harness 定时任务迁移后不得进入活跃调度列表",
             emptyList<String>(),
-            ScheduleStore.load(app).map { it.id },
+            runtime.schedules.load(app).map { it.id },
         )
-        val archivedTasks = ScheduleStore.archivedTasks(app)
+        val archivedTasks = runtime.schedules.archivedTasks(app)
         assertEquals(
             "只丢旧版手机 Linux 里的定时任务，直连主机旧任务只读归档为 claude",
             listOf("upgrade-remote"),

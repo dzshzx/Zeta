@@ -24,6 +24,9 @@ import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.notify.NotifyRuleStore
+import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -46,10 +49,12 @@ internal object PermissionHealth {
         snapshot: PermissionSnapshot?,
         settings: Settings,
         hasRoot: Boolean?,
+        schedules: ScheduleStore = ZetaRuntime.ifCreated()?.schedules ?: ScheduleStore(),
+        notifyRules: NotifyRuleStore = ZetaRuntime.ifCreated()?.notifyRules ?: NotifyRuleStore(),
     ): List<PermissionItem> =
         PermissionHealthCore.evaluate(
                 snapshot,
-                PermissionHealthCore.input(settings, hasRoot),
+                PermissionHealthCore.input(settings, hasRoot, schedules, notifyRules),
             )
             .map(::toItem)
 

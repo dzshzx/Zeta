@@ -35,10 +35,15 @@ import org.robolectric.annotation.Config
 class SettingsKeysTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
+    private lateinit var schedules: ScheduleStore
+    private lateinit var notifyRules: NotifyRuleStore
+
     @Before
     fun setUp() {
-        ScheduleStore.reload(app)
-        NotifyRuleStore.reload(app)
+        schedules = ScheduleStore()
+        notifyRules = NotifyRuleStore()
+        schedules.reload(app)
+        notifyRules.reload(app)
     }
 
     private val samples: Map<String, Any?> =
@@ -94,10 +99,10 @@ class SettingsKeysTest {
         val unknown = setters.map { it.name }.filter { it !in samples }
         assertTrue("Settings 新加的设置在 samples 里给一个值：$unknown", unknown.isEmpty())
         for (setter in setters) setter.invoke(settings, samples[setter.name])
-        settings.updateDarkThemeCache(true)
+        settings.writeDarkThemeSeed(true)
         AccessibilityGuard.setAutoRestore(app, false)
-        ScheduleStore.update(app) { listOf(task) }
-        NotifyRuleStore.update(app) { listOf(rule) }
+        schedules.update(app) { listOf(task) }
+        notifyRules.update(app) { listOf(rule) }
         prefs().edit().putInt("phoneDisplay", 7).commit()
         prefs()
             .edit()
@@ -130,8 +135,8 @@ class SettingsKeysTest {
 
     @Test
     fun importWritesListsThroughTheirStores() {
-        ScheduleStore.update(app) { listOf(task) }
-        NotifyRuleStore.update(app) { listOf(rule) }
+        schedules.update(app) { listOf(task) }
+        notifyRules.update(app) { listOf(rule) }
         val settings = Settings.of(app)
         val text =
             SettingsBackup.export(
@@ -140,8 +145,8 @@ class SettingsKeysTest {
                 exportedAt = "2026-11-20T10:00:00+08:00",
             )
 
-        ScheduleStore.update(app) { emptyList() }
-        NotifyRuleStore.update(app) { emptyList() }
+        schedules.update(app) { emptyList() }
+        notifyRules.update(app) { emptyList() }
         assertEquals(emptySet<String>(), prefs().getStringSet("scheduleArmed", null))
 
         val backup = SettingsBackup.parse(text) as BackupFile.Valid
@@ -156,21 +161,21 @@ class SettingsKeysTest {
                     SavedPrompts.KEY to """[{"id":"p1","name":"简报","text":"汇总今天的日程"}]""",
                     "autoLoadRemoteImages" to true,
                 )
-        assertTrue(restoreBackup(app, settings, writesWithHubKey))
+        assertTrue(restoreBackup(app, settings, writesWithHubKey, schedules, notifyRules))
 
         assertFalse("归属中枢的常用指令不写进 zeta.xml", prefs().contains(SavedPrompts.KEY))
         assertFalse("归属中枢的自动加载网络图片不写进 zeta.xml", prefs().contains("autoLoadRemoteImages"))
-        val restored = ScheduleStore.observed.single()
+        val restored = schedules.observed.single()
         assertEquals("早报", restored.name)
         assertTrue(restored.id != task.id)
         assertNull(restored.lastRun)
         assertEquals(setOf(restored.id), prefs().getStringSet("scheduleArmed", null))
-        val again = NotifyRuleStore.observed.single()
+        val again = notifyRules.observed.single()
         assertEquals("快递", again.name)
         assertEquals(0, again.firedCount)
         assertNull(again.lastFired)
-        assertEquals(ScheduleStore.observed, ScheduleStore.reload(app))
-        assertEquals(NotifyRuleStore.observed, NotifyRuleStore.reload(app))
+        assertEquals(schedules.observed, schedules.reload(app))
+        assertEquals(notifyRules.observed, notifyRules.reload(app))
     }
 
     @Test

@@ -89,7 +89,6 @@ const (
 var codexModeAliases = map[string]string{
 	"full-auto":            codexAutoReview,
 	"danger-full-access":   codexFullAccess,
-	"bypassPermissions":    codexFullAccess,
 	"on-request":           codexAutoReview,
 	"read-only":            codexAutoReview,
 	CodexApprovalUntrusted: codexAutoReview,

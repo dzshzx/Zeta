@@ -25,8 +25,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
 import com.dzshzx.zeta.ui.components.miuix.ContentFoldToggle
@@ -36,6 +34,8 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
+import com.dzshzx.zeta.ui.components.rememberSetWrapLines
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -91,8 +91,8 @@ internal fun CodeBlockView(
     extraHeaderAction: (@Composable () -> Unit)? = null,
 ) {
     val style = scope.style
-    val wrap = LocalWrapLines.current
-    val setWrap = LocalSetWrapLines.current
+    val wrap = rememberWrapLines()
+    val setWrap = rememberSetWrapLines()
     val overLimit = remember(block.code) { shouldCollapseCode(block.code) }
     val collapsible = block.closed && scope.reveal == null && overLimit
     val saveKey = if (collapsible) block.code.hashCode() else 0

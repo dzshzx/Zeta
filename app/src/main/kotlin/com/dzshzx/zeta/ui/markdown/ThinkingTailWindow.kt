@@ -408,9 +408,6 @@ internal class ThinkingTailWindow {
     }
 }
 
-/** 无状态便捷入口，等价于新建 [ThinkingTailWindow] 后调用 [ThinkingTailWindow.slice]。 */
-internal fun sliceThinkingTail(text: String): String = ThinkingTailWindow().slice(text)
-
 private const val MATH_NONE: Byte = 0
 private const val MATH_DOLLAR: Byte = 1
 private const val MATH_BRACKET: Byte = 2

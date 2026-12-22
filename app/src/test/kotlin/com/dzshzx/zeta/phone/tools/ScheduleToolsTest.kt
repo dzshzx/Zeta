@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PhoneHost
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -24,6 +25,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -67,7 +69,13 @@ class ScheduleToolsTest {
 
     @Before
     fun clear() {
-        ScheduleStore.update(app) { emptyList() }
+        ZetaRuntime.setForTest(null)
+        ScheduleStore.forContext(app).update(app) { emptyList() }
+    }
+
+    @After
+    fun tearDown() {
+        ZetaRuntime.setForTest(null)
     }
 
     @Test
@@ -105,7 +113,7 @@ class ScheduleToolsTest {
         val create = """{"name":"x","prompt":"y","repeat":"daily","time":"08:00"}"""
         assertTrue(failed(ScheduleTools.call(inRun, "create_scheduled_task", args(create))))
         assertTrue(failed(ScheduleTools.call(inRun, "list_scheduled_tasks", args("{}"))))
-        assertEquals(emptyList<ScheduledTask>(), ScheduleStore.load(app))
+        assertEquals(emptyList<ScheduledTask>(), ScheduleStore.forContext(app).load(app))
         assertFalse(
             failed(
                 ScheduleTools.call(
@@ -135,12 +143,16 @@ class ScheduleToolsTest {
         val local = CallContext(app, PhoneHost.LOCAL_BRIDGE_BACKEND)
         val create = """{"name":"x","prompt":"y","repeat":"daily","time":"08:00"}"""
         assertTrue(failed(ScheduleTools.call(local, "create_scheduled_task", args(create))))
-        assertEquals("建了也没有主机可跑", emptyList<ScheduledTask>(), ScheduleStore.load(app))
+        assertEquals(
+            "建了也没有主机可跑",
+            emptyList<ScheduledTask>(),
+            ScheduleStore.forContext(app).load(app),
+        )
     }
 
     @Test
     fun repliesToClaudeStayInTheSourceLanguage() {
-        ScheduleStore.update(app) { listOf(daily) }
+        ScheduleStore.forContext(app).update(app) { listOf(daily.copy(backend = "r-1")) }
         val zh = Schedules.describe(daily.rule)
         UiLanguage.current = UiLanguage.ENGLISH
         try {
@@ -220,13 +232,13 @@ class ScheduleToolsTest {
                 ),
             )
         assertFalse(failed(create("")))
-        val unset = ScheduleStore.load(app).single()
+        val unset = ScheduleStore.forContext(app).load(app).single()
         assertEquals(
             "没写权限的任务用自动审核，不照设置",
             "approval_policy=on-request,approvals_reviewer=auto_review",
             unset.permissionMode,
         )
-        ScheduleStore.update(app) { emptyList() }
+        ScheduleStore.forContext(app).update(app) { emptyList() }
         val bad = create("yolo")
         assertTrue(failed(bad))
         assertTrue(
@@ -239,7 +251,7 @@ class ScheduleToolsTest {
         assertFalse(text(created), failed(created))
         assertEquals(
             "approval_policy=never,sandbox_mode=read-only",
-            ScheduleStore.load(app).single().permissionMode,
+            ScheduleStore.forContext(app).load(app).single().permissionMode,
         )
     }
 
@@ -254,7 +266,7 @@ class ScheduleToolsTest {
                 ),
             )
         assertFalse(text(created), failed(created))
-        val agyTask = ScheduleStore.load(app).single()
+        val agyTask = ScheduleStore.forContext(app).load(app).single()
         assertEquals(Harnesses.AGY, agyTask.harness)
         assertEquals("plan", agyTask.permissionMode)
         assertTrue(agyTask.allowAll)
@@ -380,7 +392,7 @@ class ScheduleToolsTest {
                 ),
             )
         assertFalse(text(created), failed(created))
-        val task = ScheduleStore.load(app).single()
+        val task = ScheduleStore.forContext(app).load(app).single()
         assertTrue(task.onlyOnChange)
         val updated =
             ScheduleTools.call(
@@ -390,7 +402,7 @@ class ScheduleToolsTest {
             )
         assertFalse(text(updated), failed(updated))
         assertTrue(text(updated), "每 6 小时" in text(updated))
-        val saved = ScheduleStore.load(app).single()
+        val saved = ScheduleStore.forContext(app).load(app).single()
         assertEquals(6, (saved.rule as ScheduleRule.Interval).hours)
         assertFalse(saved.onlyOnChange)
         assertTrue(

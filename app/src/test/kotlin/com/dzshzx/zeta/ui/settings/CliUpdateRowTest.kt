@@ -2,17 +2,17 @@ package com.dzshzx.zeta.ui.settings
 
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.cliActionNote
-import com.dzshzx.zeta.core.conv.ClaudeUpdate
+import com.dzshzx.zeta.core.conv.CliUpdate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class ClaudeCodeUpdateRowTest {
+class CliUpdateRowTest {
     @Test
     fun cliActionNotePrefersCoreNoteAndFallsBackCleanly() {
         assertEquals(
             "已从 2.1.330 更新到 2.1.331",
             cliActionNote(
-                ClaudeUpdate(
+                CliUpdate(
                     ok = true,
                     before = "2.1.330",
                     version = "2.1.331",
@@ -24,7 +24,7 @@ class ClaudeCodeUpdateRowTest {
         assertEquals(
             "已安装 1.5.20",
             cliActionNote(
-                ClaudeUpdate(
+                CliUpdate(
                     ok = true,
                     before = null,
                     version = "1.5.20",
@@ -37,7 +37,7 @@ class ClaudeCodeUpdateRowTest {
         assertEquals(
             "npm ERR! permission denied",
             cliActionNote(
-                ClaudeUpdate(
+                CliUpdate(
                     ok = false,
                     before = "2.1.330",
                     version = "2.1.330",
@@ -47,7 +47,7 @@ class ClaudeCodeUpdateRowTest {
         )
         assertEquals(
             "agy update 执行出错",
-            cliActionNote(ClaudeUpdate(ok = false, before = null, version = null, output = "")),
+            cliActionNote(CliUpdate(ok = false, before = null, version = null, output = "")),
         )
     }
 }

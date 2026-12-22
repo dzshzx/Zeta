@@ -124,197 +124,205 @@ fun ChatScreen(
             }
         }
     ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
-        CompositionLocalProvider(
-            LocalChatBottomBarHeightPx provides bottomBarHeightPx,
-            LocalSelectText provides openSelectText,
-            LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
-            LocalToolDetailContext provides
-                remember(conversation) { ToolDetailContext(conversation) },
-            LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
-            LocalCrewPages provides
-                remember(conversation) {
-                    CrewPages(
-                        openWorkflow = { run -> currentOpenWorkflow(conversation.key, run) },
-                        openSwarm = { currentOpenSwarm(conversation.key) },
-                        openSubagent = { id -> currentOpenAgent(conversation.key, id) },
-                        openTask = { id -> currentOpenTask(conversation.key, id) },
-                    )
-                },
+        ProvideConversationRenderContext(
+            backend = conversation.backend,
+            conversation = conversation,
         ) {
-            Box(Modifier.fillMaxSize()) {
-                val hasFullScreenPreview =
-                    filePreview.hasOverlayOpen ||
-                        flow.overlay is ChatOverlay.RemoteDirPicker ||
-                        flow.overlay is ChatOverlay.Relogin
-                val visibleCompaction = whileStarted {
-                    if (flow.overlay !is ChatOverlay.Compaction) {
-                        null
-                    } else {
-                        (flow.visibleOverlay(
-                                usable = usable,
-                                hasItems = conversation.hasItems,
-                                paneOpen = paneOpen,
-                                pending = conversation.pending,
-                                pagesOpen = pagesOpen,
-                                hasFullScreenPreview = hasFullScreenPreview,
-                                findBarOpen = find.active,
-                            ) as? ChatOverlay.Compaction)
-                            ?.notice
-                    }
-                }
-                ProvidePageOcclusion(
-                    occluded = {
-                        (flow.overlay is ChatOverlay.RemoteDirPicker &&
-                            remoteDirTransition.isSettledVisible) ||
-                            (flow.overlay is ChatOverlay.Relogin &&
-                                reloginTransition.isSettledVisible) ||
-                            (visibleCompaction != null && compactionTransition.isSettledVisible) ||
-                            filePreview.hasOverlayOpen
+            CompositionLocalProvider(
+                LocalChatBottomBarHeightPx provides bottomBarHeightPx,
+                LocalSelectText provides openSelectText,
+                LocalOpenConversationLink provides rememberOpenConversationLink(conversation),
+                LocalCrewPages provides
+                    remember(conversation) {
+                        CrewPages(
+                            openWorkflow = { run -> currentOpenWorkflow(conversation.key, run) },
+                            openSwarm = { currentOpenSwarm(conversation.key) },
+                            openSubagent = { id -> currentOpenAgent(conversation.key, id) },
+                            openTask = { id -> currentOpenTask(conversation.key, id) },
+                        )
                     },
-                    isolateNavigation = {
-                        hasFullScreenPreview ||
-                            visibleCompaction != null ||
-                            remoteDirTransition.isVisibleOrTransitioning ||
-                            reloginTransition.isVisibleOrTransitioning ||
-                            compactionTransition.isVisibleOrTransitioning
-                    },
-                ) {
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        containerColor = baseSurfaceColor(),
-                        contentWindowInsets =
-                            barSafeInsets()
-                                .only(
-                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                                ),
-                        topBar = {
-                            val endAction =
-                                remember(conversations, flow) {
-                                    {
-                                        conversations.endCurrent(
-                                            confirmed = false,
-                                            onConfirm = flow::openEndConfirm,
-                                        )
-                                    }
-                                }
-                            val openArtifactsAction =
-                                remember(onOpenArtifacts, conversation.key) {
-                                    { onOpenArtifacts(conversation.key) }
-                                }
-                            val topBarSnapshot = whileStarted {
-                                ChatTopBarSnapshot(
-                                    sessionLink = conversation.sessionLink,
-                                    canEnd = canEnd(usable, conversation),
-                                    hasItems = conversation.hasItems,
-                                    canEditLaunch = canEditLaunch(usable, conversation),
-                                    launchActive = conversation.hasLaunchOptions(),
-                                    artifactCount = conversation.artifacts.size,
-                                )
-                            }
-                            val copyLinkAction =
-                                remember(context, topBarSnapshot.sessionLink) {
-                                    copySessionLinkAction(context, topBarSnapshot.sessionLink)
-                                }
-                            val statusSummary = rememberComposerStatusSummary(conversation)
-                            ChatTopBar(
-                                listState = listState.takeIf { showHistory },
-                                onOpenPane = onOpenPane,
-                                onNewChat = conversations::startNew,
-                                onEnd = endAction.takeIf { topBarSnapshot.canEnd },
-                                onOpenSettings = onOpenSettings,
-                                onFind =
-                                    find::open.takeIf { showHistory && topBarSnapshot.hasItems },
-                                onLaunch = flow::openLaunch.takeIf { topBarSnapshot.canEditLaunch },
-                                launchActive = topBarSnapshot.launchActive,
-                                backgroundCount = statusSummary.background?.total,
-                                onBackground =
-                                    remember(flow) {
-                                        { flow.openStatusSheet(StatusSheetTab.Agents) }
-                                    },
-                                artifactCount = topBarSnapshot.artifactCount,
-                                onArtifacts = openArtifactsAction,
-                                onCopyLink = copyLinkAction,
-                                offline = showOfflineStrip,
-                                offlineReason =
-                                    offlineStatus?.takeIf { it.isNotBlank() }
-                                        ?: Strings.chatDisconnectedTitle(
-                                            deviceSettings.backendName(conversation.backend),
-                                        ),
-                                offlineSinceMs = offlineSinceMs,
-                                onReconnect = reconnectAction,
-                            ) {
-                                ChatTopBarTitle(
-                                    conversation = conversation,
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    val hasFullScreenPreview =
+                        filePreview.hasOverlayOpen ||
+                            flow.overlay is ChatOverlay.RemoteDirPicker ||
+                            flow.overlay is ChatOverlay.Relogin
+                    val visibleCompaction = whileStarted {
+                        if (flow.overlay !is ChatOverlay.Compaction) {
+                            null
+                        } else {
+                            (flow.visibleOverlay(
                                     usable = usable,
-                                    lane =
-                                        statusSummary.agents != null || statusSummary.todos != null,
-                                )
-                            }
-                        },
-                    ) { padding ->
-                        Box(Modifier.fillMaxSize()) {
-                            ChatMainContent(
-                                conversation = conversation,
-                                usable = usable,
-                                showHistory = showHistory,
-                                readOnlyOffline = readOnlyOffline,
-                                padding = padding,
-                                listState = listState,
-                                find = find,
-                                paneOpen = paneOpen,
-                                pagesOpen = pagesOpen,
-                                hasFullScreenPreview = hasFullScreenPreview,
-                                flow = flow,
-                                onOpenRemoteHosts = onOpenRemoteHosts,
-                                onOpenSettings = onOpenSettings,
-                                onOpenSubagent = onOpenSubagent,
-                                onOpenHarnessConfig = onOpenHarnessConfig,
-                                backToBottom = backToBottom,
-                            )
-                            ChatScreenSheets(
-                                conversation = conversation,
-                                paneOpen = paneOpen,
-                                pagesOpen = pagesOpen,
-                                hasFullScreenPreview = hasFullScreenPreview,
-                                findBarOpen = find.active,
-                                flow = flow,
-                                usable = usable,
-                                onOpenTasks = onOpenTasks,
-                                onOpenSwarm = onOpenSwarm,
-                                onOpenAgentTree = onOpenAgentTree,
-                                onOpenWorkflow = onOpenWorkflow,
-                                onOpenSubagent = onOpenSubagent,
-                                onOpenTask = onOpenTask,
-                            )
-                            SelectTextSheet(
-                                text = selectingText,
-                                onDismiss = { selectingText = null },
-                            )
-                            BackToBottomOverlay(
-                                usable = showHistory,
-                                state = backToBottom,
-                                topClearance = padding.calculateTopPadding() + BottomBarTopBarGap,
-                            )
+                                    hasItems = conversation.hasItems,
+                                    paneOpen = paneOpen,
+                                    pending = conversation.pending,
+                                    pagesOpen = pagesOpen,
+                                    hasFullScreenPreview = hasFullScreenPreview,
+                                    findBarOpen = find.active,
+                                ) as? ChatOverlay.Compaction)
+                                ?.notice
                         }
                     }
+                    ProvidePageOcclusion(
+                        occluded = {
+                            (flow.overlay is ChatOverlay.RemoteDirPicker &&
+                                remoteDirTransition.isSettledVisible) ||
+                                (flow.overlay is ChatOverlay.Relogin &&
+                                    reloginTransition.isSettledVisible) ||
+                                (visibleCompaction != null &&
+                                    compactionTransition.isSettledVisible) ||
+                                filePreview.hasOverlayOpen
+                        },
+                        isolateNavigation = {
+                            hasFullScreenPreview ||
+                                visibleCompaction != null ||
+                                remoteDirTransition.isVisibleOrTransitioning ||
+                                reloginTransition.isVisibleOrTransitioning ||
+                                compactionTransition.isVisibleOrTransitioning
+                        },
+                    ) {
+                        Scaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            containerColor = baseSurfaceColor(),
+                            contentWindowInsets =
+                                barSafeInsets()
+                                    .only(
+                                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                                    ),
+                            topBar = {
+                                val endAction =
+                                    remember(conversations, flow) {
+                                        {
+                                            conversations.endCurrent(
+                                                confirmed = false,
+                                                onConfirm = flow::openEndConfirm,
+                                            )
+                                        }
+                                    }
+                                val openArtifactsAction =
+                                    remember(onOpenArtifacts, conversation.key) {
+                                        { onOpenArtifacts(conversation.key) }
+                                    }
+                                val topBarSnapshot = whileStarted {
+                                    ChatTopBarSnapshot(
+                                        sessionLink = conversation.sessionLink,
+                                        canEnd = canEnd(usable, conversation),
+                                        hasItems = conversation.hasItems,
+                                        canEditLaunch = canEditLaunch(usable, conversation),
+                                        launchActive = conversation.hasLaunchOptions(),
+                                        artifactCount = conversation.artifacts.size,
+                                    )
+                                }
+                                val copyLinkAction =
+                                    remember(context, topBarSnapshot.sessionLink) {
+                                        copySessionLinkAction(context, topBarSnapshot.sessionLink)
+                                    }
+                                val statusSummary = rememberComposerStatusSummary(conversation)
+                                ChatTopBar(
+                                    listState = listState.takeIf { showHistory },
+                                    onOpenPane = onOpenPane,
+                                    onNewChat = conversations::startNew,
+                                    onEnd = endAction.takeIf { topBarSnapshot.canEnd },
+                                    onOpenSettings = onOpenSettings,
+                                    onFind =
+                                        find::open.takeIf {
+                                            showHistory && topBarSnapshot.hasItems
+                                        },
+                                    onLaunch =
+                                        flow::openLaunch.takeIf { topBarSnapshot.canEditLaunch },
+                                    launchActive = topBarSnapshot.launchActive,
+                                    backgroundCount = statusSummary.background?.total,
+                                    onBackground =
+                                        remember(flow) {
+                                            { flow.openStatusSheet(StatusSheetTab.Agents) }
+                                        },
+                                    artifactCount = topBarSnapshot.artifactCount,
+                                    onArtifacts = openArtifactsAction,
+                                    onCopyLink = copyLinkAction,
+                                    offline = showOfflineStrip,
+                                    offlineReason =
+                                        offlineStatus?.takeIf { it.isNotBlank() }
+                                            ?: Strings.chatDisconnectedTitle(
+                                                deviceSettings.backendName(conversation.backend),
+                                            ),
+                                    offlineSinceMs = offlineSinceMs,
+                                    onReconnect = reconnectAction,
+                                ) {
+                                    ChatTopBarTitle(
+                                        conversation = conversation,
+                                        usable = usable,
+                                        lane =
+                                            statusSummary.agents != null ||
+                                                statusSummary.todos != null,
+                                    )
+                                }
+                            },
+                        ) { padding ->
+                            Box(Modifier.fillMaxSize()) {
+                                ChatMainContent(
+                                    conversation = conversation,
+                                    usable = usable,
+                                    showHistory = showHistory,
+                                    readOnlyOffline = readOnlyOffline,
+                                    padding = padding,
+                                    listState = listState,
+                                    find = find,
+                                    paneOpen = paneOpen,
+                                    pagesOpen = pagesOpen,
+                                    hasFullScreenPreview = hasFullScreenPreview,
+                                    flow = flow,
+                                    onOpenRemoteHosts = onOpenRemoteHosts,
+                                    onOpenSettings = onOpenSettings,
+                                    onOpenSubagent = onOpenSubagent,
+                                    onOpenHarnessConfig = onOpenHarnessConfig,
+                                    backToBottom = backToBottom,
+                                )
+                                ChatScreenSheets(
+                                    conversation = conversation,
+                                    paneOpen = paneOpen,
+                                    pagesOpen = pagesOpen,
+                                    hasFullScreenPreview = hasFullScreenPreview,
+                                    findBarOpen = find.active,
+                                    flow = flow,
+                                    usable = usable,
+                                    onOpenTasks = onOpenTasks,
+                                    onOpenSwarm = onOpenSwarm,
+                                    onOpenAgentTree = onOpenAgentTree,
+                                    onOpenWorkflow = onOpenWorkflow,
+                                    onOpenSubagent = onOpenSubagent,
+                                    onOpenTask = onOpenTask,
+                                )
+                                SelectTextSheet(
+                                    text = selectingText,
+                                    onDismiss = { selectingText = null },
+                                )
+                                BackToBottomOverlay(
+                                    usable = showHistory,
+                                    state = backToBottom,
+                                    topClearance =
+                                        padding.calculateTopPadding() + BottomBarTopBarGap,
+                                )
+                            }
+                        }
+                    }
+                    ChatRemoteDirPickerOverlay(
+                        conversation = conversation,
+                        flow = flow,
+                        state = remoteDirTransition,
+                    )
+                    ChatReloginOverlay(
+                        conversation = conversation,
+                        flow = flow,
+                        state = reloginTransition,
+                    )
+                    ChatCompactionOverlay(
+                        conversation = conversation,
+                        notice = visibleCompaction,
+                        flow = flow,
+                        state = compactionTransition,
+                    )
+                    FilePreviewOverlays(filePreview)
                 }
-                ChatRemoteDirPickerOverlay(
-                    conversation = conversation,
-                    flow = flow,
-                    state = remoteDirTransition,
-                )
-                ChatReloginOverlay(
-                    conversation = conversation,
-                    flow = flow,
-                    state = reloginTransition,
-                )
-                ChatCompactionOverlay(
-                    conversation = conversation,
-                    notice = visibleCompaction,
-                    flow = flow,
-                    state = compactionTransition,
-                )
-                FilePreviewOverlays(filePreview)
             }
         }
     }
@@ -341,10 +349,7 @@ private fun ChatMainContent(
 ) {
     if (showHistory) {
         key(conversation) {
-            CompositionLocalProvider(
-                LocalTextFinder provides find,
-                LocalBackend provides conversation.backend,
-            ) {
+            CompositionLocalProvider(LocalTextFinder provides find) {
                 ConversationBody(
                     conversation = conversation,
                     readOnlyOffline = readOnlyOffline,

@@ -49,7 +49,7 @@ class ScheduleReceiverTest {
         ZetaRuntime.setForTest(null)
         ScheduleAlarms.clearFiredForTest()
         ShadowAlarmManager.reset()
-        ScheduleStore.update(app) { emptyList() }
+        ScheduleStore().update(app) { emptyList() }
     }
 
     @After
@@ -98,7 +98,7 @@ class ScheduleReceiverTest {
         val (runtime, transport) = setupRuntime()
         val rule = ScheduleRule.Daily(LocalTime.of(9, 0))
         val task = ScheduledTask("daily-1", "每日巡检", "看一下状态", rule, backend = testHostId)
-        ScheduleStore.update(app) { listOf(task) }
+        runtime.schedules.update(app) { listOf(task) }
 
         val planned = Schedules.nextTrigger(rule, Instant.now(), ZoneId.systemDefault())!!
         val intent =
@@ -111,7 +111,7 @@ class ScheduleReceiverTest {
         val expectedNext =
             Schedules.nextTrigger(rule, planned, ZoneId.systemDefault())!!.toEpochMilli()
         assertEquals(listOf(expectedNext), alarms.map { it.triggerAtTime })
-        val stored = ScheduleStore.find(app, "daily-1")!!
+        val stored = runtime.schedules.find(app, "daily-1")!!
         assertNotNull(stored.lastRun)
         assertEquals(RunOutcome.Running, stored.lastRun?.outcome)
 
@@ -132,7 +132,7 @@ class ScheduleReceiverTest {
                 rule = ScheduleRule.Daily(LocalTime.of(10, 0)),
                 backend = testHostId,
             )
-        ScheduleStore.update(app) { listOf(task) }
+        ScheduleStore().update(app) { listOf(task) }
 
         ScheduleAlarms.cancel(app, "boot-task")
         val prefs = app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)

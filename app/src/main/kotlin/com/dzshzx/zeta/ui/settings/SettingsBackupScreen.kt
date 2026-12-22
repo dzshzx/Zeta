@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.SessionIdPattern
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -35,6 +36,7 @@ import com.dzshzx.zeta.ui.app.writeText
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalPrompts
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.LocalSettings
@@ -213,6 +215,7 @@ private fun SettingsBackupDialogs(state: SettingsBackupState) {
     val conversations = LocalConversations.current
     val prompts = LocalPrompts.current
     val bridge = LocalHubBridge.current
+    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     val shown = state.review
     val last = rememberRetained(shown)
@@ -242,6 +245,8 @@ private fun SettingsBackupDialogs(state: SettingsBackupState) {
                             prompts,
                             bridge,
                             writes,
+                            platform.schedules,
+                            platform.notifyRules,
                         )
                     context.showToast(
                         importMessage(result, writes.size),
@@ -409,7 +414,7 @@ internal enum class BackupWrite {
     LocalFailed,
 }
 
-internal class BackupResult(val status: BackupWrite, val hubWritten: Map<String, Any?>)
+internal class BackupResult(val status: BackupWrite, val imported: HubImportedSettings)
 
 internal suspend fun applyBackup(
     context: Context,
@@ -419,10 +424,14 @@ internal suspend fun applyBackup(
     prompts: SavedPromptStore,
     bridge: HubBridge?,
     writes: Map<String, Any?>,
+    schedules: ScheduleStore = ScheduleStore.forContext(context),
+    notifyRules: NotifyRuleStore = NotifyRuleStore.forContext(context),
 ): BackupWrite {
     val result =
-        withContext(Dispatchers.IO) { writeBackup(context, settings, prompts, bridge, writes) }
-    deviceSettings.applyImported(HubImportedSettings.fromWrites(result.hubWritten))
+        withContext(Dispatchers.IO) {
+            writeBackup(context, settings, prompts, bridge, writes, schedules, notifyRules)
+        }
+    deviceSettings.applyImported(result.imported)
     if (result.status != BackupWrite.Done) return result.status
     conversations.renewBlank()
     return result.status
@@ -442,16 +451,22 @@ internal fun writeBackup(
     prompts: SavedPromptStore,
     bridge: HubBridge?,
     writes: Map<String, Any?>,
+    schedules: ScheduleStore = ScheduleStore.forContext(context),
+    notifyRules: NotifyRuleStore = NotifyRuleStore.forContext(context),
 ): BackupResult {
-    if (missingHubBridge(bridge, writes)) return BackupResult(BackupWrite.HubNotReady, emptyMap())
-    val written = LinkedHashMap<String, Any?>()
+    if (missingHubBridge(bridge, writes)) {
+        return BackupResult(BackupWrite.HubNotReady, HubImportedSettings())
+    }
+    var imported = HubImportedSettings()
     val status =
         when {
-            !restoreHubBackup(prompts, bridge, writes, written) -> BackupWrite.HubFailed
-            !restoreBackup(context, settings, writes) -> BackupWrite.LocalFailed
+            !restoreHubBackup(prompts, bridge, writes) { imported = it(imported) } ->
+                BackupWrite.HubFailed
+            !restoreBackup(context, settings, writes, schedules, notifyRules) ->
+                BackupWrite.LocalFailed
             else -> BackupWrite.Done
         }
-    return BackupResult(status, written)
+    return BackupResult(status, imported)
 }
 
 private fun missingHubBridge(bridge: HubBridge?, writes: Map<String, Any?>): Boolean =
@@ -461,8 +476,10 @@ internal fun restoreBackup(
     context: Context,
     settings: Settings,
     writes: Map<String, Any?>,
+    schedules: ScheduleStore = ScheduleStore.forContext(context),
+    notifyRules: NotifyRuleStore = NotifyRuleStore.forContext(context),
 ): Boolean {
-    val stores = listOf<PrefsListStore<*>>(ScheduleStore, NotifyRuleStore).associateBy { it.key }
+    val stores = listOf<PrefsListStore<*>>(schedules, notifyRules).associateBy { it.key }
     val androidWrites = writes.filterKeys { it !in SettingsBackup.HUB_KEYS }
     if (!settings.restore(androidWrites.filterKeys { it !in stores })) return false
     for ((key, value) in androidWrites) stores[key]?.replace(context, value as String?)
@@ -471,7 +488,10 @@ internal fun restoreBackup(
 
 private class HubStep(
     val keys: Set<String>,
-    val write: (SavedPromptStore, HubBridge?, Map<String, Any?>) -> Boolean,
+    val write:
+        (SavedPromptStore, HubBridge?, Map<String, Any?>) -> ((
+                HubImportedSettings,
+            ) -> HubImportedSettings)?,
 )
 
 private val HUB_STEPS =
@@ -479,31 +499,52 @@ private val HUB_STEPS =
         HubStep(
             setOf("dark", "autoLoadRemoteImages", "wrapLines", "busySendMode"),
         ) { _, bridge, writes ->
-            restoreHubPrefs(bridge, writes)
+            val patch = hubPrefsPatch(writes)
+            if (!restoreHubPrefs(bridge, patch)) null
+            else {
+                { current ->
+                    current.copy(
+                        darkSet = current.darkSet || patch.darkSet,
+                        dark = if (patch.darkSet) patch.dark else current.dark,
+                        autoLoadRemoteImages =
+                            patch.autoLoadRemoteImages ?: current.autoLoadRemoteImages,
+                        wrapLines = patch.wrapLines ?: current.wrapLines,
+                        busySendMode =
+                            patch.busySendMode?.let(BusySendModes::normalize)
+                                ?: current.busySendMode,
+                    )
+                }
+            }
         },
-        HubStep(setOf("pinnedSessions")) { _, bridge, writes -> restoreHubPins(bridge, writes) },
+        HubStep(setOf("pinnedSessions")) { _, bridge, writes ->
+            val pins = (writes["pinnedSessions"] as? Set<*>).orEmpty().filterIsInstance<String>()
+            if (bridge?.sessions?.importPins(pins) != true) null
+            else {
+                { current -> current.copy(pinnedSessions = pins.toSet()) }
+            }
+        },
         HubStep(setOf(SavedPrompts.KEY)) { prompts, _, writes ->
-            restoreHubPrompts(prompts, writes)
+            if (!restoreHubPrompts(prompts, writes)) null else { current -> current }
         },
     )
 
 internal val HUB_STEP_KEYS: Set<String> = HUB_STEPS.flatMapTo(HashSet()) { it.keys }
 
 /**
- * 把导入要写的值中归属共用中枢的部分按 [HUB_STEPS] 逐步经中枢 RPC 同步保存，每写成一步就把它的项记进 [written]； 负责的中枢桥没挂上或有一步没写成时停在那一步、返回
- * false。耗时，别在主线程调用。
+ * 把导入要写的值中归属共用中枢的部分按 [HUB_STEPS] 逐步经中枢 RPC 同步保存，每写成一步就把对应强类型改动回调给 [onApplied]；
+ * 负责的中枢桥没挂上或有一步没写成时停在那一步、返回 false。耗时，别在主线程调用。
  */
 internal fun restoreHubBackup(
     prompts: SavedPromptStore,
     bridge: HubBridge?,
     writes: Map<String, Any?>,
-    written: MutableMap<String, Any?>,
+    onApplied: ((HubImportedSettings) -> HubImportedSettings) -> Unit,
 ): Boolean {
     for (step in HUB_STEPS) {
         val part = writes.filterKeys { it in step.keys }
         if (part.isEmpty()) continue
-        if (!step.write(prompts, bridge, part)) return false
-        written += part
+        val apply = step.write(prompts, bridge, part) ?: return false
+        onApplied(apply)
     }
     return true
 }
@@ -517,15 +558,9 @@ private fun hubPrefsPatch(writes: Map<String, Any?>) =
         busySendMode = writes["busySendMode"] as? String,
     )
 
-private fun restoreHubPrefs(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {
-    val patch = hubPrefsPatch(writes)
+private fun restoreHubPrefs(bridge: HubBridge?, patch: HubPrefsPatch): Boolean {
     if (patch.isEmpty) return true
     return bridge?.config?.setPrefsSync(patch) == true
-}
-
-private fun restoreHubPins(bridge: HubBridge?, writes: Map<String, Any?>): Boolean {
-    val pins = (writes["pinnedSessions"] as? Set<*>).orEmpty().filterIsInstance<String>()
-    return bridge?.sessions?.importPins(pins) == true
 }
 
 private fun restoreHubPrompts(prompts: SavedPromptStore, writes: Map<String, Any?>): Boolean {

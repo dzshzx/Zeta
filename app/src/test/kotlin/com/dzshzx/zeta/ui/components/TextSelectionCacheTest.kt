@@ -366,7 +366,6 @@ class TextSelectionCacheTest : ComposeUiTest() {
         compose.setContent {
             CompositionLocalProvider(
                 LocalTextContextMenuToolbarProvider provides toolbar,
-                LocalWrapLines provides true,
             ) {
                 ZetaTheme(darkTheme = false) {
                     val listState = rememberLazyListState()

@@ -1,9 +1,9 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.AccountsState
-import com.dzshzx.zeta.core.ClaudeAccount
-import com.dzshzx.zeta.core.ClaudeRelay
 import com.dzshzx.zeta.core.ExtraUsage
+import com.dzshzx.zeta.core.HarnessAccount
+import com.dzshzx.zeta.core.HarnessRelay
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
@@ -66,12 +66,12 @@ internal object HubAccountsDecoder {
         )
     }
 
-    private fun toAccount(row: AccountRowWire): ClaudeAccount {
+    private fun toAccount(row: AccountRowWire): HarnessAccount {
         val displayName =
             row.displayName.ifEmpty { null }
                 ?: row.title.takeUnless { it == row.email || it == row.name }
                 ?: ""
-        return ClaudeAccount(
+        return HarnessAccount(
             id = row.name,
             email = row.email,
             organization = row.organization,
@@ -82,9 +82,9 @@ internal object HubAccountsDecoder {
         )
     }
 
-    private fun toRelay(row: RelayRowWire): ClaudeRelay? {
+    private fun toRelay(row: RelayRowWire): HarnessRelay? {
         val name = row.name.ifBlank { null } ?: return null
-        return ClaudeRelay(
+        return HarnessRelay(
             name = name,
             baseUrl = row.baseUrl,
             model = row.model,

@@ -36,7 +36,6 @@ internal data class McpHarness(
     val configured: Boolean,
     val upToDate: Boolean,
     val error: String,
-    val legacyRulesCount: Int = 0,
 ) {
     val canInstall: Boolean
         get() = cliInstalled && (!configured || !upToDate)
@@ -66,6 +65,7 @@ internal fun McpInstallPage(
     footer: String,
     loadFailed: String,
     onBack: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
     load: () -> McpInstallStatus,
     install: (List<String>) -> McpInstallStatus,
     uninstall: (List<String>) -> McpInstallStatus,
@@ -119,7 +119,7 @@ internal fun McpInstallPage(
             item(key = "overview") {
                 PreferenceGroup(title = Strings.setupPhoneMcpOverviewGroup(), footer = footer) {
                     if (current == null) {
-                        loadPendingItem(state.loadError, loadFailed, state::reload)
+                        loadPendingItem(state.loadError, loadFailed, state::reload, onOpenSetup)
                         return@PreferenceGroup
                     }
                     item(key = "binary") { McpBinaryRow(current.binaryReady, current.command) }

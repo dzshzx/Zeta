@@ -7,19 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.harness.PhoneMcpStatus
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.NoticeRow
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 
 @Composable
 internal fun PhoneMcpScreen(
     backend: String,
     onBack: () -> Unit,
-    onOpenToolPermissions: (String) -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
 ) =
     key(backend) {
         val client = rememberConfigClient(backend)
@@ -53,6 +48,7 @@ internal fun PhoneMcpScreen(
             footer = Strings.setupPhoneMcpOverviewFooter(),
             loadFailed = Strings.setupPhoneMcpLoadFailed(),
             onBack = onBack,
+            onOpenSetup = onOpenSetup,
             load = { client.phoneMcpStatus().installStatus() },
             install = { client.installPhoneMcp(it).installStatus() },
             uninstall = { client.uninstallPhoneMcp(it).installStatus() },
@@ -81,15 +77,6 @@ internal fun PhoneMcpScreen(
                         )
                     }
                 }
-            val legacy = status.harnesses.filter { it.legacyRulesCount > 0 }
-            if (legacy.isNotEmpty()) {
-                item(key = "legacy") {
-                    PhoneMcpLegacyGroup(
-                        legacy = legacy,
-                        onOpenToolPermissions = onOpenToolPermissions,
-                    )
-                }
-            }
         }
     }
 
@@ -104,41 +91,8 @@ private fun PhoneMcpStatus.installStatus() =
                 it.configured,
                 it.upToDate,
                 it.error,
-                it.legacyRulesCount,
             )
         },
         cachedTools = cachedTools,
         toolBudgets = toolBudgets,
     )
-
-@Composable
-private fun PhoneMcpLegacyGroup(
-    legacy: List<McpHarness>,
-    onOpenToolPermissions: (String) -> Unit,
-) {
-    PreferenceGroup(title = Strings.setupPhoneMcpLegacyGroup()) {
-        legacy.forEach { item ->
-            val supportsPermPage = Harnesses.desc(item.harness).caps.permissionRules
-            item(key = "legacy-${item.harness}") {
-                NoticeRow(
-                    title = Strings.setupPhoneMcpLegacyTitle(Harnesses.shortTitle(item.harness)),
-                    tone = StatusTone.Warning,
-                    summary = Strings.setupPhoneMcpLegacySummary(item.legacyRulesCount),
-                    onClick =
-                        if (supportsPermPage) {
-                            { onOpenToolPermissions(item.harness) }
-                        } else null,
-                    endActions =
-                        if (supportsPermPage) {
-                            {
-                                ActionPill(
-                                    text = Strings.setupPhoneMcpGoPermissions(),
-                                    onClick = { onOpenToolPermissions(item.harness) },
-                                )
-                            }
-                        } else null,
-                )
-            }
-        }
-    }
-}

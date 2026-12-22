@@ -26,6 +26,7 @@ import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.browser.BrowserActivity
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SettledPageSet
@@ -374,11 +375,14 @@ private fun HostEntry(backend: String, onOpen: () -> Unit) {
 @Composable
 private fun PermissionHealthEntry(onOpen: () -> Unit) {
     val settings = LocalSettings.current
+    val platform = LocalPlatform.current
     val items =
         PermissionHealth.items(
             rememberPermissionSnapshot(),
             settings,
             rememberHasRoot(),
+            platform.schedules,
+            platform.notifyRules,
         )
     PermissionHealthRow(items, onOpen)
 }

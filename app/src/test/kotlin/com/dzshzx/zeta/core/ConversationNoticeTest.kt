@@ -10,7 +10,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.ui.Fixtures
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
@@ -42,7 +41,6 @@ class ConversationNoticeTest {
 
     @After
     fun tearDown() {
-        OverlayBridge.capsuleBounds = null
         activeRuntime?.host?.shutdown()
         activeRuntime = null
         ZetaRuntime.setForTest(null)
@@ -221,16 +219,14 @@ class ConversationNoticeTest {
 
         chat.phone.engage()
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        OverlayBridge.capsuleBounds = Rect(0, 0, 400, 120)
+        rt.platform.updateCapsuleBounds(Rect(0, 0, 400, 120))
         assertEquals(chat.overlay, rt.platform.alerts.overlayFocus)
-        rt.platform.alerts.sync()
         assertNull(
             "胶囊显示着这个对话：退回普通保活，不上岛",
             statusNotification()!!.extras.getString(FocusParam.EXTRA),
         )
 
-        OverlayBridge.capsuleBounds = null
-        rt.platform.alerts.sync()
+        rt.platform.updateCapsuleBounds(null)
         val restored = statusNotification()!!
         assertTrue("胶囊退场：恢复上岛", restored.extras.containsKey(FocusParam.EXTRA))
         assertEquals("胶囊退场：恢复步骤", chat.overlay!!.stepInfo.text, text(restored))

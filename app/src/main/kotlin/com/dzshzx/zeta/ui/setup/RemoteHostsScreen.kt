@@ -381,7 +381,7 @@ private fun AddHostGroup(
 internal fun RemoteHostScreen(
     id: String,
     onBack: () -> Unit,
-    claude: LazyListScope.() -> Unit,
+    cli: LazyListScope.() -> Unit,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val conversations = LocalConversations.current
@@ -450,7 +450,7 @@ internal fun RemoteHostScreen(
             )
         },
     ) {
-        claude()
+        cli()
         item(key = "host") {
             ConnectionGroup(
                 host = shown,

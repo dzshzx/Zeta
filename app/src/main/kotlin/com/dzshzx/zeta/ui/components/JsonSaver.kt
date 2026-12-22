@@ -9,12 +9,6 @@ import kotlinx.serialization.json.Json
 
 internal val SaverJson = Json { ignoreUnknownKeys = true }
 
-internal inline fun <reified T : Any> jsonSaver(json: Json = SaverJson): Saver<T, String> =
-    Saver(
-        save = { value -> json.encodeToString(value) },
-        restore = { saved -> runCatching { json.decodeFromString<T>(saved) }.getOrNull() },
-    )
-
 @Composable
 internal inline fun <reified T : Any> rememberJsonState(
     vararg inputs: Any?,

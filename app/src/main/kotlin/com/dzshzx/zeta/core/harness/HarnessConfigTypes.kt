@@ -173,7 +173,6 @@ data class PhoneMcpHarnessStatus(
     val configured: Boolean,
     val command: String = "",
     val upToDate: Boolean = false,
-    val legacyRulesCount: Int = 0,
     val action: String = "",
     val error: String = "",
 )

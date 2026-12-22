@@ -106,10 +106,11 @@ private fun McpStatus?.of(server: McpServer, failed: Boolean): McpState? =
         ?: if (failed || this != null) McpState("unknown", "") else null
 
 @Composable
-internal fun ClaudeMcpScreen(
+internal fun HarnessMcpScreen(
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     key(backend, harness) {
         val client = rememberConfigClient(backend, harness)
@@ -204,6 +205,7 @@ internal fun ClaudeMcpScreen(
                     statusError != null,
                     loadError = state.loadError,
                     onRetry = reload,
+                    onOpenSetup = onOpenSetup,
                     onOpen = { detail = it },
                 )
             }
@@ -233,6 +235,7 @@ private fun ServersGroup(
     statusFailed: Boolean,
     loadError: String?,
     onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)?,
     onOpen: (McpServer) -> Unit,
 ) {
     PreferenceGroup(
@@ -240,7 +243,8 @@ private fun ServersGroup(
         footer = Strings.setupMcpServersFooter(),
     ) {
         when {
-            list == null -> loadPendingItem(loadError, Strings.setupMcpLoadFailed(), onRetry)
+            list == null ->
+                loadPendingItem(loadError, Strings.setupMcpLoadFailed(), onRetry, onOpenSetup)
             list.isEmpty() ->
                 item { EmptyRow(Strings.setupMcpNone(), Strings.setupClaudeTapPlusToAdd()) }
             else ->

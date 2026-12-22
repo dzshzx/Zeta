@@ -20,7 +20,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ClaudeConfigCoreTest {
+class HarnessConfigCoreTest {
     private fun setup(
         harness: String = Harnesses.DEFAULT,
     ): Pair<HarnessConfigCore, InMemoryHubTransport> {
@@ -396,7 +396,7 @@ class ClaudeConfigCoreTest {
               "binaryReady": true,
               "cachedTools": 28,
               "harnesses": [
-                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "legacyRulesCount": 2, "action": "installed"},
+                {"harness": "agy", "cliInstalled": true, "configured": true, "command": "/home/u/.cache/zeta/bin/zeta-phone-use", "upToDate": true, "action": "installed"},
                 {"harness": "codex", "cliInstalled": false, "configured": false, "upToDate": false, "error": "cli missing"}
               ]
             }
@@ -409,7 +409,6 @@ class ClaudeConfigCoreTest {
         assertTrue(status.binaryReady)
         assertEquals(28, status.cachedTools)
         assertEquals(2, status.harnesses.size)
-        assertEquals(2, status.harnesses[0].legacyRulesCount)
         assertEquals("installed", status.harnesses[0].action)
         assertEquals("cli missing", status.harnesses[1].error)
         val (statusMethod, statusParams) = transport.lastCore()

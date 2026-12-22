@@ -233,15 +233,17 @@ object PermissionHealthCore {
     }
         .getOrNull()
 
-    fun input(
+    internal fun input(
         settings: com.dzshzx.zeta.core.Settings,
         hasRoot: Boolean?,
+        schedules: ScheduleStore = ZetaRuntime.ifCreated()?.schedules ?: ScheduleStore(),
+        notifyRules: NotifyRuleStore = ZetaRuntime.ifCreated()?.notifyRules ?: NotifyRuleStore(),
     ): PermissionEvalInput =
         PermissionEvalInput(
             hasRoot = hasRoot,
             phoneTools = settings.phoneTools,
-            hasEnabledSchedules = ScheduleStore.observed.any { it.enabled },
-            hasEnabledNotifyRules = NotifyRuleStore.observed.any { it.enabled },
+            hasEnabledSchedules = schedules.observed.any { it.enabled },
+            hasEnabledNotifyRules = notifyRules.observed.any { it.enabled },
         )
 
     /** 评估全部权限的状态、是否可经 root 修复与细分状态。顺序先常用后少用。 */
@@ -632,7 +634,7 @@ object PermissionHealthCore {
             PermissionId.NotificationHistory -> PersonalTools.notificationHistoryEnabledOrRoot(app)
             PermissionId.ExactAlarm ->
                 ScheduleAlarms.exact(app).also {
-                    if (it) ScheduleAlarms.sync(app, ScheduleStore.load(app))
+                    if (it) ScheduleAlarms.sync(app, ScheduleStore.forContext(app).load(app))
                 }
             PermissionId.AutoStart -> miuiAutoStart(app) == true
             PermissionId.NotificationListener -> ZetaNotificationListener.granted(app)

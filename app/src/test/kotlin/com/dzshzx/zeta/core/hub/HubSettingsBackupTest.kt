@@ -5,7 +5,6 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.core.HubImportedSettings
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPromptStore
@@ -65,8 +64,6 @@ class HubSettingsBackupTest {
     @Before
     fun setUp() {
         key = SshKey.generate("zeta-settings-backup-test")
-        ScheduleStore.reload(app)
-        NotifyRuleStore.reload(app)
     }
 
     @After
@@ -162,7 +159,7 @@ class HubSettingsBackupTest {
         runtime.prompts.replace(emptyList()).getOrThrow()
         runtime.settings.keepScreenOn = true
         runtime.host.flushSync()
-        assertNull("清空 dark 后冷启动首帧缓存也应清除", runtime.settings.darkThemeCache)
+        assertNull("清空 dark 后冷启动首帧种子也应清除", runtime.settings.readDarkThemeSeed())
 
         val plan = SettingsBackup.plan(parsed, snapshotOf(runtime))
         val changedKeys = plan.changes.map { it.key }.toSet()
@@ -179,16 +176,14 @@ class HubSettingsBackupTest {
             assertTrue("导入计划应包含 $key，实际：$changedKeys", key in changedKeys)
         }
         val writes = SettingsBackup.writes(parsed, plan)
-        assertEquals(
-            BackupWrite.Done,
+        val result =
             writeBackup(app, runtime.settings, runtime.prompts, runtime.host.hubBridge, writes)
-                .status,
-        )
-        deviceSettings.applyImported(HubImportedSettings.fromWrites(writes))
+        assertEquals(BackupWrite.Done, result.status)
+        deviceSettings.applyImported(result.imported)
 
         val prefsAfter = runtime.bridge.config.readPrefs()!!
         assertEquals(true, prefsAfter.dark)
-        assertEquals(true, runtime.settings.darkThemeCache)
+        assertEquals(true, runtime.settings.readDarkThemeSeed())
         assertTrue(prefsAfter.autoLoadRemoteImages)
         assertFalse(prefsAfter.wrapLines)
         assertFalse(runtime.settings.autoUpdateCheck)
@@ -219,20 +214,22 @@ class HubSettingsBackupTest {
             )
         val ghostId = "r-ghost999"
 
-        ScheduleStore.update(app) {
+        val preSchedules = ScheduleStore()
+        val preNotifyRules = NotifyRuleStore()
+        preSchedules.update(app) {
             listOf(
                 sampleTask("t-alive", aliveRemote.id),
                 sampleTask("t-ghost", ghostId),
             )
         }
-        NotifyRuleStore.update(app) {
+        preNotifyRules.update(app) {
             listOf(
                 sampleRule("n-alive", aliveRemote.id),
                 sampleRule("n-ghost", ghostId),
             )
         }
-        assertEquals(2, ScheduleStore.load(app).size)
-        assertEquals(2, NotifyRuleStore.load(app).size)
+        assertEquals(2, preSchedules.load(app).size)
+        assertEquals(2, preNotifyRules.load(app).size)
 
         val runtime =
             ZetaRuntime(
@@ -243,19 +240,19 @@ class HubSettingsBackupTest {
                     startAndroidServices = false,
                 )
                 .also(runtimes::add)
-        assertTrue(ScheduleStore.load(app).isEmpty())
-        assertTrue(NotifyRuleStore.load(app).isEmpty())
+        assertTrue(runtime.schedules.load(app).isEmpty())
+        assertTrue(runtime.notifyRules.load(app).isEmpty())
 
         runtime.deviceSettings.updateRemoteHosts(listOf(aliveRemote))
-        ScheduleStore.update(app) {
+        runtime.schedules.update(app) {
             listOf(sampleTask("t-alive", aliveRemote.id), sampleTask("t-ghost", ghostId))
         }
-        NotifyRuleStore.update(app) {
+        runtime.notifyRules.update(app) {
             listOf(sampleRule("n-alive", aliveRemote.id), sampleRule("n-ghost", ghostId))
         }
         runtime.deviceSettings.updateRemoteHosts(emptyList())
-        assertTrue(ScheduleStore.load(app).isEmpty())
-        assertTrue(NotifyRuleStore.load(app).isEmpty())
+        assertTrue(runtime.schedules.load(app).isEmpty())
+        assertTrue(runtime.notifyRules.load(app).isEmpty())
     }
 
     @Test
@@ -269,16 +266,24 @@ class HubSettingsBackupTest {
                     startAndroidServices = false,
                 )
                 .also(runtimes::add)
-        ScheduleStore.update(app) { listOf(sampleTask("t-keep", "r-keep")) }
+        runtime.schedules.update(app) { listOf(sampleTask("t-keep", "r-keep")) }
         val keep = runtime.settings.keepScreenOn
-        val writes = mapOf("dark" to true, "keepScreenOn" to !keep, ScheduleStore.key to "[]")
+        val writes = mapOf("dark" to true, "keepScreenOn" to !keep, runtime.schedules.key to "[]")
         assertEquals(
             BackupWrite.HubNotReady,
-            writeBackup(app, runtime.settings, runtime.prompts, runtime.host.hubBridge, writes)
+            writeBackup(
+                    app,
+                    runtime.settings,
+                    runtime.prompts,
+                    runtime.host.hubBridge,
+                    writes,
+                    runtime.schedules,
+                    runtime.notifyRules,
+                )
                 .status,
         )
         assertEquals(keep, runtime.settings.keepScreenOn)
-        assertEquals(listOf("t-keep"), ScheduleStore.load(app).map { it.id })
+        assertEquals(listOf("t-keep"), runtime.schedules.load(app).map { it.id })
     }
 
     @Test

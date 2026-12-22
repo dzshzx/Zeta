@@ -5,9 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.notify.NotifyRule
-import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule
-import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.ui.Fixtures
@@ -24,7 +22,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
-class HostClaudeTest {
+class HostHarnessTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val hostA = Fixtures.workstation
     private val hostB = Fixtures.vps
@@ -89,17 +87,17 @@ class HostClaudeTest {
         try {
             runtime.deviceSettings.setLocalHarness(backendB, autoTitle = false)
             runtime.deviceSettings.setDefaultHarness(backendB, Harnesses.CODEX)
-            ScheduleStore.update(app) {
+            runtime.schedules.update(app) {
                 listOf(task("a", backendA), task("b", backendB))
             }
-            NotifyRuleStore.update(app) {
+            runtime.notifyRules.update(app) {
                 listOf(rule("a", backendA), rule("b", backendB))
             }
             runtime.deviceSettings.updateRemoteHosts(listOf(hostA))
             assertTrue(runtime.deviceSettings.harnessLocal(backendB).autoTitle)
             assertEquals(Harnesses.DEFAULT, runtime.deviceSettings.defaultHarness(backendB))
-            assertEquals(listOf("a"), ScheduleStore.load(app).map { it.id })
-            assertEquals(listOf("a"), NotifyRuleStore.load(app).map { it.id })
+            assertEquals(listOf("a"), runtime.schedules.load(app).map { it.id })
+            assertEquals(listOf("a"), runtime.notifyRules.load(app).map { it.id })
         } finally {
             runtime.host.shutdown()
         }

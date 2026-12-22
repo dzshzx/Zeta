@@ -60,7 +60,7 @@ class ScheduleRunnerTest {
     @Before
     fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        ScheduleStore.update(app) { emptyList() }
+        ScheduleStore().update(app) { emptyList() }
         app.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
@@ -152,10 +152,15 @@ class ScheduleRunnerTest {
         idle()
     }
 
-    private fun task(id: String, rule: ScheduleRule, enabled: Boolean = true) =
+    private fun task(
+        runtime: ZetaRuntime,
+        id: String,
+        rule: ScheduleRule,
+        enabled: Boolean = true,
+    ) =
         ScheduledTask(id, "任务 $id", "看一下", rule, enabled = enabled, backend = testHostId).also { t
             ->
-            ScheduleStore.update(app) { it + t }
+            runtime.schedules.update(app) { it + t }
         }
 
     @Test
@@ -163,7 +168,7 @@ class ScheduleRunnerTest {
         val (runtime, transport) = setupRuntime()
         val runner = runtime.platform.scheduleRunner
         val rule = ScheduleRule.Daily(LocalTime.of(9, 0))
-        task("daily", rule)
+        task(runtime, "daily", rule)
         val planned = Schedules.nextTrigger(rule, Instant.now(), zone)!!.toEpochMilli()
 
         runner.fire("daily", planned, now = planned - 5_000)
@@ -171,7 +176,7 @@ class ScheduleRunnerTest {
         val next = Schedules.nextTrigger(rule, Instant.ofEpochMilli(planned), zone)!!.toEpochMilli()
         assertEquals(listOf(next), alarms.map { it.triggerAtTime })
         assertNotEquals(planned, next)
-        assertNotNull("这一次照样跑了", ScheduleStore.find(app, "daily")!!.lastRun)
+        assertNotNull("这一次照样跑了", runtime.schedules.find(app, "daily")!!.lastRun)
         val (convId, _) = awaitBgOpen(runtime, transport)
         assertTrue(runner.isRunning("daily"))
         transport.pushEvent(
@@ -198,17 +203,17 @@ class ScheduleRunnerTest {
         val runtime =
             testRuntime(app, transport = transport, syncInitialSnapshot = false).also(runtimes::add)
         val runner = runtime.platform.scheduleRunner
-        task("cold", ScheduleRule.Daily(LocalTime.of(9, 0)))
+        task(runtime, "cold", ScheduleRule.Daily(LocalTime.of(9, 0)))
 
         runner.fire("cold", System.currentTimeMillis())
         drain(runtime)
         assertTrue("没有界面时也要自己叫起中枢", transport.isRunning)
         assertTrue("等设备清单期间算正在运行", runner.isRunning("cold"))
-        assertNull("设备清单没到不算失败", ScheduleStore.find(app, "cold")!!.lastRun)
+        assertNull("设备清单没到不算失败", runtime.schedules.find(app, "cold")!!.lastRun)
 
         runtime.deviceSettings.useHost()
         awaitBgOpen(runtime, transport)
-        assertEquals(RunOutcome.Running, ScheduleStore.find(app, "cold")!!.lastRun!!.outcome)
+        assertEquals(RunOutcome.Running, runtime.schedules.find(app, "cold")!!.lastRun!!.outcome)
     }
 
     @Test
@@ -217,13 +222,13 @@ class ScheduleRunnerTest {
         val runtime =
             testRuntime(app, transport = transport, syncInitialSnapshot = false).also(runtimes::add)
         val runner = runtime.platform.scheduleRunner
-        task("stuck", ScheduleRule.Daily(LocalTime.of(9, 0)))
+        task(runtime, "stuck", ScheduleRule.Daily(LocalTime.of(9, 0)))
 
         runner.fire("stuck", System.currentTimeMillis())
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(30))
 
         assertFalse(runner.isRunning("stuck"))
-        val last = ScheduleStore.find(app, "stuck")!!.lastRun!!
+        val last = runtime.schedules.find(app, "stuck")!!.lastRun!!
         assertEquals(RunOutcome.Failed, last.outcome)
         assertEquals(Strings.coreHubNotRunning(), last.summary)
     }
@@ -233,11 +238,11 @@ class ScheduleRunnerTest {
         val (runtime, transport) = setupRuntime()
         val runner = runtime.platform.scheduleRunner
         val at = LocalDateTime.now().plusHours(1).withNano(0)
-        task("once", ScheduleRule.Once(at))
+        task(runtime, "once", ScheduleRule.Once(at))
 
         runner.fire("once", at.atZone(zone).toInstant().toEpochMilli())
 
-        val fired = ScheduleStore.find(app, "once")!!
+        val fired = runtime.schedules.find(app, "once")!!
         assertFalse(fired.enabled)
         assertNotNull(fired.lastRun)
         assertEquals("不再排下一次", emptyList<Any>(), alarms)
@@ -263,9 +268,9 @@ class ScheduleRunnerTest {
         runner.fire("gone", at)
         assertEquals("任务删了，闹钟一并收掉", emptyList<Any>(), alarms)
 
-        task("off", ScheduleRule.Daily(LocalTime.of(9, 0)), enabled = false)
+        task(runtime, "off", ScheduleRule.Daily(LocalTime.of(9, 0)), enabled = false)
         runner.fire("off", at)
-        assertNull("关掉的任务不跑", ScheduleStore.find(app, "off")!!.lastRun)
+        assertNull("关掉的任务不跑", runtime.schedules.find(app, "off")!!.lastRun)
         assertFalse(runner.isRunning("off"))
     }
 

@@ -132,11 +132,8 @@ internal fun ModelIcon(
 
 private fun modelVector(key: String): ImageVector? =
     when (key) {
-        "claude.fable" -> ZetaIcons.ModelClaudeFable
         "claude.opus" -> ZetaIcons.ModelClaudeOpus
         "claude.sonnet" -> ZetaIcons.ModelClaudeSonnet
-        "claude.haiku" -> ZetaIcons.ModelClaudeHaiku
-        "claude.mythos" -> ZetaIcons.ModelClaudeMythos
         "codex.astra" -> ZetaIcons.ModelCodexAstra
         "codex.sol" -> ZetaIcons.ModelCodexSol
         "codex.terra" -> ZetaIcons.ModelCodexTerra

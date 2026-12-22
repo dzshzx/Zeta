@@ -90,10 +90,12 @@ internal fun TaskEditor(
 ) {
     val app = LocalContext.current.applicationContext as Application
     val deviceSettings = LocalDeviceSettings.current
-    val scheduleRunner = LocalPlatform.current.scheduleRunner
+    val platform = LocalPlatform.current
+    val schedules = platform.schedules
+    val scheduleRunner = platform.scheduleRunner
     val closing = remember { CloseOnce() }
     val original =
-        heldWhileLeaving(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
+        heldWhileLeaving(taskId?.let { id -> schedules.observed.firstOrNull { it.id == id } })
     val form = rememberSaveable(saver = TaskFormSaver) { TaskForm(original, defaultHarness) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     var runMessage by remember { mutableStateOf<String?>(null) }
@@ -109,7 +111,7 @@ internal fun TaskEditor(
     fun save() {
         if (problem != null) return
         closing.run {
-            saveTask(app, backend, original, edited.draft, now)
+            saveTask(app, schedules, backend, original, edited.draft, now)
             onBack()
         }
     }
@@ -131,7 +133,7 @@ internal fun TaskEditor(
                 onDelete = {
                     dialog = null
                     closing.run {
-                        original?.let { deleteTask(app, it) }
+                        original?.let { deleteTask(app, schedules, it) }
                         onBack()
                     }
                 },
@@ -167,22 +169,23 @@ internal fun TaskEditor(
 
 private fun saveTask(
     app: Application,
+    schedules: ScheduleStore,
     backend: String,
     original: ScheduledTask?,
     draft: TaskDraft,
     now: Instant,
 ) {
     if (original == null) {
-        ScheduleStore.update(app) {
+        schedules.update(app) {
             it + Schedules.toTask(draft, now.toEpochMilli(), backend = backend)
         }
     } else {
-        ScheduleStore.updateTask(app, original.id) { Schedules.applyDraft(it, draft) }
+        schedules.updateTask(app, original.id) { Schedules.applyDraft(it, draft) }
     }
 }
 
-private fun deleteTask(app: Application, task: ScheduledTask) {
-    ScheduleStore.update(app) { list -> list.filterNot { it.id == task.id } }
+private fun deleteTask(app: Application, schedules: ScheduleStore, task: ScheduledTask) {
+    schedules.update(app) { list -> list.filterNot { it.id == task.id } }
     ScheduleRunner.clearNotification(app, task.id)
 }
 

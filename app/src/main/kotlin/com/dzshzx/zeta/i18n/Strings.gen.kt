@@ -8921,9 +8921,9 @@ object Strings {
     /**
      * 「连接远程主机后才能查看」
      *
-     * 存储页 Linux 一侧的行在环境没就绪时的说明。
+     * 存储页远程主机一侧的行在环境没就绪时的说明。
      */
-    fun settingsStorageNeedsLinux(): String = catalog.say("settingsStorageNeedsLinux")
+    fun settingsStorageNeedsHost(): String = catalog.say("settingsStorageNeedsHost")
 
     /**
      * 「清理{kind}？」
@@ -14454,34 +14454,6 @@ object Strings {
      * 确认从单个命令行工具卸载 zeta-phone-use 的弹窗说明。
      */
     fun setupPhoneMcpUninstallOneSummary(tool: String): String = catalog.say("setupPhoneMcpUninstallOneSummary", mapOf("tool" to tool))
-
-    /**
-     * 「权限规则迁移」
-     *
-     * 检测到旧版 mcp__phone 规则时在手机工具 MCP 页展示的迁移提示分组标题。
-     */
-    fun setupPhoneMcpLegacyGroup(): String = catalog.say("setupPhoneMcpLegacyGroup")
-
-    /**
-     * 「{tool} 仍有旧版手机工具规则」
-     *
-     * 某个工具存在旧版 mcp__phone 权限规则时的提示行标题。
-     */
-    fun setupPhoneMcpLegacyTitle(tool: String): String = catalog.say("setupPhoneMcpLegacyTitle", mapOf("tool" to tool))
-
-    /**
-     * 「检测到 {count} 条旧版 mcp__phone 规则，请前往工具权限页改为 mcp__zeta-phone-use。」
-     *
-     * 旧版 mcp__phone 规则数量与迁移引导说明。
-     */
-    fun setupPhoneMcpLegacySummary(count: Int): String = catalog.say("setupPhoneMcpLegacySummary", mapOf("count" to count))
-
-    /**
-     * 「前往工具权限」
-     *
-     * 旧版规则提示行尾跳转至工具权限页的小胶囊按钮。
-     */
-    fun setupPhoneMcpGoPermissions(): String = catalog.say("setupPhoneMcpGoPermissions")
 
     /**
      * 「各设备 MCP 安装」

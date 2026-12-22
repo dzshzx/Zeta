@@ -503,7 +503,6 @@ private fun parsePhoneMcpStatus(o: JsonObject): PhoneMcpStatus =
                     configured = it.bool("configured") == true,
                     command = it.str("command").orEmpty(),
                     upToDate = it.bool("upToDate") == true,
-                    legacyRulesCount = it.int("legacyRulesCount") ?: 0,
                     action = it.str("action").orEmpty(),
                     error = it.str("error").orEmpty(),
                 )

@@ -113,8 +113,8 @@ class AccountServiceTest {
                 current = true,
             )
         val rowB = AccountRowWire(name = "claude-b", email = "b@example.com", subscription = "max")
-        val accA = ClaudeAccount("claude", "a@example.com", "", "", "max")
-        val accB = ClaudeAccount("claude-b", "b@example.com", "", "", "max")
+        val accA = HarnessAccount("claude", "a@example.com", "", "", "max")
+        val accB = HarnessAccount("claude-b", "b@example.com", "", "", "max")
         accountsReply = encodeAccounts(AccountsWire(loaded = true, accounts = listOf(rowA)))
 
         service.refresh()
@@ -286,7 +286,7 @@ class AccountServiceTest {
         assertEquals(1, transport.calls("relay.save").size)
 
         val relay =
-            ClaudeRelay(
+            HarnessRelay(
                 name = "gw",
                 baseUrl = "https://relay.example.com",
                 model = "",

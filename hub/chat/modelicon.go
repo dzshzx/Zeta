@@ -14,7 +14,7 @@ const (
 )
 
 var (
-	claudeIconSeries = map[string]bool{"fable": true, "opus": true, "sonnet": true, "haiku": true, "mythos": true}
+	claudeIconSeries = map[string]bool{"opus": true, "sonnet": true}
 	codexIconSeries  = map[string]bool{"astra": true, "sol": true, "terra": true, "luna": true}
 )
 

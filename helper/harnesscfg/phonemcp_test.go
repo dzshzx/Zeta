@@ -97,8 +97,8 @@ func TestPhoneMcpInstallStatusUninstallAndPreservesOtherKeys(t *testing.T) {
 	if st.Command != wantCmd || st.BinaryReady || st.CachedTools != 2 {
 		t.Fatalf("unexpected initial status: %+v", st)
 	}
-	if idx := slices.IndexFunc(st.Harnesses, func(h PhoneMcpHarnessStatus) bool { return h.Harness == "agy" }); idx < 0 || st.Harnesses[idx].LegacyRulesCount != 2 {
-		t.Fatalf("expected 2 legacy rules for agy, got %+v", st.Harnesses)
+	if idx := slices.IndexFunc(st.Harnesses, func(h PhoneMcpHarnessStatus) bool { return h.Harness == "agy" }); idx < 0 {
+		t.Fatalf("expected agy harness status, got %+v", st.Harnesses)
 	}
 
 	st, err = s.InstallPhoneMcp(ctx, nil)

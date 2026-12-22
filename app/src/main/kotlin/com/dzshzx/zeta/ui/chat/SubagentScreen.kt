@@ -139,51 +139,54 @@ fun SubagentScreen(
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation.key to toolUseId)
     val linkBase = rememberFileLinkBase(conversation)
     ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
-        CompositionLocalProvider(
-            LocalBackend provides conversation.backend,
-            LocalImageContext provides
-                remember(conversation, toolUseId) { ImageLoadContext(conversation, toolUseId) },
-            LocalToolDetailContext provides
-                remember(conversation, toolUseId) { ToolDetailContext(conversation, toolUseId) },
-            LocalOpenConversationLink provides
-                remember(conversation, conversations, context, onBack) {
-                    { targetId ->
-                        conversations.openConversationLink(
-                            backend = conversation.backend,
-                            sessionId = targetId,
-                            onOpened = onBack,
-                            onMissing = { context.showToast(Strings.chatConversationNotFound()) },
-                        )
-                    }
-                },
+        ProvideConversationRenderContext(
+            backend = conversation.backend,
+            conversation = conversation,
+            subagentId = toolUseId,
         ) {
-            SubagentPage(
-                log,
-                onBack,
-                onOpenSubagent = { nested = it },
-                root = root,
-                onRetry = {
-                    conversation.clearSubagent(toolUseId)
-                    conversation.watchSubagent(toolUseId, false)
-                    conversation.watchSubagent(toolUseId, true)
-                },
-                task =
-                    task?.let {
-                        SubagentTask(
-                            task = it,
-                            canStop = canStopTask,
-                            showStop = showStopTask,
-                            onStop = { conversation.stopTask(it.id) },
-                        )
+            CompositionLocalProvider(
+                LocalOpenConversationLink provides
+                    remember(conversation, conversations, context, onBack) {
+                        { targetId ->
+                            conversations.openConversationLink(
+                                backend = conversation.backend,
+                                sessionId = targetId,
+                                onOpened = onBack,
+                                onMissing = {
+                                    context.showToast(Strings.chatConversationNotFound())
+                                },
+                            )
+                        }
                     },
-                owner =
-                    onOpenConversation?.let { open ->
-                        SubagentOwner(conversation.label()) { open(conversation.openKey) }
+            ) {
+                SubagentPage(
+                    log,
+                    onBack,
+                    onOpenSubagent = { nested = it },
+                    root = root,
+                    onRetry = {
+                        conversation.clearSubagent(toolUseId)
+                        conversation.watchSubagent(toolUseId, false)
+                        conversation.watchSubagent(toolUseId, true)
                     },
-                liveThinking = liveThinking,
-                liveItemText = liveItemText,
-            )
-            FilePreviewOverlays(filePreview)
+                    task =
+                        task?.let {
+                            SubagentTask(
+                                task = it,
+                                canStop = canStopTask,
+                                showStop = showStopTask,
+                                onStop = { conversation.stopTask(it.id) },
+                            )
+                        },
+                    owner =
+                        onOpenConversation?.let { open ->
+                            SubagentOwner(conversation.label()) { open(conversation.openKey) }
+                        },
+                    liveThinking = liveThinking,
+                    liveItemText = liveItemText,
+                )
+                FilePreviewOverlays(filePreview)
+            }
         }
     }
     SubagentOverlay(conversationKey, nested, onBack = { nested = null }, onOpenConversation)

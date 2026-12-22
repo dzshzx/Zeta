@@ -135,7 +135,11 @@ internal fun agySettingsDirty(baseline: AgySettings?, draft: AgySettingsDraft?):
 }
 
 @Composable
-internal fun AgySettingsScreen(backend: String, onBack: () -> Unit) {
+internal fun AgySettingsScreen(
+    backend: String,
+    onBack: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
+) {
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
     val state = rememberConfigState<AgySettings>()
@@ -203,6 +207,7 @@ internal fun AgySettingsScreen(backend: String, onBack: () -> Unit) {
             orchestratorModels = orchestratorModels,
             working = working,
             onRetry = ::load,
+            onOpenSetup = onOpenSetup,
             onDraft = { draft = it },
         )
     }
@@ -223,12 +228,18 @@ private fun LazyListScope.agySettingsBody(
     orchestratorModels: List<HubOrchestratorModel>,
     working: Boolean,
     onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)?,
     onDraft: (AgySettingsDraft) -> Unit,
 ) {
     if (base == null || draft == null) {
         item(key = "loading") {
             PreferenceGroup {
-                loadPendingItem(loadError, Strings.setupAgySettingsLoadFailed(), onRetry)
+                loadPendingItem(
+                    loadError,
+                    Strings.setupAgySettingsLoadFailed(),
+                    onRetry,
+                    onOpenSetup,
+                )
             }
         }
         return

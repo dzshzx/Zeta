@@ -3,7 +3,9 @@ package com.dzshzx.zeta.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidedValue
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import com.dzshzx.zeta.core.AccountsStore
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.ConversationStore
@@ -18,8 +20,18 @@ import com.dzshzx.zeta.core.ssh.SshBridge
 
 val LocalSettings = compositionLocalOf<Settings> { error("未提供 LocalSettings") }
 
-val LocalDeviceSettings =
-    compositionLocalOf<DeviceSettingsStore> { error("未提供 LocalDeviceSettings") }
+private val LocalDeviceSettingsOrNull = compositionLocalOf<DeviceSettingsStore?> { null }
+
+/** 设备设置单一真源访问入口：必选调用方经 [current] 取非空实例，显示偏好辅助方法从同一底层 Local 读取。 */
+object LocalDeviceSettings {
+    val current: DeviceSettingsStore
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalDeviceSettingsOrNull.current ?: error("未提供 LocalDeviceSettings")
+
+    infix fun provides(value: DeviceSettingsStore): ProvidedValue<DeviceSettingsStore?> =
+        LocalDeviceSettingsOrNull provides value
+}
 
 val LocalConversations = compositionLocalOf<ConversationStore> { error("未提供 LocalConversations") }
 
@@ -33,19 +45,28 @@ val LocalAccounts = compositionLocalOf<AccountsStore> { error("未提供 LocalAc
 
 val LocalPlatform = compositionLocalOf<PlatformCoordinator> { error("未提供 LocalPlatform") }
 
-val LocalAutoLoadRemoteImages = compositionLocalOf { false }
-
-val LocalWrapLines = compositionLocalOf { true }
-
-val LocalSetWrapLines =
-    compositionLocalOf<(Boolean) -> Unit> {
-        { error("未提供 LocalSetWrapLines：界面入口要包 ZetaWindowRoot，组件测试要自己提供") }
-    }
-
 /** 唯一统一中枢桥接（在未装配桥接的纯离线单元测试中可为 null）。 */
 val LocalHubBridge = compositionLocalOf<HubBridge?> { null }
 
 val LocalSsh = compositionLocalOf<SshBridge> { error("未提供 LocalSsh") }
+
+/** 从唯一真源 [DeviceSettingsStore.autoLoadRemoteImages] 读取自动加载网络图片开关；未挂载设备设置的孤立预览退回 false。 */
+@Composable
+@ReadOnlyComposable
+fun rememberAutoLoadRemoteImages(): Boolean =
+    LocalDeviceSettingsOrNull.current?.autoLoadRemoteImages ?: false
+
+/** 从唯一真源 [DeviceSettingsStore.wrapLines] 读取全局自动折行开关；未挂载设备设置的孤立预览退回 true。 */
+@Composable
+@ReadOnlyComposable
+fun rememberWrapLines(): Boolean = LocalDeviceSettingsOrNull.current?.wrapLines ?: true
+
+/** 返回直接写回唯一真源 [DeviceSettingsStore.setWrapLines] 的回调；未挂载设备设置的孤立预览为空操作。 */
+@Composable
+fun rememberSetWrapLines(): (Boolean) -> Unit {
+    val deviceSettings = LocalDeviceSettingsOrNull.current
+    return remember(deviceSettings) { { enabled -> deviceSettings?.setWrapLines(enabled) } }
+}
 
 @Composable
 fun ProvideAppModules(

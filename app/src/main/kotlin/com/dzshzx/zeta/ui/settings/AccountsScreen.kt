@@ -19,9 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.dzshzx.zeta.core.AccountService
-import com.dzshzx.zeta.core.ClaudeAccount
-import com.dzshzx.zeta.core.ClaudeRelay
 import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.HarnessAccount
+import com.dzshzx.zeta.core.HarnessRelay
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaWindow
@@ -148,9 +148,9 @@ internal fun AccountsScreen(
     val service = accounts.accounts(backend, harness)
     val quota = accounts.quota(backend, harness)
     var adding by remember { mutableStateOf(false) }
-    var confirming by remember { mutableStateOf<ClaudeAccount?>(null) }
-    var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
-    var switchingRelay by remember { mutableStateOf<ClaudeRelay?>(null) }
+    var confirming by remember { mutableStateOf<HarnessAccount?>(null) }
+    var removing by remember { mutableStateOf<HarnessAccount?>(null) }
+    var switchingRelay by remember { mutableStateOf<HarnessRelay?>(null) }
     var confirmingLogout by remember { mutableStateOf(false) }
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
@@ -274,10 +274,10 @@ internal fun AccountsScreen(
 @Composable
 private fun AccountDialogs(
     command: String,
-    confirming: ClaudeAccount?,
-    removing: ClaudeAccount?,
-    onSwitch: (ClaudeAccount) -> Unit,
-    onRemove: (ClaudeAccount) -> Unit,
+    confirming: HarnessAccount?,
+    removing: HarnessAccount?,
+    onSwitch: (HarnessAccount) -> Unit,
+    onRemove: (HarnessAccount) -> Unit,
     onDismissSwitch: () -> Unit,
     onDismissRemove: () -> Unit,
 ) {
@@ -331,8 +331,8 @@ private fun QuotaGroup(quota: QuotaService) {
 @Composable
 private fun AccountsGroup(
     service: AccountService,
-    onSwitch: (ClaudeAccount) -> Unit,
-    onRemove: (ClaudeAccount) -> Unit,
+    onSwitch: (HarnessAccount) -> Unit,
+    onRemove: (HarnessAccount) -> Unit,
     onAdd: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -383,7 +383,7 @@ private fun AccountsGroup(
     }
 }
 
-private fun accountSummary(account: ClaudeAccount, isCurrent: Boolean): String? =
+private fun accountSummary(account: HarnessAccount, isCurrent: Boolean): String? =
     listOfNotNull(
             account.id.ifBlank { null },
             account.organization.ifBlank { null },
@@ -396,12 +396,12 @@ private fun accountSummary(account: ClaudeAccount, isCurrent: Boolean): String? 
 
 @Composable
 private fun AccountRow(
-    account: ClaudeAccount,
+    account: HarnessAccount,
     summary: String?,
     isCurrent: Boolean,
     enabled: Boolean,
-    onSwitch: (ClaudeAccount) -> Unit,
-    onRemove: (ClaudeAccount) -> Unit,
+    onSwitch: (HarnessAccount) -> Unit,
+    onRemove: (HarnessAccount) -> Unit,
     onRelogin: (() -> Unit)? = null,
 ) {
     if (isCurrent) {
@@ -448,8 +448,8 @@ private fun AccountRow(
 @Composable
 private fun RelaysGroup(
     service: AccountService,
-    onSwitch: (ClaudeRelay) -> Unit,
-    onEdit: (ClaudeRelay?) -> Unit,
+    onSwitch: (HarnessRelay) -> Unit,
+    onEdit: (HarnessRelay?) -> Unit,
 ) {
     val state = service.state ?: return
     val enabled = service.working == null

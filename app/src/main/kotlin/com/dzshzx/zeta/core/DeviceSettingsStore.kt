@@ -42,27 +42,6 @@ data class HubImportedSettings(
 ) {
     val hasPrefsChanges: Boolean
         get() = darkSet || autoLoadRemoteImages != null || wrapLines != null || busySendMode != null
-
-    companion object {
-        /** 从设置备份核心产出的键表构造强类型导入对象（过渡兼容既有 `SettingsBackupScreen` 调用）。 */
-        fun fromWrites(writes: Map<String, Any?>): HubImportedSettings =
-            HubImportedSettings(
-                darkSet = "dark" in writes,
-                dark = writes["dark"] as? Boolean,
-                autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
-                wrapLines = writes["wrapLines"] as? Boolean,
-                busySendMode = (writes["busySendMode"] as? String)?.let(BusySendModes::normalize),
-                pinnedSessions =
-                    if ("pinnedSessions" in writes) {
-                        (writes["pinnedSessions"] as? Set<*>)
-                            .orEmpty()
-                            .filterIsInstance<String>()
-                            .toSet()
-                    } else {
-                        null
-                    },
-            )
-    }
 }
 
 internal data class DeviceHarnessKey(val backend: String, val harness: String)
@@ -170,7 +149,7 @@ internal constructor(
     private var hubRemoteHosts by mutableStateOf<List<RemoteHost>>(emptyList())
     private var rawBackend by mutableStateOf("")
     private var rawPaneAll by mutableStateOf(false)
-    private var hubDarkTheme by mutableStateOf(settings.darkThemeCache)
+    private var hubDarkTheme by mutableStateOf(settings.readDarkThemeSeed())
     private var hubAutoLoadRemoteImages by mutableStateOf(false)
     private var hubWrapLines by mutableStateOf(true)
     private var hubBusySendMode by mutableStateOf(BusySendModes.AFTER_STEP)
@@ -246,7 +225,7 @@ internal constructor(
     fun setDarkTheme(dark: Boolean?) {
         writeGens.advance(SettingsWriteGenerations.PREFS)
         hubDarkTheme = dark
-        settings.updateDarkThemeCache(dark)
+        settings.writeDarkThemeSeed(dark)
         bridgeProvider()?.config?.setPrefs(HubPrefsPatch(darkSet = true, dark = dark))
     }
 
@@ -277,7 +256,7 @@ internal constructor(
             return
         }
         hubDarkTheme = prefs.dark
-        settings.updateDarkThemeCache(prefs.dark)
+        settings.writeDarkThemeSeed(prefs.dark)
         hubAutoLoadRemoteImages = prefs.autoLoadRemoteImages
         hubWrapLines = prefs.wrapLines
         hubBusySendMode = prefs.busySendMode
@@ -349,7 +328,7 @@ internal constructor(
         }
         if (imported.darkSet) {
             hubDarkTheme = imported.dark
-            settings.updateDarkThemeCache(imported.dark)
+            settings.writeDarkThemeSeed(imported.dark)
         }
         imported.autoLoadRemoteImages?.let { hubAutoLoadRemoteImages = it }
         imported.wrapLines?.let { hubWrapLines = it }

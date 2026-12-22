@@ -13,7 +13,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.cliActionNote
 import com.dzshzx.zeta.core.cliVersion
-import com.dzshzx.zeta.core.conv.ClaudeUpdate
+import com.dzshzx.zeta.core.conv.CliUpdate
 import com.dzshzx.zeta.core.installCli
 import com.dzshzx.zeta.core.updateCli
 import com.dzshzx.zeta.i18n.Strings
@@ -146,7 +146,7 @@ private fun runCliAction(
     scope: CoroutineScope,
     action: CliAction,
     harness: String,
-    task: () -> ClaudeUpdate,
+    task: () -> CliUpdate,
     onVersion: (String?) -> Unit,
     onChanged: () -> Unit,
     onDone: (String) -> Unit,

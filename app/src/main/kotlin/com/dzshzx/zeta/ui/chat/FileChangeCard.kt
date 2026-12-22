@@ -50,7 +50,6 @@ import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -81,6 +80,7 @@ import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.monoTextStyle
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
@@ -539,7 +539,7 @@ private fun HunkText(
     palette: DiffPalette,
 ) {
     val style = rememberDiffTextStyle()
-    if (LocalWrapLines.current) {
+    if (rememberWrapLines()) {
         Column(modifier = Modifier.fillMaxWidth().lockHorizontalDrag()) {
             lines.forEach { DiffLineRow(it, numbered, numberWidth, palette, style) }
         }

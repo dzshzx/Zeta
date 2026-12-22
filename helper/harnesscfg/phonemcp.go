@@ -41,17 +41,16 @@ var PhoneMcpEnvVars = []string{"ZETA_HOST", "ZETA_NAME", "ZETA_CORE_DIR"}
 
 // PhoneMcpHarnessStatus 是单个 Agent 工具上 zeta-phone-use 的配置与安装结果。
 type PhoneMcpHarnessStatus struct {
-	Harness          string `json:"harness"`
-	CLIInstalled     bool   `json:"cliInstalled"`
-	Configured       bool   `json:"configured"`
-	Command          string `json:"command,omitempty"`
-	UpToDate         bool   `json:"upToDate"`
-	LegacyRulesCount int    `json:"legacyRulesCount,omitempty"`
-	Action           string `json:"action,omitempty"`
-	Error            string `json:"error,omitempty"`
+	Harness      string `json:"harness"`
+	CLIInstalled bool   `json:"cliInstalled"`
+	Configured   bool   `json:"configured"`
+	Command      string `json:"command,omitempty"`
+	UpToDate     bool   `json:"upToDate"`
+	Action       string `json:"action,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
-// PhoneMcpStatus 是主机级 zeta-phone-use 可执行入口、本地工具缓存与三家工具配置的汇总状态。
+// PhoneMcpStatus 是主机级 zeta-phone-use 可执行入口、本地工具缓存与各工具配置的汇总状态。
 type PhoneMcpStatus struct {
 	Command     string                  `json:"command"`
 	BinaryReady bool                    `json:"binaryReady"`
@@ -207,9 +206,8 @@ func resolvePhoneMcpTargets(names []string) ([]harnessdef.Harness, bool) {
 func (s *Store) inspectPhoneMcpHarness(h harnessdef.Harness, cliInstalled bool, wantCmd string) PhoneMcpHarnessStatus {
 	sub, _ := s.ForHarness(h.Name())
 	st := PhoneMcpHarnessStatus{
-		Harness:          h.Name(),
-		CLIInstalled:     cliInstalled,
-		LegacyRulesCount: sub.countLegacyPhoneRules(),
+		Harness:      h.Name(),
+		CLIInstalled: cliInstalled,
 	}
 	entry, found, err := sub.findUserPhoneMcp()
 	if err != nil {
@@ -381,24 +379,6 @@ func cliBinaryFor(h harnessdef.Harness) string {
 	default:
 		return ""
 	}
-}
-
-func (s *Store) countLegacyPhoneRules() int {
-	if s.spec.permissions == nil {
-		return 0
-	}
-	rules, err := s.Permissions()
-	if err != nil {
-		return 0
-	}
-	count := 0
-	for _, r := range rules {
-		text := strings.TrimSpace(r.Text)
-		if text == "mcp__phone" || strings.HasPrefix(text, "mcp__phone__") || text == "mcp(phone)" || strings.HasPrefix(text, "mcp(phone/") {
-			count++
-		}
-	}
-	return count
 }
 
 func isExecutableFile(path string) bool {

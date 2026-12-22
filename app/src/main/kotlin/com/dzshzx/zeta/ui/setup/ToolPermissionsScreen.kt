@@ -117,6 +117,7 @@ internal fun ToolPermissionsScreen(
     onBack: () -> Unit,
     cwd: String = LocalDeviceSettings.current.defaultCwd(backend),
     harness: String = Harnesses.DEFAULT,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val settings = LocalSettings.current
     val client = rememberConfigClient(backend, harness)
@@ -189,6 +190,7 @@ internal fun ToolPermissionsScreen(
                 view = current,
                 loadError = state.loadError,
                 onRetry = state::reload,
+                onOpenSetup = onOpenSetup,
                 footer = intro,
                 editable = editable,
                 showMore = showMore,
@@ -240,7 +242,13 @@ internal fun ToolPermissionsScreen(
     }
     SlideInPage(detail, onBack = closeDetail) { server ->
         key(server.name) {
-            McpPermissionDetail(client = client, cwd = cwd, server = server, onBack = closeDetail)
+            McpPermissionDetail(
+                client = client,
+                cwd = cwd,
+                server = server,
+                onBack = closeDetail,
+                onOpenSetup = onOpenSetup,
+            )
         }
     }
 }
@@ -302,6 +310,7 @@ private fun BuiltinToolsGroup(
     view: PermissionsView?,
     loadError: String?,
     onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)?,
     footer: String,
     editable: Boolean,
     showMore: Boolean,
@@ -311,7 +320,7 @@ private fun BuiltinToolsGroup(
 ) {
     PreferenceGroup(title = Strings.setupToolPermBuiltin(), footer = footer) {
         if (view == null) {
-            loadPendingItem(loadError, Strings.setupToolPermCantRead(), onRetry)
+            loadPendingItem(loadError, Strings.setupToolPermCantRead(), onRetry, onOpenSetup)
             return@PreferenceGroup
         }
         item {
@@ -640,6 +649,7 @@ private fun McpPermissionDetail(
     cwd: String,
     server: ServerView,
     onBack: () -> Unit,
+    onOpenSetup: (() -> Unit)?,
 ) {
     val tools = rememberMcpTools(client, server.scope, server.name, server.oauth, cwd)
     val state = rememberConfigState<PermissionsView>()
@@ -672,6 +682,7 @@ private fun McpPermissionDetail(
                 focus = view?.focus,
                 loadError = state.loadError.takeIf { loadFailed },
                 onRetry = state::reload,
+                onOpenSetup = onOpenSetup,
                 editable = editable,
                 apply = apply,
                 onBulk = { bulk = it },
@@ -704,13 +715,14 @@ private fun ServerWholeGroup(
     focus: ServerView?,
     loadError: String?,
     onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)?,
     editable: Boolean,
     apply: ApplyRules,
     onBulk: (BulkRequest) -> Unit,
 ) {
     PreferenceGroup(footer = Strings.setupToolPermServerFooter()) {
         if (loadError != null) {
-            loadPendingItem(loadError, Strings.setupToolPermCantRead(), onRetry)
+            loadPendingItem(loadError, Strings.setupToolPermCantRead(), onRetry, onOpenSetup)
             return@PreferenceGroup
         }
         item {

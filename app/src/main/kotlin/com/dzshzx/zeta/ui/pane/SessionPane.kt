@@ -20,7 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -469,7 +468,7 @@ private fun rememberRevealEffect(
     val allNow by rememberUpdatedState(all)
     val groupsNow by rememberUpdatedState(listedGroups)
     val problemNow by rememberUpdatedState(problem)
-    RevealRequests(revealed) { id ->
+    RevealRequests(revealed, sessionList) { id ->
         val target =
             findRevealTarget(id, deviceSettings, sessionList, platform, allNow) { fetched ->
                 onUpdateFlow { it.addFarRevealed(fetched) }
@@ -708,16 +707,18 @@ private fun PaneFooter(
 }
 
 @Composable
-private fun RevealRequests(revealed: Boolean, onReveal: suspend (String) -> Unit) {
+private fun RevealRequests(
+    revealed: Boolean,
+    sessionList: SessionList,
+    onReveal: suspend (String) -> Unit,
+) {
     val reveal by rememberUpdatedState(onReveal)
-    LaunchedEffect(revealed) {
+    LaunchedEffect(revealed, sessionList) {
         if (!revealed) return@LaunchedEffect
-        snapshotFlow { SessionReveal.request }
-            .filterNotNull()
-            .collectLatest { id ->
-                SessionReveal.request = null
-                reveal(id)
-            }
+        sessionList.revealRequests.filterNotNull().collectLatest { id ->
+            sessionList.consumeReveal(id)
+            reveal(id)
+        }
     }
 }
 

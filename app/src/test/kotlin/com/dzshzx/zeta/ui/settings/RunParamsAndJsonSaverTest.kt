@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LocalDateSerializer
@@ -11,7 +12,7 @@ import com.dzshzx.zeta.core.harness.AgySandboxProxy
 import com.dzshzx.zeta.core.harness.AgySettings
 import com.dzshzx.zeta.core.notify.RuleDraft
 import com.dzshzx.zeta.core.notify.TimeWindow
-import com.dzshzx.zeta.ui.components.jsonSaver
+import com.dzshzx.zeta.ui.components.SaverJson
 import com.dzshzx.zeta.ui.components.nullableJsonSaver
 import java.time.LocalDate
 import java.time.LocalTime
@@ -105,4 +106,10 @@ class RunParamsAndJsonSaverTest {
         val boxSaver = jsonSaver<DateTimeBox>()
         assertEquals(box, boxSaver.restore(with(boxSaver) { saverScope.save(box) }!!))
     }
+
+    private inline fun <reified T : Any> jsonSaver(): Saver<T, String> =
+        Saver(
+            save = { value -> SaverJson.encodeToString(value) },
+            restore = { saved -> runCatching { SaverJson.decodeFromString<T>(saved) }.getOrNull() },
+        )
 }

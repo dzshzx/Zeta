@@ -42,8 +42,6 @@ import com.dzshzx.zeta.core.utf8Prefix
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.applySandboxedWebViewDefaults
 import com.dzshzx.zeta.ui.components.destroySandboxedWebView
 import com.dzshzx.zeta.ui.components.forbiddenWebResponse
@@ -52,6 +50,8 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.rememberSetWrapLines
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.markdown.safeLinkUrl
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -348,8 +348,8 @@ internal fun HtmlPreviewPage(target: HtmlPreviewTarget, onBack: () -> Unit) {
     val context = LocalContext.current
     val hub = LocalHubBridge.current
     val exporter = rememberOptionalFileExporter()
-    val wrapLines = LocalWrapLines.current
-    val setWrapLines = LocalSetWrapLines.current
+    val wrapLines = rememberWrapLines()
+    val setWrapLines = rememberSetWrapLines()
 
     var showSource by rememberSaveable(target.backend, target.path) { mutableStateOf(false) }
     var allowExternalResources by

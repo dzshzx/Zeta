@@ -13,11 +13,11 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val ChunkChars = 4000
@@ -101,7 +101,7 @@ private fun BlockText(
     onTextLayout: (TextLayoutResult) -> Unit = {},
     horizontalScroll: ScrollState? = null,
 ) {
-    val wrap = !mono || LocalWrapLines.current
+    val wrap = !mono || rememberWrapLines()
     val style =
         if (mono) {
             MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp, lineHeight = 17.sp)

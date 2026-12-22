@@ -18,16 +18,16 @@ import com.dzshzx.zeta.ui.setup.AgyHooksScreen
 import com.dzshzx.zeta.ui.setup.AgyPluginsScreen
 import com.dzshzx.zeta.ui.setup.AgySettingsScreen
 import com.dzshzx.zeta.ui.setup.AgySidecarsScreen
-import com.dzshzx.zeta.ui.setup.ClaudeAgentsScreen
-import com.dzshzx.zeta.ui.setup.ClaudeMcpScreen
-import com.dzshzx.zeta.ui.setup.ClaudeSkillsScreen
+import com.dzshzx.zeta.ui.setup.HarnessAgentsScreen
+import com.dzshzx.zeta.ui.setup.HarnessMcpScreen
 import com.dzshzx.zeta.ui.setup.HarnessRulesScreen
+import com.dzshzx.zeta.ui.setup.HarnessSkillsScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 internal enum class HarnessPage {
     Accounts,
-    Memory,
+    Rules,
     Skills,
     Mcp,
     Agents,
@@ -48,6 +48,7 @@ internal fun HarnessSettingsScreen(
     ready: Boolean = LocalDeviceSettings.current.usable(backend),
     problem: String? = hostProblem(LocalDeviceSettings.current, backend),
     cliVersion: CliVersionRead = rememberCliVersion(backend, harness, ready),
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val reason = unusableReason(deviceSettings, backend, ready)
@@ -70,7 +71,13 @@ internal fun HarnessSettingsScreen(
             item(key = "config") { hostConfigGroup(resolvedHarness, ready, onOpen) }
         }
         SlideInPage(page, onBack = { onOpen(null) }) { shown ->
-            HarnessSubPage(backend, resolvedHarness, shown, close = { onOpen(null) })
+            HarnessSubPage(
+                backend = backend,
+                harness = resolvedHarness,
+                shown = shown,
+                close = { onOpen(null) },
+                onOpenSetup = onOpenSetup,
+            )
         }
     }
 }
@@ -81,24 +88,68 @@ private fun HarnessSubPage(
     harness: String,
     shown: HarnessPage,
     close: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     when (shown) {
         HarnessPage.Accounts -> AccountsScreen(backend = backend, onBack = close, harness = harness)
-        HarnessPage.Memory ->
-            HarnessRulesScreen(backend = backend, onBack = close, harness = harness)
+        HarnessPage.Rules ->
+            HarnessRulesScreen(
+                backend = backend,
+                onBack = close,
+                harness = harness,
+                onOpenSetup = onOpenSetup,
+            )
         HarnessPage.Skills ->
-            ClaudeSkillsScreen(backend = backend, onBack = close, harness = harness)
-        HarnessPage.Mcp -> ClaudeMcpScreen(backend = backend, onBack = close, harness = harness)
+            HarnessSkillsScreen(
+                backend = backend,
+                onBack = close,
+                harness = harness,
+                onOpenSetup = onOpenSetup,
+            )
+        HarnessPage.Mcp ->
+            HarnessMcpScreen(
+                backend = backend,
+                onBack = close,
+                harness = harness,
+                onOpenSetup = onOpenSetup,
+            )
         HarnessPage.Agents ->
-            ClaudeAgentsScreen(backend = backend, onBack = close, harness = harness)
+            HarnessAgentsScreen(
+                backend = backend,
+                onBack = close,
+                harness = harness,
+                onOpenSetup = onOpenSetup,
+            )
         HarnessPage.ToolPermissions ->
-            ToolPermissionsScreen(backend = backend, onBack = close, harness = harness)
-        HarnessPage.AgySettings -> AgySettingsScreen(backend = backend, onBack = close)
+            ToolPermissionsScreen(
+                backend = backend,
+                onBack = close,
+                harness = harness,
+                onOpenSetup = onOpenSetup,
+            )
+        HarnessPage.AgySettings ->
+            AgySettingsScreen(backend = backend, onBack = close, onOpenSetup = onOpenSetup)
         HarnessPage.AgyPlugins ->
-            AgyPluginsScreen(backend = backend, harness = harness, onBack = close)
-        HarnessPage.AgyHooks -> AgyHooksScreen(backend = backend, harness = harness, onBack = close)
+            AgyPluginsScreen(
+                backend = backend,
+                harness = harness,
+                onBack = close,
+                onOpenSetup = onOpenSetup,
+            )
+        HarnessPage.AgyHooks ->
+            AgyHooksScreen(
+                backend = backend,
+                harness = harness,
+                onBack = close,
+                onOpenSetup = onOpenSetup,
+            )
         HarnessPage.AgySidecars ->
-            AgySidecarsScreen(backend = backend, harness = harness, onBack = close)
+            AgySidecarsScreen(
+                backend = backend,
+                harness = harness,
+                onBack = close,
+                onOpenSetup = onOpenSetup,
+            )
     }
 }
 
@@ -258,7 +309,7 @@ private fun hostConfigGroup(harness: String, ready: Boolean, onOpen: (HarnessPag
         fun entry(title: String, page: HarnessPage) = item {
             ArrowPreference(title = title, enabled = ready, onClick = { onOpen(page) })
         }
-        entry(Strings.settingsHostRules(), HarnessPage.Memory)
+        entry(Strings.settingsHostRules(), HarnessPage.Rules)
         entry("Skills", HarnessPage.Skills)
         entry(Strings.settingsHostMcpServers(), HarnessPage.Mcp)
         entry(Strings.settingsHostSubagents(), HarnessPage.Agents)

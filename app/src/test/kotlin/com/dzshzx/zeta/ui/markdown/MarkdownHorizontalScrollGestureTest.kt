@@ -17,9 +17,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,12 +33,13 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
     private var outer = 0f
 
     private fun show(content: String, shown: String, padded: Boolean, wrap: Boolean = false) {
+        val deviceSettings = DeviceSettingsStore(Settings.of(app)).apply { setWrapLines(wrap) }
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false) {
                 CompositionLocalProvider(
                     LocalSquircleEnabled provides false,
-                    LocalWrapLines provides wrap,
+                    LocalDeviceSettings provides deviceSettings,
                 ) {
                     val drag = rememberDraggableState { outer += it }
                     val host =

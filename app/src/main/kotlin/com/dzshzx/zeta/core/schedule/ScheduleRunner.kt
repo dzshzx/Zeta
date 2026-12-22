@@ -40,11 +40,14 @@ import kotlin.concurrent.thread
  * 这次的权限模式和拦管理定时任务工具的权限规则（[ScheduleTools.unattendedRules]）随指令下发给进程，只管后台运行发的这几条：
  * 用户自己在这个对话里发下一条消息时换回用户的。接着已经开着的进程时不重起，这次的说明附在指令后面一起发。
  */
-class ScheduleRunner(
+class ScheduleRunner
+internal constructor(
     private val app: Application,
     private val deviceSettings: DeviceSettingsStore,
     private val conversations: ConversationStore,
     private val sessionList: SessionList,
+    private val schedules: ScheduleStore = ScheduleStore(),
+    internal val notifyRules: NotifyRuleStore = NotifyRuleStore(),
     private val showedResultCard: (Conversation) -> Boolean = { false },
     private val bridgeProvider: () -> HubBridge? = { null },
     private val main: MainHandler = MainHandler(),
@@ -72,11 +75,13 @@ class ScheduleRunner(
         val timeout = Runnable { onTimeout(this) }
     }
 
+    private val scheduleRecords: RunRecords = ScheduleRecords.forStore(schedules)
+
     private val runs = LinkedHashMap<String, Run>()
 
     private val starting = HashSet<String>()
 
-    fun isRunning(taskId: String): Boolean = isRunning(ScheduleRecords, taskId)
+    fun isRunning(taskId: String): Boolean = isRunning(scheduleRecords, taskId)
 
     fun isRunning(records: RunRecords, id: String): Boolean =
         key(records, id).let { it in runs || it in starting }
@@ -90,10 +95,10 @@ class ScheduleRunner(
     /** Zeta 进程刚起来（ZetaRuntime 装配完成启动平台服务时）：上一个进程里没等到结果的运行记成中断；闹钟重排一遍（应用被强行停止时系统会清掉它的闹钟）。 */
     fun onAppStart() {
         val tasks =
-            ScheduleStore.update(app) { list ->
+            schedules.update(app) { list ->
                 list.map { it.copy(lastRun = Schedules.interrupted(it.lastRun)) }
             }
-        NotifyRuleStore.update(app) { list ->
+        notifyRules.update(app) { list ->
             list.map { it.copy(lastRun = Schedules.interrupted(it.lastRun)) }
         }
         ScheduleAlarms.sync(app, tasks)
@@ -101,7 +106,7 @@ class ScheduleRunner(
 
     /** 闹钟到点（排的是 [plannedAt]，[now] 是送达的时刻）。先排好下一次，再跑这一次。 */
     fun fire(id: String, plannedAt: Long, now: Long = nowMs()) {
-        val task = ScheduleStore.find(app, id)
+        val task = schedules.find(app, id)
         if (task == null || !task.enabled) {
             ScheduleAlarms.cancel(app, id)
             return
@@ -109,7 +114,7 @@ class ScheduleRunner(
         DiagLog.info(DiagTopic.Schedule, "定时任务到点：${task.name}")
         ScheduleAlarms.fired(id, plannedAt)
         if (task.rule is ScheduleRule.Once) {
-            ScheduleStore.updateTask(app, id) { it.copy(enabled = false) }
+            schedules.updateTask(app, id) { it.copy(enabled = false) }
         } else {
             val after = Instant.ofEpochMilli(maxOf(now, plannedAt))
             Schedules.nextTrigger(task.rule, after, ZoneId.systemDefault())?.let {
@@ -121,7 +126,7 @@ class ScheduleRunner(
 
     /** 跑一次定时任务 [task]。返回没跑成的原因（跳过或出错），开始了返回 null。在主线程上调用。 */
     fun start(task: ScheduledTask, manual: Boolean): String? =
-        start(ScheduleRecords, ScheduleRecords.spec(task), manual)
+        start(scheduleRecords, ScheduleRecords.spec(task), manual)
 
     /**
      * 跑一次 [spec]，记录写进 [records]。返回没跑成的原因（跳过或出错），开始了返回 null。在主线程上调用。

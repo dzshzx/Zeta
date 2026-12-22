@@ -321,11 +321,12 @@ internal object ScheduleTools : PhoneToolGroup {
             )
         // 主机的时区可能和手机不同，Claude 照主机的 date 算出来的时间会差几个小时：报错时带上手机本地的现在
         Schedules.problem(draft, now, zone)?.let { throw BadInput(it + localNote(now, zone)) }
-        if (ScheduleStore.load(context).size >= Schedules.MAX_TASKS)
+        val store = ScheduleStore.forContext(context)
+        if (store.load(context).size >= Schedules.MAX_TASKS)
             throw BadInput("最多 ${Schedules.MAX_TASKS} 个定时任务，先删掉一些")
         // 建在调用它的对话所在的那台主机上：工作目录、模型都是那台的
         val task = Schedules.toTask(draft, now.toEpochMilli(), backend = backend)
-        ScheduleStore.update(context) { it + task }
+        store.update(context) { it + task }
         val next = Schedules.nextTrigger(task.rule, now, zone)
         return toolText(
             buildString {
@@ -339,18 +340,19 @@ internal object ScheduleTools : PhoneToolGroup {
 
     private fun update(context: Context, input: JsonObject, defaultHarness: String): JsonObject {
         val id = input.str("id")?.trim().orEmpty()
+        val store = ScheduleStore.forContext(context)
         val task =
-            ScheduleStore.find(context, id)
+            store.find(context, id)
                 ?: return toolFailure("没有 id 为 $id 的定时任务，用 list_scheduled_tasks 看看现有的")
         val zone = ZoneId.systemDefault()
         val now = Instant.now()
         val changed = updated(task, input, now, zone, defaultHarness)
         if (changed == task) return toolText("没有要改的。现在是这样：\n" + describe(task, now, zone))
         // 改动套在存盘时最新的那份上：这期间可能刚跑完一次，运行记录要留着
-        ScheduleStore.updateTask(context, id) {
+        store.updateTask(context, id) {
             Schedules.applyDraft(it, Schedules.draftOf(changed))
         }
-        val saved = ScheduleStore.find(context, id) ?: changed
+        val saved = store.find(context, id) ?: changed
         return toolText(
             buildString {
                 append("已修改定时任务。现在是这样：\n")
@@ -519,7 +521,7 @@ internal object ScheduleTools : PhoneToolGroup {
         else "注意：Zeta 还没有精确闹钟权限，到点可能被系统推迟。请用户到 设置 → 权限健康 里一键授予。"
 
     private fun list(context: Context): String {
-        val tasks = ScheduleStore.load(context)
+        val tasks = ScheduleStore.forContext(context).load(context)
         if (tasks.isEmpty()) return "还没有定时任务"
         val zone = ZoneId.systemDefault()
         val now = Instant.now()
@@ -563,10 +565,11 @@ internal object ScheduleTools : PhoneToolGroup {
 
     private fun delete(context: Context, input: JsonObject): JsonObject {
         val id = input.str("id")?.trim().orEmpty()
+        val store = ScheduleStore.forContext(context)
         val task =
-            ScheduleStore.find(context, id)
+            store.find(context, id)
                 ?: return toolFailure("没有 id 为 $id 的定时任务，用 list_scheduled_tasks 看看现有的")
-        ScheduleStore.update(context) { list -> list.filterNot { it.id == id } }
+        store.update(context) { list -> list.filterNot { it.id == id } }
         ScheduleRunner.clearNotification(context, id)
         return toolText("已删除定时任务「${task.name}」，它的闹钟也取消了。之前运行留下的对话还在。")
     }
@@ -574,7 +577,7 @@ internal object ScheduleTools : PhoneToolGroup {
     private fun runNow(context: Context, input: JsonObject): JsonObject {
         val id = input.str("id")?.trim().orEmpty()
         val task =
-            ScheduleStore.find(context, id)
+            ScheduleStore.forContext(context).find(context, id)
                 ?: return toolFailure("没有 id 为 $id 的定时任务，用 list_scheduled_tasks 看看现有的")
         val app = context.applicationContext as Application
         val reason = onMain {

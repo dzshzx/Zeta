@@ -49,14 +49,15 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatFind
 import com.dzshzx.zeta.ui.chat.FindSegment
 import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.inlineCodeBlocks
@@ -175,12 +176,9 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         val listState = LazyListState()
         val filler = (1..60).joinToString("\n\n") { "第 $it 段" }
         val content = "```kotlin\nval x = 1\n```\n\n$filler"
-        var wrapLines by mutableStateOf(false)
+        val deviceSettings = DeviceSettingsStore(Settings.of(app)).apply { setWrapLines(false) }
         compose.setContent {
-            CompositionLocalProvider(
-                LocalWrapLines provides wrapLines,
-                LocalSetWrapLines provides { wrapLines = it },
-            ) {
+            CompositionLocalProvider(LocalDeviceSettings provides deviceSettings) {
                 ZetaTheme(darkTheme = false) {
                     LazyStaticMarkdown(content, MarkdownTone.Answer, listState = listState)
                 }
@@ -189,7 +187,7 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         awaitNodes(hasText("val x = 1"))
         compose.onNodeWithContentDescription(Strings.markdownWrapLines()).performClick()
         compose.waitForIdle()
-        assertTrue("点开关写回全局设置", wrapLines)
+        assertTrue("点开关写回全局设置", deviceSettings.wrapLines)
         compose.runOnIdle { runBlocking { listState.scrollToItem(50) } }
         compose.waitForIdle()
         compose.runOnIdle { runBlocking { listState.scrollToItem(0) } }

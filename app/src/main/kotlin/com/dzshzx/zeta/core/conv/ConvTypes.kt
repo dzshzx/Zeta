@@ -14,9 +14,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 一次 `claude update` / `agy update` 的结果（`system.claude_update` / `system.agy_update`）。 */
+/** 一次 CLI 安装/更新的结果（`system.<harness>_update` / `system.<harness>_install`）。 */
 @Immutable
-data class ClaudeUpdate(
+data class CliUpdate(
     val ok: Boolean,
     val before: String?,
     val version: String?,

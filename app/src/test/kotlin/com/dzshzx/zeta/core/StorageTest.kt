@@ -67,14 +67,14 @@ class StorageTest {
                 """,
             )
         val report = Storage.parseReport(result)
-        val cache = report.linux.getValue("agy-cache")
+        val cache = report.remote.getValue("agy-cache")
         assertEquals(8000, cache.freeable)
         assertEquals(listOf("cache", "scratch"), cache.parts.map { it.name })
-        val orphan = report.linux.getValue("agy-orphan")
+        val orphan = report.remote.getValue("agy-orphan")
         assertEquals(4000, orphan.freeable)
         assertEquals(listOf("conversations", "brain"), orphan.parts.map { it.name })
-        assertEquals("agy", report.linux.getValue("agy-logs").busy)
-        assertTrue(report.linux.getValue("codex-logs").failed)
+        assertEquals("agy", report.remote.getValue("agy-logs").busy)
+        assertTrue(report.remote.getValue("codex-logs").failed)
         assertEquals(
             listOf(ProjectUsage.AGY_DIR, ProjectUsage.CODEX_DIR),
             report.projects.map { it.dir },
@@ -104,7 +104,7 @@ class StorageTest {
         assertNull(fallback.group)
         assertEquals("-tmp-unknown-500…e5e3-scratchpad", fallback.label)
         assertEquals(fallback.label, fallback.subtitlePath)
-        assertTrue(Storage.parseReport(json("{}")).linux.isEmpty())
+        assertTrue(Storage.parseReport(json("{}")).remote.isEmpty())
     }
 
     @Test

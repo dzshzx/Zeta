@@ -36,12 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationFocus
+import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.phone.Box
-import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
@@ -53,6 +53,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Stable
@@ -362,12 +364,15 @@ object OverlayHost {
 
     private var retiredMidMaterialize = false
     private var watched: Conversation? = null
+    private var platform: PlatformCoordinator? = null
 
     fun attach(service: AccessibilityService) {
         detach()
         this.service = service
         val runtime = ZetaRuntime.get(service.application)
-        val alerts = runtime.platform.alerts
+        val currentPlatform = runtime.platform
+        this.platform = currentPlatform
+        val alerts = currentPlatform.alerts
         state.spot = CapsuleSpot.decode(runtime.settings.capsuleSpot)
         state.autoDockBlocked = false
         scope =
@@ -407,20 +412,25 @@ object OverlayHost {
                             lastHeld = held
                         }
                 }
-                launch { OverlayBridge.imeTop.collect { if (drag == null) onImeTopChanged() } }
+                launch {
+                    currentPlatform.overlayState
+                        .map { it.imeTopPx }
+                        .distinctUntilChanged()
+                        .collect { if (drag == null) onImeTopChanged() }
+                }
                 launch {
                     // SideMini 与 EdgePeek 都视为已停靠收起，放行超级岛与完成通知
                     snapshotFlow { state.shown && state.compact }
-                        .collect { docked ->
-                            OverlayBridge.capsuleDocked = docked
-                            alerts.activityChanged()
-                        }
+                        .collect { docked -> currentPlatform.updateCapsuleDocked(docked) }
                 }
                 launch {
-                    OverlayBridge.yielded.collect { yielded ->
-                        state.yielded = yielded
-                        applyWindow()
-                    }
+                    currentPlatform.overlayState
+                        .map { it.gestureYielded }
+                        .distinctUntilChanged()
+                        .collect { yielded ->
+                            state.yielded = yielded
+                            applyWindow()
+                        }
                 }
             }
     }
@@ -442,6 +452,7 @@ object OverlayHost {
         state.materializing = false
         state.yielded = false
         state.autoDockBlocked = false
+        platform = null
         service = null
     }
 
@@ -588,10 +599,7 @@ object OverlayHost {
         state.inputMode = false
         state.homePillWidthDp = 0f
         state.homePillHeightDp = 0f
-        val hadBounds = OverlayBridge.capsuleBounds != null
-        OverlayBridge.capsuleBounds = null
-        OverlayBridge.capsuleDocked = false
-        if (hadBounds) notifyAlertsActivityChanged()
+        platform?.clearCapsuleWindow()
     }
 
     /** 窗口外的触摸（FLAG_WATCH_OUTSIDE_TOUCH，只在展开时开着）：收起。输入补充时点输入法也算窗口外，不收。 */
@@ -610,7 +618,7 @@ object OverlayHost {
             safe = safe,
             gestures = gestures,
             sideMargin = sidePadPx(density),
-            imeTop = OverlayBridge.imeTop.value ?: typing,
+            imeTop = platform?.overlayState?.value?.imeTopPx ?: typing,
             cornerRadiusPx = cornerRadiusPx,
             docked = docked,
         )
@@ -869,15 +877,12 @@ object OverlayHost {
 
     private fun Int.with(flag: Int, on: Boolean) = if (on) this or flag else this and flag.inv()
 
-    private fun notifyAlertsActivityChanged() {
-        service?.let { ZetaRuntime.ifCreated()?.platform?.alerts?.activityChanged() }
-    }
-
-    /** 胶囊窗口在屏上的范围（整个窗口：透明的部分也吞触摸）；没显示、在放大动画里时为 null。可见态边沿触发焦点同步以支持 U7c 超级岛回弹。 */
+    /** 胶囊窗口在屏上的范围（整个窗口：透明的部分也吞触摸）；没显示、在放大动画里时为 null。可见态边沿由 PlatformCoordinator 触发焦点同步。 */
     private fun publishBounds() {
+        val currentPlatform = platform ?: return
         val window = capsule
         val view = window?.view
-        val prev = OverlayBridge.capsuleBounds
+        val prev = currentPlatform.overlayState.value.capsuleBounds
         val next =
             if (
                 window != null &&
@@ -905,8 +910,7 @@ object OverlayHost {
             } else {
                 null
             }
-        OverlayBridge.capsuleBounds = next
-        if ((prev == null) != (next == null)) notifyAlertsActivityChanged()
+        currentPlatform.updateCapsuleBounds(next)
     }
 
     private fun updateGestureExclusion() {

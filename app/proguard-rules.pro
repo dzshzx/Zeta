@@ -1,7 +1,7 @@
 # 正式版（release）的 R8 规则。清单里的组件、native 方法和各依赖自带的规则由 AGP 处理，这里只登记 R8 从代码里找不到的入口：
 # 运行时按类名找的类。新增这类入口（app_process 起的辅助进程、按配置字符串反射的库）时在这里加。
 
-# 只去掉用不到的代码，不改类名和方法名：崩溃堆栈、报给 Claude 的异常类名照原样可读，不用留每个版本的 mapping。
+# 只去掉用不到的代码，不改类名和方法名：崩溃堆栈、上报诊断的异常类名照原样可读，不用留每个版本的 mapping。
 # 改名只能再省约 0.6 MB（13.5 → 12.9 MB）
 -dontobfuscate
 -keepattributes SourceFile,LineNumberTable

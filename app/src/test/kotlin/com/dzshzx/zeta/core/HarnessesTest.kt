@@ -181,6 +181,11 @@ class HarnessesTest {
         assertEquals("auto", Harnesses.desc(Harnesses.AGY).autoModeOr("default"))
         assertEquals(
             fullAccess to false,
+            Harnesses.normalizePermission(Harnesses.CODEX, "danger-full-access", true),
+        )
+        assertEquals(
+            "Codex 不再认已退役的 bypassPermissions 别名",
+            "bypassPermissions" to false,
             Harnesses.normalizePermission(Harnesses.CODEX, "bypassPermissions", true),
         )
         assertEquals(

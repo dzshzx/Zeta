@@ -201,14 +201,14 @@ fun Modifier.inlineCodeBackdrop(
             }
     }
 
-private class PreparedCodeRange(
+internal class PreparedCodeRange(
     val start: Int,
     val end: Int,
     val fill: Color,
     val blockPx: Float,
 )
 
-private class PreparedInlineCode(
+internal class PreparedInlineCode(
     val ranges: Array<PreparedCodeRange>,
     private val monotonicEnds: Boolean,
 ) {
@@ -233,7 +233,7 @@ private class PreparedInlineCode(
     }
 }
 
-private fun prepareInlineCode(
+internal fun prepareInlineCode(
     layout: TextLayoutResult,
     annotated: AnnotatedString,
 ): PreparedInlineCode? {
@@ -330,18 +330,6 @@ private fun collectFontSizeSpans(
         out += IndexedFontSizeSpan(i, s.start, s.end, s.item.fontSize)
     }
     if (!sorted) out.sortBy { it.start }
-    return out
-}
-
-internal fun TextLayoutResult.inlineCodeBlocks(
-    annotated: AnnotatedString,
-): List<Pair<Rect, Color>> {
-    val prepared = prepareInlineCode(this, annotated) ?: return emptyList()
-    val out = ArrayList<Pair<Rect, Color>>(prepared.ranges.size)
-    for (i in prepared.ranges.indices) {
-        val range = prepared.ranges[i]
-        for (rect in computeRangeBlocks(range)) out += rect to range.fill
-    }
     return out
 }
 

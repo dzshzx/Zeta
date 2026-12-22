@@ -5,7 +5,11 @@ import com.dzshzx.zeta.core.harness.PeerMcpStatus
 import com.dzshzx.zeta.i18n.Strings
 
 @Composable
-internal fun PeerMcpScreen(backend: String, onBack: () -> Unit) {
+internal fun PeerMcpScreen(
+    backend: String,
+    onBack: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
+) {
     val client = rememberConfigClient(backend)
     McpInstallPage(
         backend = backend,
@@ -13,6 +17,7 @@ internal fun PeerMcpScreen(backend: String, onBack: () -> Unit) {
         footer = Strings.setupPeerMcpOverviewFooter(),
         loadFailed = Strings.setupPeerMcpLoadFailed(),
         onBack = onBack,
+        onOpenSetup = onOpenSetup,
         load = { client.peerMcpStatus().installStatus() },
         install = { client.installPeerMcp(it).installStatus() },
         uninstall = { client.uninstallPeerMcp(it).installStatus() },

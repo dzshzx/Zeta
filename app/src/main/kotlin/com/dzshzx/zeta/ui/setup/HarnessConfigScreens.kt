@@ -34,7 +34,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +53,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -84,6 +81,8 @@ import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.rememberSetWrapLines
+import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import kotlinx.coroutines.CoroutineScope
@@ -223,21 +222,25 @@ internal fun <T> rememberConfigState(): ConfigState<T> {
     return remember { ConfigState(scope) }
 }
 
-internal val LocalHostSetup = staticCompositionLocalOf<(() -> Unit)?> { null }
-
 internal fun PreferenceGroupScope.loadPendingItem(
     error: String?,
     failTitle: String,
     onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
 ) =
     item(key = "load") {
-        if (error == null) LoadingRow() else ConfigLoadErrorRow(failTitle, error, onRetry)
+        if (error == null) LoadingRow()
+        else ConfigLoadErrorRow(failTitle, error, onRetry, onOpenSetup)
     }
 
 @Composable
-internal fun ConfigLoadErrorRow(title: String, error: String, onRetry: () -> Unit) {
-    val setup = LocalHostSetup.current
-    if (setup == null) {
+internal fun ConfigLoadErrorRow(
+    title: String,
+    error: String,
+    onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
+) {
+    if (onOpenSetup == null) {
         ErrorRow(title, summary = error, onRetry = onRetry)
         return
     }
@@ -245,7 +248,7 @@ internal fun ConfigLoadErrorRow(title: String, error: String, onRetry: () -> Uni
         title = title,
         tone = StatusTone.Error,
         summary = error,
-        endActions = { ActionPill(Strings.setupGoToSetup(), onClick = setup) },
+        endActions = { ActionPill(Strings.setupGoToSetup(), onClick = onOpenSetup) },
     )
 }
 
@@ -362,8 +365,8 @@ internal fun ConfigDocumentEditor(
     val context = LocalContext.current
     BackHandler(enabled = dirty) { confirmLeave = true }
     val leave = { if (dirty) confirmLeave = true else onBack() }
-    val wrapLines = LocalWrapLines.current
-    val setWrapLines = LocalSetWrapLines.current
+    val wrapLines = rememberWrapLines()
+    val setWrapLines = rememberSetWrapLines()
     val previewListState = rememberLazyListState()
     val editorVerticalScroll = rememberScrollState()
     val editorHorizontalScroll = rememberScrollState()

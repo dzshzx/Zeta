@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -38,8 +39,9 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 @Composable
 internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(context) } }
-    val observed = ScheduleStore.observed
+    val schedules = LocalPlatform.current.schedules
+    LaunchedEffect(schedules) { withContext(Dispatchers.IO) { schedules.load(context) } }
+    val observed = schedules.observed
     val tasks = remember(observed, backend) { observed.filter { it.backend == backend } }
     val enabled = remember(tasks) { tasks.filter { it.enabled } }
     val now = WallClock.instant()
@@ -68,12 +70,13 @@ internal fun ScheduleScreen(
     defaultHarness: String = Harnesses.DEFAULT,
 ) {
     val app = LocalContext.current.applicationContext as Application
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(app) } }
-    val observed = ScheduleStore.observed
+    val schedules = LocalPlatform.current.schedules
+    LaunchedEffect(schedules) { withContext(Dispatchers.IO) { schedules.load(app) } }
+    val observed = schedules.observed
     val total = observed.size
     val canAdd = total < Schedules.MAX_TASKS
     val tasks = remember(observed, backend) { observed.filter { it.backend == backend } }
-    val localArchived = ScheduleStore.archivedObserved
+    val localArchived = schedules.archivedObserved
     val hubArchived = rememberHubArchivedAutomations(backend)
     val archived =
         remember(localArchived, hubArchived.scheduledTasks, backend) {
@@ -110,7 +113,7 @@ internal fun ScheduleScreen(
             ArchivedAutomationDialogs(
                 selected = selectedArchived,
                 onDismiss = { selectedArchived = null },
-                onDelete = { item -> ScheduleStore.deleteArchivedTask(app, item.id) },
+                onDelete = { item -> schedules.deleteArchivedTask(app, item.id) },
             )
         },
     ) {
@@ -133,7 +136,9 @@ internal fun ScheduleScreen(
                 )
             }
         }
-        item(key = "tasks") { TaskList(app, tasks) { editing = OpenTarget(++nextOpenId, it.id) } }
+        item(key = "tasks") {
+            TaskList(app, schedules, tasks) { editing = OpenTarget(++nextOpenId, it.id) }
+        }
         if (archived.isNotEmpty()) {
             item(key = "archived") {
                 ArchivedAutomationsGroup(
@@ -162,6 +167,7 @@ internal fun ScheduleScreen(
 @Composable
 private fun TaskList(
     app: Application,
+    schedules: ScheduleStore,
     tasks: List<ScheduledTask>,
     onEdit: (ScheduledTask) -> Unit,
 ) {
@@ -182,7 +188,7 @@ private fun TaskList(
                     summary = summary,
                     checked = task.enabled,
                     onCheckedChange = { on ->
-                        ScheduleStore.updateTask(app, task.id) { it.copy(enabled = on) }
+                        schedules.updateTask(app, task.id) { it.copy(enabled = on) }
                     },
                     onClick = { onEdit(task) },
                 )

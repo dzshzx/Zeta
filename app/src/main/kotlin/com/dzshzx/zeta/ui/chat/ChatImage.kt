@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +31,6 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalAutoLoadRemoteImages
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
@@ -40,6 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.fileIconFor
+import com.dzshzx.zeta.ui.components.rememberAutoLoadRemoteImages
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 图片的载入结果：bitmap 为 null 表示取不到。 */
@@ -61,6 +62,29 @@ data class ImageLoadContext(
 }
 
 val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
+
+/**
+ * 统一挂载一次会话渲染所需的三个只读渲染上下文：[LocalBackend]、[LocalImageContext]、[LocalToolDetailContext]。
+ * 主对话页、产物页、数字助理浮窗与子代理页均复用此入口，避免任一入口漏挂导致取图或工具详情回落默认值。
+ */
+@Composable
+fun ProvideConversationRenderContext(
+    backend: String,
+    conversation: Conversation?,
+    subagentId: String = "",
+    content: @Composable () -> Unit,
+) {
+    val imageContext =
+        remember(conversation, subagentId) { ImageLoadContext(conversation, subagentId) }
+    val toolContext =
+        remember(conversation, subagentId) { ToolDetailContext(conversation, subagentId) }
+    CompositionLocalProvider(
+        LocalBackend provides backend,
+        LocalImageContext provides imageContext,
+        LocalToolDetailContext provides toolContext,
+        content = content,
+    )
+}
 
 @Composable
 internal fun rememberChatImage(
@@ -99,7 +123,7 @@ internal fun rememberChatImage(
 @Composable
 fun waitsForTap(ref: ImageRef): Boolean {
     if (ref !is RemoteImage) return false
-    val autoLoad = LocalAutoLoadRemoteImages.current
+    val autoLoad = rememberAutoLoadRemoteImages()
     return !autoLoad &&
         !ImageStore.isAllowed(ref) &&
         ImageStore.cached(ImageStore.cacheKey(ref, LocalBackend.current)) == null

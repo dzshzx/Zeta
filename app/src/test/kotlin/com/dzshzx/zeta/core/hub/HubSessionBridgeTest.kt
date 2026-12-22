@@ -20,9 +20,7 @@ import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.encodeKey
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
 import com.dzshzx.zeta.core.notify.NotifyRule
-import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule
-import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
@@ -273,8 +271,6 @@ class HubSessionBridgeTest {
     @Test
     fun realZetaHubDrivesDeviceSingleOpMutationsAndLocalPersistence() {
         TestDeps.requireSshKeygen()
-        ScheduleStore.reload(app)
-        NotifyRuleStore.reload(app)
         val remoteHome = File(tempDir, "dev-home").apply { mkdirs() }
         File(remoteHome, ".local/bin").mkdirs()
         File(remoteHome, ".local/bin/agy").apply {
@@ -359,7 +355,7 @@ class HubSessionBridgeTest {
         runtime.host.flushSync()
         awaitMain { deviceSettings.remoteHost(added.id)?.hostKey == newHostKey }
 
-        ScheduleStore.update(app) {
+        runtime.schedules.update(app) {
             listOf(
                 ScheduledTask(
                     "t-keep",
@@ -377,7 +373,7 @@ class HubSessionBridgeTest {
                 ),
             )
         }
-        NotifyRuleStore.update(app) {
+        runtime.notifyRules.update(app) {
             listOf(
                 NotifyRule(
                     id = "n-keep",
@@ -404,8 +400,8 @@ class HubSessionBridgeTest {
             deviceSettings.remoteHost(added.id) == null && deviceSettings.backend == ""
         }
         assertNull(deviceSettings.remoteHost(added.id))
-        assertEquals(emptyList<String>(), ScheduleStore.load(app).map { it.id })
-        assertEquals(emptyList<String>(), NotifyRuleStore.load(app).map { it.id })
+        assertEquals(emptyList<String>(), runtime.schedules.load(app).map { it.id })
+        assertEquals(emptyList<String>(), runtime.notifyRules.load(app).map { it.id })
     }
 
     @Test

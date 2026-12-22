@@ -6712,9 +6712,9 @@
   "@settingsStorageRescan": {
     "description": "存储页顶栏按钮（无障碍朗读）：重新统计各类占用。"
   },
-  "settingsStorageNeedsLinux": "连接远程主机后才能查看",
-  "@settingsStorageNeedsLinux": {
-    "description": "存储页 Linux 一侧的行在环境没就绪时的说明。"
+  "settingsStorageNeedsHost": "连接远程主机后才能查看",
+  "@settingsStorageNeedsHost": {
+    "description": "存储页远程主机一侧的行在环境没就绪时的说明。"
   },
   "settingsStorageCleanConfirm": "清理{kind}？",
   "@settingsStorageCleanConfirm": {
@@ -10528,32 +10528,6 @@
         "type": "String"
       }
     }
-  },
-  "setupPhoneMcpLegacyGroup": "权限规则迁移",
-  "@setupPhoneMcpLegacyGroup": {
-    "description": "检测到旧版 mcp__phone 规则时在手机工具 MCP 页展示的迁移提示分组标题。"
-  },
-  "setupPhoneMcpLegacyTitle": "{tool} 仍有旧版手机工具规则",
-  "@setupPhoneMcpLegacyTitle": {
-    "description": "某个工具存在旧版 mcp__phone 权限规则时的提示行标题。",
-    "placeholders": {
-      "tool": {
-        "type": "String"
-      }
-    }
-  },
-  "setupPhoneMcpLegacySummary": "检测到 {count} 条旧版 mcp__phone 规则，请前往工具权限页改为 mcp__zeta-phone-use。",
-  "@setupPhoneMcpLegacySummary": {
-    "description": "旧版 mcp__phone 规则数量与迁移引导说明。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "setupPhoneMcpGoPermissions": "前往工具权限",
-  "@setupPhoneMcpGoPermissions": {
-    "description": "旧版规则提示行尾跳转至工具权限页的小胶囊按钮。"
   },
   "settingsPhoneMcpGroup": "各设备 MCP 安装",
   "@settingsPhoneMcpGroup": {

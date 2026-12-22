@@ -4,7 +4,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -14,10 +13,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
@@ -28,8 +29,7 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
-import com.dzshzx.zeta.ui.components.LocalSetWrapLines
-import com.dzshzx.zeta.ui.components.LocalWrapLines
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,13 +50,10 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
                 kind = ArtifactKind.MARKDOWN,
                 group = ArtifactGroup.DOCUMENT,
             )
-        var wrapLines by mutableStateOf(true)
+        val deviceSettings = DeviceSettingsStore(Settings.of(app))
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(
-                LocalWrapLines provides wrapLines,
-                LocalSetWrapLines provides { wrapLines = it },
-            ) {
+            CompositionLocalProvider(LocalDeviceSettings provides deviceSettings) {
                 ZetaTheme(darkTheme = false) {
                     ArtifactDocumentPage(
                         item = doc,
@@ -93,7 +90,7 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
         advanceUi(600)
         compose.onNodeWithText(Strings.markdownWrapLines()).performClick()
         advanceUi(600)
-        assertFalse(wrapLines)
+        assertFalse(deviceSettings.wrapLines)
         compose.onNodeWithContentDescription(Strings.markdownWrapLines()).assertIsDisplayed()
         val unwrappedBounds = compose.onNodeWithText(sampleCode).getUnclippedBoundsInRoot()
         val unwrappedHeight = unwrappedBounds.bottom - unwrappedBounds.top
@@ -152,10 +149,10 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
                 numbered = true,
                 hunks = listOf(DiffHunk(listOf(DiffLine(DiffKind.Added, longLine, newLine = 1)))),
             )
-        var wrapLines by mutableStateOf(true)
+        val deviceSettings = DeviceSettingsStore(Settings.of(app))
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(LocalWrapLines provides wrapLines) {
+            CompositionLocalProvider(LocalDeviceSettings provides deviceSettings) {
                 ZetaTheme(darkTheme = false) {
                     androidx.compose.foundation.layout.Column {
                         MonoBlock("cmd: $longLine")
@@ -168,7 +165,7 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
         val monoWrapped = compose.onNodeWithText("cmd: $longLine").getUnclippedBoundsInRoot()
         val diffWrapped = compose.onNodeWithText(longLine).getUnclippedBoundsInRoot()
 
-        wrapLines = false
+        deviceSettings.setWrapLines(false)
         advanceUi()
         val monoUnwrapped = compose.onNodeWithText("cmd: $longLine").getUnclippedBoundsInRoot()
         val diffUnwrapped = compose.onNodeWithText(longLine).getUnclippedBoundsInRoot()

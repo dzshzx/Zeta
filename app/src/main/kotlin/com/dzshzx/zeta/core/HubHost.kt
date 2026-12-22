@@ -75,6 +75,8 @@ internal constructor(
     private val draftsProvider: () -> ComposerDrafts,
     private val accountsProvider: () -> AccountsStore,
     private val platformProvider: () -> PlatformCoordinator,
+    private val schedules: ScheduleStore = ScheduleStore(),
+    private val notifyRules: NotifyRuleStore = NotifyRuleStore(),
     private val keyFactory: () -> SshKey,
     private val keyStore: ImportedKeyStore,
     private val hubProgram: () -> File,
@@ -344,8 +346,8 @@ internal constructor(
 
     /** 远程主机清单变了：已经删掉的主机（不在 [ids] 里）名下的定时任务和通知触发规则一起删。 */
     internal fun hostsRemoved(ids: Set<String>) {
-        ScheduleStore.update(app) { list -> list.filter { it.backend in ids } }
-        NotifyRuleStore.update(app) { list -> list.filter { it.backend in ids } }
+        schedules.update(app) { list -> list.filter { it.backend in ids } }
+        notifyRules.update(app) { list -> list.filter { it.backend in ids } }
         if (settings.assistantBackend?.let { it !in ids } == true) {
             settings.assistantBackend = null
         }

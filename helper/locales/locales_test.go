@@ -144,16 +144,16 @@ func TestMsgInOr(t *testing.T) {
 }
 
 func TestMsgInOrNested(t *testing.T) {
-	const text = "未发送：新核心的原因"
-	newer := M("noticeNotSent", "reason", M("reasonFromNewerCore"))
-	decoded := M("noticeNotSent", "reason", map[string]any{"code": "reasonFromNewerCore"})
+	const text = "启动失败：新核心的原因"
+	newer := M("noticeStartFailed", "reason", M("reasonFromNewerCore"))
+	decoded := M("noticeStartFailed", "reason", map[string]any{"code": "reasonFromNewerCore"})
 	if got := newer.InOr("en", text); got != text {
 		t.Errorf("嵌着不认识的种类码：%q", got)
 	}
 	if got := decoded.InOr("en", text); got != text {
 		t.Errorf("解回来的嵌着不认识的种类码：%q", got)
 	}
-	known := M("noticeNotSent", "reason", M("noticeStopped"))
+	known := M("noticeStartFailed", "reason", M("noticeStopped"))
 	if got := known.InOr("en", text); got != known.In("en") || got == text {
 		t.Errorf("嵌着认识的种类码：%q", got)
 	}
@@ -181,7 +181,7 @@ func TestList(t *testing.T) {
 func TestMsgCloneAndEqualEdgeCases(t *testing.T) {
 	nested := M("noticeStopped")
 	orig := M(
-		"noticeNotSent",
+		"noticeStartFailed",
 		"reason", &nested,
 		"arr", []any{map[string]any{"k": "v"}, "x"},
 		"count", uint32(7),
@@ -199,7 +199,7 @@ func TestMsgCloneAndEqualEdgeCases(t *testing.T) {
 
 	// JSON 往返后（*Msg -> map[string]any，uint32 -> float64，(*Msg)(nil) -> nil，[]Msg -> []any）仍应双向对称判等
 	roundTripSrc := M(
-		"noticeNotSent",
+		"noticeStartFailed",
 		"reason", &nested,
 		"items", []Msg{M("noticeStopped")},
 		"n", int64(42),
@@ -225,8 +225,8 @@ func TestMsgCloneAndEqualEdgeCases(t *testing.T) {
 	}
 
 	// 含多余键的 map[string]any 不得误判等于 Msg（保证等价关系传递性）
-	msgOnly := M("noticeNotSent", "reason", M("noticeStopped"))
-	withExtra := M("noticeNotSent", "reason", map[string]any{"code": "noticeStopped", "extra": 1})
+	msgOnly := M("noticeStartFailed", "reason", M("noticeStopped"))
+	withExtra := M("noticeStartFailed", "reason", map[string]any{"code": "noticeStopped", "extra": 1})
 	if msgOnly.Equal(&withExtra) || withExtra.Equal(&msgOnly) {
 		t.Fatal("带多余键的 map 不应与 Msg 误判相等")
 	}

@@ -34,7 +34,7 @@ class ScheduleReceiver : BroadcastReceiver() {
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED ->
-                ScheduleAlarms.sync(app, ScheduleStore.load(app))
+                ScheduleAlarms.sync(app, ScheduleStore.forContext(app).load(app))
         }
     }
 }

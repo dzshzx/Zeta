@@ -88,7 +88,7 @@ class HubException(message: String, cause: Throwable? = null, val code: String =
 }
 
 /**
- * `zeta-hub` 的应答或推送里有字段格式不对（有这个字段，但类型和约定的不一样）：两边对不上了。 和新旧版本间可选字段缺失（没有这个字段，按缺省处理）不同，
+ * `zeta-hub` 的应答或推送里有字段格式不对（有这个字段，但类型和约定的不一样）：两边对不上了。与同版本可选字段省略（按缺省处理）不同，
  * 不能当成「没有」悄悄过去，由调用方记诊断日志、丢掉这一份或请中枢整份重发。
  */
 class HubFormatException(field: String, expected: String) :

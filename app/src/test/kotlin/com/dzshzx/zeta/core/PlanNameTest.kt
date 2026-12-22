@@ -8,11 +8,11 @@ class PlanNameTest {
     fun accountShowsThePlanNameTheCoreGives() {
         val accounts =
             listOf(
-                ClaudeAccount("claude", "a@example.com", "", "", "max", planName = "Ultra"),
-                ClaudeAccount("claude-b", "b@example.com", "", "", "max", planName = "Max"),
-                ClaudeAccount("claude-c", "c@example.com", "", "", "pro"),
-                ClaudeAccount("claude-d", "d@example.com", "", "", "enterprise"),
-                ClaudeAccount("claude-e", "e@example.com", "", "", ""),
+                HarnessAccount("claude", "a@example.com", "", "", "max", planName = "Ultra"),
+                HarnessAccount("claude-b", "b@example.com", "", "", "max", planName = "Max"),
+                HarnessAccount("claude-c", "c@example.com", "", "", "pro"),
+                HarnessAccount("claude-d", "d@example.com", "", "", "enterprise"),
+                HarnessAccount("claude-e", "e@example.com", "", "", ""),
             )
         assertEquals("Ultra", accounts.first().plan)
         assertEquals("max", accounts.first().subscription)

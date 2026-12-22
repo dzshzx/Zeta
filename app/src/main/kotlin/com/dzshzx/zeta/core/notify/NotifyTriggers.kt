@@ -26,10 +26,32 @@ internal object NotifyRecords : RunRecords {
         get() = Strings.settingsTitleNotifyTriggers()
 
     override fun name(context: Context, id: String): String? =
-        NotifyRuleStore.find(context, id)?.name
+        NotifyRuleStore.forContext(context).find(context, id)?.name
 
     override fun update(context: Context, id: String, change: (RunRecord) -> RunRecord) {
-        NotifyRuleStore.updateRule(context, id) { rule ->
+        updateIn(NotifyRuleStore.forContext(context), context, id, change)
+    }
+
+    internal fun forStore(store: NotifyRuleStore): RunRecords =
+        object : RunRecords {
+            override val kind: String = NotifyRecords.kind
+            override val fallbackName: String
+                get() = NotifyRecords.fallbackName
+
+            override fun name(context: Context, id: String): String? = store.find(context, id)?.name
+
+            override fun update(context: Context, id: String, change: (RunRecord) -> RunRecord) {
+                updateIn(store, context, id, change)
+            }
+        }
+
+    private fun updateIn(
+        store: NotifyRuleStore,
+        context: Context,
+        id: String,
+        change: (RunRecord) -> RunRecord,
+    ) {
+        store.updateRule(context, id) { rule ->
             val next = change(RunRecord(rule.lastRun, rule.skips, rule.lastSkip, sessionId = null))
             rule.copy(lastRun = next.lastRun, skips = next.skips, lastSkip = next.lastSkip)
         }
@@ -44,23 +66,29 @@ internal object NotifyTriggers {
     private val seen = SeenNotifications()
 
     /** 这个包的通知有开着的规则要看。绝大多数通知和哪条规则都无关：先按包名筛掉，不去读通知内容。 */
-    fun wanted(app: Application, packageName: String): Boolean =
+    fun wanted(
+        app: Application,
+        packageName: String,
+        store: NotifyRuleStore = NotifyRuleStore.forContext(app),
+    ): Boolean =
         !AppVariant.isZetaPackage(packageName) &&
-            NotifyRuleStore.load(app).any { it.enabled && it.packageName == packageName }
+            store.load(app).any { it.enabled && it.packageName == packageName }
 
     fun onPosted(
         app: Application,
         n: PostedNotification,
         runner: ScheduleRunner = ZetaRuntime.get(app).platform.scheduleRunner,
+        store: NotifyRuleStore = runner.notifyRules,
     ) {
-        if (!wanted(app, n.packageName)) return
-        val rules = NotifyRuleStore.load(app)
+        if (!wanted(app, n.packageName, store)) return
+        val rules = store.load(app)
         if (!seen.firstTime(n.key, n.postTime)) return
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
+        val records = NotifyRecords.forStore(store)
         for (rule in NotifyRules.triggered(rules, n, now, zone)) {
-            NotifyRuleStore.updateRule(app, rule.id) { NotifyRules.recordFire(it, now, zone) }
-            val reason = runner.start(NotifyRecords, spec(rule, n), manual = false)
+            store.updateRule(app, rule.id) { NotifyRules.recordFire(it, now, zone) }
+            val reason = runner.start(records, spec(rule, n), manual = false)
             if (reason != null) Log.i(TAG, "rule ${rule.id}: $reason")
         }
     }
@@ -129,6 +157,13 @@ internal object NotifyTriggers {
 
 /** 通知使用权（系统设置里的“通知使用权”）：别的应用发通知时系统实时回调这里，通知触发的规则靠它。 回调在主线程上。组件名随包名变，正式版和测试版各是各的。 */
 class ZetaNotificationListener : NotificationListenerService() {
+    /** 后台冷启动且 [ZetaRuntime] 尚未装配时的服务作用域规则缓存，避免主线程每条通知重读磁盘；runtime 装配后切换复用其宿主实例并释放。 */
+    private var coldStore: NotifyRuleStore? = null
+
+    internal fun resolveRuleStore(): NotifyRuleStore =
+        ZetaRuntime.ifCreated()?.notifyRules?.also { coldStore = null }
+            ?: (coldStore ?: NotifyRuleStore().also { coldStore = it })
+
     override fun onListenerConnected() {
         connected = this
         runCatching {
@@ -144,10 +179,12 @@ class ZetaNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         if (connected === this) connected = null
+        coldStore = null
     }
 
     override fun onDestroy() {
         if (connected === this) connected = null
+        coldStore = null
         super.onDestroy()
     }
 
@@ -159,8 +196,10 @@ class ZetaNotificationListener : NotificationListenerService() {
                 Log.w("ZetaNotify", "archive ${sbn.packageName}: ${it.javaClass.simpleName}")
             }
         runCatching {
-            if (NotifyTriggers.wanted(application, sbn.packageName))
+            if (NotifyTriggers.wanted(application, sbn.packageName, resolveRuleStore())) {
                 NotifyTriggers.onPosted(application, NotifyTriggers.read(sbn))
+                if (ZetaRuntime.ifCreated() != null) coldStore = null
+            }
         }
             .onFailure {
                 Log.w("ZetaNotify", "notification ${sbn.packageName}: ${it.javaClass.simpleName}")

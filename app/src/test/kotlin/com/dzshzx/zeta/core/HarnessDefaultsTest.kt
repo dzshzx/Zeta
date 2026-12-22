@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
-class ClaudeDefaultsTest {
+class HarnessDefaultsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private class ConvHarness(
@@ -360,13 +360,14 @@ class ClaudeDefaultsTest {
     @Test
     fun restoreRefreshesObservedSettings() {
         convHarness().use { h ->
-            val writes =
-                mapOf<String, Any?>(
-                    "dark" to true,
-                    "autoLoadRemoteImages" to true,
-                    "wrapLines" to false,
-                )
-            h.deviceSettings.applyImported(HubImportedSettings.fromWrites(writes))
+            h.deviceSettings.applyImported(
+                HubImportedSettings(
+                    darkSet = true,
+                    dark = true,
+                    autoLoadRemoteImages = true,
+                    wrapLines = false,
+                ),
+            )
             assertEquals(true, h.deviceSettings.darkTheme)
             assertTrue(h.deviceSettings.autoLoadRemoteImages)
             assertFalse(h.deviceSettings.wrapLines)

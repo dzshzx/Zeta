@@ -41,6 +41,7 @@ import com.dzshzx.zeta.phone.InstalledApps
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
@@ -80,8 +81,9 @@ private fun promptFooter() = Strings.notifyPromptFooter("{title}", "{text}", "{a
 @Composable
 internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { NotifyRuleStore.load(context) } }
-    val observed = NotifyRuleStore.observed
+    val notifyRules = LocalPlatform.current.notifyRules
+    LaunchedEffect(notifyRules) { withContext(Dispatchers.IO) { notifyRules.load(context) } }
+    val observed = notifyRules.observed
     val rules = remember(observed, backend) { observed.filter { it.backend == backend } }
     val enabled = remember(rules) { rules.count { it.enabled } }
     ArrowPreference(
@@ -105,12 +107,13 @@ internal fun NotifyTriggerScreen(
     defaultHarness: String = Harnesses.DEFAULT,
 ) {
     val app = LocalContext.current.applicationContext as Application
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { NotifyRuleStore.load(app) } }
-    val observed = NotifyRuleStore.observed
+    val notifyRules = LocalPlatform.current.notifyRules
+    LaunchedEffect(notifyRules) { withContext(Dispatchers.IO) { notifyRules.load(app) } }
+    val observed = notifyRules.observed
     val total = observed.size
     val canAdd = total < NotifyRules.MAX_RULES
     val rules = remember(observed, backend) { observed.filter { it.backend == backend } }
-    val localArchived = NotifyRuleStore.archivedObserved
+    val localArchived = notifyRules.archivedObserved
     val hubArchived = rememberHubArchivedAutomations(backend)
     val archived =
         remember(localArchived, hubArchived.notifyRules, backend) {
@@ -150,7 +153,7 @@ internal fun NotifyTriggerScreen(
             ArchivedAutomationDialogs(
                 selected = selectedArchived,
                 onDismiss = { selectedArchived = null },
-                onDelete = { item -> NotifyRuleStore.deleteArchivedRule(app, item.id) },
+                onDelete = { item -> notifyRules.deleteArchivedRule(app, item.id) },
             )
         },
     ) {
@@ -167,7 +170,7 @@ internal fun NotifyTriggerScreen(
             }
         }
         item(key = "rules") {
-            RulesGroup(rules, now, zone, app) { rule ->
+            RulesGroup(rules, notifyRules, now, zone, app) { rule ->
                 editing = OpenTarget(++nextOpenId, rule.id)
             }
         }
@@ -209,6 +212,7 @@ private fun ListenerMissing(rules: List<NotifyRule>) {
 @Composable
 private fun RulesGroup(
     rules: List<NotifyRule>,
+    notifyRules: NotifyRuleStore,
     now: Long,
     zone: ZoneId,
     app: Application,
@@ -231,7 +235,7 @@ private fun RulesGroup(
                     summary = summary,
                     checked = rule.enabled,
                     onCheckedChange = { on ->
-                        NotifyRuleStore.updateRule(app, rule.id) { it.copy(enabled = on) }
+                        notifyRules.updateRule(app, rule.id) { it.copy(enabled = on) }
                     },
                     onClick = { onEdit(rule) },
                 )
@@ -278,6 +282,7 @@ private fun RuleEditor(
 ) {
     val app = LocalContext.current.applicationContext as Application
     val deviceSettings = LocalDeviceSettings.current
+    val notifyRules = LocalPlatform.current.notifyRules
     val zone = ZoneId.systemDefault()
     val closing = remember { CloseOnce() }
     val original = heldWhileLeaving(current)
@@ -320,7 +325,7 @@ private fun RuleEditor(
     fun save() {
         if (problem != null) return
         closing.run {
-            saveRule(app, backend, original, draft, now)
+            saveRule(app, notifyRules, backend, original, draft, now)
             onBack()
         }
     }
@@ -345,7 +350,7 @@ private fun RuleEditor(
                 onDelete = {
                     dialog = null
                     closing.run {
-                        original?.let { deleteRule(app, it) }
+                        original?.let { deleteRule(app, notifyRules, it) }
                         onBack()
                     }
                 },
@@ -418,20 +423,21 @@ private fun draftStarted(draft: RuleDraft): Boolean =
 
 private fun saveRule(
     app: Application,
+    notifyRules: NotifyRuleStore,
     backend: String,
     original: NotifyRule?,
     draft: RuleDraft,
     now: Long,
 ) {
     if (original == null) {
-        NotifyRuleStore.update(app) { it + NotifyRules.toRule(draft, now, backend = backend) }
+        notifyRules.update(app) { it + NotifyRules.toRule(draft, now, backend = backend) }
     } else {
-        NotifyRuleStore.updateRule(app, original.id) { NotifyRules.applyDraft(it, draft) }
+        notifyRules.updateRule(app, original.id) { NotifyRules.applyDraft(it, draft) }
     }
 }
 
-private fun deleteRule(app: Application, rule: NotifyRule) {
-    NotifyRuleStore.update(app) { list -> list.filterNot { it.id == rule.id } }
+private fun deleteRule(app: Application, notifyRules: NotifyRuleStore, rule: NotifyRule) {
+    notifyRules.update(app) { list -> list.filterNot { it.id == rule.id } }
     ScheduleRunner.clearNotification(app, NotifyRecords, rule.id)
 }
 

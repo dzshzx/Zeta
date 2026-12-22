@@ -10,8 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import com.dzshzx.zeta.core.AccountService
-import com.dzshzx.zeta.core.ClaudeRelay
 import com.dzshzx.zeta.core.HarnessDesc
+import com.dzshzx.zeta.core.HarnessRelay
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RelayModel
@@ -71,7 +71,7 @@ private class ModelFetch {
 
 private class RelayEditor(
     val service: AccountService,
-    val original: ClaudeRelay?,
+    val original: HarnessRelay?,
     private val draftState: MutableState<RelayDraft>,
 ) {
     val create = original == null
@@ -133,7 +133,7 @@ private class RelayEditor(
 @Composable
 internal fun RelayScreen(
     service: AccountService,
-    original: ClaudeRelay?,
+    original: HarnessRelay?,
     onBack: () -> Unit,
 ) {
     val initialDraft = remember(original?.name) { original?.let(RelayDraft::of) ?: RelayDraft() }
@@ -220,7 +220,7 @@ private fun UrlField(draft: RelayDraft, desc: HarnessDesc, update: (RelayDraft) 
 }
 
 @Composable
-private fun DeleteGroup(relay: ClaudeRelay, enabled: Boolean, onClick: () -> Unit) {
+private fun DeleteGroup(relay: HarnessRelay, enabled: Boolean, onClick: () -> Unit) {
     PreferenceGroup {
         item {
             DangerRow(
@@ -256,7 +256,7 @@ private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -
 @Composable
 private fun KeyField(
     draft: RelayDraft,
-    original: ClaudeRelay?,
+    original: HarnessRelay?,
     desc: HarnessDesc,
     update: (RelayDraft) -> Unit,
 ) {

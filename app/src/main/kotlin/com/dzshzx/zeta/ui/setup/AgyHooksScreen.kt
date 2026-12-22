@@ -49,6 +49,7 @@ internal fun AgyHooksScreen(
     backend: String,
     harness: String,
     onBack: () -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val client = rememberAgyConfigClient(backend, harness)
     val cwd = LocalDeviceSettings.current.defaultCwd(backend)
@@ -159,6 +160,7 @@ internal fun AgyHooksScreen(
                 defaultEvent = defaultEvent,
                 isBusy = state::isBusy,
                 onRetry = state::reload,
+                onOpenSetup = onOpenSetup,
                 onToggle = { hook, on ->
                     state.change(key = hookKey(hook)) {
                         client.setHookEnabled(cwd, hook.scope, hook.name, on)
@@ -208,13 +210,20 @@ private fun HooksListGroup(
     defaultEvent: String,
     isBusy: (String) -> Boolean,
     onRetry: () -> Unit,
+    onOpenSetup: (() -> Unit)?,
     onToggle: (HarnessHookEntry, Boolean) -> Unit,
     onEdit: (String, HarnessHookDraft) -> Unit,
     onDelete: (HarnessHookEntry) -> Unit,
 ) {
     PreferenceGroup(title = Strings.setupAgyHooksTitle(), footer = footer) {
         when {
-            hooks == null -> loadPendingItem(loadError, Strings.setupAgyHooksLoadFailed(), onRetry)
+            hooks == null ->
+                loadPendingItem(
+                    loadError,
+                    Strings.setupAgyHooksLoadFailed(),
+                    onRetry,
+                    onOpenSetup,
+                )
             hooks.isEmpty() -> item { EmptyRow(Strings.setupAgyHooksEmpty()) }
             else ->
                 hooks.forEach { hook ->

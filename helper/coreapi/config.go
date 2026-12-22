@@ -566,14 +566,13 @@ func (cl *Client) SetMcpToken(ctx context.Context, cwd string, s McpServer, toke
 
 // PhoneMcpHarnessStatus 是单个工具上独立手机工具 MCP（zeta-phone-use）的配置与安装状态。
 type PhoneMcpHarnessStatus struct {
-	Harness          string `json:"harness"`
-	CLIInstalled     bool   `json:"cliInstalled"`
-	Configured       bool   `json:"configured"`
-	Command          string `json:"command,omitempty"`
-	UpToDate         bool   `json:"upToDate"`
-	LegacyRulesCount int    `json:"legacyRulesCount,omitempty"`
-	Action           string `json:"action,omitempty"`
-	Error            string `json:"error,omitempty"`
+	Harness      string `json:"harness"`
+	CLIInstalled bool   `json:"cliInstalled"`
+	Configured   bool   `json:"configured"`
+	Command      string `json:"command,omitempty"`
+	UpToDate     bool   `json:"upToDate"`
+	Action       string `json:"action,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
 // PhoneMcpStatus 是主机级 zeta-phone-use 安装与配置总览（config.phone_mcp.*）。

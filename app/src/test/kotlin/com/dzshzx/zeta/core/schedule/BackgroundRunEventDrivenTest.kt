@@ -69,8 +69,8 @@ class BackgroundRunEventDrivenTest {
     @Before
     fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        ScheduleStore.update(app) { emptyList() }
-        NotifyRuleStore.update(app) { emptyList() }
+        ScheduleStore().update(app) { emptyList() }
+        NotifyRuleStore().update(app) { emptyList() }
         app.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
@@ -582,7 +582,7 @@ class BackgroundRunEventDrivenTest {
         val runtime = env.runtime
 
         val runner = runnerOf(runtime, nowMs = { 20_000L })
-        NotifyRuleStore.update(app) {
+        runtime.notifyRules.update(app) {
             listOf(
                 NotifyRule(
                     id = "n1",
@@ -605,6 +605,7 @@ class BackgroundRunEventDrivenTest {
                 text = "已到驿站",
             ),
             runner = runner,
+            store = runtime.notifyRules,
         )
         val notifyConv = runtime.conversations.parkedConversations.last()
         assertTrue(notifyConv in runtime.conversations.parkedConversations)
@@ -621,8 +622,8 @@ class BackgroundRunEventDrivenTest {
             eventSeq = env.transport.nextSeq(),
         )
         idle()
-        assertEquals(RunOutcome.Done, NotifyRuleStore.find(app, "n1")?.lastRun?.outcome)
-        assertEquals("已记录快递", NotifyRuleStore.find(app, "n1")?.lastRun?.summary)
+        assertEquals(RunOutcome.Done, runtime.notifyRules.find(app, "n1")?.lastRun?.outcome)
+        assertEquals("已记录快递", runtime.notifyRules.find(app, "n1")?.lastRun?.summary)
 
         val currentBefore = runtime.conversations.current
         runtime.settings.assistantBackend = testHostId

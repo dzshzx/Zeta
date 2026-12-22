@@ -50,31 +50,32 @@ class SettingsTest {
         try {
             snapshot.enter {
                 settings.phoneTools
-                settings.darkThemeCache
                 settings.keepScreenOn
                 settings.assistantBackend
             }
         } finally {
             snapshot.dispose()
         }
-        assertEquals(4, reads.size)
+        assertEquals(3, reads.size)
     }
 
     @Test
     fun writesGoToTheSettingsFile() {
         val settings = Settings.of(app)
-        settings.updateDarkThemeCache(true)
+        settings.writeDarkThemeSeed(true)
         settings.keepScreenOn = false
         settings.assistantModel = "opus"
         settings.assistantBackend = "r-1"
         assertTrue(prefs().getBoolean("dark", false))
+        assertEquals(true, settings.readDarkThemeSeed())
         assertFalse(prefs().getBoolean("keepScreenOn", true))
         assertEquals("opus", prefs().getString("assistantModel", null))
         assertEquals("r-1", prefs().getString("assistantBackend", null))
-        settings.updateDarkThemeCache(null)
+        settings.writeDarkThemeSeed(null)
         settings.assistantModel = null
         settings.assistantBackend = null
         assertFalse(prefs().contains("dark"))
+        assertNull(settings.readDarkThemeSeed())
         assertFalse(prefs().contains("assistantModel"))
         assertFalse(prefs().contains("assistantBackend"))
     }

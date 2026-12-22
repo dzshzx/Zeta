@@ -91,6 +91,8 @@ object Harnesses {
         d.modeAliases[mode]?.let {
             return it to effectiveAllowAll
         }
+        // 兼容旧版未拆分 allowAll 的 AGY 持久化定时任务/通知规则（待 v0.10.0 迁移窗口随 PR-16 统一退役）
+        if (d.caps.allowAll && mode == LEGACY_BYPASS_MODE) return d.autoModeOr(mode) to true
         val risk =
             permissionModeRisk(mode)
                 .ifEmpty {
@@ -112,6 +114,7 @@ object Harnesses {
         } ?: error("包里没有工具描述 $RESOURCE（app/build.gradle.kts 的 catalogResources 放进去）")
 
     private const val RESOURCE = "harnesses.json"
+    private const val LEGACY_BYPASS_MODE = "bypassPermissions"
 }
 
 /**

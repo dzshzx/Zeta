@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,11 +21,11 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.PeerMcpScreen
 import com.dzshzx.zeta.ui.setup.PhoneMcpScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private enum class HostPage {
     PhoneMcp,
@@ -84,31 +83,27 @@ internal fun HostSettingsScreen(
                     closeHarness()
                 }
             }
-        CompositionLocalProvider(LocalHostSetup provides setup) {
-            SlideInPage(harness, onBack = closeHarness) { shown ->
-                HarnessSettingsScreen(
-                    backend = backend,
-                    harness = shown,
-                    page = harnessPage,
-                    onOpen = { harnessPage = it },
-                    onBack = closeHarness,
-                    ready = ready,
-                    problem = problem,
-                    cliVersion = versions.getValue(Harnesses.resolveOrDefault(shown)),
-                )
-            }
-            SlideInPage(page, onBack = close) { shown ->
-                HostSubPage(
-                    backend = backend,
-                    shown = shown,
-                    close = close,
-                    onShowChat = onShowChat,
-                    onOpenToolPermissions = { target ->
-                        close()
-                        openHarness(target, HarnessPage.ToolPermissions)
-                    },
-                )
-            }
+        SlideInPage(harness, onBack = closeHarness) { shown ->
+            HarnessSettingsScreen(
+                backend = backend,
+                harness = shown,
+                page = harnessPage,
+                onOpen = { harnessPage = it },
+                onBack = closeHarness,
+                ready = ready,
+                problem = problem,
+                cliVersion = versions.getValue(Harnesses.resolveOrDefault(shown)),
+                onOpenSetup = setup,
+            )
+        }
+        SlideInPage(page, onBack = close) { shown ->
+            HostSubPage(
+                backend = backend,
+                shown = shown,
+                close = close,
+                onShowChat = onShowChat,
+                onOpenSetup = setup,
+            )
         }
     }
 }
@@ -119,17 +114,14 @@ private fun HostSubPage(
     shown: HostPage,
     close: () -> Unit,
     onShowChat: () -> Unit,
-    onOpenToolPermissions: (String) -> Unit,
+    onOpenSetup: (() -> Unit)? = null,
 ) {
     val defaultHarness = LocalDeviceSettings.current.defaultHarness(backend)
     when (shown) {
         HostPage.PhoneMcp ->
-            PhoneMcpScreen(
-                backend = backend,
-                onBack = close,
-                onOpenToolPermissions = onOpenToolPermissions,
-            )
-        HostPage.PeerMcp -> PeerMcpScreen(backend = backend, onBack = close)
+            PhoneMcpScreen(backend = backend, onBack = close, onOpenSetup = onOpenSetup)
+        HostPage.PeerMcp ->
+            PeerMcpScreen(backend = backend, onBack = close, onOpenSetup = onOpenSetup)
         HostPage.Schedules ->
             ScheduleScreen(backend, onBack = close, onShowChat, defaultHarness = defaultHarness)
         HostPage.NotifyTriggers ->
@@ -235,3 +227,21 @@ private fun harnessSummary(problem: String?, version: String, headline: QuotaWin
         headline != null -> Strings.settingsHostHarnessQuota(version, headline.percent)
         else -> version
     }
+
+@Composable
+private fun AutoTitleSwitch(
+    backend: String,
+    harness: String = Harnesses.DEFAULT,
+    enabled: Boolean = true,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val local = deviceSettings.harnessLocal(backend)
+    SwitchPreference(
+        title = Strings.settingsCompactAutoTitle(),
+        checked = local.autoTitle,
+        enabled = enabled,
+        onCheckedChange = { on ->
+            deviceSettings.setLocalHarness(backend, autoTitle = on, harness = harness)
+        },
+    )
+}

@@ -11,8 +11,10 @@ import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.core.voice.VoiceInput
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
-import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayFocus
+import com.dzshzx.zeta.phone.OverlayRuntimeState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** 一轮的进展交给谁提醒（手机上是 [TurnAlerts]：胶囊、结果卡片、对话那条通知）。 */
 interface TurnEvents {
@@ -70,6 +72,8 @@ internal constructor(
     private val coordinator: FocusCoordinator = FocusCoordinator(),
     private val scheduleNameProvider: (Conversation) -> String? = { null },
     private val phoneKeepAliveProvider: () -> Boolean = { false },
+    private val overlayState: StateFlow<OverlayRuntimeState> =
+        MutableStateFlow(OverlayRuntimeState()),
 ) : TurnEvents {
     private val conversations: ConversationStore
         get() = conversationsProvider()
@@ -301,7 +305,7 @@ internal constructor(
 
     private fun snapshot(interactiveOverride: Boolean? = null): FocusSnapshot {
         // 停靠在侧边的小标记看不到在做什么：当作没显示，超级岛和完成通知照常
-        val capsuleVisible = OverlayBridge.capsuleBounds != null && !OverlayBridge.capsuleDocked
+        val capsuleVisible = overlayState.value.capsuleVisible
         val capsuleKey =
             if (capsuleVisible) (overlayFocus as? ConversationFocus)?.conversation?.openKey
             else null

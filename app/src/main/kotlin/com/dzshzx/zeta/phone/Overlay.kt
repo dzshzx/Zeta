@@ -2,9 +2,9 @@ package com.dzshzx.zeta.phone
 
 import android.graphics.Rect
 import android.os.SystemClock
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import java.util.concurrent.atomic.AtomicLong
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 
 /** 胶囊的阶段：运行中（转圈）、暂停（用户点了暂停，Claude 停下等你，橙色空心环）、 接管（用户在展开画面上自己操作后台屏幕，紫色触点）、刚结束（实心点，稍后收起）。 */
@@ -109,20 +109,19 @@ interface OverlayFocus {
     fun openInZeta()
 }
 
-/** 悬浮窗口和无障碍服务共用的状态。 */
-object OverlayBridge {
-    /**
-     * 胶囊此刻在主屏上占的位置（屏幕像素）；没显示时为 null（锁屏、息屏时退场，放大成全屏的动画期间也是 null）。 由胶囊窗口更新。无障碍服务按它让开触摸，TurnAlerts
-     * 按它决定胶囊显示着的那个对话发不发通知、上不上超级岛。
-     */
-    @Volatile var capsuleBounds: Rect? = null
-
-    /** 胶囊停靠在侧边、收成了一个小标记：看不到步骤文字，所以 TurnAlerts 当它没显示，这个对话的超级岛和完成通知照常发。 */
-    @Volatile var capsuleDocked = false
-
-    /** 主屏上输入法键盘的上沿（屏幕像素），没开着时为 null。由无障碍服务更新，胶囊按它让开键盘。 */
-    val imeTop = MutableStateFlow<Int?>(null)
-
-    /** 为 Claude 在主屏上的手势让路：为 true 时胶囊上移淡出、不接收触摸。由无障碍服务在手势前后设置。 */
-    val yielded = MutableStateFlow(false)
+/** 悬浮窗口与无障碍服务共用的只读状态快照（由 [com.dzshzx.zeta.core.PlatformCoordinator] 单向 StateFlow 持有与更新）。 */
+@Immutable
+data class OverlayRuntimeState(
+    /** 胶囊此刻在主屏上占的位置（屏幕像素）；没显示（锁屏、息屏退场或放大成全屏动画期间）时为 null。 */
+    val capsuleBounds: Rect? = null,
+    /** 胶囊停靠在侧边、收成小标记时为 true；TurnAlerts 视同未显示，照常放行超级岛与完成通知。 */
+    val capsuleDocked: Boolean = false,
+    /** 主屏上输入法键盘的上沿（屏幕像素），未打开时为 null。 */
+    val imeTopPx: Int? = null,
+    /** 为主屏手势让路：为 true 时胶囊上移淡出、不接收触摸。 */
+    val gestureYielded: Boolean = false,
+) {
+    /** 胶囊正文当前可见（非停靠、非退场）：抑制对应对话的超级岛与完成通知。 */
+    val capsuleVisible: Boolean
+        get() = capsuleBounds != null && !capsuleDocked
 }

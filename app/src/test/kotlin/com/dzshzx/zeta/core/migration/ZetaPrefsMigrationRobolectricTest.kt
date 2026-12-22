@@ -17,7 +17,6 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
-import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
 import com.dzshzx.zeta.core.schedule.ScheduleReceiver
@@ -53,8 +52,6 @@ class ColdStartV1MigrationApp : ZetaApp() {
         ZetaRuntime.setForTest(null)
         AgentService.forgetState()
         ScreenLock.resetForTest()
-        ScheduleStore.invalidateCache()
-        NotifyRuleStore.invalidateCache()
 
         val prefsDir = File(dataDir, "shared_prefs").apply { mkdirs() }
         val prefsFile = File(prefsDir, "${Settings.FILE}.xml")
@@ -102,8 +99,6 @@ class ZetaPrefsMigrationRobolectricTest {
         ZetaRuntime.setForTest(null)
         ScheduleAlarms.clearFiredForTest()
         ShadowAlarmManager.reset()
-        ScheduleStore.invalidateCache()
-        NotifyRuleStore.invalidateCache()
     }
 
     @Test
@@ -118,12 +113,13 @@ class ZetaPrefsMigrationRobolectricTest {
         assertTrue(File(prefsDir, "${Settings.FILE}.xml${ZetaPrefsMigration.BACKUP_SUFFIX}").isFile)
 
         // 在 ZetaRuntime 创建之前，直接核验 SharedPreferences 与 ScheduleStore 已拿到迁移后的 v2 状态
-        assertNull("旧 Claude 任务不得进入活跃 ScheduleStore", ScheduleStore.find(app, "legacy-claude-1"))
-        val preLegacyTask = ScheduleStore.archivedTasks(app).single { it.id == "legacy-claude-1" }
+        val preStore = ScheduleStore()
+        assertNull("旧 Claude 任务不得进入活跃 ScheduleStore", preStore.find(app, "legacy-claude-1"))
+        val preLegacyTask = preStore.archivedTasks(app).single { it.id == "legacy-claude-1" }
         assertEquals("claude", preLegacyTask.harness)
         assertFalse("旧 Claude 任务必须禁用", preLegacyTask.enabled)
         assertTrue("旧 Claude 任务必须归档", preLegacyTask.archived)
-        val preAgyTask = ScheduleStore.find(app, "active-agy-1")!!
+        val preAgyTask = preStore.find(app, "active-agy-1")!!
         assertEquals(Harnesses.AGY, preAgyTask.harness)
         assertTrue("AGY 任务应保持启用", preAgyTask.enabled)
 
@@ -171,8 +167,11 @@ class ZetaPrefsMigrationRobolectricTest {
         ScheduleReceiver().onReceive(app, legacyFireIntent)
         shadowOf(Looper.getMainLooper()).idle()
 
-        assertNull("旧 Claude 任务不得进入活跃 ScheduleStore", ScheduleStore.find(app, "legacy-claude-1"))
-        val legacyTask = ScheduleStore.archivedTasks(app).single { it.id == "legacy-claude-1" }
+        assertNull(
+            "旧 Claude 任务不得进入活跃 ScheduleStore",
+            runtime.schedules.find(app, "legacy-claude-1"),
+        )
+        val legacyTask = runtime.schedules.archivedTasks(app).single { it.id == "legacy-claude-1" }
         assertEquals("claude", legacyTask.harness)
         assertFalse("旧 Claude 任务必须禁用", legacyTask.enabled)
         assertTrue("旧 Claude 任务必须归档", legacyTask.archived)
@@ -193,7 +192,7 @@ class ZetaPrefsMigrationRobolectricTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(Harnesses.AGY, (agyCall.params["harness"] as? JsonPrimitive)?.content)
-        val agyTask = ScheduleStore.find(app, "active-agy-1")!!
+        val agyTask = runtime.schedules.find(app, "active-agy-1")!!
         assertNotNull(agyTask.lastRun)
         assertEquals(RunOutcome.Running, agyTask.lastRun?.outcome)
         assertEquals(1, alarms.size)

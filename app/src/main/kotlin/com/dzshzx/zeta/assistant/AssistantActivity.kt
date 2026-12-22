@@ -49,11 +49,7 @@ import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
-import com.dzshzx.zeta.ui.chat.ImageLoadContext
-import com.dzshzx.zeta.ui.chat.LocalBackend
-import com.dzshzx.zeta.ui.chat.LocalImageContext
-import com.dzshzx.zeta.ui.chat.LocalToolDetailContext
-import com.dzshzx.zeta.ui.chat.ToolDetailContext
+import com.dzshzx.zeta.ui.chat.ProvideConversationRenderContext
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.platformMotionScale
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
@@ -104,88 +100,85 @@ class AssistantActivity : ComponentActivity() {
             ZetaWindowRoot(runtime) {
                 val currentChat = chat ?: return@ZetaWindowRoot
                 // 浮窗里没有 Miuix Scaffold，统一关闭长按菜单
-                CompositionLocalProvider(
-                    LocalLongPressMenuEnabled provides false,
-                    LocalBackend provides
-                        (currentChat.conversation?.backend ?: deviceSettings.backend),
-                    LocalImageContext provides
-                        remember(currentChat.conversation) {
-                            ImageLoadContext(currentChat.conversation)
-                        },
-                    LocalToolDetailContext provides
-                        remember(currentChat.conversation) {
-                            ToolDetailContext(currentChat.conversation)
-                        },
-                    LocalOpenConversationLink provides
-                        remember(conversations, deviceSettings, currentChat) {
-                            { targetId ->
-                                val backend =
-                                    currentChat.conversation?.backend ?: deviceSettings.backend
-                                conversations.openConversationLink(
-                                    backend = backend,
-                                    sessionId = targetId,
-                                    onOpened = {
-                                        val intent =
-                                            MainActivity.conversationIntent(
-                                                this@AssistantActivity,
-                                                conversations.current.openKey,
-                                            )
-                                        val options =
-                                            ActivityOptions.makeBasic().apply {
-                                                displayId()
-                                                    .takeIf { it != 0 }
-                                                    ?.let {
-                                                        launchDisplayId = it
-                                                    }
+                ProvideConversationRenderContext(
+                    backend = currentChat.conversation?.backend ?: deviceSettings.backend,
+                    conversation = currentChat.conversation,
+                ) {
+                    CompositionLocalProvider(
+                        LocalLongPressMenuEnabled provides false,
+                        LocalOpenConversationLink provides
+                            remember(conversations, deviceSettings, currentChat) {
+                                { targetId ->
+                                    val backend =
+                                        currentChat.conversation?.backend ?: deviceSettings.backend
+                                    conversations.openConversationLink(
+                                        backend = backend,
+                                        sessionId = targetId,
+                                        onOpened = {
+                                            val intent =
+                                                MainActivity.conversationIntent(
+                                                    this@AssistantActivity,
+                                                    conversations.current.openKey,
+                                                )
+                                            val options =
+                                                ActivityOptions.makeBasic().apply {
+                                                    displayId()
+                                                        .takeIf { it != 0 }
+                                                        ?.let {
+                                                            launchDisplayId = it
+                                                        }
+                                                }
+                                            runCatching {
+                                                startActivity(intent, options.toBundle())
                                             }
-                                        runCatching { startActivity(intent, options.toBundle()) }
-                                        close()
-                                    },
-                                    onMissing = {
-                                        showToast(Strings.chatConversationNotFound())
-                                    },
+                                            close()
+                                        },
+                                        onMissing = {
+                                            showToast(Strings.chatConversationNotFound())
+                                        },
+                                    )
+                                }
+                            },
+                    ) {
+                        val talk =
+                            rememberTalk(
+                                autoSend = true,
+                                onAsking = { asking ->
+                                    windowState.onAskingMic(asking)
+                                    showing = windowState.isShowing
+                                },
+                            )
+                        key(currentChat) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                AssistantScreen(
+                                    screen = currentChat.screenChip,
+                                    reply = currentChat.reply,
+                                    draft = currentChat.draft,
+                                    suggestions = currentChat.suggestions,
+                                    sending = currentChat.sending,
+                                    problem = currentChat.problem,
+                                    visible = panelVisible,
+                                    onSend = { currentChat.send(it, lifecycleScope) },
+                                    onToggleScreen = currentChat::toggleScreen,
+                                    onOpen = ::openInZeta,
+                                    onDismiss = ::dismiss,
+                                    autoFocus = onMainScreen,
+                                    onStop = { currentChat.conversation?.interrupt() },
+                                    bottomCornerRadius = bottomCorner,
+                                    inputHint = currentChat.inputHint,
+                                    talk = talk,
+                                    onExitSettled = ::onExitSettled,
+                                )
+                                EdgeGlow(
+                                    phase = OverlayPhase.RUNNING,
+                                    visible = panelVisible && currentChat.thinking,
+                                    hidden = false,
+                                    cornerRadius = corner,
                                 )
                             }
-                        },
-                ) {
-                    val talk =
-                        rememberTalk(
-                            autoSend = true,
-                            onAsking = { asking ->
-                                windowState.onAskingMic(asking)
-                                showing = windowState.isShowing
-                            },
-                        )
-                    key(currentChat) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            AssistantScreen(
-                                screen = currentChat.screenChip,
-                                reply = currentChat.reply,
-                                draft = currentChat.draft,
-                                suggestions = currentChat.suggestions,
-                                sending = currentChat.sending,
-                                problem = currentChat.problem,
-                                visible = panelVisible,
-                                onSend = { currentChat.send(it, lifecycleScope) },
-                                onToggleScreen = currentChat::toggleScreen,
-                                onOpen = ::openInZeta,
-                                onDismiss = ::dismiss,
-                                autoFocus = onMainScreen,
-                                onStop = { currentChat.conversation?.interrupt() },
-                                bottomCornerRadius = bottomCorner,
-                                inputHint = currentChat.inputHint,
-                                talk = talk,
-                                onExitSettled = ::onExitSettled,
-                            )
-                            EdgeGlow(
-                                phase = OverlayPhase.RUNNING,
-                                visible = panelVisible && currentChat.thinking,
-                                hidden = false,
-                                cornerRadius = corner,
-                            )
                         }
+                        BackHandler(onBack = ::dismiss)
                     }
-                    BackHandler(onBack = ::dismiss)
                 }
             }
         }
