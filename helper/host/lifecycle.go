@@ -26,6 +26,7 @@ const (
 	LifecycleControlCancel
 	LifecycleConversationReset
 	LifecycleAssistant
+	LifecycleToolUpdate
 	LifecycleUser
 )
 
@@ -134,6 +135,7 @@ func lifecycleNeedsBody(kind bridgeproto.FrameKind) bool {
 		bridgeproto.KindConversationReset,
 		bridgeproto.KindBackgroundTasksChanged,
 		bridgeproto.KindToolCall,
+		bridgeproto.KindToolUpdate,
 		bridgeproto.KindAssistantMessage,
 		bridgeproto.KindUserReplay:
 		return true
@@ -235,6 +237,15 @@ func LifecycleFromFrame(frame bridgeproto.Frame, body bridgeproto.Body) (Lifecyc
 	case bridgeproto.KindToolCall:
 		f.Kind = LifecycleAssistant
 		if b, ok := body.(bridgeproto.ToolCallBody); ok {
+			f.ToolUses = []LifecycleToolUse{{
+				ID:    b.ToolCallID,
+				Name:  b.Name,
+				Input: cloneRawOrNil(b.RawInput),
+			}}
+		}
+	case bridgeproto.KindToolUpdate:
+		f.Kind = LifecycleToolUpdate
+		if b, ok := body.(bridgeproto.ToolUpdateBody); ok && b.ToolCallID != "" {
 			f.ToolUses = []LifecycleToolUse{{
 				ID:    b.ToolCallID,
 				Name:  b.Name,

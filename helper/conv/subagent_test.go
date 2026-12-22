@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -963,5 +964,52 @@ func TestSubagentTaskNotificationErrorPropagationAndRecovery(t *testing.T) {
 	_, last = h.subagentView(1, "toolu_1")
 	if _, hasErr := last["error"]; last["state"] != sessionproto.SubagentCompleted || hasErr {
 		t.Fatalf("完成后不应带 error：state=%v error=%v", last["state"], last["error"])
+	}
+}
+
+func TestSubagentToolUpdateReplacesLiveToolUseWithoutDoubleCount(t *testing.T) {
+	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
+		return SubagentResult{Missing: true}, nil
+	}}
+	h, c, l := subagentHarness(t, fake)
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
+		TaskID:    "a-upd",
+		ToolUseID: "toolu_upd",
+		TaskType:  bridgeproto.TaskTypeLocalAgent,
+	}))
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_upd", "watch": true})
+	waitFor(t, "已订阅", func() bool {
+		_, last := h.subagentView(1, "toolu_upd")
+		return last != nil
+	})
+
+	callID := "a-upd:sub-tc-1"
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "a-upd"}, bridgeproto.ToolCallBody{
+		ToolCallID: callID,
+		Name:       "write_file",
+		Status:     bridgeproto.ToolInProgress,
+		RawInput:   json.RawMessage(`{"Path":"/w/old.go","Content":"old"}`),
+	}))
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "a-upd"}, bridgeproto.ToolUpdateBody{
+		ToolCallID: callID,
+		Name:       "edit_file",
+		Status:     bridgeproto.ToolInProgress,
+		RawInput:   json.RawMessage(`{"Path":"/w/new.go","Target":"old","Replacement":"new"}`),
+	}))
+	// 相同载荷再推一次也不得增加计次
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "a-upd"}, bridgeproto.ToolUpdateBody{
+		ToolCallID: callID,
+		Name:       "edit_file",
+		Status:     bridgeproto.ToolInProgress,
+		RawInput:   json.RawMessage(`{"Path":"/w/new.go","Target":"old","Replacement":"new"}`),
+	}))
+
+	_, last := h.subagentView(1, "toolu_upd")
+	if got, _ := last["tool_uses"].(float64); got != 1 {
+		t.Fatalf("同 callID ToolUpdate 不应重复计次：tool_uses=%v，期望 1", last["tool_uses"])
+	}
+	raw, _ := json.Marshal(last["items"])
+	if !strings.Contains(string(raw), "edit_file") || !strings.Contains(string(raw), "/w/new.go") || strings.Contains(string(raw), "/w/old.go") {
+		t.Fatalf("子代理查看页未原地替换为改写后工具名/入参：%s", string(raw))
 	}
 }

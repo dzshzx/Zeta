@@ -147,8 +147,11 @@ if [ "$3" = bad ]; then echo '找不到插件 bad' >&2; exit 3; fi
 	}{
 		{"停用", func() ([]Plugin, error) { return s.SetPluginEnabled(ctx, " demo ", false) }, "plugin disable demo"},
 		{"启用", func() ([]Plugin, error) { return s.SetPluginEnabled(ctx, "demo", true) }, "plugin enable demo"},
+		{"停用带市场名", func() ([]Plugin, error) { return s.SetPluginEnabled(ctx, "demo@corp", false) }, "plugin disable demo@corp"},
+		{"启用带市场名", func() ([]Plugin, error) { return s.SetPluginEnabled(ctx, "demo@corp", true) }, "plugin enable demo@corp"},
 		{"安装", func() ([]Plugin, error) { return s.InstallPlugin(ctx, "extra@market") }, "plugin install extra@market"},
 		{"卸载", func() ([]Plugin, error) { return s.UninstallPlugin(ctx, "extra") }, "plugin uninstall extra"},
+		{"卸载带市场名", func() ([]Plugin, error) { return s.UninstallPlugin(ctx, "extra@market") }, "plugin uninstall extra@market"},
 	} {
 		got, err := tc.op()
 		if err != nil || !slices.Equal(got, want) {
@@ -272,6 +275,86 @@ func TestAgyPluginUpdateWithRemoteAndDisabledState(t *testing.T) {
 	}
 	if !slices.Equal(calls, []string{"list --json"}) {
 		t.Fatalf("本地无远端插件不得执行 check/uninstall/install：%v", calls)
+	}
+}
+
+func TestAgyPluginUpdateSkipsDisableForReviewPending(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"review-only", "review-and-off", "explicit-off"} {
+		plugDir := filepath.Join(agyConfigDir(home), "plugins", name)
+		write(t, filepath.Join(plugDir, ".git", "config"),
+			"[remote \"origin\"]\n\turl = https://github.com/org/"+name+".git\n")
+	}
+	write(t, agyGlobalConfigPath(home), `{
+  "plugins": {
+    "review-only": {"disabledForReview": true},
+    "review-and-off": {"enabled": false, "disabledForReview": true},
+    "explicit-off": {"enabled": false}
+  }
+}`)
+
+	origCmd := runAgyPluginCmd
+	origCheck := checkAgyPluginRemote
+	t.Cleanup(func() {
+		runAgyPluginCmd = origCmd
+		checkAgyPluginRemote = origCheck
+	})
+	checkAgyPluginRemote = func(context.Context, string, string) error { return nil }
+
+	var calls []string
+	listJSON := `{"plugins":[` +
+		`{"name":"review-only","enabled":false},` +
+		`{"name":"review-and-off","enabled":false},` +
+		`{"name":"explicit-off","enabled":false}` +
+		`]}`
+	runAgyPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, strings.Join(args, " "))
+		if args[0] == "list" {
+			return []byte(listJSON), nil
+		}
+		return []byte(`{}`), nil
+	}
+
+	s := mustHarness(New(home), "agy")
+	ctx := context.Background()
+
+	// 1. 仅 disabledForReview 或同时带 enabled=false + disabledForReview：更新后不得补跑 disable。
+	for _, name := range []string{"review-only", "review-and-off"} {
+		calls = nil
+		if _, err := s.UpdatePlugin(ctx, name); err != nil {
+			t.Fatalf("UpdatePlugin(%s): %v", name, err)
+		}
+		want := []string{"list --json", "install https://github.com/org/" + name + ".git", "list --json"}
+		if !slices.Equal(calls, want) {
+			t.Fatalf("待审查插件 %s 更新命令序列 = %v, want %v", name, calls, want)
+		}
+	}
+
+	// 2. 用户显式禁用（非 disabledForReview）：更新后仍应恢复 disable。
+	calls = nil
+	if _, err := s.UpdatePlugin(ctx, "explicit-off"); err != nil {
+		t.Fatalf("UpdatePlugin(explicit-off): %v", err)
+	}
+	wantExplicit := []string{"list --json", "install https://github.com/org/explicit-off.git", "disable explicit-off", "list --json"}
+	if !slices.Equal(calls, wantExplicit) {
+		t.Fatalf("显式禁用插件更新命令序列 = %v, want %v", calls, wantExplicit)
+	}
+
+	// 3. list 未返回该插件时的回退路径同样只对显式禁用插件恢复 disable。
+	listJSON = `{"plugins":[]}`
+	calls = nil
+	if _, err := s.UpdatePlugin(ctx, "review-only"); err != nil {
+		t.Fatalf("UpdatePlugin(review-only fallback): %v", err)
+	}
+	if !slices.Equal(calls, []string{"list --json", "install https://github.com/org/review-only.git", "list --json"}) {
+		t.Fatalf("回退路径下待审查插件不应调 disable：%v", calls)
+	}
+	calls = nil
+	if _, err := s.UpdatePlugin(ctx, "explicit-off"); err != nil {
+		t.Fatalf("UpdatePlugin(explicit-off fallback): %v", err)
+	}
+	if !slices.Equal(calls, wantExplicit) {
+		t.Fatalf("回退路径下显式禁用插件应调 disable：%v", calls)
 	}
 }
 
@@ -605,6 +688,114 @@ func TestAgyHooksWorkspaceRootAndPluginFiltering(t *testing.T) {
 	}
 	if _, ok := raw["added-from-sub"]; !ok {
 		t.Fatalf("从子目录保存的 project hook 未写入工作区根目录：%v", raw)
+	}
+}
+
+func TestAgyHooksAgentPlugins11AndBOMAndDisabledForReview(t *testing.T) {
+	home := t.TempDir()
+	repo := t.TempDir()
+	write(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/master\n")
+
+	// 1. 根目录 Agent Plugins 1.1 hooks.json（含 UTF-8 BOM、args、timeout_seconds、UserPromptSubmit、未知事件与空命令 handler）
+	write(t, filepath.Join(agyConfigDir(home), "plugins", "spec-root", "hooks.json"), "\xEF\xBB\xBF"+`{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+  "hooks": {
+    "PreToolUse": [
+      {"command": "", "matcher": "Ignored"},
+      {"command": "./check.sh", "args": ["--strict", "a b"], "matcher": "Bash", "timeout_seconds": 15}
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {"command": "./prompt.sh", "args": ["--check"]},
+          {"command": "./prompt2.sh", "timeout_seconds": 1e20}
+        ]
+      }
+    ],
+    "Stop": [
+      {"command": "echo", "args": ["done"]}
+    ],
+    "BogusEvent": [
+      {"command": "echo", "args": ["ignored"]}
+    ]
+  }
+}`)
+
+	// 2. 子目录 hooks/hooks.json（嵌套 matcher 组 + UTF-8 BOM）
+	write(t, filepath.Join(agyConfigDir(home), "plugins", "spec-subdir", "hooks", "hooks.json"), "\xEF\xBB\xBF"+`{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit",
+        "hooks": [
+          {"type": "command", "command": "echo edit-guard", "timeout": 12}
+        ]
+      }
+    ]
+  }
+}`)
+
+	// 3. 同时存在 hooks.json 与 hooks/hooks.json 时按 agy 1.6.2 优先读取根目录 hooks.json
+	write(t, filepath.Join(agyConfigDir(home), "plugins", "prefer-root", "hooks.json"),
+		`{"root-wins":{"Stop":[{"type":"command","command":"echo root"}]}}`)
+	write(t, filepath.Join(agyConfigDir(home), "plugins", "prefer-root", "hooks", "hooks.json"),
+		`{"$schema":"https://agent-plugins.org/schemas/1.1.0/hooks.schema.json","hooks":{"Stop":[{"command":"echo sub"}]}}`)
+
+	// 4. disabledForReview: true（未写 enabled）插件必须被过滤
+	write(t, filepath.Join(agyConfigDir(home), "plugins", "pending-review", "hooks.json"),
+		`{"$schema":"https://agent-plugins.org/schemas/1.1.0/hooks.schema.json","hooks":{"Stop":[{"command":"echo blocked"}]}}`)
+	write(t, agyGlobalConfigPath(home), `{"plugins":{"pending-review":{"disabledForReview":true}}}`)
+
+	// 5. 工作区插件 hooks/hooks.json
+	write(t, filepath.Join(repo, ".agents", "plugins", "ws-spec", "hooks", "hooks.json"),
+		`{"$schema":"https://agent-plugins.org/schemas/1.1.0/hooks.schema.json","hooks":{"SessionStart":[{"command":"./init.sh"}]}}`)
+
+	s := mustHarness(New(home), "agy")
+	view, err := s.ReadHooks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byKey := map[string]HookEntry{}
+	for _, h := range view.Hooks {
+		key := h.Plugin + ":" + h.Name
+		if h.Name == "hooks" {
+			t.Fatalf("不应把 Agent Plugins 1.1 的顶层 hooks 误解析为条目名 \"hooks\"：%+v", h)
+		}
+		if h.Plugin == "pending-review" {
+			t.Fatalf("disabledForReview 插件的 hook 不应暴露：%+v", h)
+		}
+		if !h.ReadOnly || h.Scope != "plugin" {
+			t.Fatalf("插件 hook 必须为只读 plugin 作用域：%+v", h)
+		}
+		byKey[key] = h
+	}
+
+	pre, ok := byKey["spec-root:PreToolUse#1"]
+	if !ok || pre.Matcher != "Bash" || pre.Timeout != 15 || pre.Command != `./check.sh --strict "a b"` || pre.CommandCount != 1 {
+		t.Fatalf("spec-root PreToolUse 解析异常：ok=%v %+v", ok, pre)
+	}
+	if prompt, ok := byKey["spec-root:UserPromptSubmit#1"]; !ok || prompt.Event != "UserPromptSubmit" || prompt.Command != "./prompt.sh --check" ||
+		prompt.CommandCount != 2 || len(prompt.UserPromptSubmit) != 2 ||
+		prompt.UserPromptSubmit[1].Command != "./prompt2.sh" || prompt.UserPromptSubmit[1].Timeout != 0 {
+		t.Fatalf("spec-root UserPromptSubmit 多命令及超大超时保护解析异常：ok=%v %+v", ok, prompt)
+	}
+	if stop, ok := byKey["spec-root:Stop#1"]; !ok || stop.Command != "echo done" {
+		t.Fatalf("spec-root Stop 解析异常：ok=%v %+v", ok, stop)
+	}
+	if _, bogus := byKey["spec-root:BogusEvent#1"]; bogus {
+		t.Fatalf("未知 Agent Plugins 事件应被忽略：%+v", byKey["spec-root:BogusEvent#1"])
+	}
+	if sub, ok := byKey["spec-subdir:PreToolUse#1"]; !ok || sub.Matcher != "Edit" || sub.Command != "echo edit-guard" || sub.Timeout != 12 {
+		t.Fatalf("spec-subdir hooks/hooks.json 解析异常：ok=%v %+v", ok, sub)
+	}
+	if rootWin, ok := byKey["prefer-root:root-wins"]; !ok || rootWin.Command != "echo root" {
+		t.Fatalf("根目录 hooks.json 应优先于 hooks/hooks.json：%+v", byKey)
+	}
+	if _, dup := byKey["prefer-root:Stop#1"]; dup {
+		t.Fatalf("根目录 hooks.json 存在时不应重复加载 hooks/hooks.json：%+v", byKey)
+	}
+	if ws, ok := byKey["ws-spec:SessionStart#1"]; !ok || ws.Command != "./init.sh" {
+		t.Fatalf("工作区插件 hooks/hooks.json 未加载：ok=%v %+v", ok, ws)
 	}
 }
 

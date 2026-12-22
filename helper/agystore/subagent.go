@@ -492,6 +492,10 @@ func isRowRunning(row dbSummaryRow) bool {
 	return row.Status == "CASCADE_RUN_STATUS_RUNNING" || bool(row.NotFullyIdle)
 }
 
+func isRowWaiting(row dbSummaryRow) bool {
+	return row.Status == "CASCADE_RUN_STATUS_WAITING_FOR_USER"
+}
+
 func childrenMapFromRows(rows map[string]dbSummaryRow) map[string][]string {
 	children := make(map[string][]string)
 	for cid, row := range rows {

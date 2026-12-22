@@ -2,12 +2,16 @@ package harnesscfg
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -30,24 +34,25 @@ type AgyHookMatcher struct {
 
 // HookEntry 是 hooks.json 中的一个命名钩子条目。
 type HookEntry struct {
-	Name           string           `json:"name"`
-	Scope          string           `json:"scope"` // "user" | "project" | "plugin"
-	Plugin         string           `json:"plugin,omitempty"`
-	ReadOnly       bool             `json:"readOnly,omitempty"`
-	Enabled        bool             `json:"enabled"`
-	Event          string           `json:"event"`
-	Matcher        string           `json:"matcher,omitempty"`
-	Command        string           `json:"command"`
-	Timeout        int              `json:"timeout,omitempty"`
-	Events         []string         `json:"events,omitempty"`
-	CommandCount   int              `json:"commandCount"`
-	Rev            string           `json:"rev"` // 这条内容的校验值，保存和删除时带回来，认出它被改过或挪了位置
-	PreToolUse     []AgyHookMatcher `json:"preToolUse,omitempty"`
-	PostToolUse    []AgyHookMatcher `json:"postToolUse,omitempty"`
-	SessionStart   []AgyHookCommand `json:"sessionStart,omitempty"`
-	PreInvocation  []AgyHookCommand `json:"preInvocation,omitempty"`
-	PostInvocation []AgyHookCommand `json:"postInvocation,omitempty"`
-	Stop           []AgyHookCommand `json:"stop,omitempty"`
+	Name             string           `json:"name"`
+	Scope            string           `json:"scope"` // "user" | "project" | "plugin"
+	Plugin           string           `json:"plugin,omitempty"`
+	ReadOnly         bool             `json:"readOnly,omitempty"`
+	Enabled          bool             `json:"enabled"`
+	Event            string           `json:"event"`
+	Matcher          string           `json:"matcher,omitempty"`
+	Command          string           `json:"command"`
+	Timeout          int              `json:"timeout,omitempty"`
+	Events           []string         `json:"events,omitempty"`
+	CommandCount     int              `json:"commandCount"`
+	Rev              string           `json:"rev"` // 这条内容的校验值，保存和删除时带回来，认出它被改过或挪了位置
+	PreToolUse       []AgyHookMatcher `json:"preToolUse,omitempty"`
+	PostToolUse      []AgyHookMatcher `json:"postToolUse,omitempty"`
+	SessionStart     []AgyHookCommand `json:"sessionStart,omitempty"`
+	UserPromptSubmit []AgyHookCommand `json:"userPromptSubmit,omitempty"`
+	PreInvocation    []AgyHookCommand `json:"preInvocation,omitempty"`
+	PostInvocation   []AgyHookCommand `json:"postInvocation,omitempty"`
+	Stop             []AgyHookCommand `json:"stop,omitempty"`
 }
 
 // HookDraft 用于新建或修改 user/project 级钩子。
@@ -259,6 +264,16 @@ func (s *Store) loadPluginHooks(wsRoot string) []HookEntry {
 	return out
 }
 
+const agentPluginsSchemaPrefix = "https://agent-plugins.org/schemas/"
+
+// agentPluginsHookEvents 是 Agent Plugins 1.1 hooks.schema.json 支持的 5 种事件顺序（agy 1.6.2 实测）。
+var agentPluginsHookEvents = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"}
+
+// wrappedPluginHookEvents 是未声明 Agent Plugins $schema 的顶层 {"hooks": {...}} 插件文件支持的事件顺序。
+var wrappedPluginHookEvents = []string{
+	"SessionStart", "UserPromptSubmit", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop",
+}
+
 func (s *Store) loadPluginHooksDir(dir string, disabled map[string]bool) []HookEntry {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -274,12 +289,215 @@ func (s *Store) loadPluginHooksDir(dir string, disabled map[string]bool) []HookE
 		if st, err := os.Stat(pluginDir); err != nil || !st.IsDir() {
 			continue
 		}
-		hooks, err := s.loadHooksFile(filepath.Join(pluginDir, "hooks.json"), "plugin", name, true)
-		if err == nil {
-			out = append(out, hooks...)
+		out = append(out, s.loadPluginHooksFromDir(pluginDir, name)...)
+	}
+	return out
+}
+
+// loadPluginHooksFromDir 按 agy 1.6.2 优先级依次查找 <pluginDir>/hooks.json 与 <pluginDir>/hooks/hooks.json，
+// 剥离前置 UTF-8 BOM，并兼容原生 agy 命名表与 Agent Plugins 1.1 包装格式（{"$schema": ..., "hooks": {...}}）。
+func (s *Store) loadPluginHooksFromDir(pluginDir, plugin string) []HookEntry {
+	candidates := []string{
+		filepath.Join(pluginDir, "hooks.json"),
+		filepath.Join(pluginDir, "hooks", "hooks.json"),
+	}
+	for _, path := range candidates {
+		data, _, ok := readHead(path, int64(MaxText)+1)
+		if !ok {
+			continue
+		}
+		if len(data) > MaxText {
+			return nil
+		}
+		m, err := parseJSONMap(agyparse.StripUTF8BOM(data), displayConfigPath(s.home, path))
+		if err != nil {
+			return nil
+		}
+		if hooksMap, isSpec, wrapped := unwrapPluginHooksMap(m); wrapped {
+			return parseWrappedPluginHooks(plugin, hooksMap, isSpec)
+		}
+		return parseHooksMap(m, "plugin", plugin, true)
+	}
+	return nil
+}
+
+func unwrapPluginHooksMap(m map[string]any) (hooksMap map[string]any, isSpec, wrapped bool) {
+	schema := mapString(m, "$schema")
+	if strings.HasPrefix(schema, agentPluginsSchemaPrefix) {
+		return subMap(m, "hooks"), true, true
+	}
+	hooksMap = subMap(m, "hooks")
+	if hooksMap == nil {
+		return nil, false, false
+	}
+	// 顶层若存在除 "hooks" 以外的对象键，或 hooks 内部含原生条目字段 enabled，则按原生命名表解析。
+	for k, v := range m {
+		if k == "hooks" {
+			continue
+		}
+		if _, isObj := v.(map[string]any); isObj {
+			return nil, false, false
+		}
+	}
+	if _, hasEnabled := hooksMap["enabled"].(bool); hasEnabled {
+		return nil, false, false
+	}
+	for _, ev := range wrappedPluginHookEvents {
+		if _, isList := hooksMap[ev].([]any); isList {
+			return hooksMap, false, true
+		}
+	}
+	return nil, false, false
+}
+
+func parseWrappedPluginHooks(plugin string, hooksMap map[string]any, isSpec bool) []HookEntry {
+	if hooksMap == nil {
+		return nil
+	}
+	events := wrappedPluginHookEvents
+	if isSpec {
+		events = agentPluginsHookEvents
+	}
+	var out []HookEntry
+	for _, ev := range events {
+		rawList, ok := hooksMap[ev].([]any)
+		if !ok {
+			continue
+		}
+		idx := 0
+		for _, rawItem := range rawList {
+			item, ok := rawItem.(map[string]any)
+			if !ok {
+				continue
+			}
+			entry, ok := parseWrappedPluginHookItem(plugin, ev, idx+1, item)
+			if !ok {
+				continue
+			}
+			idx++
+			out = append(out, entry)
 		}
 	}
 	return out
+}
+
+func parseWrappedPluginHookItem(plugin, ev string, idx int, item map[string]any) (HookEntry, bool) {
+	var cmds []AgyHookCommand
+	if nested, ok := item["hooks"].([]any); ok {
+		for _, raw := range nested {
+			if m, ok := raw.(map[string]any); ok {
+				if cmd, ok := parseWrappedHookCommand(m); ok {
+					cmds = append(cmds, cmd)
+				}
+			}
+		}
+	} else if cmd, ok := parseWrappedHookCommand(item); ok {
+		cmds = []AgyHookCommand{cmd}
+	}
+	if len(cmds) == 0 {
+		return HookEntry{}, false
+	}
+	matcher := mapString(item, "matcher")
+	entry := HookEntry{
+		Name:         fmt.Sprintf("%s#%d", ev, idx),
+		Scope:        "plugin",
+		Plugin:       plugin,
+		ReadOnly:     true,
+		Enabled:      true,
+		Event:        ev,
+		Matcher:      matcher,
+		Command:      cmds[0].Command,
+		Timeout:      cmds[0].Timeout,
+		Events:       []string{ev},
+		CommandCount: len(cmds),
+		Rev:          hookRev(item),
+	}
+	assignWrappedHookEvent(&entry, ev, matcher, cmds)
+	return entry, true
+}
+
+func parseWrappedHookCommand(item map[string]any) (AgyHookCommand, bool) {
+	cmd := mapString(item, "command")
+	if cmd == "" {
+		return AgyHookCommand{}, false
+	}
+	args := rawStringSlice(item, "args")
+	timeout := mapPositiveInt(item, "timeout_seconds")
+	if timeout == 0 {
+		timeout = mapPositiveInt(item, "timeout")
+	}
+	typ := mapString(item, "type")
+	if typ == "" {
+		typ = "command"
+	}
+	return AgyHookCommand{
+		Type:    typ,
+		Command: formatSpecHookCommand(cmd, args),
+		Timeout: timeout,
+	}, true
+}
+
+func assignCommandHookEvent(entry *HookEntry, ev string, cmds []AgyHookCommand) {
+	switch ev {
+	case "SessionStart":
+		entry.SessionStart = cmds
+	case "UserPromptSubmit":
+		entry.UserPromptSubmit = cmds
+	case "PreInvocation":
+		entry.PreInvocation = cmds
+	case "PostInvocation":
+		entry.PostInvocation = cmds
+	case "Stop":
+		entry.Stop = cmds
+	}
+}
+
+func assignWrappedHookEvent(entry *HookEntry, ev, matcher string, cmds []AgyHookCommand) {
+	switch ev {
+	case "PreToolUse":
+		entry.PreToolUse = []AgyHookMatcher{{Matcher: matcher, Hooks: cmds}}
+	case "PostToolUse":
+		entry.PostToolUse = []AgyHookMatcher{{Matcher: matcher, Hooks: cmds}}
+	default:
+		assignCommandHookEvent(entry, ev, cmds)
+	}
+}
+
+func rawStringSlice(m map[string]any, key string) []string {
+	arr, ok := m[key].([]any)
+	if !ok || len(arr) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(arr))
+	for _, it := range arr {
+		if s, ok := it.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func mapPositiveInt(m map[string]any, key string) int {
+	if v, ok := m[key].(float64); ok && v > 0 && v <= float64(math.MaxInt32) {
+		return int(v)
+	}
+	return 0
+}
+
+func formatSpecHookCommand(cmd string, args []string) string {
+	if len(args) == 0 {
+		return cmd
+	}
+	parts := make([]string, 0, 1+len(args))
+	parts = append(parts, cmd)
+	for _, a := range args {
+		if a == "" || strings.ContainsAny(a, " \t\r\n\"'") {
+			parts = append(parts, strconv.Quote(a))
+		} else {
+			parts = append(parts, a)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 func (s *Store) loadHooksFile(path, scope, plugin string, readOnly bool) ([]HookEntry, error) {
@@ -287,6 +505,10 @@ func (s *Store) loadHooksFile(path, scope, plugin string, readOnly bool) ([]Hook
 	if err != nil {
 		return nil, err
 	}
+	return parseHooksMap(m, scope, plugin, readOnly), nil
+}
+
+func parseHooksMap(m map[string]any, scope, plugin string, readOnly bool) []HookEntry {
 	names := make([]string, 0, len(m))
 	for k := range m {
 		names = append(names, k)
@@ -300,7 +522,7 @@ func (s *Store) loadHooksFile(path, scope, plugin string, readOnly bool) ([]Hook
 		}
 		out = append(out, parseHookEntry(name, scope, plugin, readOnly, raw))
 	}
-	return out, nil
+	return out
 }
 
 func parseHookEntry(name, scope, plugin string, readOnly bool, raw map[string]any) HookEntry {
@@ -368,16 +590,7 @@ func populateHookEvent(entry *HookEntry, ev string, buf []byte) {
 	if json.Unmarshal(buf, &cmds) != nil {
 		return
 	}
-	switch ev {
-	case "SessionStart":
-		entry.SessionStart = cmds
-	case "PreInvocation":
-		entry.PreInvocation = cmds
-	case "PostInvocation":
-		entry.PostInvocation = cmds
-	case "Stop":
-		entry.Stop = cmds
-	}
+	assignCommandHookEvent(entry, ev, cmds)
 	entry.CommandCount += len(cmds)
 	if entry.Event == "" && len(cmds) > 0 {
 		entry.Event = ev

@@ -384,6 +384,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 	}
 	if req.AllowRules != nil || req.DenyRules != nil {
 		b.deniedTools = parsePermRules(req.DenyRules)
+		b.askTools = nil
 		b.allowedTools = parsePermRules(req.AllowRules)
 	}
 	if len(req.RawSettings) > 0 {
@@ -395,14 +396,18 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 				_ = json.Unmarshal(re, &lv)
 				rawEffort = strings.TrimSpace(lv)
 			}
-			if rawPerms, ok := fields["permissions"]; ok && req.AllowRules == nil && req.DenyRules == nil {
+			if rawPerms, ok := fields["permissions"]; ok {
 				var p struct {
 					Allow []string `json:"allow"`
+					Ask   []string `json:"ask"`
 					Deny  []string `json:"deny"`
 				}
 				if json.Unmarshal(rawPerms, &p) == nil {
-					b.deniedTools = parsePermRules(p.Deny)
-					b.allowedTools = parsePermRules(p.Allow)
+					if req.AllowRules == nil && req.DenyRules == nil {
+						b.deniedTools = parsePermRules(p.Deny)
+						b.allowedTools = parsePermRules(p.Allow)
+					}
+					b.askTools = parsePermRules(p.Ask)
 				}
 			}
 		}

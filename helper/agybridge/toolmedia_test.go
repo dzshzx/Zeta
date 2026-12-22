@@ -360,16 +360,19 @@ func TestToolMediaExpiresExpectedImageAndPrunesClaimedSteps(t *testing.T) {
 	m.await("call-doc", &trackedTool{name: "read_file"}, true)
 	for i := 1; i < mediaLookupTries; i++ {
 		m.rechecked()
-		if !m.hasExpectedImage(false) {
+		if !m.hasExpectedImage(false, nil) {
 			t.Fatalf("才复查 %d 次，expectsImage 不应提前过期", i)
 		}
 	}
 	m.rechecked()
-	if m.hasExpectedImage(false) {
+	if m.hasExpectedImage(false, nil) {
 		t.Fatal("复查达到上限后定期扫描应停止 expectsImage 轮询")
 	}
-	if !m.hasExpectedImage(true) {
+	if !m.hasExpectedImage(true, nil) {
 		t.Fatal("轮末强制收尾仍应能为已过期的 expectsImage 调用兜底扫描")
+	}
+	if m.hasExpectedImage(true, map[string]bool{"call-doc": true}) {
+		t.Fatal("skip 列表命中的未就绪 offload 调用不应触发步骤扫描")
 	}
 
 	m.claimed = map[int]bool{2: true, 5: true, 8: true}
@@ -590,4 +593,107 @@ func TestToolImageTempMediaStorageAndHashReuse(t *testing.T) {
 	if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || string(raw) != string(pngBytes("hash-img")) {
 		t.Fatalf("按位置 %q 读取 .tempmediaStorage 图失败：err=%v raw=%q", want, err, raw)
 	}
+}
+
+func TestToolImageMultiOffloadPartialReadyKeepsAwaiting(t *testing.T) {
+	r := newMediaRig(t)
+	step20Dir := filepath.Join(r.agyDir, "brain", testSwarmCoordSID, ".system_generated", "steps", "20")
+	if err := os.MkdirAll(step20Dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shot1 := filepath.Join(step20Dir, "media_0.png")
+	shot2 := filepath.Join(step20Dir, "media_1.png")
+	// 完成时只有第 1 张已落盘，第 2 张尚未写完
+	if err := os.WriteFile(shot1, pngBytes("part-1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prompt := r.prompt("u-multi-offload")
+	out := "双图说明\n[Resource offloaded to file://" + filepath.ToSlash(shot1) + "]\n[Resource offloaded to file://" + filepath.ToSlash(shot2) + "]"
+	r.start("call-multi-offload", "/w/ignored")
+	text, refs := r.complete("call-multi-offload", "/w/ignored", out)
+	wantRef1 := agystore.StepMediaImagePrefix + "20/media_0.png"
+	wantRef2 := agystore.StepMediaImagePrefix + "20/media_1.png"
+	if !slices.Equal(refs, []string{wantRef1}) || !strings.Contains(text, "media_1.png") {
+		t.Fatalf("部分就绪首帧应带首图并保留未就绪占位行：text=%q refs=%q", text, refs)
+	}
+
+	// 校验 call 仍在 awaiting 中且已安排复查
+	var stillAwaiting bool
+	r.h.b.RunOnLoop(func() {
+		stillAwaiting = r.h.b.media.isAwaiting("call-multi-offload")
+	})
+	if !stillAwaiting {
+		t.Fatal("多图 offload 尚有未就绪图片时不应提前移出 awaiting")
+	}
+
+	// 第 2 张落盘并触发复查，应补发完整双图（无重复）且清干净占位行
+	if err := os.WriteFile(shot2, pngBytes("part-2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.recheck()
+	text, refs = toolResultImages(t, r.h.waitOut("双图补发", isToolResultFor("call-multi-offload")), "call-multi-offload")
+	if text != "双图说明" || !slices.Equal(refs, []string{wantRef1, wantRef2}) {
+		t.Fatalf("第二张落盘复查后结果异常：text=%q refs=%q", text, refs)
+	}
+	r.h.b.RunOnLoop(func() {
+		stillAwaiting = r.h.b.media.isAwaiting("call-multi-offload")
+	})
+	if stillAwaiting {
+		t.Fatal("全部 offload 图片就绪后应移出 awaiting")
+	}
+
+	r.endTurn(prompt)
+	r.waitResult()
+}
+
+func TestToolImageUnreadyOffloadEvictsOnExpireAndForceSettleFallsBack(t *testing.T) {
+	// 1. 持续未就绪的 offload 项达到 mediaLookupTries 后应从 awaiting 淘汰，不永久滞留
+	t.Run("evicts_expired_offload_after_max_tries", func(t *testing.T) {
+		var m toolMedia
+		m.await("call-broken-offload", &trackedTool{
+			name:  "mcp__phone__screenshot",
+			texts: []string{"[Resource offloaded to file:///tmp/missing/media_0.png]"},
+		}, true)
+		for range mediaLookupTries - 1 {
+			m.rechecked()
+			if !m.isAwaiting("call-broken-offload") {
+				t.Fatal("未达到上限前不应提前淘汰 offload 等待项")
+			}
+		}
+		m.rechecked()
+		if m.isAwaiting("call-broken-offload") {
+			t.Fatal("达到 mediaLookupTries 后未就绪 offload 项应从 awaiting 淘汰")
+		}
+	})
+
+	// 2. 轮末 settleToolMedia(force=true) 不应被 unreadyOffload 屏蔽，仍能经 FindMediaStepsAfter 兜底回填
+	t.Run("force_settle_unblocks_transcript_fallback", func(t *testing.T) {
+		r := newMediaRig(t)
+		step25Dir := filepath.Join(r.agyDir, "brain", testSwarmCoordSID, ".system_generated", "steps", "25")
+		missingShot := filepath.Join(step25Dir, "never_written.png")
+		fallbackFile := "fallback.png"
+		if err := os.WriteFile(filepath.Join(r.media, fallbackFile), pngBytes("fb"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		prompt := r.prompt("u-force-settle")
+		out := "图\n[Resource offloaded to file://" + filepath.ToSlash(missingShot) + "]"
+		r.start("call-force", "/w/ignored")
+		_, refs := r.complete("call-force", "/w/ignored", out)
+		if len(refs) != 0 {
+			t.Fatalf("未落盘时首帧不应有图：%v", refs)
+		}
+		// 写入 transcript.jsonl，使轮末 force=true 能通过 FindMediaStepsAfter 兜底回填 media 字段里的图
+		r.record(
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"id":"call-force","name":"read_file","args":{"Path":"/w/ignored"}}],"created_at":"2026-12-22T00:00:00Z"}`,
+			fmt.Sprintf(`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-force","content":%q,"media":[{"mime_type":"image/png","uri":"file://%s"}]}`,
+				out, filepath.ToSlash(filepath.Join(r.media, fallbackFile))),
+		)
+		r.endTurn(prompt)
+		_, refs = toolResultImages(t, r.h.waitOut("轮末 force 兜底补图", isToolResultFor("call-force")), "call-force")
+		if !slices.Equal(refs, []string{agystore.MediaImagePrefix + fallbackFile}) {
+			t.Fatalf("轮末 force=true 应放开 FindMediaStepsAfter 兜底回填，got=%v", refs)
+		}
+		r.waitResult()
+	})
 }

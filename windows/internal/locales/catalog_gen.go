@@ -16617,6 +16617,26 @@ func (msgs Messages) HarnesscfgSandbox() string {
 	return Catalog.Format(msgs.locale, "harnesscfgSandbox", nil)
 }
 
+// HarnesscfgAgySandboxSummary says "Auto 模式下默认强制启用"
+// in the language the app shows.
+//
+// Antigravity
+// 高级设置里终端沙箱开关（enableTerminalSandbox）的副标题，说明
+// Auto 模式下默认强制启用。
+func HarnesscfgAgySandboxSummary() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgySandboxSummary() })
+}
+
+// HarnesscfgAgySandboxSummary says "Auto 模式下默认强制启用"
+// in the language of msgs.
+//
+// Antigravity
+// 高级设置里终端沙箱开关（enableTerminalSandbox）的副标题，说明
+// Auto 模式下默认强制启用。
+func (msgs Messages) HarnesscfgAgySandboxSummary() string {
+	return Catalog.Format(msgs.locale, "harnesscfgAgySandboxSummary", nil)
+}
+
 // HarnesscfgAgyNonWorkspace says "允许访问工作区外文件"
 // in the language the app shows.
 //
@@ -16751,7 +16771,7 @@ func (msgs Messages) HarnesscfgAgyOrchestratorGroup() string {
 	return Catalog.Format(msgs.locale, "harnesscfgAgyOrchestratorGroup", nil)
 }
 
-// HarnesscfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon…"
+// HarnesscfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon / Hy…"
 // in the language the app shows.
 //
 // Antigravity 双模型编排分组页脚说明。
@@ -16759,7 +16779,7 @@ func HarnesscfgAgyOrchestratorFooter() string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgAgyOrchestratorFooter() })
 }
 
-// HarnesscfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon…"
+// HarnesscfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon / Hy…"
 // in the language of msgs.
 //
 // Antigravity 双模型编排分组页脚说明。

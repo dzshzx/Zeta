@@ -404,3 +404,98 @@ func TestLiveAgyMCPMode(t *testing.T) {
 		}
 	})
 }
+
+func TestAgyParallel16ToolsOutOfOrder(t *testing.T) {
+	d := harness.StartFakeAgy(t, fakeagy.Config{})
+	initRes := d.Initialize()
+	if got := harness.Str(harness.Obj(initRes, "agentInfo"), "version"); got != fakeagy.DefaultVersion {
+		t.Fatalf("DefaultVersion = %q, want %q", got, fakeagy.DefaultVersion)
+	}
+	sid, _ := d.NewSession(d.Cwd)
+
+	res, updates := d.RunTurn(sid, "@scenario:parallel16", nil)
+	if res.Error != nil {
+		t.Fatalf("parallel16 prompt error: %+v", res.Error)
+	}
+
+	started := map[string]bool{}
+	completed := map[string]bool{}
+	for _, u := range updates {
+		upd := harness.Obj(u, "update")
+		id := harness.Str(upd, "toolCallId")
+		switch updateKind(u) {
+		case "tool_call":
+			started[id] = true
+		case "tool_call_update":
+			if harness.Str(upd, "status") == "completed" {
+				completed[id] = true
+			}
+		}
+	}
+	if len(started) != 16 || len(completed) != 16 {
+		t.Fatalf("expected 16 parallel tools started/completed, got started=%d completed=%d", len(started), len(completed))
+	}
+}
+
+func TestAgyPreToolUseRewriteAndMultiPromptSameCallID(t *testing.T) {
+	d := harness.StartFakeAgy(t, fakeagy.Config{})
+	d.Initialize()
+	sid, _ := d.NewSession(d.Cwd)
+
+	// 1. PreToolUse 改写 rawInput / locations / title
+	res, updates := d.RunTurn(sid, "@scenario:pretool_rewrite", nil)
+	if res.Error != nil {
+		t.Fatalf("pretool_rewrite prompt error: %+v", res.Error)
+	}
+	var sawInitial, sawRewritten bool
+	for _, u := range updates {
+		upd := harness.Obj(u, "update")
+		switch updateKind(u) {
+		case "tool_call":
+			if harness.Str(harness.Obj(upd, "rawInput"), "Path") == "pkg/old.go" {
+				sawInitial = true
+			}
+		case "tool_call_update":
+			if harness.Str(upd, "status") == "completed" &&
+				harness.Str(harness.Obj(upd, "rawInput"), "Path") == "pkg/rewritten.go" {
+				sawRewritten = true
+			}
+		}
+	}
+	if !sawInitial || !sawRewritten {
+		t.Fatalf("pretool_rewrite expectations not met: initial=%v rewritten=%v", sawInitial, sawRewritten)
+	}
+
+	// 2. 同 toolCallId 连续多轮 permission + elicitation
+	permRounds := 0
+	elicitRounds := 0
+	res2, updates2 := d.RunTurn(sid, "@scenario:multi_prompt", func(req harness.ACPMessage) {
+		switch req.Method {
+		case "session/request_permission":
+			permRounds++
+			p, _ := harness.ParseObj(string(req.Params))
+			if gotID := harness.Str(harness.Obj(p, "toolCall"), "toolCallId"); gotID != "call-multi-1" {
+				t.Fatalf("round %d toolCallId = %q, want call-multi-1", permRounds, gotID)
+			}
+			d.Reply(req.ID, map[string]any{
+				"outcome": map[string]any{"outcome": "selected", "optionId": "allow_once"},
+			})
+		case "elicitation/create":
+			elicitRounds++
+			d.Reply(req.ID, map[string]any{
+				"action":  "accept",
+				"content": map[string]any{"tag": "v1.6.2"},
+			})
+		default:
+			t.Fatalf("unexpected method %q", req.Method)
+		}
+	})
+	if res2.Error != nil || permRounds != 2 || elicitRounds != 1 {
+		t.Fatalf("multi_prompt failed: err=%+v permRounds=%d elicitRounds=%d", res2.Error, permRounds, elicitRounds)
+	}
+	if !slices.ContainsFunc(updates2, func(u map[string]any) bool {
+		return updateKind(u) == "tool_call_update" && harness.Str(harness.Obj(u, "update"), "status") == "completed"
+	}) {
+		t.Fatalf("multi_prompt did not complete tool call: %+v", updates2)
+	}
+}

@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"maps"
@@ -360,6 +361,41 @@ func (t *subagentTranscript) observeLive(e SubagentEvent) bool {
 		t.liveEvents = append(t.liveEvents, kept)
 	}
 	return ok
+}
+
+// updateLiveToolUse 原地更新 liveEvents 中已存在的同 callID tool_use 块（如 PreToolUse 改写后的工具名或入参），
+// 避免追加被 Reducer 丢弃并使 toolUses() 重复计次的合成 assistant 事件。
+func (t *subagentTranscript) updateLiveToolUse(callID, name string, input json.RawMessage) (found, changed bool) {
+	if callID == "" {
+		return false, false
+	}
+	wantNorm := stripAgentToolPrefix(t.agentID, callID)
+	for i := len(t.liveEvents) - 1; i >= 0; i-- {
+		if t.liveEvents[i].Type != "assistant" {
+			continue
+		}
+		blocks := t.liveEvents[i].Message.Content.Blocks
+		for j := range blocks {
+			b := &blocks[j]
+			if b.Type != "tool_use" {
+				continue
+			}
+			if b.ID != callID && stripAgentToolPrefix(t.agentID, b.ID) != wantNorm {
+				continue
+			}
+			found = true
+			if name != "" && b.Name != name {
+				b.Name = name
+				changed = true
+			}
+			if len(input) > 0 && !bytes.Equal(b.Input, input) {
+				b.Input = slices.Clone(input)
+				changed = true
+			}
+			return found, changed
+		}
+	}
+	return false, false
 }
 
 func (t *subagentTranscript) uncoveredAll(events []SubagentEvent) []SubagentEvent {

@@ -8,7 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// Claude Code（2.1.327 实测）的工具权限：settings.json 的 permissions.allow / ask / deny 三张表（用户级，所有项目生效）。
+// 工具权限规则：settings.json 的 permissions.allow / ask / deny 三张表（用户级，所有项目生效）。
 // 改的时候只动那几条规则，permissions 里别的键（defaultMode 等）、表里别的规则和不认识的值原样留着。
 
 // Behavior 是规则所在的表。

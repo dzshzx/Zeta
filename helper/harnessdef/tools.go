@@ -90,7 +90,7 @@ type Tool struct {
 	Path []string
 	// Content 是整份写入的内容。
 	Content []string
-	// Edits 是一处改动的旧内容键和新内容键，取有旧内容的第一对，新内容没给时是删掉旧内容。
+	// Edits 是一处改动的旧内容键和新内容键，取有旧内容的第一对（agy 1.6.2 起 edit_file 缺省 Replacement 会报错；显式空串表示删掉旧内容）。
 	Edits [][2]string
 	// Chunks 是多处改动的列表。
 	Chunks []string

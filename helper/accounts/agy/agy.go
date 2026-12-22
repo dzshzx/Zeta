@@ -65,6 +65,7 @@ var store = slotstore.New(slotstore.Spec{
 	OnAuthChanged:       onAuthChanged,
 	AfterAuthChanged:    restartSharedServer,
 	ScanProcs:           scanAgyProcs,
+	ScanProcsContext:    scanAgyProcsContext,
 })
 
 func parseAgyCred(data []byte) slotstore.CredInfo {
@@ -363,7 +364,18 @@ func parseAgySettingsMap(data []byte) (map[string]json.RawMessage, error) {
 	return obj, nil
 }
 
+func isAgySessionActive(status string) bool {
+	return status == sessionproto.StatusBusy || status == sessionproto.StatusWaiting
+}
+
 func scanAgyProcs(home string) []accounts.Proc {
+	return scanAgyProcsContext(context.Background(), home)
+}
+
+func scanAgyProcsContext(ctx context.Context, home string) []accounts.Proc {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	seen := map[int]bool{}
 	skipped := map[int]bool{}
 	heldSessions := map[string]bool{}
@@ -382,7 +394,7 @@ func scanAgyProcs(home string) []accounts.Proc {
 			}
 			seen[holder.PID] = true
 			status := "idle"
-			if agystore.SessionRunStatus(agyDir, holder.Session) == sessionproto.StatusBusy || hostedMarkActive(home, holder.HostMark, holder.Session, markSnaps) {
+			if isAgySessionActive(agystore.SessionRunStatus(agyDir, holder.Session)) || hostedMarkActive(home, holder.HostMark, holder.Session, markSnaps) {
 				status = "busy"
 			}
 			out = append(out, accounts.Proc{
@@ -396,9 +408,12 @@ func scanAgyProcs(home string) []accounts.Proc {
 			heldSessions[holder.Session] = true
 		}
 	}
-	bridges, sharedPIDs := scanAgyBridgeAndServerProcs(home, seen, skipped, markSnaps)
-	for _, pid := range sharedPIDs {
-		if busyPID := busySharedServerFor(home, pid, heldSessions); busyPID > 0 {
+	bridges, servers := scanAgyBridgeAndServerProcs(home, seen, skipped, markSnaps)
+	for _, srv := range servers {
+		if ctx.Err() != nil {
+			break
+		}
+		if busyPID := busySharedServerFor(ctx, home, srv, heldSessions); busyPID > 0 {
 			out = append(out, accounts.Proc{PID: busyPID, Status: "busy", Kind: "server"})
 			break
 		}
@@ -406,22 +421,23 @@ func scanAgyProcs(home string) []accounts.Proc {
 	return append(out, bridges...)
 }
 
-func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool, markSnaps map[string]cachedHostSnap) (bridges []accounts.Proc, sharedPIDs []int) {
+func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool, markSnaps map[string]cachedHostSnap) (bridges []accounts.Proc, servers []sharedServerProc) {
 	cleanHome := filepath.Clean(home)
 	self := os.Getpid()
 	for _, pid := range fsutil.ProcIDs() {
 		if pid <= 1 || pid == self || seen[pid] {
 			continue
 		}
-		if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {
+		start, state, ok := accounts.ReadProcStat(pid)
+		if !ok || state == 'Z' {
 			continue
 		}
 		argv := agystore.ReadCmdline(pid)
 		if len(argv) == 0 {
 			continue
 		}
-		if _, ok := agystore.SharedServerCommand(argv); ok && agyProcMatchesHome(pid, cleanHome) {
-			sharedPIDs = append(sharedPIDs, pid)
+		if at, ok := agystore.SharedServerCommand(argv); ok && agyProcMatchesHome(pid, cleanHome) {
+			servers = append(servers, sharedServerProc{pid: pid, start: start, globals: argv[:at]})
 			continue
 		}
 		if skipped[pid] || !agystore.IsAgySessionCmdline(argv) {
@@ -443,7 +459,7 @@ func scanAgyBridgeAndServerProcs(home string, seen, skipped map[int]bool, markSn
 			Kind:   "agy",
 		})
 	}
-	return bridges, sharedPIDs
+	return bridges, servers
 }
 
 type cachedHostSnap struct {

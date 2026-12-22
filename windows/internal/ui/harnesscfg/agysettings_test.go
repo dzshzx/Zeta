@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -162,6 +163,8 @@ func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
 	})
 	f.press(locales.HarnesscfgOpenEntry(locales.HarnesscfgAgySettings()))
 	f.see(
+		locales.HarnesscfgAgySandboxSummary(),
+		locales.HarnesscfgAgyOrchestratorFooter(),
 		corelocales.HarnessAgyReviewAsk(),
 		locales.HarnesscfgAgyGCPProject(),
 		locales.HarnesscfgAgyGCPLocation(),
@@ -171,6 +174,15 @@ func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
 		locales.HarnesscfgAgyProxyUser(),
 		locales.HarnesscfgAgyProxyPassword(),
 	)
+	for _, lang := range []string{"zh-Hans", "en"} {
+		footer := locales.In(lang).HarnesscfgAgyOrchestratorFooter()
+		if !strings.Contains(footer, "Hydrogen") || !strings.Contains(footer, "Helium") {
+			t.Fatalf("%s Orchestrator 页脚应包含 Hydrogen 与 Helium：%q", lang, footer)
+		}
+		if summary := locales.In(lang).HarnesscfgAgySandboxSummary(); !strings.Contains(summary, "Auto") {
+			t.Fatalf("%s 终端沙箱副标题应说明 Auto 模式：%q", lang, summary)
+		}
+	}
 
 	f.press(locales.HarnesscfgSandbox())
 	f.clickButtonN(locales.CommonDelete(), 0)

@@ -533,15 +533,80 @@ func Rename(agyDir, id, cleanTitle string) error {
 	return nil
 }
 
-// SessionRunStatus 按 conversation_summaries.db 里的 status 与 not_fully_idle 返回 agy 会话的忙闲；
+// SessionRunStatus 按 conversation_summaries.db 里的 status、not_fully_idle 及后代子代理行返回 agy 会话的忙闲：
+// 自身或未终止后代正在运行返回 StatusBusy；否则自身或未终止后代等待用户确认返回 StatusWaiting；
 // 无记录或 sqlite3 不可用时返回 StatusUnknown，避免误报空闲。
 func SessionRunStatus(agyDir, id string) string {
-	row, ok := readDBRows(agyDir)[id]
+	db := readDB(agyDir)
+	row, ok := db.rows[id]
 	if !ok {
 		return sessionproto.StatusUnknown
 	}
 	if isRowRunning(row) {
 		return sessionproto.StatusBusy
+	}
+	desc := descendantRunStatus(id, db.rows, db.children)
+	if desc == sessionproto.StatusBusy {
+		return sessionproto.StatusBusy
+	}
+	if isRowWaiting(row) || desc == sessionproto.StatusWaiting {
+		return sessionproto.StatusWaiting
+	}
+	return sessionproto.StatusIdle
+}
+
+func descendantRunStatus(rootID string, rows map[string]dbSummaryRow, children map[string][]string) string {
+	direct := children[rootID]
+	if len(direct) == 0 {
+		return sessionproto.StatusIdle
+	}
+	waiting := false
+	var queue []string
+	for _, cid := range direct {
+		if row, ok := rows[cid]; ok && !bool(row.Killed) {
+			if isRowRunning(row) {
+				return sessionproto.StatusBusy
+			}
+			if isRowWaiting(row) {
+				waiting = true
+			}
+		}
+		if len(children[cid]) > 0 {
+			queue = append(queue, cid)
+		}
+	}
+	if len(queue) == 0 {
+		if waiting {
+			return sessionproto.StatusWaiting
+		}
+		return sessionproto.StatusIdle
+	}
+	visited := make(map[string]bool, len(direct)+1)
+	visited[rootID] = true
+	for _, cid := range direct {
+		visited[cid] = true
+	}
+	for head := 0; head < len(queue); head++ {
+		for _, cid := range children[queue[head]] {
+			if visited[cid] {
+				continue
+			}
+			visited[cid] = true
+			if row, ok := rows[cid]; ok && !bool(row.Killed) {
+				if isRowRunning(row) {
+					return sessionproto.StatusBusy
+				}
+				if isRowWaiting(row) {
+					waiting = true
+				}
+			}
+			if len(children[cid]) > 0 {
+				queue = append(queue, cid)
+			}
+		}
+	}
+	if waiting {
+		return sessionproto.StatusWaiting
 	}
 	return sessionproto.StatusIdle
 }

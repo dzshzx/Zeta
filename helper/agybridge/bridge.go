@@ -155,28 +155,27 @@ type bridge struct {
 	openMu       sync.Mutex
 	openInFlight *sessionOpenCall
 
-	media                      toolMedia
-	sessionReady               bool
-	resumed                    bool
-	prompted                   bool
-	supportsAppendSystemPrompt bool
-	title                      string
-	tierName                   string
-	currentModel               string
-	defaultModel               string
-	defaultEffort              string
-	currentEffort              string
-	userMode                   string
-	acpMode                    string
-	nativeMode                 string
-	windowSize                 int64
-	contextTokens              int64
-	catalog                    agystore.ModelCatalog
-	configOptions              []bridgeproto.ConfigOption
-	models                     []bridgeproto.ModelOption
-	commands                   []bridgeproto.SlashCommand
-	commandsReady              chan struct{}
-	commandsWait               time.Duration
+	media         toolMedia
+	sessionReady  bool
+	resumed       bool
+	prompted      bool
+	title         string
+	tierName      string
+	currentModel  string
+	defaultModel  string
+	defaultEffort string
+	currentEffort string
+	userMode      string
+	acpMode       string
+	nativeMode    string
+	windowSize    int64
+	contextTokens int64
+	catalog       agystore.ModelCatalog
+	configOptions []bridgeproto.ConfigOption
+	models        []bridgeproto.ModelOption
+	commands      []bridgeproto.SlashCommand
+	commandsReady chan struct{}
+	commandsWait  time.Duration
 
 	// allowAll 是这个对话的「本对话全部放行」开关：开着时工具确认自动批准（提问类除外），和模式无关。
 	// allowAllLocked：会话开始时设置里的 toolPermission 已是 always-proceed，开关当开着、关不掉。
@@ -205,6 +204,7 @@ type bridge struct {
 	asyncWatchRunning   bool
 	asyncPollInterval   time.Duration
 	deniedTools         []permRule
+	askTools            []permRule
 	allowedTools        []permRule
 
 	prompts bridgekit.PromptStore[pendingPrompt]
@@ -318,31 +318,14 @@ func (b *bridge) start() error {
 		return fail(err)
 	}
 	b.acp = acp
-	initRaw, err := initializeACP(b.acp, b.opts.ClientVersion, map[string]any{
+	if _, err := initializeACP(b.acp, b.opts.ClientVersion, map[string]any{
 		"fs":          map[string]any{"readTextFile": false, "writeTextFile": false},
 		"terminal":    false,
 		"elicitation": map[string]any{"form": map[string]any{}},
-	})
-	if err != nil {
+	}); err != nil {
 		return fail(err)
 	}
-	b.supportsAppendSystemPrompt = parseSupportsAppendSystemPrompt(initRaw)
 	return nil
-}
-
-func parseSupportsAppendSystemPrompt(raw json.RawMessage) bool {
-	var res struct {
-		AgentCapabilities struct {
-			Meta struct {
-				Antigravity struct {
-					SystemPrompt struct {
-						Append bool `json:"append"`
-					} `json:"systemPrompt"`
-				} `json:"antigravity"`
-			} `json:"_meta"`
-		} `json:"agentCapabilities"`
-	}
-	return json.Unmarshal(raw, &res) == nil && res.AgentCapabilities.Meta.Antigravity.SystemPrompt.Append
 }
 
 func (b *bridge) shutdown() {
@@ -530,7 +513,7 @@ func (b *bridge) sessionOpenRequest(resume string, forkSession bool, forkMessage
 		"mcpServers": []any{},
 	}
 	var meta map[string]any
-	if sysPrompt := strings.TrimSpace(b.opts.SystemPrompt); b.supportsAppendSystemPrompt && sysPrompt != "" {
+	if sysPrompt := strings.TrimSpace(b.opts.SystemPrompt); sysPrompt != "" {
 		meta = map[string]any{
 			"antigravity": map[string]any{
 				"systemPrompt": map[string]any{"append": sysPrompt},

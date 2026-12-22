@@ -874,7 +874,6 @@ func TestSessionForkWithMessageIDContract(t *testing.T) {
 		h.b.opts.ForkSession = true
 		h.b.opts.ForkMessageID = "step-1"
 		h.b.opts.SystemPrompt = "extra instruction"
-		h.b.supportsAppendSystemPrompt = true
 
 		h.sendStdin(busControlReq("init-fork", bridgeproto.ControlInitialize, nil))
 

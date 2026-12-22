@@ -13196,6 +13196,13 @@ object Strings {
     fun setupAgySandbox(): String = catalog.say("setupAgySandbox")
 
     /**
+     * 「Auto 模式下默认强制启用」
+     *
+     * Antigravity enableTerminalSandbox 开关副标题，说明 Auto 模式下默认强制启用。
+     */
+    fun setupAgySandboxSummary(): String = catalog.say("setupAgySandboxSummary")
+
+    /**
      * 「允许访问工作区外文件」
      *
      * Antigravity allowNonWorkspaceAccess 开关。
@@ -13252,7 +13259,7 @@ object Strings {
     fun setupAgyOrchestratorGroup(): String = catalog.say("setupAgyOrchestratorGroup")
 
     /**
-     * 「仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon / Hydrogen）运行。」
+     * 「仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon / Hydrogen / Helium）运行。」
      *
      * Antigravity 双模型编排分组页脚说明。
      */

@@ -31,6 +31,12 @@ func TestTimelineContract(t *testing.T) {
 			Hunks, Head, Tail []int
 			Omitted           int
 		}
+		Elapsed []struct {
+			Name  string
+			Steps []Step
+			Now   int64
+			Want  int64
+		}
 	}
 	if err := json.Unmarshal(data, &cases); err != nil {
 		t.Fatal(err)
@@ -80,6 +86,17 @@ func TestTimelineContract(t *testing.T) {
 		if !slices.Equal(lengths(head), c.Head) || !slices.Equal(lengths(tail), c.Tail) || omitted != c.Omitted {
 			t.Errorf("%s：头 %v 尾 %v 省略 %d", c.Name, lengths(head), lengths(tail), omitted)
 		}
+	}
+	if len(cases.Elapsed) == 0 {
+		t.Fatal("testdata/timeline.json 缺少 elapsed 用例")
+	}
+	for _, c := range cases.Elapsed {
+		t.Run("elapsed/"+c.Name, func(t *testing.T) {
+			r := Row{Act: "read", Steps: c.Steps}
+			if got := r.ElapsedMs(c.Now); got != c.Want {
+				t.Fatalf("ElapsedMs(%d) = %d, want %d", c.Now, got, c.Want)
+			}
+		})
 	}
 }
 

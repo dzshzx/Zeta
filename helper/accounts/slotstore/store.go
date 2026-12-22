@@ -102,7 +102,8 @@ type Spec struct {
 	// 改登录的操作仍等它做完才开始（见 lockRestart）。期间若 ctx 取消（如核心热交班排空），应立即中止等待。
 	AfterAuthChanged func(ctx context.Context, home string)
 
-	ScanProcs func(home string) []accounts.Proc
+	ScanProcs        func(home string) []accounts.Proc
+	ScanProcsContext func(ctx context.Context, home string) []accounts.Proc
 }
 
 // SavedMeta 是持久化在 state.json 里的账号元数据（不含凭据原文）。
@@ -1001,8 +1002,14 @@ func applyEmailMeta(cur *DiskState, ref slotRef, matched, email string) bool {
 }
 
 // List 列出当前主机上的账号、中转、运行中进程与换号阻碍。
-func (h *Host) List(_ context.Context) (accounts.State, error) {
-	procs := h.Procs()
+func (h *Host) List(ctx context.Context) (accounts.State, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return accounts.State{}, context.Cause(ctx)
+	}
+	procs := h.procsContext(ctx)
+	if ctx != nil && ctx.Err() != nil {
+		return accounts.State{}, context.Cause(ctx)
+	}
 	var snap stateSnapshot
 	if err := h.Store.withFileLock(h.Home, func() error {
 		snap = h.Store.readStateLocked(h.Home)
@@ -1439,6 +1446,16 @@ type procID struct {
 
 // Procs 返回当前家目录下活跃的本引擎进程列表。
 func (h *Host) Procs() []accounts.Proc {
+	return h.procsContext(context.Background())
+}
+
+func (h *Host) procsContext(ctx context.Context) []accounts.Proc {
+	if h.Store.spec.ScanProcsContext != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		return h.Store.spec.ScanProcsContext(ctx, h.Home)
+	}
 	if h.Store.spec.ScanProcs == nil {
 		return nil
 	}
@@ -1451,28 +1468,40 @@ func (s *Store) Blocker(procs []accounts.Proc, mine string) locales.Msg {
 }
 
 func (h *Host) waitAndCheckIdle(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 	var mine []procID
-	for _, p := range h.Procs() {
+	for _, p := range h.procsContext(ctx) {
 		if start, _, ok := accounts.ReadProcStat(p.PID); ok && p.Owner == h.Package {
 			mine = append(mine, procID{p.PID, start})
 		}
+	}
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 	if h.EndIdle != nil {
 		h.EndIdle()
 	}
 	wait := cmp.Or(h.Wait, 8*time.Second)
 	deadline := time.Now().Add(wait)
-	for worthWaiting(h.Procs(), mine, h.Package) && time.Now().Before(deadline) {
+	for worthWaiting(h.procsContext(ctx), mine, h.Package) && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	procs := h.Procs()
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	procs := h.procsContext(ctx)
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	if len(procs) == 0 {
 		return nil
 	}

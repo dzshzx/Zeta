@@ -19,8 +19,8 @@ import (
 	"time"
 )
 
-// DefaultVersion 是 fakeagy 默认通告的 Antigravity CLI 版本（满足 agybridge >= 1.5.32 门槛）。
-const DefaultVersion = "1.5.32"
+// DefaultVersion 是 fakeagy 默认通告的 Antigravity CLI 版本（满足 agybridge >= 1.6.2 门槛）。
+const DefaultVersion = "1.6.2"
 
 // Config 控制 fakeagy ACP 服务器的初始能力、模型、配置项与剧本来源。
 type Config struct {
@@ -623,6 +623,11 @@ func (s *Server) execStep(ctx context.Context, sid string, step Step) error {
 			return err
 		}
 	}
+	if len(step.ParallelTools) > 0 {
+		if err := s.execParallelToolSteps(ctx, sid, step.ParallelTools); err != nil {
+			return err
+		}
+	}
 	if step.Permission != nil {
 		if err := s.execPermissionStep(ctx, sid, step.Permission); err != nil {
 			return err
@@ -708,6 +713,31 @@ func (s *Server) emitChunks(ctx context.Context, sid, updateKind, full string, c
 	return nil
 }
 
+func (s *Server) execParallelToolSteps(ctx context.Context, sid string, tools []*ToolStep) error {
+	var wg sync.WaitGroup
+	errCh := make(chan error, len(tools))
+	for _, ts := range tools {
+		if ts == nil {
+			continue
+		}
+		wg.Add(1)
+		go func(tool *ToolStep) {
+			defer wg.Done()
+			if err := s.execToolStep(ctx, sid, tool); err != nil {
+				errCh <- err
+			}
+		}(ts)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Server) execToolStep(ctx context.Context, sid string, ts *ToolStep) error {
 	callID := cmp.Or(ts.ToolCallID, "call-"+newUUIDv4()[:8])
 	if ts.SubagentID != "" && !strings.Contains(callID, ":") {
@@ -760,7 +790,7 @@ func (s *Server) execToolStep(ctx context.Context, sid string, ts *ToolStep) err
 		upd := map[string]any{
 			"sessionUpdate": "tool_call_update",
 			"toolCallId":    callID,
-			"name":          ts.Name,
+			"name":          cmp.Or(ph.Name, ts.Name),
 			"status":        cmp.Or(ph.Status, "completed"),
 		}
 		if title := cmp.Or(ph.Title, ts.Title); title != "" {

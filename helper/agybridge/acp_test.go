@@ -26,17 +26,18 @@ func TestAgyVersionAtLeast(t *testing.T) {
 		version string
 		want    bool
 	}{
-		{"1.5.32", true},
-		{"1.5.33", true},
-		{"1.6.0", true},
+		{"1.6.2", true},
+		{"1.6.3", true},
+		{"1.7.0", true},
 		{"2.0.0-beta", true},
-		{"agy version 1.5.32", true},
-		{"1.5.31", false},
-		{"1.5.28", false},
+		{"agy version 1.6.2", true},
+		{"1.6.1", false},
+		{"1.6.0", false},
+		{"1.5.32", false},
 		{"1.5.1", false},
 		{"1.4.99", false},
 		{"0.9.9", false},
-		{"1.5", false},
+		{"1.6", false},
 		{"", false},
 	} {
 		if got := agyVersionAtLeast(c.version, minAgyVersion); got != c.want {
@@ -49,8 +50,8 @@ func TestInitializeReportsZetaAndChecksVersion(t *testing.T) {
 	for _, c := range []struct {
 		name, result, code string
 	}{
-		{"够新", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.32"}}`, ""},
-		{"太旧", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.5.31"}}`, "errAgyTooOld"},
+		{"够新", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.6.2"}}`, ""},
+		{"太旧", `{"protocolVersion":1,"agentInfo":{"name":"Antigravity ACP Server","version":"1.6.1"}}`, "errAgyTooOld"},
 		{"没报版本", `{"protocolVersion":1}`, "errAgyVersionUnknown"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -300,7 +301,10 @@ func TestLiveAgyACPHandshake(t *testing.T) {
 			LoadSession bool `json:"loadSession"`
 			Meta        struct {
 				Antigravity struct {
-					TurnUsage bool `json:"turnUsage"`
+					TurnUsage    bool `json:"turnUsage"`
+					SystemPrompt struct {
+						Append bool `json:"append"`
+					} `json:"systemPrompt"`
 				} `json:"antigravity"`
 			} `json:"_meta"`
 		} `json:"agentCapabilities"`
@@ -326,6 +330,9 @@ func TestLiveAgyACPHandshake(t *testing.T) {
 	}
 	if !initRes.AgentCapabilities.Meta.Antigravity.TurnUsage {
 		t.Fatal("ACP 未声明 turnUsage")
+	}
+	if !initRes.AgentCapabilities.Meta.Antigravity.SystemPrompt.Append {
+		t.Fatalf("ACP 未声明 systemPrompt.append: %s", raw)
 	}
 	if len(initRes.AuthMethods) == 0 {
 		t.Fatalf("expected non-empty authMethods in %s", raw)

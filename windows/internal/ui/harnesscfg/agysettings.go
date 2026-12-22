@@ -229,7 +229,7 @@ func (p *Page) agySettingsPage() {
 func (p *Page) agyPolicyGroup() {
 	s := &p.agySet
 	widget.Group(locales.HarnesscfgAgyPolicyGroup(), "", func(l *widget.List) {
-		l.SwitchRow("agy-sandbox", locales.HarnesscfgSandbox(), "", &s.enableTerminalSandbox, s.working)
+		l.SwitchRow("agy-sandbox", locales.HarnesscfgSandbox(), locales.HarnesscfgAgySandboxSummary(), &s.enableTerminalSandbox, s.working)
 		l.SwitchRow("agy-non-ws", locales.HarnesscfgAgyNonWorkspace(), "", &s.allowNonWorkspaceAccess, s.working)
 		values, labels := optionChoices(p.harness().ArtifactReviewPolicies, locales.ComposerDefault())
 		valueChoice(l, "agy-art-rev", locales.HarnesscfgAgyArtifactReview(), values, labels, s.artifactReviewPolicy, s.working, func(v string) {

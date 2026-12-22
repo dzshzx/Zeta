@@ -14,7 +14,7 @@ const (
 	defaultOutOfTurnIdleTimeout = 3 * time.Second
 	swarmOutputLookupTries      = 5
 	swarmOutputRecheckDelay     = 50 * time.Millisecond
-	swarmOutputAwaitingMax      = 32
+	swarmOutputAwaitingMax      = 128
 )
 
 func (b *bridge) outOfTurnTimeout() time.Duration {

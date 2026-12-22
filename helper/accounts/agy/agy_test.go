@@ -32,6 +32,7 @@ const fakeAgyEnv = "ZETA_AGY_TEST_FAKE_AGY"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeAgyEnv) == "1" {
+		fakeServerStatus()
 		fakeServerRestart()
 		fmt.Println("ready")
 		_, _ = io.Copy(io.Discard, os.Stdin)

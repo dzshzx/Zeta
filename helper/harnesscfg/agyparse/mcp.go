@@ -26,23 +26,41 @@ func MCPConfigPath(home string) string {
 	return filepath.Join(ConfigDir(home), "mcp_config.json")
 }
 
-// DisabledPlugins 读取 ~/.gemini/config/config.json 里显式停用（enabled=false）的插件名集合。
-func DisabledPlugins(home string) map[string]bool {
-	out := map[string]bool{}
+type pluginConfigState struct {
+	Enabled           *bool `json:"enabled"`
+	DisabledForReview bool  `json:"disabledForReview"`
+}
+
+func readPluginConfigs(home string) map[string]pluginConfigState {
 	data, _, ok := ReadHead(filepath.Join(ConfigDir(home), "config.json"), maxConfigJSONBytes)
 	if !ok {
-		return out
+		return nil
 	}
 	var cfg struct {
-		Plugins map[string]struct {
-			Enabled *bool `json:"enabled"`
-		} `json:"plugins"`
+		Plugins map[string]pluginConfigState `json:"plugins"`
 	}
-	if json.Unmarshal(data, &cfg) != nil {
-		return out
+	if json.Unmarshal(StripUTF8BOM(data), &cfg) != nil {
+		return nil
 	}
-	for name, p := range cfg.Plugins {
-		if p.Enabled != nil && !*p.Enabled {
+	return cfg.Plugins
+}
+
+// DisabledPlugins 读取 ~/.gemini/config/config.json 里显式停用（enabled=false）或待审查停用（disabledForReview=true）的插件名集合。
+func DisabledPlugins(home string) map[string]bool {
+	out := map[string]bool{}
+	for name, p := range readPluginConfigs(home) {
+		if (p.Enabled != nil && !*p.Enabled) || p.DisabledForReview {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// ExplicitlyDisabledPlugins 读取 ~/.gemini/config/config.json 里仅由用户显式停用（enabled=false 且非 disabledForReview）的插件名集合。
+func ExplicitlyDisabledPlugins(home string) map[string]bool {
+	out := map[string]bool{}
+	for name, p := range readPluginConfigs(home) {
+		if p.Enabled != nil && !*p.Enabled && !p.DisabledForReview {
 			out[name] = true
 		}
 	}
@@ -153,7 +171,7 @@ func readMCPServerNames(home, wsRoot string) []string {
 		var cfg struct {
 			Servers map[string]json.RawMessage `json:"mcpServers"`
 		}
-		if json.Unmarshal(data, &cfg) != nil {
+		if json.Unmarshal(NormalizeJSONC(data), &cfg) != nil {
 			continue
 		}
 		for name := range cfg.Servers {

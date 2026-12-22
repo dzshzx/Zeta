@@ -3,13 +3,17 @@ package host
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-const maxTrackedTaskCalls = 64
+const (
+	maxTrackedTaskCalls = 64
+	maxTrackedMCPCalls  = 256
+)
 
 // Snapshot 是 host-run 实时维护的会话状态快照。
 type Snapshot struct {
@@ -63,6 +67,86 @@ func (c *taskCallRecord) get(key string) (map[string]any, bool) {
 	return v, ok
 }
 
+func (c *taskCallRecord) delete(key string) {
+	if _, ok := c.byKey[key]; !ok {
+		return
+	}
+	delete(c.byKey, key)
+	if idx := slices.Index(c.order, key); idx >= 0 {
+		c.order = slices.Delete(c.order, idx, idx+1)
+	}
+}
+
+type mcpCallKey struct {
+	agentID string
+	id      string
+}
+
+type mcpCallTable struct {
+	order []mcpCallKey
+	byKey map[mcpCallKey]string
+}
+
+func (m *mcpCallTable) set(key mcpCallKey, tool string) {
+	if m.byKey == nil {
+		m.byKey = map[mcpCallKey]string{}
+	}
+	if _, ok := m.byKey[key]; !ok {
+		m.order = append(m.order, key)
+	}
+	m.byKey[key] = tool
+	for len(m.byKey) > maxTrackedMCPCalls && len(m.order) > 0 {
+		oldest := m.order[0]
+		m.order = m.order[1:]
+		delete(m.byKey, oldest)
+	}
+}
+
+func (m *mcpCallTable) delete(key mcpCallKey) (string, bool) {
+	tool, ok := m.byKey[key]
+	if !ok {
+		return "", false
+	}
+	delete(m.byKey, key)
+	if idx := slices.Index(m.order, key); idx >= 0 {
+		m.order = slices.Delete(m.order, idx, idx+1)
+	}
+	return tool, true
+}
+
+func (m *mcpCallTable) deleteWhere(drop func(mcpCallKey) bool) {
+	if len(m.byKey) == 0 {
+		return
+	}
+	kept := m.order[:0]
+	for _, k := range m.order {
+		if drop(k) {
+			delete(m.byKey, k)
+			continue
+		}
+		if _, ok := m.byKey[k]; ok {
+			kept = append(kept, k)
+		}
+	}
+	clear(m.order[len(kept):])
+	m.order = kept
+}
+
+func (m *mcpCallTable) clear() {
+	clear(m.byKey)
+	clear(m.order)
+	m.order = m.order[:0]
+}
+
+func (m *mcpCallTable) hasServer(prefix, agentID string) bool {
+	for k, tool := range m.byKey {
+		if k.agentID == agentID && strings.HasPrefix(tool, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // Tracker 逐行消费 bridgeproto v2 输出帧，直接基于帧头实时维护会话的忙闲、权限模式、待确认请求与后台任务状态。
 type Tracker struct {
 	lines   int
@@ -72,7 +156,7 @@ type Tracker struct {
 	tasks   int
 
 	waiting  []waitingItem
-	mcpCalls map[string]string
+	mcpCalls mcpCallTable
 	listing  json.RawMessage
 	taskIDs  []string
 	started  map[string]json.RawMessage
@@ -85,7 +169,6 @@ type Tracker struct {
 func NewTracker(initialSession string) *Tracker {
 	return &Tracker{
 		session:  initialSession,
-		mcpCalls: map[string]string{},
 		started:  map[string]json.RawMessage{},
 		progress: map[string]json.RawMessage{},
 	}
@@ -117,15 +200,23 @@ func (t *Tracker) applyFrame(f LifecycleFrame, raw []byte) bool {
 	if f.EndsTurn(f.ContextNote) {
 		t.busy = false
 		t.dropWaiting(func(w waitingItem) bool { return w.agentID == "" })
+		t.mcpCalls.deleteWhere(func(k mcpCallKey) bool { return k.agentID == "" })
 	}
 	if dropID := f.DropsPromptID(); dropID != "" {
 		t.dropWaiting(func(w waitingItem) bool { return w.requestID == dropID })
 	}
 	switch f.Kind {
+	case LifecycleConversationReset:
+		t.mcpCalls.clear()
 	case LifecycleTasksChanged:
 		t.tasks = f.TaskCount
 		t.listing = cloneRaw(raw)
 		t.taskIDs = f.TaskIDs
+		if f.TaskCount == 0 || len(f.TaskIDs) > 0 {
+			t.mcpCalls.deleteWhere(func(k mcpCallKey) bool {
+				return k.agentID != "" && !slices.Contains(f.TaskIDs, k.agentID)
+			})
+		}
 	case LifecycleTaskStarted:
 		t.observeTaskStarted(f.TaskID, f.ToolUseID, raw)
 	case LifecycleTaskProgress:
@@ -134,12 +225,14 @@ func (t *Tracker) applyFrame(f LifecycleFrame, raw []byte) bool {
 		}
 	case LifecycleAssistant:
 		t.observeAssistant(f)
+	case LifecycleToolUpdate:
+		t.observeToolUpdate(f)
 	case LifecycleUser:
 		if f.TimestampMillis != 0 {
 			t.stamp = f.TimestampMillis
 		}
-		if len(t.waiting) > 0 && len(f.ToolResultIDs) > 0 {
-			t.observeUserResults(f.ToolResultIDs)
+		if len(f.ToolResultIDs) > 0 {
+			t.observeUserResults(f.ParentToolUseID, f.ToolResultIDs)
 		}
 	case LifecycleControlRequest:
 		if f.IsPromptRequest() {
@@ -198,7 +291,38 @@ func (t *Tracker) observeAssistant(f LifecycleFrame) {
 			t.calls.set(u.ID, map[string]any{"name": u.Name, "input": input})
 		}
 		if strings.HasPrefix(u.Name, "mcp__") {
-			t.mcpCalls[u.ID] = u.Name
+			t.mcpCalls.set(mcpCallKey{agentID: f.ParentToolUseID, id: u.ID}, u.Name)
+		}
+	}
+}
+
+func (t *Tracker) observeToolUpdate(f LifecycleFrame) {
+	isMain := f.ParentToolUseID == ""
+	for _, u := range f.ToolUses {
+		if u.ID == "" {
+			continue
+		}
+		if isMain {
+			if isTrackedTaskTool(u.Name) {
+				var input any
+				if len(u.Input) > 0 {
+					_ = json.Unmarshal(u.Input, &input)
+				} else if prev, ok := t.calls.get(u.ID); ok {
+					input = prev["input"]
+				}
+				t.calls.set(u.ID, map[string]any{"name": u.Name, "input": input})
+			} else if u.Name != "" {
+				t.calls.delete(u.ID)
+			}
+		}
+		if u.Name == "" {
+			continue
+		}
+		key := mcpCallKey{agentID: f.ParentToolUseID, id: u.ID}
+		if strings.HasPrefix(u.Name, "mcp__") {
+			t.mcpCalls.set(key, u.Name)
+		} else {
+			t.mcpCalls.delete(key)
 		}
 	}
 }
@@ -208,16 +332,44 @@ func isTrackedTaskTool(name string) bool {
 	return ok && tool.TracksTask()
 }
 
-func (t *Tracker) observeUserResults(ids []string) {
-	for _, id := range ids {
-		tool := t.mcpCalls[id]
-		t.dropWaiting(func(w waitingItem) bool {
-			if w.subtype == "elicitation" {
-				return tool != "" && strings.HasPrefix(tool, "mcp__"+mcpServerPrefix(w.mcpServer)+"__")
-			}
-			return w.toolUseID == id
-		})
+func (t *Tracker) observeUserResults(agentID string, ids []string) {
+	type finishedMCPCall struct {
+		agentID string
+		tool    string
 	}
+	var finishedMCP []finishedMCPCall
+	for _, id := range ids {
+		if tool, ok := t.mcpCalls.delete(mcpCallKey{agentID: agentID, id: id}); ok && len(t.waiting) > 0 {
+			finishedMCP = append(finishedMCP, finishedMCPCall{agentID: agentID, tool: tool})
+		}
+	}
+	if len(t.waiting) == 0 {
+		return
+	}
+	t.dropWaiting(func(w waitingItem) bool {
+		if w.subtype != "elicitation" {
+			return slices.Contains(ids, w.toolUseID)
+		}
+		if len(finishedMCP) == 0 {
+			return false
+		}
+		prefix := "mcp__" + mcpServerPrefix(w.mcpServer) + "__"
+		for _, fin := range finishedMCP {
+			if !strings.HasPrefix(fin.tool, prefix) {
+				continue
+			}
+			if w.agentID != "" {
+				if fin.agentID == w.agentID && !t.mcpCalls.hasServer(prefix, w.agentID) {
+					return true
+				}
+				continue
+			}
+			if !t.mcpCalls.hasServer(prefix, "") && !t.mcpCalls.hasServer(prefix, fin.agentID) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func (t *Tracker) dropWaiting(drop func(waitingItem) bool) {

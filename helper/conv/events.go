@@ -114,6 +114,9 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 			return false
 		}
 		c.noteDelegatedProgress()
+		if b.Name != "" && !c.swarm.toolIDs[b.ToolCallID] {
+			c.swarm.observeBusToolCall(b.ToolCallID, b.Name)
+		}
 		return c.r.ApplyBusFrameForSession(f, b, now, c.file)
 	case bridgeproto.ToolResultBody:
 		c.dropAnsweredPrompts(lf.ToolResultIDs)

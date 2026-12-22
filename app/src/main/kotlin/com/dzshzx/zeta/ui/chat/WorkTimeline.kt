@@ -114,6 +114,43 @@ internal fun TimelineRow.titleSaid(): String {
     }
 }
 
+private class TimeInterval(val start: Long, val end: Long) : Comparable<TimeInterval> {
+    override fun compareTo(other: TimeInterval): Int {
+        val byStart = start.compareTo(other.start)
+        return if (byStart != 0) byStart else end.compareTo(other.end)
+    }
+}
+
+/** 这一行的实际用时（毫秒）：带有效起止时刻的步骤按时间区间并集去重合后求和，缺起止时刻的步骤不算。 */
+internal fun TimelineRow.elapsedMs(now: Long): Long {
+    if (steps.isEmpty()) return 0L
+    if (steps.size == 1) return (steps[0].elapsedMs(now) ?: 0L).coerceAtLeast(0L)
+    var intervals: ArrayList<TimeInterval>? = null
+    for (step in steps) {
+        val ms = step.elapsedMs(now) ?: continue
+        if (ms > 0L) {
+            val list = intervals ?: ArrayList<TimeInterval>(steps.size).also { intervals = it }
+            list.add(TimeInterval(step.startedAt, step.startedAt + ms))
+        }
+    }
+    val list = intervals ?: return 0L
+    list.sort()
+    var curStart = list[0].start
+    var curEnd = list[0].end
+    var total = 0L
+    for (i in 1 until list.size) {
+        val iv = list[i]
+        if (iv.start <= curEnd) {
+            if (iv.end > curEnd) curEnd = iv.end
+        } else {
+            total += curEnd - curStart
+            curStart = iv.start
+            curEnd = iv.end
+        }
+    }
+    return total + (curEnd - curStart)
+}
+
 /** 整组做完后的一行摘要：想了几次、调了几个工具、失败几个，没有的不写。 */
 internal fun workSummarySaid(steps: List<WorkStep>): String {
     val tools = steps.count { it is ToolStep }
@@ -327,7 +364,7 @@ private fun MergedStepRow(
             }
             if (hasAny) added to removed else null
         }
-    val elapsed = row.steps.sumOf { it.elapsedMs(0L) ?: 0L }
+    val elapsed = remember(row.steps) { row.elapsedMs(0L) }
     val running = row.runningStep
     val failed = row.failedCount
     val hint =

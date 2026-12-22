@@ -132,16 +132,7 @@ func parseMatcherHookItem(event string, idx int, scope string, enabled bool, ite
 		entry.Command = matcher.Hooks[i].Command
 		entry.Timeout = matcher.Hooks[i].Timeout
 	}
-	switch event {
-	case "PreToolUse":
-		entry.PreToolUse = []AgyHookMatcher{matcher}
-	case "PostToolUse":
-		entry.PostToolUse = []AgyHookMatcher{matcher}
-	case "SessionStart":
-		entry.SessionStart = matcher.Hooks
-	case "Stop":
-		entry.Stop = matcher.Hooks
-	}
+	assignWrappedHookEvent(&entry, event, matcher.Matcher, matcher.Hooks)
 	return entry, true
 }
 

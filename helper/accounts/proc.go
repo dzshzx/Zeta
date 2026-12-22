@@ -89,15 +89,15 @@ func WithoutEnv(env []string, extra ...string) []string {
 	})
 }
 
-// RunServiceRestart 在 ctx 与 timeout 双重约束下执行常驻服务重启命令。
+// ExecServiceRestart 在 ctx 与 timeout 双重约束下执行常驻服务重启命令，返回合并输出、错误及是否因外层上下文取消而中止。
 // 不使用整组 SIGKILL，避免中断重启 CLI 时误杀已拉起但尚未脱离进程组的新常驻服务；取消时记录告警日志。
-func RunServiceRestart(ctx context.Context, timeout time.Duration, logLabel, bin string, args, env []string, dir string) {
+func ExecServiceRestart(ctx context.Context, timeout time.Duration, logLabel, bin string, args, env []string, dir string) (out string, err error, cancelled bool) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if ctx.Err() != nil {
 		log.Printf("%s（已跳过，上下文已取消）: %v", logLabel, ctx.Err())
-		return
+		return "", ctx.Err(), true
 	}
 	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -107,11 +107,19 @@ func RunServiceRestart(ctx context.Context, timeout time.Duration, logLabel, bin
 		cmd.Dir = dir
 	}
 	cmd.WaitDelay = time.Second
-	if out, err := cmd.CombinedOutput(); err != nil {
-		if ctx.Err() != nil {
-			log.Printf("%s（因核心退出/上下文取消中止）: %v", logLabel, ctx.Err())
-			return
-		}
-		log.Printf("%s: %v: %s", logLabel, err, LastLine(string(out)))
+	raw, err := cmd.CombinedOutput()
+	if err != nil && ctx.Err() != nil {
+		log.Printf("%s（因核心退出/上下文取消中止）: %v", logLabel, ctx.Err())
+		return string(raw), err, true
+	}
+	return string(raw), err, false
+}
+
+// RunServiceRestart 在 ctx 与 timeout 双重约束下执行常驻服务重启命令。
+// 不使用整组 SIGKILL，避免中断重启 CLI 时误杀已拉起但尚未脱离进程组的新常驻服务；取消时记录告警日志。
+func RunServiceRestart(ctx context.Context, timeout time.Duration, logLabel, bin string, args, env []string, dir string) {
+	out, err, cancelled := ExecServiceRestart(ctx, timeout, logLabel, bin, args, env, dir)
+	if err != nil && !cancelled {
+		log.Printf("%s: %v: %s", logLabel, err, LastLine(out))
 	}
 }

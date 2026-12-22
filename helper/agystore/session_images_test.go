@@ -501,3 +501,82 @@ func TestMediaStepArgsFromFullRecord(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractOffloadedStepImagesUnreadyVsTerminal(t *testing.T) {
+	agyDir := t.TempDir()
+	stepDir := filepath.Join(agyDir, "brain", imageTestSID, ".system_generated", "steps", "5")
+	lineFor := func(name string) string {
+		return "[Resource offloaded to " + filepath.ToSlash(filepath.Join(stepDir, name)) + "]"
+	}
+
+	// 1. 缺失文件与 0 字节空文件均视为未就绪（hasUnready=true）。
+	missingOut := lineFor("pending.png")
+	clean, refs, unready := ExtractOffloadedStepImages(agyDir, imageTestSID, missingOut)
+	if !unready || len(refs) != 0 || clean != missingOut {
+		t.Fatalf("缺失文件应判 unready=true 且保留原文：clean=%q refs=%v unready=%v", clean, refs, unready)
+	}
+	mustWrite(t, filepath.Join(stepDir, "empty.png"), nil)
+	emptyOut := lineFor("empty.png")
+	clean, refs, unready = ExtractOffloadedStepImages(agyDir, imageTestSID, emptyOut)
+	if !unready || len(refs) != 0 || clean != emptyOut {
+		t.Fatalf("0 字节文件应判 unready=true 且保留原文：clean=%q refs=%v unready=%v", clean, refs, unready)
+	}
+
+	// 2. 已落盘的非图片（.txt/.json）视为终态（hasUnready=false），保留占位行但不触发重复扫描。
+	mustWrite(t, filepath.Join(stepDir, "output.txt"), []byte("plain text tool output\n"))
+	txtOut := lineFor("output.txt")
+	clean, refs, unready = ExtractOffloadedStepImages(agyDir, imageTestSID, txtOut)
+	if unready || len(refs) != 0 || clean != txtOut {
+		t.Fatalf("非空非图片文件应判 unready=false 并保留原文：clean=%q refs=%v unready=%v", clean, refs, unready)
+	}
+
+	// 3. 混合有效图片 + 非图片：剥离图片占位并返回 ref，保留 .txt 占位且 unready=false。
+	mustWrite(t, filepath.Join(stepDir, "shot.png"), testPNG("shot"))
+	mixedOut := "summary\n" + lineFor("shot.png") + "\n" + lineFor("output.txt")
+	clean, refs, unready = ExtractOffloadedStepImages(agyDir, imageTestSID, mixedOut)
+	if unready || !slices.Equal(refs, []string{StepMediaImagePrefix + "5/shot.png"}) || clean != "summary\n"+lineFor("output.txt") {
+		t.Fatalf("混合图片+文本解析异常：clean=%q refs=%v unready=%v", clean, refs, unready)
+	}
+
+	// 4. 超过 maxSessionImageBytes 的稀疏超大文件视为终态（unready=false）。
+	bigPath := filepath.Join(stepDir, "huge.png")
+	mustWrite(t, bigPath, testPNG("big"))
+	if err := os.Truncate(bigPath, maxSessionImageBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	bigOut := lineFor("huge.png")
+	clean, refs, unready = ExtractOffloadedStepImages(agyDir, imageTestSID, bigOut)
+	if unready || len(refs) != 0 || clean != bigOut {
+		t.Fatalf("超限文件应判 unready=false 并保留原文：clean=%q refs=%v unready=%v", clean, refs, unready)
+	}
+
+	// 5. 符号链接视为非常规终态（unready=false）。
+	symPath := filepath.Join(stepDir, "link.png")
+	if err := os.Symlink(filepath.Join(stepDir, "shot.png"), symPath); err != nil {
+		t.Fatal(err)
+	}
+	symOut := lineFor("link.png")
+	clean, refs, unready = ExtractOffloadedStepImages(agyDir, imageTestSID, symOut)
+	if unready || len(refs) != 0 || clean != symOut {
+		t.Fatalf("符号链接应判 unready=false 并保留原文：clean=%q refs=%v unready=%v", clean, refs, unready)
+	}
+
+	// 6. FindMediaStepsAfter(includeAll=true) 遇到非图片 offload 时 complete 应为 true（不触发无限重扫），遇到缺失文件时 complete=false。
+	transcript := TranscriptPath(agyDir, imageTestSID)
+	writeStep := func(content string) {
+		t.Helper()
+		rawContent, _ := json.Marshal(content)
+		mustWrite(t, transcript, []byte(
+			`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"mcp_tool","args":{}}]}`+"\n"+
+				`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"DONE","content":`+string(rawContent)+`}`+"\n",
+		))
+	}
+	writeStep(txtOut)
+	if steps, complete := FindMediaStepsAfter(agyDir, imageTestSID, nil, 0, nil, true); !complete || len(steps) != 0 {
+		t.Fatalf("非图片 offload 步骤应返回 complete=true 且无图：steps=%+v complete=%v", steps, complete)
+	}
+	writeStep(missingOut)
+	if steps, complete := FindMediaStepsAfter(agyDir, imageTestSID, nil, 0, nil, true); complete || len(steps) != 0 {
+		t.Fatalf("缺失 offload 文件应返回 complete=false：steps=%+v complete=%v", steps, complete)
+	}
+}

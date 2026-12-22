@@ -223,7 +223,6 @@ func (b *bridge) runPromptTurn(t *turnState) {
 
 	var (
 		sid       string
-		sysPrompt string
 		cancelled bool
 	)
 	if !b.RunOnLoop(func() {
@@ -232,10 +231,6 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		t.sid = sid
 		b.beginTurnToolMedia()
 		model := b.currentModel
-		sysPrompt = strings.TrimSpace(b.opts.SystemPrompt)
-		if t.seq > 1 || b.supportsAppendSystemPrompt {
-			sysPrompt = ""
-		}
 		b.emitSystemInitLocked(sid, model)
 		if b.queue.HasClear() || t.interrupted {
 			t.finished = true
@@ -251,7 +246,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		return
 	}
 
-	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes, sysPrompt)
+	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes)
 	b.savePromptImages(sid, t.q.blocks)
 	b.callPrompt(t, map[string]any{
 		"sessionId": sid,
@@ -288,7 +283,7 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 		b.completePromptTurn(t, settled)
 		return
 	}
-	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes, "")
+	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes)
 	b.savePromptImages(sid, t.q.blocks)
 	b.callPrompt(t, map[string]any{
 		"sessionId": sid,
@@ -506,16 +501,13 @@ func (b *bridge) savePromptImages(sid string, blocks []bridgeproto.ContentBlock)
 	agystore.SaveUserImages(b.agyDir, sid, turn, imgs)
 }
 
-func prependPromptContext(blocks []map[string]any, notes []string, sysPrompt string) []map[string]any {
-	var extra []map[string]any
-	if sysPrompt != "" {
-		extra = append(extra, map[string]any{"type": "text", "text": sysPrompt})
+func prependPromptContext(blocks []map[string]any, notes []string) []map[string]any {
+	if len(notes) == 0 {
+		return blocks
 	}
+	extra := make([]map[string]any, 0, len(notes))
 	for _, n := range notes {
 		extra = append(extra, map[string]any{"type": "text", "text": n})
-	}
-	if len(extra) == 0 {
-		return blocks
 	}
 	return append(extra, blocks...)
 }

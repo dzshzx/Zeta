@@ -23,7 +23,7 @@ import (
 const (
 	mediaLookupTries  = 3
 	mediaRecheckDelay = 100 * time.Millisecond
-	mediaAwaitingMax  = 32
+	mediaAwaitingMax  = 128
 )
 
 type awaitingTool struct {
@@ -107,8 +107,15 @@ func (m *toolMedia) await(callID string, tr *trackedTool, expectsImage bool) {
 	m.awaiting = append(m.awaiting, awaitingTool{callID: callID, tr: tr, expectsImage: expectsImage})
 }
 
-func (m *toolMedia) hasExpectedImage(includeExpired bool) bool {
+func (m *toolMedia) isAwaiting(callID string) bool {
+	return slices.ContainsFunc(m.awaiting, func(a awaitingTool) bool { return a.callID == callID })
+}
+
+func (m *toolMedia) hasExpectedImage(includeExpired bool, skip map[string]bool) bool {
 	for _, a := range m.awaiting {
+		if skip[a.callID] {
+			continue
+		}
 		if a.expectsImage && (includeExpired || a.tries < mediaLookupTries) {
 			return true
 		}
@@ -116,9 +123,12 @@ func (m *toolMedia) hasExpectedImage(includeExpired bool) bool {
 	return false
 }
 
-func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
+func (m *toolMedia) claim(step agystore.MediaStep, skip map[string]bool) (a awaitingTool, ok bool) {
 	best, level := -1, agystore.NoMatch
 	for i, a := range m.awaiting {
+		if skip[a.callID] {
+			continue
+		}
 		switch l := step.Match(a.tr.name, a.callID, a.tr.rawInput); {
 		case l > level:
 			best, level = i, l
@@ -151,11 +161,30 @@ func (m *toolMedia) rechecked() {
 			m.unclaimed[n] = tries + 1
 		}
 	}
-	for i := range m.awaiting {
-		if m.awaiting[i].expectsImage && m.awaiting[i].tries < mediaLookupTries {
-			m.awaiting[i].tries++
+	kept := m.awaiting[:0]
+	for _, a := range m.awaiting {
+		if a.expectsImage && a.tries < mediaLookupTries {
+			a.tries++
+		}
+		if a.tries >= mediaLookupTries && toolHasOffloadPlaceholder(a.tr) {
+			continue
+		}
+		kept = append(kept, a)
+	}
+	clear(m.awaiting[len(kept):])
+	m.awaiting = kept
+}
+
+func toolHasOffloadPlaceholder(tr *trackedTool) bool {
+	if tr == nil {
+		return false
+	}
+	for _, txt := range tr.texts {
+		if strings.Contains(txt, "[Resource offloaded to ") {
+			return true
 		}
 	}
+	return false
 }
 
 func toolExpectsDiskImage(outputText string) bool {
@@ -169,7 +198,9 @@ func applyOffloadedImagesToTool(agyDir, sid string, tr *trackedTool, rawText str
 		return false, unready
 	}
 	for _, ref := range refs {
-		tr.images = append(tr.images, toolImage{ref: ref})
+		if !hasToolImage(tr.images, ref, "", "") {
+			tr.images = append(tr.images, toolImage{ref: ref})
+		}
 	}
 	if cleanText == "" {
 		tr.texts = nil
@@ -187,39 +218,76 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, rawOutpu
 		return
 	}
 	outputText := toolResultText(tr, rawOutput)
+	hasUnready := false
 	if strings.Contains(outputText, "[Resource offloaded to ") {
-		if matched, hasUnready := applyOffloadedImagesToTool(b.agyDir, b.SessionID(), tr, outputText); matched && !hasUnready {
+		var matched bool
+		matched, hasUnready = applyOffloadedImagesToTool(b.agyDir, b.SessionID(), tr, outputText)
+		if matched && !hasUnready {
 			return
 		}
 	}
 	expectsImage := toolExpectsDiskImage(outputText)
 	b.media.await(callID, tr, expectsImage)
-	b.claimToolMedia(expectsImage)
-	if len(tr.images) == 0 {
+	if hasUnready {
+		if len(b.media.awaiting) > 1 {
+			b.claimToolMediaWithSkip(expectsImage, callID)
+		}
+	} else {
+		b.claimToolMedia(expectsImage)
+	}
+	if (len(tr.images) == 0 || hasUnready) && b.media.isAwaiting(callID) {
 		b.media.rechecks = mediaLookupTries
 		b.scheduleMediaRecheck()
 	}
 }
 
 func (b *bridge) claimToolMedia(force bool) {
+	b.claimToolMediaWithSkip(force, "")
+}
+
+func (b *bridge) claimToolMediaWithSkip(force bool, skipOffloadCallID string) {
 	m := &b.media
 	sid := b.SessionID()
 	// 先直接尝试解析仍在等待的 offload 截图占位行（文件刚刷完时无需等 transcript.jsonl 变更）。
+	var unreadyOffload map[string]bool
+	markUnready := func(id string) {
+		if unreadyOffload == nil {
+			unreadyOffload = map[string]bool{}
+		}
+		unreadyOffload[id] = true
+	}
 	for i := len(m.awaiting) - 1; i >= 0; i-- {
 		a := m.awaiting[i]
+		if !force && a.callID == skipOffloadCallID {
+			markUnready(a.callID)
+			continue
+		}
 		joined := strings.Join(a.tr.texts, "\n")
 		if !strings.Contains(joined, "[Resource offloaded to ") {
 			continue
 		}
-		if matched, _ := applyOffloadedImagesToTool(b.agyDir, sid, a.tr, joined); matched {
-			m.awaiting = slices.Delete(m.awaiting, i, i+1)
+		matched, hasUnready := applyOffloadedImagesToTool(b.agyDir, sid, a.tr, joined)
+		if hasUnready {
+			markUnready(a.callID)
+		}
+		if matched {
+			if !hasUnready {
+				m.awaiting = slices.Delete(m.awaiting, i, i+1)
+			}
 			if a.tr.done {
 				b.emitToolResult("", a.callID, a.tr)
 			}
 		}
 	}
+	var skipForScan map[string]bool
+	if !force {
+		if len(m.awaiting) > 0 && len(unreadyOffload) == len(m.awaiting) {
+			return
+		}
+		skipForScan = unreadyOffload
+	}
 	hasNewFiles := m.arrived(agystore.MediaFiles(b.agyDir, sid))
-	wantsStepScan := m.hasExpectedImage(force)
+	wantsStepScan := m.hasExpectedImage(force, skipForScan)
 	if !hasNewFiles && !wantsStepScan {
 		return
 	}
@@ -233,7 +301,7 @@ func (b *bridge) claimToolMedia(force bool) {
 	}
 	steps, complete := agystore.FindMediaStepsAfter(b.agyDir, sid, refs, m.minStep, m.claimed, wantsStepScan)
 	for _, step := range steps {
-		a, ok := m.claim(step)
+		a, ok := m.claim(step, skipForScan)
 		if !ok {
 			continue
 		}
@@ -247,7 +315,9 @@ func (b *bridge) claimToolMedia(force bool) {
 			}
 		}
 		for _, img := range step.Images {
-			a.tr.images = append(a.tr.images, toolImage{ref: img.Ref})
+			if !hasToolImage(a.tr.images, img.Ref, "", "") {
+				a.tr.images = append(a.tr.images, toolImage{ref: img.Ref})
+			}
 		}
 		if a.tr.done {
 			b.emitToolResult("", a.callID, a.tr)

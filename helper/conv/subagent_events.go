@@ -49,7 +49,7 @@ func (s *subagentObserver) observeBus(f bridgeproto.Frame, body bridgeproto.Body
 			s.bindCallToAgent(b.ToolCallID, b.SubagentID)
 		}
 		if f.ParentAgentID != "" {
-			s.observeBusSubagentTool(f.ParentAgentID, b.ToolCallID, b.Name, b.RawInput)
+			s.observeBusSubagentToolUpdate(f.ParentAgentID, b.ToolCallID, b.Name, b.RawInput)
 		}
 	case bridgeproto.ToolResultBody:
 		if b.SubagentID != "" && b.ToolCallID != "" {
@@ -118,6 +118,24 @@ func (s *subagentObserver) observeBus(f bridgeproto.Frame, body bridgeproto.Body
 			}
 		}
 	}
+}
+
+func (s *subagentObserver) observeBusSubagentToolUpdate(parentID, callID, name string, input json.RawMessage) {
+	if callID == "" {
+		return
+	}
+	l := s.resolveLog(cmp.Or(s.parents.get(parentID), parentID))
+	if l == nil || len(l.watchers) == 0 {
+		return
+	}
+	if found, changed := l.t.updateLiveToolUse(callID, name, input); found {
+		if changed {
+			s.publish(l)
+			s.follow(l)
+		}
+		return
+	}
+	s.observeBusSubagentTool(parentID, callID, name, input)
 }
 
 func (s *subagentObserver) observeBusSubagentTool(parentID, callID, name string, input json.RawMessage) {

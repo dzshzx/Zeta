@@ -1,6 +1,8 @@
 package items
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -156,15 +158,50 @@ func (r Row) Counts() (added, removed int, ok bool) {
 	return added, removed, ok
 }
 
-// ElapsedMs 是这一行各步用时之和，缺起止时刻的步骤不算。
+type timeInterval struct {
+	start, end int64
+}
+
+// ElapsedMs 返回这一行的实际用时（毫秒）：带有效起止时刻的步骤按时间区间并集去重合后求和，
+// 缺起止时刻的步骤不算。
 func (r Row) ElapsedMs(now int64) int64 {
-	var sum int64
+	if len(r.Steps) == 0 {
+		return 0
+	}
+	if len(r.Steps) == 1 {
+		if ms, ok := r.Steps[0].ElapsedMs(now); ok && ms > 0 {
+			return ms
+		}
+		return 0
+	}
+	var intervals []timeInterval
 	for _, s := range r.Steps {
-		if ms, ok := s.ElapsedMs(now); ok {
-			sum += ms
+		if ms, ok := s.ElapsedMs(now); ok && ms > 0 {
+			intervals = append(intervals, timeInterval{start: s.StartedAt, end: s.StartedAt + ms})
 		}
 	}
-	return sum
+	if len(intervals) == 0 {
+		return 0
+	}
+	slices.SortFunc(intervals, func(a, b timeInterval) int {
+		if a.start != b.start {
+			return cmp.Compare(a.start, b.start)
+		}
+		return cmp.Compare(a.end, b.end)
+	})
+	curStart, curEnd := intervals[0].start, intervals[0].end
+	var total int64
+	for _, iv := range intervals[1:] {
+		if iv.start <= curEnd {
+			if iv.end > curEnd {
+				curEnd = iv.end
+			}
+			continue
+		}
+		total += curEnd - curStart
+		curStart, curEnd = iv.start, iv.end
+	}
+	return total + (curEnd - curStart)
 }
 
 // BaseName 是路径的最后一段。

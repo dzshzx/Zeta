@@ -164,3 +164,62 @@ func TestReducerApplyBusFrameCancelledDiffPreserveAndTerminalDelta(t *testing.T)
 		t.Fatalf("终端块累积或收口异常: %+v", tb)
 	}
 }
+
+func TestReducerApplyBusToolResultDedupsBackfilledImages(t *testing.T) {
+	r := New("bus-img")
+	apply := func(body bridgeproto.Body, now int64) {
+		t.Helper()
+		f, err := bridgeproto.NewFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-img"}, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ApplyBusFrameForSession(f, body, now, "/tmp/session.jsonl")
+	}
+
+	apply(bridgeproto.ToolCallBody{ToolCallID: "img-1", Name: "read_file", Status: bridgeproto.ToolInProgress}, 100)
+	// 首帧终态：1 张 session 图 + 1 张 inline 图（含重复 ref 验证帧内去重）
+	apply(bridgeproto.ToolResultBody{
+		ToolCallID: "img-1",
+		Name:       "read_file",
+		Status:     bridgeproto.ToolCompleted,
+		Content: []bridgeproto.ToolContentBlock{
+			{Type: "image", Ref: "agy-stepmedia:10/a.png"},
+			{Type: "image", Ref: "agy-stepmedia:10/a.png"},
+			{Type: "image", MediaType: "image/png", Data: "iVBORw0KGgo="},
+		},
+	}, 110)
+	step := r.Items[0].Steps[0]
+	if len(step.Images) != 2 {
+		t.Fatalf("首帧去重后应为 2 张图，实际 %+v", step.Images)
+	}
+	inlineKey := step.Images[1].Key
+
+	// 磁盘回填重发完整结果（新增第 2 张 session 图，仍含旧图）→ 不应重复追加，且复用 inline Key
+	apply(bridgeproto.ToolResultBody{
+		ToolCallID: "img-1",
+		Name:       "read_file",
+		Status:     bridgeproto.ToolCompleted,
+		Content: []bridgeproto.ToolContentBlock{
+			{Type: "image", Ref: "agy-stepmedia:10/a.png"},
+			{Type: "image", MediaType: "image/png", Data: "iVBORw0KGgo="},
+			{Type: "image", Ref: "agy-stepmedia:10/b.png"},
+		},
+	}, 120)
+	if len(step.Images) != 3 {
+		t.Fatalf("回填重发后应恰好 3 张图（无重复），实际 %+v", step.Images)
+	}
+	if step.Images[0].Ref != "agy-stepmedia:10/a.png" || step.Images[1].Key != inlineKey || step.Images[2].Ref != "agy-stepmedia:10/b.png" {
+		t.Fatalf("回填后图片列表或 inline Key 异常：%+v (want inlineKey=%q)", step.Images, inlineKey)
+	}
+
+	// 后续纯文本重发不应抹掉既有图片
+	apply(bridgeproto.ToolResultBody{
+		ToolCallID: "img-1",
+		Name:       "read_file",
+		Status:     bridgeproto.ToolCompleted,
+		Text:       "updated text",
+	}, 130)
+	if len(step.Images) != 3 || step.Result != "updated text" {
+		t.Fatalf("纯文本重发不应清空既有图片：images=%d result=%q", len(step.Images), step.Result)
+	}
+}

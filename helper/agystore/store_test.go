@@ -7,10 +7,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestExtractUserRequestAndDecodeArgs(t *testing.T) {
@@ -539,5 +542,149 @@ func TestConcurrentAnnotationUpdatesPreserveAllFields(t *testing.T) {
 	got := ReadAnnotation(agyDir, sid)
 	if got.Title != "新的 名字" || !got.Archived || !got.Pinned {
 		t.Fatalf("并发写 annotation 丢失字段：%#v", got)
+	}
+}
+
+func TestSessionRunStatusWaitingAndDescendantSubagent(t *testing.T) {
+	requireSQLite(t)
+	sqliteBin := fsutil.SQLite3Path()
+	agyDir := t.TempDir()
+	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
+	sqlExec := func(stmt string) {
+		t.Helper()
+		if out, err := exec.Command(sqliteBin, dbPath, stmt).CombinedOutput(); err != nil {
+			t.Fatalf("sqlite3: %v %s", err, out)
+		}
+		invalidateDBCache(agyDir)
+	}
+	const (
+		waitID       = "10000000-1111-4222-8333-444444444444"
+		parentID     = "20000000-1111-4222-8333-444444444444"
+		childID      = "30000000-1111-4222-8333-444444444444"
+		grandChildID = "40000000-1111-4222-8333-444444444444"
+		siblingRunID = "45000000-1111-4222-8333-444444444444"
+		cycleA       = "50000000-1111-4222-8333-444444444444"
+		cycleB       = "60000000-1111-4222-8333-444444444444"
+	)
+	sqlExec(`
+CREATE TABLE conversation_summaries (
+  conversation_id text PRIMARY KEY,
+  title text NOT NULL DEFAULT "",
+  preview text NOT NULL DEFAULT "",
+  step_count integer NOT NULL DEFAULT 0,
+  last_modified_time datetime NOT NULL,
+  workspace_uris text NOT NULL,
+  status text NOT NULL DEFAULT "",
+  parent_conversation_id text NOT NULL DEFAULT "",
+  not_fully_idle numeric NOT NULL DEFAULT false,
+  killed numeric NOT NULL DEFAULT false,
+  last_user_input_time datetime NOT NULL
+);
+INSERT INTO conversation_summaries (conversation_id, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES
+  ('` + waitID + `','2026-12-22 01:00:00+00:00','[]','CASCADE_RUN_STATUS_WAITING_FOR_USER','',0,0,'2026-12-22 01:00:00+00:00'),
+  ('` + parentID + `','2026-12-22 01:00:00+00:00','[]','CASCADE_RUN_STATUS_IDLE','',0,0,'2026-12-22 01:00:00+00:00'),
+  ('` + childID + `','2026-12-22 01:00:01+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + parentID + `',0,0,''),
+  ('` + grandChildID + `','2026-12-22 01:00:02+00:00','[]','CASCADE_RUN_STATUS_WAITING_FOR_USER','` + childID + `',0,0,''),
+  ('` + siblingRunID + `','2026-12-22 01:00:03+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + childID + `',0,0,''),
+  ('` + cycleA + `','2026-12-22 01:00:00+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + cycleB + `',0,0,''),
+  ('` + cycleB + `','2026-12-22 01:00:00+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + cycleA + `',0,0,'');
+`)
+
+	if isRowRunning(dbSummaryRow{Status: "CASCADE_RUN_STATUS_WAITING_FOR_USER"}) {
+		t.Fatal("WAITING_FOR_USER 不应被 isRowRunning 判为活跃运行中")
+	}
+	if !isRowWaiting(dbSummaryRow{Status: "CASCADE_RUN_STATUS_WAITING_FOR_USER"}) {
+		t.Fatal("WAITING_FOR_USER 应被 isRowWaiting 识别")
+	}
+	if got := SessionRunStatus(agyDir, waitID); got != sessionproto.StatusWaiting {
+		t.Fatalf("WAITING_FOR_USER status = %q, want waiting", got)
+	}
+	if got := SessionRunStatus(agyDir, parentID); got != sessionproto.StatusWaiting {
+		t.Fatalf("后代子代理 WAITING_FOR_USER 时父会话应为 waiting，实得 %q", got)
+	}
+	if got := SessionRunStatus(agyDir, cycleA); got != sessionproto.StatusIdle {
+		t.Fatalf("环状 parent_conversation_id 不应死循环且应为 idle，实得 %q", got)
+	}
+
+	// 同级后代存在 RUNNING 时，busy 优先级高于 waiting。
+	sqlExec(`UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_RUNNING' WHERE conversation_id = '` + siblingRunID + `';`)
+	if got := SessionRunStatus(agyDir, parentID); got != sessionproto.StatusBusy {
+		t.Fatalf("同时存在 waiting 与 running 后代时父会话应为 busy，实得 %q", got)
+	}
+	sqlExec(`UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_IDLE' WHERE conversation_id = '` + siblingRunID + `';`)
+
+	// 后代被标记 killed=1 后不应继续把父会话判等待。
+	sqlExec(`UPDATE conversation_summaries SET killed = 1 WHERE conversation_id = '` + grandChildID + `';`)
+	if got := SessionRunStatus(agyDir, parentID); got != sessionproto.StatusIdle {
+		t.Fatalf("后代已 killed 后父会话应为 idle，实得 %q", got)
+	}
+}
+
+// 回归验证：多子节点且均带孙节点时，hasRunningDescendant 绝不能覆写全局缓存 children[rootID] 的底层数组，且并发读无数据竞争。
+func TestHasRunningDescendantDoesNotMutateCachedChildrenSlice(t *testing.T) {
+	requireSQLite(t)
+	sqliteBin := fsutil.SQLite3Path()
+	agyDir := t.TempDir()
+	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
+	const (
+		rootID = "10000000-aaaa-4222-8333-444444444444"
+		childA = "20000000-aaaa-4222-8333-444444444444"
+		childB = "30000000-aaaa-4222-8333-444444444444"
+		childC = "40000000-aaaa-4222-8333-444444444444"
+		grandA = "50000000-aaaa-4222-8333-444444444444"
+		grandB = "60000000-aaaa-4222-8333-444444444444"
+		grandC = "70000000-aaaa-4222-8333-444444444444"
+	)
+	stmt := `
+CREATE TABLE conversation_summaries (
+  conversation_id text PRIMARY KEY,
+  title text NOT NULL DEFAULT "",
+  preview text NOT NULL DEFAULT "",
+  step_count integer NOT NULL DEFAULT 0,
+  last_modified_time datetime NOT NULL,
+  workspace_uris text NOT NULL,
+  status text NOT NULL DEFAULT "",
+  parent_conversation_id text NOT NULL DEFAULT "",
+  not_fully_idle numeric NOT NULL DEFAULT false,
+  killed numeric NOT NULL DEFAULT false,
+  last_user_input_time datetime NOT NULL
+);
+INSERT INTO conversation_summaries (conversation_id, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES
+  ('` + rootID + `','2026-12-22 01:00:00+00:00','[]','CASCADE_RUN_STATUS_IDLE','',0,0,'2026-12-22 01:00:00+00:00'),
+  ('` + childA + `','2026-12-22 01:00:01+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + rootID + `',0,0,''),
+  ('` + childB + `','2026-12-22 01:00:02+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + rootID + `',0,0,''),
+  ('` + childC + `','2026-12-22 01:00:03+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + rootID + `',0,0,''),
+  ('` + grandA + `','2026-12-22 01:00:04+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + childA + `',0,0,''),
+  ('` + grandB + `','2026-12-22 01:00:05+00:00','[]','CASCADE_RUN_STATUS_IDLE','` + childB + `',0,0,''),
+  ('` + grandC + `','2026-12-22 01:00:06+00:00','[]','CASCADE_RUN_STATUS_RUNNING','` + childC + `',0,0,'');
+`
+	if out, err := exec.Command(sqliteBin, dbPath, stmt).CombinedOutput(); err != nil {
+		t.Fatalf("sqlite3: %v %s", err, out)
+	}
+	invalidateDBCache(agyDir)
+
+	cached := readDB(agyDir).children[rootID]
+	before := slices.Clone(cached)
+	if len(before) != 3 {
+		t.Fatalf("children[rootID] = %v, want 3 direct children", before)
+	}
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				if got := SessionRunStatus(agyDir, rootID); got != sessionproto.StatusBusy {
+					t.Errorf("SessionRunStatus = %q, want busy", got)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	after := readDB(agyDir).children[rootID]
+	if !slices.Equal(after, before) {
+		t.Fatalf("缓存 children 切片被原地修改：got %v, want %v", after, before)
 	}
 }

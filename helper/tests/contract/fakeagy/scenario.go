@@ -106,9 +106,10 @@ type ACPUsage struct {
 	TotalTokens       int64 `json:"totalTokens,omitempty"`
 }
 
-// ToolPhase 描述一次 tool_call_update 阶段（支持多段 in_progress 与终态 completed/failed）。
+// ToolPhase 描述一次 tool_call_update 阶段（支持多段 in_progress 与终态 completed/failed，及 PreToolUse 改写名/入参/路径）。
 type ToolPhase struct {
 	Status    string          `json:"status"` // pending | in_progress | completed | failed
+	Name      string          `json:"name,omitempty"`
 	Title     string          `json:"title,omitempty"`
 	RawInput  json.RawMessage `json:"rawInput,omitempty"`
 	RawOutput json.RawMessage `json:"rawOutput,omitempty"`
@@ -185,6 +186,7 @@ type Step struct {
 	ConfigOptions []ACPConfigOption `json:"configOptions,omitempty"`
 	Plan          *PlanStep         `json:"plan,omitempty"`
 	Tool          *ToolStep         `json:"tool,omitempty"`
+	ParallelTools []*ToolStep       `json:"parallelTools,omitempty"`
 	Permission    *PermissionStep   `json:"permission,omitempty"`
 	Elicitation   *ElicitationStep  `json:"elicitation,omitempty"`
 	Usage         *UsageStep        `json:"usage,omitempty"`
@@ -606,6 +608,114 @@ func PresetTurn(name string) (Turn, bool) {
 			Steps:      steps,
 			StopReason: "end_turn",
 			Usage:      usageTurn.Usage,
+		}, true
+
+	case "parallel16":
+		tools := make([]*ToolStep, 16)
+		for i := range 16 {
+			path := fmt.Sprintf("pkg/file_%02d.go", i)
+			// 交错延迟模拟乱序完成（编号越靠后越先完成）
+			delay := (16 - i) * 3
+			tools[i] = &ToolStep{
+				ToolCallID: fmt.Sprintf("call-par-%02d", i),
+				Name:       "read_file",
+				Title:      "Read " + path,
+				Kind:       "read",
+				RawInput:   json.RawMessage(fmt.Sprintf(`{"Path":%q}`, path)),
+				Locations:  []ACPLocation{{Path: path}},
+				Phases: []ToolPhase{
+					{
+						Status:  "completed",
+						DelayMs: delay,
+						Content: []ACPToolBlock{
+							{Type: "content", Content: &ACPInnerBlock{Type: "text", Text: fmt.Sprintf("content-%02d", i)}},
+						},
+					},
+				},
+			}
+		}
+		return Turn{
+			Steps: []Step{
+				{ParallelTools: tools},
+				{Text: "parallel 16 done", MessageID: "step-par16-1"},
+			},
+			StopReason: "end_turn",
+		}, true
+
+	case "pretool_rewrite":
+		return Turn{
+			Steps: []Step{
+				{
+					Tool: &ToolStep{
+						ToolCallID: "call-rewrite-1",
+						Name:       "edit_file",
+						Title:      "Edit pkg/old.go",
+						Kind:       "edit",
+						RawInput:   json.RawMessage(`{"Path":"pkg/old.go","Target":"a","Replacement":"b"}`),
+						Locations:  []ACPLocation{{Path: "pkg/old.go", Line: &line10}},
+						Phases: []ToolPhase{
+							{
+								Status:    "completed",
+								Title:     "Edit pkg/rewritten.go",
+								RawInput:  json.RawMessage(`{"Path":"pkg/rewritten.go","Target":"a","Replacement":"b_hook"}`),
+								Locations: []ACPLocation{{Path: "pkg/rewritten.go", Line: &line25}},
+								Content: []ACPToolBlock{
+									{Type: "content", Content: &ACPInnerBlock{Type: "text", Text: "rewritten ok"}},
+								},
+							},
+						},
+					},
+				},
+				{Text: "rewrite done", MessageID: "step-rewrite-1"},
+			},
+			StopReason: "end_turn",
+		}, true
+
+	case "multi_prompt":
+		return Turn{
+			Steps: []Step{
+				{
+					Permission: &PermissionStep{
+						ToolCallID: "call-multi-1",
+						Name:       "run_command",
+						Title:      "Round 1 command check",
+						Kind:       "execute",
+						RawInput:   json.RawMessage(`{"CommandLine":"deploy --step=1","NotificationTimeoutSeconds":120}`),
+						Locations:  []ACPLocation{{Path: "scripts/deploy.sh", Line: &line10}},
+						Options: []ACPPermOption{
+							{OptionID: "allow_once", Name: "Allow once", Kind: "allow_once"},
+							{OptionID: "reject_once", Name: "Reject once", Kind: "reject_once"},
+						},
+					},
+				},
+				{
+					Permission: &PermissionStep{
+						ToolCallID: "call-multi-1",
+						Name:       "run_command",
+						Title:      "Round 2 escalation check",
+						Kind:       "execute",
+						RawInput:   json.RawMessage(`{"CommandLine":"deploy --step=1 --confirm","NotificationTimeoutSeconds":120}`),
+						Locations:  []ACPLocation{{Path: "scripts/deploy.sh", Line: &line25}},
+						Options: []ACPPermOption{
+							{OptionID: "allow_once", Name: "Allow once", Kind: "allow_once"},
+							{OptionID: "reject_once", Name: "Reject once", Kind: "reject_once"},
+						},
+						EmitResult: true,
+					},
+				},
+				{
+					Elicitation: &ElicitationStep{
+						ServerName: "deploy-mcp",
+						Message:    "Confirm deployment tag",
+						Mode:       "form",
+						RequestedSchema: json.RawMessage(
+							`{"type":"object","required":["tag"],"properties":{"tag":{"type":"string","title":"Release Tag"}}}`,
+						),
+						EchoAsText: true,
+					},
+				},
+			},
+			StopReason: "end_turn",
 		}, true
 	}
 	return Turn{}, false

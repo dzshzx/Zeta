@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -351,5 +352,53 @@ func TestAgySwarmRemoteUnsupportedAndReadErrorState(t *testing.T) {
 	}
 	if !st.RemoteUnsupported || st.Backend != "remote-cluster" {
 		t.Fatalf("远端不支持标记缺失：%+v", st)
+	}
+}
+
+func TestAgySwarmToolUpdateRegistersLateSwarmToolName(t *testing.T) {
+	const sid = "82222222-2222-2222-2222-222222222222"
+	reads := 0
+	h := newAgyHarness(t, func(d *Deps) {
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			reads++
+			return &sessionproto.SwarmSnapshot{
+				SessionID: sid,
+				SwarmID:   sid,
+				Title:     fmt.Sprintf("Board #%d", reads),
+				Members:   []sessionproto.SwarmMemberDetail{},
+				Messages:  []sessionproto.SwarmMessage{},
+			}
+		}
+	})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "go"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine(sid))
+	before := reads
+
+	// 首帧工具名尚未解析（"tool"），随后 ToolUpdateBody 补全为 "post_message"
+	h.feed(c, l,
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolCallBody{
+			ToolCallID: "tc-sw-late",
+			Name:       "tool",
+			Status:     bridgeproto.ToolInProgress,
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolUpdateBody{
+			ToolCallID: "tc-sw-late",
+			Name:       "post_message",
+			Status:     bridgeproto.ToolInProgress,
+		}),
+		busOut(bridgeproto.HarnessAgy, bridgeproto.ToolResultBody{
+			ToolCallID: "tc-sw-late",
+			Name:       "post_message",
+			Status:     bridgeproto.ToolCompleted,
+			Text:       "posted",
+		}),
+	)
+	if reads <= before {
+		t.Fatalf("ToolUpdateBody 补全 swarm 工具名后，ToolResultBody 应触发看板刷新：before=%d after=%d", before, reads)
 	}
 }

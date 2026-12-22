@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -165,6 +166,8 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]Plugin, err
 	if err != nil {
 		return nil, err
 	}
+	explicitDisabled := agyparse.ExplicitlyDisabledPlugins(s.Home())
+	pendingReview := s.agyDisabledPlugins()[name] && !explicitDisabled[name]
 	var rawPath string
 	var wasDisabled bool
 	found := false
@@ -172,12 +175,13 @@ func (s *Store) agyUpdatePlugin(ctx context.Context, name string) ([]Plugin, err
 		if it.Name == name {
 			found = true
 			rawPath = it.Path
-			wasDisabled = !it.Enabled
+			// disabledForReview 待审查态由 agy 审查门禁管理，更新后不补跑 agy plugin disable 以免覆盖为显式禁用。
+			wasDisabled = !it.Enabled && !pendingReview
 			break
 		}
 	}
 	if !found {
-		wasDisabled = s.agyDisabledPlugins()[name]
+		wasDisabled = explicitDisabled[name]
 	}
 	pluginDir, remoteURL := agyPluginRemote(s.Home(), name, rawPath)
 	if remoteURL == "" {

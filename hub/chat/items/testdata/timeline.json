@@ -72,5 +72,133 @@
     {"name": "不长全画", "hunks": [5, 7], "head": [5, 7], "tail": [], "omitted": 0},
     {"name": "一段取头尾", "hunks": [13], "head": [7], "tail": [4], "omitted": 2},
     {"name": "头尾跨段", "hunks": [3, 20, 2], "head": [3, 4], "tail": [2, 2], "omitted": 14}
+  ],
+  "elapsed": [
+    {
+      "name": "空行",
+      "now": 9000,
+      "want": 0,
+      "steps": []
+    },
+    {
+      "name": "单步",
+      "now": 9000,
+      "want": 1750,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 2750}
+      ]
+    },
+    {
+      "name": "16路并行完全重叠",
+      "now": 9000,
+      "want": 2000,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000}
+      ]
+    },
+    {
+      "name": "区间嵌套包含",
+      "now": 9000,
+      "want": 4000,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 5000},
+        {"kind": "tool", "status": "success", "started_at": 2000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 1500, "ended_at": 4500}
+      ]
+    },
+    {
+      "name": "乱序部分重叠",
+      "now": 9000,
+      "want": 4000,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 2000, "ended_at": 4000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 3500, "ended_at": 5000}
+      ]
+    },
+    {
+      "name": "首尾相接",
+      "now": 9000,
+      "want": 2500,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 2000},
+        {"kind": "tool", "status": "success", "started_at": 2000, "ended_at": 3500}
+      ]
+    },
+    {
+      "name": "多段不重叠的重叠簇",
+      "now": 9000,
+      "want": 5000,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 5000, "ended_at": 7000},
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success", "started_at": 6000, "ended_at": 8000},
+        {"kind": "tool", "status": "success", "started_at": 1500, "ended_at": 2500}
+      ]
+    },
+    {
+      "name": "已完成与运行中并发重叠",
+      "now": 5000,
+      "want": 4000,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "in_progress", "started_at": 2000}
+      ]
+    },
+    {
+      "name": "运行中步骤now为0不产生负数",
+      "now": 0,
+      "want": 2000,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "running", "started_at": 2000}
+      ]
+    },
+    {
+      "name": "运行中步骤时钟回拨",
+      "now": 1500,
+      "want": 2000,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "running", "started_at": 2000}
+      ]
+    },
+    {
+      "name": "全部缺失时间戳回退为0",
+      "now": 9000,
+      "want": 0,
+      "steps": [
+        {"kind": "tool", "status": "success"},
+        {"kind": "tool", "status": "failed", "started_at": 2000, "ended_at": 0}
+      ]
+    },
+    {
+      "name": "有效时间戳与缺失或非法时间戳混合",
+      "now": 9000,
+      "want": 2500,
+      "steps": [
+        {"kind": "tool", "status": "success", "started_at": 1000, "ended_at": 3000},
+        {"kind": "tool", "status": "success"},
+        {"kind": "tool", "status": "success", "started_at": 4000, "ended_at": 2000},
+        {"kind": "tool", "status": "success", "started_at": -500, "ended_at": 500},
+        {"kind": "tool", "status": "success", "started_at": 2500, "ended_at": 2500},
+        {"kind": "tool", "status": "success", "started_at": 2000, "ended_at": 3500}
+      ]
+    }
   ]
 }

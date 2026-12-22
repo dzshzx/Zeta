@@ -254,7 +254,8 @@ func stepMediaRefFromPath(p string) (string, bool) {
 
 // ExtractOffloadedStepImages 从工具输出文本里提取 agy offload 到 .system_generated/steps/<步号>/<文件> 的图片。
 // 仅当目标文件在本会话目录内实际存在且为受支持图片时才返回 ref 并移除对应占位行；
-// 文件尚未刷盘、缺失或非图片时保留原文，避免“既无图又无字”，同时通过 hasUnready 提示调用方复查。
+// 文件尚未创建或为空时保留原文并通过 hasUnready=true 提示调用方复查；
+// 已落盘的非图片（如文本/JSON）、超限或非常规文件视为终态（hasUnready=false），保留占位行但不触发重复扫描。
 func ExtractOffloadedStepImages(agyDir, id, output string) (cleanText string, refs []string, hasUnready bool) {
 	const prefix = "[Resource offloaded to "
 	if !strings.Contains(output, prefix) {
@@ -282,8 +283,11 @@ func ExtractOffloadedStepImages(agyDir, id, output string) (cleanText string, re
 			kept = append(kept, line)
 			continue
 		}
-		if agyDir == "" || !IsSessionID(id) || !mediaIsImageRef(agyDir, id, ref) {
-			hasUnready = true
+		isImg, unready := inspectStepMediaImage(agyDir, id, ref)
+		if !isImg {
+			if unready {
+				hasUnready = true
+			}
 			kept = append(kept, line)
 			continue
 		}
@@ -467,6 +471,45 @@ func FindMediaStepsAfter(agyDir, sessionID string, refs []string, minStep int, c
 
 // imageHeadBytes：认图片类型看文件开头这么多字节（http.DetectContentType 最多看这么多）。
 const imageHeadBytes = 512
+
+func inspectStepMediaImage(agyDir, id, ref string) (isImage, unready bool) {
+	if agyDir == "" || !IsSessionID(id) {
+		return false, false
+	}
+	spec, ok := strings.CutPrefix(ref, StepMediaImagePrefix)
+	if !ok {
+		return false, false
+	}
+	step, name, ok := strings.Cut(spec, "/")
+	if !ok || !isASCIIPositiveDigits(step) || !safeMediaName(name) {
+		return false, false
+	}
+	p := filepath.Join(agyDir, "brain", id, ".system_generated", "steps", step, name)
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return false, os.IsNotExist(err)
+	}
+	if !fi.Mode().IsRegular() {
+		return false, false
+	}
+	if fi.Size() == 0 {
+		return false, true
+	}
+	if fi.Size() > maxSessionImageBytes {
+		return false, false
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return false, os.IsNotExist(err)
+	}
+	defer f.Close()
+	head := make([]byte, imageHeadBytes)
+	n, _ := io.ReadFull(f, head)
+	if n == 0 {
+		return false, true
+	}
+	return sessionproto.ImageOrSVGMime(head[:n]) != "", false
+}
 
 func mediaIsImageRef(agyDir, id, ref string) bool {
 	file, fi, matched, err := mediaFileByRef(agyDir, id, ref)

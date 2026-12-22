@@ -378,3 +378,73 @@ func TestPrivateConfigReplacement(t *testing.T) {
 		t.Fatalf("普通文件 %v %v", info, err)
 	}
 }
+
+func TestAgyMcpJSONCScanEditAndWriteBack(t *testing.T) {
+	home := t.TempDir()
+	s := mustHarness(New(home), "agy")
+	mcpFile := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	jsonc := "\xEF\xBB\xBF{\n" +
+		"  // 顶部注释\n" +
+		"  \"mcpServers\": {\n" +
+		"    \"foo\": {\n" +
+		"      \"serverUrl\": \"https://foo.example/mcp//v1/*keep*/,}\", // 行尾注释\n" +
+		"    },\n" +
+		"    /* 块注释 */\n" +
+		"    \"bar\": {\n" +
+		"      \"command\": \"echo\",\n" +
+		"      \"args\": [\"hello\",],\n" +
+		"    },\n" +
+		"  },\n" +
+		"}\n"
+	write(t, mcpFile, jsonc)
+
+	entries, err := s.scanAgyMcp(home)
+	if err != nil {
+		t.Fatalf("scanAgyMcp(JSONC): %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("scanAgyMcp len = %d (%+v), want 2", len(entries), entries)
+	}
+	if u, _ := entries[0].config.str("url"); u != "https://foo.example/mcp//v1/*keep*/,}" {
+		t.Fatalf("foo url 被误改：%q", u)
+	}
+
+	// 无实质改动时保留原 JSONC 文本与注释不落盘重写。
+	if err := s.updateAgyMcpFile(func(*object) error { return nil }); err != nil {
+		t.Fatalf("no-op updateAgyMcpFile: %v", err)
+	}
+	if got := read(t, mcpFile); got != jsonc {
+		t.Fatalf("无改动时不应重写原 JSONC：\ngot=%q\nwant=%q", got, jsonc)
+	}
+
+	// 编辑 token 后应成功并以标准 JSON 写回，不丢其他服务器与原始 URL。
+	if err := s.setAgyMcpToken("user", "foo", home, "tok-jsonc"); err != nil {
+		t.Fatalf("setAgyMcpToken(JSONC): %v", err)
+	}
+	afterToken := read(t, mcpFile)
+	if strings.HasPrefix(afterToken, "\xEF\xBB\xBF") || strings.Contains(afterToken, "顶部注释") {
+		t.Fatalf("改动写回后应为标准 JSON：%q", afterToken)
+	}
+	if !strings.Contains(afterToken, `"https://foo.example/mcp//v1/*keep*/,}"`) || !strings.Contains(afterToken, `"bar"`) {
+		t.Fatalf("编辑 token 后原内容丢失：\n%s", afterToken)
+	}
+
+	// 写入后继续支持新增与删除。
+	if err := s.removeAgyMcp("user", "bar"); err != nil {
+		t.Fatalf("removeAgyMcp: %v", err)
+	}
+	entriesAfter, err := s.scanAgyMcp(home)
+	if err != nil || len(entriesAfter) != 1 || entriesAfter[0].name != "foo" {
+		t.Fatalf("删除 bar 后服务器异常：%+v err=%v", entriesAfter, err)
+	}
+
+	// 真正损坏的 JSON 仍报错且不覆盖原文件。
+	broken := "{not-json"
+	write(t, mcpFile, broken)
+	if err := s.removeAgyMcp("user", "foo"); err == nil {
+		t.Fatal("损坏的 mcp_config.json 应报错")
+	}
+	if got := read(t, mcpFile); got != broken {
+		t.Fatalf("解析失败时不得覆写原文件：%q", got)
+	}
+}

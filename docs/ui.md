@@ -31,7 +31,7 @@ FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
 - **横向溢出与纵向 `overflowFade`**：横向滚动区（代码块、宽表格、块级公式与横向标签栏）禁止在左右边缘叠加渐隐遮罩（避免离屏层与边缘发虚），溢出提示改用轻量统一横向滚动条与非侵入操作条；`Modifier.overflowFade` 仅用于有边界的纵向滚动区，纯实底容器传入 `fadeColor` 改走主画布渐变覆盖、跳过 `saveLayer`。
 - **图标选义不选名**：优先用 `MiuixSymbolIcons`（向下折角用 `ZetaIcons.ChevronDown`，顶栏返回用 `MiuixSymbolIcons.ChevronBackward`）；自绘图标放 `ZetaIcons.kt`。
 
-- **工具步骤的合并规则两端共用**：改 `hub/chat/items/timeline.go` 的合并、标题或头尾预览规则时，同步改 `ui/chat/WorkTimeline.kt` 并更新共用用例 `hub/chat/items/testdata/timeline.json`。相邻同类步骤（含运行中、失败与实时输出）并成一行，仅带图与子代理保持独立；看着的一步并进合并行时保持展开。Android 工作组折叠态只留单行摘要，不挂折叠思考预览或 Diff 卡片，合并组展开也不截断。
+- **工具步骤的合并规则两端共用**：改 `hub/chat/items/timeline.go` 的合并、标题、用时或头尾预览规则时，同步改 `ui/chat/WorkTimeline.kt` 并更新共用用例 `hub/chat/items/testdata/timeline.json`。相邻同类步骤（含运行中、失败与实时输出）并成一行，仅带图与子代理保持独立；看着的一步并进合并行时保持展开。Android 工作组折叠态只留单行摘要，不挂折叠思考预览或 Diff 卡片，合并组展开也不截断。
 - **步骤标题行的尺寸与层级以 `FoldHeader.kt` 为单一真源**：图标槽、首行高度、嵌套圆点槽与竖线断口统一在 `ui/components/miuix/FoldHeader.kt` 定义，`WorkSummaryRow` 直接复用 `FoldHeaderRow`，图标对齐首行标题；已完成步骤保持柔灰退后，运行态提亮并带呼吸光晕与统一扫光，失败原因小字保持柔灰不整句染红。页面底色上的块用 `pageBlock`，卡片里的用 `nestedBlock`；流式思考尾部渐隐（`ThinkingTail`）按已知底色走主画布渐变覆盖、跳过 `saveLayer`。
 - **三种多代理各有样子**：普通子代理按会话 ID 固定彩色头像，聊天条展开后就能打开对话，完整列表分进行中（含等待）和已结束两组，工作流是状态图标加进度条，协同队伍是带身份图标的头像（`ui/components/CrewParts.kt`）。进展只在输入框上方更新，翻历史、接着聊天都不收起；聊天里只留一行记录。
 - **麦克风是单独一个键**：一直在发送键左边，草稿有字、带附件、正在回答时都能用。状态条（`ui/voice/TalkBar.kt`）放在输入框上面，录音时不换掉输入栏里的控件，换了正按着的手指就收不到松手。

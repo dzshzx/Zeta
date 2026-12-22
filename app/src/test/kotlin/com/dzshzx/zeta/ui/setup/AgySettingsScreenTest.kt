@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -89,6 +90,17 @@ class AgySettingsScreenTest : ComposeUiTest() {
         val updateDrafts = open(updated = UPDATED_SETTINGS)
 
         compose.onNodeWithContentDescription(Strings.setupClaudeSave()).assertIsNotEnabled()
+        compose.onNodeWithText(Strings.setupAgySandboxSummary()).assertExists()
+
+        for (lang in listOf("zh-Hans", "en")) {
+            val footer = UiLanguage.within(lang) { Strings.setupAgyOrchestratorFooter() }
+            assertTrue(
+                "$lang Orchestrator 页脚应包含 Hydrogen 与 Helium: $footer",
+                "Hydrogen" in footer && "Helium" in footer,
+            )
+            val summary = UiLanguage.within(lang) { Strings.setupAgySandboxSummary() }
+            assertTrue("$lang 终端沙箱副标题应说明 Auto 模式: $summary", "Auto" in summary)
+        }
 
         compose.onNodeWithText(Strings.setupAgySandbox()).performClick()
         compose.waitForIdle()

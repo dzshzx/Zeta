@@ -1,6 +1,7 @@
 package agybridge
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"slices"
@@ -131,31 +132,33 @@ type bgTask struct {
 }
 
 type trackedTool struct {
-	backgroundID    string
-	name            string
-	title           string
-	kind            string
-	status          bridgeproto.ToolStatus
-	callSent        bool
-	inputSent       bool
-	done            bool
-	rawInput        json.RawMessage
-	rawOutput       json.RawMessage
-	meta            json.RawMessage
-	locations       []bridgeproto.ToolLocation
-	diffs           []bridgeproto.ToolDiff
-	terminals       []bridgeproto.ToolTerminalBlock
-	contentBlocks   []bridgeproto.ToolContentBlock
-	texts           []string
-	textsCleaned    bool
-	failed          bool
-	images          []toolImage
-	subagentID      string
-	subagentDesc    string
-	subagentType    string
-	subagentRole    string
-	subagentPrompt  string
-	subagentStarted bool
+	backgroundID     string
+	name             string
+	lastRawName      string
+	title            string
+	kind             string
+	status           bridgeproto.ToolStatus
+	callSent         bool
+	inputSent        bool
+	inputSynthesized bool
+	done             bool
+	rawInput         json.RawMessage
+	rawOutput        json.RawMessage
+	meta             json.RawMessage
+	locations        []bridgeproto.ToolLocation
+	diffs            []bridgeproto.ToolDiff
+	terminals        []bridgeproto.ToolTerminalBlock
+	contentBlocks    []bridgeproto.ToolContentBlock
+	texts            []string
+	textsCleaned     bool
+	failed           bool
+	images           []toolImage
+	subagentID       string
+	subagentDesc     string
+	subagentType     string
+	subagentRole     string
+	subagentPrompt   string
+	subagentStarted  bool
 }
 
 type agyStepTimer struct {
@@ -373,9 +376,9 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 		return
 	}
 	if subagentID, _ := splitSubagentToolCallID(u.ToolCallID); subagentID != "" {
-		toolName, shouldBump := b.onSubagentToolUpdate(subagentID, u)
+		toolName, shouldBump, countTool := b.onSubagentToolUpdate(subagentID, u)
 		if shouldBump {
-			b.bumpAsyncProgressFromTool(subagentID, toolName, u)
+			b.bumpAsyncProgressFromTool(subagentID, toolName, u, countTool)
 		}
 		return
 	}
@@ -398,7 +401,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	if !exists {
 		ts.timing.LockEnd(b.Now().UnixMilli())
 		ts.CloseOpenBlock()
-		tr = &trackedTool{name: b.inferToolName(u), status: normalizeToolStatus(u.Status)}
+		tr = &trackedTool{status: normalizeToolStatus(u.Status)}
 		ts.tools[u.ToolCallID] = tr
 	} else {
 		ts.CloseOpenBlock()
@@ -468,23 +471,8 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 			body.Terminals = cloneTerminals(tr.terminals)
 		}
 		b.emitBus(bridgeproto.Header{}, body)
-	} else if existed && !tr.inputSent && len(tr.rawInput) > 0 {
-		tr.inputSent = true
-		body := bridgeproto.ToolUpdateBody{
-			ToolCallID:       callID,
-			Name:             tr.name,
-			Title:            tr.title,
-			Kind:             tr.kind,
-			Status:           bridgeproto.ToolInProgress,
-			RawInput:         normalizeInputObj(tr.rawInput),
-			SubagentID:       tr.subagentID,
-			BackgroundTaskID: tr.backgroundID,
-			Meta:             tr.meta,
-		}
-		if dirty.locations {
-			body.Locations = cloneLocations(tr.locations)
-		}
-		b.emitBus(bridgeproto.Header{}, body)
+	} else if existed && !tr.done && (!tr.inputSent || dirty.input || dirty.locations) && len(tr.rawInput) > 0 {
+		b.emitToolUpdate("", callID, tr, bridgeproto.ToolInProgress, dirty.locations)
 	}
 
 	if tr.name == "invoke_subagent" && finished && !tr.done {
@@ -522,6 +510,27 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	b.flushHandedOffStepSteersLocked(ts)
 }
 
+func (b *bridge) emitToolUpdate(parentID, callID string, tr *trackedTool, status bridgeproto.ToolStatus, includeLocations bool) {
+	body := bridgeproto.ToolUpdateBody{
+		ToolCallID:       callID,
+		Name:             tr.name,
+		Title:            tr.title,
+		Kind:             tr.kind,
+		Status:           status,
+		SubagentID:       tr.subagentID,
+		BackgroundTaskID: tr.backgroundID,
+		Meta:             tr.meta,
+	}
+	if len(tr.rawInput) > 0 {
+		tr.inputSent = true
+		body.RawInput = normalizeInputObj(tr.rawInput)
+	}
+	if includeLocations {
+		body.Locations = cloneLocations(tr.locations)
+	}
+	b.emitBus(bridgeproto.Header{ParentAgentID: parentID}, body)
+}
+
 func (b *bridge) emitBackgroundTasksChanged() {
 	b.emitBus(bridgeproto.Header{}, bridgeproto.BackgroundTasksChangedBody{
 		Tasks: b.activeTaskSummariesLocked(),
@@ -551,6 +560,7 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 }
 
 type toolUpdateDirty struct {
+	input     bool
 	locations bool
 	content   bool
 	diffs     bool
@@ -588,21 +598,25 @@ func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) toolUpdateDi
 			tr.meta = rawMeta
 		}
 	}
-	if len(u.Locations) > 0 && mergeToolLocations(&tr.locations, u.Locations) {
+	if len(u.Locations) > 0 && replaceToolLocations(&tr.locations, u.Locations) {
 		dirty.locations = true
 	}
 	if hasNonEmptyJSONObject(u.RawInput) {
-		tr.rawInput = u.RawInput
-		if tr.name == "tool" || tr.name == "call_mcp_tool" {
-			if name := b.inferToolName(u); name != "" {
-				tr.name = name
-			}
+		if len(tr.rawInput) == 0 || !jsonValueEqual(tr.rawInput, u.RawInput) {
+			dirty.input = true
+			tr.rawInput = slices.Clone(u.RawInput)
 		}
-	} else if len(tr.rawInput) == 0 && len(u.Locations) > 0 && strings.TrimSpace(u.Locations[0].Path) != "" {
-		if raw, err := json.Marshal(map[string]string{"Path": u.Locations[0].Path}); err == nil {
-			tr.rawInput = raw
+		tr.inputSynthesized = false
+	} else if len(tr.rawInput) == 0 || (tr.inputSynthesized && dirty.locations) {
+		if raw := synthesizePathInput(u.Locations); len(raw) > 0 {
+			if !bytes.Equal(tr.rawInput, raw) {
+				dirty.input = true
+				tr.rawInput = raw
+			}
+			tr.inputSynthesized = true
 		}
 	}
+	b.refreshToolName(tr, u, dirty.input)
 
 	var blockTexts []string
 	var newContent []bridgeproto.ToolContentBlock
@@ -686,27 +700,78 @@ func (b *bridge) absorbToolUpdate(tr *trackedTool, u acpToolUpdate) toolUpdateDi
 	return dirty
 }
 
-func mergeToolLocations(dst *[]bridgeproto.ToolLocation, incoming []acpToolLocation) bool {
-	changed := false
-	for _, loc := range incoming {
-		p := strings.TrimSpace(loc.Path)
-		if p == "" {
-			continue
-		}
-		nl := bridgeproto.ToolLocation{Path: p, Line: cloneIntPtr(loc.Line)}
-		found := false
-		for i := range *dst {
-			if (*dst)[i].Path == nl.Path && sameIntPtr((*dst)[i].Line, nl.Line) {
-				found = true
-				break
+func explicitToolName(u acpToolUpdate) string {
+	if s := strings.TrimSpace(u.Name); s != "" {
+		return s
+	}
+	return firstMetaString(u.Meta, "toolName", "name", "tool_name")
+}
+
+func synthesizePathInput(locs []acpToolLocation) json.RawMessage {
+	for _, l := range locs {
+		if p := strings.TrimSpace(l.Path); p != "" {
+			raw, err := json.Marshal(map[string]string{"Path": p})
+			if err == nil {
+				return raw
 			}
-		}
-		if !found {
-			*dst = append(*dst, nl)
-			changed = true
+			return nil
 		}
 	}
-	return changed
+	return nil
+}
+
+func (b *bridge) refreshToolName(tr *trackedTool, u acpToolUpdate, dirtyInput bool) {
+	rawName := explicitToolName(u)
+	if tr.name == "" {
+		tr.name = b.inferToolName(u)
+		tr.lastRawName = rawName
+		return
+	}
+	isMCP := tr.lastRawName == "call_mcp_tool" || tr.name == "call_mcp_tool" || strings.HasPrefix(tr.name, "mcp__")
+	rawChanged := rawName != "" && rawName != tr.lastRawName
+	inputNeedsInfer := dirtyInput && (tr.name == "tool" || rawName == "call_mcp_tool" || isMCP)
+	if !rawChanged && !inputNeedsInfer {
+		return
+	}
+	if rawName == "" && isMCP {
+		if tr.inputSynthesized {
+			return
+		}
+		var in map[string]any
+		if json.Unmarshal(tr.rawInput, &in) != nil {
+			return
+		}
+		if in["ServerName"] != nil && in["ToolName"] != nil {
+			if name := agystore.NormalizeToolNameFor("call_mcp_tool", in, b.home, b.opts.Cwd); strings.HasPrefix(name, "mcp__") {
+				tr.name = name
+			}
+		}
+		return
+	}
+	if rawChanged {
+		tr.lastRawName = rawName
+	}
+	uForName := u
+	if !hasNonEmptyJSONObject(uForName.RawInput) && len(tr.rawInput) > 0 {
+		uForName.RawInput = tr.rawInput
+	}
+	name := b.inferToolName(uForName)
+	if name == "" || name == "tool" {
+		return
+	}
+	if strings.HasPrefix(tr.name, "mcp__") && name == "call_mcp_tool" && (rawName == "" || rawName == "call_mcp_tool") {
+		return
+	}
+	tr.name = name
+}
+
+func replaceToolLocations(dst *[]bridgeproto.ToolLocation, incoming []acpToolLocation) bool {
+	next := toBridgeLocations(incoming)
+	if len(next) == 0 || slices.EqualFunc(*dst, next, sameToolLocation) {
+		return false
+	}
+	*dst = next
+	return true
 }
 
 func upsertToolDiff(dst *[]bridgeproto.ToolDiff, td bridgeproto.ToolDiff) {
@@ -1123,13 +1188,8 @@ func inferToolNameFor(u acpToolUpdate, home, cwd string) string {
 		}
 		return agystore.NormalizeToolNameFor(raw, args, home, cwd)
 	}
-	if s := strings.TrimSpace(u.Name); s != "" {
+	if s := explicitToolName(u); s != "" {
 		return normalize(s)
-	}
-	for _, k := range []string{"toolName", "name", "tool_name"} {
-		if s, ok := u.Meta[k].(string); ok && s != "" {
-			return normalize(s)
-		}
 	}
 	if n := inferFromInputKeysFor(parseIn(), u.Kind, home, cwd); n != "" {
 		return n

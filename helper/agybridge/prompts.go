@@ -72,17 +72,90 @@ func toBridgePermissionOptions(opts []acpPermOpt) []bridgeproto.PermissionOption
 	return out
 }
 
+func sameToolLocation(a, b bridgeproto.ToolLocation) bool {
+	return a.Path == b.Path && sameIntPtr(a.Line, b.Line)
+}
+
 func toBridgeLocations(locs []acpToolLocation) []bridgeproto.ToolLocation {
 	if len(locs) == 0 {
 		return nil
 	}
 	out := make([]bridgeproto.ToolLocation, 0, len(locs))
 	for _, l := range locs {
-		if p := strings.TrimSpace(l.Path); p != "" {
-			out = append(out, bridgeproto.ToolLocation{Path: p, Line: cloneIntPtr(l.Line)})
+		p := strings.TrimSpace(l.Path)
+		if p == "" {
+			continue
+		}
+		nl := bridgeproto.ToolLocation{Path: p, Line: cloneIntPtr(l.Line)}
+		if !slices.ContainsFunc(out, func(cur bridgeproto.ToolLocation) bool { return sameToolLocation(cur, nl) }) {
+			out = append(out, nl)
 		}
 	}
+	if len(out) == 0 {
+		return nil
+	}
 	return out
+}
+
+func fromBridgeLocations(locs []bridgeproto.ToolLocation) []acpToolLocation {
+	if len(locs) == 0 {
+		return nil
+	}
+	out := make([]acpToolLocation, 0, len(locs))
+	for _, l := range locs {
+		out = append(out, acpToolLocation{Path: l.Path, Line: cloneIntPtr(l.Line)})
+	}
+	return out
+}
+
+func (b *bridge) syncToolFromPermissionLocked(tc acpToolUpdate) acpToolUpdate {
+	if tc.ToolCallID == "" {
+		return tc
+	}
+	parentID := ""
+	var tr *trackedTool
+	if subID, _ := splitSubagentToolCallID(tc.ToolCallID); subID != "" {
+		parentID = subID
+		tr = b.subTools[tc.ToolCallID]
+	} else if b.curStream != nil {
+		tr = b.curStream.tools[tc.ToolCallID]
+	}
+	if tr == nil || !tr.callSent || tr.done {
+		return tc
+	}
+	prevName, prevTitle := tr.name, tr.title
+	dirty := b.absorbToolUpdate(tr, acpToolUpdate{
+		ToolCallID: tc.ToolCallID,
+		Name:       tc.Name,
+		Title:      tc.Title,
+		Kind:       tc.Kind,
+		RawInput:   tc.RawInput,
+		Locations:  tc.Locations,
+	})
+	merged := tc
+	if tr.name != "" && tr.name != "tool" {
+		merged.Name = tr.name
+	}
+	if len(tr.rawInput) > 0 && !hasNonEmptyJSONObject(merged.RawInput) {
+		merged.RawInput = slices.Clone(tr.rawInput)
+	}
+	if strings.TrimSpace(merged.Title) == "" && tr.title != "" {
+		merged.Title = tr.title
+	}
+	if strings.TrimSpace(merged.Kind) == "" && tr.kind != "" {
+		merged.Kind = tr.kind
+	}
+	if len(merged.Locations) == 0 && len(tr.locations) > 0 {
+		merged.Locations = fromBridgeLocations(tr.locations)
+	}
+	if !dirty.input && !dirty.locations && tr.title == prevTitle && tr.name == prevName {
+		return merged
+	}
+	b.emitToolUpdate(parentID, tc.ToolCallID, tr, cmp.Or(tr.status, bridgeproto.ToolInProgress), dirty.locations)
+	if parentID != "" {
+		b.bumpAsyncProgressFromTool(parentID, tr.name, merged, false)
+	}
+	return merged
 }
 
 func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -91,18 +164,21 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if !hasNonEmptyJSONObject(p.ToolCall.RawInput) && len(p.ToolCall.Locations) > 0 && strings.TrimSpace(p.ToolCall.Locations[0].Path) != "" {
-		if raw, err := json.Marshal(map[string]string{"Path": p.ToolCall.Locations[0].Path}); err == nil {
+	p.ToolCall = b.syncToolFromPermissionLocked(p.ToolCall)
+	if !hasNonEmptyJSONObject(p.ToolCall.RawInput) {
+		if raw := synthesizePathInput(p.ToolCall.Locations); len(raw) > 0 {
 			p.ToolCall.RawInput = raw
 		}
 	}
 	toolName := b.inferToolName(p.ToolCall)
 	input := normalizeInputObj(p.ToolCall.RawInput)
 
-	// 本对话全部放行开着时自动批准，和模式无关；提问类（AskUserQuestion、ask_question）与计划审批（ExitPlanMode、exit_plan_mode）照常交给用户
+	// 本对话全部放行开着时自动批准，和模式无关；提问类（AskUserQuestion、ask_question）与计划审批（ExitPlanMode、exit_plan_mode）照常交给用户；
+	// 叠加规则严格按 deny > ask > allow 裁决。
 	allowAll := b.allowAll || b.allowAllLocked
 	inCache := lazyPermInput{raw: input}
 	denied := matchesParsedPermRules(toolName, &inCache, b.deniedTools)
+	asked := !denied && matchesParsedPermRules(toolName, &inCache, b.askTools)
 	reqID := b.ids.Next("agy-perm-")
 
 	if denied {
@@ -114,7 +190,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		return
 	}
 
-	if (allowAll && !isUserDecisionTool(toolName)) || matchesParsedPermRules(toolName, &inCache, b.allowedTools) {
+	if !asked && ((allowAll && !isUserDecisionTool(toolName)) || matchesParsedPermRules(toolName, &inCache, b.allowedTools)) {
 		if allowID := pickPermOption(p.Options, "allow_once", "allow_always"); allowID != "" {
 			_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allowID}})
 			return
@@ -777,9 +853,16 @@ func normalizeInputObj(raw json.RawMessage) json.RawMessage {
 	return out
 }
 
+func trimJSONSpace(b []byte) []byte {
+	return bytes.Trim(b, " \t\n\r")
+}
+
 func jsonValueEqual(a, b json.RawMessage) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return false
+	}
+	if bytes.Equal(trimJSONSpace(a), trimJSONSpace(b)) && json.Valid(a) && json.Valid(b) {
+		return true
 	}
 	va, okA := fsutil.ParseJSON(a)
 	vb, okB := fsutil.ParseJSON(b)

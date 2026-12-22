@@ -11,7 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// 新对话的默认值：settings.json 里 Claude Code 的 /model、/effort 存为默认时写的那几项（2.1.329，用户级，所有项目生效）。
+// 新对话的默认值：配置文件中作为默认项保存的模型、权限模式、思考强度等设置（用户级，所有项目生效）。
 // 对话里“只用于这个会话”的不写文件。
 
 // Defaults 是一台设备上新对话的默认值。

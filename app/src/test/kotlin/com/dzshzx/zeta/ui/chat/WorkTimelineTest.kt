@@ -19,12 +19,13 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 时间轴合并、标题与头尾预览，用例同中枢的 `hub/chat/items/timeline_test.go`。 */
+/** 时间轴合并、标题、用时与头尾预览，用例同中枢的 `hub/chat/items/timeline_test.go`。 */
 class WorkTimelineTest {
     private val cases =
         Json.parseToJsonElement(File("../hub/chat/items/testdata/timeline.json").readText())
@@ -34,8 +35,17 @@ class WorkTimelineTest {
 
     private fun JsonObject.number(key: String) = this[key]?.jsonPrimitive?.int ?: 0
 
+    private fun JsonObject.long(key: String) = this[key]?.jsonPrimitive?.long ?: 0L
+
     private fun step(o: JsonObject): WorkStep =
-        if (o.text("kind") == "thinking") ThinkingStep(o.text("id"), o.text("text"), false, null)
+        if (o.text("kind") == "thinking")
+            ThinkingStep(
+                id = o.text("id"),
+                text = o.text("text"),
+                running = o.text("running") == "true",
+                seconds = null,
+                startedAt = o.long("started_at"),
+            )
         else
             ToolStep(
                 id = o.text("id"),
@@ -44,6 +54,7 @@ class WorkTimelineTest {
                 status =
                     when (o.text("status")) {
                         "running" -> ToolStatus.Running
+                        "in_progress" -> ToolStatus.InProgress
                         "failed" -> ToolStatus.Failed
                         else -> ToolStatus.Success
                     },
@@ -62,6 +73,8 @@ class WorkTimelineTest {
                         )
                     },
                 subagent = o.text("subagent") == "true",
+                startedAt = o.long("started_at"),
+                endedAt = o.long("ended_at"),
                 look = ToolLook.of(o),
             )
 
@@ -159,5 +172,18 @@ class WorkTimelineTest {
         assertEquals("", pathDir("b.go"))
         assertEquals("/", pathDir("/b.go"))
         assertEquals("/w", pathDir("/w/dir/"))
+    }
+
+    @Test
+    fun sharedElapsedCases() {
+        val elapsedCases = cases.getValue("elapsed").jsonArray.map { it.jsonObject }
+        assertTrue("testdata/timeline.json 缺少 elapsed 用例", elapsedCases.isNotEmpty())
+        for (case in elapsedCases) {
+            val name = case.text("name")
+            val steps = case.getValue("steps").jsonArray.map { step(it.jsonObject) }
+            val now = case.long("now")
+            val want = case.long("want")
+            assertEquals(name, want, TimelineRow("read", steps).elapsedMs(now))
+        }
     }
 }

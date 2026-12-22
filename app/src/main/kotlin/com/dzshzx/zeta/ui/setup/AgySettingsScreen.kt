@@ -277,6 +277,7 @@ private fun AgyPolicyGroup(
         item {
             SwitchPreference(
                 title = Strings.setupAgySandbox(),
+                summary = Strings.setupAgySandboxSummary(),
                 checked = draft.enableTerminalSandbox,
                 enabled = !working,
                 onCheckedChange = { onDraft(draft.copy(enableTerminalSandbox = it)) },

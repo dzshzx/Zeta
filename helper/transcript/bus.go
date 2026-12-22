@@ -226,14 +226,45 @@ func (r *Reducer) applyBusToolResult(b bridgeproto.ToolResultBody, now int64, se
 		text = extractBusToolText(b.Content)
 	}
 	s.Result = text
+	var incomingImages []Image
+	var seenRef, seenData map[string]bool
+	var existingKeyByData map[string]string
 	for _, blk := range b.Content {
-		if blk.Type == "image" {
-			if blk.Ref != "" {
-				s.Images = append(s.Images, Image{Kind: "session", Ref: blk.Ref, File: sessionFile})
-			} else if blk.Data != "" {
-				s.Images = append(s.Images, Image{Kind: "inline", Key: r.nextID("i"), Data: blk.Data})
-			}
+		if blk.Type != "image" {
+			continue
 		}
+		if blk.Ref != "" {
+			if seenRef == nil {
+				seenRef = map[string]bool{}
+			}
+			if seenRef[blk.Ref] {
+				continue
+			}
+			seenRef[blk.Ref] = true
+			incomingImages = append(incomingImages, Image{Kind: "session", Ref: blk.Ref, File: sessionFile})
+		} else if blk.Data != "" {
+			if seenData == nil {
+				seenData = map[string]bool{}
+				existingKeyByData = map[string]string{}
+				for _, im := range s.Images {
+					if im.Kind == "inline" && im.Data != "" && im.Key != "" {
+						existingKeyByData[im.Data] = im.Key
+					}
+				}
+			}
+			if seenData[blk.Data] {
+				continue
+			}
+			seenData[blk.Data] = true
+			key := existingKeyByData[blk.Data]
+			if key == "" {
+				key = r.nextID("i")
+			}
+			incomingImages = append(incomingImages, Image{Kind: "inline", Key: key, Data: blk.Data})
+		}
+	}
+	if len(incomingImages) > 0 {
+		s.Images = incomingImages
 	}
 	if b.SubagentID != "" {
 		s.Subagent = true

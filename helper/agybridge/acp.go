@@ -94,9 +94,10 @@ func startACP(agyBin, home string, opts bridgekit.Options, stderr io.Writer, onN
 // 进程内调用优先使用 RunOptions.ClientVersion。
 var ClientVersion = "dev"
 
-// minAgyVersion：Zeta 要求 agy >= 1.5.32（默认开启 outbound gzip、逐轮分叉 session/fork _meta.jetbrains.air.fork.messageId 与 `agy login --no-browser`）。
+// minAgyVersion：Zeta 要求 agy >= 1.6.2（ACP PreToolUse effectiveToolCall、16 路并发工具、ask > allow 规则优先级、
+// 共享 server 后台任务活跃判定、mcp_config.json JSONC 与无条件 _meta.antigravity.systemPrompt.append）。
 var (
-	minAgyVersion = [3]int{1, 5, 32}
+	minAgyVersion = [3]int{1, 6, 2}
 	semverTriplet = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)`)
 )
 

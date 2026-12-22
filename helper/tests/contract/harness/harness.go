@@ -70,10 +70,14 @@ func Require(t *testing.T, what string, present bool) {
 	if present {
 		return
 	}
-	if os.Getenv("CI") != "" && os.Getenv(RequireLiveCLIEnv) != "1" {
+	if skipLiveCLIInCI() {
 		t.Skipf("CI 上缺 %s", what)
 	}
 	t.Fatalf("缺 %s：本机测试要它，装上再跑（只在 CI 里跳过）", what)
+}
+
+func skipLiveCLIInCI() bool {
+	return os.Getenv("CI") != "" && os.Getenv(RequireLiveCLIEnv) != "1"
 }
 
 // RequireLiveCLI 按 PATH 与 ~/.local/bin 查找真实上游 CLI，并读一次版本环境变量以在升级后失效 Go 测试缓存；
@@ -82,6 +86,9 @@ func RequireLiveCLI(t *testing.T, name, versionEnv string) string {
 	t.Helper()
 	if testing.Short() {
 		t.Skipf("live %s CLI tests run only in full gate", name)
+	}
+	if skipLiveCLIInCI() {
+		t.Skipf("CI 上跳过真实 %s CLI 测试（由 cli-contracts 设 %s=1 执行）", name, RequireLiveCLIEnv)
 	}
 	if versionEnv != "" {
 		_ = os.Getenv(versionEnv)

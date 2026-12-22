@@ -32,7 +32,7 @@ func (s *Store) scanAgyMcp(cwd string) ([]mcpEntry, error) {
 }
 
 func appendAgyMcpFromBytes(found []mcpEntry, data []byte, scope string) []mcpEntry {
-	o, err := parseObject(data)
+	o, err := parseObject(agyparse.NormalizeJSONC(data))
 	if err != nil || o == nil {
 		return found
 	}
@@ -61,9 +61,18 @@ func normalizeAgyMcpEntry(cfg *object) {
 	}
 }
 
+// agyMcpJSONFormat 读取 ~/.gemini/config/mcp_config.json 时容忍 UTF-8 BOM、JSONC 注释与尾逗号，
+// 无改动时不重写以保留原文件格式，真正修改后按标准 JSON 写回（与 agy 1.6.2 一致）。
+var agyMcpJSONFormat = objectFormat{
+	parse: func(text []byte, exists bool, displayPath string) (*object, error) {
+		return parseSettingsFor(agyparse.NormalizeJSONC(text), exists, displayPath)
+	},
+	render: jsonFormat.render,
+}
+
 func (s *Store) updateAgyMcpFile(edit func(servers *object) error) error {
 	const displayPath = "~/.gemini/config/mcp_config.json"
-	_, err := s.updateJSONFile(agyMcpConfigPath(s.Home()), displayPath, func(root *object) error {
+	_, err := updateObjectFile(s.fileEditor(agyMcpConfigPath(s.Home())), displayPath, agyMcpJSONFormat, func(root *object) error {
 		servers, err := childObject(root, "mcpServers", invalidSettingsErr(displayPath))
 		if err != nil {
 			return err

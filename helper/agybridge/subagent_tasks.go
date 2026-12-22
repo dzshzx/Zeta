@@ -117,13 +117,13 @@ func (b *bridge) findActiveTaskIDForSubagent(subagentID string) string {
 
 // onSubagentToolUpdate 把子代理前缀工具调用（<subagentUUID>:<callID>）按独立子代理标识路由：
 // 既不污染主对话工作组，也不混入父级子代理的查看页，同时返回是否需要刷新所属后台任务的实时进展。
-func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolName string, shouldBump bool) {
+func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolName string, shouldBump, countTool bool) {
 	if b.subTools == nil {
 		b.subTools = map[string]*trackedTool{}
 	}
 	tr, exists := b.subTools[u.ToolCallID]
 	if !exists {
-		tr = &trackedTool{name: b.inferToolName(u), status: normalizeToolStatus(u.Status)}
+		tr = &trackedTool{status: normalizeToolStatus(u.Status)}
 		b.subTools[u.ToolCallID] = tr
 	}
 	dirty := b.absorbToolUpdate(tr, u)
@@ -139,6 +139,7 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 			tr.inputSent = true
 		}
 		shouldBump = true
+		countTool = true
 		initStatus := tr.status
 		if finished {
 			initStatus = bridgeproto.ToolInProgress
@@ -157,7 +158,7 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 			Meta:       tr.meta,
 		})
 	} else if !finished && !tr.done {
-		if !tr.inputSent && len(tr.rawInput) > 0 {
+		if (!tr.inputSent || dirty.input) && len(tr.rawInput) > 0 {
 			tr.inputSent = true
 			shouldBump = true
 		}
@@ -184,35 +185,22 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 			body.Terminals = cloneTerminals(tr.terminals)
 		}
 		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, body)
-	} else if exists && !tr.inputSent && len(tr.rawInput) > 0 {
-		tr.inputSent = true
+	} else if exists && !tr.done && (!tr.inputSent || dirty.input || dirty.locations) && len(tr.rawInput) > 0 {
 		shouldBump = true
-		body := bridgeproto.ToolUpdateBody{
-			ToolCallID: u.ToolCallID,
-			Name:       tr.name,
-			Title:      tr.title,
-			Kind:       tr.kind,
-			Status:     bridgeproto.ToolInProgress,
-			RawInput:   normalizeInputObj(tr.rawInput),
-			Meta:       tr.meta,
-		}
-		if dirty.locations {
-			body.Locations = cloneLocations(tr.locations)
-		}
-		b.emitBus(bridgeproto.Header{ParentAgentID: subagentID}, body)
+		b.emitToolUpdate(subagentID, u.ToolCallID, tr, bridgeproto.ToolInProgress, dirty.locations)
 	}
 	if !finished || tr.done {
-		return tr.name, shouldBump
+		return tr.name, shouldBump, countTool
 	}
 	tr.done = true
 	tr.texts = []string{toolResultText(tr, u.RawOutput)}
 	tr.failed = status == bridgeproto.ToolFailed
 	b.emitToolResult(subagentID, u.ToolCallID, tr)
 	tr.rawInput, tr.rawOutput, tr.texts, tr.images, tr.diffs, tr.terminals, tr.locations, tr.contentBlocks, tr.meta = nil, nil, nil, nil, nil, nil, nil, nil, nil
-	return tr.name, shouldBump
+	return tr.name, shouldBump, countTool
 }
 
-func (b *bridge) bumpAsyncProgressFromTool(subagentID, toolName string, u acpToolUpdate) {
+func (b *bridge) bumpAsyncProgressFromTool(subagentID, toolName string, u acpToolUpdate, countTool bool) {
 	tid := b.findActiveTaskIDForSubagent(subagentID)
 	if tid == "" {
 		return
@@ -235,7 +223,9 @@ func (b *bridge) bumpAsyncProgressFromTool(subagentID, toolName string, u acpToo
 	}
 	target.idlePolls = 0
 	target.lastACPUpdate = b.Now()
-	target.lastToolUses++
+	if countTool {
+		target.lastToolUses++
+	}
 	target.lastProgress = progress
 	b.emitTaskProgress(tid, progress, target.lastToolUses)
 }

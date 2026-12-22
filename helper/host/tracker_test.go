@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -329,6 +330,16 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 			},
 		},
 		{
+			name:     "tool_update_syntax_broken",
+			line:     `{"bus_protocol":2,"kind":"tool_update","harness":"agy","session_id":"tu1","tool_call_id":"call-u","payload":{bad}}`,
+			wantKind: LifecycleToolUpdate,
+			check: func(t *testing.T, lf LifecycleFrame) {
+				if lf.ToolUseID != "call-u" {
+					t.Fatalf("tool_use_id=%q", lf.ToolUseID)
+				}
+			},
+		},
+		{
 			name:     "assistant_message_syntax_broken",
 			line:     `{"bus_protocol":2,"kind":"assistant_message","harness":"agy","session_id":"am1","payload":{bad}}`,
 			wantKind: LifecycleAssistant,
@@ -368,4 +379,204 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 			tc.check(t, lf)
 		})
 	}
+}
+
+func TestTrackerParallelMCPCallsPreservePendingElicitation(t *testing.T) {
+	tr := NewTracker("s-par")
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s-par"}, bridgeproto.SessionInitBody{}))
+
+	// 同一个 MCP server（github）并行发起两个工具调用
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
+		ToolCallID: "call-gh-1", Name: "mcp__github__list_issues",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
+		ToolCallID: "call-gh-2", Name: "mcp__github__create_issue",
+	}))
+
+	// call-gh-2 弹出 MCP elicitation 等待用户输入
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ElicitationRequestBody{
+		RequestID: "e-gh-2", ServerName: "github", Mode: "form",
+	}))
+
+	// call-gh-1 先完成返回 ToolResult，另一路 call-gh-2 仍在途 → 绝不能误删 e-gh-2
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ToolCallID: "call-gh-1"}, bridgeproto.ToolResultBody{
+		ToolCallID: "call-gh-1", Name: "mcp__github__list_issues", Status: bridgeproto.ToolCompleted,
+	}))
+	snap := tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
+	if len(snap.Pending) != 1 {
+		t.Fatalf("同 MCP server 还有在途调用时不应误删 pending elicitation，实际 pending=%d", len(snap.Pending))
+	}
+
+	// 最后一路 call-gh-2 也结束 → 兜底清理未显式收起的 elicitation
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ToolCallID: "call-gh-2"}, bridgeproto.ToolResultBody{
+		ToolCallID: "call-gh-2", Name: "mcp__github__create_issue", Status: bridgeproto.ToolCompleted,
+	}))
+	snap = tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
+	if len(snap.Pending) != 0 {
+		t.Fatalf("该 MCP server 全部在途调用结束后应兜底清理遗留 elicitation，实际 pending=%d", len(snap.Pending))
+	}
+
+	// 校验 turn_result 清理主轮未闭合的孤立 mcpCalls，避免污染下一轮
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
+		ToolCallID: "call-orphan", Name: "mcp__github__orphan",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome: bridgeproto.OutcomeCancelled,
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s-par"}, bridgeproto.SessionInitBody{}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
+		ToolCallID: "call-next", Name: "mcp__github__next",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ElicitationRequestBody{
+		RequestID: "e-next", ServerName: "github", Mode: "form",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ToolCallID: "call-next"}, bridgeproto.ToolResultBody{
+		ToolCallID: "call-next", Name: "mcp__github__next", Status: bridgeproto.ToolCompleted,
+	}))
+	if got := len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending); got != 0 {
+		t.Fatalf("上一轮孤立 mcpCall 不应阻塞下一轮 elicitation 兜底清理，实际 pending=%d", got)
+	}
+}
+
+func TestTrackerParallelMCPCallsIsolateMainAndSubagentElicitations(t *testing.T) {
+	tr := NewTracker("s-iso")
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s-iso"}, bridgeproto.SessionInitBody{}))
+
+	// 主轮与子代理 sub-1 同时调用同一 MCP server（github）
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
+		ToolCallID: "main-gh", Name: "mcp__github__list_prs",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-1"}, bridgeproto.ToolCallBody{
+		ToolCallID: "sub-gh", Name: "mcp__github__review_pr",
+	}))
+
+	// 主轮与 sub-1 各自挂一个 github elicitation
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ElicitationRequestBody{
+		RequestID: "e-main", ServerName: "github", Mode: "form",
+	}))
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{PromptAgentID: "sub-1"}, bridgeproto.ElicitationRequestBody{
+		RequestID: "e-sub", ServerName: "github", Mode: "form", AgentID: "sub-1",
+	}))
+
+	// 主轮工具先结束：应仅清理主轮的 e-main（不受 sub-1 在途调用阻塞），且绝不误删 sub-1 的 e-sub
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ToolCallID: "main-gh"}, bridgeproto.ToolResultBody{
+		ToolCallID: "main-gh", Name: "mcp__github__list_prs", Status: bridgeproto.ToolCompleted,
+	}))
+	snap := tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
+	if len(snap.Pending) != 1 || !strings.Contains(string(snap.Pending[0]), `"e-sub"`) {
+		t.Fatalf("主轮结束后应仅保留子代理 e-sub，实际 pending=%s", snap.Pending)
+	}
+
+	// sub-1 工具结束后，e-sub 被清理
+	tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-1", ToolCallID: "sub-gh"}, bridgeproto.ToolResultBody{
+		ToolCallID: "sub-gh", Name: "mcp__github__review_pr", Status: bridgeproto.ToolCompleted,
+	}))
+	if got := len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending); got != 0 {
+		t.Fatalf("子代理工具结束后应清理 e-sub，实际 pending=%d", got)
+	}
+}
+
+func TestTrackerUntaggedElicitationSubagentFallbackAndToolUpdateTracking(t *testing.T) {
+	// 1. C13(b): 未带 AgentID 的 elicitation（如 agybridge）在子代理并发调用同 MCP server 时防误删，最后一路结束时兜底收起
+	t.Run("untagged_elicitation_subagent_parallel_fallback", func(t *testing.T) {
+		tr := NewTracker("s-untagged")
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s-untagged"}, bridgeproto.SessionInitBody{}))
+
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-1"}, bridgeproto.ToolCallBody{
+			ToolCallID: "c1", Name: "mcp__github__a",
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-1"}, bridgeproto.ToolCallBody{
+			ToolCallID: "c2", Name: "mcp__github__b",
+		}))
+		// agybridge 发出的 elicitation 不带 AgentID
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ElicitationRequestBody{
+			RequestID: "e-agy-1", ServerName: "github", Mode: "form",
+		}))
+
+		// sub-1 的 c1 先结束，c2 仍在途 → 保留 e-agy-1
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-1", ToolCallID: "c1"}, bridgeproto.ToolResultBody{
+			ToolCallID: "c1", Name: "mcp__github__a", Status: bridgeproto.ToolCompleted,
+		}))
+		if got := len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending); got != 1 {
+			t.Fatalf("子代理仍有同 server 在途调用时不应误删未标 AgentID 的 elicitation，实际 pending=%d", got)
+		}
+
+		// sub-1 的 c2 结束（主轮无 github 调用）→ 兜底清理 e-agy-1
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-1", ToolCallID: "c2"}, bridgeproto.ToolResultBody{
+			ToolCallID: "c2", Name: "mcp__github__b", Status: bridgeproto.ToolCompleted,
+		}))
+		if got := len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending); got != 0 {
+			t.Fatalf("子代理最后一路结束后应兜底清理 e-agy-1，实际 pending=%d", got)
+		}
+	})
+
+	// 2. C13(a): 同 callID 跨 agentID 隔离、TasksChanged 清理结束子代理、上限淘汰
+	t.Run("mcp_calls_scoped_by_agent_pruned_and_bounded", func(t *testing.T) {
+		tr := NewTracker("s-cap")
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
+			ToolCallID: "same-id", Name: "mcp__srv__main",
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-done"}, bridgeproto.ToolCallBody{
+			ToolCallID: "same-id", Name: "mcp__srv__sub",
+		}))
+		// sub-done 离开活跃任务列表后，其 mcpCalls 条目应被清理，但主轮同 ID 条目保留
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.BackgroundTasksChangedBody{
+			Tasks: []bridgeproto.BackgroundTaskSummary{{TaskID: "sub-alive", TaskType: bridgeproto.TaskTypeLocalAgent}},
+		}))
+		if tr.mcpCalls.hasServer("mcp__srv__", "sub-done") || !tr.mcpCalls.hasServer("mcp__srv__", "") {
+			t.Fatalf("TasksChanged 应仅清理已退出子代理条目：byKey=%v", tr.mcpCalls.byKey)
+		}
+
+		// 上限 maxTrackedMCPCalls 防无限增长
+		for i := range maxTrackedMCPCalls + 10 {
+			tr.mcpCalls.set(mcpCallKey{agentID: "sub-alive", id: "id-" + string(rune('a'+i%26)) + string(rune('0'+i/26))}, "mcp__srv__op")
+		}
+		if len(tr.mcpCalls.byKey) > maxTrackedMCPCalls {
+			t.Fatalf("mcpCalls 超出上限：%d > %d", len(tr.mcpCalls.byKey), maxTrackedMCPCalls)
+		}
+	})
+
+	// 3. C14: LifecycleToolUpdate 不触发 busy/stamp 副作用，实时更新 mcpCalls 与主轮 task calls
+	t.Run("tool_update_updates_mcp_and_task_calls_without_busy_side_effect", func(t *testing.T) {
+		tr := NewTracker("s-upd")
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{TimestampMs: 1000}, bridgeproto.ToolCallBody{
+			ToolCallID: "tc-mcp", Name: "call_mcp_tool",
+		}))
+		// 经 ToolUpdate 解析为具体 mcp__*（且时间戳不同不应覆盖 stamp、不应置 busy）
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{TimestampMs: 9999}, bridgeproto.ToolUpdateBody{
+			ToolCallID: "tc-mcp", Name: "mcp__github__search", Status: bridgeproto.ToolInProgress,
+		}))
+		if tr.busy || tr.stamp != 1000 {
+			t.Fatalf("LifecycleToolUpdate 不应改变 busy/stamp：busy=%v stamp=%d", tr.busy, tr.stamp)
+		}
+		if !tr.mcpCalls.hasServer("mcp__github__", "") {
+			t.Fatal("ToolUpdate 解析为 mcp__* 后应登记到 mcpCalls")
+		}
+		// 改写为非 mcp__* 时应从 mcpCalls 删除
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+			ToolCallID: "tc-mcp", Name: "read_file", Status: bridgeproto.ToolInProgress,
+		}))
+		if tr.mcpCalls.hasServer("mcp__github__", "") {
+			t.Fatal("ToolUpdate 改写为非 mcp__* 后应从 mcpCalls 删除")
+		}
+
+		// 主轮任务工具入参被 PreToolUse 改写时，task_started 附带的 zeta_tool 应为改写后入参
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
+			ToolCallID: "tc-cmd", Name: "run_command", RawInput: json.RawMessage(`{"CommandLine":"echo old"}`),
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+			ToolCallID: "tc-cmd", Name: "run_command", Status: bridgeproto.ToolInProgress,
+			RawInput: json.RawMessage(`{"CommandLine":"echo rewritten","NotificationTimeoutSeconds":120}`),
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.TaskStartedBody{
+			TaskID: "bg-1", ToolUseID: "tc-cmd", TaskType: bridgeproto.TaskTypeLocalBash,
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.BackgroundTasksChangedBody{
+			Tasks: []bridgeproto.BackgroundTaskSummary{{TaskID: "bg-1", TaskType: bridgeproto.TaskTypeLocalBash}},
+		}))
+		snap := tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
+		if len(snap.TaskEvents) == 0 || !strings.Contains(string(snap.TaskEvents[0]), "echo rewritten") {
+			t.Fatalf("task_started 未同步 ToolUpdate 改写后的入参：%s", snap.TaskEvents)
+		}
+	})
 }

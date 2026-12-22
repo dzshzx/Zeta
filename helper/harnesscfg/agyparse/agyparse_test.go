@@ -219,3 +219,102 @@ func TestWorkspaceRootWorktreeResolvesMainRepo(t *testing.T) {
 		t.Fatalf("MCPServerNames(worktree) = %v, want %v", got, want)
 	}
 }
+
+func TestNormalizeJSONCAndStripUTF8BOM(t *testing.T) {
+	input := "\xEF\xBB\xBF{\n" +
+		"  // 顶层行注释\n" +
+		"  \"url\": \"https://example.com/a/*not-comment*/?x=1,}\",\n" +
+		"  \"escaped\": \"C:\\\\\",\n" +
+		"  /* 跨行\n" +
+		"     块注释 */\n" +
+		"  \"arr\": [\"//keep\", \"/*keep*/\", ],\n" +
+		"}\n"
+	norm := NormalizeJSONC([]byte(input))
+	var parsed map[string]any
+	if err := json.Unmarshal(norm, &parsed); err != nil {
+		t.Fatalf("NormalizeJSONC 输出无法解析：%v\n%s", err, norm)
+	}
+	if parsed["url"] != "https://example.com/a/*not-comment*/?x=1,}" {
+		t.Fatalf("字符串内注释/符号被破坏：%q", parsed["url"])
+	}
+	if parsed["escaped"] != `C:\` {
+		t.Fatalf("尾部反斜杠转义解析出错：%q", parsed["escaped"])
+	}
+	arr, _ := parsed["arr"].([]any)
+	if len(arr) != 2 || arr[0] != "//keep" || arr[1] != "/*keep*/" {
+		t.Fatalf("数组内容异常：%#v", arr)
+	}
+
+	// 标准 JSON（含字符串内的 // 与 /*）零分配直接返回原切片。
+	plain := []byte(`{"url":"https://example.com/a/*b*/","ok":true}`)
+	normPlain := NormalizeJSONC(plain)
+	if len(normPlain) != len(plain) || &normPlain[0] != &plain[0] {
+		t.Fatalf("标准 JSON 应零分配原样返回：%q", normPlain)
+	}
+
+	// 畸形/边界输入不得 panic，且必须保持非法 JSON（不能被静默洗白）。
+	for _, raw := range []string{
+		"",
+		"\xEF\xBB\xBF",
+		"{,}",
+		"[,]",
+		"[1,,]",
+		"{ /* c */ , }",
+		`{"a": 1} /* unclosed`,
+		"// lead\n{\"a\": 1} /* unclosed",
+		`{"a": /* unclosed`,
+		`{"a": "unclosed\`,
+		"/*/",
+	} {
+		out := NormalizeJSONC([]byte(raw))
+		var v any
+		if json.Unmarshal(out, &v) == nil {
+			t.Fatalf("畸形 JSONC %q 不应被洗成合法 JSON：%s", raw, out)
+		}
+	}
+}
+
+func TestMCPServerNamesJSONCAndDisabledForReview(t *testing.T) {
+	home := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "repo")
+	testfs.PinProjectRoot(t, ws)
+
+	writeFile(t, MCPConfigPath(home), "\xEF\xBB\xBF{\n"+
+		"  // 用户 MCP 注释\n"+
+		"  \"mcpServers\": {\n"+
+		"    \"demo\": {\"url\": \"https://demo.example/mcp//v1\",},\n"+
+		"    /* 块注释 */\n"+
+		"    \"local\": {\"command\": \"echo\", \"args\": [\"hi\",],},\n"+
+		"  },\n"+
+		"}\n")
+	writeFile(t, filepath.Join(ConfigDir(home), "config.json"), "\xEF\xBB\xBF{\n"+
+		"  \"plugins\": {\n"+
+		"    \"user_off\": {\"enabled\": false},\n"+
+		"    \"review_only\": {\"disabledForReview\": true},\n"+
+		"    \"review_and_off\": {\"enabled\": false, \"disabledForReview\": true},\n"+
+		"    \"active_plug\": {\"enabled\": true}\n"+
+		"  }\n"+
+		"}\n")
+	writeFile(t, filepath.Join(ConfigDir(home), "plugins", "user_off", "mcp_config.json"),
+		`{"mcpServers":{"user_off_srv":{}}}`)
+	writeFile(t, filepath.Join(ConfigDir(home), "plugins", "review_only", "mcp_config.json"),
+		`{"mcpServers":{"review_srv":{}}}`)
+	writeFile(t, filepath.Join(ConfigDir(home), "plugins", "review_and_off", "mcp_config.json"),
+		`{"mcpServers":{"review_off_srv":{}}}`)
+	writeFile(t, filepath.Join(ConfigDir(home), "plugins", "active_plug", "mcp_config.json"),
+		"\xEF\xBB\xBF{\"mcpServers\":{\"plug_jsonc\":{/* c */ \"command\":\"cat\",},},}")
+
+	disabled := DisabledPlugins(home)
+	if !disabled["user_off"] || !disabled["review_only"] || !disabled["review_and_off"] || disabled["active_plug"] {
+		t.Fatalf("DisabledPlugins = %+v", disabled)
+	}
+	explicit := ExplicitlyDisabledPlugins(home)
+	if !explicit["user_off"] || explicit["review_only"] || explicit["review_and_off"] || explicit["active_plug"] {
+		t.Fatalf("ExplicitlyDisabledPlugins = %+v", explicit)
+	}
+	got := MCPServerNames(home, ws)
+	want := []string{"demo", "local", "plug_jsonc"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("MCPServerNames = %v, want %v", got, want)
+	}
+}
