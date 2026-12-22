@@ -18,8 +18,8 @@ private fun PhoneTools.pause(ms: Long) {
 /** 干等一会儿，或者等某个控件出现 / 消失、某个应用到最前面，然后交回新画面。等不到算失败（附上画面）。 用户在等的时候暂停、接管或在后台屏幕上动了手，就不再等。 */
 internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
     val request = WaitRequest.parse(a).let { it.value ?: return toolFailure(it.problem.orEmpty()) }
-    ready()?.let {
-        return toolFailure(it)
+    readyFailure()?.let {
+        return it
     }
     val packageName =
         (request as? WaitRequest.App)?.let {
@@ -47,8 +47,8 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
         stopped = waitInterrupted()
         if (stopped != null) break
         pause(minOf(WAIT_POLL_MS, limit - elapsed))
-        lostAgentDisplay()?.let {
-            return toolFailure(it)
+        lostAgentDisplayUnavailable()?.let {
+            return it
         }
     }
     val seconds = "%.1f".format((clock() - start) / 1000.0)

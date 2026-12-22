@@ -65,6 +65,8 @@ data class PermissionSnapshot(
     val microphone: Boolean = false,
     /** 健康连接的读权限都给了；这台手机没有健康连接时是 null（不列这一项）。 */
     val health: Boolean? = null,
+    /** 可选 Shizuku 服务状态（无 Root 时的降级只读探测，不影响核心 11 项权限列表）。 */
+    val shizuku: ShizukuState = ShizukuState.NotInstalled,
 )
 
 /** 权限评估所需的非系统快照输入（便于纯 JVM 单元测试）。 */
@@ -206,8 +208,13 @@ object PermissionHealthCore {
                 if (HealthReader.available(context))
                     HealthReader.granted(context).containsAll(HealthSummary.PERMISSIONS)
                 else null,
+            shizuku = ShizukuProbe.probe(context),
         )
     }
+
+    /** 结合 root 与可选 Shizuku 状态返回当前可用的提权执行后端（Root 始终优先）。 */
+    fun privilegedBackend(hasRoot: Boolean?, snapshot: PermissionSnapshot?): PrivilegedBackend =
+        ShizukuProbe.resolveBackend(hasRoot, snapshot?.shizuku ?: ShizukuState.NotInstalled)
 
     /** 读小米系统自己的那项 appop（隐藏接口，经反射）；别的系统上这一项不存在，返回 null。 */
     private fun miuiAutoStart(context: Context): Boolean? = runCatching {

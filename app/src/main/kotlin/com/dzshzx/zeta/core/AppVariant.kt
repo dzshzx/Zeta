@@ -52,6 +52,18 @@ class AppVariant(val packageName: String) {
     val islandTag: String
         get() = if (isDev) "ZetaDevIsland" else "ZetaIsland"
 
+    /** 后台虚拟屏增强模块（xposed/VirtualDisplayHook.kt）写日志用的标签，同样按包分开、互不包含。 */
+    val virtualDisplayTag: String
+        get() = if (isDev) "ZetaDevVirtualDisplay" else "ZetaVirtualDisplay"
+
+    /** 无障碍服务守护模块（xposed/AccessibilityGuardHook.kt）写日志用的标签，同样按包分开、互不包含。 */
+    val a11yGuardTag: String
+        get() = if (isDev) "ZetaDevA11yGuard" else "ZetaA11yGuard"
+
+    /** 后台虚拟屏在系统里的唯一名称，确保正式版与测试版在 LSPosed system_server 侧互不干扰。 */
+    val virtualDisplayName: String
+        get() = if (isDev) "zeta-background-dev" else "zeta-background"
+
     /** 通知标题：测试版前面注明，免得和正式版的通知混在一起。 */
     fun notificationTitle(title: String): String =
         if (isDev) Strings.coreVariantNotificationTitle(title) else title

@@ -295,8 +295,10 @@ class AgentService : Service() {
         silent: Boolean,
         island: IslandContent,
         actions: List<Notification.Action> = emptyList(),
+        liveUpdate: ((Notification.Builder) -> Unit)? = null,
         configure: Notification.Builder.() -> Unit = {},
     ): Notification {
+        val track = NotificationTrackPolicy.resolve(NotificationEnvDetector.detect(this))
         val open = Notifier.conversationOpen(this, key)
         val builder =
             Notification.Builder(this, Notifier.CHANNEL_ALERT)
@@ -307,9 +309,18 @@ class AgentService : Service() {
                 .setContentTitle(AppVariant.current.notificationTitle(title))
                 .setContentText(text)
                 .setContentIntent(open)
-                .apply(configure)
         actions.forEach(builder::addAction)
-        Notifier.island(this, builder, island, actions)
+        when (track) {
+            NotificationTrack.ANDROID_LIVE_UPDATE -> {
+                builder.apply(configure)
+                liveUpdate?.invoke(builder)
+            }
+            NotificationTrack.HYPEROS_SUPER_ISLAND,
+            NotificationTrack.STANDARD -> {
+                builder.apply(configure)
+                Notifier.island(this, builder, island, actions)
+            }
+        }
         return builder.build()
     }
 
@@ -334,6 +345,7 @@ class AgentService : Service() {
             silent = focus.silent,
             island = island,
             actions = actions,
+            liveUpdate = { LiveUpdateAdapter.applyWaiting(this, it, focus) },
         ) {
             if (focus.detail.isNotBlank()) {
                 setStyle(Notification.BigTextStyle().bigText(focus.detail))
@@ -348,6 +360,7 @@ class AgentService : Service() {
             text = live.text,
             silent = !live.kind.needsUser,
             island = FocusParam.of(live, live.text),
+            liveUpdate = { LiveUpdateAdapter.applyProgress(this, it, live) },
         ) {
             setWhen(live.startedAt).setShowWhen(true).setUsesChronometer(true)
         }

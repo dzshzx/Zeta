@@ -186,8 +186,8 @@ internal object ScreenToolDefs {
                 schema {
                     enumProp(
                         "display",
-                        listOf("main", "background"),
-                        "Switch to this screen first: main (what the user sees) or background (this conversation's hidden screen). Omit to stay on the current one.",
+                        listOf("auto", "background", "main"),
+                        "Smart canvas routing: auto (default: stay on active canvas, attach to live background screen when unbound, or fail with DISPLAY_UNAVAILABLE if background display disconnected), background (require live background display), or main (explicitly switch to main screen).",
                     )
                     prop(
                         "screenshot",

@@ -243,12 +243,14 @@ private fun PhoneTools.describe(
     maxNodes: Int,
     detail: Boolean,
     retryBlank: Boolean,
+    obsEpoch: Long,
 ): Described {
-    var snap = observer.snapshot(display, screen, maxNodes)
+    val targetDisplay = requireLiveDisplayId()
+    var snap = observer.snapshot(targetDisplay, screen, maxNodes)
     if (retryBlank && snap?.blank == true) {
         // 仅在主动读屏时补读一次：页面刚打开可能窗口先有、控件后到；交互动作已由 UiSettleTracker 等稳，不再重复盲睡
         sleep(BLANK_RETRY_MS)
-        snap = observer.snapshot(display, screen, maxNodes)
+        snap = observer.snapshot(requireLiveDisplayId(), screen, maxNodes)
     }
     if (snap == null) {
         forget()
@@ -261,12 +263,14 @@ private fun PhoneTools.describe(
             readable = false,
         )
     }
-    latest = snap.found
+    // 复核虚拟屏未在读屏期间断连，再按观察世代写入 latest，杜绝旧观察污染下一条回复
+    requireLiveDisplayId()
+    recordLatestObservation(snap.found, obsEpoch)
     // 最上层的应用窗口比第一个控件准：主屏上排在最前的是状态栏
     val front =
         (if (detail) topActivity() else null)
             ?: snap.topApp
-            ?: observer.foregroundApp(display)
+            ?: observer.foregroundApp(targetDisplay)
             ?: snap.packageName
     if (onAgentDisplay) onObservedForeground(front?.substringBefore('/'))
     val text = buildString {
@@ -339,18 +343,43 @@ internal fun PhoneTools.observe(
     allowAutoScreenshotFallback: Boolean = false,
 ): JsonObject {
     val woke = slot.takeWokeNote()
-    lostAgentDisplay()?.let {
-        return toolFailure((woke + notes + it).joinToString("\n"))
+    lostAgentDisplayUnavailable(woke + notes)?.let {
+        return it
     }
-    val screen = screen() ?: return toolFailure("找不到编号为 $display 的屏幕")
-    val seen = describe(screen, maxNodes, detail, retryBlank = allowAutoScreenshotFallback)
+    val obsEpoch = observationEpoch.get()
+    val screen =
+        screen()
+            ?: return lostAgentDisplayUnavailable(woke + notes)
+                ?: toolFailure("找不到编号为 $display 的屏幕")
+    val seen =
+        try {
+            describe(
+                screen,
+                maxNodes,
+                detail,
+                retryBlank = allowAutoScreenshotFallback,
+                obsEpoch = obsEpoch,
+            )
+        } catch (unavailable: DisplayUnavailableException) {
+            return CanvasRouter.displayUnavailableFailure(
+                unavailable.reason,
+                unavailable.lostDisplayId,
+                (woke + notes + unavailable.message).joinToString("\n"),
+            )
+        }
+    lostAgentDisplayUnavailable(woke + notes)?.let {
+        return it
+    }
     val same = !before.isNullOrEmpty() && before == seen.lines
-    lastLines = seen.lines
+    if (obsEpoch == observationEpoch.get()) lastLines = seen.lines
     val head = woke + notes + listOfNotNull(UNCHANGED_NOTE.takeIf { same })
     val tree = (head + seen.text).joinToString("\n")
     val autoFallback = !screenshot && allowAutoScreenshotFallback && seen.blank && seen.readable
     if (!screenshot && !autoFallback) return toolText(tree)
     val shot = capture(screen, seen.typingPassword)
+    lostAgentDisplayUnavailable(woke + notes)?.let {
+        return it
+    }
     val image = shot.image ?: return toolText(tree + "\n" + shot.problem)
     val text = if (screenshot) tree else "$tree\n（auto_fallback：未读到有效控件，已自动附上截图）"
     return buildJsonObject {

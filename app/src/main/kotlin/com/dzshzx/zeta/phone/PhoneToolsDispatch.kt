@@ -60,7 +60,7 @@ private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: St
         else {
             val gate = mainDisplayGate
             if (gate != null) {
-                val targetsMain = targetsMainDisplay(onAgentDisplay, name, a)
+                val targetsMain = targetsMainDisplay(canvasState.get(), name, a)
                 gate.withDisplay(onAgentDisplay = !targetsMain) { screenTool(name, a) }
             } else screenTool(name, a)
         }
@@ -79,7 +79,7 @@ private fun PhoneTools.callNotes(name: String, touched: Boolean, skip: Boolean):
     }
 
 private fun PhoneTools.skippedAction(a: JsonObject): JsonObject =
-    ready()?.let { toolFailure(it) }
+    readyFailure()
         ?: JsonObject(
             observe(screenshot = a.bool("screenshot") == true, maxNodes = 60) +
                 ("isError" to JsonPrimitive(true)),
@@ -111,8 +111,47 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
     }
 
 private fun PhoneTools.look(a: JsonObject): JsonObject {
-    val problem = a.str("display")?.let { switchTo(it) } ?: ready()
-    if (problem != null) return toolFailure(problem)
+    val rawDisplay = a.str("display")
+    val request =
+        DisplayRequest.parse(rawDisplay).let {
+            it.value ?: return toolFailure(it.problem.orEmpty())
+        }
+    val route =
+        CanvasRouter.routeScreen(
+            state = canvasState.get(),
+            request = request,
+            explicitDisplayArg = rawDisplay != null,
+            aliveScreen = screenRef?.takeIf { it.alive },
+        )
+    when (route) {
+        is CanvasRoute.Unavailable -> {
+            if (canvasState.get() is CanvasState.Background) {
+                markBackgroundDisconnected(route.reason, route.lostDisplayId)
+            }
+            return CanvasRouter.displayUnavailableFailure(
+                route.reason,
+                route.lostDisplayId,
+                route.message,
+            )
+        }
+        is CanvasRoute.UseMain -> {
+            transitionCanvas(
+                CanvasState.Main(explicit = route.explicit),
+                invalidateObservations = route.switchedCanvas,
+            )
+        }
+        is CanvasRoute.UseBackground -> {
+            if (route.switchedCanvas) {
+                transitionCanvas(
+                    CanvasState.Background(route.displayId, nextDisplayGeneration()),
+                    invalidateObservations = true,
+                )
+            }
+            readyFailure()?.let {
+                return it
+            }
+        }
+    }
     return observe(
         screenshot = a.bool("screenshot") == true,
         maxNodes = (a.int("max_nodes") ?: 80).coerceIn(10, 250),
@@ -121,21 +160,17 @@ private fun PhoneTools.look(a: JsonObject): JsonObject {
     )
 }
 
-private fun PhoneTools.switchTo(target: String): String? =
-    when (target.lowercase()) {
-        "main" -> {
-            onAgentDisplay = false
-            null
-        }
-        "background" ->
-            if (screenRef?.alive == true) {
-                onAgentDisplay = true
-                null
-            } else "现在没有后台屏幕：用 open_app 打开应用时会自动建一块"
-        else -> "display 只能是 main 或 background"
-    }
-
 private val BLIND_ACTIONS = setOf("tap", "long_press", "swipe", "scroll", "type_text", "press_key")
+
+/**
+ * 判定本次屏幕工具调用是否会触及物理主屏；`BackgroundDisconnected` 墓碑态下除显式 `display=main` 恢复外一律不进主屏闸门，立即 fail-closed。
+ */
+internal fun targetsMainDisplay(state: CanvasState, name: String, a: JsonObject): Boolean {
+    if (state is CanvasState.BackgroundDisconnected) {
+        return (name == "screen" || name == "open_app") && a.str("display")?.lowercase() == "main"
+    }
+    return targetsMainDisplay(state.isBackground, name, a)
+}
 
 /** 判定本次屏幕工具调用是否会触及物理主屏（含从后台屏切主屏的 `show_to_user`/`open_app`/`screen` 与全局主屏按键）。 */
 internal fun targetsMainDisplay(onAgentDisplay: Boolean, name: String, a: JsonObject): Boolean {

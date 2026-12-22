@@ -18,7 +18,8 @@ internal fun PhoneTools.typeText(
     notes: MutableList<String>,
 ): String? {
     val value = a.str("text") ?: return "缺少 text"
-    if (!onAgentDisplay && observer.locked(display)) return "手机锁着屏，不往锁屏上输入：请用户自己解锁"
+    val targetDisplay = requireLiveDisplayId()
+    if (!onAgentDisplay && observer.locked(targetDisplay)) return "手机锁着屏，不往锁屏上输入：请用户自己解锁"
     val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
     var noFocusWithService = false
     val node =
@@ -31,12 +32,14 @@ internal fun PhoneTools.typeText(
             }
             is ControlTarget.Find -> editableAt(screen, target.selector, notes)
             else -> {
-                val roots = observer.roots(display, dropCache = false, enableIfOff = false)
+                val roots =
+                    observer.roots(requireLiveDisplayId(), dropCache = false, enableIfOff = false)
                 val focused = focusedInput(roots)
                 noFocusWithService = focused == null && roots != null
                 focused
             }
         }
+    requireLiveDisplayId()
     val done = node != null && setText(node, value, append = a.bool("append") == true, notes)
     if (!done) {
         // 退路：系统的 input text 只认 ASCII
@@ -47,6 +50,7 @@ internal fun PhoneTools.typeText(
     }
     if (value.isNotEmpty() && node?.isPassword == true) notes += SECRET_TYPED_MARK
     if (a.bool("submit") == true) {
+        val submitDisplay = requireLiveDisplayId()
         val entered =
             node != null &&
                 runCatching {
@@ -55,7 +59,7 @@ internal fun PhoneTools.typeText(
                         )
                     }
                     .getOrDefault(false)
-        if (!entered) return rootError("input -d $display keyevent 66")
+        if (!entered) return rootError("input -d $submitDisplay keyevent 66")
     }
     return null
 }
@@ -98,7 +102,7 @@ private fun PhoneTools.setText(
 
 /** 输入框不接受直接填入时的退路：系统的 input text，只认 ASCII。返回问题。 */
 private fun PhoneTools.inputText(value: String): String? =
-    inputTextProblem(value) ?: rootError(inputTextCommand(display, value))
+    inputTextProblem(value) ?: rootError(inputTextCommand(requireLiveDisplayId(), value))
 
 /** 退回系统的 input text 输入 [value] 时的问题：它只认可见的 ASCII，空串清不掉原有内容。能输入时为 null。 */
 internal fun inputTextProblem(value: String): String? =
@@ -113,6 +117,7 @@ internal fun inputTextCommand(display: Int, value: String): String =
     "input -d $display text " + RootExec.quote(value.replace(" ", "%s"))
 
 internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): String? {
+    val targetDisplay = requireLiveDisplayId()
     val service = ZetaAccessibilityService.instance
     val name = key.lowercase()
     if (onAgentDisplay)
@@ -121,23 +126,25 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
         }
     if (name == "paste") return paste(notes)
     // 全局动作只作用在主屏上；别的屏幕、或者没有无障碍服务时走按键事件
-    if (service != null && !onAgentDisplay && display == 0) {
+    if (service != null && !onAgentDisplay && targetDisplay == 0) {
         val action = globalAction(name)
         if (action != null && service.performGlobalAction(action)) return null
     }
-    val command = keyCommand(display, name) ?: return "不认识的按键：$key"
+    val command = keyCommand(requireLiveDisplayId(), name) ?: return "不认识的按键：$key"
     return rootError(command)
 }
 
 private fun PhoneTools.paste(notes: MutableList<String>): String? {
-    val focused = focusedInput(observer.roots(display, dropCache = false, enableIfOff = false))
+    val targetDisplay = requireLiveDisplayId()
+    val focused =
+        focusedInput(observer.roots(targetDisplay, dropCache = false, enableIfOff = false))
     val before = focused?.text?.toString()
     val pasted =
         focused != null &&
             runCatching { focused.performAction(AccessibilityNodeInfo.ACTION_PASTE) }
                 .getOrDefault(false)
     if (!pasted)
-        rootError("input -d $display keyevent 279")?.let {
+        rootError("input -d ${requireLiveDisplayId()} keyevent 279")?.let {
             return it
         }
     // 剪贴板空着、或者锁屏时应用读不到剪贴板，粘贴什么也不发生，也不报错：重新读取核对一下

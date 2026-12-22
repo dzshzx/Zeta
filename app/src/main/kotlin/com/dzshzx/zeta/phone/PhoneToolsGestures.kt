@@ -20,16 +20,47 @@ internal fun PhoneTools.act(
     visible: Boolean = false,
     action: (Screen, MutableList<String>) -> String?,
 ): JsonObject {
-    ready()?.let {
-        return toolFailure(it)
+    readyFailure()?.let {
+        return it
     }
-    val screen = screen() ?: return toolFailure("找不到编号为 $display 的屏幕")
+    val pinned =
+        try {
+            pinTargetForAction()
+        } catch (unavailable: DisplayUnavailableException) {
+            return CanvasRouter.displayUnavailableFailure(
+                unavailable.reason,
+                unavailable.lostDisplayId,
+                unavailable.message,
+            )
+        }
+    val screen =
+        try {
+            pinned.screen?.let { bound ->
+                ensureTargetAlive(pinned)
+                Screen(bound.width, bound.height)
+            }
+                ?: screen()
+                ?: return lostAgentDisplayUnavailable()
+                    ?: toolFailure("找不到编号为 ${pinned.displayId} 的屏幕")
+        } catch (unavailable: DisplayUnavailableException) {
+            return CanvasRouter.displayUnavailableFailure(
+                unavailable.reason,
+                unavailable.lostDisplayId,
+                unavailable.message,
+            )
+        }
     val notes = ArrayList<String>()
     val before = lastLines.takeIf { visible }
-    val settleToken = if (settleMs > 0) UiSettleTracker.beginAction(display) else null
+    val settleToken = if (settleMs > 0) UiSettleTracker.beginAction(pinned.displayId) else null
     val error =
         try {
             action(screen, notes)
+        } catch (unavailable: DisplayUnavailableException) {
+            return CanvasRouter.displayUnavailableFailure(
+                unavailable.reason,
+                unavailable.lostDisplayId,
+                unavailable.message,
+            )
         } catch (missing: Missing) {
             val seen =
                 observe(
@@ -62,8 +93,9 @@ internal fun PhoneTools.locate(
     purpose: ControlPurpose,
     notes: MutableList<String>,
 ): Seen {
+    val targetDisplay = requireLiveDisplayId()
     val roots =
-        observer.roots(display, dropCache = true, enableIfOff = true)
+        observer.roots(targetDisplay, dropCache = true, enableIfOff = true)
             ?: throw Missing("无障碍服务没有开启，不能按文字或 id 找控件")
     val found =
         ScreenControls.find(roots, selector, purpose)
@@ -180,20 +212,22 @@ private fun PhoneTools.multiTap(
             ControlTarget.Unset ->
                 return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或带 coordinate_space 的坐标"
         }
+    val targetDisplay = requireLiveDisplayId()
     mark(screen, x, y)
     val service = service() ?: return "连点要用无障碍服务，它没有开启"
-    val done = service.taps(display, x, y, MultiTap.starts(count), MultiTap.TAP_MS)
+    val done = service.taps(targetDisplay, x, y, MultiTap.starts(count), MultiTap.TAP_MS)
     return if (done) null else "连点没有做成（手势被系统取消了）"
 }
 
 private fun PhoneTools.clickNode(item: Seen, longPressMs: Long?): Boolean {
     val node = item.node ?: return false
+    val targetDisplay = requireLiveDisplayId()
     val nodeAction =
         if (longPressMs == null) AccessibilityNodeInfo.ACTION_CLICK
         else AccessibilityNodeInfo.ACTION_LONG_CLICK
     // 派发瞬间零延迟起笔：在同步 Binder performAction 之前先触发主屏点击视觉指示（U5=A）
     ZetaAccessibilityService.instance?.indicateTap(
-        display,
+        targetDisplay,
         item.centerX,
         item.centerY,
         longPressMs ?: 60,
@@ -207,14 +241,17 @@ private fun PhoneTools.touchAt(
     longPressMs: Long?,
     indicate: Boolean = true,
 ): String? {
+    val targetDisplay = requireLiveDisplayId()
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        if (service.gesture(display, path, longPressMs ?: 60, showIndicator = indicate)) return null
+        if (service.gesture(targetDisplay, path, longPressMs ?: 60, showIndicator = indicate))
+            return null
     }
+    val liveDisplay = requireLiveDisplayId()
     val command =
-        if (longPressMs == null) "input -d $display tap $x $y"
-        else "input -d $display swipe $x $y $x $y $longPressMs"
+        if (longPressMs == null) "input -d $liveDisplay tap $x $y"
+        else "input -d $liveDisplay swipe $x $y $x $y $longPressMs"
     return rootError(command)
 }
 
@@ -255,6 +292,7 @@ internal fun PhoneTools.drag(
         swipe = true,
         durationMs = pressMs + durationMs,
     )
+    val targetDisplay = requireLiveDisplayId()
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path =
@@ -262,8 +300,9 @@ internal fun PhoneTools.drag(
                 moveTo(sx1.toFloat(), sy1.toFloat())
                 lineTo(sx2.toFloat(), sy2.toFloat())
             }
-        if (service.gesture(display, path, durationMs, holdMs, pressMs)) return null
+        if (service.gesture(targetDisplay, path, durationMs, holdMs, pressMs)) return null
     }
-    if (pressMs > 0) return rootError(DragCommand.motionEvents(display, stroke, pressMs))
-    return rootError("input -d $display swipe $sx1 $sy1 $sx2 $sy2 $durationMs")
+    val liveDisplay = requireLiveDisplayId()
+    if (pressMs > 0) return rootError(DragCommand.motionEvents(liveDisplay, stroke, pressMs))
+    return rootError("input -d $liveDisplay swipe $sx1 $sy1 $sx2 $sy2 $durationMs")
 }

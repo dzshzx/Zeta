@@ -39,7 +39,8 @@ internal object PhoneToolCatalog {
             "Apps you open with `open_app` run on a hidden background screen by default, so the user can keep using their phone meanwhile " +
             "(they can watch it live in Zeta); `open_app` also opens links, deep links and settings pages (`uri`, `action`). " +
             "Every tool acts on the current screen, which is the one you last opened an app on; " +
-            "each observation starts by naming it. The background screen has no home screen or status bar: switch apps with `open_app`, go back with `press_key` back. " +
+            "each observation starts by naming it. If a background display disconnects, stale observations are immediately invalidated and tools return DISPLAY_UNAVAILABLE (never falling back to the main screen): re-open with `open_app` or explicitly switch with `screen(display: \"main\")`. " +
+            "The background screen has no home screen or status bar: switch apps with `open_app`, go back with `press_key` back. " +
             "Call `show_to_user` to move the app from the background screen to the main screen when the user must act themselves " +
             "(payment, password, captcha, a login or permission prompt meant for them) or when they want to see the result in that app; after it you are on the main screen. " +
             "Call `release_gui` when you finish UI operations to hide the floating capsule and sleep (or close) the background screen. " +

@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.core.ms
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 internal interface MainThread {
@@ -88,6 +89,8 @@ internal class AgentDisplaySlot(
     val busy: () -> Boolean,
     /** 后台屏幕有了、没了或换了应用（在主线程上调用）。 */
     private val onChanged: () -> Unit,
+    /** 后台屏幕失联或关闭时的即时回调（可在任意线程触发，无锁幂等：供 [PhoneTools] 立刻毒化画布并作废旧观察）。 */
+    private val onDisconnected: (AgentDisplay, DisconnectReason) -> Unit = { _, _ -> },
     private val main: MainThread = MainThread.android(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val sleep: (Long) -> Unit = Thread::sleep,
@@ -115,10 +118,15 @@ internal class AgentDisplaySlot(
     var agentDisplayApp by mutableStateOf<String?>(null)
         internal set
 
+    private val currentRef = AtomicReference<AgentDisplay?>(null)
+    @Volatile private var displayListener: DisplayManager.DisplayListener? = null
+
     /** 工具线程看到的后台屏幕（醒着或睡着；释放后是 null）。 */
-    @Volatile
-    var current: AgentDisplay? = null
-        private set
+    var current: AgentDisplay?
+        get() = currentRef.get()
+        private set(value) {
+            currentRef.set(value)
+        }
 
     /** 最近一次被 Claude Code 调用的时间，工具调用从开始到结束都算，还没调用过就是刚建好的时候：闲置休眠、没人用了到点收掉看它，腾地方时先收最久没用的。 */
     @Volatile var lastUse = clock()
@@ -168,7 +176,7 @@ internal class AgentDisplaySlot(
             created.close()
             throw IllegalStateException("这个会话已经结束")
         }
-        created.onGone = { onGone(created) }
+        created.onGone = { onGone(created, DisconnectReason.HELPER_EXITED) }
         created.onAsleep = {
             audio.unregisterVirtualDisplay(created.displayId)
             audio.screenGone(created.displayId)
@@ -178,6 +186,7 @@ internal class AgentDisplaySlot(
             muteApps(created)
         }
         current = created
+        registerDisplayListener(created)
         registerVirtualTracking(created)
         main.post {
             uiDisplay = created
@@ -185,6 +194,39 @@ internal class AgentDisplaySlot(
             onChanged()
         }
         return created
+    }
+
+    private fun registerDisplayListener(screen: AgentDisplay) {
+        unregisterDisplayListener()
+        val manager =
+            runCatching { context.getSystemService(DisplayManager::class.java) }.getOrNull()
+                ?: return
+        val listener =
+            object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) = Unit
+
+                override fun onDisplayChanged(displayId: Int) = Unit
+
+                override fun onDisplayRemoved(displayId: Int) {
+                    if (displayId == screen.displayId) {
+                        onGone(screen, DisconnectReason.DISPLAY_REMOVED)
+                    }
+                }
+            }
+        runCatching {
+            manager.registerDisplayListener(listener, null)
+            displayListener = listener
+        }
+    }
+
+    private fun unregisterDisplayListener() {
+        val listener = displayListener ?: return
+        displayListener = null
+        runCatching {
+            context
+                .getSystemService(DisplayManager::class.java)
+                ?.unregisterDisplayListener(listener)
+        }
     }
 
     private fun registerVirtualTracking(screen: AgentDisplay) {
@@ -205,21 +247,23 @@ internal class AgentDisplaySlot(
     /** 屏上的应用变了（比如移走了一个）。 */
     fun changed() = main.post { onChanged() }
 
-    private fun onGone(screen: AgentDisplay) {
-        if (current !== screen) return
-        current = null
+    private fun onGone(screen: AgentDisplay, reason: DisconnectReason) {
+        if (!currentRef.compareAndSet(screen, null)) return
+        unregisterDisplayListener()
         audio.unregisterVirtualDisplay(screen.displayId)
         audio.screenGone(screen.displayId)
+        onDisconnected(screen, reason)
         cleared(screen)
     }
 
-    /** 释放后台屏幕（屏上的应用随之关闭；持锁调用）。当前屏幕若是它，PhoneTools 保持指着它，好让模型下次调用时知道它没了。 */
-    fun release() {
-        val screen = current ?: return
-        current = null
+    /** 释放后台屏幕（屏上的应用随之关闭；持锁调用）。当前屏幕若是它，PhoneTools 保持毒化态，好让模型下次调用时收到 `DISPLAY_UNAVAILABLE`。 */
+    fun release(reason: DisconnectReason = DisconnectReason.USER_CLOSED) {
+        val screen = currentRef.getAndSet(null) ?: return
+        unregisterDisplayListener()
         screen.close()
         audio.unregisterVirtualDisplay(screen.displayId)
         audio.screenGone(screen.displayId)
+        onDisconnected(screen, reason)
         cleared(screen)
     }
 
@@ -233,9 +277,11 @@ internal class AgentDisplaySlot(
         onScreenGone()
     }
 
-    /** 另起线程拿锁释放：界面上的“关闭”，或全应用的后台屏幕满了、登记处挑中这块腾出来。 和 [release] 一样，当前屏幕仍指着它，模型下次调用时会知道它没了。 */
-    fun releaseAsync() {
-        thread(name = "zeta-phone-release", isDaemon = true) { synchronized(lock) { release() } }
+    /** 另起线程拿锁释放：界面上的“关闭”，或全应用的后台屏幕满了、登记处挑中这块腾出来。 和 [release] 一样，当前屏幕保持毒化态，模型下次调用时会知道它没了。 */
+    fun releaseAsync(reason: DisconnectReason = DisconnectReason.USER_CLOSED) {
+        thread(name = "zeta-phone-release", isDaemon = true) {
+            synchronized(lock) { release(reason) }
+        }
     }
 
     /** 一轮结束：过一阵还没再用就让后台屏幕休眠，省电；应用和页面都留着，下次用时唤醒。 */
@@ -291,7 +337,7 @@ internal class AgentDisplaySlot(
         main.removeCallbacks(idleCheck)
         thread(name = "zeta-phone-stop", isDaemon = true) {
             synchronized(lock) {
-                release()
+                release(DisconnectReason.SESSION_DESTROYED)
                 also()
             }
         }

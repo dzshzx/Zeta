@@ -94,9 +94,10 @@ ban_code '业务对话框改用 ConfirmDialog / NoticeDialog / TextInputDialog�
 ban_code '别用 remember(colorScheme) 或局部别名 remember(colors/scheme)（换主题就地修改同一对象会缓存旧色），按具体颜色值做键' \
   'remember\(([^)]*[^[:alnum:]_])?(colorScheme|colors|scheme)([[:space:]]*[,)]|$)' app/src/main/kotlin
 
-# 启用 Android 16 promoted ongoing 会导致 HyperOS 前台通知栏空白并覆盖焦点参数。
-ban_code '别调 setRequestPromotedOngoing（HyperOS 前台通知栏会空白并覆盖 miui.focus.* 参数）' \
-  'setRequestPromotedOngoing' app/src/main/kotlin
+# 仅允许非小米 Android 16+ 适配层（core/LiveUpdateAdapter.kt，经 NotificationTrackPolicy 隔离 HyperOS）调用；HyperOS 前台通知栏调用它会空白并覆盖 miui.focus.* 参数。
+ban_code '除 core/LiveUpdateAdapter.kt（经 NotificationTrackPolicy 隔离非 HyperOS）外，别调 setRequestPromotedOngoing（HyperOS 前台通知栏会空白并覆盖 miui.focus.* 参数）' \
+  'setRequestPromotedOngoing' app/src/main/kotlin \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/core/LiveUpdateAdapter.kt'
 
 # Windows 端界面测试经 uitest/tester 建 ui.Tester，它先固定 Linux 上排字用的字体（原因见该包文档）。
 ban_code '界面测试用 tester.New / tester.NewWith（windows/internal/ui/uitest/tester）建 Tester，别直接调 ui.NewTester：要先固定排字用的字体' \

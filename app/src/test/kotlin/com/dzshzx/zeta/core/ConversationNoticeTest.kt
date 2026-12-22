@@ -194,12 +194,20 @@ class ConversationNoticeTest {
             assertFalse(it.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
             assertEquals(0, it.flags and Notification.FLAG_PROMOTED_ONGOING)
         }
+        // 清单已为非小米 Android 16+ 声明 POST_PROMOTED_NOTIFICATIONS；但 HyperOS 与未授权环境由运行时双轨策略严格隔离，永不申请
+        // promoted ongoing
         val requested =
             app.packageManager
                 .getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
                 .requestedPermissions
                 .orEmpty()
-        assertFalse(Manifest.permission.POST_PROMOTED_NOTIFICATIONS in requested)
+        assertTrue(Manifest.permission.POST_PROMOTED_NOTIFICATIONS in requested)
+        assertEquals(
+            NotificationTrack.HYPEROS_SUPER_ISLAND,
+            NotificationTrackPolicy.resolve(
+                NotificationEnv(isHyperOsOrMiui = true, sdkInt = 37, canPostPromoted = true),
+            ),
+        )
     }
 
     @Test

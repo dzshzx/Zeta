@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 非小米 Android 16+ 设备的官方 Live Updates（经 NotificationTrackPolicy 严格隔离，HyperOS 路径永不调用） -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 定时任务：到点准时（setAlarmClock 要它），开机后重排闹钟 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -48,6 +50,8 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- 可选 Shizuku 服务存在性探测（无 root 时的只读状态感知） -->
+        <package android:name="moe.shizuku.privileged.api" />
     </queries>
     <application
         android:name=".ZetaApp"

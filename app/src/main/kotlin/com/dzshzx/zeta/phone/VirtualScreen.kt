@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
+import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -770,7 +771,14 @@ internal constructor(
                     appProcess(
                         context.applicationInfo.sourceDir,
                         HELPER,
-                        listOf(VdSurfaceProvider.AUTHORITY, token, "$width", "$height", "$dpi"),
+                        listOf(
+                            VdSurfaceProvider.AUTHORITY,
+                            token,
+                            "$width",
+                            "$height",
+                            "$dpi",
+                            AppVariant.current.virtualDisplayName,
+                        ),
                     )
                 val t0 = SystemClock.elapsedRealtime()
                 val started = RootExec.start(script)

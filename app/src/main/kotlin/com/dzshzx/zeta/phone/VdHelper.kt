@@ -84,13 +84,14 @@ object VdHelper {
             val width = args[2].toInt().coerceIn(320, 4096)
             val height = args[3].toInt().coerceIn(320, 4096)
             val dpi = args[4].toInt().coerceIn(120, 960)
+            val displayName = resolveDisplayName(args)
 
             val target = acquireSurface(args[0], args[1]) ?: fail("surface unavailable")
             surface = target
             stage("surface")
             // system 身份才过得了 ADD_TRUSTED_DISPLAY 的校验
             if (Process.myUid() == Process.ROOT_UID) Os.setuid(Process.SYSTEM_UID)
-            val created = create(target, width, height, dpi)
+            val created = create(target, width, height, dpi, displayName)
             stage("display")
             display = created
             val id = created.display.displayId
@@ -105,7 +106,7 @@ object VdHelper {
                 release()
                 fail(problem)
             }
-            lockPortrait(id)
+            lockPortrait(id, displayName)
             stage("configured")
             println(READY + id)
             System.out.flush()
@@ -262,12 +263,22 @@ object VdHelper {
         }
     }
 
-    private fun create(surface: Surface, width: Int, height: Int, dpi: Int): VirtualDisplay {
+    /** 解析可选的第 6 个参数作为虚拟屏名（用于区分正式版与测试版，未传时默认 [NAME]）。 */
+    internal fun resolveDisplayName(args: Array<String>): String =
+        args.getOrNull(5)?.trim()?.takeIf { it.isNotEmpty() } ?: NAME
+
+    private fun create(
+        surface: Surface,
+        width: Int,
+        height: Int,
+        dpi: Int,
+        displayName: String = NAME,
+    ): VirtualDisplay {
         val activityThread = Class.forName("android.app.ActivityThread")
         val thread = activityThread.getMethod("systemMain").invoke(null)
         val context = activityThread.getMethod("getSystemContext").invoke(thread) as Context
         val config =
-            VirtualDisplayConfig.Builder(NAME, width, height, dpi)
+            VirtualDisplayConfig.Builder(displayName, width, height, dpi)
                 .setSurface(surface)
                 .setFlags(FLAGS)
                 .build()
@@ -305,7 +316,7 @@ object VdHelper {
      * Surface，截图里整个应用横躺着。固定以后这类应用按系统的兼容方式在竖屏里留边显示。 做法同 `cmd window fixed-to-user-rotation -d <屏>
      * enabled` 加 `cmd window user-rotation -d <屏> lock 0`。 做不成不算建屏失败，只记一条日志。
      */
-    private fun lockPortrait(displayId: Int) {
+    private fun lockPortrait(displayId: Int, displayName: String = NAME) {
         val failure =
             runCatching {
                 val wms = windowManager() ?: fail("no window manager")
@@ -320,7 +331,7 @@ object VdHelper {
                     it.name == "freezeDisplayRotation" && it.parameterCount == 3
                 }
                 if (freeze != null) {
-                    freeze.invoke(wms, displayId, Surface.ROTATION_0, NAME)
+                    freeze.invoke(wms, displayId, Surface.ROTATION_0, displayName)
                 } else {
                     (methods.firstOrNull {
                             it.name == "freezeDisplayRotation" && it.parameterCount == 2
@@ -330,7 +341,7 @@ object VdHelper {
             }
                 .exceptionOrNull() ?: return
         val cause = (failure as? java.lang.reflect.InvocationTargetException)?.cause ?: failure
-        Log.w(NAME, "display $displayId: could not lock portrait: $cause")
+        Log.w(displayName, "display $displayId: could not lock portrait: $cause")
     }
 
     /** 这块屏上不弹输入法，也不退到主屏去弹。刚建好的屏在窗口管理那边可能还没就绪，稍等重试几次。返回失败原因。 */

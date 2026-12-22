@@ -27,13 +27,24 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
         else OpenHandler(appPackage, app!!.label)
     val handler = handled.packageName
     val label = handled.label
-    val requested = a.str("display")?.lowercase() ?: "auto"
-    if (requested !in setOf("auto", "background", "main"))
-        return toolFailure("display 只能是 auto、background 或 main")
+    val requested =
+        DisplayRequest.parse(a.str("display")).let {
+            it.value ?: return toolFailure(it.problem.orEmpty())
+        }
+    val wasDisconnected = canvasState.get() is CanvasState.BackgroundDisconnected
     val notes = ArrayList<String>()
     val screen =
-        if (requested != "main") {
-            val resolved = backgroundFor(requested, handled, notes)
+        if (requested != DisplayRequest.MAIN) {
+            val resolved =
+                try {
+                    backgroundFor(requested, wasDisconnected, handled, notes)
+                } catch (unavailable: DisplayUnavailableException) {
+                    return CanvasRouter.displayUnavailableFailure(
+                        unavailable.reason,
+                        unavailable.lostDisplayId,
+                        unavailable.message,
+                    )
+                }
             resolved.problem?.let {
                 return toolFailure(it)
             }
@@ -48,7 +59,20 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
             toolFailure(launchErr)
         } else {
             if (screen == null && handler != null) slot.audio.movedToMain(handler)
-            onAgentDisplay = screen != null
+            val prevState = canvasState.get()
+            if (screen != null) {
+                val switched =
+                    prevState !is CanvasState.Background || prevState.displayId != screen.displayId
+                transitionCanvas(
+                    CanvasState.Background(screen.displayId, nextDisplayGeneration()),
+                    invalidateObservations = switched,
+                )
+            } else {
+                transitionCanvas(
+                    CanvasState.Main(explicit = requested == DisplayRequest.MAIN),
+                    invalidateObservations = prevState !is CanvasState.Main,
+                )
+            }
             val opened =
                 if (request.isIntent) (request.uri ?: request.action) + "（由 $label 处理）" else label
             if (screen != null) {
@@ -119,12 +143,13 @@ private fun PhoneTools.intentHandler(
 }
 
 private fun PhoneTools.backgroundFor(
-    requested: String,
+    requested: DisplayRequest,
+    wasDisconnected: Boolean,
     handled: OpenHandler,
     notes: MutableList<String>,
 ): Checked<AgentDisplay?> {
     if (!settings.agentDisplay) {
-        if (requested == "background") {
+        if (requested == DisplayRequest.BACKGROUND) {
             notes += "用户在 Zeta 的设置里关掉了「在后台屏幕上操作」，在主屏上打开"
         }
         return Checked.ok(null)
@@ -142,7 +167,18 @@ private fun PhoneTools.backgroundFor(
                     Checked.bad(
                         "后台屏幕没能建起来（$detail）；主屏现在指到了 display $mainDisplay（测试屏），不回退到测试屏",
                     )
-                requested == "background" -> Checked.bad("后台屏幕没能建起来（$detail）")
+                requested == DisplayRequest.BACKGROUND ->
+                    throw DisplayUnavailableException(
+                        DisconnectReason.HELPER_EXITED,
+                        Display.INVALID_DISPLAY,
+                        "后台屏幕没能建起来（$detail）",
+                    )
+                wasDisconnected ->
+                    throw DisplayUnavailableException(
+                        DisconnectReason.HELPER_EXITED,
+                        Display.INVALID_DISPLAY,
+                        "原后台屏幕失联后没能重建（$detail），未回落到主屏。请重试 open_app 或显式传 display: main",
+                    )
                 else -> {
                     notes += "后台屏幕没能建起来（$detail），改在主屏上打开"
                     Checked.ok(null)
@@ -218,16 +254,18 @@ internal fun PhoneTools.onObservedForeground(packageName: String?) {
 }
 
 internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
-    val screen =
-        screenRef?.takeIf { it.alive }
-            ?: return toolFailure(
-                if (onAgentDisplay) lostAgentDisplay()!! else "现在没有后台屏幕，应用本来就开在主屏上",
-            )
+    lostAgentDisplayUnavailable()?.let {
+        return it
+    }
+    val screen = screenRef?.takeIf { it.alive } ?: return toolFailure("现在没有后台屏幕，应用本来就开在主屏上")
     val label = agentDisplayApp
     val error =
         moveTopToMain(screen)
             ?: run {
-                onAgentDisplay = false
+                transitionCanvas(
+                    CanvasState.Main(explicit = true),
+                    invalidateObservations = true,
+                )
                 null
             }
     if (error != null) return toolFailure(error)

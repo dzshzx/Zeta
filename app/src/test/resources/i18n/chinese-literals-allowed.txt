@@ -9,6 +9,7 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/browser/AgentBrowser.kt | * | 手机�
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserPage.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserScripts.kt | * | 注入网页的脚本里的注释，不显示
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserTyping.kt | * | 手机工具交给 Claude 的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/CanvasRouter.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/CaptureGuard.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/ControlGate.kt | * | 手机工具交给 Claude 的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/ControlSelector.kt | * | 手机工具交给 Claude 的结果和出错
@@ -67,8 +68,10 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/AccessibilityGuard.kt | * | 加回无�
 app/src/main/kotlin/com/dzshzx/zeta/core/PermissionHealthCore.kt | 权限健康页 | 交给 AccessibilityGuard 的原因，只进诊断日志
 app/src/main/kotlin/com/dzshzx/zeta/ui/settings/PhoneScreen.kt | 手机操作页 | 交给 AccessibilityGuard 的原因，只进诊断日志
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/UiNodes.kt | * | 只在测试版里给设备脚本用的读控件入口，原因进日志、出错交回脚本
+app/src/main/kotlin/com/dzshzx/zeta/xposed/AccessibilityGuardHook.kt | 缺失 | Hook 点探测结果的写法，只进 LSPosed 模块的日志
 app/src/main/kotlin/com/dzshzx/zeta/xposed/PowerKeyHook.kt | * | LSPosed 模块的日志
 app/src/main/kotlin/com/dzshzx/zeta/xposed/PowerKeyPolicy.kt | * | 电源键各种走向的说法，只进 LSPosed 模块的日志
+app/src/main/kotlin/com/dzshzx/zeta/xposed/VirtualDisplayHook.kt | 缺失 | Hook 点探测结果的写法，只进 LSPosed 模块的日志
 app/src/main/kotlin/com/dzshzx/zeta/xposed/ZetaModule.kt | * | 方法签名的写法，只进 LSPosed 模块的日志
 app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantRole.kt | 装上了 | 认 LSPosed 模块日志里装没装上的那一行
 app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantRole.kt | 没装 | 认 LSPosed 模块日志里装没装上的那一行

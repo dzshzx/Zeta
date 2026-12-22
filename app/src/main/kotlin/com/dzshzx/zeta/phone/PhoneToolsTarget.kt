@@ -25,7 +25,9 @@ internal fun PhoneTools.target(
     val again =
         if (wanted.findable)
             ScreenControls.identical(
-                observer.roots(display, dropCache = true, enableIfOff = false).orEmpty(),
+                observer
+                    .roots(requireLiveDisplayId(), dropCache = true, enableIfOff = false)
+                    .orEmpty(),
                 wanted,
                 whole,
             )
@@ -50,7 +52,9 @@ private fun moved(
 /** 目标的中心能不能碰到：被弹窗盖住就不动手，把画面交回去；[touching]（要真的按在屏上）时被键盘挡着就先收起键盘，再按新位置来。 */
 internal fun PhoneTools.reachable(item: Seen, touching: Boolean, notes: MutableList<String>): Seen {
     val node = item.node ?: return item
-    val where = { at: Seen -> observer.cover(display, node.windowId, at.centerX, at.centerY) }
+    val where = { at: Seen ->
+        observer.cover(requireLiveDisplayId(), node.windowId, at.centerX, at.centerY)
+    }
     when (where(item)) {
         null -> return item
         Cover.Window -> throw Missing("这个控件被上面弹出来的窗口盖住了，这次没有执行：先处理弹窗（不相干的就关掉），再继续")

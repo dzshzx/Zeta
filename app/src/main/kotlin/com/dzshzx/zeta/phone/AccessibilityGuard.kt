@@ -138,6 +138,10 @@ object AccessibilityGuard {
     /** 本包的无障碍服务组件名。正式版和测试版各是各的，启用、停用都只动自己这一项。 */
     val SERVICE: String = AppVariant.current.component(ZetaAccessibilityService::class.java.name)
 
+    /** 供 LSPosed 可选无障碍守护（[com.dzshzx.zeta.xposed.AccessibilityGuardHook]）镜像同步武装态的 Secure 键名。 */
+    fun hookSecureKey(variant: AppVariant = AppVariant.current): String =
+        "zeta_a11y_guard_hook_${variant.linuxName}"
+
     /** 无障碍服务是否连着。 */
     val connected: Boolean
         get() = ZetaAccessibilityService.instance != null
@@ -384,6 +388,16 @@ object AccessibilityGuard {
             val target = context ?: app
             if (target != null) setArmed(target, false)
             lastListed = false
+            // 若用户曾显式启用 LSPosed 无障碍守护，先通过 Secure 键解除武装，防止重绑与手动关闭冲突
+            runCatching {
+                RootExec.run(
+                    RootExec.busyboxScript(
+                        "settings put secure \"\$2\" 0 >/dev/null 2>&1 || true",
+                        hookSecureKey(),
+                    ),
+                    5_000,
+                )
+            }
             var expected = AccessibilityList.normalize(target?.let(::read))
             repeat(ATTEMPTS) {
                 if (!AccessibilityList.contains(expected, SERVICE)) return@synchronized

@@ -5,19 +5,22 @@ import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools.Screen
-import com.dzshzx.zeta.phone.tools.toolFailure
 import kotlinx.serialization.json.JsonObject
 
 internal fun PhoneTools.record(a: JsonObject): JsonObject {
     if (a.str("action") != "start") return recorder.stop(a.str("action"))
-    ready()?.let {
-        return toolFailure(it)
+    readyFailure()?.let {
+        return it
     }
     val target =
         if (onAgentDisplay)
             RecordTarget.Background(
                 (screenRef as? VirtualScreen)?.takeIf { it.alive }
-                    ?: return toolFailure(lostAgentDisplay() ?: "后台屏幕没了"),
+                    ?: return lostAgentDisplayUnavailable()
+                        ?: CanvasRouter.displayUnavailableFailure(
+                            DisconnectReason.HELPER_EXITED,
+                            display,
+                        ),
             )
         else RecordTarget.Main(mainDisplay)
     return recorder.start(target, a.int("time_limit_seconds"))
@@ -31,8 +34,9 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
         ScrollDirection.parse(a.str("direction")) ?: return "direction 要是 up、down、left 或 right"
     val amount = ScrollAmount.parse(a.str("amount")) ?: return "amount 只能是 page 或 small"
     val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
+    val targetDisplay = requireLiveDisplayId()
     val roots =
-        observer.roots(display, dropCache = true, enableIfOff = true)
+        observer.roots(targetDisplay, dropCache = true, enableIfOff = true)
             ?: return "无障碍服务没有开启，滚动以后核对不了；可以先用 swipe"
     val whole = Box(0, 0, screen.width, screen.height)
     val container =
@@ -60,13 +64,18 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
     // 滑到头按住一下再抬手：不甩出惯性，滚多少就是手指走的那么多
     val (report, problem) =
         ScreenControls.scroll(
-            roots = { observer.roots(display, dropCache = false, enableIfOff = false).orEmpty() },
+            roots = {
+                observer
+                    .roots(requireLiveDisplayId(), dropCache = false, enableIfOff = false)
+                    .orEmpty()
+            },
             container = container,
             direction = direction,
             amount = amount,
             screen = whole,
-            displayId = display,
+            displayId = requireLiveDisplayId(),
             onActionScroll = { stroke ->
+                val liveDisplay = requireLiveDisplayId()
                 mark(
                     screen = screen,
                     x = stroke.x1,
@@ -78,7 +87,7 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
                     isScrollAction = true,
                 )
                 ZetaAccessibilityService.instance?.indicateScroll(
-                    display,
+                    liveDisplay,
                     stroke.x1,
                     stroke.y1,
                     stroke.x2,

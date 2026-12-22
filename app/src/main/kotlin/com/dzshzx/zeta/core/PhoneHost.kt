@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubComposerOps
+import com.dzshzx.zeta.phone.DisconnectReason
 import com.dzshzx.zeta.phone.MainDisplayGate
 import com.dzshzx.zeta.phone.PhoneBridge
 import com.dzshzx.zeta.phone.PhoneTools
@@ -282,7 +283,11 @@ internal class PhoneHost(
         }
 
     private fun startWhereLeft(key: String, phone: PhoneTools) =
-        synchronized(phones) { if (leftOnScreen.remove(key)) phone.onAgentDisplay = true }
+        synchronized(phones) {
+            if (leftOnScreen.remove(key)) {
+                phone.markBackgroundDisconnected(DisconnectReason.RESTORED_LOST)
+            }
+        }
 
     private fun rememberWhereLeft(key: String, phone: PhoneTools) =
         synchronized(phones) { if (phone.onAgentDisplay) leftOnScreen += key }
@@ -398,7 +403,7 @@ internal class PhoneHost(
                 watching = conversationsProvider().current.phoneSession,
                 lastUse = { it.slot.lastUse },
             )
-            .forEach { it.slot.releaseAsync() }
+            .forEach { it.slot.releaseAsync(DisconnectReason.EVICTED_CAPACITY) }
     }
 
     internal companion object {

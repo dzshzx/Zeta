@@ -25,6 +25,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -148,7 +150,13 @@ internal constructor(
      */
     @Volatile private var seen: List<Seen> = emptyList()
     @Volatile internal var latest: List<Seen> = emptyList()
+    @Volatile private var latestEpoch: Long = 0L
     @Volatile private var replyId: String? = null
+
+    /** 画布显式状态机：取代隐式布尔，确保虚拟屏断连后立刻进入毒化墓碑态、永不静默回落主屏。 */
+    internal val canvasState = AtomicReference<CanvasState>(CanvasState.Unbound)
+    private val displayGeneration = AtomicLong(0L)
+    internal val observationEpoch = AtomicLong(0L)
 
     /** 上一次交回去的控件列表的原文，动手之后拿来比界面变没变。 */
     @Volatile internal var lastLines: List<String> = emptyList()
@@ -170,6 +178,7 @@ internal constructor(
             muteApps = ::muteTasksOn,
             busy = { isBusy(this) },
             onChanged = onChanged,
+            onDisconnected = ::onDisplayDisconnected,
             main = main,
             clock = clock,
             sleep = sleep,
@@ -196,17 +205,205 @@ internal constructor(
     /** screen_record 的录屏，同一时间最多一段。 */
     internal val recorder = ScreenRecorder(context, recordDelivery, shell)
 
-    /** 当前操作的是后台屏幕。后台屏幕没了也保持为 true，直到模型换屏，免得它不知情地点到主屏上。 */
-    @Volatile internal var onAgentDisplay = false
+    /** 当前操作的是后台屏幕（含断连墓碑态，直到模型显式换屏，绝不静默回落主屏）。 */
+    internal var onAgentDisplay: Boolean
+        get() = canvasState.get().isBackground
+        set(value) {
+            if (value) {
+                val live = screenRef?.takeIf { it.alive }
+                if (live != null) {
+                    val cur = canvasState.get()
+                    if (cur !is CanvasState.Background || cur.displayId != live.displayId) {
+                        transitionCanvas(
+                            CanvasState.Background(live.displayId, nextDisplayGeneration()),
+                            invalidateObservations = true,
+                        )
+                    }
+                } else {
+                    val cur = canvasState.get()
+                    if (cur !is CanvasState.BackgroundDisconnected) {
+                        markBackgroundDisconnected(DisconnectReason.RESTORED_LOST)
+                    }
+                }
+            } else {
+                transitionCanvas(CanvasState.Main(explicit = true), invalidateObservations = true)
+            }
+        }
 
     internal val display: Int
-        get() = if (onAgentDisplay) screenRef?.displayId ?: Display.INVALID_DISPLAY else mainDisplay
+        get() =
+            when (val state = canvasState.get()) {
+                is CanvasState.Background ->
+                    screenRef?.takeIf { it.alive && it.displayId == state.displayId }?.displayId
+                        ?: Display.INVALID_DISPLAY
+                is CanvasState.BackgroundDisconnected -> Display.INVALID_DISPLAY
+                CanvasState.Unbound,
+                is CanvasState.Main -> mainDisplay
+            }
+
+    internal fun nextDisplayGeneration(): Long = displayGeneration.incrementAndGet()
+
+    internal fun transitionCanvas(next: CanvasState, invalidateObservations: Boolean) {
+        val prev = canvasState.getAndSet(next)
+        if (invalidateObservations && prev != next) forget()
+    }
+
+    internal fun markBackgroundDisconnected(
+        reason: DisconnectReason,
+        lostDisplayId: Int = Display.INVALID_DISPLAY,
+    ) {
+        val prev = canvasState.get()
+        val id =
+            if (lostDisplayId >= 0) lostDisplayId
+            else
+                when (prev) {
+                    is CanvasState.Background -> prev.displayId
+                    is CanvasState.BackgroundDisconnected -> prev.lostDisplayId
+                    else -> Display.INVALID_DISPLAY
+                }
+        val gen =
+            when (prev) {
+                is CanvasState.Background -> prev.generation
+                is CanvasState.BackgroundDisconnected -> prev.lostGeneration
+                else -> displayGeneration.get()
+            }
+        canvasState.set(CanvasState.BackgroundDisconnected(id, gen, reason))
+        forget()
+        if (id >= 0) UiSettleTracker.cancel(id)
+    }
+
+    internal fun onDisplayDisconnected(screen: AgentDisplay, reason: DisconnectReason) {
+        UiSettleTracker.cancel(screen.displayId)
+        while (true) {
+            val cur = canvasState.get()
+            if (cur !is CanvasState.Background || cur.displayId != screen.displayId) return
+            val poisoned = CanvasState.BackgroundDisconnected(cur.displayId, cur.generation, reason)
+            if (canvasState.compareAndSet(cur, poisoned)) {
+                forget()
+                return
+            }
+        }
+    }
+
+    /** 当前屏幕是后台屏幕但它已经没了：返回结构化 `DISPLAY_UNAVAILABLE` 失败应答。 */
+    internal fun lostAgentDisplayUnavailable(prefixNotes: List<String> = emptyList()): JsonObject? {
+        val state = canvasState.get()
+        return when (state) {
+            is CanvasState.BackgroundDisconnected -> {
+                val msg = (prefixNotes + CanvasRouter.disconnectedMessage()).joinToString("\n")
+                CanvasRouter.displayUnavailableFailure(state.reason, state.lostDisplayId, msg)
+            }
+            is CanvasState.Background -> {
+                val live = screenRef?.takeIf { it.alive && it.displayId == state.displayId }
+                if (live != null) null
+                else {
+                    markBackgroundDisconnected(DisconnectReason.HELPER_EXITED, state.displayId)
+                    val msg = (prefixNotes + CanvasRouter.disconnectedMessage()).joinToString("\n")
+                    CanvasRouter.displayUnavailableFailure(
+                        DisconnectReason.HELPER_EXITED,
+                        state.displayId,
+                        msg,
+                    )
+                }
+            }
+            CanvasState.Unbound,
+            is CanvasState.Main -> null
+        }
+    }
 
     /** 当前屏幕是后台屏幕但它已经没了：返回给模型的说明。 */
     internal fun lostAgentDisplay(): String? =
-        if (onAgentDisplay && screenRef?.alive != true) {
-            "后台屏幕已经关掉了（用户在 Zeta 里关的，太久没用收掉了，或者同时开着的后台屏幕太多、这块被腾掉了）。要继续就用 open_app 重新打开应用；要看主屏用 screen 并传 display: main。"
-        } else null
+        if (onAgentDisplay && screenRef?.alive != true) CanvasRouter.disconnectedMessage() else null
+
+    /** 要操作当前屏幕之前：后台屏幕没了返回结构化 `DISPLAY_UNAVAILABLE`；在休眠就先唤醒（等到新画面出来）。 */
+    internal fun readyFailure(): JsonObject? {
+        lostAgentDisplayUnavailable()?.let {
+            return it
+        }
+        val state = canvasState.get() as? CanvasState.Background ?: return null
+        val screen =
+            screenRef?.takeIf { it.alive && it.displayId == state.displayId }
+                ?: return lostAgentDisplayUnavailable()
+                    ?: CanvasRouter.displayUnavailableFailure(
+                        DisconnectReason.HELPER_EXITED,
+                        state.displayId,
+                    )
+        val problem = slot.wakeIfAsleep(screen, ::lostAgentDisplay)
+        if (problem != null) {
+            return lostAgentDisplayUnavailable() ?: toolFailure(problem)
+        }
+        return lostAgentDisplayUnavailable()
+    }
+
+    /** 钉住本次交互动作的目标画布句柄；若后台屏已失联直接抛出 [DisplayUnavailableException]，绝不回落主屏。 */
+    internal fun pinTargetForAction(): PinnedTarget =
+        when (val state = canvasState.get()) {
+            is CanvasState.BackgroundDisconnected ->
+                throw DisplayUnavailableException(
+                    state.reason,
+                    state.lostDisplayId,
+                    CanvasRouter.disconnectedMessage(),
+                )
+            is CanvasState.Background -> {
+                val screen =
+                    screenRef?.takeIf { it.alive && it.displayId == state.displayId }
+                        ?: run {
+                            markBackgroundDisconnected(
+                                DisconnectReason.HELPER_EXITED,
+                                state.displayId,
+                            )
+                            throw DisplayUnavailableException(
+                                DisconnectReason.HELPER_EXITED,
+                                state.displayId,
+                                CanvasRouter.disconnectedMessage(),
+                            )
+                        }
+                PinnedTarget(
+                    displayId = screen.displayId,
+                    screen = screen,
+                    generation = state.generation,
+                    observationEpoch = observationEpoch.get(),
+                )
+            }
+            CanvasState.Unbound,
+            is CanvasState.Main ->
+                PinnedTarget(
+                    displayId = mainDisplay,
+                    screen = null,
+                    generation = 0L,
+                    observationEpoch = observationEpoch.get(),
+                )
+        }
+
+    /** 二次活体校验：在真正下发无障碍手势或 `input -d` 前复核目标画布仍存活且未切屏，消除 TOCTOU 回落窗口。 */
+    internal fun ensureTargetAlive(target: PinnedTarget) {
+        if (!target.isAgentDisplay) return
+        val cur = canvasState.get()
+        val sameLive =
+            target.stillAlive() &&
+                screenRef === target.screen &&
+                cur is CanvasState.Background &&
+                cur.displayId == target.displayId &&
+                cur.generation == target.generation
+        if (sameLive) return
+        val reason =
+            (cur as? CanvasState.BackgroundDisconnected)?.reason ?: DisconnectReason.HELPER_EXITED
+        if (cur is CanvasState.Background) {
+            markBackgroundDisconnected(reason, target.displayId)
+        }
+        throw DisplayUnavailableException(
+            reason = reason,
+            lostDisplayId = target.displayId,
+            message = CanvasRouter.disconnectedMessage(),
+        )
+    }
+
+    /** 下发任何手势/按键/输入命令前实时获取并复核目标 displayId；后台屏失联即抛 [DisplayUnavailableException]。 */
+    internal fun requireLiveDisplayId(): Int {
+        val target = pinTargetForAction()
+        ensureTargetAlive(target)
+        return target.displayId
+    }
 
     /** 要操作当前屏幕之前：后台屏幕没了返回说明；在休眠就先唤醒（等到新画面出来）。 */
     internal fun ready(): String? {
@@ -412,9 +609,11 @@ internal constructor(
                 when {
                     screen == null -> "已释放屏幕控制并收起悬浮胶囊。"
                     closeBackground -> {
-                        slot.release()
-                        onAgentDisplay = false
-                        forget()
+                        slot.release(DisconnectReason.USER_CLOSED)
+                        transitionCanvas(
+                            CanvasState.Main(explicit = false),
+                            invalidateObservations = true,
+                        )
                         "已释放屏幕控制、关闭后台虚拟屏并归还音频焦点。"
                     }
                     else -> {
@@ -443,16 +642,26 @@ internal constructor(
         }
     }
 
-    /** Claude 开始了一条新回复（消息 id 变了）：上一批工具结果它已经看到了，从这里起按其中最新的控件列表编号。 */
+    /** Claude 开始了一条新回复（消息 id 变了）：上一批工具结果它已经看到了，仅在观察世代未失效时切入新控件列表。 */
     @Synchronized
     override fun onReply(messageId: String) {
         if (messageId == replyId) return
         replyId = messageId
-        seen = latest
+        seen = if (latestEpoch == observationEpoch.get()) latest else emptyList()
+    }
+
+    /** 仅当观察世代未过期时写入 [latest]，避免断连/切屏并发回写的过期控件列表污染下一条回复。 */
+    @Synchronized
+    internal fun recordLatestObservation(found: List<Seen>, epoch: Long): Boolean {
+        if (epoch != observationEpoch.get()) return false
+        latest = found
+        latestEpoch = epoch
+        return true
     }
 
     @Synchronized
     internal fun forget() {
+        observationEpoch.incrementAndGet()
         seen = emptyList()
         latest = emptyList()
         lastLines = emptyList()
@@ -593,7 +802,17 @@ internal constructor(
                             gate.await()?.let { toolFailure(it) }
                                 ?: call(name, arguments, toolUseId, harness)
                         }
-                            .getOrElse { toolFailure(it.message ?: it.javaClass.simpleName) }
+                            .getOrElse { err ->
+                                if (err is DisplayUnavailableException) {
+                                    CanvasRouter.displayUnavailableFailure(
+                                        err.reason,
+                                        err.lostDisplayId,
+                                        err.message,
+                                    )
+                                } else {
+                                    toolFailure(err.message ?: err.javaClass.simpleName)
+                                }
+                            }
                             .also { DiagEvents.phoneTool(name, it) }
                     } finally {
                         slot.lastUse = clock()
@@ -622,7 +841,10 @@ internal constructor(
                 val screen = screenRef?.takeIf { it.alive } ?: return@thread
                 val label = agentDisplayApp
                 if (moveTopToMain(screen) == null) {
-                    onAgentDisplay = false
+                    transitionCanvas(
+                        CanvasState.Main(explicit = true),
+                        invalidateObservations = true,
+                    )
                     userNotes.add("用户把后台屏幕上的" + (label ?: "应用") + "移到了主屏，之后的操作在主屏上")
                 }
             }
@@ -650,7 +872,7 @@ internal constructor(
     fun destroy() {
         recorder.stopQuietly()
         slot.destroy {
-            onAgentDisplay = false
+            transitionCanvas(CanvasState.Unbound, invalidateObservations = true)
             forget()
         }
         resetOverlay()
