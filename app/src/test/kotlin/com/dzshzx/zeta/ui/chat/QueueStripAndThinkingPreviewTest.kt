@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -373,7 +375,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     }
 
     @Test
-    fun liveWorkGroupWithRunningThinkingDefaultsToCollapsedAndShowsTailWhenExpanded() {
+    fun liveWorkGroupWithRunningThinkingShowsThreeLineTailCollapsedAndAutoFolds() {
         val headMarker = "RunningThinkingHeadMarker_11b"
         val tailMarker = "RunningThinkingTailMarker_42a"
         val text = buildString {
@@ -389,20 +391,27 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
                 seconds = null,
                 preview = "正在检查运行中思考尾窗",
             )
+        var liveNow by mutableStateOf(true)
         compose.setContent {
             ZetaTheme {
                 Scaffold {
                     WorkGroup(
                         item = WorkItem("w-live-thinking", listOf(step)),
-                        live = { true },
+                        live = { liveNow },
                     )
                 }
             }
         }
         compose.waitForIdle()
         compose.onNodeWithText("正在检查运行中思考尾窗").assertExists()
-        compose.onNodeWithText(tailMarker, substring = true).assertDoesNotExist()
+        // T-08：运行期折叠态直接露出 2–3 行活体 ThinkingTail，仅显示尾窗、裁掉头部
+        awaitUi {
+            runCatching { compose.onNodeWithText(tailMarker, substring = true).assertExists() }
+                .isSuccess
+        }
+        compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
 
+        // 点击展开时间轴仍保留运行中尾窗
         compose.onNodeWithText("正在检查运行中思考尾窗").performClick()
         advanceUi(400)
         awaitUi {
@@ -410,6 +419,13 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
                 .isSuccess
         }
         compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
+
+        // 收起后一旦进入正文（live = false），活体尾窗自动折叠隐藏
+        compose.onAllNodesWithText(Strings.chatThinking()).onFirst().performClick()
+        advanceUi(400)
+        liveNow = false
+        advanceUi(400)
+        compose.onNodeWithText(tailMarker, substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -547,5 +563,45 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
         paused = true
         compose.waitForIdle()
         assertNull(stalled)
+    }
+
+    @Test
+    fun liveWorkGroupShowsCollapsedThreeLineThinkingTailAndAutoFoldsOnAnswer() {
+        var liveNow by mutableStateOf(true)
+        var runningNow by mutableStateOf(true)
+        val bodyText = "正在核对 ApprovalQueueState 状态机与非破坏底栏不变量。\n下一步验证回底呼吸计数。"
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item =
+                            WorkItem(
+                                "w-live-tail",
+                                listOf(
+                                    ThinkingStep(
+                                        id = "th-live",
+                                        text = bodyText,
+                                        running = runningNow,
+                                        seconds = null,
+                                    ),
+                                ),
+                            ),
+                        liveThinking = { it.copy(text = bodyText, running = runningNow) },
+                        live = { liveNow },
+                    )
+                }
+            }
+        }
+        awaitUi(5_000) {
+            compose
+                .onAllNodesWithText("下一步验证回底呼吸计数", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        // 出正文后 live() 变为 false：活体思考尾窗自动折叠
+        liveNow = false
+        advanceUi(400)
+        compose.onNodeWithText("下一步验证回底呼吸计数", substring = true).assertDoesNotExist()
     }
 }

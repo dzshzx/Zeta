@@ -123,6 +123,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.nextSecondDelayMs
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -887,6 +888,8 @@ fun WorkGroup(
             running != null ||
             item.steps.any { it is ThinkingStep && it.text.isNotBlank() }
     val open = expandable && expanded
+    val liveThinkingStep = (running as? ThinkingStep)?.takeIf { live() }
+    val showLiveThinkingPreview = !open && liveThinkingStep != null
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp)) {
         WorkSummaryRow(
             title =
@@ -904,6 +907,23 @@ fun WorkGroup(
             onToggle = { expanded = !expanded },
             liveThinking = liveThinking,
         )
+        AnimatedVisibility(
+            visible = showLiveThinkingPreview,
+            enter = FoldEnter,
+            exit = FoldExit,
+        ) {
+            val shownLiveStep = rememberRetained(liveThinkingStep)
+            if (shownLiveStep != null) {
+                Box(Modifier.padding(start = TimelineInset, top = 2.dp, bottom = 6.dp)) {
+                    ThinkingTail(
+                        step = shownLiveStep,
+                        text = { (liveThinking?.invoke(it) ?: it).text },
+                        backdrop = baseSurfaceColor(),
+                        maxLines = CollapsedLiveThinkingLines,
+                    )
+                }
+            }
+        }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             if (singleFinishedThinking != null && singleFinishedThinking.text.isNotBlank()) {
                 Box(Modifier.padding(start = TimelineInset, bottom = 8.dp)) {
@@ -1614,12 +1634,15 @@ private fun CommandDetail(step: ToolStep, detail: String, data: ToolDetailData?,
 
 private const val ThinkingTailLines = 4
 
+private const val CollapsedLiveThinkingLines = 3
+
 /** 正在想的内容只露最后几行：底端对齐，超出的从顶上裁掉，裁口用已知实底色 [backdrop] 主画布渐变覆盖渐隐（跳过 `saveLayer`）。高度封顶，想得再多也不推着页面往上跑。 */
 @Composable
 private fun ThinkingTail(
     step: ThinkingStep,
     text: (ThinkingStep) -> String,
     backdrop: Color,
+    maxLines: Int = ThinkingTailLines,
 ) {
     val state = remember(step.id) { StreamingMarkdownState() }
     val window = remember(step.id) { ThinkingTailWindow() }
@@ -1629,7 +1652,7 @@ private fun ThinkingTail(
         onDispose { state.detachContent() }
     }
     val lineHeight = rememberMarkdownStyle(MarkdownTone.Thinking).body.lineHeight
-    val maxHeight = with(LocalDensity.current) { lineHeight.toDp() } * ThinkingTailLines
+    val maxHeight = with(LocalDensity.current) { lineHeight.toDp() } * maxLines
     Box(
         Modifier.fillMaxWidth().heightIn(max = maxHeight).clipToBounds().drawWithContent {
             drawContent()

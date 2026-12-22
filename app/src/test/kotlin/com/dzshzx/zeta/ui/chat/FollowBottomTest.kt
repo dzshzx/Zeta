@@ -20,22 +20,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.EarlierState
+import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.coreItems
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -262,8 +273,11 @@ class FollowBottomTest : ComposeUiTest() {
             compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).getBoundsInRoot()
         val attach =
             compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
-        assertEquals("回到底部按钮宽度应与底栏圆钮一致", attach.width.value, down.width.value, 0.5f)
-        assertEquals("回到底部按钮高度应与底栏圆钮一致", attach.height.value, down.height.value, 0.5f)
+        assertEquals("两者共用底栏 Medium 视觉圆尺寸 36dp", 36.dp, IconButtonSize.Medium.box)
+        assertEquals("回到底部按钮触控热区高度应与底栏圆钮一致（48dp）", attach.height.value, down.height.value, 0.5f)
+        assertTrue("独立回到底部浮钮触控热区宽应 >=48dp，实际=${down.width}", down.width.value >= 47.5f)
+        assertTrue("独立回到底部浮钮触控热区高应 >=48dp，实际=${down.height}", down.height.value >= 47.5f)
+        assertTrue("底栏圆钮水平外扩热区应 >=42dp，实际=${attach.width}", attach.width.value >= 41.5f)
     }
 
     @Test
@@ -304,5 +318,169 @@ class FollowBottomTest : ComposeUiTest() {
             }
         }
         assertFalse("超长末项追加后应稳稳停在底端", state.canScrollForward)
+    }
+
+    @Test
+    fun pointerDownSynchronouslyBlocksPinToEndBeforeDragInteraction() {
+        show(following = true)
+        add(30)
+        assertTrue(follow.shouldPinNow())
+
+        follow.onPointerDown()
+        assertFalse("手指按下瞬间应同步阻断布局期 pinToEndSync（P1-04）", follow.shouldPinNow())
+
+        follow.onUserScrollUpIntent()
+        assertFalse("向上拖曳意图应同步暂停 following", follow.following)
+
+        follow.onPointerUp()
+        assertFalse("抬手后仍保持暂停", follow.following)
+    }
+
+    @Test
+    fun swipeKeyboardDismissSuppressesAutoResumeUntilNextUserDrag() {
+        show(following = true)
+        add(30)
+        assertFalse(list.canScrollForward)
+
+        compose.runOnUiThread { follow.suppressNextAutoResume() }
+        compose.waitForIdle()
+        assertFalse("收键盘触发抑制后暂停跟随", follow.following)
+
+        // 模拟底栏缩矮后列表已在最底端且静止：不应误把 following 翻回 true（P1-04）
+        compose.onNodeWithTag("list").performScrollToIndex(rows.lastIndex)
+        compose.waitForIdle()
+        assertFalse("收键盘抑制期内停在底端不应自动重粘", follow.following)
+
+        // 显式恢复后恢复正常贴底
+        compose.runOnUiThread { follow.resume() }
+        compose.waitForIdle()
+        assertTrue(follow.following)
+    }
+
+    @Test
+    fun loadEarlierWhileFindingPausesFollowBottomBeforeLoading() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
+        conversation.core { it.copy(earlier = 12) }
+        conversation.setEarlierState(EarlierState.Idle)
+        val find = ChatFindState()
+        var pausedBeforeLoad = 0
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    val state = rememberLazyListState()
+                    val fb = rememberFollowBottom(state, following = true)
+                    follow = fb
+                    LoadEarlierWhileFinding(
+                        find = find,
+                        conversation = conversation,
+                        onLoadEarlier = {
+                            fb.pause()
+                            pausedBeforeLoad++
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(follow.following)
+
+        compose.runOnUiThread { find.open() }
+        compose.waitForIdle()
+        assertTrue("进入查找触发更早记录加载前必须同步调用 follow.pause()（P1-04）", pausedBeforeLoad > 0)
+        assertFalse(follow.following)
+    }
+
+    @Test
+    fun backToBottomShowsUnreadBadgeAndBreathingState() {
+        var unread by mutableStateOf(3)
+        var pendingApproval by mutableStateOf(false)
+        compose.setContent {
+            ZetaTheme {
+                BackToBottomButton(
+                    visible = true,
+                    onClick = {},
+                    streaming = true,
+                    unreadCount = unread,
+                    hasPendingApproval = pendingApproval,
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).assertExists()
+        compose.onNodeWithText("3").assertExists()
+
+        unread = 120
+        compose.waitForIdle()
+        compose.onNodeWithText("99+").assertExists()
+
+        unread = 0
+        pendingApproval = true
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).assertExists()
+    }
+
+    @Test
+    fun unreadCountIgnoresPrependedEarlierHistoryAndCountsOnlyAppendedTail() {
+        val base = listOf(UserItem("u2", "第 2 轮"), AnswerItem("a2", "回复 2", streaming = false))
+        // 头部 prepend 更早历史记录：尾项 id 仍是 "a2"，增量未读数必须为 0
+        val afterPrepend =
+            listOf(UserItem("u1", "更早第 1 轮"), AnswerItem("a1", "更早回复 1", streaming = false)) + base
+        assertEquals(0, countAppendedTailItems("a2", afterPrepend))
+
+        // 尾部新增 2 条消息：精确累加 2
+        val afterAppend =
+            afterPrepend + listOf(UserItem("u3", "新问题"), AnswerItem("a3", "新回复", streaming = false))
+        assertEquals(2, countAppendedTailItems("a2", afterAppend))
+
+        // 列表为空或旧尾项已不存在时返回 0，避免误暴涨
+        assertEquals(0, countAppendedTailItems("a2", emptyList()))
+        assertEquals(0, countAppendedTailItems("missing", afterAppend))
+    }
+
+    @Test
+    fun turnTopReadingScrollsNewlySentUserPromptToTopWithTrailingSpacer() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.settings.turnTopReading = true
+        val flattenedAnswer =
+            AnswerItem(
+                id = "tt-flat",
+                text =
+                    (1..6).joinToString("\n\n") { n ->
+                        "### 分段 $n\n\n这是用于验证块级虚拟化展平与 Turn-top 置顶索引对齐的第 $n 段长回答内容。"
+                    },
+                streaming = false,
+            )
+        runtime.showChat("Turn-top 测试", chatTurns("tt", 0 until 6) + flattenedAnswer)
+        val conv = runtime.conversations.current
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+        advanceUi(400)
+
+        val promptText = "TurnTop 置顶阅读新提问"
+        compose.onNode(hasSetTextAction()).performTextInput(promptText)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.composerSend()).performClick()
+        // 模拟核心回写该用户消息条目，驱动 Turn-top 等帧插 Spacer 后滚顶
+        val existing = conv.messageRows
+        conv.coreItems(existing + UserItem("u-turn-top", promptText))
+        advanceUi(600)
+
+        val promptBounds = compose.onNodeWithText(promptText).getBoundsInRoot()
+        assertTrue(
+            "Turn-top 开启发送新消息后，提问应滚至视口上半区（靠近顶栏），实际 top=${promptBounds.top}",
+            promptBounds.top < 260.dp,
+        )
+        runtime.settings.turnTopReading = false
     }
 }

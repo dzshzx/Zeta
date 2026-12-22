@@ -1,30 +1,45 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
+import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -34,11 +49,16 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
+import com.dzshzx.zeta.ui.components.pingPong
+import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun ChatScreenSheets(
@@ -92,6 +112,8 @@ internal fun ChatScreenSheets(
             minimized = flow.isPromptMinimized(conversation.pending),
             onMinimize = { conversation.pending?.let(flow::minimizePrompt) },
             onReplyPeerHold = conversation::replyPeerHold,
+            queueIndex = 0,
+            queueCount = conversation.prompts.size.coerceAtLeast(1),
         )
     }
     val endConfirm = visible as? ChatOverlay.EndConfirm
@@ -228,7 +250,13 @@ internal fun BoxScope.BackToBottomOverlay(
                 .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Horizontal))
                 .padding(end = CardGroupHorizontalPadding, bottom = BottomBarVerticalPadding),
         content = {
-            BackToBottomButton(visible = usable && state.visible, onClick = state.onClick)
+            BackToBottomButton(
+                visible = usable && state.visible,
+                onClick = state.onClick,
+                streaming = state.streaming,
+                unreadCount = state.unreadCount,
+                hasPendingApproval = state.hasPendingApproval,
+            )
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth
@@ -251,14 +279,83 @@ internal fun BackToBottomButton(
     visible: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    streaming: Boolean = false,
+    unreadCount: Int = 0,
+    hasPendingApproval: Boolean = false,
 ) {
+    val colors = MiuixTheme.colorScheme
+    val ringColor = if (hasPendingApproval) statusColor(StatusTone.AwaitingUser) else colors.primary
+    val breathingActive = visible && (streaming || hasPendingApproval)
+    val clock = if (breathingActive) rememberIndicatorClock(IndicatorPace.Slow) else null
+    val ringModifier =
+        if (clock != null) {
+            Modifier.drawWithContent {
+                drawContent()
+                val alpha = pingPong(clock.value, halfMs = 850, from = 0.22f, to = 0.82f)
+                val strokeWidth = 1.75.dp.toPx()
+                drawCircle(
+                    color = ringColor.copy(alpha = alpha),
+                    radius = (size.minDimension - strokeWidth) / 2f,
+                    style = Stroke(width = strokeWidth),
+                )
+            }
+        } else {
+            Modifier
+        }
     FloatingOverlayVisibility(
         visible = visible,
         modifier = modifier,
         label = "back-to-bottom",
     ) {
-        BarButton(description = Strings.chatScrollToBottom(), onClick = onClick) {
-            Icon(imageVector = MiuixSymbolIcons.ArrowDown, contentDescription = null)
+        Box(contentAlignment = Alignment.Center) {
+            BarButton(
+                description = Strings.chatScrollToBottom(),
+                onClick = onClick,
+                modifier = ringModifier,
+            ) {
+                Icon(imageVector = MiuixSymbolIcons.ArrowDown, contentDescription = null)
+            }
+            if (hasPendingApproval || unreadCount > 0) {
+                val badgeBg =
+                    if (hasPendingApproval) statusColor(StatusTone.AwaitingUser) else colors.primary
+                val badgeText =
+                    when {
+                        unreadCount > 99 -> "99+"
+                        unreadCount > 0 -> unreadCount.toString()
+                        else -> ""
+                    }
+                Box(
+                    modifier =
+                        Modifier.align(Alignment.TopEnd)
+                            .offset(x = 2.dp, y = (-2).dp)
+                            .then(
+                                if (badgeText.isEmpty()) Modifier.size(10.dp)
+                                else Modifier.defaultMinSize(minWidth = 18.dp, minHeight = 18.dp),
+                            )
+                            .clip(CircleShape)
+                            .background(badgeBg, CircleShape)
+                            .then(
+                                if (badgeText.isEmpty()) Modifier
+                                else Modifier.padding(horizontal = 4.dp),
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (badgeText.isNotEmpty()) {
+                        Text(
+                            text = badgeText,
+                            style =
+                                MiuixTheme.textStyles.footnote2.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                ),
+                            fontWeight = ZetaFontWeight.Selected,
+                            color = colors.onPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
+                }
+            }
         }
     }
 }

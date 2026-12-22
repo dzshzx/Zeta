@@ -45,6 +45,9 @@ fun ElicitationSheet(
     request: ElicitationRequest,
     onElicit: ElicitAnswer,
     onMinimize: (() -> Unit)? = null,
+    allowEnabled: Boolean = true,
+    queueIndex: Int = 0,
+    queueCount: Int = 1,
 ) {
     val uris = LocalUriHandler.current
     val values =
@@ -62,6 +65,8 @@ fun ElicitationSheet(
         visible = visible,
         prompt = request,
         onMinimize = onMinimize,
+        queueIndex = queueIndex,
+        queueCount = queueCount,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(
@@ -70,7 +75,7 @@ fun ElicitationSheet(
                 ),
                 ButtonBarAction(
                     if (url != null) Strings.chatOpenWebPage() else Strings.chatSubmit(),
-                    enabled = canSubmit,
+                    enabled = canSubmit && allowEnabled,
                     role = ButtonRole.Primary,
                     onClick = {
                         if (url != null)
@@ -80,13 +85,16 @@ fun ElicitationSheet(
                 ),
             )
         },
-    ) {
-        request.message.ifBlank { null }?.let { DialogSummaryText(it) }
-        url?.let { UrlLine(it) }
-        request.fields.forEach { field ->
-            ElicitInput(field, values[field.key].orEmpty(), errors[field.key]) {
-                values[field.key] = it
-                errors = errors - field.key
+    ) { target ->
+        val interactive = target.requestId == request.requestId
+        target.message.ifBlank { null }?.let { DialogSummaryText(it) }
+        target.url?.let { UrlLine(it) }
+        if (interactive) {
+            target.fields.forEach { field ->
+                ElicitInput(field, values[field.key].orEmpty(), errors[field.key]) {
+                    values[field.key] = it
+                    errors = errors - field.key
+                }
             }
         }
     }

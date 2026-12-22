@@ -16064,4 +16064,81 @@ object Strings {
      * 长终端输出块展开全屏终端查看页的按钮说明与兜底标题。
      */
     fun chatTerminalFullscreen(): String = catalog.say("chatTerminalFullscreen")
+
+    /**
+     * 「待审批 {current}/{total}」
+     *
+     * 存在多条待审批请求时，审批弹层与置顶审批条上的队列进度角标。
+     */
+    fun promptQueueBadge(current: Int, total: Int): String = catalog.say("promptQueueBadge", mapOf("current" to current, "total" to total))
+
+    /**
+     * 「高危操作风险（{risk}），请仔细确认后再允许」
+     *
+     * 审批弹层检测到高危破坏性命令时显示的红色警示横幅。
+     */
+    fun promptHighRiskWarning(risk: String): String = catalog.say("promptHighRiskWarning", mapOf("risk" to risk))
+
+    /**
+     * 「全部」
+     *
+     * 侧栏会话列表快筛胶囊：显示全部会话。
+     */
+    fun sidebarFilterAll(): String = catalog.say("sidebarFilterAll")
+
+    /**
+     * 「活跃」
+     *
+     * 侧栏会话列表快筛胶囊：当前正在运行或有后台任务的会话（数量为 0 时）。
+     */
+    fun sidebarFilterActive(): String = catalog.say("sidebarFilterActive")
+
+    /**
+     * 「活跃 ({count})」
+     *
+     * 侧栏会话列表快筛胶囊：带数量的活跃会话选项。
+     */
+    fun sidebarFilterActiveCount(count: Int): String = catalog.say("sidebarFilterActiveCount", mapOf("count" to count))
+
+    /**
+     * 「待审批」
+     *
+     * 侧栏会话列表快筛胶囊：等待用户审批的会话（数量为 0 时）。
+     */
+    fun sidebarFilterPending(): String = catalog.say("sidebarFilterPending")
+
+    /**
+     * 「待审批 ({count})」
+     *
+     * 侧栏会话列表快筛胶囊：带数量的待审批会话选项。
+     */
+    fun sidebarFilterPendingCount(count: Int): String = catalog.say("sidebarFilterPendingCount", mapOf("count" to count))
+
+    /**
+     * 「当前筛选下没有会话」
+     *
+     * 侧栏会话快筛结果为空时的占位提示。
+     */
+    fun sidebarFilterEmpty(): String = catalog.say("sidebarFilterEmpty")
+
+    /**
+     * 「直接追问或引导此子代理…」
+     *
+     * 子代理详情页底部直连追问输入框占位提示。
+     */
+    fun subagentSendHint(): String = catalog.say("subagentSendHint")
+
+    /**
+     * 「发送给子代理失败：{reason}」
+     *
+     * 向子代理发送直连追问失败时的提示。
+     */
+    fun subagentSendFailed(reason: String): String = catalog.say("subagentSendFailed", mapOf("reason" to reason))
+
+    /**
+     * 「新回复置顶阅读」
+     *
+     * 设置首页通用分组开关：发送消息后把本轮提问停在视口顶部，不强制贴底跟随。
+     */
+    fun settingsHomeTurnTopReading(): String = catalog.say("settingsHomeTurnTopReading")
 }

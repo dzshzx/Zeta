@@ -1,26 +1,45 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
@@ -35,6 +54,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvSubagent
+import com.dzshzx.zeta.core.conv.SubagentControls
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatElapsed
@@ -47,21 +67,26 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
+import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -73,8 +98,12 @@ import com.dzshzx.zeta.ui.tasks.TaskLabels
 import com.dzshzx.zeta.ui.tasks.label
 import com.dzshzx.zeta.ui.tasks.stopSummary
 import com.dzshzx.zeta.ui.tasks.taskStateColor
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -123,6 +152,21 @@ fun SubagentScreen(
     }
     val showStopTask = whileStarted {
         task != null && (task.stopping || canStopTask || conversation.hasAgentControl)
+    }
+    val isProcessAlive = whileStarted { conversation.isProcessAlive }
+    val hasAgentControl = whileStarted { conversation.hasAgentControl }
+    val controlTargetId = agentId ?: task?.id ?: toolUseId
+    var subagentControls by
+        remember(conversation, controlTargetId) {
+            mutableStateOf<SubagentControls?>(null)
+        }
+    LaunchedEffect(conversation, controlTargetId, isProcessAlive, hasAgentControl, log.state) {
+        subagentControls =
+            if (isProcessAlive && hasAgentControl) {
+                conversation.querySubagentControls(controlTargetId)
+            } else {
+                null
+            }
     }
     val liveThinking =
         remember(conversation, toolUseId) {
@@ -173,8 +217,8 @@ fun SubagentScreen(
                         task?.let {
                             SubagentTask(
                                 task = it,
-                                canStop = canStopTask,
-                                showStop = showStopTask,
+                                canStop = canStopTask || subagentControls?.canStop == true,
+                                showStop = showStopTask || subagentControls?.canStop == true,
                                 onStop = { conversation.stopTask(it.id) },
                             )
                         },
@@ -184,6 +228,16 @@ fun SubagentScreen(
                         },
                     liveThinking = liveThinking,
                     liveItemText = liveItemText,
+                    canSendFollowUp = subagentControls?.canSend == true,
+                    onSendFollowUp = { text ->
+                        conversation.sendToSubagent(controlTargetId, text).onFailure { err ->
+                            context.showToast(
+                                Strings.subagentSendFailed(
+                                    err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailed(),
+                                ),
+                            )
+                        }
+                    },
                 )
                 FilePreviewOverlays(filePreview)
             }
@@ -227,6 +281,8 @@ fun SubagentPage(
     liveThinking: ((String, ThinkingStep) -> ThinkingStep)? = null,
     liveItemText: ((Int, ChatItem) -> String)? = null,
     root: ChatAgentTreeRoot? = null,
+    canSendFollowUp: Boolean = false,
+    onSendFollowUp: (suspend (String) -> Result<Unit>)? = null,
 ) {
     var showDetails by remember(log.toolUseId) { mutableStateOf(false) }
     var confirmStop by remember(log.toolUseId) { mutableStateOf(false) }
@@ -272,6 +328,14 @@ fun SubagentPage(
             },
             onBack = onBack,
             actions = {
+                if (task != null && task.task.running && task.canStop && !task.task.stopping) {
+                    IconActionButton(
+                        icon = ZetaIcons.Stop,
+                        contentDescription = Strings.tasksStop(),
+                        tint = statusTextColor(StatusTone.Error),
+                        onClick = { confirmStop = true },
+                    )
+                }
                 IconActionButton(
                     MiuixSymbolIcons.More,
                     Strings.componentsMore(),
@@ -279,6 +343,18 @@ fun SubagentPage(
                 )
             },
             topBarBottomContent = { SubagentInfoLine(log, root, task?.task, model, effort) },
+            bottomBar =
+                if (canSendFollowUp && onSendFollowUp != null) {
+                    {
+                        SubagentFollowUpBar(
+                            onSend = { text ->
+                                onSendFollowUp(text).also { if (it.isSuccess) follow.resume() }
+                            },
+                        )
+                    }
+                } else {
+                    null
+                },
             listState = listState,
             listModifier = Modifier.followBottom(follow, listState),
             onSelectionChange = follow::onSelectionChange,
@@ -319,6 +395,95 @@ fun SubagentPage(
                 onRetry = onRetry,
                 liveThinking = liveThinking,
                 liveItemText = liveItemText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SubagentFollowUpBar(
+    onSend: suspend (String) -> Result<Unit>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val fieldState = rememberTextFieldState()
+    val scope = rememberCoroutineScope()
+    var sending by remember { mutableStateOf(false) }
+    val trimmed = fieldState.text.toString().trim()
+    val canSend = trimmed.isNotEmpty() && !sending
+    fun dispatch() {
+        val body = fieldState.text.toString().trim()
+        if (body.isEmpty() || sending) return
+        sending = true
+        scope.launch {
+            val result = onSend(body)
+            if (result.isSuccess) {
+                fieldState.clearText()
+            }
+            sending = false
+        }
+    }
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = CardGroupHorizontalPadding, vertical = 8.dp)
+                .squircleSurface(
+                    color = SolidSurface.capsuleFill(),
+                    cornerRadius = ZetaCorner.Card,
+                )
+                .squircleBorder(
+                    width = SolidSurface.StrokeWidth,
+                    color = SolidSurface.strokeColor(),
+                    cornerRadius = ZetaCorner.Card,
+                )
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier.weight(1f).heightIn(min = 34.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (fieldState.text.isEmpty()) {
+                Text(
+                    text = Strings.subagentSendHint(),
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                state = fieldState,
+                enabled = !sending,
+                textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onBackground),
+                cursorBrush = SolidColor(colors.primary),
+                lineLimits =
+                    TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                onKeyboardAction = { dispatch() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        val fillColor =
+            if (canSend) colors.primary
+            else colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
+        val iconTint = if (canSend) colors.onPrimary else colors.disabledOnSurface
+        Box(
+            modifier =
+                Modifier.size(IconButtonSize.Medium.box)
+                    .clip(CircleShape)
+                    .semantics { contentDescription = Strings.composerSend() }
+                    .clickable(enabled = canSend, role = Role.Button, onClick = ::dispatch)
+                    .drawBehind { drawCircle(fillColor, 16.dp.toPx()) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = ZetaIcons.ArrowUp,
+                contentDescription = null,
+                modifier = Modifier.size(IconButtonSize.Medium.icon),
+                tint = iconTint,
             )
         }
     }

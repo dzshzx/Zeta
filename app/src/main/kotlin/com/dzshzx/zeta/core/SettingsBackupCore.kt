@@ -184,6 +184,7 @@ object SettingsBackupCore {
             boolSpec("keepScreenOn", default = true),
             boolSpec("autoLoadRemoteImages", default = false),
             boolSpec("wrapLines", default = true),
+            boolSpec("turnTopReading", default = false),
             BackupKeySpec(
                 key = "busySendMode",
                 read = { prefs ->

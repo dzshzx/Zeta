@@ -290,6 +290,14 @@ private fun SettingsHome(
                         onCheckedChange = { deviceSettings.setWrapLines(it) },
                     )
                 }
+                item {
+                    SwitchPreference(
+                        title = Strings.settingsHomeTurnTopReading(),
+                        startAction = { SettingsIcon(ZetaIcons.ArrowUp) },
+                        checked = settings.turnTopReading,
+                        onCheckedChange = { settings.turnTopReading = it },
+                    )
+                }
                 item { BusySendModeRow(deviceSettings) }
                 item {
                     SwitchPreference(

@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
@@ -40,6 +41,9 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
+import com.dzshzx.zeta.core.PeerHoldRequest
+import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.i18n.Strings
@@ -138,8 +142,8 @@ internal fun ConversationBottomOverlay(
     backToBottom: BackToBottomOverlayState,
     pagesOpen: Boolean = false,
     hasFullScreenPreview: Boolean = false,
+    onUserMessageSent: (() -> Unit)? = null,
 ) {
-    val pending = whileStarted { conversation.pending }
     val blockedByExternal = whileStarted { conversation.blockedByExternal }
     var fullScreenEditorOpen by remember(conversation, draft) { mutableStateOf(false) }
     val shortcuts = LocalChatShortcutHost.current
@@ -149,15 +153,31 @@ internal fun ConversationBottomOverlay(
     val currentHasFullScreenPreview by rememberUpdatedState(hasFullScreenPreview)
     DisposableEffect(shortcuts, conversation, find, flow) {
         if (shortcuts == null) return@DisposableEffect onDispose {}
+        val promptSheetVisible: () -> Boolean = {
+            !conversation.blockedByExternal &&
+                flow.isPromptSheetVisible(
+                    pending = conversation.pending,
+                    paneOpen = currentPaneOpen,
+                    pagesOpen = currentPagesOpen,
+                    hasFullScreenPreview = currentHasFullScreenPreview,
+                    findBarOpen = find.active,
+                )
+        }
         val overlayCheck: () -> Boolean = {
-            fullScreenEditorOpen || currentHasFullScreenPreview || flow.overlay != ChatOverlay.None
+            fullScreenEditorOpen ||
+                currentHasFullScreenPreview ||
+                flow.overlay != ChatOverlay.None ||
+                promptSheetVisible()
         }
         val openFind: () -> Boolean = {
             if (
                 !canDispatchChatShortcut(
                     pagesOpen = currentPagesOpen,
                     paneOpen = currentPaneOpen,
-                    hasOverlay = currentHasFullScreenPreview || flow.overlay != ChatOverlay.None,
+                    hasOverlay =
+                        currentHasFullScreenPreview ||
+                            flow.overlay != ChatOverlay.None ||
+                            promptSheetVisible(),
                     fullScreenEditorOpen = fullScreenEditorOpen,
                 ) || !currentHasItems
             ) {
@@ -211,17 +231,6 @@ internal fun ConversationBottomOverlay(
             if (shortcuts.openFindAction === openFind) shortcuts.openFindAction = null
             if (shortcuts.escapeChatAction === escapeChat) shortcuts.escapeChatAction = null
         }
-    }
-    if (
-        flow.isPromptSheetVisible(
-            pending = pending,
-            paneOpen = paneOpen,
-            pagesOpen = pagesOpen,
-            hasFullScreenPreview = hasFullScreenPreview,
-            findBarOpen = find.active,
-        ) && !blockedByExternal
-    ) {
-        return
     }
     val baseBottomInsets = barSafeInsets().only(WindowInsetsSides.Bottom)
     val imeBottomInsets = barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
@@ -279,13 +288,9 @@ internal fun ConversationBottomOverlay(
                 }
                 blockedByExternal ->
                     ExternalSessionNotice(conversation, modifier = solidBottomModifier)
-                pending != null && !pending.asyncQuestion ->
-                    PendingPromptBar(
-                        prompt = pending,
-                        onExpand = { flow.expandPrompt(pending) },
-                        modifier = solidBottomModifier,
-                    )
                 else ->
+                    // 审批期间始终保持 ConversationInput 与 Talk 挂载（P0-05），零丢语音稿与草稿；
+                    // 最小化审批条停靠在 Composer/CrewDock 上方。
                     ConversationInput(
                         conversation = conversation,
                         hasItems = hasItems,
@@ -295,12 +300,16 @@ internal fun ConversationBottomOverlay(
                         prompts = prompts,
                         pathAttach = pathAttach,
                         flow = flow,
+                        paneOpen = paneOpen,
+                        pagesOpen = pagesOpen,
+                        hasFullScreenPreview = hasFullScreenPreview,
                         onPickImages = pickers.pickImages,
                         onTakePhoto = pickers.takePhoto,
                         onPickFiles = pickers.pickFiles,
                         onRemoveFile = sink::remove,
                         composerFocus = composerFocus,
                         onOpenHarnessConfig = onOpenHarnessConfig,
+                        onUserMessageSent = onUserMessageSent,
                         bottomInsets = bottomInsets,
                         onBarHeights = { totalPx, anchorPx ->
                             backToBottom.bottomBarHeightPx = totalPx
@@ -325,12 +334,16 @@ private fun ConversationInput(
     prompts: PromptsUi,
     pathAttach: PathAttach,
     flow: ChatFlowState,
+    paneOpen: Boolean,
+    pagesOpen: Boolean,
+    hasFullScreenPreview: Boolean,
     onPickImages: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
     composerFocus: FocusRequester,
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
+    onUserMessageSent: (() -> Unit)?,
     bottomInsets: WindowInsets,
     onBarHeights: (totalPx: Int, anchorPx: Int) -> Unit,
     fullScreenEditorOpen: Boolean,
@@ -348,22 +361,97 @@ private fun ConversationInput(
     val input = draft.input
     val attachments = draft.attachments
     val uploads = draft.uploads
+    val promptsQueue = whileStarted { conversation.prompts }
+    val pending = promptsQueue.firstOrNull()
+    val canShowPrompt =
+        flow.canShowPromptSheet(
+            pending = pending,
+            paneOpen = paneOpen,
+            pagesOpen = pagesOpen,
+            hasFullScreenPreview = hasFullScreenPreview,
+            findBarOpen = false,
+        )
+    val pinnedPrompt = pending.takeIf { canShowPrompt && flow.isPromptMinimized(it) }
+    var lastPinnedRequestId by remember(conversation) { mutableStateOf<String?>(null) }
+    var pinnedGuardActive by remember(conversation) { mutableStateOf(false) }
+    val pinnedRequestId = pinnedPrompt?.requestId
+    val pinnedSwitchedNow =
+        pinnedRequestId != null && shouldArmSwitchGuard(lastPinnedRequestId, pinnedRequestId)
+    LaunchedEffect(pinnedRequestId) {
+        if (pinnedRequestId == null) {
+            lastPinnedRequestId = null
+            pinnedGuardActive = false
+            return@LaunchedEffect
+        }
+        val shouldGuard = shouldArmSwitchGuard(lastPinnedRequestId, pinnedRequestId)
+        lastPinnedRequestId = pinnedRequestId
+        if (shouldGuard) {
+            pinnedGuardActive = true
+            val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+            delay(approvalSwitchGuardDelayMs(scale))
+            pinnedGuardActive = false
+        } else {
+            pinnedGuardActive = false
+        }
+    }
     val hasLiveCrew = whileStarted {
         conversation.workflows.any { it.running } || conversation.swarmCrew?.live == true
     }
     BottomBarColumn(
-        keepHeaderInAnchor = hasLiveCrew,
+        keepHeaderInAnchor = hasLiveCrew || pinnedPrompt != null,
         resetStickyHeader = follow.following,
         bottomInsetPx = { bottomInsets.getBottom(this) },
         onHeights = onBarHeights,
         modifier = modifier,
         header = {
-            ComposerStatusLane(
-                conversation = conversation,
-                follow = follow,
-                flow = flow,
-                modifier = Modifier.padding(bottom = 6.dp),
-            )
+            Column(Modifier.fillMaxWidth()) {
+                if (pinnedPrompt != null) {
+                    val quickDeny: (() -> Unit)?
+                    val quickAllow: (() -> Unit)?
+                    when {
+                        pinnedPrompt is PermissionRequest &&
+                            pinnedPrompt.questions.isEmpty() &&
+                            !pinnedPrompt.isPlan &&
+                            pinnedPrompt.options.isEmpty() &&
+                            pinnedPrompt.delegatedTaskId.isEmpty() -> {
+                            quickDeny = {
+                                conversation.reply(pinnedPrompt, PermissionReply.Deny(""))
+                            }
+                            quickAllow = {
+                                conversation.reply(pinnedPrompt, PermissionReply.Allow)
+                            }
+                        }
+                        pinnedPrompt is PeerHoldRequest && pinnedPrompt.peerCanDeliver -> {
+                            quickDeny = {
+                                conversation.replyPeerHold(pinnedPrompt, PermissionReply.Deny(""))
+                            }
+                            quickAllow = {
+                                conversation.replyPeerHold(pinnedPrompt, PermissionReply.Allow)
+                            }
+                        }
+                        else -> {
+                            quickDeny = null
+                            quickAllow = null
+                        }
+                    }
+                    PendingPromptBar(
+                        prompt = pinnedPrompt,
+                        onExpand = { flow.expandPrompt(pinnedPrompt) },
+                        queueIndex = 0,
+                        queueCount = promptsQueue.size.coerceAtLeast(1),
+                        guardActive = pinnedGuardActive || pinnedSwitchedNow,
+                        onQuickDeny = quickDeny,
+                        onQuickAllow = quickAllow,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+                ComposerStatusLane(
+                    conversation = conversation,
+                    follow = follow,
+                    flow = flow,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
         },
         body = {
             Column(
@@ -382,16 +470,6 @@ private fun ConversationInput(
                     onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
-                val asyncQuestion = whileStarted {
-                    conversation.pending?.takeIf { it.asyncQuestion }
-                }
-                asyncQuestion?.let { question ->
-                    PendingPromptBar(
-                        question,
-                        onExpand = { flow.expandPrompt(question) },
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
                 val talk = rememberTalk()
                 // 换了对话就丢掉这一场，免得话进了别的对话的草稿
                 DisposableEffect(talk, draft) { onDispose { talk?.cancel() } }
@@ -421,6 +499,10 @@ private fun ConversationInput(
                 val currentReadOnlyOffline by rememberUpdatedState(readOnlyOffline)
                 val currentOpenConfig by rememberUpdatedState(openConfig)
                 val currentFullScreen by rememberUpdatedState(fullScreenEditorOpen)
+                val currentOnUserMessageSent by rememberUpdatedState(onUserMessageSent)
+                val currentPaneOpen by rememberUpdatedState(paneOpen)
+                val currentPagesOpen by rememberUpdatedState(pagesOpen)
+                val currentHasFullScreenPreview by rememberUpdatedState(hasFullScreenPreview)
                 DisposableEffect(
                     shortcuts,
                     conversation,
@@ -434,10 +516,19 @@ private fun ConversationInput(
                 ) {
                     if (shortcuts == null) return@DisposableEffect onDispose {}
                     val sendHandler: () -> Boolean = {
+                        val promptSheetOpen =
+                            flow.isPromptSheetVisible(
+                                pending = conversation.pending,
+                                paneOpen = currentPaneOpen,
+                                pagesOpen = currentPagesOpen,
+                                hasFullScreenPreview = currentHasFullScreenPreview,
+                                findBarOpen = false,
+                            )
                         if (
                             flow.overlay != ChatOverlay.None ||
                                 currentFullScreen ||
-                                currentReadOnlyOffline
+                                currentReadOnlyOffline ||
+                                promptSheetOpen
                         ) {
                             false
                         } else {
@@ -471,6 +562,7 @@ private fun ConversationInput(
                                         scope = scope,
                                         slashSend = slashSend,
                                         flow = flow,
+                                        onDispatched = currentOnUserMessageSent,
                                     )
                                     true
                                 }
@@ -517,6 +609,7 @@ private fun ConversationInput(
                             scope = scope,
                             slashSend = slashSend,
                             flow = flow,
+                            onDispatched = onUserMessageSent,
                         )
                     },
                     clearOnSend = false,
@@ -752,6 +845,7 @@ private fun sendDraft(
     scope: CoroutineScope,
     slashSend: SlashSendHandle,
     flow: ChatFlowState,
+    onDispatched: (() -> Unit)? = null,
 ) {
     if (openConfig != null && text.trimStart().startsWith("/")) {
         sendSlashCandidate(
@@ -766,11 +860,12 @@ private fun sendDraft(
             scope = scope,
             slashSend = slashSend,
             flow = flow,
+            onDispatched = onDispatched,
         )
         return
     }
     slashSend.cancel()
-    dispatchSendDraft(text, drafts, conversation, draft, follow, flow)
+    dispatchSendDraft(text, drafts, conversation, draft, follow, flow, onDispatched)
 }
 
 private fun sendSlashCandidate(
@@ -785,6 +880,7 @@ private fun sendSlashCandidate(
     scope: CoroutineScope,
     slashSend: SlashSendHandle,
     flow: ChatFlowState,
+    onDispatched: (() -> Unit)? = null,
 ) {
     val harness = conversation.harness
     if (bridge == null) {
@@ -795,7 +891,7 @@ private fun sendSlashCandidate(
             openConfig(conversation, target)
             return
         }
-        dispatchSendDraft(text, drafts, conversation, draft, follow, flow)
+        dispatchSendDraft(text, drafts, conversation, draft, follow, flow, onDispatched)
         return
     }
     val convId = bridge.convIdOf(conversation)
@@ -821,7 +917,7 @@ private fun sendSlashCandidate(
             drafts.save(draft, cleared = draft.isEmpty())
             openConfig(conversation, target)
         } else {
-            dispatchSendDraft(text, drafts, conversation, draft, follow, flow)
+            dispatchSendDraft(text, drafts, conversation, draft, follow, flow, onDispatched)
         }
     }
 }
@@ -833,10 +929,15 @@ private fun dispatchSendDraft(
     draft: ComposerDraft,
     follow: FollowBottom,
     flow: ChatFlowState,
+    onDispatched: (() -> Unit)? = null,
 ) {
     val images = draft.outgoingImages()
     val files = draft.outgoingFiles()
-    follow.resume()
+    if (onDispatched != null) {
+        onDispatched()
+    } else {
+        follow.resume()
+    }
     conversation.send(
         text = text,
         attachments = images,

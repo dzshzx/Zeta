@@ -1,10 +1,16 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -24,10 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.Harnesses
@@ -41,8 +51,11 @@ import com.dzshzx.zeta.core.QuestionDrafts
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.AgentAvatar
+import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.disabledOnTonalFill
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -70,6 +83,7 @@ import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -89,48 +103,167 @@ fun PromptSheet(
     onMinimize: (() -> Unit)? = null,
     onReplyPeerHold: (PeerHoldRequest, PermissionReply) -> Unit = { _, _ -> },
     questionDrafts: QuestionDrafts? = null,
+    queueIndex: Int = 0,
+    queueCount: Int = 1,
 ) {
     val current = rememberRetained(prompt) ?: return
     val visible = prompt != null && prompt.requestId == current.requestId && !minimized
+    val activeRequestId = prompt?.requestId
+    var lastRequestId by remember { mutableStateOf<String?>(null) }
+    var switchGuardActive by remember { mutableStateOf(false) }
+    // 队列连续切换 requestId 时武装 250ms（0x 下保底 150ms）防误点窗口，期间仅禁用允许主操作（P2-04）。
+    val switchedNow =
+        visible && activeRequestId != null && shouldArmSwitchGuard(lastRequestId, activeRequestId)
+    LaunchedEffect(activeRequestId, visible) {
+        if (activeRequestId == null) {
+            lastRequestId = null
+            switchGuardActive = false
+            return@LaunchedEffect
+        }
+        if (!visible) {
+            switchGuardActive = false
+            return@LaunchedEffect
+        }
+        val shouldGuard = shouldArmSwitchGuard(lastRequestId, activeRequestId)
+        lastRequestId = activeRequestId
+        if (shouldGuard) {
+            switchGuardActive = true
+            val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+            delay(approvalSwitchGuardDelayMs(scale))
+            switchGuardActive = false
+        } else {
+            switchGuardActive = false
+        }
+    }
+    val allowEnabled = !(switchGuardActive || switchedNow)
     when (current) {
-        is ElicitationRequest -> ElicitationSheet(visible, current, onElicit, onMinimize)
-        is PeerHoldRequest -> PeerHoldSheet(visible, current, onReplyPeerHold, onMinimize)
+        is ElicitationRequest ->
+            ElicitationSheet(
+                visible = visible,
+                request = current,
+                onElicit = onElicit,
+                onMinimize = onMinimize,
+                allowEnabled = allowEnabled,
+                queueIndex = queueIndex,
+                queueCount = queueCount,
+            )
+        is PeerHoldRequest ->
+            PeerHoldSheet(
+                visible = visible,
+                request = current,
+                onReply = onReplyPeerHold,
+                onMinimize = onMinimize,
+                allowEnabled = allowEnabled,
+                queueIndex = queueIndex,
+                queueCount = queueCount,
+            )
         is PermissionRequest ->
             when {
                 current.questions.isNotEmpty() ->
-                    QuestionSheet(visible, current, onReply, harness, onMinimize, questionDrafts)
-                current.isPlan -> PlanSheet(visible, current, onReply, onMinimize)
+                    QuestionSheet(
+                        visible = visible,
+                        request = current,
+                        onReply = onReply,
+                        harness = harness,
+                        onMinimize = onMinimize,
+                        drafts = questionDrafts,
+                        allowEnabled = allowEnabled,
+                        queueIndex = queueIndex,
+                        queueCount = queueCount,
+                    )
+                current.isPlan ->
+                    PlanSheet(
+                        visible = visible,
+                        request = current,
+                        onReply = onReply,
+                        onMinimize = onMinimize,
+                        allowEnabled = allowEnabled,
+                        queueIndex = queueIndex,
+                        queueCount = queueCount,
+                    )
                 else ->
                     ToolSheet(
-                        visible,
-                        current,
-                        onReply,
-                        current.agentLabelSaid(),
-                        harness,
-                        onMinimize,
+                        visible = visible,
+                        request = current,
+                        onReply = onReply,
+                        agent = current.agentLabelSaid(),
+                        harness = harness,
+                        onMinimize = onMinimize,
+                        allowEnabled = allowEnabled,
+                        queueIndex = queueIndex,
+                        queueCount = queueCount,
                     )
             }
     }
 }
 
 @Composable
-internal fun PromptCardSheet(
+internal fun <T : UserPrompt> PromptCardSheet(
     visible: Boolean,
-    prompt: UserPrompt,
+    prompt: T,
     onMinimize: (() -> Unit)?,
+    queueIndex: Int = 0,
+    queueCount: Int = 1,
     bottomBar: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.(T) -> Unit,
 ) {
+    val headerBottom: (@Composable () -> Unit)? =
+        if (queueCount > 1) {
+            { PromptQueueBadge(queueIndex = queueIndex, queueCount = queueCount) }
+        } else {
+            null
+        }
     PageBottomSheet(
         show = visible,
         onDismissRequest = onMinimize ?: {},
         title = pendingPromptTitle(prompt),
         endAction = onMinimize?.let { { PromptMinimizeAction(it) } },
+        headerBottomContent = headerBottom,
         allowDismiss = onMinimize != null,
         showDragHandle = false,
         bottomBar = bottomBar,
-        content = content,
-    )
+    ) {
+        AnimatedContent(
+            targetState = prompt,
+            contentKey = { it.requestId },
+            transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(90)) },
+            label = "prompt-switch",
+        ) { target ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                content(target)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromptQueueBadge(queueIndex: Int, queueCount: Int) {
+    val colors = MiuixTheme.colorScheme
+    val accent = statusColor(StatusTone.AwaitingUser)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier =
+                Modifier.clip(CircleShape)
+                    .background(colors.tintFill(accent, if (colors.isDark) 0.18f else 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+        ) {
+            Text(
+                text = Strings.promptQueueBadge(queueIndex + 1, queueCount),
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = ZetaFontWeight.Label,
+                color = statusTextColor(StatusTone.AwaitingUser),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 private val PromptMinimizeSize = 34.dp
@@ -157,29 +290,104 @@ fun PendingPromptBar(
     prompt: UserPrompt,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
+    queueIndex: Int = 0,
+    queueCount: Int = 1,
+    guardActive: Boolean = false,
+    onQuickDeny: (() -> Unit)? = null,
+    onQuickAllow: (() -> Unit)? = null,
 ) {
+    val highRisk = remember(prompt) { detectHighRiskPrompt(prompt) }
+    val tone = if (highRisk != null) StatusTone.Error else StatusTone.AwaitingUser
+    val baseStatus =
+        if (prompt is PermissionRequest && prompt.asyncQuestion)
+            Strings.composerPendingQuestions(prompt.questions.size)
+        else pendingPromptTitle(prompt)
+    val statusText =
+        if (queueCount > 1) "$baseStatus · ${Strings.promptQueueBadge(queueIndex + 1, queueCount)}"
+        else baseStatus
     ChatStrip(
         modifier = modifier,
         onClick = onExpand,
         onClickLabel = Strings.promptExpand(),
     ) {
         ChatStripStatusLines(
-            tone = StatusTone.AwaitingUser,
-            status =
-                if (prompt is PermissionRequest && prompt.asyncQuestion)
-                    Strings.composerPendingQuestions(prompt.questions.size)
-                else pendingPromptTitle(prompt),
+            tone = tone,
+            status = statusText,
             detail = AnnotatedString(pendingPromptDetail(prompt)),
             modifier = Modifier.weight(1f).padding(vertical = 3.dp),
             breathing = true,
         )
-        Icon(
-            imageVector = MiuixSymbolIcons.ExpandLess,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+        if (onQuickDeny != null && onQuickAllow != null) {
+            // 严格遵循左拒右允（T-11）：拒绝在左且永远立即可点，允许在右并受切项防误点守卫保护。
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PinnedApprovalActionPill(
+                    label = Strings.composerDeny(),
+                    role = ButtonRole.Normal,
+                    enabled = true,
+                    onClick = onQuickDeny,
+                )
+                PinnedApprovalActionPill(
+                    label = Strings.composerAllow(),
+                    role = if (highRisk != null) ButtonRole.Destructive else ButtonRole.Primary,
+                    enabled = !guardActive,
+                    onClick = onQuickAllow,
+                )
+            }
+        } else {
+            Icon(
+                imageVector = MiuixSymbolIcons.ExpandLess,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+            )
+            Spacer(Modifier.width(IconButtonSize.Small.inset))
+        }
+    }
+}
+
+@Composable
+private fun PinnedApprovalActionPill(
+    label: String,
+    role: ButtonRole,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val bg =
+        when {
+            !enabled -> colors.tonalFill
+            role == ButtonRole.Primary -> colors.primary
+            role == ButtonRole.Destructive ->
+                colors.tintFill(statusColor(StatusTone.Error), if (colors.isDark) 0.24f else 0.14f)
+            else -> colors.tonalFill
+        }
+    val fg =
+        when {
+            !enabled -> colors.disabledOnTonalFill
+            role == ButtonRole.Primary -> colors.onPrimary
+            role == ButtonRole.Destructive -> statusTextColor(StatusTone.Error)
+            else -> colors.onSurface
+        }
+    Box(
+        modifier =
+            Modifier.heightIn(min = 32.dp)
+                .clip(CircleShape)
+                .background(bg, CircleShape)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = ZetaFontWeight.Selected,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.width(IconButtonSize.Small.inset))
     }
 }
 
@@ -217,20 +425,17 @@ private fun PeerHoldSheet(
     request: PeerHoldRequest,
     onReply: (PeerHoldRequest, PermissionReply) -> Unit,
     onMinimize: (() -> Unit)? = null,
+    allowEnabled: Boolean = true,
+    queueIndex: Int = 0,
+    queueCount: Int = 1,
 ) {
     var always by remember(request.requestId) { mutableStateOf(false) }
-    val from = peerSenderTitle(request.peerFrom, request.peerHarness)
-    val summary =
-        listOfNotNull(
-                from,
-                Strings.promptPeerHoldCause(request.peerCause),
-                Strings.promptPeerHoldTruncated().takeIf { request.peerTruncated },
-            )
-            .joinToString("\n")
     PromptCardSheet(
         visible = visible,
         prompt = request,
         onMinimize = onMinimize,
+        queueIndex = queueIndex,
+        queueCount = queueCount,
         bottomBar = {
             val actions = buildList {
                 add(
@@ -243,6 +448,7 @@ private fun PeerHoldSheet(
                     add(
                         ButtonBarAction(
                             Strings.promptPeerHoldDeliver(),
+                            enabled = allowEnabled,
                             role = ButtonRole.Primary,
                             onClick = {
                                 val r =
@@ -256,15 +462,23 @@ private fun PeerHoldSheet(
             }
             ButtonBar(*actions.toTypedArray())
         },
-    ) {
-        DialogSummaryText(summary)
-        if (request.peerPreview.isNotBlank()) MonoBlock(request.peerPreview)
-        if (request.peerCanAlways) {
+    ) { target ->
+        val targetSummary =
+            listOfNotNull(
+                    peerSenderTitle(target.peerFrom, target.peerHarness),
+                    Strings.promptPeerHoldCause(target.peerCause),
+                    Strings.promptPeerHoldTruncated().takeIf { target.peerTruncated },
+                )
+                .joinToString("\n")
+        val interactive = target.requestId == request.requestId
+        DialogSummaryText(targetSummary)
+        if (target.peerPreview.isNotBlank()) MonoBlock(target.peerPreview)
+        if (target.peerCanAlways) {
             SheetSectionCard {
                 DialogOptionRow(
                     title = Strings.promptPeerHoldAlways(),
-                    checked = always,
-                    onCheckedChange = { always = it },
+                    checked = interactive && always,
+                    onCheckedChange = { if (interactive) always = it },
                     kind = DialogOptionKind.Checkbox,
                 )
             }
@@ -291,34 +505,37 @@ private fun ToolSheet(
     agent: String?,
     harness: String = Harnesses.DEFAULT,
     onMinimize: (() -> Unit)? = null,
+    allowEnabled: Boolean = true,
+    queueIndex: Int = 0,
+    queueCount: Int = 1,
 ) {
-    val detail = rememberPromptDetail(request, load = visible).orEmpty()
+    val detailData = rememberPromptDetailData(request, load = visible)
+    val detail = detailData?.text.orEmpty()
+    val highRisk = remember(request, detail) { detectHighRiskPrompt(request, detail) }
     val dynamicOptions = request.options
+    val orderedInlineOptions =
+        remember(dynamicOptions) { orderInlineApprovalOptions(dynamicOptions) }
     val useInlineOptionBar =
         dynamicOptions.isNotEmpty() &&
             dynamicOptions.size <= 2 &&
             dynamicOptions.all { it.description.isBlank() }
-    val hasRejectOption = dynamicOptions.any { it.isReject }
-    val always = request.suggestionLinesSaid()
     var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
-    val summary =
-        listOfNotNull(request.titleSaid(), agent?.let { Strings.composerFromSubagent(it) })
-            .joinToString("\n")
-            .ifEmpty { null }
-    val locationsText =
-        remember(request.locations) {
-            request.locations.joinToString("\n", transform = ::formatToolLocation)
-        }
     val bottomBar: (@Composable () -> Unit)? =
         when {
             useInlineOptionBar -> ({
                     ButtonBar(
-                        *dynamicOptions
+                        *orderedInlineOptions
                             .map { opt ->
+                                val allowSide = isAllowApprovalOption(opt)
+                                val baseRole = permissionOptionRole(opt, orderedInlineOptions)
+                                val role =
+                                    if (highRisk != null && allowSide) ButtonRole.Destructive
+                                    else baseRole
                                 ButtonBarAction(
                                     text = opt.name,
-                                    role = permissionOptionRole(opt, dynamicOptions),
+                                    enabled = !allowSide || allowEnabled,
+                                    role = role,
                                     onClick = {
                                         onReply(request, dynamicOptionReply(opt, feedback))
                                     },
@@ -337,7 +554,10 @@ private fun ToolSheet(
                         ),
                         ButtonBarAction(
                             Strings.composerAllow(),
-                            role = ButtonRole.Primary,
+                            enabled = allowEnabled,
+                            role =
+                                if (highRisk != null) ButtonRole.Destructive
+                                else ButtonRole.Primary,
                             onClick = {
                                 onReply(
                                     request,
@@ -353,36 +573,102 @@ private fun ToolSheet(
         visible = visible,
         prompt = request,
         onMinimize = onMinimize,
+        queueIndex = queueIndex,
+        queueCount = queueCount,
         bottomBar = bottomBar,
-    ) {
-        if (summary != null) DialogSummaryText(summary)
-        if (locationsText.isNotEmpty()) MonoBlock(locationsText)
-        if (detail.isNotBlank()) MonoBlock(detail)
-        request.reason?.takeIf { it.isNotBlank() }?.let { DialogSummaryText(it) }
-        if (dynamicOptions.isNotEmpty()) {
-            if (!useInlineOptionBar) {
+    ) { target ->
+        val interactive = target.requestId == request.requestId
+        val targetDetailData =
+            if (interactive) detailData else rememberPromptDetailData(target, load = false)
+        val targetDetail = targetDetailData?.text.orEmpty()
+        val targetDiff =
+            remember(target, targetDetailData) { extractPromptDiff(target, targetDetailData?.diff) }
+        val targetHighRisk =
+            remember(target, targetDetail) { detectHighRiskPrompt(target, targetDetail) }
+        val targetAgent = if (interactive) agent else target.agentLabelSaid()
+        val targetSummary =
+            if (targetDiff != null) target.titleSaid().trim().ifEmpty { null }
+            else deduplicateToolSummary(target.titleSaid(), targetDetail)
+        val targetLocations =
+            remember(target.locations) {
+                target.locations.joinToString("\n", transform = ::formatToolLocation)
+            }
+        val targetOptions = target.options
+        val targetInlineOptions =
+            targetOptions.isNotEmpty() &&
+                targetOptions.size <= 2 &&
+                targetOptions.all { it.description.isBlank() }
+        val targetHasReject = targetOptions.any { it.isReject }
+        val targetAlways = target.suggestionLinesSaid()
+        if (targetHighRisk != null) {
+            NoticeBlock(
+                text = Strings.promptHighRiskWarning(targetHighRisk),
+                tone = StatusTone.Error,
+                permission = true,
+            )
+        }
+        if (targetAgent != null) {
+            PromptSourceAgentRow(
+                agentId = target.agentId.ifBlank { targetAgent },
+                label = targetAgent,
+            )
+        }
+        if (targetSummary != null) DialogSummaryText(targetSummary)
+        if (targetLocations.isNotEmpty()) MonoBlock(targetLocations)
+        if (targetDiff != null) {
+            DiffPreviewEmbed(diff = targetDiff, maxLines = 24)
+        } else if (targetDetail.isNotBlank()) {
+            MonoBlock(targetDetail)
+        }
+        target.reason?.takeIf { it.isNotBlank() }?.let { DialogSummaryText(it) }
+        if (targetOptions.isNotEmpty()) {
+            if (!targetInlineOptions) {
                 PermissionOptionsCard(
-                    options = dynamicOptions,
-                    onSelect = { opt -> onReply(request, dynamicOptionReply(opt, feedback)) },
+                    options = targetOptions,
+                    allowEnabled = interactive && allowEnabled,
+                    onSelect = { opt ->
+                        if (interactive) onReply(target, dynamicOptionReply(opt, feedback))
+                    },
                 )
             }
-            if (hasRejectOption) {
+            if (targetHasReject && interactive) {
                 SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
             }
         } else {
-            if (always.isNotEmpty()) {
+            if (targetAlways.isNotEmpty()) {
                 SheetSectionCard {
                     DialogOptionRow(
                         title = Strings.composerDontAskAgain(),
-                        summary = always.joinToString("\n"),
-                        checked = remember,
-                        onCheckedChange = { remember = it },
+                        summary = targetAlways.joinToString("\n"),
+                        checked = interactive && remember,
+                        onCheckedChange = { if (interactive) remember = it },
                         kind = DialogOptionKind.Checkbox,
                     )
                 }
             }
-            SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
+            if (interactive) {
+                SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
+            }
         }
+    }
+}
+
+@Composable
+private fun PromptSourceAgentRow(agentId: String, label: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AgentAvatar(agentId, size = 20.dp)
+        Text(
+            text = Strings.composerFromSubagent(label),
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = ZetaFontWeight.Label,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -412,6 +698,7 @@ private fun permissionOptionRole(
 @Composable
 private fun PermissionOptionsCard(
     options: List<PermissionOption>,
+    allowEnabled: Boolean = true,
     onSelect: (PermissionOption) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -451,12 +738,14 @@ private fun PermissionOptionsCard(
                     opt.isAllow && !opt.isAlways -> colors.primary
                     else -> colors.onBackground
                 }
+            val optionEnabled = opt.isReject || allowEnabled
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .background(rowBg)
-                        .clickable(role = Role.Button) { onSelect(opt) }
+                        .alpha(if (optionEnabled) 1f else 0.45f)
+                        .clickable(enabled = optionEnabled, role = Role.Button) { onSelect(opt) }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -504,6 +793,9 @@ private fun PlanSheet(
     request: PermissionRequest,
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     onMinimize: (() -> Unit)? = null,
+    allowEnabled: Boolean = true,
+    queueIndex: Int = 0,
+    queueCount: Int = 1,
 ) {
     val inlinePlan = request.renderedPlan.ifBlank { request.input.str("plan").orEmpty() }
     val loadedPlan = rememberPromptDetail(request, load = visible && inlinePlan.isEmpty()).orEmpty()
@@ -514,6 +806,8 @@ private fun PlanSheet(
         visible = visible,
         prompt = request,
         onMinimize = onMinimize,
+        queueIndex = queueIndex,
+        queueCount = queueCount,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(
@@ -523,15 +817,19 @@ private fun PlanSheet(
                 ),
                 ButtonBarAction(
                     Strings.composerApprove(),
+                    enabled = allowEnabled,
                     role = ButtonRole.Primary,
                     onClick = { onReply(request, PermissionReply.ApprovePlan(mode)) },
                 ),
             )
         },
-    ) {
-        if (plan.isNotBlank()) {
+    ) { target ->
+        val interactive = target.requestId == request.requestId
+        val targetInlinePlan = target.renderedPlan.ifBlank { target.input.str("plan").orEmpty() }
+        val targetPlan = if (interactive) plan else targetInlinePlan
+        if (targetPlan.isNotBlank()) {
             LazyStaticMarkdown(
-                content = plan,
+                content = targetPlan,
                 tone = MarkdownTone.Thinking,
                 modifier = Modifier.fillMaxWidth().heightIn(max = PlanBlockMaxHeight),
                 edgeZone = 28.dp,
@@ -541,17 +839,19 @@ private fun PlanSheet(
         SheetSectionCard {
             DialogOptionRow(
                 title = Strings.composerPlanAcceptEdits(),
-                checked = mode == "acceptEdits",
-                onCheckedChange = { mode = "acceptEdits" },
+                checked = !interactive || mode == "acceptEdits",
+                onCheckedChange = { if (interactive) mode = "acceptEdits" },
             )
             DialogOptionRow(
                 title = Strings.composerPlanAskEach(),
-                checked = mode == "default",
+                checked = interactive && mode == "default",
                 showDivider = true,
-                onCheckedChange = { mode = "default" },
+                onCheckedChange = { if (interactive) mode = "default" },
             )
         }
-        SheetTextField(feedback, { feedback = it }, Strings.composerPlanFeedbackHint())
+        if (interactive) {
+            SheetTextField(feedback, { feedback = it }, Strings.composerPlanFeedbackHint())
+        }
     }
 }
 
@@ -563,6 +863,9 @@ private fun QuestionSheet(
     harness: String = Harnesses.DEFAULT,
     onMinimize: (() -> Unit)? = null,
     drafts: QuestionDrafts?,
+    allowEnabled: Boolean = true,
+    queueIndex: Int = 0,
+    queueCount: Int = 1,
 ) {
     val questions = request.questions
     val state =
@@ -612,6 +915,8 @@ private fun QuestionSheet(
         visible = visible,
         prompt = request,
         onMinimize = onMinimize,
+        queueIndex = queueIndex,
+        queueCount = queueCount,
         bottomBar = {
             ButtonBar(
                 ButtonBarAction(
@@ -621,7 +926,7 @@ private fun QuestionSheet(
                 if (showNext) {
                     ButtonBarAction(
                         Strings.composerQuestionNext(),
-                        enabled = activeAnswered,
+                        enabled = activeAnswered && allowEnabled,
                         role = ButtonRole.Primary,
                         onClick = {
                             val next =
@@ -634,15 +939,19 @@ private fun QuestionSheet(
                 } else {
                     ButtonBarAction(
                         Strings.composerOk(),
-                        enabled = complete,
+                        enabled = complete && allowEnabled,
                         role = ButtonRole.Primary,
                         onClick = { submit() },
                     )
                 },
             )
         },
-    ) {
-        if (questions.size > 1) {
+    ) { target ->
+        val interactive = target.requestId == request.requestId
+        val targetQuestion =
+            if (interactive) activeQuestion
+            else target.questions.firstOrNull() ?: return@PromptCardSheet
+        if (interactive && questions.size > 1) {
             QuestionStepBar(
                 questions = questions,
                 activeIndex = safeIndex,
@@ -651,23 +960,25 @@ private fun QuestionSheet(
             )
         }
         DialogSectionTitle(
-            title = activeQuestion.question,
+            title = targetQuestion.question,
             annotatedTitle =
-                remember(activeQuestion.question) { annotateQuestionText(activeQuestion.question) },
-            badge = if (activeQuestion.multiSelect) Strings.composerQuestionMultiHint() else null,
+                remember(targetQuestion.question) { annotateQuestionText(targetQuestion.question) },
+            badge = if (targetQuestion.multiSelect) Strings.composerQuestionMultiHint() else null,
         )
-        QuestionOptions(activeQuestion, answer(safeIndex))
-        if (!request.noClarify) {
-            Text(
-                text = questionClarifyFor(harness),
-                modifier =
-                    Modifier.clickable(role = Role.Button) {
-                            onReply(request, PermissionReply.Clarify(answers(), notes()))
-                        }
-                        .padding(vertical = 2.dp),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.primary,
-            )
+        if (interactive) {
+            QuestionOptions(targetQuestion, answer(safeIndex))
+            if (!target.noClarify) {
+                Text(
+                    text = questionClarifyFor(harness),
+                    modifier =
+                        Modifier.clickable(role = Role.Button) {
+                                onReply(request, PermissionReply.Clarify(answers(), notes()))
+                            }
+                            .padding(vertical = 2.dp),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+            }
         }
     }
 }

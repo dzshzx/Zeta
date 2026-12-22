@@ -172,6 +172,50 @@ func TestWatchedExtrasPushViaWatchedRevDelta(t *testing.T) {
 	}
 }
 
+func TestSubagentControlsAndSend(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	var sentText string
+	var sentID string
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
+			switch call.Method {
+			case "conv.open":
+				l.PushAll(hubtest.OpenEmpty(call))
+				return nil, nil
+			case "conv.subagent_control":
+				op, _ := call.Params["operation"].(string)
+				subID, _ := call.Params["subagent_id"].(string)
+				txt, _ := call.Params["text"].(string)
+				switch op {
+				case "query":
+					return json.RawMessage(`{"can_send":true,"can_stop":true,"model":"codex","effort":"high"}`), nil
+				case "send":
+					sentID = subID
+					sentText = txt
+					return json.RawMessage(`{"can_send":true,"can_stop":true}`), nil
+				}
+			}
+			return nil, nil
+		})
+	}
+	id := addDevice(t, c, d)
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
+
+	ctrl := call[chat.SubagentControls](t, c, "subagent.controls", map[string]string{"subagent_id": "agent-42"})
+	if !ctrl.CanSend || !ctrl.CanStop || ctrl.Model != "codex" || ctrl.Effort != "high" {
+		t.Fatalf("subagent.controls 返回异常：%+v", ctrl)
+	}
+	rep := call[OKReply](t, c, "subagent.send", map[string]string{"subagent_id": "agent-42", "text": "优先检查边界测试"})
+	if !rep.OK {
+		t.Fatalf("subagent.send 应返回 ok=true：%+v", rep)
+	}
+	if sentID != "agent-42" || sentText != "优先检查边界测试" {
+		t.Fatalf("conv.subagent_control 参数不符：id=%q text=%q", sentID, sentText)
+	}
+}
+
 func took(l *hubtest.ChatLink, method string) bool {
 	for _, x := range l.Took() {
 		if x.Method == method {

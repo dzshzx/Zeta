@@ -3,10 +3,13 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -20,12 +23,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -76,6 +81,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val IdleHintSeconds = 15
 private const val WaitingRowKey = "chat_waiting"
+internal const val TurnTopSpacerKey = "chat_turn_top_spacer"
 private const val MainChatUserCollapsedLines = 12
 internal const val VIRTUALIZE_CHAT_MIN_BLOCKS = 4
 
@@ -199,7 +205,12 @@ internal fun listIndexOf(shown: List<ChatItem>, key: Any, leading: Int): Int =
     shown.indexOfFirst { it.id == key }.let { if (it < 0) -1 else it + leading }
 
 @Composable
-internal fun LoadEarlierWhileFinding(find: ChatFindState, conversation: Conversation) {
+internal fun LoadEarlierWhileFinding(
+    find: ChatFindState,
+    conversation: Conversation,
+    onLoadEarlier: () -> Unit = {},
+) {
+    val latestOnLoadEarlier by rememberUpdatedState(onLoadEarlier)
     LaunchedEffect(find.active) {
         if (!find.active) return@LaunchedEffect
         snapshotFlow {
@@ -207,7 +218,13 @@ internal fun LoadEarlierWhileFinding(find: ChatFindState, conversation: Conversa
                 conversation.earlierState == EarlierState.Idle && !conversation.loadingHistory
             }
         }
-            .collect { if (it != null) conversation.loadEarlier(rest = true) }
+            .collect {
+                if (it != null) {
+                    // 修复 P1-04：加载更早历史前同步暂停贴底跟随，避免与 KeepReadingPosition 同帧拉扯。
+                    latestOnLoadEarlier()
+                    conversation.loadEarlier(rest = true)
+                }
+            }
     }
 }
 
@@ -223,6 +240,7 @@ internal fun ChatContent(
     follow: FollowBottom,
     rows: ChatRows,
     indexHolder: FlattenedChatIndexHolder? = null,
+    turnTopAnchorUserId: String? = null,
 ) {
     if (whileStarted { conversation.loadingHistory }) {
         val loadingPadding = rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
@@ -246,6 +264,7 @@ internal fun ChatContent(
             follow = follow,
             rows = rows,
             indexHolder = indexHolder,
+            turnTopAnchorUserId = turnTopAnchorUserId,
         )
     }
 }
@@ -278,6 +297,7 @@ private fun ConversationList(
     follow: FollowBottom,
     rows: ChatRows,
     indexHolder: FlattenedChatIndexHolder?,
+    turnTopAnchorUserId: String? = null,
 ) {
     val idleReached = rememberIdleReached(conversation)
     val activityProminentState =
@@ -498,9 +518,101 @@ private fun ConversationList(
                             }
                         }
                     }
+                    val turnTopAnchorIndex =
+                        if (turnTopAnchorUserId == null) -1
+                        else plan.index.indexOfKey(turnTopAnchorUserId)
+                    val turnTopSpacerIndex = plan.index.totalItems + (if (waiting) 1 else 0)
+                    if (turnTopAnchorUserId != null && turnTopAnchorIndex >= 0) {
+                        item(key = TurnTopSpacerKey, contentType = TurnTopSpacerKey) {
+                            DisableSelection {
+                                TurnTopTrailingSpacer(
+                                    listState = listState,
+                                    anchorKey = turnTopAnchorUserId,
+                                    anchorListIndex = turnTopAnchorIndex,
+                                    spacerListIndex = turnTopSpacerIndex,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+internal data class TurnTopSpacerState(
+    val heightPx: Int,
+    val overflowed: Boolean,
+)
+
+internal fun computeTurnTopSpacerState(
+    info: LazyListLayoutInfo,
+    anchorKey: String,
+    anchorListIndex: Int,
+    spacerListIndex: Int,
+): TurnTopSpacerState {
+    if (anchorListIndex < 0) return TurnTopSpacerState(heightPx = 0, overflowed = true)
+    val viewportHeight =
+        (info.viewportEndOffset -
+                info.viewportStartOffset -
+                info.beforeContentPadding -
+                info.afterContentPadding)
+            .coerceAtLeast(0)
+    if (viewportHeight <= 0) return TurnTopSpacerState(heightPx = 0, overflowed = false)
+    val visible = info.visibleItemsInfo
+    if (visible.isEmpty()) {
+        return TurnTopSpacerState(heightPx = viewportHeight, overflowed = false)
+    }
+    val anchorPos = visible.indexOfFirst { it.key == anchorKey }
+    if (anchorPos < 0) {
+        val firstVisible = visible.first().index
+        // 锚点已滚出视口上方：说明本轮内容已超出整屏或用户已滑过该轮，无需继续补白。
+        if (firstVisible > anchorListIndex) {
+            return TurnTopSpacerState(heightPx = 0, overflowed = true)
+        }
+        // 锚点仍在视口下方（尚未滚入）：先预留满视口滚程，确保首帧 scrollToItem 有足够空间置顶。
+        return TurnTopSpacerState(heightPx = viewportHeight, overflowed = false)
+    }
+    val spacing = info.mainAxisItemSpacing
+    var turnHeight = 0
+    for (i in anchorPos until visible.size) {
+        val item = visible[i]
+        if (item.key == TurnTopSpacerKey) break
+        if (i > anchorPos) turnHeight += spacing
+        turnHeight += item.size
+    }
+    val lastVisible = visible.last()
+    val reachedTail =
+        lastVisible.key == TurnTopSpacerKey || lastVisible.index >= spacerListIndex - 1
+    if (!reachedTail) {
+        return TurnTopSpacerState(heightPx = 0, overflowed = true)
+    }
+    val remaining = (viewportHeight - turnHeight).coerceAtLeast(0)
+    return TurnTopSpacerState(heightPx = remaining, overflowed = remaining == 0)
+}
+
+@Composable
+private fun TurnTopTrailingSpacer(
+    listState: LazyListState,
+    anchorKey: String,
+    anchorListIndex: Int,
+    spacerListIndex: Int,
+) {
+    val density = LocalDensity.current
+    val spacerPx by
+        remember(listState, anchorKey, anchorListIndex, spacerListIndex) {
+            derivedStateOf {
+                computeTurnTopSpacerState(
+                        info = listState.layoutInfo,
+                        anchorKey = anchorKey,
+                        anchorListIndex = anchorListIndex,
+                        spacerListIndex = spacerListIndex,
+                    )
+                    .heightPx
+            }
+        }
+    if (spacerPx > 0) {
+        Spacer(Modifier.fillMaxWidth().height(with(density) { spacerPx.toDp() }))
     }
 }
 

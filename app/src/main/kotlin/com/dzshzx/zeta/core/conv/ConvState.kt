@@ -720,3 +720,12 @@ data class ComposerSpeed(
         const val ULTRAFAST = "ultrafast"
     }
 }
+
+/** 子代理实时控制权限（中枢 `subagent.controls` 应答）。 */
+@Immutable
+data class SubagentControls(
+    val canSend: Boolean = false,
+    val canStop: Boolean = false,
+    val model: String = "",
+    val effort: String = "",
+)

@@ -183,9 +183,22 @@ private fun SessionPaneBody(
                 onUpdateFlow = { transform -> flow = transform(flow) },
             )
         }
+    val quickFilterCounts = countSessionsForQuickFilter(all, statusOf)
+    val filteredVisible =
+        if (!flow.showArchived && flow.quickFilter != SessionQuickFilter.All) {
+            filterSessionsByQuickFilter(all.filterNot { it.archived }, flow.quickFilter, statusOf)
+        } else {
+            null
+        }
     val groups =
-        remember(all, pins, flow.showArchived) {
-            SessionGroups(all, pins, flow.showArchived)
+        remember(all, filteredVisible, pins, flow.showArchived, flow.quickFilter) {
+            SessionGroups(
+                all = all,
+                pins = pins,
+                showArchived = flow.showArchived,
+                quickFilter = flow.quickFilter,
+                filteredVisible = filteredVisible,
+            )
         }
     ResetArchivedWhenEmpty(
         showArchived = flow.showArchived,
@@ -233,6 +246,7 @@ private fun SessionPaneBody(
                 searching,
                 needle,
                 flow.showArchived,
+                flow.quickFilter,
                 deviceSettings.backend,
                 deviceSettings.allHosts,
             ),
@@ -286,6 +300,9 @@ private fun SessionPaneBody(
                 rows = rows,
                 onCancelDrag = cancelDrag,
                 onOpenBackgroundTasks = onOpenBackgroundTasks,
+                quickFilter = flow.quickFilter,
+                quickFilterCounts = quickFilterCounts,
+                onQuickFilterChange = { flow = flow.setQuickFilter(it) },
             )
             PaneTopOverlay(
                 isScrolled = isTopScrolled,

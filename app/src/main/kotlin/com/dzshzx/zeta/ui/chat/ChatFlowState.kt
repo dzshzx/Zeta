@@ -189,6 +189,9 @@ internal class BackToBottomOverlayState {
     var onClick: () -> Unit by mutableStateOf({})
     var bottomBarHeightPx by mutableIntStateOf(0)
     var anchorBottomBarHeightPx by mutableIntStateOf(0)
+    var streaming by mutableStateOf(false)
+    var unreadCount by mutableIntStateOf(0)
+    var hasPendingApproval by mutableStateOf(false)
 }
 
 internal val LocalChatBottomBarHeightPx = staticCompositionLocalOf<() -> Int> { { 0 } }

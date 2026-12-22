@@ -154,6 +154,9 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     /** 一轮回答完了自动朗读（见 core/voice/ReadAloud.kt）。 */
     var autoReadAnswers: Boolean by pref("autoReadAnswers", false)
 
+    /** 发送新消息后将本轮提问停在视口顶部，回复向下自然展开而不强制贴底跟随（T-08）。 */
+    var turnTopReading: Boolean by pref("turnTopReading", false)
+
     /** 外观：界面缩放比例（1 为系统默认大小）。界面读写时按 normalizeInterfaceScale 收到允许的范围里。 */
     var interfaceScale: Float by pref("interfaceScale", 1f)
 

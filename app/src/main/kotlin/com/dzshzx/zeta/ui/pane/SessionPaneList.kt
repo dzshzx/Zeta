@@ -39,6 +39,7 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.StableMap
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
@@ -107,6 +108,9 @@ internal fun PaneListLayer(
     rows: RowContext,
     onCancelDrag: () -> Unit,
     onOpenBackgroundTasks: () -> Unit,
+    quickFilter: SessionQuickFilter = SessionQuickFilter.All,
+    quickFilterCounts: SessionQuickFilterCounts = SessionQuickFilterCounts(0, 0),
+    onQuickFilterChange: (SessionQuickFilter) -> Unit = {},
 ) {
     LazyColumn(
         modifier =
@@ -132,6 +136,18 @@ internal fun PaneListLayer(
                         ),
                 )
             }
+            if (!model.groups.showArchived) {
+                item(key = "pane_quick_filter", contentType = "pane_quick_filter") {
+                    SessionQuickFilterRow(
+                        selected = quickFilter,
+                        counts = quickFilterCounts,
+                        onSelect = { next ->
+                            onCancelDrag()
+                            onQuickFilterChange(next)
+                        },
+                    )
+                }
+            }
         }
         paneItems(
             searching = searching,
@@ -142,6 +158,32 @@ internal fun PaneListLayer(
             problem = sessionList.problem,
             rows = rows,
         )
+    }
+}
+
+@Composable
+private fun SessionQuickFilterRow(
+    selected: SessionQuickFilter,
+    counts: SessionQuickFilterCounts,
+    onSelect: (SessionQuickFilter) -> Unit,
+) {
+    val activeLabel =
+        if (counts.active > 0) Strings.sidebarFilterActiveCount(counts.active)
+        else Strings.sidebarFilterActive()
+    val pendingLabel =
+        if (counts.pending > 0) Strings.sidebarFilterPendingCount(counts.pending)
+        else Strings.sidebarFilterPending()
+    FilterPillRow(
+        selected = selected.key,
+        onSelect = { key -> onSelect(SessionQuickFilter.fromKey(key)) },
+        edgePadding = PaneHorizontalPadding,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) {
+        option(SessionQuickFilter.All.key, Strings.sidebarFilterAll())
+        option(SessionQuickFilter.Active.key, activeLabel)
+        if (counts.pending > 0 || selected == SessionQuickFilter.Pending) {
+            option(SessionQuickFilter.Pending.key, pendingLabel)
+        }
     }
 }
 
@@ -285,12 +327,17 @@ private fun LazyListScope.groupItems(
             val hasBackgroundEntry =
                 !rows.selecting && hasBackgroundTasksEntry(rows.conversations, rows.sessionList)
             val emptyModifier =
-                if (hasBackgroundEntry) Modifier.fillMaxWidth().padding(top = 80.dp, bottom = 24.dp)
+                if (hasBackgroundEntry || groups.quickFilter != SessionQuickFilter.All)
+                    Modifier.fillMaxWidth().padding(top = 80.dp, bottom = 24.dp)
                 else Modifier.fillParentMaxSize()
-            PageMessage(message = Strings.sidebarEmpty(), modifier = emptyModifier)
+            val emptyMessage =
+                if (groups.quickFilter != SessionQuickFilter.All) Strings.sidebarFilterEmpty()
+                else Strings.sidebarEmpty()
+            PageMessage(message = emptyMessage, modifier = emptyModifier)
         }
     }
-    val draggable = !groups.showArchived && !rows.selecting
+    val draggable =
+        !groups.showArchived && !rows.selecting && groups.quickFilter == SessionQuickFilter.All
     val reorder = rows.reorderState
     val pinned = if (draggable) reorder.displayPinned(groups.pinned) else groups.pinned
     val chats = if (draggable) reorder.displayChats(groups.chats) else groups.chats

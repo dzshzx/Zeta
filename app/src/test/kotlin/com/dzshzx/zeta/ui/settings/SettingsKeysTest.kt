@@ -56,6 +56,7 @@ class SettingsKeysTest {
             "setCapsuleSpot" to "1.0,0.4,true",
             "setMutedApps" to setOf("com.example.music=allow"),
             "setAutoReadAnswers" to true,
+            "setTurnTopReading" to true,
             "setInterfaceScale" to 0.9f,
             "setKeepScreenOn" to false,
             "setAssistantBackend" to "r-00000001",

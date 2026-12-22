@@ -4,10 +4,12 @@ import android.os.Looper
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
@@ -523,5 +525,84 @@ class SubagentScreenTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.chatCollapse()).performClick()
         compose.waitForIdle()
         compose.onAllNodesWithText("SUBAGENT_TAIL", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun topBarExplicitStopButtonTriggersConfirmation() {
+        val runtime = Fixtures.readyRuntime(app)
+        var stopped = false
+        val entry = SubagentTask(task(TaskState.Running).task, canStop = true) { stopped = true }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    SubagentPage(
+                        log = ConvSubagent("task-1", state = SubagentState.Running),
+                        onBack = {},
+                        task = entry,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.tasksStop()).performClick()
+        advanceUi()
+        assertEquals(false, stopped)
+        compose.onNodeWithText(Strings.tasksStop()).performClick()
+        assertEquals(true, stopped)
+    }
+
+    @Test
+    fun directFollowUpBarQueriesControlsAndSendsMessage() {
+        val transport =
+            InMemoryHubTransport()
+                .installDefaultConvHandlers()
+                .onCall("subagent.controls") {
+                    buildJsonObject {
+                        put("can_send", true)
+                        put("can_stop", true)
+                        put("model", "codex")
+                    }
+                }
+                .onCall("subagent.send") { InMemoryHubTransport.OK_REPLY }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
+        conversation.prepare()
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val convId = runtime.bridge.convIdOf(conversation)!!
+
+        transport.pushChat(convId, full = true, harness = Harnesses.CODEX) {
+            put("title", "Codex Subagent")
+            put("process", true)
+            put("agent_control", "thread")
+        }
+        awaitCore { conversation.hasAgentControl }
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    SubagentScreen(
+                        conversationKey = conversation.key,
+                        toolUseId = "sub-thread-1",
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        settleSubagentWatch(runtime, transport)
+        awaitUi(5_000) {
+            transport.calls("subagent.controls").isNotEmpty() &&
+                compose
+                    .onAllNodesWithText(Strings.subagentSendHint())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
+
+        compose.onNode(hasSetTextAction()).performTextInput("优先补充边界单测")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.composerSend()).performClick()
+        val sendCall = transport.awaitCall("subagent.send")
+        assertEquals("sub-thread-1", sendCall.params["subagent_id"]?.toString()?.trim('"'))
+        assertEquals("优先补充边界单测", sendCall.params["text"]?.toString()?.trim('"'))
     }
 }

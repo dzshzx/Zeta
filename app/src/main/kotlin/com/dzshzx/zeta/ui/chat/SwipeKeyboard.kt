@@ -67,19 +67,26 @@ val OpenDistance = 72.dp
 
 val CloseDistance = 24.dp
 
-/** 聊天页的 [SwipeKeyboard]：调起时把焦点给输入框 [field]，拿到了才弹输入法（输入框不在屏上或不能输入时拿不到）；收起时连焦点一起清掉。 */
+/**
+ * 聊天页的 [SwipeKeyboard]：调起时把焦点给输入框 [field]，拿到了才弹输入法（输入框不在屏上或不能输入时拿不到）；收起时连焦点一起清掉，并在提供
+ * [onBeforeClose] 时通知调用方抑制贴底误重粘。
+ */
 @Composable
-fun rememberSwipeKeyboard(field: FocusRequester): NestedScrollConnection {
+fun rememberSwipeKeyboard(
+    field: FocusRequester,
+    onBeforeClose: (() -> Unit)? = null,
+): NestedScrollConnection {
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val connection =
-        remember(density, keyboard, focusManager, field) {
+        remember(density, keyboard, focusManager, field, onBeforeClose) {
             SwipeKeyboard(
                 openPx = with(density) { OpenDistance.toPx() },
                 closePx = with(density) { CloseDistance.toPx() },
                 onOpen = { if (field.requestFocus()) keyboard?.show() },
                 onClose = {
+                    onBeforeClose?.invoke()
                     keyboard?.hide()
                     focusManager.clearFocus()
                 },

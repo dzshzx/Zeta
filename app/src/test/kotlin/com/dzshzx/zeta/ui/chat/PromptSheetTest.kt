@@ -284,7 +284,9 @@ class PromptSheetTest : ComposeUiTest() {
         compose.onNode(hasSetTextAction()).performTextInput("主草稿")
         compose.tap("怎么处理？")
         compose.tap(Strings.composerQuestionOther())
-        compose.onNode(hasSetTextAction()).performTextInput("保留设置")
+        compose
+            .onNode(hasSetTextAction() and hasText(Strings.composerQuestionOtherHint()))
+            .performTextInput("保留设置")
         compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription(Strings.composerAttach()).assertExists()
@@ -297,7 +299,7 @@ class PromptSheetTest : ComposeUiTest() {
     }
 
     @Test
-    fun promptMinimizePreservesDraftAndReplacesComposer() {
+    fun promptMinimizePreservesDraftAndKeepsComposerMounted() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         runtime.showChat(
@@ -338,7 +340,9 @@ class PromptSheetTest : ComposeUiTest() {
         compose.waitForIdle()
 
         compose.tap("一起改")
-        compose.onNode(hasSetTextAction()).performTextInput("顺便检查文档")
+        compose
+            .onNode(hasSetTextAction() and hasText(Strings.composerQuestionNotesHint()))
+            .performTextInput("顺便检查文档")
         compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
         compose.waitForIdle()
         runtime.bridge.flush()
@@ -349,14 +353,14 @@ class PromptSheetTest : ComposeUiTest() {
             compose.onAllNodesWithText(Strings.composerOk()).fetchSemanticsNodes().isEmpty(),
         )
         assertTrue(
-            "等待回应期间不显示聊天输入框",
+            "非破坏停靠：审批期间底栏 Composer 必须始终保持挂载（P0-05）",
             compose
                 .onAllNodesWithContentDescription(Strings.composerAttach())
                 .fetchSemanticsNodes()
-                .isEmpty(),
+                .isNotEmpty(),
         )
         assertTrue(
-            "底栏显示收起占位条",
+            "底栏上方显示置顶审批条",
             compose.onAllNodesWithText("要一起改吗？").fetchSemanticsNodes().isNotEmpty(),
         )
 
@@ -899,6 +903,12 @@ class PromptSheetTest : ComposeUiTest() {
 
         compose.runOnIdle { prompt = ask("d-inline", inlineOptions) }
         compose.waitForIdle()
+        val rejectBounds = compose.onNodeWithText("拒绝").getBoundsInRoot()
+        val allowBounds = compose.onNodeWithText("允许").getBoundsInRoot()
+        assertTrue(
+            "ACP 双按钮必须强制左拒右允：reject=${rejectBounds.left} allow=${allowBounds.left}",
+            rejectBounds.left < allowBounds.left,
+        )
         compose.onNode(hasSetTextAction()).assertIsDisplayed().performTextInput("不要执行")
         compose.tap("拒绝")
 
@@ -912,6 +922,10 @@ class PromptSheetTest : ComposeUiTest() {
             "无拒绝选项时不渲染反馈输入框",
             compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty(),
         )
+        // 切项瞬间防误点守卫应短暂禁用允许按钮，满守卫窗后自动恢复可点（P2-04）
+        compose.onNodeWithText("允许").assertIsNotEnabled()
+        advanceUi(300)
+        compose.onNodeWithText("允许").assertIsEnabled()
         compose.tap("允许")
 
         compose.runOnIdle {
@@ -990,5 +1004,145 @@ class PromptSheetTest : ComposeUiTest() {
         findBarOpen = false
         compose.waitForIdle()
         assertTrue("全部遮挡条件解除后审批弹层应立即弹出", shown())
+    }
+
+    @Test
+    fun nonDestructivePinnedBarPreservesComposerDraftAndEnforcesLeftDenyRightAllow() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.showChat(
+            "非破坏审批条",
+            listOf(UserItem("u1", "准备改动"), AnswerItem("a1", "需要确认", streaming = false)),
+        )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("语音转写草稿不能丢")
+        compose.waitForIdle()
+
+        val req =
+            PermissionRequest(
+                requestId = "pin-1",
+                toolName = "Bash",
+                input = buildJsonObject { put("command", "git status") },
+                look = ToolLook("terminal", "git status"),
+            )
+        runtime.conversations.current.core { it.copy(prompts = listOf(req)) }
+        compose.waitForIdle()
+
+        // 最小化审批弹层：Composer 保持挂载、草稿完整保留，置顶条上拒绝在左、允许在右
+        compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("语音转写草稿不能丢").assertExists()
+        val denyBounds = compose.onNodeWithText(Strings.composerDeny()).getBoundsInRoot()
+        val allowBounds = compose.onNodeWithText(Strings.composerAllow()).getBoundsInRoot()
+        assertTrue(
+            "置顶审批条必须严格左拒右允：deny=${denyBounds.left} allow=${allowBounds.left}",
+            denyBounds.left < allowBounds.left,
+        )
+        compose.tap(Strings.composerAllow())
+        val answerCall = transport.awaitCall("answer")
+        assertEquals("pin-1", answerCall.params.str("request_id"))
+        assertEquals("allow", answerCall.params["reply"]!!.jsonObject.str("kind"))
+        compose.onNodeWithText("语音转写草稿不能丢").assertExists()
+    }
+
+    @Test
+    fun approvalQueueShowsBadgeSourceAgentColoredDiffHighRiskAndSwitchGuard() {
+        val editReq =
+            PermissionRequest(
+                requestId = "q-edit",
+                toolName = "Edit",
+                input =
+                    buildJsonObject {
+                        put("file_path", "app/Main.kt")
+                        put("old_string", "val mode = 1")
+                        put("new_string", "val mode = 2")
+                    },
+                agentId = "sub-1",
+                agentLabel = "核查代理",
+                look = ToolLook("edit", "修改 app/Main.kt"),
+            )
+        val dangerReq =
+            PermissionRequest(
+                requestId = "q-danger",
+                toolName = "Bash",
+                input = buildJsonObject { put("command", "rm -rf /tmp/cache") },
+                look = ToolLook("terminal", "rm -rf /tmp/cache"),
+            )
+        var active by mutableStateOf<PermissionRequest?>(editReq)
+        var total by mutableStateOf(2)
+        val replies = mutableListOf<Pair<String, PermissionReply>>()
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    PromptSheet(
+                        prompt = active,
+                        onReply = { req, reply -> replies += req.requestId to reply },
+                        onElicit = { _, _, _, _ -> },
+                        queueIndex = 0,
+                        queueCount = total,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.promptQueueBadge(1, 2)).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerFromSubagent("核查代理")).assertIsDisplayed()
+        compose.onNodeWithText("+1").assertIsDisplayed()
+        compose.onNodeWithText("−1").assertIsDisplayed()
+
+        // 切到下一条高危命令：显示红色警示，且允许按钮处于 250ms/150ms 防误点禁用窗口，拒绝仍立即可点
+        compose.runOnIdle {
+            active = dangerReq
+            total = 1
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.promptHighRiskWarning("rm -rf")).assertIsDisplayed()
+        compose.onNodeWithText(Strings.composerAllow()).assertIsNotEnabled()
+        compose.onNodeWithText(Strings.composerDeny()).assertIsEnabled()
+
+        advanceUi(300)
+        compose.onNodeWithText(Strings.composerAllow()).assertIsEnabled()
+        compose.tap(Strings.composerAllow())
+        compose.runOnIdle {
+            assertEquals(listOf("q-danger" to PermissionReply.Allow), replies)
+        }
+    }
+
+    @Test
+    fun toolSheetDeduplicatesIdenticalCommandTitleAndDetail() {
+        val request =
+            PermissionRequest(
+                requestId = "dup-1",
+                toolName = "Bash",
+                input = buildJsonObject { put("command", "git status -sb") },
+                look = ToolLook("terminal", "git status -sb", hasDetail = false),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    PromptSheet(
+                        prompt = request,
+                        onReply = { _, _ -> },
+                        onElicit = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(
+            "标题与详情完全一致时只应展示一次命令（P2-07）",
+            1,
+            compose.onAllNodesWithText("git status -sb").fetchSemanticsNodes().size,
+        )
     }
 }

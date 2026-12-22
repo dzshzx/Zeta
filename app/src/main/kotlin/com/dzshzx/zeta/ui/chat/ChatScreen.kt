@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -36,10 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.UsageView
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.showToast
@@ -50,6 +53,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.isSettledVisible
 import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
@@ -435,6 +439,7 @@ private fun ConversationBody(
 ) {
     val conversations = LocalConversations.current
     val deviceSettings = LocalDeviceSettings.current
+    val settings = LocalSettings.current
     val drafts = LocalDrafts.current
     val platform = LocalPlatform.current
     val bridge = LocalHubBridge.current
@@ -480,19 +485,125 @@ private fun ConversationBody(
     }
     SaveDraft(drafts, draft)
     val prompts = rememberPromptsUi(input)
-    val follow = rememberFollowBottom(listState)
+    val flattenedIndex = remember(conversation) { FlattenedChatIndexHolder() }
+    val turnTopReading = settings.turnTopReading
+    var turnTopAnchorUserId by remember(conversation) { mutableStateOf<String?>(null) }
+    var pendingTurnTopScroll by remember(conversation) { mutableStateOf(false) }
+    var lastTurnTopUserId by remember(conversation) { mutableStateOf<String?>(null) }
+    val follow =
+        rememberFollowBottom(
+            listState,
+            canAutoResume = {
+                if (pendingTurnTopScroll) return@rememberFollowBottom false
+                val anchor = turnTopAnchorUserId ?: return@rememberFollowBottom true
+                val rowsList = conversation.messageRows
+                val leading = if (conversation.earlier != null) 1 else 0
+                val anchorIdx = flattenedIndex.indexOfKey(anchor, rowsList, leading)
+                if (anchorIdx < 0) return@rememberFollowBottom true
+                val spacerIdx =
+                    (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(anchorIdx + 1)
+                computeTurnTopSpacerState(
+                        info = listState.layoutInfo,
+                        anchorKey = anchor,
+                        anchorListIndex = anchorIdx,
+                        spacerListIndex = spacerIdx,
+                    )
+                    .overflowed
+            },
+        )
     val earlierPaging = rememberEarlierPaging(conversation, listState, onLoad = follow::pause)
     val composerFocus = remember { FocusRequester() }
-    val swipeKeyboard = rememberSwipeKeyboard(composerFocus)
+    val swipeKeyboard =
+        rememberSwipeKeyboard(composerFocus, onBeforeClose = follow::suppressNextAutoResume)
     val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
-    LoadEarlierWhileFinding(find, conversation)
+    LoadEarlierWhileFinding(find, conversation, onLoadEarlier = follow::pause)
+
+    LaunchedEffect(turnTopReading) {
+        if (!turnTopReading) {
+            turnTopAnchorUserId = null
+            pendingTurnTopScroll = false
+        }
+    }
+    LaunchedEffect(follow) {
+        snapshotFlow { follow.following }
+            .collect { following ->
+                if (following) {
+                    turnTopAnchorUserId = null
+                    pendingTurnTopScroll = false
+                }
+            }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(conversation, listState, turnTopReading, lifecycle) {
+        if (!turnTopReading) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow {
+                val pending = pendingTurnTopScroll
+                val rowsList = conversation.messageRows
+                val lastUser = rowsList.lastOrNull { it is UserItem } as? UserItem
+                Triple(pending, lastUser?.id, rowsList)
+            }
+                .collect { (pending, latestUserId, rowsList) ->
+                    if (!pending || latestUserId == null || latestUserId == lastTurnTopUserId) {
+                        return@collect
+                    }
+                    lastTurnTopUserId = latestUserId
+                    turnTopAnchorUserId = latestUserId
+                    pendingTurnTopScroll = false
+                    // 等待 TurnTopSpacerKey 与展平块索引完成组合与排版后再滚动，防止长列表底部尚无 Spacer 导致提前截断。
+                    withFrameNanos {}
+                    val leading = if (conversation.earlier != null) 1 else 0
+                    val idx = flattenedIndex.indexOfKey(latestUserId, rowsList, leading)
+                    if (idx >= 0) {
+                        listState.animateScrollToItem(idx, 0)
+                    }
+                }
+        }
+    }
 
     LaunchedEffect(follow, listState, backToBottom, conversation) {
-        backToBottom.onClick = follow::resume
+        backToBottom.onClick = {
+            turnTopAnchorUserId = null
+            pendingTurnTopScroll = false
+            follow.resume()
+        }
         snapshotFlow { !follow.following && listState.canScrollForward && conversation.hasItems }
-            .collect { backToBottom.visible = it }
+            .collect { visible ->
+                backToBottom.visible = visible
+                if (!visible) backToBottom.unreadCount = 0
+            }
     }
-    DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
+    LaunchedEffect(backToBottom, conversation, follow, lifecycle) {
+        var seenTailId: String? = conversation.messageRows.lastOrNull()?.id
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow {
+                Triple(
+                    conversation.busy,
+                    conversation.pending != null,
+                    conversation.messageRows to follow.following,
+                )
+            }
+                .collect { (busy, hasPending, rowsAndFollow) ->
+                    val (rows, following) = rowsAndFollow
+                    backToBottom.streaming = busy
+                    backToBottom.hasPendingApproval = hasPending
+                    if (following) {
+                        backToBottom.unreadCount = 0
+                    } else {
+                        backToBottom.unreadCount += countAppendedTailItems(seenTailId, rows)
+                    }
+                    seenTailId = rows.lastOrNull()?.id
+                }
+        }
+    }
+    DisposableEffect(backToBottom) {
+        onDispose {
+            backToBottom.visible = false
+            backToBottom.streaming = false
+            backToBottom.unreadCount = 0
+            backToBottom.hasPendingApproval = false
+        }
+    }
     val showEmpty = whileStarted { !conversation.loadingHistory } && !hasItems
     val openUsage = remember(flow) { flow::openUsage }
     val openCompaction = remember(flow) { flow::openCompaction }
@@ -519,6 +630,19 @@ private fun ConversationBody(
                 composerFocus = composerFocus,
                 onOpenHarnessConfig = onOpenHarnessConfig,
                 backToBottom = backToBottom,
+                onUserMessageSent = {
+                    if (turnTopReading) {
+                        lastTurnTopUserId =
+                            (conversation.messageRows.lastOrNull { it is UserItem } as? UserItem)
+                                ?.id
+                        follow.pause()
+                        pendingTurnTopScroll = true
+                    } else {
+                        turnTopAnchorUserId = null
+                        pendingTurnTopScroll = false
+                        follow.resume()
+                    }
+                },
             )
         },
         content = { measuredBottomHeightPx ->
@@ -538,6 +662,8 @@ private fun ConversationBody(
                 earlierPaging = earlierPaging,
                 swipeKeyboard = swipeKeyboard,
                 follow = follow,
+                flattenedIndex = flattenedIndex,
+                turnTopAnchorUserId = turnTopAnchorUserId,
             )
             if (showEmpty) {
                 val emptyPadding =
@@ -639,6 +765,15 @@ private fun ConversationUsageDialog(
 
 private val BottomBarTopBarGap = 8.dp
 
+/** 仅统计出现在 [previousTailId] 之后的新增尾部消息数；头部 prepend 更早历史时返回 0。 */
+internal fun countAppendedTailItems(previousTailId: String?, currentRows: List<ChatItem>): Int {
+    if (currentRows.isEmpty()) return 0
+    if (previousTailId == null) return currentRows.size
+    val prevIdx = currentRows.indexOfLast { it.id == previousTailId }
+    if (prevIdx < 0) return 0
+    return (currentRows.lastIndex - prevIdx).coerceAtLeast(0)
+}
+
 @Composable
 internal fun ChatBottomAwareLayout(
     modifier: Modifier,
@@ -718,6 +853,8 @@ private fun ConversationMessagesLayer(
     earlierPaging: NestedScrollConnection,
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
+    flattenedIndex: FlattenedChatIndexHolder,
+    turnTopAnchorUserId: String? = null,
 ) {
     val items = whileStarted { conversation.messageRows }
     DiscardFinishedMarkdownStates(markdownCache, items)
@@ -725,7 +862,6 @@ private fun ConversationMessagesLayer(
     val turns = remember(turnList) { TurnIndex(turnList) }
     val shown = items
     val leading = if (whileStarted { conversation.earlier != null }) 1 else 0
-    val flattenedIndex = remember(conversation) { FlattenedChatIndexHolder() }
     KeepReadingPosition(listState, shown.firstOrNull()?.id) { key ->
         flattenedIndex.indexOfKey(key, shown, leading)
     }
@@ -777,6 +913,7 @@ private fun ConversationMessagesLayer(
             follow = follow,
             rows = rows,
             indexHolder = flattenedIndex,
+            turnTopAnchorUserId = turnTopAnchorUserId,
         )
     }
 }

@@ -11796,5 +11796,77 @@
   "chatTerminalFullscreen": "全屏查看终端输出",
   "@chatTerminalFullscreen": {
     "description": "长终端输出块展开全屏终端查看页的按钮说明与兜底标题。"
+  },
+  "promptQueueBadge": "待审批 {current}/{total}",
+  "@promptQueueBadge": {
+    "description": "存在多条待审批请求时，审批弹层与置顶审批条上的队列进度角标。",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "promptHighRiskWarning": "高危操作风险（{risk}），请仔细确认后再允许",
+  "@promptHighRiskWarning": {
+    "description": "审批弹层检测到高危破坏性命令时显示的红色警示横幅。",
+    "placeholders": {
+      "risk": {
+        "type": "String"
+      }
+    }
+  },
+  "sidebarFilterAll": "全部",
+  "@sidebarFilterAll": {
+    "description": "侧栏会话列表快筛胶囊：显示全部会话。"
+  },
+  "sidebarFilterActive": "活跃",
+  "@sidebarFilterActive": {
+    "description": "侧栏会话列表快筛胶囊：当前正在运行或有后台任务的会话（数量为 0 时）。"
+  },
+  "sidebarFilterActiveCount": "活跃 ({count})",
+  "@sidebarFilterActiveCount": {
+    "description": "侧栏会话列表快筛胶囊：带数量的活跃会话选项。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sidebarFilterPending": "待审批",
+  "@sidebarFilterPending": {
+    "description": "侧栏会话列表快筛胶囊：等待用户审批的会话（数量为 0 时）。"
+  },
+  "sidebarFilterPendingCount": "待审批 ({count})",
+  "@sidebarFilterPendingCount": {
+    "description": "侧栏会话列表快筛胶囊：带数量的待审批会话选项。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sidebarFilterEmpty": "当前筛选下没有会话",
+  "@sidebarFilterEmpty": {
+    "description": "侧栏会话快筛结果为空时的占位提示。"
+  },
+  "subagentSendHint": "直接追问或引导此子代理…",
+  "@subagentSendHint": {
+    "description": "子代理详情页底部直连追问输入框占位提示。"
+  },
+  "subagentSendFailed": "发送给子代理失败：{reason}",
+  "@subagentSendFailed": {
+    "description": "向子代理发送直连追问失败时的提示。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsHomeTurnTopReading": "新回复置顶阅读",
+  "@settingsHomeTurnTopReading": {
+    "description": "设置首页通用分组开关：发送消息后把本轮提问停在视口顶部，不强制贴底跟随。"
   }
 }

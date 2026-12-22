@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
+import com.dzshzx.zeta.core.conv.SubagentControls
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.convMessageOf
@@ -820,6 +821,54 @@ internal constructor(
 
     fun stopTask(conversation: Conversation, taskId: String) =
         submitChatRpc(conversation, "stoptask", buildJsonObject { put("task", taskId) })
+
+    /** 阻塞查询子代理控制能力（`subagent.controls`），应在 IO 线程调用。 */
+    fun querySubagentControls(conversation: Conversation, subagentId: String): SubagentControls? {
+        val target = subagentId.trim()
+        if (target.isEmpty()) return null
+        val convId = optionalConvId(conversation) ?: return null
+        val client = runtime.ensureReadyClient("chat") ?: return null
+        val reply =
+            runCatching {
+                client.call(
+                    "subagent.controls",
+                    buildJsonObject { put("subagent_id", target) }.onConv(convId),
+                ) as? JsonObject
+            }
+                .getOrNull() ?: return null
+        return SubagentControls(
+            canSend = reply.bool("can_send") == true,
+            canStop = reply.bool("can_stop") == true,
+            model = reply.str("model").orEmpty(),
+            effort = reply.str("effort").orEmpty(),
+        )
+    }
+
+    /** 向可交互子代理直连发送追问/引导消息（`subagent.send`），应在 IO 线程调用。 */
+    fun sendToSubagent(conversation: Conversation, subagentId: String, text: String): Result<Unit> {
+        val target = subagentId.trim()
+        val body = text.trim()
+        if (target.isEmpty() || body.isEmpty()) {
+            return Result.failure(IllegalArgumentException("subagent_id and text are required"))
+        }
+        val convId =
+            optionalConvId(conversation)
+                ?: return Result.failure(IllegalStateException(Strings.coreNotConnected()))
+        val client =
+            runtime.ensureReadyClient("chat")
+                ?: return Result.failure(IllegalStateException(Strings.coreNotConnected()))
+        return runCatching {
+            client.call(
+                "subagent.send",
+                buildJsonObject {
+                        put("subagent_id", target)
+                        put("text", body)
+                    }
+                    .onConv(convId),
+            )
+            Unit
+        }
+    }
 
     fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) =
         watchSetItem(conversation, taskOutputRefresher, "task", "output", taskId, watching) {

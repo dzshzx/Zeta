@@ -24,6 +24,7 @@ import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.CrewGroup
+import com.dzshzx.zeta.core.conv.SubagentControls
 import com.dzshzx.zeta.core.conv.SwarmCrew
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
@@ -812,6 +813,27 @@ class Conversation(
     fun stopTask(id: String) {
         if (!isProcessAlive) return
         hubBridge?.stopTask(this, id)
+    }
+
+    /** 查询指定子代理的直连控制权限（如是否可直连追问、单停）。 */
+    suspend fun querySubagentControls(subagentId: String): SubagentControls? {
+        if (!isProcessAlive || !hasAgentControl) return null
+        val bridge = hubBridge ?: return null
+        return withContext(Dispatchers.IO) {
+            bridge.querySubagentControls(this@Conversation, subagentId)
+        }
+    }
+
+    /** 向指定运行中的子代理发送直连追问或引导指令。 */
+    suspend fun sendToSubagent(subagentId: String, text: String): Result<Unit> {
+        if (!isProcessAlive) {
+            return Result.failure(IllegalStateException(Strings.tasksStopProcessGone()))
+        }
+        val bridge =
+            hubBridge ?: return Result.failure(IllegalStateException(Strings.coreNotConnected()))
+        return withContext(Dispatchers.IO) {
+            bridge.sendToSubagent(this@Conversation, subagentId, text)
+        }
     }
 
     /** 任务详情开着（[watching]）时订阅后台命令输出，关了就停。 */

@@ -148,17 +148,23 @@ fun rememberToolDiff(
 }
 
 @Composable
-fun rememberPromptDetail(request: PermissionRequest, load: Boolean = true): String? =
+internal fun rememberPromptDetailData(
+    request: PermissionRequest,
+    load: Boolean = true,
+): ToolDetailData? =
     rememberCachedToolDetailData(
-            stepId = "",
-            promptId = request.requestId,
-            name = request.toolName,
-            input = request.input,
-            hasDetail = request.look.hasDetail,
-            running = false,
-            load = load,
-        )
-        ?.text
+        stepId = "",
+        promptId = request.requestId,
+        name = request.toolName,
+        input = request.input,
+        hasDetail = request.look.hasDetail,
+        running = false,
+        load = load,
+    )
+
+@Composable
+fun rememberPromptDetail(request: PermissionRequest, load: Boolean = true): String? =
+    rememberPromptDetailData(request, load)?.text
 
 /**
  * 工具调用展开后的详情：[load] 为真时经中枢取（[toolDetail]），按界面语言算。还没取到时是 null；取不到（中枢正在重连、出错）时隔 [DETAIL_RETRY_MS]

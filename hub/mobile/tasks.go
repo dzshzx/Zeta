@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
@@ -37,6 +38,13 @@ type (
 	}
 	agentParams struct {
 		ToolUseID string `json:"tool_use_id"`
+	}
+	subagentControlParams struct {
+		SubagentID string `json:"subagent_id"`
+	}
+	subagentSendParams struct {
+		SubagentID string `json:"subagent_id"`
+		Text       string `json:"text"`
 	}
 )
 
@@ -104,5 +112,20 @@ func init() {
 		}
 		return SubagentPage{Subagent: s.In(lang), Items: said(list, lang), Rev: s.Rev, Watched: watched,
 			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, lang), ModelName: modelName, ModelText: modelText}, nil
+	})
+	convBlocking("subagent.controls", chatOpTimeout, func(ctx context.Context, conv *chat.Conversation, p subagentControlParams) (any, error) {
+		id := strings.TrimSpace(p.SubagentID)
+		if id == "" {
+			return nil, errors.New("subagent_id is required")
+		}
+		return conv.SubagentControls(ctx, id)
+	})
+	convBlocking("subagent.send", chatOpTimeout, func(ctx context.Context, conv *chat.Conversation, p subagentSendParams) (any, error) {
+		id := strings.TrimSpace(p.SubagentID)
+		text := strings.TrimSpace(p.Text)
+		if id == "" || text == "" {
+			return nil, errors.New("subagent_id and text are required")
+		}
+		return ok, conv.SendSubagent(ctx, id, text)
 	})
 }

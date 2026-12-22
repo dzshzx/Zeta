@@ -16,10 +16,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -73,7 +76,31 @@ class FollowBottom(
     var following by mutableStateOf(following)
         private set
 
-    internal fun shouldPinNow(): Boolean = following && active()
+    /** 手指按下期间同步阻断布局期 pinToEndSync()，消除异步 DragInteraction.Start 到达前的 1 帧回拽窗口（P1-04）。 */
+    @Volatile private var userTouchActive = false
+
+    /** 由 SwipeKeyboard 下拉收键盘触发时置位，防止 IME 缩矮底栏后 watchSettled 误把刚暂停的跟随翻回 true（P1-04）。 */
+    private var suppressAutoResumeUntilScroll = false
+
+    internal fun onPointerDown() {
+        userTouchActive = true
+    }
+
+    internal fun onPointerUp() {
+        userTouchActive = false
+    }
+
+    internal fun onUserScrollUpIntent() {
+        pause()
+    }
+
+    /** 下拉收起键盘后抑制紧随其后的贴底自动重粘，直到下次用户主动滚动或显式 [resume]。 */
+    fun suppressNextAutoResume() {
+        suppressAutoResumeUntilScroll = true
+        pause()
+    }
+
+    internal fun shouldPinNow(): Boolean = following && active() && !userTouchActive
 
     private var selecting = false
     private var resumeAfterSelection = false
@@ -91,9 +118,9 @@ class FollowBottom(
         }
     }
 
-    /** 停在最底端时恢复跟随；正在选字时先记下，取消选区后再跟。调用方不许自动恢复时不动。 */
+    /** 停在最底端时恢复跟随；正在选字或处于收键盘抑制态时不动。调用方不许自动恢复时不动。 */
     private fun resumeIfAllowed() {
-        if (!canAutoResume()) return
+        if (suppressAutoResumeUntilScroll || !canAutoResume()) return
         if (selecting) resumeAfterSelection = true else following = true
     }
 
@@ -103,6 +130,7 @@ class FollowBottom(
     }
 
     fun resume() {
+        suppressAutoResumeUntilScroll = false
         following = true
     }
 
@@ -115,7 +143,10 @@ class FollowBottom(
     private suspend fun watchDrags() {
         interactions.interactions.collect { interaction ->
             when (interaction) {
-                is DragInteraction.Start -> pause()
+                is DragInteraction.Start -> {
+                    suppressAutoResumeUntilScroll = false
+                    pause()
+                }
                 is DragInteraction.Stop,
                 is DragInteraction.Cancel -> if (!scrollable.canScrollForward) resumeIfAllowed()
             }
@@ -139,7 +170,43 @@ class FollowBottom(
 }
 
 fun Modifier.followBottom(follow: FollowBottom, listState: LazyListState): Modifier =
-    this then FollowBottomPinElement(follow, listState)
+    this.pointerInput(follow) {
+            try {
+                awaitPointerEventScope {
+                    val slop = viewConfiguration.touchSlop
+                    var totalX = 0f
+                    var totalY = 0f
+                    var gesturePaused = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.any { it.pressed }
+                        if (pressed) {
+                            follow.onPointerDown()
+                            if (!gesturePaused) {
+                                val primary = event.changes.firstOrNull { it.pressed }
+                                if (primary != null) {
+                                    val delta = primary.position - primary.previousPosition
+                                    totalX += delta.x
+                                    totalY += delta.y
+                                    if (totalY > slop && totalY >= abs(totalX)) {
+                                        gesturePaused = true
+                                        follow.onUserScrollUpIntent()
+                                    }
+                                }
+                            }
+                        } else {
+                            totalX = 0f
+                            totalY = 0f
+                            gesturePaused = false
+                            follow.onPointerUp()
+                        }
+                    }
+                }
+            } finally {
+                follow.onPointerUp()
+            }
+        }
+        .then(FollowBottomPinElement(follow, listState))
 
 private data class FollowBottomPinElement(
     private val follow: FollowBottom,
