@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
@@ -34,7 +35,9 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -44,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.harnessBadge
 import top.yukonga.miuix.kmp.basic.Text
@@ -76,6 +80,10 @@ internal fun ChatTopBar(
     artifactCount: Int,
     onArtifacts: () -> Unit,
     onCopyLink: (() -> Unit)?,
+    offline: Boolean = false,
+    offlineReason: String = "",
+    offlineSinceMs: Long = 0L,
+    onReconnect: (() -> Unit)? = null,
     title: @Composable () -> Unit,
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
@@ -125,8 +133,58 @@ internal fun ChatTopBar(
                 }
             TopBarMoreMenu(entries)
         },
+        bottomContent = {
+            if (offline && onReconnect != null) {
+                OfflineReconnectStrip(
+                    reason = offlineReason,
+                    offlineSinceMs = offlineSinceMs,
+                    onReconnect = onReconnect,
+                )
+            }
+        },
         titleContent = title,
     )
+}
+
+@Composable
+internal fun OfflineReconnectStrip(
+    reason: String,
+    offlineSinceMs: Long,
+    onReconnect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val elapsedText =
+        if (offlineSinceMs > 0L) {
+            val ms = (rememberNow() - offlineSinceMs).coerceAtLeast(0L)
+            Strings.chatOfflineElapsed(formatElapsed(ms))
+        } else {
+            null
+        }
+    val summary = listOfNotNull(reason.ifBlank { null }, elapsedText).joinToString(" · ")
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = CardGroupHorizontalPadding, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusDot(tone = StatusTone.Warning, breathing = false)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = summary,
+            style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        LabelPill(
+            text = Strings.chatReconnect(),
+            icon = MiuixSymbolIcons.Refresh,
+            onClick = onReconnect,
+        )
+    }
 }
 
 @Immutable
@@ -140,6 +198,7 @@ private data class ChatHeaderSnapshot(
 private fun ChatHeader(conversation: Conversation, lane: Boolean) {
     val deviceSettings = LocalDeviceSettings.current
     val colors = MiuixTheme.colorScheme
+    val compactLandscape = rememberWindowLayout().isLandscapeCompact
     val header = whileStarted {
         val liveActivity =
             conversation.turnActivity?.takeIf {
@@ -161,6 +220,30 @@ private fun ChatHeader(conversation: Conversation, lane: Boolean) {
                 else -> host.orEmpty()
             }
         ChatHeaderSnapshot(title, staticSubtitle, liveActivity)
+    }
+    if (compactLandscape) {
+        val compactTitle =
+            if (header.staticSubtitle.isNotEmpty()) "${header.title} · ${header.staticSubtitle}"
+            else header.title
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Text(
+                text = compactTitle,
+                style = MiuixTheme.textStyles.headline2,
+                fontWeight = ZetaFontWeight.PageTitle,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            header.liveActivity?.let { act ->
+                Spacer(Modifier.width(8.dp))
+                LiveTurnSubtitleRow(act)
+            }
+        }
+        return
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -243,6 +326,7 @@ private fun TopBarElapsedLabel(startedAt: Long, color: Color) {
         color = color,
         maxLines = 1,
         softWrap = false,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 

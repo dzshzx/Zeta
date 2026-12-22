@@ -418,6 +418,7 @@ private fun WorkflowDockLine(runs: List<WorkflowRun>, onToggle: () -> Unit) {
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -475,6 +476,7 @@ private fun WorkflowPhaseRows(phases: List<WorkflowPhase>) {
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.width(endWidth),
             )
         }
@@ -550,6 +552,7 @@ private fun AvatarRow(members: List<SwarmCrewMember>, modifier: Modifier) {
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

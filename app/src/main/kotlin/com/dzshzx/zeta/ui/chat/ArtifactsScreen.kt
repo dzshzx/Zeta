@@ -415,6 +415,7 @@ private fun ArtifactImageCard(
                     style = styles.footnote1,
                     color = Color.White.copy(alpha = 0.78f),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -483,6 +484,7 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                     style = styles.footnote1,
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -607,6 +609,7 @@ private fun ArtifactOtherChipRow(
                 style = MiuixTheme.textStyles.footnote1,
                 color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (hasPath) {
                 Icon(
@@ -986,6 +989,7 @@ internal fun ArtifactPlainTextBody(
                                         else colors.onBackgroundVariant,
                                     textAlign = TextAlign.End,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier =
                                         Modifier.width(gutterWidth)
                                             .drawBehind {

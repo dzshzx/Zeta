@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.SelectableText
@@ -95,6 +96,7 @@ internal fun ListItemRow(
                 modifier = slot.alignByBaseline(),
                 style = style.orderedMarker,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         } else {
             GraphicMarker(item, scope, slot)

@@ -265,9 +265,23 @@ private fun AgentCountBadge(
         if (agents.tone == StatusTone.Neutral) colors.fill16 else accent.copy(alpha = borderAlpha)
     val a11y = Strings.chatLaneAgentsA11y(agents.label)
     val shown = agents.count.coerceIn(0, 99)
+    val density = LocalDensity.current
+    val cappedScale = density.fontScale.coerceIn(1f, 1.35f)
     val digit =
-        with(LocalDensity.current) { (if (shown >= 10) BadgeTwoDigits else BadgeOneDigit).toSp() }
-    LaneBadge(size, agents.label, a11y, a11y, LaneAgentBadgeTag, onClick, tintFill, borderColor) {
+        with(density) {
+            ((if (shown >= 10) BadgeTwoDigits else BadgeOneDigit) * cappedScale).toSp()
+        }
+    val scaledSize = (((size.value * cappedScale) / 4f).toInt() * 4).dp.coerceAtLeast(size)
+    LaneBadge(
+        scaledSize,
+        agents.label,
+        a11y,
+        a11y,
+        LaneAgentBadgeTag,
+        onClick,
+        tintFill,
+        borderColor,
+    ) {
         Text(
             text = shown.toString(),
             style =
@@ -281,6 +295,7 @@ private fun AgentCountBadge(
             color = statusTextColor(agents.tone),
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -396,6 +411,7 @@ private fun AgentPillContent(
             color = statusTextColor(agents.tone),
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
         if (activity != null) {
             Text(
@@ -463,6 +479,7 @@ private fun TodoStatusPill(
                         ),
                     maxLines = 1,
                     softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(

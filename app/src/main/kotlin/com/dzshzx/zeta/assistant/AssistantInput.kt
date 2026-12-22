@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -171,6 +173,7 @@ internal fun AccentTextButton(text: String, onClick: () -> Unit, modifier: Modif
         style = ZetaType.Secondary,
         color = MiuixTheme.colorScheme.primary,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier =
             modifier
                 .clip(CircleShape)
@@ -297,9 +300,11 @@ private fun SuggestionChip(
     }
     val interaction = remember { MutableInteractionSource() }
     val colors = MiuixTheme.colorScheme
+    val largeFont = LocalDensity.current.fontScale >= 1.3f
     Box(
         modifier =
-            Modifier.graphicsLayer {
+            Modifier.widthIn(max = 260.dp)
+                .graphicsLayer {
                     val p = rise.value
                     translationY = (1f - p) * 10.dp.toPx()
                     val s = 0.93f + 0.07f * p
@@ -324,7 +329,7 @@ private fun SuggestionChip(
             text = text,
             style = ZetaType.BodyCompact.copy(fontWeight = ZetaFontWeight.Action),
             color = colors.onBackground.copy(alpha = SuggestionInkAlpha),
-            maxLines = 1,
+            maxLines = if (largeFont) 2 else 1,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -48,6 +48,7 @@ import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.pane.SessionReveal
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -248,11 +249,18 @@ class MainActivity : ComponentActivity() {
 internal fun ZetaApp(conversationRequests: Int) {
     val conversations = LocalConversations.current
     val sessionList = LocalSessionList.current
+    val windowLayout = rememberWindowLayout()
+    val permanentPane = windowLayout.supportsPermanentSidePane
     var paneOpen by rememberSaveable { mutableStateOf(false) }
+    var permanentPaneExpanded by rememberSaveable { mutableStateOf(true) }
+    val paneVisible = if (permanentPane) permanentPaneExpanded else paneOpen
     val pages = rememberPageStack()
     fun showChat() {
         pages.closeAll()
-        paneOpen = false
+        if (!permanentPane) paneOpen = false
+    }
+    LaunchedEffect(permanentPane) {
+        if (permanentPane && permanentPaneExpanded) sessionList.refresh()
     }
     LaunchedEffect(conversationRequests) { if (conversationRequests > 0) showChat() }
     val incoming = conversations.incoming
@@ -267,35 +275,37 @@ internal fun ZetaApp(conversationRequests: Int) {
             isolateNavigation = { pages.hasVisiblePages },
         ) {
             ConversationSidePaneScaffold(
-                visible = paneOpen,
+                visible = paneVisible,
                 backHandlerEnabled = !pages.hasVisiblePages,
                 onOpen = {
-                    paneOpen = true
+                    if (permanentPane) permanentPaneExpanded = true else paneOpen = true
                     sessionList.refresh()
                 },
-                onDismiss = { paneOpen = false },
+                onDismiss = {
+                    if (permanentPane) permanentPaneExpanded = false else paneOpen = false
+                },
                 pane = { width, revealed, modifier ->
                     SessionPane(
                         width = width,
                         sessions = whileStarted { sessionList.sessions },
                         currentSessionId = whileStarted { conversations.current.sessionId },
                         revealed = revealed,
-                        active = paneOpen || revealed,
+                        active = paneVisible || revealed,
                         statusOf = sessionList::sessionStatus,
                         onNewChat = {
                             conversations.startNew()
-                            paneOpen = false
+                            if (!permanentPane) paneOpen = false
                         },
                         onOpen = {
                             conversations.open(it)
-                            paneOpen = false
+                            if (!permanentPane) paneOpen = false
                         },
                         onDelete = sessionList::delete,
                         onRename = sessionList::rename,
                         onOpenSettings = { pages.open(AppPage.Settings) },
                         onOpenBackgroundTasks = {
                             pages.open(AppPage.Tasks(AllConversations))
-                            paneOpen = false
+                            if (!permanentPane) paneOpen = false
                         },
                         backHandlerEnabled = !pages.hasVisiblePages,
                         modifier = modifier,
@@ -304,8 +314,13 @@ internal fun ZetaApp(conversationRequests: Int) {
             ) {
                 ChatScreen(
                     onOpenPane = {
-                        paneOpen = true
-                        sessionList.refresh()
+                        if (permanentPane) {
+                            permanentPaneExpanded = !permanentPaneExpanded
+                            if (permanentPaneExpanded) sessionList.refresh()
+                        } else {
+                            paneOpen = true
+                            sessionList.refresh()
+                        }
                     },
                     onOpenSettings = { pages.open(AppPage.Settings) },
                     onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
@@ -322,7 +337,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                     onOpenTask = { conversation, task ->
                         pages.open(AppPage.Tasks(conversation, task))
                     },
-                    paneOpen = paneOpen,
+                    paneOpen = !permanentPane && paneOpen,
                     pagesOpen = pages.any,
                     onOpenHarnessConfig = { conversation, command ->
                         val cwd =

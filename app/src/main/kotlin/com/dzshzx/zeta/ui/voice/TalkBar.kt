@@ -301,6 +301,7 @@ internal fun BarAction(text: String, primary: Boolean, onClick: () -> Unit) {
             lineHeight = 16.sp,
             fontWeight = ZetaFontWeight.Action,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

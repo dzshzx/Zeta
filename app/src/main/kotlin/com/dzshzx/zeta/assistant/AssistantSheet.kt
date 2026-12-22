@@ -192,8 +192,11 @@ internal class SheetState(val metrics: SheetMetrics) {
     val max: Float
         get() = (room - (panel - frame)).toFloat().coerceAtLeast(0f)
 
+    private val effectiveBase: Float
+        get() = if (room > 0) minOf(metrics.base, room * 0.48f) else metrics.base
+
     val stops: SheetStops
-        get() = SheetStops.of(metrics.base, settled, max)
+        get() = SheetStops.of(effectiveBase, settled, max)
 
     /** 不拖的时候高度往这里走。 */
     val target: Float
@@ -211,14 +214,14 @@ internal class SheetState(val metrics: SheetMetrics) {
         if (open) return
         open = true
         autoExpand = true
-        settled = metrics.base
+        settled = effectiveBase
     }
 
     /** 回答区需要的高度（截在基础和最大高度之间）；不该自动长高时为 null。 */
     fun wanted(): Float? {
         if (!open || !autoExpand || dragging || viewport <= 0) return null
         val need = frame - viewport + content + metrics.slack
-        return minOf(maxOf(need, metrics.base), max)
+        return minOf(maxOf(need, effectiveBase), max)
     }
 
     /** 只长不缩：比现在定下的高出一截才长。 */

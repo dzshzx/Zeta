@@ -177,6 +177,7 @@ internal fun FilePathBar(
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (hasPath) {

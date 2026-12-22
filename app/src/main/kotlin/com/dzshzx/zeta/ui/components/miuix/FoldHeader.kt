@@ -345,6 +345,7 @@ internal fun FoldTrailingCount(text: String) {
         style = style,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = 8.dp, end = 4.dp),
     )
 }

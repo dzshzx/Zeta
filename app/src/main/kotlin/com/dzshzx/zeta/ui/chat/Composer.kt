@@ -103,6 +103,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.glassClickable
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.settings.choiceEntries
@@ -161,16 +162,18 @@ fun Composer(
     focus: FocusRequester = remember { FocusRequester() },
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     clearOnSend: Boolean = true,
+    sendEnabled: Boolean = enabled,
+    offlineHint: String? = null,
 ) {
     val colors = MiuixTheme.colorScheme
-    val canSend = hasSomethingToSend(enabled, state.text, attachments, files)
+    val canSend = hasSomethingToSend(enabled && sendEnabled, state.text, attachments, files)
     val uploading = files.any { it.uploading }
     if (talk != null) {
         SideEffect {
             talk.onText = { text, send ->
                 state.insertSpoken(text)
                 // 还在上传附件时发不了，留在草稿里
-                if (send && enabled && !uploading) {
+                if (send && enabled && sendEnabled && !uploading) {
                     onSend(if (clearOnSend) state.takeText() else state.text.toString())
                 }
             }
@@ -198,7 +201,7 @@ fun Composer(
                 if (attachments.isNotEmpty() || files.isNotEmpty()) {
                     ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
                 }
-                ComposerField(state, busy, enabled, textStyle, focus, harness)
+                ComposerField(state, busy, enabled, textStyle, focus, harness, offlineHint)
                 val lang = com.dzshzx.zeta.i18n.UiLanguage.current
                 val attachEntries =
                     remember(
@@ -552,10 +555,13 @@ private fun ComposerField(
     textStyle: TextStyle,
     focus: FocusRequester,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
+    offlineHint: String? = null,
 ) {
     val colors = MiuixTheme.colorScheme
+    val landscapeCompact = rememberWindowLayout().isLandscapeCompact
     val tool = com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
-    val hint = if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
+    val hint =
+        offlineHint ?: if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
     // 行内代码的圆角底块与 outputTransformation 共用同一份 styled；草稿超限降级时同步清空样式与底块注解
@@ -567,8 +573,8 @@ private fun ComposerField(
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .defaultMinSize(minHeight = 36.dp)
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .defaultMinSize(minHeight = if (landscapeCompact) 30.dp else 36.dp)
+                .padding(horizontal = 6.dp, vertical = if (landscapeCompact) 2.dp else 5.dp),
         contentAlignment = Alignment.TopStart,
     ) {
         if (state.text.isEmpty()) {
@@ -592,7 +598,11 @@ private fun ComposerField(
             scrollState = scroll,
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
+            lineLimits =
+                TextFieldLineLimits.MultiLine(
+                    minHeightInLines = 1,
+                    maxHeightInLines = if (landscapeCompact) 2 else 6,
+                ),
         )
     }
 }

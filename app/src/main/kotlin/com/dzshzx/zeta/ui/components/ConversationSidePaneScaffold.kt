@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
@@ -10,9 +12,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
@@ -41,8 +48,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
+import com.dzshzx.zeta.ui.layout.FoldPosture
+import com.dzshzx.zeta.ui.layout.ZetaWindowLayout
+import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -65,22 +76,87 @@ fun ConversationSidePaneScaffold(
     pane: @Composable (width: Dp, isRevealed: Boolean, modifier: Modifier) -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val windowLayout = rememberWindowLayout()
     Scaffold(
         modifier = modifier,
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
     ) { _ ->
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            SidePaneDrawer(
+        if (windowLayout.supportsPermanentSidePane) {
+            PermanentDualPane(
                 visible = visible,
-                backHandlerEnabled = backHandlerEnabled,
-                onOpen = onOpen,
-                onDismiss = onDismiss,
-                paneWidth = paneWidthFor(maxWidth),
+                windowLayout = windowLayout,
                 pane = pane,
                 content = content,
             )
+        } else {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                SidePaneDrawer(
+                    visible = visible,
+                    backHandlerEnabled = backHandlerEnabled,
+                    onOpen = onOpen,
+                    onDismiss = onDismiss,
+                    paneWidth = paneWidthFor(maxWidth),
+                    pane = pane,
+                    content = content,
+                )
+            }
         }
+    }
+}
+
+private val PermanentPaneDefaultWidth = 300.dp
+private val PermanentPaneMinWidth = 240.dp
+private val PermanentPaneMaxWidth = 420.dp
+
+internal fun permanentSidePaneWidth(
+    layout: ZetaWindowLayout,
+    density: androidx.compose.ui.unit.Density,
+): Dp {
+    val posture = layout.posture
+    if (posture is FoldPosture.BookPosture && posture.hingeBoundsPx.left > 0) {
+        val hingeDp = with(density) { posture.hingeBoundsPx.left.toDp() }
+        return hingeDp.coerceIn(PermanentPaneMinWidth, PermanentPaneMaxWidth)
+    }
+    return PermanentPaneDefaultWidth
+}
+
+@Composable
+private fun PermanentDualPane(
+    visible: Boolean,
+    windowLayout: ZetaWindowLayout,
+    pane: @Composable (width: Dp, isRevealed: Boolean, modifier: Modifier) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val targetWidth =
+        remember(windowLayout, density) { permanentSidePaneWidth(windowLayout, density) }
+    val animatedWidth by
+        animateDpAsState(
+            targetValue = if (visible) targetWidth else 0.dp,
+            animationSpec = spring(dampingRatio = 1f, stiffness = 360f),
+            label = "permanent-side-pane-width",
+        )
+    Row(Modifier.fillMaxSize()) {
+        if (animatedWidth > 0.dp) {
+            Box(Modifier.width(animatedWidth).fillMaxHeight().clipToBounds()) {
+                ProvidePageOcclusion(occluded = { !visible }, modifier = Modifier) {
+                    pane(
+                        targetWidth,
+                        visible,
+                        Modifier.wrapContentWidth(Alignment.End, unbounded = true)
+                            .width(targetWidth)
+                            .fillMaxHeight()
+                            .shieldedWhen(!visible),
+                    )
+                }
+            }
+            VerticalDivider(
+                thickness = 0.5.dp,
+                color = MiuixTheme.colorScheme.dividerLine,
+            )
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) { content() }
     }
 }
 

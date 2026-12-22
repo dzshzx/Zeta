@@ -15854,4 +15854,74 @@ object Strings {
      * 移动端 WebView 仪表盘渲染进程异常退出时的回退提示。
      */
     fun swarmDashboardUnavailable(): String = catalog.say("swarmDashboardUnavailable")
+
+    /**
+     * 「重连」
+     *
+     * 聊天页顶栏常驻断连重连条右侧的手动重连按钮。
+     */
+    fun chatReconnect(): String = catalog.say("chatReconnect")
+
+    /**
+     * 「已断开连接，可浏览与复制历史记录」
+     *
+     * 断连只读态下聊天输入框占位提示。
+     */
+    fun chatOfflineReadOnlyHint(): String = catalog.say("chatOfflineReadOnlyHint")
+
+    /**
+     * 「已断开 {elapsed}」
+     *
+     * 聊天页顶栏断连重连条里显示的持续断连时长。
+     */
+    fun chatOfflineElapsed(elapsed: String): String = catalog.say("chatOfflineElapsed", mapOf("elapsed" to elapsed))
+
+    /**
+     * 「复制纯文本」
+     *
+     * 消息操作菜单：把 Markdown 转为纯文本后复制。
+     */
+    fun chatCopyPlainText(): String = catalog.say("chatCopyPlainText")
+
+    /**
+     * 「复制 Markdown」
+     *
+     * 消息操作菜单：按原始 Markdown 源码复制。
+     */
+    fun chatCopyMarkdown(): String = catalog.say("chatCopyMarkdown")
+
+    /**
+     * 「自由选字」
+     *
+     * 消息操作菜单与选字弹窗标题：打开独立可滚动自由选字面板。
+     */
+    fun chatSelectText(): String = catalog.say("chatSelectText")
+
+    /**
+     * 「纯文本」
+     *
+     * 自由选字面板顶部分段选项：按纯文本展示。
+     */
+    fun chatSelectTextModePlain(): String = catalog.say("chatSelectTextModePlain")
+
+    /**
+     * 「Markdown」
+     *
+     * 自由选字面板顶部分段选项：按原始 Markdown 展示。
+     */
+    fun chatSelectTextModeMarkdown(): String = catalog.say("chatSelectTextModeMarkdown")
+
+    /**
+     * 「复制全部」
+     *
+     * 自由选字面板底部主按钮：复制当前模式下的全部内容。
+     */
+    fun chatCopyAll(): String = catalog.say("chatCopyAll")
+
+    /**
+     * 「复制与选字选项」
+     *
+     * 回复操作栏「更多」按钮的读屏说明：展开复制纯文本、复制 Markdown 与自由选字菜单。
+     */
+    fun chatCopyOptions(): String = catalog.say("chatCopyOptions")
 }

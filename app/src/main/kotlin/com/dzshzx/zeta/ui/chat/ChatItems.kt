@@ -76,6 +76,7 @@ import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
@@ -137,6 +138,7 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownPreview
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.markdown.ThinkingTailWindow
+import com.dzshzx.zeta.ui.markdown.markdownToPlainText
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.tasks.TaskLabels
 import kotlinx.coroutines.delay
@@ -228,11 +230,16 @@ private fun PeerMessage(
     onExpandText: (() -> Unit)?,
 ) {
     val context = LocalContext.current
+    val lang = UiLanguage.current
+    val selectText = LocalSelectText.current
     val text by rememberUpdatedState(item.text)
+    val openSelect by rememberUpdatedState(selectText)
     val menu =
-        remember(context) {
+        remember(selectText != null, context, lang) {
             userMenuEntries(
                 onCopy = { copyText(context, "text", text) },
+                onCopyPlain = { copyText(context, "text", markdownToPlainText(text)) },
+                onSelectText = selectText?.let { ({ openSelect?.invoke(text) }) },
                 onSave = null,
                 onEdit = null,
                 onDelete = null,
@@ -357,16 +364,32 @@ private fun OwnUserBubble(
     collapsedLines: Int,
 ) {
     val context = LocalContext.current
+    val lang = UiLanguage.current
+    val selectText = LocalSelectText.current
     val text by rememberUpdatedState(item.text)
     val edit by rememberUpdatedState(onEdit)
     val delete by rememberUpdatedState(onDelete)
     val save by rememberUpdatedState(onSave)
+    val openSelect by rememberUpdatedState(selectText)
     val hasText = item.text.isNotEmpty()
     val canSave = onSave != null && item.text.isNotBlank()
     val menu =
-        remember(hasText, onEdit != null, onDelete != null, canSave, context) {
+        remember(
+            hasText,
+            selectText != null,
+            onEdit != null,
+            onDelete != null,
+            canSave,
+            context,
+            lang,
+        ) {
             userMenuEntries(
                 onCopy = if (hasText) ({ copyText(context, "text", text) }) else null,
+                onCopyPlain =
+                    if (hasText) ({ copyText(context, "text", markdownToPlainText(text)) })
+                    else null,
+                onSelectText =
+                    if (hasText && selectText != null) ({ openSelect?.invoke(text) }) else null,
                 onSave = if (canSave) ({ save?.invoke() }) else null,
                 onEdit = if (onEdit != null) ({ edit?.invoke() }) else null,
                 onDelete = if (onDelete != null) ({ delete?.invoke() }) else null,
@@ -517,12 +540,20 @@ private fun UserTextChunks(
 
 private fun userMenuEntries(
     onCopy: (() -> Unit)?,
+    onCopyPlain: (() -> Unit)?,
+    onSelectText: (() -> Unit)?,
     onSave: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ): List<MenuEntry> {
     val main = buildList {
         if (onCopy != null) add(MenuItem(Strings.chatCopy(), MiuixSymbolIcons.Copy, onCopy))
+        if (onCopyPlain != null) {
+            add(MenuItem(Strings.chatCopyPlainText(), MiuixSymbolIcons.Copy, onCopyPlain))
+        }
+        if (onSelectText != null) {
+            add(MenuItem(Strings.chatSelectText(), MiuixSymbolIcons.SelectAll, onSelectText))
+        }
         if (onSave != null)
             add(MenuItem(Strings.chatSaveAsPrompt(), MiuixSymbolIcons.Favorites, onSave))
         if (onEdit != null) add(MenuItem(Strings.chatEdit(), MiuixSymbolIcons.Edit, onEdit))
@@ -623,6 +654,8 @@ fun AnswerBlock(
             enter = AnswerActionsEnter,
             exit = AnswerActionsExit,
         ) {
+            val selectText = LocalSelectText.current
+            val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
             ChatActionBar(
                 modifier = Modifier.padding(top = 6.dp),
                 trailing = trailing,
@@ -631,6 +664,11 @@ fun AnswerBlock(
                     text = item.text,
                     size = IconButtonSize.Small,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                MessageCopyMoreButton(
+                    text = item.text,
+                    onSelectText = selectText?.let { open -> { open(item.text) } },
+                    bottomMarginPx = bottomBarHeightPx,
                 )
                 actions?.invoke()
             }
@@ -1478,6 +1516,7 @@ internal fun ElapsedText(text: String) {
             ),
         color = rememberWorkInk().muted,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = 8.dp),
     )
 }
@@ -1509,6 +1548,7 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
             color = statusTextColor(StatusTone.Error),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 8.dp),
         )
     }

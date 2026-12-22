@@ -45,16 +45,22 @@ import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
+import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.markdown.markdownToPlainText
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -226,6 +232,7 @@ private fun TurnStatsPopoverContent(
                     ),
                 color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -293,6 +300,7 @@ private fun TurnStatsPopoverContent(
                 ),
             color = colors.primary,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Icon(
             imageVector = MiuixSymbolIcons.ChevronForward,
@@ -392,6 +400,61 @@ fun TurnActionRow(
             },
     ) {
         TurnActionButtons(itemId, turns, conversation, actions)
+    }
+}
+
+@Composable
+internal fun MessageCopyMoreButton(
+    text: String,
+    onSelectText: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    bottomMarginPx: () -> Int = { 0 },
+) {
+    val context = LocalContext.current
+    val lang = UiLanguage.current
+    var open by remember { mutableStateOf(false) }
+    val entries =
+        remember(text, onSelectText, context, lang) {
+            listOf(
+                MenuEntry(
+                    items =
+                        listOfNotNull(
+                            MenuItem(
+                                text = Strings.chatCopyPlainText(),
+                                icon = MiuixSymbolIcons.Copy,
+                                onClick = { copyText(context, "text", markdownToPlainText(text)) },
+                            ),
+                            MenuItem(
+                                text = Strings.chatCopyMarkdown(),
+                                icon = MiuixSymbolIcons.Copy,
+                                onClick = { copyText(context, "text", text) },
+                            ),
+                            onSelectText?.let { openSheet ->
+                                MenuItem(
+                                    text = Strings.chatSelectText(),
+                                    icon = MiuixSymbolIcons.SelectAll,
+                                    onClick = openSheet,
+                                )
+                            },
+                        ),
+                ),
+            )
+        }
+    Box(modifier = modifier) {
+        FlatIconButton(
+            icon = MiuixSymbolIcons.More,
+            contentDescription = Strings.chatCopyOptions(),
+            size = IconButtonSize.Small,
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        ) {
+            open = true
+        }
+        AnchoredMenu(
+            show = open,
+            entries = entries,
+            onDismiss = { open = false },
+            bottomMarginPx = bottomMarginPx,
+        )
     }
 }
 

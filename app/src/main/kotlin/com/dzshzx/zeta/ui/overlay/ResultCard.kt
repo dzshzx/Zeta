@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
@@ -435,6 +436,9 @@ private fun Header(
             text = if (failed) Strings.overlayResultFailed() else Strings.overlayPhaseFinished(),
             color = colors.onBackground,
             style = MiuixTheme.textStyles.headline2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (title.isNotBlank()) {
             Spacer(Modifier.width(8.dp))

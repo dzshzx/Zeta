@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachPathCore
 import com.dzshzx.zeta.core.AttachedPaths
@@ -159,6 +160,7 @@ private fun PathDialogContent(
                                 if (current is UiResolution.Ready) colors.primary
                                 else colors.onSurfaceVariantSummary,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }

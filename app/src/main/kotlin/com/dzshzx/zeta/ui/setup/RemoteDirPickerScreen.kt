@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.hub.RemoteDirConfirmOutcome
@@ -597,6 +598,7 @@ private fun PathInputBar(
                         style = MiuixTheme.textStyles.button,
                         color = MiuixTheme.colorScheme.primary,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier =
                             Modifier.clip(SquircleShape(ZetaCorner.Control))
                                 .clickable(enabled = enabled, onClick = onSubmit)

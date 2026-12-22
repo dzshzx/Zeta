@@ -39,6 +39,7 @@ import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -53,6 +54,7 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.voice.TalkBar
 import com.dzshzx.zeta.ui.voice.rememberTalk
 import java.util.UUID
@@ -118,6 +120,7 @@ internal class DrawerScaledBottomImeInsets(
 internal fun ConversationBottomOverlay(
     conversation: Conversation,
     hasItems: Boolean,
+    readOnlyOffline: Boolean = false,
     draft: ComposerDraft,
     follow: FollowBottom,
     prompts: PromptsUi,
@@ -212,6 +215,7 @@ internal fun ConversationBottomOverlay(
                     ConversationInput(
                         conversation = conversation,
                         hasItems = hasItems,
+                        readOnlyOffline = readOnlyOffline,
                         draft = draft,
                         follow = follow,
                         prompts = prompts,
@@ -239,6 +243,7 @@ internal fun ConversationBottomOverlay(
 private fun ConversationInput(
     conversation: Conversation,
     hasItems: Boolean,
+    readOnlyOffline: Boolean,
     draft: ComposerDraft,
     follow: FollowBottom,
     prompts: PromptsUi,
@@ -330,6 +335,8 @@ private fun ConversationInput(
                     state = input,
                     busy = busy,
                     enabled = !loadingHistory,
+                    sendEnabled = !loadingHistory && !readOnlyOffline,
+                    offlineHint = if (readOnlyOffline) Strings.chatOfflineReadOnlyHint() else null,
                     attachments = attachments,
                     files = uploads,
                     modifier = Modifier.weight(1f, fill = false),
@@ -396,6 +403,7 @@ private fun ConversationInput(
  *   [resetStickyHeader] 回到贴底态），防止回底按钮首帧瞬移叠压在退场停靠栏上。
  */
 private val MinComposerBodyReserve = 120.dp
+private val CompactMinComposerBodyReserve = 56.dp
 
 @Composable
 internal fun BottomBarColumn(
@@ -411,6 +419,11 @@ internal fun BottomBarColumn(
     val latestReset by rememberUpdatedState(resetStickyHeader)
     val latestOnHeights by rememberUpdatedState(onHeights)
     val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
+    val compactReserve = rememberWindowLayout().isLandscapeCompact
+    val latestReserveDp by
+        rememberUpdatedState(
+            if (compactReserve) CompactMinComposerBodyReserve else MinComposerBodyReserve,
+        )
     val tracker = remember { BottomBarHeightTracker() }
     val measurePolicy = remember {
         MeasurePolicy { measurables, constraints ->
@@ -420,7 +433,7 @@ internal fun BottomBarColumn(
             val headerMaxHeight =
                 if (bounded) {
                     val insetPx = latestBottomInsetPx().coerceAtLeast(0)
-                    val reservePx = MinComposerBodyReserve.roundToPx()
+                    val reservePx = latestReserveDp.roundToPx()
                     (maxTotal - topPad - insetPx - reservePx).coerceAtLeast(0)
                 } else {
                     Constraints.Infinity

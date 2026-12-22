@@ -393,6 +393,7 @@ internal fun CsvStickyTableBody(
                                 style = styles.footnote2.mono(),
                                 color = colors.onBackgroundVariant,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         row.forEachIndexed { col, value ->

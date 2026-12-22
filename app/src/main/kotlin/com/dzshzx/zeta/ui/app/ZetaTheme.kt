@@ -21,6 +21,8 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.normalizeInterfaceScale
 import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity
+import com.dzshzx.zeta.ui.layout.LocalWindowLayout
+import com.dzshzx.zeta.ui.layout.rememberTrackedWindowLayout
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -51,6 +53,7 @@ fun ZetaTheme(
             scaled = activity != null,
         )
 
+    val windowLayout = LocalWindowLayout.current ?: rememberTrackedWindowLayout(platformDensity)
     val controller =
         remember(isDark) {
             ThemeController(
@@ -60,6 +63,7 @@ fun ZetaTheme(
     CompositionLocalProvider(
         LocalPlatformDensity provides platformDensity,
         LocalDensity provides appDensity,
+        LocalWindowLayout provides windowLayout,
     ) {
         MiuixTheme(controller = controller) {
             CompositionLocalProvider(LocalSquircleEnabled provides false) {

@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -59,6 +60,7 @@ internal fun CarouselBlockView(
                 style = style.codeLabel,
                 modifier = Modifier.padding(end = 4.dp).semantics { stateDescription = counter },
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (slides.size > 1) {
                 FlatIconButton(

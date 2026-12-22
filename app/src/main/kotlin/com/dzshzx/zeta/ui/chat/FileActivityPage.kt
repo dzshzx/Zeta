@@ -341,6 +341,7 @@ private fun FileActivityReadPageBody(
                             color = colors.onBackgroundVariant,
                             textAlign = TextAlign.End,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier =
                                 Modifier.width(gutterWidth)
                                     .drawBehind {

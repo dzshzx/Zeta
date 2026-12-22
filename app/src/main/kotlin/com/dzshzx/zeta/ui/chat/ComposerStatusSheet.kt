@@ -804,6 +804,7 @@ private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
                     color = statusTextColor(row.statusTone),
                     maxLines = 1,
                     softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(end = 4.dp),
                 )
             }

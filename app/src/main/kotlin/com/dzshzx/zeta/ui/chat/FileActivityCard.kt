@@ -522,6 +522,7 @@ internal fun FileActivityBadge(step: ToolStep, modifier: Modifier = Modifier) {
             ),
         color = rememberWorkInk().muted,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier.padding(start = 8.dp),
     )
 }
@@ -947,6 +948,7 @@ internal fun FileActivityLineRow(
                             color = palette.number,
                             softWrap = false,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(end = 8.dp),
                         )
                     }

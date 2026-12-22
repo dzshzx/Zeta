@@ -295,7 +295,7 @@ internal fun BrowserTopBar(
             ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 6.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = BarHeight).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BarSide(visible = !editing) {
@@ -339,6 +339,7 @@ internal fun BrowserTopBar(
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.primary,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -388,7 +389,7 @@ private fun AddressPill(
     Row(
         modifier =
             modifier
-                .height(AddressHeight)
+                .heightIn(min = AddressHeight)
                 .clip(CircleShape)
                 .background(colors.secondaryContainer)
                 .then(
@@ -400,7 +401,12 @@ private fun AddressPill(
                             onClick = onStartEdit,
                         ),
                 )
-                .padding(start = 12.dp, end = if (editing) 2.dp else 12.dp),
+                .padding(
+                    start = 12.dp,
+                    end = if (editing) 2.dp else 12.dp,
+                    top = 4.dp,
+                    bottom = 4.dp,
+                ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

@@ -410,6 +410,7 @@ private fun ArchiveTreeRow(
                 style = styles.footnote1,
                 color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         } else {
             Icon(

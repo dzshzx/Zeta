@@ -17,9 +17,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -38,6 +40,7 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.UsageView
+import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
@@ -100,9 +103,30 @@ fun ChatScreen(
     val compactionTransition = remember(conversation) { MutableTransitionState(false) }
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation)
     val linkBase = rememberFileLinkBase(conversation)
+    var selectingText by remember(conversation) { mutableStateOf<String?>(null) }
+    val openSelectText = remember { { text: String -> selectingText = text } }
+    val hasHistory = whileStarted { conversation.hasItems }
+    val hostDisconnected = deviceSettings.remoteHost(conversation.backend)?.connected == false
+    val convOffline = whileStarted { conversation.offline }
+    val offlineStatus = whileStarted { conversation.status }
+    val showHistory = usable || hasHistory
+    val readOnlyOffline = !usable || convOffline
+    val showOfflineStrip = showHistory && (hostDisconnected || convOffline)
+    val offlineSinceMs =
+        remember(conversation.backend, showOfflineStrip) {
+            if (showOfflineStrip) WallClock.millis() else 0L
+        }
+    val reconnectAction =
+        remember(deviceSettings, conversations, conversation.backend, hostDisconnected) {
+            {
+                if (hostDisconnected) deviceSettings.setConnected(conversation.backend, true)
+                else conversations.reconnectHost(conversation.backend)
+            }
+        }
     ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
         CompositionLocalProvider(
             LocalChatBottomBarHeightPx provides bottomBarHeightPx,
+            LocalSelectText provides openSelectText,
             LocalImageContext provides remember(conversation) { ImageLoadContext(conversation) },
             LocalToolDetailContext provides
                 remember(conversation) { ToolDetailContext(conversation) },
@@ -193,12 +217,13 @@ fun ChatScreen(
                                 }
                             val statusSummary = rememberComposerStatusSummary(conversation)
                             ChatTopBar(
-                                listState = listState.takeIf { usable },
+                                listState = listState.takeIf { showHistory },
                                 onOpenPane = onOpenPane,
                                 onNewChat = conversations::startNew,
                                 onEnd = endAction.takeIf { topBarSnapshot.canEnd },
                                 onOpenSettings = onOpenSettings,
-                                onFind = find::open.takeIf { usable && topBarSnapshot.hasItems },
+                                onFind =
+                                    find::open.takeIf { showHistory && topBarSnapshot.hasItems },
                                 onLaunch = flow::openLaunch.takeIf { topBarSnapshot.canEditLaunch },
                                 launchActive = topBarSnapshot.launchActive,
                                 backgroundCount = statusSummary.background?.total,
@@ -209,6 +234,14 @@ fun ChatScreen(
                                 artifactCount = topBarSnapshot.artifactCount,
                                 onArtifacts = openArtifactsAction,
                                 onCopyLink = copyLinkAction,
+                                offline = showOfflineStrip,
+                                offlineReason =
+                                    offlineStatus?.takeIf { it.isNotBlank() }
+                                        ?: Strings.chatDisconnectedTitle(
+                                            deviceSettings.backendName(conversation.backend),
+                                        ),
+                                offlineSinceMs = offlineSinceMs,
+                                onReconnect = reconnectAction,
                             ) {
                                 ChatTopBarTitle(
                                     conversation = conversation,
@@ -223,6 +256,8 @@ fun ChatScreen(
                             ChatMainContent(
                                 conversation = conversation,
                                 usable = usable,
+                                showHistory = showHistory,
+                                readOnlyOffline = readOnlyOffline,
                                 padding = padding,
                                 listState = listState,
                                 find = find,
@@ -251,8 +286,12 @@ fun ChatScreen(
                                 onOpenSubagent = onOpenSubagent,
                                 onOpenTask = onOpenTask,
                             )
+                            SelectTextSheet(
+                                text = selectingText,
+                                onDismiss = { selectingText = null },
+                            )
                             BackToBottomOverlay(
-                                usable = usable,
+                                usable = showHistory,
                                 state = backToBottom,
                                 topClearance = padding.calculateTopPadding() + BottomBarTopBarGap,
                             )
@@ -285,6 +324,8 @@ fun ChatScreen(
 private fun ChatMainContent(
     conversation: Conversation,
     usable: Boolean,
+    showHistory: Boolean,
+    readOnlyOffline: Boolean,
     padding: PaddingValues,
     listState: LazyListState,
     find: ChatFindState,
@@ -298,7 +339,7 @@ private fun ChatMainContent(
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
 ) {
-    if (usable) {
+    if (showHistory) {
         key(conversation) {
             CompositionLocalProvider(
                 LocalTextFinder provides find,
@@ -306,6 +347,7 @@ private fun ChatMainContent(
             ) {
                 ConversationBody(
                     conversation = conversation,
+                    readOnlyOffline = readOnlyOffline,
                     padding = padding,
                     listState = listState,
                     find = find,
@@ -322,7 +364,7 @@ private fun ChatMainContent(
         return
     }
     val deviceSettings = LocalDeviceSettings.current
-    if (deviceSettings.remoteHost(conversation.backend)?.connected == false) {
+    if (!usable && deviceSettings.remoteHost(conversation.backend)?.connected == false) {
         DisconnectedMessage(conversation.backend, padding)
     } else if (!deviceSettings.devicesSynced) {
         LoadingPlaceholder(Modifier.padding(padding), fill = true)
@@ -372,6 +414,7 @@ private fun SyncChatEntry(
 @Composable
 private fun ConversationBody(
     conversation: Conversation,
+    readOnlyOffline: Boolean,
     padding: PaddingValues,
     listState: LazyListState,
     find: ChatFindState,
@@ -454,6 +497,7 @@ private fun ConversationBody(
             ConversationBottomOverlay(
                 conversation = conversation,
                 hasItems = hasItems,
+                readOnlyOffline = readOnlyOffline,
                 draft = draft,
                 follow = follow,
                 prompts = prompts,

@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -70,6 +72,7 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +86,7 @@ import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.insertSpoken
 import kotlinx.coroutines.CoroutineScope
@@ -97,6 +101,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val TopClearance = 88.dp
+private val CompactTopClearance = 16.dp
 
 private val IdleOpenDistance = 56.dp
 
@@ -415,11 +420,13 @@ private fun ContentColumn(
             Modifier.assistantPanelSurface(panelFill, panelOutline, shape, layers.panel)
         }
     val framed by remember(hasReply) { derivedStateOf { hasReply || layers.panel.value > 0.001f } }
+    val topClearance =
+        if (rememberWindowLayout().isLandscapeCompact) CompactTopClearance else TopClearance
     Box(
         modifier =
             Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
-                .padding(top = TopClearance)
+                .padding(top = topClearance)
                 .onSizeChanged { sheet.room = it.height },
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -590,10 +597,10 @@ private fun Handle(
             .collect { if (it) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     }
     val description = Strings.assistantContinueInZeta()
-    Box(
+    Column(
         modifier =
             Modifier.fillMaxWidth()
-                .height(38.dp)
+                .heightIn(min = 38.dp)
                 .sheetDrag(sheet, null, onRelease)
                 .clickable(
                     interactionSource = null,
@@ -601,13 +608,17 @@ private fun Handle(
                     role = Role.Button,
                     onClick = onOpen,
                 )
-                .semantics { contentDescription = description },
+                .semantics { contentDescription = description }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier =
-                Modifier.align(Alignment.TopCenter)
-                    .padding(top = 15.dp)
-                    .graphicsLayer { translationY = -7.dp.toPx() * hint.value }
+                Modifier.padding(
+                        top = if (hintShown) 2.dp else 9.dp,
+                        bottom = if (hintShown) 4.dp else 9.dp,
+                    )
                     .size(width = width, height = 4.dp)
                     .background(barColor, CircleShape),
         )
@@ -615,7 +626,7 @@ private fun Handle(
             HandoffHint(
                 ready,
                 { hint.value },
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp),
+                Modifier.padding(bottom = 2.dp),
             )
         }
     }
@@ -633,6 +644,7 @@ private fun HandoffHint(
         style = ZetaType.Micro.copy(fontWeight = ZetaFontWeight.Label),
         color = if (ready) colors.primary else colors.onSurfaceVariantSummary,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier.graphicsLayer { this.alpha = alpha() },
     )
 }

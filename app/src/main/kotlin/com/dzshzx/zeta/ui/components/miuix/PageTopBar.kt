@@ -269,7 +269,6 @@ private fun SubcomposeMeasureScope.measureTopBar(
 ): MeasureResult {
     val horizontalPad = GlassTopAppBarDefaults.HorizontalPadding.roundToPx()
     val collapsedHeight = PageTopBarRowHeight.roundToPx()
-    val contentTop = collapsedHeight + PageTopBarBottomPadding.roundToPx()
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
     val nav = subcompose(SlotNavigation) { Box { navigationIcon() } }.first().measure(loose)
     val actionsPlaceable =
@@ -306,9 +305,11 @@ private fun SubcomposeMeasureScope.measureTopBar(
                     minWidth = 0,
                     maxWidth = titleSpec.maxWidth,
                     minHeight = 0,
-                    maxHeight = collapsedHeight,
+                    maxHeight = Constraints.Infinity,
                 ),
             )
+    val barHeight = maxOf(collapsedHeight, titlePlaceable.height + 8.dp.roundToPx())
+    val contentTop = barHeight + PageTopBarBottomPadding.roundToPx()
     val bottom =
         subcompose(SlotBottom) { Box { bottomContent() } }
             .first()
@@ -324,7 +325,7 @@ private fun SubcomposeMeasureScope.measureTopBar(
         subcompose(SlotBackground) { background() }
             .first()
             .measure(Constraints.fixed(width, totalHeight))
-    val verticalCenter = insets.top + collapsedHeight / 2
+    val verticalCenter = insets.top + barHeight / 2
     val bottomTop = insets.top + contentTop
     val titleX = resolveTitleX(width, titlePlaceable.width, titleSpec)
     return layout(width, totalHeight) {

@@ -2263,5 +2263,15 @@
   "chatWaitingReply": "Waiting",
   "swarmModeDashboard": "Dashboard",
   "swarmModeNative": "Native view",
-  "swarmDashboardUnavailable": "WebView dashboard is unavailable. Switch back to native view."
+  "swarmDashboardUnavailable": "WebView dashboard is unavailable. Switch back to native view.",
+  "chatReconnect": "Reconnect",
+  "chatOfflineReadOnlyHint": "Disconnected — history is read-only",
+  "chatOfflineElapsed": "Disconnected {elapsed}",
+  "chatCopyPlainText": "Copy plain text",
+  "chatCopyMarkdown": "Copy Markdown",
+  "chatSelectText": "Select text",
+  "chatSelectTextModePlain": "Plain text",
+  "chatSelectTextModeMarkdown": "Markdown",
+  "chatCopyAll": "Copy all",
+  "chatCopyOptions": "Copy and select options"
 }

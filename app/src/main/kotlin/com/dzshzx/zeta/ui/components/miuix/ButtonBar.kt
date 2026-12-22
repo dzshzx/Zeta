@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,15 +71,43 @@ class ButtonBarAction(
 @Composable
 fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
     val shown = actions.filterNotNull()
+    if (shown.isEmpty()) return
     val glass = LocalOnGlassPanel.current
+    val fontScale = LocalDensity.current.fontScale
+    val rows = buttonBarRows(shown, fontScale)
+    if (rows.size == 1) {
+        ButtonBarRow(rows.first(), glass, modifier)
+        return
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        rows.forEach { row -> ButtonBarRow(row, glass, Modifier) }
+    }
+}
+
+internal fun <T> buttonBarRows(items: List<T>, fontScale: Float): List<List<T>> {
+    if (items.size <= 1) return listOf(items)
+    if (fontScale >= 1.8f) return items.map { listOf(it) }
+    if (fontScale >= 1.35f && items.size >= 3) return items.chunked(2)
+    return listOf(items)
+}
+
+@Composable
+private fun ButtonBarRow(
+    row: List<ButtonBarAction>,
+    glass: Boolean,
+    modifier: Modifier,
+) {
     Row(
         modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(if (shown.size > 2) 8.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (row.size > 2) 8.dp else 12.dp),
     ) {
-        shown.forEach { action ->
+        row.forEach { action ->
             val buttonModifier =
                 Modifier.weight(
-                    if (shown.size > 2)
+                    if (row.size > 2)
                         (maxOf(action.text.length, MinWeightChars) + PaddingWeightChars).toFloat()
                     else 1f,
                 )

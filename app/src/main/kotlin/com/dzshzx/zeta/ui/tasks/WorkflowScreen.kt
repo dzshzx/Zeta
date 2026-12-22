@@ -51,6 +51,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
+import com.dzshzx.zeta.ui.components.rememberLineHeight
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
@@ -222,6 +223,7 @@ private fun WorkflowSummaryCard(run: WorkflowRun) {
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onBackground,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.alignByBaseline(),
                 )
             }
@@ -305,6 +307,7 @@ private fun WorkflowGroupHeader(
                 color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (foldable) Chevron(expanded)
@@ -345,10 +348,14 @@ private val AgentTextStart = CardRowHorizontalPadding + 16.dp + 12.dp
 private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
     val colors = MiuixTheme.colorScheme
     val pending = agent.mark == WorkflowMark.Pending
+    val lineHeight = rememberLineHeight(MiuixTheme.textStyles.body1)
     BoardMemberRow(
         onOpen,
         leading = {
-            Box(Modifier.align(Alignment.Top).height(22.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.align(Alignment.Top).height(lineHeight),
+                contentAlignment = Alignment.Center,
+            ) {
                 WorkflowMarkIcon(
                     agent.mark,
                     modifier =
@@ -369,6 +376,7 @@ private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
                         color = statusTextColor(agent.mark.textTone),
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             } else null,

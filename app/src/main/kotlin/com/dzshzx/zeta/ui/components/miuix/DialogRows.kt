@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -26,10 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -283,35 +278,21 @@ private fun OptionTitleWithBadge(
     style: TextStyle,
     color: Color,
 ) {
-    val badgeId = "optionBadge"
-    val badgeWidthSp = (badge.length * 13 + 18).sp
-    val combined = buildAnnotatedString {
-        if (annotatedTitle != null) append(annotatedTitle) else append(title)
-        append(" ")
-        appendInlineContent(badgeId, "[$badge]")
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.weight(1f, fill = false)) {
+            RichOptionText(
+                plain = title,
+                annotated = annotatedTitle,
+                style = style,
+                color = color,
+            )
+        }
+        OptionRecommendBadge(badge)
     }
-    val inlineContent =
-        mapOf(
-            badgeId to
-                InlineTextContent(
-                    Placeholder(
-                        width = badgeWidthSp,
-                        height = 20.sp,
-                        placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
-                    ),
-                ) {
-                    OptionRecommendBadge(badge)
-                },
-        )
-    val backdrop = rememberInlineCodeBackdrop(combined)
-    Text(
-        text = combined,
-        style = style,
-        color = color,
-        inlineContent = inlineContent,
-        onTextLayout = { backdrop?.onTextLayout(it) },
-        modifier = Modifier.inlineCodeBackdrop(backdrop),
-    )
 }
 
 @Composable

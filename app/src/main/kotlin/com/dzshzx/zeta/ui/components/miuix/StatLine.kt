@@ -39,6 +39,7 @@ fun StatLine(
             style = style.copy(fontFeatureSettings = "tnum"),
             color = valueColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.alignByBaseline(),
         )
     }
