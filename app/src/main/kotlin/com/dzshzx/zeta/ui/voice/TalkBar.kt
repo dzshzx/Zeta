@@ -3,9 +3,8 @@ package com.dzshzx.zeta.ui.voice
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +48,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,11 +79,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal val BarCorner = ZetaCorner.Surface
 internal val BarShape = RoundedCornerShape(BarCorner)
 
+private val TalkBarSizeSpec = ZetaMotion.spatialSnappy(IntSize.VisibilityThreshold)
+private val TalkBarSlideSpec = ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)
+
 internal val TalkBarEnter =
-    fadeIn(tween(170)) + expandVertically(spring(0.85f, 460f), expandFrom = Alignment.Bottom)
+    fadeIn(ZetaMotion.EffectsFast) +
+        expandVertically(TalkBarSizeSpec, expandFrom = Alignment.Bottom)
 
 internal val TalkBarExit =
-    fadeOut(tween(110)) + shrinkVertically(spring(0.9f, 520f), shrinkTowards = Alignment.Bottom)
+    fadeOut(ZetaMotion.EffectsFast) +
+        shrinkVertically(TalkBarSizeSpec, shrinkTowards = Alignment.Bottom)
 
 @Composable
 internal fun AutoDismissTalkProblem(problem: TalkProblem?, talk: Talk) {
@@ -158,7 +164,7 @@ private const val ProblemMillis = 8_000L
 
 @Composable
 private fun BarRow(edge: Color, end: Boolean, content: @Composable RowScope.() -> Unit) {
-    val shownEdge by animateColorAsState(edge, tween(180), label = "talk-edge")
+    val shownEdge by animateColorAsState(edge, ZetaMotion.effectsStandard(), label = "talk-edge")
     Box {
         Box(Modifier.matchParentSize().chatPanelSurface(cornerRadius = BarCorner))
         Row(
@@ -218,8 +224,10 @@ private fun ActiveRow(state: SpeechState, talk: Talk) {
                 targetState = line,
                 contentKey = { it.tone to (it.text == state.text) },
                 transitionSpec = {
-                    (fadeIn(tween(130)) + slideInVertically(tween(150)) { it / 4 }) togetherWith
-                        (fadeOut(tween(90)) + slideOutVertically(tween(100)) { -it / 4 })
+                    (fadeIn(ZetaMotion.EffectsFast) +
+                        slideInVertically(TalkBarSlideSpec) { it / 4 }) togetherWith
+                        (fadeOut(ZetaMotion.EffectsFast) +
+                            slideOutVertically(TalkBarSlideSpec) { -it / 4 })
                 },
                 modifier = Modifier.weight(1f),
                 label = "talk-line",

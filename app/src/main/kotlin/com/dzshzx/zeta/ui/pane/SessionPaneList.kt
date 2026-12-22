@@ -1,8 +1,6 @@
 package com.dzshzx.zeta.ui.pane
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,6 +37,7 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.StableMap
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
@@ -47,11 +46,7 @@ import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
 import com.dzshzx.zeta.ui.tasks.hasBackgroundTasksEntry
 import top.yukonga.miuix.kmp.basic.SmallTitle
 
-private val SessionItemPlacementSpec =
-    spring(
-        stiffness = Spring.StiffnessMediumLow,
-        visibilityThreshold = IntOffset.VisibilityThreshold,
-    )
+private val SessionItemPlacementSpec = ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)
 
 private class SeenContent {
     var content: Any? = null
@@ -220,7 +215,7 @@ private fun LazyListScope.sessionGroup(
         contentType = { _, _ -> "session_row" },
     ) { index, session ->
         val rowDraggable = draggable && reorder.canReorder(session.pinKey)
-        val dragging = rowDraggable && reorder.isDragging(session.pinKey)
+        val dragging = rowDraggable && reorder.isHiddenInList(session.pinKey)
         val itemModifier =
             Modifier.animateItem(
                 fadeInSpec = null,

@@ -2,9 +2,8 @@ package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SessionSearchFocus
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FloatingBarHost
@@ -156,25 +156,15 @@ internal fun DismissEmptySearchOnImeHide(
     }
 }
 
-private const val PaneBottomActionWidthAnimMs = 200
+private const val PaneBottomActionFadeDelayMs = 80
 
-private const val PaneBottomActionFadeOutMs = 80
-private const val PaneBottomActionFadeInMs = 120
+private val PaneBottomActionWidthSpec = ZetaMotion.spatialSnappy(Dp.VisibilityThreshold)
 
-private val PaneBottomActionWidthSpec =
-    tween<Dp>(durationMillis = PaneBottomActionWidthAnimMs, easing = FastOutSlowInEasing)
-
+// 等旧图标先淡出再错峰淡入，避免胶囊缩宽期间新旧图标叠影
 private val PaneBottomActionEnter =
-    fadeIn(
-        animationSpec =
-            tween(
-                durationMillis = PaneBottomActionFadeInMs,
-                delayMillis = PaneBottomActionFadeOutMs,
-            ),
-    )
+    fadeIn(animationSpec = ZetaMotion.effectsTweenFast(delayMillis = PaneBottomActionFadeDelayMs))
 
-private val PaneBottomActionExit =
-    fadeOut(animationSpec = tween(durationMillis = PaneBottomActionFadeOutMs))
+private val PaneBottomActionExit = fadeOut(animationSpec = ZetaMotion.EffectsFast)
 
 private val PaneBottomActionSizeTransform = SizeTransform(clip = false)
 

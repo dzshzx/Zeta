@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -71,6 +70,7 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.miuix.ActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -133,7 +133,11 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     ) {
         ImmersiveWindow()
         MiuixTheme(colors = dark) {
-            AnimatedVisibility(shown, enter = fadeIn(tween(220)), exit = fadeOut(tween(180))) {
+            AnimatedVisibility(
+                shown,
+                enter = fadeIn(ZetaMotion.EffectsStandard),
+                exit = fadeOut(ZetaMotion.EffectsStandard),
+            ) {
                 Box(Modifier.fillMaxSize()) {
                     Box(
                         Modifier.fillMaxSize()
@@ -187,16 +191,16 @@ private fun ViewerBars(
         AnimatedVisibility(
             visible,
             modifier = Modifier.align(Alignment.TopCenter),
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(200)),
+            enter = fadeIn(ZetaMotion.EffectsStandard),
+            exit = fadeOut(ZetaMotion.EffectsStandard),
         ) {
             ViewerTopBar(if (count > 1) "${pager.currentPage + 1} / $count" else "", onBack)
         }
         AnimatedVisibility(
             visible,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(200)),
+            enter = fadeIn(ZetaMotion.EffectsStandard),
+            exit = fadeOut(ZetaMotion.EffectsStandard),
         ) {
             ViewerBottomBar(pager, ref, original)
         }

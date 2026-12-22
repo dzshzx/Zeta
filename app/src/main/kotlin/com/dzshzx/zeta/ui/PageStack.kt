@@ -9,6 +9,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -272,15 +273,19 @@ fun <T : Any> SlideInPageStack(
     }
     DisposableEffect(Unit) { onDispose { currentOnShownChange?.invoke(emptyList()) } }
     val states = remember { HashMap<T, MutableTransitionState<Boolean>>() }
+    val scrubbingPages = remember { mutableStateMapOf<T, Boolean>() }
     if (states.size > order.size) {
         states.keys.retainAll(order.toHashSet())
+    }
+    if (scrubbingPages.size > order.size) {
+        scrubbingPages.keys.retainAll(order.toHashSet())
     }
     val settledOpaque = buildSet {
         order.forEach { entry ->
             val state = states.getOrPut(entry) { MutableTransitionState(restored.remove(entry)) }
             val active = entry in pages
             state.targetState = active
-            if (active && state.isSettledVisible) add(entry)
+            if (active && state.isSettledVisible && scrubbingPages[entry] != true) add(entry)
         }
     }
     val plan =
@@ -297,7 +302,8 @@ fun <T : Any> SlideInPageStack(
             val visibility = states.getValue(entry)
             if (visibility.isIdle && !visibility.currentState)
                 LaunchedEffect(Unit) { shown = shown - entry }
-            val settled = entryState.active && visibility.isSettledVisible
+            val settled =
+                entryState.active && visibility.isSettledVisible && scrubbingPages[entry] != true
             LaunchedEffect(settled) { currentOnSettledChange?.invoke(entry, settled) }
             val back =
                 rememberNavigationEventDispatcherOwner(enabled = entryState.backDispatcherEnabled)
@@ -308,7 +314,13 @@ fun <T : Any> SlideInPageStack(
                 LocalNavigationEventDispatcherOwner provides back,
                 LocalIndicatorsActive provides entryState.indicatorsActive,
             ) {
-                SlideInPage(visibility, onBack = onBack) {
+                SlideInPage(
+                    state = visibility,
+                    onBack = onBack,
+                    onBackScrubChange = { active ->
+                        if (active) scrubbingPages[entry] = true else scrubbingPages.remove(entry)
+                    },
+                ) {
                     ProvidePageOcclusion(occluded = entryState.occluded) { page(entry) }
                 }
             }
@@ -323,6 +335,7 @@ fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
     LaunchedEffect(stack.pages) { stack.settledOpaquePages.retainOnly(stack.pages) }
     SlideInPageStack(
         pages = stack.pages,
+        onBack = stack::pop,
         onSettledChange = stack.settledOpaquePages::setSettled,
         onShownChange = stack::updateShownPages,
         page = page,

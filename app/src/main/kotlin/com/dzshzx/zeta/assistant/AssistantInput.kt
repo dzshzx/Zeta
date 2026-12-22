@@ -357,7 +357,9 @@ internal fun ComposerRow(state: ComposerState, keyboardUp: Boolean) {
     AnimatedContent(
         targetState = dictating,
         transitionSpec = {
-            fadeIn(tween(160, delayMillis = 40)) togetherWith fadeOut(tween(100)) using null
+            fadeIn(ZetaMotion.effectsTweenFast(delayMillis = 40)) togetherWith
+                fadeOut(ZetaMotion.EffectsFast) using
+                null
         },
         contentAlignment = Alignment.BottomCenter,
         label = "voice-entry",
@@ -544,11 +546,10 @@ private fun SendKey(state: ComposerState) {
             AnimatedContent(
                 targetState = state.busy,
                 transitionSpec = {
-                    (scaleIn(
-                        tween(170, easing = ZetaMotion.EmphasizedEasing),
-                        initialScale = 0.72f,
-                    ) + fadeIn(tween(ZetaMotion.EffectsFastMs))) togetherWith
-                        (scaleOut(tween(110), targetScale = 0.72f) + fadeOut(tween(90)))
+                    (scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.72f) +
+                        fadeIn(ZetaMotion.EffectsFast)) togetherWith
+                        (scaleOut(ZetaMotion.SpatialSnappy, targetScale = 0.72f) +
+                            fadeOut(ZetaMotion.EffectsFast))
                 },
                 label = "keyIcon",
             ) { busy ->

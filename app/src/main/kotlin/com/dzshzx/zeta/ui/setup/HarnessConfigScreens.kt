@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
@@ -50,6 +49,7 @@ import com.dzshzx.zeta.core.harness.HarnessConfigCore
 import com.dzshzx.zeta.core.harness.HarnessExtensionsCore
 import com.dzshzx.zeta.core.harness.TextDocument
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.LocalHubBridge

@@ -3,10 +3,8 @@ package com.dzshzx.zeta.ui.overlay
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -67,12 +65,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -176,14 +176,13 @@ internal fun ResultCard(
         FloatingOverlayVisibility(
             visibleState = visibility,
             enter =
-                slideInVertically(
-                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-                ) {
+                slideInVertically(ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)) {
                     (it - verticalBleedPx).coerceAtLeast(0) + below
-                } + fadeIn(tween(160)),
+                } + fadeIn(ZetaMotion.effectsStandard()),
             exit =
-                slideOutVertically(tween(220)) { (it - verticalBleedPx).coerceAtLeast(0) + below } +
-                    fadeOut(tween(200)),
+                slideOutVertically(ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)) {
+                    (it - verticalBleedPx).coerceAtLeast(0) + below
+                } + fadeOut(ZetaMotion.effectsStandard()),
             shadowBleed =
                 PaddingValues(
                     start = CardMargin,
@@ -258,7 +257,7 @@ private class CardDrag(
                 offset,
                 0f,
                 velocity,
-                spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium),
+                ZetaMotion.SpatialSnappy,
             ) { value, _ ->
                 offset = value
             }

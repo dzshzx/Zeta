@@ -135,7 +135,7 @@ internal fun SessionItem(
 ) {
     val current = session.id == rows.currentSessionId
     val reorder = rows.reorderState
-    val dragging = draggable && reorder.isDragging(session.pinKey)
+    val dragging = draggable && reorder.isHiddenInList(session.pinKey)
     val dragHandler =
         if (draggable) {
             remember(reorder, session, inPinnedGroup) {

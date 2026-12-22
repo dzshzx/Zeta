@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
         // 首屏一定会用到界面文字。和运行时装配并行读取，纯后台拉起不预加载。
         lifecycleScope.launch(Dispatchers.IO) { Strings.catalog.messages(UiLanguage.current) }
         enableEdgeToEdge()
+        // 规避 Android 17 部分 OEM 窗口私有标记导致冷启动首次预测性返回 progress 恒为 0
+        window.attributes = window.attributes
         runtime = ZetaRuntime.get(application)
         conversations = runtime.conversations
         live = WeakReference(this)

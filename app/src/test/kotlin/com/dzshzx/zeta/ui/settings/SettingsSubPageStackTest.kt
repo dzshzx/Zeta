@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.settings
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -18,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.ui.SlideInPageStack
+import com.dzshzx.zeta.ui.components.BackHandler
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

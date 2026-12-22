@@ -33,7 +33,7 @@ class SwipeKeyboardTest : ComposeUiTest() {
     private lateinit var list: LazyListState
     private lateinit var keyboard: SwipeKeyboard
     private var opened = 0
-    private var closed = 0
+    private var beforeClose = 0
 
     private fun show(rows: Int) = compose.setContent {
         val state = rememberLazyListState()
@@ -42,9 +42,8 @@ class SwipeKeyboardTest : ComposeUiTest() {
         val connection = remember {
             SwipeKeyboard(
                     openPx = with(density) { OpenDistance.toPx() },
-                    closePx = with(density) { CloseDistance.toPx() },
                     onOpen = { opened++ },
-                    onClose = { closed++ },
+                    onBeforeClose = { beforeClose++ },
                 )
                 .also { keyboard = it }
         }
@@ -95,17 +94,25 @@ class SwipeKeyboardTest : ComposeUiTest() {
     }
 
     @Test
-    fun downWhileKeyboardShownCloses() {
+    fun downWhileKeyboardShownDoesNotHijackImeNestedScroll() {
         show(rows = 30)
         compose.onNodeWithTag("list").performScrollToIndex(29)
         keyboard.imeVisible = true
         drag(-150f)
-        assertEquals("输入法开着时往上拖不再调起", 0, opened)
+        assertEquals("输入法开着时往上拖不再重复调起", 0, opened)
+        val preConsumed =
+            keyboard.onPreScroll(
+                available = Offset(0f, 120f),
+                source = androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput,
+            )
+        assertEquals(
+            "下拉由 imeNestedScroll 逐帧接管，SwipeKeyboard 不拦截 onPreScroll",
+            Offset.Zero,
+            preConsumed,
+        )
+        assertTrue("输入法开着时下拉应通知 onBeforeClose 抑制贴底误重粘", beforeClose >= 1)
         drag(60f)
-        assertEquals("往下拖就收起，一次拖动只收一回", 1, closed)
-        keyboard.imeVisible = false
-        drag(60f)
-        assertEquals("输入法没开时往下拖不管", 1, closed)
+        assertEquals("输入法开着时下拉不触发额外调起", 0, opened)
     }
 
     @Test

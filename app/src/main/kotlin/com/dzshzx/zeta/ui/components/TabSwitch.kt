@@ -3,8 +3,8 @@ package com.dzshzx.zeta.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -21,27 +21,31 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-
-private const val TabSwitchMs = 220
-private const val TabFadeOutMs = 120
 
 private const val TabSlideDivisor = 6
 
 private fun tabSwitchTransform(forward: Boolean): ContentTransform {
     val dir = if (forward) 1 else -1
     val enter =
-        slideInHorizontally(tween(TabSwitchMs)) { w -> dir * w / TabSlideDivisor } +
-            fadeIn(tween(TabSwitchMs))
+        slideInHorizontally(ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)) { w ->
+            dir * w / TabSlideDivisor
+        } + fadeIn(ZetaMotion.EffectsStandard)
     val exit =
-        slideOutHorizontally(tween(TabSwitchMs)) { w -> -dir * w / TabSlideDivisor } +
-            fadeOut(tween(TabFadeOutMs))
+        slideOutHorizontally(ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)) { w ->
+            -dir * w / TabSlideDivisor
+        } + fadeOut(ZetaMotion.EffectsFast)
     return ContentTransform(
         targetContentEnter = enter,
         initialContentExit = exit,
-        sizeTransform = SizeTransform(clip = false) { _, _ -> tween(TabSwitchMs) },
+        sizeTransform =
+            SizeTransform(clip = false) { _, _ ->
+                ZetaMotion.spatialSnappy(IntSize.VisibilityThreshold)
+            },
     )
 }
 
@@ -86,7 +90,9 @@ class TabSwitchMotion internal constructor(private val scope: CoroutineScope) {
         progress = 0f
         job?.cancel()
         job = scope.launch {
-            animate(0f, 1f, animationSpec = tween(TabSwitchMs)) { value, _ -> progress = value }
+            animate(0f, 1f, animationSpec = ZetaMotion.SpatialSnappy) { value, _ ->
+                progress = value
+            }
         }
     }
 

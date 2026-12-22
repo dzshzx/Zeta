@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -39,6 +38,7 @@ import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -75,7 +75,7 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
         MiuixTheme(colors = dark) {
-            AnimatedVisibility(visible = entered, enter = fadeIn(tween(180))) {
+            AnimatedVisibility(visible = entered, enter = fadeIn(ZetaMotion.EffectsStandard)) {
                 Box(Modifier.fillMaxSize()) {
                     Column(
                         modifier =

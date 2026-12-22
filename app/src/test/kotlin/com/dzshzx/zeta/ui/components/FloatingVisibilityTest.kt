@@ -98,7 +98,7 @@ class FloatingVisibilityTest : ComposeUiTest(motionScale = 1f) {
         )
         assertEquals("退场中段内容自身高度应保持完整不被腰斩", fullHeightPx, contentHeightPx)
 
-        advanceUi(120L)
+        advanceUi(400L)
         compose.onAllNodesWithTag(BarOuterTag).assertCountEquals(0)
         compose.onAllNodesWithTag(BarContentTag).assertCountEquals(0)
     }

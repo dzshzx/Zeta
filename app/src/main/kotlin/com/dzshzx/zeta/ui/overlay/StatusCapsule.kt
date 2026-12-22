@@ -5,16 +5,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -86,6 +82,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.dp
@@ -109,6 +107,8 @@ import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.currentMotionScale
 import com.dzshzx.zeta.ui.components.foldFadeSpec
 import com.dzshzx.zeta.ui.components.foldSpec
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -126,6 +126,8 @@ import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -207,7 +209,12 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             collapsedWidth = collapsedWidth,
             onCollapsedSettled = controls::onCollapsedSettled,
         )
-    val accent = animateColorAsState(phaseAccent(phase), tween(240), label = "capsule_accent")
+    val accent =
+        animateColorAsState(
+            phaseAccent(phase),
+            ZetaMotion.effectsStandard(),
+            label = "capsule_accent",
+        )
 
     val verticalBleedPx = with(LocalDensity.current) { (CapsuleVerticalBleed * 2).roundToPx() }
     // 在顶部时从屏幕上沿滑进滑出；挪到别处或贴边后原地淡入淡出
@@ -222,14 +229,15 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
         enter =
             if (!atTop) FloatingOverlayEnter
             else
-                slideInVertically(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow)) {
+                slideInVertically(ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)) {
                     -(it - verticalBleedPx).coerceAtLeast(0)
-                } + fadeIn(tween(160)),
+                } + fadeIn(ZetaMotion.effectsFast()),
         exit =
             if (!atTop) FloatingOverlayExit
             else
-                slideOutVertically(tween(160)) { -(it - verticalBleedPx).coerceAtLeast(0) } +
-                    fadeOut(tween(140)),
+                slideOutVertically(ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)) {
+                    -(it - verticalBleedPx).coerceAtLeast(0)
+                } + fadeOut(ZetaMotion.effectsFast()),
         shadowBleed =
             if (showEdgePeek) PaddingValues(0.dp)
             else PaddingValues(horizontal = 4.dp, vertical = CapsuleVerticalBleed),
@@ -345,7 +353,7 @@ private fun rememberMorphProgress(
                     if (value != null) anim.snapTo(value)
                 }
         } else if (anim.value != restTarget) {
-            anim.animateTo(restTarget, tween(MorphSettleMs, easing = FastOutSlowInEasing))
+            anim.animateTo(restTarget, ZetaMotion.SpatialSnappy)
             settled()
         }
     }
@@ -416,9 +424,7 @@ private fun rememberCapsuleMotion(
     val clearance =
         animateFloatAsState(
             targetValue = if (yielded) 1f else 0f,
-            animationSpec =
-                if (yielded) tween(180, easing = FastOutLinearInEasing)
-                else spring(0.82f, Spring.StiffnessMediumLow),
+            animationSpec = ZetaMotion.SpatialSnappy,
             label = "capsule_clearance",
         )
     val expansion =
@@ -519,14 +525,14 @@ private fun CapsuleCard(
     val rest by
         animateFloatAsState(
             targetValue = if (dimmed) DockedAlpha else 1f,
-            animationSpec = tween(180, easing = FastOutLinearInEasing),
+            animationSpec = ZetaMotion.effectsFast(),
             label = "capsule_docked",
         )
     val peekActive by remember(state) { derivedStateOf { state.dragging && state.dragPeek } }
     val peekHint by
         animateFloatAsState(
             targetValue = if (peekActive) 1f else 0f,
-            animationSpec = tween(120, easing = FastOutSlowInEasing),
+            animationSpec = ZetaMotion.effectsFast(),
             label = "capsule_peek_hint",
         )
     // 折叠态公共层只订阅一次缩略帧，供 MicroLens 与 SideMiniPipCard 共享，避免交叉溶解期间双订阅；
@@ -869,11 +875,16 @@ private fun CapsuleHeader(
             expanded -> CapsuleLayout.CONTROLS_PADDING_DP.dp
             else -> HeaderEnd
         }
-    val end by animateDpAsState(targetEnd, tween(160), label = "capsule_header_end")
+    val end by
+        animateDpAsState(
+            targetEnd,
+            ZetaMotion.spatialSnappy(Dp.VisibilityThreshold),
+            label = "capsule_header_end",
+        )
     val start by
         animateDpAsState(
             if (expanded) CapsuleLayout.CONTROLS_PADDING_DP.dp else HeaderStart,
-            tween(160),
+            ZetaMotion.spatialSnappy(Dp.VisibilityThreshold),
             label = "capsule_header_start",
         )
     val density = LocalDensity.current
@@ -914,9 +925,11 @@ private fun CapsuleHeader(
         AnimatedContent(
             targetState = trailing,
             transitionSpec = {
-                (fadeIn(tween(130, delayMillis = 80))) togetherWith
-                    (fadeOut(tween(80))) using
-                    SizeTransform(clip = true) { _, _ -> tween(160) }
+                fadeIn(ZetaMotion.effectsTweenFast(delayMillis = 80)) togetherWith
+                    fadeOut(ZetaMotion.effectsFast()) using
+                    SizeTransform(clip = true) { _, _ ->
+                        ZetaMotion.spatialSnappy(IntSize.VisibilityThreshold)
+                    }
             },
             label = "capsule_header_trailing",
         ) { slot ->
@@ -944,8 +957,11 @@ private fun StepText(step: String) {
     AnimatedContent(
         targetState = step,
         transitionSpec = {
-            (slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(220))) togetherWith
-                (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(160))) using
+            (slideInVertically(ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)) { it / 2 } +
+                fadeIn(ZetaMotion.effectsStandard())) togetherWith
+                (slideOutVertically(ZetaMotion.spatialSnappy(IntOffset.VisibilityThreshold)) {
+                    -it / 2
+                } + fadeOut(ZetaMotion.effectsFast())) using
                 SizeTransform(clip = true) { _, _ -> snap() }
         },
         label = "capsule_step",
@@ -1133,12 +1149,35 @@ private fun SupplementInput(
     val cancel by rememberUpdatedState(onCancel)
     val blur by rememberUpdatedState(onBlur)
 
+    val backProgress = remember { Animatable(0f) }
+    val backScope = rememberCoroutineScope()
+    var backJob by remember { mutableStateOf<Job?>(null) }
+
     LaunchedEffect(Unit) {
         scaledDelay(180)
         focusRequester.requestFocus()
         keyboard?.show()
     }
-    OverlayBackHandler { blur() }
+    OverlayBackHandler(
+        onProgress = { progress ->
+            backJob?.cancel()
+            backJob =
+                backScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    backProgress.snapTo(progress)
+                }
+        },
+        onCancel = {
+            backJob?.cancel()
+            backJob = backScope.launch {
+                if (currentMotionScale() <= 0f) backProgress.snapTo(0f)
+                else backProgress.animateTo(0f, ZetaMotion.SpatialSnappy)
+            }
+        },
+        onBack = {
+            backJob?.cancel()
+            blur()
+        },
+    )
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(windowInfo) {
         var focused = false
@@ -1149,7 +1188,14 @@ private fun SupplementInput(
             }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        Modifier.fillMaxWidth().graphicsLayer {
+            val scale = 1f - 0.04f * backProgress.value
+            scaleX = scale
+            scaleY = scale
+        },
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         TextField(
             value = value,
             onValueChange = onValueChange,
@@ -1170,8 +1216,6 @@ private fun SupplementInput(
         )
     }
 }
-
-private const val MorphSettleMs = 180
 
 /** 停靠或贴边时淡一点，少挡后面的内容。 */
 private const val DockedAlpha = 0.88f

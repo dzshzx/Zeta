@@ -223,7 +223,7 @@ private fun SessionPaneBody(
     KeepAtTop(
         listState,
         if (searching) results else groups,
-        enabled = reorderState.draggingKey == null,
+        enabled = reorderState.draggingKey == null && reorderState.settling == null,
     )
     val revealState =
         rememberRevealEffect(

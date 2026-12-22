@@ -4,10 +4,6 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -82,6 +78,7 @@ import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.PausedAsleepFrameAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
@@ -601,13 +598,13 @@ internal fun MaterializeOverlay(
     val startCorner = with(LocalDensity.current) { StageCanvasCorner.toPx() }
     val frameOutline = remember { Path() }
     LaunchedEffect(Unit) {
-        val grow = launch { progress.animateTo(1f, spring(0.88f, Spring.StiffnessMediumLow)) }
+        val grow = launch { progress.animateTo(1f, ZetaMotion.SpatialStandard) }
         snapshotFlow { progress.value }.first { it >= 0.97f }
         still = (latestLive?.value ?: latestInitial)?.let(::freezeFrame)
         latestOnFull()
         scaledDelay(HandoffHoldMs)
         grow.join()
-        fade.animateTo(0f, tween(220))
+        fade.animateTo(0f, ZetaMotion.EffectsStandard)
         latestOnDone()
     }
     Canvas(Modifier.fillMaxSize()) {
@@ -676,13 +673,12 @@ internal fun rememberTouchPulse(touch: TouchMark?): State<Float> {
             return@LaunchedEffect
         }
         pulse.snapTo(1f)
-        pulse.animateTo(0f, tween(TouchPulseMs, easing = FastOutSlowInEasing))
+        pulse.animateTo(0f, ZetaMotion.EffectsFast)
     }
     return pulse.asState()
 }
 
 private const val FreshTouchMs = TouchMarkTimeline.FRESH_TOUCH_WINDOW_MS
-private const val TouchPulseMs = 420
 
 private const val HandoffHoldMs = 450L
 

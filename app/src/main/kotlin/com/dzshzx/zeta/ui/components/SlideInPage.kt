@@ -3,8 +3,9 @@ package com.dzshzx.zeta.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -13,22 +14,31 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
- * 盖在下面那页上的一层整页：从右侧滑入，触摸不漏到下面那页。 [onBack] 不为空时，打开期间返回键交给它；它先于页面内容注册，页面里再往下的一层先收到返回键。
+ * 盖在下面那页上的一层整页：从右侧滑入，触摸不漏到下面那页。 [onBack] 不为空时，打开期间返回手势交给它并支持跟手预测性返回； 它先于页面内容注册，页面里再往下的一层先收到返回键。
  * 应用里一层层盖上去的页面（聊天页上的页面栈、设置的子页、页面里再往下的一层）都用它。
  */
 @Composable
@@ -39,7 +49,7 @@ fun SlideInPage(
 ) {
     val state = remember { MutableTransitionState(visible) }
     state.targetState = visible
-    SlideInPage(state, onBack, content)
+    SlideInPage(state, onBack, content = content)
 }
 
 /**
@@ -59,21 +69,82 @@ fun <T : Any> SlideInPage(
 /**
  * 由 [state] 管显示和动画的 [SlideInPage]：要知道退场动画什么时候放完时用。
  *
- * 退场动画期间（目标是收起）页面还画着，但不再接受输入：触摸在最先的 Initial 阶段整个消费掉，页面里的焦点清掉； 页面内容从 [LocalPageLeaving] 读到真。
+ * 退场动画期间（目标是收起）页面还画着，但不再接受输入：触摸在最先的 Initial 阶段整个消费掉，页面里的焦点清掉； 页面内容从 [LocalPageLeaving] 读到真。 当提供
+ * [onBack] 时，启用跟手预测性返回并通过 [onBackScrubChange] 通知宿主提前解除底层遮挡。
  */
 @Composable
 fun SlideInPage(
     state: MutableTransitionState<Boolean>,
     onBack: (() -> Unit)? = null,
+    onBackScrubChange: ((Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val exiting = !state.targetState && (state.currentState || !state.isIdle)
-    if (onBack != null) {
-        BackHandler(
-            enabled = state.targetState || exiting,
-            onBack = { if (state.targetState) onBack() },
-        )
+    val backProgress = remember { Animatable(0f) }
+    var gestureInProgress by remember { mutableStateOf(false) }
+    var cancelJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val latestOnBack by rememberUpdatedState(onBack)
+
+    suspend fun settleBackToRest() {
+        if (currentMotionScale() <= 0f) backProgress.snapTo(0f)
+        else backProgress.animateTo(0f, ZetaMotion.SpatialStandard)
     }
+
+    if (onBack != null) {
+        PredictiveBackHandler(
+            enabled = state.targetState,
+            onProgress = { progress, _ ->
+                cancelJob?.cancel()
+                gestureInProgress = true
+                backProgress.snapTo(progress)
+            },
+            onCancel = {
+                gestureInProgress = false
+                cancelJob?.cancel()
+                cancelJob = scope.launch { settleBackToRest() }
+            },
+            onBack = {
+                gestureInProgress = false
+                cancelJob?.cancel()
+                if (state.targetState) {
+                    latestOnBack?.invoke()
+                    // 若 onBack 未关闭页面（如弹出未保存确认框），下一帧柔和回弹归位；已退场则保持偏移续播退场。
+                    cancelJob = scope.launch {
+                        withFrameNanos {}
+                        if (state.targetState && !gestureInProgress && backProgress.value > 0f) {
+                            settleBackToRest()
+                        }
+                    }
+                }
+            },
+        )
+        BackHandler(enabled = exiting) {}
+    }
+
+    LaunchedEffect(state.targetState) {
+        if (!state.targetState) {
+            gestureInProgress = false
+        } else if (!gestureInProgress && backProgress.value > 0f) {
+            cancelJob?.cancel()
+            backProgress.snapTo(0f)
+        }
+    }
+    val hiddenIdle = !state.targetState && !state.currentState && state.isIdle
+    LaunchedEffect(hiddenIdle) {
+        if (hiddenIdle && backProgress.value != 0f) {
+            cancelJob?.cancel()
+            backProgress.snapTo(0f)
+        }
+    }
+
+    val scrubbing by remember {
+        derivedStateOf { gestureInProgress || backProgress.value > 0.001f }
+    }
+    val latestScrubChange by rememberUpdatedState(onBackScrubChange)
+    LaunchedEffect(scrubbing) { latestScrubChange?.invoke(scrubbing) }
+    DisposableEffect(Unit) { onDispose { latestScrubChange?.invoke(false) } }
+
     val leaving = !state.targetState || LocalPageLeaving.current
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = PageExit) {
         var focused by remember { mutableStateOf(false) }
@@ -81,6 +152,13 @@ fun SlideInPage(
         LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus(force = true) }
         Box(
             Modifier.fillMaxSize()
+                .graphicsLayer {
+                    val p = backProgress.value
+                    if (p > 0f) {
+                        translationX = size.width * BackScrubWidthFraction * p
+                        alpha = 1f - BackScrubFadeFraction * p
+                    }
+                }
                 .pointerInput(leaving) { if (leaving) swallowAll() }
                 .onFocusChanged { focused = it.hasFocus },
         ) {
@@ -101,7 +179,12 @@ private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScop
     }
 }
 
+private const val BackScrubWidthFraction = 0.38f
+private const val BackScrubFadeFraction = 0.12f
+
 private val PageEnter: EnterTransition =
-    slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(200))
+    slideInHorizontally(ZetaMotion.spatialStandard(IntOffset.VisibilityThreshold)) { it / 3 } +
+        fadeIn(ZetaMotion.effectsStandard())
 private val PageExit: ExitTransition =
-    slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160))
+    slideOutHorizontally(ZetaMotion.spatialStandardExit(IntOffset.VisibilityThreshold)) { it / 3 } +
+        fadeOut(ZetaMotion.effectsStandard())

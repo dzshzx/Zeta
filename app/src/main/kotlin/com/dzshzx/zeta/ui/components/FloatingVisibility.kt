@@ -4,12 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -53,13 +51,6 @@ val FloatingShadowBleed: Dp = 24.dp
 
 val FloatingShadowBleedPadding: PaddingValues = PaddingValues(FloatingShadowBleed)
 
-private const val FloatingOverlayEnterFadeMs = 160
-private const val FloatingOverlayEnterScaleMs = 180
-private const val FloatingOverlayExitFadeMs = 100
-private const val FloatingOverlayExitScaleMs = 120
-
-private const val FloatingBarEnterMs = 180
-private const val FloatingBarExitMs = 130
 private val FloatingBarSlideDistance = 6.dp
 private const val FloatingBarRestScale = 0.96f
 
@@ -69,12 +60,10 @@ private const val ConstraintsMax15 = 32_766
 private const val ConstraintsMax13 = 8_190
 
 val FloatingOverlayEnter: EnterTransition =
-    fadeIn(tween(FloatingOverlayEnterFadeMs)) +
-        scaleIn(tween(FloatingOverlayEnterScaleMs), initialScale = 0.82f)
+    fadeIn(ZetaMotion.EffectsFast) + scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.82f)
 
 val FloatingOverlayExit: ExitTransition =
-    fadeOut(tween(FloatingOverlayExitFadeMs)) +
-        scaleOut(tween(FloatingOverlayExitScaleMs), targetScale = 0.86f)
+    fadeOut(ZetaMotion.EffectsFast) + scaleOut(ZetaMotion.SpatialSnappy, targetScale = 0.86f)
 
 /** 独立浮动条在父布局中的停靠位置，决定收缩时的贴边方式与轻滑方向。 */
 enum class FloatingBarPlacement {
@@ -212,10 +201,7 @@ fun FloatingBarVisibility(
 @Composable
 private fun Transition<Boolean>.animateBarProgress(label: String): State<Float> =
     animateFloat(
-        transitionSpec = {
-            if (targetState) tween(FloatingBarEnterMs, easing = FastOutSlowInEasing)
-            else tween(FloatingBarExitMs, easing = FastOutSlowInEasing)
-        },
+        transitionSpec = { ZetaMotion.SpatialSnappy },
         label = label,
     ) { shown ->
         if (shown) 1f else 0f

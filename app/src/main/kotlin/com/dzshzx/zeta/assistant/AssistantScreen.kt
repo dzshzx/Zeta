@@ -2,11 +2,8 @@ package com.dzshzx.zeta.assistant
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -57,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -79,13 +77,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.PredictiveBackHandler
 import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
+import com.dzshzx.zeta.ui.components.currentMotionScale
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.insertSpoken
@@ -144,11 +145,7 @@ internal fun AssistantScreen(
     val exit =
         animateFloatAsState(
             targetValue = if (visible) 0f else 1f,
-            animationSpec =
-                tween(
-                    AssistantWindowMachine.EXIT_ANIMATION_MS.toInt(),
-                    easing = ZetaMotion.ExitEasing,
-                ),
+            animationSpec = ZetaMotion.effectsStandard(),
             finishedListener = { value ->
                 if (value >= 1f && !latestVisible.value) latestExitSettled.value()
             },
@@ -159,6 +156,33 @@ internal fun AssistantScreen(
             ZetaMotion.effectsStandard(),
         )
     val actions = rememberActions(onSend, onToggleScreen, onOpen, onDismiss, onStop, sending)
+    val backProgress = remember { Animatable(0f) }
+    val backScope = rememberCoroutineScope()
+    var backCancelJob by remember { mutableStateOf<Job?>(null) }
+    PredictiveBackHandler(
+        enabled = visible,
+        onProgress = { progress, _ ->
+            backCancelJob?.cancel()
+            backProgress.snapTo(progress)
+        },
+        onCancel = {
+            backCancelJob?.cancel()
+            backCancelJob = backScope.launch {
+                if (currentMotionScale() <= 0f) backProgress.snapTo(0f)
+                else backProgress.animateTo(0f, ZetaMotion.SpatialSnappy)
+            }
+        },
+        onBack = {
+            backCancelJob?.cancel()
+            actions.dismiss()
+        },
+    )
+    LaunchedEffect(visible) {
+        if (visible && backProgress.value > 0f) {
+            backCancelJob?.cancel()
+            backProgress.snapTo(0f)
+        }
+    }
     val focus = remember { FocusRequester() }
     val editable = !busy && !sending
     val composer =
@@ -183,10 +207,13 @@ internal fun AssistantScreen(
         }
         LaunchedEffect(visible) { if (!visible) talk.cancel() }
     }
-    val layers = remember(motion, exit, panel) { ContentLayers(motion, exit, panel) }
+    val layers =
+        remember(motion, exit, panel, backProgress) {
+            ContentLayers(motion, exit, panel, backProgress.asState())
+        }
     AutoFocus(motion, autoFocus && visible && !hasReply && editable, talk, focus)
     Box(modifier = Modifier.fillMaxSize()) {
-        Scrim(motion, panel, exit)
+        Scrim(motion, panel, exit, layers.back)
         Spacer(
             modifier =
                 Modifier.fillMaxSize().pointerInput(Unit) {
@@ -274,19 +301,11 @@ private class EntryMotion {
         private set
 
     suspend fun play() {
+        scaledDelay(50)
         coroutineScope {
-            launch {
-                dim.animateTo(1f, tween(240, delayMillis = 50, easing = LinearOutSlowInEasing))
-            }
-            launch {
-                fade.animateTo(1f, tween(180, delayMillis = 50, easing = FastOutSlowInEasing))
-            }
-            launch {
-                rise.animateTo(
-                    1f,
-                    tween(210, delayMillis = 50, easing = ZetaMotion.EmphasizedEasing),
-                )
-            }
+            launch { dim.animateTo(1f, ZetaMotion.EffectsStandard) }
+            launch { fade.animateTo(1f, ZetaMotion.EffectsStandard) }
+            launch { rise.animateTo(1f, ZetaMotion.SpatialSnappy) }
         }
         settled = true
     }
@@ -326,6 +345,7 @@ private fun Scrim(
     motion: EntryMotion,
     panel: State<Float>,
     exit: State<Float>,
+    back: State<Float>,
 ) {
     val colors = MiuixTheme.colorScheme
     val dark = colors.isDark
@@ -342,7 +362,8 @@ private fun Scrim(
                 var cachedTop = Float.NaN
                 var cachedBrush: Brush? = null
                 onDrawBehind {
-                    val shown = motion.dim.value * (1f - exit.value)
+                    val backDim = 1f - 0.45f * back.value
+                    val shown = motion.dim.value * (1f - exit.value) * backDim
                     val p = panel.value
                     val dimAlpha = (idleDimAlpha + (panelDimAlpha - idleDimAlpha) * p) * shown
                     if (dimAlpha >= 0.002f) drawRect(scrimBase.copy(alpha = dimAlpha))
@@ -393,6 +414,7 @@ private class ContentLayers(
     val motion: EntryMotion,
     val exit: State<Float>,
     val panel: State<Float>,
+    val back: State<Float>,
 )
 
 @Composable
@@ -435,10 +457,16 @@ private fun ContentColumn(
                 Modifier.fillMaxWidth()
                     .graphicsLayer {
                         val exit = layers.exit.value
+                        val back = layers.back.value
+                        val backScale = 1f - 0.05f * back
                         alpha = layers.motion.fade.value * (1f - exit)
+                        scaleX = backScale
+                        scaleY = backScale
+                        transformOrigin = TransformOrigin(0.5f, 1f)
                         translationY =
                             (1f - layers.motion.rise.value) * 14.dp.toPx() +
                                 exit * 22.dp.toPx() +
+                                size.height * 0.24f * back +
                                 drag.offset +
                                 sheet.rubber
                     }

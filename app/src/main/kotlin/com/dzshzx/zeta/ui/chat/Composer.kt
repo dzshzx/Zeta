@@ -4,7 +4,6 @@ import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -905,7 +904,7 @@ internal fun SendButton(
                 sendable -> colors.primary
                 else -> colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
             },
-            tween(160),
+            ZetaMotion.effectsFast(),
             label = "send-fill",
         )
     val expansion = LocalBarButtonTouchExpansion.current
@@ -939,9 +938,12 @@ internal fun SendButton(
             AnimatedContent(
                 targetState = showStop,
                 transitionSpec = {
-                    (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.72f)).togetherWith(
-                        fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.72f),
-                    )
+                    (fadeIn(ZetaMotion.EffectsFast) +
+                            scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.72f))
+                        .togetherWith(
+                            fadeOut(ZetaMotion.EffectsFast) +
+                                scaleOut(ZetaMotion.SpatialSnappy, targetScale = 0.72f),
+                        )
                 },
                 label = "send-stop",
             ) { stop ->

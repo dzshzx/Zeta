@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
@@ -23,9 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +53,7 @@ import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.layout.FoldPosture
 import com.dzshzx.zeta.ui.layout.ZetaWindowLayout
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.VerticalDivider
@@ -134,7 +137,7 @@ private fun PermanentDualPane(
     val animatedWidth by
         animateDpAsState(
             targetValue = if (visible) targetWidth else 0.dp,
-            animationSpec = spring(dampingRatio = 1f, stiffness = 360f),
+            animationSpec = ZetaMotion.spatialStandard(Dp.VisibilityThreshold),
             label = "permanent-side-pane-width",
         )
     Row(Modifier.fillMaxSize()) {
@@ -193,7 +196,23 @@ private fun SidePaneDrawer(
 
     SyncWithVisible(drawer, visible, paneWidthPx, dragEnabled, releaseFocus)
     val revealed = drawer.revealed
-    BackHandler(enabled = revealed && dragEnabled, onBack = dismiss)
+    val backScope = rememberCoroutineScope()
+    var backCancelJob by remember { mutableStateOf<Job?>(null) }
+    PredictiveBackHandler(
+        enabled = revealed && dragEnabled,
+        onProgress = { progress, _ ->
+            backCancelJob?.cancel()
+            drawer.scrubBack(progress)
+        },
+        onCancel = {
+            backCancelJob?.cancel()
+            backCancelJob = backScope.launch { drawer.settleBackCancel() }
+        },
+        onBack = {
+            backCancelJob?.cancel()
+            dismiss()
+        },
+    )
 
     val paneActive = visible || revealed || drawer.dragging
     PaneDrawerLayout(

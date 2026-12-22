@@ -605,6 +605,16 @@ private fun ConversationBody(
         }
     }
     val showEmpty = whileStarted { !conversation.loadingHistory } && !hasItems
+    val pending = whileStarted { conversation.pending }
+    val hasPendingSheet =
+        flow.isPromptSheetVisible(
+            pending = pending,
+            paneOpen = paneOpen,
+            pagesOpen = pagesOpen,
+            hasFullScreenPreview = hasFullScreenPreview,
+            findBarOpen = find.active,
+        ) || flow.overlay != ChatOverlay.None
+    val imeScrollEnabled = !paneOpen && !hasPendingSheet
     val openUsage = remember(flow) { flow::openUsage }
     val openCompaction = remember(flow) { flow::openCompaction }
     ChatBottomAwareLayout(
@@ -664,6 +674,7 @@ private fun ConversationBody(
                 follow = follow,
                 flattenedIndex = flattenedIndex,
                 turnTopAnchorUserId = turnTopAnchorUserId,
+                imeScrollEnabled = imeScrollEnabled,
             )
             if (showEmpty) {
                 val emptyPadding =
@@ -855,6 +866,7 @@ private fun ConversationMessagesLayer(
     follow: FollowBottom,
     flattenedIndex: FlattenedChatIndexHolder,
     turnTopAnchorUserId: String? = null,
+    imeScrollEnabled: Boolean,
 ) {
     val items = whileStarted { conversation.messageRows }
     DiscardFinishedMarkdownStates(markdownCache, items)
@@ -914,6 +926,7 @@ private fun ConversationMessagesLayer(
             rows = rows,
             indexHolder = flattenedIndex,
             turnTopAnchorUserId = turnTopAnchorUserId,
+            imeScrollEnabled = imeScrollEnabled,
         )
     }
 }

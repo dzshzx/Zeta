@@ -50,6 +50,7 @@ internal fun EdgeGlow(phase: OverlayPhase, visible: Boolean, hidden: Boolean, co
     val reveal = remember { Animatable(0f) }
     val revealTarget = if (visible) 1f else 0f
     val revealMs = if (visible) EdgeGlowFadeInMs else EdgeGlowFadeOutMs
+    // 时长与 EdgeGlowHost 的 scaledPlatformDelayMs(EdgeGlowFadeOutMs + 80L) 显式对齐，保留定长 tween
     LaunchedEffect(visible) { reveal.animateTo(revealTarget, tween(revealMs)) }
     val running = phase == OverlayPhase.RUNNING
     val animating = running && !hidden && (visible || reveal.isRunning)

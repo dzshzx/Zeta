@@ -6,7 +6,6 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
@@ -63,8 +62,10 @@ internal const val PaneRestTolerancePx = 0.5f
 internal fun paneWidthFor(containerWidth: Dp): Dp =
     min(containerWidth * PaneWidthFraction, PaneMaxWidth)
 
+private const val BackScrubFraction = 0.55f
+
 internal val PaneSettleSpec: AnimationSpec<Float> =
-    spring(dampingRatio = 1f, stiffness = 146f, visibilityThreshold = PaneRestTolerancePx)
+    ZetaMotion.spatialStandard(visibilityThreshold = PaneRestTolerancePx)
 
 internal fun paneOffset(raw: Float, widthPx: Float): Float =
     if (raw.isFinite() && widthPx.isFinite() && widthPx > 0f) raw.coerceIn(0f, widthPx) else 0f
@@ -130,6 +131,29 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
                     dragTo(value, velocity)
                 }
             }
+        }
+    }
+
+    /** 预测性返回手势拖曳：把抽屉从展开位平滑向左推回，保持暗幕、圆角与位移同步联动。 */
+    suspend fun scrubBack(progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        val openPos = anchored.anchors.positionOf(PaneStop.Open)
+        if (!openPos.isFinite() || openPos <= 0f) return
+        val target = openPos * (1f - BackScrubFraction * p)
+        anchored.anchoredDrag(MutatePriority.UserInput) { _ -> dragTo(target, 0f) }
+    }
+
+    /** 预测性返回取消：0x 缩放直接吸附回展开位，其余按 [PaneSettleSpec] 弹簧回弹。 */
+    suspend fun settleBackCancel() {
+        if (currentMotionScale() <= 0f) {
+            val target = anchored.anchors.positionOf(PaneStop.Open)
+            if (target.isFinite()) {
+                anchored.anchoredDrag(PaneStop.Open, MutatePriority.Default) { _, _ ->
+                    dragTo(target, 0f)
+                }
+            }
+        } else {
+            settleTo(PaneStop.Open)
         }
     }
 

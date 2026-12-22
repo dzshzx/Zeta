@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.pane
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -28,10 +29,14 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.currentMotionScale
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.solidFloatSurface
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 internal const val PinnedHeaderKey = "h-pinned"
 internal const val ChatsHeaderKey = "h-chats"
@@ -44,6 +49,12 @@ private data class SessionHit(
     val item: LazyListItemInfo,
     val pinned: Boolean,
     val index: Int,
+)
+
+internal data class SettlingSession(
+    val session: SessionSummary,
+    val startTopY: Float,
+    val targetKey: String,
 )
 
 @Stable
@@ -59,6 +70,10 @@ internal class SessionReorderState(
 ) {
     /** 正在拖动的会话；未在拖动时为 null。 */
     var draggingSession by mutableStateOf<SessionSummary?>(null)
+        private set
+
+    /** 松手后正在播放物理弹簧落位动画的会话；未落位或已结束时为 null。 */
+    var settling by mutableStateOf<SettlingSession?>(null)
         private set
 
     /** 正在拖动的会话唯一键（[SessionSummary.pinKey]），没在拖时为 null。 */
@@ -110,6 +125,20 @@ internal class SessionReorderState(
 
     fun isDragging(sessionKey: String): Boolean = draggingKey == sessionKey
 
+    /** 拖动中或松手落位动画期间底层槽位保持隐藏，防止浮层与原行双影。 */
+    fun isHiddenInList(sessionKey: String): Boolean =
+        draggingKey == sessionKey || settling?.targetKey == sessionKey
+
+    fun targetTopY(targetKey: String): Float? {
+        val info = listState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.key == targetKey } ?: return null
+        return (info.beforeContentPadding + item.offset).toFloat()
+    }
+
+    fun finishSettling(expected: SettlingSession? = null) {
+        if (expected == null || settling === expected) settling = null
+    }
+
     fun syncGroups(
         pinned: List<SessionSummary>,
         chats: List<SessionSummary>,
@@ -138,6 +167,7 @@ internal class SessionReorderState(
     /** 开始拖动 [session]；[grabY] 是按下点相对该行顶部的纵坐标（像素）。 */
     fun start(session: SessionSummary, pinned: Boolean, grabY: Float): Boolean {
         if (draggingSession != null) return false
+        settling = null
         val group = if (pinned) sourcePinned else sourceChats
         val index = group.indexOfFirst { it.pinKey == session.pinKey }
         if (index < 0) return false
@@ -208,12 +238,15 @@ internal class SessionReorderState(
         if (draggingKey != sessionKey) return
         if (placementDirty) updatePlacement()
         val active = draggingSession ?: return
+        val startY = floatingTopY
         val wasPinned = originalPinned
         val wasIndex = originalIndex
         val finalPinned = currentInPinned
         val finalIndex = currentIndex
         val finalGroup = if (finalPinned) previewPinned else previewChats
-        cancel()
+        val nextSettling = SettlingSession(active, startY, active.pinKey)
+        cancel(clearSettling = false)
+        settling = nextSettling
         if (finalPinned == wasPinned && finalIndex == wasIndex) return
         val others = finalGroup.filterNot { it.pinKey == active.pinKey }
         when {
@@ -227,7 +260,12 @@ internal class SessionReorderState(
     }
 
     fun cancel() {
+        cancel(clearSettling = true)
+    }
+
+    private fun cancel(clearSettling: Boolean) {
         draggingSession = null
+        if (clearSettling) settling = null
         originalPinned = false
         originalIndex = -1
         currentInPinned = false
@@ -441,22 +479,55 @@ internal fun DraggedSessionOverlay(
     statusOf: (String) -> SessionStatus?,
     drafts: ComposerDrafts,
 ) {
-    val session = state.draggingSession ?: return
+    val dragging = state.draggingSession
+    val settling = if (dragging == null) state.settling else null
+    val session = dragging ?: settling?.session ?: return
     val headerReservePx = with(LocalDensity.current) { 36.dp.roundToPx() }
     val highlighted = session.id == currentSessionId
     val draft = rowDraft(drafts, session.id, currentSessionId)
+    val initialSettleY =
+        if (settling != null) {
+            val reserve = if (state.atTop) headerReservePx else 0
+            maxOf(settling.startTopY, (minTopPx + reserve).toFloat())
+        } else {
+            0f
+        }
+    val settleTopY = remember(settling) { Animatable(initialSettleY) }
+    val settleScale = remember(settling) { Animatable(DragOverlayScale) }
+    LaunchedEffect(settling) {
+        val active = settling ?: return@LaunchedEffect
+        try {
+            if (currentMotionScale() <= 0f) return@LaunchedEffect
+            // 等一帧让 onMove 后的列表完成排版，再读取精确槽位纵坐标。
+            withFrameNanos {}
+            val targetY = state.targetTopY(active.targetKey) ?: return@LaunchedEffect
+            coroutineScope {
+                launch { settleTopY.animateTo(targetY, ZetaMotion.SpatialSnappy) }
+                launch { settleScale.animateTo(1f, ZetaMotion.SpatialSnappy) }
+            }
+        } finally {
+            state.finishSettling(active)
+        }
+    }
     Box(
         modifier =
             Modifier.fillMaxWidth()
                 .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start))
                 .offset {
-                    val reserve = if (state.atTop) headerReservePx else 0
-                    IntOffset(0, maxOf(state.floatingTopY.roundToInt(), minTopPx + reserve))
+                    val y =
+                        if (dragging != null) {
+                            val reserve = if (state.atTop) headerReservePx else 0
+                            maxOf(state.floatingTopY.roundToInt(), minTopPx + reserve)
+                        } else {
+                            settleTopY.value.roundToInt()
+                        }
+                    IntOffset(0, y)
                 }
                 .padding(horizontal = PaneHorizontalPadding, vertical = SessionRowVerticalMargin)
                 .graphicsLayer {
-                    scaleX = DragOverlayScale
-                    scaleY = DragOverlayScale
+                    val scale = if (dragging != null) DragOverlayScale else settleScale.value
+                    scaleX = scale
+                    scaleY = scale
                 },
     ) {
         SessionRowSurface(

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.os.Looper
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,6 +49,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.buildJsonArray

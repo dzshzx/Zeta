@@ -2,11 +2,13 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
@@ -241,6 +243,7 @@ internal fun ChatContent(
     rows: ChatRows,
     indexHolder: FlattenedChatIndexHolder? = null,
     turnTopAnchorUserId: String? = null,
+    imeScrollEnabled: Boolean = true,
 ) {
     if (whileStarted { conversation.loadingHistory }) {
         val loadingPadding = rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
@@ -265,6 +268,7 @@ internal fun ChatContent(
             rows = rows,
             indexHolder = indexHolder,
             turnTopAnchorUserId = turnTopAnchorUserId,
+            imeScrollEnabled = imeScrollEnabled,
         )
     }
 }
@@ -285,6 +289,7 @@ private fun looksLikeMultiBlockMarkdown(text: String): Boolean {
     return false
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationList(
     conversation: Conversation,
@@ -298,6 +303,7 @@ private fun ConversationList(
     rows: ChatRows,
     indexHolder: FlattenedChatIndexHolder?,
     turnTopAnchorUserId: String? = null,
+    imeScrollEnabled: Boolean = true,
 ) {
     val idleReached = rememberIdleReached(conversation)
     val activityProminentState =
@@ -481,6 +487,7 @@ private fun ConversationList(
                         Modifier.fillMaxSize()
                             .nestedScroll(earlierPaging)
                             .nestedScroll(swipeKeyboard)
+                            .then(if (imeScrollEnabled) Modifier.imeNestedScroll() else Modifier)
                             .followBottom(follow, listState),
                     contentPadding = contentPadding,
                 ) {

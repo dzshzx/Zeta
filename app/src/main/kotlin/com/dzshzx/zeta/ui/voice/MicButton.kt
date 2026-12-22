@@ -2,10 +2,7 @@ package com.dzshzx.zeta.ui.voice
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -37,6 +34,7 @@ import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.LocalBarButtonTouchExpansion
 import com.dzshzx.zeta.ui.chat.TransparentTouchTarget
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.miuix.ComposerActionCircle
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -91,11 +89,12 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
     val face = micFace(state.phase, talk.holding, talk.holdZone)
     val held = face == MicFace.Holding || face == MicFace.Cancelling || face == MicFace.Drafting
     val colors = MiuixTheme.colorScheme
-    val grow = animateFloatAsState(if (held) 1f else 0f, spring(0.72f, 420f), label = "mic-hold")
+    val grow =
+        animateFloatAsState(if (held) 1f else 0f, ZetaMotion.SpatialSnappy, label = "mic-hold")
     val wash =
         animateFloatAsState(
             if (face == MicFace.Dictating) 1f else 0f,
-            tween(180, easing = FastOutSlowInEasing),
+            ZetaMotion.EffectsFast,
             label = "mic-dictate",
         )
     val fill =
@@ -105,7 +104,7 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
                 MicFace.Drafting -> colors.secondaryContainer
                 else -> colors.primary
             },
-            tween(160),
+            ZetaMotion.effectsFast(),
             label = "mic-fill",
         )
     val dictateFill = colors.secondaryContainer
@@ -120,7 +119,7 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
                 MicFace.Finishing -> colors.onSurfaceVariantSummary.copy(alpha = 0.72f)
                 MicFace.Idle -> if (enabled) colors.onBackground else colors.disabledOnSurface
             },
-            tween(160, easing = FastOutSlowInEasing),
+            ZetaMotion.effectsFast(),
             label = "mic-tint",
         )
     val expansion = LocalBarButtonTouchExpansion.current
@@ -188,8 +187,10 @@ private fun MicGlyph(face: MicFace, tint: Color) {
     AnimatedContent(
         targetState = icon,
         transitionSpec = {
-            (fadeIn(tween(130)) + scaleIn(tween(170), initialScale = 0.7f)) togetherWith
-                (fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.7f))
+            (fadeIn(ZetaMotion.EffectsFast) +
+                scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.7f)) togetherWith
+                (fadeOut(ZetaMotion.EffectsFast) +
+                    scaleOut(ZetaMotion.SpatialSnappy, targetScale = 0.7f))
         },
         label = "mic-glyph",
     ) { shown ->
@@ -208,7 +209,7 @@ internal fun rememberLoudness(state: SpeechState, shown: Boolean): State<Float> 
     animateFloatAsState(
         if (shown && state.phase == SpeechPhase.Listening) sqrt(state.level.coerceIn(0f, 1f))
         else 0f,
-        tween(130),
+        ZetaMotion.EffectsFast,
         label = "loudness",
     )
 

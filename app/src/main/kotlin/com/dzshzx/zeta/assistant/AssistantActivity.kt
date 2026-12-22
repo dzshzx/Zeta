@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.view.RoundedCorner
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -86,6 +85,8 @@ class AssistantActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        // 规避 Android 17 部分 OEM 窗口私有标记导致冷启动首次预测性返回 progress 恒为 0
+        window.attributes = window.attributes
         runtime = ZetaRuntime.get(application)
         conversations = runtime.conversations
         deviceSettings = runtime.deviceSettings
@@ -177,7 +178,6 @@ class AssistantActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        BackHandler(onBack = ::dismiss)
                     }
                 }
             }

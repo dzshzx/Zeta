@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -11,10 +10,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private val ChevronRotationSpec = tween<Float>(180)
 
 @Composable
 fun Chevron(
@@ -39,7 +37,7 @@ private fun RotatingChevron(
     size: Dp = 17.dp,
     tint: Color = MiuixTheme.colorScheme.onSurfaceVariantActions,
 ) {
-    val rotation = animateFloatAsState(targetDegrees, ChevronRotationSpec, label = "chevron")
+    val rotation = animateFloatAsState(targetDegrees, ZetaMotion.SpatialSnappy, label = "chevron")
     Icon(
         imageVector = MiuixSymbolIcons.ExpandMore1,
         contentDescription = null,

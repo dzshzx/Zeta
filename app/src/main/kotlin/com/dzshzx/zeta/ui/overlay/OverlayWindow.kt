@@ -7,7 +7,8 @@ import android.graphics.PixelFormat
 import android.net.Uri
 import android.view.Gravity
 import android.view.WindowManager
-import android.window.OnBackInvokedCallback
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -160,15 +161,53 @@ internal class OverlayUriHandler(private val context: Context) : UriHandler {
 internal fun ScreenLock.hides(service: AccessibilityService?): Boolean =
     service != null && hides(OverlayWindow.mainDisplay(service))
 
-/** 悬浮窗里接系统返回：[enabled] 时调 [onBack]。targetSdk 37 走 OnBackInvokedCallback，按悬浮层的优先级登记；窗口可获焦点时才收得到。 */
+internal fun overlayBackAnimationCallback(
+    onProgress: (Float) -> Unit,
+    onCancel: () -> Unit,
+    onBack: () -> Unit,
+): OnBackAnimationCallback =
+    object : OnBackAnimationCallback {
+        override fun onBackStarted(backEvent: BackEvent) {
+            onProgress(backEvent.progress.coerceIn(0f, 1f))
+        }
+
+        override fun onBackProgressed(backEvent: BackEvent) {
+            onProgress(backEvent.progress.coerceIn(0f, 1f))
+        }
+
+        override fun onBackCancelled() {
+            onCancel()
+        }
+
+        override fun onBackInvoked() {
+            onBack()
+        }
+    }
+
+/**
+ * 悬浮窗里接系统返回：[enabled] 时调 [onBack]，并经 `OnBackAnimationCallback`（minSdk 35）透出预测性返回进度与取消事件。
+ * 按悬浮层的优先级登记；窗口可获焦点时才收得到。
+ */
 @Composable
-internal fun OverlayBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
+internal fun OverlayBackHandler(
+    enabled: Boolean = true,
+    onProgress: (Float) -> Unit = {},
+    onCancel: () -> Unit = {},
+    onBack: () -> Unit,
+) {
     val view = LocalView.current
+    val progress by rememberUpdatedState(onProgress)
+    val cancel by rememberUpdatedState(onCancel)
     val back by rememberUpdatedState(onBack)
     DisposableEffect(view, enabled) {
         if (!enabled) return@DisposableEffect onDispose {}
         val dispatcher = view.findOnBackInvokedDispatcher()
-        val callback = OnBackInvokedCallback { back() }
+        val callback =
+            overlayBackAnimationCallback(
+                onProgress = { progress(it) },
+                onCancel = { cancel() },
+                onBack = { back() },
+            )
         dispatcher?.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_OVERLAY,
             callback,

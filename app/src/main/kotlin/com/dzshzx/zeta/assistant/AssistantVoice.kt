@@ -3,7 +3,7 @@ package com.dzshzx.zeta.assistant
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -197,7 +198,7 @@ private fun StatusCapsule(
         modifier =
             Modifier.assistantSolidSurface(shape = BarShape)
                 // 在胶囊里面变宽：放外面会把圆角裁平
-                .animateContentSize(ZetaMotion.spatialSnappy())
+                .animateContentSize(ZetaMotion.spatialSnappy(IntSize.VisibilityThreshold))
                 .pointerInput(Unit) { detectTapGestures {} }
                 .heightIn(min = 44.dp)
                 .padding(
@@ -328,7 +329,7 @@ internal fun VoiceWave(
     val shown =
         animateFloatAsState(
             if (on) 1f else 0f,
-            tween(if (on) 220 else 280, easing = FastOutSlowInEasing),
+            ZetaMotion.EffectsStandard,
             label = "wave",
         )
     val level = rememberLoudness(state, shown = on)

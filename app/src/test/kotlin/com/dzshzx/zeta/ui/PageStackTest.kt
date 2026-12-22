@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.ComponentName
 import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -27,6 +26,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.whileStarted
 import org.junit.Assert.assertEquals
@@ -242,7 +242,7 @@ class PageStackTest {
                         Box(Modifier.fillMaxSize()) {
                             if (dynamicOverlayOpen) {
                                 // 模拟 ChatFindBar / ComposerStatusSheet 在根宿主之后动态挂载
-                                com.dzshzx.zeta.ui.components.BackHandler {
+                                BackHandler {
                                     underlyingBackHits++
                                     dynamicOverlayOpen = false
                                 }
@@ -294,9 +294,9 @@ class PageStackTest {
                         occluded = { stack.occludesUnderlying },
                         isolateNavigation = { stack.hasVisiblePages },
                     ) {
-                        com.dzshzx.zeta.ui.components.BackHandler { drawerBackHits++ }
+                        BackHandler { drawerBackHits++ }
                     }
-                    com.dzshzx.zeta.ui.components.BackHandler(enabled = stack.hasVisiblePages) {
+                    BackHandler(enabled = stack.hasVisiblePages) {
                         if (stack.any) stack.pop()
                     }
                     PageStackHost(stack) { Box(Modifier.fillMaxSize().background(Color.White)) }
