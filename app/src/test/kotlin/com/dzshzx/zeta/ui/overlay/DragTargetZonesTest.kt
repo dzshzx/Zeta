@@ -31,8 +31,9 @@ class DragTargetZonesTest {
         assertEquals(
             2400f -
                 72f -
-                (DragTargetZones.BOTTOM_OFFSET_DP + DragTargetZones.RING_DIAMETER_DP / 2f) *
-                    density,
+                (DragTargetZones.BOTTOM_OFFSET_DP +
+                    DragTargetZones.LABEL_AREA_HEIGHT_DP +
+                    DragTargetZones.RING_DIAMETER_DP / 2f) * density,
             geom.pauseCenterY,
             0.01f,
         )
@@ -297,6 +298,6 @@ class DragTargetZonesTest {
         )
         val geom = DragTargetZones.geometry(1080, 2400, safeBottomPx = 72, density = 3f)
         assertEquals(768, geom.overlayWidthPx)
-        assertEquals(384 + 72, geom.overlayHeightPx)
+        assertEquals(432 + 72, geom.overlayHeightPx)
     }
 }

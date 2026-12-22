@@ -790,4 +790,52 @@ class TurnAlertsTest {
             serviceField.set(null, null)
         }
     }
+
+    @Test
+    fun foregroundSameSessionOverlayReactsToVirtualDisplaySleepWakeAndInAppViewer() {
+        val (rt, _) = newRuntime()
+        val worker = android.os.HandlerThread("alerts-reactive-vd").apply { start() }
+        val reader =
+            android.media.ImageReader.newInstance(
+                320,
+                640,
+                android.graphics.PixelFormat.RGBA_8888,
+                2,
+            )
+        val screen = com.dzshzx.zeta.ui.newFakeScreen(reader, worker)
+        try {
+            val chat = rt.conversations.current
+            rt.conversations.foreground = true
+            chat.core { it.copy(busy = true, title = "前台后台屏测试") }
+            chat.usePhone()
+
+            // 无后台虚拟屏：前台查看同会话自动隐藏胶囊（零压标题）
+            assertNull("前台同会话无后台虚拟屏应隐藏胶囊", rt.platform.alerts.overlayFocus)
+
+            // 挂载活跃唤醒态后台虚拟屏：立即恢复胶囊焦点
+            chat.phone.slot.agentDisplay = screen
+            chat.phone.slot.agentDisplayAsleep = false
+            assertEquals("前台同会话有唤醒虚拟屏时应显示胶囊", chat.overlay, rt.platform.alerts.overlayFocus)
+
+            // 虚拟屏休眠：Compose SnapshotState 驱动 derivedStateOf 立即隐藏胶囊
+            chat.phone.slot.agentDisplayAsleep = true
+            assertNull("虚拟屏休眠后前台同会话应实时隐藏胶囊", rt.platform.alerts.overlayFocus)
+
+            // 虚拟屏唤醒：derivedStateOf 立即重新显示胶囊
+            chat.phone.slot.agentDisplayAsleep = false
+            assertEquals("虚拟屏唤醒后应实时恢复胶囊", chat.overlay, rt.platform.alerts.overlayFocus)
+
+            // 应用内全屏打开 AgentDisplayViewer：抑制胶囊避免叠加与双路采帧
+            rt.platform.setViewingVirtualDisplay(chat.phone, true)
+            assertNull("应用内全屏查看虚拟屏时必须抑制胶囊", rt.platform.alerts.overlayFocus)
+
+            // 关闭全屏查看器后恢复胶囊
+            rt.platform.setViewingVirtualDisplay(chat.phone, false)
+            assertEquals("关闭全屏查看器后应恢复胶囊", chat.overlay, rt.platform.alerts.overlayFocus)
+        } finally {
+            rt.conversations.current.phone.slot.agentDisplay = null
+            reader.close()
+            worker.quitSafely()
+        }
+    }
 }

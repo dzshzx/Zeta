@@ -178,6 +178,9 @@ internal interface CapsuleControls {
     /** “全屏”：[stage] 是画面此刻在屏幕上的位置（像素），[frame] 是此刻的那一帧。 */
     fun fullscreen(stage: ComposeRect, frame: VirtualScreen.Frame?)
 
+    /** 展开面板快捷动作一键交回主屏：先收起大面板再把后台屏应用移回主屏。 */
+    fun handoffToMain() = Unit
+
     fun openInZeta()
 }
 
@@ -355,11 +358,13 @@ object OverlayHost {
     }
 
     /** 窗口当前的紧凑形态；展开、拖动或流变前先切回 [WindowForm.Normal]，落位完成后立刻收紧。 */
+    private data class PendingCollapseSpot(val spot: CapsuleSpot, val persist: Boolean)
+
     private var windowForm = WindowForm.Normal
     private var pendingShrink = false
     private var morphSettled = true
     private var pendingRevealOnCollapse = false
-    private var pendingSpotOnCollapse: CapsuleSpot? = null
+    private var pendingSpotOnCollapse: PendingCollapseSpot? = null
     private var appliedExclusion: List<Rect>? = null
     private val shrinkFallback = Runnable { shrinkIfReady(force = true) }
 
@@ -489,6 +494,11 @@ object OverlayHost {
     private fun onForegroundChanged(foreground: Boolean) {
         zetaForeground = foreground
         if (foreground) {
+            // 展开态下刚离开又切回 Zeta 前台：撤回待收起自动回位，恢复退避标记
+            if (pendingSpotOnCollapse?.let { !it.persist && it.spot == CapsuleSpot.Home } == true) {
+                pendingSpotOnCollapse = null
+                foregroundRetreatedFromHome = true
+            }
             if (
                 state.shown &&
                     !state.expanded &&
@@ -503,14 +513,15 @@ object OverlayHost {
         } else if (foregroundRetreatedFromHome) {
             foregroundRetreatedFromHome = false
             restoreSpotOnRetire = null
-            if (
-                state.shown &&
-                    !state.expanded &&
-                    !state.materializing &&
-                    drag == null &&
-                    state.spot.isSideMini
-            ) {
-                land(CapsuleSpot.Home, persist = false)
+            if (state.shown && !state.materializing && drag == null && state.spot.isSideMini) {
+                if (state.expanded || windowExpanded) {
+                    if (pendingSpotOnCollapse == null) {
+                        pendingSpotOnCollapse =
+                            PendingCollapseSpot(CapsuleSpot.Home, persist = false)
+                    }
+                } else {
+                    land(CapsuleSpot.Home, persist = false)
+                }
             }
         }
     }
@@ -519,7 +530,11 @@ object OverlayHost {
         watch((next as? ConversationFocus)?.conversation)
         if (next == null) {
             if (state.shown) retiredMidMaterialize = state.materializing
-            if (foregroundRetreatedFromHome) {
+            if (
+                foregroundRetreatedFromHome ||
+                    pendingSpotOnCollapse?.let { !it.persist && it.spot == CapsuleSpot.Home } ==
+                        true
+            ) {
                 restoreSpotOnRetire = CapsuleSpot.Home
                 foregroundRetreatedFromHome = false
             }
@@ -541,7 +556,11 @@ object OverlayHost {
             return
         }
         main.removeCallbacks(retireOverdue)
-        restoreSpotOnRetire = null
+        // 若退场动画未结束前有新焦点到来，先还原临时退避前的 Home 位置（若仍在 Zeta 前台将由下方重新退避）
+        restoreSpotOnRetire?.let { saved ->
+            if (state.spot.isSideMini) state.spot = saved
+            restoreSpotOnRetire = null
+        }
         val wasShown = state.shown
         val switched = state.focus !== next
         if (switched) {
@@ -1168,7 +1187,7 @@ object OverlayHost {
                 when {
                     targetSpot != null -> {
                         pendingRevealOnCollapse = false
-                        land(targetSpot, persist = true)
+                        land(targetSpot.spot, persist = targetSpot.persist)
                     }
                     revealIfPending() -> Unit
                     else -> {
@@ -1260,6 +1279,7 @@ object OverlayHost {
                 clearTransientMotion(cancelAutoDock = true, clearDrag = false)
                 foregroundRetreatedFromHome = false
                 restoreSpotOnRetire = null
+                pendingSpotOnCollapse = null
                 state.autoDockBlocked = true
 
                 val winLeft = centered(lp.width) + lp.x
@@ -1614,6 +1634,15 @@ object OverlayHost {
                 startMaterialize(stage, frame)
             }
 
+            override fun handoffToMain() {
+                val focus = state.focus ?: return
+                pendingSpotOnCollapse = null
+                main.removeCallbacks(autoDock)
+                state.inputMode = false
+                state.expanded = false
+                focus.handoffToMain()
+            }
+
             override fun openInZeta() {
                 val focus = state.focus ?: return
                 state.expanded = false
@@ -1627,7 +1656,7 @@ object OverlayHost {
         pendingRevealOnCollapse = false
         clearTransientMotion(cancelAutoDock = true)
         if (state.expanded || windowExpanded) {
-            pendingSpotOnCollapse = target
+            pendingSpotOnCollapse = PendingCollapseSpot(target, persist = true)
             state.inputMode = false
             state.expanded = false
             applyWindow()

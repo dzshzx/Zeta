@@ -13,6 +13,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayRuntimeState
+import com.dzshzx.zeta.phone.PhoneTools
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -101,6 +102,7 @@ internal constructor(
     }
 
     private var ending by mutableStateOf<Ending?>(null)
+    private var viewingDisplayOwner by mutableStateOf<PhoneTools?>(null)
     private val endLinger = Runnable {
         ending?.let {
             it.lingering = false
@@ -123,16 +125,31 @@ internal constructor(
     private var finalizingDepth = 0
     private var pendingInteractiveOverride: Boolean? = null
 
+    /** 聊天内全屏查看器（`AgentDisplayViewer`）打开/关闭时上报当前正在查看的手机工具实例，防止浮窗叠加并避免双路采集帧。 */
+    internal fun setViewingVirtualDisplay(phone: PhoneTools, viewing: Boolean) {
+        val next =
+            when {
+                viewing -> phone
+                viewingDisplayOwner === phone -> null
+                else -> return
+            }
+        if (viewingDisplayOwner === next) return
+        viewingDisplayOwner = next
+        activityChanged()
+    }
+
     private fun pickFocus(): OverlayFocus? {
         fun visible(c: Conversation): Boolean {
-            val screen = c.phoneTools?.agentDisplay
-            val hasAny = screen != null && screen.alive
-            val hasAwake = hasAny && !screen!!.asleep.value
+            val phone = c.phoneTools
+            val hasAny = phone?.agentDisplayAlive == true
+            val hasAwake = hasAny && !phone!!.agentDisplayAsleep
+            val viewingInApp = phone != null && viewingDisplayOwner === phone
             return CapsulePresentationPolicy.resolve(
                 zetaForeground = conversations.foreground,
                 watchingOwner = conversations.isWatching(c),
                 hasAnyVirtualDisplay = hasAny,
                 hasAwakeVirtualDisplay = hasAwake,
+                viewingVirtualDisplayInApp = viewingInApp,
             ) != CapsuleVisibility.HIDDEN
         }
         val items =

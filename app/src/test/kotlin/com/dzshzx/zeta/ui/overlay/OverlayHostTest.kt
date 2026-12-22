@@ -1162,6 +1162,117 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
     }
 
     @Test
+    fun foregroundRetreatRestoresHomeAcrossMidExitFocusAndExpandedBackgroundSwitch() {
+        // 路径 A：前台退避后退场动画未完成前离开前台并收到新焦点，必须恢复 Home 而非永久卡在 SideMini
+        callPhone()
+        OverlayHost.onForegroundChangedForTest(true)
+        settleMotion()
+        assertTrue(
+            "切入前台退避至 SideMini",
+            params().x > 0 && runtime.platform.overlayState.value.capsuleDocked,
+        )
+
+        stopClient()
+        idle(40) // 退场动画进行中（未满 160ms）
+        OverlayHost.onForegroundChangedForTest(false)
+        idle(20)
+        callPhone()
+        settleMotion()
+        assertEquals("退场中离开前台后新焦点到来应恢复顶中 Home", 0, params().x)
+        assertFalse(runtime.platform.overlayState.value.capsuleDocked)
+
+        // 路径 B：前台退避后展开大面板，展开期离开前台，随后收起应自动非持久化回位 Home
+        OverlayHost.onForegroundChangedForTest(true)
+        settleMotion()
+        assertTrue(params().x > 0 && runtime.platform.overlayState.value.capsuleDocked)
+        controls().toggle()
+        settleMotion()
+        assertFalse("展开后 capsuleDocked = false", runtime.platform.overlayState.value.capsuleDocked)
+
+        OverlayHost.onForegroundChangedForTest(false)
+        idle(40)
+        controls().collapse()
+        settleMotion()
+        assertEquals("展开期切离前台后收起应自动回位 Home", 0, params().x)
+        assertFalse(runtime.platform.overlayState.value.capsuleDocked)
+        assertEquals("非持久化自动回位不得覆写用户位置设置", "", runtime.settings.capsuleSpot)
+    }
+
+    @Test
+    fun actionRowHandoffCollapsesExpandedPanelAndInvokesFocusHandoff() {
+        var handoffCount = 0
+        val worker = HandlerThread("host-handoff-collapse").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        val focus =
+            object : OverlayFocus {
+                override val phase = OverlayPhase.RUNNING
+                override val step = "在后台操作相册"
+                override val thought = ""
+                override val title = "整理相册"
+                override val inZeta = true
+                override val appName = "相册"
+                override val actingOnMain = false
+                override val userControlling = false
+                override val screen = screen
+                override val touches = MutableSharedFlow<TouchMark>()
+
+                override fun takeOver() = Unit
+
+                override fun resumeAuto() = Unit
+
+                override fun pause() = Unit
+
+                override fun resume() = Unit
+
+                override fun stop() = Unit
+
+                override fun supplement(text: String) = Unit
+
+                override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
+
+                override fun userSwipe(
+                    startX: Float,
+                    startY: Float,
+                    endX: Float,
+                    endY: Float,
+                    durationMs: Int,
+                ) = Unit
+
+                override fun handoffToMain() {
+                    handoffCount++
+                }
+
+                override fun openInZeta() = Unit
+            }
+        try {
+            idle()
+            OverlayHost.onFocusForTest(focus)
+            idle()
+            animate()
+            val collapsedHeight = params().height
+
+            controls().toggle()
+            settleMotion()
+            assertTrue("展开后面板高度应显著大于折叠态", params().height > collapsedHeight + 80)
+
+            controls().handoffToMain()
+            settleMotion()
+            assertEquals("controls.handoffToMain 应触发 focus.handoffToMain()", 1, handoffCount)
+            assertTrue(
+                "交回主屏后大面板必须收起回到折叠高度：${params().height} vs $collapsedHeight",
+                params().height <= collapsedHeight + 4,
+            )
+        } finally {
+            OverlayHost.onFocusForTest(null)
+            idle()
+            animate()
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
+    @Test
     fun bottomDragTargetsPauseAndProtectHeldTasksAndCleanUpWindow() {
         fun dragTargetWindows(): List<View> =
             WindowInspector.getGlobalWindowViews().filter {

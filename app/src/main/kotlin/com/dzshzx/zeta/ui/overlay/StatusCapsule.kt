@@ -1060,7 +1060,7 @@ private fun CapsulePanel(
                 focus = focus,
                 docked = state.spot.docked,
                 onSupplement = { controls.setInputMode(true) },
-                onHandoff = focus::handoffToMain,
+                onHandoff = controls::handoffToMain,
                 onEdgePeek = controls::edgePeek,
                 onRestoreHome = controls::restoreHome,
             )
@@ -1110,7 +1110,7 @@ private fun ActionRow(
         CapsuleAction(ZetaIcons.Stop, Strings.overlayStop(), colors.error) { focus.stop() }
         if (hasScreen) {
             CapsuleAction(
-                ZetaIcons.Phone,
+                MiuixSymbolIcons.Phone,
                 Strings.overlayOpenScreen(),
                 colors.primary,
                 onHandoff,

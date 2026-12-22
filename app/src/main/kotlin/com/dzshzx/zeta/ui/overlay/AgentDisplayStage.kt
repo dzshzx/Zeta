@@ -185,6 +185,7 @@ internal fun MicroLens(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClickLabel = handoffLabel,
+                            role = Role.Button,
                         ) {
                             val cb = currentHandoff ?: return@clickable
                             openFullscreen(placement[0], view, thumbnail.frame.value, cb)

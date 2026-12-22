@@ -58,11 +58,14 @@ internal object DragTargetZones {
     const val RING_DIAMETER_DP = 64f
     const val RING_SPACING_DP = 44f
     const val BOTTOM_OFFSET_DP = 24f
+    const val LABEL_GAP_DP = 6f
+    const val LABEL_PILL_HEIGHT_DP = 28f
+    const val LABEL_AREA_HEIGHT_DP = LABEL_GAP_DP + LABEL_PILL_HEIGHT_DP
     const val ENTER_RADIUS_DP = 72f
     const val EXIT_RADIUS_DP = 88f
     const val MAGNETIC_PULL_FACTOR = 0.35f
     const val OVERLAY_WIDTH_DP = 256f
-    const val OVERLAY_HEIGHT_DP = 128f
+    const val OVERLAY_HEIGHT_DP = 144f
 
     fun geometry(
         screenWidthPx: Int,
@@ -75,9 +78,11 @@ internal object DragTargetZones {
         val halfCenterSpan = ((RING_DIAMETER_DP + RING_SPACING_DP) / 2f) * d
         val centerX = screenWidthPx / 2f
         val centerY =
-            (screenHeightPx - safeBottomPx - (BOTTOM_OFFSET_DP * d) - ringRadius).coerceAtLeast(
-                ringRadius,
-            )
+            (screenHeightPx -
+                    safeBottomPx -
+                    ((BOTTOM_OFFSET_DP + LABEL_AREA_HEIGHT_DP) * d) -
+                    ringRadius)
+                .coerceAtLeast(ringRadius)
         return DragTargetGeometry(
             pauseCenterX = centerX - halfCenterSpan,
             pauseCenterY = centerY,

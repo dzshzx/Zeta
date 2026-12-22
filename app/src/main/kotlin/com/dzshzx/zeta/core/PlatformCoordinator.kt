@@ -84,6 +84,11 @@ internal constructor(
         _overlayState.update { it.copy(gestureYielded = yielded) }
     }
 
+    /** 上报应用内全屏虚拟屏查看器（`AgentDisplayViewer`）的显隐状态，自动抑制悬浮胶囊叠层与重复采帧。 */
+    fun setViewingVirtualDisplay(phone: PhoneTools, viewing: Boolean) {
+        alerts.setViewingVirtualDisplay(phone, viewing)
+    }
+
     private inline fun mutateOverlayState(transform: (OverlayRuntimeState) -> OverlayRuntimeState) {
         var visibilityChanged = false
         _overlayState.update { prev ->

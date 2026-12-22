@@ -44,6 +44,11 @@ interface AgentDisplay {
     /** 睡下了，或者要醒没醒成、还睡着：不管是谁让它睡的都会调用。在睡和醒的锁里，不在界面线程上。 */
     var onAsleep: (() -> Unit)?
 
+    /** 已经成功醒来（`asleep` 变为 false）：不管是谁唤醒的都会调用。锁和线程同 [onAsleep]。 */
+    var onAwake: (() -> Unit)?
+        get() = null
+        set(_) {}
+
     /** 在休眠、马上要醒：唤醒之前调用，不管是谁要它醒。锁和线程同 [onAsleep]。 */
     var beforeWake: (() -> Unit)?
 
@@ -162,6 +167,8 @@ internal constructor(
     @Volatile override var onGone: (() -> Unit)? = null
 
     @Volatile override var onAsleep: (() -> Unit)? = null
+
+    @Volatile override var onAwake: (() -> Unit)? = null
 
     @Volatile override var beforeWake: (() -> Unit)? = null
 
@@ -500,6 +507,7 @@ internal constructor(
                 return false
             }
             _asleep.value = false
+            onAwake?.invoke()
             if (waitFrame)
                 fresh.await(
                     maxOf(0, WAKE_TIMEOUT_MS - (SystemClock.uptimeMillis() - start)),

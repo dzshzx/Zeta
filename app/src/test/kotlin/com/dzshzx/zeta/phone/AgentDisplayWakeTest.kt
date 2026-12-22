@@ -79,6 +79,25 @@ class AgentDisplayWakeTest {
     }
 
     @Test
+    fun sleepAndWakeUpdateReactiveAgentDisplayAsleepStateAndNotify() {
+        val display = FakeAgentDisplay(asleep = false)
+        val slot = newSlot(createDisplay = { display })
+        val ensured = slot.ensure { "没了" }
+        assertSame(display, ensured)
+        assertFalse("新建醒着屏幕后 agentDisplayAsleep 应为 false", slot.agentDisplayAsleep)
+        val changesBeforeSleep = changedCount
+
+        display.sleep()
+        assertTrue("sleep() 后 onAsleep 应实时置 agentDisplayAsleep = true", slot.agentDisplayAsleep)
+        assertTrue("sleep() 后应触发 onChanged", changedCount > changesBeforeSleep)
+        val changesBeforeWake = changedCount
+
+        assertTrue(display.wake())
+        assertFalse("wake() 后 onAwake 应实时置 agentDisplayAsleep = false", slot.agentDisplayAsleep)
+        assertTrue("wake() 后应触发 onChanged", changedCount > changesBeforeWake)
+    }
+
+    @Test
     fun failedWakeExplainsWhy() {
         val slot = newSlot()
         val stillAlive =

@@ -194,6 +194,14 @@ internal constructor(
     val agentDisplay: VirtualScreen?
         get() = slot.agentDisplay
 
+    /** 后台屏幕在界面层是否仍存活（Compose 响应式读取，供 TurnAlerts 前台自动退避判断）。 */
+    internal val agentDisplayAlive: Boolean
+        get() = slot.displayOnUi?.alive == true
+
+    /** 后台屏幕是否休眠（Compose 响应式状态，随 `sleep()`/`wake()` 实时更新）。 */
+    val agentDisplayAsleep: Boolean
+        get() = slot.agentDisplayAsleep
+
     /** 后台屏幕上最近打开的应用名（界面用）。 */
     override val agentDisplayApp: String?
         get() = slot.agentDisplayApp

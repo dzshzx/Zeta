@@ -40,6 +40,8 @@ internal class FakeAgentDisplay(
 
     @Volatile override var onAsleep: (() -> Unit)? = null
 
+    @Volatile override var onAwake: (() -> Unit)? = null
+
     @Volatile override var beforeWake: (() -> Unit)? = null
 
     var wakeCalls = 0
@@ -63,6 +65,7 @@ internal class FakeAgentDisplay(
         }
         log += "wake"
         _asleep.value = false
+        onAwake?.invoke()
         return true
     }
 

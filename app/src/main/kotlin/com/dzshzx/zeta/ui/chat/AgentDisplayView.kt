@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.VirtualScreen
@@ -64,6 +66,10 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
     val screen = phone.agentDisplay
     LaunchedEffect(screen) { if (screen == null) onDismiss() }
     if (screen == null) return
+    DisposableEffect(phone) {
+        ZetaRuntime.ifCreated()?.platform?.setViewingVirtualDisplay(phone, true)
+        onDispose { ZetaRuntime.ifCreated()?.platform?.setViewingVirtualDisplay(phone, false) }
+    }
     val primary = MiuixTheme.colorScheme.primary
     val dark = remember(primary) { darkColorScheme(primary = primary) }
     Dialog(
@@ -120,7 +126,7 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                                 onDismiss()
                             },
                             ButtonBarAction(Strings.chatMoveToMain(), role = ButtonRole.Primary) {
-                                phone.moveToMainByUser()
+                                phone.handoffToMainByUser()
                                 onDismiss()
                             },
                         )

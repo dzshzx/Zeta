@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -202,6 +203,7 @@ internal fun DismissTargetContent(
                 activeContainer = colors.primary,
                 activeContent = colors.onPrimary,
                 activeBorder = colors.primary,
+                circleTestTag = "drag_target_pause_circle",
             )
             DragTargetRing(
                 icon = ZetaIcons.EdgePeek,
@@ -211,6 +213,7 @@ internal fun DismissTargetContent(
                 activeContainer = colors.error,
                 activeContent = colors.onPrimary,
                 activeBorder = colors.error,
+                circleTestTag = "drag_target_hide_circle",
             )
         }
     }
@@ -225,6 +228,7 @@ private fun DragTargetRing(
     activeContainer: Color,
     activeContent: Color,
     activeBorder: Color,
+    circleTestTag: String,
 ) {
     val colors = MiuixTheme.colorScheme
     val scaleTarget = if (captured) 1.18f else 1f
@@ -249,7 +253,8 @@ private fun DragTargetRing(
     ) {
         Box(
             modifier =
-                Modifier.size(DragTargetZones.RING_DIAMETER_DP.dp)
+                Modifier.testTag(circleTestTag)
+                    .size(DragTargetZones.RING_DIAMETER_DP.dp)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -266,14 +271,32 @@ private fun DragTargetRing(
                 modifier = Modifier.size(24.dp),
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            color = fg,
-            style = ZetaType.Caption,
-            fontWeight = ZetaFontWeight.Label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        // 固定占位高度对齐 DragTargetZones.LABEL_AREA_HEIGHT_DP，保证视觉圆心与几何磁吸圆心严格重合；
+        // B2 纯实色胶囊底衬确保在任意浅色/深色第三方应用之上保持高对比度。
+        Box(
+            modifier =
+                Modifier.height(DragTargetZones.LABEL_AREA_HEIGHT_DP.dp)
+                    .padding(top = DragTargetZones.LABEL_GAP_DP.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier =
+                    Modifier.heightIn(max = DragTargetZones.LABEL_PILL_HEIGHT_DP.dp)
+                        .clip(CircleShape)
+                        .background(bg)
+                        .border(ZetaStroke.Hairline, borderColor, CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = fg,
+                    style = ZetaType.Caption,
+                    fontWeight = ZetaFontWeight.Label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

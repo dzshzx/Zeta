@@ -799,10 +799,16 @@ class StatusCapsuleTest : ComposeUiTest() {
                     handoffCalls++
                 }
             }
+        var stateRef: CapsuleState? = null
         val controls =
             object : CapsuleControls by NoCapsuleControls {
                 override fun fullscreen(stage: Rect, frame: VirtualScreen.Frame?) {
                     fullscreenCalls++
+                }
+
+                override fun handoffToMain() {
+                    stateRef?.expanded = false
+                    focus.handoffToMain()
                 }
             }
         val state =
@@ -811,6 +817,7 @@ class StatusCapsuleTest : ComposeUiTest() {
                 shown = true
                 expanded = false
             }
+        stateRef = state
         try {
             compose.setContent {
                 ZetaTheme {
@@ -853,8 +860,11 @@ class StatusCapsuleTest : ComposeUiTest() {
                 actionBounds.bottom - actionBounds.top >= 48.dp,
             )
             actionNode.performClick()
-            assertEquals("点按 ActionRow 交回主屏应直调 handoffToMain()", 1, handoffCalls)
+            assertEquals("点按 ActionRow 交回主屏应经 controls 触发 handoffToMain()", 1, handoffCalls)
+            assertEquals("点按 ActionRow 交回主屏后必须收起展开面板", false, state.expanded)
 
+            compose.runOnUiThread { state.expanded = true }
+            advanceUi(300)
             val fsBounds = bounds(compose.onNodeWithText(Strings.overlayFullscreen()))
             assertTrue(
                 "StageControls 全屏键透明热区高 ≥48dp：$fsBounds",
@@ -864,6 +874,56 @@ class StatusCapsuleTest : ComposeUiTest() {
             reader.close()
             worker.quitSafely()
         }
+    }
+
+    @Test
+    fun dismissTargetOverlayAlignsVisualRingCenterWithGeometry() {
+        Fixtures.readyRuntime(app)
+        val density = app.resources.displayMetrics.density
+        val safeBottomDp = 24f
+        val safeBottomPx = (safeBottomDp * density).toInt()
+        val windowHeightDp = DragTargetZones.OVERLAY_HEIGHT_DP + safeBottomDp
+        val screenW = (DragTargetZones.OVERLAY_WIDTH_DP * density).toInt()
+        val screenH = (windowHeightDp * density).toInt()
+        val geom = DragTargetZones.geometry(screenW, screenH, safeBottomPx, density)
+
+        compose.setContent {
+            ZetaTheme {
+                Box(Modifier.size(DragTargetZones.OVERLAY_WIDTH_DP.dp, windowHeightDp.dp)) {
+                    DismissTargetContent(
+                        visible = true,
+                        activeZone = DragTargetZone.PAUSE_TOGGLE,
+                        phase = OverlayPhase.RUNNING,
+                        safeBottomDp = safeBottomDp,
+                    )
+                }
+            }
+        }
+        advanceUi()
+
+        val pauseCircle =
+            bounds(compose.onNodeWithTag("drag_target_pause_circle", useUnmergedTree = true))
+        val hideCircle =
+            bounds(compose.onNodeWithTag("drag_target_hide_circle", useUnmergedTree = true))
+        val visualPauseCenterYDp = (pauseCircle.top.value + pauseCircle.bottom.value) / 2f
+        val visualHideCenterYDp = (hideCircle.top.value + hideCircle.bottom.value) / 2f
+        val geomPauseCenterYDp = geom.pauseCenterY / density
+        val geomHideCenterYDp = geom.hideCenterY / density
+
+        assertTrue(
+            "左环视觉圆心应与几何磁吸圆心严格重合：visual=$visualPauseCenterYDp geom=$geomPauseCenterYDp",
+            abs(visualPauseCenterYDp - geomPauseCenterYDp) <= 1f,
+        )
+        assertTrue(
+            "右环视觉圆心应与几何磁吸圆心严格重合：visual=$visualHideCenterYDp geom=$geomHideCenterYDp",
+            abs(visualHideCenterYDp - geomHideCenterYDp) <= 1f,
+        )
+        assertTrue(
+            "圆环放大 1.18x 后顶部不得被窗口上沿裁切：top=${pauseCircle.top}",
+            pauseCircle.top >= 12.dp,
+        )
+        compose.onNodeWithContentDescription(Strings.overlayPause()).assertExists()
+        compose.onNodeWithContentDescription(Strings.overlayEdgePeek()).assertExists()
     }
 
     private fun bounds(node: SemanticsNodeInteraction): DpRect = node.getUnclippedBoundsInRoot()
@@ -914,7 +974,8 @@ class StatusCapsuleMotionTest : ComposeUiTest(motionScale = 1f) {
         advanceUi(40)
         compose.onNodeWithContentDescription(Strings.overlayEdgePeekLabel()).assertDoesNotExist()
 
-        advanceUi(220)
+        // 物理弹簧（ZetaMotion.spatialSnappy）约 ~300ms 收敛，推进 400ms 后完成切回光刃耳标
+        advanceUi(400)
         compose.onNodeWithContentDescription(Strings.overlayEdgePeekLabel()).assertExists()
     }
 

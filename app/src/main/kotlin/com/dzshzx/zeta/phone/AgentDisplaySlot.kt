@@ -109,10 +109,15 @@ internal class AgentDisplaySlot(
         get() = uiDisplay as? VirtualScreen
         internal set(value) {
             uiDisplay = value
+            agentDisplayAsleep = value?.asleep?.value == true
         }
 
     internal val displayOnUi: AgentDisplay?
         get() = uiDisplay
+
+    /** 后台屏幕是否处于休眠态（Compose 响应式状态，只在主线程上改，供 TurnAlerts `derivedStateOf` 实时响应）。 */
+    var agentDisplayAsleep by mutableStateOf(false)
+        internal set
 
     /** 后台屏幕上最近打开的应用名（界面用，同上）。 */
     var agentDisplayApp by mutableStateOf<String?>(null)
@@ -180,6 +185,20 @@ internal class AgentDisplaySlot(
         created.onAsleep = {
             audio.unregisterVirtualDisplay(created.displayId)
             audio.screenGone(created.displayId)
+            main.post {
+                if (uiDisplay === created) {
+                    agentDisplayAsleep = true
+                    onChanged()
+                }
+            }
+        }
+        created.onAwake = {
+            main.post {
+                if (uiDisplay === created) {
+                    agentDisplayAsleep = false
+                    onChanged()
+                }
+            }
         }
         created.beforeWake = {
             registerVirtualTracking(created)
@@ -191,6 +210,7 @@ internal class AgentDisplaySlot(
         main.post {
             uiDisplay = created
             agentDisplayApp = null
+            agentDisplayAsleep = created.asleep.value
             onChanged()
         }
         return created
@@ -271,6 +291,7 @@ internal class AgentDisplaySlot(
         if (uiDisplay === screen) {
             uiDisplay = null
             agentDisplayApp = null
+            agentDisplayAsleep = false
             if (gate.userControlling) gate.set(pause = true, control = false)
         }
         onChanged()
