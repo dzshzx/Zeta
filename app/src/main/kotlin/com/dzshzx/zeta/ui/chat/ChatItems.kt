@@ -914,13 +914,22 @@ fun WorkGroup(
                     )
                 }
             } else {
-                WorkTimeline(
-                    item.steps,
-                    folds,
-                    onOpenSubagent,
-                    liveThinking,
-                    live = live,
-                )
+                val workDiffs = remember(item.steps) { collectWorkItemDiffs(item.steps) }
+                Column(Modifier.fillMaxWidth()) {
+                    if (workDiffs.size >= 2) {
+                        MultiFileDiffSummaryRow(
+                            diffs = workDiffs,
+                            modifier = Modifier.padding(start = TimelineInset, bottom = 6.dp),
+                        )
+                    }
+                    WorkTimeline(
+                        item.steps,
+                        folds,
+                        onOpenSubagent,
+                        liveThinking,
+                        live = live,
+                    )
+                }
             }
         }
     }
@@ -1692,6 +1701,7 @@ internal fun ToolLocationsSection(locations: List<ToolLocation>, place: StepPlac
 
 @Composable
 private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: StepPlace) {
+    val filePreview = LocalFilePreviewHost.current
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1714,6 +1724,8 @@ private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: Step
                         )
                         .joinToString(" · ")
                 val outputText = term.output.ifEmpty { term.outputDelta }.trimEnd()
+                val offerFullScreen =
+                    filePreview != null && shouldOfferTerminalFullScreen(term, outputText)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (term.command.isNotEmpty()) {
                         MonoBlock(
@@ -1732,6 +1744,23 @@ private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: Step
                             onPage = place != StepPlace.Flat,
                             muted = true,
                         )
+                    }
+                    if (offerFullScreen) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = Strings.chatTerminalFullscreen(),
+                                modifier =
+                                    Modifier.clickable(role = Role.Button) {
+                                        filePreview.openTerminal = term
+                                    },
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }

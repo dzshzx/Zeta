@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
+import androidx.collection.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -16,8 +17,21 @@ import com.dzshzx.zeta.ui.components.syntaxKeyword
 import com.dzshzx.zeta.ui.components.syntaxNumber
 import com.dzshzx.zeta.ui.components.syntaxString
 import com.dzshzx.zeta.ui.components.syntaxType
+import java.util.concurrent.atomic.AtomicLong
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+enum class SyntaxTokenKind {
+    Keyword,
+    String,
+    Comment,
+    Number,
+    Type,
+    Function,
+    Annotation,
+}
+
+@Immutable data class SyntaxSpan(val start: Int, val end: Int, val kind: SyntaxTokenKind)
 
 @Immutable
 data class SyntaxPalette(
@@ -28,7 +42,18 @@ data class SyntaxPalette(
     val type: Color,
     val function: Color,
     val annotation: Color,
-)
+) {
+    fun colorFor(kind: SyntaxTokenKind): Color =
+        when (kind) {
+            SyntaxTokenKind.Keyword -> keyword
+            SyntaxTokenKind.String -> string
+            SyntaxTokenKind.Comment -> comment
+            SyntaxTokenKind.Number -> number
+            SyntaxTokenKind.Type -> type
+            SyntaxTokenKind.Function -> function
+            SyntaxTokenKind.Annotation -> annotation
+        }
+}
 
 /** 语法色只随深浅色变。 */
 internal fun syntaxPalette(colors: Colors): SyntaxPalette =
@@ -149,6 +174,60 @@ private fun resolveLang(hint: String?): CodeLang? {
 
 private const val MAX_INLINE_HIGHLIGHT_CHARS = 64_000
 private const val MAX_HIGHLIGHT_CHARS = 200_000
+private const val SEMANTIC_CACHE_BUDGET_BYTES = 2 * 1024 * 1024
+private const val SEMANTIC_CACHE_MIN_WEIGHT = 256
+
+private data class SemanticTokenKey(val code: String, val langId: String)
+
+private val semanticTokenCache =
+    object : LruCache<SemanticTokenKey, List<SyntaxSpan>>(SEMANTIC_CACHE_BUDGET_BYTES) {
+        override fun sizeOf(key: SemanticTokenKey, value: List<SyntaxSpan>): Int =
+            maxOf(key.code.length + value.size * 16, SEMANTIC_CACHE_MIN_WEIGHT)
+    }
+
+private val semanticLexCounter = AtomicLong(0L)
+
+internal fun semanticLexCountForTest(): Long = semanticLexCounter.get()
+
+internal fun resetSemanticTokenCacheForTest() {
+    semanticTokenCache.evictAll()
+    semanticLexCounter.set(0L)
+}
+
+/** 与主题颜色完全解耦的语义词法分词：按 `(code, langId)` 进进程级 LRU 缓存；深浅色切换零重分词。 */
+internal fun tokenizeSemantic(
+    code: String,
+    languageHint: String?,
+    maxChars: Int = MAX_HIGHLIGHT_CHARS,
+): List<SyntaxSpan> {
+    if (code.isEmpty() || code.length > maxChars) return emptyList()
+    val lang = resolveLang(languageHint) ?: return emptyList()
+    val key = SemanticTokenKey(code, lang.id)
+    semanticTokenCache[key]?.let {
+        return it
+    }
+    semanticLexCounter.incrementAndGet()
+    val spans = tokenize(code, lang)
+    semanticTokenCache.put(key, spans)
+    return spans
+}
+
+/** 将主题无关的 [SyntaxSpan] 列表按 [palette] 映射到 [AnnotatedString]（O(spans.size)，无重新词法扫描）。 */
+internal fun applySyntaxPalette(
+    code: String,
+    spans: List<SyntaxSpan>,
+    palette: SyntaxPalette,
+): AnnotatedString {
+    if (spans.isEmpty() || code.isEmpty()) return AnnotatedString(code)
+    return buildAnnotatedString {
+        append(code)
+        for (span in spans) {
+            if (span.end > span.start && span.end <= code.length) {
+                addStyle(SpanStyle(color = palette.colorFor(span.kind)), span.start, span.end)
+            }
+        }
+    }
+}
 
 internal fun highlightCode(
     code: String,
@@ -156,8 +235,8 @@ internal fun highlightCode(
     palette: SyntaxPalette,
 ): AnnotatedString {
     if (code.isEmpty() || code.length > MAX_INLINE_HIGHLIGHT_CHARS) return AnnotatedString(code)
-    val lang = resolveLang(languageHint) ?: return AnnotatedString(code)
-    return highlightWithLang(code, lang, palette)
+    val spans = tokenizeSemantic(code, languageHint, maxChars = MAX_INLINE_HIGHLIGHT_CHARS)
+    return applySyntaxPalette(code, spans, palette)
 }
 
 internal fun highlightCodeLines(
@@ -166,14 +245,14 @@ internal fun highlightCodeLines(
     palette: SyntaxPalette,
 ): List<AnnotatedString> {
     if (lines.isEmpty()) return emptyList()
-    val lang = resolveLang(languageHint) ?: return lines.map(::AnnotatedString)
+    if (resolveLang(languageHint) == null) return lines.map(::AnnotatedString)
     var totalChars = 0
     for (line in lines) {
         totalChars += line.length + 1
         if (totalChars > MAX_HIGHLIGHT_CHARS) return lines.map(::AnnotatedString)
     }
     val joined = lines.joinToString("\n")
-    val spans = tokenize(joined, lang, palette)
+    val spans = tokenizeSemantic(joined, languageHint, maxChars = MAX_HIGHLIGHT_CHARS)
     if (spans.isEmpty()) return lines.map(::AnnotatedString)
     val result = ArrayList<AnnotatedString>(lines.size)
     var lineStart = 0
@@ -190,7 +269,9 @@ internal fun highlightCodeLines(
                 while (j < spans.size && spans[j].start < lineEnd) {
                     val s = maxOf(spans[j].start, lineStart) - lineStart
                     val e = minOf(spans[j].end, lineEnd) - lineStart
-                    if (e > s) addStyle(SpanStyle(color = spans[j].color), s, e)
+                    if (e > s) {
+                        addStyle(SpanStyle(color = palette.colorFor(spans[j].kind)), s, e)
+                    }
                     j++
                 }
             }
@@ -200,71 +281,57 @@ internal fun highlightCodeLines(
     return result
 }
 
-private fun highlightWithLang(
-    code: String,
-    lang: CodeLang,
-    palette: SyntaxPalette,
-): AnnotatedString {
-    val spans = tokenize(code, lang, palette)
-    if (spans.isEmpty()) return AnnotatedString(code)
-    return buildAnnotatedString {
-        append(code)
-        for (span in spans) addStyle(SpanStyle(color = span.color), span.start, span.end)
-    }
-}
-
-private data class ColorSpan(val start: Int, val end: Int, val color: Color)
-
-private fun tokenize(code: String, lang: CodeLang, p: SyntaxPalette): List<ColorSpan> =
+private fun tokenize(code: String, lang: CodeLang): List<SyntaxSpan> =
     when (lang) {
-        CodeLang.Diff -> tokenizeDiff(code, p)
-        CodeLang.Markup -> tokenizeMarkup(code, p)
-        CodeLang.Json -> tokenizeJson(code, p)
+        CodeLang.Diff -> tokenizeDiff(code)
+        CodeLang.Markup -> tokenizeMarkup(code)
+        CodeLang.Json -> tokenizeJson(code)
         CodeLang.Yaml,
-        CodeLang.Toml -> tokenizeKeyValue(code, lang, p)
-        CodeLang.Markdown -> tokenizeMarkdownSource(code, p)
-        else -> tokenizeCLike(code, lang, p)
+        CodeLang.Toml -> tokenizeKeyValue(code, lang)
+        CodeLang.Markdown -> tokenizeMarkdownSource(code)
+        else -> tokenizeCLike(code, lang)
     }
 
-private fun tokenizeDiff(code: String, p: SyntaxPalette): List<ColorSpan> {
-    val out = ArrayList<ColorSpan>()
+private fun tokenizeDiff(code: String): List<SyntaxSpan> {
+    val out = ArrayList<SyntaxSpan>()
     var pos = 0
     while (pos < code.length) {
         val nl = code.indexOf('\n', pos).let { if (it < 0) code.length else it }
         if (nl > pos) {
-            val color =
+            val kind =
                 when {
-                    code.startsWith("@@", pos) -> p.type
-                    code.startsWith("+++", pos) || code.startsWith("---", pos) -> p.comment
-                    code[pos] == '+' -> p.string
-                    code[pos] == '-' -> p.keyword
+                    code.startsWith("@@", pos) -> SyntaxTokenKind.Type
+                    code.startsWith("+++", pos) || code.startsWith("---", pos) ->
+                        SyntaxTokenKind.Comment
+                    code[pos] == '+' -> SyntaxTokenKind.String
+                    code[pos] == '-' -> SyntaxTokenKind.Keyword
                     else -> null
                 }
-            if (color != null) out += ColorSpan(pos, nl, color)
+            if (kind != null) out += SyntaxSpan(pos, nl, kind)
         }
         pos = nl + 1
     }
     return out
 }
 
-private fun tokenizeMarkdownSource(code: String, p: SyntaxPalette): List<ColorSpan> {
-    val out = ArrayList<ColorSpan>()
+private fun tokenizeMarkdownSource(code: String): List<SyntaxSpan> {
+    val out = ArrayList<SyntaxSpan>()
     var pos = 0
     while (pos < code.length) {
         val nl = code.indexOf('\n', pos).let { if (it < 0) code.length else it }
         val line = code.substring(pos, nl)
         val trimmed = line.trimStart()
         when {
-            trimmed.startsWith("#") -> out += ColorSpan(pos, nl, p.keyword)
+            trimmed.startsWith("#") -> out += SyntaxSpan(pos, nl, SyntaxTokenKind.Keyword)
             trimmed.startsWith("```") || trimmed.startsWith("~~~") ->
-                out += ColorSpan(pos, nl, p.comment)
+                out += SyntaxSpan(pos, nl, SyntaxTokenKind.Comment)
             else -> {
                 var i = pos
                 while (i < nl) {
                     if (code[i] == '`') {
                         val end = code.indexOf('`', i + 1)
                         if (end in (i + 1) until nl) {
-                            out += ColorSpan(i, end + 1, p.string)
+                            out += SyntaxSpan(i, end + 1, SyntaxTokenKind.String)
                             i = end + 1
                             continue
                         }
@@ -278,14 +345,14 @@ private fun tokenizeMarkdownSource(code: String, p: SyntaxPalette): List<ColorSp
     return out
 }
 
-private fun tokenizeMarkup(code: String, p: SyntaxPalette): List<ColorSpan> {
-    val out = ArrayList<ColorSpan>()
+private fun tokenizeMarkup(code: String): List<SyntaxSpan> {
+    val out = ArrayList<SyntaxSpan>()
     val n = code.length
     var i = 0
     while (i < n) {
         if (code.startsWith("<!--", i)) {
             val end = code.indexOf("-->", i + 4).let { if (it < 0) n else it + 3 }
-            out += ColorSpan(i, end, p.comment)
+            out += SyntaxSpan(i, end, SyntaxTokenKind.Comment)
             i = end
             continue
         }
@@ -295,7 +362,7 @@ private fun tokenizeMarkup(code: String, p: SyntaxPalette): List<ColorSpan> {
             val nameStart = j
             while (j < n && (code[j].isLetterOrDigit() || code[j] in "-_:")) j++
             if (j > nameStart) {
-                out += ColorSpan(i, j, p.keyword)
+                out += SyntaxSpan(i, j, SyntaxTokenKind.Keyword)
             }
             while (j < n && code[j] != '>') {
                 when {
@@ -304,18 +371,18 @@ private fun tokenizeMarkup(code: String, p: SyntaxPalette): List<ColorSpan> {
                         val s = j++
                         while (j < n && code[j] != q) j++
                         if (j < n) j++
-                        out += ColorSpan(s, j, p.string)
+                        out += SyntaxSpan(s, j, SyntaxTokenKind.String)
                     }
                     code[j].isLetter() || code[j] == '_' -> {
                         val s = j++
                         while (j < n && (code[j].isLetterOrDigit() || code[j] in "-_:")) j++
-                        out += ColorSpan(s, j, p.type)
+                        out += SyntaxSpan(s, j, SyntaxTokenKind.Type)
                     }
                     else -> j++
                 }
             }
             if (j < n && code[j] == '>') {
-                out += ColorSpan(j, j + 1, p.keyword)
+                out += SyntaxSpan(j, j + 1, SyntaxTokenKind.Keyword)
                 j++
             }
             i = j
@@ -326,8 +393,8 @@ private fun tokenizeMarkup(code: String, p: SyntaxPalette): List<ColorSpan> {
     return out
 }
 
-private fun tokenizeJson(code: String, p: SyntaxPalette): List<ColorSpan> {
-    val out = ArrayList<ColorSpan>()
+private fun tokenizeJson(code: String): List<SyntaxSpan> {
+    val out = ArrayList<SyntaxSpan>()
     val n = code.length
     var i = 0
     while (i < n) {
@@ -335,7 +402,7 @@ private fun tokenizeJson(code: String, p: SyntaxPalette): List<ColorSpan> {
         when {
             c == '/' && i + 1 < n && code[i + 1] == '/' -> {
                 val end = code.indexOf('\n', i + 2).let { if (it < 0) n else it }
-                out += ColorSpan(i, end, p.comment)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Comment)
                 i = end
             }
             c == '"' -> {
@@ -343,19 +410,20 @@ private fun tokenizeJson(code: String, p: SyntaxPalette): List<ColorSpan> {
                 var k = end
                 while (k < n && (code[k] == ' ' || code[k] == '\t')) k++
                 val isKey = k < n && code[k] == ':'
-                out += ColorSpan(i, end, if (isKey) p.type else p.string)
+                out +=
+                    SyntaxSpan(i, end, if (isKey) SyntaxTokenKind.Type else SyntaxTokenKind.String)
                 i = end
             }
             c.isDigit() || (c == '-' && i + 1 < n && code[i + 1].isDigit()) -> {
                 val end = scanNumber(code, i)
-                out += ColorSpan(i, end, p.number)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Number)
                 i = end
             }
             c.isLetter() -> {
                 val end = scanIdent(code, i)
                 val word = code.substring(i, end)
                 if (word == "true" || word == "false" || word == "null") {
-                    out += ColorSpan(i, end, p.keyword)
+                    out += SyntaxSpan(i, end, SyntaxTokenKind.Keyword)
                 }
                 i = end
             }
@@ -365,8 +433,8 @@ private fun tokenizeJson(code: String, p: SyntaxPalette): List<ColorSpan> {
     return out
 }
 
-private fun tokenizeKeyValue(code: String, lang: CodeLang, p: SyntaxPalette): List<ColorSpan> {
-    val out = ArrayList<ColorSpan>()
+private fun tokenizeKeyValue(code: String, lang: CodeLang): List<SyntaxSpan> {
+    val out = ArrayList<SyntaxSpan>()
     val n = code.length
     var pos = 0
     while (pos < n) {
@@ -374,7 +442,7 @@ private fun tokenizeKeyValue(code: String, lang: CodeLang, p: SyntaxPalette): Li
         var i = pos
         while (i < nl && (code[i] == ' ' || code[i] == '\t')) i++
         if (i < nl && code[i] == '#') {
-            out += ColorSpan(i, nl, p.comment)
+            out += SyntaxSpan(i, nl, SyntaxTokenKind.Comment)
             pos = nl + 1
             continue
         }
@@ -382,7 +450,7 @@ private fun tokenizeKeyValue(code: String, lang: CodeLang, p: SyntaxPalette): Li
             val close = indexInLine(code, ']', i + 1, nl)
             if (close >= 0) {
                 val end = if (close + 1 < nl && code[close + 1] == ']') close + 2 else close + 1
-                out += ColorSpan(i, end, p.keyword)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Keyword)
                 pos = nl + 1
                 continue
             }
@@ -394,7 +462,7 @@ private fun tokenizeKeyValue(code: String, lang: CodeLang, p: SyntaxPalette): Li
         val sep = indexInLine(code, sepChar, i, nl).takeIf { it > i }
         val scanStart =
             if (sep != null && (lang == CodeLang.Toml || sep + 1 == nl || code[sep + 1] == ' ')) {
-                out += ColorSpan(i, sep, p.type)
+                out += SyntaxSpan(i, sep, SyntaxTokenKind.Type)
                 sep + 1
             } else {
                 i
@@ -404,24 +472,24 @@ private fun tokenizeKeyValue(code: String, lang: CodeLang, p: SyntaxPalette): Li
             val c = code[j]
             when {
                 c == '#' && (j == scanStart || code[j - 1].isWhitespace()) -> {
-                    out += ColorSpan(j, nl, p.comment)
+                    out += SyntaxSpan(j, nl, SyntaxTokenKind.Comment)
                     j = nl
                 }
                 c == '"' || c == '\'' -> {
                     val end = minOf(scanQuoted(code, j, c), nl)
-                    out += ColorSpan(j, end, p.string)
+                    out += SyntaxSpan(j, end, SyntaxTokenKind.String)
                     j = end
                 }
                 c.isDigit() -> {
                     val end = minOf(scanNumber(code, j), nl)
-                    out += ColorSpan(j, end, p.number)
+                    out += SyntaxSpan(j, end, SyntaxTokenKind.Number)
                     j = end
                 }
                 c.isLetter() -> {
                     val end = minOf(scanIdent(code, j), nl)
                     val w = code.substring(j, end).lowercase()
                     if (w == "true" || w == "false" || w == "null" || w == "none") {
-                        out += ColorSpan(j, end, p.keyword)
+                        out += SyntaxSpan(j, end, SyntaxTokenKind.Keyword)
                     }
                     j = end
                 }
@@ -438,8 +506,8 @@ private fun indexInLine(code: String, c: Char, from: Int, lineEnd: Int): Int {
     return -1
 }
 
-private fun tokenizeCLike(code: String, lang: CodeLang, p: SyntaxPalette): List<ColorSpan> {
-    val out = ArrayList<ColorSpan>()
+private fun tokenizeCLike(code: String, lang: CodeLang): List<SyntaxSpan> {
+    val out = ArrayList<SyntaxSpan>()
     val n = code.length
     val hashComment = lang == CodeLang.Python || lang == CodeLang.Shell
     val slashComment = lang != CodeLang.Python && lang != CodeLang.Shell && lang != CodeLang.Sql
@@ -452,7 +520,7 @@ private fun tokenizeCLike(code: String, lang: CodeLang, p: SyntaxPalette): List<
         when {
             slashComment && c == '/' && i + 1 < n && code[i + 1] == '/' -> {
                 val end = code.indexOf('\n', i + 2).let { if (it < 0) n else it }
-                out += ColorSpan(i, end, p.comment)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Comment)
                 i = end
             }
             (slashComment || lang == CodeLang.Sql) &&
@@ -460,22 +528,22 @@ private fun tokenizeCLike(code: String, lang: CodeLang, p: SyntaxPalette): List<
                 i + 1 < n &&
                 code[i + 1] == '*' -> {
                 val end = code.indexOf("*/", i + 2).let { if (it < 0) n else it + 2 }
-                out += ColorSpan(i, end, p.comment)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Comment)
                 i = end
             }
             dashComment && c == '-' && i + 1 < n && code[i + 1] == '-' -> {
                 val end = code.indexOf('\n', i + 2).let { if (it < 0) n else it }
-                out += ColorSpan(i, end, p.comment)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Comment)
                 i = end
             }
             hashComment && c == '#' -> {
                 val end = code.indexOf('\n', i + 1).let { if (it < 0) n else it }
-                out += ColorSpan(i, end, p.comment)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Comment)
                 i = end
             }
             lang == CodeLang.CFamily && c == '#' && (i == 0 || code[i - 1] == '\n') -> {
                 val end = scanIdent(code, i + 1)
-                out += ColorSpan(i, end, p.annotation)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Annotation)
                 i = end
             }
             (lang == CodeLang.Kotlin ||
@@ -487,7 +555,7 @@ private fun tokenizeCLike(code: String, lang: CodeLang, p: SyntaxPalette): List<
                 i + 1 < n &&
                 (code[i + 1].isLetter() || code[i + 1] == '_') -> {
                 val end = scanIdent(code, i + 1)
-                out += ColorSpan(i, end, p.annotation)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Annotation)
                 i = end
             }
             (c == '"' || c == '\'' || c == '`') &&
@@ -503,26 +571,27 @@ private fun tokenizeCLike(code: String, lang: CodeLang, p: SyntaxPalette): List<
                     } else {
                         scanQuoted(code, i, c)
                     }
-                out += ColorSpan(i, end, p.string)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.String)
                 i = end
             }
             c.isDigit() -> {
                 val end = scanNumber(code, i)
-                out += ColorSpan(i, end, p.number)
+                out += SyntaxSpan(i, end, SyntaxTokenKind.Number)
                 i = end
             }
             c.isLetter() || c == '_' -> {
                 val end = scanIdent(code, i)
                 val rawWord = code.substring(i, end)
                 val lookup = if (caseInsensitive) rawWord.uppercase() else rawWord
-                val color =
+                val kind =
                     when {
-                        lookup in keywords -> p.keyword
-                        rawWord[0].isUpperCase() && rawWord.any { it.isLowerCase() } -> p.type
-                        end < n && code[end] == '(' -> p.function
+                        lookup in keywords -> SyntaxTokenKind.Keyword
+                        rawWord[0].isUpperCase() && rawWord.any { it.isLowerCase() } ->
+                            SyntaxTokenKind.Type
+                        end < n && code[end] == '(' -> SyntaxTokenKind.Function
                         else -> null
                     }
-                if (color != null) out += ColorSpan(i, end, color)
+                if (kind != null) out += SyntaxSpan(i, end, kind)
                 i = end
             }
             else -> i++

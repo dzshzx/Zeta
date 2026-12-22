@@ -54,6 +54,7 @@ import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.tonalFill
+import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -329,7 +330,10 @@ internal fun CsvStickyTableBody(
     val endPad = contentPadding.calculateEndPadding(direction)
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(start = startPad, end = endPad, top = topPad),
+        modifier =
+            Modifier.fillMaxSize()
+                .padding(start = startPad, end = endPad, top = topPad)
+                .zetaHorizontalScrollbar(hScroll, bottomInset = bottomPad + 4.dp),
     ) {
         // 固定表头行（与下方列表共用横向滚动状态，保证列宽严格对齐）
         Row(
@@ -420,7 +424,7 @@ internal fun CsvStickyTableBody(
                 }
             }
             if (truncatedNote != null) {
-                item(key = "truncated") {
+                item(key = "truncated", contentType = "csv_truncated") {
                     Text(
                         text = truncatedNote,
                         style = styles.footnote1,

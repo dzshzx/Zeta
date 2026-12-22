@@ -88,10 +88,20 @@ internal fun resolveAdjacentUserTurnIndex(
     firstVisibleItemIndex: Int,
     leading: Int,
     delta: Int,
+    resolveItemIndex: ((String) -> Int)? = null,
 ): Int? {
     if (delta == 0 || items.isEmpty()) return null
     val userIndices = items.mapIndexedNotNull { idx, item ->
-        if (item is UserItem) idx + leading else null
+        if (item is UserItem) {
+            val resolved = resolveItemIndex?.invoke(item.id)
+            when {
+                resolved == null -> idx + leading
+                resolved >= 0 -> resolved
+                else -> null
+            }
+        } else {
+            null
+        }
     }
     if (userIndices.isEmpty()) return null
     return if (delta < 0) {

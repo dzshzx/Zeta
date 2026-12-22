@@ -34,10 +34,15 @@ internal fun MarkdownTextView(
     modifier: Modifier = Modifier,
     softWrap: Boolean = true,
     mathMaxWidth: Dp? = null,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val inlineContent = rememberInlineMath(block, style, scope.style, mathMaxWidth)
     val reveal = scope.reveal
     MarkdownLinkMenuHost(text = block.text, modifier = modifier) { bodyModifier, onLinkLayout ->
+        val mergedLayout: (TextLayoutResult) -> Unit = {
+            onLinkLayout?.invoke(it)
+            onTextLayout?.invoke(it)
+        }
         if (reveal == null) {
             FindableText(
                 text = block.text,
@@ -46,7 +51,7 @@ internal fun MarkdownTextView(
                 modifier = bodyModifier,
                 softWrap = softWrap,
                 inlineContent = inlineContent,
-                onTextLayout = onLinkLayout,
+                onTextLayout = mergedLayout,
             )
         } else {
             RevealingText(
@@ -58,7 +63,7 @@ internal fun MarkdownTextView(
                 modifier = bodyModifier,
                 softWrap = softWrap,
                 inlineContent = inlineContent,
-                onTextLayout = onLinkLayout,
+                onTextLayout = mergedLayout,
             )
         }
     }

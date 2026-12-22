@@ -3,7 +3,12 @@ package com.dzshzx.zeta.ui.markdown
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,9 +17,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -44,9 +54,14 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
+import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -167,7 +182,16 @@ private fun inlineMathContent(
     val contentWidth = with(density) { (painter.width + padStart + padEnd).toDp() }
     return InlineTextContent(placeholder) {
         if (scrolls) {
-            Box(Modifier.fillMaxSize().horizontalScrollOnOverflow(rememberScrollState())) {
+            val inlineScroll = rememberScrollState()
+            Box(
+                Modifier.fillMaxSize()
+                    .zetaHorizontalScrollbar(
+                        inlineScroll,
+                        bottomInset = 0.dp,
+                        horizontalInset = 2.dp,
+                    )
+                    .horizontalScrollOnOverflow(inlineScroll),
+            ) {
                 Canvas(Modifier.width(contentWidth).fillMaxHeight()) {
                     drawMath(painter, padStart, baseline)
                 }
@@ -230,22 +254,88 @@ internal fun BlockMathView(
     val revealModifier =
         if (reveal != null) Modifier.revealAtomic(reveal.tracker(block.start)) else Modifier
     val firstLine = remember { FirstLineHeight() }
-    Box(
-        modifier.fillMaxWidth().then(revealModifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.horizontalScrollOnOverflow(rememberScrollState())) {
-            SelectableText(
-                text = text,
-                modifier =
-                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        .then(if ('\n' in text.text) firstLine.modifier else Modifier),
-                inlineContent = inline,
-                softWrap = false,
-                onTextLayout = {
-                    firstLine.onTextLayout(it)
+    val scroll = rememberScrollState()
+    val overflowing by
+        remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
+    var tapActionsVisible by remember(block.start, block.source) { mutableStateOf(false) }
+    val showActionStrip = reveal == null && (overflowing || tapActionsVisible)
+    val openMathFullScreen = LocalOpenMathFullScreen.current
+    Column(modifier.fillMaxWidth().then(revealModifier)) {
+        Box(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (reveal == null) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                tapActionsVisible = !tapActionsVisible
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.zetaHorizontalScrollbar(scroll)
+                    .horizontalScrollOnOverflow(scroll)
+                    .padding(bottom = if (overflowing) 8.dp else 0.dp),
+            ) {
+                SelectableText(
+                    text = text,
+                    modifier =
+                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            .then(if ('\n' in text.text) firstLine.modifier else Modifier),
+                    inlineContent = inline,
+                    softWrap = false,
+                    onTextLayout = {
+                        firstLine.onTextLayout(it)
+                    },
+                    style = PlaceholderOnly,
+                )
+            }
+        }
+        if (showActionStrip) {
+            MathActionStrip(
+                block = block,
+                onOpenFullScreen = openMathFullScreen?.let { open -> { open(block) } },
+            )
+        }
+    }
+}
+
+/** 块级公式溢出或轻点显露的非侵入操作条（全屏缩放 / 复制 LaTeX 源码），不遮挡公式字形且置入 [DisableSelection]。 */
+@Composable
+private fun MathActionStrip(
+    block: MarkdownMath,
+    onOpenFullScreen: (() -> Unit)?,
+) {
+    val context = LocalContext.current
+    val (copied, markCopied) = rememberCopiedFeedback(block.source)
+    DisableSelection {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onOpenFullScreen != null) {
+                CompactInlineAction(
+                    icon = MiuixSymbolIcons.Show,
+                    label = Strings.markdownFullscreen(),
+                    active = false,
+                    onClick = onOpenFullScreen,
+                )
+            }
+            CompactInlineAction(
+                icon = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
+                label = if (copied) Strings.commonCopied() else Strings.markdownCopyLatex(),
+                active = copied,
+                onClick = {
+                    copyText(context, "latex", block.source)
+                    markCopied()
                 },
-                style = PlaceholderOnly,
             )
         }
     }
@@ -300,8 +390,9 @@ private fun MathSource(
     val style = scope.style
     val text = remember(block.source) { AnnotatedString(block.source) }
     val textStyle = remember(style) { codeTextStyle(style.tone, style.secondaryColor) }
+    val scroll = rememberScrollState()
     Box(
-        modifier.fillMaxWidth().horizontalScrollOnOverflow(rememberScrollState()),
+        modifier.fillMaxWidth().zetaHorizontalScrollbar(scroll).horizontalScrollOnOverflow(scroll),
     ) {
         MarkdownPlainText(
             text = text,

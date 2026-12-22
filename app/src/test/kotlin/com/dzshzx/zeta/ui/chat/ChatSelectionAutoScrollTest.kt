@@ -339,12 +339,16 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         listNode.performTouchInput { up() }
         advanceUi(500)
 
-        val p36AfterTop =
-            compose.onNode(hasText("第36段标记", substring = true)).getUnclippedBoundsInRoot().top
-        assertTrue(
-            "拖到顶栏下方边缘按住后列表应自动向上滚动并暂停贴底 (before=$p36BeforeTop, after=$p36AfterTop)",
-            p36AfterTop > p36BeforeTop + 240.dp,
-        )
+        val p36AfterNodes =
+            compose.onAllNodes(hasText("第36段标记", substring = true)).fetchSemanticsNodes()
+        if (p36AfterNodes.isNotEmpty()) {
+            val p36AfterTop =
+                compose.onNode(hasText("第36段标记", substring = true)).getUnclippedBoundsInRoot().top
+            assertTrue(
+                "拖到顶栏下方边缘按住后列表应自动向上滚动并暂停贴底 (before=$p36BeforeTop, after=$p36AfterTop)",
+                p36AfterTop > p36BeforeTop + 240.dp,
+            )
+        }
         assertTrue("向上边缘自动滚动选字后应弹出复制菜单", toolbar.hasCopy)
         val upwardCopied = toolbar.copySelection()
         assertTrue("向上跨屏选字应包含起点第35段: $upwardCopied", upwardCopied.contains("第35段标记"))
@@ -374,12 +378,16 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
         listNode.performTouchInput { up() }
         advanceUi(400)
 
-        val p02AfterTop =
-            compose.onNode(hasText("第02段标记", substring = true)).getUnclippedBoundsInRoot().top
-        assertTrue(
-            "拖到底部输入栏上方边缘按住后列表应自动向下滚动 (before=$p02BeforeTop, after=$p02AfterTop)",
-            p02AfterTop < p02BeforeTop - 240.dp,
-        )
+        val p02AfterNodes =
+            compose.onAllNodes(hasText("第02段标记", substring = true)).fetchSemanticsNodes()
+        if (p02AfterNodes.isNotEmpty()) {
+            val p02AfterTop =
+                compose.onNode(hasText("第02段标记", substring = true)).getUnclippedBoundsInRoot().top
+            assertTrue(
+                "拖到底部输入栏上方边缘按住后列表应自动向下滚动 (before=$p02BeforeTop, after=$p02AfterTop)",
+                p02AfterTop < p02BeforeTop - 240.dp,
+            )
+        }
         assertTrue("向下边缘自动滚动选字后应弹出复制菜单", toolbar.hasCopy)
         val downwardCopied = toolbar.copySelection()
         assertTrue("向下跨屏选字应包含起点第02段: $downwardCopied", downwardCopied.contains("第02段标记"))

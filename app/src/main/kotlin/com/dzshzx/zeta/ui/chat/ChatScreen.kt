@@ -725,8 +725,9 @@ private fun ConversationMessagesLayer(
     val turns = remember(turnList) { TurnIndex(turnList) }
     val shown = items
     val leading = if (whileStarted { conversation.earlier != null }) 1 else 0
+    val flattenedIndex = remember(conversation) { FlattenedChatIndexHolder() }
     KeepReadingPosition(listState, shown.firstOrNull()?.id) { key ->
-        listIndexOf(shown, key, leading)
+        flattenedIndex.indexOfKey(key, shown, leading)
     }
     ChatFindDriver(
         find = find,
@@ -736,6 +737,7 @@ private fun ConversationMessagesLayer(
         topInset = padding.calculateTopPadding(),
         bottomInsetPx = bottomBarHeightPx,
         onJump = follow::pause,
+        resolveIndex = { match -> flattenedIndex.indexOfMatch(match, shown, leading) },
     )
     val rows =
         remember(
@@ -774,6 +776,7 @@ private fun ConversationMessagesLayer(
             swipeKeyboard = swipeKeyboard,
             follow = follow,
             rows = rows,
+            indexHolder = flattenedIndex,
         )
     }
 }

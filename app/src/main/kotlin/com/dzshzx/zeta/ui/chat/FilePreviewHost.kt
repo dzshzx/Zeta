@@ -24,6 +24,7 @@ import com.dzshzx.zeta.core.FileOpenAction
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolDetailData
 import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.ToolTerminalBlock
 import com.dzshzx.zeta.core.classifyFileClickAction
 import com.dzshzx.zeta.core.errorReason
 import com.dzshzx.zeta.core.fileBaseName
@@ -43,7 +44,11 @@ import com.dzshzx.zeta.ui.markdown.LocalFileLinkBase
 import com.dzshzx.zeta.ui.markdown.LocalMarkdownImageRenderer
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.LocalOpenImageViewer
+import com.dzshzx.zeta.ui.markdown.LocalOpenMathFullScreen
+import com.dzshzx.zeta.ui.markdown.LocalOpenTableFullScreen
 import com.dzshzx.zeta.ui.markdown.LocalOpenWebEmbed
+import com.dzshzx.zeta.ui.markdown.MarkdownMath
+import com.dzshzx.zeta.ui.markdown.MarkdownTable
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +108,10 @@ internal class FilePreviewHostState(
     var openCsv: CsvPreviewTarget? by mutableStateOf(null)
     var openArchive: ArchivePreviewTarget? by mutableStateOf(null)
     var openDiff: FileDiff? by mutableStateOf(null)
+    var openMultiDiff: MultiFileDiffTarget? by mutableStateOf(null)
+    var openTerminal: ToolTerminalBlock? by mutableStateOf(null)
+    var openTable: MarkdownTable? by mutableStateOf(null)
+    var openMath: MarkdownMath? by mutableStateOf(null)
     var openFileActivity: FileActivityPageTarget? by mutableStateOf(null)
     var pendingDownload: PendingDownloadTarget? by mutableStateOf(null)
 
@@ -118,6 +127,10 @@ internal class FilePreviewHostState(
                 openCsv != null ||
                 openArchive != null ||
                 openDiff != null ||
+                openMultiDiff != null ||
+                openTerminal != null ||
+                openTable != null ||
+                openMath != null ||
                 openFileActivity != null
 
     fun openFileLink(target: FileLinkTarget) {
@@ -351,6 +364,8 @@ internal fun ProvideFilePreviewMarkdownLocals(
         LocalOpenFileLink provides filePreview::openFileLink,
         LocalOpenWebEmbed provides filePreview::openWebEmbed,
         LocalOpenImageViewer provides filePreview::openImage,
+        LocalOpenTableFullScreen provides { filePreview.openTable = it },
+        LocalOpenMathFullScreen provides { filePreview.openMath = it },
         LocalMarkdownImageRenderer provides ChatMarkdownImageRenderer,
         LocalFileLinkBase provides linkBase,
         content = content,
@@ -441,6 +456,18 @@ internal fun FilePreviewOverlays(state: FilePreviewHostState) {
         }
         SlideInPage(state.openDiff, onBack = { state.openDiff = null }) { diff ->
             DiffPreviewPage(diff = diff, onBack = { state.openDiff = null })
+        }
+        SlideInPage(state.openMultiDiff, onBack = { state.openMultiDiff = null }) { multi ->
+            MultiFileDiffPage(target = multi, onBack = { state.openMultiDiff = null })
+        }
+        SlideInPage(state.openTerminal, onBack = { state.openTerminal = null }) { term ->
+            TerminalFullScreenPage(terminal = term, onBack = { state.openTerminal = null })
+        }
+        SlideInPage(state.openTable, onBack = { state.openTable = null }) { table ->
+            TableFullScreenPage(table = table, onBack = { state.openTable = null })
+        }
+        SlideInPage(state.openMath, onBack = { state.openMath = null }) { math ->
+            MathFullScreenPage(math = math, onBack = { state.openMath = null })
         }
     }
 }

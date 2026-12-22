@@ -2282,5 +2282,16 @@
   "chatSelectTextModePlain": "Plain text",
   "chatSelectTextModeMarkdown": "Markdown",
   "chatCopyAll": "Copy all",
-  "chatCopyOptions": "Copy and select options"
+  "chatCopyOptions": "Copy and select options",
+  "markdownFullscreen": "Fullscreen",
+  "markdownCopyCsv": "Copy CSV",
+  "markdownCopyMarkdown": "Copy Markdown",
+  "markdownCopyLatex": "Copy LaTeX",
+  "markdownMathTitle": "Formula",
+  "markdownMathResetZoom": "Reset zoom",
+  "chatExpandContextLines": "{lines, plural, one {Expand # context line} other {Expand # context lines}}",
+  "chatViewAllDiffs": "{count, plural, one {Review all changes (# file)} other {Review all changes (# files)}}",
+  "chatDiffPrevFile": "Prev file",
+  "chatDiffNextFile": "Next file",
+  "chatTerminalFullscreen": "View terminal output fullscreen"
 }

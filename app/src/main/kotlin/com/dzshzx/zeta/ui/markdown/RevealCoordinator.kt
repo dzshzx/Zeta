@@ -58,6 +58,10 @@ class RevealCoordinator internal constructor() {
     internal var epoch by mutableIntStateOf(0)
         private set
 
+    /** 当前唯一正在逐字显现的叶子块起始偏移（未显现或已全部追平时为 [Int.MIN_VALUE]），供视图层仅给活跃显现块挂 `graphicsLayer`。 */
+    internal var activeRevealKey by mutableIntStateOf(Int.MIN_VALUE)
+        private set
+
     private var resumedWith: String? = null
 
     private val motionOff: Boolean
@@ -65,6 +69,29 @@ class RevealCoordinator internal constructor() {
 
     internal val instant: Boolean
         get() = catchingUp || motionOff
+
+    /** 判断 `[blockStart, nextBlockStart)` 覆盖的顶层块是否正处于逐字显现期；已显现完毕的块立返 false，及时释放 RenderNode。 */
+    internal fun isBlockActivelyRevealing(
+        blockStart: Int,
+        nextBlockStart: Int? = null,
+    ): Boolean {
+        val active = activeRevealKey
+        if (active == Int.MIN_VALUE) return false
+        if (active == blockStart) return true
+        return active >= blockStart && (nextBlockStart == null || active < nextBlockStart)
+    }
+
+    internal fun refreshActiveRevealKey() {
+        var found = Int.MIN_VALUE
+        for (i in ordered.indices) {
+            val tracker = ordered[i]
+            if (tracker.pendingAny) {
+                found = tracker.key
+                break
+            }
+        }
+        if (activeRevealKey != found) activeRevealKey = found
+    }
 
     internal fun tracker(key: Int): RevealTracker =
         trackers[key]
@@ -103,10 +130,12 @@ class RevealCoordinator internal constructor() {
 
     internal fun onBacklog() {
         drainedFlow.value = false
+        refreshActiveRevealKey()
         wakeups.trySend(Unit)
     }
 
     internal fun refreshDrained() {
+        refreshActiveRevealKey()
         for (i in ordered.indices) if (ordered[i].pendingAny) return
         drainedFlow.value = true
     }
@@ -118,6 +147,7 @@ class RevealCoordinator internal constructor() {
 
     private fun completeAll() {
         for (i in ordered.indices) ordered[i].complete()
+        activeRevealKey = Int.MIN_VALUE
         drainedFlow.value = true
     }
 
@@ -186,6 +216,7 @@ class RevealCoordinator internal constructor() {
             if (budget <= 0f) break
             budget -= ordered[i].advance(budget)
         }
+        refreshActiveRevealKey()
     }
 }
 

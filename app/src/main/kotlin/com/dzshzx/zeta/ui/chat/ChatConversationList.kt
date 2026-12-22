@@ -1,24 +1,32 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -37,18 +45,42 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.StableList
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.foldEnter
+import com.dzshzx.zeta.ui.components.foldExit
+import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.markdown.MarkdownDocument
+import com.dzshzx.zeta.ui.markdown.MarkdownStyle
+import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.ProvideMarkdownLinks
+import com.dzshzx.zeta.ui.markdown.RevealCoordinator
+import com.dzshzx.zeta.ui.markdown.StreamingMarkdownDriver
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import com.dzshzx.zeta.ui.markdown.VirtualizedMarkdownBlocks
+import com.dzshzx.zeta.ui.markdown.buildVirtualizedMarkdown
+import com.dzshzx.zeta.ui.markdown.markdownItems
+import com.dzshzx.zeta.ui.markdown.parseStaticDocument
+import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
+import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val IdleHintSeconds = 15
 private const val WaitingRowKey = "chat_waiting"
 private const val MainChatUserCollapsedLines = 12
+internal const val VIRTUALIZE_CHAT_MIN_BLOCKS = 4
+
+private val FlattenedActionsEnter = foldEnter(expandFrom = Alignment.Top)
+private val FlattenedActionsExit = foldExit(shrinkTowards = Alignment.Top)
 
 @Stable
 internal class ChatRows(
@@ -63,6 +95,105 @@ internal class ChatRows(
     val openCompaction: (NoticeItem) -> Unit = {},
     val bottomBarHeightPx: () -> Int = { 0 },
 )
+
+/**
+ * 块级虚拟化后的主聊天列表索引映射：在 `KeepReadingPosition`（分页接续保位）与 `ChatFindDriver`（查找跳转） 之间精确映射 `(itemId,
+ * blockOffset)` / `LazyColumn` 条目键 ↔ 真实 `LazyColumn` 下标。
+ */
+@Immutable
+internal class FlattenedChatIndex(
+    val totalItems: Int,
+    private val keyToIndex: Map<Any, Int>,
+    private val itemFirstIndex: Map<String, Int>,
+    private val itemBlockOffsets: Map<String, List<Pair<Int, Int>>>,
+) {
+    fun indexOfKey(key: Any): Int = keyToIndex[key] ?: -1
+
+    fun indexOfItem(itemId: String): Int = itemFirstIndex[itemId] ?: -1
+
+    /** 将查找命中的 `(itemId, blockOffset)` 定位到包含该块偏移的精确 `LazyColumn` 条目下标。 */
+    fun indexOfMatch(itemId: String, blockOffset: Int): Int {
+        val entries = itemBlockOffsets[itemId]
+        if (entries.isNullOrEmpty()) return indexOfItem(itemId)
+        var lo = 0
+        var hi = entries.lastIndex
+        var best = entries[0].second
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val (start, lazyIdx) = entries[mid]
+            if (start <= blockOffset) {
+                best = lazyIdx
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return best
+    }
+}
+
+/** 在 `ConversationMessagesLayer` 与 `ConversationList` 之间同帧传递最新 [FlattenedChatIndex]，不触发额外重组。 */
+@Stable
+internal class FlattenedChatIndexHolder {
+    var current: FlattenedChatIndex? = null
+
+    fun indexOfKey(key: Any, shown: List<ChatItem>, leading: Int): Int =
+        current?.indexOfKey(key) ?: listIndexOf(shown, key, leading)
+
+    fun indexOfMatch(match: FindMatch, shown: List<ChatItem>, leading: Int): Int =
+        current?.indexOfMatch(match.itemId, match.block)
+            ?: listIndexOf(shown, match.itemId, leading)
+}
+
+@Immutable
+internal class FlattenedChatPlan(
+    val virtualizedById: Map<String, VirtualizedMarkdownBlocks>,
+    val index: FlattenedChatIndex,
+)
+
+private class VirtualizedCacheEntry(
+    val document: MarkdownDocument,
+    val style: MarkdownStyle,
+    val reveal: RevealCoordinator?,
+    val blocks: VirtualizedMarkdownBlocks?,
+)
+
+/** 纯计算主聊天列表的块级虚拟化展开计划与索引映射，供 `ConversationList` 与单元测试共用。 */
+internal fun buildFlattenedChatPlan(
+    shown: List<ChatItem>,
+    leading: Int,
+    virtualizedById: Map<String, VirtualizedMarkdownBlocks>,
+): FlattenedChatPlan {
+    val keyToIndex = HashMap<Any, Int>(shown.size * 2)
+    val itemFirstIndex = HashMap<String, Int>(shown.size)
+    val itemBlockOffsets = HashMap<String, List<Pair<Int, Int>>>()
+    var cursor = leading
+    for (item in shown) {
+        val blocks = virtualizedById[item.id]
+        if (blocks != null && (item is AnswerItem || item is ThoughtItem)) {
+            itemFirstIndex[item.id] = cursor
+            keyToIndex[item.id] = cursor
+            val ranges = ArrayList<Pair<Int, Int>>(blocks.entries.size)
+            for (entry in blocks.entries) {
+                val entryKey = "${item.id}:b:${entry.key}"
+                keyToIndex[entryKey] = cursor
+                ranges += entry.startOffset to cursor
+                cursor++
+            }
+            itemBlockOffsets[item.id] = ranges
+            keyToIndex["${item.id}:footer"] = cursor
+            cursor++
+        } else {
+            itemFirstIndex[item.id] = cursor
+            keyToIndex[item.id] = cursor
+            cursor++
+        }
+    }
+    return FlattenedChatPlan(
+        virtualizedById = virtualizedById,
+        index = FlattenedChatIndex(cursor, keyToIndex, itemFirstIndex, itemBlockOffsets),
+    )
+}
 
 internal fun listIndexOf(shown: List<ChatItem>, key: Any, leading: Int): Int =
     shown.indexOfFirst { it.id == key }.let { if (it < 0) -1 else it + leading }
@@ -91,6 +222,7 @@ internal fun ChatContent(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
+    indexHolder: FlattenedChatIndexHolder? = null,
 ) {
     if (whileStarted { conversation.loadingHistory }) {
         val loadingPadding = rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
@@ -113,8 +245,25 @@ internal fun ChatContent(
             swipeKeyboard = swipeKeyboard,
             follow = follow,
             rows = rows,
+            indexHolder = indexHolder,
         )
     }
+}
+
+private fun looksLikeMultiBlockMarkdown(text: String): Boolean {
+    if (text.length < 120) return false
+    var breaks = 0
+    var i = 0
+    while (i < text.length - 1) {
+        if (text[i] == '\n' && text[i + 1] == '\n') {
+            breaks++
+            if (breaks >= VIRTUALIZE_CHAT_MIN_BLOCKS - 1) return true
+            i += 2
+        } else {
+            i++
+        }
+    }
+    return false
 }
 
 @Composable
@@ -128,6 +277,7 @@ private fun ConversationList(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
+    indexHolder: FlattenedChatIndexHolder?,
 ) {
     val idleReached = rememberIdleReached(conversation)
     val activityProminentState =
@@ -147,48 +297,322 @@ private fun ConversationList(
     }
     val earlier = whileStarted { conversation.earlier }
     val earlierState = whileStarted { conversation.earlierState }
-    ProvideSelectionScrollViewport(
-        scrollable = listState,
-        contentPadding = contentPadding,
-        onSelectionChange = follow::onSelectionChange,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier =
-                Modifier.fillMaxSize()
-                    .nestedScroll(earlierPaging)
-                    .nestedScroll(swipeKeyboard)
-                    .followBottom(follow, listState),
+    val answerStyle = rememberMarkdownStyle(MarkdownTone.Answer)
+    val revealCompleted = remember(conversation) { mutableStateMapOf<String, Boolean>() }
+    val parsedStaticDocs =
+        remember(conversation, answerStyle.inline) {
+            mutableStateMapOf<String, Pair<String, MarkdownDocument>>()
+        }
+    val virtualizedCache = remember(conversation) { HashMap<String, VirtualizedCacheEntry>() }
+    var hasListSelection by remember(conversation) { mutableStateOf(false) }
+
+    // 挂载正在流式输出或逐字显现收尾中的消息驱动于 LazyColumn 外侧，保证块滚出视口时不卸载流式状态。
+    val streamingItems = shown.mapIndexedNotNull { index, item ->
+        val activeStreaming =
+            when (item) {
+                is AnswerItem -> item.streaming || rows.markdownCache.states.containsKey(item.id)
+                is ThoughtItem -> item.streaming || rows.markdownCache.states.containsKey(item.id)
+                else -> false
+            }
+        if (activeStreaming) index to item else null
+    }
+    val activeStreamingIds = HashSet<String>(streamingItems.size)
+    for ((index, item) in streamingItems) {
+        val id = item.id
+        val streaming =
+            when (item) {
+                is AnswerItem -> item.streaming
+                is ThoughtItem -> item.streaming
+                else -> false
+            }
+        val state = rows.markdownCache.getOrCreate(id)
+        val useStreaming = streaming || revealCompleted[id] != true || hasListSelection
+        if (useStreaming) {
+            activeStreamingIds += id
+            key(id) {
+                val displayText =
+                    when (item) {
+                        is AnswerItem -> item.displayText
+                        is ThoughtItem -> item.displayText
+                        else -> ""
+                    }
+                val contentProvider: () -> String =
+                    when {
+                        item is AnswerItem && item.streaming -> {
+                            { conversation.liveRow(index, item).displayText }
+                        }
+                        item is ThoughtItem && item.streaming -> {
+                            { conversation.liveRow(index, item).displayText }
+                        }
+                        else -> {
+                            { displayText }
+                        }
+                    }
+                StreamingMarkdownDriver(
+                    state = state,
+                    contentProvider = contentProvider,
+                    isStreaming = streaming,
+                    tone = MarkdownTone.Answer,
+                    onRevealCompleteChange = { complete -> revealCompleted[id] = complete },
+                )
+            }
+        }
+    }
+
+    // 异步解析静态多块回答（仅对疑似 >= 4 块且未命中静态缓存的条目后台解析），不阻塞首帧组合。
+    val pendingStaticVirtualize =
+        remember(shown, answerStyle.inline, activeStreamingIds) {
+            shown.mapNotNull { item ->
+                if (item.id in activeStreamingIds) return@mapNotNull null
+                val text =
+                    when (item) {
+                        is AnswerItem -> item.displayText.takeIf { !item.streaming }
+                        is ThoughtItem -> item.displayText.takeIf { !item.streaming }
+                        else -> null
+                    } ?: return@mapNotNull null
+                if (!looksLikeMultiBlockMarkdown(text)) return@mapNotNull null
+                if (staticMarkdownDocumentCache.get(text, answerStyle.inline) != null) {
+                    return@mapNotNull null
+                }
+                if (parsedStaticDocs[item.id]?.first == text) return@mapNotNull null
+                item.id to text
+            }
+        }
+    if (pendingStaticVirtualize.isNotEmpty()) {
+        LaunchedEffect(pendingStaticVirtualize, answerStyle.inline) {
+            for ((id, text) in pendingStaticVirtualize) {
+                val doc =
+                    withContext(Dispatchers.Default) {
+                        parseStaticDocument(text, answerStyle.inline)
+                    }
+                parsedStaticDocs[id] = text to doc
+            }
+        }
+    }
+
+    // 构建本帧主列表块级虚拟化映射：按 (id, document, answerStyle, reveal) 复用已构建结果，避免流式帧反复重建历史长回答。
+    val virtualizedById = HashMap<String, VirtualizedMarkdownBlocks>()
+    val liveMessageIds = HashSet<String>(shown.size)
+    for (item in shown) {
+        if (item !is AnswerItem && item !is ThoughtItem) continue
+        val id = item.id
+        liveMessageIds += id
+        val doc: MarkdownDocument
+        val reveal: RevealCoordinator?
+        if (id in activeStreamingIds) {
+            val state = rows.markdownCache.states[id] ?: continue
+            val snapshot = state.snapshot ?: continue
+            doc = snapshot.document
+            reveal = state.revealCoordinator
+        } else {
+            val text =
+                if (item is AnswerItem) item.displayText else (item as ThoughtItem).displayText
+            doc =
+                staticMarkdownDocumentCache.get(text, answerStyle.inline)
+                    ?: parsedStaticDocs[id]?.takeIf { it.first == text }?.second
+                    ?: continue
+            reveal = null
+        }
+        val cached = virtualizedCache[id]
+        val blocks =
+            if (
+                cached != null &&
+                    cached.document === doc &&
+                    cached.style == answerStyle &&
+                    cached.reveal === reveal
+            ) {
+                cached.blocks
+            } else {
+                buildVirtualizedMarkdown(
+                        document = doc,
+                        style = answerStyle,
+                        reveal = reveal,
+                        minBlocks = VIRTUALIZE_CHAT_MIN_BLOCKS,
+                    )
+                    .also {
+                        virtualizedCache[id] = VirtualizedCacheEntry(doc, answerStyle, reveal, it)
+                    }
+            }
+        if (blocks != null) virtualizedById[id] = blocks
+    }
+    if (virtualizedCache.size > liveMessageIds.size) {
+        virtualizedCache.keys.retainAll(liveMessageIds)
+    }
+    val leading = if (earlier != null) 1 else 0
+    val plan = buildFlattenedChatPlan(shown, leading, virtualizedById)
+    indexHolder?.current = plan.index
+    val inset = LocalChatItemInsets.current.text
+
+    ProvideMarkdownLinks {
+        ProvideSelectionScrollViewport(
+            scrollable = listState,
             contentPadding = contentPadding,
+            onSelectionChange = follow::onSelectionChange,
+            modifier = Modifier.fillMaxSize(),
         ) {
-            earlier?.let { skipped ->
-                item(key = EarlierRowKey, contentType = EarlierRowKey) {
-                    EarlierHistoryRow(
-                        skipped = skipped,
-                        state = earlierState,
-                        onLoad = {
-                            follow.pause()
-                            conversation.loadEarlier()
-                        },
+            TextSelectionContainer(
+                modifier = Modifier.fillMaxSize(),
+                scrollsInternally = true,
+                onHasSelectionChange = { hasListSelection = it },
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .nestedScroll(earlierPaging)
+                            .nestedScroll(swipeKeyboard)
+                            .followBottom(follow, listState),
+                    contentPadding = contentPadding,
+                ) {
+                    earlier?.let { skipped ->
+                        item(key = EarlierRowKey, contentType = EarlierRowKey) {
+                            DisableSelection {
+                                EarlierHistoryRow(
+                                    skipped = skipped,
+                                    state = earlierState,
+                                    onLoad = {
+                                        follow.pause()
+                                        conversation.loadEarlier()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    chatMessageItems(
+                        shown = shown,
+                        plan = plan,
+                        rows = rows,
+                        inset = inset,
+                        hasListSelection = hasListSelection,
+                        onExpandUser = follow::pause,
+                    )
+                    if (waiting) {
+                        item(key = WaitingRowKey, contentType = WaitingRowKey) {
+                            DisableSelection {
+                                ConversationWaitingRow(
+                                    conversation = conversation,
+                                    status = status,
+                                    waitingText = waitingText,
+                                    idleReached = idleReached,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 将聊天消息序列挂载到主 `LazyColumn`：
+ * - 块数 ≥ [VIRTUALIZE_CHAT_MIN_BLOCKS] 的 `AnswerItem` / `ThoughtItem` 按顶层块展平为 `key =
+ *   "${item.id}:b:${entry.key}"`、`contentType = "md:${entry.contentType}"`，相邻尾部挂载轻量化操作栏项；
+ * - 其余消息保持单条目渲染并复用外层 `TextSelectionContainer`（用户气泡与工作组置入 `DisableSelection` 保持各自交互隔离）。
+ */
+internal fun LazyListScope.chatMessageItems(
+    shown: List<ChatItem>,
+    plan: FlattenedChatPlan,
+    rows: ChatRows,
+    inset: Dp,
+    hasListSelection: Boolean,
+    onExpandUser: () -> Unit,
+) {
+    shown.forEachIndexed { index, item ->
+        val virtualized = plan.virtualizedById[item.id]
+        if (virtualized != null && item is AnswerItem) {
+            markdownItems(
+                blocks = virtualized,
+                keyPrefix = "${item.id}:b",
+                itemModifier = Modifier.padding(horizontal = inset),
+                findItem = if (!item.streaming) item.id else null,
+            )
+            item(key = "${item.id}:footer", contentType = "answer_footer") {
+                FlattenedAnswerFooter(item = item, rows = rows, inset = inset)
+            }
+        } else if (virtualized != null && item is ThoughtItem) {
+            markdownItems(
+                blocks = virtualized,
+                keyPrefix = "${item.id}:b",
+                itemModifier = Modifier.padding(horizontal = inset),
+                findItem = if (!item.streaming) item.id else null,
+            )
+            item(key = "${item.id}:footer", contentType = "thought_footer") {
+                DisableSelection {
+                    TurnActionRow(
+                        item.id,
+                        rows.turns,
+                        rows.conversation,
+                        rows.actions,
+                        onOpenUsage = rows.openUsage,
+                        bottomMarginPx = rows.bottomBarHeightPx,
                     )
                 }
             }
-            itemsIndexed(
-                shown,
-                key = { _, item -> item.id },
-                contentType = { _, item -> item::class },
-            ) { index, item ->
-                ChatRow(index, item, index == shown.lastIndex, rows, onExpandUser = follow::pause)
+        } else {
+            item(key = item.id, contentType = item::class) {
+                ChatRow(
+                    index = index,
+                    item = item,
+                    isLastShown = index == shown.lastIndex,
+                    rows = rows,
+                    onExpandUser = onExpandUser,
+                    externalSelectionActive = hasListSelection,
+                )
             }
-            if (waiting) {
-                item(key = WaitingRowKey, contentType = WaitingRowKey) {
-                    ConversationWaitingRow(
-                        conversation = conversation,
-                        status = status,
-                        waitingText = waitingText,
-                        idleReached = idleReached,
+        }
+    }
+}
+
+@Composable
+private fun FlattenedAnswerFooter(
+    item: AnswerItem,
+    rows: ChatRows,
+    inset: Dp,
+) {
+    val imageGroups = item.answerImages?.groups.orEmpty()
+    val statsData = rememberTurnStatsData(item.id, rows.turns, rows.conversation)
+    DisableSelection {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 6.dp),
+        ) {
+            imageGroups.forEach { group ->
+                key(group.first().key) {
+                    if (group.size == 1) ChatImage(group.first(), Modifier.padding(top = 10.dp))
+                    else ImageGallery(group, Modifier.padding(top = 10.dp))
+                }
+            }
+            AnimatedVisibility(
+                visible = !item.streaming && item.text.isNotBlank(),
+                enter = FlattenedActionsEnter,
+                exit = FlattenedActionsExit,
+            ) {
+                val selectText = LocalSelectText.current
+                ChatActionBar(
+                    modifier = Modifier.padding(top = 6.dp),
+                    trailing =
+                        if (statsData != null) {
+                            {
+                                TurnStatsButton(
+                                    data = statsData,
+                                    onOpenUsage = rows.openUsage,
+                                    bottomMarginPx = rows.bottomBarHeightPx,
+                                )
+                            }
+                        } else null,
+                ) {
+                    CopyIconButton(
+                        text = item.text,
+                        size = IconButtonSize.Small,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
+                    MessageCopyMoreButton(
+                        text = item.text,
+                        onSelectText = selectText?.let { open -> { open(item.text) } },
+                        bottomMarginPx = rows.bottomBarHeightPx,
+                    )
+                    ReadAloudButton(item)
+                    TurnActionButtons(item.id, rows.turns, rows.conversation, rows.actions)
                 }
             }
         }
@@ -289,18 +713,22 @@ private fun ChatRow(
     isLastShown: Boolean,
     rows: ChatRows,
     onExpandUser: () -> Unit,
+    externalSelectionActive: Boolean = false,
 ) {
     val conversation = rows.conversation
     val turns = rows.turns
     val actions = rows.actions
     when (item) {
         is UserItem -> {
-            UserBubble(
-                item,
-                onSave = { rows.prompts.saveMessage(item.text) }.takeIf { item.text.isNotBlank() },
-                onExpandText = onExpandUser,
-                collapsedLines = MainChatUserCollapsedLines,
-            )
+            DisableSelection {
+                UserBubble(
+                    item,
+                    onSave =
+                        { rows.prompts.saveMessage(item.text) }.takeIf { item.text.isNotBlank() },
+                    onExpandText = onExpandUser,
+                    collapsedLines = MainChatUserCollapsedLines,
+                )
+            }
         }
         is AnswerItem -> {
             val statsData = rememberTurnStatsData(item.id, turns, conversation)
@@ -311,6 +739,8 @@ private fun ChatRow(
                     if (item.streaming) {
                         { conversation.liveRow(index, item).displayText }
                     } else null,
+                wrapSelection = false,
+                externalSelectionActive = externalSelectionActive,
                 actions = {
                     ReadAloudButton(item)
                     TurnActionButtons(item.id, turns, conversation, actions)
@@ -336,63 +766,75 @@ private fun ChatRow(
                         if (item.streaming) {
                             { conversation.liveRow(index, item).displayText }
                         } else null,
+                    wrapSelection = false,
+                    externalSelectionActive = externalSelectionActive,
                 )
-                TurnActionRow(
-                    item.id,
-                    turns,
-                    conversation,
-                    actions,
-                    onOpenUsage = rows.openUsage,
-                    bottomMarginPx = rows.bottomBarHeightPx,
-                )
-            }
-        is WorkItem ->
-            Column {
-                val liveThinking =
-                    remember(conversation, item.id) {
-                        { step: ThinkingStep -> conversation.liveThinking(item.id, step) }
-                    }
-                val group = whileStarted { conversation.crewRecords[item.id] }
-                val hidden = group?.hidden
-                val visible =
-                    remember(item, hidden) {
-                        if (hidden.isNullOrEmpty()) item
-                        else item.copy(steps = item.steps.filterNot { it.id in hidden })
-                    }
-                if (visible.steps.isNotEmpty()) {
-                    val live: () -> Boolean =
-                        if (isLastShown) remember(conversation) { { conversation.busy } }
-                        else {
-                            { false }
-                        }
-                    WorkGroup(
-                        visible,
-                        onOpenSubagent = rows.openSubagent,
-                        liveThinking = liveThinking,
-                        live = live,
+                DisableSelection {
+                    TurnActionRow(
+                        item.id,
+                        turns,
+                        conversation,
+                        actions,
+                        onOpenUsage = rows.openUsage,
+                        bottomMarginPx = rows.bottomBarHeightPx,
                     )
                 }
-                if (group != null) CrewRecords(group, conversation)
-                TurnActionRow(
-                    item.id,
-                    turns,
-                    conversation,
-                    actions,
-                    onOpenUsage = rows.openUsage,
-                    bottomMarginPx = rows.bottomBarHeightPx,
-                )
+            }
+        is WorkItem ->
+            DisableSelection {
+                Column {
+                    val liveThinking =
+                        remember(conversation, item.id) {
+                            { step: ThinkingStep -> conversation.liveThinking(item.id, step) }
+                        }
+                    val group = whileStarted { conversation.crewRecords[item.id] }
+                    val hidden = group?.hidden
+                    val visible =
+                        remember(item, hidden) {
+                            if (hidden.isNullOrEmpty()) item
+                            else item.copy(steps = item.steps.filterNot { it.id in hidden })
+                        }
+                    if (visible.steps.isNotEmpty()) {
+                        val live: () -> Boolean =
+                            if (isLastShown) remember(conversation) { { conversation.busy } }
+                            else {
+                                { false }
+                            }
+                        WorkGroup(
+                            visible,
+                            onOpenSubagent = rows.openSubagent,
+                            liveThinking = liveThinking,
+                            live = live,
+                        )
+                    }
+                    if (group != null) CrewRecords(group, conversation)
+                    TurnActionRow(
+                        item.id,
+                        turns,
+                        conversation,
+                        actions,
+                        onOpenUsage = rows.openUsage,
+                        bottomMarginPx = rows.bottomBarHeightPx,
+                    )
+                }
             }
         is NoticeItem ->
             Column {
-                NoticeRow(item, onOpenCompaction = rows.openCompaction)
-                TurnActionRow(
-                    item.id,
-                    turns,
-                    conversation,
-                    actions,
-                    onOpenUsage = rows.openUsage,
-                    bottomMarginPx = rows.bottomBarHeightPx,
+                NoticeRow(
+                    item,
+                    onOpenCompaction = rows.openCompaction,
+                    wrapSelection = false,
                 )
+                DisableSelection {
+                    TurnActionRow(
+                        item.id,
+                        turns,
+                        conversation,
+                        actions,
+                        onOpenUsage = rows.openUsage,
+                        bottomMarginPx = rows.bottomBarHeightPx,
+                    )
+                }
             }
     }
 }

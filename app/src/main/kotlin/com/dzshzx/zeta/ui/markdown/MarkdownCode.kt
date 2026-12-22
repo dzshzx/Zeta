@@ -1,7 +1,9 @@
 package com.dzshzx.zeta.ui.markdown
 
+import android.graphics.Rect as AndroidRect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,17 +18,32 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.applyMultilineHangingIndent
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
+import com.dzshzx.zeta.ui.components.logicalLineStartOffsets
 import com.dzshzx.zeta.ui.components.miuix.ContentFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -36,6 +53,7 @@ import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
+import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -43,6 +61,8 @@ private const val CODE_COLLAPSE_MIN_LINES = 24
 private const val CODE_COLLAPSE_MIN_CHARS = 2_000
 private const val CODE_PREVIEW_LINES = 16
 private const val CODE_PREVIEW_CHARS = 1_400
+
+internal const val CODE_LINE_GUTTER_TAG = "code_line_gutter"
 
 @Composable
 internal fun NestedCodeCardHeader(
@@ -134,6 +154,31 @@ internal fun CodeBlockView(
                 )
             }
         }
+    val lineStarts = remember(displayed.code) { logicalLineStartOffsets(displayed.code) }
+    val lineCount = lineStarts.size
+    val showGutter = lineCount > 0
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val charAdvancePx =
+        remember(style.code, density) {
+            textMeasurer
+                .measure("0", style = style.code, softWrap = false, maxLines = 1)
+                .size
+                .width
+                .coerceAtLeast(1)
+                .toFloat()
+        }
+    val charWidthSp = remember(charAdvancePx, density) { with(density) { charAdvancePx.toSp() } }
+    val maxDigits = remember(lineCount) { maxOf(lineCount.toString().length, 2) }
+    val gutterWidth =
+        remember(maxDigits, charAdvancePx, density) {
+            with(density) { (maxDigits * charAdvancePx).toDp() } + 14.dp
+        }
+    val numberStyle =
+        remember(style.code, style.secondaryColor) {
+            style.code.copy(color = style.secondaryColor, fontFeatureSettings = "tnum")
+        }
+
     Column(modifier.fillMaxWidth().nestedBlock()) {
         NestedCodeCardHeader(title = block.language ?: Strings.markdownCode(), style = style) {
             extraHeaderAction?.invoke()
@@ -154,24 +199,214 @@ internal fun CodeBlockView(
                 contentDescription = Strings.markdownCopyCode(),
             )
         }
-        val body = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+        val verticalPad = 11.dp
+        val codeStartPad = 14.dp
+        val codeEndPad = 14.dp
+        val fallbackLineHeightDp =
+            remember(style.code, density) {
+                with(density) {
+                    val linePx =
+                        if (style.code.lineHeight.isSp) style.code.lineHeight.toPx()
+                        else style.code.fontSize.toPx() * 1.4f
+                    linePx.coerceAtLeast(12f).toDp()
+                }
+            }
+        var textLayout by remember(displayed.code, wrap) { mutableStateOf<TextLayoutResult?>(null) }
+        val gutterHeightDp =
+            textLayout?.let { with(density) { it.size.height.toDp() } + verticalPad * 2 }
+                ?: (fallbackLineHeightDp * lineCount.coerceAtLeast(1) + verticalPad * 2)
+
         if (wrap) {
-            MarkdownTextView(
-                displayed,
-                style.code,
-                scope,
-                Modifier.fillMaxWidth().lockHorizontalDrag().then(body),
-            )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val codeAreaWidthPx =
+                    with(density) {
+                        (maxWidth -
+                                (if (showGutter) gutterWidth else 0.dp) -
+                                codeStartPad -
+                                codeEndPad)
+                            .toPx()
+                            .coerceAtLeast(charAdvancePx)
+                    }
+                val availableCols = (codeAreaWidthPx / charAdvancePx).toInt().coerceAtLeast(1)
+                val indented =
+                    remember(displayed, charWidthSp, availableCols) {
+                        val styledText =
+                            applyMultilineHangingIndent(
+                                code = displayed.text,
+                                charWidthSp = charWidthSp,
+                                availableCols = availableCols,
+                            )
+                        if (styledText === displayed.text) displayed
+                        else
+                            MarkdownCodeBlock(
+                                start = displayed.start,
+                                language = displayed.language,
+                                code = displayed.code,
+                                closed = displayed.closed,
+                                text = styledText,
+                            )
+                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth().lockHorizontalDrag(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    if (showGutter) {
+                        CodeLineGutter(
+                            lineStarts = lineStarts,
+                            textLayout = textLayout,
+                            textLength = displayed.code.length,
+                            numberStyle = numberStyle,
+                            hairline = style.hairline,
+                            gutterWidth = gutterWidth,
+                            height = gutterHeightDp,
+                            topPadding = verticalPad,
+                        )
+                    }
+                    MarkdownTextView(
+                        block = indented,
+                        style = style.code,
+                        scope = scope,
+                        modifier =
+                            Modifier.weight(1f)
+                                .padding(
+                                    start = codeStartPad,
+                                    end = codeEndPad,
+                                    top = verticalPad,
+                                    bottom = verticalPad,
+                                ),
+                        onTextLayout = { textLayout = it },
+                    )
+                }
+            }
         } else {
-            Box(
-                modifier =
-                    Modifier.fillMaxWidth().horizontalScrollOnOverflow(rememberScrollState()),
-                propagateMinConstraints = true,
+            val hScroll = rememberScrollState()
+            Row(
+                modifier = Modifier.fillMaxWidth().lockHorizontalDrag(),
+                verticalAlignment = Alignment.Top,
             ) {
-                MarkdownTextView(displayed, style.code, scope, body, softWrap = false)
+                if (showGutter) {
+                    CodeLineGutter(
+                        lineStarts = lineStarts,
+                        textLayout = textLayout,
+                        textLength = displayed.code.length,
+                        numberStyle = numberStyle,
+                        hairline = style.hairline,
+                        gutterWidth = gutterWidth,
+                        height = gutterHeightDp,
+                        topPadding = verticalPad,
+                    )
+                }
+                Box(
+                    modifier =
+                        Modifier.weight(1f)
+                            .zetaHorizontalScrollbar(hScroll)
+                            .horizontalScrollOnOverflow(hScroll),
+                    propagateMinConstraints = true,
+                ) {
+                    MarkdownTextView(
+                        block = displayed,
+                        style = style.code,
+                        scope = scope,
+                        modifier =
+                            Modifier.padding(
+                                start = codeStartPad,
+                                end = codeEndPad,
+                                top = verticalPad,
+                                bottom = verticalPad,
+                            ),
+                        softWrap = false,
+                        onTextLayout = { textLayout = it },
+                    )
+                }
             }
         }
         ContentFoldToggle(fold, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+/**
+ * 固定左侧行号槽（自动换行与横滚模式共用）：
+ * - 置入 [DisableSelection]，绝不混入复制或全选文本；
+ * - 按 `textLayout` 中每个逻辑行的真实首行 Y 坐标绘制行号，折行续行留空且后续逻辑行号精准顶对齐；
+ * - 仅在 `drawWithCache` 内预测量 `'0'..'9'` 十个等宽数字字形并按可见裁切区跳过视口外行，重绘期零 `measure()` 与 `String` 分配；
+ * - 右侧绘制 `0.5.dp` 发丝分割线。
+ */
+@Composable
+private fun CodeLineGutter(
+    lineStarts: IntArray,
+    textLayout: TextLayoutResult?,
+    textLength: Int,
+    numberStyle: TextStyle,
+    hairline: Color,
+    gutterWidth: Dp,
+    height: Dp,
+    topPadding: Dp,
+) {
+    val measurer = rememberTextMeasurer(cacheSize = 12)
+    DisableSelection {
+        Box(
+            modifier =
+                Modifier.testTag(CODE_LINE_GUTTER_TAG)
+                    .width(gutterWidth)
+                    .height(height)
+                    .drawWithCache {
+                        val digits =
+                            Array(10) { digit ->
+                                measurer.measure(
+                                    text = digit.toString(),
+                                    style = numberStyle,
+                                    softWrap = false,
+                                    maxLines = 1,
+                                )
+                            }
+                        val digitHeight = digits[0].size.height.toFloat()
+                        val strokePx = 0.5.dp.toPx()
+                        val topOffset = topPadding.toPx()
+                        val endPad = 6.dp.toPx()
+                        val minX = 2.dp.toPx()
+                        val clipBounds = AndroidRect()
+                        onDrawBehind {
+                            val dividerX = size.width - strokePx
+                            drawLine(
+                                color = hairline,
+                                start = Offset(dividerX, 0f),
+                                end = Offset(dividerX, size.height),
+                                strokeWidth = strokePx,
+                            )
+                            val layout = textLayout ?: return@onDrawBehind
+                            if (layout.lineCount <= 0 || lineStarts.isEmpty()) return@onDrawBehind
+                            val hasClip = drawContext.canvas.nativeCanvas.getClipBounds(clipBounds)
+                            val clipTop = if (hasClip) clipBounds.top.toFloat() else 0f
+                            val clipBottom =
+                                if (hasClip) clipBounds.bottom.toFloat() else size.height
+                            val rightEdge = dividerX - endPad
+                            for (i in lineStarts.indices) {
+                                val charOffset = lineStarts[i]
+                                val visualLine =
+                                    when {
+                                        textLength == 0 -> 0
+                                        charOffset >= textLength -> layout.lineCount - 1
+                                        else -> layout.getLineForOffset(charOffset)
+                                    }
+                                if (visualLine !in 0 until layout.lineCount) continue
+                                val y = topOffset + layout.getLineTop(visualLine)
+                                if (y > clipBottom || y > size.height) break
+                                if (y + digitHeight < clipTop) continue
+                                var value = i + 1
+                                var cursorX = rightEdge
+                                while (value > 0) {
+                                    val glyph = digits[value % 10]
+                                    cursorX -= glyph.size.width
+                                    drawText(
+                                        textLayoutResult = glyph,
+                                        topLeft = Offset(cursorX.coerceAtLeast(minX), y),
+                                    )
+                                    value /= 10
+                                }
+                            }
+                        }
+                    },
+        )
     }
 }
 

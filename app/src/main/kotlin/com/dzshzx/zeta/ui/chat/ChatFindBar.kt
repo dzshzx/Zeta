@@ -132,12 +132,14 @@ fun ChatFindDriver(
     topInset: Dp,
     bottomInsetPx: () -> Int = { 0 },
     onJump: () -> Unit,
+    resolveIndex: ((FindMatch) -> Int)? = null,
 ) {
     val inline = rememberMarkdownStyle(MarkdownTone.Answer).inline
     val latestItems by rememberUpdatedState(items)
     val latestLeading by rememberUpdatedState(leading)
     val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
     val latestOnJump by rememberUpdatedState(onJump)
+    val latestResolveIndex by rememberUpdatedState(resolveIndex)
     val shortcuts = LocalChatShortcutHost.current
     val jumpScope = rememberCoroutineScope()
     DisposableEffect(shortcuts, listState, jumpScope) {
@@ -149,6 +151,10 @@ fun ChatFindDriver(
                     firstVisibleItemIndex = listState.firstVisibleItemIndex,
                     leading = latestLeading,
                     delta = delta,
+                    resolveItemIndex =
+                        latestResolveIndex?.let { resolve ->
+                            { id -> resolve(FindMatch(id, 0, 0, 0)) }
+                        },
                 )
             if (target == null) {
                 false
@@ -181,8 +187,14 @@ fun ChatFindDriver(
     LaunchedEffect(find, find.jumps) {
         if (find.jumps == 0) return@LaunchedEffect
         val match = find.current ?: return@LaunchedEffect
-        val position = latestItems.indexOfFirst { it.id == match.itemId }
-        if (position < 0) return@LaunchedEffect
+        val targetIndex =
+            latestResolveIndex?.invoke(match)
+                ?: latestItems
+                    .indexOfFirst { it.id == match.itemId }
+                    .let {
+                        if (it < 0) -1 else it + latestLeading
+                    }
+        if (targetIndex < 0) return@LaunchedEffect
         latestOnJump()
         val top = with(density) { topInset.toPx() }
         val margin = with(density) { 24.dp.toPx() }
@@ -190,7 +202,7 @@ fun ChatFindDriver(
             find = find,
             match = match,
             listState = listState,
-            index = position + latestLeading,
+            index = targetIndex,
             topInset = top,
             bottomInsetPx = { latestBottomInsetPx() },
             margin = margin,

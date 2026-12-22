@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,9 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +52,7 @@ import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.applyHangingIndent
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
@@ -60,6 +64,7 @@ import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
+import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import com.dzshzx.zeta.ui.markdown.highlightCodeLines
 import com.dzshzx.zeta.ui.markdown.inferCodeLanguage
 import com.dzshzx.zeta.ui.markdown.rememberSyntaxPalette
@@ -189,7 +194,7 @@ internal fun FileActivityPage(
                     scope = scope,
                     onOpenSourceFile = if (canOpenFile) openSourceFile else null,
                 ) {
-                    item(key = "empty") {
+                    item(key = "empty", contentType = "file_activity_empty") {
                         SmallNote(
                             fileActivityEmptyText(activity.kind),
                             Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
@@ -237,6 +242,7 @@ private fun FileActivityPageList(
     listState: LazyListState,
     scope: MiuixPageContentScope,
     onOpenSourceFile: (() -> Unit)? = null,
+    viewportOverlayModifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit,
 ) {
     val direction = LocalLayoutDirection.current
@@ -254,7 +260,7 @@ private fun FileActivityPageList(
     ProvideSelectionScrollViewport(
         scrollable = listState,
         contentPadding = contentPadding,
-        modifier = Modifier.fillMaxSize().then(sideMod),
+        modifier = Modifier.fillMaxSize().then(sideMod).then(viewportOverlayModifier),
     ) {
         TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {
             LazyColumn(
@@ -263,7 +269,7 @@ private fun FileActivityPageList(
                 contentPadding = contentPadding,
             ) {
                 if (path.isNotBlank()) {
-                    item(key = "path-strip") {
+                    item(key = "path-strip", contentType = "file_activity_path") {
                         FilePathBar(
                             path = path,
                             inset = 16.dp,
@@ -273,7 +279,7 @@ private fun FileActivityPageList(
                     }
                 }
                 if (isTruncated) {
-                    item(key = "truncated-banner") {
+                    item(key = "truncated-banner", contentType = "file_activity_truncated") {
                         FileActivityPageTruncatedBanner(totalLines, onOpenSourceFile)
                     }
                 }
@@ -318,80 +324,123 @@ private fun FileActivityReadPageBody(
     val dividerColor = colors.fill8
     val horizontalScrollState = rememberScrollState()
     val noWrapLayout = rememberNoWrapLayout(lines = rawTexts, style = mono, wrapLines = wrapLines)
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val charAdvancePx =
+        remember(mono, density) {
+            measurer
+                .measure("0", style = mono, softWrap = false, maxLines = 1)
+                .size
+                .width
+                .coerceAtLeast(1)
+                .toFloat()
+        }
+    val charWidthSp = remember(charAdvancePx, density) { with(density) { charAdvancePx.toSp() } }
+    val scrollbarMod =
+        if (!wrapLines) {
+            Modifier.zetaHorizontalScrollbar(
+                scrollState = horizontalScrollState,
+                bottomInset = scope.contentPadding.calculateBottomPadding() + 4.dp,
+                startInset = if (hasNumbers) gutterWidth else 0.dp,
+            )
+        } else {
+            Modifier
+        }
 
-    FileActivityPageList(
-        path = path,
-        isTruncated = isTruncated,
-        totalLines = totalLines,
-        listState = listState,
-        scope = scope,
-        onOpenSourceFile = onOpenSourceFile,
-    ) {
-        itemsIndexed(
-            highlighted,
-            key = { index, _ -> index },
-            contentType = { _, _ -> "file_code_line" },
-        ) { index, annotated ->
-            val lineNumber = lines[index].lineNumber
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                if (hasNumbers) {
-                    DisableSelection {
-                        Text(
-                            text = lineNumber.orEmpty(),
-                            style = numberStyle,
-                            color = colors.onBackgroundVariant,
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier =
-                                Modifier.width(gutterWidth)
-                                    .drawBehind {
-                                        val x = size.width - 0.5.dp.toPx()
-                                        drawLine(
-                                            color = dividerColor,
-                                            start = Offset(x, 0f),
-                                            end = Offset(x, size.height),
-                                            strokeWidth = 0.5.dp.toPx(),
-                                        )
-                                    }
-                                    .padding(end = 8.dp),
-                        )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val codePadStart = if (hasNumbers) 10.dp else 16.dp
+        val codeWidthPx =
+            with(density) {
+                (maxWidth - (if (hasNumbers) gutterWidth else 0.dp) - codePadStart - 12.dp)
+                    .toPx()
+                    .coerceAtLeast(charAdvancePx)
+            }
+        val availableCols = (codeWidthPx / charAdvancePx).toInt().coerceAtLeast(1)
+
+        FileActivityPageList(
+            path = path,
+            isTruncated = isTruncated,
+            totalLines = totalLines,
+            listState = listState,
+            scope = scope,
+            onOpenSourceFile = onOpenSourceFile,
+            viewportOverlayModifier = scrollbarMod,
+        ) {
+            itemsIndexed(
+                highlighted,
+                key = { index, _ -> index },
+                contentType = { _, _ -> "file_code_line" },
+            ) { index, annotated ->
+                val lineNumber = lines[index].lineNumber
+                val displayAnnotated =
+                    remember(annotated, wrapLines, charWidthSp, availableCols) {
+                        if (wrapLines) {
+                            applyHangingIndent(annotated, charWidthSp, availableCols)
+                        } else {
+                            annotated
+                        }
                     }
-                }
-                if (wrapLines) {
-                    SelectableText(
-                        text = annotated,
-                        style = mono,
-                        color = colors.onBackground,
-                        softWrap = true,
-                        modifier =
-                            Modifier.weight(1f)
-                                .padding(
-                                    start = if (hasNumbers) 10.dp else 16.dp,
-                                    end = 12.dp,
-                                ),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier.weight(1f).horizontalScroll(horizontalScrollState),
-                    ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    if (hasNumbers) {
+                        DisableSelection {
+                            Text(
+                                text = lineNumber.orEmpty(),
+                                style = numberStyle,
+                                color = colors.onBackgroundVariant,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier =
+                                    Modifier.width(gutterWidth)
+                                        .drawBehind {
+                                            val x = size.width - 0.5.dp.toPx()
+                                            drawLine(
+                                                color = dividerColor,
+                                                start = Offset(x, 0f),
+                                                end = Offset(x, size.height),
+                                                strokeWidth = 0.5.dp.toPx(),
+                                            )
+                                        }
+                                        .padding(end = 8.dp),
+                            )
+                        }
+                    }
+                    if (wrapLines) {
                         SelectableText(
-                            text = annotated,
+                            text = displayAnnotated,
                             style = mono,
                             color = colors.onBackground,
-                            softWrap =
-                                noWrapLayout.hasOverflow &&
-                                    estimateVisualColumns(annotated.text) > noWrapLayout.maxColumns,
+                            softWrap = true,
                             modifier =
-                                Modifier.width(noWrapLayout.width)
+                                Modifier.weight(1f)
                                     .padding(
-                                        start = if (hasNumbers) 10.dp else 16.dp,
-                                        end = 16.dp,
+                                        start = codePadStart,
+                                        end = 12.dp,
                                     ),
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier.weight(1f).horizontalScroll(horizontalScrollState),
+                        ) {
+                            SelectableText(
+                                text = displayAnnotated,
+                                style = mono,
+                                color = colors.onBackground,
+                                softWrap =
+                                    noWrapLayout.hasOverflow &&
+                                        estimateVisualColumns(displayAnnotated.text) >
+                                            noWrapLayout.maxColumns,
+                                modifier =
+                                    Modifier.width(noWrapLayout.width)
+                                        .padding(
+                                            start = codePadStart,
+                                            end = 16.dp,
+                                        ),
+                            )
+                        }
                     }
                 }
             }

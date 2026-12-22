@@ -59,17 +59,20 @@ internal fun MarkdownBlocks(
     scope: MarkdownScope,
     modifier: Modifier = Modifier,
     gaps: BlockGaps = BlockGaps.Normal,
-    layered: Boolean = false,
 ) {
+    val reveal = scope.reveal
     Column(modifier) {
         var previous: MarkdownBlock? = null
-        for (block in blocks) {
+        blocks.forEachIndexed { index, block ->
+            val nextStart = blocks.getOrNull(index + 1)?.start
             key(block.start) {
                 previous?.let { GapSpacer(blockGap(it, block, scope.style, gaps)) }
+                val activeReveal =
+                    reveal != null && reveal.isBlockActivelyRevealing(block.start, nextStart)
                 MarkdownBlockView(
                     block,
                     scope,
-                    if (layered) Modifier.graphicsLayer() else Modifier,
+                    if (activeReveal) Modifier.graphicsLayer() else Modifier,
                 )
             }
             previous = block

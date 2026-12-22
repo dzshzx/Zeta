@@ -15987,4 +15987,81 @@ object Strings {
      * 回复操作栏「更多」按钮的读屏说明：展开复制纯文本、复制 Markdown 与自由选字菜单。
      */
     fun chatCopyOptions(): String = catalog.say("chatCopyOptions")
+
+    /**
+     * 「全屏」
+     *
+     * 宽表格或块级公式操作条的全屏查看按钮文案。
+     */
+    fun markdownFullscreen(): String = catalog.say("markdownFullscreen")
+
+    /**
+     * 「复制 CSV」
+     *
+     * Markdown 表格操作条与全屏表格页的复制 CSV 按钮文案。
+     */
+    fun markdownCopyCsv(): String = catalog.say("markdownCopyCsv")
+
+    /**
+     * 「复制 Markdown」
+     *
+     * Markdown 表格操作条与全屏表格页的复制 Markdown 源码按钮文案。
+     */
+    fun markdownCopyMarkdown(): String = catalog.say("markdownCopyMarkdown")
+
+    /**
+     * 「复制 LaTeX」
+     *
+     * 块级 LaTeX 公式操作条与全屏公式页的复制源码按钮文案。
+     */
+    fun markdownCopyLatex(): String = catalog.say("markdownCopyLatex")
+
+    /**
+     * 「公式」
+     *
+     * 块级 LaTeX 全屏查看页顶栏标题。
+     */
+    fun markdownMathTitle(): String = catalog.say("markdownMathTitle")
+
+    /**
+     * 「重置缩放」
+     *
+     * 块级 LaTeX 全屏查看页重置缩放比例按钮的读屏说明。
+     */
+    fun markdownMathResetZoom(): String = catalog.say("markdownMathResetZoom")
+
+    /**
+     * 「展开 {lines} 行上下文」
+     *
+     * Diff 折叠间隙条可点击展开上下文时的无障碍操作说明。
+     */
+    fun chatExpandContextLines(lines: Int): String = catalog.say("chatExpandContextLines", mapOf("lines" to lines))
+
+    /**
+     * 「查看全部改动（{count} 个文件）」
+     *
+     * 单轮工作组修改多个文件时的多文件聚合 Diff 审查入口文案。
+     */
+    fun chatViewAllDiffs(count: Int): String = catalog.say("chatViewAllDiffs", mapOf("count" to count))
+
+    /**
+     * 「上一文件」
+     *
+     * 多文件聚合 Diff 页底部切换上一个文件的按钮文案。
+     */
+    fun chatDiffPrevFile(): String = catalog.say("chatDiffPrevFile")
+
+    /**
+     * 「下一文件」
+     *
+     * 多文件聚合 Diff 页底部切换下一个文件的按钮文案。
+     */
+    fun chatDiffNextFile(): String = catalog.say("chatDiffNextFile")
+
+    /**
+     * 「全屏查看终端输出」
+     *
+     * 长终端输出块展开全屏终端查看页的按钮说明与兜底标题。
+     */
+    fun chatTerminalFullscreen(): String = catalog.say("chatTerminalFullscreen")
 }

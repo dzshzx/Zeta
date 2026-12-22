@@ -3,8 +3,10 @@ package com.dzshzx.zeta.ui.chat
 import android.graphics.Rect as AndroidRect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,10 +20,13 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -31,15 +36,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.DiffHunk
@@ -50,10 +59,12 @@ import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.applyHangingIndent
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
@@ -83,7 +94,14 @@ import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
+import com.dzshzx.zeta.ui.markdown.SyntaxPalette
+import com.dzshzx.zeta.ui.markdown.rememberSyntaxPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -92,6 +110,12 @@ private const val MaxShownLines = 1500
 private const val MaxLineChars = 400
 
 private val DiffAccentBarWidth = 2.5.dp
+
+internal const val DIFF_GUTTER_TAG = "diff_line_gutter"
+
+/** 可选上下文行读取委托（供 `HunkGap` 点击展开读取原文件行；未注入时默认走 `LocalHubBridge.current?.files?.read`）。 */
+internal val LocalDiffContextLoader =
+    staticCompositionLocalOf<(suspend (backend: String, path: String) -> List<String>?)?> { null }
 
 private fun DiffKind.marker(): Char =
     when (this) {
@@ -108,6 +132,81 @@ internal fun diffCopyText(diff: FileDiff): String = buildString {
             if (lineIndex > 0) append('\n')
             append(line.kind.marker())
             append(line.text)
+        }
+    }
+}
+
+@Composable
+internal fun rememberDiffContextExpander(
+    diffPath: String,
+    cacheKey: Any = diffPath,
+): DiffContextExpander {
+    val hub = LocalHubBridge.current
+    val backend = LocalBackend.current
+    val customLoader = LocalDiffContextLoader.current
+    val coroutineScope = rememberCoroutineScope()
+    val canLoad =
+        diffPath.isNotBlank() && (customLoader != null || (hub != null && backend.isNotBlank()))
+    return remember(cacheKey, diffPath, backend, hub, customLoader, coroutineScope) {
+        DiffContextExpander(
+            canLoad = canLoad,
+            loadLines = {
+                when {
+                    customLoader != null -> customLoader(backend, diffPath)
+                    hub != null && backend.isNotBlank() ->
+                        withContext(Dispatchers.IO) {
+                            hub.files
+                                .read(backend, diffPath)
+                                .getOrNull()
+                                ?.takeIf { !it.isBinary }
+                                ?.text
+                                ?.lines()
+                        }
+                    else -> null
+                }
+            },
+            scope = coroutineScope,
+        )
+    }
+}
+
+internal class DiffContextExpander(
+    val canLoad: Boolean,
+    private val loadLines: suspend () -> List<String>?,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+) {
+    private var cachedSourceLines: List<String>? = null
+    private var loadAttempted = false
+    val expandedByGapId = mutableStateMapOf<String, List<DiffLine>>()
+    val remainingByGapId = mutableStateMapOf<String, HunkGapRange?>()
+    val loadingGapIds = mutableStateMapOf<String, Boolean>()
+
+    fun currentRange(initial: HunkGapRange): HunkGapRange? =
+        if (remainingByGapId.containsKey(initial.gapId)) remainingByGapId[initial.gapId]
+        else initial
+
+    fun expand(initial: HunkGapRange) {
+        if (!canLoad || loadingGapIds[initial.gapId] == true) return
+        val active = currentRange(initial) ?: return
+        loadingGapIds[initial.gapId] = true
+        scope.launch {
+            try {
+                val source =
+                    if (loadAttempted) cachedSourceLines
+                    else {
+                        loadAttempted = true
+                        runCatching { loadLines() }.getOrNull().also { cachedSourceLines = it }
+                    }
+                if (source.isNullOrEmpty()) return@launch
+                val (added, remaining) = expandGapFromSource(active, source)
+                if (added.isNotEmpty()) {
+                    val prev = expandedByGapId[initial.gapId].orEmpty()
+                    expandedByGapId[initial.gapId] = prev + added
+                    remainingByGapId[initial.gapId] = remaining
+                }
+            } finally {
+                loadingGapIds.remove(initial.gapId)
+            }
         }
     }
 }
@@ -296,6 +395,9 @@ internal fun FileEditStepRow(
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (diffs.size >= 2) {
+                MultiFileDiffSummaryRow(diffs = diffs)
+            }
             if (showLocations) {
                 ToolLocationsSection(step.locations, place)
             }
@@ -327,8 +429,74 @@ internal fun ChangeCounts(added: Int, removed: Int, modifier: Modifier = Modifie
 }
 
 /**
- * 一处文件改动的红绿对比：行号、增删记号、内容；长的只露头尾几行（[previewHunks]），点「查看全部」进整页（[DiffPreviewPage]），没有整页可用的地方（数字助理浮窗）在原位展开。
- * 放在时间线步骤详情内，外层标题行已管着收起展开。
+ * 供审批弹层（PR-10 `PromptSheet`）等内嵌场景复用的彩色语法 + 词级 Diff 预览接口（Seam A）：
+ * - 默认限制展示最多 [maxLines] 行，遵循 `rememberWrapLines()`（折行态固定行号槽 + 续行对齐，非折行态统一轻量横向滚动条、零渐隐）；
+ * - 超过 [maxLines] 行且提供 [onOpenFull]（或存在 `LocalFilePreviewHost`）时底部露出「查看完整 Diff」入口。
+ */
+@Composable
+internal fun DiffPreviewEmbed(
+    diff: FileDiff,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 24,
+    onOpenFull: (() -> Unit)? = null,
+) {
+    val palette = rememberDiffPalette()
+    val syntaxPalette = rememberSyntaxPalette()
+    val host = LocalFilePreviewHost.current
+    val capped = maxLines.coerceAtLeast(1)
+    val preview =
+        remember(diff, capped) {
+            if (diff.lineCount <= capped) {
+                DiffPreview(diff.hunks, emptyList(), 0)
+            } else {
+                val headCount = (capped * 2 / 3).coerceAtLeast(1)
+                val tailCount = (capped - headCount).coerceAtLeast(1)
+                DiffPreview(
+                    head = cutHunks(diff.hunks, 0, headCount),
+                    tail = cutHunks(diff.hunks, diff.lineCount - tailCount, diff.lineCount),
+                    omitted = (diff.lineCount - headCount - tailCount).coerceAtLeast(0),
+                )
+            }
+        }
+    val numberWidth = remember(diff) { numberWidth(diff) }
+    val openFullAction = onOpenFull ?: host?.let { h -> { h.openDiff = diff } }
+    Column(modifier = modifier.fillMaxWidth().nestedBlock()) {
+        if (diff.path.isNotBlank() || diff.added > 0 || diff.removed > 0) {
+            FilePathBar(
+                path = diff.path,
+                label = kindLabel(diff),
+                showDivider = true,
+                linkPathByDefault = false,
+                trailing = { ChangeCounts(diff.added, diff.removed) },
+            )
+        }
+        if (diff.hunks.isEmpty()) {
+            NoLinesNote(diff)
+        } else {
+            HunkList(
+                preview = preview,
+                filePath = diff.path,
+                numbered = diff.numbered,
+                numberWidth = numberWidth,
+                palette = palette,
+                syntaxPalette = syntaxPalette,
+                expander = null,
+            )
+        }
+        if (diff.lineCount > capped && openFullAction != null) {
+            WorkCardDivider()
+            WorkCardFooter(
+                text = Strings.chatViewFullDiff(),
+                countLabel = null,
+                onClick = openFullAction,
+            )
+        }
+    }
+}
+
+/**
+ * 一处文件改动的红绿对比：行号、增删记号、语法着色 + 词级行内 Diff；长的只露头尾几行（[previewHunks]），点「查看全部」进整页（[DiffPreviewPage]），
+ * 没有整页可用的地方（数字助理浮窗）在原位展开。放在时间线步骤详情内，外层标题行已管着收起展开。
  */
 @Composable
 fun FileChangeCard(
@@ -405,6 +573,8 @@ private fun DeferredDiffNote(loading: Boolean) {
 @Composable
 private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -> Unit) {
     val palette = rememberDiffPalette()
+    val syntaxPalette = rememberSyntaxPalette()
+    val expander = rememberDiffContextExpander(diff.path)
     val page = LocalFilePreviewHost.current
     val long = diff.lineCount > PREVIEW_MAX
     val inPlace = expanded && page == null
@@ -416,7 +586,15 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
     val numberWidth = remember(diff) { numberWidth(diff) }
     val showAll = { if (page != null) page.openDiff = diff else onToggleExpanded() }
     if (diff.hunks.isEmpty()) NoLinesNote(diff)
-    HunkList(preview, diff.numbered, numberWidth, palette)
+    HunkList(
+        preview = preview,
+        filePath = diff.path,
+        numbered = diff.numbered,
+        numberWidth = numberWidth,
+        palette = palette,
+        syntaxPalette = syntaxPalette,
+        expander = expander,
+    )
     val hidden = diff.lineCount - MaxShownLines
     if (long) {
         WorkCardDivider()
@@ -463,30 +641,92 @@ private fun NoLinesNote(diff: FileDiff) {
 @Composable
 private fun HunkList(
     preview: DiffPreview,
+    filePath: String,
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
+    syntaxPalette: SyntaxPalette,
+    expander: DiffContextExpander?,
 ) {
     TextSelectionContainer(Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             preview.head.forEachIndexed { index, hunk ->
                 if (index > 0) {
-                    val gap = hunkGapLines(preview.head[index - 1], hunk, numbered)
-                    HunkGap(palette, hunkGapText(gap))
+                    val prev = preview.head[index - 1]
+                    val gapId = "head:$index"
+                    ExpandableHunkGapSection(
+                        prev = prev,
+                        next = hunk,
+                        gapId = gapId,
+                        filePath = filePath,
+                        numbered = numbered,
+                        numberWidth = numberWidth,
+                        palette = palette,
+                        syntaxPalette = syntaxPalette,
+                        expander = expander,
+                    )
                 }
-                HunkText(hunk.lines, numbered, numberWidth, palette)
+                HunkText(hunk.lines, filePath, numbered, numberWidth, palette, syntaxPalette)
             }
             if (preview.omitted > 0) {
                 HunkGap(palette, Strings.chatOmittedLines(preview.omitted))
             }
             preview.tail.forEachIndexed { index, hunk ->
                 if (index > 0) {
-                    val gap = hunkGapLines(preview.tail[index - 1], hunk, numbered)
-                    HunkGap(palette, hunkGapText(gap))
+                    val prev = preview.tail[index - 1]
+                    val gapId = "tail:$index"
+                    ExpandableHunkGapSection(
+                        prev = prev,
+                        next = hunk,
+                        gapId = gapId,
+                        filePath = filePath,
+                        numbered = numbered,
+                        numberWidth = numberWidth,
+                        palette = palette,
+                        syntaxPalette = syntaxPalette,
+                        expander = expander,
+                    )
                 }
-                HunkText(hunk.lines, numbered, numberWidth, palette)
+                HunkText(hunk.lines, filePath, numbered, numberWidth, palette, syntaxPalette)
             }
         }
+    }
+}
+
+@Composable
+private fun ExpandableHunkGapSection(
+    prev: DiffHunk,
+    next: DiffHunk,
+    gapId: String,
+    filePath: String,
+    numbered: Boolean,
+    numberWidth: Int,
+    palette: DiffPalette,
+    syntaxPalette: SyntaxPalette,
+    expander: DiffContextExpander?,
+) {
+    val baseGap = remember(prev, next, numbered) { hunkGapLines(prev, next, numbered) }
+    val initialRange =
+        remember(prev, next, numbered, gapId) {
+            hunkGapRange(prev, next, numbered, gapId)
+        }
+    val expandedLines = expander?.expandedByGapId?.get(gapId).orEmpty()
+    if (expandedLines.isNotEmpty()) {
+        HunkText(expandedLines, filePath, numbered, numberWidth, palette, syntaxPalette)
+    }
+    val activeRange =
+        if (initialRange != null && expander != null) expander.currentRange(initialRange)
+        else initialRange
+    val shownGap = activeRange?.count ?: if (expandedLines.isNotEmpty()) 0 else baseGap
+    if (shownGap > 0 || (expandedLines.isEmpty() && baseGap == 0)) {
+        val canExpand = activeRange != null && expander != null && expander.canLoad
+        val loading = expander?.loadingGapIds?.get(gapId) == true
+        HunkGap(
+            palette = palette,
+            text = if (loading) Strings.commonReading() else hunkGapText(shownGap),
+            gapCount = shownGap,
+            onExpand = if (canExpand && !loading) ({ expander.expand(initialRange!!) }) else null,
+        )
     }
 }
 
@@ -499,18 +739,45 @@ internal fun kindLabel(diff: FileDiff): String? =
     }
 
 @Composable
-internal fun HunkGap(palette: DiffPalette, text: String = "⋯", modifier: Modifier = Modifier) {
+internal fun HunkGap(
+    palette: DiffPalette,
+    text: String = "⋯",
+    modifier: Modifier = Modifier,
+    gapCount: Int = 0,
+    onExpand: (() -> Unit)? = null,
+) {
+    val clickableMod =
+        if (onExpand != null) {
+            Modifier.heightIn(min = 32.dp)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel =
+                        if (gapCount > 0) Strings.chatExpandContextLines(gapCount) else null,
+                    onClick = onExpand,
+                )
+        } else {
+            Modifier.heightIn(min = 16.dp)
+        }
     DisableSelection {
-        Box(
+        Row(
             modifier =
                 modifier
                     .fillMaxWidth()
                     .padding(vertical = 1.dp)
-                    .heightIn(min = 16.dp)
                     .background(palette.gap)
-                    .padding(vertical = 2.dp),
-            contentAlignment = Alignment.CenterStart,
+                    .then(clickableMod)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            if (onExpand != null) {
+                Icon(
+                    imageVector = MiuixSymbolIcons.ExpandMore1,
+                    contentDescription = null,
+                    modifier = Modifier.size(11.dp),
+                    tint = palette.number,
+                )
+            }
             Text(
                 text = text,
                 style =
@@ -520,7 +787,6 @@ internal fun HunkGap(palette: DiffPalette, text: String = "⋯", modifier: Modif
                         fontFeatureSettings = "tnum",
                     ),
                 color = palette.number,
-                modifier = Modifier.padding(start = 8.dp),
             )
         }
     }
@@ -532,16 +798,74 @@ internal fun rememberDiffTextStyle(): TextStyle = remember {
 }
 
 @Composable
+internal fun rememberDiffCharAdvancePx(style: TextStyle): Float {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(style, density) {
+        measurer
+            .measure("0", style = style, softWrap = false, maxLines = 1)
+            .size
+            .width
+            .coerceAtLeast(1)
+            .toFloat()
+    }
+}
+
+@Composable
+internal fun rememberDiffGutterWidth(
+    numbered: Boolean,
+    numberWidth: Int,
+    charAdvancePx: Float,
+): Dp {
+    val density = LocalDensity.current
+    return remember(numbered, numberWidth, charAdvancePx, density) {
+        val chars = (if (numbered) numberWidth + 2 else 1)
+        with(density) { (chars * charAdvancePx).toDp() } + 16.dp
+    }
+}
+
+@Composable
 private fun HunkText(
     lines: List<DiffLine>,
+    filePath: String,
     numbered: Boolean,
     numberWidth: Int,
     palette: DiffPalette,
+    syntaxPalette: SyntaxPalette,
 ) {
     val style = rememberDiffTextStyle()
+    val highlighted =
+        remember(lines, filePath, syntaxPalette, palette) {
+            highlightDiffHunkLines(lines, filePath, syntaxPalette, palette, MaxLineChars)
+        }
+    val density = LocalDensity.current
+    val charAdvancePx = rememberDiffCharAdvancePx(style)
+    val charWidthSp = remember(charAdvancePx, density) { with(density) { charAdvancePx.toSp() } }
+    val gutterWidth = rememberDiffGutterWidth(numbered, numberWidth, charAdvancePx)
+
     if (rememberWrapLines()) {
-        Column(modifier = Modifier.fillMaxWidth().lockHorizontalDrag()) {
-            lines.forEach { DiffLineRow(it, numbered, numberWidth, palette, style) }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val codeWidthPx =
+                with(density) {
+                    (maxWidth - gutterWidth - 10.dp).toPx().coerceAtLeast(charAdvancePx)
+                }
+            val availableCols = (codeWidthPx / charAdvancePx).toInt().coerceAtLeast(1)
+            Column(modifier = Modifier.fillMaxWidth().lockHorizontalDrag()) {
+                lines.forEachIndexed { idx, line ->
+                    DiffLineRow(
+                        line = line,
+                        numbered = numbered,
+                        numberWidth = numberWidth,
+                        palette = palette,
+                        style = style,
+                        highlightedText = highlighted[idx],
+                        wrap = true,
+                        charWidthSp = charWidthSp,
+                        availableCols = availableCols,
+                        gutterWidth = gutterWidth,
+                    )
+                }
+            }
         }
         return
     }
@@ -549,20 +873,31 @@ private fun HunkText(
         remember(lines, numbered, numberWidth, palette) {
             gutterText(lines, numbered, numberWidth, palette)
         }
-    val body = remember(lines) { lines.joinToString("\n") { displayLine(it.text) } }
+    val body =
+        remember(highlighted) {
+            buildAnnotatedString {
+                highlighted.forEachIndexed { index, annotated ->
+                    if (index > 0) append('\n')
+                    append(annotated)
+                }
+            }
+        }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val clipBounds = remember { AndroidRect() }
+    val scroll = rememberScrollState()
     Row(
         modifier =
-            Modifier.fillMaxWidth().drawBehind {
+            Modifier.fillMaxWidth().lockHorizontalDrag().drawBehind {
                 val result = layout ?: return@drawBehind
                 drawLineBackgrounds(lines, result, palette, clipBounds)
             },
     ) {
-        Gutter(gutter, style, palette)
-        val scroll = rememberScrollState()
+        Gutter(gutter, style, palette, Modifier.width(gutterWidth))
         Box(
-            modifier = Modifier.weight(1f).horizontalScrollOnOverflow(scroll),
+            modifier =
+                Modifier.weight(1f)
+                    .zetaHorizontalScrollbar(scroll)
+                    .horizontalScrollOnOverflow(scroll),
             propagateMinConstraints = true,
         ) {
             SelectableText(
@@ -570,16 +905,19 @@ private fun HunkText(
                 style = style,
                 color = palette.text,
                 softWrap = false,
-                onTextLayout = {
-                    layout = it
-                },
+                onTextLayout = { layout = it },
                 modifier = Modifier.padding(end = 10.dp),
             )
         }
     }
 }
 
-/** 对比里单独成行的一行：整行铺底色，长的按 [wrap] 折行。 */
+/**
+ * 对比里单独成行的一行：
+ * - 整行铺底色并画左侧全高 [DiffAccentBarWidth] 强调条；
+ * - 折行态（[wrap] = true）：固定左侧行号槽顶对齐视觉第一行，正文附加 [applyHangingIndent] 续行缩进，语法与词级 Diff 高亮跨折行完全不断裂；
+ * - 非折行态（[wrap] = false）且传入 [sharedHorizontalScroll] 时：左侧行号槽保持固定不随代码横滚。
+ */
 @Composable
 internal fun DiffLineRow(
     line: DiffLine,
@@ -590,12 +928,28 @@ internal fun DiffLineRow(
     modifier: Modifier = Modifier,
     wrap: Boolean = true,
     maxChars: Int = MaxLineChars,
+    highlightedText: AnnotatedString? = null,
+    charWidthSp: TextUnit = TextUnit.Unspecified,
+    availableCols: Int = 80,
+    gutterWidth: Dp = Dp.Unspecified,
+    sharedHorizontalScroll: androidx.compose.foundation.ScrollState? = null,
+    noWrapCodeWidth: Dp = Dp.Unspecified,
 ) {
     val gutter =
         remember(line, numbered, numberWidth, palette) {
             buildAnnotatedString { appendGutterLine(line, numbered, numberWidth, palette) }
         }
-    val text = remember(line.text, maxChars) { displayLine(line.text, maxChars) }
+    val baseAnnotated =
+        highlightedText
+            ?: remember(line.text, maxChars) { AnnotatedString(displayLine(line.text, maxChars)) }
+    val displayAnnotated =
+        remember(baseAnnotated, wrap, charWidthSp, availableCols) {
+            if (wrap && charWidthSp != TextUnit.Unspecified) {
+                applyHangingIndent(baseAnnotated, charWidthSp, availableCols)
+            } else {
+                baseAnnotated
+            }
+        }
     val rowModifier =
         modifier.fillMaxWidth().let { base ->
             val bg: Color
@@ -615,15 +969,33 @@ internal fun DiffLineRow(
                 drawRect(accent, size = Size(DiffAccentBarWidth.toPx(), size.height))
             }
         }
-    Row(modifier = rowModifier) {
-        Gutter(gutter, style, palette, Modifier.alignByBaseline())
-        SelectableText(
-            text = text,
-            style = style,
-            color = palette.text,
-            softWrap = wrap,
-            modifier = Modifier.alignByBaseline().weight(1f).padding(end = 10.dp),
-        )
+    val gutterMod = if (gutterWidth != Dp.Unspecified) Modifier.width(gutterWidth) else Modifier
+    Row(modifier = rowModifier, verticalAlignment = Alignment.Top) {
+        Gutter(gutter, style, palette, gutterMod)
+        if (!wrap && sharedHorizontalScroll != null) {
+            Box(modifier = Modifier.weight(1f).horizontalScroll(sharedHorizontalScroll)) {
+                SelectableText(
+                    text = displayAnnotated,
+                    style = style,
+                    color = palette.text,
+                    softWrap = false,
+                    modifier =
+                        Modifier.let {
+                                if (noWrapCodeWidth != Dp.Unspecified) it.width(noWrapCodeWidth)
+                                else it
+                            }
+                            .padding(end = 12.dp),
+                )
+            }
+        } else {
+            SelectableText(
+                text = displayAnnotated,
+                style = style,
+                color = palette.text,
+                softWrap = wrap,
+                modifier = Modifier.weight(1f).padding(end = 10.dp),
+            )
+        }
     }
 }
 
@@ -641,7 +1013,7 @@ private fun Gutter(
             style = style,
             color = palette.text,
             softWrap = false,
-            modifier = modifier.padding(start = 8.dp, end = 6.dp),
+            modifier = modifier.testTag(DIFF_GUTTER_TAG).padding(start = 8.dp, end = 6.dp),
         )
     }
 }
@@ -754,6 +1126,8 @@ internal class DiffPalette(
     val removed: Color,
     val addedBackground: Color,
     val removedBackground: Color,
+    val addedWordBackground: Color,
+    val removedWordBackground: Color,
     val number: Color,
     val text: Color,
     val gap: Color,
@@ -783,6 +1157,8 @@ private fun diffPalette(
         removed = if (dark) error.copy(alpha = 0.95f) else error,
         addedBackground = success.copy(alpha = if (dark) 0.17f else 0.12f),
         removedBackground = error.copy(alpha = if (dark) 0.18f else 0.10f),
+        addedWordBackground = success.copy(alpha = if (dark) 0.38f else 0.28f),
+        removedWordBackground = error.copy(alpha = if (dark) 0.40f else 0.26f),
         number = ink.copy(alpha = if (dark) 0.38f else 0.36f),
         text = ink.copy(alpha = if (dark) 0.88f else 0.84f),
         gap = ink.copy(alpha = if (dark) 0.028f else 0.022f),

@@ -43,6 +43,12 @@ val LocalMarkdownImageRenderer =
 /** 全屏查看单张图片（如点击渲染好的 Mermaid 图表进入全屏缩放与保存）。 */
 val LocalOpenImageViewer = staticCompositionLocalOf<((ImageRef) -> Unit)?> { null }
 
+/** 全屏查看 Markdown 表格（支持固定表头、横纵滚动与 CSV/Markdown 复制）。 */
+val LocalOpenTableFullScreen = staticCompositionLocalOf<((MarkdownTable) -> Unit)?> { null }
+
+/** 全屏查看块级 LaTeX 公式（支持双指缩放、平移与复制源码）。 */
+val LocalOpenMathFullScreen = staticCompositionLocalOf<((MarkdownMath) -> Unit)?> { null }
+
 /**
  * Markdown 内容里的链接点击：`file://` 链接优先交由 [onOpenFile] 处理（携带起始/结束行号），未提供时把主机路径放进剪贴板兜底；
  * 其余交给外层原来的处理器打开，没有能处理的应用等打开失败静默忽略。

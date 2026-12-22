@@ -4,11 +4,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Base64
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.Keep
 import androidx.collection.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -33,7 +35,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.SvgDecoder
@@ -50,6 +55,8 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -95,9 +102,32 @@ internal object MermaidEngine {
     internal const val ENTRY_URL = "https://$VIRTUAL_HOST/"
     internal const val SCRIPT_URL = "https://$VIRTUAL_HOST/mermaid.min.js"
     internal const val ASSET_PATH = "mermaid/mermaid.min.js"
+    internal const val JS_BRIDGE_NAME = "ZetaMermaid"
+    internal const val MIN_RASTER_EDGE_PX = 1024
+    internal const val MAX_RASTER_EDGE_PX = 2048
 
     private const val CACHE_MAX_BYTES = 32 * 1024 * 1024
     private const val WEBVIEW_IDLE_RELEASE_MS = 30_000L
+
+    /**
+     * 按当前视口宽度计算 Mermaid SVG 栅格化边长（2x 像素密度且封顶于 [MIN_RASTER_EDGE_PX]..[MAX_RASTER_EDGE_PX]），避免窄屏过度分配
+     * GPU 位图显存。
+     */
+    internal fun resolveRasterEdgePx(viewportWidthPx: Int): Int {
+        if (viewportWidthPx <= 0) return MAX_RASTER_EDGE_PX
+        return (viewportWidthPx * 2).coerceIn(MIN_RASTER_EDGE_PX, MAX_RASTER_EDGE_PX)
+    }
+
+    @Keep
+    internal class ZetaMermaidBridge(
+        private val pending: ConcurrentHashMap<String, CompletableDeferred<String>>,
+    ) {
+        @Keep
+        @JavascriptInterface
+        fun onRendered(requestId: String, resultJson: String) {
+            pending.remove(requestId)?.complete(resultJson)
+        }
+    }
 
     @Volatile var overrideRenderer: MermaidRenderer? = null
 
@@ -114,11 +144,15 @@ internal object MermaidEngine {
     private val renderMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
     private val idleScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    private val pendingRenders = ConcurrentHashMap<String, CompletableDeferred<String>>()
+    private val bridge = ZetaMermaidBridge(pendingRenders)
+    private val requestSeq = AtomicLong(0L)
 
     @Volatile private var webView: WebView? = null
     private var readyDeferred: CompletableDeferred<Boolean>? = null
-    private var pendingEval: CompletableDeferred<String?>? = null
     private var idleReleaseJob: Job? = null
+
+    internal fun harnessHtmlForTest(): String = HARNESS_HTML
 
     fun clearCache() {
         cache.evictAll()
@@ -132,8 +166,10 @@ internal object MermaidEngine {
         webView = null
         readyDeferred?.complete(false)
         readyDeferred = null
-        pendingEval?.complete(null)
-        pendingEval = null
+        val snapshot = pendingRenders.keys.toList()
+        for (reqId in snapshot) {
+            pendingRenders.remove(reqId)?.cancel()
+        }
         destroySandboxedWebView(wv)
     }
 
@@ -153,6 +189,7 @@ internal object MermaidEngine {
         code: String,
         dark: Boolean,
         backgroundArgb: Int = android.graphics.Color.WHITE,
+        edgePx: Int = MAX_RASTER_EDGE_PX,
     ): String {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(if (dark) 1 else 0)
@@ -160,31 +197,49 @@ internal object MermaidEngine {
         digest.update((backgroundArgb ushr 16).toByte())
         digest.update((backgroundArgb ushr 8).toByte())
         digest.update(backgroundArgb.toByte())
+        if (edgePx != MAX_RASTER_EDGE_PX) {
+            digest.update((edgePx ushr 8).toByte())
+            digest.update(edgePx.toByte())
+        }
         digest.update(code.toByteArray(Charsets.UTF_8))
         return "mermaid:" + digest.digest().toHexString()
     }
 
     /** 已经渲染过的图，没有时为 null；供界面首帧直接显示。 */
-    fun cached(code: String, dark: Boolean, backgroundArgb: Int): MermaidRenderResult? =
+    fun cached(
+        code: String,
+        dark: Boolean,
+        backgroundArgb: Int,
+        edgePx: Int = MAX_RASTER_EDGE_PX,
+    ): MermaidRenderResult? =
         if (overrideRenderer != null) null
-        else cache.get(cacheKey(code.trim(), dark, backgroundArgb))
+        else cache.get(cacheKey(code.trim(), dark, backgroundArgb, edgePx))
 
     suspend fun render(
         context: Context,
         code: String,
         dark: Boolean,
         backgroundArgb: Int = android.graphics.Color.WHITE,
+        edgePx: Int = MAX_RASTER_EDGE_PX,
     ): MermaidRenderResult {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return MermaidRenderResult.Failed("empty")
         overrideRenderer?.let {
             return it.render(context, trimmed, dark)
         }
-        val key = cacheKey(trimmed, dark, backgroundArgb)
+        val clampedEdge = edgePx.coerceIn(MIN_RASTER_EDGE_PX, MAX_RASTER_EDGE_PX)
+        val key = cacheKey(trimmed, dark, backgroundArgb, clampedEdge)
         cache.get(key)?.let {
             return it
         }
-        return renderOfflineWebView(context.applicationContext, key, trimmed, dark, backgroundArgb)
+        return renderOfflineWebView(
+            context.applicationContext,
+            key,
+            trimmed,
+            dark,
+            backgroundArgb,
+            clampedEdge,
+        )
     }
 
     /** 判断沙盒 Mermaid WebView 请求的放行策略：仅放行虚拟域入口页与本地打包的 `mermaid.min.js`，其余全部 403 拦截。 */
@@ -208,37 +263,35 @@ internal object MermaidEngine {
         code: String,
         dark: Boolean,
         backgroundArgb: Int,
+        edgePx: Int,
     ): MermaidRenderResult = renderMutex.withLock {
         cache.get(key)?.let {
             return@withLock it
         }
         idleReleaseJob?.cancel()
         idleReleaseJob = null
+        val reqId = "m_${requestSeq.incrementAndGet()}"
+        val deferred = CompletableDeferred<String>()
+        pendingRenders[reqId] = deferred
         val svgOrError =
             try {
                 withTimeoutOrNull(12_000L) {
-                    withContext(Dispatchers.Main) {
-                        val wv = ensureWebView(appContext) ?: return@withContext null
-                        val codeJson = JsonPrimitive(code).toString()
-                        val theme = if (dark) "dark" else "default"
-                        val invokeJs = "window.__zetaStartRender($codeJson, '$theme');"
-                        evalJs(wv, invokeJs)
-                        var poll = 0
-                        while (poll < 240) {
-                            val raw = evalJs(wv, "window.__zetaPollResult()")
-                            // 渲染进程没了，这个实例已经销毁
-                            if (wv !== webView) return@withContext null
-                            val decoded = decodeJsJsonString(raw)
-                            if (decoded != null && decoded != "pending") {
-                                return@withContext decoded
-                            }
-                            delay(40L)
-                            poll++
+                    val launched =
+                        withContext(Dispatchers.Main) {
+                            val wv = ensureWebView(appContext) ?: return@withContext false
+                            val reqJson = JsonPrimitive(reqId).toString()
+                            val codeJson = JsonPrimitive(code).toString()
+                            val theme = if (dark) "dark" else "default"
+                            val invokeJs =
+                                "window.__zetaStartRender($reqJson, $codeJson, '$theme');"
+                            wv.evaluateJavascript(invokeJs, null)
+                            true
                         }
-                        null
-                    }
+                    if (!launched) return@withTimeoutOrNull null
+                    runCatching { deferred.await() }.getOrNull()
                 }
             } finally {
+                pendingRenders.remove(reqId)
                 if (webView != null) {
                     scheduleIdleRelease()
                 }
@@ -272,7 +325,7 @@ internal object MermaidEngine {
                             val decoded =
                                 SvgDecoder.decodeWithin(
                                     bytes = svgBytes,
-                                    edge = 2048,
+                                    edge = edgePx,
                                     backgroundColor = backgroundArgb,
                                 )
                             MermaidRenderResult.Ready(
@@ -315,6 +368,7 @@ internal object MermaidEngine {
                 setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                 layout(0, 0, 1080, 1080)
                 applySandboxedWebViewDefaults(this, allowMixedContent = false)
+                addJavascriptInterface(bridge, JS_BRIDGE_NAME)
                 webViewClient =
                     object : WebViewClient() {
                         override fun shouldInterceptRequest(
@@ -372,19 +426,6 @@ internal object MermaidEngine {
         return if (ready.await()) wv else null
     }
 
-    private suspend fun evalJs(wv: WebView, script: String): String? {
-        val deferred = CompletableDeferred<String?>()
-        pendingEval = deferred
-        wv.evaluateJavascript(script) { value -> deferred.complete(value) }
-        return deferred.await()
-    }
-
-    private fun decodeJsJsonString(raw: String?): String? {
-        if (raw == null || raw == "null") return null
-        return runCatching { (json.parseToJsonElement(raw) as? JsonPrimitive)?.contentOrNull }
-            .getOrNull()
-    }
-
     private const val HARNESS_HTML =
         """<!doctype html>
 <html>
@@ -392,11 +433,14 @@ internal object MermaidEngine {
 <meta charset="utf-8">
 <script src="https://zeta-mermaid.local/mermaid.min.js"></script>
 <script>
-window.__zetaState = "idle";
 window.__zetaSeq = 0;
-window.__zetaStartRender = function(code, theme) {
-  window.__zetaState = "pending";
+window.__zetaStartRender = function(reqId, code, theme) {
   var seq = ++window.__zetaSeq;
+  var deliver = function(payload) {
+    if (window.ZetaMermaid && window.ZetaMermaid.onRendered) {
+      window.ZetaMermaid.onRendered(reqId, JSON.stringify(payload));
+    }
+  };
   try {
     mermaid.initialize({
       startOnLoad: false,
@@ -406,18 +450,13 @@ window.__zetaStartRender = function(code, theme) {
       flowchart: { htmlLabels: false }
     });
     mermaid.render("zeta_m_" + seq, code).then(function(res) {
-      if (seq !== window.__zetaSeq) return;
-      window.__zetaState = JSON.stringify({ ok: true, svg: res.svg });
+      deliver({ ok: true, svg: res.svg });
     }).catch(function(err) {
-      if (seq !== window.__zetaSeq) return;
-      window.__zetaState = JSON.stringify({ ok: false, error: String(err && err.message || err) });
+      deliver({ ok: false, error: String(err && err.message || err) });
     });
   } catch (e) {
-    window.__zetaState = JSON.stringify({ ok: false, error: String(e && e.message || e) });
+    deliver({ ok: false, error: String(e && e.message || e) });
   }
-};
-window.__zetaPollResult = function() {
-  return window.__zetaState;
 };
 </script>
 </head>
@@ -442,13 +481,29 @@ internal fun MermaidBlockView(
     val found = currentFindLocation(remember(block) { listOf(listOf(block)) })
     LaunchedEffect(found) { if (found != null) showSource = true }
 
+    val density = LocalDensity.current
+    val containerWidthPx = LocalWindowInfo.current.containerSize.width
+    val fallbackWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val rasterEdgePx =
+        MermaidEngine.resolveRasterEdgePx(
+            if (containerWidthPx > 0) containerWidthPx else fallbackWidthPx,
+        )
+
     val cached =
-        remember(block.code, dark, bgArgb) { MermaidEngine.cached(block.code, dark, bgArgb) }
+        remember(block.code, dark, bgArgb, rasterEdgePx) {
+            MermaidEngine.cached(block.code, dark, bgArgb, rasterEdgePx)
+        }
     val rendered by
-        produceState<MermaidRenderResult>(MermaidRenderResult.Loading, block.code, dark, bgArgb) {
+        produceState<MermaidRenderResult>(
+            MermaidRenderResult.Loading,
+            block.code,
+            dark,
+            bgArgb,
+            rasterEdgePx,
+        ) {
             if (cached != null) return@produceState
             value = MermaidRenderResult.Loading
-            value = MermaidEngine.render(context, block.code, dark, bgArgb)
+            value = MermaidEngine.render(context, block.code, dark, bgArgb, rasterEdgePx)
         }
     val renderState = cached ?: rendered
 

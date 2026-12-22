@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -28,6 +29,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -165,18 +167,65 @@ private fun rememberVirtualizedMarkdown(
     return remember(entries, scope) { VirtualizedMarkdownBlocks(entries, scope) }
 }
 
-/** 将 [rememberVirtualizedMarkdown] 产出的分块条目挂入外部 `LazyColumn`。 */
+/** 为正在流式解析的 Markdown 准备块级虚拟化句柄；块数少于 [minBlocks] 时返回 null。 */
+@Composable
+internal fun rememberStreamingVirtualizedMarkdown(
+    state: StreamingMarkdownState,
+    tone: MarkdownTone,
+    minBlocks: Int = 4,
+): VirtualizedMarkdownBlocks? {
+    val style = rememberMarkdownStyle(tone)
+    val snapshot = state.snapshot ?: return null
+    val document = snapshot.document
+    if (document.blocks.size < minBlocks) return null
+    val reveal = state.revealCoordinator.takeIf { tone == MarkdownTone.Answer }
+    val scope = remember(style, reveal) { MarkdownScope(style, reveal) }
+    val entries = remember(document, style) { lazyEntries(document, style) }
+    return remember(entries, scope) { VirtualizedMarkdownBlocks(entries, scope) }
+}
+
+/** 从已解析的 [MarkdownDocument] 直接构造虚拟化块列表（供主聊天列表同步复用已缓存或流式快照，避免重复组合解析）。 */
+internal fun buildVirtualizedMarkdown(
+    document: MarkdownDocument,
+    style: MarkdownStyle,
+    reveal: RevealCoordinator? = null,
+    minBlocks: Int = 4,
+): VirtualizedMarkdownBlocks? {
+    if (document.blocks.size < minBlocks) return null
+    val scope = MarkdownScope(style, reveal)
+    val entries = lazyEntries(document, style)
+    return VirtualizedMarkdownBlocks(entries, scope)
+}
+
+/**
+ * 将 [rememberVirtualizedMarkdown] 或 [rememberStreamingVirtualizedMarkdown] 产出的分块条目挂入外部
+ * `LazyColumn`。
+ */
 fun LazyListScope.markdownItems(
     blocks: VirtualizedMarkdownBlocks,
     keyPrefix: String = "",
     itemModifier: Modifier = Modifier,
+    findItem: String? = null,
 ) {
+    val entries = blocks.entries
     items(
-        blocks.entries,
-        key = { if (keyPrefix.isEmpty()) it.key else "$keyPrefix:${it.key}" },
-        contentType = { it.contentType },
-    ) { entry ->
-        LazyEntryView(entry, blocks.scope, itemModifier)
+        count = entries.size,
+        key = { idx ->
+            val entry = entries[idx]
+            if (keyPrefix.isEmpty()) entry.key else "$keyPrefix:${entry.key}"
+        },
+        contentType = { idx -> "md:${entries[idx].contentType}" },
+    ) { idx ->
+        val entry = entries[idx]
+        val nextStart = entries.getOrNull(idx + 1)?.startOffset
+        val content: @Composable () -> Unit = {
+            LazyEntryView(entry, blocks.scope, itemModifier, nextStart)
+        }
+        if (findItem != null) {
+            CompositionLocalProvider(LocalFindItem provides findItem) { content() }
+        } else {
+            content()
+        }
     }
 }
 
@@ -343,6 +392,68 @@ fun StreamingMarkdownPreview(
     )
 }
 
+/**
+ * 无界面流式 Markdown 驱动：供主聊天列表在块级虚拟化模式下挂载于 `LazyColumn` 外侧，避免首块滚出视口时卸载 [StreamingMarkdownState]
+ * 或中断逐字显现与交接缓存记录。
+ */
+@Composable
+internal fun StreamingMarkdownDriver(
+    state: StreamingMarkdownState,
+    contentProvider: () -> String,
+    isStreaming: Boolean,
+    tone: MarkdownTone,
+    recordHandoff: Boolean = true,
+    enableReveal: Boolean = tone == MarkdownTone.Answer,
+    onRevealCompleteChange: (Boolean) -> Unit = {},
+) {
+    val style = rememberMarkdownStyle(tone)
+    val reveal = state.revealCoordinator.takeIf { enableReveal }
+    val latestContentProvider = rememberUpdatedState(contentProvider)
+    DisposableEffect(state) {
+        state.attachContent()
+        onDispose { state.detachContent() }
+    }
+    SubmitMarkdown(state, contentProvider, isStreaming, style.inline)
+    LaunchedEffect(state) { state.runParser() }
+    if (reveal != null) {
+        LifecycleResumeEffect(reveal) {
+            reveal.onResume(latestContentProvider.value())
+            onPauseOrDispose { reveal.onPause() }
+        }
+        LaunchedEffect(reveal) { reveal.run() }
+    }
+    val snapshot = state.snapshot
+    RevealCompletion(state, snapshot, contentProvider, isStreaming, reveal, onRevealCompleteChange)
+    if (snapshot == null) return
+    val lastRecorded = remember(state) { arrayOfNulls<StreamingGfmSnapshot>(1) }
+    if (recordHandoff && lastRecorded[0] !== snapshot) {
+        SideEffect {
+            lastRecorded[0] = snapshot
+            staticMarkdownDocumentCache.recordHandoff(state, snapshot)
+        }
+    }
+    if (reveal != null) {
+        val epoch = reveal.epoch
+        SideEffect { reveal.retain(snapshot.document) }
+        if (reveal.awaitingResumeShow) {
+            LaunchedEffect(reveal, epoch) {
+                snapshotFlow { state.snapshot }
+                    .filterNotNull()
+                    .first { shown ->
+                        if (!reveal.awaitingResumeShow) return@first true
+                        withFrameNanos {}
+                        reveal.onDocumentShown(
+                            shown.originalSource,
+                            epoch,
+                            latestContentProvider.value(),
+                        )
+                        !reveal.awaitingResumeShow
+                    }
+            }
+        }
+    }
+}
+
 @Composable
 private fun StreamingMarkdownImpl(
     state: StreamingMarkdownState,
@@ -405,7 +516,7 @@ private fun StreamingMarkdownImpl(
             MarkdownScope(style, reveal)
         }
     ProvideMarkdownLinks {
-        MarkdownBlocks(snapshot.document.blocks, scope, modifier, layered = reveal != null)
+        MarkdownBlocks(snapshot.document.blocks, scope, modifier)
     }
 }
 
@@ -481,14 +592,15 @@ private fun rememberStaticDocument(
 
 internal class LazyMarkdownEntry(
     val key: String,
+    val startOffset: Int,
     val block: MarkdownBlock?,
     val list: MarkdownList?,
     val item: MarkdownListItem?,
     val gapSp: Float,
     val gapDp: Dp?,
 ) {
-    val contentType: Any
-        get() = block?.let { it::class } ?: MarkdownListItem::class
+    val contentType: String
+        get() = block?.let { it::class.simpleName ?: "Block" } ?: "ListItem"
 }
 
 private fun lazyEntries(
@@ -505,16 +617,26 @@ private fun lazyEntries(
                     if (index == 0) null else itemGap(block, block.items[index - 1], item, style)
                 out +=
                     LazyMarkdownEntry(
-                        "i${item.start}",
-                        null,
-                        block,
-                        item,
-                        if (index == 0) gap else 0f,
-                        itemGap,
+                        key = "i${item.start}",
+                        startOffset = item.start,
+                        block = null,
+                        list = block,
+                        item = item,
+                        gapSp = if (index == 0) gap else 0f,
+                        gapDp = itemGap,
                     )
             }
         } else {
-            out += LazyMarkdownEntry("b${block.start}", block, null, null, gap, null)
+            out +=
+                LazyMarkdownEntry(
+                    key = "b${block.start}",
+                    startOffset = block.start,
+                    block = block,
+                    list = null,
+                    item = null,
+                    gapSp = gap,
+                    gapDp = null,
+                )
         }
         previous = block
     }
@@ -526,8 +648,14 @@ private fun LazyEntryView(
     entry: LazyMarkdownEntry,
     scope: MarkdownScope,
     modifier: Modifier = Modifier,
+    nextEntryStart: Int? = null,
 ) {
-    Column(modifier.fillMaxWidth()) {
+    val reveal = scope.reveal
+    val activeReveal =
+        reveal != null && reveal.isBlockActivelyRevealing(entry.startOffset, nextEntryStart)
+    val entryModifier =
+        if (activeReveal) modifier.fillMaxWidth().graphicsLayer() else modifier.fillMaxWidth()
+    Column(entryModifier) {
         entry.gapDp?.let { Spacer(Modifier.height(it)) }
         GapSpacer(entry.gapSp)
         val block = entry.block
