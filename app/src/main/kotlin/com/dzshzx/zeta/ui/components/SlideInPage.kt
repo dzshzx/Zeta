@@ -26,7 +26,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -96,11 +96,13 @@ fun SlideInPage(
     val pendingReset = remember { JobHolder() }
     val scope = rememberCoroutineScope()
     val latestOnBack by rememberUpdatedState(onBack)
+    val latestScrubChange by rememberUpdatedState(onBackScrubChange)
 
     PredictiveBackHandler(
         enabled = state.targetState && onBack != null,
         onProgress = { progress, edge ->
             pendingReset.cancel()
+            if (!gestureInProgress) latestScrubChange?.invoke(true)
             gestureInProgress = true
             back.update(progress, edge)
         },
@@ -153,7 +155,6 @@ fun SlideInPage(
     val scrubbing by remember {
         derivedStateOf { gestureInProgress || back.progress > 0.001f }
     }
-    val latestScrubChange by rememberUpdatedState(onBackScrubChange)
     LaunchedEffect(scrubbing) { latestScrubChange?.invoke(scrubbing) }
     DisposableEffect(Unit) { onDispose { latestScrubChange?.invoke(false) } }
 
@@ -161,15 +162,6 @@ fun SlideInPage(
     val surfaceColor = MiuixTheme.colorScheme.surface
     val dark = MiuixTheme.colorScheme.isDark
     val clipShapeCache = remember { CachedScrubCardShape() }
-    val edgeShadowBrush =
-        remember(dark) {
-            val alpha = if (dark) 0.28f else 0.10f
-            Brush.horizontalGradient(
-                0f to Color.Transparent,
-                0.65f to Color.Black.copy(alpha = alpha * 0.35f),
-                1f to Color.Black.copy(alpha = alpha),
-            )
-        }
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = PageExit) {
         var focused by remember { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
@@ -178,17 +170,28 @@ fun SlideInPage(
         val shadowAmbient = Color.Black.copy(alpha = if (dark) 0.45f else 0.14f)
         val shadowSpot = Color.Black.copy(alpha = if (dark) 0.60f else 0.22f)
         Box(
-            Modifier.fillMaxSize().drawBehind {
-                val p = back.progress
-                if (p > 0.001f) {
-                    drawRect(Color.Black, alpha = maxScrimAlpha * (1f - p * 0.85f))
-                } else if (!state.isIdle) {
-                    val shadowW = PageEdgeShadowWidth.toPx()
-                    drawRect(
-                        brush = edgeShadowBrush,
-                        topLeft = Offset(-shadowW, 0f),
-                        size = Size(shadowW, size.height),
+            Modifier.fillMaxSize().drawWithCache {
+                val shadowW = PageEdgeShadowWidth.toPx()
+                val edgeAlpha = if (dark) 0.28f else 0.10f
+                val edgeShadowBrush =
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.65f to Color.Black.copy(alpha = edgeAlpha * 0.35f),
+                        1f to Color.Black.copy(alpha = edgeAlpha),
+                        startX = -shadowW,
+                        endX = 0f,
                     )
+                onDrawBehind {
+                    val p = back.progress
+                    if (p > 0.001f) {
+                        drawRect(Color.Black, alpha = maxScrimAlpha * (1f - p * 0.85f))
+                    } else if (!state.isIdle) {
+                        drawRect(
+                            brush = edgeShadowBrush,
+                            topLeft = Offset(-shadowW, 0f),
+                            size = Size(shadowW, size.height),
+                        )
+                    }
                 }
             },
         ) {

@@ -531,11 +531,14 @@ private fun ConversationBody(
         )
     val earlierPaging = rememberEarlierPaging(conversation, listState, onLoad = follow::pause)
     val composerFocus = remember { FocusRequester() }
+    val resumeFollowIfAtBottom = {
+        if (!listState.canScrollForward && !pendingTurnTopScroll) follow.resume()
+    }
     val swipeKeyboard =
         rememberSwipeKeyboard(
             field = composerFocus,
             onBeforeClose = follow::suppressNextAutoResume,
-            onOpened = { if (!listState.canScrollForward) follow.resume() },
+            onOpened = resumeFollowIfAtBottom,
         )
     val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
     LoadEarlierWhileFinding(find, conversation, onLoadEarlier = follow::pause)
@@ -673,9 +676,7 @@ private fun ConversationBody(
                 hasFullScreenPreview = hasFullScreenPreview,
                 flow = flow,
                 composerFocus = composerFocus,
-                onInputFocused = {
-                    if (!listState.canScrollForward && !pendingTurnTopScroll) follow.resume()
-                },
+                onInputFocused = resumeFollowIfAtBottom,
                 onOpenHarnessConfig = onOpenHarnessConfig,
                 backToBottom = backToBottom,
                 onUserMessageSent = {

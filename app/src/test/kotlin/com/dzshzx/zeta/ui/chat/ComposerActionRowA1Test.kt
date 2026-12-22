@@ -17,16 +17,12 @@ import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
-import com.dzshzx.zeta.core.voice.SpeechEngine
-import com.dzshzx.zeta.core.voice.SpeechInputError
-import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,30 +30,13 @@ import org.junit.Test
 /**
  * 锁定 A1 全部产品硬不变量（T-05 / T-06）：
  * 1. 底栏左侧严格为 5 键（`+`、权限、模型、思考、用量）+ 右侧 2 键（麦克风、发送/停止），`HostCpuButton` 彻底移出底栏；
- * 2. 原图标与原视觉尺寸（`36dp` 盒 / `20dp` 图标）零改动，仅以透明热区扩展至 `>= 48dp` 高并在外扩热区真实可点；
+ * 2. 左侧 5 键保持紧凑分组且与右侧发送键拉开空隙；
  * 3. `HostCpuSection` 位于 `UsageSheet` 顶部；
  * 4. 聊天顶栏不新增任何独立按钮，「新建对话」继续留在右上角 `...` 菜单中。
  */
 class ComposerActionRowA1Test : ComposeUiTest() {
-    private class StubSpeechEngine : SpeechEngine {
-        override val state = MutableStateFlow(SpeechState())
-        var starts = 0
-
-        override fun start(
-            autoEnd: Boolean,
-            onResult: (String) -> Unit,
-            onError: (SpeechInputError) -> Unit,
-        ) {
-            starts++
-        }
-
-        override fun finish() = Unit
-
-        override fun cancel() = Unit
-    }
-
     @Test
-    fun chatBottomBarHasExactFiveLeftButtonsAndTwoRightButtonsWith48dpTouchTargetHeight() {
+    fun chatBottomBarHasExactFiveLeftButtonsAndTwoRightButtons() {
         val transport =
             InMemoryHubTransport().installDefaultConvHandlers().onCore("system.cpu") {
                 Json.parseToJsonElement("""{"percent":40,"cores":8}""")

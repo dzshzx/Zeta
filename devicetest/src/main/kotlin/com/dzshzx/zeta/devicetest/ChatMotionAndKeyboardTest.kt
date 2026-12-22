@@ -13,8 +13,8 @@ import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.tap
 import com.dzshzx.zeta.devicetest.kit.turn
 import com.dzshzx.zeta.devicetest.kit.waitFor
+import com.dzshzx.zeta.devicetest.kit.waitSettled
 import com.dzshzx.zeta.devicetest.kit.waitUntil
-import com.dzshzx.zeta.devicetest.kit.within
 import java.util.regex.Pattern
 import kotlin.math.abs
 import org.junit.Assert.assertFalse
@@ -35,13 +35,21 @@ class ChatMotionAndKeyboardTest {
     private fun sendButton(): BySelector = By.displayId(0).pkg(Zeta.PKG).desc("发送")
 
     private fun waitStableTap(what: String, selector: () -> BySelector) {
-        var lastRect: android.graphics.Rect? = null
-        waitUntil("$what 坐标停稳", UI_MS) {
-            val rect = Device.ui.findObject(selector())?.visibleBounds
-            (rect != null && rect == lastRect).also { lastRect = rect }
-        }
-        waitFor(what, UI_MS) { Device.ui.findObject(selector()) }.tap(what)
+        waitSettled("$what 坐标停稳", UI_MS, key = { it.visibleBounds }) {
+                Device.ui.findObject(selector())
+            }
+            .tap(what)
     }
+
+    private fun activeNavbarOverlay(): String? =
+        Device.sh(
+                "cmd overlay list | grep '\\[x\\] com\\.android\\.internal\\.systemui\\.navbar\\.' || true",
+            )
+            .lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("[x] ") }
+            ?.removePrefix("[x] ")
+            ?.trim()
 
     private fun playLongReply(previewFile: String) {
         val body = buildString {
@@ -82,10 +90,6 @@ class ChatMotionAndKeyboardTest {
     @Test
     fun pullUpKeyboardAcceptsTypingAndMultiLineExpandAlignsWithSend() {
         val previewFile = "${RemoteHost.home}/preview-test.kt"
-        RemoteHost.writeFile(
-            previewFile,
-            "package preview\n\nfun previewSample() = 42\n".toByteArray(),
-        )
         playLongReply(previewFile)
         val log = FakeLog()
 
@@ -103,14 +107,8 @@ class ChatMotionAndKeyboardTest {
         val downBtn = waitFor("滚离底部后出现回到底部按钮", UI_MS) { Device.ui.findObject(backToBottom()) }
         downBtn.tap("回到底部")
         waitUntil("回到最底端后隐藏回到底部按钮", UI_MS) { !Device.ui.hasObject(backToBottom()) }
-        var lastFooterY: Int? = null
-        waitUntil("回到底部动画完全停稳", UI_MS) {
-            val y =
-                Device.ui
-                    .findObject(By.displayId(0).pkg(Zeta.PKG).textContains("尾部校验行"))
-                    ?.visibleBounds
-                    ?.bottom
-            (y != null && y == lastFooterY).also { lastFooterY = y }
+        waitSettled("回到底部动画完全停稳", UI_MS, key = { it.visibleBounds.bottom }) {
+            Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).textContains("尾部校验行"))
         }
 
         // 不点输入框，直接在最底端向上拉列表呼出键盘，验证不会在松手惯性时被 imeNestedScroll 拽回关闭
@@ -162,107 +160,107 @@ class ChatMotionAndKeyboardTest {
             Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("尾部校验行"))
         }
 
-        // 切到手势导航以触发真实系统预测性返回手势
-        Device.run(
-            "cmd overlay enable com.android.internal.systemui.navbar.gestural 2>/dev/null || true",
-        )
-        val w = Device.ui.displayWidth
-        val h = Device.ui.displayHeight
+        // 切到手势导航以触发真实系统预测性返回手势，测试结束恢复原导航模式
+        val prevNavbar = activeNavbarOverlay()
+        if (prevNavbar != GESTURAL_NAVBAR) {
+            Device.sh("cmd overlay enable $GESTURAL_NAVBAR")
+        }
+        try {
+            val w = Device.ui.displayWidth
+            val h = Device.ui.displayHeight
 
-        // 1. 打开抽屉：等抽屉滑稳，核对已移除「活跃」快捷筛选胶囊
-        waitFor("顶栏侧栏按钮", UI_MS) {
-                Device.ui.findObject(
-                    By.displayId(0).pkg(Zeta.PKG).desc(Pattern.compile("对话列表|打开侧栏|历史对话")),
+            // 1. 打开抽屉：等抽屉滑稳，核对已移除「活跃」快捷筛选胶囊
+            waitFor("顶栏侧栏按钮", UI_MS) {
+                    Device.ui.findObject(
+                        By.displayId(0).pkg(Zeta.PKG).desc(Pattern.compile("对话列表|打开侧栏|历史对话")),
+                    )
+                }
+                .tap("侧栏按钮")
+            val settingsBtn =
+                waitSettled(
+                    "抽屉完全滑出且设置按钮坐标停稳",
+                    UI_MS,
+                    key = { it.visibleBounds.centerX() },
+                    accept = { it.visibleBounds.centerX() > w / 2 },
+                ) {
+                    Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("设置"))
+                }
+            assertFalse(
+                "抽屉不应再显示冗余的活跃快捷筛选胶囊",
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text(Pattern.compile("^活跃.*"))),
+            )
+
+            // 2. 进设置 -> 进语音输入子页 -> 右缘手势预测性返回到设置 -> 再右缘预测性返回到抽屉
+            settingsBtn.tap("设置")
+            waitSettled(
+                    "设置页滑入停稳",
+                    UI_MS,
+                    key = { it.visibleBounds.left },
+                    accept = { it.visibleBounds.left < w / 2 },
+                ) {
+                    Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
+                }
+                .tap("语音输入")
+            waitUntil("进入语音输入子页", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("识别服务"))
+            }
+
+            Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
+            waitUntil("右缘预测性返回从语音输入回到设置页", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入")) &&
+                    !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("识别服务"))
+            }
+
+            Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
+            waitUntil("右缘预测性返回从设置回到抽屉且抽屉仍可交互", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).desc("设置")) &&
+                    !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
+            }
+
+            // 关闭抽屉回到聊天页
+            Device.sh("input tap ${(w * 0.94).toInt()} ${h / 2}")
+            waitUntil("关闭抽屉回到聊天页", UI_MS) {
+                !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).desc("设置")) &&
+                    Device.ui.hasObject(
+                        By.displayId(0).pkg(Zeta.PKG).clazz("android.widget.EditText"),
+                    )
+            }
+
+            // 3. 滚到顶部等惯性停稳 -> 展开折叠组与 Read 文件活动卡 -> 打开文件预览并验证右缘预测性返回干净回到聊天页
+            repeat(2) {
+                Device.sh(
+                    "input swipe ${w / 2} ${(h * 0.30).toInt()} ${w / 2} ${(h * 0.85).toInt()} 280",
                 )
             }
-            .tap("侧栏按钮")
-        var lastSetX: Int? = null
-        waitUntil("抽屉完全滑出且设置按钮坐标停稳", UI_MS) {
-            val x =
-                Device.ui
-                    .findObject(By.displayId(0).pkg(Zeta.PKG).desc("设置"))
-                    ?.visibleBounds
-                    ?.centerX()
-            (x != null && x > w / 2 && x == lastSetX).also { lastSetX = x }
-        }
-        val settingsBtn =
-            waitFor("抽屉底栏设置按钮", UI_MS) {
-                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("设置"))
+            waitStableTap("展开步骤组") {
+                By.displayId(0).pkg(Zeta.PKG).text(Pattern.compile("思考.*调用.*"))
             }
-        assertFalse(
-            "抽屉不应再显示冗余的活跃快捷筛选胶囊",
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text(Pattern.compile("^活跃.*"))),
-        )
+            waitStableTap("展开 Read 卡片") {
+                By.displayId(0)
+                    .pkg(Zeta.PKG)
+                    .text(Pattern.compile(".*preview-test\\.kt.*|^read_file$|^Read$"))
+            }
+            waitStableTap("打开文件预览") { By.displayId(0).pkg(Zeta.PKG).desc("打开原文件") }
+            waitUntil("进入文件预览页并显示文件内容", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("previewLine1"))
+            }
 
-        // 2. 进设置 -> 进语音输入子页 -> 右缘手势预测性返回到设置 -> 再右缘预测性返回到抽屉
-        settingsBtn.tap("设置")
-        waitUntil("进入设置页", UI_MS) {
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
-        }
-        var lastVoiceX: Int? = null
-        waitUntil("设置页滑入停稳", UI_MS) {
-            val x =
-                Device.ui
-                    .findObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
-                    ?.visibleBounds
-                    ?.left
-            (x != null && x < w / 2 && x == lastVoiceX).also { lastVoiceX = x }
-        }
-        Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入")).tap("语音输入")
-        waitUntil("进入语音输入子页", UI_MS) {
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("识别服务"))
-        }
-
-        Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
-        waitUntil("右缘预测性返回从语音输入回到设置页", UI_MS) {
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入")) &&
-                !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("识别服务"))
-        }
-
-        Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
-        waitUntil("右缘预测性返回从设置回到抽屉且抽屉仍可交互", UI_MS) {
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).desc("设置")) &&
-                !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
-        }
-
-        // 关闭抽屉回到聊天页
-        Device.sh("input tap ${(w * 0.94).toInt()} ${h / 2}")
-        waitUntil("关闭抽屉回到聊天页", UI_MS) {
-            !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).desc("设置")) &&
-                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).clazz("android.widget.EditText"))
-        }
-
-        // 3. 滚到顶部等惯性停稳 -> 展开折叠组与 Read 文件活动卡 -> 打开文件预览并验证右缘预测性返回干净回到聊天页
-        repeat(2) {
-            Device.sh(
-                "input swipe ${w / 2} ${(h * 0.30).toInt()} ${w / 2} ${(h * 0.85).toInt()} 280",
-            )
-        }
-        waitStableTap("展开步骤组") {
-            By.displayId(0).pkg(Zeta.PKG).text(Pattern.compile("思考.*调用.*"))
-        }
-        waitStableTap("展开 Read 卡片") {
-            By.displayId(0)
-                .pkg(Zeta.PKG)
-                .text(Pattern.compile(".*preview-test\\.kt.*|^read_file$|^Read$"))
-        }
-        waitStableTap("打开文件预览") { By.displayId(0).pkg(Zeta.PKG).desc("打开原文件") }
-        waitUntil("进入文件预览页并显示文件内容", UI_MS) {
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("previewLine1"))
-        }
-
-        Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
-        waitUntil("文件预览右缘预测性返回后聊天页立即恢复可见与可交互", UI_MS) {
-            !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("previewLine1")) &&
-                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).clazz("android.widget.EditText"))
-        }
-        // 确保测试结束前回到聊天底端（不留滚动或展开菜单）
-        if (within("确认是否需要回到底部", 500) { Device.ui.hasObject(backToBottom()) }) {
-            Device.ui.findObject(backToBottom())?.tap("回到底部")
+            Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
+            waitUntil("文件预览右缘预测性返回后聊天页立即恢复可见与可交互", UI_MS) {
+                !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("previewLine1")) &&
+                    Device.ui.hasObject(
+                        By.displayId(0).pkg(Zeta.PKG).clazz("android.widget.EditText"),
+                    )
+            }
+        } finally {
+            if (prevNavbar != null && prevNavbar != GESTURAL_NAVBAR) {
+                Device.run("cmd overlay enable $prevNavbar")
+            }
         }
     }
 
     private companion object {
+        const val GESTURAL_NAVBAR = "com.android.internal.systemui.navbar.gestural"
         const val TURN_MS = 20_000L
         const val UI_MS = 10_000L
     }

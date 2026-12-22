@@ -241,7 +241,6 @@ fun LabelPill(
                 Modifier
             },
         interactionSource = interactionSource,
-        interactive = onClick != null,
         background = MiuixTheme.colorScheme.tonalFill,
         hasIcon = icon != null,
         hasTrailing = trailing != null,
@@ -323,7 +322,6 @@ private fun PillFrame(
     hasIcon: Boolean,
     hasTrailing: Boolean,
     interactionSource: MutableInteractionSource? = null,
-    interactive: Boolean = true,
     minWidth: Dp = PillHeight,
     maxWidth: Dp = PillMaxWidth,
     content: @Composable RowScope.() -> Unit,

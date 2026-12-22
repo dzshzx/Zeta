@@ -126,9 +126,6 @@ internal fun BoxScope.PaneBottomOverlay(
                 .floatingBottomEdgeFade(
                     bottomInsets = resolvedBottomInsets,
                     surface = surface,
-                    fadeSpan = 48.dp,
-                    midStop = 0.72f,
-                    midAlpha = 0.92f,
                 )
                 .onSizeChanged { onHeightChanged(it.height) },
     ) {

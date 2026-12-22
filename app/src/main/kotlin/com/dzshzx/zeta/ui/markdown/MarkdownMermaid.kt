@@ -49,6 +49,7 @@ import com.dzshzx.zeta.ui.components.destroySandboxedWebView
 import com.dzshzx.zeta.ui.components.forbiddenWebResponse
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -520,9 +521,10 @@ internal fun MermaidBlockView(
             scope = scope,
             modifier = modifier,
             extraHeaderAction = {
-                NestedHeaderIconButton(
+                FlatIconButton(
                     icon = MiuixSymbolIcons.MindMap,
                     contentDescription = Strings.markdownMermaidShowDiagram(),
+                    size = IconButtonSize.Small,
                     tint = style.secondaryColor,
                 ) {
                     showSource = false
@@ -538,9 +540,10 @@ internal fun MermaidBlockView(
             style = style,
             icon = MiuixSymbolIcons.MindMap,
         ) {
-            NestedHeaderIconButton(
+            FlatIconButton(
                 icon = ZetaIcons.Code,
                 contentDescription = Strings.markdownMermaidShowSource(),
+                size = IconButtonSize.Small,
                 tint = style.secondaryColor,
             ) {
                 showSource = true

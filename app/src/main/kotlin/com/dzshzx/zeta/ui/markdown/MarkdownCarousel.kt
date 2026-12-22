@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import kotlinx.coroutines.launch
@@ -61,9 +63,10 @@ internal fun CarouselBlockView(
                 overflow = TextOverflow.Ellipsis,
             )
             if (slides.size > 1) {
-                NestedHeaderIconButton(
+                FlatIconButton(
                     icon = MiuixSymbolIcons.ChevronBackward,
                     contentDescription = Strings.markdownCarouselPrev(),
+                    size = IconButtonSize.Small,
                     enabled = current > 0,
                     tint = style.secondaryColor,
                 ) {
@@ -71,9 +74,10 @@ internal fun CarouselBlockView(
                         pager.animateScrollToPage((current - 1).coerceAtLeast(0))
                     }
                 }
-                NestedHeaderIconButton(
+                FlatIconButton(
                     icon = MiuixSymbolIcons.ChevronForward,
                     contentDescription = Strings.markdownCarouselNext(),
+                    size = IconButtonSize.Small,
                     enabled = current < slides.lastIndex,
                     tint = style.secondaryColor,
                 ) {

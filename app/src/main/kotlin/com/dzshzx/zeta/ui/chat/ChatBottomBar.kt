@@ -256,9 +256,6 @@ internal fun ConversationBottomOverlay(
                 .floatingBottomEdgeFade(
                     bottomInsets = bottomInsets,
                     surface = baseSurfaceColor(),
-                    fadeSpan = 48.dp,
-                    midStop = 0.72f,
-                    midAlpha = 0.92f,
                 ),
     ) {
         FloatingBarHost {

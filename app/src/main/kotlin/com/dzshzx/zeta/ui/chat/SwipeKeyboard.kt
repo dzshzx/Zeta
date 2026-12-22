@@ -34,7 +34,6 @@ class SwipeKeyboard(
     var imeVisible = false
 
     private var travel = 0f
-    private var fired = false
     private var openingGesture = false
     private var downwardWithIme = false
 
@@ -64,10 +63,9 @@ class SwipeKeyboard(
         if (source != NestedScrollSource.UserInput) return Offset.Zero
         if (imeVisible && !openingGesture) return Offset.Zero
         if (available.y >= 0f) return if (openingGesture) Offset(0f, available.y) else Offset.Zero
-        if (!fired) {
+        if (!openingGesture) {
             travel = if (consumed.y < 0f) 0f else (travel - available.y).coerceAtLeast(0f)
             if (travel >= openPx) {
-                fired = true
                 openingGesture = true
                 onOpen()
             }
@@ -84,14 +82,12 @@ class SwipeKeyboard(
             return Velocity(0f, available.y)
         }
         travel = 0f
-        fired = false
         return Velocity.Zero
     }
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
         val suppressImeFling = openingGesture || (!imeVisible && available.y < 0f)
         travel = 0f
-        fired = false
         openingGesture = false
         downwardWithIme = false
         return if (suppressImeFling) Velocity(0f, available.y) else Velocity.Zero

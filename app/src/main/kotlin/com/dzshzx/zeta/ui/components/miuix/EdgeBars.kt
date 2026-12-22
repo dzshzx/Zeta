@@ -134,9 +134,9 @@ private class BottomFadeBrushCache {
 fun Modifier.floatingBottomEdgeFade(
     bottomInsets: WindowInsets,
     surface: Color = MiuixTheme.colorScheme.surface,
-    fadeSpan: Dp = Dp.Unspecified,
-    midStop: Float = 0.5f,
-    midAlpha: Float = EdgeScrimMidAlpha,
+    fadeSpan: Dp = 48.dp,
+    midStop: Float = 0.72f,
+    midAlpha: Float = 0.92f,
     edgeAlpha: Float = 1f,
 ): Modifier {
     val navBars = WindowInsets.navigationBars

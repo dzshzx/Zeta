@@ -817,54 +817,49 @@ internal fun HunkGap(
     onExpand: (() -> Unit)? = null,
 ) {
     DisableSelection {
-        val gapRow: @Composable (Modifier, Modifier, Dp, Boolean) -> Unit =
-            { outerMod, bgMod, minHeight, showIcon ->
-                Row(
-                    modifier =
-                        outerMod
-                            .fillMaxWidth()
-                            .padding(vertical = 1.dp)
-                            .background(palette.gap)
-                            .then(bgMod)
-                            .heightIn(min = minHeight)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (showIcon) {
-                        Icon(
-                            imageVector = ZetaIcons.ChevronDown,
-                            contentDescription = null,
-                            modifier = Modifier.size(11.dp),
-                            tint = palette.number,
-                        )
-                    }
-                    Text(
-                        text = text,
-                        style =
-                            MiuixTheme.textStyles.footnote2.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 13.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        color = palette.number,
+        val expandable = onExpand != null
+        Row(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 1.dp)
+                    .background(palette.gap)
+                    .then(
+                        if (onExpand != null) {
+                            Modifier.clickable(
+                                role = Role.Button,
+                                onClickLabel =
+                                    if (gapCount > 0) Strings.chatExpandContextLines(gapCount)
+                                    else null,
+                                onClick = onExpand,
+                            )
+                        } else {
+                            Modifier
+                        },
                     )
-                }
+                    .heightIn(min = if (expandable) 32.dp else 16.dp)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (expandable) {
+                Icon(
+                    imageVector = ZetaIcons.ChevronDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(11.dp),
+                    tint = palette.number,
+                )
             }
-        if (onExpand != null) {
-            gapRow(
-                modifier,
-                Modifier.clickable(
-                    role = Role.Button,
-                    onClickLabel =
-                        if (gapCount > 0) Strings.chatExpandContextLines(gapCount) else null,
-                    onClick = onExpand,
-                ),
-                32.dp,
-                true,
+            Text(
+                text = text,
+                style =
+                    MiuixTheme.textStyles.footnote2.copy(
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                color = palette.number,
             )
-        } else {
-            gapRow(modifier, Modifier, 16.dp, false)
         }
     }
 }

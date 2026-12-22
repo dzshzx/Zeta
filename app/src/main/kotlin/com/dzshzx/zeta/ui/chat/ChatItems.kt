@@ -2,12 +2,9 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -821,68 +818,54 @@ fun NoticeRow(
                 modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                val interaction = remember { MutableInteractionSource() }
-                val pillRow: @Composable () -> Unit = {
-                    Row(
-                        modifier =
-                            Modifier.clip(CircleShape)
-                                .background(baseSurfaceColor(), CircleShape)
-                                .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
-                                .then(
-                                    if (clickable)
-                                        Modifier.indication(interaction, LocalIndication.current)
-                                    else Modifier,
-                                )
-                                .padding(
-                                    start = 12.dp,
-                                    end = if (clickable) 10.dp else 12.dp,
-                                    top = 5.dp,
-                                    bottom = 5.dp,
-                                ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                Row(
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(baseSurfaceColor(), CircleShape)
+                            .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
+                            .then(
+                                if (clickable) {
+                                    Modifier.clickable(
+                                        role = Role.Button,
+                                        onClickLabel = clickLabel,
+                                    ) {
+                                        onOpenCompaction(item)
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(
+                                start = 12.dp,
+                                end = if (clickable) 10.dp else 12.dp,
+                                top = 5.dp,
+                                bottom = 5.dp,
+                            ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = ZetaIcons.CompactContext,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = colors.onSurfaceVariantSummary,
+                    )
+                    Text(
+                        text = item.said(),
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (clickable) {
                         Icon(
-                            imageVector = ZetaIcons.CompactContext,
+                            imageVector = MiuixSymbolIcons.ChevronForward,
                             contentDescription = null,
-                            modifier = Modifier.size(13.dp),
+                            modifier = Modifier.size(11.dp),
                             tint = colors.onSurfaceVariantSummary,
                         )
-                        Text(
-                            text = item.said(),
-                            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
-                            color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (clickable) {
-                            Icon(
-                                imageVector = MiuixSymbolIcons.ChevronForward,
-                                contentDescription = null,
-                                modifier = Modifier.size(11.dp),
-                                tint = colors.onSurfaceVariantSummary,
-                            )
-                        }
                     }
-                }
-                if (clickable) {
-                    Box(
-                        modifier =
-                            Modifier.clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                role = Role.Button,
-                                onClickLabel = clickLabel,
-                            ) {
-                                onOpenCompaction(item)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        pillRow()
-                    }
-                } else {
-                    pillRow()
                 }
             }
         }

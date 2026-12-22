@@ -72,10 +72,6 @@ import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.core
-import com.dzshzx.zeta.core.voice.SpeechEngine
-import com.dzshzx.zeta.core.voice.SpeechInputError
-import com.dzshzx.zeta.core.voice.SpeechPhase
-import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -141,9 +137,6 @@ import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import com.dzshzx.zeta.ui.overlay.ResultCard
 import com.dzshzx.zeta.ui.pane.TestSessionPane
 import com.dzshzx.zeta.ui.voice.BarAction
-import com.dzshzx.zeta.ui.voice.MicButton
-import com.dzshzx.zeta.ui.voice.Talk
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -157,28 +150,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
-    private class IdleSpeechEngine : SpeechEngine {
-        override val state = MutableStateFlow(SpeechState(SpeechPhase.Idle))
-        var startCount = 0
-
-        override fun start(
-            autoEnd: Boolean,
-            onResult: (String) -> Unit,
-            onError: (SpeechInputError) -> Unit,
-        ) {
-            startCount++
-            state.value = SpeechState(SpeechPhase.Listening)
-        }
-
-        override fun finish() {
-            state.value = SpeechState(SpeechPhase.Idle)
-        }
-
-        override fun cancel() {
-            state.value = SpeechState(SpeechPhase.Idle)
-        }
-    }
-
     @Test
     fun sharedPrimitivesExposeHeadingsLiveRegionsAndProgressSemantics() {
         val find =
@@ -475,7 +446,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
 
     @Test
     fun transparentTouchTargetsMeet48dpWhilePreservingVisualSizes() {
-        val talk = Talk(IdleSpeechEngine())
         val answer = AnswerItem("a1", "测试回复", streaming = false)
         compose.setContent {
             ZetaTheme {
@@ -487,13 +457,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         ReadAloudButton(answer)
-                    }
-                    Row(Modifier.testTag("mic-slot-host")) {
-                        MicButton(
-                            talk = talk,
-                            enabled = true,
-                            modifier = Modifier.testTag("mic-box"),
-                        )
                     }
                     FoldHeaderRow(
                         icon = MiuixSymbolIcons.Edit,

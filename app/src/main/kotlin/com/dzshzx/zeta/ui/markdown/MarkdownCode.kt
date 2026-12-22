@@ -105,26 +105,6 @@ internal fun NestedCodeCardHeader(
 }
 
 @Composable
-internal fun NestedHeaderIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    tint: Color,
-    enabled: Boolean = true,
-    selected: Boolean = false,
-    onClick: () -> Unit,
-) {
-    FlatIconButton(
-        icon = icon,
-        contentDescription = contentDescription,
-        size = IconButtonSize.Small,
-        enabled = enabled,
-        selected = selected,
-        tint = tint,
-        onClick = onClick,
-    )
-}
-
-@Composable
 internal fun CodeBlockView(
     block: MarkdownCodeBlock,
     scope: MarkdownScope,
@@ -203,10 +183,11 @@ internal fun CodeBlockView(
     Column(modifier.fillMaxWidth().nestedBlock()) {
         NestedCodeCardHeader(title = block.language ?: Strings.markdownCode(), style = style) {
             extraHeaderAction?.invoke()
-            NestedHeaderIconButton(
+            FlatIconButton(
                 icon = ZetaIcons.WrapText,
                 contentDescription =
                     if (wrap) Strings.markdownUnwrapLines() else Strings.markdownWrapLines(),
+                size = IconButtonSize.Small,
                 tint = style.secondaryColor,
                 selected = wrap,
             ) {

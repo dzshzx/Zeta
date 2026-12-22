@@ -156,6 +156,25 @@ fun waitUntil(
     waitFor(what, timeoutMs, pollMs, seen) { if (condition()) Unit else null }
 }
 
+/** 连续两次采样均满足 [accept] 且返回相同的 [key] 时返回最终采样值，用于等待动画或平移动作停稳后再点击或断言。 */
+fun <T : Any, K : Any> waitSettled(
+    what: String,
+    timeoutMs: Long,
+    pollMs: Long = 200,
+    key: (T) -> K,
+    accept: (T) -> Boolean = { true },
+    sample: () -> T?,
+): T {
+    var last: K? = null
+    return waitFor(what, timeoutMs, pollMs) {
+        val value = sample()
+        val k = if (value != null && accept(value)) key(value) else null
+        val ready = k != null && k == last
+        last = k
+        if (ready) value else null
+    }
+}
+
 fun UiObject2.tap(what: String) {
     val began = SystemClock.uptimeMillis()
     click()

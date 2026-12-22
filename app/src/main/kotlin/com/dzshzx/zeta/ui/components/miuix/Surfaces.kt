@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,7 +101,7 @@ fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 @Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
 
 private val CardShadowShape: Shape = RoundedCornerShape(CardDefaults.CornerRadius)
-private val FloatingCapsuleShadow: Dp = 4.dp
+internal val FloatingCapsuleShadow: Dp = 4.dp
 private val FloatingPanelShadow: Dp = 8.dp
 internal val PopupMenuShadow: Dp = 12.dp
 
@@ -189,14 +190,29 @@ val ChatPanelShape: Shape = RoundedCornerShape(ZetaCorner.Sheet)
 val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 
 @Composable
+internal fun Modifier.floatingSquircleSurface(
+    fill: Color,
+    cornerRadius: Dp,
+    elevation: Dp,
+    shadowShape: Shape =
+        if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
+        else remember(cornerRadius) { RoundedCornerShape(cornerRadius) },
+): Modifier =
+    floatingShadow(shadowShape, elevation)
+        .squircleSurface(fill, cornerRadius)
+        .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
+
+@Composable
 fun Modifier.solidFloatSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier {
     if (LocalInPanelSurface.current) {
         return squircleSurface(floatSurfaceColor(), cornerRadius)
             .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
     }
-    return floatingShadow(RoundedCornerShape(cornerRadius), FloatingPanelShadow)
-        .squircleSurface(SolidSurface.floatPanelFill(), cornerRadius)
-        .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
+    return floatingSquircleSurface(
+        fill = SolidSurface.floatPanelFill(),
+        cornerRadius = cornerRadius,
+        elevation = FloatingPanelShadow,
+    )
 }
 
 @Composable

@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -72,7 +73,6 @@ import top.yukonga.miuix.kmp.basic.TooltipBox
 import top.yukonga.miuix.kmp.basic.TooltipDefaults
 import top.yukonga.miuix.kmp.basic.rememberTooltipState
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
-import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.LocalWindowComponentFrame
@@ -140,12 +140,11 @@ fun BoxScope.AnchoredCardPopup(
         ) {
             Column(
                 Modifier.widthIn(minWidth, maxWidth)
-                    .floatingShadow(RoundedCornerShape(MenuPopupCorner), PopupMenuShadow)
-                    .squircleSurface(SolidSurface.floatPanelFill(), MenuPopupCorner)
-                    .squircleBorder(
-                        SolidSurface.StrokeWidth,
-                        SolidSurface.strokeColor(),
-                        MenuPopupCorner,
+                    .floatingSquircleSurface(
+                        fill = SolidSurface.floatPanelFill(),
+                        cornerRadius = MenuPopupCorner,
+                        elevation = PopupMenuShadow,
+                        shadowShape = MenuPopupShape,
                     )
                     .padding(contentPadding),
                 horizontalAlignment = horizontalAlignment,
@@ -284,9 +283,12 @@ private fun MenuPanel(
         Modifier.width(IntrinsicSize.Max)
             .widthIn(min = minWidth, max = MenuMaxWidth)
             .heightIn(max = maxHeight)
-            .floatingShadow(RoundedCornerShape(MenuPopupCorner), PopupMenuShadow)
-            .squircleSurface(fill, MenuPopupCorner)
-            .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), MenuPopupCorner)
+            .floatingSquircleSurface(
+                fill = fill,
+                cornerRadius = MenuPopupCorner,
+                elevation = PopupMenuShadow,
+                shadowShape = MenuPopupShape,
+            )
             .verticalScroll(rememberScrollState())
             .padding(vertical = 6.dp),
         content = content,
@@ -524,6 +526,7 @@ private class AnchoredMenuPositionProvider(
 }
 
 private val MenuPopupCorner = ZetaCorner.Card
+private val MenuPopupShape: Shape = RoundedCornerShape(MenuPopupCorner)
 private val MenuMinWidth = 168.dp
 private val MenuMaxWidth = 288.dp
 private val MenuMaxHeight = 600.dp
@@ -586,13 +589,11 @@ fun DropdownPill(
         when {
             elevated && cornerRadius == null -> Modifier.solidCapsule()
             elevated ->
-                Modifier.floatingShadow(RoundedCornerShape(cornerRadius!!), 4.dp)
-                    .squircleSurface(SolidSurface.capsuleFill(), cornerRadius)
-                    .squircleBorder(
-                        SolidSurface.StrokeWidth,
-                        SolidSurface.strokeColor(),
-                        cornerRadius,
-                    )
+                Modifier.floatingSquircleSurface(
+                    fill = SolidSurface.capsuleFill(),
+                    cornerRadius = cornerRadius!!,
+                    elevation = FloatingCapsuleShadow,
+                )
             cornerRadius == null -> Modifier.clip(CircleShape).background(scheme.tonalFill)
             else -> Modifier.squircleSurface(scheme.tonalFill, cornerRadius)
         }

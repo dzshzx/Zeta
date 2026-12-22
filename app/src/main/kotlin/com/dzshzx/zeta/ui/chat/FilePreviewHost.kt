@@ -6,7 +6,6 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -123,22 +122,24 @@ internal class FilePreviewHostState(
     var pendingDownload: PendingDownloadTarget? by mutableStateOf(null)
 
     private var probeJob: Job? = null
-    private val settledOverlays = mutableStateMapOf<String, Boolean>()
-    private val visibleOverlays = mutableStateMapOf<String, Boolean>()
+    private val activeOverlays = mutableStateMapOf<String, PreviewOverlaySlot>()
 
-    internal fun setOverlaySettled(key: String, settled: Boolean) {
-        if (settled) settledOverlays[key] = true else settledOverlays.remove(key)
+    internal fun attachOverlay(key: String, slot: PreviewOverlaySlot) {
+        activeOverlays[key] = slot
     }
 
-    internal fun setOverlayVisible(key: String, visible: Boolean) {
-        if (visible) visibleOverlays[key] = true else visibleOverlays.remove(key)
+    internal fun detachOverlay(key: String, slot: PreviewOverlaySlot) {
+        if (activeOverlays[key] === slot) activeOverlays.remove(key)
     }
 
     val occludesUnderlying: Boolean
-        get() = viewingImage != null || settledOverlays.isNotEmpty()
+        get() =
+            viewingImage != null ||
+                activeOverlays.values.any { it.transition.isSettledVisible && !it.scrubbing }
 
     val hasVisibleOverlay: Boolean
-        get() = hasOverlayOpen || visibleOverlays.isNotEmpty()
+        get() =
+            hasOverlayOpen || activeOverlays.values.any { it.transition.isVisibleOrTransitioning }
 
     val hasOverlayOpen: Boolean
         get() =
@@ -444,6 +445,11 @@ internal fun FilePreviewDialogs(state: FilePreviewHostState) {
     )
 }
 
+@Stable
+internal class PreviewOverlaySlot(val transition: MutableTransitionState<Boolean>) {
+    var scrubbing by mutableStateOf(false)
+}
+
 @Composable
 private fun <T : Any> PreviewSlideInPage(
     host: FilePreviewHostState,
@@ -455,21 +461,20 @@ private fun <T : Any> PreviewSlideInPage(
     val shown = rememberRetained(value)
     val transition = remember { MutableTransitionState(value != null) }
     transition.targetState = value != null
-    var scrubbing by remember { mutableStateOf(false) }
-    val settled = value != null && transition.isSettledVisible && !scrubbing
-    val visible = transition.isVisibleOrTransitioning
-    LaunchedEffect(host, key, settled) { host.setOverlaySettled(key, settled) }
-    LaunchedEffect(host, key, visible) { host.setOverlayVisible(key, visible) }
-    DisposableEffect(host, key) {
-        onDispose {
-            host.setOverlaySettled(key, false)
-            host.setOverlayVisible(key, false)
+    val slot = remember(transition) { PreviewOverlaySlot(transition) }
+    if (value != null || transition.isVisibleOrTransitioning) {
+        DisposableEffect(host, key, slot) {
+            host.attachOverlay(key, slot)
+            onDispose {
+                slot.scrubbing = false
+                host.detachOverlay(key, slot)
+            }
         }
     }
     SlideInPage(
         state = transition,
         onBack = onBack,
-        onBackScrubChange = { scrubbing = it },
+        onBackScrubChange = { slot.scrubbing = it },
     ) {
         shown?.let { content(it) }
     }
