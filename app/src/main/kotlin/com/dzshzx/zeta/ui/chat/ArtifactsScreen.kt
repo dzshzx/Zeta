@@ -57,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -379,7 +380,7 @@ private fun ArtifactImageCard(
                 Modifier.fillMaxSize()
                     .squircleClip(ZetaCorner.Card)
                     .background(colors.tonalFill)
-                    .clickable(onClick = onOpen),
+                    .clickable(role = Role.Button, onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {
             val bitmap = loaded?.bitmap
@@ -449,6 +450,7 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                     .clickable(
                         interactionSource = interaction,
                         indication = LocalIndication.current,
+                        role = Role.Button,
                         onClick = onOpen,
                     ),
         ) {
@@ -545,6 +547,7 @@ private fun ArtifactPreview(
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
+                    role = Role.Button,
                     onClick = onOpen,
                 )
                 .then(

@@ -15,6 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -66,6 +70,8 @@ fun NoticeBlock(
 ) {
     val colors = MiuixTheme.colorScheme
     val plain = tone == StatusTone.Neutral || tone == StatusTone.Disabled
+    val live =
+        tone == StatusTone.Error || tone == StatusTone.Warning || tone == StatusTone.AwaitingUser
     Row(
         modifier =
             modifier
@@ -74,7 +80,10 @@ fun NoticeBlock(
                     if (plain) Modifier.cardSurface()
                     else Modifier.noticeSurface(statusColor(tone), CardDefaults.CornerRadius),
                 )
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(
+                    if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                    else Modifier,
+                )
                 .padding(CardRowPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -90,7 +99,12 @@ fun NoticeBlock(
                 text = text,
                 style = MiuixTheme.textStyles.body2,
                 color = colors.onSurface,
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .then(
+                            if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            else Modifier,
+                        ),
             )
             if (summary != null) SmallNote(summary)
         }

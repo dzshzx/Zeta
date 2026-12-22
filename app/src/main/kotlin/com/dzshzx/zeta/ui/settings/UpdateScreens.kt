@@ -6,6 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.about.ZetaInfo
@@ -25,12 +28,12 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.SwitchPreference
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -217,7 +220,16 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
         },
         bottomAction =
             if (step is UpdateStep.Downloading) {
-                { LinearProgressIndicator(progress = { fraction }) }
+                {
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier =
+                            Modifier.semantics {
+                                progressBarRangeInfo =
+                                    ProgressBarRangeInfo(fraction.coerceIn(0f, 1f), 0f..1f)
+                            },
+                    )
+                }
             } else null,
     )
 }

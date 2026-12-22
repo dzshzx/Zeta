@@ -1,6 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.TransparentTouchTargetBox
 import com.dzshzx.zeta.ui.components.miuix.WorkCardDivider
 import com.dzshzx.zeta.ui.components.miuix.WorkCardFooter
 import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterMinHeight
@@ -769,7 +773,7 @@ internal fun FileActivityCard(
 }
 
 @Composable
-private fun FileActivityHeader(
+internal fun FileActivityHeader(
     path: String,
     activity: FileActivity,
     canOpenFile: Boolean,
@@ -826,42 +830,61 @@ private fun FileActivityHeader(
             )
         }
         if (hasPath) {
-            CopyIconButton(
-                text = path,
-                size = IconButtonSize.Mini,
-                tint = colors.onSurfaceVariantSummary,
-                contentDescription = Strings.chatCopyFilePath(),
-                icon = copyPathButtonIcon,
-                clipLabel = "path",
-            )
+            ChatActionSlot {
+                CopyIconButton(
+                    text = path,
+                    size = IconButtonSize.Mini,
+                    tint = colors.onSurfaceVariantSummary,
+                    contentDescription = Strings.chatCopyFilePath(),
+                    icon = copyPathButtonIcon,
+                    clipLabel = "path",
+                    maxTopBleed = 4.dp,
+                )
+            }
         }
         if (canOpenFile) {
-            Box(
-                modifier =
-                    Modifier.size(28.dp)
-                        .squircleClip(ZetaCorner.Control)
-                        .clickable(
+            ChatActionSlot {
+                val openInteraction = remember { MutableInteractionSource() }
+                TransparentTouchTargetBox(
+                    visualWidth = 28.dp,
+                    visualHeight = 28.dp,
+                    maxTopBleed = 4.dp,
+                    interactiveModifier =
+                        Modifier.clickable(
+                            interactionSource = openInteraction,
+                            indication = null,
                             role = Role.Button,
                             onClickLabel = Strings.fileActivityOpenFile(),
                             onClick = onOpenFile,
                         ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = MiuixSymbolIcons.Forward,
-                    contentDescription = Strings.fileActivityOpenFile(),
-                    modifier = Modifier.size(14.dp),
-                    tint = colors.primary,
-                )
+                ) {
+                    Box(
+                        modifier =
+                            Modifier.size(28.dp)
+                                .squircleClip(ZetaCorner.Control)
+                                .indication(openInteraction, LocalIndication.current),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MiuixSymbolIcons.Forward,
+                            contentDescription = Strings.fileActivityOpenFile(),
+                            modifier = Modifier.size(14.dp),
+                            tint = colors.primary,
+                        )
+                    }
+                }
             }
         } else if (copyContent != null) {
-            CopyIconButton(
-                text = copyContent,
-                size = IconButtonSize.Mini,
-                tint = colors.onSurfaceVariantSummary,
-                contentDescription = Strings.fileActivityCopyContent(),
-                clipLabel = "content",
-            )
+            ChatActionSlot {
+                CopyIconButton(
+                    text = copyContent,
+                    size = IconButtonSize.Mini,
+                    tint = colors.onSurfaceVariantSummary,
+                    contentDescription = Strings.fileActivityCopyContent(),
+                    clipLabel = "content",
+                    maxTopBleed = 4.dp,
+                )
+            }
         }
     }
 }

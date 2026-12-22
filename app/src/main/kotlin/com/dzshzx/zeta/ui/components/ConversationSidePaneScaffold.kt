@@ -42,7 +42,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -319,9 +322,11 @@ private fun ChatStage(revealed: Boolean, dismiss: () -> Unit, content: @Composab
         if (revealed) {
             Box(
                 Modifier.fillMaxSize()
+                    .semantics { contentDescription = Strings.commonClose() }
                     .clickable(
                         interactionSource = null,
                         indication = null,
+                        role = Role.Button,
                         onClickLabel = Strings.commonClose(),
                         onClick = dismiss,
                     ),

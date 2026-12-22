@@ -22,6 +22,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -364,7 +367,10 @@ internal fun BackToBottomButton(
 internal fun DisconnectedMessage(backend: String, padding: PaddingValues) {
     val deviceSettings = LocalDeviceSettings.current
     PageMessage(
-        modifier = Modifier.padding(padding),
+        modifier =
+            Modifier.padding(padding).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
         title = Strings.chatDisconnectedTitle(deviceSettings.backendName(backend)),
         message = Strings.chatDisconnectedBody(RemoteHosts.OFF_NOTE),
     ) {

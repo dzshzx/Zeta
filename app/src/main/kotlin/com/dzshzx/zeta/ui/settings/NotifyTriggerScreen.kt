@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SearchField
+import com.dzshzx.zeta.ui.components.miuix.SwitchPreference
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
@@ -75,7 +76,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 private fun promptFooter() = Strings.notifyPromptFooter("{title}", "{text}", "{app}")
 

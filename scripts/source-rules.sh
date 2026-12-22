@@ -93,6 +93,9 @@ ban_api '业务对话框请走 ConfirmDialog / NoticeDialog / TextInputDialog / 
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/AgentDisplayView.kt' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ComposerFullScreenEditor.kt'
 
+ban_api '开关设置行改用无障碍合标封装 com.dzshzx.zeta.ui.components.miuix.SwitchPreference（ui/components/miuix/InputRows.kt），别直接导入 Miuix 原生 SwitchPreference' \
+  '^[[:space:]]*import[[:space:]]+top\.yukonga\.miuix\.kmp\.preference\.(SwitchPreference|\*)([[:space:]]+as[[:space:]]+[[:alnum:]_]+)?([[:space:]]*(;|//|/\*|$))' app/src/main/kotlin
+
 # 换主题时 Miuix 就地修改同一个 colorScheme 对象，remember(colorScheme) 或局部别名 remember(colors) 会拿到旧颜色。
 ban_code '别用 remember(colorScheme) 或局部别名 remember(colors/scheme)（换主题就地修改同一对象会缓存旧色），按具体颜色值做键' \
   'remember\(([^)]*[^[:alnum:]_])?(colorScheme|colors|scheme)([[:space:]]*[,)]|$)' app/src/main/kotlin

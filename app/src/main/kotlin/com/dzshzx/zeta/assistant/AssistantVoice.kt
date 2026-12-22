@@ -39,8 +39,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -158,6 +160,7 @@ internal fun VoiceEntry(talk: Talk, onKeyboard: () -> Unit) {
                             finishing -> Strings.composerRecognizing()
                             else -> Strings.assistantListening()
                         },
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style =
                         ZetaType.BodyCompact.copy(
                             fontWeight =

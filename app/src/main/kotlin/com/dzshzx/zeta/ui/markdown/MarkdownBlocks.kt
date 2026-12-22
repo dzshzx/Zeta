@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -354,7 +355,7 @@ private fun MarkdownFileCard(
         Row(
             modifier =
                 surface
-                    .clickable(enabled = onClick != null) { onClick?.invoke() }
+                    .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
                     .padding(CardRowPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),

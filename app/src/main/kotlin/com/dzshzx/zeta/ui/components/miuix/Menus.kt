@@ -518,12 +518,18 @@ fun DropdownPill(
     val click =
         when {
             !enabled -> Modifier.disabledButton(active = false)
-            showIndication -> Modifier.clickable(role = Role.Button, onClick = onClick)
+            showIndication ->
+                Modifier.clickable(
+                    role = Role.Button,
+                    onClickLabel = chevronDescription,
+                    onClick = onClick,
+                )
             else ->
                 Modifier.clickable(
                     remember { MutableInteractionSource() },
                     indication = null,
                     role = Role.Button,
+                    onClickLabel = chevronDescription,
                     onClick = onClick,
                 )
         }
@@ -552,7 +558,7 @@ fun DropdownPill(
         Spacer(Modifier.width(4.dp))
         Icon(
             MiuixSymbolIcons.ExpandMore1,
-            chevronDescription,
+            null,
             Modifier.size(14.dp),
             if (enabled) scheme.onSurfaceVariantActions else disabled,
         )

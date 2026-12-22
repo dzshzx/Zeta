@@ -28,9 +28,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -220,20 +223,26 @@ private fun SessionRow(
         else Modifier.cardSurface(Color.Transparent)
     val a11yReorder = rememberReorderSemantics(moveUp, moveDown)
     val clickModifier =
-        a11yReorder.combinedClickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = LocalIndication.current,
-            onClick = { rowClick(session, selecting, actions) },
-            onLongClick =
-                if (selecting) {
-                    {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        actions.toggle(session)
-                    }
-                } else {
-                    null
-                },
-        )
+        a11yReorder
+            .semantics {
+                if (selecting) toggleableState = ToggleableState(checked)
+                else this.selected = highlighted
+            }
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = LocalIndication.current,
+                role = if (selecting) Role.Checkbox else Role.Button,
+                onClick = { rowClick(session, selecting, actions) },
+                onLongClick =
+                    if (selecting) {
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            actions.toggle(session)
+                        }
+                    } else {
+                        null
+                    },
+            )
     Box(
         modifier =
             modifier

@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.FileExport
@@ -380,7 +381,7 @@ private fun ArchiveTreeRow(
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .clickable(enabled = !busy, onClick = onClick)
+                .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
                 .padding(CardRowPadding)
                 .padding(start = indent),
         verticalAlignment = Alignment.CenterVertically,

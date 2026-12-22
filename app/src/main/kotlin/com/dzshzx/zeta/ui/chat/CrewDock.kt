@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -369,7 +370,10 @@ private fun WorkflowDock(
             return@DockPanel
         }
         DockHeader(ZetaIcons.Workflow, expanded = true, description = "", onToggle = onToggle) {
-            DockTitle(single?.title ?: Strings.workflowDockMany(runs.size))
+            DockTitle(
+                single?.title ?: Strings.workflowDockMany(runs.size),
+                Modifier.weight(1f).semantics { heading() },
+            )
         }
         DockBody {
             if (single != null) {
@@ -517,7 +521,7 @@ private fun SwarmDock(
             return@DockPanel
         }
         DockHeader(ZetaIcons.SwarmTeam, expanded = true, description = "", onToggle = onToggle) {
-            DockTitle(crew.title)
+            DockTitle(crew.title, Modifier.weight(1f).semantics { heading() })
         }
         DockBody {
             crew.members.forEach { DockMemberRow(it, onOpenMember) }

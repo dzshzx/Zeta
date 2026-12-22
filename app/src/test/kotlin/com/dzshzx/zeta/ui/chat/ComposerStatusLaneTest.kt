@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onAllNodesWithText
@@ -211,8 +212,8 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("3/5").assertIsDisplayed()
-        compose.onNodeWithText("正在做阶段三").assertIsDisplayed()
+        compose.onNodeWithText("3/5", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("正在做阶段三", useUnmergedTree = true).assertIsDisplayed()
         compose
             .onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(0.6f, 0f..1f)))
             .assertIsDisplayed()
@@ -230,7 +231,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.chatStatusTabTodos(3, 5)).assertIsDisplayed()
         compose.onAllNodesWithText(Strings.chatStatusTodoInProgress()).assertCountEquals(0)
         compose.onNodeWithContentDescription(Strings.chatStatusTodoInProgress()).assertIsDisplayed()
-        compose.onAllNodesWithText("正在做阶段三").assertCountEquals(2)
+        compose.onAllNodesWithText("正在做阶段三", useUnmergedTree = true).assertCountEquals(2)
         compose.onNodeWithText("阶段一").assertIsDisplayed()
     }
 
@@ -376,7 +377,9 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 conv.phone.slot.agentDisplayApp = "设置"
             }
             advanceUi()
-            compose.onNodeWithText(Strings.chatLaneBackground(1)).performClick()
+            compose
+                .onNode(hasContentDescription(Strings.chatLaneBackground(1), substring = true))
+                .performClick()
             advanceUi()
             compose.onNodeWithText(Strings.chatAgentDisplay()).performClick()
             advanceUi()
@@ -472,8 +475,10 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 conv.phone.slot.agentDisplayApp = "计算器"
             }
             advanceUi()
-            compose.onNodeWithText(Strings.chatLaneBackground(1)).assertIsDisplayed()
-            compose.onNodeWithText("计算器").assertIsDisplayed()
+            compose
+                .onNodeWithText(Strings.chatLaneBackground(1), useUnmergedTree = true)
+                .assertIsDisplayed()
+            compose.onNodeWithText("计算器", useUnmergedTree = true).assertIsDisplayed()
             compose.onAllNodesWithText("正在运行探针").assertCountEquals(0)
 
             compose.runOnUiThread { conv.core { it.copy(busy = false, turnActivity = null) } }
@@ -730,7 +735,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         sideBySideLane(lane = 1, fontScale = 2f)
 
         val laneBounds = compose.onNodeWithTag(SideBySideLaneTag).getBoundsInRoot()
-        val todoTextBounds = compose.onNodeWithText("1/2").getBoundsInRoot()
+        val todoTextBounds = compose.onNodeWithText("1/2", useUnmergedTree = true).getBoundsInRoot()
         val badgeBounds = compose.onNodeWithTag(LaneAgentBadgeTag).getBoundsInRoot()
         assertTrue(
             "2x 大字号下状态泳道胶囊应自适应撑高超过 36dp：${laneBounds.height}",
@@ -752,7 +757,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
             val badge = compose.onNodeWithTag(LaneAgentBadgeTag)
             val badgeBounds = badge.getBoundsInRoot()
-            val todoBounds = compose.onNodeWithText("1/2").getBoundsInRoot()
+            val todoBounds = compose.onNodeWithText("1/2", useUnmergedTree = true).getBoundsInRoot()
             assertTrue("代理标记应在待办右侧（$lane）", badgeBounds.left >= todoBounds.right)
             assertEquals("代理标记应是正圆（$lane）", badgeBounds.width, badgeBounds.height)
             assertEquals(36.dp, badgeBounds.height)
@@ -855,7 +860,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             }
         }
         advanceUi()
-        compose.onNodeWithText("3/4", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("3/4", substring = true, useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag(LaneAgentBadgeTag).assertIsDisplayed()
         compose.onAllNodesWithText("正在复跑探针", substring = true).assertCountEquals(0)
     }
@@ -885,7 +890,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
                 compose.mainClock.autoAdvance = false
             }
             advanceUi()
-            compose.onAllNodesWithText("3/4").assertCountEquals(0)
+            compose.onAllNodesWithText("3/4", useUnmergedTree = true).assertCountEquals(0)
             compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).assertIsDisplayed()
         } finally {
             compose.mainClock.autoAdvance = true

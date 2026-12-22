@@ -19,7 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -219,7 +224,10 @@ fun UsageButton(usage: UsageView, onClick: () -> Unit) {
 private fun ContextRing(fraction: Float?) {
     val colors = MiuixTheme.colorScheme
     val ink = LocalContentColor.current
-    Box(Modifier.size(IconButtonSize.Medium.icon), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.size(IconButtonSize.Medium.icon).clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
         CircularProgressIndicator(
             progress = fraction ?: 0f,
             colors =
@@ -354,6 +362,10 @@ private fun ContextSection(usage: UsageView) {
         val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
         LinearProgressIndicator(
             progress = { clamped },
+            modifier =
+                Modifier.semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
+                },
             colors =
                 ProgressIndicatorDefaults.progressIndicatorColors(
                     foregroundColor = color,
@@ -392,7 +404,7 @@ internal fun UsageSectionHeader(
                     fontWeight = ZetaFontWeight.SectionTitle,
                 ),
             color = ink,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
         if (value != null) {
             Text(

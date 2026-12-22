@@ -28,7 +28,7 @@ internal object CapsuleLayout {
     const val EDGE_PEEK_BLADE_HEIGHT_DP = 22f
     const val EDGE_PEEK_BLADE_ACTIVE_WIDTH_DP = 4.2f
     const val EDGE_PEEK_BLADE_ACTIVE_HEIGHT_DP = 28f
-    const val EDGE_PEEK_INNER_BLEED_DP = 12f
+    const val EDGE_PEEK_INNER_BLEED_DP = 28f
     const val EDGE_PEEK_VERTICAL_BLEED_DP = 12f
 
     /** 拖动时相对顶中锚点位移进入/完成 Smoothstep 流变的距离（dp）。 */

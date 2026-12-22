@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
@@ -89,7 +91,7 @@ internal fun GroupFrame(
     content: @Composable () -> Unit,
 ) {
     Column(modifier) {
-        if (title != null) SmallTitle(text = title)
+        if (title != null) SmallTitle(text = title, modifier = Modifier.semantics { heading() })
         Box(
             Modifier.fillMaxWidth()
                 .padding(horizontal = CardGroupHorizontalPadding)

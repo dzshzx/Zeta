@@ -65,6 +65,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
@@ -390,9 +392,12 @@ private fun ComposerActionRow(
                 ),
         ) { (attachMeasurables, toolMeasurables, trailingMeasurables), constraints ->
             val bounded = constraints.hasBoundedWidth
-            val expandX = ComposerButtonHorizontalExpansion.roundToPx()
+            // 用整颗命中盒宽减去视觉盒宽对齐 TransparentTouchTarget 的像素舍入，避免 2*roundToPx 偏大 1px 引发相邻挤压
+            val totalExpandX =
+                (IconButtonSize.Medium.box + ComposerButtonHorizontalExpansion * 2).roundToPx() -
+                    IconButtonSize.Medium.box.roundToPx()
             val maxVisualWidthDp =
-                if (bounded) (constraints.maxWidth - expandX * 2).coerceAtLeast(0).toDp()
+                if (bounded) (constraints.maxWidth - totalExpandX).coerceAtLeast(0).toDp()
                 else Dp.Infinity
             val totalCount =
                 attachMeasurables.size + toolMeasurables.size + trailingMeasurables.size
@@ -402,8 +407,8 @@ private fun ComposerActionRow(
                 } else {
                     ComposerToolGap
                 }
-            // 每个按钮已含左右各 expandX 透明热区；相邻热区间距 = 视觉间距 - 2*expandX（标准 6dp 时刚好贴合无死区不重叠）
-            val hitGapPx = gapDp.roundToPx() - expandX * 2
+            // 每个按钮已含左右透明热区（合计 totalExpandX）；相邻热区间距 = 视觉间距 - totalExpandX（标准 12dp 时刚好贴合无死区不重叠）
+            val hitGapPx = gapDp.toPx().toInt() - totalExpandX
             val loose = constraints.copy(minWidth = 0, minHeight = 0)
             val attachPlaceables = attachMeasurables.map { it.measure(loose) }
             val toolPlaceables = toolMeasurables.map { it.measure(loose) }
@@ -444,7 +449,7 @@ private fun ComposerActionRow(
     }
 }
 
-private val ComposerToolGap = 6.dp
+private val ComposerToolGap = 12.dp
 
 private val ComposerToolGapLeast = 2.dp
 
@@ -677,7 +682,7 @@ private fun ComposerField(
         modifier =
             modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = if (landscapeCompact) 26.dp else 32.dp)
+                .defaultMinSize(minHeight = if (landscapeCompact) 26.dp else 38.dp)
                 .padding(
                     start = 6.dp,
                     end = 6.dp,
@@ -691,6 +696,7 @@ private fun ComposerField(
                 text = hint,
                 style = textStyle,
                 color = colors.fieldPlaceholder,
+                modifier = Modifier.semantics { hideFromAccessibility() },
             )
         }
         BasicTextField(
@@ -700,6 +706,7 @@ private fun ComposerField(
                     .padding(end = if (showExpand) 40.dp else 0.dp)
                     .focusRequester(focus)
                     .onFocusChanged { fieldFocused.value = it.isFocused }
+                    .semantics { contentDescription = hint }
                     .inlineCodeBackdrop(backdrop, scroll),
             enabled = enabled,
             textStyle = textStyle,

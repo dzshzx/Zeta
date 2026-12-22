@@ -70,8 +70,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -234,6 +236,7 @@ internal fun ProblemBlock(text: String) {
             color = MiuixTheme.colorScheme.error,
             modifier =
                 Modifier.assistantSolidSurface(RoundedCornerShape(ZetaCorner.Card))
+                    .semantics { liveRegion = LiveRegionMode.Polite }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
         )
     }

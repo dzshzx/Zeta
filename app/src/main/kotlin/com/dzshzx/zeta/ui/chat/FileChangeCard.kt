@@ -1,9 +1,12 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.graphics.Rect as AndroidRect
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -90,6 +93,7 @@ import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterPadding
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
+import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -306,14 +310,17 @@ internal fun FilePathBar(
                 Spacer(Modifier.weight(1f))
             }
             if (hasPath) {
-                CopyIconButton(
-                    text = path,
-                    size = IconButtonSize.Mini,
-                    tint = colors.onSurfaceVariantSummary,
-                    contentDescription = Strings.chatCopyFilePath(),
-                    icon = copyPathButtonIcon,
-                    clipLabel = "path",
-                )
+                ChatActionSlot {
+                    CopyIconButton(
+                        text = path,
+                        size = IconButtonSize.Mini,
+                        tint = colors.onSurfaceVariantSummary,
+                        contentDescription = Strings.chatCopyFilePath(),
+                        icon = copyPathButtonIcon,
+                        clipLabel = "path",
+                        maxTopBleed = 4.dp,
+                    )
+                }
             }
             trailing?.invoke()
         }
@@ -342,16 +349,20 @@ private fun DiffCopyContentButton(
 ) {
     val context = LocalContext.current
     val (copied, markCopied) = rememberCopiedFeedback(copyKey)
-    FlatIconButton(
-        icon = if (copied) MiuixSymbolIcons.Ok else copyDiffContentButtonIcon,
-        contentDescription = if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent(),
-        size = IconButtonSize.Mini,
-        tint = if (copied) MiuixTheme.colorScheme.primary else tint,
-    ) {
-        val text = onCopyContent()
-        if (text.isNotEmpty()) {
-            copyText(context, "diff", text)
-            markCopied()
+    ChatActionSlot {
+        FlatIconButton(
+            icon = if (copied) MiuixSymbolIcons.Ok else copyDiffContentButtonIcon,
+            contentDescription =
+                if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent(),
+            size = IconButtonSize.Mini,
+            tint = if (copied) MiuixTheme.colorScheme.primary else tint,
+            maxTopBleed = 4.dp,
+        ) {
+            val text = onCopyContent()
+            if (text.isNotEmpty()) {
+                copyText(context, "diff", text)
+                markCopied()
+            }
         }
     }
 }
@@ -746,48 +757,77 @@ internal fun HunkGap(
     gapCount: Int = 0,
     onExpand: (() -> Unit)? = null,
 ) {
-    val clickableMod =
-        if (onExpand != null) {
-            Modifier.heightIn(min = 32.dp)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel =
-                        if (gapCount > 0) Strings.chatExpandContextLines(gapCount) else null,
-                    onClick = onExpand,
-                )
-        } else {
-            Modifier.heightIn(min = 16.dp)
-        }
     DisableSelection {
-        Row(
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 1.dp)
-                    .background(palette.gap)
-                    .then(clickableMod)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (onExpand != null) {
-                Icon(
-                    imageVector = MiuixSymbolIcons.ExpandMore1,
-                    contentDescription = null,
-                    modifier = Modifier.size(11.dp),
-                    tint = palette.number,
+        if (onExpand != null) {
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                modifier =
+                    modifier
+                        .fillMaxWidth()
+                        .transparentTouchHeight(visualMinHeight = 32.dp)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel =
+                                if (gapCount > 0) Strings.chatExpandContextLines(gapCount)
+                                else null,
+                            onClick = onExpand,
+                        ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(vertical = 1.dp)
+                            .background(palette.gap)
+                            .indication(interaction, LocalIndication.current)
+                            .heightIn(min = 32.dp)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = MiuixSymbolIcons.ExpandMore1,
+                        contentDescription = null,
+                        modifier = Modifier.size(11.dp),
+                        tint = palette.number,
+                    )
+                    Text(
+                        text = text,
+                        style =
+                            MiuixTheme.textStyles.footnote2.copy(
+                                fontSize = 10.5.sp,
+                                lineHeight = 13.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        color = palette.number,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier =
+                    modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 1.dp)
+                        .background(palette.gap)
+                        .heightIn(min = 16.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = text,
+                    style =
+                        MiuixTheme.textStyles.footnote2.copy(
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    color = palette.number,
                 )
             }
-            Text(
-                text = text,
-                style =
-                    MiuixTheme.textStyles.footnote2.copy(
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color = palette.number,
-            )
         }
     }
 }
@@ -1008,13 +1048,15 @@ private fun Gutter(
     modifier: Modifier = Modifier,
 ) {
     DisableSelection {
-        Text(
-            text,
-            style = style,
-            color = palette.text,
-            softWrap = false,
-            modifier = modifier.testTag(DIFF_GUTTER_TAG).padding(start = 8.dp, end = 6.dp),
-        )
+        Box(modifier) {
+            Text(
+                text,
+                style = style,
+                color = palette.text,
+                softWrap = false,
+                modifier = Modifier.padding(start = 8.dp, end = 6.dp).testTag(DIFF_GUTTER_TAG),
+            )
+        }
     }
 }
 

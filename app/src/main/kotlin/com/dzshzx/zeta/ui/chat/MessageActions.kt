@@ -333,20 +333,33 @@ fun TurnActionButtons(
     }
 }
 
+private val ChatActionTouchSlot = 48.dp
+
+private val ChatActionBarStartOffset = (ChatActionTouchSlot - IconButtonSize.Small.icon) / 2
+
+/** 消息操作栏按钮的透明 48dp 水平槽：视觉保持 30dp 按压圆与 16dp 图标，确保相邻按钮触控与无障碍框均达到 48×48dp 且互不挤压。 */
+@Composable
+internal fun ChatActionSlot(content: @Composable () -> Unit) {
+    Box(Modifier.width(ChatActionTouchSlot), contentAlignment = Alignment.Center) { content() }
+}
+
 @Composable
 fun ReadAloudButton(answer: AnswerItem) {
     val context = LocalContext.current
     val reading by
         ReadAloud.state.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     val active = reading.id == answer.id
-    FlatIconButton(
-        icon = if (active) ZetaIcons.Stop else MiuixSymbolIcons.VolumeUp,
-        contentDescription = if (active) Strings.chatStopReadAloud() else Strings.chatReadAloud(),
-        size = IconButtonSize.Small,
-        selected = active,
-        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    ) {
-        ReadAloud.toggle(context, answer.id, answer.text)
+    ChatActionSlot {
+        FlatIconButton(
+            icon = if (active) ZetaIcons.Stop else MiuixSymbolIcons.VolumeUp,
+            contentDescription =
+                if (active) Strings.chatStopReadAloud() else Strings.chatReadAloud(),
+            size = IconButtonSize.Small,
+            selected = active,
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        ) {
+            ReadAloud.toggle(context, answer.id, answer.text)
+        }
     }
 }
 
@@ -357,7 +370,7 @@ internal fun ChatActionBar(
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().offset(x = -IconButtonSize.Small.inset),
+        modifier = modifier.fillMaxWidth().offset(x = -ChatActionBarStartOffset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         content()
@@ -436,7 +449,7 @@ internal fun MessageCopyMoreButton(
                 ),
             )
         }
-    Box(modifier = modifier) {
+    Box(modifier = modifier.width(ChatActionTouchSlot), contentAlignment = Alignment.Center) {
         FlatIconButton(
             icon = MiuixSymbolIcons.More,
             contentDescription = Strings.chatCopyOptions(),
@@ -460,7 +473,7 @@ private fun ActionButton(
     description: String,
     enabled: Boolean,
     onClick: () -> Unit,
-) =
+) = ChatActionSlot {
     FlatIconButton(
         icon,
         description,
@@ -469,3 +482,4 @@ private fun ActionButton(
         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         onClick = onClick,
     )
+}

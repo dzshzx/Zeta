@@ -18,7 +18,7 @@ import com.dzshzx.zeta.ui.chat.permissionModeTitle
 import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.dzshzx.zeta.ui.components.miuix.SwitchPreference
 
 /**
  * 「跟随」（[followLabel]）加 [choices]（值和显示名）的扁平下拉；null 表示跟随。[followLabel] 为 null 时没有跟随这一项，只能选 [choices]

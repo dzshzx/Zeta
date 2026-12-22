@@ -14,6 +14,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import com.dzshzx.zeta.core.about.Component
 import com.dzshzx.zeta.core.about.Licenses
 import com.dzshzx.zeta.core.about.ThirdParty
@@ -265,7 +267,9 @@ private val CREDITS =
     )
 
 private fun LazyListScope.licenseText(id: String, text: String?) {
-    item(key = "title:$id") { SmallTitle(text = Licenses.titles[id] ?: id) }
+    item(key = "title:$id") {
+        SmallTitle(text = Licenses.titles[id] ?: id, modifier = Modifier.semantics { heading() })
+    }
     val paragraphs = text?.let { Licenses.paragraphs(it) }
     when {
         paragraphs == null ->

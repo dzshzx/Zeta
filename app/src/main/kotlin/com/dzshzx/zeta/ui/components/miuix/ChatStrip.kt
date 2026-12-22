@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +68,7 @@ fun ChatStrip(
                             .then(
                                 if (onClick != null)
                                     Modifier.clickable(
+                                        role = Role.Button,
                                         onClickLabel = onClickLabel,
                                         onClick = onClick,
                                     )
@@ -162,7 +164,11 @@ fun ChatStripItem(
                 .fillMaxWidth()
                 .then(
                     if (onClick != null)
-                        Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
+                        Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = onClickLabel,
+                            onClick = onClick,
+                        )
                     else Modifier,
                 )
                 .padding(

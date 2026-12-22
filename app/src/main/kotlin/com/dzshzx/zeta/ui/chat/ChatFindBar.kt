@@ -22,6 +22,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -303,7 +306,10 @@ private fun ChatFindInputRow(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 96.dp).padding(start = 8.dp, end = 2.dp),
+                modifier =
+                    Modifier.widthIn(max = 96.dp).padding(start = 8.dp, end = 2.dp).semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
             )
         }
         BarButton(

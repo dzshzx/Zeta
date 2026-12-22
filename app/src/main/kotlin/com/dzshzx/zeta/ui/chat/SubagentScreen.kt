@@ -1,6 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +41,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,12 +86,14 @@ import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SolidSurface
+import com.dzshzx.zeta.ui.components.miuix.TransparentTouchTargetBox
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.disabledButton
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -318,6 +325,7 @@ fun SubagentPage(
                     AgentAvatar(root?.id ?: log.toolUseId)
                     Text(
                         text = title.singleLine(),
+                        modifier = Modifier.semantics { heading() },
                         style = MiuixTheme.textStyles.headline2,
                         fontWeight = ZetaFontWeight.PageTitle,
                         color = MiuixTheme.colorScheme.onBackground,
@@ -445,9 +453,11 @@ private fun SubagentFollowUpBar(
             modifier = Modifier.weight(1f).heightIn(min = 34.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
+            val hint = Strings.subagentSendHint()
             if (fieldState.text.isEmpty()) {
                 Text(
-                    text = Strings.subagentSendHint(),
+                    text = hint,
+                    modifier = Modifier.semantics { hideFromAccessibility() },
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
@@ -463,28 +473,48 @@ private fun SubagentFollowUpBar(
                     TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 onKeyboardAction = { dispatch() },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
             )
         }
         val fillColor =
             if (canSend) colors.primary
             else colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
         val iconTint = if (canSend) colors.onPrimary else colors.disabledOnSurface
-        Box(
-            modifier =
-                Modifier.size(IconButtonSize.Medium.box)
-                    .clip(CircleShape)
-                    .semantics { contentDescription = Strings.composerSend() }
-                    .clickable(enabled = canSend, role = Role.Button, onClick = ::dispatch)
-                    .drawBehind { drawCircle(fillColor, 16.dp.toPx()) },
-            contentAlignment = Alignment.Center,
+        val sendInteraction = remember { MutableInteractionSource() }
+        val sendDescription = Strings.composerSend()
+        TransparentTouchTargetBox(
+            visualWidth = IconButtonSize.Medium.box,
+            visualHeight = IconButtonSize.Medium.box,
+            interactiveModifier =
+                Modifier.semantics { contentDescription = sendDescription }
+                    .then(
+                        if (canSend) {
+                            Modifier.clickable(
+                                interactionSource = sendInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = ::dispatch,
+                            )
+                        } else {
+                            Modifier.disabledButton(active = false)
+                        },
+                    ),
         ) {
-            Icon(
-                imageVector = ZetaIcons.ArrowUp,
-                contentDescription = null,
-                modifier = Modifier.size(IconButtonSize.Medium.icon),
-                tint = iconTint,
-            )
+            Box(
+                modifier =
+                    Modifier.size(IconButtonSize.Medium.box)
+                        .clip(CircleShape)
+                        .indication(sendInteraction, LocalIndication.current)
+                        .drawBehind { drawCircle(fillColor, 16.dp.toPx()) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = ZetaIcons.ArrowUp,
+                    contentDescription = null,
+                    modifier = Modifier.size(IconButtonSize.Medium.icon),
+                    tint = iconTint,
+                )
+            }
         }
     }
 }

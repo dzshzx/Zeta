@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -136,6 +137,7 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
                 .then(
                     if (multiple)
                         Modifier.clickable(
+                            role = Role.Button,
                             onClickLabel =
                                 if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
                             onClick = onToggle,
@@ -203,6 +205,7 @@ private fun Preview(
                 .then(
                     if (onClick != null)
                         Modifier.clickable(
+                            role = Role.Button,
                             onClickLabel = Strings.chatRecallToInput(),
                             onClick = onClick,
                         )

@@ -8,6 +8,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -71,8 +74,13 @@ internal fun HostCpuSection(host: String, cpu: HostCpu?) {
     val percent = cpu?.percent
     if (percent != null) {
         val colors = MiuixTheme.colorScheme
+        val fraction = (percent / 100f).coerceIn(0f, 1f)
         LinearProgressIndicator(
-            progress = { (percent / 100f).coerceIn(0f, 1f) },
+            progress = { fraction },
+            modifier =
+                Modifier.semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                },
             colors =
                 ProgressIndicatorDefaults.progressIndicatorColors(
                     foregroundColor = statusColor(cpuLoadTone(percent)),

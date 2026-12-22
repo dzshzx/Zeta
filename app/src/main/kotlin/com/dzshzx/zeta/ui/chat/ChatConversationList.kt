@@ -801,7 +801,7 @@ private fun ConversationWaitingRow(
         } else {
             waitingText
         }
-    TypingRow(text)
+    TypingRow(text, live = true)
 }
 
 internal fun isTailProducing(last: ChatItem?): Boolean =

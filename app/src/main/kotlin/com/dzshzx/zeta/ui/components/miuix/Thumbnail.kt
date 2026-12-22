@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
@@ -50,7 +51,8 @@ fun Thumbnail(
                         modifier =
                             Modifier.fillMaxSize()
                                 .then(
-                                    if (onClick != null) Modifier.clickable(onClick = onClick)
+                                    if (onClick != null)
+                                        Modifier.clickable(role = Role.Button, onClick = onClick)
                                     else Modifier,
                                 ),
                     )

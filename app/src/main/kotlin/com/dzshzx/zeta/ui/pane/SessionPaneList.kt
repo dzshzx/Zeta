@@ -27,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionList
@@ -111,7 +114,8 @@ internal fun PaneListLayer(
         modifier =
             Modifier.fillMaxSize()
                 .background(fadeColor)
-                .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start)),
+                .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Start))
+                .semantics { isTraversalGroup = true },
         state = listState,
         userScrollEnabled = !reorderDragging,
         contentPadding = listPadding,
@@ -374,7 +378,7 @@ private fun SectionHeader(label: String, first: Boolean) {
     ) {
         SmallTitle(
             text = label,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
             insideMargin = PaddingValues(0.dp),
         )
     }

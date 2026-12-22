@@ -26,9 +26,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -321,8 +326,15 @@ private fun LaneBadge(
                     .border(0.75.dp, border, CircleShape)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
-                    .semantics { contentDescription = a11y }
-                    .testTag(tag),
+                    .clearAndSetSemantics {
+                        testTag = tag
+                        role = Role.Button
+                        contentDescription = a11y
+                        onClick(label = clickLabel) {
+                            onClick()
+                            true
+                        }
+                    },
             contentAlignment = Alignment.Center,
         ) {
             content()
@@ -395,7 +407,14 @@ private fun AgentPillContent(
             Modifier.heightIn(min = LanePillHeight)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClickLabel = a11y, onClick = onClick)
-                .semantics { contentDescription = a11y }
+                .clearAndSetSemantics {
+                    role = Role.Button
+                    contentDescription = a11y
+                    onClick(label = a11y) {
+                        onClick()
+                        true
+                    }
+                }
                 .then(modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -456,7 +475,21 @@ private fun TodoStatusPill(
                             onClickLabel = Strings.chatTodoExpand(),
                             onClick = onClick,
                         )
-                        .semantics { contentDescription = a11y }
+                        .clearAndSetSemantics {
+                            role = Role.Button
+                            contentDescription = a11y
+                            if (!todos.allDone) {
+                                progressBarRangeInfo =
+                                    ProgressBarRangeInfo(
+                                        todoProgressFraction(position, todos.total),
+                                        0f..1f,
+                                    )
+                            }
+                            onClick(label = Strings.chatTodoExpand()) {
+                                onClick()
+                                true
+                            }
+                        }
                         .padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -498,7 +531,11 @@ private fun TodoStatusPill(
 @Composable
 internal fun TodoProgressRing(position: Int, total: Int, allDone: Boolean) {
     if (allDone) {
-        StatusMark(StatusMarkKind.Done, StatusMarkSize.Regular)
+        StatusMark(
+            StatusMarkKind.Done,
+            StatusMarkSize.Regular,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
         return
     }
     val fraction by
@@ -509,6 +546,7 @@ internal fun TodoProgressRing(position: Int, total: Int, allDone: Boolean) {
         )
     CircularProgressIndicator(
         progress = { fraction },
+        modifier = Modifier.clearAndSetSemantics {},
         strokeWidth = 2.2.dp,
         size = StatusMarkSize.Regular.diameter,
     )

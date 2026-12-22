@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,8 +16,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 
@@ -57,6 +66,46 @@ private fun FieldStack(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * 无障碍合标开关设置行：整行声明 `Role.Switch` + `ToggleableState` 并承接点击，内层可视化 [Switch] 保留拖拽手势但清除独立语义， 避免 Miuix 原生
+ * `SwitchPreference` 在无障碍树中额外暴露无标签的子开关节点。
+ */
+@Composable
+fun SwitchPreference(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    title: String,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    startAction: (@Composable () -> Unit)? = null,
+    endActions: @Composable RowScope.() -> Unit = {},
+    insideMargin: PaddingValues = BasicComponentDefaults.InsideMargin,
+    enabled: Boolean = true,
+) {
+    BasicComponent(
+        modifier =
+            modifier.semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+            },
+        title = title,
+        summary = summary,
+        startAction = startAction,
+        endActions = {
+            endActions()
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.clearAndSetSemantics {},
+                enabled = enabled,
+            )
+        },
+        insideMargin = insideMargin,
+        onClick = if (enabled) ({ onCheckedChange(!checked) }) else null,
+        enabled = enabled,
+    )
+}
+
 @Composable
 fun SwitchWithDividerPreference(
     checked: Boolean,
@@ -76,7 +125,11 @@ fun SwitchWithDividerPreference(
                     .padding(horizontal = 12.dp)
                     .align(Alignment.CenterVertically),
             )
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.semantics { contentDescription = title },
+            )
         },
         onClick = onClick,
     )
@@ -95,7 +148,11 @@ fun SwitchLoadingPreference(
     enabled: Boolean = true,
 ) {
     BasicComponent(
-        modifier = modifier,
+        modifier =
+            modifier.semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+            },
         title = title,
         summary = summary,
         endActions = {
@@ -103,7 +160,12 @@ fun SwitchLoadingPreference(
             if (isLoading) {
                 LoadingSpinner(Modifier.align(Alignment.CenterVertically))
             } else {
-                Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+                Switch(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    modifier = Modifier.clearAndSetSemantics {},
+                    enabled = enabled,
+                )
             }
         },
         onClick = if (isLoading || !enabled) null else ({ onCheckedChange(!checked) }),

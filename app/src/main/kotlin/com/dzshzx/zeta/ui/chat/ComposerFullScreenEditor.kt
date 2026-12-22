@@ -36,6 +36,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -216,7 +218,7 @@ internal fun ComposerFullScreenEditor(
                     style = MiuixTheme.textStyles.headline2,
                     fontWeight = ZetaFontWeight.PageTitle,
                     color = colors.onBackground,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 FlatIconButton(
                     icon = ZetaIcons.Collapse,
@@ -258,6 +260,7 @@ internal fun ComposerFullScreenEditor(
                             text = hint,
                             style = textStyle,
                             color = colors.fieldPlaceholder,
+                            modifier = Modifier.semantics { hideFromAccessibility() },
                         )
                     }
                     BasicTextField(
@@ -265,6 +268,7 @@ internal fun ComposerFullScreenEditor(
                         modifier =
                             Modifier.fillMaxSize()
                                 .focusRequester(editorFocus)
+                                .semantics { contentDescription = hint }
                                 .inlineCodeBackdrop(backdrop, scroll),
                         enabled = enabled,
                         textStyle = textStyle,
@@ -286,7 +290,7 @@ internal fun ComposerFullScreenEditor(
             HorizontalDivider(color = colors.dividerLine)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))

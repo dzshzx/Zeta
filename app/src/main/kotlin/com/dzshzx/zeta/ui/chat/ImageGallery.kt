@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,7 +154,9 @@ private fun BoxScope.LoadedPage(
                     contentDescription = Strings.chatImage(),
                     contentScale = ContentScale.Fit,
                     modifier =
-                        Modifier.fillMaxSize().clip(ChatImageShape).clickable(onClick = onOpen),
+                        Modifier.fillMaxSize()
+                            .clip(ChatImageShape)
+                            .clickable(role = Role.Button, onClick = onOpen),
                 )
                 PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(8.dp))
             }

@@ -363,8 +363,13 @@ class StatusCapsuleTest : ComposeUiTest() {
         advanceUi()
         val earNode = compose.onNodeWithContentDescription(Strings.overlayEdgePeekLabel())
         val ear = bounds(earNode)
-        assertClose(20.dp, ear.right - ear.left)
+        assertClose(CapsuleLayout.edgePeekWindowWidth().dp, ear.right - ear.left)
+        assertTrue("贴边耳标透明热区宽度应达到 48dp", ear.right - ear.left >= 48.dp)
         assertClose(58.dp, ear.bottom - ear.top)
+        val visualBlade =
+            bounds(compose.onNodeWithTag(EdgePeekBladeVisualTag, useUnmergedTree = true))
+        assertClose(20.dp, visualBlade.right - visualBlade.left)
+        assertClose(58.dp, visualBlade.bottom - visualBlade.top)
         val rect = reportedRect
         assertTrue("应上报系统手势排除矩形", rect != null && rect[2] > rect[0])
         earNode.performClick()

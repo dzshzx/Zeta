@@ -18,7 +18,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -172,6 +175,10 @@ private fun QuotaLine(
             val clamped = if (fraction.isFinite()) fraction.toFloat().coerceIn(0f, 1f) else 0f
             LinearProgressIndicator(
                 progress = { clamped },
+                modifier =
+                    Modifier.semantics {
+                        progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
+                    },
                 colors =
                     ProgressIndicatorDefaults.progressIndicatorColors(
                         foregroundColor = statusColor(severityTone(severity), colors.primary),

@@ -64,8 +64,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -597,7 +599,20 @@ private fun StatusPill(modifier: Modifier = Modifier) {
 
 @Composable
 private fun LoadingLine(visible: Boolean, progress: Int) {
-    Box(Modifier.fillMaxWidth().height(2.dp)) {
+    val fraction = progress.coerceIn(0, 100) / 100f
+    Box(
+        Modifier.fillMaxWidth()
+            .height(2.dp)
+            .then(
+                if (visible) {
+                    Modifier.semantics {
+                        progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         if (visible) {
             Box(
                 Modifier.fillMaxHeight()

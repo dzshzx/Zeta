@@ -22,6 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
@@ -90,6 +95,7 @@ internal fun ChatTopBar(
     PageTopBar(
         title = "",
         isContentScrolled = scrolled,
+        modifier = Modifier.semantics { isTraversalGroup = true },
         centeredTitle = true,
         navigationIcon = {
             onOpenPane?.let {
@@ -176,7 +182,7 @@ internal fun OfflineReconnectStrip(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
         )
         Spacer(Modifier.width(8.dp))
         LabelPill(
@@ -236,7 +242,7 @@ private fun ChatHeader(conversation: Conversation, lane: Boolean) {
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
             )
             header.liveActivity?.let { act ->
                 Spacer(Modifier.width(8.dp))
@@ -251,6 +257,7 @@ private fun ChatHeader(conversation: Conversation, lane: Boolean) {
     ) {
         Text(
             text = header.title,
+            modifier = Modifier.semantics { heading() },
             style = MiuixTheme.textStyles.headline2,
             fontWeight = ZetaFontWeight.PageTitle,
             color = colors.onBackground,
@@ -300,7 +307,11 @@ private fun LiveTurnSubtitleRow(act: TurnActivity) {
     val waiting = act.kind == "prompt"
     val tone = if (waiting) StatusTone.Warning else StatusTone.Running
     val textColor = statusTextColor(tone)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier =
+            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         StatusDot(tone = tone, breathing = !waiting)
         Spacer(Modifier.width(5.dp))
         Text(

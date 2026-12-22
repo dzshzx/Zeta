@@ -5,16 +5,20 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -35,7 +39,11 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,7 +76,6 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
@@ -76,6 +83,9 @@ import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
 import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SolidSurface
+import com.dzshzx.zeta.ui.components.miuix.TransparentTouchTargetBox
+import com.dzshzx.zeta.ui.components.miuix.disabledButton
+import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -221,6 +231,7 @@ internal fun <T : UserPrompt> PromptCardSheet(
         headerBottomContent = headerBottom,
         allowDismiss = onMinimize != null,
         showDragHandle = false,
+        liveTitle = true,
         bottomBar = bottomBar,
     ) {
         AnimatedContent(
@@ -271,18 +282,34 @@ private val PromptMinimizeSize = 34.dp
 @Composable
 private fun PromptMinimizeAction(onMinimize: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    IconActionButton(
-        icon = MiuixSymbolIcons.ExpandMore1,
-        contentDescription = Strings.promptMinimize(),
-        elevated = false,
-        backgroundColor = colors.tonalFill,
-        tint = colors.onSurfaceVariantActions,
-        minWidth = PromptMinimizeSize,
-        minHeight = PromptMinimizeSize,
-        cornerRadius = PromptMinimizeSize / 2,
-        iconModifier = Modifier.size(18.dp),
-        onClick = onMinimize,
-    )
+    val interaction = remember { MutableInteractionSource() }
+    TransparentTouchTargetBox(
+        visualWidth = PromptMinimizeSize,
+        visualHeight = PromptMinimizeSize,
+        interactiveModifier =
+            Modifier.clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onMinimize,
+            ),
+    ) {
+        Box(
+            modifier =
+                Modifier.size(PromptMinimizeSize)
+                    .clip(CircleShape)
+                    .background(colors.tonalFill, CircleShape)
+                    .indication(interaction, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = MiuixSymbolIcons.ExpandMore1,
+                contentDescription = Strings.promptMinimize(),
+                modifier = Modifier.size(18.dp),
+                tint = colors.onSurfaceVariantActions,
+            )
+        }
+    }
 }
 
 @Composable
@@ -309,6 +336,8 @@ fun PendingPromptBar(
         modifier = modifier,
         onClick = onExpand,
         onClickLabel = Strings.promptExpand(),
+        headerModifier =
+            Modifier.heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         ChatStripStatusLines(
             tone = tone,
@@ -371,23 +400,43 @@ private fun PinnedApprovalActionPill(
             role == ButtonRole.Destructive -> statusTextColor(StatusTone.Error)
             else -> colors.onSurface
         }
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier =
-            Modifier.heightIn(min = 32.dp)
-                .clip(CircleShape)
-                .background(bg, CircleShape)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.defaultMinSize(minWidth = 48.dp)
+                .transparentTouchHeight(visualMinHeight = 32.dp)
+                .then(
+                    if (enabled) {
+                        Modifier.clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
+                    } else {
+                        Modifier.disabledButton(active = false)
+                    },
+                ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = ZetaFontWeight.Selected,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(
+            modifier =
+                Modifier.heightIn(min = 32.dp)
+                    .clip(CircleShape)
+                    .background(bg, CircleShape)
+                    .indication(interaction, LocalIndication.current)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = ZetaFontWeight.Selected,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -968,16 +1017,22 @@ private fun QuestionSheet(
         if (interactive) {
             QuestionOptions(targetQuestion, answer(safeIndex))
             if (!target.noClarify) {
-                Text(
-                    text = questionClarifyFor(harness),
+                Box(
                     modifier =
-                        Modifier.clickable(role = Role.Button) {
+                        Modifier.defaultMinSize(minWidth = 48.dp)
+                            .transparentTouchHeight(visualMinHeight = 28.dp)
+                            .clickable(role = Role.Button) {
                                 onReply(request, PermissionReply.Clarify(answers(), notes()))
-                            }
-                            .padding(vertical = 2.dp),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
-                )
+                            },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = questionClarifyFor(harness),
+                        modifier = Modifier.padding(vertical = 2.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }
@@ -997,7 +1052,10 @@ private fun QuestionStepBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            modifier =
+                Modifier.weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1040,31 +1098,48 @@ private fun QuestionStepChip(
             done -> colors.onBackground
             else -> colors.onSurfaceVariantSummary
         }
-    Row(
+    val interaction = remember { MutableInteractionSource() }
+    Box(
         modifier =
-            Modifier.heightIn(min = 30.dp)
-                .clip(CircleShape)
-                .background(bg, CircleShape)
-                .then(if (selected) Modifier.border(1.dp, borderColor, CircleShape) else Modifier)
-                .clickable(role = Role.Tab, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            Modifier.defaultMinSize(minWidth = 48.dp)
+                .transparentTouchHeight(visualMinHeight = 30.dp)
+                .semantics { this.selected = selected }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Tab,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
     ) {
-        if (done) {
-            Icon(
-                imageVector = MiuixSymbolIcons.Ok,
-                contentDescription = null,
-                modifier = Modifier.size(13.dp),
-                tint = colors.primary,
+        Row(
+            modifier =
+                Modifier.heightIn(min = 30.dp)
+                    .clip(CircleShape)
+                    .background(bg, CircleShape)
+                    .then(
+                        if (selected) Modifier.border(1.dp, borderColor, CircleShape) else Modifier,
+                    )
+                    .indication(interaction, LocalIndication.current)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (done) {
+                Icon(
+                    imageVector = MiuixSymbolIcons.Ok,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = colors.primary,
+                )
+            }
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote1,
+                fontWeight = if (selected) ZetaFontWeight.Selected else ZetaFontWeight.Body,
+                color = textColor,
             )
         }
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = if (selected) ZetaFontWeight.Selected else ZetaFontWeight.Body,
-            color = textColor,
-        )
     }
 }
 

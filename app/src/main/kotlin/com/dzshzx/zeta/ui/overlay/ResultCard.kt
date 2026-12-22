@@ -60,6 +60,9 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -436,7 +439,11 @@ private fun Header(
             style = MiuixTheme.textStyles.headline2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier =
+                Modifier.weight(1f, fill = false).semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                },
         )
         if (title.isNotBlank()) {
             Spacer(Modifier.width(8.dp))

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -222,6 +223,8 @@ private fun DrawScope.drawPipTouch(mark: TouchMark?, p: Float, accent: Color) {
     )
 }
 
+internal const val EdgePeekBladeVisualTag = "edge-peek-blade-visual"
+
 /** 贴物理屏边的半隐光刃耳标（20×58dp）：外侧贴屏边 0dp 直角，内侧 12dp 圆角； 居中 3×22dp 呼吸光刃，虚拟屏收到触摸时脉冲加宽至 4.2×28dp。 */
 @Composable
 internal fun EdgePeekBlade(
@@ -237,12 +240,12 @@ internal fun EdgePeekBlade(
     Box(
         modifier =
             modifier
+                .testTag(EdgePeekBladeVisualTag)
                 .size(
                     width = CapsuleLayout.EDGE_PEEK_WIDTH_DP.dp,
                     height = CapsuleLayout.EDGE_PEEK_HEIGHT_DP.dp,
                 )
                 .floatSurface(shape, elevation = 12.dp)
-                .semantics { contentDescription = Strings.overlayEdgePeekLabel() }
                 .drawBehind {
                     val p = pulse.value
                     val accentColor = accent.value

@@ -2,9 +2,12 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -120,6 +124,7 @@ import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberTextOverflowFoldState
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
+import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.nextSecondDelayMs
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -665,11 +670,13 @@ fun AnswerBlock(
                 modifier = Modifier.padding(top = 6.dp),
                 trailing = trailing,
             ) {
-                CopyIconButton(
-                    text = item.text,
-                    size = IconButtonSize.Small,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+                ChatActionSlot {
+                    CopyIconButton(
+                        text = item.text,
+                        size = IconButtonSize.Small,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
                 MessageCopyMoreButton(
                     text = item.text,
                     onSelectText = selectText?.let { open -> { open(item.text) } },
@@ -776,54 +783,70 @@ fun NoticeRow(
             modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier =
-                    Modifier.clip(CircleShape)
-                        .background(baseSurfaceColor(), CircleShape)
-                        .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
-                        .then(
-                            if (clickable) {
-                                Modifier.clickable(
-                                    role = Role.Button,
-                                    onClickLabel = clickLabel,
-                                ) {
-                                    onOpenCompaction(item)
-                                }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .padding(
-                            start = 12.dp,
-                            end = if (clickable) 10.dp else 12.dp,
-                            top = 5.dp,
-                            bottom = 5.dp,
-                        ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = ZetaIcons.CompactContext,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = colors.onSurfaceVariantSummary,
-                )
-                Text(
-                    text = item.said(),
-                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (clickable) {
+            val interaction = remember { MutableInteractionSource() }
+            val pillRow: @Composable () -> Unit = {
+                Row(
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(baseSurfaceColor(), CircleShape)
+                            .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
+                            .then(
+                                if (clickable)
+                                    Modifier.indication(interaction, LocalIndication.current)
+                                else Modifier,
+                            )
+                            .padding(
+                                start = 12.dp,
+                                end = if (clickable) 10.dp else 12.dp,
+                                top = 5.dp,
+                                bottom = 5.dp,
+                            ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Icon(
-                        imageVector = MiuixSymbolIcons.ChevronForward,
+                        imageVector = ZetaIcons.CompactContext,
                         contentDescription = null,
-                        modifier = Modifier.size(11.dp),
+                        modifier = Modifier.size(13.dp),
                         tint = colors.onSurfaceVariantSummary,
                     )
+                    Text(
+                        text = item.said(),
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (clickable) {
+                        Icon(
+                            imageVector = MiuixSymbolIcons.ChevronForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(11.dp),
+                            tint = colors.onSurfaceVariantSummary,
+                        )
+                    }
                 }
+            }
+            if (clickable) {
+                Box(
+                    modifier =
+                        Modifier.defaultMinSize(minWidth = 48.dp)
+                            .transparentTouchHeight(visualMinHeight = 28.dp)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClickLabel = clickLabel,
+                            ) {
+                                onOpenCompaction(item)
+                            },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    pillRow()
+                }
+            } else {
+                pillRow()
             }
         }
     } else {
@@ -1235,12 +1258,19 @@ internal fun WorkStepRow(
         },
     ) {
         if (subagent != null && images.isNotEmpty()) {
-            Text(
-                text = Strings.chatViewSubagentSteps(),
-                modifier = Modifier.clickable(role = Role.Button) { subagent(step.id) },
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.primary,
-            )
+            Box(
+                modifier =
+                    Modifier.defaultMinSize(minWidth = 48.dp)
+                        .transparentTouchHeight(visualMinHeight = 32.dp)
+                        .clickable(role = Role.Button) { subagent(step.id) },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = Strings.chatViewSubagentSteps(),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+            }
         }
         if (showLocations) {
             ToolLocationsSection(locations, place)
@@ -1774,15 +1804,21 @@ private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: Step
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = Strings.chatTerminalFullscreen(),
+                            Box(
                                 modifier =
-                                    Modifier.clickable(role = Role.Button) {
-                                        filePreview.openTerminal = term
-                                    },
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.primary,
-                            )
+                                    Modifier.defaultMinSize(minWidth = 48.dp)
+                                        .transparentTouchHeight(visualMinHeight = 32.dp)
+                                        .clickable(role = Role.Button) {
+                                            filePreview.openTerminal = term
+                                        },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = Strings.chatTerminalFullscreen(),
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 }

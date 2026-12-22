@@ -36,6 +36,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -346,19 +349,25 @@ private fun MiuixPageTopBar(
             title = title,
             subtitle = subtitle,
             modifier =
-                if (isContentScrolled) {
-                    Modifier.drawWithContent {
-                        drawContent()
-                        val h = SolidSurface.StrokeWidth.toPx()
-                        drawRect(
-                            color = stroke,
-                            topLeft = Offset(0f, size.height - h),
-                            size = Size(size.width, h),
-                        )
+                Modifier.semantics {
+                        heading()
+                        isTraversalGroup = true
                     }
-                } else {
-                    Modifier
-                },
+                    .then(
+                        if (isContentScrolled) {
+                            Modifier.drawWithContent {
+                                drawContent()
+                                val h = SolidSurface.StrokeWidth.toPx()
+                                drawRect(
+                                    color = stroke,
+                                    topLeft = Offset(0f, size.height - h),
+                                    size = Size(size.width, h),
+                                )
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             color = MiuixTheme.colorScheme.surface,
             navigationIcon = backButton,
             actions = {

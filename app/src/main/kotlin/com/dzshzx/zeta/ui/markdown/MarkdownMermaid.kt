@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.SvgDecoder
@@ -524,6 +526,7 @@ internal fun MermaidBlockView(
                     contentDescription = Strings.markdownMermaidShowDiagram(),
                     size = IconButtonSize.Small,
                     tint = style.secondaryColor,
+                    maxTopBleed = 2.dp,
                 ) {
                     showSource = false
                 }
@@ -538,20 +541,26 @@ internal fun MermaidBlockView(
             style = style,
             icon = MiuixSymbolIcons.MindMap,
         ) {
-            FlatIconButton(
-                icon = ZetaIcons.Code,
-                contentDescription = Strings.markdownMermaidShowSource(),
-                size = IconButtonSize.Small,
-                tint = style.secondaryColor,
-            ) {
-                showSource = true
+            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+                FlatIconButton(
+                    icon = ZetaIcons.Code,
+                    contentDescription = Strings.markdownMermaidShowSource(),
+                    size = IconButtonSize.Small,
+                    tint = style.secondaryColor,
+                    maxTopBleed = 2.dp,
+                ) {
+                    showSource = true
+                }
             }
-            CopyIconButton(
-                text = block.code,
-                size = IconButtonSize.Small,
-                tint = style.secondaryColor,
-                contentDescription = Strings.markdownCopyCode(),
-            )
+            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+                CopyIconButton(
+                    text = block.code,
+                    size = IconButtonSize.Small,
+                    tint = style.secondaryColor,
+                    contentDescription = Strings.markdownCopyCode(),
+                    maxTopBleed = 2.dp,
+                )
+            }
         }
         when (val current = renderState) {
             MermaidRenderResult.Loading -> {
@@ -570,7 +579,7 @@ internal fun MermaidBlockView(
                 Box(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .clickable(enabled = openViewer != null) {
+                            .clickable(enabled = openViewer != null, role = Role.Button) {
                                 openViewer?.invoke(
                                     InlineImage(
                                         key = diagram.cacheKey,

@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.LazyScopeMarker
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -129,8 +131,11 @@ fun LazyListScope.cardListGroup(
 ) {
     val scope = CardListGroupScopeImpl(key).apply(content)
     if (scope.isEmpty) return
-    if (title != null)
-        item(key = "$key:title", contentType = "card_title") { SmallTitle(text = title) }
+    if (title != null) {
+        item(key = "$key:title", contentType = "card_title") {
+            SmallTitle(text = title, modifier = Modifier.semantics { heading() })
+        }
+    }
     scope.emitTo(this, footerBelow = footer != null)
     if (footer != null) {
         item(key = "$key:footer", contentType = "card_footer") {

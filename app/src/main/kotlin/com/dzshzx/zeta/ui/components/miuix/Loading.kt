@@ -19,7 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -102,14 +104,25 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun TypingRow(text: String? = null, inset: Dp = 20.dp, contentDescription: String? = null) {
+fun TypingRow(
+    text: String? = null,
+    inset: Dp = 20.dp,
+    contentDescription: String? = null,
+    live: Boolean = false,
+) {
     val label = contentDescription?.takeIf { it.isNotBlank() && text.isNullOrBlank() }
     Row(
         modifier =
             Modifier.padding(horizontal = inset, vertical = 10.dp)
                 .then(
-                    if (label != null) Modifier.semantics { this.contentDescription = label }
-                    else Modifier,
+                    if (label != null || live) {
+                        Modifier.semantics(mergeDescendants = true) {
+                            if (label != null) this.contentDescription = label
+                            if (live) liveRegion = LiveRegionMode.Polite
+                        }
+                    } else {
+                        Modifier
+                    },
                 ),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,

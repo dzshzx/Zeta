@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -184,7 +185,9 @@ fun ChatImage(ref: ImageRef, modifier: Modifier = Modifier) {
                             else Modifier.height(340.dp).aspectRatio(ratio),
                         )
                         .clip(ChatImageShape)
-                        .clickable { viewing = true },
+                        .clickable(role = Role.Button, onClickLabel = Strings.chatImage()) {
+                            viewing = true
+                        },
             )
         }
         loaded == null -> ImageLoading(modifier.fillMaxWidth().height(120.dp))

@@ -1,8 +1,11 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,6 +20,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +50,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val PillHeight = 32.dp
 
+private val InteractivePillMinWidth = 48.dp
+
 internal val PillMaxWidth = 240.dp
 
 private val SelectPillMaxWidth = 160.dp
@@ -65,12 +71,14 @@ fun FilterPillRow(
     spacing: Dp = 8.dp,
     content: @Composable FilterPillScope.() -> Unit,
 ) {
+    val scrollTouchBleed = 8.dp
     Row(
         modifier =
             modifier
+                .transparentHorizontalScrollTouchBleed(scrollTouchBleed)
                 .selectableGroup()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = edgePadding),
+                .padding(horizontal = edgePadding, vertical = scrollTouchBleed),
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -88,14 +96,20 @@ internal constructor(
     fun option(value: String, label: String = value) {
         val active = selected.equals(value, ignoreCase = ignoreCase)
         val clearLabel = if (active && value.isNotEmpty()) Strings.commonClear() else null
+        val interactionSource = remember { MutableInteractionSource() }
         val action =
             Modifier.semantics {
                     if (clearLabel != null) onClick(label = clearLabel, action = null)
                 }
-                .selectable(selected = active, role = Role.RadioButton) {
+                .selectable(
+                    selected = active,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.RadioButton,
+                ) {
                     onSelect(if (active) "" else value)
                 }
-        ChoicePill(label, active, Modifier, action)
+        ChoicePill(label, active, Modifier, action, interactionSource)
     }
 }
 
@@ -107,21 +121,37 @@ fun SelectPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     ChoicePill(
         text,
         selected,
         modifier,
-        Modifier.toggleable(value = selected, role = Role.Checkbox) { onClick() },
+        Modifier.toggleable(
+            value = selected,
+            interactionSource = interactionSource,
+            indication = null,
+            role = Role.Checkbox,
+        ) {
+            onClick()
+        },
+        interactionSource,
     )
 }
 
 @Composable
-private fun ChoicePill(text: String, selected: Boolean, modifier: Modifier, interaction: Modifier) {
+private fun ChoicePill(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier,
+    interaction: Modifier,
+    interactionSource: MutableInteractionSource,
+) {
     val colors = MiuixTheme.colorScheme
     val tint = if (selected) colors.onPrimary else null
     PillFrame(
         modifier = modifier,
         interaction = interaction,
+        interactionSource = interactionSource,
         background = if (selected) colors.primary else colors.tonalFill,
         hasIcon = false,
         hasTrailing = false,
@@ -156,17 +186,21 @@ fun ActionPill(
             else -> null
         }
     val background = if (primary && active) primaryColor else colors.tonalFill
+    val interactionSource = remember { MutableInteractionSource() }
     PillFrame(
         modifier = modifier,
         interaction =
             if (active) {
                 Modifier.clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
                     role = Role.Button,
                     onClick = onClick,
                 )
             } else {
                 Modifier.disabledButton(active = false)
             },
+        interactionSource = if (active) interactionSource else null,
         background = background,
         hasIcon = icon != null || loading,
         hasTrailing = false,
@@ -195,14 +229,27 @@ fun LabelPill(
     onClickLabel: String? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val interactionSource = if (onClick != null) remember { MutableInteractionSource() } else null
     PillFrame(
         modifier = modifier,
         interaction =
-            if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
-            else Modifier,
+            if (onClick != null) {
+                Modifier.clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = onClickLabel,
+                    onClick = onClick,
+                )
+            } else {
+                Modifier
+            },
+        interactionSource = interactionSource,
+        interactive = onClick != null,
         background = MiuixTheme.colorScheme.tonalFill,
         hasIcon = icon != null,
         hasTrailing = trailing != null,
+        minWidth = if (onClick != null) InteractivePillMinWidth else PillHeight,
     ) {
         PillIcon(icon, null)
         PillText(text, null, overflow, Modifier.weight(1f, fill = false))
@@ -279,27 +326,48 @@ private fun PillFrame(
     background: Color,
     hasIcon: Boolean,
     hasTrailing: Boolean,
+    interactionSource: MutableInteractionSource? = null,
+    interactive: Boolean = true,
+    minWidth: Dp = InteractivePillMinWidth,
     maxWidth: Dp = PillMaxWidth,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Row(
-        modifier =
-            modifier
-                .heightIn(min = PillHeight)
-                .widthIn(min = PillHeight, max = maxWidth)
-                .clip(CircleShape)
-                .background(background, CircleShape)
-                .then(interaction)
-                .padding(
-                    start = if (hasIcon) 10.dp else 12.dp,
-                    end = if (hasTrailing) 8.dp else 12.dp,
-                    top = 4.dp,
-                    bottom = 4.dp,
-                ),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    val visualPill: @Composable (Modifier) -> Unit = { pillModifier ->
+        Row(
+            modifier =
+                pillModifier
+                    .heightIn(min = PillHeight)
+                    .widthIn(min = minWidth, max = maxWidth)
+                    .clip(CircleShape)
+                    .background(background, CircleShape)
+                    .then(
+                        if (interactionSource != null) {
+                            Modifier.indication(interactionSource, LocalIndication.current)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(
+                        start = if (hasIcon) 10.dp else 12.dp,
+                        end = if (hasTrailing) 8.dp else 12.dp,
+                        top = 4.dp,
+                        bottom = 4.dp,
+                    ),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+    if (!interactive) {
+        visualPill(modifier)
+        return
+    }
+    Box(
+        modifier = modifier.transparentTouchHeight(PillHeight).then(interaction),
+        contentAlignment = Alignment.Center,
+    ) {
+        visualPill(Modifier)
+    }
 }
 
 @Composable

@@ -24,6 +24,10 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -174,6 +178,7 @@ fun PageBottomSheet(
     showDragHandle: Boolean = true,
     enableNestedScroll: Boolean = true,
     scrollable: Boolean = true,
+    liveTitle: Boolean = false,
     onDismissFinished: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -243,7 +248,13 @@ fun PageBottomSheet(
                         cache,
                     ),
             ) {
-                SheetHeaderRow(title, startSlot, endSlot, horizontalPadding = insideMargin.width)
+                SheetHeaderRow(
+                    title,
+                    startSlot,
+                    endSlot,
+                    horizontalPadding = insideMargin.width,
+                    liveTitle = liveTitle,
+                )
                 headerBottom?.let {
                     Box(Modifier.fillMaxWidth().padding(horizontal = insideMargin.width)) { it() }
                 }
@@ -286,6 +297,7 @@ fun PageBottomSheet(
                 horizontalPadding = 0.dp,
                 topPadding = 6.dp,
                 minHeight = 0.dp,
+                liveTitle = liveTitle,
             )
             headerBottom?.invoke()
         },
@@ -313,6 +325,7 @@ private fun SheetHeaderRow(
     horizontalPadding: Dp,
     topPadding: Dp = 16.dp,
     minHeight: Dp = 40.dp,
+    liveTitle: Boolean = false,
 ) {
     if (title == null && startAction == null && endAction == null) return
     val hasAction = startAction != null || endAction != null
@@ -334,7 +347,11 @@ private fun SheetHeaderRow(
                 text = it,
                 modifier =
                     Modifier.align(Alignment.Center)
-                        .padding(horizontal = if (hasAction) 48.dp else 0.dp),
+                        .padding(horizontal = if (hasAction) 48.dp else 0.dp)
+                        .semantics {
+                            heading()
+                            if (liveTitle) liveRegion = LiveRegionMode.Polite
+                        },
                 color = MiuixTheme.colorScheme.onSurface,
                 fontSize = MiuixTheme.textStyles.title4.fontSize,
                 fontWeight = ZetaFontWeight.DialogTitle,

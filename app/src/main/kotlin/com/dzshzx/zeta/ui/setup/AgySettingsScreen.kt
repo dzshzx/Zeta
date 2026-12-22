@@ -35,12 +35,12 @@ import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
+import com.dzshzx.zeta.ui.components.miuix.SwitchPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.nullableJsonSaver
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import com.dzshzx.zeta.ui.settings.harnessFollowLabel
 import kotlinx.serialization.Serializable
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Serializable
 internal data class AgySettingsDraft(

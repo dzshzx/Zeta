@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -37,7 +39,6 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class DialogOptionKind {
@@ -201,18 +202,19 @@ private fun RichOptionText(
     annotated: AnnotatedString?,
     style: TextStyle,
     color: Color,
+    modifier: Modifier = Modifier,
 ) {
     if (annotated != null) {
         val backdrop = rememberInlineCodeBackdrop(annotated)
         Text(
             annotated,
-            Modifier.inlineCodeBackdrop(backdrop),
+            modifier = modifier.inlineCodeBackdrop(backdrop),
             color = color,
             style = style,
             onTextLayout = { backdrop?.onTextLayout(it) },
         )
     } else {
-        Text(plain, color = color, style = style)
+        Text(plain, modifier = modifier, color = color, style = style)
     }
 }
 
@@ -235,7 +237,13 @@ fun DialogSectionTitle(
         modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        RichOptionText(title, annotatedTitle, titleStyle, MiuixTheme.colorScheme.onBackground)
+        RichOptionText(
+            title,
+            annotatedTitle,
+            titleStyle,
+            MiuixTheme.colorScheme.onBackground,
+            modifier = Modifier.semantics { heading() },
+        )
         if (badge != null || summary != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

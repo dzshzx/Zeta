@@ -25,7 +25,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
@@ -578,7 +580,7 @@ private fun AgentGroups(card: SheetCard, panel: AgentPanelState, onOpen: (SheetT
         if (card.footer != null && card.footerTarget != null) {
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable { onOpen(card.footerTarget) }
+                    .clickable(role = Role.Button) { onOpen(card.footerTarget) }
                     .padding(horizontal = 8.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -641,7 +643,7 @@ private fun AgentGroup(
             color = colors.onSurfaceVariantSummary,
             modifier =
                 Modifier.padding(start = AgentRowTextInset)
-                    .clickable {
+                    .clickable(role = Role.Button) {
                         if (active) panel.activeLimit = if (more) Int.MAX_VALUE else base
                         else panel.doneLimit = if (more) limit + base else base
                     }
@@ -749,6 +751,7 @@ private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
         ) {
             Text(
                 text = card.title,
+                modifier = Modifier.semantics { heading() },
                 style = sheetCardTitleStyle(),
                 color = colors.onBackground,
                 maxLines = 1,

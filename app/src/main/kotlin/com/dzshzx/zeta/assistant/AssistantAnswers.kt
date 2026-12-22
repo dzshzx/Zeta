@@ -28,6 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.WorkItem
@@ -35,6 +38,7 @@ import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.AnswerBlock
 import com.dzshzx.zeta.ui.chat.ChatActionBar
+import com.dzshzx.zeta.ui.chat.ChatActionSlot
 import com.dzshzx.zeta.ui.chat.ChatItemInsets
 import com.dzshzx.zeta.ui.chat.LocalChatItemInsets
 import com.dzshzx.zeta.ui.chat.NoticeRow
@@ -217,13 +221,15 @@ internal fun ReplyArea(
                                                         bottom = 6.dp,
                                                     ),
                                             ) {
-                                                CopyIconButton(
-                                                    text = item.copyText,
-                                                    size = IconButtonSize.Small,
-                                                    tint =
-                                                        MiuixTheme.colorScheme
-                                                            .onSurfaceVariantSummary,
-                                                )
+                                                ChatActionSlot {
+                                                    CopyIconButton(
+                                                        text = item.copyText,
+                                                        size = IconButtonSize.Small,
+                                                        tint =
+                                                            MiuixTheme.colorScheme
+                                                                .onSurfaceVariantSummary,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -466,7 +472,10 @@ private fun StatusRow(status: ReplyEntry.Status) {
         title = status.text,
         expanded = null,
         onClick = null,
-        modifier = Modifier.padding(horizontal = ReplyInset),
+        modifier =
+            Modifier.padding(horizontal = ReplyInset).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
         level = FoldHeaderLevel.Step,
         active = status.active || status.attention,
     )

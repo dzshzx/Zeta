@@ -181,23 +181,31 @@ internal fun CodeBlockView(
 
     Column(modifier.fillMaxWidth().nestedBlock()) {
         NestedCodeCardHeader(title = block.language ?: Strings.markdownCode(), style = style) {
-            extraHeaderAction?.invoke()
-            FlatIconButton(
-                icon = ZetaIcons.WrapText,
-                contentDescription =
-                    if (wrap) Strings.markdownUnwrapLines() else Strings.markdownWrapLines(),
-                size = IconButtonSize.Small,
-                selected = wrap,
-                tint = style.secondaryColor,
-            ) {
-                setWrap(!wrap)
+            extraHeaderAction?.let { action ->
+                Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { action() }
             }
-            CopyIconButton(
-                text = block.code,
-                size = IconButtonSize.Small,
-                tint = style.secondaryColor,
-                contentDescription = Strings.markdownCopyCode(),
-            )
+            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+                FlatIconButton(
+                    icon = ZetaIcons.WrapText,
+                    contentDescription =
+                        if (wrap) Strings.markdownUnwrapLines() else Strings.markdownWrapLines(),
+                    size = IconButtonSize.Small,
+                    selected = wrap,
+                    tint = style.secondaryColor,
+                    maxTopBleed = 2.dp,
+                ) {
+                    setWrap(!wrap)
+                }
+            }
+            Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) {
+                CopyIconButton(
+                    text = block.code,
+                    size = IconButtonSize.Small,
+                    tint = style.secondaryColor,
+                    contentDescription = Strings.markdownCopyCode(),
+                    maxTopBleed = 2.dp,
+                )
+            }
         }
         val verticalPad = 11.dp
         val codeStartPad = 14.dp

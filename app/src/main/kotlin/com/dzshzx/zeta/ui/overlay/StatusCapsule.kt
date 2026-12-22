@@ -75,7 +75,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -296,25 +300,21 @@ private fun EdgePeekSlot(
     controls: CapsuleControls,
 ) {
     val onLeftEdge = state.spot.isLeftEdge
-    val innerBleed = CapsuleLayout.EDGE_PEEK_INNER_BLEED_DP.dp
+    val touchWidth = CapsuleLayout.edgePeekWindowWidth().dp
     val verticalBleed = CapsuleLayout.EDGE_PEEK_VERTICAL_BLEED_DP.dp
     Box(
         modifier =
-            Modifier.padding(
-                    start = if (onLeftEdge) 0.dp else innerBleed,
-                    end = if (onLeftEdge) innerBleed else 0.dp,
-                    top = verticalBleed,
-                    bottom = verticalBleed,
-                )
-                .onSizeChanged { controls.reportContentSize(it.width, it.height) },
+            Modifier.padding(top = verticalBleed, bottom = verticalBleed).onSizeChanged {
+                controls.reportContentSize(it.width, it.height)
+            },
     ) {
-        EdgePeekBlade(
-            onLeftEdge = onLeftEdge,
-            breathing = breathing,
-            touch = touch,
-            accent = accent,
+        Box(
             modifier =
-                Modifier.onGloballyPositioned { coords ->
+                Modifier.size(
+                        width = touchWidth,
+                        height = CapsuleLayout.EDGE_PEEK_HEIGHT_DP.dp,
+                    )
+                    .onGloballyPositioned { coords ->
                         val r = coords.boundsInRoot()
                         controls.reportEdgePeekRect(
                             r.left.roundToInt(),
@@ -323,17 +323,31 @@ private fun EdgePeekSlot(
                             r.bottom.roundToInt(),
                         )
                     }
-                    .clickable(source, indication = null, onClick = controls::toggle)
+                    .semantics { contentDescription = Strings.overlayEdgePeekLabel() }
+                    .clickable(
+                        source,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = controls::toggle,
+                    )
                     .capsuleMoves(state, controls)
-                    .then(rememberCapsuleDrag(controls))
-                    .indication(source, CapsulePressFeedback)
-                    .graphicsLayer {
+                    .then(rememberCapsuleDrag(controls)),
+            contentAlignment = if (onLeftEdge) Alignment.CenterStart else Alignment.CenterEnd,
+        ) {
+            EdgePeekBlade(
+                onLeftEdge = onLeftEdge,
+                breathing = breathing,
+                touch = touch,
+                accent = accent,
+                modifier =
+                    Modifier.indication(source, CapsulePressFeedback).graphicsLayer {
                         val c = motion.clearance
                         translationX = (if (onLeftEdge) -12f else 12f).dp.toPx() * c
                         alpha = (1f - c).coerceIn(0f, 1f) * DockedAlpha
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
-        )
+            )
+        }
     }
 }
 
@@ -469,11 +483,12 @@ private fun capsuleToggle(
     source: MutableInteractionSource,
     onToggle: () -> Unit,
 ): Modifier =
-    Modifier.clickable(source, indication = null, onClick = onToggle).semantics {
-        contentDescription =
-            if (expanded) Strings.overlayCapsuleCollapse(step)
-            else Strings.overlayCapsuleExpand(step)
-    }
+    Modifier.clickable(source, indication = null, role = Role.Button, onClick = onToggle)
+        .semantics {
+            contentDescription =
+                if (expanded) Strings.overlayCapsuleCollapse(step)
+                else Strings.overlayCapsuleExpand(step)
+        }
 
 private fun Modifier.capsuleFoldReveal(
     expansion: () -> Float,
@@ -968,6 +983,11 @@ private fun StepText(step: String) {
     ) { text ->
         Text(
             text = text,
+            modifier =
+                Modifier.semantics {
+                    heading()
+                    liveRegion = LiveRegionMode.Polite
+                },
             color = MiuixTheme.colorScheme.onBackground,
             style = MiuixTheme.textStyles.footnote1,
             fontWeight = ZetaFontWeight.Label,
@@ -1108,7 +1128,8 @@ private fun ColumnScope.ThoughtLine(thought: String) {
             lineHeight = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.StartEllipsis,
-            modifier = Modifier.padding(top = 1.dp),
+            modifier =
+                Modifier.padding(top = 1.dp).semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
 }

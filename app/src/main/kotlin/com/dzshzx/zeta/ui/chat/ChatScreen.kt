@@ -31,6 +31,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -840,8 +842,10 @@ internal fun ChatBottomAwareLayout(
     Layout(
         modifier = modifier,
         content = {
-            Box(Modifier.fillMaxSize()) { content(readBottomHeightPx) }
-            bottomBar()
+            Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
+                content(readBottomHeightPx)
+            }
+            Box(Modifier.semantics { isTraversalGroup = true }) { bottomBar() }
         },
         measurePolicy = measurePolicy,
     )

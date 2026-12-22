@@ -41,6 +41,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -75,9 +77,10 @@ internal fun BoxScope.PaneTopOverlay(
     val topInsets = WindowInsetsSides.Top + WindowInsetsSides.Start
     Box(
         modifier =
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged {
-                onHeightChanged(it.height)
-            },
+            Modifier.align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .semantics { isTraversalGroup = true }
+                .onSizeChanged { onHeightChanged(it.height) },
     ) {
         if (isScrolled()) {
             Box(Modifier.matchParentSize().background(surface))
@@ -117,6 +120,7 @@ internal fun BoxScope.PaneBottomOverlay(
         modifier =
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .semantics { isTraversalGroup = true }
                 .floatingBottomEdgeFade(bottomInsets = resolvedBottomInsets, surface = surface)
                 .onSizeChanged { onHeightChanged(it.height) },
     ) {

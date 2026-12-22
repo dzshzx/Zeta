@@ -20,6 +20,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -186,6 +188,7 @@ private fun PageTopBarTitle(
         ) {
             Text(
                 text = title,
+                modifier = Modifier.semantics { heading() },
                 style =
                     if (subtitle.isEmpty()) MiuixTheme.textStyles.title3
                     else MiuixTheme.textStyles.headline2,

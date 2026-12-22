@@ -2,12 +2,16 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -24,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -187,6 +192,150 @@ enum class IconButtonSize(val box: Dp, val icon: Dp) {
         get() = (box - icon) / 2
 }
 
+/** 无障碍与触控最小目标尺寸（48dp）。 */
+internal val MinTouchTarget = 48.dp
+
+/**
+ * 透明外扩热区容器：外层仅向父容器报告视觉占位尺寸（[visualWidth] × [visualHeight]）， 交互与语义节点（[interactiveModifier]）至少按
+ * `48×48dp` 测量放置； 当按钮贴近裁剪卡片顶部（如 `pageBlock()`/`nestedBlock()` 头部）时，指定 [maxTopBleed]
+ * 限制向上溢出量并反向偏移视觉内容， 使视觉图标 100% 停在原像素，同时 `48×48dp` 触控与无障碍边界完整落在裁剪框内部零截断。
+ */
+@Composable
+internal fun TransparentTouchTargetBox(
+    visualWidth: Dp,
+    visualHeight: Dp,
+    interactiveModifier: Modifier,
+    modifier: Modifier = Modifier,
+    maxTopBleed: Dp = Dp.Unspecified,
+    minTouchSize: Dp = MinTouchTarget,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val touchSize = maxOf(minTouchSize, visualWidth, visualHeight)
+    val visualShiftY =
+        if (maxTopBleed == Dp.Unspecified) {
+            0.dp
+        } else {
+            val centeredBleed = ((touchSize - visualHeight) / 2).coerceAtLeast(0.dp)
+            val actualBleed = minOf(centeredBleed, maxTopBleed.coerceAtLeast(0.dp))
+            actualBleed - centeredBleed
+        }
+    Box(
+        modifier =
+            modifier
+                .layout { measurable, constraints ->
+                    val minTouchPx = touchSize.roundToPx()
+                    val childConstraints =
+                        constraints.copy(
+                            minWidth = maxOf(constraints.minWidth, minTouchPx),
+                            minHeight = maxOf(constraints.minHeight, minTouchPx),
+                            maxWidth =
+                                if (constraints.hasBoundedWidth) {
+                                    maxOf(constraints.maxWidth, minTouchPx)
+                                } else {
+                                    constraints.maxWidth
+                                },
+                            maxHeight =
+                                if (constraints.hasBoundedHeight) {
+                                    maxOf(constraints.maxHeight, minTouchPx)
+                                } else {
+                                    constraints.maxHeight
+                                },
+                        )
+                    val placeable = measurable.measure(childConstraints)
+                    val reportW =
+                        visualWidth.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
+                    val reportH =
+                        visualHeight
+                            .roundToPx()
+                            .coerceIn(constraints.minHeight, constraints.maxHeight)
+                    val centeredY = (reportH - placeable.height) / 2
+                    val placeY =
+                        if (maxTopBleed != Dp.Unspecified) {
+                            centeredY.coerceAtLeast(-maxTopBleed.roundToPx())
+                        } else {
+                            centeredY
+                        }
+                    layout(reportW, reportH) {
+                        placeable.placeRelative((reportW - placeable.width) / 2, placeY)
+                    }
+                }
+                .then(interactiveModifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (visualShiftY != 0.dp) {
+            Box(
+                Modifier.offset(y = visualShiftY),
+                contentAlignment = Alignment.Center,
+                content = content,
+            )
+        } else {
+            content()
+        }
+    }
+}
+
+/**
+ * 仅在垂直方向透明外扩至至少 `48dp`：适用于横向已达 `>= 48dp` 的单行胶囊或操作条按钮， 先用 `minIntrinsicHeight`
+ * 读取视觉内容真实高度（自适应大字号增高），向父行仅报告视觉高度不撑胖单行条， 同时让后续交互与语义节点保持 `>= 48dp` 高度并居中对齐。
+ */
+internal fun Modifier.transparentTouchHeight(
+    visualMinHeight: Dp,
+    minTouchHeight: Dp = MinTouchTarget,
+): Modifier = layout { measurable, constraints ->
+    val minTouchPx = minTouchHeight.roundToPx()
+    val childConstraints =
+        constraints.copy(
+            minHeight = maxOf(constraints.minHeight, minTouchPx),
+            maxHeight =
+                if (constraints.hasBoundedHeight) maxOf(constraints.maxHeight, minTouchPx)
+                else constraints.maxHeight,
+        )
+    val placeable = measurable.measure(childConstraints)
+    val visualH =
+        maxOf(
+            visualMinHeight.roundToPx(),
+            measurable.minIntrinsicHeight(placeable.width),
+        )
+    val reportH =
+        visualH
+            .coerceAtMost(placeable.height)
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(placeable.width, reportH) {
+        placeable.placeRelative(0, (reportH - placeable.height) / 2)
+    }
+}
+
+/**
+ * 配合横向滚动条容器（如 [FilterPillRow]）的上下 `padding(vertical = extraVerticalEachSide)` 使用：
+ * 内层滚动容器因增加上下留白而自然撑高至 `>= 48dp`（避免 `horizontalScroll` 裁切内部 `48dp` 触控热区），
+ * 外层按等量差值回收布局高度并居中放置，零视觉位移且不调用 `minIntrinsicHeight`（避免触碰 `ScrollState` 状态写入）。
+ */
+internal fun Modifier.transparentHorizontalScrollTouchBleed(
+    extraVerticalEachSide: Dp = 8.dp,
+): Modifier = layout { measurable, constraints ->
+    val extraTotalPx = extraVerticalEachSide.roundToPx() * 2
+    val childConstraints =
+        constraints.copy(
+            minHeight = constraints.minHeight + extraTotalPx,
+            maxHeight =
+                if (constraints.hasBoundedHeight) constraints.maxHeight + extraTotalPx
+                else constraints.maxHeight,
+        )
+    val placeable = measurable.measure(childConstraints)
+    val reportH =
+        (placeable.height - extraTotalPx)
+            .coerceAtLeast(0)
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(placeable.width, reportH) {
+        placeable.placeRelative(0, (reportH - placeable.height) / 2)
+    }
+}
+
+/**
+ * 平的图标按钮（不画成玻璃圆钮）：视觉按压圆严格保持 [size] 档位，平时无底色；外层经 [TransparentTouchTargetBox] 将实际触控与无障碍边界透明外扩至至少
+ * `48×48dp` 而不改变视觉占位。[selected] 是开关打开的样子：中性淡底（[tonalFill]）、默认正文色图标，
+ * 全应用的「开启态」都是这一种。[backgroundColor] 只给需要常驻底色才看得清的位置（盖在图片上、悬浮胶囊上）。
+ */
 @Composable
 fun FlatIconButton(
     icon: ImageVector,
@@ -199,24 +348,64 @@ fun FlatIconButton(
     backgroundColor: Color = Color.Unspecified,
     iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
+    maxTopBleed: Dp = Dp.Unspecified,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    IconActionButton(
-        icon = icon,
-        contentDescription = contentDescription,
+    val visualFill = if (selected) colors.tonalFill else backgroundColor
+    val iconTint =
+        if (!enabled) colors.disabledOnSurface else if (selected) colors.onBackground else tint
+    val interaction = remember { MutableInteractionSource() }
+    if (holdDownState && enabled) {
+        LaunchedEffect(interaction) {
+            val press = PressInteraction.Press(Offset.Zero)
+            interaction.emit(press)
+            try {
+                awaitCancellation()
+            } finally {
+                interaction.tryEmit(PressInteraction.Release(press))
+            }
+        }
+    }
+    TransparentTouchTargetBox(
+        visualWidth = size.box,
+        visualHeight = size.box,
         modifier = modifier,
-        enabled = enabled,
-        holdDownState = holdDownState,
-        backgroundColor = if (selected) colors.tonalFill else backgroundColor,
-        minWidth = size.box,
-        minHeight = size.box,
-        cornerRadius = size.box / 2,
-        iconModifier = Modifier.size(size.icon).then(iconModifier),
-        tint = if (selected) colors.onBackground else tint,
-        elevated = false,
-        onClick = onClick,
-    )
+        maxTopBleed = maxTopBleed,
+        interactiveModifier =
+            if (enabled) {
+                Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+            } else {
+                Modifier.disabledButton(active = false)
+            },
+    ) {
+        Box(
+            modifier =
+                Modifier.size(size.box)
+                    .clip(CircleShape)
+                    .then(
+                        if (visualFill != Color.Unspecified) {
+                            Modifier.background(visualFill, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .indication(interaction, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(size.icon).then(iconModifier),
+                tint = iconTint,
+            )
+        }
+    }
 }
 
 @Composable
@@ -240,6 +429,7 @@ fun CopyIconButton(
     contentDescription: String = Strings.commonCopy(),
     icon: ImageVector = MiuixSymbolIcons.Copy,
     clipLabel: String = "text",
+    maxTopBleed: Dp = Dp.Unspecified,
 ) {
     val context = LocalContext.current
     val (copied, markCopied) = rememberCopiedFeedback(text)
@@ -249,6 +439,7 @@ fun CopyIconButton(
         size = size,
         modifier = modifier,
         tint = if (copied) MiuixTheme.colorScheme.primary else tint,
+        maxTopBleed = maxTopBleed,
     ) {
         copyText(context, clipLabel, text)
         markCopied()

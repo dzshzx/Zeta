@@ -35,6 +35,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.getTextLayoutResult
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -129,7 +130,8 @@ fun PageDialog(
                                     start = DialogContentPadding,
                                     end = DialogContentPadding,
                                     top = 4.dp,
-                                ),
+                                )
+                                .semantics { heading() },
                         color = DialogDefaults.titleColor(),
                         fontSize = styles.title4.fontSize,
                         fontWeight = ZetaFontWeight.DialogTitle,

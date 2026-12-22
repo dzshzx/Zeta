@@ -17,6 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ActiveChatItem
@@ -108,7 +111,10 @@ private fun AgentTreeEntriesGroup(
     onOpenAgentTree: (Conversation) -> Unit,
 ) {
     Column {
-        SmallTitle(text = Strings.tasksAgentTreeTitle())
+        SmallTitle(
+            text = Strings.tasksAgentTreeTitle(),
+            modifier = Modifier.semantics { heading() },
+        )
         conversations.forEach { c ->
             val tree = c.agentTree ?: return@forEach
             val entry = tree.entry
@@ -576,7 +582,7 @@ private fun LazyListScope.todoCenterItems(
                         Row(
                             modifier =
                                 Modifier.fillMaxWidth()
-                                    .clickable { openItem(entry) }
+                                    .clickable(role = Role.Button) { openItem(entry) }
                                     .padding(
                                         start = CardRowHorizontalPadding,
                                         end = 8.dp,
@@ -684,7 +690,7 @@ private fun ConversationTasksGroup(
     val (agents, other) = tasks.partition { it.kind == TaskKind.Agent }
     Column {
         if (agents.isNotEmpty()) {
-            SmallTitle(text = title)
+            SmallTitle(text = title, modifier = Modifier.semantics { heading() })
             val (active, ended) = agents.partition { it.running }
             Column(Modifier.padding(horizontal = 12.dp)) {
                 if (active.isNotEmpty()) BackgroundAgentGroup(active, true, onOpen)
@@ -1094,7 +1100,11 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
             modifier
                 .fillMaxWidth()
                 .cardSurface(paneCardColor())
-                .clickable(onClickLabel = Strings.tasksEntryOpen(), onClick = onOpen)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = Strings.tasksEntryOpen(),
+                    onClick = onOpen,
+                )
                 .padding(
                     start = CardRowHorizontalPadding,
                     end = CardGroupHorizontalPadding,

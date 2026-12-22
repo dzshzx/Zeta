@@ -22,6 +22,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -77,7 +80,18 @@ internal fun WorkflowBar(
     val track = colors.onBackground.copy(alpha = if (colors.isDark) 0.2f else 0.11f)
     val done = colors.crewInk
     val bad = statusColor(StatusTone.Error)
-    Canvas(modifier.height(thickness).clip(CircleShape)) {
+    val max = total.coerceAtLeast(1)
+    val clampedEnded = ended.coerceIn(0, max)
+    Canvas(
+        modifier.height(thickness).clip(CircleShape).semantics {
+            progressBarRangeInfo =
+                ProgressBarRangeInfo(
+                    current = clampedEnded.toFloat(),
+                    range = 0f..max.toFloat(),
+                    steps = max,
+                )
+        },
+    ) {
         drawRect(track)
         if (total <= 0) return@Canvas
         val unit = size.width / total

@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
@@ -74,7 +75,7 @@ internal fun EmptyState(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
                     Modifier.clip(CircleShape)
-                        .clickable { flow.openRemoteDirPicker() }
+                        .clickable(role = Role.Button) { flow.openRemoteDirPicker() }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Icon(

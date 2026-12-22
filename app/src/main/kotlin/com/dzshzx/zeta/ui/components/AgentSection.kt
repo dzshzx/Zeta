@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -28,7 +30,11 @@ internal fun AgentSectionTitle(active: Boolean, count: Int, waiting: Int = 0) {
     val title = if (active) Strings.chatStatusTodoInProgress() else Strings.tasksStateEnded()
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp).semantics(
+            mergeDescendants = true,
+        ) {
+            heading()
+        },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

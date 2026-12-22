@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -602,7 +603,11 @@ private fun PathInputBar(
                         overflow = TextOverflow.Ellipsis,
                         modifier =
                             Modifier.squircleClip(ZetaCorner.Control)
-                                .clickable(enabled = enabled, onClick = onSubmit)
+                                .clickable(
+                                    enabled = enabled,
+                                    role = Role.Button,
+                                    onClick = onSubmit,
+                                )
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
