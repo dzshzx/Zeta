@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -44,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
@@ -222,11 +222,20 @@ private fun SessionRow(
         if (highlighted) Modifier.cardSurface(paneCardColor())
         else Modifier.cardSurface(Color.Transparent)
     val a11yReorder = rememberReorderSemantics(moveUp, moveDown)
+    val rowStateDesc =
+        listOfNotNull(
+                status?.let(::statusText),
+                Strings.sidebarPinnedMark().takeIf { showPin },
+                Strings.sidebarEnded().takeIf { !session.live },
+            )
+            .joinToString(" · ")
+            .ifEmpty { null }
     val clickModifier =
         a11yReorder
             .semantics {
                 if (selecting) toggleableState = ToggleableState(checked)
                 else this.selected = highlighted
+                if (rowStateDesc != null) stateDescription = rowStateDesc
             }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -400,12 +409,7 @@ private fun RowScope.SessionRowText(
 ) {
     val colors = MiuixTheme.colorScheme
     val title = session.title.ifBlank { session.shownPreview }.ifBlank { Strings.sidebarUntitled() }
-    Column(
-        modifier =
-            Modifier.weight(1f).semantics {
-                if (!session.live) stateDescription = Strings.sidebarEnded()
-            },
-    ) {
+    Column(modifier = Modifier.weight(1f)) {
         Text(
             text =
                 if (highlight.isEmpty()) AnnotatedString(title)
@@ -428,8 +432,8 @@ private fun SessionHarnessMark(harness: String, live: Boolean) {
     val iconTint = if (live) colors.onBackground else colors.onSurfaceVariantActions
     Icon(
         imageVector = ZetaIcons.harness(harness),
-        contentDescription = Harnesses.title(harness),
-        modifier = Modifier.size(SessionHarnessIconSize),
+        contentDescription = null,
+        modifier = Modifier.size(SessionHarnessIconSize).testTag("session_harness_$harness"),
         tint = iconTint,
     )
 }
@@ -495,13 +499,13 @@ private fun SessionRowMark(status: SessionStatus?, showPin: Boolean) {
     when {
         status != null -> {
             Spacer(Modifier.width(8.dp))
-            SessionStatusLabel(status)
+            SessionStatusLabel(status, announce = false)
         }
         showPin -> {
             Spacer(Modifier.width(6.dp))
             Icon(
                 imageVector = MiuixSymbolIcons.Pin,
-                contentDescription = Strings.sidebarPinnedMark(),
+                contentDescription = null,
                 modifier = Modifier.size(16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

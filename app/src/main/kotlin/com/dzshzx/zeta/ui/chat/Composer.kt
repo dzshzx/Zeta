@@ -221,8 +221,10 @@ fun Composer(
     val baseEnd = ChatPanelContentPadding.calculateEndPadding(layoutDirection)
     val baseTop = ChatPanelContentPadding.calculateTopPadding()
     val baseBottom = ChatPanelContentPadding.calculateBottomPadding()
+    // 给底栏按钮行左右各多留 1dp 透明外扩余量（仍严守卡片内边距且不改输入框 14dp 缩进），
+    // 使 1220px@520dpi（375.4dp）窄屏下 7 键透明热区合计 1092px <= 1096px 零重叠、每键严格达到 48.0×48.0dp。
     val outerHorizontalExpand =
-        ComposerButtonHorizontalExpansion.coerceAtMost(minOf(baseStart, baseEnd))
+        (ComposerButtonHorizontalExpansion + 1.dp).coerceAtMost(minOf(baseStart, baseEnd))
     val outerVerticalExpand = ComposerButtonVerticalExpansion.coerceAtMost(baseBottom)
     val contentHorizontalInset = Modifier.padding(horizontal = outerHorizontalExpand)
     Box(modifier = modifier.fillMaxWidth()) {

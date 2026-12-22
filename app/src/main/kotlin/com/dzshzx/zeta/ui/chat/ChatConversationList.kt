@@ -708,7 +708,7 @@ private fun FlattenedAnswerFooter(
             ) {
                 val selectText = LocalSelectText.current
                 ChatActionBar(
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 9.dp),
                     trailing =
                         if (statsData != null) {
                             {
@@ -720,11 +720,13 @@ private fun FlattenedAnswerFooter(
                             }
                         } else null,
                 ) {
-                    CopyIconButton(
-                        text = item.text,
-                        size = IconButtonSize.Small,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+                    ChatActionSlot {
+                        CopyIconButton(
+                            text = item.text,
+                            size = IconButtonSize.Small,
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                     MessageCopyMoreButton(
                         text = item.text,
                         onSelectText = selectText?.let { open -> { open(item.text) } },

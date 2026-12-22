@@ -6,8 +6,10 @@ import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -375,6 +377,7 @@ class SessionPaneSortTest : ComposeUiTest() {
         advanceUi()
         compose.onNodeWithText(Strings.sidebarStatusWaiting()).assertDoesNotExist()
         compose.onNodeWithText(Strings.sidebarStatusAnswering()).assertDoesNotExist()
-        compose.onNodeWithContentDescription(Strings.sidebarStatusWaiting()).assertIsDisplayed()
+        compose.onNodeWithTag("session_status_waiting", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(hasStateDescription(Strings.sidebarStatusWaiting())).assertIsDisplayed()
     }
 }

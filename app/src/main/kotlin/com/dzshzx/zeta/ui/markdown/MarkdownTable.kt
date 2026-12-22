@@ -51,7 +51,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
-import com.dzshzx.zeta.ui.components.miuix.transparentTouchHeight
 import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -262,7 +261,7 @@ private fun TableActionStrip(
     val (mdCopied, markMdCopied) = rememberCopiedFeedback(table to "md")
     DisableSelection {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -307,8 +306,7 @@ internal fun CompactInlineAction(
     val tint = if (active) colors.primary else colors.onSurfaceVariantSummary
     Box(
         modifier =
-            Modifier.defaultMinSize(minWidth = 48.dp)
-                .transparentTouchHeight(visualMinHeight = 28.dp)
+            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

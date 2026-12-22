@@ -751,10 +751,7 @@ class UiAlignmentContractTest : ComposeUiTest() {
 
         val iconBounds =
             compose
-                .onNodeWithContentDescription(
-                    Harnesses.title(Harnesses.AGY),
-                    useUnmergedTree = true,
-                )
+                .onNodeWithTag("session_harness_${Harnesses.AGY}", useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
         val titleBounds =
             compose.onNodeWithText("图标对齐校验", useUnmergedTree = true).getUnclippedBoundsInRoot()

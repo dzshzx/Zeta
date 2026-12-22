@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.dzshzx.zeta.core.SessionStatus
@@ -30,11 +31,12 @@ private fun activityMark(activity: Activity): StatusMarkKind =
     }
 
 @Composable
-fun SessionStatusLabel(status: SessionStatus) {
+fun SessionStatusLabel(status: SessionStatus, announce: Boolean = true) {
     val label = statusText(status)
+    val base = Modifier.testTag("session_status_${status.activity.name.lowercase()}")
     StatusMark(
         kind = activityMark(status.activity),
         size = StatusMarkSize.Regular,
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = if (announce) base.semantics { contentDescription = label } else base,
     )
 }

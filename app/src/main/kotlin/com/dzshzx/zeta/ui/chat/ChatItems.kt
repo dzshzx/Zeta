@@ -667,7 +667,7 @@ fun AnswerBlock(
             val selectText = LocalSelectText.current
             val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
             ChatActionBar(
-                modifier = Modifier.padding(top = 6.dp),
+                modifier = Modifier.padding(top = 9.dp),
                 trailing = trailing,
             ) {
                 ChatActionSlot {

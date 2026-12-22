@@ -43,9 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
+import com.dzshzx.zeta.core.ElicitField
+import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.FileActivity
 import com.dzshzx.zeta.core.FileActivityKind
 import com.dzshzx.zeta.core.FileDiff
@@ -53,11 +56,18 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionOption
+import com.dzshzx.zeta.core.SessionStatus
+import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.ToolTerminalBlock
+import com.dzshzx.zeta.core.UsageView
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.BackgroundStatus
+import com.dzshzx.zeta.core.conv.ComposerModelChoice
+import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.conv.SubagentState
@@ -67,12 +77,14 @@ import com.dzshzx.zeta.core.voice.SpeechInputError
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatActionBar
 import com.dzshzx.zeta.ui.chat.ChatActionSlot
 import com.dzshzx.zeta.ui.chat.ChatFindBar
 import com.dzshzx.zeta.ui.chat.ChatFindState
 import com.dzshzx.zeta.ui.chat.ChatFlowState
+import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.Composer
 import com.dzshzx.zeta.ui.chat.ComposerFullScreenEditor
 import com.dzshzx.zeta.ui.chat.ComposerMentionState
@@ -92,6 +104,7 @@ import com.dzshzx.zeta.ui.chat.ReadAloudButton
 import com.dzshzx.zeta.ui.chat.SubagentPage
 import com.dzshzx.zeta.ui.chat.TableFullScreenPage
 import com.dzshzx.zeta.ui.chat.TerminalFullScreenPage
+import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
@@ -125,13 +138,16 @@ import com.dzshzx.zeta.ui.markdown.CompactInlineAction
 import com.dzshzx.zeta.ui.markdown.MarkdownMath
 import com.dzshzx.zeta.ui.markdown.MarkdownTable
 import com.dzshzx.zeta.ui.markdown.MarkdownTableCell
+import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import com.dzshzx.zeta.ui.overlay.ResultCard
+import com.dzshzx.zeta.ui.pane.TestSessionPane
 import com.dzshzx.zeta.ui.voice.BarAction
 import com.dzshzx.zeta.ui.voice.MicButton
 import com.dzshzx.zeta.ui.voice.Talk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -1011,5 +1027,204 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             "QuestionStepChip 高 >= 48dp（实际 ${stepChipBounds.height}）",
             stepChipBounds.height >= 47.99.dp,
         )
+    }
+
+    @Test
+    fun uiautomatorZeroTargetsAndZeroDuplicateSpeechRegression() {
+        val runtime = Fixtures.readyRuntime(app)
+        val longAnswerWithTable = buildString {
+            for (i in 1..4) {
+                append("第 $i 段用于触发块级展平并验证表尾与消息动作栏之间无热区裁切。\n\n")
+            }
+            append("| Col1 | Col2 | Col3 | Col4 |\n")
+            append("| --- | --- | --- | --- |\n")
+            append("| a1 | b1 | c1 | d1 |\n")
+            append("| a2 | b2 | c2 | d2 |")
+        }
+        runtime.showChat(
+            "Uiautomator Zero",
+            listOf(
+                UserItem("u1", "展示富文本"),
+                AnswerItem("a1", longAnswerWithTable, streaming = false),
+            ),
+        )
+        runtime.conversations.current.core {
+            it.copy(
+                mode = ConvMode(user = "auto", shown = "auto"),
+                effort = "medium",
+                appliedEffort = "medium",
+                effortLevels = listOf("low", "medium", "high"),
+                composerModel =
+                    ComposerModelMenu(
+                        available = true,
+                        canOpen = true,
+                        chosen = "pro",
+                        chosenName = "Gemini Pro Fake",
+                        iconKey = "gemini",
+                        latest = listOf(ComposerModelChoice("pro", "Gemini Pro Fake")),
+                    ),
+                usage =
+                    UsageView(
+                        fraction = 0.42f,
+                        level = ContextLevel.Normal,
+                        context = "84K / 200K · 42.0%",
+                        contextKnown = true,
+                    ),
+            )
+        }
+        val elicit =
+            ElicitationRequest(
+                requestId = "e-zero",
+                server = "deploy-mcp",
+                message = "Select deployment target options",
+                fields =
+                    listOf(
+                        ElicitField(
+                            key = "env",
+                            title = "Environment",
+                            description = "",
+                            required = true,
+                            kind = ElicitField.Kind.Single,
+                            choices =
+                                listOf(
+                                    ElicitField.Choice("staging", "staging"),
+                                    ElicitField.Choice("prod", "prod"),
+                                ),
+                        ),
+                    ),
+            )
+        val drawerSessions =
+            listOf(
+                SessionSummary(
+                    id = "s-agy-idle",
+                    file = "/w/s-agy-idle.jsonl",
+                    cwd = "/home",
+                    title = "A11y Rich Chat",
+                    preview = "",
+                    updated = 200L,
+                    backend = Fixtures.workstation.id,
+                    harness = Harnesses.AGY,
+                    live = true,
+                ),
+            )
+        var mode by mutableStateOf("chat")
+        var minimizedCount = 0
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    when (mode) {
+                        "chat" -> ChatScreen(onOpenPane = {}, onOpenSettings = {})
+                        "drawer" ->
+                            TestSessionPane(
+                                sessions = drawerSessions,
+                                statusOf = { SessionStatus(SessionStatus.Activity.Idle) },
+                            )
+                        "elicit" ->
+                            Scaffold {
+                                PromptSheet(
+                                    prompt = elicit,
+                                    onReply = { _, _ -> },
+                                    onElicit = { _, _, _, _ -> },
+                                    onMinimize = { minimizedCount++ },
+                                )
+                            }
+                    }
+                }
+            }
+        }
+        awaitUi { staticMarkdownDocumentCache.hasContent(longAnswerWithTable) }
+        advanceUi(300)
+
+        // 1. 1220px@520dpi 宽度下底栏左 5 键 + 右 2 键全部 >= 48.0×48.0dp 且相邻零像素重叠
+        val left5 =
+            listOf(
+                Strings.composerAttach(),
+                Strings.composerPermissionMode(permissionModeLabel("auto", Harnesses.AGY)),
+                Strings.composerModelDescription("Gemini Pro Fake"),
+                Strings.composerEffortDescription(
+                    com.dzshzx.zeta.core.effortLabel("medium").orEmpty(),
+                ),
+                Strings.composerContextUsagePercent(42),
+            )
+        val leftBounds = left5.map { compose.onNodeWithContentDescription(it).getBoundsInRoot() }
+        for (i in left5.indices) {
+            assertTrue(
+                "${left5[i]} 宽应 >= 48dp（实际 ${leftBounds[i].width}）",
+                leftBounds[i].width >= 47.99.dp,
+            )
+            assertTrue(
+                "${left5[i]} 高应 >= 48dp（实际 ${leftBounds[i].height}）",
+                leftBounds[i].height >= 47.99.dp,
+            )
+            if (i > 0) {
+                assertTrue(
+                    "相邻底栏键零像素重叠：${left5[i - 1]}.right=${leftBounds[i - 1].right} <= ${left5[i]}.left=${leftBounds[i].left}",
+                    leftBounds[i - 1].right <= leftBounds[i].left + 0.01.dp,
+                )
+            }
+        }
+        val sendBounds =
+            compose.onNodeWithContentDescription(Strings.composerSend()).getBoundsInRoot()
+        assertTrue(
+            "发送键 >= 48×48dp（实际 $sendBounds）",
+            sendBounds.width >= 47.99.dp && sendBounds.height >= 47.99.dp,
+        )
+
+        // 2. 展平回答中表格「全屏」与消息动作栏「复制」均 >= 48×48dp、零左缘裁切且上下互不遮挡
+        val fullscreenBounds =
+            compose.onNodeWithText(Strings.markdownFullscreen()).getBoundsInRoot()
+        val copyBounds =
+            compose.onNodeWithContentDescription(Strings.commonCopy()).getBoundsInRoot()
+        assertTrue(
+            "表格全屏钮 >= 48×48dp（实际 ${fullscreenBounds.width}×${fullscreenBounds.height}）",
+            fullscreenBounds.width >= 47.99.dp && fullscreenBounds.height >= 47.99.dp,
+        )
+        assertTrue(
+            "展平回答复制钮 >= 48×48dp 且不越出左屏边（实际 left=${copyBounds.left}, ${copyBounds.width}×${copyBounds.height}）",
+            copyBounds.left >= 0.dp &&
+                copyBounds.width >= 47.99.dp &&
+                copyBounds.height >= 47.99.dp,
+        )
+        assertTrue(
+            "表格操作条底缘不应与下方消息动作栏重叠：fullscreen.bottom=${fullscreenBounds.bottom}, copy.top=${copyBounds.top}",
+            fullscreenBounds.bottom <= copyBounds.top + 0.01.dp,
+        )
+
+        // 3. drawer SessionRow 无内部 ContentDescription 与文本混排重复朗读，且保留状态语义
+        mode = "drawer"
+        compose.waitForIdle()
+        val rowNode = compose.onNodeWithText("A11y Rich Chat").fetchSemanticsNode()
+        assertTrue(
+            "SessionRow 不应同时合并子图标 ContentDescription 与文本，实际 desc=${rowNode.config.getOrNull(SemanticsProperties.ContentDescription)}",
+            rowNode.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty(),
+        )
+        assertEquals(
+            Strings.sidebarStatusIdle(),
+            rowNode.config.getOrNull(SemanticsProperties.StateDescription),
+        )
+
+        // 4. elicitation_sheet 不再有包裹整张弹层的 clickable 祖先，保留 48×48dp 收起钮与点击暗幕收起
+        mode = "elicit"
+        compose.waitForIdle()
+        val minimizeNode =
+            compose.onNodeWithContentDescription(Strings.promptMinimize()).fetchSemanticsNode()
+        var ancestor = minimizeNode.parent
+        while (ancestor != null) {
+            assertFalse(
+                "ElicitationSheet 不应存在带 OnClick 动作包裹整张弹层的祖先节点",
+                SemanticsActions.OnClick in ancestor.config,
+            )
+            ancestor = ancestor.parent
+        }
+        val minBounds =
+            compose.onNodeWithContentDescription(Strings.promptMinimize()).getBoundsInRoot()
+        assertTrue(
+            "ElicitationSheet 收起钮 >= 48×48dp（实际 ${minBounds.width}×${minBounds.height}）",
+            minBounds.width >= 47.99.dp && minBounds.height >= 47.99.dp,
+        )
+        // 点击顶部暗幕（远离底部弹层）仍正常触发 onMinimize
+        compose.onRoot().performTouchInput { click(Offset(center.x, 40f)) }
+        compose.waitForIdle()
+        assertEquals("点击暗幕应正常收起弹层", 1, minimizedCount)
     }
 }

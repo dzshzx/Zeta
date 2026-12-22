@@ -1,5 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,17 +14,26 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -34,18 +48,19 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
 import top.yukonga.miuix.kmp.layout.BottomSheetSurfaceScope
-import top.yukonga.miuix.kmp.layout.DialogSurfaceScope
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 
 private val SheetMaxWidth = 640.dp
 private val SheetOutsideMargin = DpSize(CardGroupHorizontalPadding, 0.dp)
@@ -208,63 +223,92 @@ fun PageBottomSheet(
             }
         }
     if (!showDragHandle) {
-        val surface: @Composable DialogSurfaceScope.() -> Modifier =
-            remember(cornerRadius, fill, stroke) {
-                { Modifier.solidPanelSurface(cornerRadius, fill, stroke) }
-            }
-        OverlayDialog(
-            show = show,
-            modifier =
-                modifier.sheetFrameLayout(
-                    SheetFrameRole.DialogOutsideGap,
-                    show,
-                    outsideMargin.height,
-                    safeInsets,
-                    navInsets,
-                    imeInsets,
-                    windowInfo,
-                    cache,
-                ),
-            onDismissRequest = onDismissRequest.takeIf { allowDismiss },
+        // 无拖拽条悬浮底卡直接托管到 MiuixPopupUtils.DialogLayout，并把点击暗幕收起拆作卡片的同级底层节点，
+        // 避开上游 OverlayDialog 在包裹全屏弹层的父节点上挂 semantics { onClick("Dismiss") } 导致的读屏/uiautomator
+        // 整屏重复朗读。
+        val dialogVisible = remember { mutableStateOf(show) }
+        SideEffect { dialogVisible.value = show }
+        val latestDismiss by rememberUpdatedState(onDismissRequest)
+        MiuixPopupUtils.DialogLayout(
+            visible = dialogVisible,
+            enterTransition =
+                fadeIn(ZetaMotion.effectsTweenFast()) +
+                    slideInVertically(ZetaMotion.spatialDefault()) { it / 2 },
+            exitTransition =
+                fadeOut(ZetaMotion.effectsTweenFast()) +
+                    slideOutVertically(ZetaMotion.spatialSnappy()) { it / 2 },
+            enableWindowDim = true,
+            enableAutoLargeScreen = false,
             onDismissFinished = onDismissFinished,
-            outsideMargin = DpSize(outsideMargin.width, 0.dp),
-            insideMargin = DpSize.Zero,
-            maxWidth = SheetMaxWidth,
-            largeScreen = false,
-            cornerRadius = cornerRadius,
-            dimColor = dimColor,
-            surface = surface,
+            renderInRootScaffold = true,
         ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .sheetFrameLayout(
-                        SheetFrameRole.DialogContentMaxHeight,
-                        show,
-                        outsideMargin.height,
-                        safeInsets,
-                        navInsets,
-                        imeInsets,
-                        windowInfo,
-                        cache,
-                    ),
-            ) {
-                SheetHeaderRow(
-                    title,
-                    startSlot,
-                    endSlot,
-                    horizontalPadding = insideMargin.width,
-                    liveTitle = liveTitle,
-                )
-                headerBottom?.let {
-                    Box(Modifier.fillMaxWidth().padding(horizontal = insideMargin.width)) { it() }
+            BackHandler(enabled = show && allowDismiss) { latestDismiss() }
+            Box(Modifier.fillMaxSize()) {
+                if (allowDismiss) {
+                    Box(
+                        Modifier.fillMaxSize().pointerInput(Unit) {
+                            detectTapGestures { latestDismiss() }
+                        },
+                    )
                 }
-                SheetBody(
-                    PaddingValues(horizontal = insideMargin.width),
-                    buttonCorner,
-                    scrollable,
-                    bottomBar,
-                    content,
-                )
+                Box(
+                    modifier =
+                        modifier
+                            .align(Alignment.BottomCenter)
+                            .imePadding()
+                            .navigationBarsPadding()
+                            .sheetFrameLayout(
+                                SheetFrameRole.DialogOutsideGap,
+                                show,
+                                outsideMargin.height,
+                                safeInsets,
+                                navInsets,
+                                imeInsets,
+                                windowInfo,
+                                cache,
+                            )
+                            .padding(horizontal = outsideMargin.width)
+                            .widthIn(max = SheetMaxWidth)
+                            .fillMaxWidth()
+                            .solidPanelSurface(cornerRadius, fill, stroke)
+                            .pointerInput(Unit) { detectTapGestures {} },
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .sheetFrameLayout(
+                                SheetFrameRole.DialogContentMaxHeight,
+                                show,
+                                outsideMargin.height,
+                                safeInsets,
+                                navInsets,
+                                imeInsets,
+                                windowInfo,
+                                cache,
+                            ),
+                    ) {
+                        SheetHeaderRow(
+                            title,
+                            startSlot,
+                            endSlot,
+                            horizontalPadding = insideMargin.width,
+                            liveTitle = liveTitle,
+                        )
+                        headerBottom?.let {
+                            Box(
+                                Modifier.fillMaxWidth().padding(horizontal = insideMargin.width),
+                            ) {
+                                it()
+                            }
+                        }
+                        SheetBody(
+                            PaddingValues(horizontal = insideMargin.width),
+                            buttonCorner,
+                            scrollable,
+                            bottomBar,
+                            content,
+                        )
+                    }
+                }
             }
         }
         return

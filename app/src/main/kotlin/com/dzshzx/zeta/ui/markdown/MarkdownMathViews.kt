@@ -318,7 +318,7 @@ private fun MathActionStrip(
     val (copied, markCopied) = rememberCopiedFeedback(block.source)
     DisableSelection {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Harnesses
@@ -86,9 +87,13 @@ class AgyChatTest : ComposeUiTest() {
             }
         }
         compose.onNodeWithText("Antigravity 会话").assertExists()
-        compose.onNodeWithContentDescription("Antigravity").assertExists()
+        compose
+            .onNodeWithTag("session_harness_${Harnesses.AGY}", useUnmergedTree = true)
+            .assertExists()
         compose.onNodeWithText("Codex 会话").assertExists()
-        compose.onNodeWithContentDescription("Codex").assertExists()
+        compose
+            .onNodeWithTag("session_harness_${Harnesses.CODEX}", useUnmergedTree = true)
+            .assertExists()
     }
 
     @Test
