@@ -23,6 +23,7 @@ import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity
 import com.dzshzx.zeta.ui.layout.LocalWindowLayout
 import com.dzshzx.zeta.ui.layout.rememberTrackedWindowLayout
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -65,8 +66,14 @@ fun ZetaTheme(
         LocalWindowLayout provides windowLayout,
     ) {
         MiuixTheme(controller = controller) {
-            ProvideIndicatorClock {
-                if (fillMaxSize) Box(Modifier.fillMaxSize()) { content() } else content()
+            // Miuix 0.9.5-rc06 的 squircleSurface/squircleClip/Card 在开启时会强制
+            // CompositingStrategy.Offscreen + RuntimeShader(DstIn)，实测使流式 RenderTarget
+            // 暴涨至 118 MB、设置页暴涨 51x–117x（历史 60abe47ec 亦据此关闭）。保留原生
+            // miuix-squircle 调用点不动，待上游消除离屏层后即可在此一键翻开。
+            CompositionLocalProvider(LocalSquircleEnabled provides false) {
+                ProvideIndicatorClock {
+                    if (fillMaxSize) Box(Modifier.fillMaxSize()) { content() } else content()
+                }
             }
         }
     }

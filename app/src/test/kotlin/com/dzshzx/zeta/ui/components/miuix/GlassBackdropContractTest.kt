@@ -497,8 +497,8 @@ class GlassBackdropContractTest : ComposeUiTest() {
     }
 
     @Test
-    fun solidPalettePairsWithLightAndDarkThemesAndEnablesNativeSquircle() {
-        var squircleEnabledInTheme = false
+    fun solidPalettePairsWithLightAndDarkThemesAndAvoidsOffscreenSquircle() {
+        var squircleEnabledInTheme = true
         var lightCapsule = Color.Unspecified
         var lightSearchCapsule = Color.Unspecified
         var lightFloat = Color.Unspecified
@@ -551,7 +551,10 @@ class GlassBackdropContractTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        assertTrue("主界面应启用 Miuix 原生解析超椭圆（LocalSquircleEnabled = true）", squircleEnabledInTheme)
+        assertFalse(
+            "Miuix 0.9.5-rc06 开启超椭圆会强制 CompositingStrategy.Offscreen 离屏 RT，ZetaTheme 默认关闭以走零离屏硬件解析圆角",
+            squircleEnabledInTheme,
+        )
         assertEquals("B2 细描边线宽应锁定为 0.5dp", 0.5.dp, SolidSurface.StrokeWidth)
         val solidFills =
             listOf(

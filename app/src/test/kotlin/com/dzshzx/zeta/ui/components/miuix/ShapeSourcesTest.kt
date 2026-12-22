@@ -36,10 +36,10 @@ class ShapeSourcesTest {
         )
 
     @Test
-    fun noLocalSquircleDisabledInAppSources() =
+    fun localSquircleDisabledOnlyInZetaTheme() =
         assertEquals(
-            "ZetaTheme 默认启用 Miuix 原生超椭圆（LocalSquircleEnabled = true），禁止局部关闭",
-            emptyList<String>(),
+            "Miuix 0.9.5-rc06 的超椭圆裁切会触发离屏 RenderTarget，须统一由 ZetaTheme.kt 关闭并禁止在业务文件零散覆写",
+            listOf("ZetaTheme.kt"),
             sourcesMatching("src/main/kotlin", squircleDisabled),
         )
 

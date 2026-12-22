@@ -38,16 +38,13 @@ import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ChatStripCorner = ZetaCorner.Surface
-
 private val ChatStripStart = 14.dp
-
 private val ChatStripEnd = 4.dp
-
 private val ChatStripLine = 32.dp
 
 /**
- * 输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕）：一行 [content]，给了 [onClick] 时整行可点。[below] 是这一行下面点开的清单， 用
- * [ChatStripList]。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。默认用轻量半透明玻璃浮层，位于玻璃面板内时退回 [floatSurface]。
+ * 输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕）：一行 [content]，给了 [onClick] 时整行可点。[below] 是这一行下面点开的清单，用
+ * [ChatStripList]。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。默认用 B2 纯实色浮层，位于面板内时退回 [floatSurface]。
  */
 @Composable
 fun ChatStrip(
