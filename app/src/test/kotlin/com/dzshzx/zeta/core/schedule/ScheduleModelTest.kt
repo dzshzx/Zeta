@@ -512,19 +512,6 @@ class ScheduleModelTest {
         assertEquals("auto", decoded[0].permissionMode)
         assertTrue(decoded[0].allowAll)
 
-        val archived = Schedules.decodeArchivedTasks(legacyJson)
-        assertEquals(1, archived.size)
-        assertEquals("cl-archived", archived[0].id)
-        assertEquals("claude", archived[0].harness)
-        assertTrue(archived[0].archived)
-        assertTrue(!archived[0].enabled)
-        assertEquals("bypassPermissions", archived[0].permissionMode)
-        assertTrue("allowAll" !in archived[0].raw)
-
-        val roundTripJson = Schedules.encodeWithArchived(decoded, archived)
-        assertEquals(decoded, Schedules.decode(roundTripJson))
-        assertEquals(archived, Schedules.decodeArchivedTasks(roundTripJson))
-
         val switched =
             Schedules.applyDraft(
                 agyTask,

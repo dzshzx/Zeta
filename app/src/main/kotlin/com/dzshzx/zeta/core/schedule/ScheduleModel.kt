@@ -11,12 +11,6 @@ import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.migration.ArchivedScheduledTask
-import com.dzshzx.zeta.core.migration.decodePartitionedJson
-import com.dzshzx.zeta.core.migration.encodeWithArchivedJson
-import com.dzshzx.zeta.core.migration.isArchivedJson
-import com.dzshzx.zeta.core.migration.normalizeArchivedJson
-import com.dzshzx.zeta.core.migration.parseArchivedHeaderFields
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -30,6 +24,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -533,14 +528,6 @@ object Schedules {
     }
         .toString()
 
-    fun encodeWithArchived(
-        tasks: List<ScheduledTask>,
-        archived: List<ArchivedScheduledTask>,
-    ): String = encodeWithArchivedJson(tasks, archived, ::encodeTask, ::encodeArchivedTask)
-
-    internal fun encodeArchivedTask(item: ArchivedScheduledTask): JsonObject =
-        normalizeArchivedJson(JsonObject(item.raw + ("id" to JsonPrimitive(item.id))))
-
     internal fun encodeTask(task: ScheduledTask): JsonObject = buildJsonObject {
         put("id", task.id)
         put("name", task.name)
@@ -609,47 +596,25 @@ object Schedules {
         }
     }
 
-    /** 容错：整段不是 JSON 数组时当成没有任务；自动排除 `"archived": true` 历史只读项，活跃任务保证 `harness` 合法。 */
-    fun decode(text: String?): List<ScheduledTask> = decodePartitioned(text).first
-
-    /** 容错提取历史只读归档定时任务（`"archived": true`），不进入活跃调度列表。 */
-    fun decodeArchivedTasks(text: String?): List<ArchivedScheduledTask> =
-        decodePartitioned(text).second
-
-    /** 一次解析并将活跃定时任务与历史归档任务彻底分流。 */
-    internal fun decodePartitioned(
-        text: String?,
-    ): Pair<List<ScheduledTask>, List<ArchivedScheduledTask>> =
-        decodePartitionedJson(
-            json = json,
-            text = text,
-            activeId = ScheduledTask::id,
-            archivedId = ArchivedScheduledTask::id,
-            decodeActive = ::decodeTask,
-            decodeArchived = ::decodeArchivedTask,
-        )
-
-    /** 单个历史归档定时任务；未标记 `archived=true` 或缺失关键字段时返回 null。 */
-    internal fun decodeArchivedTask(element: JsonElement): ArchivedScheduledTask? {
-        val h =
-            parseArchivedHeaderFields(element, DEFAULT_MODE) { prompt ->
-                prompt.lineSequence().first().clipChars(MAX_NAME)
-            } ?: return null
-        return ArchivedScheduledTask(
-            id = h.id,
-            name = h.name,
-            prompt = h.prompt,
-            backend = h.backend,
-            harness = h.harness,
-            permissionMode = h.permissionMode,
-            raw = h.raw,
-        )
+    /** 容错：整段不是 JSON 数组时当成没有任务；忽略归档或工具不合法的条目并按 id 去重。 */
+    fun decode(text: String?): List<ScheduledTask> {
+        if (text.isNullOrBlank()) return emptyList()
+        val array =
+            runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
+                ?: return emptyList()
+        val active = ArrayList<ScheduledTask>()
+        val seen = HashSet<String>()
+        for (element in array) {
+            val item = runCatching { decodeTask(element) }.getOrNull() ?: continue
+            if (seen.add(item.id)) active += item
+        }
+        return active
     }
 
-    /** 一个活跃任务；归档项、缺了必要的字段或工具不合法时为 null，格式不对可能抛异常（[decodePartitioned] 兜着）。 */
+    /** 一个活跃任务；归档项、缺了必要的字段或工具不合法时为 null，格式不对可能抛异常（[decode] 兜着）。 */
     internal fun decodeTask(element: JsonElement): ScheduledTask? {
         val o = element as? JsonObject ?: return null
-        if (isArchivedJson(o)) return null
+        if (o.bool("archived") == true) return null
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
         val rule = decodeRule(o.obj("rule")) ?: return null

@@ -452,15 +452,6 @@ class NotifyRulesTest {
         assertEquals("auto", decoded[0].permissionMode)
         assertTrue(decoded[0].allowAll)
 
-        val archived = NotifyRules.decodeArchivedRules(legacyJson)
-        assertEquals(1, archived.size)
-        assertEquals("cl-archived", archived[0].id)
-        assertEquals("claude", archived[0].harness)
-        assertTrue(archived[0].archived)
-        assertFalse(archived[0].enabled)
-        assertEquals("bypassPermissions", archived[0].permissionMode)
-        assertFalse("allowAll" in archived[0].raw)
-
         val switched =
             NotifyRules.applyDraft(
                 agyRule,

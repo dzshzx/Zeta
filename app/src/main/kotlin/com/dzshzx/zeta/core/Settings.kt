@@ -5,16 +5,8 @@ import android.content.SharedPreferences
 import android.view.Display
 import androidx.compose.runtime.mutableStateOf
 import com.dzshzx.zeta.BuildConfig
-import java.io.File
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
 
 const val MIN_INTERFACE_SCALE = 0.8f
 const val MAX_INTERFACE_SCALE = 1.1f
@@ -197,9 +189,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         get() =
             prefs.getString("updateDevCert", null)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
 
-    /** 去掉旧版留下、现在没有对应设置项的一个键。 */
-    internal fun forget(key: String) = prefs.edit().remove(key).apply()
-
     /** 存下来的全部设置的一份快照（备份导出、导入前比对用）。 */
     fun snapshot(): Map<String, *> = HashMap(prefs.all)
 
@@ -226,6 +215,8 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     companion object {
         /** 设置文件的名字（shared_prefs/zeta.xml）。别处要往里存东西的（各个 [PrefsListStore]、闹钟登记、无障碍守护）也用它。 */
         const val FILE = "zeta"
+        const val KEY_SCHEMA_VERSION = "schemaVersion"
+        const val SCHEMA_VERSION = 2
         private const val KEY_DARK = "dark"
 
         @Volatile private var shared: Settings? = null
@@ -242,39 +233,9 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
                 shared?.takeIf { it.owner === app }
                     ?: run {
                         val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-                        migrateLegacyHubUpdatePrefs(prefs, File(app.filesDir, "hub/zeta.json"))
                         Settings(prefs, app).also { shared = it }
                     }
             }
-        }
-
-        /**
-         * 从旧版 `files/hub/zeta.json` 一次性迁回仅限 Android 的更新偏好（`autoUpdateCheck` / `updateCheckedAt` /
-         * `updateNotified`），避免老用户升级后关闭的自动检查设置静默丢失。 仅在 `zeta.xml` 尚未包含这三项时执行一次，不写 `zeta.json` 以免与
-         * `zeta-hub` 并发写冲突。
-         */
-        private fun migrateLegacyHubUpdatePrefs(prefs: SharedPreferences, hubFile: File) {
-            if (
-                prefs.contains("autoUpdateCheck") ||
-                    prefs.contains("updateCheckedAt") ||
-                    prefs.contains("updateNotified") ||
-                    !hubFile.isFile
-            ) {
-                return
-            }
-            val root =
-                runCatching { Json.parseToJsonElement(hubFile.readText()).jsonObject }.getOrNull()
-                    ?: return
-            fun valueOf(key: String) = (root[key] as? JsonObject)?.get("v") as? JsonPrimitive
-            val auto = valueOf("autoUpdateCheck")?.booleanOrNull
-            val checkedAt = valueOf("updateCheckedAt")?.longOrNull
-            val notified = valueOf("updateNotified")?.intOrNull
-            if (auto == null && checkedAt == null && notified == null) return
-            val editor = prefs.edit()
-            auto?.let { editor.putBoolean("autoUpdateCheck", it) }
-            checkedAt?.let { editor.putLong("updateCheckedAt", it) }
-            notified?.let { editor.putInt("updateNotified", it) }
-            editor.commit()
         }
     }
 }

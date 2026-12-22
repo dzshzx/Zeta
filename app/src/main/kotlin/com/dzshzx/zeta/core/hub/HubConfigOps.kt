@@ -129,13 +129,6 @@ internal constructor(
 
     fun readPrefs(): HubPrefs? = readAfterWrites(null) { client -> fetchPrefs(client, sync = true) }
 
-    /** 读取中枢从 v1 迁入的历史归档自动化只读列表。阻塞调用，出错抛 [ServeError]。 */
-    fun fetchArchivedAutomations(): HubArchivedAutomations {
-        val result =
-            callConfig("settings.archived_automations", buildJsonObject {}, MODELS_TIMEOUT_MS)
-        return HubConfigDecoder.decodeArchivedAutomations(result)
-    }
-
     fun setPrefs(patch: HubPrefsPatch) {
         if (runtime.closed.get() || patch.isEmpty) return
         writeGens.advance(SettingsWriteGenerations.PREFS)

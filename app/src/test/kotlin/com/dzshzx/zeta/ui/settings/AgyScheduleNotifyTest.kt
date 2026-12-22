@@ -11,29 +11,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.hub.InMemoryHubTransport
-import com.dzshzx.zeta.core.hub.wire.DeviceWire
-import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
-import com.dzshzx.zeta.core.testRuntime
-import com.dzshzx.zeta.core.useHost
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.time.LocalTime
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgyScheduleNotifyTest : ComposeUiTest() {
@@ -363,112 +353,6 @@ class AgyScheduleNotifyTest : ComposeUiTest() {
             compose.onNodeWithContentDescription(Strings.notifyNewRule()).assertIsNotEnabled()
         } finally {
             runtime.notifyRules.update(app) { emptyList() }
-        }
-    }
-
-    @Test
-    fun scheduleScreenMergesLocalAndHubArchivedTasksAndDeletesOnlyLocal() {
-        val backend = Fixtures.workstation.id
-        val transport =
-            InMemoryHubTransport()
-                .setSnapshot(
-                    StateWire(
-                        seq = 1L,
-                        devices =
-                            listOf(
-                                DeviceWire(
-                                    id = backend,
-                                    name = Fixtures.workstation.name,
-                                    target = Fixtures.workstation.target,
-                                    home = "/home/user",
-                                    defaultCwd = Fixtures.workstation.defaultCwd,
-                                ),
-                            ),
-                    ),
-                )
-                .apply {
-                    onCall("settings.archived_automations") {
-                        buildJsonObject {
-                            put(
-                                "scheduled_tasks",
-                                buildJsonArray {
-                                    add(
-                                        buildJsonObject {
-                                            put("id", "arch-local-1")
-                                            put("name", "本地归档重复项")
-                                            put("prompt", "hub-copy")
-                                            put("backend", backend)
-                                            put("harness", "claude")
-                                            put("enabled", false)
-                                            put("archived", true)
-                                        },
-                                    )
-                                    add(
-                                        buildJsonObject {
-                                            put("id", "arch-hub-only")
-                                            put("name", "中枢归档任务")
-                                            put("prompt", "来自中枢的旧指令")
-                                            put("backend", backend)
-                                            put("harness", "claude")
-                                            put("enabled", false)
-                                            put("archived", true)
-                                        },
-                                    )
-                                },
-                            )
-                            put("notify_rules", buildJsonArray {})
-                        }
-                    }
-                }
-        val runtime = testRuntime(app, transport = transport)
-        runtime.deviceSettings.useHost()
-        val raw =
-            """[{"id":"arch-local-1","name":"本地归档任务","prompt":"本地旧指令","rule":{"kind":"daily","time":"08:00"},"backend":"$backend","harness":"claude","enabled":false,"archived":true},{"id":"active-1","name":"活跃任务","prompt":"巡检","rule":{"kind":"daily","time":"09:00"},"backend":"$backend","harness":"agy","enabled":true}]"""
-        app.getSharedPreferences(Settings.FILE, 0).edit().putString(Schedules.KEY, raw).commit()
-        runtime.schedules.reload(app)
-        try {
-            compose.setContent {
-                ProvideAppModules(runtime) {
-                    ZetaTheme {
-                        ScheduleScreen(
-                            backend = backend,
-                            onBack = {},
-                            onOpenConversation = {},
-                        )
-                    }
-                }
-            }
-            awaitMain(5_000L) {
-                compose.waitForIdle()
-                compose.onAllNodesWithText("中枢归档任务").fetchSemanticsNodes().size == 1
-            }
-            // 按 id 去重：本地优先级高于中枢副本
-            compose.onNodeWithText("本地归档任务").assertExists()
-            compose.onAllNodesWithText("本地归档重复项").assertCountEquals(0)
-            compose.onNodeWithText(Strings.settingsScheduleArchivedTitle(2)).assertExists()
-            compose.onNodeWithText("中枢归档任务").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText("来自中枢的旧指令").assertExists()
-            compose.onAllNodesWithText(Strings.commonDelete()).assertCountEquals(0)
-            compose.onNodeWithText(Strings.commonClose()).performClick()
-            compose.waitForIdle()
-
-            // 删除本地归档项后不影响活跃任务
-            compose.onNodeWithText("本地归档任务").performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText(Strings.commonDelete()).performClick()
-            compose.waitForIdle()
-            compose.onNodeWithText(Strings.settingsArchivedDeleteTitle()).assertExists()
-            compose.onNodeWithText(Strings.commonDelete()).performClick()
-            awaitMain(3_000L) {
-                compose.waitForIdle()
-                runtime.schedules.archivedTasks(app).isEmpty()
-            }
-            assertEquals(listOf("active-1"), runtime.schedules.load(app).map { it.id })
-            assertTrue(runtime.schedules.archivedTasks(app).isEmpty())
-        } finally {
-            app.getSharedPreferences(Settings.FILE, 0).edit().remove(Schedules.KEY).commit()
-            runtime.schedules.reload(app)
         }
     }
 }

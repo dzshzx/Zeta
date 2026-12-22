@@ -445,12 +445,19 @@ class SettingsBackupTest {
         assertEquals("备份文件缺少格式版本号", reason("{\"format\":\"zeta-settings\",\"settings\":{}}"))
         assertEquals(
             "备份文件缺少格式版本号",
-            reason("{\"format\":\"zeta-settings\",\"version\":\"1\",\"settings\":{}}"),
+            reason("{\"format\":\"zeta-settings\",\"version\":\"2\",\"settings\":{}}"),
+        )
+        assertEquals(
+            Strings.settingsBackupLegacyVersion(1),
+            reason(file(buildJsonObject {}, version = 1)),
         )
         assertTrue(
             reason(file(buildJsonObject {}, version = SettingsBackup.VERSION + 1)).contains("更新版本"),
         )
-        assertEquals("备份文件中没有设置项", reason("{\"format\":\"zeta-settings\",\"version\":1}"))
+        assertEquals(
+            "备份文件中没有设置项",
+            reason("{\"format\":\"zeta-settings\",\"version\":${SettingsBackup.VERSION}}"),
+        )
     }
 
     @Test

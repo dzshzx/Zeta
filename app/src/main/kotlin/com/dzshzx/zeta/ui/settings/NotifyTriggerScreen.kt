@@ -24,7 +24,6 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.clipChars
-import com.dzshzx.zeta.core.migration.ArchivedAutomationView
 import com.dzshzx.zeta.core.notify.NotifyRecords
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -114,27 +113,10 @@ internal fun NotifyTriggerScreen(
     val total = observed.size
     val canAdd = total < NotifyRules.MAX_RULES
     val rules = remember(observed, backend) { observed.filter { it.backend == backend } }
-    val localArchived = notifyRules.archivedObserved
-    val hubArchived = rememberHubArchivedAutomations(backend)
-    val archived =
-        remember(localArchived, hubArchived.notifyRules, backend) {
-            mergeArchivedWithHub(localArchived, hubArchived.notifyRules, backend) { item ->
-                ArchivedAutomationView(
-                    id = item.id,
-                    name = item.name,
-                    prompt = item.prompt,
-                    backend = item.backend,
-                    harness = item.harness,
-                    subtitle = item.appLabel.ifBlank { item.packageName },
-                    fromHub = false,
-                )
-            }
-        }
     val listenerGranted = rememberPermissionState(ZetaNotificationListener::granted)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
         rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
-    var selectedArchived by remember(backend) { mutableStateOf<ArchivedAutomationView?>(null) }
     val now = WallClock.millis()
     val zone = ZoneId.systemDefault()
 
@@ -149,13 +131,6 @@ internal fun NotifyTriggerScreen(
             ) {
                 editing = OpenTarget(++nextOpenId, null)
             }
-        },
-        dialogs = {
-            ArchivedAutomationDialogs(
-                selected = selectedArchived,
-                onDismiss = { selectedArchived = null },
-                onDelete = { item -> notifyRules.deleteArchivedRule(app, item.id) },
-            )
         },
     ) {
         if (!listenerGranted) {
@@ -173,16 +148,6 @@ internal fun NotifyTriggerScreen(
         item(key = "rules") {
             RulesGroup(rules, notifyRules, now, zone, app) { rule ->
                 editing = OpenTarget(++nextOpenId, rule.id)
-            }
-        }
-        if (archived.isNotEmpty()) {
-            item(key = "archived") {
-                ArchivedAutomationsGroup(
-                    title = Strings.notifyArchivedTitle(archived.size),
-                    footer = Strings.notifyArchivedFooter(),
-                    items = archived,
-                    onOpen = { selectedArchived = it },
-                )
             }
         }
     }

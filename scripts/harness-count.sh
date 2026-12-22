@@ -35,8 +35,7 @@ counts() {
   local go_pat='Harness(Agy|Claude|Codex)|is(Agy|Claude|Codex)[[:alnum:]_]*|"(agy|claude|codex)"'
 
   n=$(count "$rev" "$kt_pat" \
-    'app/src/main/*.kt' 'app/src/shared/*.kt' \
-    ':!app/src/main/kotlin/com/dzshzx/zeta/core/migration/*') || return 1
+    'app/src/main/*.kt' 'app/src/shared/*.kt') || return 1
   echo "android $n"
 
   n=$(count "$rev" "$go_pat" \

@@ -10,12 +10,6 @@ import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.hostBackend
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.migration.ArchivedNotifyRule
-import com.dzshzx.zeta.core.migration.decodePartitionedJson
-import com.dzshzx.zeta.core.migration.encodeWithArchivedJson
-import com.dzshzx.zeta.core.migration.isArchivedJson
-import com.dzshzx.zeta.core.migration.normalizeArchivedJson
-import com.dzshzx.zeta.core.migration.parseArchivedHeaderFields
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskRun
@@ -31,6 +25,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -405,14 +400,6 @@ object NotifyRules {
     }
         .toString()
 
-    fun encodeWithArchived(
-        rules: List<NotifyRule>,
-        archived: List<ArchivedNotifyRule>,
-    ): String = encodeWithArchivedJson(rules, archived, ::encodeRule, ::encodeArchivedRule)
-
-    internal fun encodeArchivedRule(item: ArchivedNotifyRule): JsonObject =
-        normalizeArchivedJson(JsonObject(item.raw + ("id" to JsonPrimitive(item.id))))
-
     internal fun encodeRule(rule: NotifyRule): JsonObject = buildJsonObject {
         put("id", rule.id)
         put("name", rule.name)
@@ -446,51 +433,25 @@ object NotifyRules {
         if (rule.firedCount > 0) put("firedCount", rule.firedCount)
     }
 
-    /** 容错：整段不是 JSON 数组时当成没有规则；自动排除 `"archived": true` 历史只读项，活跃规则保证 `harness` 合法。 */
-    fun decode(text: String?): List<NotifyRule> = decodePartitioned(text).first
-
-    /** 容错提取历史只读归档通知规则（`"archived": true`），不进入活跃触发匹配列表。 */
-    fun decodeArchivedRules(text: String?): List<ArchivedNotifyRule> =
-        decodePartitioned(text).second
-
-    /** 一次解析并将活跃通知规则与历史归档规则彻底分流。 */
-    internal fun decodePartitioned(
-        text: String?,
-    ): Pair<List<NotifyRule>, List<ArchivedNotifyRule>> =
-        decodePartitionedJson(
-            json = json,
-            text = text,
-            activeId = NotifyRule::id,
-            archivedId = ArchivedNotifyRule::id,
-            decodeActive = ::decodeRule,
-            decodeArchived = ::decodeArchivedRule,
-        )
-
-    /** 单条历史归档通知规则；未标记 `archived=true` 或缺失关键字段时返回 null。 */
-    internal fun decodeArchivedRule(element: JsonElement): ArchivedNotifyRule? {
-        val h =
-            parseArchivedHeaderFields(element, DEFAULT_MODE) { prompt ->
-                prompt.lineSequence().first().clipChars(MAX_NAME)
-            } ?: return null
-        val pkg = h.raw.str("package")?.takeIf { PackagePattern.matches(it) }.orEmpty()
-        val appLabel = h.raw.str("appLabel")?.takeIf { it.isNotBlank() } ?: pkg
-        return ArchivedNotifyRule(
-            id = h.id,
-            name = h.name,
-            prompt = h.prompt,
-            backend = h.backend,
-            harness = h.harness,
-            packageName = pkg,
-            appLabel = appLabel,
-            permissionMode = h.permissionMode,
-            raw = h.raw,
-        )
+    /** 容错：整段不是 JSON 数组时当成没有规则；忽略归档或工具不合法的条目并按 id 去重。 */
+    fun decode(text: String?): List<NotifyRule> {
+        if (text.isNullOrBlank()) return emptyList()
+        val array =
+            runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
+                ?: return emptyList()
+        val active = ArrayList<NotifyRule>()
+        val seen = HashSet<String>()
+        for (element in array) {
+            val item = runCatching { decodeRule(element) }.getOrNull() ?: continue
+            if (seen.add(item.id)) active += item
+        }
+        return active
     }
 
-    /** 一条活跃规则；归档项、缺了必要的字段或工具不合法时为 null，格式不对可能抛异常（[decodePartitioned] 兜着）。 */
+    /** 一条活跃规则；归档项、缺了必要的字段或工具不合法时为 null，格式不对可能抛异常（[decode] 兜着）。 */
     internal fun decodeRule(element: JsonElement): NotifyRule? {
         val o = element as? JsonObject ?: return null
-        if (isArchivedJson(o)) return null
+        if (o.bool("archived") == true) return null
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val pkg = o.str("package")?.takeIf { PackagePattern.matches(it) } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null

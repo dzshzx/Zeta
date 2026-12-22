@@ -6,8 +6,6 @@ import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.migration.MigrationResult
-import com.dzshzx.zeta.core.migration.ZetaPrefsMigration
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
@@ -38,10 +36,6 @@ class UpgradeFixtureTest : ComposeUiTest() {
         File(fixture, "shared_prefs/zeta.xml")
             .copyTo(File(app.dataDir, "shared_prefs/${Settings.FILE}.xml"))
         File(fixture, "files").copyRecursively(app.filesDir)
-        assertEquals(
-            MigrationResult.Migrated,
-            ZetaPrefsMigration.migrateOnStartup(app).getOrThrow(),
-        )
 
         val runtime =
             ZetaRuntime(
@@ -57,9 +51,6 @@ class UpgradeFixtureTest : ComposeUiTest() {
         val deviceSettings = runtime.deviceSettings
 
         assertFalse(runtime.settings.keepScreenOn)
-        assertFalse("旧版 zeta.json 关闭的自动检查更新应迁入 zeta.xml", runtime.settings.autoUpdateCheck)
-        assertEquals(1_767_225_600_000L, runtime.settings.updateCheckedAt)
-        assertEquals(990, runtime.settings.updateNotified)
 
         assertTrue(runtime.host.zetaHub.start() > 0L)
 
@@ -70,19 +61,10 @@ class UpgradeFixtureTest : ComposeUiTest() {
             deviceSettings.remoteHosts.map { it.id },
         )
         assertEquals(
-            "旧版无 harness 定时任务迁移后不得进入活跃调度列表",
+            "旧版无 harness 定时任务不得进入活跃调度列表",
             emptyList<String>(),
             runtime.schedules.load(app).map { it.id },
         )
-        val archivedTasks = runtime.schedules.archivedTasks(app)
-        assertEquals(
-            "只丢旧版手机 Linux 里的定时任务，直连主机旧任务只读归档为 claude",
-            listOf("upgrade-remote"),
-            archivedTasks.map { it.id },
-        )
-        assertEquals("claude", archivedTasks.single().harness)
-        assertFalse(archivedTasks.single().enabled)
-        assertTrue(archivedTasks.single().archived)
         assertTrue(deviceSettings.autoLoadRemoteImages)
 
         assertEquals(

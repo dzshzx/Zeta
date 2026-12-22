@@ -1,5 +1,5 @@
 # 各界面端、hub/ 与 client/ 按工具名判断的代码行数绝对上限（scripts/harness-count.sh --check）。
-# 隔离迁移包（app/src/main/kotlin/com/dzshzx/zeta/core/migration/*、hub/settings/legacy.go）不计入运行时预算。
+# Go 侧隔离迁移文件（hub/settings/legacy.go）暂不计入运行时预算。
 # 规则：只许降不许升；后续各端切流合入后须同步下调锁紧上限。
 android 13
 windows 5

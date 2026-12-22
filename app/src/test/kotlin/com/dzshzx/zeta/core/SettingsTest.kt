@@ -25,19 +25,6 @@ class SettingsTest {
     private fun prefs() = app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)
 
     @Test
-    @Config(application = Application::class)
-    fun malformedLegacyUpdateValueDoesNotBlockValidPreferences() {
-        val file = app.filesDir.resolve("hub/zeta.json")
-        file.parentFile!!.mkdirs()
-        file.writeText(
-            """{"autoUpdateCheck":{"v":[]},"updateNotified":{"v":{}},"updateCheckedAt":{"v":123}}""",
-        )
-        val settings = Settings.of(app)
-        assertTrue(settings.autoUpdateCheck)
-        assertEquals(123L, settings.updateCheckedAt)
-    }
-
-    @Test
     fun oneInstancePerProcess() {
         assertSame(Settings.of(app), Settings.of(app.applicationContext))
     }

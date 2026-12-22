@@ -118,8 +118,6 @@ ban_api '禁止回潮已移除的遗留 Claude 包/符号/替身（claudecfg/cla
   ':!helper/internal/migratev2/*' \
   ':!hub/settings/legacy.go' \
   ':!hub/settings/legacy_migrate_test.go' \
-  ':!app/src/main/kotlin/com/dzshzx/zeta/core/migration/*' \
-  ':!app/src/test/kotlin/com/dzshzx/zeta/core/migration/*' \
   ':!*/testdata/*'
 
 # 2. 禁绝运行时 NormalizeHarness 与 HarnessClaude 回退符号。
@@ -128,9 +126,7 @@ ban_api '运行时禁止使用已废弃的 NormalizeHarness 或 HarnessClaude，
   helper hub windows client app devicetest tools .github \
   ':!helper/internal/migratev2/*' \
   ':!hub/settings/legacy.go' \
-  ':!hub/settings/legacy_migrate_test.go' \
-  ':!app/src/main/kotlin/com/dzshzx/zeta/core/migration/*' \
-  ':!app/src/test/kotlin/com/dzshzx/zeta/core/migration/*'
+  ':!hub/settings/legacy_migrate_test.go'
 
 # 3. 禁绝在测试代码中使用 ~/.claude/ 或 .claude/ 路径（仅迁移包、历史只读用量回归测试与历史只读夹具例外）。
 ban_code '测试代码禁止使用 .claude/ 路径，请改用 Antigravity / Codex 原生目录或 fake-agy 夹具' \
@@ -139,7 +135,6 @@ ban_code '测试代码禁止使用 .claude/ 路径，请改用 Antigravity / Cod
   ':!helper/internal/migratev2/*' \
   ':!helper/usagestats/*_test.go' \
   ':!hub/settings/legacy_migrate_test.go' \
-  ':!app/src/test/kotlin/com/dzshzx/zeta/core/migration/*' \
   ':!*/testdata/*'
 
 # 4. 禁绝 Kotlin 测试里未登记的 @Ignore / Assume.* / AssumptionViolatedException（缺失环境须显式失败而非静默跳过）。

@@ -9353,6 +9353,13 @@ object Strings {
     fun settingsBackupBadVersion(): String = catalog.say("settingsBackupBadVersion")
 
     /**
+     * 「备份来自旧版 Zeta（格式版本 {version}），当前版本不再支持直接导入，请先经 v0.9.9 导入并重新导出后再试」
+     *
+     * 导入设置失败的原因：备份的格式版本已退场。
+     */
+    fun settingsBackupLegacyVersion(version: Int): String = catalog.say("settingsBackupLegacyVersion", mapOf("version" to version))
+
+    /**
      * 「备份来自更新版本的 Zeta（格式版本 {version}），请先升级 Zeta 再导入」
      *
      * 导入设置失败的原因：备份的格式版本比这个 Zeta 认的新。
@@ -15819,76 +15826,6 @@ object Strings {
      * stat 文件工具 L2/L3 头部类别标签。
      */
     fun fileActivityKindStat(): String = catalog.say("fileActivityKindStat")
-
-    /**
-     * 「已归档定时任务 · {count}」
-     *
-     * 定时任务页底部只读历史归档分组标题。
-     */
-    fun settingsScheduleArchivedTitle(count: Int): String = catalog.say("settingsScheduleArchivedTitle", mapOf("count" to count))
-
-    /**
-     * 「这些是从旧版迁入的历史任务，已禁用且仅只读保留，无法编辑或启用。」
-     *
-     * 定时任务页底部只读历史归档分组说明。
-     */
-    fun settingsScheduleArchivedFooter(): String = catalog.say("settingsScheduleArchivedFooter")
-
-    /**
-     * 「已归档通知规则 · {count}」
-     *
-     * 通知触发页底部只读历史归档分组标题。
-     */
-    fun notifyArchivedTitle(count: Int): String = catalog.say("notifyArchivedTitle", mapOf("count" to count))
-
-    /**
-     * 「这些是从旧版迁入的历史规则，已禁用且仅只读保留，无法编辑或启用。」
-     *
-     * 通知触发页底部只读历史归档分组说明。
-     */
-    fun notifyArchivedFooter(): String = catalog.say("notifyArchivedFooter")
-
-    /**
-     * 「来自中枢记录（只读）」
-     *
-     * 仅存在于中枢的历史归档自动化只读来源标记。
-     */
-    fun settingsArchivedReadOnlyHub(): String = catalog.say("settingsArchivedReadOnlyHub")
-
-    /**
-     * 「删除已归档项？」
-     *
-     * 删除本地历史归档自动化项确认弹窗标题。
-     */
-    fun settingsArchivedDeleteTitle(): String = catalog.say("settingsArchivedDeleteTitle")
-
-    /**
-     * 「删除「{name}」后无法恢复。」
-     *
-     * 删除本地历史归档自动化项确认弹窗摘要。
-     */
-    fun settingsArchivedDeleteSummary(name: String): String = catalog.say("settingsArchivedDeleteSummary", mapOf("name" to name))
-
-    /**
-     * 「原工具：{harness}」
-     *
-     * 历史归档自动化只读详情弹窗中的原工具行。
-     */
-    fun settingsArchivedDetailHarness(harness: String): String = catalog.say("settingsArchivedDetailHarness", mapOf("harness" to harness))
-
-    /**
-     * 「原指令」
-     *
-     * 历史归档自动化只读详情弹窗中的原指令标签。
-     */
-    fun settingsArchivedDetailPrompt(): String = catalog.say("settingsArchivedDetailPrompt")
-
-    /**
-     * 「已归档（只读）」
-     *
-     * 历史归档自动化只读详情弹窗中的只读状态说明。
-     */
-    fun settingsArchivedDetailBadge(): String = catalog.say("settingsArchivedDetailBadge")
 
     /**
      * 「等待回复」

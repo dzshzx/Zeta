@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.WallClock
-import com.dzshzx.zeta.core.migration.ArchivedAutomationView
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
@@ -76,26 +75,10 @@ internal fun ScheduleScreen(
     val total = observed.size
     val canAdd = total < Schedules.MAX_TASKS
     val tasks = remember(observed, backend) { observed.filter { it.backend == backend } }
-    val localArchived = schedules.archivedObserved
-    val hubArchived = rememberHubArchivedAutomations(backend)
-    val archived =
-        remember(localArchived, hubArchived.scheduledTasks, backend) {
-            mergeArchivedWithHub(localArchived, hubArchived.scheduledTasks, backend) { item ->
-                ArchivedAutomationView(
-                    id = item.id,
-                    name = item.name,
-                    prompt = item.prompt,
-                    backend = item.backend,
-                    harness = item.harness,
-                    fromHub = false,
-                )
-            }
-        }
     val exact = rememberPermissionState(ScheduleAlarms::exact)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
         rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
-    var selectedArchived by remember(backend) { mutableStateOf<ArchivedAutomationView?>(null) }
 
     MiuixPage(
         title = Strings.settingsTitleSchedules(),
@@ -108,13 +91,6 @@ internal fun ScheduleScreen(
             ) {
                 editing = OpenTarget(++nextOpenId, null)
             }
-        },
-        dialogs = {
-            ArchivedAutomationDialogs(
-                selected = selectedArchived,
-                onDismiss = { selectedArchived = null },
-                onDelete = { item -> schedules.deleteArchivedTask(app, item.id) },
-            )
         },
     ) {
         if (!exact) {
@@ -138,16 +114,6 @@ internal fun ScheduleScreen(
         }
         item(key = "tasks") {
             TaskList(app, schedules, tasks) { editing = OpenTarget(++nextOpenId, it.id) }
-        }
-        if (archived.isNotEmpty()) {
-            item(key = "archived") {
-                ArchivedAutomationsGroup(
-                    title = Strings.settingsScheduleArchivedTitle(archived.size),
-                    footer = Strings.settingsScheduleArchivedFooter(),
-                    items = archived,
-                    onOpen = { selectedArchived = it },
-                )
-            }
         }
     }
 
