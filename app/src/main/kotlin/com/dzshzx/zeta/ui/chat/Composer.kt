@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -52,7 +53,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -61,6 +64,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
@@ -78,6 +83,7 @@ import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
@@ -154,6 +160,7 @@ fun Composer(
     talk: Talk? = null,
     focus: FocusRequester = remember { FocusRequester() },
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
+    clearOnSend: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
     val canSend = hasSomethingToSend(enabled, state.text, attachments, files)
@@ -163,7 +170,9 @@ fun Composer(
             talk.onText = { text, send ->
                 state.insertSpoken(text)
                 // 还在上传附件时发不了，留在草稿里
-                if (send && enabled && !uploading) onSend(state.takeText())
+                if (send && enabled && !uploading) {
+                    onSend(if (clearOnSend) state.takeText() else state.text.toString())
+                }
             }
         }
     }
@@ -217,6 +226,7 @@ fun Composer(
                     tools = tools,
                     secondaryTools = secondaryTools,
                     talk = talk,
+                    clearOnSend = clearOnSend,
                     onSend = onSend,
                     onStop = onStop,
                 )
@@ -235,6 +245,7 @@ private fun ComposerActionRow(
     tools: @Composable () -> Unit,
     secondaryTools: List<@Composable () -> Unit>,
     talk: Talk?,
+    clearOnSend: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
@@ -254,6 +265,7 @@ private fun ComposerActionRow(
             talk = talk,
             busy = busy,
             canSend = canSend,
+            clearOnSend = clearOnSend,
             onSend = onSend,
             onStop = onStop,
         )
@@ -585,18 +597,95 @@ private fun ComposerField(
     }
 }
 
+internal data class ImeFocusLayoutKey(
+    val orientation: Int,
+    val screenWidthDp: Int,
+    val screenHeightDp: Int,
+)
+
+internal const val RotationImeHideGraceMs = 800L
+
+/**
+ * 输入法收起自动清焦点守卫： 仅在窗口获焦、生命周期处于 RESUMED、页面未被遮挡且非转屏/分屏瞬时重排期间， 用户主动把可见键盘收起时才清空输入框焦点；转屏、权限弹窗或瞬时浮窗失焦引起的
+ * IME 隐藏均保留光标态（P2-05）。
+ */
+internal class ImeHideFocusGuard(
+    initialImeVisible: Boolean,
+    initialLayoutKey: ImeFocusLayoutKey,
+    private val clockMs: () -> Long = SystemClock::uptimeMillis,
+    private val graceMs: Long = RotationImeHideGraceMs,
+) {
+    var wasImeVisible: Boolean = initialImeVisible
+        private set
+
+    private var lastLayoutKey: ImeFocusLayoutKey = initialLayoutKey
+    private var suppressHideUntilMs: Long = 0L
+
+    fun onLayoutKeyChanged(layoutKey: ImeFocusLayoutKey) {
+        if (layoutKey == lastLayoutKey) return
+        lastLayoutKey = layoutKey
+        if (wasImeVisible) {
+            suppressHideUntilMs = clockMs() + graceMs
+        }
+    }
+
+    fun onImeVisibilityChanged(
+        imeVisible: Boolean,
+        fieldFocused: Boolean,
+        windowFocused: Boolean,
+        lifecycleResumed: Boolean,
+        pageOccluded: Boolean,
+    ): Boolean {
+        val hiding = wasImeVisible && !imeVisible
+        wasImeVisible = imeVisible
+        if (imeVisible) {
+            suppressHideUntilMs = 0L
+            return false
+        }
+        if (!hiding) return false
+        val now = clockMs()
+        if (suppressHideUntilMs > 0L) {
+            val suppressed = now <= suppressHideUntilMs
+            suppressHideUntilMs = 0L
+            if (suppressed) return false
+        }
+        return fieldFocused && windowFocused && lifecycleResumed && !pageOccluded
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClearFocusOnImeHide(isFieldFocused: () -> Boolean) {
     val imeVisible = WindowInsets.isImeVisible
     val focusManager = LocalFocusManager.current
+    val windowInfo = LocalWindowInfo.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val pageOccluded = LocalPageOccluded.current
+    val config = LocalConfiguration.current
+    val layoutKey =
+        ImeFocusLayoutKey(
+            orientation = config.orientation,
+            screenWidthDp = config.screenWidthDp,
+            screenHeightDp = config.screenHeightDp,
+        )
     val currentFocused by rememberUpdatedState(isFieldFocused)
-    var wasImeVisible by remember { mutableStateOf(imeVisible) }
+    val currentWindowFocused by rememberUpdatedState(windowInfo.isWindowFocused)
+    val currentPageOccluded by rememberUpdatedState(pageOccluded)
+    val guard = remember { ImeHideFocusGuard(imeVisible, layoutKey) }
+    SideEffect { guard.onLayoutKeyChanged(layoutKey) }
     LaunchedEffect(imeVisible) {
-        if (wasImeVisible && !imeVisible && currentFocused()) {
+        val shouldClear =
+            guard.onImeVisibilityChanged(
+                imeVisible = imeVisible,
+                fieldFocused = currentFocused(),
+                windowFocused = currentWindowFocused,
+                lifecycleResumed =
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                pageOccluded = currentPageOccluded,
+            )
+        if (shouldClear) {
             focusManager.clearFocus()
         }
-        wasImeVisible = imeVisible
     }
 }
 
@@ -641,6 +730,7 @@ private fun SendButton(
     talk: Talk?,
     busy: Boolean,
     canSend: Boolean,
+    clearOnSend: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
@@ -668,7 +758,8 @@ private fun SendButton(
                             showStop -> onStop()
                             // 听写没说完就点发送：等最后的字进了草稿再一起发
                             dictating -> talk.finish(send = true)
-                            else -> onSend(state.takeText())
+                            else ->
+                                onSend(if (clearOnSend) state.takeText() else state.text.toString())
                         }
                     },
                 )

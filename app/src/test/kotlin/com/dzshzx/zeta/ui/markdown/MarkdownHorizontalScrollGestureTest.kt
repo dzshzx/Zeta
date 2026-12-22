@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalWrapLines
+import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
@@ -64,6 +65,10 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
 
     private fun swipeAcross(text: String, fromLeft: Boolean) {
         val y = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.center.y
+        swipeAcrossAtY(y, fromLeft)
+    }
+
+    private fun swipeAcrossAtY(y: Float, fromLeft: Boolean) {
         val area = compose.onNodeWithTag(MARKDOWN).fetchSemanticsNode().boundsInRoot
         compose.onNodeWithTag(HOST).performTouchInput {
             val left = Offset(area.left + EDGE_PX, y)
@@ -74,17 +79,17 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
     }
 
     @Test
-    fun narrowCodeBlockLeavesSwipeToOuter() {
+    fun narrowCodeBlockLocksHorizontalSwipeFromOuter() {
         show("```kotlin\nval x = 1\n```", "val x = 1", padded = true)
         swipeAcross("val x = 1", fromLeft = true)
-        assertTrue("不超宽的代码块不该吞掉右滑：外层位移 $outer", outer > 40f)
+        assertTrue("短代码块内横滑应锁定消费、不透传给外层抽屉：外层位移 $outer", abs(outer) < 5f)
     }
 
     @Test
-    fun narrowTableLeavesSwipeToOuter() {
+    fun narrowTableLocksHorizontalSwipeFromOuter() {
         show("| A | B |\n| - | - |\n| 1 | 2 |", "A", padded = false)
         swipeAcross("1", fromLeft = true)
-        assertTrue("不超宽的表格不该吞掉右滑：外层位移 $outer", outer > 40f)
+        assertTrue("短表格内横滑应锁定消费、不透传给外层抽屉：外层位移 $outer", abs(outer) < 5f)
     }
 
     private fun leftOf(text: String) =
@@ -96,16 +101,20 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
         show("```kotlin\n$line\n```", line, padded = true)
         val before = leftOf(line)
         swipeAcross(line, fromLeft = false)
-        assertTrue("超宽代码块要自己消费左滑：外层位移 $outer", outer > -5f)
+        assertTrue("超宽代码块要自己消费左滑：外层位移 $outer", abs(outer) < 5f)
         assertTrue("代码块自己滚动了：左边缘 $before → ${leftOf(line)}", leftOf(line) < before - 40f)
+        // 回滑到左边界（回零）也不应漏穿拉出外层抽屉
+        swipeAcross(line, fromLeft = true)
+        swipeAcross(line, fromLeft = true)
+        assertTrue("超宽代码块回零右滑仍应锁定不透传：外层位移 $outer", abs(outer) < 5f)
     }
 
     @Test
-    fun wrappedWideCodeBlockLeavesSwipeToOuter() {
+    fun wrappedWideCodeBlockLocksHorizontalSwipeFromOuter() {
         val line = "val longValue = \"" + "abcdefghij".repeat(12) + "\""
         show("```kotlin\n$line\n```", line, padded = true, wrap = true)
         swipeAcross(line, fromLeft = true)
-        assertTrue("折行后的代码块不该吞掉右滑：外层位移 $outer", outer > 40f)
+        assertTrue("折行代码块内横滑应锁定消费、不误拉外层抽屉（P1-07）：外层位移 $outer", abs(outer) < 5f)
     }
 
     @Test
@@ -116,10 +125,23 @@ class MarkdownHorizontalScrollGestureTest : ComposeUiTest() {
                 columns.joinToString(" | ", "| ", " |\n") { "-" } +
                 columns.indices.joinToString(" | ", "| ", " |\n") { "值$it" }
         show(table, columns.first(), padded = false)
+        val rowY = compose.onNodeWithText("值0").fetchSemanticsNode().boundsInRoot.center.y
         val before = leftOf("值0")
-        swipeAcross("值0", fromLeft = false)
-        assertTrue("超宽表格要自己消费左滑：外层位移 $outer", outer > -5f)
+        swipeAcrossAtY(rowY, fromLeft = false)
+        assertTrue("超宽表格要自己消费左滑：外层位移 $outer", abs(outer) < 5f)
         assertTrue("表格自己滚动了：左边缘 $before → ${leftOf("值0")}", leftOf("值0") < before - 40f)
+        // 回滑到左边界（回零）也不应漏穿拉出外层抽屉
+        swipeAcrossAtY(rowY, fromLeft = true)
+        swipeAcrossAtY(rowY, fromLeft = true)
+        assertTrue("超宽表格回零右滑仍应锁定不透传：外层位移 $outer", abs(outer) < 5f)
+    }
+
+    @Test
+    fun proseParagraphLeavesSwipeToOuter() {
+        val text = "这是一段普通聊天正文，右滑应照常交给外层侧栏抽屉。"
+        show(text, text, padded = true)
+        swipeAcross(text, fromLeft = true)
+        assertTrue("普通正文不应拦截外层右滑：外层位移 $outer", outer > 40f)
     }
 
     private companion object {

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,20 +27,24 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
-import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
+import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalSidePaneProgress
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarHost
@@ -50,10 +56,11 @@ import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.voice.TalkBar
 import com.dzshzx.zeta.ui.voice.rememberTalk
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -62,6 +69,50 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val DraftSaveDelayMs = 600L
+
+internal fun scaledImeBottomPx(
+    baseBottomPx: Int,
+    withImeBottomPx: Int,
+    drawerProgress: Float,
+): Int {
+    val progress = if (drawerProgress.isFinite()) drawerProgress.coerceIn(0f, 1f) else 0f
+    val extraIme = (withImeBottomPx - baseBottomPx).coerceAtLeast(0)
+    return baseBottomPx + (extraIme * (1f - progress)).roundToInt()
+}
+
+@Stable
+internal class DrawerScaledBottomImeInsets(
+    private val base: WindowInsets,
+    private val withIme: WindowInsets,
+    private val drawerProgress: () -> Float,
+) : WindowInsets {
+    override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int = 0
+
+    override fun getTop(density: Density): Int = 0
+
+    override fun getRight(density: Density, layoutDirection: LayoutDirection): Int = 0
+
+    override fun getBottom(density: Density): Int =
+        scaledImeBottomPx(
+            baseBottomPx = base.getBottom(density),
+            withImeBottomPx = withIme.getBottom(density),
+            drawerProgress = drawerProgress(),
+        )
+
+    override fun equals(other: Any?): Boolean =
+        this === other ||
+            (other is DrawerScaledBottomImeInsets &&
+                base == other.base &&
+                withIme == other.withIme &&
+                drawerProgress == other.drawerProgress)
+
+    override fun hashCode(): Int {
+        var result = base.hashCode()
+        result = 31 * result + withIme.hashCode()
+        result = 31 * result + drawerProgress.hashCode()
+        return result
+    }
+}
 
 @Composable
 internal fun ConversationBottomOverlay(
@@ -79,18 +130,36 @@ internal fun ConversationBottomOverlay(
     composerFocus: FocusRequester,
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
+    pagesOpen: Boolean = false,
+    hasFullScreenPreview: Boolean = false,
 ) {
     val pending = whileStarted { conversation.pending }
     val blockedByExternal = whileStarted { conversation.blockedByExternal }
-    val promptMinimized = flow.isPromptMinimized(pending)
-    if (pending != null && !promptMinimized && !paneOpen && !find.active && !blockedByExternal) {
+    if (
+        flow.isPromptSheetVisible(
+            pending = pending,
+            paneOpen = paneOpen,
+            pagesOpen = pagesOpen,
+            hasFullScreenPreview = hasFullScreenPreview,
+            findBarOpen = find.active,
+        ) && !blockedByExternal
+    ) {
         return
     }
+    val baseBottomInsets = barSafeInsets().only(WindowInsetsSides.Bottom)
+    val imeBottomInsets = barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
+    val sidePaneProgress = LocalSidePaneProgress.current
+    val drawerProgress: () -> Float =
+        remember(sidePaneProgress, paneOpen) {
+            sidePaneProgress ?: { if (paneOpen) 1f else 0f }
+        }
     val bottomInsets =
-        if (paneOpen) {
-            barSafeInsets().only(WindowInsetsSides.Bottom)
-        } else {
-            barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
+        remember(baseBottomInsets, imeBottomInsets, drawerProgress) {
+            DrawerScaledBottomImeInsets(
+                base = baseBottomInsets,
+                withIme = imeBottomInsets,
+                drawerProgress = drawerProgress,
+            )
         }
     Box(
         modifier =
@@ -185,10 +254,15 @@ private fun ConversationInput(
     onBarHeights: (totalPx: Int, anchorPx: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val conversations = LocalConversations.current
     val deviceSettings = LocalDeviceSettings.current
     val drafts = LocalDrafts.current
     val bridge = LocalHubBridge.current
     val scope = rememberCoroutineScope()
+    val slashSend = remember(conversation, draft) { SlashSendHandle() }
+    DisposableEffect(conversation, conversation.sessionId, draft) {
+        onDispose { slashSend.cancel() }
+    }
     val input = draft.input
     val attachments = draft.attachments
     val uploads = draft.uploads
@@ -270,17 +344,20 @@ private fun ConversationInput(
                     onRemoveFile = onRemoveFile,
                     onSend = { text ->
                         sendDraft(
-                            text,
-                            drafts,
-                            conversation,
-                            draft,
-                            follow,
-                            openConfig,
-                            bridge,
-                            scope,
-                            flow,
+                            text = text,
+                            conversations = conversations,
+                            drafts = drafts,
+                            conversation = conversation,
+                            draft = draft,
+                            follow = follow,
+                            openConfig = openConfig,
+                            bridge = bridge,
+                            scope = scope,
+                            slashSend = slashSend,
+                            flow = flow,
                         )
                     },
+                    clearOnSend = false,
                     onStop = conversation::interrupt,
                     harness = harness,
                     tools = {
@@ -475,27 +552,44 @@ internal fun rememberBottomBarPadding(
     }
 }
 
-private data class DraftSendSnapshot(
-    val images: List<Attachment>,
-    val files: List<String>,
-    val attachmentCount: Int,
-    val attachments: List<Attachment>,
-    val uploads: List<FileUpload>,
+internal data class SlashSessionBinding(
+    val conversationKey: String,
+    val sessionId: String?,
 ) {
+    fun matches(current: Conversation, target: Conversation): Boolean =
+        current === target &&
+            !target.isReleased &&
+            target.key == conversationKey &&
+            target.sessionId == sessionId
+
     companion object {
-        fun capture(draft: ComposerDraft): DraftSendSnapshot =
-            DraftSendSnapshot(
-                images = draft.outgoingImages(),
-                files = draft.outgoingFiles(),
-                attachmentCount = draft.attachments.size + draft.uploads.size,
-                attachments = draft.attachments.toList(),
-                uploads = draft.uploads.toList(),
+        fun of(conversation: Conversation): SlashSessionBinding =
+            SlashSessionBinding(
+                conversationKey = conversation.key,
+                sessionId = conversation.sessionId,
             )
+    }
+}
+
+internal class SlashSendHandle {
+    private var activeJob: Job? = null
+
+    fun launch(scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit): Job {
+        activeJob?.cancel()
+        return scope.launch(start = CoroutineStart.UNDISPATCHED, block = block).also {
+            activeJob = it
+        }
+    }
+
+    fun cancel() {
+        activeJob?.cancel()
+        activeJob = null
     }
 }
 
 private fun sendDraft(
     text: String,
+    conversations: ConversationStore,
     drafts: ComposerDrafts,
     conversation: Conversation,
     draft: ComposerDraft,
@@ -503,11 +597,13 @@ private fun sendDraft(
     openConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     bridge: HubBridge?,
     scope: CoroutineScope,
+    slashSend: SlashSendHandle,
     flow: ChatFlowState,
 ) {
     if (openConfig != null && text.trimStart().startsWith("/")) {
         sendSlashCandidate(
             text = text,
+            conversations = conversations,
             drafts = drafts,
             conversation = conversation,
             draft = draft,
@@ -515,15 +611,18 @@ private fun sendDraft(
             openConfig = openConfig,
             bridge = bridge,
             scope = scope,
+            slashSend = slashSend,
             flow = flow,
         )
         return
     }
+    slashSend.cancel()
     dispatchSendDraft(text, drafts, conversation, draft, follow, flow)
 }
 
 private fun sendSlashCandidate(
     text: String,
+    conversations: ConversationStore,
     drafts: ComposerDrafts,
     conversation: Conversation,
     draft: ComposerDraft,
@@ -531,13 +630,15 @@ private fun sendSlashCandidate(
     openConfig: (Conversation, HarnessConfigCommand) -> Unit,
     bridge: HubBridge?,
     scope: CoroutineScope,
+    slashSend: SlashSendHandle,
     flow: ChatFlowState,
 ) {
     val harness = conversation.harness
     if (bridge == null) {
         val target = HarnessConfigCommand.fallback(text, harness)
         if (target != null) {
-            drafts.save(draft)
+            draft.input.clearText()
+            drafts.save(draft, cleared = draft.isEmpty())
             openConfig(conversation, target)
             return
         }
@@ -545,52 +646,31 @@ private fun sendSlashCandidate(
         return
     }
     val convId = bridge.convIdOf(conversation)
-    val snap = DraftSendSnapshot.capture(draft)
-    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-        withContext(NonCancellable) {
-            val raw =
-                withContext(Dispatchers.IO) {
-                    bridge.composer.resolveSettingsCommand(
-                        convId = convId,
-                        text = text,
-                        editing = false,
-                        harness = harness,
-                    )
-                }
-            val target =
-                if (raw != null) HarnessConfigCommand.fromHubName(raw)
-                else HarnessConfigCommand.fallback(text, harness)
-            if (target != null) {
-                drafts.save(draft)
-                if (scope.isActive) openConfig(conversation, target)
-            } else {
-                sendCapturedDraft(text, snap, drafts, conversation, draft, follow, scope, flow)
+    val binding = SlashSessionBinding.of(conversation)
+    // 可取消协程且在解析确认前保留草稿：IO 挂起期间切会话/换 sessionId 立即取消，既不向旧会话误发也不丢草稿（P1-08）。
+    slashSend.launch(scope) {
+        val raw =
+            withContext(Dispatchers.IO) {
+                bridge.composer.resolveSettingsCommand(
+                    convId = convId,
+                    text = text,
+                    editing = false,
+                    harness = harness,
+                )
             }
+        if (!isActive || !binding.matches(conversations.current, conversation)) return@launch
+        if (draft.input.text.toString() != text) return@launch
+        val target =
+            if (raw != null) HarnessConfigCommand.fromHubName(raw)
+            else HarnessConfigCommand.fallback(text, harness)
+        if (target != null) {
+            draft.input.clearText()
+            drafts.save(draft, cleared = draft.isEmpty())
+            openConfig(conversation, target)
+        } else {
+            dispatchSendDraft(text, drafts, conversation, draft, follow, flow)
         }
     }
-}
-
-private fun sendCapturedDraft(
-    text: String,
-    snap: DraftSendSnapshot,
-    drafts: ComposerDrafts,
-    conversation: Conversation,
-    draft: ComposerDraft,
-    follow: FollowBottom,
-    scope: CoroutineScope,
-    flow: ChatFlowState,
-) {
-    if (scope.isActive) follow.resume()
-    conversation.send(
-        text = text,
-        attachments = snap.images,
-        files = snap.files,
-        attachmentCount = snap.attachmentCount,
-        onConfirmEnd = flow::openEndConfirm,
-    )
-    draft.attachments.removeAll(snap.attachments)
-    draft.uploads.removeAll(snap.uploads)
-    drafts.save(draft, cleared = draft.isEmpty())
 }
 
 private fun dispatchSendDraft(
@@ -611,6 +691,7 @@ private fun dispatchSendDraft(
         attachmentCount = draft.attachments.size + draft.uploads.size,
         onConfirmEnd = flow::openEndConfirm,
     )
+    draft.input.clearText()
     draft.attachments.clear()
     draft.uploads.clear()
     drafts.save(draft, cleared = true)

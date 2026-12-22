@@ -32,6 +32,7 @@ import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -64,13 +65,18 @@ internal fun SettingsScreen(
     val hostTransition = remember { MutableTransitionState(host != null) }
     hostTransition.targetState = host != null
     val settledSubPages = remember { SettledPageSet<SettingsSubPage>() }
+    var shownSubPages by remember { mutableStateOf<List<SettingsSubPage>>(emptyList()) }
     LaunchedEffect(subPages) { settledSubPages.retainOnly(subPages) }
     val retainedHost = rememberRetained(host)
+    val hasVisibleSubPages = subPages.isNotEmpty() || shownSubPages.isNotEmpty()
     Box(Modifier.fillMaxSize()) {
         ProvidePageOcclusion(
             occluded = {
                 (host != null && hostTransition.isSettledVisible) ||
                     settledSubPages.anySettledIn(subPages)
+            },
+            isolateNavigation = {
+                host != null || hostTransition.isVisibleOrTransitioning || hasVisibleSubPages
             },
         ) {
             SettingsHome(
@@ -81,7 +87,10 @@ internal fun SettingsScreen(
         }
         SlideInPage(hostTransition, onBack = { host = null }) {
             retainedHost?.let { id ->
-                ProvidePageOcclusion(occluded = { settledSubPages.anySettledIn(subPages) }) {
+                ProvidePageOcclusion(
+                    occluded = { settledSubPages.anySettledIn(subPages) },
+                    isolateNavigation = { hasVisibleSubPages },
+                ) {
                     HostSettingsScreen(
                         backend = id,
                         onBack = { host = null },
@@ -97,6 +106,7 @@ internal fun SettingsScreen(
             pages = subPages,
             onBack = popSubPage,
             onSettledChange = settledSubPages::setSettled,
+            onShownChange = { shownSubPages = it },
         ) { page ->
             val closePage: () -> Unit = { if (subPages.lastOrNull() == page) popSubPage() }
             when (page) {

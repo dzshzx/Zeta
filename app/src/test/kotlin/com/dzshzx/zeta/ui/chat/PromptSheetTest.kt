@@ -930,4 +930,65 @@ class PromptSheetTest : ComposeUiTest() {
             assertEquals("reject_once", encoded.str("option_id"))
         }
     }
+
+    @Test
+    fun promptWaitsForPagesFullScreenPreviewAndFindBarToClose() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat(
+            "检查预览与查找",
+            listOf(UserItem("u1", "查一下文件"), AnswerItem("a1", "好的。", streaming = false)),
+        )
+        runtime.conversations.current.core {
+            it.copy(
+                prompts =
+                    listOf(
+                        PermissionRequest(
+                            "r-guard",
+                            "Bash",
+                            buildJsonObject { put("command", "ls") },
+                            look = ToolLook("terminal", "ls"),
+                        ),
+                    ),
+            )
+        }
+        var pagesOpen by mutableStateOf(true)
+        var hasPreview by mutableStateOf(false)
+        var findBarOpen by mutableStateOf(false)
+        val flow = ChatFlowState()
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    Scaffold {
+                        ChatScreenSheets(
+                            conversation = runtime.conversations.current,
+                            paneOpen = false,
+                            flow = flow,
+                            usable = true,
+                            pagesOpen = pagesOpen,
+                            hasFullScreenPreview = hasPreview,
+                            findBarOpen = findBarOpen,
+                        )
+                    }
+                }
+            }
+        }
+        fun shown() =
+            compose.onAllNodesWithText(Strings.composerDeny()).fetchSemanticsNodes().isNotEmpty()
+
+        assertFalse("存在上层页面栈（pages.any）时审批弹层不应弹出", shown())
+
+        pagesOpen = false
+        hasPreview = true
+        compose.waitForIdle()
+        assertFalse("全屏预览打开时审批弹层不应穿透弹出", shown())
+
+        hasPreview = false
+        findBarOpen = true
+        compose.waitForIdle()
+        assertFalse("页内查找栏打开时审批弹层不应叠加弹出", shown())
+
+        findBarOpen = false
+        compose.waitForIdle()
+        assertTrue("全部遮挡条件解除后审批弹层应立即弹出", shown())
+    }
 }

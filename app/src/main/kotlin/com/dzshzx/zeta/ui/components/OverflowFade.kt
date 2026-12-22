@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -20,19 +22,88 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlin.math.min
 
 internal const val MaxOffscreenTilePx = 4096f
 
 private val LayerPaint = Paint()
 
-/** 内容横向超出时启用水平滚动并在视口边界直接裁切（不画左右边缘渐隐），未超出时不拦截父级横滑手势。 */
+internal enum class HorizontalDragDecision {
+    Undecided,
+    LockHorizontal,
+    YieldVertical,
+}
+
+/** 根据累计位移与 [touchSlop] 判定本次拖曳应锁定水平消费还是让出给纵向滚动。 */
+internal fun classifyHorizontalDrag(
+    totalX: Float,
+    totalY: Float,
+    touchSlop: Float,
+): HorizontalDragDecision {
+    val absX = abs(totalX)
+    val absY = abs(totalY)
+    if (absY > touchSlop && absY > absX) return HorizontalDragDecision.YieldVertical
+    if (absX >= touchSlop && absX >= absY) return HorizontalDragDecision.LockHorizontal
+    return HorizontalDragDecision.Undecided
+}
+
+/**
+ * 水平消费锁：挂在 `horizontalScroll` 外侧，在 Main 阶段晚于内层水平滚动、早于外层抽屉（`anchoredDraggable`）运行。
+ * - 内容实际溢出时内层 `horizontalScroll` 先消费滚动，到达边缘未消费的水平余量由本锁兜底消费；
+ * - 内容未溢出（如短表格、短代码块）时消费水平拖曳，防止在代码/表格上横滑误拉出侧栏抽屉（P1-07）；
+ * - 纵向滑动、点击与长按选字均不拦截，正常透传。
+ */
+internal fun Modifier.lockHorizontalDrag(): Modifier =
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+            val slop = viewConfiguration.touchSlop
+            val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+            var totalX = 0f
+            var totalY = 0f
+            var lockedHorizontal = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    if (lockedHorizontal) change.consume()
+                    break
+                }
+                if (lockedHorizontal) {
+                    change.consume()
+                    continue
+                }
+                if (change.uptimeMillis - down.uptimeMillis >= longPressTimeout) {
+                    break
+                }
+                val delta = change.position - change.previousPosition
+                totalX += delta.x
+                totalY += delta.y
+                when (classifyHorizontalDrag(totalX, totalY, slop)) {
+                    HorizontalDragDecision.YieldVertical -> break
+                    HorizontalDragDecision.LockHorizontal -> {
+                        lockedHorizontal = true
+                        change.consume()
+                    }
+                    HorizontalDragDecision.Undecided -> Unit
+                }
+            }
+        }
+    }
+
+/**
+ * 内容横向超出时启用水平滚动并在视口边界直接裁切（不画左右边缘渐隐）；无论是否实际溢出，外层均附加水平消费锁，
+ * 防止短表格/短代码块或滚至边界时透传给外层侧栏抽屉，同时纵向滚动与点击/长按正常透传。
+ */
 @Composable
 fun Modifier.horizontalScrollOnOverflow(scrollState: ScrollState): Modifier {
     val canScroll by
         remember(scrollState) { derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE } }
-    return horizontalScroll(scrollState, enabled = canScroll)
+    return this.lockHorizontalDrag().horizontalScroll(scrollState, enabled = canScroll)
 }
 
 /**

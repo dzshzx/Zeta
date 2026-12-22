@@ -187,4 +187,46 @@ class ChatFlowStateTest {
             state.visibleOverlay(usable = true, hasItems = true),
         )
     }
+
+    @Test
+    fun promptSheetAndOverlaysRespectPagesFullScreenPreviewAndFindBarGuards() {
+        val state = ChatFlowState()
+        val req = prompt("req-guard")
+
+        assertTrue(state.canShowPromptSheet(req))
+        assertTrue(state.isPromptSheetVisible(req))
+
+        // 任一上层遮挡源打开时，PromptSheet 均不可穿透弹出（P1-06）
+        assertFalse(state.canShowPromptSheet(req, paneOpen = true))
+        assertFalse(state.canShowPromptSheet(req, pagesOpen = true))
+        assertFalse(state.canShowPromptSheet(req, hasFullScreenPreview = true))
+        assertFalse(state.canShowPromptSheet(req, findBarOpen = true))
+        assertFalse(state.isPromptSheetVisible(req, pagesOpen = true))
+        assertFalse(state.isPromptSheetVisible(req, hasFullScreenPreview = true))
+        assertFalse(state.isPromptSheetVisible(req, findBarOpen = true))
+
+        // 全屏预览或查找栏打开时，StatusSheet / AgentDisplayViewer 亦不可叠加穿透
+        state.openStatusSheet(StatusSheetTab.Agents)
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(
+                usable = true,
+                hasItems = true,
+                hasFullScreenPreview = true,
+            ),
+        )
+        assertEquals(
+            ChatOverlay.None,
+            state.visibleOverlay(
+                usable = true,
+                hasItems = true,
+                findBarOpen = true,
+            ),
+        )
+        // 所有遮挡源解除后，原状态立即恢复
+        assertEquals(
+            ChatOverlay.StatusSheet(StatusSheetTab.Agents),
+            state.visibleOverlay(usable = true, hasItems = true),
+        )
+    }
 }

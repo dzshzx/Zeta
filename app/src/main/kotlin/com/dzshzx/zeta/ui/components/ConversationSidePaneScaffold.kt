@@ -6,11 +6,15 @@ import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,12 +26,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -87,7 +95,20 @@ private fun SidePaneDrawer(
     content: @Composable () -> Unit,
 ) {
     val drawer = remember { PaneDrawerState(initiallyOpen = visible) }
-    val paneWidthPx = with(LocalDensity.current) { paneWidth.roundToPx() }
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val systemGestures = WindowInsets.systemGestures
+    val paneWidthPx = with(density) { paneWidth.roundToPx() }
+    val minEdgeYieldPx = with(density) { SystemBackEdgeYield.toPx() }
+    val leftEdgeYieldPx =
+        remember(systemGestures, density, layoutDirection, minEdgeYieldPx) {
+            {
+                maxOf(
+                    systemGestures.getLeft(density, layoutDirection).toFloat(),
+                    minEdgeYieldPx,
+                )
+            }
+        }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val dragEnabled = backHandlerEnabled && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val releaseFocus = rememberReleaseFocus()
@@ -115,15 +136,86 @@ private fun SidePaneDrawer(
                     enabled = dragEnabled,
                     interactionSource = drawer.interactions,
                     flingBehavior = rememberTrackedFling(drawer, report),
+                )
+                .yieldLeftEdgeToSystemBack(
+                    drawerRevealed = { drawer.revealed },
+                    leftEdgeYieldPx = leftEdgeYieldPx,
                 ),
         pane = {
             ProvidePageOcclusion(occluded = { !paneActive }, modifier = Modifier) {
                 pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
             }
         },
-        content = { ChatStage(revealed, dismiss, content) },
+        content = {
+            CompositionLocalProvider(LocalSidePaneProgress provides drawer::progress) {
+                ChatStage(revealed, dismiss, content)
+            }
+        },
     )
 }
+
+internal val SystemBackEdgeYield: Dp = 24.dp
+
+/** 抽屉关闭时，左缘 `[0, leftEdgeYieldPx)` 区域让给系统侧滑返回手势，不拉出抽屉（P1-07）。 */
+internal fun shouldYieldLeftEdgeToSystemBack(
+    downX: Float,
+    leftEdgeYieldPx: Float,
+    drawerRevealed: Boolean,
+): Boolean = !drawerRevealed && leftEdgeYieldPx > 0f && downX < leftEdgeYieldPx
+
+/**
+ * 位于 `anchoredDraggable` 内侧（Main 阶段先于抽屉运行、晚于子按钮/列表运行）： 仅当按下点落在左缘系统返回带且形成水平拖曳时消费指针，使外层抽屉不抢左缘系统返回；
+ * 点击、长按与纵向滚动照常透传给内层控件。
+ */
+private fun Modifier.yieldLeftEdgeToSystemBack(
+    drawerRevealed: () -> Boolean,
+    leftEdgeYieldPx: () -> Float,
+): Modifier =
+    pointerInput(drawerRevealed, leftEdgeYieldPx) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+            if (
+                !shouldYieldLeftEdgeToSystemBack(
+                    downX = down.position.x,
+                    leftEdgeYieldPx = leftEdgeYieldPx(),
+                    drawerRevealed = drawerRevealed(),
+                )
+            ) {
+                return@awaitEachGesture
+            }
+            val slop = viewConfiguration.touchSlop
+            val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+            var totalX = 0f
+            var totalY = 0f
+            var lockedHorizontal = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    if (lockedHorizontal) change.consume()
+                    break
+                }
+                if (lockedHorizontal) {
+                    change.consume()
+                    continue
+                }
+                if (change.uptimeMillis - down.uptimeMillis >= longPressTimeout) {
+                    break
+                }
+                val delta = change.position - change.previousPosition
+                totalX += delta.x
+                totalY += delta.y
+                when (classifyHorizontalDrag(totalX, totalY, slop)) {
+                    HorizontalDragDecision.YieldVertical -> break
+                    HorizontalDragDecision.LockHorizontal -> {
+                        lockedHorizontal = true
+                        change.consume()
+                    }
+                    HorizontalDragDecision.Undecided -> Unit
+                }
+            }
+        }
+    }
 
 @Composable
 private fun ChatStage(revealed: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {

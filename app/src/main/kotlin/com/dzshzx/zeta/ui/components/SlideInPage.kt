@@ -67,7 +67,13 @@ fun SlideInPage(
     onBack: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    if (onBack != null) BackHandler(enabled = state.targetState, onBack = onBack)
+    val exiting = !state.targetState && (state.currentState || !state.isIdle)
+    if (onBack != null) {
+        BackHandler(
+            enabled = state.targetState || exiting,
+            onBack = { if (state.targetState) onBack() },
+        )
+    }
     val leaving = !state.targetState || LocalPageLeaving.current
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = PageExit) {
         var focused by remember { mutableStateOf(false) }

@@ -48,6 +48,7 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
@@ -73,6 +74,7 @@ fun ChatScreen(
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
     onOpenTask: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
     paneOpen: Boolean = false,
+    pagesOpen: Boolean = false,
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)? = null,
 ) {
     val conversations = LocalConversations.current
@@ -116,6 +118,10 @@ fun ChatScreen(
                 },
         ) {
             Box(Modifier.fillMaxSize()) {
+                val hasFullScreenPreview =
+                    filePreview.hasOverlayOpen ||
+                        flow.overlay is ChatOverlay.RemoteDirPicker ||
+                        flow.overlay is ChatOverlay.Relogin
                 val visibleCompaction = whileStarted {
                     if (flow.overlay !is ChatOverlay.Compaction) {
                         null
@@ -125,6 +131,9 @@ fun ChatScreen(
                                 hasItems = conversation.hasItems,
                                 paneOpen = paneOpen,
                                 pending = conversation.pending,
+                                pagesOpen = pagesOpen,
+                                hasFullScreenPreview = hasFullScreenPreview,
+                                findBarOpen = find.active,
                             ) as? ChatOverlay.Compaction)
                             ?.notice
                     }
@@ -137,6 +146,13 @@ fun ChatScreen(
                                 reloginTransition.isSettledVisible) ||
                             (visibleCompaction != null && compactionTransition.isSettledVisible) ||
                             filePreview.hasOverlayOpen
+                    },
+                    isolateNavigation = {
+                        hasFullScreenPreview ||
+                            visibleCompaction != null ||
+                            remoteDirTransition.isVisibleOrTransitioning ||
+                            reloginTransition.isVisibleOrTransitioning ||
+                            compactionTransition.isVisibleOrTransitioning
                     },
                 ) {
                     Scaffold(
@@ -211,6 +227,8 @@ fun ChatScreen(
                                 listState = listState,
                                 find = find,
                                 paneOpen = paneOpen,
+                                pagesOpen = pagesOpen,
+                                hasFullScreenPreview = hasFullScreenPreview,
                                 flow = flow,
                                 onOpenRemoteHosts = onOpenRemoteHosts,
                                 onOpenSettings = onOpenSettings,
@@ -221,6 +239,9 @@ fun ChatScreen(
                             ChatScreenSheets(
                                 conversation = conversation,
                                 paneOpen = paneOpen,
+                                pagesOpen = pagesOpen,
+                                hasFullScreenPreview = hasFullScreenPreview,
+                                findBarOpen = find.active,
                                 flow = flow,
                                 usable = usable,
                                 onOpenTasks = onOpenTasks,
@@ -268,6 +289,8 @@ private fun ChatMainContent(
     listState: LazyListState,
     find: ChatFindState,
     paneOpen: Boolean,
+    pagesOpen: Boolean,
+    hasFullScreenPreview: Boolean,
     flow: ChatFlowState,
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -287,6 +310,8 @@ private fun ChatMainContent(
                     listState = listState,
                     find = find,
                     paneOpen = paneOpen,
+                    pagesOpen = pagesOpen,
+                    hasFullScreenPreview = hasFullScreenPreview,
                     flow = flow,
                     onOpenSubagent = onOpenSubagent,
                     onOpenHarnessConfig = onOpenHarnessConfig,
@@ -351,6 +376,8 @@ private fun ConversationBody(
     listState: LazyListState,
     find: ChatFindState,
     paneOpen: Boolean,
+    pagesOpen: Boolean,
+    hasFullScreenPreview: Boolean,
     flow: ChatFlowState,
     onOpenSubagent: (String, String) -> Unit,
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
@@ -435,6 +462,8 @@ private fun ConversationBody(
                 sink = sink,
                 find = find,
                 paneOpen = paneOpen,
+                pagesOpen = pagesOpen,
+                hasFullScreenPreview = hasFullScreenPreview,
                 flow = flow,
                 composerFocus = composerFocus,
                 onOpenHarnessConfig = onOpenHarnessConfig,

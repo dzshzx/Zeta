@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -235,7 +236,7 @@ private fun BoxScope.anchoredMenu(
     val anchor = remember { MenuAnchor() }
     Box(
         Modifier.matchParentSize()
-            .onPlaced { anchor.coordinates = it }
+            .onGloballyPositioned { anchor.update(it) }
             .glassPopupAnchor(glass, MenuAnchorCorner),
     )
     MenuPopup(
@@ -247,7 +248,7 @@ private fun BoxScope.anchoredMenu(
         bottomReservedPx = bottomMarginPx,
     ) { visible, stacked, content ->
         val density = LocalDensity.current
-        val anchorBounds = remember(show) { anchor.bounds() }
+        val anchorBounds = anchor.bounds()
         val anchorWidth = with(density) { anchorBounds.width.toDp() }
         val alignment =
             if (alignEnd || anchorWidth > MenuSizing.maxWidth) Alignment.End
@@ -275,10 +276,17 @@ private fun BoxScope.anchoredMenu(
     }
 }
 
+@Stable
 internal class MenuAnchor {
-    var coordinates: LayoutCoordinates? = null
+    private var liveBounds by mutableStateOf(Rect.Zero)
 
-    fun bounds(): Rect = coordinates?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
+    fun update(coordinates: LayoutCoordinates) {
+        if (!coordinates.isAttached) return
+        val next = coordinates.boundsInWindow()
+        if (next != liveBounds) liveBounds = next
+    }
+
+    fun bounds(): Rect = liveBounds
 }
 
 @Composable
@@ -298,7 +306,7 @@ internal fun GlassDropdownMenu(
         GlassDropdownPopup(
             show = visible,
             onDismissRequest = onDismiss,
-            anchorBounds = remember(show) { valueBounds() },
+            anchorBounds = valueBounds(),
             backdrop = null,
             anchor = glass,
             visuals = ClearGlass.popupVisuals(),
@@ -354,7 +362,7 @@ private fun MenuPopup(
     val onClosed by rememberUpdatedState(onDismissFinished)
     var child by remember { mutableStateOf<MenuItem?>(null) }
     var childOpen by remember { mutableStateOf(false) }
-    var childBounds by remember { mutableStateOf(Rect.Zero) }
+    var childAnchor by remember { mutableStateOf<MenuAnchor?>(null) }
     var primaryWidth by remember { mutableStateOf(0.dp) }
     val headerArrow = CascadingPopupDefaults.arrowRotation(LocalLayoutDirection.current)
     val pick: (MenuItem) -> Unit = { item ->
@@ -368,6 +376,7 @@ private fun MenuPopup(
         onBeforeExit = { childOpen = false },
         onExitFinished = {
             child = null
+            childAnchor = null
             onClosed()
         },
     ) { visible ->
@@ -380,9 +389,9 @@ private fun MenuPopup(
                     primaryWidth = with(density) { it.width.toDp() }
                 },
             ) {
-                MenuRows(groups, onPick = pick) { item, rowBounds ->
+                MenuRows(groups, onPick = pick) { item, rowAnchor ->
                     child = item
-                    childBounds = rowBounds
+                    childAnchor = rowAnchor
                     childOpen = true
                 }
             }
@@ -394,12 +403,17 @@ private fun MenuPopup(
         GlassSecondaryPopup(
             show = visible && childOpen,
             onDismissRequest = { childOpen = false },
-            anchorBounds = childBounds,
+            anchorBounds = childAnchor?.bounds() ?: Rect.Zero,
             backdrop = null,
             materialAnchor = null,
             visuals = ClearGlass.secondaryPopupVisuals(),
             sizing = secondarySizing,
-            onDismissFinished = { if (!childOpen) child = null },
+            onDismissFinished = {
+                if (!childOpen) {
+                    child = null
+                    childAnchor = null
+                }
+            },
         ) {
             child?.let { parent ->
                 SecondaryMenuItems(
@@ -452,7 +466,7 @@ private fun MenuItem.hasChildItems(): Boolean = children.orEmpty().any { it.item
 private fun MenuRows(
     groups: List<MenuEntry>,
     onPick: (MenuItem) -> Unit,
-    onOpenChild: (MenuItem, Rect) -> Unit,
+    onOpenChild: (MenuItem, MenuAnchor) -> Unit,
 ) {
     groups.forEachIndexed { index, entry ->
         if (index > 0) MenuDivider()
@@ -471,7 +485,7 @@ private fun MenuGroupRow(
     groupEnabled: Boolean,
     iconSlot: Boolean,
     onPick: (MenuItem) -> Unit,
-    onOpenChild: (MenuItem, Rect) -> Unit,
+    onOpenChild: (MenuItem, MenuAnchor) -> Unit,
 ) {
     val hasChildren = item.hasChildItems()
     val anchor = remember { MenuAnchor() }
@@ -479,9 +493,9 @@ private fun MenuGroupRow(
         item,
         groupEnabled,
         iconSlot,
-        if (hasChildren) Modifier.onPlaced { anchor.coordinates = it } else Modifier,
+        if (hasChildren) Modifier.onGloballyPositioned { anchor.update(it) } else Modifier,
     ) {
-        if (hasChildren) onOpenChild(item, anchor.bounds()) else onPick(item)
+        if (hasChildren) onOpenChild(item, anchor) else onPick(item)
     }
 }
 

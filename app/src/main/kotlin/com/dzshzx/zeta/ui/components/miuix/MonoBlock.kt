@@ -20,6 +20,7 @@ import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.components.lockHorizontalDrag
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -60,7 +61,10 @@ fun MonoBlock(
     val textModifier =
         Modifier.overflowFade(vertical, fadeColor)
             .verticalScroll(vertical)
-            .let { if (wrap) it.fillMaxWidth() else it.horizontalScrollOnOverflow(horizontal) }
+            .let {
+                if (wrap) it.fillMaxWidth().lockHorizontalDrag()
+                else it.horizontalScrollOnOverflow(horizontal)
+            }
             .padding(
                 start = horizontalPad,
                 end = horizontalPad,

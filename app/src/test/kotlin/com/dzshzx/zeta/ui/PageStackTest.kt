@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui
 
 import android.app.Application
 import android.content.ComponentName
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -222,6 +225,157 @@ class PageStackTest {
         compose.waitForIdle()
         assertEquals(4, seenInUi)
         assertTrue(underlyingDraws > drawsAtSettle)
+    }
+
+    @Test
+    fun occludedUnderlyingDynamicBackHandlerDoesNotHijackForegroundPage() {
+        val stack = PageStack()
+        var dynamicOverlayOpen by mutableStateOf(false)
+        var underlyingBackHits = 0
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize()) {
+                    ProvidePageOcclusion(
+                        occluded = { stack.occludesUnderlying },
+                        isolateNavigation = { stack.hasVisiblePages },
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            if (dynamicOverlayOpen) {
+                                // 模拟 ChatFindBar / ComposerStatusSheet 在根宿主之后动态挂载
+                                com.dzshzx.zeta.ui.components.BackHandler {
+                                    underlyingBackHits++
+                                    dynamicOverlayOpen = false
+                                }
+                            }
+                        }
+                    }
+                    Host(stack) { Box(Modifier.fillMaxSize().background(Color.White)) }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // 在主宿主之后动态打开底层查找栏，再推入前景设置页（SC-01）
+        compose.runOnIdle { dynamicOverlayOpen = true }
+        compose.waitForIdle()
+        compose.runOnIdle { stack.open(AppPage.Settings) }
+        compose.waitForIdle()
+
+        back()
+        compose.runOnIdle {
+            assertEquals("返回应先关闭前景设置页而非被底层隐形浮层劫持", emptyList<AppPage>(), stack.pages)
+            assertEquals("被遮挡底层返回处理器不应收到前景页返回", 0, underlyingBackHits)
+            assertTrue("底层浮层状态应保持未被悄悄关闭", dynamicOverlayOpen)
+        }
+
+        // 前景页退出后，底层返回处理器恢复生效
+        back()
+        compose.runOnIdle {
+            assertEquals("恢复前台后返回应交还给底层查找栏", 1, underlyingBackHits)
+            assertFalse(dynamicOverlayOpen)
+        }
+    }
+
+    @Test
+    fun exitingPageBackGuardAbsorbsRapidBackUntilAnimationCompletes() {
+        val stack = PageStack()
+        var drawerBackHits = 0
+        fun step(ms: Long) {
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(ms)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize()) {
+                    ProvidePageOcclusion(
+                        occluded = { stack.occludesUnderlying },
+                        isolateNavigation = { stack.hasVisiblePages },
+                    ) {
+                        com.dzshzx.zeta.ui.components.BackHandler { drawerBackHits++ }
+                    }
+                    com.dzshzx.zeta.ui.components.BackHandler(enabled = stack.hasVisiblePages) {
+                        if (stack.any) stack.pop()
+                    }
+                    PageStackHost(stack) { Box(Modifier.fillMaxSize().background(Color.White)) }
+                }
+            }
+        }
+        step(300)
+
+        // 场景 A：双页栈弹出栈顶页，退场动画中段连按 Back 不应穿透弹出第二页
+        compose.runOnIdle {
+            stack.open(AppPage.Settings)
+            stack.open(AppPage.RemoteHosts)
+        }
+        step(400)
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        step(100)
+        assertEquals(
+            "首按 Back 应弹出栈顶 RemoteHosts (shown=${stack.shownPages}, drawerBackHits=$drawerBackHits)",
+            listOf<AppPage>(AppPage.Settings),
+            stack.pages,
+        )
+        assertTrue("退场中段 RemoteHosts 仍在 shown 中", stack.hasExitingPages)
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        step(50)
+        assertEquals(
+            "退场动画期间连按 Back 不得穿透弹出 Settings",
+            listOf<AppPage>(AppPage.Settings),
+            stack.pages,
+        )
+        assertEquals(0, drawerBackHits)
+
+        // 等待退场动画结束，再按 Back 关闭 Settings
+        step(300)
+        assertFalse(stack.hasExitingPages)
+
+        // 场景 B：最后一页退场中段连按 Back 不应穿透关闭底层抽屉（SC-02）
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        step(100)
+        assertEquals(emptyList<AppPage>(), stack.pages)
+        assertTrue("Settings 退场中段应继续保有退出守门", stack.hasVisiblePages)
+
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        step(50)
+        assertEquals("Settings 退场中段连按 Back 不得穿透到底层抽屉", 0, drawerBackHits)
+
+        // 退场彻底结束后，返回键重新归还底层抽屉
+        step(300)
+        assertFalse(stack.hasVisiblePages)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        step(100)
+        assertEquals("退场完成后返回键应正常送达底层抽屉", 1, drawerBackHits)
+    }
+
+    @Test
+    fun disposingProvidePageOcclusionDestroysChildLifecycle() {
+        var mounted by mutableStateOf(true)
+        var capturedLifecycle: Lifecycle? = null
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                if (mounted) {
+                    ProvidePageOcclusion(occluded = false) {
+                        capturedLifecycle = LocalLifecycleOwner.current.lifecycle
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val child = requireNotNull(capturedLifecycle)
+        assertTrue(child.currentState.isAtLeast(Lifecycle.State.STARTED))
+
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
+        assertEquals(
+            "ProvidePageOcclusion 离树时子生命周期应迁移到 DESTROYED",
+            Lifecycle.State.DESTROYED,
+            child.currentState,
+        )
     }
 
     @Composable

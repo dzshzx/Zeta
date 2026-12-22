@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
@@ -102,5 +104,90 @@ class MenuPopupTest : ComposeUiTest() {
         val anchor = compose.onNodeWithContentDescription("排序").getBoundsInRoot()
         val menu = compose.onNodeWithText("复制").getBoundsInRoot()
         assertEquals(anchor.right.value, menu.right.value, GlassPopupDefaults.ItemPressInset.value)
+    }
+
+    @Test
+    fun anchoredMenuDynamicallyTracksAnchorRepositionAndResizeWhileOpen() {
+        var show by mutableStateOf(false)
+        var offsetX by mutableStateOf(24.dp)
+        var anchorWidth by mutableStateOf(120.dp)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.offset(x = offsetX, y = 200.dp)) {
+                            Box(
+                                Modifier.size(width = anchorWidth, height = 36.dp)
+                                    .testTag("anchor"),
+                            )
+                            AnchoredMenu(
+                                show = show,
+                                entries = listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
+                                onDismiss = { show = false },
+                                coverAnchor = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        show = true
+        advanceUi(1000)
+
+        val beforeMenu = compose.onNodeWithText("复制").getBoundsInRoot()
+
+        // 模拟旋转/分屏导致锚点右移且加宽，菜单应实时跟随新锚点而不是停在打开时的静态坐标（P2-01）
+        offsetX = 140.dp
+        anchorWidth = 220.dp
+        advanceUi(600)
+
+        val afterAnchor = compose.onNodeWithTag("anchor").getBoundsInRoot()
+        val afterMenu = compose.onNodeWithText("复制").getBoundsInRoot()
+        assertTrue(
+            "锚点右移后菜单左缘应随之右移 (before=${beforeMenu.left}, after=${afterMenu.left})",
+            afterMenu.left > beforeMenu.left + 40.dp,
+        )
+        assertEquals(
+            "锚点居中对齐下菜单中心应跟随新锚点中心",
+            (afterAnchor.left + afterAnchor.right).value / 2f,
+            (afterMenu.left + afterMenu.right).value / 2f,
+            12f,
+        )
+    }
+
+    @Test
+    fun dropdownPreferenceMenuTracksDynamicAnchorShiftWhileOpen() {
+        var topOffset by mutableStateOf(120.dp)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.offset(y = topOffset)) {
+                            DropdownPreference(
+                                title = "发送模式",
+                                items = listOf("步后发送", "立即打断"),
+                                selectedIndex = 0,
+                                onSelectedIndexChange = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("发送模式").performClick()
+        advanceUi(1000)
+        val beforeItem = compose.onNodeWithText("立即打断").getBoundsInRoot()
+
+        topOffset = 320.dp
+        advanceUi(600)
+        val afterItem = compose.onNodeWithText("立即打断").getBoundsInRoot()
+        assertTrue(
+            "设置行位置变化后下拉菜单应动态跟随 (beforeTop=${beforeItem.top}, afterTop=${afterItem.top})",
+            afterItem.top > beforeItem.top + 80.dp,
+        )
     }
 }

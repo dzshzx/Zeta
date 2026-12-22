@@ -11,7 +11,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
@@ -41,6 +40,7 @@ import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.HarnessConfigCommand
 import com.dzshzx.zeta.ui.chat.IntakeChooser
 import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -262,10 +262,13 @@ internal fun ZetaApp(conversationRequests: Int) {
             pages.open(AppPage.Settings)
     }
     CompositionLocalProvider(LocalIndicatorsActive provides !pages.any) {
-        ProvidePageOcclusion(occluded = { pages.occludesUnderlying }) {
+        ProvidePageOcclusion(
+            occluded = { pages.occludesUnderlying },
+            isolateNavigation = { pages.hasVisiblePages },
+        ) {
             ConversationSidePaneScaffold(
                 visible = paneOpen,
-                backHandlerEnabled = !pages.any,
+                backHandlerEnabled = !pages.hasVisiblePages,
                 onOpen = {
                     paneOpen = true
                     sessionList.refresh()
@@ -294,7 +297,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                             pages.open(AppPage.Tasks(AllConversations))
                             paneOpen = false
                         },
-                        backHandlerEnabled = !pages.any,
+                        backHandlerEnabled = !pages.hasVisiblePages,
                         modifier = modifier,
                     )
                 },
@@ -320,6 +323,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                         pages.open(AppPage.Tasks(conversation, task))
                     },
                     paneOpen = paneOpen,
+                    pagesOpen = pages.any,
                     onOpenHarnessConfig = { conversation, command ->
                         val cwd =
                             conversation.cwd.takeIf { command == HarnessConfigCommand.Permissions }
@@ -331,8 +335,9 @@ internal fun ZetaApp(conversationRequests: Int) {
             }
         }
     }
-    // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键
-    BackHandler(enabled = pages.any) { pages.pop() }
+    // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键；
+    // 退场动画期间仍保持启用（由 PageStack 的退出守门拦截连按），防止穿透到底层工作区或退出应用。
+    BackHandler(enabled = pages.hasVisiblePages) { if (pages.any) pages.pop() }
     PageStackHost(pages) { page ->
         when (page) {
             AppPage.Settings ->

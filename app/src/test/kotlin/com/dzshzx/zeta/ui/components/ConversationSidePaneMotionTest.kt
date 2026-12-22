@@ -116,12 +116,14 @@ class ConversationSidePaneMotionTest {
         assertEquals(0, opened + dismissed)
     }
 
+    private fun dragStartX(): Float = with(compose.density) { 40.dp.toPx() }
+
     @Test
     fun flingBackFromFullyOpenedDragCallsNothing() {
         show()
         val width = paneWidthPx()
         compose.onRoot().performTouchInput {
-            down(Offset(40f, center.y))
+            down(Offset(dragStartX(), center.y))
             repeat(30) { moveBy(Offset(width * 1.2f / 30, 0f), delayMillis = 30) }
             moveBy(Offset.Zero, delayMillis = 60)
             moveBy(Offset(-0.45f, 0f), delayMillis = 1)
@@ -141,7 +143,7 @@ class ConversationSidePaneMotionTest {
         show()
         val width = paneWidthPx()
         compose.onRoot().performTouchInput {
-            down(Offset(40f, center.y))
+            down(Offset(dragStartX(), center.y))
             repeat(20) { moveBy(Offset(width * 0.7f / 20, 0f), delayMillis = 30) }
         }
         advance(16)

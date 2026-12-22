@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import com.dzshzx.zeta.i18n.Strings
+import kotlin.math.abs
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** 宿主是否允许挂 Miuix 长按菜单；没有 Miuix `Scaffold` 的浮窗环境设为 false。 */
@@ -126,12 +127,55 @@ private fun Modifier.longPressMenuGesture(
     }
 }
 
+internal const val LongPressMicroJitterGuardDelayMs = 120L
+
+internal const val LongPressMicroJitterStartFraction = 0.75f
+
+internal const val LongPressMicroJitterRadiusMultiplier = 1.35f
+
+internal enum class LongPressMoveDecision {
+    Continue,
+    ConsumeMicroJitter,
+    Abort,
+}
+
 /**
- * 在 Initial 阶段静默观察 [down] 是否保持按下且位移未超过 `touchSlop` 直至达到长按超时； 期间不消费事件，以便普通点击或滚动正常透传。返回 true 表示长按成立。
+ * 判定长按等待期内的手指位移：
+ * - 按下初期（`< LongPressMicroJitterGuardDelayMs`）按常规 `touchSlop` 放行，确保立即横滑开抽屉与纵向滚动零延迟；
+ * - 稳住蓄力进入长按保护期后，纵向超 `touchSlop` 立即放行垂直滚动；
+ * - 极小位移（`< 0.75×touchSlop`）不消费，保证慢速点击在子控件 `Final` 阶段不被误取消；
+ * - 当水平微抖逼近 `touchSlop`（`[0.75×, 1.35×]`）时消费该水平抖动，阻断外层抽屉劫持长按（P1-07）。
+ */
+internal fun classifyLongPressMove(
+    elapsedMs: Long,
+    totalDx: Float,
+    totalDy: Float,
+    stepDx: Float,
+    stepDy: Float,
+    touchSlop: Float,
+): LongPressMoveDecision {
+    val distSq = totalDx * totalDx + totalDy * totalDy
+    val slopSq = touchSlop * touchSlop
+    if (elapsedMs < LongPressMicroJitterGuardDelayMs) {
+        return if (distSq > slopSq) LongPressMoveDecision.Abort else LongPressMoveDecision.Continue
+    }
+    if (abs(totalDy) > touchSlop) return LongPressMoveDecision.Abort
+    val guardSlop = touchSlop * LongPressMicroJitterRadiusMultiplier
+    if (distSq > guardSlop * guardSlop) return LongPressMoveDecision.Abort
+    val nearSlop = abs(totalDx) >= touchSlop * LongPressMicroJitterStartFraction
+    return if (nearSlop && abs(stepDx) > 0f && abs(stepDx) >= abs(stepDy)) {
+        LongPressMoveDecision.ConsumeMicroJitter
+    } else {
+        LongPressMoveDecision.Continue
+    }
+}
+
+/**
+ * 在 Initial 阶段静默观察 [down] 是否保持按下直至达到长按超时；蓄力保护期内若出现轻微水平手抖， 在 Main
+ * 阶段（晚于子按钮/链接、早于外层抽屉）消费该水平微抖，防止外层抽屉劫持长按且不破坏普通点击与纵向滚动。返回 true 表示长按成立。
  */
 internal suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputChange): Boolean {
     val slop = viewConfiguration.touchSlop
-    val slopSq = slop * slop
     val aborted =
         withTimeoutOrNull<Unit>(viewConfiguration.longPressTimeoutMillis) {
             while (true) {
@@ -147,8 +191,30 @@ internal suspend fun AwaitPointerEventScope.awaitLongPress(down: PointerInputCha
                 if (tracked == null || !tracked.pressed || tracked.isConsumed) {
                     return@withTimeoutOrNull
                 }
-                if ((tracked.position - down.position).getDistanceSquared() > slopSq) {
-                    return@withTimeoutOrNull
+                val total = tracked.position - down.position
+                val step = tracked.position - tracked.previousPosition
+                when (
+                    classifyLongPressMove(
+                        elapsedMs = (tracked.uptimeMillis - down.uptimeMillis).coerceAtLeast(0L),
+                        totalDx = total.x,
+                        totalDy = total.y,
+                        stepDx = step.x,
+                        stepDy = step.y,
+                        touchSlop = slop,
+                    )
+                ) {
+                    LongPressMoveDecision.Abort -> return@withTimeoutOrNull
+                    LongPressMoveDecision.Continue -> Unit
+                    LongPressMoveDecision.ConsumeMicroJitter -> {
+                        val mainChanges = awaitPointerEvent(PointerEventPass.Main).changes
+                        for (i in mainChanges.indices) {
+                            val mainChange = mainChanges[i]
+                            if (mainChange.id == down.id && !mainChange.isConsumed) {
+                                mainChange.consume()
+                                break
+                            }
+                        }
+                    }
                 }
             }
         }

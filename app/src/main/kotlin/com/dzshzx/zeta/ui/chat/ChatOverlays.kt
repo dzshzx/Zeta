@@ -46,6 +46,9 @@ internal fun ChatScreenSheets(
     paneOpen: Boolean,
     flow: ChatFlowState,
     usable: Boolean,
+    pagesOpen: Boolean = false,
+    hasFullScreenPreview: Boolean = false,
+    findBarOpen: Boolean = false,
     onOpenTasks: (String) -> Unit = {},
     onOpenSwarm: (String) -> Unit = onOpenTasks,
     onOpenAgentTree: (String) -> Unit = onOpenTasks,
@@ -60,11 +63,24 @@ internal fun ChatScreenSheets(
             hasItems = conversation.hasItems,
             paneOpen = paneOpen,
             pending = conversation.pending,
+            pagesOpen = pagesOpen,
+            hasFullScreenPreview = hasFullScreenPreview,
+            findBarOpen = findBarOpen,
         )
     key(conversation) {
         val drafts = LocalDrafts.current.of(conversation).questionDrafts
+        val promptForSheet =
+            conversation.pending.takeIf {
+                flow.canShowPromptSheet(
+                    pending = it,
+                    paneOpen = paneOpen,
+                    pagesOpen = pagesOpen,
+                    hasFullScreenPreview = hasFullScreenPreview,
+                    findBarOpen = findBarOpen,
+                )
+            }
         PromptSheet(
-            prompt = conversation.pending.takeUnless { paneOpen },
+            prompt = promptForSheet,
             questionDrafts = drafts,
             onReply = { request, reply ->
                 if (request.asyncQuestion)

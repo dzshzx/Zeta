@@ -28,6 +28,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalSetWrapLines
 import com.dzshzx.zeta.ui.components.LocalWrapLines
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.components.lockHorizontalDrag
 import com.dzshzx.zeta.ui.components.miuix.ContentFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -155,7 +156,12 @@ internal fun CodeBlockView(
         }
         val body = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
         if (wrap) {
-            MarkdownTextView(displayed, style.code, scope, Modifier.fillMaxWidth().then(body))
+            MarkdownTextView(
+                displayed,
+                style.code,
+                scope,
+                Modifier.fillMaxWidth().lockHorizontalDrag().then(body),
+            )
         } else {
             Box(
                 modifier =

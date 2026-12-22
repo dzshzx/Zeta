@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -16,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SettledPageSet
@@ -64,11 +66,26 @@ class PageStack(pages: List<AppPage> = emptyList()) {
 
     internal val settledOpaquePages = SettledPageSet<AppPage>()
 
+    internal var shownPages by mutableStateOf<List<AppPage>>(emptyList())
+        private set
+
+    internal fun updateShownPages(order: List<AppPage>) {
+        if (shownPages != order) shownPages = order
+    }
+
     val occludesUnderlying: Boolean
         get() = settledOpaquePages.anySettledIn(pages)
 
     val any: Boolean
         get() = pages.isNotEmpty()
+
+    /** 存在已出栈但仍在播放退场动画的页面。 */
+    val hasExitingPages: Boolean
+        get() = shownPages.any { it !in pages }
+
+    /** 存在任意活跃页或正在退场的页面：此时底层工作区必须隔离返回事件，避免隐形浮层劫持或连返穿透（SC-01 / SC-02）。 */
+    val hasVisiblePages: Boolean
+        get() = any || shownPages.isNotEmpty()
 
     val top: AppPage?
         get() = pages.lastOrNull()
@@ -127,55 +144,178 @@ fun <T> drawOrder(shown: List<T>, pages: List<T>): List<T> {
 }
 
 /**
- * 按 [pages] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 只有最上面那页里的返回键处理器与进度指示器生效：压在下面的页里开着的子页不抢返回键；
- * 上层存在进场静止的不透明页面时自动挂起下层被完全遮挡页面的组合更新与绘制，退场开始瞬间同步恢复。
+ * 页面栈单层条目的显式状态快照，保证返回分发权、遮挡状态与指示器状态满足不变量：
+ * - 被遮挡页绝不能启用返回分发器或指示器；
+ * - 退场页绝不能向页面内容继续分发返回事件。
+ */
+internal data class PageStackEntryState<T : Any>(
+    val entry: T,
+    val active: Boolean,
+    val occluded: Boolean,
+    val backDispatcherEnabled: Boolean,
+    val indicatorsActive: Boolean,
+) {
+    init {
+        require(!occluded || !backDispatcherEnabled) {
+            "Occluded stack entry $entry cannot enable back dispatcher"
+        }
+        require(!occluded || !indicatorsActive) {
+            "Occluded stack entry $entry cannot enable indicators"
+        }
+        require(active || !backDispatcherEnabled) {
+            "Exiting stack entry $entry must not dispatch back to page content"
+        }
+    }
+}
+
+/**
+ * 页面栈返回分发与遮挡状态机输出：统一由（[pages]、[shown]、[settledOpaque]）纯函数推导， 在组合前先校验全部状态不变量。
+ *
+ * 核心不变量：
+ * 1. 同一时刻栈内至多 1 个条目启用内容返回分发器；
+ * 2. 栈顶正播退场动画（[topIsExiting]）时，[exitingBackGuardEnabled] 为真、内容返回分发器全关闭且底层保持隔离；
+ * 3. 只要 [order] 非空（进场、静止、退场任一阶段），[blocksUnderlyingNavigation] 恒为真。
+ */
+internal data class PageStackLayerPlan<T : Any>(
+    val order: List<T>,
+    val entries: List<PageStackEntryState<T>>,
+    val highestOpaqueIndex: Int,
+    val topActive: T?,
+    val topShown: T?,
+    val topIsExiting: Boolean,
+    val blocksUnderlyingNavigation: Boolean,
+    val exitingBackGuardEnabled: Boolean,
+) {
+    init {
+        val enabledCount = entries.count { it.backDispatcherEnabled }
+        require(enabledCount <= 1) {
+            "At most one stack entry may enable back dispatcher, found $enabledCount"
+        }
+        if (exitingBackGuardEnabled) {
+            require(enabledCount == 0) {
+                "No stack entry may dispatch back while exit back-guard is active"
+            }
+            require(blocksUnderlyingNavigation) {
+                "Underlying navigation must stay blocked while exit back-guard is active"
+            }
+        }
+        if (order.isNotEmpty()) {
+            require(blocksUnderlyingNavigation) {
+                "Non-empty visible stack must block underlying navigation"
+            }
+        }
+    }
+
+    companion object {
+        fun <T : Any> resolve(
+            pages: List<T>,
+            shown: List<T>,
+            settledOpaque: Set<T>,
+            parentIndicatorsActive: Boolean = true,
+        ): PageStackLayerPlan<T> {
+            val order = drawOrder(shown, pages)
+            val activeSet = pages.toHashSet()
+            var highestOpaqueIndex = -1
+            order.forEachIndexed { index, entry ->
+                if (entry in activeSet && entry in settledOpaque) {
+                    highestOpaqueIndex = index
+                }
+            }
+            val topActive = pages.lastOrNull()
+            val topShown = order.lastOrNull()
+            val topIsExiting = topShown != null && topShown !in activeSet
+            val entries = order.mapIndexed { index, entry ->
+                val active = entry in activeSet
+                val occluded = index < highestOpaqueIndex
+                val isTopActive = active && entry == topActive && !topIsExiting
+                PageStackEntryState(
+                    entry = entry,
+                    active = active,
+                    occluded = occluded,
+                    backDispatcherEnabled = isTopActive && !occluded,
+                    indicatorsActive = parentIndicatorsActive && isTopActive && !occluded,
+                )
+            }
+            return PageStackLayerPlan(
+                order = order,
+                entries = entries,
+                highestOpaqueIndex = highestOpaqueIndex,
+                topActive = topActive,
+                topShown = topShown,
+                topIsExiting = topIsExiting,
+                blocksUnderlyingNavigation = order.isNotEmpty(),
+                exitingBackGuardEnabled = topIsExiting,
+            )
+        }
+    }
+}
+
+/**
+ * 按 [pages] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 只有最上面那页里的返回键处理器与进度指示器生效：压在下面的页里开着的子页不抢返回键； 栈顶页退场动画期间基于
+ * [shown] 保持退场返回守门，防止连按返回穿透到底层抽屉或下层页面； 上层存在进场静止的不透明页面时自动挂起下层被完全遮挡页面的组合更新与绘制，退场开始瞬间同步恢复。
  */
 @Composable
 fun <T : Any> SlideInPageStack(
     pages: List<T>,
     onBack: (() -> Unit)? = null,
     onSettledChange: ((T, Boolean) -> Unit)? = null,
+    onShownChange: ((List<T>) -> Unit)? = null,
     page: @Composable (T) -> Unit,
 ) {
     val restored = remember { pages.toMutableSet() }
     var shown by remember { mutableStateOf(pages) }
     val order = drawOrder(shown, pages)
-    SideEffect { if (shown != order) shown = order }
+    val currentOnShownChange by rememberUpdatedState(onShownChange)
+    SideEffect {
+        if (shown != order) shown = order
+        currentOnShownChange?.invoke(order)
+    }
+    DisposableEffect(Unit) { onDispose { currentOnShownChange?.invoke(emptyList()) } }
     val states = remember { HashMap<T, MutableTransitionState<Boolean>>() }
     if (states.size > order.size) {
         states.keys.retainAll(order.toHashSet())
     }
-    var highestOpaqueIndex = -1
-    order.forEachIndexed { index, entry ->
-        val state = states.getOrPut(entry) { MutableTransitionState(restored.remove(entry)) }
-        val active = entry in pages
-        state.targetState = active
-        if (active && state.isSettledVisible) {
-            highestOpaqueIndex = index
+    val settledOpaque = buildSet {
+        order.forEach { entry ->
+            val state = states.getOrPut(entry) { MutableTransitionState(restored.remove(entry)) }
+            val active = entry in pages
+            state.targetState = active
+            if (active && state.isSettledVisible) add(entry)
         }
     }
-    val top = pages.lastOrNull()
+    val plan =
+        PageStackLayerPlan.resolve(
+            pages = pages,
+            shown = order,
+            settledOpaque = settledOpaque,
+            parentIndicatorsActive = LocalIndicatorsActive.current,
+        )
     val currentOnSettledChange by rememberUpdatedState(onSettledChange)
-    order.forEachIndexed { index, entry ->
+    plan.entries.forEach { entryState ->
+        val entry = entryState.entry
         key(entry) {
             val visibility = states.getValue(entry)
             if (visibility.isIdle && !visibility.currentState)
                 LaunchedEffect(Unit) { shown = shown - entry }
-            val settledOpaque = entry in pages && visibility.isSettledVisible
-            LaunchedEffect(settledOpaque) { currentOnSettledChange?.invoke(entry, settledOpaque) }
-            val occluded = index < highestOpaqueIndex
-            val back = rememberNavigationEventDispatcherOwner(enabled = entry == top)
-            val indicatorsActive = LocalIndicatorsActive.current && entry == top && !occluded
+            val settled = entryState.active && visibility.isSettledVisible
+            LaunchedEffect(settled) { currentOnSettledChange?.invoke(entry, settled) }
+            val back =
+                rememberNavigationEventDispatcherOwner(enabled = entryState.backDispatcherEnabled)
+            SideEffect {
+                back.navigationEventDispatcher.isEnabled = entryState.backDispatcherEnabled
+            }
             CompositionLocalProvider(
                 LocalNavigationEventDispatcherOwner provides back,
-                LocalIndicatorsActive provides indicatorsActive,
+                LocalIndicatorsActive provides entryState.indicatorsActive,
             ) {
                 SlideInPage(visibility, onBack = onBack) {
-                    ProvidePageOcclusion(occluded = occluded) { page(entry) }
+                    ProvidePageOcclusion(occluded = entryState.occluded) { page(entry) }
                 }
             }
         }
     }
+    // 栈顶退场动画期间仍留在 shown 中，保活守门吸收二次返回，避免穿透关闭底层抽屉或下层页（SC-02）。
+    BackHandler(enabled = plan.exitingBackGuardEnabled) {}
 }
 
 @Composable
@@ -184,6 +324,7 @@ fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
     SlideInPageStack(
         pages = stack.pages,
         onSettledChange = stack.settledOpaquePages::setSettled,
+        onShownChange = stack::updateShownPages,
         page = page,
     )
 }

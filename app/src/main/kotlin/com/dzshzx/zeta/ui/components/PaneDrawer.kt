@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -44,6 +45,9 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+
+/** 当前侧栏抽屉的连续展开进度 `[0f, 1f]`（只在布局/绘制阶段读取，拖动过程不触发重组）；未挂在抽屉宿主下时为 null。 */
+val LocalSidePaneProgress = staticCompositionLocalOf<(() -> Float)?> { null }
 
 internal enum class PaneStop {
     Closed,
@@ -86,8 +90,12 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
     private val widthPx: Float
         get() = anchored.anchors.positionOf(PaneStop.Open)
 
-    /** 当前打开进度，只在绘制阶段读。 */
-    fun progress(): Float = paneProgress(anchored.offset, widthPx)
+    /** 当前打开进度 `[0f, 1f]`，只在布局或绘制阶段读；锚点尚未测量时按初始停靠点回落。 */
+    fun progress(): Float {
+        val d = anchored.offset
+        if (d.isNaN()) return if (anchored.currentValue == PaneStop.Open) 1f else 0f
+        return paneProgress(d, widthPx)
+    }
 
     /** 按侧栏宽更新停靠点；宽度没变时不动。宽度变了且没在动画中时，直接吸附到新宽度上同一个停靠点。 */
     fun updateWidth(widthPx: Int) {

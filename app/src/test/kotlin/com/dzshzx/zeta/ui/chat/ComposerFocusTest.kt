@@ -1,11 +1,17 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -19,6 +25,7 @@ import androidx.core.graphics.Insets
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -125,6 +132,102 @@ class ComposerFocusTest : ComposeUiTest() {
 
         dispatchIme(visible = false)
         compose.onNodeWithTag(OTHER_FIELD).assertIsFocused()
+    }
+
+    @Test
+    fun transientImeHideDuringRotationKeepsComposerFocus() {
+        val focus = FocusRequester()
+        var landscape by mutableStateOf(false)
+        compose.setContent {
+            val baseConfig = LocalConfiguration.current
+            val effectiveConfig =
+                remember(baseConfig, landscape) {
+                    Configuration(baseConfig).apply {
+                        if (landscape) {
+                            orientation = Configuration.ORIENTATION_LANDSCAPE
+                            screenWidthDp = 817
+                            screenHeightDp = 375
+                        }
+                    }
+                }
+            CompositionLocalProvider(LocalConfiguration provides effectiveConfig) {
+                ZetaTheme {
+                    Composer(
+                        state = remember { TextFieldState() },
+                        busy = false,
+                        enabled = true,
+                        attachments = emptyList(),
+                        files = emptyList(),
+                        onPickImages = {},
+                        onTakePhoto = {},
+                        onPickFiles = {},
+                        onEnterPath = {},
+                        onOpenPrompts = {},
+                        onRemoveAttachment = {},
+                        onRemoveFile = {},
+                        onSend = {},
+                        onStop = {},
+                        focus = focus,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { focus.requestFocus() }
+        compose.waitForIdle()
+        dispatchIme(visible = true)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+
+        // 旋转屏幕同时系统瞬时收起 IME：不应清空输入框焦点（P2-05）
+        compose.runOnIdle { landscape = true }
+        compose.waitForIdle()
+        dispatchIme(visible = false)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+
+        // 旋转后键盘重新显形，再由用户主动收起时恢复正常清焦点
+        dispatchIme(visible = true)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        dispatchIme(visible = false)
+        compose.onNode(hasSetTextAction()).assertIsNotFocused()
+    }
+
+    @Test
+    fun hidingImeWhileOccludedKeepsComposerFocus() {
+        val focus = FocusRequester()
+        var occluded by mutableStateOf(false)
+        compose.setContent {
+            ZetaTheme {
+                ProvidePageOcclusion(occluded = occluded) {
+                    Composer(
+                        state = remember { TextFieldState() },
+                        busy = false,
+                        enabled = true,
+                        attachments = emptyList(),
+                        files = emptyList(),
+                        onPickImages = {},
+                        onTakePhoto = {},
+                        onPickFiles = {},
+                        onEnterPath = {},
+                        onOpenPrompts = {},
+                        onRemoveAttachment = {},
+                        onRemoveFile = {},
+                        onSend = {},
+                        onStop = {},
+                        focus = focus,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { focus.requestFocus() }
+        compose.waitForIdle()
+        dispatchIme(visible = true)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+
+        compose.runOnIdle { occluded = true }
+        compose.waitForIdle()
+        dispatchIme(visible = false)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
     }
 
     private companion object {

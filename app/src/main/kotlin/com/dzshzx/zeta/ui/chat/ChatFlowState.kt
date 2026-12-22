@@ -133,18 +133,57 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
 
     fun isPromptOpen(pending: UserPrompt?): Boolean = pending != null && !isPromptMinimized(pending)
 
+    /**
+     * 判断当前聊天页是否允许挂载 [PromptSheet]：必须存在待确认请求，且侧栏、上层页面栈、全屏预览与页内查找栏均未打开， 避免借根 Scaffold
+     * 投射的审批弹层穿透覆盖它们（P1-06）。
+     */
+    fun canShowPromptSheet(
+        pending: UserPrompt?,
+        paneOpen: Boolean = false,
+        pagesOpen: Boolean = false,
+        hasFullScreenPreview: Boolean = false,
+        findBarOpen: Boolean = false,
+    ): Boolean = pending != null && !paneOpen && !pagesOpen && !hasFullScreenPreview && !findBarOpen
+
+    fun isPromptSheetVisible(
+        pending: UserPrompt?,
+        paneOpen: Boolean = false,
+        pagesOpen: Boolean = false,
+        hasFullScreenPreview: Boolean = false,
+        findBarOpen: Boolean = false,
+    ): Boolean =
+        canShowPromptSheet(
+            pending = pending,
+            paneOpen = paneOpen,
+            pagesOpen = pagesOpen,
+            hasFullScreenPreview = hasFullScreenPreview,
+            findBarOpen = findBarOpen,
+        ) && !isPromptMinimized(pending)
+
     fun visibleOverlay(
         usable: Boolean,
         hasItems: Boolean,
         paneOpen: Boolean = false,
         pending: UserPrompt? = null,
+        pagesOpen: Boolean = false,
+        hasFullScreenPreview: Boolean = false,
+        findBarOpen: Boolean = false,
     ): ChatOverlay {
-        val suppressed = paneOpen || isPromptOpen(pending)
+        val promptVisible =
+            isPromptSheetVisible(
+                pending = pending,
+                paneOpen = paneOpen,
+                pagesOpen = pagesOpen,
+                hasFullScreenPreview = hasFullScreenPreview,
+                findBarOpen = findBarOpen,
+            )
+        val suppressed = paneOpen || promptVisible
         return when (val current = overlay) {
             ChatOverlay.LaunchOptions -> if (usable) current else ChatOverlay.None
             is ChatOverlay.StatusSheet,
             is ChatOverlay.Compaction,
-            ChatOverlay.AgentDisplayViewer -> if (suppressed) ChatOverlay.None else current
+            ChatOverlay.AgentDisplayViewer ->
+                if (suppressed || hasFullScreenPreview || findBarOpen) ChatOverlay.None else current
             else -> current
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertFalse
@@ -52,7 +53,7 @@ class ConversationSidePaneDragDisableTest : ComposeUiTest() {
         assertTrue("初始关闭时聊天舞台应在左缘 (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
 
         compose.onRoot().performTouchInput {
-            down(Offset(40f, center.y))
+            down(Offset(with(compose.density) { 40.dp.toPx() }, center.y))
             moveBy(Offset(24f, 0f))
             moveBy(Offset(80f, 0f))
         }

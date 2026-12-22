@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.lockHorizontalDrag
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
@@ -538,7 +539,7 @@ private fun HunkText(
 ) {
     val style = rememberDiffTextStyle()
     if (LocalWrapLines.current) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().lockHorizontalDrag()) {
             lines.forEach { DiffLineRow(it, numbered, numberWidth, palette, style) }
         }
         return

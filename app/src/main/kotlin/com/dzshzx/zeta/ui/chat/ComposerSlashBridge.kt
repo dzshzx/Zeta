@@ -70,6 +70,7 @@ internal fun rememberHubSlash(
                 cursor = input.selection,
                 harness = conversation.harness,
                 commands = conversation.commands,
+                sessionId = conversation.sessionId,
             )
         }
             .collectLatest { snap ->
@@ -99,6 +100,7 @@ private data class SlashSnapshot(
     val cursor: TextRange,
     val harness: String,
     val commands: List<SlashCommand>,
+    val sessionId: String?,
 )
 
 private data class SlashQueryOutcome(val typing: Boolean, val uiState: ComposerSlashState)
@@ -126,7 +128,13 @@ private suspend fun queryHubSlash(
                 fallbackCommands = snap.commands,
             )
         }
-    if (input.text.toString() != snap.text || input.selection != snap.cursor) return null
+    if (
+        conversation.sessionId != snap.sessionId ||
+            input.text.toString() != snap.text ||
+            input.selection != snap.cursor
+    ) {
+        return null
+    }
     if (result.typing && !wasTyping && result.canPrepare) conversation.prepare()
     val ui =
         if (result.typing && result.commands.isNotEmpty()) {
@@ -149,6 +157,7 @@ private fun completeSlashViaHub(
     val snapCursor = input.selection
     if (!snapCursor.collapsed) return
     val convId = bridge.convIdOf(conversation)
+    val binding = SlashSessionBinding.of(conversation)
     val curHarness = conversation.harness
     scope.launch {
         val done =
@@ -161,7 +170,14 @@ private fun completeSlashViaHub(
                     harness = curHarness,
                 )
             } ?: return@launch
-        if (input.text.toString() != snapText || input.selection != snapCursor) return@launch
+        if (
+            conversation.key != binding.conversationKey ||
+                conversation.sessionId != binding.sessionId ||
+                input.text.toString() != snapText ||
+                input.selection != snapCursor
+        ) {
+            return@launch
+        }
         input.edit {
             replace(0, length, done.text)
             selection = TextRange(done.caret.coerceIn(0, length))

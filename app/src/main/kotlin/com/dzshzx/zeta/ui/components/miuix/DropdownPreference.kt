@@ -14,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -106,8 +106,8 @@ fun DropdownPreference(
         startAction = startAction,
         endActions = {
             Row(
-                Modifier.glassPopupAnchorValue(glass).onPlaced {
-                    valueAnchor.coordinates = it
+                Modifier.glassPopupAnchorValue(glass).onGloballyPositioned {
+                    valueAnchor.update(it)
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
