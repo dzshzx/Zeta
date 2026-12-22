@@ -1378,6 +1378,89 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         assertSame(client, runtime.platform.alerts.overlayFocus)
     }
 
+    @Test
+    fun foregroundRetreatRestoreToHomeWithVirtualScreenDoesNotPingPongBackToSideMini() {
+        val worker = HandlerThread("host-retreat-no-pingpong").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        val focus =
+            object : OverlayFocus {
+                override val phase = OverlayPhase.RUNNING
+                override val step = "在后台操作设置"
+                override val thought = ""
+                override val title = "打开设置"
+                override val inZeta = true
+                override val appName = "设置"
+                override val actingOnMain = false
+                override val userControlling = false
+                override val screen = screen
+                override val touches = MutableSharedFlow<TouchMark>()
+
+                override fun takeOver() = Unit
+
+                override fun resumeAuto() = Unit
+
+                override fun pause() = Unit
+
+                override fun resume() = Unit
+
+                override fun stop() = Unit
+
+                override fun supplement(text: String) = Unit
+
+                override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
+
+                override fun userSwipe(
+                    startX: Float,
+                    startY: Float,
+                    endX: Float,
+                    endY: Float,
+                    durationMs: Int,
+                ) = Unit
+
+                override fun handoffToMain() = Unit
+
+                override fun openInZeta() = Unit
+            }
+        try {
+            idle()
+            OverlayHost.onForegroundChangedForTest(true)
+            OverlayHost.onFocusForTest(focus)
+            idle()
+            settleMotion()
+            assertTrue(
+                "Zeta 前台带后台虚拟屏时应自动退避至右侧 SideMini",
+                params().x > 0 && runtime.platform.overlayState.value.capsuleDocked,
+            )
+
+            OverlayHost.onForegroundChangedForTest(false)
+            settleMotion()
+            assertEquals("离开 Zeta 前台后应回到顶中 Home", 0, params().x)
+            assertFalse(runtime.platform.overlayState.value.capsuleDocked)
+
+            // 超过 1.6s autoDock 延迟后，必须稳态留在 Home，不得乒乓拉回 SideMini
+            idle(CapsuleLayout.AUTO_DOCK_DELAY_MS + 500L)
+            settleMotion()
+            assertEquals("离开前台回位 Home 后不得被 1.6s autoDock 乒乓拉回 SideMini", 0, params().x)
+            assertFalse(runtime.platform.overlayState.value.capsuleDocked)
+
+            // 再次切回 Zeta 前台时，仍应正常退避至 SideMini
+            OverlayHost.onForegroundChangedForTest(true)
+            settleMotion()
+            assertTrue(
+                "再次切回 Zeta 前台应继续退避至右侧 SideMini",
+                params().x > 0 && runtime.platform.overlayState.value.capsuleDocked,
+            )
+        } finally {
+            OverlayHost.onForegroundChangedForTest(false)
+            OverlayHost.onFocusForTest(null)
+            idle()
+            animate()
+            reader.close()
+            worker.quitSafely()
+        }
+    }
+
     private fun controls() = OverlayHost.controls
 
     private companion object {

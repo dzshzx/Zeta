@@ -520,6 +520,8 @@ object OverlayHost {
                             PendingCollapseSpot(CapsuleSpot.Home, persist = false)
                     }
                 } else {
+                    // 从前台临时退避回位 Home 后禁止 1.6s autoDock 乒乓拉回 SideMini；再次回 Zeta 前台仍由上方正常退避
+                    state.autoDockBlocked = true
                     land(CapsuleSpot.Home, persist = false)
                 }
             }
@@ -1187,6 +1189,9 @@ object OverlayHost {
                 when {
                     targetSpot != null -> {
                         pendingRevealOnCollapse = false
+                        if (!targetSpot.persist && targetSpot.spot == CapsuleSpot.Home) {
+                            state.autoDockBlocked = true
+                        }
                         land(targetSpot.spot, persist = targetSpot.persist)
                     }
                     revealIfPending() -> Unit
