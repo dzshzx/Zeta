@@ -144,10 +144,11 @@ fun PageBottomSheet(
             headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
                 {
                     OnGlassPanel {
-                        CompositionLocalProvider(
-                            LocalPanelButtonCorner provides buttonCorner,
-                            content = header,
-                        )
+                        CompositionLocalProvider(LocalPanelButtonCorner provides buttonCorner) {
+                            Box(Modifier.fillMaxWidth().padding(bottom = SheetBlockGap)) {
+                                header()
+                            }
+                        }
                     }
                 }
             }

@@ -73,4 +73,12 @@ class ContinuousShapeTest {
         assertEquals(0f, absRtl.roundRect.topLeftCornerRadius.x, 1e-3f)
         assertEquals(48f, absRtl.roundRect.topRightCornerRadius.x, 1e-3f)
     }
+
+    @Test
+    fun segmentedTabCornerRadiusMatchesPanelConcentricGeometry() {
+        assertEquals(8.dp, segmentedTabCornerRadius(onGlassPanel = false, panelCorner = 20.dp))
+        assertEquals(15.dp, segmentedTabCornerRadius(onGlassPanel = true, panelCorner = 20.dp))
+        assertEquals(11.dp, segmentedTabCornerRadius(onGlassPanel = true, panelCorner = 16.dp))
+        assertEquals(8.dp, segmentedTabCornerRadius(onGlassPanel = true, panelCorner = 12.dp))
+    }
 }

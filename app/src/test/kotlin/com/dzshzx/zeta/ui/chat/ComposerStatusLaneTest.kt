@@ -650,6 +650,82 @@ class ComposerStatusLaneTest : ComposeUiTest() {
     }
 
     @Test
+    fun statusSheetTodoTabAlignsMultiLineMarkToFirstLineAndKeepsTabGap() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("待办排布", listOf(UserItem("u1", "开始")))
+        val conv = runtime.conversations.current
+        val longActive = "正在逐项核对远端多台主机的系统安全补丁、容器服务运行状态、磁盘空间余量与跨节点网络连通性"
+        val todos =
+            TodoList(
+                entries =
+                    listOf(
+                        TodoEntry(
+                            key = "todo-1",
+                            content = "核对系统补丁",
+                            activeForm = longActive,
+                            status = TodoStatus.InProgress,
+                        ),
+                        TodoEntry(
+                            key = "todo-2",
+                            content = "待执行下一项",
+                            activeForm = "正在执行下一项",
+                            status = TodoStatus.Pending,
+                        ),
+                    ),
+            )
+        conv.core {
+            it.copy(
+                busy = true,
+                process = true,
+                todos = todos,
+                background =
+                    BackgroundStatus(active = true, running = 1, total = 1, hasEntries = true),
+            )
+        }
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    Scaffold { _ ->
+                        ComposerStatusSheet(
+                            show = true,
+                            initialTab = StatusSheetTab.Todos,
+                            conversation = conv,
+                            onOpen = {},
+                            onDismissRequest = {},
+                        )
+                    }
+                }
+            }
+        }
+        advanceUi()
+
+        val tabBounds = compose.onNodeWithText(Strings.chatStatusTabTodos(1, 2)).getBoundsInRoot()
+        val markBounds =
+            compose
+                .onNodeWithContentDescription(Strings.chatStatusTodoInProgress())
+                .getBoundsInRoot()
+        val labelBounds = compose.onNodeWithText(longActive).getBoundsInRoot()
+
+        assertTrue("长待办文案应换行显示多行：${labelBounds.height}", labelBounds.height > 32.dp)
+        val markCenterY = (markBounds.top + markBounds.bottom) / 2
+        val labelCenterY = (labelBounds.top + labelBounds.bottom) / 2
+        assertTrue(
+            "多行待办状态图标应相对首行居中而非紧贴首行顶边（markTop=${markBounds.top}, labelTop=${labelBounds.top}）",
+            markBounds.top > labelBounds.top,
+        )
+        assertTrue(
+            "多行待办状态图标应与首行居中对齐，而非压在整段中线（mark=$markCenterY, textCenter=$labelCenterY）",
+            markCenterY < labelCenterY,
+        )
+        assertTrue(
+            "标签栏与待办内容行之间应留出 12dp 块间距（tabBottom=${tabBounds.bottom}, labelTop=${labelBounds.top}）",
+            labelBounds.top - tabBounds.bottom >= 30.dp,
+        )
+        compose.onNodeWithText("待执行下一项").assertIsDisplayed()
+    }
+
+    @Test
     fun statusLaneExpandsUnderLargeFontWithoutClipping() {
         sideBySideLane(lane = 1, fontScale = 2f)
 

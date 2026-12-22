@@ -59,7 +59,7 @@ private val IndicatorGap = 12.dp
 private val CheckboxCorner = ZetaCorner.Compact
 
 @Composable
-internal fun dialogOptionSelectedColor(): Color {
+private fun dialogOptionSelectedColor(): Color {
     val colors = MiuixTheme.colorScheme
     return colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.08f)
 }

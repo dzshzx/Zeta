@@ -1,15 +1,16 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
@@ -26,8 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,8 +72,8 @@ import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SheetBlockGap
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatusTag
-import com.dzshzx.zeta.ui.components.miuix.dialogOptionSelectedColor
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.rememberLineHeight
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -258,24 +261,34 @@ private fun statusSheetHeaderTabs(
             tabs = listOf(model.todosTabTitle, model.agentsTabTitle),
             selectedIndex = model.effectiveTab.ordinal,
             onSelect = { idx -> onSelectTab(StatusSheetTab.entries[idx]) },
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         )
     }
 }
 
 @Composable
 private fun TodoSheetBody(todos: TodoList) {
+    val baseLabelStyle = MiuixTheme.textStyles.body2.copy(fontSize = 15.sp, lineHeight = 22.sp)
+    val firstLineHeight = rememberLineHeight(baseLabelStyle)
     GlassSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
         todos.entries.forEachIndexed { index, entry ->
-            SheetTodoRow(entry = entry, showDivider = index > 0)
+            SheetTodoRow(
+                entry = entry,
+                showDivider = index > 0,
+                baseLabelStyle = baseLabelStyle,
+                firstLineHeight = firstLineHeight,
+            )
         }
     }
 }
 
 @Composable
-private fun SheetTodoRow(entry: TodoEntry, showDivider: Boolean) {
-    val inProgress = entry.status == TodoStatus.InProgress
-    val rowBg = if (inProgress) Modifier.background(dialogOptionSelectedColor()) else Modifier
+private fun SheetTodoRow(
+    entry: TodoEntry,
+    showDivider: Boolean,
+    baseLabelStyle: TextStyle,
+    firstLineHeight: Dp,
+) {
     val priority = entry.priority.trim()
     val statusBadge =
         when (entry.status) {
@@ -291,19 +304,23 @@ private fun SheetTodoRow(entry: TodoEntry, showDivider: Boolean) {
                 endIndent = CardRowHorizontalPadding,
             )
         Row(
-            modifier = Modifier.fillMaxWidth().then(rowBg).padding(CardRowPadding),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
+            verticalAlignment = Alignment.Top,
         ) {
-            TodoRowStatusMark(entry.status)
-            Spacer(Modifier.width(12.dp))
-            TodoRowLabel(entry, Modifier.weight(1f))
-            if (priority.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                StatusTag(priority, todoPriorityTone(priority))
+            Box(Modifier.heightIn(min = firstLineHeight), contentAlignment = Alignment.Center) {
+                TodoRowStatusMark(entry.status)
             }
-            if (statusBadge != null) {
-                Spacer(Modifier.width(8.dp))
-                StatusTag(statusBadge.first, statusBadge.second)
+            Spacer(Modifier.width(12.dp))
+            TodoRowLabel(entry, baseLabelStyle, Modifier.weight(1f))
+            if (priority.isNotEmpty() || statusBadge != null) {
+                Row(
+                    modifier = Modifier.padding(start = 8.dp).heightIn(min = firstLineHeight),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (priority.isNotEmpty()) StatusTag(priority, todoPriorityTone(priority))
+                    if (statusBadge != null) StatusTag(statusBadge.first, statusBadge.second)
+                }
             }
         }
     }
@@ -355,24 +372,24 @@ private fun todoMark(status: TodoStatus): StatusMarkKind =
 @Composable
 private fun TodoRowLabel(
     entry: TodoEntry,
+    baseStyle: TextStyle,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     val inProgress = entry.status == TodoStatus.InProgress
-    val dimmed =
+    val prominent = inProgress || entry.status == TodoStatus.Failed
+    val struck =
         entry.status == TodoStatus.Completed ||
             entry.status == TodoStatus.Cancelled ||
             entry.status == TodoStatus.Skipped
     Text(
         text = if (inProgress) entry.activeFormSaid() else entry.contentSaid(),
         style =
-            MiuixTheme.textStyles.body2.copy(
-                fontSize = 15.sp,
-                lineHeight = 22.sp,
+            baseStyle.copy(
                 fontWeight = if (inProgress) ZetaFontWeight.Selected else ZetaFontWeight.Body,
-                textDecoration = if (dimmed) TextDecoration.LineThrough else null,
+                textDecoration = if (struck) TextDecoration.LineThrough else null,
             ),
-        color = if (dimmed) colors.onSurfaceVariantSummary else colors.onBackground,
+        color = if (prominent) colors.onBackground else colors.onSurfaceVariantSummary,
         modifier = modifier,
     )
 }
