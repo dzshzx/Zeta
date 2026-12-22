@@ -123,7 +123,7 @@ func (b *bridge) syncToolFromPermissionLocked(tc acpToolUpdate) acpToolUpdate {
 	if tr == nil || !tr.callSent || tr.done {
 		return tc
 	}
-	prevName, prevTitle := tr.name, tr.title
+	prevName, prevTitle, prevKind, prevMeta := tr.name, tr.title, tr.kind, tr.meta
 	dirty := b.absorbToolUpdate(tr, acpToolUpdate{
 		ToolCallID: tc.ToolCallID,
 		Name:       tc.Name,
@@ -131,7 +131,12 @@ func (b *bridge) syncToolFromPermissionLocked(tc acpToolUpdate) acpToolUpdate {
 		Kind:       tc.Kind,
 		RawInput:   tc.RawInput,
 		Locations:  tc.Locations,
+		Meta:       tc.Meta,
 	})
+	// 审批帧的 _meta 可能仅含 autoReview 等审批专属字段；已有工具原元数据时保留不覆盖。
+	if len(prevMeta) > 0 {
+		tr.meta = prevMeta
+	}
 	merged := tc
 	if tr.name != "" && tr.name != "tool" {
 		merged.Name = tr.name
@@ -148,7 +153,7 @@ func (b *bridge) syncToolFromPermissionLocked(tc acpToolUpdate) acpToolUpdate {
 	if len(merged.Locations) == 0 && len(tr.locations) > 0 {
 		merged.Locations = fromBridgeLocations(tr.locations)
 	}
-	if !dirty.input && !dirty.locations && tr.title == prevTitle && tr.name == prevName {
+	if !dirty.input && !dirty.locations && tr.title == prevTitle && tr.name == prevName && tr.kind == prevKind && bytes.Equal(tr.meta, prevMeta) {
 		return merged
 	}
 	b.emitToolUpdate(parentID, tc.ToolCallID, tr, cmp.Or(tr.status, bridgeproto.ToolInProgress), dirty.locations)

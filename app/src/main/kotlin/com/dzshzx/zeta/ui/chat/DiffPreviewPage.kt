@@ -46,6 +46,7 @@ import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import com.dzshzx.zeta.ui.markdown.SyntaxPalette
 import com.dzshzx.zeta.ui.markdown.rememberSyntaxPalette
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
 
 /** 整页里一行最多画多少字，压缩过的代码一行能有几十万字。 */
@@ -119,7 +120,7 @@ internal fun DiffPreviewPage(diff: FileDiff, onBack: () -> Unit) {
     val wrap = rememberWrapLines()
     val setWrap = rememberSetWrapLines()
     val page = remember(diff) { diffPageRows(diff) }
-    val expander = rememberDiffContextExpander(diff.path)
+    val expander = rememberDiffContextExpander(diff.path, cacheKey = diff)
     val rendered = rememberRenderedDiffPage(diff, page, expander)
     val activeStarts = rendered.hunkStarts
     val listState = rememberLazyListState()
@@ -176,7 +177,7 @@ internal fun DiffPageBody(
     scope: MiuixPageContentScope,
     extraTopPadding: Dp = 0.dp,
     bottomBarClearance: Dp = 80.dp,
-    expander: DiffContextExpander = rememberDiffContextExpander(diff.path),
+    expander: DiffContextExpander = rememberDiffContextExpander(diff.path, cacheKey = diff),
     rendered: RenderedDiffPage = rememberRenderedDiffPage(diff, page, expander),
 ) {
     val direction = LocalLayoutDirection.current
@@ -188,8 +189,8 @@ internal fun DiffPageBody(
     val numberWidth = remember(diff) { numberWidth(diff) }
     val gutterWidth = rememberDiffGutterWidth(diff.numbered, numberWidth, charAdvancePx)
     val hScroll = rememberScrollState()
-    val widestCode = if (wrap) Dp.Unspecified else widestCodeWidth(diff, style)
     val renderedRows = rendered.rows
+    val noWrapLayout = rememberDiffNoWrapLayout(renderedRows, style, wrap)
 
     val padding =
         PaddingValues(
@@ -221,7 +222,7 @@ internal fun DiffPageBody(
         val codeAreaWidthDp = (maxWidth - gutterWidth - 10.dp).coerceAtLeast(40.dp)
         val availableCols =
             with(density) { (codeAreaWidthDp.toPx() / charAdvancePx).toInt().coerceAtLeast(1) }
-        val nonWrapWidth = if (wrap) Dp.Unspecified else maxOf(codeAreaWidthDp, widestCode)
+        val nonWrapWidth = if (wrap) Dp.Unspecified else maxOf(codeAreaWidthDp, noWrapLayout.width)
 
         ProvideSelectionScrollViewport(
             scrollable = listState,
@@ -251,7 +252,9 @@ internal fun DiffPageBody(
                                     range != null && expander.loadingGapIds[range.gapId] == true
                                 val canExpand =
                                     range != null &&
+                                        range.expandable &&
                                         row.activeRange != null &&
+                                        row.activeRange.expandable &&
                                         expander.canLoad &&
                                         !loading
                                 HunkGap(
@@ -279,6 +282,11 @@ internal fun DiffPageBody(
                                     gutterWidth = gutterWidth,
                                     sharedHorizontalScroll = if (wrap) null else hScroll,
                                     noWrapCodeWidth = nonWrapWidth,
+                                    noWrapSoftWrap =
+                                        !wrap &&
+                                            noWrapLayout.hasOverflow &&
+                                            estimateVisualColumns(row.highlighted.text) >
+                                                noWrapLayout.maxColumns,
                                 )
                         }
                     }
@@ -311,8 +319,15 @@ private fun resolveGapStep(
     val expanded =
         if (initial != null) expander.expandedByGapId[initial.gapId].orEmpty() else emptyList()
     val active = if (initial != null) expander.currentRange(initial) else null
-    val shownGap = active?.count ?: if (expanded.isNotEmpty()) 0 else gap
-    val showGapBar = shownGap > 0 || (expanded.isEmpty() && gap == 0)
+    val exhausted =
+        initial != null && expander.remainingByGapId.containsKey(initial.gapId) && active == null
+    val shownGap =
+        when {
+            active != null -> active.count
+            exhausted || expanded.isNotEmpty() -> 0
+            else -> gap
+        }
+    val showGapBar = shownGap > 0 || (expanded.isEmpty() && gap == 0 && !exhausted)
     return GapStepState(initial, expanded, active, shownGap, showGapBar)
 }
 
@@ -326,7 +341,7 @@ private class ExpandedGapHighlightCache(
         val highlighted: List<AnnotatedString>,
     )
 
-    private val entries = HashMap<String, Entry>()
+    private val entries = ConcurrentHashMap<String, Entry>()
 
     fun getOrHighlight(gapId: String, lines: List<DiffLine>): List<AnnotatedString> {
         val cached = entries[gapId]
@@ -488,26 +503,66 @@ private fun assembleRenderedDiffPage(
     return RenderedDiffPage(out, hunkStarts)
 }
 
-/** 不折行时右侧代码区的最宽内容宽度（行号槽固定在左侧，不再算入横滚区宽度）。 */
+/** 不折行时右侧代码区的最宽内容宽度（扫描渲染行含已展开上下文，并限制在 Compose 安全宽度上限内）。 */
 @Composable
-private fun widestCodeWidth(diff: FileDiff, style: TextStyle): Dp {
+private fun rememberDiffNoWrapLayout(
+    rows: List<RenderedDiffRow>,
+    style: TextStyle,
+    wrap: Boolean,
+): NoWrapLayout {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    return remember(diff, style, density) {
-        var widest: DiffLine? = null
-        var widestCols = -1
-        for (hunk in diff.hunks) {
-            for (line in hunk.lines) {
-                val cols = estimateVisualColumns(line.text, PageLineChars)
+    return remember(rows, style, density, wrap) {
+        if (wrap) {
+            NoWrapLayout(Dp.Unspecified, Int.MAX_VALUE, hasOverflow = false)
+        } else {
+            val charWidthPx =
+                measurer
+                    .measure("M", style = style, softWrap = false, maxLines = 1)
+                    .size
+                    .width
+                    .coerceAtLeast(1)
+            val padPx = with(density) { 24.dp.roundToPx() }
+            val maxContentPx = (MAX_NO_WRAP_WIDTH_PX - padPx).coerceAtLeast(0)
+            val maxColumns = (maxContentPx / (charWidthPx * 1.1f)).toInt().coerceAtLeast(1)
+            var widestText = ""
+            var widestCols = -1
+            var longestText = ""
+            var hasOverflow = false
+            for (row in rows) {
+                val codeRow = row as? RenderedDiffRow.CodeLine ?: continue
+                val text = codeRow.highlighted.text
+                val cols = estimateVisualColumns(text)
+                if (cols > maxColumns) {
+                    hasOverflow = true
+                    continue
+                }
                 if (cols > widestCols) {
                     widestCols = cols
-                    widest = line
+                    widestText = text
+                }
+                if (text.length > longestText.length) {
+                    longestText = text
                 }
             }
+            val measuredPx =
+                if (widestText.isEmpty() && longestText.isEmpty()) 0
+                else {
+                    setOf(widestText, longestText).maxOf {
+                        measurer
+                            .measure(it, style = style, softWrap = false, maxLines = 1)
+                            .size
+                            .width
+                    }
+                }
+            val estimatedPx = (widestCols.coerceAtLeast(0) * charWidthPx * 1.05f).toInt()
+            val contentPx = maxOf(estimatedPx, measuredPx)
+            val clampedPx =
+                if (hasOverflow) MAX_NO_WRAP_WIDTH_PX
+                else (contentPx + padPx).coerceAtMost(MAX_NO_WRAP_WIDTH_PX)
+            val overflowed = hasOverflow || contentPx > maxContentPx
+            NoWrapLayout(with(density) { clampedPx.toDp() }, maxColumns, overflowed)
         }
-        val text = displayLine(widest?.text.orEmpty(), PageLineChars)
-        val px = measurer.measure(text, style = style, softWrap = false, maxLines = 1).size.width
-        with(density) { px.toDp() } + 24.dp
     }
 }
 

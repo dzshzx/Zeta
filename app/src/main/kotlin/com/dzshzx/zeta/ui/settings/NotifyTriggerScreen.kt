@@ -64,6 +64,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TrimInputTransformation
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
+import com.dzshzx.zeta.ui.components.miuix.maxLengthTransformation
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberJsonState
 import java.text.Collator
@@ -331,6 +332,7 @@ private fun RuleEditor(
                         update { copy(name = text.clipChars(NotifyRules.MAX_NAME)) }
                     },
                     label = Strings.notifyNameExample(),
+                    inputTransformation = maxLengthTransformation(NotifyRules.MAX_NAME),
                     singleLine = true,
                 )
             }

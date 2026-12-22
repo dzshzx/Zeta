@@ -510,7 +510,10 @@ internal constructor(
         fun choose(candidates: List<FocusCandidate>): OverlayFocus? =
             candidates
                 .maxWithOrNull(
-                    compareBy<FocusCandidate> { GuiControlMode.from(it.focus.phase).priority }
+                    compareBy<FocusCandidate> {
+                            if (it.focus.userControlling) GuiControlMode.USER_CONTROLLING.priority
+                            else GuiControlMode.from(it.focus.phase).priority
+                        }
                         .thenBy { it.usedAt },
                 )
                 ?.focus

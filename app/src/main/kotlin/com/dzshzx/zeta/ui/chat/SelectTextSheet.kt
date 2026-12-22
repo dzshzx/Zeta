@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,9 @@ internal fun SelectTextSheet(
     val shown = rememberRetained(text)
     val context = LocalContext.current
     var modeIndex by remember(shown) { mutableIntStateOf(0) }
+    LaunchedEffect(text != null) {
+        if (text != null) modeIndex = 0
+    }
     val plain = remember(shown) { shown?.let(::markdownToPlainText).orEmpty() }
     val displayed = if (modeIndex == 0) plain else shown.orEmpty()
     PageBottomSheet(

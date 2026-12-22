@@ -180,6 +180,21 @@ func TestArtifactImageByRef(t *testing.T) {
 			t.Errorf("位置 %q 应当被拒绝", ref)
 		}
 	}
+	// 不存在的媒体图错误不得泄漏宿主绝对路径（内部 inspectMediaImageRef 仍需 errors.Is(os.ErrNotExist)）
+	for _, ref := range []string{
+		MediaImagePrefix + "missing.png",
+		TempMediaImagePrefix + "missing.png",
+		StepMediaImagePrefix + "1/missing.png",
+		UserUploadedImagePrefix + "missing.png",
+	} {
+		_, _, err := ReadSessionImage(agyDir, imageTestSID, ref)
+		if err == nil || err.Error() != "agy image not found" || strings.Contains(err.Error(), agyDir) {
+			t.Errorf("ReadSessionImage(%q) err = %v，期望纯 \"agy image not found\"", ref, err)
+		}
+	}
+	if _, unready := inspectMediaImageRef(agyDir, imageTestSID, StepMediaImagePrefix+"1/missing.png"); !unready {
+		t.Error("inspectMediaImageRef 对不存在的文件仍应返回 unready=true")
+	}
 	if _, _, err := ReadSessionImage("", imageTestSID, TempMediaImagePrefix+"media_905b9053.jpg"); err == nil {
 		t.Error("agyDir 为空时应当拒绝读取媒体图")
 	}

@@ -623,7 +623,7 @@ object PermissionHealthCore {
         when (id) {
             PermissionId.Accessibility -> {
                 if (snapshot(app).accessibilityListed && !AccessibilityGuard.connected) {
-                    AccessibilityGuard.remove(app, "权限健康页重新绑定")
+                    AccessibilityGuard.remove(app, "权限健康页重新绑定", disarmHook = false)
                     Thread.sleep(400)
                 }
                 AccessibilityGuard.enable(app, "权限健康页")

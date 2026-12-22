@@ -3,9 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.text.input.then
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -37,10 +35,10 @@ internal fun AppearanceScreen(onBack: () -> Unit) {
     val parsedScale = scaleInput.text.toString().toIntOrNull()
     val digitsOnly = remember {
         InputTransformation {
-                val filtered = asCharSequence().filter(Char::isDigit).toString()
-                if (filtered != asCharSequence().toString()) replace(0, length, filtered)
-            }
-            .then(InputTransformation.maxLength(3))
+            val raw = asCharSequence().toString()
+            val filtered = raw.filter(Char::isDigit).take(3)
+            if (filtered != raw) replace(0, length, filtered)
+        }
     }
 
     fun commitScale(percent: Float) {

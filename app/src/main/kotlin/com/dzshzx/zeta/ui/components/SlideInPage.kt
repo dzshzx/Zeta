@@ -81,59 +81,59 @@ fun SlideInPage(
     val exiting = !state.targetState && (state.currentState || !state.isIdle)
     val back = rememberPredictiveBackProgress()
     var gestureInProgress by remember { mutableStateOf(false) }
-    var pendingResetJob by remember { mutableStateOf<Job?>(null) }
+    val pendingReset = remember { JobHolder() }
     val scope = rememberCoroutineScope()
     val latestOnBack by rememberUpdatedState(onBack)
 
-    if (onBack != null) {
-        PredictiveBackHandler(
-            enabled = state.targetState,
-            onProgress = { progress, _ ->
-                pendingResetJob?.cancel()
-                pendingResetJob = null
-                gestureInProgress = true
-                back.update(progress)
-            },
-            onCancel = {
-                gestureInProgress = false
-                pendingResetJob?.cancel()
-                pendingResetJob = null
-                back.settleToZero(ZetaMotion.SpatialStandard)
-            },
-            onBack = {
-                gestureInProgress = false
-                pendingResetJob?.cancel()
-                pendingResetJob = null
-                back.cancel()
-                if (state.targetState) {
-                    latestOnBack?.invoke()
-                    // 若 onBack 未关闭页面（如弹出未保存确认框），下一帧柔和回弹归位；已退场则保持偏移续播退场。
-                    pendingResetJob = scope.launch {
-                        withFrameNanos {}
-                        if (state.targetState && !gestureInProgress && back.progress > 0f) {
-                            back.settleToZero(ZetaMotion.SpatialStandard)
-                        }
+    PredictiveBackHandler(
+        enabled = state.targetState && onBack != null,
+        onProgress = { progress, _ ->
+            pendingReset.cancel()
+            gestureInProgress = true
+            back.update(progress)
+        },
+        onCancel = {
+            gestureInProgress = false
+            pendingReset.cancel()
+            back.settleToZero(ZetaMotion.SpatialStandard)
+        },
+        onBack = {
+            gestureInProgress = false
+            pendingReset.cancel()
+            back.cancel()
+            if (state.targetState) {
+                latestOnBack?.invoke()
+                // 若 onBack 未关闭页面（如弹出未保存确认框），下一帧柔和回弹归位；已退场则保持偏移续播退场。
+                pendingReset.job = scope.launch {
+                    withFrameNanos {}
+                    if (state.targetState && !gestureInProgress && back.progress > 0f) {
+                        back.settleToZero(ZetaMotion.SpatialStandard)
                     }
                 }
-            },
-        )
-        BackHandler(enabled = exiting) {}
+            }
+        },
+    )
+    BackHandler(enabled = exiting && onBack != null) {}
+    LaunchedEffect(onBack == null) {
+        if (onBack == null) {
+            pendingReset.cancel()
+            gestureInProgress = false
+            back.settleToZero(ZetaMotion.SpatialStandard)
+        }
     }
 
     LaunchedEffect(state.targetState) {
         if (!state.targetState) {
             gestureInProgress = false
         } else if (!gestureInProgress && back.progress > 0f) {
-            pendingResetJob?.cancel()
-            pendingResetJob = null
+            pendingReset.cancel()
             back.snapZero()
         }
     }
     val hiddenIdle = !state.targetState && !state.currentState && state.isIdle
     LaunchedEffect(hiddenIdle) {
         if (hiddenIdle && back.progress != 0f) {
-            pendingResetJob?.cancel()
-            pendingResetJob = null
+            pendingReset.cancel()
             back.snapZero()
         }
     }
@@ -172,6 +172,13 @@ fun SlideInPage(
  * [SlideInPage] 里时为假。
  */
 val LocalPageLeaving: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
+
+private class JobHolder(var job: Job? = null) {
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
+}
 
 private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
     while (true) {

@@ -15,6 +15,10 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 internal interface MainThread {
+    /** 对应的线程 [Handler]；单元测试假实现可为 null。 */
+    val handler: Handler?
+        get() = null
+
     fun post(action: Runnable)
 
     fun post(action: () -> Unit) = post(Runnable(action))
@@ -32,7 +36,7 @@ internal interface MainThread {
 }
 
 private object AndroidMainThread : MainThread {
-    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    override val handler: Handler by lazy { Handler(Looper.getMainLooper()) }
 
     override fun post(action: Runnable) {
         handler.post(action)
@@ -124,7 +128,8 @@ internal class AgentDisplaySlot(
         internal set
 
     private val currentRef = AtomicReference<AgentDisplay?>(null)
-    @Volatile private var displayListener: DisplayManager.DisplayListener? = null
+    private val trackingLock = Any()
+    private var displayListener: DisplayManager.DisplayListener? = null
 
     /** 工具线程看到的后台屏幕（醒着或睡着；释放后是 null）。 */
     var current: AgentDisplay?
@@ -204,20 +209,31 @@ internal class AgentDisplaySlot(
             registerVirtualTracking(created)
             muteApps(created)
         }
-        current = created
-        registerDisplayListener(created)
-        registerVirtualTracking(created)
+        val registered =
+            synchronized(trackingLock) {
+                if (destroyed) return@synchronized false
+                current = created
+                registerDisplayListenerLocked(created)
+                registerVirtualTrackingLocked(created)
+                true
+            }
+        if (!registered) {
+            created.close()
+            throw IllegalStateException("这个会话已经结束")
+        }
         main.post {
-            uiDisplay = created
-            agentDisplayApp = null
-            agentDisplayAsleep = created.asleep.value
-            onChanged()
+            if (currentRef.get() === created) {
+                uiDisplay = created
+                agentDisplayApp = null
+                agentDisplayAsleep = created.asleep.value
+                onChanged()
+            }
         }
         return created
     }
 
-    private fun registerDisplayListener(screen: AgentDisplay) {
-        unregisterDisplayListener()
+    private fun registerDisplayListenerLocked(screen: AgentDisplay) {
+        unregisterDisplayListenerLocked()
         val manager =
             runCatching { context.getSystemService(DisplayManager::class.java) }.getOrNull()
                 ?: return
@@ -233,13 +249,15 @@ internal class AgentDisplaySlot(
                     }
                 }
             }
+        val listenerHandler =
+            main.handler ?: runCatching { Handler(Looper.getMainLooper()) }.getOrNull()
         runCatching {
-            manager.registerDisplayListener(listener, null)
+            manager.registerDisplayListener(listener, listenerHandler)
             displayListener = listener
         }
     }
 
-    private fun unregisterDisplayListener() {
+    private fun unregisterDisplayListenerLocked() {
         val listener = displayListener ?: return
         displayListener = null
         runCatching {
@@ -250,6 +268,13 @@ internal class AgentDisplaySlot(
     }
 
     private fun registerVirtualTracking(screen: AgentDisplay) {
+        synchronized(trackingLock) {
+            if (currentRef.get() !== screen) return
+            registerVirtualTrackingLocked(screen)
+        }
+    }
+
+    private fun registerVirtualTrackingLocked(screen: AgentDisplay) {
         audio.registerVirtualDisplay(screen.displayId, mainForegroundProvider) { pkg ->
             if (current !== screen || !screen.alive || screen.asleep.value)
                 return@registerVirtualDisplay
@@ -268,9 +293,14 @@ internal class AgentDisplaySlot(
     fun changed() = main.post { onChanged() }
 
     private fun onGone(screen: AgentDisplay, reason: DisconnectReason) {
-        if (!currentRef.compareAndSet(screen, null)) return
-        unregisterDisplayListener()
-        audio.unregisterVirtualDisplay(screen.displayId)
+        val removed =
+            synchronized(trackingLock) {
+                if (!currentRef.compareAndSet(screen, null)) return@synchronized false
+                unregisterDisplayListenerLocked()
+                audio.unregisterVirtualDisplay(screen.displayId)
+                true
+            }
+        if (!removed) return
         audio.screenGone(screen.displayId)
         onDisconnected(screen, reason)
         cleared(screen)
@@ -278,10 +308,14 @@ internal class AgentDisplaySlot(
 
     /** 释放后台屏幕（屏上的应用随之关闭；持锁调用）。当前屏幕若是它，PhoneTools 保持毒化态，好让模型下次调用时收到 `DISPLAY_UNAVAILABLE`。 */
     fun release(reason: DisconnectReason = DisconnectReason.USER_CLOSED) {
-        val screen = currentRef.getAndSet(null) ?: return
-        unregisterDisplayListener()
+        val screen =
+            synchronized(trackingLock) {
+                val cur = currentRef.getAndSet(null) ?: return
+                unregisterDisplayListenerLocked()
+                audio.unregisterVirtualDisplay(cur.displayId)
+                cur
+            }
         screen.close()
-        audio.unregisterVirtualDisplay(screen.displayId)
         audio.screenGone(screen.displayId)
         onDisconnected(screen, reason)
         cleared(screen)

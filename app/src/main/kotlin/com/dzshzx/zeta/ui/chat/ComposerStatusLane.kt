@@ -315,6 +315,7 @@ private fun LaneBadge(
     onClick: () -> Unit,
     fill: Color,
     border: Color,
+    progressBarRangeInfo: ProgressBarRangeInfo? = null,
     content: @Composable () -> Unit,
 ) {
     AnchoredTooltip(text = tooltip) {
@@ -330,6 +331,9 @@ private fun LaneBadge(
                         testTag = tag
                         role = Role.Button
                         contentDescription = a11y
+                        if (progressBarRangeInfo != null) {
+                            this.progressBarRangeInfo = progressBarRangeInfo
+                        }
                         onClick(label = clickLabel) {
                             onClick()
                             true
@@ -345,6 +349,15 @@ private fun LaneBadge(
 @Composable
 private fun TodoBadge(todos: TodoList, summary: ComposerStatusSummary, onClick: () -> Unit) {
     val a11y = Strings.chatTodoA11y(todos.done, todos.total, summary.todoSummary)
+    val progressInfo =
+        if (!todos.allDone) {
+            ProgressBarRangeInfo(
+                current = todos.done.toFloat(),
+                range = 0f..todos.total.coerceAtLeast(1).toFloat(),
+            )
+        } else {
+            null
+        }
     LaneBadge(
         size = DockRowHeight,
         tooltip = "${summary.todoPosition}/${todos.total} ${summary.todoSummary}",
@@ -354,6 +367,7 @@ private fun TodoBadge(todos: TodoList, summary: ComposerStatusSummary, onClick: 
         onClick = onClick,
         fill = Color.Transparent,
         border = MiuixTheme.colorScheme.fill16,
+        progressBarRangeInfo = progressInfo,
     ) {
         TodoProgressRing(summary.todoPosition, todos.total, todos.allDone)
     }

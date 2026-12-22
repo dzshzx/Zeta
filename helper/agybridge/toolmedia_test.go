@@ -2,6 +2,7 @@ package agybridge
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -700,5 +701,72 @@ func TestToolImageUnreadyOffloadEvictsOnExpireAndForceSettleFallsBack(t *testing
 			t.Fatalf("轮末 force=true 应放开 FindMediaStepsAfter 兜底回填，got=%v", refs)
 		}
 		r.waitResult()
+	})
+
+	// 3. D05: rawOutput 携带未就绪 offload 占位行而 tr.texts 为空时，fillToolImagesFromDisk 应回填 tr.texts 保持 offloadUnready
+	t.Run("raw_output_only_unready_offload_preserves_texts_and_flag", func(t *testing.T) {
+		r := newMediaRig(t)
+		step30Dir := filepath.Join(r.agyDir, "brain", testSwarmCoordSID, ".system_generated", "steps", "30")
+		missingShot := filepath.Join(step30Dir, "pending.png")
+		out := "[Resource offloaded to file://" + filepath.ToSlash(missingShot) + "]"
+		var stillUnready bool
+		var gotTexts []string
+		r.h.b.RunOnLoop(func() {
+			// 先放一个其他 awaiting 调用，使 len(awaiting) > 1 触发 claimToolMediaExcept
+			r.h.b.media.await("call-other", &trackedTool{name: "read_file"}, false)
+			tr := &trackedTool{name: "mcp__phone__screenshot"}
+			rawOut, _ := json.Marshal(out)
+			r.h.b.fillToolImagesFromDisk("call-raw-offload", tr, rawOut)
+			gotTexts = slices.Clone(tr.texts)
+			for _, a := range r.h.b.media.awaiting {
+				if a.callID == "call-raw-offload" {
+					stillUnready = a.offloadUnready
+				}
+			}
+		})
+		if len(gotTexts) != 1 || gotTexts[0] != out {
+			t.Fatalf("rawOutput-only 未就绪 offload 应写入 tr.texts：%q", gotTexts)
+		}
+		if !stillUnready {
+			t.Fatal("rawOutput-only 未就绪 offload 的 offloadUnready 不应被 claimToolMedia 清空")
+		}
+	})
+
+	// 4. D06(a,b): claimToolMediaExcept 跳过预扫时，认领 transcript 步骤仍复用 applyOffloadedImagesToTool 追加 refs 并置 textsCleaned=true
+	t.Run("claim_step_applies_offloaded_images_and_marks_texts_cleaned", func(t *testing.T) {
+		r := newMediaRig(t)
+		step31Dir := filepath.Join(r.agyDir, "brain", testSwarmCoordSID, ".system_generated", "steps", "31")
+		if err := os.MkdirAll(step31Dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		shot31 := filepath.Join(step31Dir, "shot_31.png")
+		if err := os.WriteFile(shot31, pngBytes("shot-31"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fallbackFile := "fb31.png"
+		if err := os.WriteFile(filepath.Join(r.media, fallbackFile), pngBytes("fb-31"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out := "[Resource offloaded to file://" + filepath.ToSlash(shot31) + "]"
+		r.record(
+			`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"id":"call-step-offload","name":"read_file","args":{"Path":"/w/s31"}}],"created_at":"2026-12-22T00:00:00Z"}`,
+			fmt.Sprintf(`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-step-offload","content":%q,"media":[{"mime_type":"image/png","uri":"file://%s"}]}`,
+				out, filepath.ToSlash(filepath.Join(r.media, fallbackFile))),
+		)
+		var tr *trackedTool
+		r.h.b.RunOnLoop(func() {
+			tr = &trackedTool{name: "read_file", texts: []string{out}}
+			r.h.b.media.await("call-step-offload", tr, true)
+			// 跳过前置 offload 预扫，直达 transcript 步骤认领分支验证 applyOffloadedImagesToTool
+			r.h.b.claimToolMediaExcept(true, "call-step-offload")
+		})
+		if !tr.textsCleaned || len(tr.texts) != 0 {
+			t.Fatalf("应清理纯占位行并设置 textsCleaned=true：cleaned=%v texts=%q", tr.textsCleaned, tr.texts)
+		}
+		wantStepRef := agystore.StepMediaImagePrefix + "31/shot_31.png"
+		wantMediaRef := agystore.MediaImagePrefix + fallbackFile
+		if !hasToolImage(tr.images, wantStepRef, "", "") || !hasToolImage(tr.images, wantMediaRef, "", "") {
+			t.Fatalf("应同时包含 offload 截图 %q 与 media 截图 %q，实际=%+v", wantStepRef, wantMediaRef, tr.images)
+		}
 	})
 }

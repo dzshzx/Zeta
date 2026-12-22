@@ -22,6 +22,7 @@ import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,6 +30,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -268,19 +270,34 @@ internal class FileMentionCache(
         val ttlMs: Long,
     )
 
+    private data class CacheKey(
+        val bridgeId: Int,
+        val backend: String,
+        val cwd: String,
+    )
+
     private val lock = Any()
     private val fetchScope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val store = LinkedHashMap<Pair<String, String>, CachedList>()
-    private val inFlight = HashMap<Pair<String, String>, Deferred<List<MentionFileEntry>>>()
+    private var generation = 0L
+    private val store = LinkedHashMap<CacheKey, CachedList>()
+    private val inFlight = HashMap<CacheKey, Deferred<List<MentionFileEntry>>>()
 
-    fun get(backend: String, cwd: String): List<MentionFileEntry>? =
-        synchronized(lock) { getLocked(backend to cwd) }
+    private fun cacheKey(backend: String, cwd: String, bridge: Any?): CacheKey =
+        CacheKey(System.identityHashCode(bridge), backend, cwd)
 
-    fun put(backend: String, cwd: String, entries: List<MentionFileEntry>) {
-        synchronized(lock) { putLocked(backend to cwd, entries) }
+    fun get(backend: String, cwd: String, bridge: Any? = null): List<MentionFileEntry>? =
+        synchronized(lock) { getLocked(cacheKey(backend, cwd, bridge)) }
+
+    fun put(
+        backend: String,
+        cwd: String,
+        entries: List<MentionFileEntry>,
+        bridge: Any? = null,
+    ) {
+        synchronized(lock) { putLocked(cacheKey(backend, cwd, bridge), entries) }
     }
 
-    private fun getLocked(key: Pair<String, String>): List<MentionFileEntry>? {
+    private fun getLocked(key: CacheKey): List<MentionFileEntry>? {
         val item = store[key] ?: return null
         if (clockMs() - item.fetchedAtMs >= item.ttlMs) {
             store.remove(key)
@@ -289,8 +306,8 @@ internal class FileMentionCache(
         return item.entries
     }
 
-    private fun putLocked(key: Pair<String, String>, entries: List<MentionFileEntry>) {
-        if (store.size >= MAX_CACHED_ROOTS) {
+    private fun putLocked(key: CacheKey, entries: List<MentionFileEntry>) {
+        if (key !in store && store.size >= MAX_CACHED_ROOTS) {
             store.entries.firstOrNull()?.let { store.remove(it.key) }
         }
         val entryTtl = if (entries.isEmpty()) emptyCooldownMs else ttlMs
@@ -298,15 +315,17 @@ internal class FileMentionCache(
     }
 
     /**
-     * 同 `(backend, cwd)` 在途单飞去重：连续敲键触发多次 `collectLatest` 仅执行一次远程 BFS 抓取， 后来的敲键直接共享同一在途
+     * 同 `(bridge, backend, cwd)` 在途单飞去重：连续敲键触发多次 `collectLatest` 仅执行一次远程 BFS 抓取， 后来的敲键直接共享同一在途
      * [Deferred]；空目录或抓取失败写入短冷却（[emptyCooldownMs]）防重复刷屏。
      */
     suspend fun getOrFetch(
         backend: String,
         cwd: String,
+        bridge: Any? = null,
         loader: suspend () -> List<MentionFileEntry>,
     ): List<MentionFileEntry> {
-        val key = backend to cwd
+        val key = cacheKey(backend, cwd, bridge)
+        var shouldStart = false
         val deferred =
             synchronized(lock) {
                 getLocked(key)?.let {
@@ -314,36 +333,41 @@ internal class FileMentionCache(
                 }
                 inFlight[key]?.takeIf { !it.isCancelled }
                     ?: run {
-                        lateinit var created: Deferred<List<MentionFileEntry>>
-                        created = fetchScope.async {
-                            val fetched =
-                                try {
-                                    loader()
-                                } catch (ce: CancellationException) {
-                                    throw ce
-                                } catch (_: Throwable) {
-                                    emptyList()
+                        val fetchGen = generation
+                        val created =
+                            fetchScope.async(start = CoroutineStart.LAZY) {
+                                val fetched =
+                                    try {
+                                        loader()
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (_: Throwable) {
+                                        emptyList()
+                                    }
+                                synchronized(lock) {
+                                    if (generation == fetchGen) {
+                                        putLocked(key, fetched)
+                                    }
                                 }
-                            synchronized(lock) {
-                                putLocked(key, fetched)
-                                if (inFlight[key] === created) inFlight.remove(key)
+                                fetched
                             }
-                            fetched
-                        }
                         inFlight[key] = created
                         created.invokeOnCompletion {
                             synchronized(lock) {
                                 if (inFlight[key] === created) inFlight.remove(key)
                             }
                         }
+                        shouldStart = true
                         created
                     }
             }
+        if (shouldStart) deferred.start()
         return deferred.await()
     }
 
     fun clear() =
         synchronized(lock) {
+            generation++
             store.clear()
             inFlight.values.forEach { it.cancel() }
             inFlight.clear()
@@ -424,12 +448,17 @@ internal fun rememberFileMention(
                     return@collectLatest
                 }
                 val entries =
-                    cache.getOrFetch(snap.backend, snap.cwd) {
-                        crawlRemoteMentionFiles(
-                            backend = snap.backend,
-                            cwd = snap.cwd,
-                            fetch = { b, p -> bridge.files.listDir(b, p) },
-                        )
+                    try {
+                        cache.getOrFetch(snap.backend, snap.cwd, bridge = bridge) {
+                            crawlRemoteMentionFiles(
+                                backend = snap.backend,
+                                cwd = snap.cwd,
+                                fetch = { b, p -> bridge.files.listDir(b, p) },
+                            )
+                        }
+                    } catch (ce: CancellationException) {
+                        if (!currentCoroutineContext().isActive) throw ce
+                        emptyList()
                     }
                 if (input.text.toString() != snap.text || input.selection != snap.cursor) {
                     return@collectLatest
@@ -446,10 +475,13 @@ internal fun rememberFileMention(
                 val currentCursor = input.selection
                 val trigger = parseMentionTrigger(currentText, currentCursor)
                 if (trigger != null) {
-                    val (nextText, nextCaret) =
-                        applyFileMention(currentText, trigger, entry.relativePath)
+                    val hasTrailingSpace = currentText.getOrNull(trigger.caretIndex) == ' '
+                    val inserted =
+                        if (hasTrailingSpace) "@${entry.relativePath}"
+                        else "@${entry.relativePath} "
+                    val nextCaret = trigger.atIndex + 1 + entry.relativePath.length + 1
                     input.edit {
-                        replace(0, length, nextText)
+                        replace(trigger.atIndex, trigger.caretIndex, inserted)
                         selection = TextRange(nextCaret.coerceIn(0, length))
                     }
                 }

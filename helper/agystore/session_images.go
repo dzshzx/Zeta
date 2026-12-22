@@ -51,7 +51,13 @@ func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error
 		name, _, _ = strings.Cut(name, "/")
 		file, fi, err = artifactFile(agyDir, id, name)
 	} else if mf, mfi, matched, merr := sessionMediaFileByRef(agyDir, id, ref); matched {
-		file, fi, err = mf, mfi, merr
+		if merr != nil {
+			if merr.Error() == "bad agy image ref" {
+				return "", "", merr
+			}
+			return "", "", errors.New("agy image not found")
+		}
+		file, fi = mf, mfi
 	} else {
 		return ReadSavedImage(agyDir, id, ref)
 	}

@@ -83,7 +83,7 @@ ban_code '业务 UI / 助理文件别写死 Color(0x...)、argb(0x...) 或 Color
 
 # 全应用采用 B2 纯实色 + 0.5dp 描边，禁绝引入 miuix-glass / miuix-blur / 实时背景录制或已废除的 ClearGlass。
 ban_api '禁止引入 miuix-glass / miuix-blur / 实时背景模糊采样或已废除的 ClearGlass，统一走 B2 纯实色 SolidSurface' \
-  '(top\.yukonga\.miuix\.kmp\.(glass|blur)\.|miuix-glass|\b(ClearGlass|rememberLayerBackdrop|layerBackdrop|drawBackdrop)\b)' \
+  '(top\.yukonga\.miuix\.kmp\.(glass|blur)\.|miuix-glass|(^|[^[:alnum:]_])(ClearGlass|rememberLayerBackdrop|layerBackdrop|drawBackdrop)([^[:alnum:]_]|$))' \
   app/src/main/kotlin app/build.gradle.kts gradle/libs.versions.toml
 
 ban_api '业务对话框请走 ConfirmDialog / NoticeDialog / TextInputDialog / PageDialog，别直接裸调 Compose Dialog（全屏媒体、虚拟屏与全屏编辑器除外）' \

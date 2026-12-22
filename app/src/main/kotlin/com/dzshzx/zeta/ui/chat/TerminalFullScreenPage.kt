@@ -45,7 +45,7 @@ internal fun shouldOfferTerminalFullScreen(
     if (outputText.length > TERMINAL_FULLSCREEN_MIN_CHARS) return true
     var newlines = 0
     for (i in outputText.indices) {
-        if (outputText[i] == '\n' && ++newlines > TERMINAL_FULLSCREEN_MIN_LINES) return true
+        if (outputText[i] == '\n' && ++newlines >= TERMINAL_FULLSCREEN_MIN_LINES) return true
     }
     return false
 }
@@ -67,6 +67,7 @@ internal fun TerminalFullScreenPage(
         remember(terminal) { terminal.output.ifEmpty { terminal.outputDelta }.trimEnd() }
     val lines =
         remember(outputText) { if (outputText.isEmpty()) emptyList() else outputText.split('\n') }
+    val displayLines = remember(lines) { lines.map { displayLine(it, 4_000) } }
     val listState = rememberLazyListState()
     val follow =
         rememberFollowBottom(
@@ -116,7 +117,8 @@ internal fun TerminalFullScreenPage(
         val gutterWidth = remember(gutterDigits) { (gutterDigits * 8 + 18).dp }
         val dividerColor = colors.fill8
         val hScroll = rememberScrollState()
-        val noWrapLayout = rememberNoWrapLayout(lines = lines, style = mono, wrapLines = wrapLines)
+        val noWrapLayout =
+            rememberNoWrapLayout(lines = displayLines, style = mono, wrapLines = wrapLines)
         val contentPadding =
             PaddingValues(
                 top = scope.contentPadding.calculateTopPadding() + 4.dp,
@@ -174,12 +176,11 @@ internal fun TerminalFullScreenPage(
                             }
                         }
                         itemsIndexed(
-                            lines,
+                            displayLines,
                             key = { idx, _ -> idx },
                             contentType = { _, _ -> "term_line" },
-                        ) { index, rawLine ->
-                            val clean =
-                                remember(rawLine) { AnnotatedString(displayLine(rawLine, 4_000)) }
+                        ) { index, cleanLine ->
+                            val clean = remember(cleanLine) { AnnotatedString(cleanLine) }
                             CodeGutterLineRow(
                                 text = clean,
                                 lineNumber = (index + 1).toString(),
@@ -195,6 +196,9 @@ internal fun TerminalFullScreenPage(
                                 availableCols = availableCols,
                                 horizontalScrollState = hScroll,
                                 noWrapWidth = noWrapLayout.width,
+                                noWrapSoftWrap =
+                                    noWrapLayout.hasOverflow &&
+                                        estimateVisualColumns(clean.text) > noWrapLayout.maxColumns,
                             )
                         }
                     }

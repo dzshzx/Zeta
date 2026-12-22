@@ -552,8 +552,11 @@ private fun ToolSheet(
                                 val allowSide = isAllowApprovalOption(opt)
                                 val baseRole = permissionOptionRole(opt, orderedInlineOptions)
                                 val role =
-                                    if (highRisk != null && allowSide) ButtonRole.Destructive
-                                    else baseRole
+                                    if (highRisk != null) {
+                                        if (allowSide) ButtonRole.Destructive else ButtonRole.Normal
+                                    } else {
+                                        baseRole
+                                    }
                                 ButtonBarAction(
                                     text = opt.name,
                                     enabled = !allowSide || allowEnabled,
@@ -712,8 +715,9 @@ private fun permissionOptionRole(
         option.isReject -> ButtonRole.Destructive
         option.isAllow && !option.isAlways -> ButtonRole.Primary
         option.isAlways && options.none { it.isAllow && !it.isAlways } -> ButtonRole.Primary
-        !option.isReject && options.none { it.isAllow } && option == options.first() ->
-            ButtonRole.Primary
+        !option.isReject &&
+            options.none { it.isAllow } &&
+            option == options.firstOrNull { !it.isReject } -> ButtonRole.Primary
         else -> ButtonRole.Normal
     }
 

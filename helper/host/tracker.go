@@ -125,6 +125,15 @@ func (m *mcpCallTable) hasServer(prefix, agentID string) bool {
 	return false
 }
 
+func (m *mcpCallTable) hasAnyServer(prefix string) bool {
+	for _, tool := range m.byKey {
+		if strings.HasPrefix(tool, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // Tracker 逐行消费 bridgeproto v2 输出帧，直接基于帧头实时维护会话的忙闲、权限模式、待确认请求与后台任务状态。
 type Tracker struct {
 	lines   int
@@ -344,7 +353,10 @@ func (t *Tracker) observeUserResults(agentID string, ids []string) {
 				}
 				continue
 			}
-			if !t.mcpCalls.hasServer(prefix, "") && !t.mcpCalls.hasServer(prefix, fin.agentID) {
+			if fin.agentID == "" && !t.mcpCalls.hasServer(prefix, "") {
+				return true
+			}
+			if fin.agentID != "" && !t.mcpCalls.hasAnyServer(prefix) {
 				return true
 			}
 		}

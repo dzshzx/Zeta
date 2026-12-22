@@ -266,20 +266,21 @@ fun <T : Any> SlideInPageStack(
     val restored = remember { pages.toMutableSet() }
     var shown by remember { mutableStateOf(pages) }
     val order = drawOrder(shown, pages)
+    val orderSet = remember(order) { order.toHashSet() }
+    val states = remember { HashMap<T, MutableTransitionState<Boolean>>() }
+    val scrubbingPages = remember { mutableStateMapOf<T, Boolean>() }
     val currentOnShownChange by rememberUpdatedState(onShownChange)
     SideEffect {
         if (shown != order) shown = order
+        if (states.keys.any { it !in orderSet }) {
+            states.keys.retainAll(orderSet)
+        }
+        if (scrubbingPages.keys.any { it !in orderSet }) {
+            scrubbingPages.keys.retainAll(orderSet)
+        }
         currentOnShownChange?.invoke(order)
     }
     DisposableEffect(Unit) { onDispose { currentOnShownChange?.invoke(emptyList()) } }
-    val states = remember { HashMap<T, MutableTransitionState<Boolean>>() }
-    val scrubbingPages = remember { mutableStateMapOf<T, Boolean>() }
-    if (states.size > order.size) {
-        states.keys.retainAll(order.toHashSet())
-    }
-    if (scrubbingPages.size > order.size) {
-        scrubbingPages.keys.retainAll(order.toHashSet())
-    }
     val settledOpaque = buildSet {
         order.forEach { entry ->
             val state = states.getOrPut(entry) { MutableTransitionState(restored.remove(entry)) }

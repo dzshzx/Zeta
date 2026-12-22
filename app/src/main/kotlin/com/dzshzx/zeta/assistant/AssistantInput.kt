@@ -473,7 +473,7 @@ private fun canSend(state: ComposerState): Boolean =
 @Composable
 private fun HoldHint(talk: Talk, style: TextStyle) {
     val speech by talk.state.collectAsStateWithLifecycle()
-    val line = talkLine(speech, talk.holding, talk.cancelling)
+    val line = talkLine(speech, talk.holding, talk.holdZone, talk.locked)
     val colors = MiuixTheme.colorScheme
     Text(
         text = line.text,

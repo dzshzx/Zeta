@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
-private val FenceOpenPattern = Regex("""^\s*(`{3,}|~{3,}).*$""")
+private val FenceOpenPattern = Regex("""^\s*(?:(`{3,})[^`]*|(~{3,}).*)$""")
 private val AtxHeadingPattern = Regex("""^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+\s*)?$""")
 private val BlockquotePrefixPattern = Regex("""^\s*(?:>\s?)+""")
 private val HorizontalRulePattern = Regex("""^\s*([-*_])(?:\s*\1){2,}\s*$""")
@@ -54,7 +54,7 @@ fun markdownToPlainText(markdown: String): String {
         }
         val fenceMatch = FenceOpenPattern.matchEntire(rawLine)
         if (fenceMatch != null) {
-            val marker = fenceMatch.groupValues[1]
+            val marker = fenceMatch.groupValues[1].ifEmpty { fenceMatch.groupValues[2] }
             fenceChar = marker[0]
             fenceLen = marker.length
             continue
@@ -116,13 +116,15 @@ private fun isTableRow(line: String): Boolean {
 
 private fun stripInlineMarkdown(line: String): String {
     if (line.isEmpty()) return ""
-    // 先把行内代码抽离占位，避免代码内部的 * / _ / [] 被误删
+    // 先把行内代码抽离占位，避免代码内部的 * / _ / [] 被误删；哨兵前缀避开原文内容且单次还原避免二次替换
     val codeSegments = ArrayList<String>()
+    var sentinel = "\u0000CODE"
+    while (sentinel in line) sentinel += "_"
     var text =
         InlineCodePattern.replace(line) { m ->
             val idx = codeSegments.size
             codeSegments += m.groupValues[2]
-            "\u0000CODE${idx}\u0000"
+            "$sentinel${idx}\u0000"
         }
     text = BrTagPattern.replace(text, "\n")
     text = ImagePattern.replace(text) { it.groupValues[1] }
@@ -136,8 +138,9 @@ private fun stripInlineMarkdown(line: String): String {
     text = ItalicUnderscorePattern.replace(text) { it.groupValues[1] }
     text = InlineHtmlTagPattern.replace(text, "")
     text = EscapedPunctPattern.replace(text) { it.groupValues[1] }
-    for (idx in codeSegments.indices) {
-        text = text.replace("\u0000CODE${idx}\u0000", codeSegments[idx])
+    if (codeSegments.isNotEmpty()) {
+        val restorePattern = Regex("${Regex.escape(sentinel)}(\\d+)\u0000")
+        text = restorePattern.replace(text) { m -> codeSegments[m.groupValues[1].toInt()] }
     }
     return text
 }

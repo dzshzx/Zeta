@@ -461,6 +461,31 @@ internal fun StreamingMarkdownDriver(
     )
 }
 
+/** 纯渲染流式 Markdown 内容：仅读取 [state].snapshot，不启动解析驱动、生命周期监听或显现协程。 */
+@Composable
+internal fun StreamingMarkdownContent(
+    state: StreamingMarkdownState,
+    tone: MarkdownTone,
+    modifier: Modifier = Modifier,
+    placeholder: (@Composable () -> Unit)? = null,
+    enableReveal: Boolean = true,
+) {
+    val snapshot = state.snapshot
+    if (snapshot == null || (snapshot.document.blocks.isEmpty() && placeholder != null)) {
+        placeholder?.invoke()
+        return
+    }
+    val style = rememberMarkdownStyle(tone)
+    val reveal = state.revealCoordinator.takeIf { enableReveal }
+    val scope =
+        remember(style, reveal) {
+            MarkdownScope(style, reveal)
+        }
+    ProvideMarkdownLinks {
+        MarkdownBlocks(snapshot.document.blocks, scope, modifier)
+    }
+}
+
 @Composable
 private fun StreamingMarkdownImpl(
     state: StreamingMarkdownState,
@@ -473,29 +498,23 @@ private fun StreamingMarkdownImpl(
     enableReveal: Boolean,
     onRevealCompleteChange: (Boolean) -> Unit,
 ) {
-    val reveal = state.revealCoordinator.takeIf { enableReveal }
-    val (style, snapshot) =
-        rememberDrivenStreamingMarkdown(
-            state = state,
-            contentProvider = contentProvider,
-            isStreaming = isStreaming,
-            tone = tone,
-            recordHandoff = recordHandoff,
-            enableReveal = enableReveal,
-            attachContent = false,
-            onRevealCompleteChange = onRevealCompleteChange,
-        )
-    if (snapshot == null) {
-        placeholder?.invoke()
-        return
-    }
-    val scope =
-        remember(style, reveal) {
-            MarkdownScope(style, reveal)
-        }
-    ProvideMarkdownLinks {
-        MarkdownBlocks(snapshot.document.blocks, scope, modifier)
-    }
+    rememberDrivenStreamingMarkdown(
+        state = state,
+        contentProvider = contentProvider,
+        isStreaming = isStreaming,
+        tone = tone,
+        recordHandoff = recordHandoff,
+        enableReveal = enableReveal,
+        attachContent = false,
+        onRevealCompleteChange = onRevealCompleteChange,
+    )
+    StreamingMarkdownContent(
+        state = state,
+        tone = tone,
+        modifier = modifier,
+        placeholder = placeholder,
+        enableReveal = enableReveal,
+    )
 }
 
 @Composable

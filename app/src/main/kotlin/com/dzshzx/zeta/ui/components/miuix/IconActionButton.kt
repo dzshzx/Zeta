@@ -353,6 +353,7 @@ fun FlatIconButton(
     iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     maxTopBleed: Dp = Dp.Unspecified,
+    minTouchSize: Dp = MinTouchTarget,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -366,6 +367,7 @@ fun FlatIconButton(
         visualHeight = size.box,
         modifier = modifier,
         maxTopBleed = maxTopBleed,
+        minTouchSize = minTouchSize,
         interactiveModifier =
             if (enabled) {
                 Modifier.clickable(

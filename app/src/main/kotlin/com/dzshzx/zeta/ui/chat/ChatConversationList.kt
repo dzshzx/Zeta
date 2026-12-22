@@ -204,7 +204,7 @@ internal fun LoadEarlierWhileFinding(
     onLoadEarlier: () -> Unit = {},
 ) {
     val latestOnLoadEarlier by rememberUpdatedState(onLoadEarlier)
-    LaunchedEffect(find.active) {
+    LaunchedEffect(find, find.active, conversation) {
         if (!find.active) return@LaunchedEffect
         snapshotFlow {
             conversation.earlier.takeIf {
@@ -343,10 +343,10 @@ private fun ConversationList(
                 is ThoughtItem -> item.streaming
                 else -> false
             }
-        val state = rows.markdownCache.getOrCreate(id)
         val useStreaming = streaming || revealCompleted[id] != true || hasListSelection
         if (useStreaming) {
             activeStreamingIds += id
+            val state = rows.markdownCache.getOrCreate(id)
             key(id) {
                 val displayText =
                     when (item) {
@@ -451,6 +451,9 @@ private fun ConversationList(
             if (virtualizedCache.size > liveMessageIds.size) {
                 virtualizedCache.keys.retainAll(liveMessageIds)
             }
+            if (parsedStaticDocs.size > liveMessageIds.size) {
+                parsedStaticDocs.keys.retainAll(liveMessageIds)
+            }
             result
         }
 
@@ -538,6 +541,7 @@ private fun ConversationList(
                         inset = inset,
                         hasListSelection = hasListSelection,
                         onExpandUser = follow::pause,
+                        activeStreamingIds = activeStreamingIds,
                     )
                     if (waiting) {
                         item(key = WaitingRowKey, contentType = WaitingRowKey) {
@@ -662,6 +666,7 @@ internal fun LazyListScope.chatMessageItems(
     inset: Dp,
     hasListSelection: Boolean,
     onExpandUser: () -> Unit,
+    activeStreamingIds: Set<String> = emptySet(),
 ) {
     shown.forEachIndexed { index, item ->
         val virtualized = plan.virtualizedById[item.id]
@@ -703,6 +708,7 @@ internal fun LazyListScope.chatMessageItems(
                     rows = rows,
                     onExpandUser = onExpandUser,
                     externalSelectionActive = hasListSelection,
+                    externallyDriven = item.id in activeStreamingIds,
                 )
             }
         }
@@ -839,6 +845,7 @@ private fun ChatRow(
     rows: ChatRows,
     onExpandUser: () -> Unit,
     externalSelectionActive: Boolean = false,
+    externallyDriven: Boolean = false,
 ) {
     val conversation = rows.conversation
     val turns = rows.turns
@@ -866,6 +873,7 @@ private fun ChatRow(
                     } else null,
                 wrapSelection = false,
                 externalSelectionActive = externalSelectionActive,
+                externallyDriven = externallyDriven,
                 actions = {
                     ReadAloudButton(item)
                     TurnActionButtons(item.id, turns, conversation, actions)
@@ -893,6 +901,7 @@ private fun ChatRow(
                         } else null,
                     wrapSelection = false,
                     externalSelectionActive = externalSelectionActive,
+                    externallyDriven = externallyDriven,
                 )
                 DisableSelection {
                     TurnActionRow(

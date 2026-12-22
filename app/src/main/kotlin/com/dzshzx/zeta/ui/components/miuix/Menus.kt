@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -38,8 +40,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +60,7 @@ import androidx.compose.ui.window.PopupPositionProvider as ComposePopupPositionP
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.tonalFill
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.PlainTooltip
@@ -161,11 +166,23 @@ internal fun BoxScope.anchoredMenu(
     onPicked: () -> Unit = {},
 ) {
     val groups = remember(entries) { entries.filter { it.items.isNotEmpty() } }
-    var openChild by remember { mutableStateOf<MenuItem?>(null) }
+    var openChild by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var anchorWidthPx by remember { mutableIntStateOf(0) }
+    var anchorTopPx by remember { mutableIntStateOf(0) }
+    var anchorBottomPx by remember { mutableIntStateOf(0) }
     LaunchedEffect(show) { if (!show) openChild = null }
-    if (coverAnchor) {
-        Box(Modifier.matchParentSize().onGloballyPositioned { anchorWidthPx = it.size.width })
+    if (coverAnchor || show) {
+        Box(
+            Modifier.matchParentSize().onGloballyPositioned { coords ->
+                if (!coords.isAttached) return@onGloballyPositioned
+                if (coverAnchor) anchorWidthPx = coords.size.width
+                if (show) {
+                    val b = coords.boundsInWindow()
+                    anchorTopPx = b.top.roundToInt()
+                    anchorBottomPx = b.bottom.roundToInt()
+                }
+            },
+        )
     }
     val density = LocalDensity.current
     val maxCenterPx = with(density) { MenuMaxWidth.roundToPx() }
@@ -173,6 +190,13 @@ internal fun BoxScope.anchoredMenu(
         if (coverAnchor && anchorWidthPx > 0)
             with(density) { anchorWidthPx.toDp() }.coerceIn(MenuMinWidth, MenuMaxWidth)
         else MenuMinWidth
+    val maxHeight =
+        rememberAvailableMenuHeight(
+            anchorTopPx,
+            anchorBottomPx,
+            bottomMarginPx,
+            coverAnchor = coverAnchor,
+        )
     val provider =
         remember(alignEnd, maxCenterPx) { AnchoredMenuPositionProvider(alignEnd, maxCenterPx) }
     val pick: (MenuItem) -> Unit = { item ->
@@ -194,15 +218,16 @@ internal fun BoxScope.anchoredMenu(
                 openChild = null
                 onDismissFinished?.invoke()
             },
-            maxHeight = MenuMaxHeight,
+            maxHeight = maxHeight,
             minWidth = minWidth,
         ) {
-            MenuPanel(SolidSurface.floatPanelFill(), minWidth) {
+            MenuPanel(SolidSurface.floatPanelFill(), minWidth, maxHeight) {
                 MenuGroupRows(
                     groups,
                     allowChildren = true,
                     showPrimary = show,
                     openChild = openChild,
+                    bottomMarginPx = bottomMarginPx,
                     onOpenChild = { openChild = it },
                     onCloseChild = { openChild = null },
                     onPick = pick,
@@ -213,14 +238,51 @@ internal fun BoxScope.anchoredMenu(
 }
 
 @Composable
+private fun rememberAvailableMenuHeight(
+    anchorTopPx: Int,
+    anchorBottomPx: Int,
+    bottomMarginPx: () -> Int,
+    coverAnchor: Boolean = false,
+): Dp {
+    if (anchorBottomPx <= anchorTopPx) return MenuMaxHeight
+    val density = LocalDensity.current
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    if (windowHeightPx <= 0) return MenuMaxHeight
+    val topInsetPx = WindowInsets.systemBars.union(WindowInsets.displayCutout).getTop(density)
+    val bottomInsetPx =
+        maxOf(
+            WindowInsets.systemBars.getBottom(density),
+            WindowInsets.ime.getBottom(density),
+            bottomMarginPx().coerceAtLeast(0),
+        )
+    val verticalMarginPx = with(density) { PopupVerticalMargin.roundToPx() }
+    val fullAvailable =
+        (windowHeightPx - topInsetPx - bottomInsetPx - verticalMarginPx * 2).coerceAtLeast(0)
+    if (coverAnchor) {
+        return if (fullAvailable > 0) minOf(MenuMaxHeight, with(density) { fullAvailable.toDp() })
+        else MenuMaxHeight
+    }
+    val above = (anchorTopPx - topInsetPx - verticalMarginPx * 2).coerceAtLeast(0)
+    val below =
+        (windowHeightPx - bottomInsetPx - verticalMarginPx * 2 - anchorBottomPx).coerceAtLeast(0)
+    val chosen = maxOf(above, below)
+    val minAnchoredPx = with(density) { 160.dp.roundToPx() }
+    val effective = if (chosen >= minAnchoredPx) chosen else fullAvailable
+    return if (effective > 0) minOf(MenuMaxHeight, with(density) { effective.toDp() })
+    else MenuMaxHeight
+}
+
+@Composable
 private fun MenuPanel(
     fill: Color,
     minWidth: Dp = MenuMinWidth,
+    maxHeight: Dp = MenuMaxHeight,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         Modifier.width(IntrinsicSize.Max)
             .widthIn(min = minWidth, max = MenuMaxWidth)
+            .heightIn(max = maxHeight)
             .squircleSurface(fill, MenuPopupCorner)
             .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), MenuPopupCorner)
             .verticalScroll(rememberScrollState())
@@ -234,15 +296,16 @@ private fun MenuGroupRows(
     groups: List<MenuEntry>,
     allowChildren: Boolean,
     showPrimary: Boolean,
-    openChild: MenuItem?,
-    onOpenChild: (MenuItem) -> Unit,
+    openChild: Pair<Int, Int>?,
+    bottomMarginPx: () -> Int,
+    onOpenChild: (Pair<Int, Int>) -> Unit,
     onCloseChild: () -> Unit,
     onPick: (MenuItem) -> Unit,
 ) {
-    groups.forEachIndexed { index, entry ->
-        if (index > 0) MenuDivider()
+    groups.forEachIndexed { groupIndex, entry ->
+        if (groupIndex > 0) MenuDivider()
         val iconSlot = entry.items.any { it.icon != null }
-        entry.items.forEach { item ->
+        entry.items.forEachIndexed { itemIndex, item ->
             val hasChildren = allowChildren && item.children.orEmpty().any { it.items.isNotEmpty() }
             if (!hasChildren) {
                 MenuRow(
@@ -253,6 +316,8 @@ private fun MenuGroupRows(
                     onClick = { onPick(item) },
                 )
             } else {
+                val itemKey = groupIndex to itemIndex
+                val showChild = showPrimary && openChild == itemKey
                 val childGroups =
                     remember(item.children) {
                         item.children.orEmpty().filter { it.items.isNotEmpty() }
@@ -260,23 +325,38 @@ private fun MenuGroupRows(
                 val secProvider = remember {
                     AnchoredMenuPositionProvider(alignEnd = true, maxAnchorCenterWidthPx = 0)
                 }
-                Box(Modifier.fillMaxWidth()) {
+                var childAnchorTopPx by remember { mutableIntStateOf(0) }
+                var childAnchorBottomPx by remember { mutableIntStateOf(0) }
+                val childMaxHeight =
+                    rememberAvailableMenuHeight(
+                        childAnchorTopPx,
+                        childAnchorBottomPx,
+                        bottomMarginPx,
+                    )
+                Box(
+                    Modifier.fillMaxWidth().onGloballyPositioned { coords ->
+                        if (!showChild || !coords.isAttached) return@onGloballyPositioned
+                        val b = coords.boundsInWindow()
+                        childAnchorTopPx = b.top.roundToInt()
+                        childAnchorBottomPx = b.bottom.roundToInt()
+                    },
+                ) {
                     MenuRow(
                         item,
                         entry.enabled,
                         iconSlot,
                         hasChildren = true,
-                        onClick = { onOpenChild(item) },
+                        onClick = { onOpenChild(itemKey) },
                     )
                     OverlayListPopup(
-                        showPrimary && openChild == item,
+                        showChild,
                         popupPositionProvider = secProvider,
                         alignment = MiuixPopupPositionProvider.Align.End,
                         enableWindowDim = false,
                         onDismissRequest = onCloseChild,
-                        maxHeight = MenuMaxHeight,
+                        maxHeight = childMaxHeight,
                     ) {
-                        MenuPanel(SolidSurface.secondaryPopupFill()) {
+                        MenuPanel(SolidSurface.secondaryPopupFill(), maxHeight = childMaxHeight) {
                             MenuRow(
                                 MenuItem(item.text, summary = item.summary),
                                 groupEnabled = true,
@@ -291,6 +371,7 @@ private fun MenuGroupRows(
                                 allowChildren = false,
                                 showPrimary = false,
                                 openChild = null,
+                                bottomMarginPx = bottomMarginPx,
                                 onOpenChild = {},
                                 onCloseChild = {},
                                 onPick = onPick,
@@ -330,7 +411,7 @@ private fun MenuRow(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 item.stateDescription?.let { stateDescription = it }
-                if (!item.check) selected = item.selected
+                selected = item.selected
             }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -408,7 +489,8 @@ private class AnchoredMenuPositionProvider(
     private val alignEnd: Boolean,
     private val maxAnchorCenterWidthPx: Int,
 ) : MiuixPopupPositionProvider {
-    private val margins = PaddingValues(horizontal = PopupSafeMargin, vertical = 8.dp)
+    private val margins =
+        PaddingValues(horizontal = PopupSafeMargin, vertical = PopupVerticalMargin)
 
     override fun getMargins(): PaddingValues = margins
 
@@ -427,12 +509,14 @@ private class AnchoredMenuPositionProvider(
         val minX = windowBounds.left + popupMargin.left
         val maxX =
             (windowBounds.right - popupContentSize.width - popupMargin.right).coerceAtLeast(minX)
-        val below = windowBounds.bottom - popupMargin.bottom - anchorBounds.bottom
-        val above = anchorBounds.top - windowBounds.top - popupMargin.top
+        val below =
+            (windowBounds.bottom - popupMargin.bottom - anchorBounds.bottom).coerceAtLeast(0)
+        val above = (anchorBounds.top - windowBounds.top - popupMargin.top).coerceAtLeast(0)
         val rawY =
             when {
-                below >= popupContentSize.height -> anchorBounds.bottom + popupMargin.bottom
-                above >= popupContentSize.height ->
+                below >= popupContentSize.height + popupMargin.bottom ->
+                    anchorBounds.bottom + popupMargin.bottom
+                above >= popupContentSize.height + popupMargin.top ->
                     anchorBounds.top - popupContentSize.height - popupMargin.top
                 above > below -> windowBounds.top + popupMargin.top
                 else -> windowBounds.bottom - popupMargin.bottom - popupContentSize.height
@@ -448,6 +532,7 @@ private val MenuPopupCorner = ZetaCorner.Card
 private val MenuMinWidth = 168.dp
 private val MenuMaxWidth = 288.dp
 private val MenuMaxHeight = 600.dp
+private val PopupVerticalMargin = 8.dp
 internal val PopupSafeMargin: Dp = 12.dp
 
 @Composable

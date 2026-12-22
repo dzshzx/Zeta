@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -160,7 +161,7 @@ internal fun DismissTargetContent(
         )
 
     val pauseAction = phaseControlAction(phase)
-    val pauseIcon = pauseAction?.icon ?: MiuixSymbolIcons.Play
+    val pauseIcon = pauseAction?.icon ?: MiuixSymbolIcons.Pause
     val pauseLabel = pauseAction?.label ?: Strings.overlayPause()
     val hideLabel = Strings.overlayEdgePeek()
     val colors = MiuixTheme.colorScheme
@@ -177,7 +178,7 @@ internal fun DismissTargetContent(
         contentAlignment = Alignment.BottomCenter,
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(DragTargetZones.RING_SPACING_DP.dp),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             DragTargetRing(
@@ -228,7 +229,11 @@ private fun DragTargetRing(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = label },
+        modifier =
+            Modifier.width(
+                    (DragTargetZones.RING_DIAMETER_DP + DragTargetZones.RING_SPACING_DP).dp,
+                )
+                .semantics(mergeDescendants = true) { contentDescription = label },
     ) {
         Box(
             modifier =

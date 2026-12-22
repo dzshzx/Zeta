@@ -3,7 +3,6 @@ package com.dzshzx.zeta.xposed
 import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.display.VirtualDisplayConfig
-import android.os.Binder
 import android.os.IBinder
 import android.os.SystemClock
 import android.view.Display
@@ -350,8 +349,7 @@ internal object VirtualDisplaySignature {
                 return i
             }
         }
-        val intIndices = types.indices.filter { types[it] == Int::class.javaPrimitiveType }
-        return if (intIndices.size == 1) intIndices[0] else -1
+        return -1
     }
 
     fun displayIdFieldQuery(): StructuralMatcher.FieldQuery =
@@ -522,7 +520,16 @@ internal object VirtualDisplayHook {
                 )
             }
 
-            val trackingBreaker = HookCircuitBreaker("DisplayTracking", onTripped = onTripped)
+            val onTrackingTripped: (String, Throwable) -> Unit = { sub, err ->
+                uninstallAll()
+                registry.clear()
+                log.info(
+                    "熔断已全部解绑[$sub]：连续异常触发静默降级至 VdHelper（${err.javaClass.simpleName}: ${err.message}）",
+                )
+            }
+
+            val trackingBreaker =
+                HookCircuitBreaker("DisplayTracking", onTripped = onTrackingTripped)
             if (!installDisplayTracking(module, loader, variant, registry, trackingBreaker, log)) {
                 trackingBreaker.unhookAll()
                 log.info("没装：DisplayTracking 核心签名不匹配，静默降级至 VdHelper")
@@ -572,9 +579,10 @@ internal object VirtualDisplayHook {
                     val next = sp.getBoolean(key, VirtualDisplayHookConfig.DEFAULT_ENABLED)
                     enabled.set(next)
                     if (!next) {
-                        uninstallAll()
                         registry.clear()
-                        log.info("热关闭：已卸载全部虚拟屏增强 Hook，静默回落 VdHelper")
+                        log.info("热关闭：已暂停虚拟屏增强并清空登记表，静默回落 VdHelper")
+                    } else {
+                        log.info("热开启：已恢复虚拟屏增强")
                     }
                 }
                 VirtualDisplayHookConfig.KEY_SCREEN_OFF_KEEP_ALIVE -> {
@@ -649,13 +657,20 @@ internal object VirtualDisplayHook {
                                 displayId > Display.DEFAULT_DISPLAY &&
                                     registry.matchesManagedName(name)
                             ) {
+                                if (ownerUidIndex < 0) {
+                                    log.info(
+                                        "忽略无法定位 ownerUid 参数的虚拟屏创建：displayId=$displayId name=$name",
+                                    )
+                                    return@runGuarded
+                                }
                                 val ownerUid =
-                                    if (ownerUidIndex >= 0) {
-                                        (chain.getArg(ownerUidIndex) as? Int)
-                                            ?: Binder.getCallingUid()
-                                    } else {
-                                        Binder.getCallingUid()
-                                    }
+                                    (chain.getArg(ownerUidIndex) as? Int)
+                                        ?: run {
+                                            log.info(
+                                                "忽略缺少有效 ownerUid 的虚拟屏创建：displayId=$displayId name=$name",
+                                            )
+                                            return@runGuarded
+                                        }
                                 var effectiveModuleUid = resolvedModuleUid.get()
                                 if (
                                     ownerUid != VirtualDisplayPolicy.SYSTEM_UID &&

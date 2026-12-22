@@ -65,6 +65,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -309,7 +310,7 @@ private fun HoldZoneCueChip(label: String, active: Boolean, destructive: Boolean
                 when {
                     active && destructive -> colors.error
                     active -> colors.primary
-                    else -> colors.surface.copy(alpha = if (colors.isDark) 0.88f else 0.94f)
+                    else -> colors.surfaceContainer
                 },
             animationSpec = ZetaMotion.effectsFast(),
             label = "zone-cue-bg",
@@ -332,6 +333,11 @@ private fun HoldZoneCueChip(label: String, active: Boolean, destructive: Boolean
                 }
                 .clip(CircleShape)
                 .drawBehind { drawRect(bg.value) }
+                .border(
+                    ZetaStroke.Hairline,
+                    if (active) Color.Transparent else colors.outline,
+                    CircleShape,
+                )
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

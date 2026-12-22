@@ -37,7 +37,7 @@ object ShizukuProbe {
     const val MANAGER_PACKAGE = "moe.shizuku.privileged.api"
     const val PROVIDER_AUTHORITY = "moe.shizuku.privileged.api.shizuku"
     const val PERMISSION_API_V23 = "moe.shizuku.manager.permission.API_V23"
-    private const val METHOD_SEND_BINDER = "sendBinder"
+    private const val METHOD_GET_BINDER = "getBinder"
     private const val EXTRA_BINDER = "moe.shizuku.privileged.api.intent.extra.BINDER"
 
     /** 合并 root 与 Shizuku 探测结果，裁决当前可用提权后端。 */
@@ -109,7 +109,7 @@ object ShizukuProbe {
             context.contentResolver.acquireUnstableContentProviderClient(PROVIDER_AUTHORITY)
                 ?: return@runCatching false
         try {
-            val reply = client.call(METHOD_SEND_BINDER, null, Bundle()) ?: return@runCatching false
+            val reply = client.call(METHOD_GET_BINDER, null, Bundle()) ?: return@runCatching false
             val direct = runCatching { reply.getBinder(EXTRA_BINDER) }
             val rawBinder = direct.getOrNull()
             if (rawBinder != null) return@runCatching rawBinder.pingBinder()

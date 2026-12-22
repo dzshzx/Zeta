@@ -196,7 +196,7 @@ private fun SessionPaneBody(
                 }
             }
         }
-    val quickFilterCounts = whileStarted { quickFilterCountsState.value }
+    val quickFilterCounts = quickFilterCountsState.value
     val needQuickFilter = !flow.showArchived && flow.quickFilter != SessionQuickFilter.All
     val filteredVisibleState =
         remember(activeSessions, flow.quickFilter, needQuickFilter) {
@@ -212,7 +212,7 @@ private fun SessionPaneBody(
                 }
             }
         }
-    val filteredVisible = whileStarted { filteredVisibleState.value }
+    val filteredVisible = filteredVisibleState.value
     val groups =
         remember(
             archivedSessions,
@@ -540,7 +540,8 @@ private fun rememberRevealEffect(
         try {
             withFrameNanos {}
             withFrameNanos {}
-            val leadingItems = 1 + if (problemNow != null) 1 else 0
+            val leadingItems =
+                1 + (if (!target.archived) 1 else 0) + (if (problemNow != null) 1 else 0)
             revealIndex(groupsNow, id, leadingItems)?.let { listState.animateScrollToItem(it) }
             revealing = false
             delay(1800)

@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -850,13 +852,15 @@ internal fun FileActivityHeader(
                     visualHeight = 28.dp,
                     maxTopBleed = 4.dp,
                     interactiveModifier =
-                        Modifier.clickable(
-                            interactionSource = openInteraction,
-                            indication = null,
-                            role = Role.Button,
-                            onClickLabel = Strings.fileActivityOpenFile(),
-                            onClick = onOpenFile,
-                        ),
+                        Modifier.semantics {
+                                contentDescription = Strings.fileActivityOpenFile()
+                            }
+                            .clickable(
+                                interactionSource = openInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onOpenFile,
+                            ),
                 ) {
                     Box(
                         modifier =
@@ -867,7 +871,7 @@ internal fun FileActivityHeader(
                     ) {
                         Icon(
                             imageVector = MiuixSymbolIcons.Forward,
-                            contentDescription = Strings.fileActivityOpenFile(),
+                            contentDescription = null,
                             modifier = Modifier.size(14.dp),
                             tint = colors.primary,
                         )

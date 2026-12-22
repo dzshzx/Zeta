@@ -152,7 +152,7 @@ object DiagnosticsCore {
         val zone = ZoneId.systemDefault()
         val logFiles = knownFiles ?: files(deviceSettings, bridge, backend).getOrNull()
         val snapshot = runCatching {
-            PermissionHealthCore.snapshot(context.applicationContext)
+            PermissionHealthCore.snapshot(context.applicationContext, includeShizuku = true)
         }
             .getOrNull()
         val info =

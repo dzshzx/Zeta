@@ -302,20 +302,40 @@ private fun tokenizeWords(line: String): List<WordToken> {
     var i = 0
     while (i < n) {
         val c = line[i]
+        val step = if (c.isHighSurrogate() && i + 1 < n && line[i + 1].isLowSurrogate()) 2 else 1
+        val cp = if (step == 2) Character.codePointAt(line, i) else c.code
         when {
-            c.isLetterOrDigit() || c == '_' -> {
-                val start = i++
-                while (i < n && (line[i].isLetterOrDigit() || line[i] == '_')) i++
+            Character.isLetterOrDigit(cp) || cp == '_'.code -> {
+                val start = i
+                i += step
+                while (i < n) {
+                    val nc = line[i]
+                    val nStep =
+                        if (nc.isHighSurrogate() && i + 1 < n && line[i + 1].isLowSurrogate()) 2
+                        else 1
+                    val nCp = if (nStep == 2) Character.codePointAt(line, i) else nc.code
+                    if (!Character.isLetterOrDigit(nCp) && nCp != '_'.code) break
+                    i += nStep
+                }
                 out += WordToken(start, i, line.substring(start, i))
             }
-            c.isWhitespace() -> {
-                val start = i++
-                while (i < n && line[i].isWhitespace()) i++
+            Character.isWhitespace(cp) || Character.isSpaceChar(cp) -> {
+                val start = i
+                i += step
+                while (i < n) {
+                    val nc = line[i]
+                    val nStep =
+                        if (nc.isHighSurrogate() && i + 1 < n && line[i + 1].isLowSurrogate()) 2
+                        else 1
+                    val nCp = if (nStep == 2) Character.codePointAt(line, i) else nc.code
+                    if (!Character.isWhitespace(nCp) && !Character.isSpaceChar(nCp)) break
+                    i += nStep
+                }
                 out += WordToken(start, i, line.substring(start, i))
             }
             else -> {
-                out += WordToken(i, i + 1, line.substring(i, i + 1))
-                i++
+                out += WordToken(i, i + step, line.substring(i, i + step))
+                i += step
             }
         }
     }

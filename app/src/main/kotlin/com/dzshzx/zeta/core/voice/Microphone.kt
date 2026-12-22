@@ -10,6 +10,7 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import androidx.compose.runtime.Immutable
+import java.util.concurrent.atomic.AtomicLong
 
 /** 云端录音的硬件预处理与蓝牙通信麦路由选项。 */
 @Immutable
@@ -90,8 +91,19 @@ internal class SystemCommDeviceRouter(private val context: Context) : CommDevice
                 .getOrNull() ?: return null
         val acquired = runCatching { audio.setCommunicationDevice(btDevice) }.getOrDefault(false)
         if (!acquired) return null
+        val myToken = nextRouteToken.incrementAndGet()
+        activeRouteToken.set(myToken)
         runCatching { record.setPreferredDevice(btDevice) }
-        return AutoCloseable { runCatching { audio.clearCommunicationDevice() } }
+        return AutoCloseable {
+            if (activeRouteToken.compareAndSet(myToken, 0L)) {
+                runCatching { audio.clearCommunicationDevice() }
+            }
+        }
+    }
+
+    companion object {
+        private val nextRouteToken = AtomicLong(0L)
+        private val activeRouteToken = AtomicLong(0L)
     }
 }
 
@@ -159,8 +171,11 @@ internal class PhoneMicrophone(
     override fun close() {
         val releaseNow =
             synchronized(lock) {
-                if (released) return
+                if (stopped || released) return
                 stopped = true
+                // 持锁调用 stop()：read() 仅在 lock 外阻塞于 record.read()，不会死锁；
+                // 互斥确保 read() 的 finally 绝不会在 stop() 尚未返回前抢先 release()
+                runCatching { record.stop() }
                 if (reading) {
                     false
                 } else {
@@ -168,8 +183,6 @@ internal class PhoneMicrophone(
                     true
                 }
             }
-        // 在锁外调 stop() 立即唤醒阻塞中的 record.read()，待 read 返回或当前无读时安全释放句柄、音效与通信路由
-        runCatching { record.stop() }
         if (releaseNow) releaseResources()
     }
 

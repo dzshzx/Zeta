@@ -17,6 +17,7 @@ internal data class HunkGapRange(
     val endLine: Int,
     val count: Int,
     val oldLineOffset: Int = 0,
+    val expandable: Boolean = true,
 )
 
 /**
@@ -40,13 +41,13 @@ internal fun hunkGapRange(
     val nextNew = nextNewLine?.newLine ?: 0
     if (prevNew > 0 && nextNew > 0) {
         if (nextNew <= prevNew + 1) return null
-        val prevOld = prevNewLine?.oldLine ?: prevNew
+        val prevLastOld = prev.lines.lastOrNull { (it.oldLine ?: 0) > 0 }?.oldLine
         return HunkGapRange(
             gapId = gapId,
             startLine = prevNew + 1,
             endLine = nextNew - 1,
             count = nextNew - prevNew - 1,
-            oldLineOffset = prevOld - prevNew,
+            oldLineOffset = if (prevLastOld != null) prevLastOld - prevNew else 0,
         )
     }
     val prevOld = prev.lines.lastOrNull { (it.oldLine ?: 0) > 0 }?.oldLine ?: 0
@@ -58,6 +59,7 @@ internal fun hunkGapRange(
             endLine = nextOld - 1,
             count = nextOld - prevOld - 1,
             oldLineOffset = 0,
+            expandable = false,
         )
     }
     return null
@@ -73,7 +75,9 @@ internal fun expandGapFromSource(
     step: Int = HUNK_GAP_EXPAND_STEP,
     flushThreshold: Int = HUNK_GAP_FLUSH_THRESHOLD,
 ): Pair<List<DiffLine>, HunkGapRange?> {
-    if (range.count <= 0 || sourceLines.isEmpty()) return emptyList<DiffLine>() to null
+    if (!range.expandable || range.count <= 0 || sourceLines.isEmpty()) {
+        return emptyList<DiffLine>() to null
+    }
     val take = if (range.count <= flushThreshold) range.count else step.coerceAtLeast(1)
     val endInclusive = (range.startLine + take - 1).coerceAtMost(range.endLine)
     val expanded = ArrayList<DiffLine>(endInclusive - range.startLine + 1)

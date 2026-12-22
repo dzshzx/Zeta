@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.dzshzx.zeta.ui.app.findActivity
+import kotlinx.coroutines.CancellationException
 
 /** 系统原始密度，不随「界面缩放」变；由 ZetaTheme 提供，没提供时按当前 LocalDensity 算。 */
 val LocalPlatformDensity: ProvidableCompositionLocal<Density?> = staticCompositionLocalOf { null }
@@ -171,13 +172,16 @@ fun rememberTrackedWindowLayout(platformDensity: Density): ZetaWindowLayout {
             posture = FoldPosture.Flat
             return@LaunchedEffect
         }
-        runCatching {
+        try {
             WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { info ->
                 val folds = info.displayFeatures.filterIsInstance<FoldingFeature>()
                 posture = classifyFoldPosture(folds)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            posture = FoldPosture.Flat
         }
-            .onFailure { posture = FoldPosture.Flat }
     }
     val size = LocalWindowInfo.current.containerSize
     return remember(size, platformDensity, posture) {

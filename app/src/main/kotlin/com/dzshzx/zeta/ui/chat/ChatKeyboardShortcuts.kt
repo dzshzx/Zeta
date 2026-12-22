@@ -55,12 +55,12 @@ internal fun resolveChatShortcut(
     return when {
         primaryMod && !isShiftPressed && (key == Key.Enter || key == Key.NumPadEnter) ->
             ChatShortcutAction.Send
-        primaryMod && key == Key.K -> ChatShortcutAction.OpenSessionSearch
-        primaryMod && key == Key.N -> ChatShortcutAction.NewChat
-        primaryMod && key == Key.F -> ChatShortcutAction.OpenFind
-        altOnly && key == Key.DirectionUp -> ChatShortcutAction.PrevUserTurn
-        altOnly && key == Key.DirectionDown -> ChatShortcutAction.NextUserTurn
-        plain && key == Key.Escape -> ChatShortcutAction.Escape
+        primaryMod && !isShiftPressed && key == Key.K -> ChatShortcutAction.OpenSessionSearch
+        primaryMod && !isShiftPressed && key == Key.N -> ChatShortcutAction.NewChat
+        primaryMod && !isShiftPressed && key == Key.F -> ChatShortcutAction.OpenFind
+        altOnly && !isShiftPressed && key == Key.DirectionUp -> ChatShortcutAction.PrevUserTurn
+        altOnly && !isShiftPressed && key == Key.DirectionDown -> ChatShortcutAction.NextUserTurn
+        plain && !isShiftPressed && key == Key.Escape -> ChatShortcutAction.Escape
         else -> null
     }
 }
@@ -106,7 +106,6 @@ internal fun resolveAdjacentUserTurnIndex(
     if (userIndices.isEmpty()) return null
     return if (delta < 0) {
         userIndices.lastOrNull { it < firstVisibleItemIndex }
-            ?: userIndices.first().takeIf { firstVisibleItemIndex != it }
     } else {
         userIndices.firstOrNull { it > firstVisibleItemIndex }
     }
@@ -125,6 +124,7 @@ internal data class ChatShortcutHandlers(
 /** 在祖先节点捕获硬件键盘快捷键（预览阶段，早于 `BasicTextField` 默认回车插入换行）。 */
 internal fun Modifier.chatKeyboardShortcuts(handlers: ChatShortcutHandlers): Modifier =
     onPreviewKeyEvent { event ->
+        if (event.nativeKeyEvent.repeatCount != 0) return@onPreviewKeyEvent false
         val action =
             resolveChatShortcut(
                 key = event.key,

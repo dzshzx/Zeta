@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
+import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
@@ -143,6 +144,7 @@ internal fun ConversationBottomOverlay(
     pagesOpen: Boolean = false,
     hasFullScreenPreview: Boolean = false,
     onUserMessageSent: (() -> Unit)? = null,
+    onUserMessageSendCancelled: (() -> Unit)? = null,
 ) {
     val blockedByExternal = whileStarted { conversation.blockedByExternal }
     var fullScreenEditorOpen by remember(conversation, draft) { mutableStateOf(false) }
@@ -151,7 +153,7 @@ internal fun ConversationBottomOverlay(
     val currentPaneOpen by rememberUpdatedState(paneOpen)
     val currentPagesOpen by rememberUpdatedState(pagesOpen)
     val currentHasFullScreenPreview by rememberUpdatedState(hasFullScreenPreview)
-    DisposableEffect(shortcuts, conversation, find, flow) {
+    DisposableEffect(shortcuts, conversation, draft, find, flow) {
         if (shortcuts == null) return@DisposableEffect onDispose {}
         val promptSheetVisible: () -> Boolean = {
             !conversation.blockedByExternal &&
@@ -188,7 +190,7 @@ internal fun ConversationBottomOverlay(
             }
         }
         val escapeChat: () -> Boolean = {
-            if (currentPagesOpen) {
+            if (currentPagesOpen || currentHasFullScreenPreview || promptSheetVisible()) {
                 false
             } else {
                 when (
@@ -310,6 +312,7 @@ internal fun ConversationBottomOverlay(
                         composerFocus = composerFocus,
                         onOpenHarnessConfig = onOpenHarnessConfig,
                         onUserMessageSent = onUserMessageSent,
+                        onUserMessageSendCancelled = onUserMessageSendCancelled,
                         bottomInsets = bottomInsets,
                         onBarHeights = { totalPx, anchorPx ->
                             backToBottom.bottomBarHeightPx = totalPx
@@ -344,6 +347,7 @@ private fun ConversationInput(
     composerFocus: FocusRequester,
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     onUserMessageSent: (() -> Unit)?,
+    onUserMessageSendCancelled: (() -> Unit)?,
     bottomInsets: WindowInsets,
     onBarHeights: (totalPx: Int, anchorPx: Int) -> Unit,
     fullScreenEditorOpen: Boolean,
@@ -483,6 +487,10 @@ private fun ConversationInput(
                 val currentOpenConfig by rememberUpdatedState(openConfig)
                 val currentFullScreen by rememberUpdatedState(fullScreenEditorOpen)
                 val currentOnUserMessageSent by rememberUpdatedState(onUserMessageSent)
+                val currentOnUserMessageSendCancelled by
+                    rememberUpdatedState(
+                        onUserMessageSendCancelled,
+                    )
                 val currentPaneOpen by rememberUpdatedState(paneOpen)
                 val currentPagesOpen by rememberUpdatedState(pagesOpen)
                 val currentHasFullScreenPreview by rememberUpdatedState(hasFullScreenPreview)
@@ -542,6 +550,7 @@ private fun ConversationInput(
                                         slashSend = slashSend,
                                         flow = flow,
                                         onDispatched = currentOnUserMessageSent,
+                                        onSendCancelled = currentOnUserMessageSendCancelled,
                                     )
                                     true
                                 }
@@ -592,6 +601,7 @@ private fun ConversationInput(
                             slashSend = slashSend,
                             flow = flow,
                             onDispatched = onUserMessageSent,
+                            onSendCancelled = onUserMessageSendCancelled,
                         )
                     },
                     clearOnSend = false,
@@ -828,6 +838,7 @@ private fun sendDraft(
     slashSend: SlashSendHandle,
     flow: ChatFlowState,
     onDispatched: (() -> Unit)? = null,
+    onSendCancelled: (() -> Unit)? = null,
 ) {
     if (openConfig != null && text.trimStart().startsWith("/")) {
         sendSlashCandidate(
@@ -843,11 +854,21 @@ private fun sendDraft(
             slashSend = slashSend,
             flow = flow,
             onDispatched = onDispatched,
+            onSendCancelled = onSendCancelled,
         )
         return
     }
     slashSend.cancel()
-    dispatchSendDraft(text, drafts, conversation, draft, follow, flow, onDispatched)
+    dispatchSendDraft(
+        text = text,
+        drafts = drafts,
+        conversation = conversation,
+        draft = draft,
+        follow = follow,
+        flow = flow,
+        onDispatched = onDispatched,
+        onSendCancelled = onSendCancelled,
+    )
 }
 
 private fun sendSlashCandidate(
@@ -863,6 +884,7 @@ private fun sendSlashCandidate(
     slashSend: SlashSendHandle,
     flow: ChatFlowState,
     onDispatched: (() -> Unit)? = null,
+    onSendCancelled: (() -> Unit)? = null,
 ) {
     val harness = conversation.harness
     if (bridge == null) {
@@ -873,11 +895,31 @@ private fun sendSlashCandidate(
             openConfig(conversation, target)
             return
         }
-        dispatchSendDraft(text, drafts, conversation, draft, follow, flow, onDispatched)
+        dispatchSendDraft(
+            text = text,
+            drafts = drafts,
+            conversation = conversation,
+            draft = draft,
+            follow = follow,
+            flow = flow,
+            onDispatched = onDispatched,
+            onSendCancelled = onSendCancelled,
+        )
         return
     }
     val convId = bridge.convIdOf(conversation)
     val binding = SlashSessionBinding.of(conversation)
+    val snapshotAttachments = draft.attachments.toList()
+    val snapshotUploads = draft.uploads.filter { it.path != null }
+    val snapshotImages =
+        snapshotAttachments +
+            snapshotUploads.mapNotNull { upload ->
+                upload.path?.let { path -> upload.inline?.withOriginal(path) }
+            }
+    val snapshotFiles = snapshotUploads.mapNotNull { it.path }
+    val snapshotAttachmentIds = snapshotAttachments.mapTo(HashSet()) { it.id }
+    val snapshotUploadIds = snapshotUploads.mapTo(HashSet()) { it.id }
+    val snapshotAttachmentCount = snapshotAttachments.size + snapshotUploads.size
     // 可取消协程且在解析确认前保留草稿：IO 挂起期间切会话/换 sessionId 立即取消，既不向旧会话误发也不丢草稿（P1-08）。
     slashSend.launch(scope) {
         val raw =
@@ -899,7 +941,21 @@ private fun sendSlashCandidate(
             drafts.save(draft, cleared = draft.isEmpty())
             openConfig(conversation, target)
         } else {
-            dispatchSendDraft(text, drafts, conversation, draft, follow, flow, onDispatched)
+            dispatchSendDraft(
+                text = text,
+                drafts = drafts,
+                conversation = conversation,
+                draft = draft,
+                follow = follow,
+                flow = flow,
+                onDispatched = onDispatched,
+                onSendCancelled = onSendCancelled,
+                images = snapshotImages,
+                files = snapshotFiles,
+                attachmentCount = snapshotAttachmentCount,
+                sentAttachmentIds = snapshotAttachmentIds,
+                sentUploadIds = snapshotUploadIds,
+            )
         }
     }
 }
@@ -912,9 +968,14 @@ private fun dispatchSendDraft(
     follow: FollowBottom,
     flow: ChatFlowState,
     onDispatched: (() -> Unit)? = null,
+    onSendCancelled: (() -> Unit)? = null,
+    images: List<Attachment> = draft.outgoingImages(),
+    files: List<String> = draft.outgoingFiles(),
+    attachmentCount: Int = draft.attachments.size + draft.uploads.size,
+    sentAttachmentIds: Set<String> = draft.attachments.mapTo(HashSet()) { it.id },
+    sentUploadIds: Set<String> = draft.uploads.mapTo(HashSet()) { it.id },
 ) {
-    val images = draft.outgoingImages()
-    val files = draft.outgoingFiles()
+    if (text.isBlank() && images.isEmpty() && files.isEmpty()) return
     if (onDispatched != null) {
         onDispatched()
     } else {
@@ -924,13 +985,16 @@ private fun dispatchSendDraft(
         text = text,
         attachments = images,
         files = files,
-        attachmentCount = draft.attachments.size + draft.uploads.size,
-        onConfirmEnd = flow::openEndConfirm,
+        attachmentCount = attachmentCount,
+        onConfirmEnd = { confirm ->
+            onSendCancelled?.invoke()
+            flow.openEndConfirm(confirm)
+        },
     )
     draft.input.clearText()
-    draft.attachments.clear()
-    draft.uploads.clear()
-    drafts.save(draft, cleared = true)
+    draft.attachments.removeAll { it.id in sentAttachmentIds }
+    draft.uploads.removeAll { it.id in sentUploadIds }
+    drafts.save(draft, cleared = draft.isEmpty())
 }
 
 @Composable

@@ -273,7 +273,9 @@ internal fun ZetaApp(conversationRequests: Int) {
         if (!permanentPane) paneOpen = false
     }
     fun canRunChatShortcut(): Boolean =
-        !pages.any && !overlayPaneOpen && shortcuts.isChatBlockedByOverlay?.invoke() != true
+        !pages.hasVisiblePages &&
+            !overlayPaneOpen &&
+            shortcuts.isChatBlockedByOverlay?.invoke() != true
     fun showChat() {
         pages.closeAll()
         closeOverlayPane()
@@ -317,8 +319,8 @@ internal fun ZetaApp(conversationRequests: Int) {
                             },
                             onEscape = {
                                 when {
-                                    pages.any -> {
-                                        pages.pop()
+                                    pages.hasVisiblePages -> {
+                                        if (pages.any) pages.pop()
                                         true
                                     }
                                     shortcuts.escapeChatAction?.invoke() == true -> true
@@ -432,7 +434,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                     onRevealSession = { id ->
                         sessionList.requestReveal(id)
                         pages.close(page)
-                        paneOpen = true
+                        setPaneVisible(true)
                         sessionList.refresh()
                     },
                     onShowChat = { showChat() },

@@ -383,20 +383,22 @@ object AccessibilityGuard {
     /**
      * 经 root 把本包的服务从启用列表里拿掉（Zeta 里的“关闭无障碍服务”，或者重新绑定前先拿掉）。 之后不再守护，直到它下次被打开。别的服务原样保留，同样比较后写入。在后台线程调用。
      */
-    fun remove(context: Context?, why: String) =
+    fun remove(context: Context?, why: String, disarmHook: Boolean = true) =
         synchronized(lock) {
             val target = context ?: app
             if (target != null) setArmed(target, false)
             lastListed = false
-            // 若用户曾显式启用 LSPosed 无障碍守护，先通过 Secure 键解除武装，防止重绑与手动关闭冲突
-            runCatching {
-                RootExec.run(
-                    RootExec.busyboxScript(
-                        "settings put secure \"\$2\" 0 >/dev/null 2>&1 || true",
-                        hookSecureKey(),
-                    ),
-                    5_000,
-                )
+            // 若用户曾显式启用 LSPosed 无障碍守护，手动关闭时通过 Secure 键解除武装；自愈重绑时保留武装态
+            if (disarmHook) {
+                runCatching {
+                    RootExec.run(
+                        RootExec.busyboxScript(
+                            "settings put secure \"\$2\" 0 >/dev/null 2>&1 || true",
+                            hookSecureKey(),
+                        ),
+                        5_000,
+                    )
+                }
             }
             var expected = AccessibilityList.normalize(target?.let(::read))
             repeat(ATTEMPTS) {

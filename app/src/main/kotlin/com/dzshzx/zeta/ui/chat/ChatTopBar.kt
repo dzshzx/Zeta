@@ -166,7 +166,6 @@ internal fun OfflineReconnectStrip(
         } else {
             null
         }
-    val summary = listOfNotNull(reason.ifBlank { null }, elapsedText).joinToString(" · ")
     Row(
         modifier =
             modifier
@@ -176,14 +175,34 @@ internal fun OfflineReconnectStrip(
     ) {
         StatusDot(tone = StatusTone.Warning, breathing = false)
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = summary,
-            style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-        )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (reason.isNotBlank()) {
+                Text(
+                    text = reason,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier.weight(1f, fill = false).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                )
+            }
+            if (elapsedText != null) {
+                Text(
+                    text = if (reason.isNotBlank()) " · $elapsedText" else elapsedText,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Spacer(Modifier.width(8.dp))
         LabelPill(
             text = Strings.chatReconnect(),
@@ -307,11 +326,7 @@ private fun LiveTurnSubtitleRow(act: TurnActivity) {
     val waiting = act.kind == "prompt"
     val tone = if (waiting) StatusTone.Warning else StatusTone.Running
     val textColor = statusTextColor(tone)
-    Row(
-        modifier =
-            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         StatusDot(tone = tone, breathing = !waiting)
         Spacer(Modifier.width(5.dp))
         Text(
@@ -321,7 +336,10 @@ private fun LiveTurnSubtitleRow(act: TurnActivity) {
             color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier =
+                Modifier.weight(1f, fill = false).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
         )
         if (!waiting && act.startedAt > 0L) {
             TopBarElapsedLabel(act.startedAt, textColor)

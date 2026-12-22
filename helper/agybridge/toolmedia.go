@@ -222,12 +222,15 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, rawOutpu
 			return
 		}
 	}
+	if hasUnready && len(tr.texts) == 0 && outputText != "" {
+		tr.texts = []string{outputText}
+	}
 	expectsImage := strings.Contains(outputText, "Showing binary file of type image/") || hasUnready
 	b.media.await(callID, tr, expectsImage)
 	b.media.awaiting[len(b.media.awaiting)-1].offloadUnready = hasUnready
 	if hasUnready {
 		if len(b.media.awaiting) > 1 {
-			b.claimToolMedia(false)
+			b.claimToolMediaExcept(false, callID)
 		}
 	} else {
 		b.claimToolMedia(expectsImage)
@@ -239,12 +242,22 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool, rawOutpu
 }
 
 func (b *bridge) claimToolMedia(force bool) {
+	b.claimToolMediaExcept(force, "")
+}
+
+func (b *bridge) claimToolMediaExcept(force bool, skipCallID string) {
 	m := &b.media
 	sid := b.SessionID()
 	// 先直接尝试解析仍在等待的 offload 截图占位行（文件刚刷完时无需等 transcript.jsonl 变更）。
 	unreadyCount := 0
 	for i := len(m.awaiting) - 1; i >= 0; i-- {
 		a := m.awaiting[i]
+		if skipCallID != "" && a.callID == skipCallID {
+			if a.offloadUnready {
+				unreadyCount++
+			}
+			continue
+		}
 		if !toolHasOffloadPlaceholder(a.tr) {
 			m.awaiting[i].offloadUnready = false
 			continue
@@ -288,13 +301,7 @@ func (b *bridge) claimToolMedia(force bool) {
 		}
 		if toolHasOffloadPlaceholder(a.tr) {
 			joined := strings.Join(a.tr.texts, "\n")
-			if clean, _, _ := agystore.ExtractOffloadedStepImages(b.agyDir, sid, joined); clean != joined {
-				if clean == "" {
-					a.tr.texts = nil
-				} else {
-					a.tr.texts = []string{clean}
-				}
-			}
+			applyOffloadedImagesToTool(b.agyDir, sid, a.tr, joined)
 		}
 		for _, img := range step.Images {
 			if !hasToolImage(a.tr.images, img.Ref, "", "") {

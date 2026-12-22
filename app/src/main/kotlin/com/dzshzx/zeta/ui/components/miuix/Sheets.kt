@@ -242,7 +242,7 @@ fun PageBottomSheet(
             onDismissFinished = onDismissFinished,
             renderInRootScaffold = true,
         ) {
-            BackHandler(enabled = show && allowDismiss) { latestDismiss() }
+            BackHandler(enabled = show) { if (allowDismiss) latestDismiss() }
             Box(Modifier.fillMaxSize()) {
                 if (allowDismiss) {
                     Box(
@@ -273,6 +273,7 @@ fun PageBottomSheet(
                             .solidPanelSurface(cornerRadius, fill, stroke)
                             .pointerInput(Unit) { detectTapGestures {} },
                 ) {
+                    val hasHeader = title != null || startSlot != null || endSlot != null
                     Column(
                         Modifier.fillMaxWidth()
                             .sheetFrameLayout(
@@ -284,6 +285,10 @@ fun PageBottomSheet(
                                 imeInsets,
                                 windowInfo,
                                 cache,
+                            )
+                            .then(
+                                if (hasHeader) Modifier.padding(top = insideMargin.height)
+                                else Modifier,
                             ),
                     ) {
                         SheetHeaderRow(
@@ -301,7 +306,12 @@ fun PageBottomSheet(
                             }
                         }
                         SheetBody(
-                            PaddingValues(horizontal = insideMargin.width),
+                            PaddingValues(
+                                start = insideMargin.width,
+                                top = if (hasHeader) 0.dp else insideMargin.height,
+                                end = insideMargin.width,
+                                bottom = insideMargin.height,
+                            ),
                             buttonCorner,
                             scrollable,
                             bottomBar,

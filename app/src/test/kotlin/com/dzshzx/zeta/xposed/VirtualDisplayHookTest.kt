@@ -42,6 +42,8 @@ class VirtualDisplayHookTest {
 
         fun computeImeDisplayIdForTarget(displayId: Int, validator: Any?, extra: Int): Int = 0
 
+        fun createVirtualDisplayInternalNoOwnerUid(config: Any?, flags: Int): Int = 13
+
         fun createVirtualDisplayInternal(
             config: Any?,
             callback: Any?,
@@ -99,6 +101,13 @@ class VirtualDisplayHookTest {
             "即使 HyperOS 4 尾部追加 int 参数，也必须定位紧跟 String 包名之后的 callingUid 参数",
             6,
             VirtualDisplaySignature.ownerUidArgIndex(createMethod),
+        )
+        val noOwnerUidMethod =
+            fakeClass.declaredMethods.single { it.name == "createVirtualDisplayInternalNoOwnerUid" }
+        assertEquals(
+            "缺少 String 包名上下文的单 int 参数绝不得误判为 ownerUid（防 flags=0 误认 ROOT_UID）",
+            -1,
+            VirtualDisplaySignature.ownerUidArgIndex(noOwnerUidMethod),
         )
 
         assertNull(

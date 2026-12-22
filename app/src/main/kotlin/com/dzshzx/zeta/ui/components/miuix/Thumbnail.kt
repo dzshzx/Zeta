@@ -73,6 +73,7 @@ fun Thumbnail(
                 modifier = Modifier.align(Alignment.TopEnd).padding(3.dp),
                 backgroundColor = colors.windowDimming,
                 tint = colors.onPrimary,
+                minTouchSize = 30.dp,
                 onClick = onRemove,
             )
         }

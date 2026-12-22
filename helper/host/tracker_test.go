@@ -510,6 +510,61 @@ func TestTrackerUntaggedElicitationSubagentFallbackAndToolUpdateTracking(t *test
 		}
 	})
 
+	// 1b. 兄弟子代理并发同 MCP server（以及主轮与子代理并存）时，未标 AgentID 的 elicitation 不得被先结束的子代理误删
+	t.Run("untagged_elicitation_sibling_subagents_and_main_guard", func(t *testing.T) {
+		tr := NewTracker("s-sibling")
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{SessionID: "s-sibling"}, bridgeproto.SessionInitBody{}))
+
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-1"}, bridgeproto.ToolCallBody{
+			ToolCallID: "s1-c", Name: "mcp__github__a",
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-2"}, bridgeproto.ToolCallBody{
+			ToolCallID: "s2-c", Name: "mcp__github__b",
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ElicitationRequestBody{
+			RequestID: "e-sib", ServerName: "github", Mode: "form",
+		}))
+
+		// sub-1 先结束，sub-2 仍在途 → 保留 e-sib
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-1", ToolCallID: "s1-c"}, bridgeproto.ToolResultBody{
+			ToolCallID: "s1-c", Name: "mcp__github__a", Status: bridgeproto.ToolCompleted,
+		}))
+		if got := len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending); got != 1 {
+			t.Fatalf("兄弟子代理 sub-2 仍在调用同 server 时不应误删 e-sib，实际 pending=%d", got)
+		}
+
+		// sub-2 也结束 → 兜底清理 e-sib
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-2", ToolCallID: "s2-c"}, bridgeproto.ToolResultBody{
+			ToolCallID: "s2-c", Name: "mcp__github__b", Status: bridgeproto.ToolCompleted,
+		}))
+		if got := len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending); got != 0 {
+			t.Fatalf("所有兄弟子代理结束后应兜底清理 e-sib，实际 pending=%d", got)
+		}
+
+		// 主轮与子代理并存，子代理先结束时不应误删未标 AgentID 的 elicitation
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
+			ToolCallID: "m-c", Name: "mcp__github__main",
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-3"}, bridgeproto.ToolCallBody{
+			ToolCallID: "s3-c", Name: "mcp__github__sub",
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ElicitationRequestBody{
+			RequestID: "e-mix", ServerName: "github", Mode: "form",
+		}))
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ParentAgentID: "sub-3", ToolCallID: "s3-c"}, bridgeproto.ToolResultBody{
+			ToolCallID: "s3-c", Name: "mcp__github__sub", Status: bridgeproto.ToolCompleted,
+		}))
+		if got := len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending); got != 1 {
+			t.Fatalf("主轮仍在调用同 server 时子代理结束不应误删 e-mix，实际 pending=%d", got)
+		}
+		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{ToolCallID: "m-c"}, bridgeproto.ToolResultBody{
+			ToolCallID: "m-c", Name: "mcp__github__main", Status: bridgeproto.ToolCompleted,
+		}))
+		if got := len(tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0).Pending); got != 0 {
+			t.Fatalf("主轮也结束后应清理 e-mix，实际 pending=%d", got)
+		}
+	})
+
 	// 2. C13(a): 同 callID 跨 agentID 隔离、TasksChanged 清理结束子代理、上限淘汰
 	t.Run("mcp_calls_scoped_by_agent_pruned_and_bounded", func(t *testing.T) {
 		tr := NewTracker("s-cap")

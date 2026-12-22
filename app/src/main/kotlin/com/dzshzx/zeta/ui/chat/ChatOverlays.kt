@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,28 +81,31 @@ internal fun ChatScreenSheets(
     onOpenTask: (String, String) -> Unit = { key, _ -> onOpenTasks(key) },
 ) {
     val conversations = LocalConversations.current
+    val hasItems = whileStarted { conversation.hasItems }
+    val pending = whileStarted { conversation.pending }
+    val promptCount = whileStarted { conversation.prompts.size.coerceAtLeast(1) }
+    val harness = whileStarted { conversation.harness }
     val visible =
         flow.visibleOverlay(
             usable = usable,
-            hasItems = conversation.hasItems,
+            hasItems = hasItems,
             paneOpen = paneOpen,
-            pending = conversation.pending,
+            pending = pending,
             pagesOpen = pagesOpen,
             hasFullScreenPreview = hasFullScreenPreview,
             findBarOpen = findBarOpen,
         )
     key(conversation) {
         val drafts = LocalDrafts.current.of(conversation).questionDrafts
-        val promptForSheet =
-            conversation.pending.takeIf {
-                flow.canShowPromptSheet(
-                    pending = it,
-                    paneOpen = paneOpen,
-                    pagesOpen = pagesOpen,
-                    hasFullScreenPreview = hasFullScreenPreview,
-                    findBarOpen = findBarOpen,
-                )
-            }
+        val promptForSheet = pending.takeIf {
+            flow.canShowPromptSheet(
+                pending = it,
+                paneOpen = paneOpen,
+                pagesOpen = pagesOpen,
+                hasFullScreenPreview = hasFullScreenPreview,
+                findBarOpen = findBarOpen,
+            )
+        }
         PromptSheet(
             prompt = promptForSheet,
             questionDrafts = drafts,
@@ -111,12 +115,12 @@ internal fun ChatScreenSheets(
                 else conversation.reply(request, reply)
             },
             onElicit = conversation::answerElicitation,
-            harness = conversation.harness,
-            minimized = flow.isPromptMinimized(conversation.pending),
+            harness = harness,
+            minimized = flow.isPromptMinimized(pending),
             onMinimize = { conversation.pending?.let(flow::minimizePrompt) },
             onReplyPeerHold = conversation::replyPeerHold,
             queueIndex = 0,
-            queueCount = conversation.prompts.size.coerceAtLeast(1),
+            queueCount = promptCount,
         )
     }
     val endConfirm = visible as? ChatOverlay.EndConfirm
@@ -305,6 +309,7 @@ internal fun BackToBottomButton(
         } else {
             Modifier
         }
+    val buttonStateDescription = if (hasPendingApproval) Strings.coreStepNeedsApproval() else null
     FloatingOverlayVisibility(
         visible = visible,
         modifier = modifier,
@@ -314,7 +319,8 @@ internal fun BackToBottomButton(
             BarButton(
                 description = Strings.chatScrollToBottom(),
                 onClick = onClick,
-                modifier = ringModifier,
+                visualModifier = ringModifier,
+                stateDescription = buttonStateDescription,
             ) {
                 Icon(imageVector = MiuixSymbolIcons.ArrowDown, contentDescription = null)
             }
@@ -330,7 +336,10 @@ internal fun BackToBottomButton(
                 Box(
                     modifier =
                         Modifier.align(Alignment.TopEnd)
-                            .offset(x = 2.dp, y = (-2).dp)
+                            .offset(
+                                x = if (badgeText.isEmpty()) (-1).dp else 0.dp,
+                                y = if (badgeText.isEmpty()) 1.dp else 0.dp,
+                            )
                             .then(
                                 if (badgeText.isEmpty()) Modifier.size(10.dp)
                                 else Modifier.defaultMinSize(minWidth = 18.dp, minHeight = 18.dp),
@@ -338,7 +347,7 @@ internal fun BackToBottomButton(
                             .clip(CircleShape)
                             .background(badgeBg, CircleShape)
                             .then(
-                                if (badgeText.isEmpty()) Modifier
+                                if (badgeText.isEmpty()) Modifier.clearAndSetSemantics {}
                                 else Modifier.padding(horizontal = 4.dp),
                             ),
                     contentAlignment = Alignment.Center,

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -84,12 +86,13 @@ fun rememberSwipeKeyboard(
 ): NestedScrollConnection {
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val latestOnBeforeClose by rememberUpdatedState(onBeforeClose)
     val connection =
-        remember(density, keyboard, field, onBeforeClose) {
+        remember(density, keyboard, field) {
             SwipeKeyboard(
                 openPx = with(density) { OpenDistance.toPx() },
                 onOpen = { if (field.requestFocus()) keyboard?.show() },
-                onBeforeClose = onBeforeClose,
+                onBeforeClose = { latestOnBeforeClose?.invoke() },
             )
         }
     TrackIme(connection)

@@ -5,8 +5,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
@@ -58,12 +56,9 @@ class HubPrefsSwitchTest : ComposeUiTest() {
     private val switch
         get() =
             compose.onNode(
-                isToggleable() and
-                    hasAnyAncestor(
-                        SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch) and
-                            hasAnyDescendant(hasText(Strings.settingsHomeAutoLoadImages())),
-                    ),
-                useUnmergedTree = true,
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch) and
+                    isToggleable() and
+                    hasText(Strings.settingsHomeAutoLoadImages()),
             )
 
     @Test fun onInTheHubShowsOnAndTurnsOff() = flip(stored = true)

@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -248,7 +249,17 @@ fun TextField(
                 emitChange(asCharSequence().toString())
             }
         }
+    val latestValue by rememberUpdatedState(value)
     val currentSeq = editSeq
+    fun syncPreservingCursor(target: String) {
+        if (state.text.toString() == target) return
+        val cursor =
+            (state.selection.end + (target.length - state.text.length)).coerceIn(0, target.length)
+        state.edit {
+            replace(0, length, target)
+            selection = TextRange(cursor)
+        }
+    }
     SideEffect {
         if (currentSeq < 0) return@SideEffect
         if (value != bridge.lastProp) {
@@ -259,22 +270,21 @@ fun TextField(
                 bridge.pending.size > 1 -> bridge.pending.removeFirst()
                 bridge.pending.isNotEmpty() -> {
                     bridge.pending.clear()
-                    if (state.text.toString() != value) {
-                        val cursor =
-                            (state.selection.end + (value.length - state.text.length)).coerceIn(
-                                0,
-                                value.length,
-                            )
-                        state.edit {
-                            replace(0, length, value)
-                            selection = TextRange(cursor)
-                        }
-                    }
+                    syncPreservingCursor(value)
                 }
                 state.text.toString() != value -> state.setTextAndPlaceCursorAtEnd(value)
             }
         } else if (bridge.pending.lastOrNull() == value) {
             bridge.pending.clear()
+        }
+    }
+    LaunchedEffect(editSeq) {
+        if (bridge.pending.isEmpty()) return@LaunchedEffect
+        withFrameNanos {}
+        withFrameNanos {}
+        if (bridge.pending.isNotEmpty() && state.text.toString() != latestValue) {
+            bridge.pending.clear()
+            syncPreservingCursor(latestValue)
         }
     }
     LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collect(emitChange) }
@@ -475,7 +485,7 @@ fun SearchInputField(
             LocalInPanelSurface.current -> MiuixTheme.colorScheme.tonalFill
             else -> MiuixTheme.colorScheme.surfaceContainerHigh
         }
-    val showPlaceholder = query.isEmpty() && !expanded && label.isNotEmpty()
+    val showPlaceholder = query.isEmpty() && label.isNotEmpty()
     val fieldHeight =
         if (LocalDensity.current.fontScale > 1f) Modifier.heightIn(min = FloatingPillHeight)
         else Modifier.height(FloatingPillHeight)

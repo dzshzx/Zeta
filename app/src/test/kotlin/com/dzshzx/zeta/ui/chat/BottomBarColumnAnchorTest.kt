@@ -78,7 +78,7 @@ class BottomBarColumnAnchorTest : ComposeUiTest(motionScale = 1f) {
         compose.mainClock.advanceTimeByFrame()
         advanceUi(65L)
         assertEquals("瞬态胶囊退场中段回底锚点应恒定不变", stableAnchorPx, backToBottom.anchorBottomBarHeightPx)
-        advanceUi(120L)
+        advanceUi(600L)
         assertEquals("收起后总高应回落到输入区锚点高", stableAnchorPx, backToBottom.bottomBarHeightPx)
 
         // 离底态下出现常驻 CrewDock：锚点应包含 CrewDock 高度
@@ -104,7 +104,7 @@ class BottomBarColumnAnchorTest : ComposeUiTest(motionScale = 1f) {
         )
 
         // 退场完成后锚点归回输入区高度
-        advanceUi(120L)
+        advanceUi(600L)
         assertEquals(stableAnchorPx, backToBottom.bottomBarHeightPx)
         assertEquals(stableAnchorPx, backToBottom.anchorBottomBarHeightPx)
     }

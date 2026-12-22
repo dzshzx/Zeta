@@ -471,8 +471,8 @@ private suspend fun PointerInputScope.handleTalkGestures(
     }
 }
 
-private fun PointerInputChange.rootPosition(coordinates: () -> LayoutCoordinates?): Offset =
-    coordinates()?.takeIf { it.isAttached }?.localToRoot(position) ?: position
+private fun PointerInputChange.rootPosition(coordinates: () -> LayoutCoordinates?): Offset? =
+    coordinates()?.takeIf { it.isAttached }?.localToRoot(position)
 
 /** 等这根手指抬起来；手势被别处接走时返回 null。 */
 private suspend fun AwaitPointerEventScope.awaitUp(down: PointerInputChange): PointerInputChange? {
@@ -486,7 +486,7 @@ private suspend fun AwaitPointerEventScope.awaitUp(down: PointerInputChange): Po
 
 private suspend fun AwaitPointerEventScope.followHold(
     down: PointerInputChange,
-    anchorRoot: Offset,
+    anchorRoot: Offset?,
     talk: Talk,
     haptics: HapticFeedback,
     coordinates: () -> LayoutCoordinates?,
@@ -494,34 +494,46 @@ private suspend fun AwaitPointerEventScope.followHold(
     exitPx: Float,
 ) {
     var done = false
+    var anchor = anchorRoot
     try {
         while (true) {
             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return
             change.consume()
-            if (!talk.holding || !talk.state.value.active) {
-                // 已锁定免提、自己停了或被全局单活抢占：等这根手指抬起即可，松手不触发额外动作
+            if (
+                !talk.holding ||
+                    !talk.state.value.active ||
+                    talk.state.value.phase == SpeechPhase.Finishing
+            ) {
+                // 已锁定免提、正在收尾、自己停了或被全局单活抢占：等这根手指抬起即可，松手不触发额外动作
                 done = true
                 if (change.pressed) continue else return
             }
-            val delta = change.rootPosition(coordinates) - anchorRoot
-            val nextZone =
-                resolveHoldZone(
-                    dx = delta.x,
-                    dy = delta.y,
-                    current = talk.holdZone,
-                    enterPx = enterPx,
-                    exitPx = exitPx,
-                )
-            if (nextZone == HoldZone.UpLock) {
-                talk.lockHandsFree()
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                done = true
-                if (!change.pressed) return
-                continue
-            }
-            if (nextZone != talk.holdZone) {
-                talk.holdZone = nextZone
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            val currentRoot = change.rootPosition(coordinates)
+            if (currentRoot != null) {
+                if (anchor == null) {
+                    anchor = currentRoot
+                } else {
+                    val delta = currentRoot - anchor
+                    val nextZone =
+                        resolveHoldZone(
+                            dx = delta.x,
+                            dy = delta.y,
+                            current = talk.holdZone,
+                            enterPx = enterPx,
+                            exitPx = exitPx,
+                        )
+                    if (nextZone == HoldZone.UpLock) {
+                        talk.lockHandsFree()
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        done = true
+                        if (!change.pressed) return
+                        continue
+                    }
+                    if (nextZone != talk.holdZone) {
+                        talk.holdZone = nextZone
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
+                }
             }
             if (!change.pressed) {
                 done = true

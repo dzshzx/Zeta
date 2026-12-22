@@ -137,7 +137,7 @@ func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), loadFDs f
 		matched, unattached = agystore.SharedServerSessions(targets, paths.presence, paths.conversations, func(id string) bool {
 			st := m.agyStatus(m.cfg.AgyDir, id)
 			statuses[id] = st
-			return st == sessionproto.StatusBusy
+			return st == sessionproto.StatusBusy || st == sessionproto.StatusWaiting
 		})
 	} else {
 		matched = agystore.SessionIDsIn(targets, paths.presence, ".lock")

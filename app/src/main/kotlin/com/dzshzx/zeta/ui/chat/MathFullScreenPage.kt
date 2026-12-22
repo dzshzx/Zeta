@@ -61,14 +61,15 @@ internal fun MathFullScreenPage(math: MarkdownMath, onBack: () -> Unit) {
     val density = LocalDensity.current
     val layout = math.layout
     if (layout != null) SideEffect { MathFonts.ensureLoaded(context) }
+    val canZoom = layout != null && !MathFonts.failed
 
     var scale by remember(math.source) { mutableFloatStateOf(1f) }
     var offset by remember(math.source) { mutableStateOf(Offset.Zero) }
-    val zoomed = scale != 1f || offset != Offset.Zero
+    val zoomed = canZoom && (scale != 1f || offset != Offset.Zero)
 
     MiuixPageScaffold(
         title = Strings.markdownMathTitle(),
-        subtitle = "${(scale * 100).toInt()}%",
+        subtitle = if (canZoom) "${(scale * 100).toInt()}%" else "",
         onBack = onBack,
         actions = {
             if (zoomed) {
@@ -101,16 +102,23 @@ internal fun MathFullScreenPage(math: MarkdownMath, onBack: () -> Unit) {
         ) {
             Box(
                 modifier =
-                    Modifier.weight(1f).fillMaxWidth().clipToBounds().pointerInput(math.source) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val nextScale = (scale * zoom).coerceIn(MATH_ZOOM_MIN, MATH_ZOOM_MAX)
-                            scale = nextScale
-                            offset += pan
+                    Modifier.weight(1f).fillMaxWidth().clipToBounds().let { base ->
+                        if (canZoom) {
+                            base.pointerInput(math.source) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val nextScale =
+                                        (scale * zoom).coerceIn(MATH_ZOOM_MIN, MATH_ZOOM_MAX)
+                                    scale = nextScale
+                                    offset += pan
+                                }
+                            }
+                        } else {
+                            base
                         }
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                if (layout != null && !MathFonts.failed) {
+                if (canZoom && layout != null) {
                     val fontPx = with(density) { 24.sp.toPx() }
                     val ink = colors.onBackground
                     val painter = remember(layout, fontPx, ink) { MathPainter(layout, fontPx, ink) }

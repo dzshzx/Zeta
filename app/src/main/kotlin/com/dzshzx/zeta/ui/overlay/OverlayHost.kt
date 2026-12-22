@@ -564,6 +564,12 @@ object OverlayHost {
         val switched = state.focus !== next
         if (switched) {
             pendingRevealOnCollapse = false
+            if (
+                pendingSpotOnCollapse?.let { !it.persist && it.spot == CapsuleSpot.Home } == true &&
+                    state.spot.isSideMini
+            ) {
+                state.spot = CapsuleSpot.Home
+            }
             pendingSpotOnCollapse = null
             clearTransientMotion()
             state.expanded = false
@@ -751,7 +757,7 @@ object OverlayHost {
                     val baseWidth =
                         (CapsuleLayout.dockedWindowWidth(state.focus?.screen != null) * density)
                             .roundToInt()
-                    if (width > baseWidth) {
+                    if (!pendingShrink && windowForm == WindowForm.SideMini && width > baseWidth) {
                         OverlayWindowPolicy.sideMiniWindowPlacement(
                                 screenWidth = screenWidthPx,
                                 baseWidth = baseWidth,
@@ -877,10 +883,11 @@ object OverlayHost {
         cancelAutoDock: Boolean = false,
         clearDrag: Boolean = true,
         clearPendingShrink: Boolean = true,
+        bumpDragReset: Boolean = true,
     ) {
         finishSettle()
         if (clearDrag) {
-            if (drag != null || state.dragMorph != null) dragResetGeneration++
+            if (bumpDragReset && (drag != null || state.dragMorph != null)) dragResetGeneration++
             drag = null
             state.dragMorph = null
             state.dragPeek = false
@@ -1580,7 +1587,7 @@ object OverlayHost {
 
             override fun onDragCancel() {
                 if (drag == null && state.dragMorph == null) return
-                clearTransientMotion()
+                clearTransientMotion(bumpDragReset = false)
                 applyWindow()
                 syncAutoDock()
             }
@@ -1917,9 +1924,9 @@ object OverlayHost {
         val focus = state.focus ?: return
         val screen = focus.screen ?: return
         if (state.materializing) return
+        clearTransientMotion(cancelAutoDock = true)
         state.materializing = true
         state.expanded = false
-        main.removeCallbacks(autoDock)
         materializeFocus = focus
         applyWindow()
         val displayId = OverlayWindow.mainDisplay(service)

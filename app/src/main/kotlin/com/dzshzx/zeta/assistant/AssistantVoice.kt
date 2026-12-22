@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -39,10 +40,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -97,12 +96,17 @@ private val Rose = AssistantGlowColors.Rose
 @Composable
 internal fun TalkKey(talk: Talk) {
     val state by talk.state.collectAsStateWithLifecycle()
-    val face = micFace(state.phase, talk.holding, talk.cancelling)
-    val held = face == MicFace.Holding || face == MicFace.Cancelling
+    val face = micFace(state.phase, talk.holding, talk.holdZone)
+    val held = face == MicFace.Holding || face == MicFace.Cancelling || face == MicFace.Drafting
     val colors = MiuixTheme.colorScheme
     val grow = animateFloatAsState(if (held) 1f else 0f, ZetaMotion.spatialSnappy(), label = "hold")
     val level = rememberLoudness(state, held)
-    val fill = if (face == MicFace.Cancelling) colors.error else colors.primary
+    val fill =
+        when (face) {
+            MicFace.Cancelling -> colors.error
+            MicFace.Drafting -> colors.secondaryContainer
+            else -> colors.primary
+        }
     Box(
         modifier =
             Modifier.size(48.dp)
@@ -120,11 +124,15 @@ internal fun TalkKey(talk: Talk) {
         ) {
             Icon(
                 imageVector =
-                    if (face == MicFace.Cancelling) MiuixSymbolIcons.Close1
-                    else MiuixSymbolIcons.Mic,
+                    when (face) {
+                        MicFace.Cancelling -> MiuixSymbolIcons.Close1
+                        MicFace.Drafting -> MiuixSymbolIcons.Edit
+                        else -> MiuixSymbolIcons.Mic
+                    },
                 contentDescription = null,
                 tint =
                     when {
+                        face == MicFace.Drafting -> colors.onSecondaryContainer
                         held -> colors.onPrimary
                         face == MicFace.Finishing -> colors.fieldPlaceholder
                         else -> colors.onBackground
@@ -159,7 +167,6 @@ internal fun VoiceEntry(talk: Talk, onKeyboard: () -> Unit) {
                             finishing -> Strings.composerRecognizing()
                             else -> Strings.assistantListening()
                         },
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style =
                         ZetaType.BodyCompact.copy(
                             fontWeight =
@@ -336,6 +343,7 @@ internal fun VoiceWave(
         )
     val level = rememberLoudness(state, shown = on)
     val seconds = remember { mutableFloatStateOf(0f) }
+    val latestOnPhaseChange by rememberUpdatedState(onPhaseChange)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(on, lifecycle) {
         if (!on) return@LaunchedEffect
@@ -345,11 +353,15 @@ internal fun VoiceWave(
                 .distinctUntilChanged()
                 .collectLatest { scale ->
                     if (!scale.isFinite() || scale <= 0f) return@collectLatest
+                    val safeScale = scale.coerceAtLeast(0.05f)
                     var last = withFrameNanos { it }
                     while (true) withFrameNanos { now ->
-                        val next = seconds.floatValue + ((now - last) / 1e9f) / scale
-                        seconds.floatValue = next
-                        onPhaseChange?.invoke(next)
+                        val dt = ((now - last).coerceAtLeast(0L) / 1e9f).coerceAtMost(0.1f)
+                        val next = seconds.floatValue + dt / safeScale
+                        if (next.isFinite()) {
+                            seconds.floatValue = next
+                            latestOnPhaseChange?.invoke(next)
+                        }
                         last = now
                     }
                 }

@@ -721,20 +721,20 @@ internal object AccessibilityGuardHook {
     @Volatile private var secureObserverScheduled = false
 
     private fun cancelPendingRebind(resetBackoff: Boolean, markConnected: Boolean = false) {
-        rebindGeneration.incrementAndGet()
         val pair =
             synchronized(pendingRebindLock) {
+                rebindGeneration.incrementAndGet()
                 val h = pendingRebindHandler
                 val r = pendingRebindTask
                 pendingRebindHandler = null
                 pendingRebindTask = null
+                when {
+                    markConnected -> backoff.onConnected()
+                    resetBackoff -> backoff.reset()
+                }
                 if (h != null && r != null) h to r else null
             }
         pair?.let { (h, r) -> runCatching { h.removeCallbacks(r) } }
-        when {
-            markConnected -> backoff.onConnected()
-            resetBackoff -> backoff.reset()
-        }
     }
 
     fun install(module: XposedModule, loader: ClassLoader, variant: AppVariant) {
@@ -1058,60 +1058,58 @@ internal object AccessibilityGuardHook {
                             if (!verifyAndCheckActive(ams, underAmsLock = true)) {
                                 return@intercept chain.proceed()
                             }
-                            val handled =
-                                breaker.runGuarded(fallback = { false }) {
+                            val userId = (chain.getArg(2) as? Int)
+                            val preserved =
+                                breaker.runGuarded(fallback = { null }) {
                                     @Suppress("UNCHECKED_CAST")
                                     val rawSet =
                                         chain.getArg(1) as? Set<ComponentName>
-                                            ?: return@runGuarded false
+                                            ?: return@runGuarded null
                                     val flatBefore = rawSet.map { it.flattenToString() }
                                     if (ComponentSetGuard.contains(flatBefore, targetFlat)) {
-                                        return@runGuarded false
+                                        return@runGuarded null
                                     }
-                                    val preserved = LinkedHashSet<ComponentName>(rawSet.size + 1)
-                                    preserved.addAll(rawSet)
-                                    preserved.add(targetComponent)
+                                    val next = LinkedHashSet<ComponentName>(rawSet.size + 1)
+                                    next.addAll(rawSet)
+                                    next.add(targetComponent)
                                     if (
                                         ComponentSetGuard.lostOtherServices(
                                                 flatBefore,
-                                                preserved.map { it.flattenToString() },
+                                                next.map { it.flattenToString() },
                                                 targetFlat,
                                             )
                                             .isNotEmpty()
                                     ) {
-                                        return@runGuarded false
+                                        return@runGuarded null
                                     }
-                                    // 同步补回内存 userState.mEnabledServices，确保后续定向重绑看到一致状态
-                                    val userId = (chain.getArg(2) as? Int)
-                                    if (
-                                        userId != null &&
-                                            userStatesField != null &&
-                                            enabledServicesField != null
-                                    ) {
-                                        runCatching {
-                                            val states = userStatesField.get(ams) as? SparseArray<*>
-                                            val userState = states?.get(userId)
-                                            @Suppress("UNCHECKED_CAST")
-                                            val memEnabled = userState?.let {
-                                                enabledServicesField.get(it)
-                                                    as? MutableSet<ComponentName>
-                                            }
-                                            if (
-                                                memEnabled != null && targetComponent !in memEnabled
-                                            ) {
-                                                memEnabled.add(targetComponent)
-                                            }
-                                        }
-                                    }
-                                    val args = chain.getArgs().toTypedArray()
-                                    args[1] = preserved
-                                    reentrancy.guard { originPersist.invoke(ams, *args) }
-                                    log.info(
-                                        "已保护 enabled_accessibility_services 与内存启用集本包条目（其余 ${rawSet.size} 项原样保留）",
-                                    )
-                                    true
+                                    next
                                 }
-                            if (handled) null else chain.proceed()
+                            if (preserved == null) return@intercept chain.proceed()
+                            val args = chain.getArgs().toTypedArray()
+                            args[1] = preserved
+                            val result = reentrancy.guard { originPersist.invoke(ams, *args) }
+                            // 仅在持久化成功后同步补回内存 userState.mEnabledServices，避免内存与存储分裂
+                            if (
+                                userId != null &&
+                                    userStatesField != null &&
+                                    enabledServicesField != null
+                            ) {
+                                runCatching {
+                                    val states = userStatesField.get(ams) as? SparseArray<*>
+                                    val userState = states?.get(userId)
+                                    @Suppress("UNCHECKED_CAST")
+                                    val memEnabled = userState?.let {
+                                        enabledServicesField.get(it) as? MutableSet<ComponentName>
+                                    }
+                                    if (memEnabled != null && targetComponent !in memEnabled) {
+                                        memEnabled.add(targetComponent)
+                                    }
+                                }
+                            }
+                            log.info(
+                                "已保护 enabled_accessibility_services 与内存启用集本包条目（其余 ${preserved.size - 1} 项原样保留）",
+                            )
+                            result
                         },
                 )
             }
@@ -1161,89 +1159,107 @@ internal object AccessibilityGuardHook {
                 }
 
                 fun scheduleTargetedRebind(conn: Any?, reason: String) {
-                    val ams = resolveAmsFromConnection(conn) ?: return
-                    if (!verifyAndCheckActive(ams, underAmsLock = false)) return
                     val comp = runCatching { compField?.get(conn) as? ComponentName }.getOrNull()
                     if (comp != targetComponent) return
+                    val ams = resolveAmsFromConnection(conn) ?: return
+                    if (!verifyAndCheckActive(ams, underAmsLock = false)) return
                     val handler =
                         runCatching { handlerField.get(ams) as? Handler }.getOrNull() ?: return
                     val now = SystemClock.uptimeMillis()
-                    when (val decision = backoff.requestRebind(now)) {
-                        RebindDecision.AlreadyPending -> return
-                        is RebindDecision.Cooldown -> {
-                            log.info("定向重绑冷却中（$reason，剩余 ${decision.remainingMs / 1000}s）")
-                            return
-                        }
-                        is RebindDecision.Schedule -> {
-                            val myGen = rebindGeneration.incrementAndGet()
-                            log.info("已排期定向重绑 #$decision（$reason，${decision.delayMs}ms 后执行）")
-                            lateinit var task: Runnable
-                            task = Runnable {
-                                if (rebindGeneration.get() != myGen) return@Runnable
-                                synchronized(pendingRebindLock) {
-                                    if (pendingRebindTask === task) {
-                                        pendingRebindHandler = null
-                                        pendingRebindTask = null
-                                    }
-                                }
-                                backoff.onAttemptExecuted()
-                                if (!verifyAndCheckActive(ams, underAmsLock = false)) {
-                                    return@Runnable
-                                }
-                                breaker.runGuarded(fallback = {}) {
-                                    val lock = lockField.get(ams) ?: return@runGuarded
-                                    val userState =
-                                        (userStateRefField?.get(conn)
-                                                as? java.lang.ref.WeakReference<*>)
-                                            ?.get() ?: return@runGuarded
-                                    reentrancy.guard {
-                                        synchronized(lock) {
-                                            @Suppress("UNCHECKED_CAST")
-                                            val enabledSet =
-                                                enabledServicesField.get(userState)
-                                                    as? Set<ComponentName> ?: return@synchronized
-                                            val boundList =
-                                                boundServicesField?.get(userState) as? List<*>
-                                            val alreadyBound =
-                                                boundList?.any {
-                                                    runCatching {
-                                                            compField?.get(it) == targetComponent
-                                                        }
-                                                        .getOrDefault(false)
-                                                } == true
-                                            @Suppress("UNCHECKED_CAST")
-                                            val bindingSet = runCatching {
-                                                (bindingServicesField?.get(userState)
-                                                    as? Set<ComponentName>)
-                                                    ?: (getBindingServicesMethod?.invoke(
-                                                        userState,
-                                                    ) as? Set<ComponentName>)
+                    var scheduledDecision: RebindDecision.Schedule? = null
+                    synchronized(pendingRebindLock) {
+                        when (val decision = backoff.requestRebind(now)) {
+                            RebindDecision.AlreadyPending -> return
+                            is RebindDecision.Cooldown -> {
+                                log.info(
+                                    "定向重绑冷却中（$reason，剩余 ${decision.remainingMs / 1000}s）",
+                                )
+                                return
+                            }
+                            is RebindDecision.Schedule -> {
+                                val myGen = rebindGeneration.incrementAndGet()
+                                scheduledDecision = decision
+                                lateinit var task: Runnable
+                                task = Runnable {
+                                    val accepted =
+                                        synchronized(pendingRebindLock) {
+                                            if (rebindGeneration.get() != myGen) {
+                                                false
+                                            } else {
+                                                if (pendingRebindTask === task) {
+                                                    pendingRebindHandler = null
+                                                    pendingRebindTask = null
+                                                }
+                                                backoff.onAttemptExecuted()
+                                                true
                                             }
-                                                .getOrNull()
-                                            val alreadyBinding =
-                                                bindingSet?.contains(targetComponent) == true
-                                            if (
-                                                AccessibilityRebindGuard.shouldInvokeRebind(
-                                                    targetInEnabled = targetComponent in enabledSet,
-                                                    alreadyBound = alreadyBound,
-                                                    alreadyBinding = alreadyBinding,
-                                                )
-                                            ) {
-                                                originUserStateChanged.invoke(ams, userState)
+                                        }
+                                    if (!accepted) return@Runnable
+                                    if (!verifyAndCheckActive(ams, underAmsLock = false)) {
+                                        return@Runnable
+                                    }
+                                    breaker.runGuarded(fallback = {}) {
+                                        val lock = lockField.get(ams) ?: return@runGuarded
+                                        val userState =
+                                            (userStateRefField?.get(conn)
+                                                    as? java.lang.ref.WeakReference<*>)
+                                                ?.get() ?: return@runGuarded
+                                        reentrancy.guard {
+                                            synchronized(lock) {
+                                                @Suppress("UNCHECKED_CAST")
+                                                val enabledSet =
+                                                    enabledServicesField.get(userState)
+                                                        as? Set<ComponentName>
+                                                        ?: return@synchronized
+                                                val boundList =
+                                                    boundServicesField?.get(userState) as? List<*>
+                                                val alreadyBound =
+                                                    boundList?.any {
+                                                        runCatching {
+                                                                compField?.get(it) ==
+                                                                    targetComponent
+                                                            }
+                                                            .getOrDefault(false)
+                                                    } == true
+                                                @Suppress("UNCHECKED_CAST")
+                                                val bindingSet = runCatching {
+                                                    (bindingServicesField?.get(userState)
+                                                        as? Set<ComponentName>)
+                                                        ?: (getBindingServicesMethod?.invoke(
+                                                            userState,
+                                                        ) as? Set<ComponentName>)
+                                                }
+                                                    .getOrNull()
+                                                val alreadyBinding =
+                                                    bindingSet?.contains(targetComponent) == true
+                                                if (
+                                                    AccessibilityRebindGuard.shouldInvokeRebind(
+                                                        targetInEnabled =
+                                                            targetComponent in enabledSet,
+                                                        alreadyBound = alreadyBound,
+                                                        alreadyBinding = alreadyBinding,
+                                                    )
+                                                ) {
+                                                    originUserStateChanged.invoke(ams, userState)
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            synchronized(pendingRebindLock) {
                                 pendingRebindHandler = handler
                                 pendingRebindTask = task
-                            }
-                            if (!handler.postDelayed(task, decision.delayMs)) {
-                                cancelPendingRebind(resetBackoff = false)
-                                backoff.onAttemptExecuted()
+                                if (!handler.postDelayed(task, decision.delayMs)) {
+                                    rebindGeneration.incrementAndGet()
+                                    pendingRebindHandler = null
+                                    pendingRebindTask = null
+                                    backoff.onAttemptExecuted()
+                                    return
+                                }
                             }
                         }
+                    }
+                    scheduledDecision?.let {
+                        log.info("已排期定向重绑 #$it（$reason，${it.delayMs}ms 后执行）")
                     }
                 }
 
@@ -1384,9 +1400,8 @@ internal object AccessibilityGuardHook {
                     armed.set(false)
                     cancelPendingRebind(resetBackoff = true)
                 } else if (raw == 1) {
-                    hookEnabled.set(true)
                     armed.set(true)
-                    onActivated()
+                    if (hookEnabled.get()) onActivated()
                 }
             }
         }

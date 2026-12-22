@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.markdown
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -81,24 +80,34 @@ class StreamingMarkdownState {
 
 @Stable
 class StreamingMarkdownStateCache {
-    private val map = mutableStateMapOf<String, StreamingMarkdownState>()
+    private val backing = LinkedHashMap<String, StreamingMarkdownState>()
+    private var revision by mutableIntStateOf(0)
 
     val states: Map<String, StreamingMarkdownState>
-        get() = map
+        get() {
+            revision
+            return backing
+        }
 
     fun getOrCreate(messageId: String): StreamingMarkdownState =
-        map[messageId] ?: StreamingMarkdownState().also { map[messageId] = it }
+        backing[messageId] ?: StreamingMarkdownState().also { backing[messageId] = it }
 
     suspend fun discardWhenUnused(streamingMessageIds: Set<String>) {
         snapshotFlow {
-            map.entries.filter { it.key !in streamingMessageIds && !it.value.inUse }.map { it.key }
+            revision
+            backing.entries
+                .filter { it.key !in streamingMessageIds && !it.value.inUse }
+                .map { it.key }
         }
             .collect { unused ->
+                var removedAny = false
                 for (id in unused) {
-                    val state = map.remove(id) ?: continue
+                    val state = backing.remove(id) ?: continue
+                    removedAny = true
                     staticMarkdownDocumentCache.removeIncompleteHandoff(state)
                     state.snapshot?.let(staticMarkdownDocumentCache::put)
                 }
+                if (removedAny) revision++
             }
     }
 }

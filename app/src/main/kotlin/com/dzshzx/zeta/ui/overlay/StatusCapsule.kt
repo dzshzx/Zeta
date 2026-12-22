@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -77,7 +78,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -863,7 +863,7 @@ private fun rememberCollapsedWidth(
                     }
             }
         }
-    val cached = remember { CachedDp(CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp) }
+    val cached = remember(hasScreen, density) { CachedDp(CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp) }
     if (expanded) return cached.value
     val measured =
         remember(step, thought, hasScreen, density, stepStyle, thoughtStyle, measurer, chrome) {
@@ -907,7 +907,7 @@ private fun rememberCollapsedWidth(
                 CapsuleLayout.capsuleWidth(false, hasScreen, totalDp).dp
             }
         }
-    cached.value = measured
+    SideEffect { cached.value = measured }
     return measured
 }
 
@@ -1031,11 +1031,7 @@ private fun StepText(step: String) {
     ) { text ->
         Text(
             text = text,
-            modifier =
-                Modifier.semantics {
-                    heading()
-                    liveRegion = LiveRegionMode.Polite
-                },
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = MiuixTheme.colorScheme.onBackground,
             style = MiuixTheme.textStyles.footnote1,
             fontWeight = ZetaFontWeight.Label,
@@ -1185,8 +1181,7 @@ private fun ColumnScope.ThoughtLine(thought: String) {
             lineHeight = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.StartEllipsis,
-            modifier =
-                Modifier.padding(top = 1.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier.padding(top = 1.dp),
         )
     }
 }

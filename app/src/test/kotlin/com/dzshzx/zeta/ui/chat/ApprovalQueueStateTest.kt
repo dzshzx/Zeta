@@ -124,6 +124,12 @@ class ApprovalQueueStateTest {
     fun detectsHighRiskCommandsAndIgnoresSafeCommands() {
         assertEquals("rm -rf", detectHighRiskCommand("rm -rf /tmp/foo"))
         assertEquals("rm -rf", detectHighRiskCommand("cd app && rm -fr build"))
+        assertEquals("rm -rf", detectHighRiskCommand("rm -r -f build"))
+        assertEquals("rm -rf", detectHighRiskCommand("rm -f -r build"))
+        assertEquals("rm -rf", detectHighRiskCommand("rm --recursive --force /tmp/foo"))
+        assertEquals("rm -rf", detectHighRiskCommand("rm --force --recursive /tmp/foo"))
+        assertEquals("rm -rf", detectHighRiskCommand("rm -r --force /tmp/foo"))
+        assertEquals("rm -rf", detectHighRiskCommand("rm --recursive -f /tmp/foo"))
         assertEquals("sudo", detectHighRiskCommand("sudo apt remove pkg"))
         assertEquals("git push --force", detectHighRiskCommand("git push origin main --force"))
         assertEquals("git push --force", detectHighRiskCommand("git push -f origin dev"))
@@ -136,6 +142,7 @@ class ApprovalQueueStateTest {
         assertNull(detectHighRiskCommand("git status"))
         assertNull(detectHighRiskCommand("git push origin main"))
         assertNull(detectHighRiskCommand("echo 'hello'"))
+        assertNull(detectHighRiskCommand("rm -r dir && rm -f file"))
     }
 
     @Test

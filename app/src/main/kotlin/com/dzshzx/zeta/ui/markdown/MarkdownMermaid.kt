@@ -120,7 +120,8 @@ internal object MermaidEngine {
 
     @Keep
     internal class ZetaMermaidBridge(
-        private val pending: ConcurrentHashMap<String, CompletableDeferred<String>>,
+        // 使用型变签名以同时承载内部的 CompletableDeferred<String?> 与既有单测里的 CompletableDeferred<String>
+        private val pending: ConcurrentHashMap<String, out CompletableDeferred<in String>>,
     ) {
         @Keep
         @JavascriptInterface
@@ -144,7 +145,7 @@ internal object MermaidEngine {
     private val renderMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
     private val idleScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
-    private val pendingRenders = ConcurrentHashMap<String, CompletableDeferred<String>>()
+    private val pendingRenders = ConcurrentHashMap<String, CompletableDeferred<String?>>()
     private val bridge = ZetaMermaidBridge(pendingRenders)
     private val requestSeq = AtomicLong(0L)
 
@@ -168,7 +169,7 @@ internal object MermaidEngine {
         readyDeferred = null
         val snapshot = pendingRenders.keys.toList()
         for (reqId in snapshot) {
-            pendingRenders.remove(reqId)?.cancel()
+            pendingRenders.remove(reqId)?.complete(null)
         }
         destroySandboxedWebView(wv)
     }
@@ -271,7 +272,7 @@ internal object MermaidEngine {
         idleReleaseJob?.cancel()
         idleReleaseJob = null
         val reqId = "m_${requestSeq.incrementAndGet()}"
-        val deferred = CompletableDeferred<String>()
+        val deferred = CompletableDeferred<String?>()
         pendingRenders[reqId] = deferred
         val svgOrError =
             try {
@@ -288,7 +289,7 @@ internal object MermaidEngine {
                             true
                         }
                     if (!launched) return@withTimeoutOrNull null
-                    runCatching { deferred.await() }.getOrNull()
+                    deferred.await()
                 }
             } finally {
                 pendingRenders.remove(reqId)

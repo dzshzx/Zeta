@@ -137,11 +137,16 @@ class BridgeFocusTest {
         rt.conversations.current.phone.pauseByUser()
         assertSame(rt.conversations.current.overlay, rt.platform.alerts.overlayFocus)
         rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
-        assertSame("外部客户端刚调用过，比对话近", client, rt.platform.alerts.overlayFocus)
+        assertSame(
+            "PAUSED 高于 RUNNING：对话暂停中不被外部客户端新调用抢占",
+            rt.conversations.current.overlay,
+            rt.platform.alerts.overlayFocus,
+        )
         rt.platform.phoneHost.onLocalBridgeCall("workstation", false)
-        idle(BridgeFocus.LINGER_MS + 1_000)
-        assertSame(rt.conversations.current.overlay, rt.platform.alerts.overlayFocus)
         rt.conversations.current.phone.resumeByUser()
+        assertSame("对话解除暂停后，仍在停留期内的外部客户端接管胶囊", client, rt.platform.alerts.overlayFocus)
+        idle(BridgeFocus.LINGER_MS + 1_000)
+        assertNull(rt.platform.alerts.overlayFocus)
     }
 
     @Test

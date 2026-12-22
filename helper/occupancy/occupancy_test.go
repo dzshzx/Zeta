@@ -657,6 +657,11 @@ func TestAgySharedServerOccupiesUnattachedRunningSession(t *testing.T) {
 	if occ := rig.mgr.Query(testSessA); occ.Status == nil || *occ.Status != sessionproto.StatusBusy || !occ.Shared || occ.HandsOver {
 		t.Fatalf("跑着的会话占用 = %+v", occ)
 	}
+	rig.agyStatus[testSessA] = sessionproto.StatusWaiting
+	if occ := rig.mgr.Query(testSessA); occ.Status == nil || *occ.Status != sessionproto.StatusWaiting || !occ.Shared || occ.HandsOver {
+		t.Fatalf("等待输入的未附着共享服务会话占用 = %+v", occ)
+	}
+	rig.agyStatus[testSessA] = sessionproto.StatusBusy
 	if occ := rig.mgr.Query(testSessB); occ.Status != nil || occ.Shared {
 		t.Fatalf("闲着、没人附着的会话不应算占用：%+v", occ)
 	}

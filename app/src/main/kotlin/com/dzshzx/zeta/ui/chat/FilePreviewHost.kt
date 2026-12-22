@@ -458,7 +458,9 @@ internal fun FilePreviewOverlays(state: FilePreviewHostState) {
             DiffPreviewPage(diff = diff, onBack = { state.openDiff = null })
         }
         SlideInPage(state.openMultiDiff, onBack = { state.openMultiDiff = null }) { multi ->
-            MultiFileDiffPage(target = multi, onBack = { state.openMultiDiff = null })
+            androidx.compose.runtime.key(multi) {
+                MultiFileDiffPage(target = multi, onBack = { state.openMultiDiff = null })
+            }
         }
         SlideInPage(state.openTerminal, onBack = { state.openTerminal = null }) { term ->
             TerminalFullScreenPage(terminal = term, onBack = { state.openTerminal = null })

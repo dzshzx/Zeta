@@ -102,7 +102,13 @@ import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.SyntaxPalette
 import com.dzshzx.zeta.ui.markdown.rememberSyntaxPalette
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
@@ -143,7 +149,7 @@ internal fun diffCopyText(diff: FileDiff): String = buildString {
 @Composable
 internal fun rememberDiffContextExpander(
     diffPath: String,
-    cacheKey: Any = diffPath,
+    cacheKey: Any? = diffPath,
 ): DiffContextExpander {
     val hub = LocalHubBridge.current
     val backend = LocalBackend.current
@@ -179,8 +185,9 @@ internal class DiffContextExpander(
     private val loadLines: suspend () -> List<String>?,
     private val scope: kotlinx.coroutines.CoroutineScope,
 ) {
+    private val lock = Any()
     private var cachedSourceLines: List<String>? = null
-    private var loadAttempted = false
+    private var inFlightLoad: Deferred<List<String>?>? = null
     val expandedByGapId = mutableStateMapOf<String, List<DiffLine>>()
     val remainingByGapId = mutableStateMapOf<String, HunkGapRange?>()
     val loadingGapIds = mutableStateMapOf<String, Boolean>()
@@ -189,25 +196,71 @@ internal class DiffContextExpander(
         if (remainingByGapId.containsKey(initial.gapId)) remainingByGapId[initial.gapId]
         else initial
 
+    private fun obtainLoad(): Deferred<List<String>?> {
+        var shouldStart = false
+        val deferred =
+            synchronized(lock) {
+                cachedSourceLines?.let {
+                    return CompletableDeferred(it)
+                }
+                inFlightLoad
+                    ?.takeIf { !it.isCancelled }
+                    ?.let {
+                        return it
+                    }
+                val created =
+                    scope.async(start = CoroutineStart.LAZY) {
+                        try {
+                            val loaded = loadLines()
+                            synchronized(lock) {
+                                if (!loaded.isNullOrEmpty()) {
+                                    cachedSourceLines = loaded
+                                }
+                            }
+                            loaded
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            null
+                        } finally {
+                            val self = coroutineContext[Job]
+                            synchronized(lock) {
+                                if (inFlightLoad === self) {
+                                    inFlightLoad = null
+                                }
+                            }
+                        }
+                    }
+                inFlightLoad = created
+                created.invokeOnCompletion {
+                    synchronized(lock) {
+                        if (inFlightLoad === created) {
+                            inFlightLoad = null
+                        }
+                    }
+                }
+                shouldStart = true
+                created
+            }
+        if (shouldStart) deferred.start()
+        return deferred
+    }
+
     fun expand(initial: HunkGapRange) {
-        if (!canLoad || loadingGapIds[initial.gapId] == true) return
+        if (!canLoad || !initial.expandable || loadingGapIds[initial.gapId] == true) return
         val active = currentRange(initial) ?: return
         loadingGapIds[initial.gapId] = true
+        val loadDeferred = obtainLoad()
         scope.launch {
             try {
-                val source =
-                    if (loadAttempted) cachedSourceLines
-                    else {
-                        loadAttempted = true
-                        runCatching { loadLines() }.getOrNull().also { cachedSourceLines = it }
-                    }
+                val source = loadDeferred.await()
                 if (source.isNullOrEmpty()) return@launch
                 val (added, remaining) = expandGapFromSource(active, source)
                 if (added.isNotEmpty()) {
                     val prev = expandedByGapId[initial.gapId].orEmpty()
                     expandedByGapId[initial.gapId] = prev + added
-                    remainingByGapId[initial.gapId] = remaining
                 }
+                remainingByGapId[initial.gapId] = remaining
             } finally {
                 loadingGapIds.remove(initial.gapId)
             }
@@ -585,10 +638,10 @@ private fun DeferredDiffNote(loading: Boolean) {
 private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -> Unit) {
     val palette = rememberDiffPalette()
     val syntaxPalette = rememberSyntaxPalette()
-    val expander = rememberDiffContextExpander(diff.path)
     val page = LocalFilePreviewHost.current
     val long = diff.lineCount > PREVIEW_MAX
     val inPlace = expanded && page == null
+    val expander = rememberDiffContextExpander(diff.path, cacheKey = diff to inPlace)
     val preview =
         remember(diff, inPlace) {
             if (inPlace) DiffPreview(cutHunks(diff.hunks, 0, MaxShownLines), emptyList(), 0)
@@ -728,15 +781,31 @@ private fun ExpandableHunkGapSection(
     val activeRange =
         if (initialRange != null && expander != null) expander.currentRange(initialRange)
         else initialRange
-    val shownGap = activeRange?.count ?: if (expandedLines.isNotEmpty()) 0 else baseGap
-    if (shownGap > 0 || (expandedLines.isEmpty() && baseGap == 0)) {
-        val canExpand = activeRange != null && expander != null && expander.canLoad
+    val exhausted =
+        initialRange != null &&
+            expander != null &&
+            expander.remainingByGapId.containsKey(initialRange.gapId) &&
+            activeRange == null
+    val shownGap =
+        when {
+            activeRange != null -> activeRange.count
+            exhausted || expandedLines.isNotEmpty() -> 0
+            else -> baseGap
+        }
+    if (shownGap > 0 || (expandedLines.isEmpty() && baseGap == 0 && !exhausted)) {
+        val canExpand =
+            activeRange != null &&
+                activeRange.expandable &&
+                initialRange != null &&
+                initialRange.expandable &&
+                expander != null &&
+                expander.canLoad
         val loading = expander?.loadingGapIds?.get(gapId) == true
         HunkGap(
             palette = palette,
             text = if (loading) Strings.commonReading() else hunkGapText(shownGap),
             gapCount = shownGap,
-            onExpand = if (canExpand && !loading) ({ expander.expand(initialRange!!) }) else null,
+            onExpand = if (canExpand && !loading) ({ expander.expand(initialRange) }) else null,
         )
     }
 }
@@ -965,6 +1034,7 @@ internal fun DiffLineRow(
     gutterWidth: Dp = Dp.Unspecified,
     sharedHorizontalScroll: androidx.compose.foundation.ScrollState? = null,
     noWrapCodeWidth: Dp = Dp.Unspecified,
+    noWrapSoftWrap: Boolean = false,
 ) {
     val gutter =
         remember(line, numbered, numberWidth, palette) {
@@ -1009,7 +1079,7 @@ internal fun DiffLineRow(
                     text = displayAnnotated,
                     style = style,
                     color = palette.text,
-                    softWrap = false,
+                    softWrap = noWrapSoftWrap,
                     modifier =
                         Modifier.let {
                                 if (noWrapCodeWidth != Dp.Unspecified) it.width(noWrapCodeWidth)

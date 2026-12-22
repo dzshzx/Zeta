@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -262,15 +263,17 @@ internal fun BlockMathView(
     val showActionStrip = reveal == null && (overflowing || tapActionsVisible)
     val openMathFullScreen = LocalOpenMathFullScreen.current
     Column(modifier.fillMaxWidth().then(revealModifier)) {
+        val canToggleActions = reveal == null && !overflowing
         Box(
             modifier =
                 Modifier.fillMaxWidth()
                     .then(
-                        if (reveal == null) {
-                            Modifier.clickable(
+                        if (canToggleActions) {
+                            Modifier.heightIn(min = 48.dp).clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 role = Role.Button,
+                                onClickLabel = Strings.commonMoreActions(),
                             ) {
                                 tapActionsVisible = !tapActionsVisible
                             }

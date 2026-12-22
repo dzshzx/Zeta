@@ -83,6 +83,7 @@ class MenuPopupTest : ComposeUiTest() {
                             RowMoreMenu(
                                 contentDescription = "排序",
                                 entries = listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
+                                modifier = Modifier.testTag("anchor"),
                             )
                         }
                     }
@@ -92,7 +93,8 @@ class MenuPopupTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("排序").performClick()
         advanceUi(1000)
-        val anchor = compose.onNodeWithContentDescription("排序").getBoundsInRoot()
+        // RowMoreMenu 视觉按钮为 40dp 贴右，FlatIconButton 透明热区 48dp 向右扩出 4dp；对齐基准为视觉锚点。
+        val anchor = compose.onNodeWithTag("anchor").getBoundsInRoot()
         val menu = compose.onNodeWithText("复制").getBoundsInRoot()
         assertEquals(anchor.right.value, menu.right.value, 2f)
     }

@@ -169,7 +169,6 @@ internal fun rememberApprovalSwitchGuard(
             return@LaunchedEffect
         }
         val shouldGuard = shouldArmSwitchGuard(lastRequestId, activeRequestId)
-        lastRequestId = activeRequestId
         if (shouldGuard) {
             guardActive = true
             delay(approvalSwitchGuardDelayMs(currentMotionScale()))
@@ -177,6 +176,7 @@ internal fun rememberApprovalSwitchGuard(
         } else {
             guardActive = false
         }
+        lastRequestId = activeRequestId
     }
     return guardActive || switchedNow
 }
@@ -207,7 +207,7 @@ private val HighRiskCommandRules =
         HighRiskRule(
             "rm -rf",
             Regex(
-                """(?:^|[;&|(\s])rm\s+(?:-[a-zA-Z]*(?:r[a-zA-Z]*f|f[a-zA-Z]*r)|--no-preserve-root)\b""",
+                """(?:^|[;&|(\s])rm\s+(?:[^\n;&|)]*\s+)?(?:(?:-[a-zA-Z]*(?:[rR][a-zA-Z]*f|f[a-zA-Z]*[rR])|--no-preserve-root)\b|(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b[^\n;&|)]*\s+(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\b|(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\b[^\n;&|)]*\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b)""",
             ),
         ),
         HighRiskRule("sudo", Regex("""(?:^|[;&|(\s])sudo\s+""")),

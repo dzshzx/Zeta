@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -87,6 +88,7 @@ fun SwitchPreference(
             modifier.semantics(mergeDescendants = true) {
                 role = Role.Switch
                 toggleableState = ToggleableState(checked)
+                if (!enabled) disabled()
             },
         title = title,
         summary = summary,
@@ -147,11 +149,13 @@ fun SwitchLoadingPreference(
     endActions: @Composable RowScope.() -> Unit = {},
     enabled: Boolean = true,
 ) {
+    val effectiveEnabled = enabled && !isLoading
     BasicComponent(
         modifier =
             modifier.semantics(mergeDescendants = true) {
                 role = Role.Switch
                 toggleableState = ToggleableState(checked)
+                if (!effectiveEnabled) disabled()
             },
         title = title,
         summary = summary,
@@ -168,8 +172,8 @@ fun SwitchLoadingPreference(
                 )
             }
         },
-        onClick = if (isLoading || !enabled) null else ({ onCheckedChange(!checked) }),
-        enabled = enabled,
+        onClick = if (effectiveEnabled) ({ onCheckedChange(!checked) }) else null,
+        enabled = effectiveEnabled,
     )
 }
 

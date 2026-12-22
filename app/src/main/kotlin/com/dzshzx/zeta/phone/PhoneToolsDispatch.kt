@@ -170,7 +170,8 @@ private val BLIND_ACTIONS = setOf("tap", "long_press", "swipe", "scroll", "type_
  */
 internal fun targetsMainDisplay(state: CanvasState, name: String, a: JsonObject): Boolean {
     if (state is CanvasState.BackgroundDisconnected) {
-        return (name == "screen" || name == "open_app") && a.str("display")?.lowercase() == "main"
+        return (name == "screen" || name == "open_app") &&
+            a.str("display")?.trim()?.lowercase() == "main"
     }
     return targetsMainDisplay(state.isBackground, name, a)
 }
@@ -179,7 +180,9 @@ internal fun targetsMainDisplay(state: CanvasState, name: String, a: JsonObject)
 internal fun targetsMainDisplay(onAgentDisplay: Boolean, name: String, a: JsonObject): Boolean {
     if (!onAgentDisplay) return true
     if (name == "show_to_user") return true
-    if ((name == "open_app" || name == "screen") && a.str("display")?.lowercase() == "main") {
+    if (
+        (name == "open_app" || name == "screen") && a.str("display")?.trim()?.lowercase() == "main"
+    ) {
         return true
     }
     if (name == "press_key" && a.str("key")?.lowercase() in PhoneTools.GLOBAL_KEYS) return true

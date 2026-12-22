@@ -147,8 +147,9 @@ internal fun MultiFileDiffPage(
     }
     val wrap = rememberWrapLines()
     val setWrap = rememberSetWrapLines()
+    val diffKeys = remember(diffs) { diffs.map { it.path } }
     var selectedIndex by
-        rememberSaveable(diffs.size, target.initialIndex) {
+        rememberSaveable(diffKeys, target.initialIndex) {
             mutableIntStateOf(target.initialIndex.coerceIn(0, diffs.lastIndex))
         }
     val safeIndex = selectedIndex.coerceIn(0, diffs.lastIndex)

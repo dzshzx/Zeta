@@ -112,7 +112,7 @@ fun ChatScreen(
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation)
     val linkBase = rememberFileLinkBase(conversation)
     var selectingText by remember(conversation) { mutableStateOf<String?>(null) }
-    val openSelectText = remember { { text: String -> selectingText = text } }
+    val openSelectText = remember(conversation) { { text: String -> selectingText = text } }
     val hasHistory = whileStarted { conversation.hasItems }
     val hostDisconnected = deviceSettings.remoteHost(conversation.backend)?.connected == false
     val convOffline = whileStarted { conversation.offline }
@@ -492,6 +492,12 @@ private fun ConversationBody(
     var turnTopAnchorUserId by remember(conversation) { mutableStateOf<String?>(null) }
     var pendingTurnTopScroll by remember(conversation) { mutableStateOf(false) }
     var lastTurnTopUserId by remember(conversation) { mutableStateOf<String?>(null) }
+    val baselineQueuedCount = remember(conversation) { intArrayOf(0) }
+    LaunchedEffect(conversation.recalled) {
+        if (conversation.recalled != null) {
+            pendingTurnTopScroll = false
+        }
+    }
     val follow =
         rememberFollowBottom(
             listState,
@@ -541,23 +547,27 @@ private fun ConversationBody(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             snapshotFlow {
                 if (!pendingTurnTopScroll) return@snapshotFlow null
-                val rowsList = conversation.messageRows
-                val lastUser = rowsList.lastOrNull { it is UserItem } as? UserItem
-                lastUser?.id?.let { it to rowsList }
+                val lastUser = conversation.messageRows.lastOrNull { it is UserItem } as? UserItem
+                lastUser?.id to conversation.queued.size
             }
                 .collect { payload ->
                     if (payload == null) return@collect
-                    val (latestUserId, rowsList) = payload
+                    val (latestUserId, queuedSize) = payload
                     if (latestUserId == lastTurnTopUserId) {
+                        if (queuedSize > baselineQueuedCount[0]) {
+                            pendingTurnTopScroll = false
+                        }
                         return@collect
                     }
+                    if (latestUserId == null) return@collect
                     lastTurnTopUserId = latestUserId
                     turnTopAnchorUserId = latestUserId
                     pendingTurnTopScroll = false
                     // 等待 TurnTopSpacerKey 与展平块索引完成组合与排版后再滚动，防止长列表底部尚无 Spacer 导致提前截断。
                     withFrameNanos {}
+                    val freshRows = conversation.messageRows
                     val leading = if (conversation.earlier != null) 1 else 0
-                    val idx = flattenedIndex.indexOfKey(latestUserId, rowsList, leading)
+                    val idx = flattenedIndex.indexOfKey(latestUserId, freshRows, leading)
                     if (idx >= 0) {
                         listState.animateScrollToItem(idx, 0)
                     }
@@ -649,6 +659,7 @@ private fun ConversationBody(
                         lastTurnTopUserId =
                             (conversation.messageRows.lastOrNull { it is UserItem } as? UserItem)
                                 ?.id
+                        baselineQueuedCount[0] = conversation.queued.size
                         follow.pause()
                         pendingTurnTopScroll = true
                     } else {
@@ -657,6 +668,7 @@ private fun ConversationBody(
                         follow.resume()
                     }
                 },
+                onUserMessageSendCancelled = { pendingTurnTopScroll = false },
             )
         },
         content = { measuredBottomHeightPx ->

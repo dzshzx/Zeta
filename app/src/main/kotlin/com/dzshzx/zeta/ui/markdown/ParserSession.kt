@@ -368,6 +368,10 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
                                     !closesBracketMath(tail, content + 2, lineEnd)
                             ) {
                                 bracketWhilePending = true
+                            } else if (
+                                bracketWhilePending && closesBracketMath(tail, content, lineEnd)
+                            ) {
+                                bracketWhilePending = false
                             }
                             checkMath = false
                         }
@@ -464,7 +468,8 @@ class StreamingGfmParserSession(private val baseOffset: Int = 0) {
                     if (body > projection.keep || original.indexOf('\r', start) >= 0) return null
                     val end = original.lastIndexOf('\n').coerceAtLeast(body)
                     val marker = original.substring(start, start + 3)
-                    if (original.indexOf(marker, body) < end) return null
+                    val closeAt = original.indexOf(marker, body)
+                    if (closeAt in 0 until end) return null
                     MarkdownCodeBlock(
                         blockOffset,
                         last.language,
@@ -594,27 +599,21 @@ private fun closesBracketMath(text: String, content: Int, lineEnd: Int): Boolean
     return false
 }
 
-/** 扫描 `[from, to)` 是否存在疑似 CommonMark 引用式链接定义行（`^[ ]{0,3}\[[^\]]+\]:`）。 */
+/** 保守扫描 `[from, to)` 是否存在未被反斜杠转义的 `]:`，覆盖引用块、列表内及跨行标签等 CommonMark 引用式链接定义。 */
 internal fun containsPossibleLinkDef(text: String, from: Int, to: Int): Boolean {
-    var lineStart = from
-    while (lineStart < to) {
-        val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0 || it > to) to else it }
-        var i = lineStart
-        var spaces = 0
-        while (i < lineEnd && text[i] == ' ' && spaces < 3) {
-            i++
-            spaces++
+    val start = from.coerceAtLeast(0)
+    val end = to.coerceAtMost(text.length)
+    var i = start
+    while (i + 1 < end) {
+        val c = text[i]
+        if (c == '\\') {
+            i += 2
+            continue
         }
-        if (i < lineEnd && text[i] == '[') {
-            var j = i + 1
-            while (j < lineEnd && text[j] != ']') {
-                if (text[j] == '\\' && j + 1 < lineEnd) j += 2 else j++
-            }
-            if (j > i + 1 && j + 1 < lineEnd && text[j] == ']' && text[j + 1] == ':') {
-                return true
-            }
+        if (c == ']' && text[i + 1] == ':') {
+            return true
         }
-        lineStart = lineEnd + 1
+        i++
     }
     return false
 }

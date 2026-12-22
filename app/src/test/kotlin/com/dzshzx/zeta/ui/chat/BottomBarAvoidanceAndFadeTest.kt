@@ -179,7 +179,8 @@ class BottomBarAvoidanceAndFadeTest : ComposeUiTest() {
             firstSuggestionTop >= topBarBottom,
         )
         // 状态胶囊与主操作按钮都不被压没，且状态胶囊位于顶栏之下
-        val todoBounds = compose.onNodeWithText("正在执行第一阶段", substring = true).getBoundsInRoot()
+        val todoBounds =
+            compose.onNodeWithContentDescription("正在执行第一阶段", substring = true).getBoundsInRoot()
         assertTrue(
             "状态胶囊顶边(${todoBounds.top})应严格位于顶栏底边($topBarBottom)之下",
             todoBounds.top >= topBarBottom,

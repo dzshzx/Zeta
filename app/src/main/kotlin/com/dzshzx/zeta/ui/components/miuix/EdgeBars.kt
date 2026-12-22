@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -178,7 +180,8 @@ val FloatingPillActionGap: Dp = 4.dp
 val FloatingPillEndInset: Dp = (FloatingPillHeight - IconButtonSize.Large.box) / 2
 
 @Composable
-fun Modifier.solidActionPillSurface(): Modifier = height(FloatingPillHeight).solidCapsule()
+fun Modifier.solidActionPillSurface(): Modifier =
+    height(FloatingPillHeight).solidCapsule().pointerInput(Unit) { detectTapGestures {} }
 
 /** 纯实色操作胶囊容器：B2 纯实色底 + 0.5dp 细描边。 */
 @Composable

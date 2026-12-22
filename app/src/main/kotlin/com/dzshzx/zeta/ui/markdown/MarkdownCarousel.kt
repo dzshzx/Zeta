@@ -66,7 +66,6 @@ internal fun CarouselBlockView(
                     contentDescription = Strings.markdownCarouselPrev(),
                     enabled = current > 0,
                     tint = style.secondaryColor,
-                    wrapSlot = false,
                 ) {
                     coroutineScope.launch {
                         pager.animateScrollToPage((current - 1).coerceAtLeast(0))
@@ -77,7 +76,6 @@ internal fun CarouselBlockView(
                     contentDescription = Strings.markdownCarouselNext(),
                     enabled = current < slides.lastIndex,
                     tint = style.secondaryColor,
-                    wrapSlot = false,
                 ) {
                     coroutineScope.launch {
                         pager.animateScrollToPage((current + 1).coerceAtMost(slides.lastIndex))

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -139,6 +140,7 @@ import com.dzshzx.zeta.ui.markdown.MarkdownStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
+import com.dzshzx.zeta.ui.markdown.StreamingMarkdownContent
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownPreview
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -610,31 +612,37 @@ fun AnswerBlock(
     liveText: (() -> String)? = null,
     wrapSelection: Boolean = true,
     externalSelectionActive: Boolean = false,
+    externallyDriven: Boolean = false,
 ) {
     val displayText = item.displayText
     val imageGroups = item.answerImages?.groups.orEmpty()
-    val streamingState =
-        if (item.streaming || cache.states.containsKey(item.id)) cache.getOrCreate(item.id)
-        else null
+    val streamingState = if (item.streaming) cache.getOrCreate(item.id) else cache.states[item.id]
     var revealComplete by remember(item.id) { mutableStateOf(false) }
+    val wasExternallyDriven = remember(item.id) { booleanArrayOf(false) }
+    if (externallyDriven) {
+        wasExternallyDriven[0] = true
+    }
+    val effectiveRevealComplete = revealComplete || (wasExternallyDriven[0] && !externallyDriven)
     var hasSelection by remember(item.id) { mutableStateOf(false) }
     val selectionActive = if (wrapSelection) hasSelection else externalSelectionActive
     val useStreaming =
-        streamingState != null && (item.streaming || !revealComplete || selectionActive)
+        streamingState != null &&
+            (externallyDriven || item.streaming || !effectiveRevealComplete || selectionActive)
     Column(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 4.dp, bottom = 6.dp),
     ) {
-        if (item.text.isBlank() && item.streaming) {
+        if (item.streaming && item.text.isBlank()) {
             TypingIndicator(Modifier.padding(top = 4.dp))
         } else {
             val content: @Composable () -> Unit = {
-                if (useStreaming) {
+                if (useStreaming && streamingState != null) {
                     StreamingAnswerContent(
                         streamingState = streamingState,
                         displayText = displayText,
                         liveText = liveText,
                         isStreaming = item.streaming,
+                        externallyDriven = externallyDriven,
                         onRevealCompleteChange = { revealComplete = it },
                     )
                 } else {
@@ -658,13 +666,15 @@ fun AnswerBlock(
                 content()
             }
         }
-        AnswerImageGroups(imageGroups)
-        AnswerActionRow(
-            text = item.text,
-            visible = copyable && !item.streaming && item.text.isNotBlank(),
-            trailing = trailing,
-            actions = actions,
-        )
+        DisableSelection {
+            AnswerImageGroups(imageGroups)
+            AnswerActionRow(
+                text = item.text,
+                visible = copyable && !item.streaming && item.text.isNotBlank(),
+                trailing = trailing,
+                actions = actions,
+            )
+        }
     }
 }
 
@@ -674,8 +684,25 @@ private fun StreamingAnswerContent(
     displayText: String,
     liveText: (() -> String)?,
     isStreaming: Boolean,
+    externallyDriven: Boolean,
     onRevealCompleteChange: (Boolean) -> Unit,
 ) {
+    val placeholder: (@Composable () -> Unit)? =
+        if (isStreaming) {
+            { TypingIndicator(Modifier.padding(top = 4.dp)) }
+        } else {
+            null
+        }
+    if (externallyDriven) {
+        StreamingMarkdownContent(
+            state = streamingState,
+            tone = MarkdownTone.Answer,
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = placeholder,
+            enableReveal = true,
+        )
+        return
+    }
     DisposableEffect(streamingState) {
         streamingState.attachContent()
         onDispose { streamingState.detachContent() }
@@ -686,12 +713,7 @@ private fun StreamingAnswerContent(
         isStreaming = isStreaming,
         tone = MarkdownTone.Answer,
         modifier = Modifier.fillMaxWidth(),
-        placeholder =
-            if (isStreaming) {
-                { TypingIndicator(Modifier.padding(top = 4.dp)) }
-            } else {
-                null
-            },
+        placeholder = placeholder,
         onRevealCompleteChange = onRevealCompleteChange,
     )
 }
@@ -705,6 +727,7 @@ fun ThoughtBlock(
     liveText: (() -> String)? = null,
     wrapSelection: Boolean = true,
     externalSelectionActive: Boolean = false,
+    externallyDriven: Boolean = false,
 ) {
     AnswerBlock(
         AnswerItem(
@@ -721,6 +744,7 @@ fun ThoughtBlock(
         liveText = liveText,
         wrapSelection = wrapSelection,
         externalSelectionActive = externalSelectionActive,
+        externallyDriven = externallyDriven,
     )
 }
 
@@ -796,87 +820,91 @@ fun NoticeRow(
     } else if (item.isCompaction) {
         val clickable = onOpenCompaction != null
         val clickLabel = if (clickable) Strings.compactionViewDetails() else null
-        Box(
-            modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val interaction = remember { MutableInteractionSource() }
-            val pillRow: @Composable () -> Unit = {
-                Row(
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .background(baseSurfaceColor(), CircleShape)
-                            .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
-                            .then(
-                                if (clickable)
-                                    Modifier.indication(interaction, LocalIndication.current)
-                                else Modifier,
-                            )
-                            .padding(
-                                start = 12.dp,
-                                end = if (clickable) 10.dp else 12.dp,
-                                top = 5.dp,
-                                bottom = 5.dp,
-                            ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = ZetaIcons.CompactContext,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = colors.onSurfaceVariantSummary,
-                    )
-                    Text(
-                        text = item.said(),
-                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (clickable) {
+        DisableSelection {
+            Box(
+                modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val interaction = remember { MutableInteractionSource() }
+                val pillRow: @Composable () -> Unit = {
+                    Row(
+                        modifier =
+                            Modifier.clip(CircleShape)
+                                .background(baseSurfaceColor(), CircleShape)
+                                .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
+                                .then(
+                                    if (clickable)
+                                        Modifier.indication(interaction, LocalIndication.current)
+                                    else Modifier,
+                                )
+                                .padding(
+                                    start = 12.dp,
+                                    end = if (clickable) 10.dp else 12.dp,
+                                    top = 5.dp,
+                                    bottom = 5.dp,
+                                ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Icon(
-                            imageVector = MiuixSymbolIcons.ChevronForward,
+                            imageVector = ZetaIcons.CompactContext,
                             contentDescription = null,
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(13.dp),
                             tint = colors.onSurfaceVariantSummary,
                         )
+                        Text(
+                            text = item.said(),
+                            style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                            color = colors.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (clickable) {
+                            Icon(
+                                imageVector = MiuixSymbolIcons.ChevronForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(11.dp),
+                                tint = colors.onSurfaceVariantSummary,
+                            )
+                        }
                     }
                 }
-            }
-            if (clickable) {
-                Box(
-                    modifier =
-                        Modifier.defaultMinSize(minWidth = 48.dp)
-                            .transparentTouchHeight(visualMinHeight = 28.dp)
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                role = Role.Button,
-                                onClickLabel = clickLabel,
-                            ) {
-                                onOpenCompaction(item)
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
+                if (clickable) {
+                    Box(
+                        modifier =
+                            Modifier.defaultMinSize(minWidth = 48.dp)
+                                .transparentTouchHeight(visualMinHeight = 28.dp)
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClickLabel = clickLabel,
+                                ) {
+                                    onOpenCompaction(item)
+                                },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        pillRow()
+                    }
+                } else {
                     pillRow()
                 }
-            } else {
-                pillRow()
             }
         }
     } else {
-        Box(
-            modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = item.said(),
-                style = MiuixTheme.textStyles.footnote1,
-                color = colors.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-            )
+        DisableSelection {
+            Box(
+                modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = item.said(),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

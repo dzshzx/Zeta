@@ -331,6 +331,87 @@ func TestPermissionSyncMetaPreserveSparseFallbackAndSubagentToolCount(t *testing
 		}
 	})
 
+	t.Run("meta_tool_name_and_kind_sync_without_overwriting_existing_meta", func(t *testing.T) {
+		var out, acpOut bytes.Buffer
+		b := newTestBridge(&out, &acpOut)
+		b.curStream = b.newTurnStream()
+
+		b.onToolUpdate(json.RawMessage(`{
+			"sessionUpdate":"tool_call",
+			"toolCallId":"tc-meta-name",
+			"name":"read_file",
+			"title":"Tool",
+			"kind":"read",
+			"status":"in_progress",
+			"rawInput":{"Path":"/w/a.go"},
+			"_meta":{"toolOrigin":"original"}
+		}`))
+		out.Reset()
+
+		// 审批帧仅经 _meta.toolName 改名且未带顶层 name：应更新 tr.name/merged.Name 并补发 ToolUpdateBody，同时保留原 tr.meta
+		b.onPermissionRequest(json.RawMessage("93"), json.RawMessage(`{
+			"sessionId":"s1",
+			"toolCall":{"toolCallId":"tc-meta-name","_meta":{"toolName":"edit_file"}},
+			"options":[{"optionId":"opt-allow","kind":"allow_once"}]
+		}`))
+		tr := b.curStream.tools["tc-meta-name"]
+		if tr.name != "edit_file" {
+			t.Fatalf("_meta.toolName 未更新 tr.name：got=%q want=edit_file", tr.name)
+		}
+		if got := string(tr.meta); !strings.Contains(got, `"toolOrigin":"original"`) {
+			t.Fatalf("审批帧 _meta 不得覆盖原有 tr.meta：%s", got)
+		}
+		frames := decodeBusFrames(t, &out)
+		if len(frames) != 2 {
+			t.Fatalf("应补发 ToolUpdateBody + PermissionRequestBody（2 帧），实际 %d 帧：%s", len(frames), out.String())
+		}
+		if upd, ok := frames[0].body.(bridgeproto.ToolUpdateBody); !ok || upd.Name != "edit_file" {
+			t.Fatalf("第 1 帧应为更新后的 edit_file ToolUpdateBody：%+v", frames[0].body)
+		}
+		if perm, ok := frames[1].body.(bridgeproto.PermissionRequestBody); !ok || perm.ToolName != "edit_file" {
+			t.Fatalf("第 2 帧 PermissionRequestBody.ToolName 应为 edit_file：%+v", frames[1].body)
+		}
+
+		// 仅 kind 变化时也应补发 ToolUpdateBody
+		out.Reset()
+		b.onPermissionRequest(json.RawMessage("94"), json.RawMessage(`{
+			"sessionId":"s1",
+			"toolCall":{"toolCallId":"tc-meta-name","kind":"edit"},
+			"options":[{"optionId":"opt-allow","kind":"allow_once"}]
+		}`))
+		frames = decodeBusFrames(t, &out)
+		if len(frames) != 2 {
+			t.Fatalf("仅 kind 变化也应补发 ToolUpdateBody（共 2 帧），实际 %d 帧：%s", len(frames), out.String())
+		}
+		if upd, ok := frames[0].body.(bridgeproto.ToolUpdateBody); !ok || upd.Kind != "edit" {
+			t.Fatalf("补发 ToolUpdateBody.Kind 应为 edit：%+v", frames[0].body)
+		}
+
+		// 原工具无 meta 时，审批帧带 _meta 应写入 tr.meta 并触发补发 ToolUpdateBody
+		b.onToolUpdate(json.RawMessage(`{
+			"sessionUpdate":"tool_call",
+			"toolCallId":"tc-no-meta",
+			"name":"read_file",
+			"title":"Read",
+			"kind":"read",
+			"status":"in_progress",
+			"rawInput":{"Path":"/w/b.go"}
+		}`))
+		out.Reset()
+		b.onPermissionRequest(json.RawMessage("95"), json.RawMessage(`{
+			"sessionId":"s1",
+			"toolCall":{"toolCallId":"tc-no-meta","_meta":{"tool_name":"grep_search"}},
+			"options":[{"optionId":"opt-allow","kind":"allow_once"}]
+		}`))
+		if tr2 := b.curStream.tools["tc-no-meta"]; tr2.name != "grep_search" || !strings.Contains(string(tr2.meta), `"tool_name":"grep_search"`) {
+			t.Fatalf("原工具无 meta 时应同步 _meta 与工具名：name=%q meta=%s", tr2.name, string(tr2.meta))
+		}
+		frames = decodeBusFrames(t, &out)
+		if len(frames) != 2 {
+			t.Fatalf("原工具无 meta 时收到 _meta 应补发 ToolUpdateBody（2 帧），实际 %d 帧：%s", len(frames), out.String())
+		}
+	})
+
 	t.Run("subagent_progress_refresh_does_not_double_count_tool_uses", func(t *testing.T) {
 		var out, acpOut bytes.Buffer
 		b := newTestBridge(&out, &acpOut)

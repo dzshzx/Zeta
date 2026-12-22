@@ -22,11 +22,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,7 +157,7 @@ private fun PermanentDualPane(
                     .fillMaxHeight()
                     .clipToBounds(),
             ) {
-                ProvidePageOcclusion(occluded = { !visible }, modifier = Modifier) {
+                ProvidePageOcclusion(occluded = { !showPane }, modifier = Modifier) {
                     pane(
                         targetWidth,
                         visible,
@@ -212,20 +210,21 @@ private fun SidePaneDrawer(
 
     SyncWithVisible(drawer, visible, paneWidthPx, dragEnabled, releaseFocus)
     val revealed = drawer.revealed
+    val isDrawerRevealed = remember(drawer) { { drawer.revealed } }
     val backScope = rememberCoroutineScope()
-    var backCancelJob by remember { mutableStateOf<Job?>(null) }
+    val backCancel = remember { BackCancelJob() }
     PredictiveBackHandler(
         enabled = revealed && dragEnabled,
         onProgress = { progress, _ ->
-            backCancelJob?.cancel()
+            backCancel.cancel()
             drawer.scrubBack(progress)
         },
         onCancel = {
-            backCancelJob?.cancel()
-            backCancelJob = backScope.launch { drawer.settleBackCancel() }
+            backCancel.cancel()
+            backCancel.job = backScope.launch { drawer.settleBackCancel() }
         },
         onBack = {
-            backCancelJob?.cancel()
+            backCancel.cancel()
             dismiss()
         },
     )
@@ -249,7 +248,7 @@ private fun SidePaneDrawer(
                     flingBehavior = rememberTrackedFling(drawer, report),
                 )
                 .yieldLeftEdgeToSystemBack(
-                    drawerRevealed = { drawer.revealed },
+                    drawerRevealed = isDrawerRevealed,
                     leftEdgeYieldPx = leftEdgeYieldPx,
                 ),
         pane = {
@@ -265,6 +264,13 @@ private fun SidePaneDrawer(
     )
 }
 
+private class BackCancelJob(var job: Job? = null) {
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
+}
+
 internal val SystemBackEdgeYield: Dp = 24.dp
 
 /** 抽屉关闭时，左缘 `[0, leftEdgeYieldPx)` 区域让给系统侧滑返回手势，不拉出抽屉（P1-07）。 */
@@ -278,6 +284,7 @@ internal fun shouldYieldLeftEdgeToSystemBack(
  * 位于 `anchoredDraggable` 内侧（Main 阶段先于抽屉运行、晚于子按钮/列表运行）： 仅当按下点落在左缘系统返回带且形成水平拖曳时消费指针，使外层抽屉不抢左缘系统返回；
  * 点击、长按与纵向滚动照常透传给内层控件。
  */
+@Composable
 private fun Modifier.yieldLeftEdgeToSystemBack(
     drawerRevealed: () -> Boolean,
     leftEdgeYieldPx: () -> Float,

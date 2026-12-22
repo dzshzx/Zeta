@@ -19,6 +19,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription as semanticsStateDescription
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
@@ -40,6 +41,8 @@ fun BarButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    visualModifier: Modifier = Modifier,
+    stateDescription: String? = null,
     icon: @Composable () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -55,7 +58,12 @@ fun BarButton(
             horizontalExpansion = expansion.horizontal,
             verticalExpansion = expansion.vertical,
             hitModifier =
-                Modifier.semantics { contentDescription = description }
+                Modifier.semantics {
+                        contentDescription = description
+                        if (stateDescription != null) {
+                            semanticsStateDescription = stateDescription
+                        }
+                    }
                     .touchTargetClickable(
                         enabled = enabled,
                         interactionSource = interaction,
@@ -74,7 +82,8 @@ fun BarButton(
                             if (pressed && pressedOverlay.alpha > 0f) {
                                 drawCircle(color = pressedOverlay)
                             }
-                        },
+                        }
+                        .then(visualModifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(

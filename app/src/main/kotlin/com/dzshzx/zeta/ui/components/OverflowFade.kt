@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -58,15 +59,17 @@ internal fun classifyHorizontalDrag(
  * - 内容未溢出（如短表格、短代码块）时消费水平拖曳，防止在代码/表格上横滑误拉出侧栏抽屉（P1-07）；
  * - 纵向滑动、点击与长按选字均不拦截，正常透传。
  */
+@Composable
 internal fun Modifier.lockHorizontalDrag(
     key1: Any? = Unit,
     key2: Any? = Unit,
     shouldLock: (PointerInputChange) -> Boolean = { true },
-): Modifier =
-    pointerInput(key1, key2) {
+): Modifier {
+    val currentShouldLock by rememberUpdatedState(shouldLock)
+    return pointerInput(key1, key2) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
-            if (!shouldLock(down)) return@awaitEachGesture
+            if (!currentShouldLock(down)) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             val longPressTimeout = viewConfiguration.longPressTimeoutMillis
             var totalX = 0f
@@ -100,6 +103,7 @@ internal fun Modifier.lockHorizontalDrag(
             }
         }
     }
+}
 
 /**
  * 内容横向超出时启用水平滚动并在视口边界直接裁切（不画左右边缘渐隐）；无论是否实际溢出，外层均附加水平消费锁，

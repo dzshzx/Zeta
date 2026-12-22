@@ -31,7 +31,7 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
     fun update(value: Float) {
         settleJob?.cancel()
         settleJob = null
-        progress = value
+        progress = clampProgress(value)
     }
 
     fun snapZero() {
@@ -42,8 +42,9 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
 
     fun settleToZero(spec: AnimationSpec<Float> = ZetaMotion.SpatialSnappy) {
         settleJob?.cancel()
-        val start = progress
+        val start = clampProgress(progress)
         if (start == 0f) {
+            progress = 0f
             settleJob = null
             return
         }
@@ -52,7 +53,9 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
                 progress = 0f
                 return@launch
             }
-            animate(start, 0f, animationSpec = spec) { value, _ -> progress = value }
+            animate(start, 0f, animationSpec = spec) { value, _ ->
+                progress = clampProgress(value)
+            }
             progress = 0f
         }
     }
@@ -92,7 +95,7 @@ fun PredictiveBackHandler(
                         transition.direction == NavigationEventTransitionState.TRANSITIONING_BACK
                 ) {
                     val event = transition.latestEvent
-                    latestProgress(event.progress.coerceIn(0f, 1f), event.swipeEdge)
+                    latestProgress(clampProgress(event.progress), event.swipeEdge)
                 }
             }
     }
@@ -103,6 +106,9 @@ fun PredictiveBackHandler(
         onBackCompleted = { latestBack() },
     )
 }
+
+private fun clampProgress(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
 
 /** 返回键（返回手势）在 [enabled] 时交给 [onBack]。 */
 @Composable

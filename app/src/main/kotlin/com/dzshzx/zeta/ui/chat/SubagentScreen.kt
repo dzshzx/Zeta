@@ -57,6 +57,7 @@ import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentControls
@@ -76,6 +77,7 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -167,6 +169,7 @@ fun SubagentScreen(
         remember(conversation, controlTargetId) {
             mutableStateOf<SubagentControls?>(null)
         }
+    var directStopping by remember(conversation, controlTargetId) { mutableStateOf(false) }
     LaunchedEffect(conversation, controlTargetId, isProcessAlive, hasAgentControl, log.state) {
         subagentControls =
             if (isProcessAlive && hasAgentControl) {
@@ -175,6 +178,12 @@ fun SubagentScreen(
                 null
             }
     }
+    LaunchedEffect(log.state, subagentControls?.canStop) {
+        if (log.state.isTerminal || subagentControls?.canStop != true) {
+            directStopping = false
+        }
+    }
+    val canDirectStop = subagentControls?.canStop == true && !log.state.isTerminal
     val liveThinking =
         remember(conversation, toolUseId) {
             { workId: String, step: ThinkingStep ->
@@ -235,6 +244,14 @@ fun SubagentScreen(
                         },
                     liveThinking = liveThinking,
                     liveItemText = liveItemText,
+                    canDirectStop = canDirectStop,
+                    directStopping = directStopping,
+                    onDirectStop = {
+                        if (!directStopping) {
+                            directStopping = true
+                            conversation.stopTask(controlTargetId)
+                        }
+                    },
                     canSendFollowUp = subagentControls?.canSend == true,
                     onSendFollowUp = { text ->
                         conversation.sendToSubagent(controlTargetId, text).onFailure { err ->
@@ -288,6 +305,9 @@ fun SubagentPage(
     liveThinking: ((String, ThinkingStep) -> ThinkingStep)? = null,
     liveItemText: ((Int, ChatItem) -> String)? = null,
     root: ChatAgentTreeRoot? = null,
+    canDirectStop: Boolean = false,
+    directStopping: Boolean = false,
+    onDirectStop: (() -> Unit)? = null,
     canSendFollowUp: Boolean = false,
     onSendFollowUp: (suspend (String) -> Result<Unit>)? = null,
 ) {
@@ -336,7 +356,15 @@ fun SubagentPage(
             },
             onBack = onBack,
             actions = {
-                if (task != null && task.task.running && task.canStop && !task.task.stopping) {
+                val showTaskStop =
+                    task != null && task.task.running && task.canStop && !task.task.stopping
+                val showDirectStop =
+                    !showTaskStop &&
+                        (task == null || !task.task.running) &&
+                        canDirectStop &&
+                        !directStopping &&
+                        onDirectStop != null
+                if (showTaskStop || showDirectStop) {
                     IconActionButton(
                         icon = ZetaIcons.Stop,
                         contentDescription = Strings.tasksStop(),
@@ -372,12 +400,31 @@ fun SubagentPage(
                     title = Strings.chatSubagent(),
                     onDismissRequest = { showDetails = false },
                 ) {
-                    SubagentSummary(log, root, title, model, effort, task, owner) {
+                    SubagentSummary(
+                        log = log,
+                        root = root,
+                        title = title,
+                        model = model,
+                        effort = effort,
+                        task = task,
+                        owner = owner,
+                        canDirectStop = canDirectStop,
+                        directStopping = directStopping,
+                        onDirectStop = onDirectStop,
+                    ) {
                         showDetails = false
                         confirmStop = true
                     }
                 }
-                SubagentStopDialog(task, confirmStop) { confirmStop = false }
+                SubagentStopDialog(
+                    task = task,
+                    title = title,
+                    canDirectStop = canDirectStop,
+                    onDirectStop = onDirectStop,
+                    show = confirmStop,
+                ) {
+                    confirmStop = false
+                }
                 val previewHost = LocalFilePreviewHost.current
                 if (previewHost != null && !previewHost.hasOverlayOpen) {
                     FilePreviewDialogs(previewHost)
@@ -524,18 +571,36 @@ internal fun subagentErrorText(log: ConvSubagent, task: SubagentTask?): String? 
         ?: task?.task?.error?.takeIf { it.isNotEmpty() }
         ?: task?.task?.takeIf { it.state == TaskState.Failed }?.summary?.takeIf { it.isNotEmpty() }
 
+private val SubagentState.isTerminal: Boolean
+    get() =
+        this == SubagentState.Completed ||
+            this == SubagentState.Failed ||
+            this == SubagentState.Stopped ||
+            this == SubagentState.Killed
+
 @Composable
-private fun SubagentStopDialog(task: SubagentTask?, show: Boolean, onDismiss: () -> Unit) {
-    if (task == null) return
+private fun SubagentStopDialog(
+    task: SubagentTask?,
+    title: String,
+    canDirectStop: Boolean,
+    onDirectStop: (() -> Unit)?,
+    show: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val useTask = task != null && task.task.running && task.canStop
+    if (!useTask && !(canDirectStop && onDirectStop != null)) return
+    val summary =
+        if (task != null) stopSummary(task.task)
+        else title.clipChars(80, "…") + "\n" + Strings.tasksStopAgentNote()
     ConfirmDialog(
         show = show,
         title = Strings.tasksStopConfirm(),
-        summary = stopSummary(task.task),
+        summary = summary,
         confirmText = Strings.tasksStop(),
         destructive = true,
         onConfirm = {
             onDismiss()
-            task.onStop()
+            if (useTask) task!!.onStop() else onDirectStop?.invoke()
         },
         onDismissRequest = onDismiss,
     )
@@ -668,6 +733,9 @@ private fun SubagentSummary(
     effort: String,
     task: SubagentTask?,
     owner: SubagentOwner?,
+    canDirectStop: Boolean = false,
+    directStopping: Boolean = false,
+    onDirectStop: (() -> Unit)? = null,
     onStop: () -> Unit,
 ) {
     val entry = task?.task
@@ -695,6 +763,14 @@ private fun SubagentSummary(
         owner?.let { ValuePickerRow(Strings.tasksConversation(), it.label, it.onOpen) }
         if (entry?.running == true && (entry.stopping || task.showStop)) {
             StopTaskRow(entry, task.canStop, onStop)
+        } else if (canDirectStop && onDirectStop != null) {
+            DangerRow(
+                title =
+                    if (directStopping) Strings.tasksStoppingEllipsis()
+                    else Strings.tasksStopThis(),
+                enabled = !directStopping,
+                onClick = onStop,
+            )
         }
     }
 }
