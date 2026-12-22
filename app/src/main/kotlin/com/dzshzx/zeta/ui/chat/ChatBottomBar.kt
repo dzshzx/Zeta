@@ -45,7 +45,6 @@ import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalConversations
-import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSidePaneProgress
@@ -56,6 +55,7 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
+import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.voice.TalkBar
@@ -338,7 +338,6 @@ private fun ConversationInput(
     modifier: Modifier = Modifier,
 ) {
     val conversations = LocalConversations.current
-    val deviceSettings = LocalDeviceSettings.current
     val drafts = LocalDrafts.current
     val bridge = LocalHubBridge.current
     val scope = rememberCoroutineScope()
@@ -352,7 +351,6 @@ private fun ConversationInput(
     val hasLiveCrew = whileStarted {
         conversation.workflows.any { it.running } || conversation.swarmCrew?.live == true
     }
-    val hostCpu = rememberHostCpu(conversation.backend, active = hasItems)
     BottomBarColumn(
         keepHeaderInAnchor = hasLiveCrew,
         resetStickyHeader = follow.following,
@@ -490,8 +488,8 @@ private fun ConversationInput(
                     enabled = !loadingHistory,
                     sendEnabled = !loadingHistory && !readOnlyOffline,
                     offlineHint = if (readOnlyOffline) Strings.chatOfflineReadOnlyHint() else null,
-                    attachments = attachments,
-                    files = uploads,
+                    attachments = attachments.toStableList(),
+                    files = uploads.toStableList(),
                     modifier = Modifier.weight(1f, fill = false),
                     slash = slashController.state,
                     onPickSlash = slashController.onPick,
@@ -530,26 +528,11 @@ private fun ConversationInput(
                         LiveEffortChip(conversation)
                         LiveUsageButton(conversation, onClick = flow::openUsage)
                     },
-                    secondaryTools =
-                        if (hasItems) {
-                            listOf {
-                                HostCpuButton({ hostCpu.value }, onClick = flow::openHostCpu)
-                            }
-                        } else {
-                            emptyList()
-                        },
                     talk = talk,
                     focus = composerFocus,
                 )
             }
         },
-    )
-    val viewingCpu = flow.overlay is ChatOverlay.HostCpu
-    HostCpuDialog(
-        visible = viewingCpu,
-        host = deviceSettings.backendName(conversation.backend),
-        cpu = { hostCpu.value },
-        onDismissRequest = { flow.dismissIf<ChatOverlay.HostCpu>() },
     )
 }
 

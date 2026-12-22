@@ -127,7 +127,11 @@ private fun LazyListScope.swarmGroupItems(
             }
         }
         if (!expanded) return@cardListGroup
-        items(group.members, key = { _, member -> member.name }) { index, member ->
+        items(
+            group.members,
+            key = { _, member -> member.name },
+            contentType = { _, _ -> "swarm_member" },
+        ) { index, member ->
             if (index > 0) {
                 HorizontalDivider(
                     Modifier.padding(start = MemberTextStart, end = CardRowHorizontalPadding),

@@ -489,9 +489,10 @@ private val MinMentionSuggestionsHeight = 32.dp
 internal fun ColumnScope.FileMentionSuggestions(
     suggestions: List<MentionFileEntry>,
     onPick: (MentionFileEntry) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().weight(1f, fill = false)) {
         if (maxHeight < MinMentionSuggestionsHeight) return@BoxWithConstraints
         Column(Modifier.fillMaxWidth()) {
             PickerList(

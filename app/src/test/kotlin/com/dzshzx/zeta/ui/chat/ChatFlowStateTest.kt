@@ -32,9 +32,6 @@ class ChatFlowStateTest {
         state.openUsage()
         assertEquals(ChatOverlay.Usage, state.overlay)
 
-        state.openHostCpu()
-        assertEquals(ChatOverlay.HostCpu, state.overlay)
-
         state.openRelogin()
         assertEquals(ChatOverlay.Relogin, state.overlay)
 

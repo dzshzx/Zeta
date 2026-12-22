@@ -877,7 +877,11 @@ private fun LazyListScope.appCard(
 ) {
     cardListGroup(key = key, title = title, footer = footer) {
         if (manual) item(key = "head") { ManualRow(cards, prefill) }
-        items(entries, key = { _, entry -> entry.packageName }) { _, entry ->
+        items(
+            entries,
+            key = { _, entry -> entry.packageName },
+            contentType = { _, _ -> "notify_app_row" },
+        ) { _, entry ->
             AppRow(entry, cards)
         }
     }

@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -54,6 +55,7 @@ object Attachments {
  * 图片文件另有 [inline]：缩小的一份，随消息内联发给模型先看（带上 original 指明是这个文件的），原文件仍复制进主机，模型看不清时
  * 自己去读。输入栏只画它的缩略图；没有时（草稿里恢复的）缩略图从主机上的 [path] 取，只发文件。
  */
+@Stable
 class FileUpload(
     val id: String,
     val name: String,

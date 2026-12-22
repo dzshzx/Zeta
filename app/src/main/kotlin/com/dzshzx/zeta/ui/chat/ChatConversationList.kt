@@ -36,6 +36,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
+import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -82,7 +83,7 @@ internal fun LoadEarlierWhileFinding(find: ChatFindState, conversation: Conversa
 @Composable
 internal fun ChatContent(
     conversation: Conversation,
-    shown: List<ChatItem>,
+    shown: StableList<ChatItem>,
     listState: LazyListState,
     padding: PaddingValues,
     bottomBarHeightPx: () -> Int,
@@ -119,8 +120,8 @@ internal fun ChatContent(
 @Composable
 private fun ConversationList(
     conversation: Conversation,
-    items: List<ChatItem>,
-    shown: List<ChatItem>,
+    items: StableList<ChatItem>,
+    shown: StableList<ChatItem>,
     listState: LazyListState,
     contentPadding: PaddingValues,
     earlierPaging: NestedScrollConnection,

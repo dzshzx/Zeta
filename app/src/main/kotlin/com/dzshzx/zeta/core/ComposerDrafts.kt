@@ -81,6 +81,7 @@ class ComposerDraft constructor(text: String = "", selection: TextRange = TextRa
  * - 已经有内容、还没有会话号的对话（分支、刚发出第一条的）的草稿只放在内存里（[unsaved]），拿到会话号后改记过去再存盘。
  * - 删除会话时由中枢确认删除后清草稿并经状态回推同步清掉本机内存状态（[forgetLocally]）。
  */
+@Stable
 class ComposerDrafts {
 
     private val live = HashMap<String, ComposerDraft>()

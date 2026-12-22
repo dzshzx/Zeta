@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.UsageView
-import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -40,10 +39,10 @@ import com.dzshzx.zeta.ui.chat.BackToBottomButton
 import com.dzshzx.zeta.ui.chat.BarButton
 import com.dzshzx.zeta.ui.chat.Composer
 import com.dzshzx.zeta.ui.chat.EffortChip
-import com.dzshzx.zeta.ui.chat.HostCpuButton
 import com.dzshzx.zeta.ui.chat.PermissionModeChip
 import com.dzshzx.zeta.ui.chat.UsageButton
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
+import com.dzshzx.zeta.ui.components.emptyStableList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -232,7 +231,6 @@ class GlassBackdropContractTest : ComposeUiTest() {
                                 ),
                                 onClick = {},
                             )
-                            HostCpuButton({ HostCpu(50, 8) }, onClick = {})
                         },
                     )
                     BarButton(
@@ -248,31 +246,42 @@ class GlassBackdropContractTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        val descriptions =
+        val barDescriptions =
             listOf(
                 Strings.composerAttach(),
                 Strings.composerPermissionMode(permissionModeLabel("auto")),
                 Strings.composerContextUsagePercent(50),
-                Strings.chatDeviceLoadCpu(50),
                 Strings.composerStop(),
-                Strings.chatScrollToBottom(),
             )
         val stopBounds =
             compose.onNodeWithContentDescription(Strings.composerStop()).getBoundsInRoot()
-        for (desc in descriptions) {
+        assertTrue("底栏停止键热区高度应 >= 48dp：${stopBounds.height}", stopBounds.height >= 47.5.dp)
+        for (desc in barDescriptions) {
             val bounds = compose.onNodeWithContentDescription(desc).getBoundsInRoot()
             assertEquals("$desc 宽度应与停止键一致", stopBounds.width.value, bounds.width.value, 0.5f)
             assertEquals("$desc 高度应与停止键一致", stopBounds.height.value, bounds.height.value, 0.5f)
         }
+        val backBounds =
+            compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).getBoundsInRoot()
+        assertEquals(
+            "回底按钮热区高度应与底栏钮一致",
+            stopBounds.height.value,
+            backBounds.height.value,
+            0.5f,
+        )
+        val permBounds =
+            compose
+                .onNodeWithContentDescription(
+                    Strings.composerPermissionMode(permissionModeLabel("auto")),
+                )
+                .getBoundsInRoot()
         val usageBounds =
             compose
                 .onNodeWithContentDescription(Strings.composerContextUsagePercent(50))
                 .getBoundsInRoot()
-        val cpuBounds =
-            compose.onNodeWithContentDescription(Strings.chatDeviceLoadCpu(50)).getBoundsInRoot()
-        val gapToUsage = cpuBounds.left.value - usageBounds.right.value
-        val gapToStop = stopBounds.left.value - cpuBounds.right.value
-        assertTrue("负载按钮应排在左侧上下文圆环之后，右侧仅留停止键", gapToUsage < gapToStop)
+        val gapToPerm = usageBounds.left.value - permBounds.right.value
+        val gapToStop = stopBounds.left.value - usageBounds.right.value
+        assertTrue("左侧工具应紧邻排列、右侧仅留停止键", gapToPerm < gapToStop)
 
         compose.onNodeWithContentDescription("测试底栏钮").performClick()
         compose.waitForIdle()
@@ -472,8 +481,8 @@ class GlassBackdropContractTest : ComposeUiTest() {
             state = TextFieldState(),
             busy = busy,
             enabled = true,
-            attachments = emptyList(),
-            files = emptyList(),
+            attachments = emptyStableList(),
+            files = emptyStableList(),
             onPickImages = {},
             onTakePhoto = {},
             onPickFiles = {},

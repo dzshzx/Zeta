@@ -328,6 +328,7 @@ private fun LazyListScope.workflowAgentItems(
         items(
             group.agents,
             key = { index, agent -> agent.id.ifEmpty { "queued:$index" } },
+            contentType = { _, _ -> "workflow_agent" },
         ) { index, agent ->
             if (index > 0) {
                 HorizontalDivider(

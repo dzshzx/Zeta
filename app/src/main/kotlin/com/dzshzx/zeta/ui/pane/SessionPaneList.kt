@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +36,8 @@ import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
+import com.dzshzx.zeta.ui.components.StableList
+import com.dzshzx.zeta.ui.components.StableMap
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
@@ -83,6 +86,14 @@ internal fun ResetScrollOnViewChange(listState: LazyListState, viewKey: Any, ski
     }
 }
 
+@Immutable
+internal data class SessionPaneListModel(
+    val results: StableList<SessionSummary>,
+    val hits: StableMap<String, String>,
+    val searchProgress: SessionSearchProgress,
+    val groups: SessionGroups,
+)
+
 @Composable
 internal fun PaneListLayer(
     fadeColor: Color,
@@ -92,10 +103,7 @@ internal fun PaneListLayer(
     listPadding: PaddingValues,
     selecting: Boolean,
     searching: Boolean,
-    results: List<SessionSummary>,
-    hits: Map<String, String>,
-    searchProgress: SessionSearchProgress,
-    groups: SessionGroups,
+    model: SessionPaneListModel,
     rows: RowContext,
     onCancelDrag: () -> Unit,
     onOpenBackgroundTasks: () -> Unit,
@@ -110,7 +118,7 @@ internal fun PaneListLayer(
         contentPadding = listPadding,
     ) {
         if (!selecting && !searching) {
-            item(key = "pane_background_tasks") {
+            item(key = "pane_background_tasks", contentType = "pane_background_tasks") {
                 BackgroundTasksEntry(
                     onOpen = {
                         onCancelDrag()
@@ -127,10 +135,10 @@ internal fun PaneListLayer(
         }
         paneItems(
             searching = searching,
-            results = results,
-            hits = hits,
-            searchProgress = searchProgress,
-            groups = groups,
+            results = model.results,
+            hits = model.hits,
+            searchProgress = model.searchProgress,
+            groups = model.groups,
             problem = sessionList.problem,
             rows = rows,
         )
@@ -161,8 +169,14 @@ private fun LazyListScope.sessionGroup(
 ) {
     if (list.isEmpty()) return
     val reorder = rows.reorderState
-    item(key = headerKey) { SectionHeader(label, first = first) }
-    itemsIndexed(list, key = { _, it -> it.pinKey }) { index, session ->
+    item(key = headerKey, contentType = "session_section_header") {
+        SectionHeader(label, first = first)
+    }
+    itemsIndexed(
+        list,
+        key = { _, it -> it.pinKey },
+        contentType = { _, _ -> "session_row" },
+    ) { index, session ->
         val rowDraggable = draggable && reorder.canReorder(session.pinKey)
         val dragging = rowDraggable && reorder.isDragging(session.pinKey)
         val itemModifier =
@@ -218,8 +232,16 @@ private fun LazyListScope.searchItems(
         }
         return
     }
-    item(key = "h-search") { SectionHeader(Strings.sidebarSearchResults(), first = true) }
-    items(results, key = { it.pinKey }) { SessionItem(it, rows, snippet = hits[it.id]) }
+    item(key = "h-search", contentType = "session_section_header") {
+        SectionHeader(Strings.sidebarSearchResults(), first = true)
+    }
+    items(
+        results,
+        key = { it.pinKey },
+        contentType = { "session_search_row" },
+    ) {
+        SessionItem(it, rows, snippet = hits[it.id])
+    }
     searchFooterText(progress)?.let { text ->
         item(key = "search-more") {
             SmallNote(

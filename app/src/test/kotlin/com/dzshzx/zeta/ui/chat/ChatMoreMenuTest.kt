@@ -3,7 +3,9 @@ package com.dzshzx.zeta.ui.chat
 import android.content.ClipboardManager
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Occupant
@@ -262,7 +264,7 @@ class ChatMoreMenuTest : ComposeUiTest() {
     }
 
     @Test
-    fun hostLoadShowsOnceTheConversationHasMessages() {
+    fun hostLoadPollsOnDemandInsideUsageSheetNotInBottomBar() {
         show()
         transport.onCore("system.cpu") {
             Json.parseToJsonElement("""{"percent":42,"cores":8}""")
@@ -270,7 +272,7 @@ class ChatMoreMenuTest : ComposeUiTest() {
         val load = hasContentDescription(Strings.chatDeviceLoad(), substring = true)
         compose.onAllNodes(load).assertCountEquals(0)
         compose.runOnIdle {
-            assertTrue("空白新对话也在问负载", transport.coreCalls("system.cpu").isEmpty())
+            assertTrue("空白新对话不应轮询负载", transport.coreCalls("system.cpu").isEmpty())
         }
 
         compose.runOnUiThread {
@@ -279,8 +281,18 @@ class ChatMoreMenuTest : ComposeUiTest() {
                 listOf(UserItem("u1", "列一下文件"), AnswerItem("a1", "好的。", streaming = false)),
             )
         }
-        val cpu = hasContentDescription(Strings.chatDeviceLoadCpu(42))
-        awaitMain { compose.onAllNodes(cpu).fetchSemanticsNodes().isNotEmpty() }
-        compose.onAllNodes(cpu).assertCountEquals(1)
+        compose.waitForIdle()
+        // A1 约束：有消息后底栏仍不显示独立 HostCpu 按钮，也不发起常驻 system.cpu 轮询
+        compose.onAllNodes(load).assertCountEquals(0)
+        compose.runOnIdle {
+            assertTrue("用量面板未展开时不应轮询负载", transport.coreCalls("system.cpu").isEmpty())
+        }
+
+        // 展开用量面板后按需轮询，并在顶部显示设备负载与 CPU 读数
+        compose.onNodeWithContentDescription(Strings.composerContextUsage()).performClick()
+        val cpuText = hasText(Strings.chatCpuUsage(42, 8), substring = true)
+        awaitMain { compose.onAllNodes(cpuText).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasText(Strings.chatDeviceLoad())).assertCountEquals(1)
+        assertTrue(transport.coreCalls("system.cpu").isNotEmpty())
     }
 }

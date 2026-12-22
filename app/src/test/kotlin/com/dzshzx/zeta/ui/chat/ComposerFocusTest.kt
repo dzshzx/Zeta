@@ -26,6 +26,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.emptyStableList
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -52,8 +53,8 @@ class ComposerFocusTest : ComposeUiTest() {
                         state = state,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -156,8 +157,8 @@ class ComposerFocusTest : ComposeUiTest() {
                         state = remember { TextFieldState() },
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -202,8 +203,8 @@ class ComposerFocusTest : ComposeUiTest() {
                         state = remember { TextFieldState() },
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},

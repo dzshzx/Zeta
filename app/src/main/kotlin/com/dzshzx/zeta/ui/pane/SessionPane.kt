@@ -45,10 +45,13 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
+import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.TopBarHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
+import com.dzshzx.zeta.ui.components.toStableList
+import com.dzshzx.zeta.ui.components.toStableMap
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -191,7 +194,18 @@ private fun SessionPaneBody(
     )
     val selectable = if (searching) results else groups.visible
     val chosen =
-        remember(selectable, flow.selectedIds) { chosenSessions(selectable, flow.selectedIds) }
+        remember(selectable, flow.selectedIds) {
+            chosenSessions(selectable, flow.selectedIds).toStableList()
+        }
+    val listModel =
+        remember(results, paneSearch.hits, paneSearch.progress, groups) {
+            SessionPaneListModel(
+                results = results.toStableList(),
+                hits = paneSearch.hits.toStableMap(),
+                searchProgress = paneSearch.progress,
+                groups = groups,
+            )
+        }
 
     KeepAtTop(
         listState,
@@ -268,10 +282,7 @@ private fun SessionPaneBody(
                 listPadding = listPadding,
                 selecting = flow.selecting,
                 searching = searching,
-                results = results,
-                hits = paneSearch.hits,
-                searchProgress = paneSearch.progress,
-                groups = groups,
+                model = listModel,
                 rows = rows,
                 onCancelDrag = cancelDrag,
                 onOpenBackgroundTasks = onOpenBackgroundTasks,
@@ -634,7 +645,7 @@ private fun SearchBackHandler(
 private fun PaneFooter(
     selecting: Boolean,
     actionEpoch: Long,
-    chosen: List<SessionSummary>,
+    chosen: StableList<SessionSummary>,
     sessionList: SessionList,
     platform: PlatformCoordinator,
     exporter: SessionExporter,

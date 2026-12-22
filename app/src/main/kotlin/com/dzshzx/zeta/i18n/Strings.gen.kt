@@ -591,44 +591,37 @@ object Strings {
     /**
      * 「设备负载」
      *
-     * 输入栏上负载标识的读屏说明，也是点开的说明框标题。
+     * 用量面板顶部远程主机 CPU 负载区块的标题。
      */
     fun chatDeviceLoad(): String = catalog.say("chatDeviceLoad")
 
     /**
-     * 「设备负载：CPU {percent}%」
-     *
-     * 负载标识的读屏说明：带 CPU 使用率。
-     */
-    fun chatDeviceLoadCpu(percent: Int): String = catalog.say("chatDeviceLoadCpu", mapOf("percent" to percent))
-
-    /**
      * 「尚未获取到数据（对话未连接，或主机上的 Zeta 服务尚未更新）。」
      *
-     * 负载说明框：还没有读数。
+     * 负载区块：还没有读数。
      */
     fun chatCpuNotRead(): String = catalog.say("chatCpuNotRead")
 
     /**
      * 「主机未允许读取 CPU 计数（/proc/stat）。」
      *
-     * 负载说明框：读不到 CPU 计数。
+     * 负载区块：读不到 CPU 计数。
      */
     fun chatCpuNoAccess(): String = catalog.say("chatCpuNoAccess")
 
     /**
      * 「CPU 使用率 {percent}%（{cores} 核平均）。」
      *
-     * 负载说明框：使用率和核数。
+     * 负载区块：使用率和核数。
      */
     fun chatCpuUsage(percent: Int, cores: Int): String = catalog.say("chatCpuUsage", mapOf("percent" to percent, "cores" to cores))
 
     /**
-     * 「{host}：{reading} 统计整机所有进程的 CPU 使用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。」
+     * 「统计整机所有进程的 CPU 使用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲），展开此面板时每 {seconds} 秒刷新一次。」
      *
-     * 负载说明框的正文：host 是设备名，reading 是 chatCpuNotRead、chatCpuNoAccess 或 chatCpuUsage 之一。
+     * 用量面板设备负载区块的刷新说明。
      */
-    fun chatCpuExplain(host: String, reading: String, seconds: Int): String = catalog.say("chatCpuExplain", mapOf("host" to host, "reading" to reading, "seconds" to seconds))
+    fun chatCpuRefreshNote(seconds: Int): String = catalog.say("chatCpuRefreshNote", mapOf("seconds" to seconds))
 
     /**
      * 「子代理」

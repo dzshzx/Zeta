@@ -35,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.LocalBarButtonTouchExpansion
+import com.dzshzx.zeta.ui.chat.TransparentTouchTarget
 import com.dzshzx.zeta.ui.components.miuix.ComposerActionCircle
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -121,30 +123,38 @@ internal fun MicButton(talk: Talk, enabled: Boolean, modifier: Modifier = Modifi
             tween(160, easing = FastOutSlowInEasing),
             label = "mic-tint",
         )
-    Box(
-        modifier =
-            modifier
-                .size(IconButtonSize.Medium.box)
-                .micSemantics(talk, state, enabled)
+    val expansion = LocalBarButtonTouchExpansion.current
+    val haptics = LocalHapticFeedback.current
+    TransparentTouchTarget(
+        visualSize = IconButtonSize.Medium.box,
+        horizontalExpansion = expansion.horizontal,
+        verticalExpansion = expansion.vertical,
+        modifier = modifier,
+        hitModifier =
+            Modifier.micSemantics(talk, state, enabled)
                 .then(
-                    if (enabled) Modifier.talkGesture(talk, LocalHapticFeedback.current)
-                    else Modifier,
-                )
-                .graphicsLayer {
-                    val s = 1f + 0.16f * grow.value
-                    scaleX = s
-                    scaleY = s
-                }
-                .drawBehind {
-                    if (wash.value > 0f) {
-                        val r = ComposerActionCircle.toPx() / 2 * (0.84f + 0.16f * wash.value)
-                        drawCircle(dictateFill.copy(alpha = dictateFill.alpha * wash.value), r)
-                    }
-                    drawHeld(fill.value, grow.value, level.value)
-                },
-        contentAlignment = Alignment.Center,
+                    if (enabled) Modifier.talkGesture(talk, haptics) else Modifier,
+                ),
     ) {
-        MicGlyph(face, tint)
+        Box(
+            modifier =
+                Modifier.size(IconButtonSize.Medium.box)
+                    .graphicsLayer {
+                        val s = 1f + 0.16f * grow.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .drawBehind {
+                        if (wash.value > 0f) {
+                            val r = ComposerActionCircle.toPx() / 2 * (0.84f + 0.16f * wash.value)
+                            drawCircle(dictateFill.copy(alpha = dictateFill.alpha * wash.value), r)
+                        }
+                        drawHeld(fill.value, grow.value, level.value)
+                    },
+            contentAlignment = Alignment.Center,
+        ) {
+            MicGlyph(face, tint)
+        }
     }
 }
 

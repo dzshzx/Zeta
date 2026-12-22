@@ -49,11 +49,16 @@ fun CardListSegment(
 /** [cardListGroup] 花括号里的写法：可混排单行 [item] 与数据段 [items]，容器自动算出总行数、头尾圆角与底部 [FooterHint] 间距。 */
 @LazyScopeMarker
 interface CardListGroupScope {
-    fun item(key: Any, content: @Composable ColumnScope.() -> Unit)
+    fun item(
+        key: Any,
+        contentType: Any? = "card_item",
+        content: @Composable ColumnScope.() -> Unit,
+    )
 
     fun <T> items(
         items: List<T>,
         key: (index: Int, item: T) -> Any,
+        contentType: (index: Int, item: T) -> Any? = { _, _ -> "card_row" },
         itemContent: @Composable ColumnScope.(index: Int, item: T) -> Unit,
     )
 }
@@ -66,11 +71,15 @@ private class CardListGroupScopeImpl(private val groupKey: String) : CardListGro
     private val emitters =
         mutableListOf<LazyListScope.(offset: Int, total: Int, footerBelow: Boolean) -> Int>()
 
-    override fun item(key: Any, content: @Composable ColumnScope.() -> Unit) {
+    override fun item(
+        key: Any,
+        contentType: Any?,
+        content: @Composable ColumnScope.() -> Unit,
+    ) {
         val itemKey = "$groupKey:item:$key"
         count += 1
         emitters += { offset, total, footerBelow ->
-            item(key = itemKey) {
+            item(key = itemKey, contentType = contentType) {
                 CardListSegment(offset, total, footerBelow = footerBelow, content = content)
             }
             offset + 1
@@ -80,14 +89,18 @@ private class CardListGroupScopeImpl(private val groupKey: String) : CardListGro
     override fun <T> items(
         items: List<T>,
         key: (index: Int, item: T) -> Any,
+        contentType: (index: Int, item: T) -> Any?,
         itemContent: @Composable ColumnScope.(index: Int, item: T) -> Unit,
     ) {
         if (items.isEmpty()) return
         val prefix = "$groupKey:items:"
         count += items.size
         emitters += { offset, total, footerBelow ->
-            itemsIndexed(items, key = { index, item -> "$prefix${key(index, item)}" }) { index, item
-                ->
+            itemsIndexed(
+                items,
+                key = { index, item -> "$prefix${key(index, item)}" },
+                contentType = contentType,
+            ) { index, item ->
                 CardListSegment(offset + index, total, footerBelow = footerBelow) {
                     itemContent(index, item)
                 }
@@ -116,10 +129,13 @@ fun LazyListScope.cardListGroup(
 ) {
     val scope = CardListGroupScopeImpl(key).apply(content)
     if (scope.isEmpty) return
-    if (title != null) item(key = "$key:title") { SmallTitle(text = title) }
+    if (title != null)
+        item(key = "$key:title", contentType = "card_title") { SmallTitle(text = title) }
     scope.emitTo(this, footerBelow = footer != null)
     if (footer != null) {
-        item(key = "$key:footer") { FooterHint(summary = footer, modifier = footerModifier) }
+        item(key = "$key:footer", contentType = "card_footer") {
+            FooterHint(summary = footer, modifier = footerModifier)
+        }
     }
 }
 

@@ -327,7 +327,11 @@ private fun FileActivityReadPageBody(
         scope = scope,
         onOpenSourceFile = onOpenSourceFile,
     ) {
-        itemsIndexed(highlighted, key = { index, _ -> index }) { index, annotated ->
+        itemsIndexed(
+            highlighted,
+            key = { index, _ -> index },
+            contentType = { _, _ -> "file_code_line" },
+        ) { index, annotated ->
             val lineNumber = lines[index].lineNumber
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
@@ -427,7 +431,11 @@ private fun FileActivityListPageBody(
         listState = listState,
         scope = scope,
     ) {
-        itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
+        itemsIndexed(
+            lines,
+            key = { index, _ -> index },
+            contentType = { _, _ -> "file_list_line" },
+        ) { index, line ->
             val link = line.toFileLinkTarget()
             val clickableMod =
                 if (link != null && onOpenLink != null) {

@@ -132,9 +132,11 @@ internal fun OpenSourceScreen(onBack: () -> Unit) {
                     title = Strings.aboutLibraries(),
                     footer = Strings.aboutLibrariesFooter(list.size),
                 ) {
-                    items(list, key = { _, c -> "m:${c.artifacts.first()}:${c.version}" }) {
-                        _,
-                        component ->
+                    items(
+                        list,
+                        key = { _, c -> "m:${c.artifacts.first()}:${c.version}" },
+                        contentType = { _, _ -> "license_component" },
+                    ) { _, component ->
                         ComponentRow(component) { open = component }
                     }
                 }

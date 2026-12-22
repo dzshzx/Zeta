@@ -82,7 +82,11 @@ internal fun LazyListScope.agentTreeMessageItems(
     }
     val onExpandMessage = callbacks.onExpandMessage
     val onCollapseMessage = callbacks.onCollapseMessage
-    items(board.messages, key = { "msg:${agentMessageKey(it)}" }) { msg ->
+    items(
+        board.messages,
+        key = { "msg:${agentMessageKey(it)}" },
+        contentType = { "agent_tree_msg" },
+    ) { msg ->
         val key = agentMessageKey(msg)
         AgentTreeMessageCard(
             msg = msg,

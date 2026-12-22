@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -93,6 +94,7 @@ enum class SessionSearchProgress {
 }
 
 /** 侧栏的会话列表：由 Go 共用中枢 `zeta-hub` 经 [HubBridge.sessions] 驱动并投射到界面状态；[sessions] 可观察，在主线程上读写。 */
+@Stable
 class SessionList(
     private val deviceSettings: DeviceSettingsStore,
     private val currentSessionId: () -> String? = { null },

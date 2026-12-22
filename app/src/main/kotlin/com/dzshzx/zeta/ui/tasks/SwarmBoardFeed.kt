@@ -120,6 +120,7 @@ internal fun LazyListScope.swarmFeedItems(
             if (msg.seq > 0) "msg:${msg.seq}"
             else "msg:unseq:${displayedMessages.lastIndex - index}"
         },
+        contentType = { _, _ -> "swarm_msg" },
     ) { _, msg ->
         SwarmPostCard(
             msg = msg,

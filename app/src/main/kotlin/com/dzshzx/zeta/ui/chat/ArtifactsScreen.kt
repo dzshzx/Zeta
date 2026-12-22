@@ -216,15 +216,19 @@ internal fun ArtifactsPage(
                 }
             }
             if (groups.images.isNotEmpty()) {
-                item(key = "images") {
+                item(key = "images", contentType = "artifact_images") {
                     ArtifactImageRow(groups.images, onOpen = { viewingImage = it })
                 }
             }
-            items(groups.documents, key = { doc -> "doc:${doc.name}" }) { doc ->
+            items(
+                groups.documents,
+                key = { doc -> "doc:${doc.name}" },
+                contentType = { "artifact_doc" },
+            ) { doc ->
                 ArtifactDocumentCard(doc, onOpen = { openArtifactEntry(doc) })
             }
             if (groups.others.isNotEmpty()) {
-                item(key = "others") {
+                item(key = "others", contentType = "artifact_others") {
                     ArtifactOtherFiles(groups.others, onDownload = ::openArtifactEntry)
                 }
             }
@@ -330,7 +334,11 @@ private fun ArtifactImageList(
         contentPadding = PaddingValues(horizontal = PageInset),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        itemsIndexed(images, key = { _, image -> image.info.name }) { index, image ->
+        itemsIndexed(
+            images,
+            key = { _, image -> image.info.name },
+            contentType = { _, _ -> "artifact_image" },
+        ) { index, image ->
             val loaded = rememberChatImage(thumbnailOf(image.ref, minEdge, maxEdge))
             val width =
                 if (images.size == 1) Modifier.fillParentMaxWidth()
@@ -955,7 +963,11 @@ internal fun ArtifactPlainTextBody(
                     modifier = Modifier.fillMaxSize().miuixPageScroll(),
                     contentPadding = contentPadding,
                 ) {
-                    itemsIndexed(highlighted, key = { idx, _ -> idx }) { idx, annotatedLine ->
+                    itemsIndexed(
+                        highlighted,
+                        key = { idx, _ -> idx },
+                        contentType = { _, _ -> "artifact_code_line" },
+                    ) { idx, annotatedLine ->
                         val lineNo = idx + 1
                         val isTarget = highlightLines != null && lineNo in highlightLines
                         Row(

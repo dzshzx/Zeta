@@ -41,6 +41,7 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.WallClock
+import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
@@ -56,6 +57,7 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
@@ -581,6 +583,8 @@ private data class UsageDialogSnapshot(
     val harness: String,
 )
 
+private class RetainedHostCpu(var value: HostCpu? = null)
+
 @Composable
 private fun ConversationUsageDialog(
     conversation: Conversation,
@@ -601,12 +605,27 @@ private fun ConversationUsageDialog(
             null
         }
     val shown = rememberRetained(live) ?: return
+    val hostCpu = rememberHostCpu(backend = conversation.backend, active = viewingUsage)
+    val lastHostCpu = remember(conversation.backend) { RetainedHostCpu() }
+    val deviceSettings = LocalDeviceSettings.current
     UsageDialog(
         visible = viewingUsage,
         usage = shown.usage,
         canCompact = shown.canCompact,
         onCompact = conversation::compact,
         onDismissRequest = { flow.dismissIf<ChatOverlay.Usage>() },
+        hostLoad = {
+            val shownCpu =
+                if (viewingUsage) {
+                    hostCpu.value.also { lastHostCpu.value = it }
+                } else {
+                    lastHostCpu.value
+                }
+            HostCpuSection(
+                host = deviceSettings.backendName(conversation.backend),
+                cpu = shownCpu,
+            )
+        },
         quota = {
             QuotaDialogSection(
                 backend = conversation.backend,
@@ -747,7 +766,7 @@ private fun ConversationMessagesLayer(
     if (!showEmpty) {
         ChatContent(
             conversation = conversation,
-            shown = shown,
+            shown = shown.toStableList(),
             listState = listState,
             padding = padding,
             bottomBarHeightPx = bottomBarHeightPx,

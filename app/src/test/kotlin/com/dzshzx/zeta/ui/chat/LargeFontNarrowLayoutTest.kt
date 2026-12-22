@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -229,7 +230,7 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
                 }
             }
         }
-        awaitNodes(hasContentDescription(Strings.chatDeviceLoadCpu(50)))
+        awaitNodes(hasContentDescription(Strings.composerContextUsagePercent(53)))
         advanceUi()
 
         val screen = compose.onRoot().getBoundsInRoot()
@@ -239,6 +240,9 @@ class LargeFontNarrowLayoutTest : ComposeUiTest() {
             "停止键露出了屏幕：$stop，屏幕 $screen",
             stop.left >= screen.left && stop.right <= screen.right,
         )
+        compose
+            .onAllNodes(hasContentDescription(Strings.chatDeviceLoad(), substring = true))
+            .assertCountEquals(0)
         compose.onNodeWithContentDescription(Strings.composerContextUsagePercent(53)).assertExists()
         compose
             .onNodeWithContentDescription(

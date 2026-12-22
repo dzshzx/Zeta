@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ internal object NoOpTurnEvents : TurnEvents {
  * 独立对话管理深度模块：维护唯一前台对话 [current]、后台停放列表 [parked]、界面前后台状态 [foreground]、
  * 外部导入状态（[pendingIntake]/[incoming]）以及统一的后台运行观察者与生命周期编排。
  */
+@Stable
 class ConversationStore
 internal constructor(
     internal val deviceSettings: DeviceSettingsStore,

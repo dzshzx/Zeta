@@ -495,7 +495,11 @@ private fun DiagLogPage(entries: List<DiagEntry>, onBack: () -> Unit) {
             }
         }
         cardListGroup(key = "diag-entries") {
-            items(shown, key = { index, entry -> "${entry.at}:$index" }) { _, entry ->
+            items(
+                shown,
+                key = { index, entry -> "${entry.at}:$index" },
+                contentType = { _, _ -> "diag_entry" },
+            ) { _, entry ->
                 EntryRow(entry, zone)
             }
         }

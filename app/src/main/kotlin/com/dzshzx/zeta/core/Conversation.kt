@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -54,6 +55,7 @@ class QueuedMessage(
  * 一个对话：Go 共用中枢 `zeta-hub` 推来的对话状态镜像。所有状态变迁统一经 [ConversationReducer] 在不可变快照上顺序归约， 再按字段比对发布到独立的细粒度
  * `mutableStateOf` 状态槽，确保后台计算不乱序、流式出字只重组消息列表。状态只在主线程上改。
  */
+@Stable
 class Conversation(
     private val store: ConversationStore,
     cwd: String,

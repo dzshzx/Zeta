@@ -311,6 +311,9 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
                             key = { _, node ->
                                 "${if (node.isDir) "d" else "f"}:${node.fullPath}"
                             },
+                            contentType = { _, node ->
+                                if (node.isDir) "archive_dir" else "archive_file"
+                            },
                         ) { _, node ->
                             ArchiveTreeRow(
                                 node = node,

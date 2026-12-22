@@ -154,6 +154,15 @@ android {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
+    if (providers.gradleProperty("zeta.composeMetrics").orNull == "true") {
+        val dir = layout.buildDirectory.dir("compose-metrics")
+        reportsDestination.set(dir)
+        metricsDestination.set(dir)
+    }
+}
+
 /**
  * 编一个 Go 程序：按 [targets] 各编一份，不用 cgo、去掉调试信息和构建号，同样的源码每次编出一样的字节。在 go.mod 所在的 [module] 里编 [pkg]。
  * 应用自己起的 zeta-hub 编 android/arm64，当原生库打进包里，单元测试另编一份本机的；Linux 一侧跑的 zeta-helper 改由 [HelperBuildTask]

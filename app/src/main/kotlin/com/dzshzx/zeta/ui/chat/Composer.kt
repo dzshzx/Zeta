@@ -11,7 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +39,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -57,11 +60,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -90,7 +93,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.LocalPageOccluded
+import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.emptyStableList
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
@@ -108,8 +113,8 @@ import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.disabledButton
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
@@ -141,16 +146,17 @@ fun permissionModeLabel(mode: String, harness: String? = null): String =
     Harnesses.permissionModeLabel(mode, harness)
 
 /**
- * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]（宽度富余时附带 [secondaryTools]），右边是麦克风键（有 [talk]
- * 时）和圆形发送/停止键，空出来的地方在中间。底栏只放定宽的图标按钮（[BarButton]、[BarMenuButton]），间距在这里统一给，窄屏也不会挤。
+ * 输入卡片：圆角面板里是输入框，下面是底栏：左边固定为附件键 `+` 与 [tools]（权限、模型、思考、用量，共 5 键）， 右边是麦克风键（有 [talk] 时）和圆形发送/停止键（共 2
+ * 键），空出来的地方在中间。底栏只放定宽的图标按钮（[BarButton]、[BarMenuButton]， 视觉保持 36dp/20dp，经透明热区扩展至 48dp
+ * 高以降低误触），间距在这里统一给。
  */
 @Composable
 fun Composer(
     state: TextFieldState,
     busy: Boolean,
     enabled: Boolean,
-    attachments: List<Attachment>,
-    files: List<FileUpload>,
+    attachments: StableList<Attachment> = emptyStableList(),
+    files: StableList<FileUpload> = emptyStableList(),
     onPickImages: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
@@ -169,7 +175,6 @@ fun Composer(
     onFullScreenOpenChange: ((Boolean) -> Unit)? = null,
     enableFullScreenEditor: Boolean = true,
     tools: @Composable () -> Unit = {},
-    secondaryTools: List<@Composable () -> Unit> = emptyList(),
     talk: Talk? = null,
     focus: FocusRequester = remember { FocusRequester() },
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
@@ -178,21 +183,28 @@ fun Composer(
     offlineHint: String? = null,
 ) {
     val colors = MiuixTheme.colorScheme
-    val canSend = hasSomethingToSend(enabled && sendEnabled, state.text, attachments, files)
-    val uploading = files.any { it.uploading }
     var localFullScreen by remember { mutableStateOf(false) }
     val isFullScreen = fullScreenOpen ?: localFullScreen
     val setFullScreen: (Boolean) -> Unit = { open ->
         if (onFullScreenOpenChange != null) onFullScreenOpenChange(open) else localFullScreen = open
     }
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestSendEnabled by rememberUpdatedState(sendEnabled)
+    val latestFiles by rememberUpdatedState(files)
+    val latestOnSend by rememberUpdatedState(onSend)
+    val latestClearOnSend by rememberUpdatedState(clearOnSend)
+    val latestIsFullScreen by rememberUpdatedState(isFullScreen)
+    val latestSetFullScreen by rememberUpdatedState(setFullScreen)
     if (talk != null) {
         SideEffect {
             talk.onText = { text, send ->
                 state.insertSpoken(text)
                 // 还在上传附件时发不了，留在草稿里
-                if (send && enabled && sendEnabled && !uploading) {
-                    onSend(if (clearOnSend) state.takeText() else state.text.toString())
-                    if (isFullScreen) setFullScreen(false)
+                if (
+                    send && latestEnabled && latestSendEnabled && latestFiles.none { it.uploading }
+                ) {
+                    latestOnSend(if (latestClearOnSend) state.takeText() else state.text.toString())
+                    if (latestIsFullScreen) latestSetFullScreen(false)
                 }
             }
         }
@@ -203,29 +215,49 @@ fun Composer(
             lineHeight = 22.sp,
             lineHeightStyle = EditorialLineHeightStyle,
         )
+    val layoutDirection = LocalLayoutDirection.current
+    val baseStart = ChatPanelContentPadding.calculateStartPadding(layoutDirection)
+    val baseEnd = ChatPanelContentPadding.calculateEndPadding(layoutDirection)
+    val baseTop = ChatPanelContentPadding.calculateTopPadding()
+    val baseBottom = ChatPanelContentPadding.calculateBottomPadding()
+    val outerHorizontalExpand =
+        ComposerButtonHorizontalExpansion.coerceAtMost(minOf(baseStart, baseEnd))
+    val outerVerticalExpand = ComposerButtonVerticalExpansion.coerceAtMost(baseBottom)
+    val contentHorizontalInset = Modifier.padding(horizontal = outerHorizontalExpand)
     Box(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.matchParentSize().chatPanelSurface())
         Column(
-            modifier = Modifier.fillMaxWidth().padding(ChatPanelContentPadding),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(
+                        start = baseStart - outerHorizontalExpand,
+                        end = baseEnd - outerHorizontalExpand,
+                        top = baseTop,
+                        bottom = baseBottom - outerVerticalExpand,
+                    ),
         ) {
             InPanelSurface {
                 when {
                     slash.suggestions.isNotEmpty() -> {
                         SlashSuggestions(
-                            suggestions = slash.suggestions,
+                            suggestions = slash.suggestions.toStableList(),
                             trigger = slash.trigger,
                             onPick = onPickSlash,
+                            modifier = contentHorizontalInset,
                         )
                     }
                     mention.suggestions.isNotEmpty() -> {
                         FileMentionSuggestions(
                             suggestions = mention.suggestions,
                             onPick = onPickMention,
+                            modifier = contentHorizontalInset,
                         )
                     }
                 }
                 if (attachments.isNotEmpty() || files.isNotEmpty()) {
-                    ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
+                    Box(contentHorizontalInset) {
+                        ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
+                    }
                 }
                 ComposerField(
                     state = state,
@@ -241,8 +273,9 @@ fun Composer(
                         } else {
                             null
                         },
+                    modifier = contentHorizontalInset,
                 )
-                val lang = com.dzshzx.zeta.i18n.UiLanguage.current
+                val lang = UiLanguage.current
                 val attachEntries =
                     remember(
                         onTakePhoto,
@@ -253,21 +286,23 @@ fun Composer(
                         lang,
                     ) {
                         attachmentMenuEntries(
-                            onTakePhoto = onTakePhoto,
-                            onPickImages = onPickImages,
-                            onPickFiles = onPickFiles,
-                            onEnterPath = onEnterPath,
-                            onOpenPrompts = onOpenPrompts,
-                        )
+                                onTakePhoto = onTakePhoto,
+                                onPickImages = onPickImages,
+                                onPickFiles = onPickFiles,
+                                onEnterPath = onEnterPath,
+                                onOpenPrompts = onOpenPrompts,
+                            )
+                            .toStableList()
                     }
                 ComposerActionRow(
                     state = state,
                     busy = busy,
-                    canSend = canSend,
                     enabled = enabled,
+                    sendEnabled = sendEnabled,
+                    attachments = attachments,
+                    files = files,
                     attachEntries = attachEntries,
                     tools = tools,
-                    secondaryTools = secondaryTools,
                     talk = talk,
                     clearOnSend = clearOnSend,
                     onSend = onSend,
@@ -283,7 +318,7 @@ fun Composer(
             state = state,
             busy = busy,
             enabled = enabled,
-            canSend = canSend,
+            sendEnabled = sendEnabled,
             textStyle = textStyle,
             attachments = attachments,
             files = files,
@@ -306,113 +341,105 @@ fun Composer(
 private fun ComposerActionRow(
     state: TextFieldState,
     busy: Boolean,
-    canSend: Boolean,
     enabled: Boolean,
-    attachEntries: List<MenuEntry>,
+    sendEnabled: Boolean,
+    attachments: StableList<Attachment>,
+    files: StableList<FileUpload>,
+    attachEntries: StableList<MenuEntry>,
     tools: @Composable () -> Unit,
-    secondaryTools: List<@Composable () -> Unit>,
     talk: Talk?,
     clearOnSend: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    val attachContent: @Composable () -> Unit = {
-        BarMenuButton(
-            description = Strings.composerAttach(),
-            entries = attachEntries,
-            enabled = enabled,
-        ) {
-            Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
-        }
-    }
-    val trailingContent: @Composable () -> Unit = {
-        if (talk != null) MicButton(talk, enabled)
-        SendButton(
-            state = state,
-            talk = talk,
-            busy = busy,
-            canSend = canSend,
-            clearOnSend = clearOnSend,
-            onSend = onSend,
-            onStop = onStop,
+    val expansion = remember {
+        TouchTargetExpansion(
+            horizontal = ComposerButtonHorizontalExpansion,
+            vertical = ComposerButtonVerticalExpansion,
         )
     }
-    // 主槽位固定使用同一套 slotId，跨宽窄变化时不销毁重建主工具按钮或关闭已展开菜单；
-    // 次要工具仅在放得下时于同遍测量中 subcompose，避免 layout 阶段回写状态和首帧闪烁。
-    SubcomposeLayout(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) { constraints ->
-        val attachMeasurables = subcompose("attach", attachContent)
-        val toolMeasurables = subcompose("tools", tools)
-        val trailingMeasurables = subcompose("trailing", trailingContent)
-        val bounded = constraints.hasBoundedWidth
-        val maxWidthDp = if (bounded) constraints.maxWidth.toDp() else Dp.Infinity
-        val baseCount = attachMeasurables.size + toolMeasurables.size + trailingMeasurables.size
-        val secondaryGap =
-            if (bounded && secondaryTools.isNotEmpty()) {
-                composerToolGap(maxWidthDp, baseCount + secondaryTools.size)
-            } else {
-                ComposerToolGap
-            }
-        val showSecondary = secondaryTools.isNotEmpty() && (!bounded || secondaryGap != null)
-        val secondaryMeasurables =
-            if (showSecondary) {
-                subcompose("secondary") { secondaryTools.forEach { it() } }
-            } else {
-                emptyList()
-            }
-        val gapDp =
-            if (showSecondary) {
-                secondaryGap ?: ComposerToolGap
-            } else if (bounded) {
-                composerToolGap(maxWidthDp, baseCount) ?: ComposerToolGapLeast
-            } else {
-                ComposerToolGap
-            }
-        val gapPx = gapDp.roundToPx()
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val attachPlaceables = attachMeasurables.map { it.measure(loose) }
-        val toolPlaceables = toolMeasurables.map { it.measure(loose) }
-        val secondaryPlaceables = secondaryMeasurables.map { it.measure(loose) }
-        val trailingPlaceables = trailingMeasurables.map { it.measure(loose) }
-        val totalCount =
-            attachPlaceables.size +
-                toolPlaceables.size +
-                secondaryPlaceables.size +
-                trailingPlaceables.size
-        val rowHeight =
-            maxOf(
-                attachPlaceables.maxOfOrNull { it.height } ?: 0,
-                toolPlaceables.maxOfOrNull { it.height } ?: 0,
-                secondaryPlaceables.maxOfOrNull { it.height } ?: 0,
-                trailingPlaceables.maxOfOrNull { it.height } ?: 0,
-            )
-        val totalWidth =
-            attachPlaceables.sumOf { it.width } +
-                toolPlaceables.sumOf { it.width } +
-                secondaryPlaceables.sumOf { it.width } +
-                trailingPlaceables.sumOf { it.width } +
-                gapPx * (totalCount - 1).coerceAtLeast(0)
-        val layoutWidth =
-            if (bounded) constraints.maxWidth else totalWidth.coerceAtLeast(constraints.minWidth)
-        val layoutHeight = rowHeight.coerceAtLeast(constraints.minHeight)
-        val extra = if (bounded) (layoutWidth - totalWidth).coerceAtLeast(0) else 0
-        layout(layoutWidth, layoutHeight) {
-            var x = 0
-            attachPlaceables.forEach { placeable ->
-                placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
-                x += placeable.width + gapPx
-            }
-            toolPlaceables.forEach { placeable ->
-                placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
-                x += placeable.width + gapPx
-            }
-            secondaryPlaceables.forEach { placeable ->
-                placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
-                x += placeable.width + gapPx
-            }
-            x += extra
-            trailingPlaceables.forEach { placeable ->
-                placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
-                x += placeable.width + gapPx
+    CompositionLocalProvider(LocalBarButtonTouchExpansion provides expansion) {
+        Layout(
+            modifier = Modifier.fillMaxWidth(),
+            contents =
+                listOf(
+                    {
+                        BarMenuButton(
+                            description = Strings.composerAttach(),
+                            entries = attachEntries,
+                            enabled = enabled,
+                        ) {
+                            Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
+                        }
+                    },
+                    tools,
+                    {
+                        if (talk != null) MicButton(talk, enabled)
+                        SendButton(
+                            state = state,
+                            talk = talk,
+                            busy = busy,
+                            enabled = enabled,
+                            sendEnabled = sendEnabled,
+                            attachments = attachments,
+                            files = files,
+                            clearOnSend = clearOnSend,
+                            onSend = onSend,
+                            onStop = onStop,
+                        )
+                    },
+                ),
+        ) { (attachMeasurables, toolMeasurables, trailingMeasurables), constraints ->
+            val bounded = constraints.hasBoundedWidth
+            val expandX = ComposerButtonHorizontalExpansion.roundToPx()
+            val maxVisualWidthDp =
+                if (bounded) (constraints.maxWidth - expandX * 2).coerceAtLeast(0).toDp()
+                else Dp.Infinity
+            val totalCount =
+                attachMeasurables.size + toolMeasurables.size + trailingMeasurables.size
+            val gapDp =
+                if (bounded) {
+                    composerToolGap(maxVisualWidthDp, totalCount) ?: ComposerToolGapLeast
+                } else {
+                    ComposerToolGap
+                }
+            // 每个按钮已含左右各 expandX 透明热区；相邻热区间距 = 视觉间距 - 2*expandX（标准 6dp 时刚好贴合无死区不重叠）
+            val hitGapPx = gapDp.roundToPx() - expandX * 2
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val attachPlaceables = attachMeasurables.map { it.measure(loose) }
+            val toolPlaceables = toolMeasurables.map { it.measure(loose) }
+            val trailingPlaceables = trailingMeasurables.map { it.measure(loose) }
+            val rowHeight =
+                maxOf(
+                    attachPlaceables.maxOfOrNull { it.height } ?: 0,
+                    toolPlaceables.maxOfOrNull { it.height } ?: 0,
+                    trailingPlaceables.maxOfOrNull { it.height } ?: 0,
+                )
+            val totalWidth =
+                attachPlaceables.sumOf { it.width } +
+                    toolPlaceables.sumOf { it.width } +
+                    trailingPlaceables.sumOf { it.width } +
+                    hitGapPx * (totalCount - 1).coerceAtLeast(0)
+            val layoutWidth =
+                if (bounded) constraints.maxWidth
+                else totalWidth.coerceAtLeast(constraints.minWidth)
+            val layoutHeight = rowHeight.coerceAtLeast(constraints.minHeight)
+            val extra = if (bounded) (layoutWidth - totalWidth).coerceAtLeast(0) else 0
+            layout(layoutWidth, layoutHeight) {
+                var x = 0
+                attachPlaceables.forEach { placeable ->
+                    placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
+                    x += placeable.width + hitGapPx
+                }
+                toolPlaceables.forEach { placeable ->
+                    placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
+                    x += placeable.width + hitGapPx
+                }
+                x += extra
+                trailingPlaceables.forEach { placeable ->
+                    placeable.placeRelative(x, (layoutHeight - placeable.height) / 2)
+                    x += placeable.width + hitGapPx
+                }
             }
         }
     }
@@ -422,14 +449,18 @@ private val ComposerToolGap = 6.dp
 
 private val ComposerToolGapLeast = 2.dp
 
-/** 一行放 [buttons] 个键时的间距：放不下先收紧，收到头还放不下返回 null，有的键就不显示。 */
+private val ComposerButtonHorizontalExpansion = ComposerToolGap / 2
+
+private val ComposerButtonVerticalExpansion = 6.dp
+
+/** 一行放 [buttons] 个键时的间距：放不下先收紧，收到头还放不下返回 null。 */
 internal fun composerToolGap(width: Dp, buttons: Int): Dp? {
     if (buttons <= 1) return ComposerToolGap
     val room = (width - IconButtonSize.Medium.box * buttons) / (buttons - 1)
     return room.coerceAtMost(ComposerToolGap).takeIf { it >= ComposerToolGapLeast }
 }
 
-private fun hasSomethingToSend(
+internal fun hasSomethingToSend(
     enabled: Boolean,
     text: CharSequence,
     attachments: List<Attachment>,
@@ -443,12 +474,13 @@ private val MinSlashSuggestionsHeight = 32.dp
 
 @Composable
 internal fun ColumnScope.SlashSuggestions(
-    suggestions: List<SlashCommand>,
+    suggestions: StableList<SlashCommand>,
     trigger: Char,
     onPick: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().weight(1f, fill = false)) {
         if (maxHeight < MinSlashSuggestionsHeight) return@BoxWithConstraints
         Column(Modifier.fillMaxWidth()) {
             PickerList(
@@ -458,7 +490,11 @@ internal fun ColumnScope.SlashSuggestions(
                         .heightIn(max = 232.dp)
                         .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
             ) {
-                items(suggestions, key = { it.name }) { command ->
+                items(
+                    suggestions,
+                    key = { it.name },
+                    contentType = { "slash_command" },
+                ) { command ->
                     SlashSuggestionRow(command, trigger) { onPick(command.name) }
                 }
             }
@@ -496,8 +532,8 @@ private fun SlashSuggestionRow(
 
 @Composable
 internal fun ComposerAttachments(
-    attachments: List<Attachment>,
-    files: List<FileUpload>,
+    attachments: StableList<Attachment>,
+    files: StableList<FileUpload>,
     onRemoveAttachment: (Attachment) -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
 ) {
@@ -621,6 +657,7 @@ private fun ComposerField(
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     offlineHint: String? = null,
     onExpandFullScreen: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     val landscapeCompact = rememberWindowLayout().isLandscapeCompact
@@ -639,9 +676,15 @@ private fun ComposerField(
     ClearFocusOnImeHide(isFieldFocused = { fieldFocused.value })
     Box(
         modifier =
-            Modifier.fillMaxWidth()
-                .defaultMinSize(minHeight = if (landscapeCompact) 30.dp else 36.dp)
-                .padding(horizontal = 6.dp, vertical = if (landscapeCompact) 2.dp else 5.dp),
+            modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = if (landscapeCompact) 26.dp else 32.dp)
+                .padding(
+                    start = 6.dp,
+                    end = 6.dp,
+                    top = if (landscapeCompact) 2.dp else 5.dp,
+                    bottom = if (landscapeCompact) 0.dp else 1.dp,
+                ),
         contentAlignment = Alignment.TopStart,
     ) {
         if (state.text.isEmpty()) {
@@ -828,11 +871,29 @@ internal fun SendButton(
     state: TextFieldState,
     talk: Talk?,
     busy: Boolean,
-    canSend: Boolean,
+    enabled: Boolean,
+    sendEnabled: Boolean,
+    attachments: StableList<Attachment>,
+    files: StableList<FileUpload>,
     clearOnSend: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestSendEnabled by rememberUpdatedState(sendEnabled)
+    val latestAttachments by rememberUpdatedState(attachments)
+    val latestFiles by rememberUpdatedState(files)
+    val canSend by
+        remember(state) {
+            derivedStateOf {
+                hasSomethingToSend(
+                    latestEnabled && latestSendEnabled,
+                    state.text,
+                    latestAttachments,
+                    latestFiles,
+                )
+            }
+        }
     val dictating = talk != null && rememberDictating(talk)
     val sendable = canSend || dictating
     val showStop = busy && !sendable
@@ -847,45 +908,56 @@ internal fun SendButton(
             tween(160),
             label = "send-fill",
         )
-    val active = showStop || sendable
-    val clickMod =
-        if (active)
-            Modifier.clickable(role = Role.Button) {
-                when {
-                    showStop -> onStop()
-                    // 听写没说完就点发送：等最后的字进了草稿再一起发
-                    dictating -> talk.finish(send = true)
-                    else -> onSend(if (clearOnSend) state.takeText() else state.text.toString())
-                }
-            }
-        else Modifier.disabledButton(active = false)
-    Box(
-        modifier =
-            Modifier.size(IconButtonSize.Medium.box).clip(CircleShape).then(clickMod).drawBehind {
-                drawCircle(fill.value, ComposerActionCircle.toPx() / 2)
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        AnimatedContent(
-            targetState = showStop,
-            transitionSpec = {
-                (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.72f)).togetherWith(
-                    fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.72f),
-                )
-            },
-            label = "send-stop",
-        ) { stop ->
-            Icon(
-                imageVector = if (stop) ZetaIcons.Stop else ZetaIcons.ArrowUp,
-                contentDescription = if (stop) Strings.composerStop() else Strings.composerSend(),
-                modifier = Modifier.size(IconButtonSize.Medium.icon),
-                tint =
+    val expansion = LocalBarButtonTouchExpansion.current
+    val interaction = remember { MutableInteractionSource() }
+    val clickable = showStop || sendable
+    TransparentTouchTarget(
+        visualSize = IconButtonSize.Medium.box,
+        horizontalExpansion = expansion.horizontal,
+        verticalExpansion = expansion.vertical,
+        hitModifier =
+            Modifier.touchTargetClickable(
+                enabled = clickable,
+                interactionSource = interaction,
+                onClick = {
                     when {
-                        stop -> colors.background
-                        sendable -> colors.onPrimary
-                        else -> colors.disabledOnSurface
-                    },
-            )
+                        showStop -> onStop()
+                        // 听写没说完就点发送：等最后的字进了草稿再一起发
+                        dictating -> talk.finish(send = true)
+                        else -> onSend(if (clearOnSend) state.takeText() else state.text.toString())
+                    }
+                },
+            ),
+    ) {
+        Box(
+            modifier =
+                Modifier.size(IconButtonSize.Medium.box).clip(CircleShape).drawBehind {
+                    drawCircle(fill.value, ComposerActionCircle.toPx() / 2)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = showStop,
+                transitionSpec = {
+                    (fadeIn(tween(130)) + scaleIn(tween(160), initialScale = 0.72f)).togetherWith(
+                        fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.72f),
+                    )
+                },
+                label = "send-stop",
+            ) { stop ->
+                Icon(
+                    imageVector = if (stop) ZetaIcons.Stop else ZetaIcons.ArrowUp,
+                    contentDescription =
+                        if (stop) Strings.composerStop() else Strings.composerSend(),
+                    modifier = Modifier.size(IconButtonSize.Medium.icon),
+                    tint =
+                        when {
+                            stop -> colors.background
+                            sendable -> colors.onPrimary
+                            else -> colors.disabledOnSurface
+                        },
+                )
+            }
         }
     }
 }
@@ -931,6 +1003,10 @@ fun PermissionModeChip(
     permissions: List<ComposerPermission> = emptyList(),
     onPermission: (key: String, value: String) -> Unit = { _, _ -> },
 ) {
+    val lang = UiLanguage.current
+    val latestOnChange by rememberUpdatedState(onChange)
+    val latestOnAllowAll by rememberUpdatedState(onAllowAll)
+    val latestOnPermission by rememberUpdatedState(onPermission)
     val desc = Harnesses.desc(harness)
     val hasAllowAll = desc.caps.allowAll
     val on = hasAllowAll && allowAll?.on == true
@@ -938,38 +1014,42 @@ fun PermissionModeChip(
     val risk = if (on) HarnessOption.RISK_DANGER else desc.permissionModeRisk(mode)
     val icon = permissionIcon(risk)
     val label = modeLabel.ifEmpty { mode?.let { permissionModeLabel(it, harness) }.orEmpty() }
-    val permissionItems = permissions.map { field ->
-        MenuItem(
-            text = field.name,
-            summary = field.label,
-            children =
-                choiceEntries(
-                    latest = field.choices,
-                    selected = field.value,
-                    onPick = { onPermission(field.key, it) },
-                ),
-        )
-    }
-    val allowAllItem =
-        MenuItem(
-            text = Strings.composerAgyAllowAll(),
-            summary =
-                if (locked) Strings.composerAgyAllowAllFromSettings()
-                else Strings.composerAgyAllowAllSummary(),
-            selected = on,
-            enabled = !locked,
-            onClick = { onAllowAll(!on) },
-        )
     val entries =
-        choiceEntries(
-            latest = modes.ifEmpty { permissionModesOf(harness) },
-            selected = mode,
-            onPick = onChange,
-        ) +
-            listOfNotNull(
-                if (permissionItems.isNotEmpty()) MenuEntry(items = permissionItems) else null,
-                if (hasAllowAll) MenuEntry(items = listOf(allowAllItem)) else null,
-            )
+        remember(harness, mode, modes, allowAll, permissions, lang) {
+            val permissionItems = permissions.map { field ->
+                MenuItem(
+                    text = field.name,
+                    summary = field.label,
+                    children =
+                        choiceEntries(
+                            latest = field.choices,
+                            selected = field.value,
+                            onPick = { latestOnPermission(field.key, it) },
+                        ),
+                )
+            }
+            val allowAllItem =
+                MenuItem(
+                    text = Strings.composerAgyAllowAll(),
+                    summary =
+                        if (locked) Strings.composerAgyAllowAllFromSettings()
+                        else Strings.composerAgyAllowAllSummary(),
+                    selected = on,
+                    enabled = !locked,
+                    onClick = { latestOnAllowAll(!on) },
+                )
+            (choiceEntries(
+                    latest = modes.ifEmpty { permissionModesOf(harness) },
+                    selected = mode,
+                    onPick = { latestOnChange(it) },
+                ) +
+                    listOfNotNull(
+                        if (permissionItems.isNotEmpty()) MenuEntry(items = permissionItems)
+                        else null,
+                        if (hasAllowAll) MenuEntry(items = listOf(allowAllItem)) else null,
+                    ))
+                .toStableList()
+        }
     BarMenuButton(
         description =
             if (label.isNotEmpty()) Strings.composerPermissionMode(label)

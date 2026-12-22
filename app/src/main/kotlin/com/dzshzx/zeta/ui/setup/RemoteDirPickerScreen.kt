@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +88,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class AskSavePrompt(val path: String, val reason: String, val off: Boolean)
 
+@Stable
 internal class DirPickerAdapter(val mode: RemoteDirPickerMode, initialInput: String) {
     private val requests = Mutex()
 
@@ -702,7 +704,11 @@ private fun LazyListScope.folderListItems(
                 Box(dimModifier) { ParentDirRow(parent = parent, onClick = onGoUp) }
             }
         }
-        items(entries, key = { index, entry -> "d$index:${entry.name}" }) { _, entry ->
+        items(
+            entries,
+            key = { index, entry -> "d$index:${entry.name}" },
+            contentType = { _, _ -> "remote_dir_row" },
+        ) { _, entry ->
             Box(dimModifier) { FolderDirRow(entry = entry, onClick = { onEnter(entry.name) }) }
         }
         if (entries.isEmpty()) {

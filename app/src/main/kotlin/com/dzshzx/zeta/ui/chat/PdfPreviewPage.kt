@@ -413,6 +413,7 @@ internal fun PdfPagesViewport(
                 items(
                     count = session.pageCount,
                     key = { index -> index },
+                    contentType = { "pdf_page" },
                 ) { pageIndex ->
                     PdfPageCard(
                         session = session,

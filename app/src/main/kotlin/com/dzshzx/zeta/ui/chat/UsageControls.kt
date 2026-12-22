@@ -39,6 +39,7 @@ import com.dzshzx.zeta.core.totalsNotes
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.isDark
@@ -55,6 +56,7 @@ import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
+import com.dzshzx.zeta.ui.components.toStableList
 import java.util.concurrent.ConcurrentHashMap
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -78,17 +80,18 @@ fun EffortChip(
     val levels = remember(allowed, lang) { effortChoices(allowed) }
     val choose by rememberUpdatedState(onChange)
     val setSpeed by rememberUpdatedState(onSpeed)
-    val entries =
+    val entries: StableList<MenuEntry> =
         remember(effort, levels, modes, speed, lang) {
             effortMenuEntries(
-                effort,
-                levels,
-                speed,
-                { setSpeed(it) },
-                modes,
-            ) {
-                choose(it)
-            }
+                    effort,
+                    levels,
+                    speed,
+                    { setSpeed(it) },
+                    modes,
+                ) {
+                    choose(it)
+                }
+                .toStableList()
         }
     if (entries.isEmpty()) return
     val mode = modes.firstOrNull { it.first == effort }
@@ -231,15 +234,21 @@ private fun ContextRing(fraction: Float?) {
     }
 }
 
+private class RetainedUsage(var value: UsageView = UsageView())
+
 @Composable
 fun UsageDialog(
     visible: Boolean,
-    usage: UsageView,
+    usage: UsageView?,
     canCompact: Boolean,
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
+    hostLoad: (@Composable () -> Unit)? = null,
     quota: (@Composable () -> Unit)? = null,
 ) {
+    val retained = remember { RetainedUsage() }
+    if (usage != null) retained.value = usage
+    val shown = usage ?: retained.value
     PageBottomSheet(
         show = visible,
         onDismissRequest = onDismissRequest,
@@ -248,7 +257,7 @@ fun UsageDialog(
             ButtonBar(
                 ButtonBarAction(
                     Strings.composerCompact(),
-                    enabled = canCompact && usage.contextKnown,
+                    enabled = canCompact && shown.contextKnown,
                     role = ButtonRole.Primary,
                     onClick = {
                         onDismissRequest()
@@ -258,15 +267,18 @@ fun UsageDialog(
             )
         },
     ) {
+        hostLoad?.let { section ->
+            SheetSectionCard(insideMargin = UsageCardPadding) { section() }
+        }
         SheetSectionCard(insideMargin = UsageCardPadding) {
             quota?.invoke()
-            ContextSection(usage)
+            ContextSection(shown)
         }
-        if (usage.showTotals) {
-            SheetSectionCard(insideMargin = UsageCardPadding) { TotalsSection(usage) }
+        if (shown.showTotals) {
+            SheetSectionCard(insideMargin = UsageCardPadding) { TotalsSection(shown) }
         }
-        if (usage.turns.isNotEmpty()) {
-            SheetSectionCard(insideMargin = UsageCardPadding) { TurnsSection(usage) }
+        if (shown.turns.isNotEmpty()) {
+            SheetSectionCard(insideMargin = UsageCardPadding) { TurnsSection(shown) }
         }
     }
 }

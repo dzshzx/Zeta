@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +46,7 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.emptyStableList
 import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
@@ -56,7 +55,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -360,92 +358,6 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
     }
 
     @Test
-    fun composerActionRowDynamicSecondaryToolsAndWidthThresholds() {
-        val widthState = mutableStateOf(240.dp)
-        val secondaryCount = mutableStateOf(1)
-        var secComposed = false
-        compose.setContent {
-            ZetaTheme {
-                val draft = rememberTextFieldState()
-                val secondary: List<@Composable () -> Unit> =
-                    List(secondaryCount.value) { i ->
-                        {
-                            if (i == 0) {
-                                DisposableEffect(Unit) {
-                                    secComposed = true
-                                    onDispose { secComposed = false }
-                                }
-                            }
-                            BarButton("sec-$i", onClick = {}) {}
-                        }
-                    }
-                Box(Modifier.width(widthState.value)) {
-                    Composer(
-                        state = draft,
-                        busy = false,
-                        enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
-                        onPickImages = {},
-                        onTakePhoto = {},
-                        onPickFiles = {},
-                        onEnterPath = {},
-                        onOpenPrompts = {},
-                        onRemoveAttachment = {},
-                        onRemoveFile = {},
-                        onSend = {},
-                        onStop = {},
-                        tools = {
-                            repeat(4) { i -> BarButton("primary-$i", onClick = {}) {} }
-                        },
-                        secondaryTools = secondary,
-                    )
-                }
-            }
-        }
-        // 首帧直接处于窄屏时，次要工具不应被 subcompose
-        compose.waitForIdle()
-        assertFalse(secComposed)
-        compose.onNodeWithContentDescription("sec-0").assertDoesNotExist()
-
-        // 切到宽屏（7 键可放下）：次要工具进入组合树
-        compose.runOnUiThread { widthState.value = 300.dp }
-        compose.waitForIdle()
-        assertTrue(secComposed)
-        compose.onNodeWithContentDescription("sec-0").assertExists()
-
-        // 宽屏下动态增加次要工具至 2 个（8 键放不下）：整组次要工具退出组合树
-        compose.runOnUiThread { secondaryCount.value = 2 }
-        compose.waitForIdle()
-        assertFalse(secComposed)
-        compose.onNodeWithContentDescription("sec-0").assertDoesNotExist()
-        compose.onNodeWithContentDescription("sec-1").assertDoesNotExist()
-
-        // 动态减回 1 个：立刻恢复显示
-        compose.runOnUiThread { secondaryCount.value = 1 }
-        compose.waitForIdle()
-        assertTrue(secComposed)
-        compose.onNodeWithContentDescription("sec-0").assertExists()
-
-        // 动态清零后切窄屏再恢复宽屏并加回次要工具：无滞留状态
-        compose.runOnUiThread {
-            secondaryCount.value = 0
-            widthState.value = 240.dp
-        }
-        compose.waitForIdle()
-        assertFalse(secComposed)
-        compose.onNodeWithContentDescription("sec-0").assertDoesNotExist()
-
-        compose.runOnUiThread {
-            widthState.value = 300.dp
-            secondaryCount.value = 1
-        }
-        compose.waitForIdle()
-        assertTrue(secComposed)
-        compose.onNodeWithContentDescription("sec-0").assertExists()
-    }
-
-    @Test
     fun composerActionRowKeepsToolStateAcrossWidthChange() {
         val widthState = mutableStateOf(300.dp)
         compose.setContent {
@@ -456,8 +368,8 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                         state = draft,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -472,25 +384,24 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                             BarButton("taps-$taps", onClick = { taps += 1 }) {}
                             repeat(3) { i -> BarButton("tool-$i", onClick = {}) {} }
                         },
-                        secondaryTools = listOf { BarButton("cpu-optional", onClick = {}) {} },
                     )
                 }
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("cpu-optional").assertExists()
         compose.onNodeWithContentDescription("taps-0").performClick()
         compose.onNodeWithContentDescription("taps-1").assertExists()
 
+        // 窄宽切换过程中 5 个主工具稳定保留、无 secondaryTools 跳闪与状态丢失
         compose.runOnUiThread { widthState.value = 240.dp }
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("cpu-optional").assertDoesNotExist()
         compose.onNodeWithContentDescription("taps-1").assertExists()
+        repeat(3) { i -> compose.onNodeWithContentDescription("tool-$i").assertExists() }
 
         compose.runOnUiThread { widthState.value = 300.dp }
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("cpu-optional").assertExists()
         compose.onNodeWithContentDescription("taps-1").assertExists()
+        repeat(3) { i -> compose.onNodeWithContentDescription("tool-$i").assertExists() }
     }
 
     @Test
@@ -503,8 +414,8 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                         state = draft,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -517,15 +428,12 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
                         tools = {
                             BarButton("unbounded-tool", onClick = {}) {}
                         },
-                        secondaryTools =
-                            listOf { BarButton("unbounded-secondary", onClick = {}) {} },
                     )
                 }
             }
         }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("unbounded-tool").assertExists()
-        compose.onNodeWithContentDescription("unbounded-secondary").assertExists()
     }
 
     @Test

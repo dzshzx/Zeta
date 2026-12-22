@@ -200,7 +200,11 @@ private fun LazyListScope.genericTreeNodes(
         }
     }
     fun emitRows(group: List<AgentTreeNode>) {
-        items(group, key = { "node:" + it.id }) { node ->
+        items(
+            group,
+            key = { "node:" + it.id },
+            contentType = { "agent_tree_node" },
+        ) { node ->
             AgentTreeNodeRow(
                 node = node,
                 showStagePill = node.stageLabel.isNotBlank(),

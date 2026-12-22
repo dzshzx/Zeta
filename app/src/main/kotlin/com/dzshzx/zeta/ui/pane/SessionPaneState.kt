@@ -1,14 +1,17 @@
 package com.dzshzx.zeta.ui.pane
 
+import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.clipChars
 
+@Immutable
 internal sealed interface SessionPaneMode {
     data object Browse : SessionPaneMode
 
     data class Selecting(val selectedIds: Set<String>) : SessionPaneMode
 }
 
+@Immutable
 internal sealed interface SessionPaneDialog {
     data object None : SessionPaneDialog
 
@@ -25,6 +28,7 @@ internal sealed interface SessionPaneDialog {
     data class Rename(val session: SessionSummary, val draft: String) : SessionPaneDialog
 }
 
+@Immutable
 internal data class SessionPaneFlowState(
     val mode: SessionPaneMode = SessionPaneMode.Browse,
     val dialog: SessionPaneDialog = SessionPaneDialog.None,
@@ -156,6 +160,7 @@ internal data class SessionPaneFlowState(
         copy(dialog = SessionPaneDialog.None, searchExpanded = false, actionEpoch = actionEpoch + 1)
 }
 
+@Immutable
 internal class SessionGroups(
     all: List<SessionSummary>,
     pins: Set<String>,

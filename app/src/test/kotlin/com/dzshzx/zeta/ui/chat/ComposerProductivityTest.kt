@@ -38,6 +38,7 @@ import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.emptyStableList
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.TalkBar
@@ -74,8 +75,8 @@ class ComposerProductivityTest : ComposeUiTest() {
                     state = draft,
                     busy = false,
                     enabled = true,
-                    attachments = emptyList(),
-                    files = emptyList(),
+                    attachments = emptyStableList(),
+                    files = emptyStableList(),
                     onPickImages = {},
                     onTakePhoto = {},
                     onPickFiles = {},
@@ -134,8 +135,8 @@ class ComposerProductivityTest : ComposeUiTest() {
                     state = draft,
                     busy = false,
                     enabled = true,
-                    attachments = emptyList(),
-                    files = emptyList(),
+                    attachments = emptyStableList(),
+                    files = emptyStableList(),
                     onPickImages = {},
                     onTakePhoto = {},
                     onPickFiles = {},
@@ -236,8 +237,8 @@ class ComposerProductivityTest : ComposeUiTest() {
                         state = draft,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -295,8 +296,8 @@ class ComposerProductivityTest : ComposeUiTest() {
                         state = draft,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -315,13 +316,13 @@ class ComposerProductivityTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.chatNewChat()).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatNewChat()).assertDoesNotExist()
 
-        // 底栏原有按钮与 36dp/20dp 尺寸规格保持不变
+        // 底栏原有按钮与 36dp/20dp 视觉尺寸规格保持不变，仅通过透明热区扩展至 42x48dp
         assertEquals(36.dp, IconButtonSize.Medium.box)
         assertEquals(20.dp, IconButtonSize.Medium.icon)
         val attachBounds =
             compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
-        assertEquals(36.dp.value, attachBounds.width.value, 0.5f)
-        assertEquals(36.dp.value, attachBounds.height.value, 0.5f)
+        assertTrue("底栏透明热区宽应 >= 36dp：$attachBounds", attachBounds.width >= 36.dp)
+        assertTrue("底栏透明热区高应 >= 48dp：$attachBounds", attachBounds.height >= 47.5.dp)
     }
 
     private class FakeTalkEngine : SpeechEngine {
@@ -369,8 +370,8 @@ class ComposerProductivityTest : ComposeUiTest() {
                         state = draft,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -466,8 +467,8 @@ class ComposerProductivityTest : ComposeUiTest() {
                     state = draft,
                     busy = false,
                     enabled = true,
-                    attachments = emptyList(),
-                    files = emptyList(),
+                    attachments = emptyStableList(),
+                    files = emptyStableList(),
                     onPickImages = {},
                     onTakePhoto = {},
                     onPickFiles = {},

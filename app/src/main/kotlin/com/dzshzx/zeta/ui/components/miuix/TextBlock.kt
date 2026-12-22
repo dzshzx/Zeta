@@ -59,7 +59,11 @@ fun LazyListScope.textBlock(
     }
     val parts = textChunks(text)
     cardListGroup(key = key, title = title) {
-        items(parts, key = { index, _ -> index }) { index, part ->
+        items(
+            parts,
+            key = { index, _ -> index },
+            contentType = { _, _ -> if (mono) "text_block_mono" else "text_block_prose" },
+        ) { index, part ->
             BlockText(
                 part,
                 mono,

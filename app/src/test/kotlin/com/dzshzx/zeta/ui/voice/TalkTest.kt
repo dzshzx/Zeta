@@ -38,6 +38,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.BarButton
 import com.dzshzx.zeta.ui.chat.Composer
 import com.dzshzx.zeta.ui.chat.composerToolGap
+import com.dzshzx.zeta.ui.components.emptyStableList
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,8 +111,8 @@ class TalkTest : ComposeUiTest() {
                         state = draft,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -290,8 +291,8 @@ class TalkTest : ComposeUiTest() {
                         state = draft,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -483,7 +484,7 @@ class TalkTest : ComposeUiTest() {
         assertNotNull("7 个按钮在 270dp 可放下", composerToolGap(270.dp, buttons = 7))
         assertNull("8 个按钮在 270dp 才需进窄屏模式", composerToolGap(270.dp, buttons = 8))
 
-        // Composer 内边距：ChatPanelContentPadding 左右各需扣除，这里给足 270dp 以上内容宽但不到 8 个按钮的宽度
+        // A1 锁定底栏为左 5 + 右 2 = 7 键，无 secondaryTools 窄屏跳闪
         compose.setContent {
             ZetaTheme {
                 Box(Modifier.width(300.dp)) {
@@ -491,8 +492,8 @@ class TalkTest : ComposeUiTest() {
                         state = draft,
                         busy = false,
                         enabled = true,
-                        attachments = emptyList(),
-                        files = emptyList(),
+                        attachments = emptyStableList(),
+                        files = emptyStableList(),
                         onPickImages = {},
                         onTakePhoto = {},
                         onPickFiles = {},
@@ -504,17 +505,16 @@ class TalkTest : ComposeUiTest() {
                         onStop = {},
                         talk = talk,
                         tools = {
-                            repeat(3) { i ->
+                            repeat(4) { i ->
                                 BarButton("工具$i", onClick = {}) {}
                             }
                         },
-                        secondaryTools = listOf { BarButton("负载", onClick = {}) {} },
                     )
                 }
             }
         }
         compose.waitForIdle()
-        // 3 个工具 + 1 个负载 + 附件 + 麦克风 + 发送 = 7 个按钮，不应被误判为窄屏而隐藏「负载」
-        compose.onNodeWithContentDescription("负载").assertExists()
+        // 4 个工具 + 附件 + 麦克风 + 发送 = 7 个按钮全部可见
+        repeat(4) { i -> compose.onNodeWithContentDescription("工具$i").assertExists() }
     }
 }

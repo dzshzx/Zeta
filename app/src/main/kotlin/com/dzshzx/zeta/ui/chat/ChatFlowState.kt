@@ -32,8 +32,6 @@ sealed interface ChatOverlay {
 
     data object Usage : ChatOverlay
 
-    data object HostCpu : ChatOverlay
-
     data class StatusSheet(val initialTab: StatusSheetTab) : ChatOverlay
 
     data class Compaction(val notice: NoticeItem) : ChatOverlay
@@ -80,10 +78,6 @@ class ChatFlowState(private val remoteCwdKeys: RemoteCwdKeyCounter = RemoteCwdKe
 
     fun openUsage() {
         overlay = ChatOverlay.Usage
-    }
-
-    fun openHostCpu() {
-        overlay = ChatOverlay.HostCpu
     }
 
     fun openStatusSheet(tab: StatusSheetTab) {

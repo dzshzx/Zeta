@@ -374,7 +374,11 @@ internal fun CsvStickyTableBody(
             modifier = Modifier.weight(1f).fillMaxWidth().miuixPageScroll(),
             contentPadding = PaddingValues(bottom = bottomPad + 16.dp),
         ) {
-            itemsIndexed(table.rows, key = { idx, _ -> idx }) { rowIndex, row ->
+            itemsIndexed(
+                table.rows,
+                key = { idx, _ -> idx },
+                contentType = { _, _ -> "csv_row" },
+            ) { rowIndex, row ->
                 val stripe =
                     if (rowIndex % 2 == 1) colors.tonalFill.copy(alpha = 0.4f) else colors.surface
                 Column(Modifier.fillMaxWidth().background(stripe)) {

@@ -24,7 +24,10 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +48,7 @@ import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
@@ -55,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.SyncDialogSystemBarsAppearance
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.voice.MicButton
@@ -111,10 +116,10 @@ internal fun ComposerFullScreenEditor(
     state: TextFieldState,
     busy: Boolean,
     enabled: Boolean,
-    canSend: Boolean,
+    sendEnabled: Boolean,
     textStyle: TextStyle,
-    attachments: List<Attachment>,
-    files: List<FileUpload>,
+    attachments: StableList<Attachment>,
+    files: StableList<FileUpload>,
     onRemoveAttachment: (Attachment) -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
     onSend: (String) -> Unit,
@@ -129,6 +134,21 @@ internal fun ComposerFullScreenEditor(
 ) {
     if (!show) return
     val colors = MiuixTheme.colorScheme
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestSendEnabled by rememberUpdatedState(sendEnabled)
+    val latestAttachments by rememberUpdatedState(attachments)
+    val latestFiles by rememberUpdatedState(files)
+    val canSend by
+        remember(state) {
+            derivedStateOf {
+                hasSomethingToSend(
+                    latestEnabled && latestSendEnabled,
+                    state.text,
+                    latestAttachments,
+                    latestFiles,
+                )
+            }
+        }
     val tool = Harnesses.shortTitle(harness)
     val hint = if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
@@ -216,7 +236,7 @@ internal fun ComposerFullScreenEditor(
                 when {
                     slash.suggestions.isNotEmpty() ->
                         SlashSuggestions(
-                            suggestions = slash.suggestions,
+                            suggestions = slash.suggestions.toStableList(),
                             trigger = slash.trigger,
                             onPick = onPickSlash,
                         )
@@ -275,7 +295,10 @@ internal fun ComposerFullScreenEditor(
                     state = state,
                     talk = talk,
                     busy = busy,
-                    canSend = canSend,
+                    enabled = enabled,
+                    sendEnabled = sendEnabled,
+                    attachments = attachments,
+                    files = files,
                     clearOnSend = clearOnSend,
                     onSend = sendAndClose,
                     onStop = onStop,
