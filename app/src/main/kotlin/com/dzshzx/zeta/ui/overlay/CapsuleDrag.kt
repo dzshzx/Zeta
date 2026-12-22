@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -21,15 +22,34 @@ private class RawPointer {
     var at = Offset.Zero
 }
 
-/** 拖动胶囊：只挂在标题那一行上，展开画面里的画布不归它管，在画布上划是操作后台屏幕。挪动超过系统的触摸容差才算拖，之前仍是点按。 */
+/**
+ * 拖动胶囊：只挂在标题那一行上，展开画面里的画布不归它管，在画布上划是操作后台屏幕。挪动超过系统的触摸容差才算拖，之前仍是点按。 转屏/窗口尺寸变化或宿主外部重置拖曳时自动重建手势协程，经
+ * [CapsuleControls.onDragCancel] 干净复位本地状态，防止拖曳僵死。
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun rememberCapsuleDrag(controls: CapsuleControls): Modifier =
-    remember(controls) {
+internal fun rememberCapsuleDrag(controls: CapsuleControls): Modifier {
+    val configuration = LocalConfiguration.current
+    val resetKey =
+        remember(
+            configuration.orientation,
+            configuration.screenWidthDp,
+            configuration.screenHeightDp,
+            controls.dragResetGeneration,
+        ) {
+            listOf(
+                configuration.orientation,
+                configuration.screenWidthDp,
+                configuration.screenHeightDp,
+                controls.dragResetGeneration,
+            )
+        }
+    return remember(controls, resetKey) {
         val raw = RawPointer()
         Modifier.motionEventSpy { raw.at = Offset(it.rawX, it.rawY) }
-            .pointerInput(controls) { dragCapsule(raw, controls) }
+            .pointerInput(controls, resetKey) { dragCapsule(raw, controls) }
     }
+}
 
 private suspend fun PointerInputScope.dragCapsule(raw: RawPointer, controls: CapsuleControls) =
     awaitEachGesture {
@@ -37,6 +57,7 @@ private suspend fun PointerInputScope.dragCapsule(raw: RawPointer, controls: Cap
         val start = raw.at
         val speed = VelocityTracker()
         var dragging = false
+        var completed = false
         var velocityX = 0f
         var velocityY = 0f
         try {
@@ -51,6 +72,7 @@ private suspend fun PointerInputScope.dragCapsule(raw: RawPointer, controls: Cap
                         val v = speed.calculateVelocity()
                         velocityX = v.x
                         velocityY = v.y
+                        completed = true
                     }
                     break
                 }
@@ -64,7 +86,9 @@ private suspend fun PointerInputScope.dragCapsule(raw: RawPointer, controls: Cap
                 }
             }
         } finally {
-            if (dragging) controls.onDragEnd(velocityX, velocityY)
+            if (dragging) {
+                if (completed) controls.onDragEnd(velocityX, velocityY) else controls.onDragCancel()
+            }
         }
     }
 

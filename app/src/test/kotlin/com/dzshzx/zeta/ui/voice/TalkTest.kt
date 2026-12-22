@@ -1,9 +1,11 @@
 package com.dzshzx.zeta.ui.voice
 
+import android.Manifest
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -18,22 +20,32 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dzshzx.zeta.core.voice.SpeechConfig
 import com.dzshzx.zeta.core.voice.SpeechEngine
 import com.dzshzx.zeta.core.voice.SpeechInputError
 import com.dzshzx.zeta.core.voice.SpeechPhase
+import com.dzshzx.zeta.core.voice.SpeechProvider
 import com.dzshzx.zeta.core.voice.SpeechState
+import com.dzshzx.zeta.core.voice.VoiceInput
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.BarButton
 import com.dzshzx.zeta.ui.chat.Composer
 import com.dzshzx.zeta.ui.chat.composerToolGap
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 
 /** 麦克风键：轻点听写进草稿、按住松手直发、移开取消，读屏的动作，和状态条。 */
 class TalkTest : ComposeUiTest() {
@@ -200,6 +212,51 @@ class TalkTest : ComposeUiTest() {
         compose.runOnIdle { engine.deliver("说了很久") }
         assertEquals("说了很久", draft.text.toString())
         assertTrue(sent.isEmpty())
+    }
+
+    /** 还没松手就录满了：即使收尾途中松手也不得改写成自动发送，只进草稿。 */
+    @Test
+    fun releaseDuringAutoFinishingStillGoesToDraft() {
+        showComposer()
+        hold()
+        compose.runOnIdle {
+            engine.state.value = SpeechState(SpeechPhase.Finishing, "超时自动收尾")
+            talk.release()
+            engine.deliver("超时自动收尾")
+        }
+        assertEquals("超时自动收尾", draft.text.toString())
+        assertTrue("引擎已自行收尾时松手不得触发自动发送", sent.isEmpty())
+    }
+
+    /** 透明助理浮窗覆于主界面时底层只收到 ON_PAUSE（不进 ON_STOP），rememberTalk 必须在 ON_PAUSE 立刻取消录音。 */
+    @Test
+    fun rememberTalkCancelsOnPauseWithoutWaitingForStop() {
+        Fixtures.readyRuntime(app)
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry(this)
+                override val lifecycle: Lifecycle
+                    get() = registry
+            }
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        var captured: Talk? = null
+        compose.setContent {
+            ZetaTheme {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    captured = rememberTalk(config = { SpeechConfig(SpeechProvider.DashScope) })
+                }
+            }
+        }
+        compose.waitForIdle()
+        val remembered = checkNotNull(captured)
+        compose.runOnIdle { remembered.tap() }
+        assertTrue("开始听写后全局麦应活跃", remembered.state.value.active && VoiceInput.active)
+
+        compose.runOnUiThread { owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE) }
+        compose.waitForIdle()
+        assertFalse("收到 ON_PAUSE（未进 ON_STOP）时必须立即取消录音防双麦并发", remembered.state.value.active)
+        assertFalse(VoiceInput.active)
     }
 
     @Test

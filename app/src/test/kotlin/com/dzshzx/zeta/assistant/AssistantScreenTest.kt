@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -508,5 +510,88 @@ class AssistantScreenTest {
                 .isNotEmpty()
         }
         compose.onNodeWithText("网络瞬断，请重试", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun autoFocusRunsAfterEntryMotionWithout850msBlindWait() {
+        var keyboardShows = 0
+        val fakeKeyboard =
+            object : SoftwareKeyboardController {
+                override fun show() {
+                    keyboardShows++
+                }
+
+                override fun hide() = Unit
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalSoftwareKeyboardController provides fakeKeyboard) {
+                    AssistantScreen(
+                        screen = ScreenChip("设置", null, removed = false),
+                        reply = null,
+                        draft = remember { TextFieldState() },
+                        suggestions = emptyList(),
+                        sending = false,
+                        problem = null,
+                        visible = true,
+                        onSend = {},
+                        onToggleScreen = {},
+                        onOpen = {},
+                        onDismiss = {},
+                        autoFocus = true,
+                    )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(350)
+        compose.waitForIdle()
+        assertEquals("去掉 850ms 空等墙后，进场 350ms 内即应聚焦拉起输入法", 1, keyboardShows)
+    }
+
+    @Test
+    fun autoFocusIsSuppressedWhenTalkIsActiveOrPressing() {
+        val engine = FakeSpeechEngine()
+        val talk = Talk(engine)
+        var keyboardShows = 0
+        val fakeKeyboard =
+            object : SoftwareKeyboardController {
+                override fun show() {
+                    keyboardShows++
+                }
+
+                override fun hide() = Unit
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalSoftwareKeyboardController provides fakeKeyboard) {
+                    AssistantScreen(
+                        screen = ScreenChip("设置", null, removed = false),
+                        reply = null,
+                        draft = remember { TextFieldState() },
+                        suggestions = emptyList(),
+                        sending = false,
+                        problem = null,
+                        visible = true,
+                        onSend = {},
+                        onToggleScreen = {},
+                        onOpen = {},
+                        onDismiss = {},
+                        autoFocus = true,
+                        talk = talk,
+                    )
+                }
+            }
+        }
+        compose.runOnUiThread { talk.hold() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals("语音按住期间 AutoFocus 不得弹起输入法顶走按钮", 0, keyboardShows)
+
+        compose.runOnUiThread { talk.cancel() }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        assertEquals("语音结束后也不得补弹输入法", 0, keyboardShows)
     }
 }

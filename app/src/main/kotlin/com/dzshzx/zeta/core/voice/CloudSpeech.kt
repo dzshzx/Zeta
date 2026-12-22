@@ -78,9 +78,10 @@ class CloudSpeech(
     }
 
     override fun cancel() {
-        run?.cancelled = true
+        val current = run
         run = null
         mutableState.value = SpeechState()
+        current?.abort()
     }
 
     private inner class Run(
@@ -88,11 +89,44 @@ class CloudSpeech(
         private val onResult: (String) -> Unit,
         private val onError: (SpeechInputError) -> Unit,
     ) {
+        private val lock = Any()
         @Volatile var stopping = false
         @Volatile var cancelled = false
+        private var activeMic: Microphone? = null
+        private var worker: Thread? = null
 
         fun begin() {
-            thread(name = "zeta-speech", isDaemon = true) { record() }
+            val t = thread(name = "zeta-speech", isDaemon = true, start = false) { record() }
+            val startNow =
+                synchronized(lock) {
+                    if (cancelled) {
+                        false
+                    } else {
+                        worker = t
+                        true
+                    }
+                }
+            if (startNow) t.start()
+        }
+
+        /** 立即停止并释放麦克风句柄，同时打断阻塞的读音/网络线程，避免快速重按争麦或句柄泄漏。 */
+        fun abort() {
+            val micToClose: Microphone?
+            val threadToInterrupt: Thread?
+            synchronized(lock) {
+                if (cancelled) return
+                cancelled = true
+                micToClose = activeMic
+                activeMic = null
+                threadToInterrupt = worker
+            }
+            micToClose?.let { runCatching { it.close() } }
+            threadToInterrupt?.interrupt()
+        }
+
+        private fun closeMic() {
+            val micToClose = synchronized(lock) { activeMic.also { activeMic = null } }
+            micToClose?.let { runCatching { it.close() } }
         }
 
         private fun record() {
@@ -102,33 +136,60 @@ class CloudSpeech(
                 if (cancelled) return
                 val mic = microphone()
                 if (mic == null) {
-                    fail(SpeechInputError(SpeechInputError.CLOUD, Strings.voiceErrorAudio()))
+                    if (!cancelled) {
+                        fail(SpeechInputError(SpeechInputError.CLOUD, Strings.voiceErrorAudio()))
+                    }
                     return
                 }
-                mic.use {
-                    val opened = hub.open(request).also { id = it }
-                    onMain { update { it.copy(phase = SpeechPhase.Listening) } }
-                    do {
-                        // 先记下再读：松手后还多录一段，最后一个字不会被切掉
-                        val last = stopping
-                        val pcm = mic.read() ?: break
-                        if (cancelled) return
-                        bytes += pcm.size
-                        val progress = hub.push(opened, pcm)
-                        onMain { update { it.copy(text = progress.text, level = progress.level) } }
-                    } while (!last && !progress.stop)
+                val alreadyCancelled =
+                    synchronized(lock) {
+                        if (cancelled) {
+                            true
+                        } else {
+                            activeMic = mic
+                            false
+                        }
+                    }
+                if (alreadyCancelled) {
+                    runCatching { mic.close() }
+                    return
                 }
+                val opened = hub.open(request).also { id = it }
+                if (cancelled) return
+                onMain { update { it.copy(phase = SpeechPhase.Listening) } }
+                do {
+                    // 先记下再读：松手后还多录一段，最后一个字不会被切掉
+                    val last = stopping
+                    val pcm = mic.read() ?: break
+                    if (cancelled) return
+                    bytes += pcm.size
+                    val progress = hub.push(opened, pcm)
+                    if (cancelled) return
+                    onMain { update { it.copy(text = progress.text, level = progress.level) } }
+                } while (!last && !progress.stop)
+                closeMic()
+                if (cancelled) return
                 onMain { finish() }
                 val text = hub.finish(checkNotNull(id))
                 id = null
+                if (cancelled) return
                 onMain {
                     usage.succeeded()
                     DiagLog.info(DiagTopic.App, "语音识别：结束，${text.length} 字")
                     done { onResult(text) }
                 }
             } catch (e: Exception) {
-                fail(SpeechInputError(SpeechInputError.CLOUD, e.message ?: e.javaClass.simpleName))
+                if (!cancelled) {
+                    fail(
+                        SpeechInputError(
+                            SpeechInputError.CLOUD,
+                            e.message ?: e.javaClass.simpleName,
+                        ),
+                    )
+                }
             } finally {
+                closeMic()
+                synchronized(lock) { worker = null }
                 id?.let { runCatching { hub.cancel(it) } }
                 val seconds = (bytes / (Microphone.SAMPLE_RATE * 2f)).roundToInt()
                 if (seconds > 0) main.post { usage.used(seconds) }

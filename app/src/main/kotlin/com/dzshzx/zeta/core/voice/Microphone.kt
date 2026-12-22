@@ -21,16 +21,49 @@ interface Microphone : AutoCloseable {
     }
 }
 
-private class PhoneMicrophone(private val record: AudioRecord) : Microphone {
+internal class PhoneMicrophone(private val record: AudioRecord) : Microphone {
+    private val lock = Any()
+    @Volatile private var stopped = false
+    private var reading = false
+    private var released = false
+
     override fun read(): ByteArray? {
+        synchronized(lock) {
+            if (stopped || released) return null
+            reading = true
+        }
         val frame = ByteArray(Microphone.FRAME_BYTES)
-        val n = record.read(frame, 0, frame.size)
+        val n =
+            try {
+                runCatching { record.read(frame, 0, frame.size) }.getOrDefault(-1)
+            } finally {
+                val releaseNow =
+                    synchronized(lock) {
+                        reading = false
+                        val shouldRelease = stopped && !released
+                        if (shouldRelease) released = true
+                        shouldRelease
+                    }
+                if (releaseNow) runCatching { record.release() }
+            }
         return if (n <= 0) null else if (n == frame.size) frame else frame.copyOf(n)
     }
 
     override fun close() {
+        val releaseNow =
+            synchronized(lock) {
+                if (released) return
+                stopped = true
+                if (reading) {
+                    false
+                } else {
+                    released = true
+                    true
+                }
+            }
+        // 在锁外调 stop() 立即唤醒阻塞中的 record.read()，待 read 返回或当前无读时安全 release()
         runCatching { record.stop() }
-        record.release()
+        if (releaseNow) runCatching { record.release() }
     }
 
     companion object {

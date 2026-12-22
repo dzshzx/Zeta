@@ -603,16 +603,20 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         controls().reportEdgePeekRect(0, 0, 40, 120)
         idle(16)
 
-        // U6=A：轻点耳标先弹 SideMini 并清空排除区，再点一次才展开完整面板
+        // U6=A：轻点耳标先弹 SideMini（继续保留 SideMini 侧边手势排除区），再点一次才展开完整面板并清空排除区
         controls().toggle()
         settleMotion()
         val sideMiniW = params().width
-        assertTrue("离开 EdgePeek 后应清空系统手势排除区", peekView.systemGestureExclusionRects.isEmpty())
+        assertFalse(
+            "SideMini 稳态紧贴屏边，必须保留系统手势排除区防侧滑返回冲突",
+            peekView.systemGestureExclusionRects.isEmpty(),
+        )
         assertTrue("首次轻点耳标应先弹为 SideMini：sideMini=$sideMiniW peek=$peekW", sideMiniW > peekW)
         assertTrue("SideMini 仍保持停靠收起标记", OverlayBridge.capsuleDocked)
 
         controls().toggle()
         settleMotion()
+        assertTrue("展开完整面板后应清空系统手势排除区", peekView.systemGestureExclusionRects.isEmpty())
         assertTrue(
             "二次轻点 SideMini 应展开完整面板：${params().width} vs $sideMiniW",
             params().width > sideMiniW,
@@ -1064,6 +1068,67 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             controls().moveTo(CapsuleSpot.Home)
             settleMotion()
         }
+    }
+
+    @Test
+    fun sideMiniRegistersSystemGestureExclusionAndClearsOnYieldOrHome() {
+        callPhone()
+        val view = capsuleWindows().single()
+        assertTrue("顶中 Home 态不应设置侧边排除区", view.systemGestureExclusionRects.isEmpty())
+
+        controls().moveTo(CapsuleSpot.docked(1f, 0.3f))
+        settleMotion()
+        val density = app.resources.displayMetrics.density
+        val maxPx = (CapsulePlacement.MAX_SIDE_EXCLUSION_DP * density).roundToInt()
+        val rects = view.systemGestureExclusionRects
+        assertEquals("稳态 SideMini 应注册 1 个系统手势排除区", 1, rects.size)
+        assertTrue("SideMini 排除区非空", !rects.single().isEmpty)
+        assertTrue("SideMini 排除区高度不超过 200dp", rects.single().height() <= maxPx)
+
+        try {
+            OverlayBridge.yielded.value = true
+            idle(16)
+            assertTrue("SideMini yielded=true 时清空排除区", view.systemGestureExclusionRects.isEmpty())
+            OverlayBridge.yielded.value = false
+            idle(16)
+            assertEquals("恢复后重新注册 SideMini 排除区", 1, view.systemGestureExclusionRects.size)
+        } finally {
+            OverlayBridge.yielded.value = false
+            idle()
+        }
+
+        controls().moveTo(CapsuleSpot.Home)
+        settleMotion()
+        assertTrue("回到顶中 Home 后清空排除区", view.systemGestureExclusionRects.isEmpty())
+    }
+
+    @Test
+    fun landscapeEdgePeekWindowXAvoidsDisplayCutout() {
+        val screenW = 2656
+        val width = 104
+        val centerOffset = (screenW - width) / 2
+        val leftX =
+            OverlayHost.edgePeekWindowX(
+                screenWidth = screenW,
+                width = width,
+                leftEdge = true,
+                cutoutLeft = 120,
+                cutoutRight = 0,
+            )
+        assertEquals("横屏左挖孔时左耳标左缘让出 cutoutLeft", 120, centerOffset + leftX)
+        val rightX =
+            OverlayHost.edgePeekWindowX(
+                screenWidth = screenW,
+                width = width,
+                leftEdge = false,
+                cutoutLeft = 0,
+                cutoutRight = 120,
+            )
+        assertEquals(
+            "横屏右挖孔时右耳标右缘让出 cutoutRight",
+            screenW - 120,
+            centerOffset + rightX + width,
+        )
     }
 
     private fun controls() = OverlayHost.controls

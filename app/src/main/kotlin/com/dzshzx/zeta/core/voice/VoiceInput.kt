@@ -29,6 +29,7 @@ class VoiceInput(
     private val hub: () -> SpeechHub?,
     private val usage: SpeechUsage,
     private val microphone: () -> Microphone? = { Microphone.open() },
+    private val systemBackend: SpeechBackend? = null,
 ) : SpeechEngine {
     private val mutableState = MutableStateFlow(SpeechState())
     override val state: StateFlow<SpeechState> = mutableState.asStateFlow()
@@ -58,22 +59,25 @@ class VoiceInput(
             onError(SpeechInputError(SpeechInputError.CLOUD, Strings.voiceCloudUsedUp()))
             return
         }
+        // 全局单活仲裁：先抢占并释放任何其他正在录音的 VoiceInput，再停朗读并抢占独占音频焦点
+        arbiter.acquire(this, ::cancel)
         ReadAloud.stop(context)
-        // 系统的识别服务在自己的进程里录音，声音焦点由它自己管
-        if (!guard.hold(focus = picked is CloudSpeech)) {
+        if (!guard.hold()) {
+            arbiter.release(this)
             onError(SpeechInputError(SpeechInputError.INTERRUPTED, Strings.voiceMicBusy()))
             return
         }
-        recording++
         engine = picked
         this.onError = onError
         picked.start(
             autoEnd,
             onResult = { text ->
+                if (engine !== picked) return@start
                 release()
                 onResult(terms.apply(text))
             },
             onError = { error ->
+                if (engine !== picked) return@start
                 release()
                 onError(error)
             },
@@ -85,7 +89,7 @@ class VoiceInput(
         val hub = if (service == null) null else hub()
         if (service == null || hub == null) return system()
         val left = usage.secondsLeft(config.dailyMinutes)
-        val phone = SpeechInput.available(context)
+        val phone = systemBackend != null || SpeechInput.available(context)
         if (left == 0 || usage.resting && phone) {
             DiagLog.info(DiagTopic.App, "语音识别：云端${if (left == 0) "当天额度用完" else "接连失败"}，改用系统识别")
             return if (phone) system() else null
@@ -94,16 +98,17 @@ class VoiceInput(
         return CloudSpeech(hub, request, usage, mutableState, microphone)
     }
 
-    private fun system() = SpeechInput(context, mutableState = mutableState)
+    private fun system() =
+        SpeechInput(context, backend = systemBackend, mutableState = mutableState)
 
     override fun finish() {
         engine?.finish()
     }
 
     override fun cancel() {
-        val current = engine ?: return
+        val current = engine
         release()
-        current.cancel()
+        current?.cancel()
     }
 
     private fun interrupted() {
@@ -115,22 +120,22 @@ class VoiceInput(
     }
 
     private fun release() {
-        if (engine != null) recording--
+        arbiter.release(this)
         engine = null
         onError = null
         guard.release()
     }
 
     companion object {
-        private var recording = 0
+        private val arbiter = VoiceSessionArbiter()
 
         /** 正在听写：这时不自动朗读回答，否则会打断录音，也会把朗读的声音录进去。主线程上用。 */
         val active: Boolean
-            get() = recording > 0
+            get() = arbiter.active
     }
 }
 
-/** 录音期间：拿着临时音频焦点（别的声音暂停），焦点被拿走（来电、别的应用放声音）或锁屏时调 [onLost]。 */
+/** 录音期间：拿着临时独占音频焦点（别的声音暂停），焦点真正丢失（来电、别的应用放声音）或锁屏时调 [onLost]；允许 CAN_DUCK(-3) 降音续录。 */
 private class RecordingGuard(private val context: Context, private val onLost: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var focus: AudioFocusRequest? = null
@@ -142,9 +147,9 @@ private class RecordingGuard(private val context: Context, private val onLost: (
         }
 
     /** 拿不到音频焦点（正在通话）时返回 false。 */
-    fun hold(focus: Boolean): Boolean {
+    fun hold(): Boolean {
         release()
-        if (focus && !requestFocus()) return false
+        if (!requestFocus()) return false
         context.registerReceiver(
             screenOff,
             IntentFilter(Intent.ACTION_SCREEN_OFF),
@@ -157,14 +162,21 @@ private class RecordingGuard(private val context: Context, private val onLost: (
     private fun requestFocus(): Boolean {
         val audio = context.getSystemService(AudioManager::class.java)
         val request =
-            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            AudioFocusRequest.Builder(VoiceAudioFocusPolicy.GAIN_TYPE)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ASSISTANT)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )
-                .setOnAudioFocusChangeListener({ if (it < 0) lost("音频焦点被拿走（$it）") }, main)
+                .setOnAudioFocusChangeListener(
+                    { change ->
+                        if (VoiceAudioFocusPolicy.isFatalLoss(change)) {
+                            lost("音频焦点被拿走（$change）")
+                        }
+                    },
+                    main,
+                )
                 .build()
         if (audio.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
             return false

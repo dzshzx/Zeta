@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.overlay
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.media.ImageReader
@@ -9,11 +10,20 @@ import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
@@ -27,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -634,6 +645,133 @@ class StatusCapsuleTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.overlaySend()).performClick()
         advanceUi(200)
         assertEquals(listOf("补充一句"), sent)
+    }
+
+    @Test
+    fun supplementInputPreservesDraftOnFocusLossAndClearsOnCancel() {
+        Fixtures.readyRuntime(app)
+        var focused by mutableStateOf(true)
+        val fakeWindowInfo =
+            object : WindowInfo {
+                override val isWindowFocused: Boolean
+                    get() = focused
+            }
+        val state =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "执行中", thought = "")
+                shown = true
+                expanded = true
+                inputMode = true
+            }
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun setInputMode(enabled: Boolean) {
+                    state.inputMode = enabled
+                }
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                CompositionLocalProvider(LocalWindowInfo provides fakeWindowInfo) {
+                    StatusCapsule(state, controls)
+                }
+            }
+        }
+        advanceUi(300)
+        compose.onNode(hasSetTextAction()).performTextInput("保留这段补充草稿")
+        compose.waitForIdle()
+
+        // 窗口失焦退出输入态，但不得清空未发出的草稿
+        compose.runOnUiThread { focused = false }
+        advanceUi(200)
+        assertEquals(false, state.inputMode)
+
+        // 再次进入补充输入时，先前输入的草稿应完整保留
+        compose.runOnUiThread {
+            focused = true
+            state.inputMode = true
+        }
+        advanceUi(300)
+        compose.onNodeWithText("保留这段补充草稿").assertExists()
+
+        // 用户显式点取消才清空草稿
+        compose.onNodeWithText(Strings.commonCancel()).performClick()
+        advanceUi(200)
+        assertEquals(false, state.inputMode)
+        compose.runOnUiThread { state.inputMode = true }
+        advanceUi(300)
+        compose.onNodeWithText("保留这段补充草稿").assertDoesNotExist()
+    }
+
+    @Test
+    fun rotationResetsCapsuleDragWithoutFreezingSubsequentDrag() {
+        var orientation by mutableIntStateOf(Configuration.ORIENTATION_PORTRAIT)
+        var starts = 0
+        var drags = 0
+        var ends = 0
+        var cancels = 0
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun onDragStart() {
+                    starts++
+                }
+
+                override fun onDrag(dx: Float, dy: Float) {
+                    drags++
+                }
+
+                override fun onDragEnd(velocityX: Float, velocityY: Float) {
+                    ends++
+                }
+
+                override fun onDragCancel() {
+                    cancels++
+                }
+            }
+        compose.setContent {
+            val base = LocalConfiguration.current
+            val config =
+                Configuration(base).apply {
+                    this.orientation = orientation
+                    this.screenWidthDp =
+                        if (orientation == Configuration.ORIENTATION_PORTRAIT) 390 else 844
+                    this.screenHeightDp =
+                        if (orientation == Configuration.ORIENTATION_PORTRAIT) 844 else 390
+                }
+            CompositionLocalProvider(LocalConfiguration provides config) {
+                Box(
+                    Modifier.testTag("drag-target")
+                        .size(120.dp)
+                        .then(rememberCapsuleDrag(controls)),
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        // 拖曳途中发生转屏：取消本次拖曳（不触发 onDragEnd），不冻结本地状态
+        compose.onNodeWithTag("drag-target").performTouchInput {
+            down(center)
+            moveBy(Offset(60f, 0f))
+        }
+        compose.waitForIdle()
+        assertEquals(1, starts)
+        assertTrue(drags > 0)
+
+        compose.runOnUiThread { orientation = Configuration.ORIENTATION_LANDSCAPE }
+        compose.waitForIdle()
+        assertEquals("转屏中断拖曳应走 onDragCancel", 1, cancels)
+        assertEquals("转屏中断不得误调 onDragEnd 持久化脏坐标", 0, ends)
+
+        // 抬手后在新方向重新拖曳必须立即可用
+        compose.onNodeWithTag("drag-target").performTouchInput {
+            up()
+            down(center)
+            moveBy(Offset(60f, 20f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals("转屏后下一次拖曳应正常触发 onDragStart", 2, starts)
+        assertEquals("转屏后松手应正常触发 onDragEnd", 1, ends)
     }
 
     private fun bounds(node: SemanticsNodeInteraction): DpRect = node.getUnclippedBoundsInRoot()

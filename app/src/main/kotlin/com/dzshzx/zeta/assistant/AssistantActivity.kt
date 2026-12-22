@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.assistant
 
+import android.animation.ValueAnimator
 import android.app.ActivityOptions
 import android.app.SearchManager
 import android.content.Context
@@ -20,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,6 +60,7 @@ import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.overlay.EdgeGlow
 import com.dzshzx.zeta.ui.voice.rememberTalk
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -73,14 +76,13 @@ import kotlinx.coroutines.launch
  * 主界面正开着的对话；回答显示在面板上。上推把手或点「在 Zeta 中继续」打开 Zeta 接着这个对话。 切走（按主屏、锁屏）就收起；在后台的对话照样跑完，Zeta 照常提醒。
  */
 class AssistantActivity : ComponentActivity() {
+    private lateinit var runtime: ZetaRuntime
     private lateinit var conversations: ConversationStore
     private lateinit var deviceSettings: DeviceSettingsStore
-    private lateinit var chat: AssistantChat
+    private var chat by mutableStateOf<AssistantChat?>(null)
     private var panelVisible by mutableStateOf(true)
-    private var closing = false
-
-    /** 正在要麦克风权限：系统的权限框盖着，这时的停止不是用户离开。 */
-    private var askingMic = false
+    private val windowState = AssistantWindowMachine()
+    private var dismissJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,43 +90,37 @@ class AssistantActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        val runtime = ZetaRuntime.get(application)
+        runtime = ZetaRuntime.get(application)
         conversations = runtime.conversations
         deviceSettings = runtime.deviceSettings
         runtime.host.onUiStarted()
-        showing = true
-        chat =
-            AssistantChat(
-                settings = runtime.settings,
-                deviceSettings = runtime.deviceSettings,
-                conversations = runtime.conversations,
-                capture = captureFrom(intent),
-            )
-        if (savedInstanceState == null && intent?.action == Intent.ACTION_ASSIST) {
-            intent
-                .getStringExtra(SearchManager.QUERY)
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { chat.draft.setTextAndPlaceCursorAtEnd(it.take(2000)) }
-        }
+        showing = windowState.isShowing
+        chat = createChat(intent, applyQuery = savedInstanceState == null)
         val onMainScreen = displayId() == 0
         val corner = cornerRadius(RoundedCorner.POSITION_TOP_LEFT)
         val bottomCorner = cornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT)
         setContent {
             SystemBarsFollowTheme(deviceSettings.darkTheme)
             ZetaWindowRoot(runtime) {
+                val currentChat = chat ?: return@ZetaWindowRoot
                 // 浮窗里没有 Miuix Scaffold，统一关闭长按菜单
                 CompositionLocalProvider(
                     LocalLongPressMenuEnabled provides false,
-                    LocalBackend provides (chat.conversation?.backend ?: deviceSettings.backend),
+                    LocalBackend provides
+                        (currentChat.conversation?.backend ?: deviceSettings.backend),
                     LocalImageContext provides
-                        remember(chat.conversation) { ImageLoadContext(chat.conversation) },
+                        remember(currentChat.conversation) {
+                            ImageLoadContext(currentChat.conversation)
+                        },
                     LocalToolDetailContext provides
-                        remember(chat.conversation) { ToolDetailContext(chat.conversation) },
+                        remember(currentChat.conversation) {
+                            ToolDetailContext(currentChat.conversation)
+                        },
                     LocalOpenConversationLink provides
-                        remember(conversations, deviceSettings) {
+                        remember(conversations, deviceSettings, currentChat) {
                             { targetId ->
-                                val backend = chat.conversation?.backend ?: deviceSettings.backend
+                                val backend =
+                                    currentChat.conversation?.backend ?: deviceSettings.backend
                                 conversations.openConversationLink(
                                     backend = backend,
                                     sessionId = targetId,
@@ -152,37 +148,65 @@ class AssistantActivity : ComponentActivity() {
                             }
                         },
                 ) {
-                    val talk = rememberTalk(autoSend = true, onAsking = { askingMic = it })
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        AssistantScreen(
-                            screen = chat.screenChip,
-                            reply = chat.reply,
-                            draft = chat.draft,
-                            suggestions = chat.suggestions,
-                            sending = chat.sending,
-                            problem = chat.problem,
-                            visible = panelVisible,
-                            onSend = { chat.send(it, lifecycleScope) },
-                            onToggleScreen = chat::toggleScreen,
-                            onOpen = ::openInZeta,
-                            onDismiss = ::dismiss,
-                            autoFocus = onMainScreen,
-                            onStop = { chat.conversation?.interrupt() },
-                            bottomCornerRadius = bottomCorner,
-                            inputHint = chat.inputHint,
-                            talk = talk,
+                    val talk =
+                        rememberTalk(
+                            autoSend = true,
+                            onAsking = { asking ->
+                                windowState.onAskingMic(asking)
+                                showing = windowState.isShowing
+                            },
                         )
-                        EdgeGlow(
-                            phase = OverlayPhase.RUNNING,
-                            visible = panelVisible && chat.thinking,
-                            hidden = false,
-                            cornerRadius = corner,
-                        )
+                    key(currentChat) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            AssistantScreen(
+                                screen = currentChat.screenChip,
+                                reply = currentChat.reply,
+                                draft = currentChat.draft,
+                                suggestions = currentChat.suggestions,
+                                sending = currentChat.sending,
+                                problem = currentChat.problem,
+                                visible = panelVisible,
+                                onSend = { currentChat.send(it, lifecycleScope) },
+                                onToggleScreen = currentChat::toggleScreen,
+                                onOpen = ::openInZeta,
+                                onDismiss = ::dismiss,
+                                autoFocus = onMainScreen,
+                                onStop = { currentChat.conversation?.interrupt() },
+                                bottomCornerRadius = bottomCorner,
+                                inputHint = currentChat.inputHint,
+                                talk = talk,
+                                onExitSettled = ::onExitSettled,
+                            )
+                            EdgeGlow(
+                                phase = OverlayPhase.RUNNING,
+                                visible = panelVisible && currentChat.thinking,
+                                hidden = false,
+                                cornerRadius = corner,
+                            )
+                        }
                     }
                     BackHandler(onBack = ::dismiss)
                 }
             }
         }
+    }
+
+    private fun createChat(intent: Intent?, applyQuery: Boolean = true): AssistantChat =
+        AssistantChat(
+                settings = runtime.settings,
+                deviceSettings = runtime.deviceSettings,
+                conversations = runtime.conversations,
+                capture = captureFrom(intent),
+            )
+            .also { created -> if (applyQuery) applyAssistQuery(intent, created) }
+
+    private fun applyAssistQuery(intent: Intent?, target: AssistantChat) {
+        if (intent?.action != Intent.ACTION_ASSIST) return
+        intent
+            .getStringExtra(SearchManager.QUERY)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { target.draft.setTextAndPlaceCursorAtEnd(it.take(2000)) }
     }
 
     /** 浮窗所在屏幕的编号；取不到时当作主屏 0（不关联屏幕的 Context 上 getDisplay 会抛，Robolectric 里的 activity 就是这样）。 */
@@ -191,57 +215,121 @@ class AssistantActivity : ComponentActivity() {
     private fun cornerRadius(position: Int): Float =
         runCatching { display?.getRoundedCorner(position)?.radius?.toFloat() }.getOrNull() ?: 0f
 
-    /** 浮窗开着时又唤起一次：屏幕就是浮窗自己，保持原样（新带来的采集不要）。 */
+    override fun onResume() {
+        super.onResume()
+        windowState.onResume()
+        showing = windowState.isShowing
+    }
+
+    /** 浮窗开着时又唤起一次：前台可见时屏幕就是浮窗自己，保持原样（新带来的采集不要）； 若此前因权限框滞留后台或正在退场，立即清理僵尸态并按新 intent 刷新会话与 query。 */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        val decision = windowState.onNewIntent()
+        showing = windowState.isShowing
+        if (decision.cancelDismiss) {
+            dismissJob?.cancel()
+            dismissJob = null
+            panelVisible = true
+        }
+        if (decision.replaceChat) {
+            val previous = chat
+            previous?.close()
+            AssistCaptures.release(previous?.capture)
+            chat = createChat(intent, applyQuery = true)
+            panelVisible = true
+            return
+        }
+        val current = chat
         intent.getStringExtra(EXTRA_CAPTURE)?.let { id ->
-            AssistCaptures.find(id)?.takeIf { it !== chat.capture }?.let(AssistCaptures::release)
+            AssistCaptures.find(id)
+                ?.takeIf { it !== current?.capture }
+                ?.let(AssistCaptures::release)
+        }
+        if (current != null && current.conversation == null) {
+            applyAssistQuery(intent, current)
         }
     }
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !isFinishing && !askingMic) close()
-    }
-
-    override fun onDestroy() {
-        if (!closing) release()
-        chat.close()
-        AssistCaptures.release(chat.capture)
-        super.onDestroy()
-    }
-
-    private fun release() {
-        showing = false
-        ZetaVoiceInteractionSession.hideActive()
-    }
-
-    private fun dismiss() {
-        if (closing) return
-        panelVisible = false
-        lifecycleScope.launch {
-            delay(200)
-            close()
+        val decision = windowState.onStop(isChangingConfigurations, isFinishing)
+        showing = windowState.isShowing
+        if (decision.closeWindow) {
+            finishClosed()
+        } else if (decision.releaseSession) {
+            ZetaVoiceInteractionSession.hideActive()
         }
     }
 
+    override fun onDestroy() {
+        dismissJob?.cancel()
+        dismissJob = null
+        if (windowState.close()) {
+            showing = false
+            ZetaVoiceInteractionSession.hideActive()
+        }
+        chat?.close()
+        AssistCaptures.release(chat?.capture)
+        super.onDestroy()
+    }
+
+    private fun currentAnimationScale(): Float =
+        if (!ValueAnimator.areAnimatorsEnabled()) 0f
+        else ValueAnimator.getDurationScale().coerceAtLeast(0f)
+
+    private fun dismiss() {
+        val decision = windowState.beginDismiss(currentAnimationScale())
+        if (decision.ignored) return
+        showing = windowState.isShowing
+        ZetaVoiceInteractionSession.hideActive()
+        if (decision.closeImmediately) {
+            finishClosed()
+            return
+        }
+        panelVisible = false
+        dismissJob?.cancel()
+        dismissJob = lifecycleScope.launch {
+            delay(decision.fallbackDelayMs)
+            if (windowState.close()) finishClosed()
+        }
+    }
+
+    private fun onExitSettled() {
+        if (windowState.onExitSettled()) finishClosed()
+    }
+
     private fun close() {
-        if (closing) return
-        closing = true
-        release()
+        if (!windowState.close()) return
+        finishClosed()
+    }
+
+    private fun finishClosed() {
+        dismissJob?.cancel()
+        dismissJob = null
+        showing = false
+        ZetaVoiceInteractionSession.hideActive()
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
+    internal fun dismissForTest() = dismiss()
+
+    internal fun setAskingMicForTest(asking: Boolean) {
+        windowState.onAskingMic(asking)
+        showing = windowState.isShowing
+    }
+
     private fun openInZeta() {
-        if (closing) return
-        val conversation = chat.conversation
+        if (windowState.isClosed || windowState.isDismissing) return
+        val current = chat ?: return
+        val conversation = current.conversation
         val intent =
             if (conversation != null) {
                 MainActivity.conversationIntent(this, conversation.openKey)
             } else {
-                val shot = chat.capture?.screenshot?.takeIf { chat.includeScreen }
-                val text = chat.draft.text.toString().trim().ifEmpty { null }
+                val shot = current.capture?.screenshot?.takeIf { current.includeScreen }
+                val text = current.draft.text.toString().trim().ifEmpty { null }
                 if (shot != null || text != null)
                     conversations.offerIntake(
                         Intake(IntakeSource.Screenshot, text = text, images = listOfNotNull(shot)),

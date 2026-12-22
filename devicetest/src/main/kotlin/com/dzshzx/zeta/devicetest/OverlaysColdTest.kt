@@ -2,6 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeAgy
+import com.dzshzx.zeta.devicetest.kit.Nodes
 import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
@@ -11,11 +12,13 @@ import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.ZetaWindows
 import com.dzshzx.zeta.devicetest.kit.focusedWindow
 import com.dzshzx.zeta.devicetest.kit.turn
+import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import com.dzshzx.zeta.devicetest.kit.within
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -66,9 +69,13 @@ class OverlaysColdTest {
         assertTrue("没等到：${OVERLAYS - watch.seen}（出现过 ${watch.seen}）\n${explain()}", done)
         assertEquals("期间有 Zeta 的界面窗口（最多 ${watch.activities} 个），不算没开界面", 0, watch.activities)
 
-        waitUntil("结果卡片拿到输入焦点", 10_000) { Zeta.focusedWindow() == "ZetaResultCard" }
-        Device.sh("input keyevent KEYCODE_BACK")
-        waitUntil("按返回键后结果卡片收起", 10_000) { !Zeta.hasWindow("ZetaResultCard") }
+        assertNotEquals(
+            "结果卡片保留 FLAG_NOT_FOCUSABLE，不得抢夺系统输入焦点",
+            "ZetaResultCard",
+            Zeta.focusedWindow(),
+        )
+        waitFor("结果卡片的完成按钮", 10_000) { Nodes.matching("^完成$|^Done$").firstOrNull() }.tap()
+        waitUntil("点完成后结果卡片收起", 10_000) { !Zeta.hasWindow("ZetaResultCard") }
         Device.sh("am force-stop $SETTINGS_APP")
     }
 

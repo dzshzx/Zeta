@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.assistant
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Application
 import android.app.SearchManager
 import android.content.ComponentName
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
@@ -39,6 +41,7 @@ import com.dzshzx.zeta.ui.MainActivity
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -226,6 +229,108 @@ class AssistantEntryTest {
             asked.openKey,
             next.getStringExtra("com.dzshzx.zeta.extra.CONVERSATION"),
         )
+    }
+
+    @Test
+    fun askingMicHomeDoesNotLeaveZombieShowingOrDropNewQuery() {
+        val runtime =
+            testRuntime(
+                app,
+                transport = InMemoryHubTransport().installDefaultConvHandlers(),
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = true,
+            )
+        try {
+            val launch =
+                Intent(app, AssistantActivity::class.java)
+                    .setAction(Intent.ACTION_ASSIST)
+                    .putExtra(SearchManager.QUERY, "first")
+            ActivityScenario.launch<AssistantActivity>(launch).use { scenario ->
+                compose.mainClock.autoAdvance = false
+                compose.onNodeWithText("first").assertExists()
+                assertTrue(AssistantActivity.showing)
+
+                scenario.onActivity { it.setAskingMicForTest(true) }
+                scenario.moveToState(Lifecycle.State.CREATED)
+                assertFalse(
+                    "权限弹窗期间切 Home 进 onStop 后，showing 必须立刻清零防阻塞后续唤起",
+                    AssistantActivity.showing,
+                )
+
+                // 模拟 singleTask 再唤起先清掉 GrantPermissionsActivity 触发 ActivityResult(RESULT_CANCELED)
+                // -> onAsking(false)
+                scenario.onActivity { it.setAskingMicForTest(false) }
+                assertFalse(
+                    "后台滞留态收到 onAsking(false) 时 showing 仍须保持 false",
+                    AssistantActivity.showing,
+                )
+
+                val reinvoke =
+                    Intent(app, AssistantActivity::class.java)
+                        .setAction(Intent.ACTION_ASSIST)
+                        .putExtra(SearchManager.QUERY, "reinvoke-after-home")
+                scenario.onActivity { activity ->
+                    val onNewIntent =
+                        AssistantActivity::class
+                            .java
+                            .getDeclaredMethod(
+                                "onNewIntent",
+                                Intent::class.java,
+                            )
+                    onNewIntent.isAccessible = true
+                    onNewIntent.invoke(activity, reinvoke)
+                }
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                settle()
+                assertTrue(AssistantActivity.showing)
+                compose.onNodeWithText("reinvoke-after-home").assertExists()
+
+                scenario.moveToState(Lifecycle.State.CREATED)
+                var finished = false
+                scenario.onActivity { finished = it.isFinishing }
+                assertTrue("僵尸 askingMic 清除后，再次切后台应正常关闭浮窗", finished)
+                assertFalse(AssistantActivity.showing)
+            }
+        } finally {
+            runtime.host.shutdown()
+            ZetaRuntime.setForTest(null)
+            ImageStore.clearMemory()
+        }
+    }
+
+    @Test
+    fun dismissAtZeroAnimationScaleClosesImmediatelyWithout200msDeadWindow() {
+        val runtime =
+            testRuntime(
+                app,
+                transport = InMemoryHubTransport().installDefaultConvHandlers(),
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = true,
+            )
+        val setDurationScale =
+            ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
+        val previousScale = ValueAnimator.getDurationScale()
+        setDurationScale.invoke(null, 0f)
+        try {
+            val launch = Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)
+            ActivityScenario.launch<AssistantActivity>(launch).use { scenario ->
+                compose.mainClock.autoAdvance = false
+                var finishedImmediately = false
+                scenario.onActivity { activity ->
+                    activity.dismissForTest()
+                    finishedImmediately = activity.isFinishing
+                }
+                assertTrue("0x 动画缩放下 dismiss() 必须立即 finish，不留 200ms 死窗", finishedImmediately)
+                assertFalse("0x 关窗后 showing 立刻归零", AssistantActivity.showing)
+            }
+        } finally {
+            setDurationScale.invoke(null, previousScale)
+            runtime.host.shutdown()
+            ZetaRuntime.setForTest(null)
+            ImageStore.clearMemory()
+        }
     }
 
     private fun asking(runtime: ZetaRuntime): Conversation {

@@ -73,6 +73,10 @@ class Talk(
     var holding by mutableStateOf(false)
         private set
 
+    /** 手指正按在麦克风键上（含进入按住前的 150ms 窗口），避免助理自动聚焦在按下瞬间顶走按钮。 */
+    var pressing by mutableStateOf(false)
+        internal set
+
     /** 手指移开了，这时松手是取消。 */
     var cancelling by mutableStateOf(false)
 
@@ -114,8 +118,10 @@ class Talk(
         )
     }
 
-    /** 说完了，等最后的文字；[send] 时收到就发送。 */
+    /** 说完了，等最后的文字；[send] 时收到就发送。引擎已自行进入收尾态时不再把结果改写成自动发送。 */
     fun finish(send: Boolean = false) {
+        val phase = state.value.phase
+        if (phase == SpeechPhase.Idle || phase == SpeechPhase.Finishing) return
         if (send) this.send = true
         engine.finish()
     }
@@ -199,7 +205,7 @@ fun rememberTalk(
             granted
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { talk.cancel() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { talk.cancel() }
     DisposableEffect(talk) { onDispose { talk.cancel() } }
     return talk.takeIf { system || current().cloud != null }
 }
@@ -243,32 +249,37 @@ internal fun Modifier.talkGesture(talk: Talk, haptics: HapticFeedback): Modifier
         awaitEachGesture {
             val down = awaitFirstDown()
             down.consume()
-            val before = talk.state.value
-            when {
-                before.phase == SpeechPhase.Finishing -> Unit
-                before.active -> {
-                    if (awaitUp(down)?.position?.nearby(size, margin) == true) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        talk.finish()
-                    }
-                }
-                else -> {
-                    var lifted = false
-                    val quick =
-                        withTimeoutOrNull(Talk.HOLD_MS) {
-                            lifted = awaitUp(down) != null
-                            true
-                        } ?: false
-                    if (quick) {
-                        if (lifted) {
+            talk.pressing = true
+            try {
+                val before = talk.state.value
+                when {
+                    before.phase == SpeechPhase.Finishing -> Unit
+                    before.active -> {
+                        if (awaitUp(down)?.position?.nearby(size, margin) == true) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            talk.tap()
+                            talk.finish()
                         }
-                    } else if (talk.hold()) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        followHold(down, talk, haptics, margin)
+                    }
+                    else -> {
+                        var lifted = false
+                        val quick =
+                            withTimeoutOrNull(Talk.HOLD_MS) {
+                                lifted = awaitUp(down) != null
+                                true
+                            } ?: false
+                        if (quick) {
+                            if (lifted) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                talk.tap()
+                            }
+                        } else if (talk.hold()) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            followHold(down, talk, haptics, margin)
+                        }
                     }
                 }
+            } finally {
+                talk.pressing = false
             }
         }
     }
@@ -294,8 +305,8 @@ private suspend fun AwaitPointerEventScope.followHold(
         while (true) {
             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return
             change.consume()
-            if (!talk.holding) {
-                // 这一场已经自己停了：等手抬起来，免得同一根手指又开一场
+            if (!talk.holding || !talk.state.value.active) {
+                // 这一场已经自己停了或被全局单活抢占：等手抬起来，免得同一根手指又开一场
                 done = true
                 if (change.pressed) continue else return
             }

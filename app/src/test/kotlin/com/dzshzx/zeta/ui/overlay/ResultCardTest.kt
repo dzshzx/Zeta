@@ -3,8 +3,10 @@ package com.dzshzx.zeta.ui.overlay
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.os.Looper
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
+import android.view.inspector.WindowInspector
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
@@ -253,6 +255,61 @@ class ResultCardTest : ComposeUiTest() {
         )
         assertEquals("出错了：网络断开", card.text)
         assertTrue(card.failed)
+    }
+
+    @Test
+    fun resultCardHostRestoresFlagNotFocusableOnAttachedWindow() {
+        val params = ResultCardHost.windowParams()
+        assertTrue(
+            "ResultCardHost 窗口参数必须保留 FLAG_NOT_FOCUSABLE",
+            OverlayWindowPolicy.isResultCardNonFocusable(params.flags),
+        )
+
+        val runtime = Fixtures.readyRuntime(app)
+        val conversations = runtime.conversations
+        conversations.foreground = false
+        runtime.showChat(
+            "打开计算器",
+            listOf(UserItem("u1", "打开计算器"), AnswerItem("a1", "打开了。", streaming = false)),
+        )
+        val service = Robolectric.buildService(ZetaAccessibilityService::class.java).get()
+        val field =
+            ZetaAccessibilityService::class.java.getDeclaredField("instance").apply {
+                isAccessible = true
+            }
+        field.set(null, service)
+        SnapshotNotifier.ensureStarted()
+        ResultCardHost.attach(service)
+        try {
+            val conversation = conversations.current
+            conversation.phone.engage()
+            awaitUi { conversation.phone.engagedThisTurn }
+            conversations.onTurnEnding(conversation, "已完成")
+            conversation.phone.onTurnEnded()
+            awaitUi { !conversation.phone.engagedThisTurn }
+            conversations.onTurnFinished(conversation)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            advanceUi(100)
+
+            val attached =
+                WindowInspector.getGlobalWindowViews().single {
+                    (it.layoutParams as? WindowManager.LayoutParams)?.title ==
+                        ResultCardHost.WINDOW_TITLE
+                }
+            val flags = (attached.layoutParams as WindowManager.LayoutParams).flags
+            assertTrue(
+                "已挂载的 ZetaResultCard 必须带 FLAG_NOT_FOCUSABLE 防夺焦点",
+                (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0,
+            )
+            assertEquals(
+                "已挂载的 ZetaResultCard 不得带 FLAG_ALT_FOCUSABLE_IM",
+                0,
+                flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM,
+            )
+        } finally {
+            ResultCardHost.detach()
+            field.set(null, null)
+        }
     }
 
     @Test

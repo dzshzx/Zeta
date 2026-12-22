@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -141,6 +142,13 @@ internal interface CapsuleControls {
     /** 松手，[velocityX]/[velocityY] 是这时屏幕像素每秒的速度。 */
     fun onDragEnd(velocityX: Float, velocityY: Float = 0f)
 
+    /** 拖曳被中断（转屏、手势重置等）：放弃本次拖曳并恢复紧凑态，不持久化位置。 */
+    fun onDragCancel() = Unit
+
+    /** 外部重置拖曳时递增，促使 [rememberCapsuleDrag] 立即复位本地手势态。 */
+    val dragResetGeneration: Int
+        get() = 0
+
     /** 直接放到 [spot]（读屏的动作用）。 */
     fun moveTo(spot: CapsuleSpot)
 
@@ -179,8 +187,10 @@ object OverlayHost {
     private var screenHeightPx = 0
     private var cornerRadiusPx = 0
     private var safe = Edges()
+    private var cutout = Edges()
     private var gestures = Edges()
     private var edgePeekExclusion: Rect? = null
+    private var dragResetGeneration by mutableIntStateOf(0)
 
     /** 拖动开始时的胶囊中心、原始形态及单次拖动期恒定缓存，减少 onDrag 热路径重算与分配。 */
     private class Drag(
@@ -604,7 +614,13 @@ object OverlayHost {
         val x =
             when {
                 !windowExpanded && spot.isEdgePeek ->
-                    edgePeekWindowX(screenWidthPx, width, spot.isLeftEdge)
+                    edgePeekWindowX(
+                        screenWidth = screenWidthPx,
+                        width = width,
+                        leftEdge = spot.isLeftEdge,
+                        cutoutLeft = cutout.left,
+                        cutoutRight = cutout.right,
+                    )
                 spot.x == CapsuleSpot.Home.x -> 0
                 else ->
                     CapsulePlacement.start(area.left, area.right, width, spot.x) - centered(width)
@@ -671,10 +687,20 @@ object OverlayHost {
         spring.start()
     }
 
-    internal fun edgePeekWindowX(screenWidth: Int, width: Int, leftEdge: Boolean): Int {
-        val centerOffset = (screenWidth - width) / 2
-        return if (leftEdge) -centerOffset else screenWidth - width - centerOffset
-    }
+    internal fun edgePeekWindowX(
+        screenWidth: Int,
+        width: Int,
+        leftEdge: Boolean,
+        cutoutLeft: Int = 0,
+        cutoutRight: Int = 0,
+    ): Int =
+        OverlayWindowPolicy.edgePeekWindowX(
+            screenWidth = screenWidth,
+            width = width,
+            leftEdge = leftEdge,
+            cutoutLeft = cutoutLeft,
+            cutoutRight = cutoutRight,
+        )
 
     private fun centered(width: Int) = (screenWidthPx - width) / 2
 
@@ -702,6 +728,7 @@ object OverlayHost {
     ) {
         finishSettle()
         if (clearDrag) {
+            if (drag != null || state.dragMorph != null) dragResetGeneration++
             drag = null
             state.dragMorph = null
             state.dragPeek = false
@@ -877,26 +904,34 @@ object OverlayHost {
         val view = window.view
         val density = window.context.resources.displayMetrics.density
         val maxHeightPx = (CapsulePlacement.MAX_SIDE_EXCLUSION_DP * density).roundToInt()
-        val nextRect =
-            if (
-                state.shown &&
-                    state.isEdgePeek &&
-                    !windowExpanded &&
-                    windowForm == WindowForm.EdgePeek &&
-                    !state.dragging &&
-                    !state.materializing &&
-                    !state.yielded
-            ) {
-                edgePeekExclusion
-                    ?.takeIf { !it.isEmpty }
-                    ?.let { raw ->
-                        val (top, bottom) =
-                            CapsulePlacement.clampExclusionHeight(raw.top, raw.bottom, maxHeightPx)
-                        Rect(raw.left, top, raw.right, bottom)
-                    }
-            } else {
-                null
+        val form =
+            when {
+                state.isEdgePeek && windowForm == WindowForm.EdgePeek -> OverlayGestureForm.EdgePeek
+                state.isSideMini && windowForm == WindowForm.SideMini -> OverlayGestureForm.SideMini
+                else -> OverlayGestureForm.Normal
             }
+        val windowWidth = view.width.takeIf { it > 0 } ?: window.params.width
+        val windowHeight = view.height.takeIf { it > 0 } ?: window.params.height
+        val bounds =
+            OverlayWindowPolicy.gestureExclusionBounds(
+                shown = state.shown,
+                expanded = windowExpanded,
+                dragging = state.dragging,
+                materializing = state.materializing,
+                yielded = state.yielded,
+                form = form,
+                edgePeekRect =
+                    edgePeekExclusion?.let {
+                        ExclusionBounds(it.left, it.top, it.right, it.bottom)
+                    },
+                windowWidthPx = windowWidth,
+                windowHeightPx = windowHeight,
+                topBleedPx = (CapsuleLayout.WINDOW_SHADOW_BLEED_TOP_DP * density).roundToInt(),
+                bottomBleedPx =
+                    (CapsuleLayout.WINDOW_SHADOW_BLEED_BOTTOM_DP * density).roundToInt(),
+                maxHeightPx = maxHeightPx,
+            )
+        val nextRect = bounds?.let { Rect(it.left, it.top, it.right, it.bottom) }
         val prev = appliedExclusion
         val unchanged =
             prev != null &&
@@ -1250,6 +1285,16 @@ object OverlayHost {
                     velocityY = velocityY,
                 )
             }
+
+            override fun onDragCancel() {
+                if (drag == null && state.dragMorph == null) return
+                clearTransientMotion()
+                applyWindow()
+                syncAutoDock()
+            }
+
+            override val dragResetGeneration: Int
+                get() = this@OverlayHost.dragResetGeneration
 
             override fun moveTo(spot: CapsuleSpot) {
                 if (drag != null || !state.shown || state.materializing) return
@@ -1620,6 +1665,7 @@ object OverlayHost {
             insets?.getInsetsIgnoringVisibility(
                 WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout(),
             )
+        val displayCutout = insets?.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout())
         val back = insets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemGestures())
         safe =
             Edges(
@@ -1627,6 +1673,13 @@ object OverlayHost {
                 top = statusBarHeight(window, metrics),
                 right = bars?.right ?: 0,
                 bottom = bars?.bottom ?: 0,
+            )
+        cutout =
+            Edges(
+                left = displayCutout?.left ?: 0,
+                top = displayCutout?.top ?: 0,
+                right = displayCutout?.right ?: 0,
+                bottom = displayCutout?.bottom ?: 0,
             )
         gestures = Edges(left = back?.left ?: 0, right = back?.right ?: 0)
         cornerRadiusPx =

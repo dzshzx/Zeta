@@ -45,7 +45,8 @@ private class ResultCardState {
 /**
  * 一轮结束后屏幕底部的结果卡片（[ResultCard]）的窗口：和顶部胶囊一样挂在 Zeta 的无障碍服务上（TYPE_ACCESSIBILITY_OVERLAY）， 服务连上时
  * [attach]，断开时 [detach]。弹哪一轮、什么时候收起由 TurnAlerts 定（`platform.alerts.resultCard`，见 ResultCardPolicy），
- * 这里只管窗口：贴着屏幕底边，宽同屏（宽屏时收窄居中），高随卡片（WRAP_CONTENT），窗口以外的触摸照常落到下面的应用上。 窗口可获焦点，才收得到系统返回（返回关掉卡片）；不接输入法。
+ * 这里只管窗口：贴着屏幕底边，宽同屏（宽屏时收窄居中），高随卡片（WRAP_CONTENT），窗口以外的触摸照常落到下面的应用上。 窗口保留
+ * `FLAG_NOT_FOCUSABLE`，绝不抢夺外部应用或悬浮胶囊补充输入的焦点与返回键。
  */
 object ResultCardHost {
     private val main = Handler(Looper.getMainLooper())
@@ -107,24 +108,24 @@ object ResultCardHost {
         }
     }
 
+    internal fun windowParams(): WindowManager.LayoutParams =
+        OverlayWindow.params(
+                width = WindowManager.LayoutParams.MATCH_PARENT,
+                height = WindowManager.LayoutParams.WRAP_CONTENT,
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            )
+            .apply {
+                flags = OverlayWindowPolicy.resultCardFlags(flags)
+                windowAnimations = 0
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                title = WINDOW_TITLE
+            }
+
     private fun createWindow() {
         val service = service ?: return
-        val params =
-            OverlayWindow.params(
-                    width = WindowManager.LayoutParams.MATCH_PARENT,
-                    height = WindowManager.LayoutParams.WRAP_CONTENT,
-                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-                )
-                .apply {
-                    flags =
-                        (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
-                            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
-                    windowAnimations = 0
-                    fitInsetsTypes = 0
-                    layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    title = WINDOW_TITLE
-                }
+        val params = windowParams()
         val window =
             OverlayWindow(
                 service,

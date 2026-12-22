@@ -75,6 +75,10 @@ object ReadAloud {
     }
 
     fun speak(context: Context, id: String, markdown: String) {
+        if (VoiceInput.active) {
+            DiagLog.info(DiagTopic.App, "朗读：正在语音输入，跳过朗读")
+            return
+        }
         val appContext = context.applicationContext
         app = appContext
         stop(appContext)
@@ -110,6 +114,11 @@ object ReadAloud {
     }
 
     private fun start(context: Context, current: Long, chunks: List<String>) {
+        if (VoiceInput.active) {
+            DiagLog.info(DiagTopic.App, "朗读：语音输入已开始，取消朗读")
+            stop(context)
+            return
+        }
         val tts = engine ?: return
         val audio = context.getSystemService(AudioManager::class.java)
         val request =

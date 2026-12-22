@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -80,7 +81,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
@@ -116,15 +119,26 @@ internal fun AssistantScreen(
     bottomCornerRadius: Float = 0f,
     inputHint: String = Strings.assistantInputHint(Harnesses.shortTitle(Harnesses.DEFAULT)),
     talk: Talk? = null,
+    onExitSettled: () -> Unit = {},
 ) {
     val palette = assistantPalette()
     val latest = rememberUpdatedState(reply)
     val readReply = remember { { latest.value } }
+    val latestVisible = rememberUpdatedState(visible)
+    val latestExitSettled = rememberUpdatedState(onExitSettled)
     val hasReply = reply != null
     val busy = reply?.busy == true
     val motion = remember { EntryMotion() }
     LaunchedEffect(motion) { motion.play() }
-    val exit = animateFloatAsState(if (visible) 0f else 1f, tween(210, easing = ExitEasing))
+    val exit =
+        animateFloatAsState(
+            targetValue = if (visible) 0f else 1f,
+            animationSpec =
+                tween(AssistantWindowMachine.EXIT_ANIMATION_MS.toInt(), easing = ExitEasing),
+            finishedListener = { value ->
+                if (value >= 1f && !latestVisible.value) latestExitSettled.value()
+            },
+        )
     val panel =
         animateFloatAsState(
             if (hasReply) 1f else 0f,
@@ -156,7 +170,7 @@ internal fun AssistantScreen(
         LaunchedEffect(visible) { if (!visible) talk.cancel() }
     }
     val layers = remember(motion, exit, panel) { ContentLayers(motion, exit, panel) }
-    AutoFocus(motion, autoFocus && visible && !hasReply && editable, focus)
+    AutoFocus(motion, autoFocus && visible && !hasReply && editable, talk, focus)
     Box(modifier = Modifier.fillMaxSize()) {
         Scrim(palette, motion, panel, exit)
         Spacer(
@@ -241,9 +255,8 @@ private class EntryMotion {
     val dim = Animatable(0f)
     val fade = Animatable(0f)
     val rise = Animatable(0f)
-    private val hold = Animatable(0f)
 
-    /** 进场放完、弹键盘前的等待也过去了。 */
+    /** 进场动画放完即可聚焦，不再叠加 850ms 空等墙。 */
     var settled by mutableStateOf(false)
         private set
 
@@ -256,20 +269,34 @@ private class EntryMotion {
                 fade.animateTo(1f, tween(180, delayMillis = 50, easing = FastOutSlowInEasing))
             }
             launch { rise.animateTo(1f, tween(210, delayMillis = 50, easing = EmphasizedEasing)) }
-            launch { hold.animateTo(1f, tween(850)) }
         }
         settled = true
     }
 }
 
 @Composable
-private fun AutoFocus(motion: EntryMotion, wanted: Boolean, focus: FocusRequester) {
+private fun AutoFocus(motion: EntryMotion, wanted: Boolean, talk: Talk?, focus: FocusRequester) {
     val window = LocalWindowInfo.current
     val keyboard = LocalSoftwareKeyboardController.current
     var done by remember { mutableStateOf(false) }
-    LaunchedEffect(motion.settled, wanted) {
-        if (done || !motion.settled || !wanted) return@LaunchedEffect
+    val talkActive =
+        if (talk != null) {
+            val activeFlow = remember(talk) { talk.state.map { it.active }.distinctUntilChanged() }
+            val engineActive by activeFlow.collectAsStateWithLifecycle(talk.state.value.active)
+            engineActive || talk.holding || talk.pressing
+        } else {
+            false
+        }
+    LaunchedEffect(talkActive) { if (talkActive) done = true }
+    LaunchedEffect(motion.settled, wanted, talkActive) {
+        if (done || !motion.settled || !wanted || talkActive) return@LaunchedEffect
         snapshotFlow { window.isWindowFocused }.first { it }
+        val stillTalking =
+            talk != null && (talk.state.value.active || talk.holding || talk.pressing)
+        if (done || stillTalking) {
+            done = true
+            return@LaunchedEffect
+        }
         done = true
         runCatching { focus.requestFocus() }
         keyboard?.show()

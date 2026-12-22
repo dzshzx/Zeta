@@ -118,6 +118,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.uniformRoundedOutline
+import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -145,10 +146,10 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
     var supplementText by supplement
     var leavingInput by remember(focus) { mutableStateOf(false) }
 
-    fun leaveInput(then: () -> Unit = {}) {
+    fun leaveInput(clearDraft: Boolean = true, then: () -> Unit = {}) {
         if (leavingInput) return
         leavingInput = true
-        supplementText = ""
+        if (clearDraft) supplementText = ""
         focusManager.clearFocus(force = true)
         keyboard?.hide()
         scope.launch {
@@ -162,7 +163,7 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
         }
     }
     LaunchedEffect(expanded) {
-        if (!expanded && state.inputMode) leaveInput()
+        if (!expanded && state.inputMode) leaveInput(clearDraft = false)
     }
     val configuration = LocalConfiguration.current
     LaunchedEffect(
@@ -262,8 +263,9 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 headerSource = headerSource,
                 toggle = toggle,
                 controls = controls,
-                onCancelInput = { leaveInput() },
-                onSendInput = { text -> leaveInput { focus.supplement(text) } },
+                onCancelInput = { leaveInput(clearDraft = true) },
+                onBlurInput = { leaveInput(clearDraft = false) },
+                onSendInput = { text -> leaveInput(clearDraft = true) { focus.supplement(text) } },
                 supplement = supplement,
             )
         }
@@ -355,6 +357,7 @@ private fun CapsulePanelFold(
     supplement: MutableState<String>,
     controls: CapsuleControls,
     onCancelInput: () -> Unit,
+    onBlurInput: () -> Unit,
     onSendInput: (String) -> Unit,
 ) {
     val expanded = state.expanded
@@ -378,6 +381,7 @@ private fun CapsulePanelFold(
             supplement = supplement,
             controls = controls,
             onCancelInput = onCancelInput,
+            onBlurInput = onBlurInput,
             onSendInput = onSendInput,
         )
     }
@@ -491,6 +495,7 @@ private fun CapsuleCard(
     controls: CapsuleControls,
     supplement: MutableState<String>,
     onCancelInput: () -> Unit,
+    onBlurInput: () -> Unit,
     onSendInput: (String) -> Unit,
 ) {
     val expanded = state.expanded
@@ -687,6 +692,7 @@ private fun CapsuleCard(
                 supplement = supplement,
                 controls = controls,
                 onCancelInput = onCancelInput,
+                onBlurInput = onBlurInput,
                 onSendInput = onSendInput,
             )
         }
@@ -963,6 +969,7 @@ private fun CapsulePanel(
     supplement: MutableState<String>,
     controls: CapsuleControls,
     onCancelInput: () -> Unit,
+    onBlurInput: () -> Unit,
     onSendInput: (String) -> Unit,
 ) {
     val screen = focus.screen
@@ -994,6 +1001,7 @@ private fun CapsulePanel(
                 value = supplement.value,
                 onValueChange = { supplement.value = it },
                 onCancel = onCancelInput,
+                onBlur = onBlurInput,
                 onSend = {
                     val text = supplement.value.trim()
                     if (text.isNotEmpty()) onSendInput(text)
@@ -1115,24 +1123,27 @@ private fun SupplementInput(
     value: String,
     onValueChange: (String) -> Unit,
     onCancel: () -> Unit,
+    onBlur: () -> Unit,
     onSend: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val cancel by rememberUpdatedState(onCancel)
+    val blur by rememberUpdatedState(onBlur)
 
     LaunchedEffect(Unit) {
-        delay(180)
+        scaledDelay(180)
         focusRequester.requestFocus()
         keyboard?.show()
     }
-    OverlayBackHandler { cancel() }
+    OverlayBackHandler { blur() }
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(windowInfo) {
         var focused = false
         snapshotFlow { windowInfo.isWindowFocused }
             .collect { now ->
-                if (now) focused = true else if (focused) cancel()
+                // 失焦退出输入态但保留草稿，防止外部弹窗/结果卡短暂失焦清空用户输入
+                if (now) focused = true else if (focused) blur()
             }
     }
 
@@ -1147,7 +1158,7 @@ private fun SupplementInput(
             maxLines = 4,
         )
         ButtonBar(
-            ButtonBarAction(Strings.commonCancel(), onClick = onCancel),
+            ButtonBarAction(Strings.commonCancel(), onClick = cancel),
             ButtonBarAction(
                 Strings.overlaySend(),
                 enabled = value.isNotBlank(),

@@ -1,27 +1,29 @@
 package com.dzshzx.zeta.devicetest
 
-import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeAgy
+import com.dzshzx.zeta.devicetest.kit.Nodes
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.focusedWindow
 import com.dzshzx.zeta.devicetest.kit.turn
+import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 
 /**
- * 结果卡片的窗口真的挂上、按返回键收起（悬浮窗挂在无障碍服务上，原生 Android 就能代表）：假 AGY 经 Zeta 调一次 open_app 在后台屏幕上开设置，
- * 测试把测试版压到后台再放标记让这一轮结束，主屏上应出现标题 ZetaResultCard 的窗口；按返回键后它收起。发出去就压到后台：这一轮整个在 Zeta 不在前台时跑完，
+ * 结果卡片的窗口真的挂上且不抢夺输入焦点、点完成收起（悬浮窗挂在无障碍服务上，原生 Android 就能代表）：假 AGY 经 Zeta 调一次 open_app 在后台屏幕上开设置，
+ * 测试把测试版压到后台再放标记让这一轮结束，主屏上应出现标题 ZetaResultCard 的窗口且不抢焦点；点完成后它收起。发出去就压到后台：这一轮整个在 Zeta 不在前台时跑完，
  * 和用户发完就切走一样。弹不弹、卡片上的按钮、往下拖收起由 app 的 ResultCardTest、ResultCardPolicyTest 管。
  */
 class ResultCardTest {
     @get:Rule val zeta = ZetaRule()
 
     @Test
-    fun cardAppearsInBackgroundAndBackClosesIt() {
+    fun cardAppearsInBackgroundWithoutStealingFocus() {
         FakeAgy.play(
             turn(
                 "假 AGY · 结果卡片",
@@ -38,9 +40,12 @@ class ResultCardTest {
         waitUntil("这一轮结束后结果卡片的窗口（ZetaResultCard）挂上", 15_000) {
             Zeta.hasWindow("ZetaResultCard")
         }
-        // 卡片的返回回调是界面画出来时注册的，窗口拿到输入焦点以后按的返回键才发给它
-        waitUntil("结果卡片拿到输入焦点", 10_000) { Zeta.focusedWindow() == "ZetaResultCard" }
-        Device.sh("input keyevent KEYCODE_BACK")
-        waitUntil("按返回键后结果卡片收起", 10_000) { !Zeta.hasWindow("ZetaResultCard") }
+        assertNotEquals(
+            "结果卡片保留 FLAG_NOT_FOCUSABLE，不得抢夺系统输入焦点",
+            "ZetaResultCard",
+            Zeta.focusedWindow(),
+        )
+        waitFor("结果卡片的完成按钮", 10_000) { Nodes.matching("^完成$|^Done$").firstOrNull() }.tap()
+        waitUntil("点完成后结果卡片收起", 10_000) { !Zeta.hasWindow("ZetaResultCard") }
     }
 }
