@@ -74,9 +74,9 @@ func button(label string, kind buttonKind, large bool, opts ...ButtonOption) ui.
 			opt(&cfg)
 		}
 	}
-	// 不能点时 mygo 在画的时候把整个按钮调到一半不透明（disabled 透明度 0.5）：调用方往往是建好按钮以后才设
-	// Disabled，这里建按钮时还看不出来
-	b := ui.ButtonBase().Label(label).Style(s.Radius(RadiusPill), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true))
+	// 禁用态关闭 mygo 默认的 0.5 扁平透明叠底（避免实心黑/白主按钮混成浊中灰配低对比度浅字），
+	// 统一使用显式 DisabledFill + DisabledText 色阶，兼顾柔和禁用感与清晰可读性。
+	b := ui.ButtonBase().Label(label).DimDisabled(false).Style(s.Radius(RadiusPill), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true))
 	size := float32(SizeBodyS)
 	if large {
 		minH := ControlMD
@@ -92,7 +92,7 @@ func button(label string, kind buttonKind, large bool, opts ...ButtonOption) ui.
 		}
 		b.Style(s.MinWidth(48), s.MinHeight(minH), s.Padding(0, 12))
 	}
-	// 照 ChatGPT：主按钮实心（浅色黑底、深色白底），危险操作红底白字，别的透明底、一圈细边（危险的小按钮是红字细边）
+	// 照 ChatGPT：主按钮实心（浅色黑底、深色白底），危险操作红底白字，别的透明底、一圈细边（危险的小按钮是红字淡红边）
 	fill, text, edge := k.Button, k.Text, k.Divider
 	mixTarget := k.Text
 	switch {
@@ -104,10 +104,12 @@ func button(label string, kind buttonKind, large bool, opts ...ButtonOption) ui.
 		mixTarget = k.Mask
 	case kind == kindDanger:
 		text = k.Error
+		edge = k.Error.Alpha(0.36)
 	}
-	b.Style(ButtonFeedback(fill, fill.Mix(mixTarget, 0.08), fill.Mix(mixTarget, 0.14)), s.TextColor(text))
+	b.Style(ButtonFeedback(fill, fill.Mix(mixTarget, 0.08), fill.Mix(mixTarget, 0.14)), s.TextColor(text),
+		s.Disabled(s.Background(k.DisabledFill), s.TextColor(k.DisabledText)))
 	if edge.A > 0 {
-		b.Style(s.BorderWidth(1), s.BorderColor(edge))
+		b.Style(s.BorderWidth(1), s.BorderColor(edge), s.Disabled(s.BorderColor(k.Divider)))
 	}
 	b.Children(func() {
 		ui.Text(label).Style(s.FontSize(size), s.FontWeight(s.Weight(WeightAction)), s.SingleLine(true))
@@ -154,14 +156,15 @@ func CopyButton(copiedAt *time.Time, label, text string) ui.Element {
 	k := Of()
 	b, copied := copyFeedback(copiedAt, func() { ui.Current().WriteClipboard(text) })
 	shown := copyLabel(label, copied)
-	b.Label(shown).Style(s.Radius(RadiusPill), s.MinWidth(48), s.MinHeight(ControlSM), s.Padding(0, 12),
+	b.Label(shown).DimDisabled(false).Style(s.Radius(RadiusPill), s.MinWidth(48), s.MinHeight(ControlSM), s.Padding(0, 12),
 		s.Gap(6), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(k.Divider),
-		ButtonFeedback(k.Button, k.Button.Mix(k.Text, 0.08), k.Button.Mix(k.Text, 0.14)))
+		ButtonFeedback(k.Button, k.Button.Mix(k.Text, 0.08), k.Button.Mix(k.Text, 0.14)), s.TextColor(k.Text),
+		s.Disabled(s.Background(k.DisabledFill), s.BorderColor(k.Divider), s.TextColor(k.DisabledText)))
 	b.Children(func() {
 		ui.Show(copied, func() {
 			ui.Icon(IconOK).Style(s.Width(14), s.Height(14), s.TextColor(k.Primary), s.NoShrink(true))
 		})
-		ui.Text(shown).Style(s.FontSize(SizeBodyS), s.FontWeight(s.Weight(WeightAction)), s.TextColor(k.Text), s.SingleLine(true))
+		ui.Text(shown).Style(s.FontSize(SizeBodyS), s.FontWeight(s.Weight(WeightAction)), s.SingleLine(true))
 	})
 	return b
 }
@@ -391,9 +394,12 @@ func switchControl(value *ui.Signal[bool]) ui.Element {
 	sw := ui.SwitchBase(value)
 	sw.Style(s.Width(40), s.Height(20), s.Radius(10), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if value.Get() {
-			return ButtonFeedback(k.Primary, k.Primary.Mix(k.OnPrimary, 0.10), k.Primary.Mix(k.OnPrimary, 0.18))
+			return s.Of(ButtonFeedback(k.Primary, k.Primary.Mix(k.OnPrimary, 0.10), k.Primary.Mix(k.OnPrimary, 0.18)), s.BorderWidth(0))
 		}
-		return ButtonFeedback(k.Track, k.Track.Mix(k.Text, 0.08), k.Track.Mix(k.Text, 0.14))
+		if k.Dark {
+			return s.Of(ButtonFeedback(k.Track, k.Track.Mix(k.Text, 0.08), k.Track.Mix(k.Text, 0.14)), s.BorderWidth(1), s.BorderColor(k.Edge))
+		}
+		return s.Of(ButtonFeedback(k.Track, k.Track.Mix(k.Text, 0.08), k.Track.Mix(k.Text, 0.14)), s.BorderWidth(0))
 	}))
 	sw.Children(func() {
 		x := ui.NewAnimated(0, ui.Smooth)
@@ -408,7 +414,12 @@ func switchControl(value *ui.Signal[bool]) ui.Element {
 			}
 		})
 		ControlShadow(ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Left(3), ui.LivePose(ui.AnimatedPose{X: x}),
-			s.Width(14), s.Height(14), s.Radius(7), s.Background(k.OnPrimary)), k)
+			s.Width(14), s.Height(14), s.Radius(7), s.Dynamic(func() s.Attr {
+				if value.Get() {
+					return s.Background(k.OnPrimary)
+				}
+				return s.Background(k.ThumbOff)
+			})), k)
 	})
 	return sw
 }
@@ -466,12 +477,12 @@ func RingArc(size, fraction float32, color s.Color) ui.Element {
 	return ring
 }
 
-// Dropdown 给菜单的触发器 trigger 设置成下拉框的样子（Windows 的 ComboBox）：一圈细边、6 的圆角，值 13 正文色，
+// Dropdown 给菜单的触发器 trigger 设置成下拉框的样子（Windows 的 ComboBox）：浅/深色统一带按钮底色与清晰细边、6 的圆角，值 13 正文色，
 // 右边一个向下的箭头。
 func Dropdown(trigger ui.Element, value string) {
 	k := Of()
 	trigger.Label(value).Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 8, 0, 10), s.MinHeight(30))
-	Surface{Shape: ShapeCompact, Edge: k.Divider}.PaintInteractive(trigger)
+	Surface{Shape: ShapeCompact, Fill: k.Button, Edge: k.Edge}.PaintInteractive(trigger)
 	trigger.Children(func() {
 		ui.Text(value).Style(s.FontSize(SizeBodyS), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 		ui.Icon(IconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(k.Secondary), s.NoShrink(true))

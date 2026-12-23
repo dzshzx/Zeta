@@ -808,7 +808,7 @@ func (a *Page) webPreviewPage(p *chatPane, wp *webPreview) {
 		a.fileToolbar(p, tab, subtitle, right)
 	} else {
 		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
-		widget.HeaderSubtitle(wp.name, subtitle, func() { a.back(p) }, right)
+		widget.WideHeaderSubtitle(wp.name, subtitle, func() { a.back(p) }, right)
 	}
 
 	a.fileContent(p, tab, func() {

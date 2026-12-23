@@ -621,3 +621,41 @@ func TestSearchRecentKeepsStableFirstFive(t *testing.T) {
 		}
 	}
 }
+
+func TestSidebarMultiSelectDistinguishesCurrentAndChecked(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Title: "当前打开会话", Harness: "agy", Updated: at(13)},
+		{ID: "s2", Title: "批量勾选会话", Harness: "agy", Updated: at(12)},
+		{ID: "s3", Title: "未勾选普通会话", Harness: "agy", Updated: at(11)},
+	}})
+	f.tt.Frame()
+	f.click(t, "当前打开会话")
+	f.reportSession("s1")
+	// 通过 Ctrl+点击另一行进入多选，同时勾选当前会话与另一条会话，校验二者背景色有明显区分。
+	f.ctrlClick(t, "批量勾选会话")
+	f.tt.MoveTo(ui.Point{X: 1, Y: 1})
+	f.tt.Frame()
+	if !f.app.ops.selecting() {
+		t.Fatal("Ctrl+点击后未进入多选态")
+	}
+	a1, ok1 := f.tt.AccessByRole(ui.RoleButton, "当前打开会话")
+	a2, ok2 := f.tt.AccessByRole(ui.RoleButton, "批量勾选会话")
+	a3, ok3 := f.tt.AccessByRole(ui.RoleButton, "未勾选普通会话")
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatalf("缺少行：a1=%v a2=%v a3=%v", ok1, ok2, ok3)
+	}
+	// 取每行水平中点偏上 3px 处的纯底色像素（避开圆角、边框、文字与图标）。
+	img := f.tt.Image()
+	bgOf := func(r ui.Rect) [3]uint8 {
+		c := img.RGBAAt(int(r.X+r.W/2), int(r.Y)+3)
+		return [3]uint8{c.R, c.G, c.B}
+	}
+	c1, c2, c3 := bgOf(a1.Bounds), bgOf(a2.Bounds), bgOf(a3.Bounds)
+	if c1 == c2 {
+		t.Fatalf("多选态下当前打开行底色 %v (%v) 不应与普通已勾选行底色 %v (%v) 完全相同（未勾选=%v, selected=%v, fg=%q）", c1, a1.Bounds, c2, a2.Bounds, c3, f.app.ops.selected, f.hub.ForegroundID())
+	}
+	if c2 == c3 {
+		t.Fatalf("多选态下普通已勾选行底色 %v 应与未勾选行底色 %v 区分（当前=%v）", c2, c3, c1)
+	}
+}

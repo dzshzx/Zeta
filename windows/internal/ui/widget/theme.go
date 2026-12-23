@@ -79,11 +79,34 @@ func MarkdownBaseTheme(fontSize float32) markdown.Theme {
 }
 
 // EditorTheme 返回适配桌面配色的 Diff/编辑器主题，bg 非零时覆盖背景色（如 k.CodeBody）。
+// 深色模式下收紧 Diff 增删基色并提亮行号与语法色，确保增删行底与词级高亮上的代码和行号均保持高对比度。
 func EditorTheme(bg s.Color) *editor.Theme {
 	c := ui.Current()
 	th := editor.DefaultTheme(c.Theme())
 	if bg.A > 0 {
 		th.Background = bg
+	}
+	if k := Of(); k.Dark {
+		th.Added = k.DarkDiffAdded
+		th.Deleted = k.DarkDiffDeleted
+		th.Modified = k.DarkDiffModified
+		th.LineNumber = k.DarkDiffLineNumber
+		th.ActiveLineNumber = k.Text
+		th.Tokens[editor.TokenKeyword].Color = k.DarkDiffKeyword
+		th.Tokens[editor.TokenOperator].Color = k.DarkDiffKeyword
+		th.Tokens[editor.TokenType].Color = k.DarkDiffType
+		th.Tokens[editor.TokenFunction].Color = k.DarkDiffFunction
+		th.Tokens[editor.TokenMeta].Color = k.DarkDiffFunction
+		th.Tokens[editor.TokenProperty].Color = k.DarkDiffProperty
+		th.Tokens[editor.TokenConstant].Color = k.DarkDiffProperty
+		th.Tokens[editor.TokenNumber].Color = k.DarkDiffProperty
+		th.Tokens[editor.TokenAttribute].Color = k.DarkDiffProperty
+		th.Tokens[editor.TokenEscape].Color = k.DarkDiffProperty
+		th.Tokens[editor.TokenHeading].Color = k.DarkDiffProperty
+		th.Tokens[editor.TokenString].Color = k.DarkDiffString
+		th.Tokens[editor.TokenLink].Color = k.DarkDiffString
+		th.Tokens[editor.TokenCode].Color = k.DarkDiffString
+		th.Tokens[editor.TokenComment].Color = k.DarkDiffComment
 	}
 	return th
 }

@@ -228,7 +228,7 @@ func (p *Page) toolRow(l *widget.List, title, summary, rule string, own coreapi.
 
 func (p *Page) permissionsPage() {
 	s := &p.perm
-	widget.HeaderWith(locales.HarnesscfgPermissions(), p.back, func() {
+	p.toolHeader(locales.HarnesscfgPermissions(), p.back, func() {
 		widget.SmallButton(locales.HarnesscfgPermReload()).Disabled(s.working).OnClick(viewstate.Action(p.reloadPermissions))
 		widget.SmallPrimaryButton(locales.HarnesscfgPermAddRule()).Disabled(s.data == nil || s.working).OnClick(viewstate.Action(func() { p.openRule(nil) }))
 	})
@@ -506,7 +506,7 @@ func (p *Page) serverTool(name string) (coreapi.ToolView, bool) {
 func (p *Page) permServerPage() {
 	s := &p.perm
 	sv := s.server
-	widget.HeaderWith(sv.Name, p.back, func() {
+	widget.HeaderCrumbWith(locales.HarnesscfgPermissions(), sv.Name, p.back, func() {
 		widget.SmallButton(locales.HarnesscfgMcpRefreshTools()).Disabled(s.toolsBusy || sv.OAuth).OnClick(viewstate.Action(p.loadServerTools))
 	})
 	widget.Body("perm-server", func() {

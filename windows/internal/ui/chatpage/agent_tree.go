@@ -134,19 +134,18 @@ func (a *Page) agentTreePage(p *chatPane, v *agentTreeView) {
 			head = chat.AgentTreeBoardFromState(p.state.AgentTree, p.state.Swarm, p.state.SessionAlive())
 		}
 		title := chat.AgentTreeTitle(head.Mode, head.BoostKind, head.Title, c.Locale())
-		var right func()
+		var badge string
 		if head.Mode == chat.AgentTreeModeBoost {
-			badge := locales.AgentTreeBoostCodingBadge()
+			badge = locales.AgentTreeBoostCodingBadge()
 			if head.BoostKind == chat.BoostKindInvestigate {
 				badge = locales.AgentTreeBoostInvestigateBadge()
 			}
-			right = func() { widget.Badge(badge, widget.StatusRunning) }
 		}
 		var subtitle string
 		if !head.Loaded || head.Mode == chat.AgentTreeModeBoost || head.HasSetback() {
 			subtitle = head.Subtitle(c.Locale())
 		}
-		widget.HeaderSubtitle(title, subtitle, func() { a.back(p) }, right)
+		widget.HeaderSubtitleBadge(title, subtitle, badge, widget.StatusRunning, func() { a.back(p) }, nil)
 		widget.PageColumn().Style(style.NoShrink(true)).Children(func() {
 			widget.TabBar(v.tab, []widget.TabItem{
 				{Key: "overview", Label: locales.AgentTreeTabOverview(max(head.TotalNodes, len(head.Nodes)))},

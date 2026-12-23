@@ -43,7 +43,7 @@ func (p *Page) reloadPlugins() {
 
 func (p *Page) pluginsPage() {
 	s := &p.plugins
-	widget.HeaderWith(locales.HarnesscfgPlugins(), p.back, func() {
+	p.toolHeader(locales.HarnesscfgPlugins(), p.back, func() {
 		widget.SmallPrimaryButton(locales.HarnesscfgPluginInstall()).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.addOpen, s.addTarget, s.addProblem = true, "", nil
 		}))
@@ -80,9 +80,8 @@ func (p *Page) pluginRow(l *widget.List, pl coreapi.Plugin) {
 		}
 	}
 	item(l, pl.Name, summary, func() {
-		itemSwitch(locales.HarnesscfgEnableItem(pl.Name), pl.Enabled, s.working, func(on bool) { p.togglePlugin(pl.Name, on) }).Key("pl-" + pl.Name)
 		if pl.CanUpdate() {
-			widget.FlatButton(widget.IconRefresh, locales.HarnesscfgUpdateItem(pl.Name), widget.FlatToolbar).Key("up-" + pl.Name).Disabled(s.working).OnClick(viewstate.Action(func() {
+			widget.SmallButton(locales.HarnesscfgCliUpdate()).Key("up-" + pl.Name).Label(locales.HarnesscfgUpdateItem(pl.Name)).Disabled(s.working).OnClick(viewstate.Action(func() {
 				p.updatePlugin(pl.Name)
 			}))
 		}
@@ -90,6 +89,7 @@ func (p *Page) pluginRow(l *widget.List, pl coreapi.Plugin) {
 			cp := pl
 			s.removing, s.removeAsk = &cp, true
 		}).Key("rm-" + pl.Name)
+		itemSwitch(locales.HarnesscfgEnableItem(pl.Name), pl.Enabled, s.working, func(on bool) { p.togglePlugin(pl.Name, on) }).Key("pl-" + pl.Name)
 	})
 }
 

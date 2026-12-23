@@ -352,11 +352,11 @@ func (a *App) currentSession() hostlink.Session {
 // 悬停、菜单展开或键盘聚焦时原地切换为操作键（等确认态不因悬停遮挡提示）。
 // movable 时能拖动改位置或跨组置顶（sidebarsort.go）。
 type sessionLook struct {
-	session                                                                 hostlink.Session
-	title, needle, snippet, place, draft, description, harnessTitle, age    string
-	hasDraft, selecting, chosen, emphasized, pinned, subtitle, searchOption bool
-	inProject                                                               bool
-	status                                                                  hub.Status
+	session                                                                          hostlink.Session
+	title, needle, snippet, place, draft, description, harnessTitle, age             string
+	hasDraft, selecting, chosen, current, emphasized, pinned, subtitle, searchOption bool
+	inProject                                                                        bool
+	status                                                                           hub.Status
 }
 
 func (a *App) sessionLook(it sideRow) sessionLook {
@@ -379,10 +379,10 @@ func (a *App) sessionLook(it sideRow) sessionLook {
 	}
 	current := a.showing(s)
 	searchOption := needle != "" && a.layout.searchActive && !a.ops.selecting()
+	// 多选态解耦「当前正在查看的会话」与「已勾选的批量操作项」：仅当前会话保留 emphasized 加粗与选中底色，
+	// 其余已勾选行改用柔和副底色与勾选框标记，避免主视口当前对话与批量勾选行撞色。
 	emphasized := current
-	if a.ops.selecting() {
-		emphasized = a.ops.selected[it.key]
-	} else if searchOption {
+	if !a.ops.selecting() && searchOption {
 		emphasized = it.key == a.layout.searchCursor
 	}
 	age := ""
@@ -390,7 +390,7 @@ func (a *App) sessionLook(it sideRow) sessionLook {
 		age = shortAge(time.UnixMilli(s.Updated), a.now())
 	}
 	return sessionLook{
-		emphasized: emphasized, searchOption: searchOption, age: age,
+		current: current, emphasized: emphasized, searchOption: searchOption, age: age,
 		inProject: it.inProject, subtitle: hasDraft || !it.inProject && (needle != "" || s.External || a.hub.AllHosts()),
 		session: s, title: chatpage.RowTitle(s), needle: needle, snippet: it.text, place: place, draft: draft, description: desc,
 		harnessTitle: chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, hasDraft: hasDraft,
@@ -431,7 +431,14 @@ func (a *App) sessionRow(key string, item func() sideRow) {
 	widget.Surface{Shape: widget.ShapeRow}.Paint(row)
 	ui.Watch(viewstate.Bind(func() [2]style.Color {
 		v := look.Get()
-		if v.emphasized {
+		if v.selecting {
+			if v.current {
+				return [2]style.Color{k.Selected, k.Divider}
+			}
+			if v.chosen {
+				return [2]style.Color{k.Tint}
+			}
+		} else if v.emphasized {
 			return [2]style.Color{k.Selected}
 		}
 		if hover.Get() && !a.sort.dragging() {

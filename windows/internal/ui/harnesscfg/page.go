@@ -491,6 +491,10 @@ func (p *Page) pageControls() any {
 	}
 }
 
+func (p *Page) toolHeader(title string, back, right func()) {
+	widget.HeaderCrumbWith(p.harness().Names.Title, title, back, right)
+}
+
 func (p *Page) subPage() {
 	switch p.top() {
 	case viewRules:

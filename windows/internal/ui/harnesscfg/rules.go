@@ -89,7 +89,7 @@ func (p *Page) rulesPage() {
 	m := p.rules.data
 	h := p.harness()
 	title, instFooter, secondTitle, secondFooter := rulesHeaders(h)
-	widget.Header(title, p.back)
+	p.toolHeader(title, p.back, nil)
 	widget.Body("rules", func() {
 		widget.Group(locales.HarnesscfgMemoryInstructions(), instFooter, func(l *widget.List) {
 			if p.rules.load.render(l, locales.HarnesscfgMemoryLoadFailed(), p.reloadRules) || m == nil {
@@ -268,7 +268,7 @@ func (p *Page) leaveDocument() {
 func (p *Page) documentPage() {
 	s := &p.doc
 	k := widget.Of()
-	widget.HeaderWith(s.doc.title, p.leaveDocument, func() { p.documentTitleActions() })
+	widget.HeaderCrumbWith(locales.HarnesscfgRules(), s.doc.title, p.leaveDocument, func() { p.documentTitleActions() })
 	widget.PageColumn().Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 16, 16, 16), style.Gap(8)).
 		Children(func() {
 			p.documentHeaderRow()
@@ -300,8 +300,10 @@ func (p *Page) documentPage() {
 
 func (p *Page) documentTitleActions() {
 	s := &p.doc
-	wrapped := p.wrapLines()
-	widget.WrapLinesButton(wrapped, p.setWrapLines).Disabled(s.loading)
+	// 自动折行仅作用于编辑态文本框；预览态下正文随卡片自然折行，代码块自带折行与复制按钮，避免顶栏图标重复与语义冲突。
+	if !s.preview {
+		widget.WrapLinesButton(p.wrapLines(), p.setWrapLines).Disabled(s.loading)
+	}
 	widget.CopyIconButton(&s.copiedAt, locales.ChatCopyAll(), func() string { return s.draft }).
 		Disabled(viewstate.Bind(func() bool { return s.loading || s.draft == "" }))
 	ui.Show(viewstate.Bind(func() bool { return s.doc.deletable }), func() {

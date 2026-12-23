@@ -111,7 +111,7 @@ func (p *Page) installed(file string, data []byte, res coreapi.SkillImport, err 
 
 func (p *Page) skillsPage() {
 	s := &p.skills
-	widget.Header("Skills", p.back)
+	p.toolHeader("Skills", p.back, nil)
 	widget.Body("skills", func() {
 		widget.Group("", "", func(l *widget.List) {
 			summary := locales.HarnesscfgSkillPick()

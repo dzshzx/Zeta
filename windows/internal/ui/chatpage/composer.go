@@ -91,7 +91,7 @@ func (a *Page) composer(p *chatPane) {
 				})
 			})
 		})
-		a.composerToolbar(p, ready)
+		a.composerToolbar(p, ready, panel)
 	})
 }
 
@@ -109,7 +109,7 @@ type slashKeyState struct {
 
 // composerToolbar 是输入栏底下那排按钮（照手机版 ChatBottomBar 的次序与图标）：左边一排按钮，依次是添加附件、权限模式、
 // 新对话的设备与命令行工具（桌面版才有）、模型、思考强度、上下文用量和主机负载，当前值写在悬停提示与读屏名字里；右边是停止和发送。
-func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
+func (a *Page) composerToolbar(p *chatPane, ready func() bool, anchor ui.Element) {
 	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			ui.Show(viewstate.Bind(ready), a.attachMenu)
@@ -146,7 +146,7 @@ func (a *Page) composerToolbar(p *chatPane, ready func() bool) {
 				chatBranch(func() effortKey {
 					return effortKey{menu.Get(), p.state.Usage.AppliedEffort, p.state.Effort, p.state.Speed, makeConfigOptionsRef(p.state.ConfigOptions)}
 				}, func() { a.effortMenu(p, menu.Peek().spec) })
-				a.usageButton(p, menu.Get, func() chat.ModelMenuSpec { return menu.Peek().spec })
+				a.usageButton(p, anchor, menu.Get, func() chat.ModelMenuSpec { return menu.Peek().spec })
 				a.hostLoadChip(p)
 			})
 		})

@@ -23,7 +23,7 @@ import (
 // usageButton 是用量：按钮上是上下文用了多少的单色圆环（同手机版 UsageButton，百分比在悬停提示和读屏名字里，还不知道时是空环），
 // 点开是这台的订阅额度（同手机版的用量弹框，打开时数不够新就问一次）、
 // 上下文、本对话累计、各轮明细（usageTurns）和压缩上下文；弹出框限高，内容多了在里面滚动，右边给滚动条留出位置。
-func (a *Page) usageButton(p *chatPane, modelKey func() *modelMenuCache, spec func() chat.ModelMenuSpec) {
+func (a *Page) usageButton(p *chatPane, anchor ui.Element, modelKey func() *modelMenuCache, spec func() chat.ModelMenuSpec) {
 	c := ui.Current()
 	fraction := func() float32 {
 		if f := p.state.Usage.Fraction; f != nil {
@@ -54,24 +54,35 @@ func (a *Page) usageButton(p *chatPane, modelKey func() *modelMenuCache, spec fu
 	draw := func(panel ui.Element) {
 		// 滚动区贴浮层内沿。横向留白给内容和底部操作共用，给滑块留出空间。
 		const inset = 15
+		k := widget.Of()
 		panel.Key("usage-panel").Style(s.Width(330), s.Padding(8, 0, 12, 0), s.Gap(10))
-		widget.ScrollBody().Key("usage-body").
-			Style(widget.ScrollHeightLimit(520, 0.6)).
-			Label(locales.ComposerUsage()).Children(func() {
-			// 上下留 3 DIP 保护刷新按钮的焦点环。
-			ui.Column().Style(s.Width(s.Fill), s.Padding(3, inset), s.Gap(10)).Children(func() {
-				ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) })
-				type usageTurnsKey struct {
-					summary summaryKey
-					model   *modelMenuCache
-				}
-				chatBranch(func() usageTurnsKey { return usageTurnsKey{p.summaryKey(p.revs.Usage), modelKey()} }, func() {
-					if u := p.state.Usage; len(u.Turns) > 0 {
-						sp := spec()
-						ui.Divider()
-						usageTurns(u.Turns, u.Total.CacheRead > 0, u.Total.CacheWrite > 0, p.state.Models, sp.LatestOptions, sp.OlderOptions)
+		scroll := ui.NewScrollState()
+		ui.Box().Style(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1)).Children(func() {
+			widget.ScrollBody().Key("usage-body").TrackScroll(scroll).
+				Style(widget.ScrollHeightLimit(520, 0.6)).
+				Label(locales.ComposerUsage()).Children(func() {
+				// 上留 3 DIP 保护刷新按钮焦点环，下留 12 DIP 避免末行贴边。
+				ui.Column().Style(s.Width(s.Fill), s.Padding(3, inset, 12, inset), s.Gap(10)).Children(func() {
+					ui.DynamicOn(viewstate.Changes(), func(uint64) { a.usageDetails(p, spec()) })
+					type usageTurnsKey struct {
+						summary summaryKey
+						model   *modelMenuCache
 					}
+					chatBranch(func() usageTurnsKey { return usageTurnsKey{p.summaryKey(p.revs.Usage), modelKey()} }, func() {
+						if u := p.state.Usage; len(u.Turns) > 0 {
+							sp := spec()
+							ui.Divider()
+							usageTurns(u.Turns, u.Total.CacheRead > 0, u.Total.CacheWrite > 0, p.state.Models, sp.LatestOptions, sp.OlderOptions)
+						}
+					})
 				})
+			})
+			// 内容发生纵向溢出且尚未滚到底时，在列表底沿叠加短渐变提示仍可继续滚动，避免末行被生硬拦腰截断；
+			// 右侧让出 ScrollbarGutter，不遮挡或拦截滚动条拖拽。
+			ui.Show(func() bool { return scroll.MaxY() > 1 && scroll.Y() < scroll.MaxY()-1 }, func() {
+				widget.Surface{
+					Gradient: ui.LinearGradient{From: s.Transparent, To: k.Dialog, Angle: 180},
+				}.Paint(ui.Box()).Style(s.Position(s.Absolute), s.Left(0), s.Right(widget.ScrollbarGutter), s.Bottom(0), s.Height(22))
 			})
 		})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, inset), s.Gap(10)).Children(func() {
@@ -83,9 +94,14 @@ func (a *Page) usageButton(p *chatPane, modelKey func() *modelMenuCache, spec fu
 			}))
 		})
 	}
+	popAnchor := anchor
+	if popAnchor == (ui.Element{}) {
+		popAnchor = button
+	}
 	ui.DynamicOn(c.TitleBar().Get, func(bar ui.TitleBar) {
+		// 锚定在输入栏整体外框之上并右对齐，始终向上展开，不遮挡输入框和停止/发送按钮；
 		// 系统按钮覆盖在应用之上，除去它们占用的高度后再留出浮层的边距。
-		ui.Popover(button, open, draw, ui.Placement{EdgeMargin: bar.Bottom + 4})
+		ui.Popover(popAnchor, open, draw, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8, EdgeMargin: bar.Bottom + 4})
 	})
 }
 

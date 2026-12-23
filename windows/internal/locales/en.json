@@ -637,7 +637,6 @@
   "settingsDevices": "Devices",
   "settingsAddDevice": "Add device",
   "settingsAccounts": "Accounts and usage",
-  "settingsAccountsOnDevice": "{device} · Accounts and usage",
   "settingsDiagnostics": "Diagnostics",
   "settingsAbout": "About",
   "settingsUpdateHint": "{version} available",

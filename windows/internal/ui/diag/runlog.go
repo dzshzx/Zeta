@@ -2,6 +2,7 @@ package diag
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/runlog"
@@ -58,11 +59,84 @@ func (p *Page) runLogGroup(entries []runlog.Entry) {
 	})
 }
 
+type envField struct {
+	label, value string
+}
+
+// parseEnvFields 识别以「 · 」串接的多字段设备信息（如地址、私钥、连接、主机名、指纹、默认工作目录），
+// 拆为结构化键值列表避免「指纹」与 SHA256 在行尾被跨行劈裂；普通系统版本串（如 Windows 11 · 24H2）保持单行展示。
+func parseEnvFields(value string) []envField {
+	parts := strings.Split(value, " · ")
+	if len(parts) < 3 {
+		return nil
+	}
+	fields := make([]envField, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		label, val, ok := splitEnvField(part)
+		if !ok {
+			return nil
+		}
+		fields = append(fields, envField{label: label, value: val})
+	}
+	return fields
+}
+
+func splitEnvField(part string) (label, val string, ok bool) {
+	// 英文多词标签优先按前缀切分；其余单字/词标签按首个空格切分，避免误拆「私钥 按 ~/.ssh/config」。
+	if strings.HasPrefix(part, "Default working directory ") {
+		val = strings.TrimSpace(strings.TrimPrefix(part, "Default working directory "))
+		return "Default working directory", val, val != ""
+	}
+	label, val, ok = strings.Cut(part, " ")
+	label, val = strings.TrimSpace(label), strings.TrimSpace(val)
+	if !ok || label == "" || val == "" {
+		return "", "", false
+	}
+	return label, val, true
+}
+
+func isMonoEnvValue(val string) bool {
+	return strings.HasPrefix(val, "SHA256:") ||
+		strings.HasPrefix(val, "/") ||
+		strings.HasPrefix(val, "~") ||
+		strings.Contains(val, "@") ||
+		strings.Contains(val, ":") ||
+		strings.Contains(val, `\`)
+}
+
 func (p *Page) envGroup(lines []Line) {
+	k := widget.Of()
 	widget.Group(locales.DiagEnv(), "", func(l *widget.List) {
 		for _, line := range lines {
+			if fields := parseEnvFields(line.Value); len(fields) > 0 {
+				name := line.Name
+				l.Block(func() {
+					ui.Column().Key(name).Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+						ui.Text(name).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text))
+						ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+							for _, f := range fields {
+								field := f
+								ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+									ui.Text(field.label).Style(style.Width(84), style.NoShrink(true), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
+									ui.Box().Style(style.Grow(1), style.MinWidth(0)).Selectable().Children(func() {
+										valText := ui.Text(field.value).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text))
+										if isMonoEnvValue(field.value) {
+											valText.Style(style.Font(widget.Mono))
+										}
+									})
+									if strings.HasPrefix(field.value, "SHA256:") {
+										widget.FlatCopyButton(p.envCopyTime(name+"/"+field.label), locales.CommonCopy(), func() string { return field.value }, widget.FlatSM)
+									}
+								})
+							}
+						})
+					})
+				})
+				continue
+			}
 			row := widget.Row{Title: line.Name, Key: line.Name}
-			if len([]rune(line.Value)) <= 24 {
+			if len([]rune(line.Value)) <= 48 {
 				row.Value = line.Value
 			} else {
 				row.Summary = line.Value
@@ -75,7 +149,7 @@ func (p *Page) envGroup(lines []Line) {
 func (p *Page) logView() {
 	st := &p.log
 	entries := ui.NewMemoFunc(viewstate.Bind(p.o.Log.Entries), slices.Equal)
-	widget.HeaderWith(locales.DiagRunLog(), func() { st.open = false }, func() {
+	widget.HeaderCrumbWith(locales.DiagTitle(), locales.DiagRunLog(), func() { st.open = false }, func() {
 		widget.SmallDangerButton(locales.DiagClear()).Disabled(func() bool { return len(entries.Get()) == 0 }).
 			OnClick(viewstate.Action(func() { st.clearing = true }))
 	})
@@ -164,11 +238,10 @@ func entryRow(e runlog.Entry, now time.Time) {
 	case runlog.Error:
 		tone = widget.StatusError
 	}
-	color := widget.StatusTextColor(k, tone)
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.Padding(4, 0)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
-			ui.Text(clock(e.At, now)+" · "+e.Topic.Name()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Grow(1))
-			ui.Text(e.Level.Name()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(color))
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			widget.Tag(e.Level.Name(), tone)
+			ui.Text(clock(e.At, now)+" · "+e.Topic.Name()).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 		})
 		ui.Box().Style(style.Width(style.Fill)).Selectable().Children(func() {
 			ui.Text(e.Message).Style(style.FontSize(widget.SizeBodyS), style.LineHeight(1.45), style.TextColor(k.Text))

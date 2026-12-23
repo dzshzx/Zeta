@@ -25,36 +25,85 @@ func HeaderWith(title string, back, right func()) {
 
 // HeaderSubtitle 同 HeaderWith，subtitle 不为空时标题下面再写一行小字，两行的字号同聊天页顶栏。
 func HeaderSubtitle(title, subtitle string, back, right func()) {
-	k := Of()
-	TitleRow().Children(func() {
-		if back != nil {
-			IconButton(IconBack, locales.WidgetBack()).OnClick(viewstate.Action(back))
-		}
-		if subtitle == "" {
-			ui.Text(title).Style(s.FontSize(SizeHeadlineS), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
-		} else {
-			ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-				ui.Text(title).Style(s.FontSize(SizeBodyM), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"))
-				ui.Text(subtitle).Style(s.FontSize(SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"))
-			})
-		}
-		if right != nil {
-			ui.Spacer()
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(right)
-		}
+	HeaderSubtitleBadge(title, subtitle, "", StatusNeutral, back, right)
+}
+
+// HeaderSubtitleBadge 同 HeaderSubtitle，badge 非空时在副标题旁展示只读状态徽章（不占用右上角动作按钮槽）。
+func HeaderSubtitleBadge(title, subtitle, badge string, badgeTone StatusTone, back, right func()) {
+	PageTitleRow(func() {
+		headerSubtitleBody(title, subtitle, badge, badgeTone, back, right)
 	})
+}
+
+// WideHeaderSubtitle 是全宽视图（如双栏看板、全宽文件/归档预览）的顶栏，不按 PageWidth 居中收窄。
+func WideHeaderSubtitle(title, subtitle string, back, right func()) {
+	TitleRow().Children(func() {
+		headerSubtitleBody(title, subtitle, "", StatusNeutral, back, right)
+	})
+}
+
+func headerBackButton(back func()) {
+	if back != nil {
+		// 图标按钮 32×32 内含 7 DIP 透明留白，微左移 6 DIP 让箭头视觉左缘与下方卡片左缘齐平。
+		IconButton(IconBack, locales.WidgetBack()).Style(s.Margin(0, 0, 0, -6)).OnClick(viewstate.Action(back))
+	}
+}
+
+func headerSubtitleBody(title, subtitle, badge string, badgeTone StatusTone, back, right func()) {
+	k := Of()
+	headerBackButton(back)
+	if subtitle == "" && badge == "" {
+		ui.Text(title).Style(s.FontSize(SizeHeadlineS), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1))
+	} else {
+		ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(title).Style(s.FontSize(SizeBodyM), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"))
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				if subtitle != "" {
+					ui.Text(subtitle).Style(s.FontSize(SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+				}
+				if badge != "" {
+					Badge(badge, badgeTone)
+				}
+			})
+		})
+	}
+	if right != nil {
+		ui.Spacer()
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(right)
+	}
 }
 
 // HeaderCrumb 同 Header，标题是一段路径「parent › title」：parent 用次要色，title 是这一页（设备页里点进的工具页）。
 func HeaderCrumb(parent, title string, back func()) {
+	HeaderCrumbWith(parent, title, back, nil)
+}
+
+// HeaderCrumbWith 同 HeaderCrumb，右侧可放置操作按钮。
+func HeaderCrumbWith(parent, title string, back, right func()) {
+	if parent == "" {
+		HeaderWith(title, back, right)
+		return
+	}
+	HeaderCrumbs([]string{parent}, title, back, right)
+}
+
+// HeaderCrumbs 画多级面包屑顶栏「p1 › p2 › title」：父级统一用次要色常重，当前页用正文色加粗，右侧可放动作区。
+func HeaderCrumbs(parents []string, title string, back, right func()) {
 	k := Of()
-	TitleRow().Children(func() {
-		if back != nil {
-			IconButton(IconBack, locales.WidgetBack()).OnClick(viewstate.Action(back))
+	PageTitleRow(func() {
+		headerBackButton(back)
+		for _, parent := range parents {
+			if parent == "" {
+				continue
+			}
+			ui.Text(parent).Style(s.FontSize(SizeHeadlineS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+			ui.Icon(IconForward).Style(s.Width(16), s.Height(16), s.TextColor(k.Tertiary), s.NoShrink(true))
 		}
-		ui.Text(parent).Style(s.FontSize(SizeHeadlineS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
-		ui.Icon(IconForward).Style(s.Width(16), s.Height(16), s.TextColor(k.Tertiary), s.NoShrink(true))
-		ui.Text(title).Style(s.FontSize(SizeHeadlineS), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true))
+		ui.Text(title).Style(s.FontSize(SizeHeadlineS), s.FontWeight(s.Weight(WeightPageTitle)), s.TextColor(k.Text), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		if right != nil {
+			ui.Spacer()
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(right)
+		}
 	})
 }
 
@@ -250,24 +299,19 @@ func (l *List) SwitchRow(key, title, summary string, on *bool, disabled bool) ui
 	return toggle
 }
 
-// CheckRow 加一行带右侧勾选标记的可选行，返回行元素便于调用方补充无障碍角色。
+// CheckRow 加一行带右侧复选框的可选行（未勾选画空心框、已勾选画实心对勾），返回行元素便于调用方补充无障碍角色。
 func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.Element {
-	k := Of()
 	var rowKey any
 	if key != "" {
 		rowKey = key
-	}
-	var end func()
-	if on {
-		end = func() {
-			ui.Icon(IconOK).Style(s.Width(16), s.Height(16), s.TextColor(k.Primary), s.NoShrink(true))
-		}
 	}
 	return l.Row(Row{
 		Key:     rowKey,
 		Title:   title,
 		Summary: summary,
-		End:     end,
+		End: func() {
+			MarkLook(MarkCheck, on)
+		},
 		OnClick: onClick,
 	})
 }

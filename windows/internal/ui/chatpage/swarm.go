@@ -146,7 +146,11 @@ func (a *Page) swarmPage(p *chatPane, v *swarmView) {
 				}))
 			}
 		}
-		widget.HeaderSubtitle(title, head.Subtitle(c.Locale()), func() { a.back(p) }, right)
+		if !v.dashboard && a.chatPageWidth() >= swarmSplitMinWidth {
+			widget.WideHeaderSubtitle(title, head.Subtitle(c.Locale()), func() { a.back(p) }, right)
+		} else {
+			widget.HeaderSubtitle(title, head.Subtitle(c.Locale()), func() { a.back(p) }, right)
+		}
 		if v.highlightSeq > 0 && a.now().Before(v.highlightUntil) {
 			ui.OnCleanup(c.After(v.highlightUntil.Sub(a.now()), viewstate.Refresh))
 		}

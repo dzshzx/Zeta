@@ -10,8 +10,9 @@ import (
 // 两者重叠的部分由不透明的底座遮盖，避免底角悬空断线。
 
 const (
-	DockTrayInset   float32 = 20
+	DockTrayInset   float32 = 28
 	DockTrayOverlap float32 = 8
+	DockTrayBottom  float32 = 2
 	DockRowHeight   float32 = ControlLG
 )
 
@@ -41,7 +42,7 @@ func DockTray(fn func()) ui.Element {
 	k := Of()
 	var tray ui.Element
 	ui.Box().Style(s.Width(s.Fill), s.Padding(0, DockTrayInset, 0, DockTrayInset), s.Margin(0, 0, -DockTrayOverlap, 0)).Children(func() {
-		tray = DockTraySurface(k).Paint(ui.Column()).Style(s.Width(s.Fill), s.Overflow(s.Clip), s.Padding(0, 0, DockTrayOverlap, 0)).
+		tray = DockTraySurface(k).Paint(ui.Column()).Style(s.Width(s.Fill), s.Overflow(s.Clip), s.Padding(0, 0, DockTrayOverlap+DockTrayBottom, 0)).
 			Children(fn)
 	})
 	return tray

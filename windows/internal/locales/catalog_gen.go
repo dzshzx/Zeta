@@ -10332,7 +10332,7 @@ func (msgs Messages) SettingsAddDevice() string {
 // SettingsAccounts says "账号与额度"
 // in the language the app shows.
 //
-// 设备页里进账号与额度的那一行，也是只有一台设备时账号与额度页的标题。
+// 设备页里进账号与额度的那一行，也是账号与额度页的标题。
 func SettingsAccounts() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsAccounts() })
 }
@@ -10340,25 +10340,9 @@ func SettingsAccounts() string {
 // SettingsAccounts says "账号与额度"
 // in the language of msgs.
 //
-// 设备页里进账号与额度的那一行，也是只有一台设备时账号与额度页的标题。
+// 设备页里进账号与额度的那一行，也是账号与额度页的标题。
 func (msgs Messages) SettingsAccounts() string {
 	return Catalog.Format(msgs.locale, "settingsAccounts", nil)
-}
-
-// SettingsAccountsOnDevice says "{device} · 账号与额度"
-// in the language the app shows.
-//
-// 有几台设备时账号与额度页的标题。
-func SettingsAccountsOnDevice(device string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsAccountsOnDevice(device) })
-}
-
-// SettingsAccountsOnDevice says "{device} · 账号与额度"
-// in the language of msgs.
-//
-// 有几台设备时账号与额度页的标题。
-func (msgs Messages) SettingsAccountsOnDevice(device string) string {
-	return Catalog.Format(msgs.locale, "settingsAccountsOnDevice", map[string]any{"device": device})
 }
 
 // SettingsDiagnostics says "诊断"

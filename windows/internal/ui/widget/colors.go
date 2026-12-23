@@ -37,15 +37,20 @@ type Colors struct {
 	Divider s.Color
 
 	// Text、Secondary、Tertiary、Quaternary 是四档文字：
-	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。DisabledText 是禁用态文字色。
+	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。DisabledText / DisabledFill 是禁用态按钮与控件的文字及底色。
 	// EndedText 是协同看板里已结束成员的弱化名字色，EndedIcon 是侧栏与搜索列表已结束会话的行首图标色
 	// （半透明随行底色自适应，兼顾与活跃图标 Text 的层次拉开及各表面 ≥ 3.0:1 可读性）。
-	Text, Secondary, Tertiary, Quaternary, DisabledText, EndedText, EndedIcon s.Color
+	Text, Secondary, Tertiary, Quaternary, DisabledText, DisabledFill, EndedText, EndedIcon s.Color
 	// Primary 是主按钮、开着的开关和勾选标记的底色（浅色黑、深色白）；PrimaryText 是链接和进行中主题蓝；
 	// OnPrimary 是主按钮底上的反色字；DangerFill 是实心危险按钮底色，OnDanger 是其上的反色字；Halftone 是主色淡底。
 	Primary, PrimaryText, OnPrimary, DangerFill, OnDanger, Halftone s.Color
-	// Track 是关着的开关的轨道。
-	Track s.Color
+	// Track 是关着的开关的轨道，ThumbOff 是关着的开关滑块颜色（深色下保持浅灰高对比度，避免黑滑块隐入暗轨道）。
+	Track, ThumbOff s.Color
+	// ScrimMid、ScrimBottom、ScrimSubtext 用于图片产物卡片底部暗色渐变遮罩及其副文字，确保浅色截图上仍清晰可读。
+	ScrimMid, ScrimBottom, ScrimSubtext s.Color
+	// DarkDiff* 用于深色模式代码差异与语法高亮对比度校准，避免暗红/暗绿行底压低代码与行号可读性。
+	DarkDiffAdded, DarkDiffDeleted, DarkDiffModified, DarkDiffLineNumber                               s.Color
+	DarkDiffKeyword, DarkDiffType, DarkDiffFunction, DarkDiffProperty, DarkDiffString, DarkDiffComment s.Color
 	// Error 是出错的红，Warning 是要注意的黄，Success 是成功的绿。
 	Error, Warning, Success s.Color
 	// 色板：行首图标、Markdown 标记这类点缀色。
@@ -92,17 +97,22 @@ var (
 		Secondary:    s.Hex("#4D5255"),
 		Tertiary:     s.Hex("#696969"),
 		Quaternary:   s.Hex("#CDCDCD"),
-		DisabledText: s.Hex("#9A9A9A"),
+		DisabledText: s.Hex("#6B6B6B"),
+		DisabledFill: s.Hex("#EDEDED"),
 		EndedText:    s.Hex("#9A9A9A"),
 		EndedIcon:    argb(0x6E000000),
 
-		Primary:     s.Hex("#0D0D0D"),
-		PrimaryText: s.Hex("#0169CC"),
-		OnPrimary:   s.Hex("#FFFFFF"),
-		DangerFill:  s.Hex("#CC2925"),
-		OnDanger:    s.Hex("#FFFFFF"),
-		Halftone:    argb(0x140D0D0D),
-		Track:       s.Hex("#D4D4D4"),
+		Primary:      s.Hex("#0D0D0D"),
+		PrimaryText:  s.Hex("#0169CC"),
+		OnPrimary:    s.Hex("#FFFFFF"),
+		DangerFill:   s.Hex("#CC2925"),
+		OnDanger:     s.Hex("#FFFFFF"),
+		Halftone:     argb(0x140D0D0D),
+		Track:        s.Hex("#D4D4D4"),
+		ThumbOff:     s.Hex("#FFFFFF"),
+		ScrimMid:     argb(0x8C000000),
+		ScrimBottom:  argb(0xD9000000),
+		ScrimSubtext: argb(0xEBFFFFFF),
 
 		Error:   s.Hex("#CC2925"),
 		Warning: s.Hex("#A35400"),
@@ -157,22 +167,38 @@ var (
 		Secondary:    s.Hex("#CDCDCD"),
 		Tertiary:     s.Hex("#AFAFAF"),
 		Quaternary:   s.Hex("#5D5D5D"),
-		DisabledText: s.Hex("#7A7A7A"),
+		DisabledText: s.Hex("#919191"),
+		DisabledFill: s.Hex("#282828"),
 		EndedText:    s.Hex("#737373"),
 		EndedIcon:    argb(0x5AFFFFFF),
 
-		Primary:     s.Hex("#EDEDED"),
-		PrimaryText: s.Hex("#339CFF"),
-		OnPrimary:   s.Hex("#0D0D0D"),
-		DangerFill:  s.Hex("#D9302C"),
-		OnDanger:    s.Hex("#FFFFFF"),
-		Halftone:    argb(0x1AFFFFFF),
-		Track:       s.Hex("#4A4A4A"),
+		Primary:      s.Hex("#EDEDED"),
+		PrimaryText:  s.Hex("#339CFF"),
+		OnPrimary:    s.Hex("#0D0D0D"),
+		DangerFill:   s.Hex("#D9302C"),
+		OnDanger:     s.Hex("#FFFFFF"),
+		Halftone:     argb(0x1AFFFFFF),
+		Track:        s.Hex("#424242"),
+		ThumbOff:     s.Hex("#D4D4D4"),
+		ScrimMid:     argb(0x8C000000),
+		ScrimBottom:  argb(0xD9000000),
+		ScrimSubtext: argb(0xEBFFFFFF),
 
-		Error:   s.Hex("#FF7370"),
+		DarkDiffAdded:      s.Hex("#46C25E"),
+		DarkDiffDeleted:    s.Hex("#F57671"),
+		DarkDiffModified:   s.Hex("#69B1FF"),
+		DarkDiffLineNumber: s.Hex("#A3A3A3"),
+		DarkDiffKeyword:    s.Hex("#FF9E94"),
+		DarkDiffType:       s.Hex("#FFB870"),
+		DarkDiffFunction:   s.Hex("#E0C0FF"),
+		DarkDiffProperty:   s.Hex("#96CEFF"),
+		DarkDiffString:     s.Hex("#BCE0FF"),
+		DarkDiffComment:    s.Hex("#A8B2BC"),
+
+		Error:   s.Hex("#FF7B78"),
 		Warning: s.Hex("#E5A100"),
 		Success: s.Hex("#40C977"),
-		Red:     s.Hex("#FF7370"),
+		Red:     s.Hex("#FF7B78"),
 		Orange:  s.Hex("#FF9E6C"),
 		Yellow:  s.Hex("#FFD240"),
 		Green:   s.Hex("#40C977"),

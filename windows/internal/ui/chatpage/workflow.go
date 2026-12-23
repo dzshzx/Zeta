@@ -109,7 +109,7 @@ func (a *Page) workflowStop(p *chatPane, page chat.WorkflowPage) func() {
 		if page.Stopping {
 			label = locales.TasksStateStopping()
 		}
-		widget.SmallButton(label).Disabled(page.Stopping).OnClick(viewstate.Action(func() {
+		widget.SmallDangerButton(label).Disabled(page.Stopping).OnClick(viewstate.Action(func() {
 			p.pages.stop.open, p.pages.stop.task = true, t
 		}))
 	}

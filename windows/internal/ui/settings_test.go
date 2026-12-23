@@ -237,7 +237,8 @@ func TestDevicePageOpensItsAccounts(t *testing.T) {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
 	}
 	f.until(t, "账号页读完", func() bool { return f.shows("b@example.com") && f.shows("每周 · 全部模型") })
-	f.see(t, "lab · 账号与额度", "订阅额度", "每周 · 全部模型", "当前", "切换", "刷新")
+	f.see(t, "lab", "账号与额度", "订阅额度", "每周 · 全部模型", "当前", "切换", "刷新")
+	f.notSee(t, "lab · 账号与额度")
 	f.notSee(t, "Esc") // 这里 Esc 回工具页，「返回应用」旁边不标
 
 	// 返回键和 Esc 都回到那台的工具页（工具页的状态留着，不重新读），工具页上 Esc 回设备首页，首页上再按 Esc 才回到对话
@@ -355,8 +356,12 @@ func TestUpdateNotice(t *testing.T) {
 		t.Fatalf("没进关于页：%q", f.app.page)
 	}
 	f.notSee(t, "Zeta 0.9.0 已发布，可在设置中更新")
+	// 停留在设置页时隐藏全局更新浮条（左侧「关于」已有新版本提示），返回主应用后才展示并可手动关闭。
 	f.app.ShowUpdate("0.9.0")
 	tester.Refresh(f.tt)
+	f.notSee(t, "Zeta 0.9.0 已发布，可在设置中更新")
+	f.click(t, "返回应用")
+	f.see(t, "Zeta 0.9.0 已发布，可在设置中更新")
 	f.clickButton(t, "关闭提示", 0)
 	f.tt.Frame()
 	f.notSee(t, "Zeta 0.9.0 已发布，可在设置中更新")

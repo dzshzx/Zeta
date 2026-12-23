@@ -75,7 +75,7 @@ func (p *Page) hooksPage() {
 	s := &p.hooks
 	h := p.harness()
 	globalToggle := h.Caps.HookToggle == sessionproto.HookToggleGlobal
-	widget.HeaderWith(locales.HarnesscfgHooks(), p.back, func() {
+	p.toolHeader(locales.HarnesscfgHooks(), p.back, func() {
 		widget.SmallPrimaryButton(locales.HarnesscfgHookAdd()).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.draft = coreapi.HookDraft{Scope: "user", Enabled: true, Event: defaultHookEvent(hookEvents(h))}
 			s.timeoutIn = ""
@@ -146,9 +146,6 @@ func (p *Page) hookRow(l *widget.List, h coreapi.HookEntry, globalToggle bool) {
 			widget.Tag(locales.HarnesscfgHookReadOnly(), widget.StatusNeutral)
 			return
 		}
-		if !globalToggle {
-			itemSwitch(locales.HarnesscfgHookEnableOf(h.Name, scopeLabel), h.Enabled, s.working, func(on bool) { p.setHookEnabled(h.Scope, h.Name, on) }).Key("hk-" + h.Scope + "-" + h.Name)
-		}
 		widget.SmallButton(locales.CommonEdit()).Key("hke-" + h.Scope + "-" + h.Name).Label(locales.HarnesscfgEditItem(h.Name)).Disabled(s.working).OnClick(viewstate.Action(func() {
 			s.draft = coreapi.HookDraft{
 				OriginalName: h.Name, OriginalRev: h.Rev, Name: h.Name, Scope: h.Scope, Enabled: h.Enabled,
@@ -167,6 +164,9 @@ func (p *Page) hookRow(l *widget.List, h coreapi.HookEntry, globalToggle bool) {
 			cp := h
 			s.deleting, s.deleteAsk = &cp, true
 		}).Key("hkd-" + h.Scope + "-" + h.Name)
+		if !globalToggle {
+			itemSwitch(locales.HarnesscfgHookEnableOf(h.Name, scopeLabel), h.Enabled, s.working, func(on bool) { p.setHookEnabled(h.Scope, h.Name, on) }).Key("hk-" + h.Scope + "-" + h.Name)
+		}
 	}})
 }
 

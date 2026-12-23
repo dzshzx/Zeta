@@ -101,6 +101,34 @@ func TestColorContrastCompliance(t *testing.T) {
 
 		check("OnPrimary on Primary", k.OnPrimary, k.Primary, minText)
 		check("OnDanger on DangerFill", k.OnDanger, k.DangerFill, minText)
+		check("DisabledText on DisabledFill", k.DisabledText, k.DisabledFill, minText)
+		check("DisabledText on Button", k.DisabledText, k.Button, minText)
+		check("Error on Button (SmallDangerButton)", k.Error, k.Button, minText)
+		if dark {
+			check("ThumbOff on Track (dark off-state switch)", k.ThumbOff, k.Track, minText)
+			// 深色 Diff：检验校准后的语法与行号色在增删背景之上均保持高可读性。
+			addedBG := blendOver(k.DarkDiffAdded.Alpha(0.20), k.Window)
+			deletedBG := blendOver(k.DarkDiffDeleted.Alpha(0.20), k.Window)
+			addedGutter := blendOver(k.DarkDiffAdded.Alpha(0.15), k.Window)
+			deletedGutter := blendOver(k.DarkDiffDeleted.Alpha(0.15), k.Window)
+			check("DarkDiffAdded gutter", k.DarkDiffAdded, addedGutter, minText)
+			check("DarkDiffDeleted gutter", k.DarkDiffDeleted, deletedGutter, minText)
+			for _, tok := range []struct {
+				name string
+				c    style.Color
+			}{
+				{"Text", k.Text},
+				{"Keyword", k.DarkDiffKeyword},
+				{"Type", k.DarkDiffType},
+				{"Function", k.DarkDiffFunction},
+				{"Property", k.DarkDiffProperty},
+				{"String", k.DarkDiffString},
+				{"Comment", k.DarkDiffComment},
+			} {
+				check("DarkDiff "+tok.name+" on addedLine", tok.c, addedBG, minText)
+				check("DarkDiff "+tok.name+" on deletedLine", tok.c, deletedBG, minText)
+			}
+		}
 
 		// 2. 各主要表面上的正文（Text / Secondary ≥ 4.5:1）与辅助文字/图标（Tertiary / EndedIcon ≥ 3.0:1）
 		for _, s := range surfaces {

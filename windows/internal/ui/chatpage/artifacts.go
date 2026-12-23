@@ -266,7 +266,6 @@ func (a *Page) artifactsBody(p *chatPane) {
 
 func artifactImages(p *chatPane, images []coreapi.ArtifactInfo) {
 	k := widget.Of()
-	subInk := widget.For(true).Secondary
 	list := make([]items.Image, len(images))
 	for i, art := range images {
 		list[i] = items.Image{Kind: items.Session, File: art.Image.File, Ref: art.Image.Ref}
@@ -284,11 +283,18 @@ func artifactImages(p *chatPane, images []coreapi.ArtifactInfo) {
 			}, func(w float32) {
 				p.list.Tile(list, i, w, artifactImageHeight, art.Path, func() {
 					widget.Surface{
-						Shape:    widget.Shape{Radii: [4]float32{0, 0, widget.RadiusCard, widget.RadiusCard}},
-						Gradient: ui.LinearGradient{From: style.Transparent, To: k.Mask, Angle: 180},
-					}.Paint(ui.Column()).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Padding(28, 12, 10, 12)).Children(func() {
+						Shape: widget.Shape{Radii: [4]float32{0, 0, widget.RadiusCard, widget.RadiusCard}},
+						Gradient: ui.LinearGradient{
+							Angle: 180,
+							Stops: []ui.GradientStop{
+								{Color: style.Transparent, At: 0},
+								{Color: k.ScrimMid, At: 0.48},
+								{Color: k.ScrimBottom, At: 1},
+							},
+						},
+					}.Paint(ui.Column()).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Padding(32, 12, 10, 12)).Children(func() {
 						ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.OnDanger), style.MaxLines(1), style.Ellipsis("…")).TruncateMiddle()
-						ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(subInk), style.SingleLine(true))
+						ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.ScrimSubtext), style.SingleLine(true))
 					})
 				}).Key(art.Name)
 			})
@@ -447,7 +453,7 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 		a.fileToolbar(p, tab, subtitle, right)
 	} else {
 		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
-		widget.HeaderSubtitle(d.name, subtitle, func() { a.back(p) }, right)
+		widget.WideHeaderSubtitle(d.name, subtitle, func() { a.back(p) }, right)
 	}
 	switch {
 	case d.failed != nil:

@@ -256,7 +256,7 @@ func (a *Page) archivePreviewPage(p *chatPane, ar *archivePreview) {
 		a.fileToolbar(p, tab, subtitle, right)
 	} else {
 		ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
-		widget.HeaderSubtitle(ar.name, subtitle, func() { a.back(p) }, right)
+		widget.WideHeaderSubtitle(ar.name, subtitle, func() { a.back(p) }, right)
 	}
 
 	a.fileContent(p, tab, func() {

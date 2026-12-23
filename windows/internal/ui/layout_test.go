@@ -208,10 +208,10 @@ func TestNarrowSidebarWithLongHostName(t *testing.T) {
 func TestSidebarGivesChatRoomWithoutSavingResize(t *testing.T) {
 	f := newChatFixture(t)
 	f.app.layout.width.Set(sidebarMax)
-	f.tt.Resize(720, 600)
+	f.tt.Resize(790, 600)
 	f.newChat(t)
 	send, ok := f.tt.Find(locales.ComposerSend())
-	if !ok || send.X+send.W > 720 || f.sidebarWidth(t) > 720-321 {
+	if !ok || send.X+send.W > 790 || f.sidebarWidth(t) > 790-321 {
 		t.Fatalf("聊天区不足，侧栏 %.1f，发送按钮 %v", f.sidebarWidth(t), send)
 	}
 	f.tt.Resize(1280, 860)
@@ -222,7 +222,7 @@ func TestSidebarGivesChatRoomWithoutSavingResize(t *testing.T) {
 
 func TestSidebarOnlyFoldsWhenBothPanesCannotFit(t *testing.T) {
 	f := newChatFixture(t)
-	f.tt.Resize(720, 480)
+	f.tt.Resize(1000, 480)
 	f.newChat(t)
 	f.tt.Type("审阅")
 	f.tt.Compose("dai ma", 6)
@@ -243,6 +243,17 @@ func TestSidebarOnlyFoldsWhenBothPanesCannotFit(t *testing.T) {
 	if in, ok := f.tt.AccessByRole(ui.RoleTextField, locales.ComposerMessage()); !ok || in.Value != "审阅代码" {
 		t.Fatalf("收放侧栏后输入内容为 %q", in.Value)
 	}
+}
+
+func TestNarrow760AutoCollapsesSidebarKeepsComposerLabels(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.tt.Resize(760, 640)
+	f.tt.Frame()
+	if !f.app.layout.sidebarHidden() {
+		t.Fatal("760×640 窄窗下应自动收起侧栏，避免挤压聊天输入栏工具条")
+	}
+	f.see(t, "默认模式", locales.LayoutShowSidebar())
 }
 
 func TestNarrowSidebarSearchAndManualChoice(t *testing.T) {
@@ -287,7 +298,7 @@ func TestNarrowSidebarSearchAndManualChoice(t *testing.T) {
 
 func TestSidebarDragStopsAtChatMinimum(t *testing.T) {
 	f := newChatFixture(t)
-	f.tt.Resize(720, 480)
+	f.tt.Resize(790, 480)
 	f.newChat(t)
 	start := f.sidebarWidth(t)
 	f.tt.Press(ui.Point{X: start + 0.5, Y: 210}, 0)
@@ -295,11 +306,11 @@ func TestSidebarDragStopsAtChatMinimum(t *testing.T) {
 	f.tt.MoveTo(ui.Point{X: 600, Y: 210})
 	f.tt.Release(ui.Point{X: 600, Y: 210})
 	f.tt.Frame()
-	if l := f.app.layout; f.sidebarWidth(t) != 399 || l.width.Peek() != 399 || !l.dirty {
+	if l := f.app.layout; f.sidebarWidth(t) != 469 || l.width.Peek() != 469 || !l.dirty {
 		t.Fatalf("拖至最右时侧栏宽度不正确 %+v", l)
 	}
 	f.app.SaveLayout()
-	if got := f.hub.Settings().SidebarWidth(); got != 399 {
+	if got := f.hub.Settings().SidebarWidth(); got != 469 {
 		t.Fatalf("保存的侧栏宽度为 %.1f", got)
 	}
 }

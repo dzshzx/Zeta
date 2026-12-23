@@ -282,3 +282,29 @@ func (f *chatFixture) checkUsagePanel(t *testing.T, height float32) (body, butto
 	}
 	return body, button
 }
+
+func TestUsagePopoverClearsComposerAndStopButton(t *testing.T) {
+	f := newChatFixture(t)
+	f.tt.SetTitleBar(uitest.WindowTitleBar)
+	f.newChat(t)
+	f.replay("turn")
+	f.push(`"process":true,"busy":true,` + manyTurnsUsage(12))
+	f.click(t, "上下文用量：40%")
+
+	popups := f.itemsByRole(ui.RolePopup)
+	if len(popups) != 1 {
+		t.Fatalf("找不到用量浮层：%v", popups)
+	}
+	panel := popups[0].Bounds
+	input, ok1 := f.tt.Find(locales.ComposerMessage())
+	stop, ok2 := f.tt.Find(locales.CommonStop())
+	if !ok1 || !ok2 {
+		t.Fatalf("缺少输入框或停止按钮：input=%v stop=%v", ok1, ok2)
+	}
+	if panel.Y+panel.H > input.Y {
+		t.Errorf("用量浮层底沿 %.1f 侵入了输入框顶沿 %.1f（panel=%v input=%v）", panel.Y+panel.H, input.Y, panel, input)
+	}
+	if panel.Y+panel.H > stop.Y {
+		t.Errorf("用量浮层底沿 %.1f 遮挡了停止按钮 %.1f（panel=%v stop=%v）", panel.Y+panel.H, stop.Y, panel, stop)
+	}
+}

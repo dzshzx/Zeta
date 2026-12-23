@@ -203,7 +203,7 @@ func (p *Page) saveAgySettings() {
 
 func (p *Page) agySettingsPage() {
 	s := &p.agySet
-	widget.HeaderWith(locales.HarnesscfgAgySettings(), p.leaveAgySettings, func() {
+	p.toolHeader(locales.HarnesscfgAgySettings(), p.leaveAgySettings, func() {
 		widget.SmallPrimaryButton(locales.CommonSave()).Disabled(viewstate.Bind(func() bool { return !p.agySettingsDirty() || s.working })).OnClick(viewstate.Action(p.saveAgySettings))
 	})
 	widget.Body("agy-settings", func() {

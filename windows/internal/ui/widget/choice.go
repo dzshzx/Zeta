@@ -94,11 +94,15 @@ func MarkLook(mark Mark, on bool) {
 
 func switchLook(on bool) {
 	k := Of()
-	track, left := k.Track, float32(3)
+	track, thumb, left := k.Track, k.ThumbOff, float32(3)
 	if on {
-		track, left = k.Primary, 23
+		track, thumb, left = k.Primary, k.OnPrimary, 23
 	}
-	ui.Box().Style(s.Width(40), s.Height(20), s.Radius(10), s.NoShrink(true), s.Background(track)).Children(func() {
-		ControlShadow(ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Left(left), s.Width(14), s.Height(14), s.Radius(7), s.Background(k.OnPrimary)), k)
+	box := ui.Box().Style(s.Width(40), s.Height(20), s.Radius(10), s.NoShrink(true), s.Background(track))
+	if k.Dark && !on {
+		box.Style(s.BorderWidth(1), s.BorderColor(k.Edge))
+	}
+	box.Children(func() {
+		ControlShadow(ui.Box().Style(s.Position(s.Absolute), s.Top(3), s.Left(left), s.Width(14), s.Height(14), s.Radius(7), s.Background(thumb)), k)
 	})
 }

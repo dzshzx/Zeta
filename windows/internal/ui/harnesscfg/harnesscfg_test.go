@@ -440,6 +440,11 @@ func TestRulesDocumentCopyAndWrap(t *testing.T) {
 	if f.tt.Clipboard() != content {
 		t.Errorf("复制全文 = %q，期望 %q", f.tt.Clipboard(), content)
 	}
+	// 预览态隐藏顶栏自动折行按钮（避免与 Markdown 代码块自带折行/复制工具栏语义重复），仅在编辑态展示。
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "取消折行"); ok {
+		t.Fatal("预览态顶栏不应显示取消折行按钮")
+	}
+	f.press("编辑")
 	f.press("取消折行")
 	if globalWrap {
 		t.Fatal("点取消折行后应写回全局开关为 false")
@@ -448,7 +453,6 @@ func TestRulesDocumentCopyAndWrap(t *testing.T) {
 	if !globalWrap {
 		t.Fatal("点自动折行后应写回全局开关为 true")
 	}
-	f.press("编辑")
 	f.typeInto("AGENTS.md", "新草稿")
 	f.tt.Advance(2 * time.Second)
 	f.press("复制全文")

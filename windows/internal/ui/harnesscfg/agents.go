@@ -140,7 +140,7 @@ func (p *Page) reloadAgents() {
 
 func (p *Page) agentsPage() {
 	a := &p.agents
-	widget.HeaderWith(locales.HarnesscfgSubagents(), p.back, func() {
+	p.toolHeader(locales.HarnesscfgSubagents(), p.back, func() {
 		widget.SmallPrimaryButton(locales.CommonNew()).Label(locales.HarnesscfgAgentNew()).OnClick(viewstate.Action(func() { p.openAgent(nil) }))
 	})
 	widget.Body("agents", func() {
@@ -221,10 +221,7 @@ func (p *Page) agentPage() {
 	if a.editing != nil {
 		title = locales.HarnesscfgAgentEdit()
 	}
-	widget.HeaderWith(title, p.leaveAgent, func() {
-		if a.editing != nil {
-			widget.SmallDangerButton(locales.CommonDelete()).Disabled(a.saving).OnClick(viewstate.Action(func() { a.delete = true }))
-		}
+	widget.HeaderCrumbWith(locales.HarnesscfgSubagents(), title, p.leaveAgent, func() {
 		label := locales.CommonSave()
 		if a.saving {
 			label = locales.HarnesscfgSaving()
@@ -268,6 +265,13 @@ func (p *Page) agentPage() {
 		}
 		if a.editing != nil && len(a.editing.ExtraKeys) > 0 {
 			muted(locales.HarnesscfgAgentExtraKeys(strings.Join(a.editing.ExtraKeys, locales.HarnesscfgListSeparator())))
+		}
+		if a.editing != nil {
+			widget.Group("", "", func(l *widget.List) {
+				item(l, locales.HarnesscfgAgentDeleteTitle(), locales.HarnesscfgAgentDeleteMessage(a.editing.Name), func() {
+					widget.SmallDangerButton(locales.CommonDelete()).Disabled(a.saving).OnClick(viewstate.Action(func() { a.delete = true }))
+				})
+			})
 		}
 	})
 	p.agentDialogs()

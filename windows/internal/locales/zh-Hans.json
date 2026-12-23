@@ -3628,17 +3628,7 @@
   },
   "settingsAccounts": "账号与额度",
   "@settingsAccounts": {
-    "description": "设备页里进账号与额度的那一行，也是只有一台设备时账号与额度页的标题。"
-  },
-  "settingsAccountsOnDevice": "{device} · 账号与额度",
-  "@settingsAccountsOnDevice": {
-    "description": "有几台设备时账号与额度页的标题。",
-    "placeholders": {
-      "device": {
-        "type": "String",
-        "example": "box"
-      }
-    }
+    "description": "设备页里进账号与额度的那一行，也是账号与额度页的标题。"
   },
   "settingsDiagnostics": "诊断",
   "@settingsDiagnostics": {

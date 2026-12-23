@@ -14,12 +14,13 @@ import (
 // 窗口的布局和快捷键（照 ChatGPT 的 Windows 客户端）：左边侧栏、右边当前页，中间的分隔线能拖，双击回到默认宽度；
 // Ctrl+B 收起、展开侧栏。宽度和收没收起存在设置里（拖的时候先记在内存，关窗口时存，见 SaveLayout）。
 
-// 侧栏能拖到的最窄、最宽。
+// 侧栏能拖到的最窄、最宽，以及窄窗自动收起侧栏的对话区最小宽。
 const (
-	sidebarMin   = 220
-	sidebarMax   = 480
-	chatMin      = 320
-	dividerWidth = 1
+	sidebarMin    = 220
+	sidebarMax    = 480
+	chatMin       = 320
+	narrowChatMin = 560
+	dividerWidth  = 1
 )
 
 type layout struct {
@@ -93,7 +94,7 @@ func (a *App) toggleSidebar() {
 
 func (a *App) frame(main func()) {
 	l, size := &a.layout, ui.Current().Size()
-	ui.Watch(func() bool { return size.Get().Width < sidebarMin+dividerWidth+chatMin }, func(narrow, _ bool) {
+	ui.Watch(func() bool { return size.Get().Width < sidebarMin+dividerWidth+narrowChatMin }, func(narrow, _ bool) {
 		if narrow == l.narrow {
 			return
 		}

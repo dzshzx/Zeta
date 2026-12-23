@@ -37,7 +37,7 @@ func (p *Page) reloadSidecars() {
 
 func (p *Page) sidecarsPage() {
 	s := &p.sidecars
-	widget.Header(locales.HarnesscfgAgySidecars(), p.back)
+	p.toolHeader(locales.HarnesscfgAgySidecars(), p.back, nil)
 	widget.Body("agy-sidecars", func() {
 		footer := ""
 		if file := p.harness().Files.Sidecars; file != "" { // 启停写的配置文件照工具描述（files.sidecars）

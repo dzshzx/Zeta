@@ -68,10 +68,23 @@ type Page struct {
 	open         *file // 点开在看的，没有时为 nil
 	log          logState
 	wrapFallback bool
+	envCopied    map[string]*time.Time
 
 	exporting bool
 	saved     string // 上次导出存到哪
 	exportErr error
+}
+
+func (p *Page) envCopyTime(key string) *time.Time {
+	if p.envCopied == nil {
+		p.envCopied = map[string]*time.Time{}
+	}
+	t := p.envCopied[key]
+	if t == nil {
+		t = new(time.Time)
+		p.envCopied[key] = t
+	}
+	return t
 }
 
 // New 建诊断页。
@@ -408,7 +421,7 @@ func (p *Page) fileView() {
 	v := p.open
 	k := widget.Of()
 	wrapped := p.wrapLines()
-	widget.HeaderWith(fileTitle(v.f), func() { p.open = nil }, func() {
+	widget.HeaderCrumbWith(locales.DiagTitle(), fileTitle(v.f), func() { p.open = nil }, func() {
 		widget.WrapLinesButton(wrapped, p.setWrapLines).Disabled(v.loading)
 		widget.CopyIconButton(&v.copiedAt, locales.CommonCopy(), func() string { return v.tail.Text }).Disabled(v.loading || v.err != nil || v.tail.Text == "")
 		widget.SmallButton(locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(viewstate.Action(p.reload))
@@ -434,7 +447,7 @@ func (p *Page) fileView() {
 				widget.Group("", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
 			default:
 				box := widget.OutputSurface(k).Paint(widget.ScrollPage()).Style(style.Margin(0, 16))
-				widget.ScrollOutput(box, v.tail.Text, wrapped, "diag-tail/"+v.f.Path, "diag-tail-nowrap/"+v.f.Path, style.Padding(12, 16))
+				logTailOutput(box, v.tail.Text, wrapped, "diag-tail/"+v.f.Path, "diag-tail-nowrap/"+v.f.Path, style.Padding(12, 16))
 			}
 		})
 }

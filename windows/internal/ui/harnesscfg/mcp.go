@@ -203,7 +203,7 @@ func (p *Page) checkMcp() {
 
 func (p *Page) mcpPage() {
 	m := &p.mcp
-	widget.HeaderWith(locales.HarnesscfgMcpServers(), p.back, func() {
+	p.toolHeader(locales.HarnesscfgMcpServers(), p.back, func() {
 		widget.SmallButton(locales.HarnesscfgMcpRecheck()).Disabled(m.checking).OnClick(viewstate.Action(p.checkMcp))
 		widget.SmallPrimaryButton(locales.HarnesscfgMcpAdd()).Disabled(m.form.working).OnClick(viewstate.Action(func() { m.adding, m.form = true, serverForm{typ: "http"} }))
 	})
@@ -416,7 +416,7 @@ func (p *Page) loadTools() {
 func (p *Page) mcpServerPage() {
 	m := &p.mcp
 	s := m.detail
-	widget.HeaderWith(s.Name, p.back, func() {
+	widget.HeaderCrumbWith(locales.HarnesscfgMcpServers(), s.Name, p.back, func() {
 		widget.SmallButton(locales.HarnesscfgMcpRefreshTools()).Disabled(m.toolsBusy || s.OAuth).OnClick(viewstate.Action(p.loadTools))
 	})
 	widget.Body("mcp-server", func() {

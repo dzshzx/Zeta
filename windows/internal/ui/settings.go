@@ -307,15 +307,26 @@ func (a *App) openAccounts() {
 
 func (a *App) accountsPage(x sshlink.Host) {
 	page := a.acct
-	ui.DynamicOn(viewstate.Bind(func() string {
-		if title := page.Title(); title != "" {
-			return title
-		}
+	toolTitle := chatpage.Harness(a.hub, x.ID, a.edit.tool).Names.Title
+	ui.DynamicOn(viewstate.Bind(func() string { return page.Title() }), func(relayTitle string) {
+		var parents []string
 		if a.hub.HostCount() > 1 {
-			return locales.SettingsAccountsOnDevice(x.Name())
+			parents = append(parents, x.Name())
 		}
-		return locales.SettingsAccounts()
-	}), func(title string) { widget.Header(title, viewstate.Action(a.accountsBack)) })
+		if relayTitle != "" {
+			parents = append(parents, locales.SettingsAccounts())
+			widget.HeaderCrumbs(parents, relayTitle, viewstate.Action(a.accountsBack), nil)
+			return
+		}
+		if len(parents) == 0 && toolTitle != "" {
+			parents = append(parents, toolTitle)
+		}
+		if len(parents) > 0 {
+			widget.HeaderCrumbs(parents, locales.SettingsAccounts(), viewstate.Action(a.accountsBack), nil)
+		} else {
+			widget.Header(locales.SettingsAccounts(), viewstate.Action(a.accountsBack))
+		}
+	})
 	widget.Body("accounts", page.View)
 }
 
@@ -406,7 +417,13 @@ func defaultAbout(h *hub.Hub) *about.Page {
 func (a *App) ShowUpdate(version string) { a.updateVersion = version }
 
 func (a *App) updateBar() {
-	ui.DynamicOn(viewstate.Bind(func() string { return a.updateVersion }), func(version string) { a.drawUpdateBar(version) })
+	ui.DynamicOn(viewstate.Bind(func() string {
+		// 设置页侧栏「关于」已展示「有新版本」提示，隐藏底部全局更新浮条避免与设置内容重叠。
+		if a.inSettings() {
+			return ""
+		}
+		return a.updateVersion
+	}), func(version string) { a.drawUpdateBar(version) })
 }
 
 func (a *App) drawUpdateBar(version string) {
