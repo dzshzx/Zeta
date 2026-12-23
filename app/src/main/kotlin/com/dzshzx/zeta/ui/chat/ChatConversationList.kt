@@ -532,7 +532,7 @@ private fun ConversationList(
                     modifier =
                         Modifier.fillMaxSize()
                             .nestedScroll(earlierPaging)
-                            .nestedScroll(swipeKeyboard)
+                            .swipeKeyboard(swipeKeyboard)
                             .followBottom(follow, listState),
                     contentPadding = contentPadding,
                 ) {
