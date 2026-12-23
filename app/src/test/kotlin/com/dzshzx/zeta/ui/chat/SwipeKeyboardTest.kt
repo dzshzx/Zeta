@@ -12,25 +12,9 @@ import org.junit.Test
 
 /** 纯 JVM 校验 [SwipeKeyboard] 门面开关、重置取消与撞底余速阻尼契约。 */
 class SwipeKeyboardTest {
-    private class StubHost(var visible: Boolean = false) : ImeAnimationHost {
-        var requests = 0
-        var cancelled = 0
-
-        override fun isImeVisible(): Boolean = visible
-
-        override fun requestControl(
-            onReady: (ImeInsetController) -> Unit,
-            onFinished: (ImeInsetController) -> Unit,
-            onCancelled: (ImeInsetController?) -> Unit,
-        ): ImeControlCancellation {
-            requests++
-            return ImeControlCancellation { cancelled++ }
-        }
-    }
-
     @Test
     fun disabledSwipeKeyboardIgnoresScrollAndFling() = runBlocking {
-        val host = StubHost(visible = true)
+        val host = FakeImeAnimationHost(visible = true)
         val swipe =
             SwipeKeyboard(
                 SafeImeNestedScrollConnection(
@@ -42,7 +26,7 @@ class SwipeKeyboardTest {
             )
         swipe.enabled = false
         assertEquals(Offset.Zero, swipe.onPreScroll(Offset(0f, 100f), NestedScrollSource.UserInput))
-        assertEquals(0, host.requests)
+        assertEquals(0, host.requests.size)
 
         host.visible = false
         assertEquals(
@@ -50,12 +34,12 @@ class SwipeKeyboardTest {
             swipe.onPostScroll(Offset.Zero, Offset(0f, -200f), NestedScrollSource.UserInput),
         )
         assertEquals(Velocity.Zero, swipe.onPostFling(Velocity.Zero, Velocity(0f, -1000f)))
-        assertEquals(0, host.requests)
+        assertEquals(0, host.requests.size)
     }
 
     @Test
     fun resetCancelsPendingControlAndPostFlingDampensBottomImpact() = runBlocking {
-        val host = StubHost(visible = true)
+        val host = FakeImeAnimationHost(visible = true)
         val swipe =
             SwipeKeyboard(
                 SafeImeNestedScrollConnection(
@@ -70,7 +54,7 @@ class SwipeKeyboardTest {
 
         swipe.reset()
         assertFalse(swipe.connection.hasActiveController)
-        assertEquals(1, host.cancelled)
+        assertEquals(1, host.cancelledCount)
 
         host.visible = false
         assertEquals(

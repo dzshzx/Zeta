@@ -11,6 +11,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -708,16 +710,13 @@ private fun ComposerField(
                     Modifier.fillMaxWidth()
                         .focusRequester(focus)
                         .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (
-                                        fieldFocused.value &&
-                                            !imeVisibleRef[0] &&
-                                            event.changes.any { it.pressed && !it.previousPressed }
-                                    ) {
-                                        latestOnInputFocused?.invoke()
-                                    }
+                            awaitEachGesture {
+                                awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial,
+                                )
+                                if (fieldFocused.value && !imeVisibleRef[0]) {
+                                    latestOnInputFocused?.invoke()
                                 }
                             }
                         }

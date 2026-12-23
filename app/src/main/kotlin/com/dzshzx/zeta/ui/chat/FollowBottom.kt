@@ -124,13 +124,9 @@ class FollowBottom(
      * 必须在布局完成后（如 `onGloballyPositioned`，位于 `measureAndLayout` 之外且早于首帧绘制）调用，确保 `dispatchRawDelta`
      * 触发的 `forceRemeasure` 当场消费 `scrollToBeConsumed` 不留脏值。
      */
-    internal fun pinIfFollowing(
-        listState: LazyListState,
-        allowDuringKeyboardOpen: Boolean = false,
-    ) {
+    internal fun pinIfFollowing(listState: LazyListState) {
         if (pinning || !following || !active() || !listState.canScrollForward) return
-        val allowDuringTouch = allowDuringKeyboardOpen || keyboardOpenPinning
-        if (!allowDuringTouch && (userTouchActive || listState.isScrollInProgress)) {
+        if (!keyboardOpenPinning && (userTouchActive || listState.isScrollInProgress)) {
             return
         }
         pinning = true

@@ -14,6 +14,31 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+internal data class ImeControlRequest(
+    val onReady: (ImeInsetController) -> Unit,
+    val onFinished: (ImeInsetController) -> Unit,
+    val onCancelled: (ImeInsetController?) -> Unit,
+    var signalCancelled: Boolean = false,
+)
+
+internal class FakeImeAnimationHost(var visible: Boolean = true) : ImeAnimationHost {
+    val requests = mutableListOf<ImeControlRequest>()
+    val cancelledCount: Int
+        get() = requests.count { it.signalCancelled }
+
+    override fun isImeVisible(): Boolean = visible
+
+    override fun requestControl(
+        onReady: (ImeInsetController) -> Unit,
+        onFinished: (ImeInsetController) -> Unit,
+        onCancelled: (ImeInsetController?) -> Unit,
+    ): ImeControlCancellation {
+        val req = ImeControlRequest(onReady, onFinished, onCancelled)
+        requests += req
+        return ImeControlCancellation { req.signalCancelled = true }
+    }
+}
+
 /** 纯 JVM 校验 [SafeImeNestedScrollConnection] 的双向 1:1 跟手、无过冲落位、降级兜底与防二次 resume 契约。 */
 class SafeImeNestedScrollTest {
     private class FakeController(
@@ -37,29 +62,6 @@ class SafeImeNestedScrollTest {
         }
     }
 
-    private data class ControlRequest(
-        val onReady: (ImeInsetController) -> Unit,
-        val onFinished: (ImeInsetController) -> Unit,
-        val onCancelled: (ImeInsetController?) -> Unit,
-        var signalCancelled: Boolean = false,
-    )
-
-    private class FakeHost(var visible: Boolean = true) : ImeAnimationHost {
-        val requests = mutableListOf<ControlRequest>()
-
-        override fun isImeVisible(): Boolean = visible
-
-        override fun requestControl(
-            onReady: (ImeInsetController) -> Unit,
-            onFinished: (ImeInsetController) -> Unit,
-            onCancelled: (ImeInsetController?) -> Unit,
-        ): ImeControlCancellation {
-            val req = ControlRequest(onReady, onFinished, onCancelled)
-            requests += req
-            return ImeControlCancellation { req.signalCancelled = true }
-        }
-    }
-
     private val steppingClock =
         object : MonotonicFrameClock {
             private var nowNs = 0L
@@ -72,7 +74,7 @@ class SafeImeNestedScrollTest {
 
     @Test
     fun disposeBeforeLateOnReadyNeverDoubleResumesContinuation() = runBlocking {
-        val host = FakeHost(visible = true)
+        val host = FakeImeAnimationHost(visible = true)
         val conn = SafeImeNestedScrollConnection(host, Density(3f))
 
         conn.onPreScroll(Offset(0f, 40f), NestedScrollSource.UserInput)
@@ -92,7 +94,7 @@ class SafeImeNestedScrollTest {
 
     @Test
     fun pendingDeltaAppliedOnReadyAndBidirectionalScrubPassesExactRemainder() {
-        val host = FakeHost(visible = true)
+        val host = FakeImeAnimationHost(visible = true)
         var openingStarts = 0
         val conn =
             SafeImeNestedScrollConnection(
@@ -133,7 +135,7 @@ class SafeImeNestedScrollTest {
 
     @Test
     fun pullUpFromHiddenControls1to1AndFocusesOnCommitWithoutOvershoot() = runBlocking {
-        val host = FakeHost(visible = false)
+        val host = FakeImeAnimationHost(visible = false)
         val events = mutableListOf<String>()
         val conn =
             SafeImeNestedScrollConnection(
@@ -176,7 +178,7 @@ class SafeImeNestedScrollTest {
 
     @Test
     fun rejectedControlWhileHiddenFallsBackCleanlyToFallbackOpen() = runBlocking {
-        val host = FakeHost(visible = false)
+        val host = FakeImeAnimationHost(visible = false)
         var fallbackOpens = 0
         val conn =
             SafeImeNestedScrollConnection(
@@ -205,7 +207,7 @@ class SafeImeNestedScrollTest {
 
     @Test
     fun sideEffectScrollAndOrphanSettleAreHandledSafely() = runBlocking {
-        val host = FakeHost(visible = true)
+        val host = FakeImeAnimationHost(visible = true)
         var dismissed = 0
         val conn =
             SafeImeNestedScrollConnection(
@@ -231,5 +233,38 @@ class SafeImeNestedScrollTest {
         assertEquals(listOf(false), controller.finishCalls)
         assertEquals(1, dismissed)
         assertFalse(conn.hasActiveController)
+    }
+
+    @Test
+    fun settleIfOrphanedDoesNotCancelPendingFlingAwaitingOnReady() = runBlocking {
+        val host = FakeImeAnimationHost(visible = true)
+        var dismissed = 0
+        val conn =
+            SafeImeNestedScrollConnection(
+                host = host,
+                density = Density(3f),
+                settleSpec = tween(durationMillis = 48),
+                onDismissCommitted = { dismissed++ },
+            )
+
+        conn.onPreScroll(Offset(0f, 40f), NestedScrollSource.UserInput)
+        val flingDeferred = async(steppingClock) { conn.onPreFling(Velocity(0f, 9000f)) }
+        kotlinx.coroutines.yield()
+
+        // onPreFling 正在等待 onReady 时，isSettling 必须为真且兜底收口不得抢占或丢弃甩动速度
+        assertTrue(conn.isSettling)
+        conn.settleIfOrphaned()
+
+        val controller = FakeController(hiddenBottom = 0, shownBottom = 900, initialBottom = 900)
+        host.requests[0].onReady(controller)
+        val consumed = flingDeferred.await()
+
+        assertEquals(0, controller.currentBottom)
+        assertEquals(listOf(false), controller.finishCalls)
+        assertEquals(1, dismissed)
+        assertTrue(
+            "onPreFling 应按真实惯性衰减并保留余速而非被孤儿收口打断",
+            consumed.y > 0f && consumed.y < 9000f,
+        )
     }
 }

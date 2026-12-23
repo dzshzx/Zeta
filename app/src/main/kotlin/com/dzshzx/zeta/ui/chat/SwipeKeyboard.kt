@@ -5,7 +5,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -20,6 +19,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** 底端上拉激活 1:1 软键盘跟手控盘的最小门槛（高于 4% 屏幕高度短划误触，约 1cm 即刻接管）。 */
@@ -51,35 +51,34 @@ class SwipeKeyboard internal constructor(internal val connection: SafeImeNestedS
 }
 
 /** 挂到聊天列表上的 1:1 软键盘联动修饰符：常驻挂载 [SwipeKeyboard] 并在全部手指离屏后延迟 1 帧兜底收口任何未启动惯性的半空控制器。 */
-@Composable
-internal fun Modifier.swipeKeyboard(swipeKeyboard: SwipeKeyboard): Modifier {
-    val scope = rememberCoroutineScope()
-    return this.nestedScroll(swipeKeyboard).pointerInput(swipeKeyboard, scope) {
-        var orphanSettleJob: Job? = null
-        var wasPressed = false
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Final)
-                val pressed = event.changes.any { it.pressed }
-                if (pressed) {
-                    wasPressed = true
-                    orphanSettleJob?.cancel()
-                    orphanSettleJob = null
-                } else if (wasPressed) {
-                    wasPressed = false
-                    if (swipeKeyboard.connection.hasActiveController) {
+internal fun Modifier.swipeKeyboard(swipeKeyboard: SwipeKeyboard): Modifier =
+    this.nestedScroll(swipeKeyboard).pointerInput(swipeKeyboard) {
+        coroutineScope {
+            var orphanSettleJob: Job? = null
+            var wasPressed = false
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    val pressed = event.changes.any { it.pressed }
+                    if (pressed) {
+                        wasPressed = true
                         orphanSettleJob?.cancel()
-                        orphanSettleJob = scope.launch {
-                            // 等 1 帧让正常的 onPreFling 优先接管；仅当无活跃落位动画时兜底收口。
-                            withFrameNanos {}
-                            swipeKeyboard.settleIfOrphaned()
+                        orphanSettleJob = null
+                    } else if (wasPressed) {
+                        wasPressed = false
+                        if (swipeKeyboard.connection.hasActiveController) {
+                            orphanSettleJob?.cancel()
+                            orphanSettleJob = launch {
+                                // 等 1 帧让正常的 onPreFling 优先接管；仅当无活跃落位动画时兜底收口。
+                                withFrameNanos {}
+                                swipeKeyboard.settleIfOrphaned()
+                            }
                         }
                     }
                 }
             }
         }
     }
-}
 
 /**
  * 聊天页的 [SwipeKeyboard]：
