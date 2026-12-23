@@ -4,7 +4,7 @@
 #   不带参数：只跑这次改动影响得到的项（改动的文件对着下面的规则表挑）；一项都影响不到时不构建、不碰设备，直接通过。
 #     改动为空（在 master 自己的提交上）或算不出改动时跑全部。
 #     另外列出这次改动碰到的、要维护者在手机上手动验的项（manual_rules，步骤在 docs/manual-checks.md）。
-#   --all：全部项目，不看改动。发版前、每晚核对用。
+#   --all：全部项目，不看改动。发版前或手动全量核对用。
 #   --list：只打印按这次改动会跑哪几项、要手动验哪几项，各因为哪个文件，不构建、不碰设备。
 #   给了项目名：只跑这几项（名字见下表，失败后单独重跑用）。
 # 每个仪器测试类（devicetest/ 下文件名以 Test.kt 结尾）是一项，项目名是类名去掉 Test 的短横线写法（LocalChatTest 是 local-chat）。
@@ -60,7 +60,6 @@ rules=(
   # 测量、截图脚本和它们的函数库、剧本影响不到；别的设备工具影响全部
   'tools/phone-probes/*|'
   'tools/tag-apk|upgrade'
-  'tools/nightly-acceptance|'
   'tools/*|all'
   # Antigravity：成套验收主走纯 Go fake-agy 驱动对话主干
   "helper/agybridge/*|$main"

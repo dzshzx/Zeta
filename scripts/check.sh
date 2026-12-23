@@ -6,7 +6,8 @@
 # vet、staticcheck、测试、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
 # 默认合入前检查（未设 ZETA_GATE_FULL=1 时）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 测试（依据见 app/build.gradle.kts 的测试任务），
-# 且快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt。
+# 且快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt，
+# 改动仅含 Kotlin 文件时 ktfmt 只校验改动文件；纯 Android/Gradle/文档改动（不含 *.go）时跳过纯 Go 静态检查，保留全部 Go 测试与跨语言门禁。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）；其余静态检查、依赖与 Go 测试照跑。
 # ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且全部模块开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
 # 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 CLI/安装脚本、编译真实 zeta-helper、嵌套整包重跑与上游 CLI 端到端测试（长会话分页测试亦缩减轮数）。
@@ -38,7 +39,7 @@ gradle_blind() {
   outside_app "$1" && return 0
   case $1 in
     scripts/source-rules.sh) ;;
-    tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh | tools/ssh-fixture.sh) ;;
+    tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/install.sh | tools/config.sh | tools/ssh-fixture.sh) ;;
     tools/vd | tools/vdisplay/* | tools/todogate/* | tools/uidlint/* | scripts/uidlint-budget.txt) ;;
     *) return 1 ;;
   esac
@@ -61,17 +62,41 @@ gradle_skip_reason() {
 skip_gradle=$(gradle_skip_reason)
 
 # 未改动 Kotlin 文件与检查筛选脚本时，快速档跳过全仓 ktfmt 扫描。
-ktfmt_skip_reason() {
+ktfmt_mode() {
+  local f saw_kt=0
+  [[ -n $changed_list ]] || { printf 'all'; return 0; }
+  while IFS= read -r f; do
+    case $f in
+      scripts/check.sh | scripts/changed-files.sh) printf 'all'; return 0 ;;
+      *.kt | *.kts) saw_kt=1 ;;
+    esac
+  done <<<"$changed_list"
+  if ((saw_kt)); then
+    printf 'changed'
+  else
+    printf 'skip'
+  fi
+}
+ktfmt_scope=$(ktfmt_mode)
+
+# 纯 Android/Gradle/文档改动（且不含 *.go）时，快速档跳过纯 Go 静态检查（gofmt/vet/staticcheck/依赖图），
+# 仍保留全部 Go 测试、todogate 与 uidlint，兜住跨语言契约与 UI 预算门禁。
+go_static_blind() {
+  case $1 in
+    *.go) return 1 ;;
+    app/* | devicetest/* | gradle/* | build.gradle.kts | settings.gradle.kts | gradle.properties | docs/* | *.md) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+go_static_skip_reason() {
   local f
   [[ -n $changed_list ]] || return 0
   while IFS= read -r f; do
-    case $f in
-      *.kt | *.kts | scripts/check.sh | scripts/changed-files.sh) return 0 ;;
-    esac
+    go_static_blind "$f" || return 0
   done <<<"$changed_list"
   printf 'skip'
 }
-skip_ktfmt=$(ktfmt_skip_reason)
+skip_go_static=$(go_static_skip_reason)
 
 check_no_python() {
   local py
@@ -142,11 +167,24 @@ check_go_version() {
 check_ktfmt() {
   local java_home jar dir tmp status=1 f
   local kts=()
-  while IFS= read -r -d '' f; do
-    if [ -f "$f" ] && [ ! -L "$f" ]; then
-      kts+=("$f")
-    fi
-  done < <(git ls-files -z --cached --others --exclude-standard -- '*.kt' '*.kts' ':(exclude,glob)**/*.gen.kt')
+  if [[ $ktfmt_scope == changed ]]; then
+    while IFS= read -r f; do
+      case $f in
+        *.gen.kt) continue ;;
+        *.kt | *.kts)
+          if [ -f "$f" ] && [ ! -L "$f" ]; then
+            kts+=("$f")
+          fi
+          ;;
+      esac
+    done <<<"$changed_list"
+  else
+    while IFS= read -r -d '' f; do
+      if [ -f "$f" ] && [ ! -L "$f" ]; then
+        kts+=("$f")
+      fi
+    done < <(git ls-files -z --cached --others --exclude-standard -- '*.kt' '*.kts' ':(exclude,glob)**/*.gen.kt')
+  fi
   [ ${#kts[@]} -gt 0 ] || return 0
 
   java_home=$(tools/java-home)
@@ -261,7 +299,7 @@ check_ktlocales() {
 
 # 先并行准备内嵌资产、只读文字表核对及不依赖它们的独立检查，避免空转等待与并发写盘竞争。
 par_start hub/scripts/assets.sh
-if [[ -z $skip_ktfmt ]]; then
+if [[ $ktfmt_scope != skip ]]; then
   par_start check_ktfmt
 fi
 par_start check_catalogs windows go
@@ -371,21 +409,23 @@ check_desktop_no_cli_protocol() {
 # 重任务先入队以尽快占满并发槽，其余依赖资产与生成文件的检查合并到同一批并行完成。
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
-par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
-par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
-par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
-par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./client/... ./hub/... ./windows/...
-par_start check_gofmt "$go_root/bin/gofmt"
 par_start scripts/harness-count.sh --check
-par_start check_main_deps helper linux helper
-par_start check_main_deps tools/release linux tools/release
-par_start check_main_deps tools/vdisplay linux tools/vdisplay
-par_start check_main_deps client linux client
-par_start check_main_deps client windows client
-par_start check_main_deps hub linux hub client helper
-par_start check_main_deps hub windows hub client helper
-par_start check_main_deps windows windows windows hub client helper
-par_start check_desktop_no_cli_protocol
+if [[ -z $skip_go_static ]]; then
+  par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
+  par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
+  par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
+  par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./client/... ./hub/... ./windows/...
+  par_start check_gofmt "$go_root/bin/gofmt"
+  par_start check_main_deps helper linux helper
+  par_start check_main_deps tools/release linux tools/release
+  par_start check_main_deps tools/vdisplay linux tools/vdisplay
+  par_start check_main_deps client linux client
+  par_start check_main_deps client windows client
+  par_start check_main_deps hub linux hub client helper
+  par_start check_main_deps hub windows hub client helper
+  par_start check_main_deps windows windows windows hub client helper
+  par_start check_desktop_no_cli_protocol
+fi
 par_wait
 
 results=app/build/test-results/testDebugUnitTest

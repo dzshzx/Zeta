@@ -87,6 +87,8 @@ class ZetaHubClientTest {
         },
         exitLog: HubExitLog = HubExitLog(),
         stableUptimeMs: Long = ZetaHubClient.STABLE_UPTIME_MS,
+        exitWaitMs: Long = 100L,
+        destroyWaitMs: Long = 100L,
         exitApp: (HubExit) -> Unit = { appExits.add(it) },
         program: () -> File = ::hubBinary,
     ): ZetaHubClient =
@@ -98,6 +100,8 @@ class ZetaHubClientTest {
                 resolver = resolver,
                 exitLog = exitLog,
                 stableUptimeMs = stableUptimeMs,
+                exitWaitMs = exitWaitMs,
+                destroyWaitMs = destroyWaitMs,
                 exitApp = exitApp,
                 program = program,
             )
@@ -1301,7 +1305,7 @@ class ZetaHubClientTest {
 
         try {
             val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
-            val client = newClient { script }
+            val client = newClient(destroyWaitMs = 400L) { script }
             client.addObserver(
                 object : ZetaHubClient.ChildObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
@@ -1401,7 +1405,7 @@ class ZetaHubClientTest {
 
         try {
             val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
-            val client = newClient { script }
+            val client = newClient(destroyWaitMs = 250L) { script }
             client.addObserver(
                 object : ZetaHubClient.ChildObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
@@ -1492,7 +1496,7 @@ class ZetaHubClientTest {
 
         try {
             val failed = LinkedBlockingQueue<Triple<HubExit, Int, String>>()
-            val client = newClient { script }
+            val client = newClient(destroyWaitMs = 250L) { script }
             client.addObserver(
                 object : ZetaHubClient.ChildObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
@@ -1738,7 +1742,7 @@ class ZetaHubClientTest {
         repeat(ZetaHubClient.MAX_START_FAILURES - 1) { exits.failed(earlier) }
         val exitsBefore = exits.snapshot().exits
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
-        val client = newClient(exitLog = exits) { script }
+        val client = newClient(exitLog = exits, exitWaitMs = ZetaHubClient.EXIT_WAIT_MS) { script }
         client.addObserver(
             object : ZetaHubClient.ChildObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {

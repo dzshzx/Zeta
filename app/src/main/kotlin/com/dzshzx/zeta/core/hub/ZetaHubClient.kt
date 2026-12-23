@@ -85,6 +85,8 @@ class ZetaHubClient(
     private val resolver: (String) -> List<String> = ::defaultResolve,
     private val exitLog: HubExitLog = HubExitLog.shared,
     private val stableUptimeMs: Long = STABLE_UPTIME_MS,
+    private val exitWaitMs: Long = EXIT_WAIT_MS,
+    private val destroyWaitMs: Long = DESTROY_WAIT_MS,
     private val exitApp: (HubExit) -> Unit = { endAppProcess() },
     private val program: () -> File,
 ) : SshBridge, HubTransport {
@@ -1442,7 +1444,7 @@ class ZetaHubClient(
                 if (knownMismatch == null) knownMismatch = protocolMismatchMessage()
                 val code = if (knownMismatch != null) ZetaHubProtocol.CODE_PROTOCOL_MISMATCH else ""
                 failAllPending(knownMismatch ?: why, code)
-                val exitedAlone = process.exitsWithin(EXIT_WAIT_MS)
+                val exitedAlone = process.exitsWithin(exitWaitMs)
                 if (!exitedAlone) stopProcess()
                 if (knownMismatch == null) knownMismatch = protocolMismatchMessage()
                 val exit =
@@ -1515,7 +1517,7 @@ class ZetaHubClient(
             if (Thread.currentThread() === readThread) return
             runCatching {
                 lostDone.await(
-                    EXIT_WAIT_MS + 2 * DESTROY_WAIT_MS + STDERR_WAIT_MS + 500L,
+                    exitWaitMs + 2 * destroyWaitMs + STDERR_WAIT_MS + 500L,
                     TimeUnit.MILLISECONDS,
                 )
             }
@@ -1582,9 +1584,9 @@ class ZetaHubClient(
         private fun stopProcess() {
             if (process.isAlive) {
                 process.destroy()
-                if (!process.exitsWithin(DESTROY_WAIT_MS)) {
+                if (!process.exitsWithin(destroyWaitMs)) {
                     process.destroyForcibly()
-                    process.exitsWithin(DESTROY_WAIT_MS)
+                    process.exitsWithin(destroyWaitMs)
                 }
             }
         }
@@ -1645,7 +1647,7 @@ class ZetaHubClient(
         const val PROBE_TIMEOUT_MS = 45_000L + 60_000L
 
         private const val SHUTDOWN_WAIT_MS = 2_000L
-        private const val DESTROY_WAIT_MS = 1_500L
+        internal const val DESTROY_WAIT_MS = 1_500L
 
         /** 起来不到这么久就退出的记一次连续启动失败；运行满这么久归零（见类注释）。 */
         const val STABLE_UPTIME_MS = 30_000L
@@ -1655,7 +1657,7 @@ class ZetaHubClient(
 
         private const val EXIT_FLUSH_MS = 2_000L
 
-        private const val EXIT_WAIT_MS = 1_500L
+        internal const val EXIT_WAIT_MS = 1_500L
         private const val STDERR_WAIT_MS = 1_000L
         private const val STDERR_KEEP_LINES = 400
         private const val STDERR_MAX_LINE = 500
