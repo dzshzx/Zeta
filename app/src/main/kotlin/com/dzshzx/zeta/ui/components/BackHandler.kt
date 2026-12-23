@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,15 +25,11 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
     var progress by mutableFloatStateOf(0f)
         private set
 
-    var swipeEdge by mutableIntStateOf(0)
-        private set
-
     private var settleJob: Job? = null
 
-    fun update(value: Float, edge: Int = swipeEdge) {
+    fun update(value: Float) {
         settleJob?.cancel()
         settleJob = null
-        swipeEdge = edge
         progress = clampProgress(value)
     }
 

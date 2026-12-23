@@ -43,7 +43,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.navigationevent.NavigationEvent
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -102,11 +101,11 @@ fun SlideInPage(
 
     PredictiveBackHandler(
         enabled = state.targetState && onBack != null,
-        onProgress = { progress, edge ->
+        onProgress = { progress, _ ->
             pendingReset.cancel()
             if (!gestureInProgress) latestScrubChange?.invoke(true)
             gestureInProgress = true
-            back.update(progress, edge)
+            back.update(progress)
         },
         onCancel = {
             gestureInProgress = false
@@ -216,10 +215,9 @@ fun SlideInPage(
                         val p = back.progress
                         if (p > 0.001f) {
                             val scale = 1f - BackScrubScaleFraction * p
-                            val dir = if (back.swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
                             scaleX = scale
                             scaleY = scale
-                            translationX = dir * size.width * BackScrubShiftFraction * p
+                            translationX = size.width * BackScrubShiftFraction * p
                             val cornerProgress = (p * 3f).coerceAtMost(1f)
                             shape = clipShapeCache.forProgress(cornerProgress)
                             clip = true
