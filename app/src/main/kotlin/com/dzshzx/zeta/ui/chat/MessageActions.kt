@@ -117,7 +117,6 @@ internal fun TurnStatsButton(
         AnchoredCardPopup(
             show = open,
             onDismiss = { open = false },
-            anchorCorner = ZetaCorner.Control,
             bottomMarginPx = bottomMarginPx,
         ) {
             TurnStatsPopoverContent(

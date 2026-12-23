@@ -139,7 +139,6 @@ fun BoxScope.AnchoredMenu(
 fun BoxScope.AnchoredCardPopup(
     show: Boolean,
     onDismiss: () -> Unit,
-    anchorCorner: Dp = ZetaCorner.Card,
     minWidth: Dp = 248.dp,
     maxWidth: Dp = 316.dp,
     maxHeight: Dp = 416.dp,
