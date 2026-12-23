@@ -1,13 +1,11 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imeNestedScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
@@ -281,7 +279,6 @@ private fun looksLikeMultiBlockMarkdown(text: String): Boolean {
     return false
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationList(
     conversation: Conversation,
@@ -541,7 +538,7 @@ private fun ConversationList(
                         Modifier.fillMaxSize()
                             .nestedScroll(earlierPaging)
                             .nestedScroll(swipeKeyboard.pre)
-                            .then(if (imeDismissArmed) Modifier.imeNestedScroll() else Modifier)
+                            .then(if (imeDismissArmed) Modifier.safeImeNestedScroll() else Modifier)
                             .nestedScroll(swipeKeyboard.post)
                             .followBottom(follow, listState),
                     contentPadding = contentPadding,
