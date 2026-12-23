@@ -274,17 +274,21 @@ private fun FileActivityPageList(
             ) {
                 if (path.isNotBlank()) {
                     item(key = "path-strip", contentType = "file_activity_path") {
-                        FilePathBar(
-                            path = path,
-                            inset = 16.dp,
-                            showDivider = true,
-                            linkPathByDefault = false,
-                        )
+                        DisableTextSelection {
+                            FilePathBar(
+                                path = path,
+                                inset = 16.dp,
+                                showDivider = true,
+                                linkPathByDefault = false,
+                            )
+                        }
                     }
                 }
                 if (isTruncated) {
                     item(key = "truncated-banner", contentType = "file_activity_truncated") {
-                        FileActivityPageTruncatedBanner(totalLines, onOpenSourceFile)
+                        DisableTextSelection {
+                            FileActivityPageTruncatedBanner(totalLines, onOpenSourceFile)
+                        }
                     }
                 }
                 content()

@@ -43,13 +43,16 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
 
     private var settleJob: Job? = null
 
+    val isSettling: Boolean
+        get() = settleJob?.isActive == true
+
     fun update(
         value: Float,
         edge: Int = swipeEdge,
         touchY: Float = Float.NaN,
         resetAnchor: Boolean = false,
     ) {
-        val interruptedSettle = settleJob != null
+        val interruptedSettle = isSettling
         settleJob?.cancel()
         settleJob = null
         val p = clampProgress(value)
@@ -88,22 +91,28 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
             settleJob = null
             return
         }
-        settleJob = scope.launch {
-            if (currentMotionScale() <= 0f) {
+        var job: Job? = null
+        job = scope.launch {
+            try {
+                if (currentMotionScale() <= 0f) {
+                    progress = 0f
+                    touchDeltaY = 0f
+                    initialTouchY = Float.NaN
+                    return@launch
+                }
+                animate(1f, 0f, animationSpec = spec) { factor, _ ->
+                    val f = factor.coerceIn(0f, 1f)
+                    progress = clampProgress(startP * f)
+                    touchDeltaY = startDy * f
+                }
                 progress = 0f
                 touchDeltaY = 0f
                 initialTouchY = Float.NaN
-                return@launch
+            } finally {
+                if (settleJob === job) settleJob = null
             }
-            animate(1f, 0f, animationSpec = spec) { factor, _ ->
-                val f = factor.coerceIn(0f, 1f)
-                progress = clampProgress(startP * f)
-                touchDeltaY = startDy * f
-            }
-            progress = 0f
-            touchDeltaY = 0f
-            initialTouchY = Float.NaN
         }
+        settleJob = job
     }
 
     fun cancel() {
@@ -122,6 +131,16 @@ private class PredictiveBackGestureTracker {
     var inProgress: Boolean = false
     var settled: Boolean = false
     var generation: Int = 0
+
+    fun cancelIfActive(onCancel: () -> Unit) {
+        if (!inProgress) return
+        inProgress = false
+        if (!settled) {
+            settled = true
+            generation++
+            onCancel()
+        }
+    }
 }
 
 /**
@@ -158,56 +177,38 @@ fun PredictiveBackHandler(
                     val event = transition.latestEvent
                     if (tracker.generation == gen) {
                         latestEvent?.invoke(event)
+                    }
+                    if (tracker.generation == gen) {
                         latestProgress(clampProgress(event.progress), event.swipeEdge)
                     }
-                } else if (tracker.inProgress) {
-                    tracker.inProgress = false
-                    if (!tracker.settled) {
-                        tracker.settled = true
-                        tracker.generation++
-                        latestCancel()
-                    }
+                } else {
+                    tracker.cancelIfActive(latestCancel)
                 }
             }
     }
     LaunchedEffect(enabled) {
-        if (!enabled && tracker.inProgress && !tracker.settled) {
-            tracker.inProgress = false
-            tracker.settled = true
-            tracker.generation++
-            latestCancel()
-        }
+        if (!enabled) tracker.cancelIfActive(latestCancel)
     }
     // 截屏、录屏浮窗、下拉通知栏或系统中断手势时，HyperOS 可能丢失 onBackCancelled 且状态停在 InProgress；
-    // 窗口失焦或进入后台时兜底取消，避免页面长期卡在缩小偏移态。
-    val windowInfo = LocalWindowInfo.current
-    LaunchedEffect(windowInfo) {
-        snapshotFlow { windowInfo.isWindowFocused }
-            .collect { focused ->
-                if (!focused && tracker.inProgress && !tracker.settled) {
-                    tracker.inProgress = false
-                    tracker.settled = true
-                    tracker.generation++
-                    latestCancel()
+    // 仅在 enabled 时订阅窗口失焦与生命周期，后台/失焦时兜底取消，避免页面长期卡在缩小偏移态。
+    if (enabled) {
+        val windowInfo = LocalWindowInfo.current
+        LaunchedEffect(windowInfo) {
+            snapshotFlow { windowInfo.isWindowFocused }
+                .collect { focused ->
+                    if (!focused) tracker.cancelIfActive(latestCancel)
+                }
+        }
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                    tracker.cancelIfActive(latestCancel)
                 }
             }
-    }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (
-                (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
-                    tracker.inProgress &&
-                    !tracker.settled
-            ) {
-                tracker.inProgress = false
-                tracker.settled = true
-                tracker.generation++
-                latestCancel()
-            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     NavigationBackHandler(
         state = state,

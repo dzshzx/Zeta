@@ -155,8 +155,8 @@ private class RevealNode(
         }
     }
 
-    // 未显现块被临时移到远处的 y 只用于选区顺序隔离；显式返回子节点的真实基线，避免 y 被加进
-    // FirstBaseline/LastBaseline，撑爆有序列表 Row.alignByBaseline() 造成百万像素白屏闪跳或越界崩溃。
+    // 未显现块被临时移到远处的 y 只用于选区顺序隔离；显式返回子节点基线（首末基线同存时统一收拢到首行基线），
+    // 避免远端 y 或未显现多行末基线渗入 Row.alignByBaseline()，撑出百万像素白屏闪跳或越界崩溃。
     private fun hiddenAlignmentLines(placeable: Placeable): Map<AlignmentLine, Int> {
         val first = placeable[FirstBaseline]
         val last = placeable[LastBaseline]

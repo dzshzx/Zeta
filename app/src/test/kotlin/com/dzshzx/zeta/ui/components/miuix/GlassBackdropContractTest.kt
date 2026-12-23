@@ -687,4 +687,55 @@ class GlassBackdropContractTest : ComposeUiTest() {
             kotlin.math.abs(topOuterR - topInnerR) <= 2,
         )
     }
+
+    @Test
+    fun coverAnchorMenuOpensAtAnchorAndIgnoresClicksDuringExit() {
+        val show = mutableStateOf(false)
+        var clicks = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Scaffold {
+                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                        Box(
+                            Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 24.dp),
+                        ) {
+                            Box(Modifier.testTag("anchor").size(width = 160.dp, height = 40.dp))
+                            AnchoredMenu(
+                                show = show.value,
+                                entries =
+                                    listOf(
+                                        MenuEntry(
+                                            listOf(MenuItem("触发操作", onClick = { clicks++ })),
+                                        ),
+                                    ),
+                                onDismiss = { show.value = false },
+                                coverAnchor = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val anchorBounds = compose.onNodeWithTag("anchor").getBoundsInRoot()
+        val rootBounds = compose.onRoot().getBoundsInRoot()
+
+        // 锚点未发生位移时打开 coverAnchor=true 菜单，首帧即应紧贴左上锚点而非回退屏幕中央
+        show.value = true
+        advanceUi(400)
+        val itemBounds = compose.onNodeWithText("触发操作").getBoundsInRoot()
+        assertTrue(
+            "coverAnchor=true 菜单应贴近顶部锚点而非回退居中：itemTop=${itemBounds.top} anchorBottom=${anchorBounds.bottom} midY=${rootBounds.height / 2}",
+            itemBounds.top < rootBounds.height / 3 && itemBounds.left < rootBounds.width / 2,
+        )
+
+        // 点击触发收起后处于 140ms 淡出期间再次点击，不得二次执行 onClick
+        compose.onNodeWithText("触发操作").performClick()
+        advanceUi(32)
+        assertEquals(1, clicks)
+        compose.onNodeWithText("触发操作").performClick()
+        advanceUi(300)
+        assertEquals("退场动画期间再次点击不得重复触发菜单回调", 1, clicks)
+    }
 }

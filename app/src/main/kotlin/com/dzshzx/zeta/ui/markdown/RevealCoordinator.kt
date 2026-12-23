@@ -261,7 +261,6 @@ internal class RevealTracker(val key: Int, private val owner: RevealCoordinator)
 
     fun attach(target: RevealTarget) {
         this.target = target
-        syncStarted()
     }
 
     fun detach(target: RevealTarget) {

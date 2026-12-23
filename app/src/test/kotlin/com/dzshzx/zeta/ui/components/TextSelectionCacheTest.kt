@@ -19,11 +19,25 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextSelectionCacheTest : ComposeUiTest() {
+    @Test
+    fun longPressBlockerTracksConcurrentPointersIndependently() {
+        val blocker = SelectionLongPressBlocker()
+        blocker.block(10L)
+        blocker.block(20L)
+        assertTrue("首指不应被第二指写入覆盖", blocker.consumeIfBlocked(10L))
+        assertFalse("消费后同一指针不得二次命中", blocker.consumeIfBlocked(10L))
+        assertTrue("第二指仍保持阻断态", blocker.consumeIfBlocked(20L))
+        blocker.block(30L)
+        blocker.clear(30L)
+        assertFalse("clear 后不得再命中", blocker.consumeIfBlocked(30L))
+    }
+
     @Test
     fun registryCachesBlockOrderAndInvalidatesOnRegisterUnregisterAndLayoutChanges() {
         lateinit var registry: SelectableBlockRegistry

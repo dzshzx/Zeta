@@ -213,7 +213,7 @@ private class SquircleOutlineShape(private val cornerRadius: Dp) : Shape {
 private val SheetSquircleShape: Shape = SquircleOutlineShape(ZetaCorner.Sheet)
 
 @Composable
-internal fun rememberSquircleShape(cornerRadius: Dp): Shape {
+private fun rememberSquircleShape(cornerRadius: Dp): Shape {
     if (!LocalSquircleEnabled.current) {
         return if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
         else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
@@ -274,7 +274,8 @@ internal fun Modifier.floatingSquircleSurface(
 ): Modifier {
     val rimShape = rememberSquircleShape(cornerRadius)
     return floatingShadow(shadowShape, elevation)
-        .squircleSurface(fill, cornerRadius)
+        .clip(rimShape)
+        .background(fill, rimShape)
         .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
 }
 

@@ -70,20 +70,16 @@ internal val LocalSelectableBlockRegistry =
 
 @Stable
 internal class SelectionLongPressBlocker {
-    private var blockedPointerId: Long = -1L
+    private val blockedPointerIds = HashSet<Long>()
 
     fun block(pointerId: Long) {
-        blockedPointerId = pointerId
+        blockedPointerIds.add(pointerId)
     }
 
-    fun consumeIfBlocked(pointerId: Long): Boolean {
-        if (blockedPointerId != pointerId) return false
-        blockedPointerId = -1L
-        return true
-    }
+    fun consumeIfBlocked(pointerId: Long): Boolean = blockedPointerIds.remove(pointerId)
 
     fun clear(pointerId: Long) {
-        if (blockedPointerId == pointerId) blockedPointerId = -1L
+        blockedPointerIds.remove(pointerId)
     }
 }
 
@@ -768,11 +764,16 @@ fun TextSelectionContainer(
                             // 首次进入边缘时也要先于原生拖选处理，否则它会把指尖而非文字滚进视口。
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (longPressBlocker.consumeIfBlocked(down.id.value)) {
+                                scrollTarget?.endActiveDrag(dragToken)
+                                break
+                            }
                             if (!change.pressed) {
                                 scrollTarget?.endActiveDrag(dragToken)
                                 // 原生拖选会在 Main 阶段收尾。它可能把句末标点处的选区收成空区间，
                                 // 抬手后再核对一次，保留有效的原生选区，只给空选区补回长按命中的词。
                                 awaitPointerEvent(PointerEventPass.Final)
+                                if (longPressBlocker.consumeIfBlocked(down.id.value)) break
                                 val finalRange = lastAppliedRange
                                 if (finalRange != null) {
                                     state.select(finalRange)

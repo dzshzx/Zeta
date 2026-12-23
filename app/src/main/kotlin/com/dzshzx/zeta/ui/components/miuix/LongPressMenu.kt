@@ -60,8 +60,8 @@ fun LongPressMenu(
     val dragState = rememberUpdatedState(drag)
     val onOpen =
         remember(hapticState, clearSelectionState, selectionBlockerState) {
-            { pointerId: Long?, longPress: Boolean ->
-                if (pointerId != null) selectionBlockerState.value?.block(pointerId)
+            { pointerId: Long, longPress: Boolean ->
+                if (longPress) selectionBlockerState.value?.block(pointerId)
                 clearSelectionState.value?.invoke()
                 if (longPress) hapticState.value.performHapticFeedback(HapticFeedbackType.LongPress)
                 expanded = true
@@ -108,7 +108,7 @@ fun LongPressMenu(
 
 private fun Modifier.longPressMenuGesture(
     enabled: Boolean,
-    onOpen: (pointerId: Long?, longPress: Boolean) -> Unit,
+    onOpen: (pointerId: Long, longPress: Boolean) -> Unit,
     onDismissForDrag: () -> Unit,
     dragState: State<LongPressDragHandler?>,
 ): Modifier {

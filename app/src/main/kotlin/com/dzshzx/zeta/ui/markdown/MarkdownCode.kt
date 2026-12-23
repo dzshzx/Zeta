@@ -214,8 +214,15 @@ internal fun CodeBlockView(
             }
         var textLayout by
             remember(block.start, wrap, fold.open) { mutableStateOf<TextLayoutResult?>(null) }
+        val activeTextLayout =
+            remember(displayed.code, textLayout) {
+                textLayout?.takeIf {
+                    val prev = it.layoutInput.text.text
+                    prev === displayed.code || displayed.code.startsWith(prev)
+                }
+            }
         val gutterHeightDp =
-            textLayout?.let { with(density) { it.size.height.toDp() } + verticalPad * 2 }
+            activeTextLayout?.let { with(density) { it.size.height.toDp() } + verticalPad * 2 }
                 ?: (fallbackLineHeightDp * lineCount.coerceAtLeast(1) + verticalPad * 2)
 
         if (wrap) {
@@ -254,7 +261,7 @@ internal fun CodeBlockView(
                     softWrap = true,
                     showGutter = showGutter,
                     lineStarts = lineStarts,
-                    textLayout = textLayout,
+                    textLayout = activeTextLayout,
                     textLength = displayed.code.length,
                     numberStyle = numberStyle,
                     gutterWidth = gutterWidth,
@@ -273,7 +280,7 @@ internal fun CodeBlockView(
                 softWrap = false,
                 showGutter = showGutter,
                 lineStarts = lineStarts,
-                textLayout = textLayout,
+                textLayout = activeTextLayout,
                 textLength = displayed.code.length,
                 numberStyle = numberStyle,
                 gutterWidth = gutterWidth,
@@ -434,10 +441,8 @@ private fun CodeLineGutter(
                                 val visualLine =
                                     when {
                                         textLength == 0 -> 0
-                                        charOffset > layoutLength ||
-                                            (charOffset == layoutLength &&
-                                                layoutLength < textLength) -> break
-                                        layoutLength == 0 -> 0
+                                        layoutLength < textLength && charOffset >= layoutLength ->
+                                            break
                                         charOffset >= textLength -> layout.lineCount - 1
                                         else -> layout.getLineForOffset(charOffset)
                                     }

@@ -8,7 +8,7 @@ description: "Xiaomi HyperOS 4.0 and Miuix lightweight translucent ceramic-surfa
 **Zeta Android · HyperOS 4.0** is the single design-system source of truth for Zeta's Android Jetpack Compose / Miuix (`0.9.5-rc06`) client across both **Light** and **True OLED Dark** modes. Built for **120Hz scrolling** on Android, the system strictly bans real-time backdrop blur sampling (`miuix-glass`, `miuix-blur`, `backdrop-filter: blur()`, `rememberLayerBackdrop`, `layerBackdrop`, `drawBackdrop`). Instead, it delivers HyperOS 4.0 ceramic depth through four zero-blur primitives:
 
 1. **Calibrated High-Opacity Translucency (`94%–98%`)**: Floating capsules, composer islands, and detached sheets let scrolling code and prose hint subtly through without hurting legibility; secondary stacked popups stay `100%` opaque to prevent double-ghosting.
-2. **Directional Specular Rim (`SolidSurface.specularRimBrush()`)**: A `0.75dp` top-lit vertical gradient border (`RimWidth`) paired with a `2%–4%` vertical ceramic surface sheen (`floatSheenBrush`) gives floating surfaces tactile edge separation without blur.
+2. **Directional Ceramic Rim (`SolidSurface.specularRimBrush()`)**: A `0.75dp` vertical gradient border (`RimWidth` — subtle bottom-heavier cool grey in Light mode, top-lit highlight in Dark mode) paired with a `2%–4%` vertical ceramic surface sheen (`floatSheenBrush`) gives floating surfaces tactile edge separation without blur.
 3. **Miuix Edge Fade Scrims**: `TopBarBand` and composer bottom fades melt scrolling content smoothly under floating controls; horizontal scroll containers (code blocks, diffs, tables, math) never use edge fade masks.
 4. **Unified 6-Domain Architecture**: Strict `4dp` spacing grid (`2/4/8/12/16/20/24dp`), `0.5dp` hairline dividers (`ui/components/miuix/Dividers.kt`), integer `.sp` typography (`ZetaType`), `40×4dp` drag handles in `24dp` slots (`ZetaHandleSize`), `36dp` composer send/action circles, `16dp` chat stream alignment, preserved `WakeGlow` assistant aura, and True OLED `#000000` canvas across both Main Chat and Left Session Drawer.
 
@@ -224,7 +224,7 @@ spacing:
 
 ## Elevation & Depth
 
-Depth is expressed through **high-opacity ceramic translucency + `0.75dp` top-lit specular rims + softened Light-only ambient hardware shadows** (`ZetaElevation`: `0 / 4 / 8 / 12 / 16dp`):
+Depth is expressed through **high-opacity ceramic translucency + `0.75dp` directional rims (cool grey in Light, top-lit highlight in Dark) + softened Light-only ambient hardware shadows** (`ZetaElevation`: `0 / 4 / 8 / 12 / 16dp`):
 
 - **Light Mode Shadows & Popup Dimming**: `floatingShadow` uses crisp `12%` ambient / `20%` spot black (`surfaceShadow` `16%` / `22%`) so floating capsules, composer islands, popup menus, and `ResultCard` lift clearly off `#F7F7F7`; `AnchoredMenu` and `AnchoredCardPopup` render via `MiuixPopupUtils.PopupLayout` with a uniform full-screen `windowDimming` scrim, `ZetaCorner.Menu` (`22dp`) G2 squircle geometry, card-scoped `floatingShadow`, anchor-centered `0.86× → 1.0×` spring reveal (never shrinking corners into sharp boxes mid-flight), and opaque `#FFFFFF` / `#2C2C2E` fills.
 - **Dark Mode Shadows**: Hardware black drop shadows are disabled (`return this` in `isDark`) because black shadows on `#000000` OLED are invisible or muddy; separation comes strictly from surface-container luminance steps (`#000000` → `#1C1C1E` → `#242426` → `#2C2C2E`) plus the `0.75dp` top-lit specular rim (`rgba(255,255,255,0.22)` → `0.06`).
@@ -258,6 +258,7 @@ rounded:
   DEFAULT: 16px
   card: 16px
   surface: 20px
+  menu: 22px
   panel: 24px
   sheet: 32px
   full: 9999px

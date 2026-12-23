@@ -174,13 +174,12 @@ fun SlideInPage(
     val dark = MiuixTheme.colorScheme.isDark
     val view = LocalView.current
     val density = LocalDensity.current
+    val topLeftCornerPx =
+        view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
     val maxCardCorner =
-        remember(view, density) {
-            val px =
-                view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius
-                    ?: 0
-            if (px > 0) {
-                with(density) { (px.toDp() * 0.92f).coerceIn(28.dp, 44.dp) }
+        remember(topLeftCornerPx, density) {
+            if (topLeftCornerPx > 0) {
+                with(density) { (topLeftCornerPx.toDp() * 0.92f).coerceIn(28.dp, 44.dp) }
             } else {
                 BackScrubFallbackCorner
             }
@@ -248,6 +247,7 @@ fun SlideInPage(
                                 if (
                                     event.type == PointerEventType.Press &&
                                         state.targetState &&
+                                        !back.isSettling &&
                                         (gestureInProgress || back.progress > 0.001f)
                                 ) {
                                     gestureInProgress = false
@@ -314,7 +314,8 @@ fun SlideInPage(
                         drawContent()
                         val p = back.progress
                         if (p > 0.001f) {
-                            val cornerPx = maxCardCorner.toPx() * (p * 4f).coerceAtMost(1f)
+                            val cornerProgress = (p * 4f).coerceAtMost(1f)
+                            val cornerPx = scrubCardCornerDp(cornerProgress, maxCardCorner).toPx()
                             val strokePx = SolidSurface.RimWidth.toPx()
                             drawRoundRect(
                                 brush = rimBrush,
@@ -346,13 +347,18 @@ private class JobHolder(var job: Job? = null) {
     }
 }
 
+private fun scrubCardCornerDp(progress: Float, maxCorner: Dp): Dp {
+    if (progress <= 0f) return 0.dp
+    return (maxCorner.value * progress.coerceIn(0f, 1f)).roundToInt().coerceAtLeast(1).dp
+}
+
 private class CachedScrubCardShape {
     private var lastDp = -1
     private var cached: Shape = RectangleShape
 
     fun forProgress(progress: Float, maxCorner: Dp): Shape {
         if (progress <= 0f) return RectangleShape
-        val radiusDp = (maxCorner.value * progress.coerceIn(0f, 1f)).roundToInt().coerceAtLeast(1)
+        val radiusDp = scrubCardCornerDp(progress, maxCorner).value.toInt()
         if (radiusDp != lastDp) {
             lastDp = radiusDp
             cached = RoundedCornerShape(radiusDp.dp)

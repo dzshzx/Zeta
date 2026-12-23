@@ -5,7 +5,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,9 +53,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -147,11 +149,21 @@ fun BoxScope.AnchoredCardPopup(
     bottomMarginPx: () -> Int = { 0 },
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var anchorBounds by remember { mutableStateOf(IntRect.Zero) }
+    val coordsHolder = remember { AnchorCoordsHolder() }
+    var anchorBounds by remember(show) { mutableStateOf(coordsHolder.currentBounds()) }
     Box(
-        Modifier.matchParentSize().onGloballyPositioned { coords ->
-            if (coords.isAttached) anchorBounds = coords.boundsInWindow().roundToIntRect()
-        },
+        Modifier.matchParentSize()
+            .onPlaced { coords -> coordsHolder.coords = coords }
+            .then(
+                if (show) {
+                    Modifier.onGloballyPositioned { coords ->
+                        coordsHolder.coords = coords
+                        if (coords.isAttached) anchorBounds = coordsHolder.currentBounds()
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     )
     val provider = remember {
         AnchoredMenuPositionProvider(alignEnd = false, maxAnchorCenterWidthPx = Int.MAX_VALUE)
@@ -166,13 +178,14 @@ fun BoxScope.AnchoredCardPopup(
         minWidth = minWidth,
         maxHeight = maxHeight,
     ) {
-        val rimShape = rememberSquircleShape(MenuPopupCorner)
         Column(
             Modifier.widthIn(minWidth, maxWidth)
-                .floatingShadow(MenuPopupShadowShape, ZetaElevation.Menu)
-                .clip(rimShape)
-                .background(SolidSurface.secondaryPopupFill(), rimShape)
-                .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
+                .floatingSquircleSurface(
+                    fill = SolidSurface.secondaryPopupFill(),
+                    cornerRadius = MenuPopupCorner,
+                    elevation = ZetaElevation.Menu,
+                    shadowShape = MenuPopupShadowShape,
+                )
                 .padding(contentPadding),
             horizontalAlignment = horizontalAlignment,
         ) {
@@ -194,18 +207,34 @@ internal fun BoxScope.anchoredMenu(
 ) {
     val groups = remember(entries) { entries.filter { it.items.isNotEmpty() } }
     var openChild by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var anchorBounds by remember { mutableStateOf(IntRect.Zero) }
+    val coordsHolder = remember { AnchorCoordsHolder() }
+    var anchorBounds by remember(show) { mutableStateOf(coordsHolder.currentBounds()) }
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    val latestShow by rememberUpdatedState(show)
     LaunchedEffect(show) { if (!show) openChild = null }
     Box(
-        Modifier.matchParentSize().onGloballyPositioned { coords ->
-            if (coords.isAttached) anchorBounds = coords.boundsInWindow().roundToIntRect()
-        },
+        Modifier.matchParentSize()
+            .onPlaced { coords ->
+                coordsHolder.coords = coords
+                if (coverAnchor) anchorWidthPx = coords.size.width
+            }
+            .then(
+                if (show) {
+                    Modifier.onGloballyPositioned { coords ->
+                        coordsHolder.coords = coords
+                        if (coverAnchor && coords.isAttached) anchorWidthPx = coords.size.width
+                        if (coords.isAttached) anchorBounds = coordsHolder.currentBounds()
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     )
     val density = LocalDensity.current
     val maxCenterPx = with(density) { MenuMaxWidth.roundToPx() }
     val minWidth =
-        if (coverAnchor && anchorBounds.width > 0)
-            with(density) { anchorBounds.width.toDp() }.coerceIn(MenuMinWidth, MenuMaxWidth)
+        if (coverAnchor && anchorWidthPx > 0)
+            with(density) { anchorWidthPx.toDp() }.coerceIn(MenuMinWidth, MenuMaxWidth)
         else MenuMinWidth
     val maxHeight =
         rememberAvailableMenuHeight(
@@ -217,10 +246,12 @@ internal fun BoxScope.anchoredMenu(
     val provider =
         remember(alignEnd, maxCenterPx) { AnchoredMenuPositionProvider(alignEnd, maxCenterPx) }
     val pick: (MenuItem) -> Unit = { item ->
-        onPicked()
-        openChild = null
-        item.onClick?.invoke()
-        onDismiss()
+        if (latestShow) {
+            onPicked()
+            openChild = null
+            item.onClick?.invoke()
+            onDismiss()
+        }
     }
     AnchoredPopupOverlay(
         show = show,
@@ -240,7 +271,6 @@ internal fun BoxScope.anchoredMenu(
         maxHeight = maxHeight,
     ) {
         MenuPanel(
-            fill = SolidSurface.secondaryPopupFill(),
             minWidth = minWidth,
             maxHeight = maxHeight,
             dimmed = openChild != null,
@@ -251,8 +281,8 @@ internal fun BoxScope.anchoredMenu(
                 showPrimary = show,
                 openChild = openChild,
                 bottomMarginPx = bottomMarginPx,
-                onOpenChild = { openChild = it },
-                onCloseChild = { openChild = null },
+                onOpenChild = { if (latestShow) openChild = it },
+                onCloseChild = { if (latestShow) openChild = null },
                 onPick = pick,
             )
         }
@@ -260,6 +290,18 @@ internal fun BoxScope.anchoredMenu(
 }
 
 private class PopupPivotHolder(var origin: TransformOrigin = TransformOrigin.Center)
+
+private class AnchorBoundsHolder(var value: IntRect = IntRect.Zero)
+
+private class AnchorCoordsHolder {
+    var coords: LayoutCoordinates? = null
+    var lastBounds: IntRect = IntRect.Zero
+
+    fun currentBounds(): IntRect {
+        val attached = coords?.takeIf { it.isAttached } ?: return lastBounds
+        return attached.boundsInWindow().roundToIntRect().also { lastBounds = it }
+    }
+}
 
 /**
  * 托管于 `MiuixPopupUtils.PopupLayout` 的锚点弹层宿主：
@@ -286,7 +328,7 @@ private fun AnchoredPopupOverlay(
     val latestDismiss by rememberUpdatedState(onDismissRequest)
     val latestDismissFinished by rememberUpdatedState(onDismissFinished)
     val latestAnchorBounds by rememberUpdatedState(anchorBounds)
-    val latestBottomMargin by rememberUpdatedState(bottomMarginPx)
+    val latestBottomMarginState = rememberUpdatedState(bottomMarginPx)
 
     LaunchedEffect(show) {
         if (show) {
@@ -299,14 +341,6 @@ private fun AnchoredPopupOverlay(
         }
     }
 
-    val safeInsets =
-        WindowInsets.systemBars
-            .union(WindowInsets.displayCutout)
-            .union(WindowInsets.ime)
-            .union(remember(latestBottomMargin) { BottomReservedInsets { latestBottomMargin() } })
-    val windowInfo = LocalWindowInfo.current
-    val pivotHolder = remember { PopupPivotHolder() }
-
     MiuixPopupUtils.PopupLayout(
         visible = hostVisible,
         enterTransition = EnterTransition.None,
@@ -315,6 +349,18 @@ private fun AnchoredPopupOverlay(
         enableBackHandler = false,
         renderInRootScaffold = true,
     ) {
+        val systemBars = WindowInsets.systemBars
+        val displayCutout = WindowInsets.displayCutout
+        val ime = WindowInsets.ime
+        val safeInsets =
+            remember(systemBars, displayCutout, ime, latestBottomMarginState) {
+                systemBars
+                    .union(displayCutout)
+                    .union(ime)
+                    .union(BottomReservedInsets { latestBottomMarginState.value() })
+            }
+        val windowInfo = LocalWindowInfo.current
+        val pivotHolder = remember { PopupPivotHolder() }
         BackHandler(enabled = show) { latestDismiss() }
         var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
         Box(
@@ -329,9 +375,13 @@ private fun AnchoredPopupOverlay(
                         .background(MiuixTheme.colorScheme.windowDimming),
                 )
             }
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { latestDismiss() } },
-            )
+            if (show) {
+                Box(
+                    Modifier.fillMaxSize().pointerInput(Unit) {
+                        detectTapGestures { latestDismiss() }
+                    },
+                )
+            }
             Box(
                 Modifier.fillMaxSize().layout { measurable, constraints ->
                     val marginPadding = provider.getMargins()
@@ -423,7 +473,10 @@ private fun AnchoredPopupOverlay(
                 },
             ) {
                 Box(
-                    Modifier.pointerInput(Unit) { detectTapGestures {} }
+                    Modifier.then(
+                            if (show) Modifier.pointerInput(Unit) { detectTapGestures {} }
+                            else Modifier,
+                        )
                         .graphicsLayer {
                             val p = progress.value
                             val s = MenuOpenMinScale + (1f - MenuOpenMinScale) * p
@@ -476,13 +529,11 @@ private fun rememberAvailableMenuHeight(
 
 @Composable
 private fun MenuPanel(
-    fill: Color,
     minWidth: Dp = MenuMinWidth,
     maxHeight: Dp = MenuMaxHeight,
     dimmed: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val rimShape = rememberSquircleShape(MenuPopupCorner)
     val dimFraction by
         animateFloatAsState(
             targetValue = if (dimmed) 1f else 0f,
@@ -494,10 +545,12 @@ private fun MenuPanel(
         Modifier.width(IntrinsicSize.Max)
             .widthIn(min = minWidth, max = MenuMaxWidth)
             .heightIn(max = maxHeight)
-            .floatingShadow(MenuPopupShadowShape, ZetaElevation.Menu)
-            .clip(rimShape)
-            .background(fill, rimShape)
-            .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
+            .floatingSquircleSurface(
+                fill = SolidSurface.secondaryPopupFill(),
+                cornerRadius = MenuPopupCorner,
+                elevation = ZetaElevation.Menu,
+                shadowShape = MenuPopupShadowShape,
+            )
             .drawWithContent {
                 drawContent()
                 val alpha = dimAlpha * dimFraction.coerceIn(0f, 1f)
@@ -543,7 +596,11 @@ private fun MenuGroupRows(
                 val secProvider = remember {
                     AnchoredMenuPositionProvider(alignEnd = true, maxAnchorCenterWidthPx = 0)
                 }
-                var childAnchorBounds by remember { mutableStateOf(IntRect.Zero) }
+                val childBoundsHolder = remember { AnchorBoundsHolder() }
+                var childAnchorBounds by
+                    remember(showChild) {
+                        mutableStateOf(childBoundsHolder.value)
+                    }
                 val childMaxHeight =
                     rememberAvailableMenuHeight(
                         childAnchorBounds.top,
@@ -552,9 +609,10 @@ private fun MenuGroupRows(
                     )
                 Box(
                     Modifier.fillMaxWidth().onGloballyPositioned { coords ->
-                        if (coords.isAttached) {
-                            childAnchorBounds = coords.boundsInWindow().roundToIntRect()
-                        }
+                        if (!coords.isAttached) return@onGloballyPositioned
+                        val rect = coords.boundsInWindow().roundToIntRect()
+                        childBoundsHolder.value = rect
+                        if (showChild) childAnchorBounds = rect
                     },
                 ) {
                     MenuRow(
@@ -574,7 +632,7 @@ private fun MenuGroupRows(
                         onDismissRequest = onCloseChild,
                         maxHeight = childMaxHeight,
                     ) {
-                        MenuPanel(SolidSurface.secondaryPopupFill(), maxHeight = childMaxHeight) {
+                        MenuPanel(maxHeight = childMaxHeight) {
                             MenuRow(
                                 MenuItem(item.text, summary = item.summary),
                                 groupEnabled = true,

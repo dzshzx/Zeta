@@ -263,6 +263,17 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
             "追加代码行后行号槽高度应单调增长：${appendedGutter.height} vs ${initialGutter.height}",
             appendedGutter.height > initialGutter.height,
         )
+
+        // 同 block.start 下切换为非前缀更短代码时，旧 textLayout 应立即失效并收拢行号槽高度
+        compose.runOnUiThread { code = "val shortOnly = 0" }
+        compose.waitForIdle()
+        val replacedGutter =
+            compose.onNodeWithTag(CODE_LINE_GUTTER_TAG).captureToImage().asAndroidBitmap()
+        assertTrue(
+            "同偏移替换为更短代码后行号槽高度应回落：${replacedGutter.height} vs ${appendedGutter.height}",
+            replacedGutter.height < appendedGutter.height,
+        )
+        assertTrue("替换后行号槽仍正常绘制", inkColumns(replacedGutter, 0, replacedGutter.width) > 0)
     }
 
     private fun inkColumns(bitmap: android.graphics.Bitmap, from: Int, to: Int): Int =
