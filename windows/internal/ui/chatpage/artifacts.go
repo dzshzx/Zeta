@@ -442,8 +442,7 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 				hasViewGroup = true
 				widget.WrapLinesButton(wrapped, a.setWrapLines)
 			}
-			hasExportGroup := d.path != "" || d.content != nil
-			if hasViewGroup && hasExportGroup {
+			if hasViewGroup {
 				toolbarDivider()
 			}
 			if d.path != "" {

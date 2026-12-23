@@ -136,7 +136,7 @@ func (a *Page) findBar(p *chatPane) {
 			widget.FlatButtonTip(widget.IconChevronDown, locales.FindNext(), widget.FlatMD, 7).Disabled(none).OnClick(viewstate.Action(func() { p.list.FindStep(1) }))
 			widget.FlatButtonTip(widget.IconClose, locales.FindClose(), widget.FlatMD, 7).OnClick(viewstate.Action(p.closeFind))
 		})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(k.Divider))
+		ui.Divider()
 		ui.Text(viewstate.Bind(func() string { return findScope(p.state.Earlier, clientlocales.ErrorText(p.earlier.failed)) })).Style(s.FontSize(widget.SizeBodyXS), s.LineHeight(1.35), s.TextColor(k.Secondary), s.Padding(0, 8))
 	})
 }

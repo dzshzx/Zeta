@@ -168,23 +168,14 @@ func (p *Page) hookRow(l *widget.List, h coreapi.HookEntry, globalToggle bool) {
 			itemSwitch(locales.HarnesscfgHookEnableOf(h.Name, scopeLabel), h.Enabled, s.working, func(on bool) { p.setHookEnabled(h.Scope, h.Name, on) }).Key("hk-" + h.Scope + "-" + h.Name)
 		}
 	}
-	if h.Command == "" {
-		l.Row(widget.Row{Title: h.Name, Summary: meta, SummaryMaxLines: maxLines, End: end})
-		return
+	row := widget.Row{Title: h.Name, Summary: meta, SummaryMaxLines: maxLines, End: end}
+	if h.Command != "" {
+		row.SummarySpans = []ui.Span{
+			{Text: meta + " · "},
+			{Text: h.Command, Style: style.Of(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text))},
+		}
 	}
-	l.CustomRow(nil, h.Name, 12, nil, func() {
-		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-			ui.Text(h.Name).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"))
-			sub := ui.Spans([]ui.Span{
-				{Text: meta + " · "},
-				{Text: h.Command, Style: style.Of(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text))},
-			}).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary)).Selectable()
-			if maxLines > 0 {
-				sub.Style(style.MaxLines(maxLines), style.Ellipsis("…"))
-			}
-		})
-		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(end)
-	})
+	l.Row(row)
 }
 
 func (p *Page) hookCall(do func(ctx context.Context) (coreapi.HooksView, error)) {

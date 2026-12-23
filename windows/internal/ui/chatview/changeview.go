@@ -136,7 +136,7 @@ func newDiffState(shown []items.Hunk, numbered bool) *editor.DiffState {
 	if len(shown) == 1 && (!numbered || startsAtTop(shown[0])) {
 		// 只有一段、行号又从 1 起（或不显示行号）：直接给两边的文字，前面不用分隔条说明从哪行起
 		d.RenderSeparator = func(sep ui.Element, s *editor.DiffSeparator) {
-			hunkGap(sep, hunkGapText(s.Header, numbered))
+			HunkGap(sep, hunkGapText(s.Header, numbered))
 		}
 		d.Old, d.New = editor.NewBuffer(sideText(shown[0], items.Added)), editor.NewBuffer(sideText(shown[0], items.Removed))
 	} else {
@@ -161,10 +161,10 @@ func setDiffPatch(d *editor.DiffState, shown []items.Hunk, numbered bool, firstO
 	}
 	d.RenderSeparator = func(sep ui.Element, s *editor.DiffSeparator) {
 		if idx, ok := hunkSectionIndex(s.Header); ok && idx >= 0 && idx < len(shown) {
-			hunkGap(sep, hunkSeparatorText(shown, idx, numbered, firstOmitted))
+			HunkGap(sep, hunkSeparatorText(shown, idx, numbered, firstOmitted))
 			return
 		}
-		hunkGap(sep, hunkGapText(s.Header, numbered))
+		HunkGap(sep, hunkGapText(s.Header, numbered))
 	}
 	d.SetPatch(patch)
 }
@@ -196,13 +196,16 @@ func hunkGapText(header string, numbered bool) string {
 	return "⋯"
 }
 
-func hunkGap(sep ui.Element, text string) {
+// HunkGap 在 Diff 片段分隔条里渲染浅底圆角标题条，并返回内部文字元素便于调用方补充等宽/省略样式。
+func HunkGap(sep ui.Element, text string) ui.Element {
 	k := widget.Of()
+	var label ui.Element
 	sep.Style(style.Padding(4, 8)).Children(func() {
 		widget.Surface{Shape: widget.ShapeCompact, Fill: k.Tint}.Paint(ui.Row()).Style(style.Grow(1), style.AlignSelf(style.Stretch), style.Align(style.Center), style.Padding(0, 10)).Children(func() {
-			ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
+			label = ui.Text(text).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.SingleLine(true))
 		})
 	})
+	return label
 }
 
 func (ch *Chat) editOpen(id string) *ui.Signal[bool] { return ch.flag("edit:"+id, false) }

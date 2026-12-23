@@ -239,7 +239,13 @@ func TestWorkflowPage(t *testing.T) {
 	}
 	s.Tasks[0].State = tasks.StateStopped
 	page, _ = s.WorkflowPage(board, "w1", "zh-Hans")
+	if page.Active != 0 {
+		t.Errorf("已停止工作流的 Active 应归零，实际 %d", page.Active)
+	}
 	for _, g := range page.Groups {
+		if g.Active != 0 {
+			t.Errorf("已停止工作流阶段 %q 的 Active 应归零，实际 %d", g.Title, g.Active)
+		}
 		for _, a := range g.Agents {
 			if a.ID == "a1" && (a.Mark != WorkflowStopped || a.Detail != "没有问题 第二行" || a.Status != WorkflowStopped.Text("zh-Hans")) {
 				t.Errorf("整次运行停了，没写完的子代理也算停了：%+v", a)

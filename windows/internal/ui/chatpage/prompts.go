@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -54,7 +55,24 @@ type peerHoldPromptState struct {
 type toolPromptState struct {
 	feedback string
 	// remember：勾了「以后不再询问」，允许时按工具给的建议记下来。
-	remember bool
+	remember     bool
+	detailLocale string
+	detailTool   string
+	detailInput  json.RawMessage
+	detailText   string
+	detailReady  bool
+}
+
+func (s *toolPromptState) cachedDetail(toolName string, input json.RawMessage, locale string) string {
+	if s.detailReady && s.detailLocale == locale && s.detailTool == toolName && bytes.Equal(s.detailInput, input) {
+		return s.detailText
+	}
+	s.detailLocale = locale
+	s.detailTool = toolName
+	s.detailInput = bytes.Clone(input)
+	s.detailText = chatview.ToolDetail(toolName, input, locale)
+	s.detailReady = true
+	return s.detailText
 }
 
 func (s *toolPromptState) hasFeedback() bool {
@@ -361,20 +379,27 @@ func cardButtonWhen(label string, primary bool, disabled func() bool, do func())
 
 // 后台提问允许继续编辑消息。只有阻塞式确认卡才自动聚焦、接管 Enter 和 Esc。
 func promptButton(label string, primary bool, disabled func() bool, do func(), modal bool) {
-	style, key := widget.Plain, ui.KeyEscape
+	btnStyle, key := widget.Plain, ui.KeyEscape
 	if primary {
-		style, key = widget.Recommend, ui.KeyEnter
+		btnStyle, key = widget.Recommend, ui.KeyEnter
 	}
-	b := widget.DialogButton(label, style).Disabled(viewstate.Bind(disabled)).OnClick(viewstate.Action(do))
 	if !modal {
-		return
+		key = ui.KeyUnknown
 	}
-	if primary {
+	styledPromptButton(label, btnStyle, key, modal && primary, disabled, do)
+}
+
+func styledPromptButton(label string, btnStyle widget.Style, shortcut ui.Key, autoFocus bool, disabled func() bool, do func()) ui.Element {
+	b := widget.DialogButton(label, btnStyle).Disabled(viewstate.Bind(disabled)).OnClick(viewstate.Action(do))
+	if autoFocus {
 		b.AutoFocus()
 	}
-	ui.Show(viewstate.Bind(func() bool { return !disabled() }), func() {
-		ui.Shortcut(0, key, viewstate.Action(do))
-	})
+	if shortcut != ui.KeyUnknown {
+		ui.Show(viewstate.Bind(func() bool { return !disabled() }), func() {
+			ui.Shortcut(0, shortcut, viewstate.Action(do))
+		})
+	}
+	return b
 }
 
 func isRejectPermOptionKind(kind string) bool {
@@ -439,39 +464,6 @@ func (a *Page) locationList(p *chatPane, listKey, itemKeyPrefix string, locs []l
 	})
 }
 
-// toolPromptDetail 优先使用核心的友好参数格式；若工具未特化而回退为 JSON 且含 command 字符串字段，
-// 提取命令置顶突出显示，避免危险命令埋在 JSON 花括号里。
-func toolPromptDetail(toolName string, input json.RawMessage, locale string) string {
-	detail := chatview.ToolDetail(toolName, input, locale)
-	trimmed := strings.TrimSpace(detail)
-	if !strings.HasPrefix(trimmed, "{") {
-		return detail
-	}
-	var m map[string]any
-	if err := json.Unmarshal(input, &m); err != nil {
-		return detail
-	}
-	cmd, _ := m["command"].(string)
-	cmd = strings.TrimSpace(cmd)
-	if cmd == "" {
-		return detail
-	}
-	if len(m) == 1 {
-		return "$ " + cmd
-	}
-	rest := make(map[string]any, len(m)-1)
-	for k, v := range m {
-		if k == "command" {
-			continue
-		}
-		rest[k] = v
-	}
-	if raw, err := json.MarshalIndent(rest, "", "  "); err == nil {
-		return "$ " + cmd + "\n\n" + string(raw)
-	}
-	return "$ " + cmd
-}
-
 // toolCard 是工具确认（ToolSheet）：命令或参数、涉及文件位置；支持 ACP 动态多选项权限审批（OptionID），
 // 静态模式下工具给了「以后不再问」建议时可勾「以后不再询问」；拒绝时可写理由让模型调整做法。
 func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
@@ -483,7 +475,7 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 		if len(pr.Input) == 0 {
 			return ""
 		}
-		return toolPromptDetail(pr.ToolName, pr.Input, c.Locale())
+		return ts.cachedDetail(pr.ToolName, pr.Input, c.Locale())
 	}
 	summary := []string{pr.TitleIn(c.Locale())}
 	if pr.AgentID != "" {
@@ -535,34 +527,31 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 			if primaryIdx < 0 && len(allows) > 0 {
 				primaryIdx = 0
 			}
-			renderOption := func(o dynOpt, btnStyle widget.Style, primary, bindEsc bool) {
-				do := func() {
-					a.answer(p, pr, dynamicOptionReply(o.id, o.kind, ts))
+			sending := func() bool { return f.sending }
+			renderOption := func(o dynOpt, btnStyle widget.Style, bindEsc bool) {
+				primary := btnStyle == widget.Recommend
+				shortcut := ui.KeyUnknown
+				if primary {
+					shortcut = ui.KeyEnter
+				} else if bindEsc {
+					shortcut = ui.KeyEscape
 				}
-				b := widget.DialogButton(o.label, btnStyle).Key("perm-option/" + o.id).Disabled(viewstate.Bind(func() bool { return f.sending })).OnClick(viewstate.Action(do))
+				b := styledPromptButton(o.label, btnStyle, shortcut, primary, sending, func() {
+					a.answer(p, pr, dynamicOptionReply(o.id, o.kind, ts))
+				}).Key("perm-option/" + o.id)
 				if o.desc != "" {
 					b.Tooltip(o.desc)
 				}
-				if primary {
-					b.AutoFocus()
-					ui.Show(viewstate.Bind(func() bool { return !f.sending }), func() {
-						ui.Shortcut(0, ui.KeyEnter, viewstate.Action(do))
-					})
-				} else if bindEsc {
-					ui.Show(viewstate.Bind(func() bool { return !f.sending }), func() {
-						ui.Shortcut(0, ui.KeyEscape, viewstate.Action(do))
-					})
-				}
 			}
 			for i, o := range rejects {
-				renderOption(o, widget.DangerOutline, false, i == 0)
+				renderOption(o, widget.DangerOutline, i == 0)
 			}
 			for i, o := range allows {
 				btnStyle := widget.Plain
 				if i == primaryIdx {
 					btnStyle = widget.Recommend
 				}
-				renderOption(o, btnStyle, i == primaryIdx, false)
+				renderOption(o, btnStyle, false)
 			}
 			return
 		}
@@ -571,10 +560,8 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 			if ts.hasFeedback() {
 				deny = locales.PromptDenyAndTell()
 			}
-			do := func() { a.answer(p, pr, ts.denyReply()) }
-			widget.DialogButton(deny, widget.DangerOutline).Disabled(viewstate.Bind(func() bool { return f.sending })).OnClick(viewstate.Action(do))
-			ui.Show(viewstate.Bind(func() bool { return !f.sending }), func() {
-				ui.Shortcut(0, ui.KeyEscape, viewstate.Action(do))
+			styledPromptButton(deny, widget.DangerOutline, ui.KeyEscape, false, func() bool { return f.sending }, func() {
+				a.answer(p, pr, ts.denyReply())
 			})
 		})
 		cardButton(locales.PromptAllow(), true, f.sending, func() {

@@ -234,14 +234,17 @@ func (s State) workflowRun(r coreapi.WorkflowRunSummary, t *tasks.Task, lang str
 }
 
 func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Messages) {
-	running := 0
 	r.Phases = make([]WorkflowPhase, 0, len(phases))
 	for i, p := range phases {
+		active := 0
+		if r.Running() {
+			active = p.Running
+		}
 		v := WorkflowPhase{
 			Key:           cmp.Or(p.Key, "name:"+p.Title),
 			agentIDs:      p.AgentIDs,
 			Title:         cmp.Or(tasks.SingleLine(p.Title), msgs.WorkflowAgentsGroup()),
-			WorkflowCount: WorkflowCount{Ended: p.Done + p.Failed, Failed: p.Failed, Active: p.Running, Total: p.Total},
+			WorkflowCount: WorkflowCount{Ended: p.Done + p.Failed, Failed: p.Failed, Active: active, Total: p.Total},
 			queued:        p.Queued,
 		}
 		v.Progress = strconv.Itoa(v.Ended) + "/" + strconv.Itoa(v.Total)
@@ -262,7 +265,6 @@ func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Mes
 			v.Mark = WorkflowDone
 		}
 		r.Ended, r.Failed, r.Active, r.Total = r.Ended+v.Ended, r.Failed+v.Failed, r.Active+v.Active, r.Total+v.Total
-		running += p.Running
 		r.Phases = append(r.Phases, v)
 	}
 	if r.Running() && r.Current < 0 {
@@ -277,8 +279,8 @@ func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Mes
 		p := &r.Phases[i]
 		p.Expanded = i == r.Current || (!r.Running() && (p.Failed > 0 || len(r.Phases) == 1))
 	}
-	if r.Running() && running > 0 {
-		r.Summary = msgs.WorkflowRunningCount(running)
+	if r.Running() && r.Active > 0 {
+		r.Summary = msgs.WorkflowRunningCount(r.Active)
 	}
 	if r.Failed > 0 {
 		r.Failures = msgs.WorkflowFailedCount(r.Failed)

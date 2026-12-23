@@ -376,7 +376,7 @@ func line(label, value string, used *float64, sev coreapi.Severity, detail strin
 	ui.Column().Style(style.Width(style.Fill)).Children(func() {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
 			widget.RowLabel(label, widget.SizeBodyS, k.Text)
-			widget.NumericValue(value, Color(k, sev, k.Text)).Style(style.FontWeight(style.Weight(widget.WeightItemTitle)))
+			widget.NumericValue(value, textColor(k, sev, k.Text)).Style(style.FontWeight(style.Weight(widget.WeightItemTitle)))
 		})
 		if used != nil {
 			widget.ProgressBar(float32(*used), Color(k, sev, k.Primary), label).Style(style.Margin(5, 0, 0, 0))
@@ -387,7 +387,7 @@ func line(label, value string, used *float64, sev coreapi.Severity, detail strin
 	})
 }
 
-// Color 是紧张程度的颜色：紧张用 StatusError，要注意用 StatusWarning，平时用 normal（未传时用 StatusNeutral）。
+// Color 是紧张程度的图形色（进度条、图标）：紧张用 StatusError，要注意用 StatusWarning，平时用 normal（未传时用 StatusNeutral）。
 func Color(k *widget.Colors, sev coreapi.Severity, normal style.Color) style.Color {
 	switch sev {
 	case coreapi.SeverityCritical:
@@ -399,4 +399,18 @@ func Color(k *widget.Colors, sev coreapi.Severity, normal style.Color) style.Col
 		return normal
 	}
 	return widget.StatusColor(k, widget.StatusNeutral)
+}
+
+// textColor 是紧张程度的文字色（确保浅色白底满足 ≥ 4.5:1 正文对比度）。
+func textColor(k *widget.Colors, sev coreapi.Severity, normal style.Color) style.Color {
+	switch sev {
+	case coreapi.SeverityCritical:
+		return widget.StatusTextColor(k, widget.StatusError)
+	case coreapi.SeverityWarning:
+		return widget.StatusTextColor(k, widget.StatusWarning)
+	}
+	if normal.A > 0 {
+		return normal
+	}
+	return widget.StatusTextColor(k, widget.StatusNeutral)
 }

@@ -492,7 +492,11 @@ func (a *Page) agentTreeNodeRow(l *widget.List, p *chatPane, n chat.AgentTreeBoa
 	key := "node/" + cmp.Or(nodeID, n.Label, n.Role, n.TypeName)
 	l.CustomRow(key, btnLabel, 16, onClick, func() {
 		if indent > 0 {
-			agentTreeIndentConnector(16, indent)
+			leftOffset := float32(16)
+			if onClick != nil {
+				leftOffset = 12
+			}
+			agentTreeIndentConnector(leftOffset, indent)
 			ui.Row().Style(style.Padding(0, 0, 0, indent), style.Gap(16), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 				agentAvatar(nodeID, 24)
 				a.agentTreeNodeLeft(p, n, primary, tag, secondary)

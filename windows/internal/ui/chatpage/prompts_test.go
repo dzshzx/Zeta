@@ -109,18 +109,23 @@ func TestAsyncDraftSurvivesApprovalAndCompletion(t *testing.T) {
 	}
 }
 
-func TestToolPromptDetailExtractsGenericCommand(t *testing.T) {
-	got := toolPromptDetail("custom_shell", json.RawMessage(`{"command":"git push --force"}`), "zh-Hans")
-	if got != "$ git push --force" {
-		t.Fatalf("单字段 command 未提取：got=%q", got)
+func TestToolPromptStateCachedDetailInvalidatesOnToolOrInputChange(t *testing.T) {
+	ts := &toolPromptState{}
+	got1 := ts.cachedDetail("custom_shell", json.RawMessage(`{"command":"ls"}`), "zh-Hans")
+	if got1 != "$ ls" {
+		t.Fatalf("first cachedDetail = %q, want $ ls", got1)
 	}
-	gotExtra := toolPromptDetail("custom_shell", json.RawMessage(`{"command":"rm -rf build","cwd":"/tmp"}`), "zh-Hans")
-	if !strings.HasPrefix(gotExtra, "$ rm -rf build\n\n") || !strings.Contains(gotExtra, `"/tmp"`) {
-		t.Fatalf("多字段 command 未置顶：got=%q", gotExtra)
+	got2 := ts.cachedDetail("custom_shell", json.RawMessage(`{"command":"rm -rf build"}`), "zh-Hans")
+	if got2 != "$ rm -rf build" {
+		t.Fatalf("input 变更时命中脏缓存：%q", got2)
 	}
-	gotBash := toolPromptDetail("Bash", json.RawMessage(`{"command":"ls -la"}`), "zh-Hans")
-	if strings.HasPrefix(gotBash, "{") {
-		t.Fatalf("Bash 详情不应退回 JSON：got=%q", gotBash)
+	got3 := ts.cachedDetail("run_command", json.RawMessage(`{"command":"rm -rf build"}`), "zh-Hans")
+	if got3 != "rm -rf build" {
+		t.Fatalf("toolName 变更时命中脏缓存：%q", got3)
+	}
+	got4 := ts.cachedDetail("mcp__ide__dispatch", json.RawMessage(`{"command":"rm -rf build"}`), "zh-Hans")
+	if !strings.Contains(got4, `"command": "rm -rf build"`) {
+		t.Fatalf("MCP 工具应保留 JSON 详情：%q", got4)
 	}
 }
 

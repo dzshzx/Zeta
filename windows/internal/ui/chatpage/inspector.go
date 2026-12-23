@@ -167,10 +167,8 @@ func inspectorPillSummary(s chat.State, agents int) inspectorPillInfo {
 	tone := widget.StatusRunning
 	if hasInspectorAlert(s) {
 		tone = widget.StatusWarning
-	} else if active == 0 && hasTodos && todoAt(s.Todos, sessionproto.TodoFailed) >= 0 {
-		tone = widget.StatusError
-	} else if active == 0 && hasTodos && todosAllTerminal(s.Todos) && todosDone(s.Todos) > 0 {
-		tone = widget.StatusSuccess
+	} else if active == 0 && hasTodos {
+		tone = todoProgressTone(s.Todos)
 	}
 	return inspectorPillInfo{
 		text:   strings.Join(parts, " · "),

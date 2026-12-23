@@ -4191,7 +4191,7 @@ func (msgs Messages) HarnesscfgPermEnableAll() string {
 	return Catalog.Format(msgs.locale, "harnesscfgPermEnableAll", nil)
 }
 
-// HarnesscfgPermDisableAll says "全部禁止"
+// HarnesscfgPermDisableAll says "全部拒绝"
 // in the language the app shows.
 //
 // 工具权限一组上面的按钮，也是确认框的确认按钮。
@@ -4199,7 +4199,7 @@ func HarnesscfgPermDisableAll() string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermDisableAll() })
 }
 
-// HarnesscfgPermDisableAll says "全部禁止"
+// HarnesscfgPermDisableAll says "全部拒绝"
 // in the language of msgs.
 //
 // 工具权限一组上面的按钮，也是确认框的确认按钮。
@@ -4223,18 +4223,18 @@ func (msgs Messages) HarnesscfgPermEnableAllBuiltin() string {
 	return Catalog.Format(msgs.locale, "harnesscfgPermEnableAllBuiltin", nil)
 }
 
-// HarnesscfgPermDisableAllBuiltin says "全部禁止内置工具"
+// HarnesscfgPermDisableAllBuiltin says "全部拒绝内置工具"
 // in the language the app shows.
 //
-// 全部禁止按钮的读屏名字和确认框标题（内置工具一组）。
+// 全部拒绝按钮的读屏名字和确认框标题（内置工具一组）。
 func HarnesscfgPermDisableAllBuiltin() string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermDisableAllBuiltin() })
 }
 
-// HarnesscfgPermDisableAllBuiltin says "全部禁止内置工具"
+// HarnesscfgPermDisableAllBuiltin says "全部拒绝内置工具"
 // in the language of msgs.
 //
-// 全部禁止按钮的读屏名字和确认框标题（内置工具一组）。
+// 全部拒绝按钮的读屏名字和确认框标题（内置工具一组）。
 func (msgs Messages) HarnesscfgPermDisableAllBuiltin() string {
 	return Catalog.Format(msgs.locale, "harnesscfgPermDisableAllBuiltin", nil)
 }
@@ -4257,19 +4257,19 @@ func (msgs Messages) HarnesscfgPermEnableAllServer(server string) string {
 	return Catalog.Format(msgs.locale, "harnesscfgPermEnableAllServer", map[string]any{"server": server})
 }
 
-// HarnesscfgPermDisableAllServer says "全部禁止 {server} 的工具"
+// HarnesscfgPermDisableAllServer says "全部拒绝 {server} 的工具"
 // in the language the app shows.
 //
-// 全部禁止按钮的读屏名字和确认框标题（一个 MCP
+// 全部拒绝按钮的读屏名字和确认框标题（一个 MCP
 // 服务器）。
 func HarnesscfgPermDisableAllServer(server string) string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgPermDisableAllServer(server) })
 }
 
-// HarnesscfgPermDisableAllServer says "全部禁止 {server} 的工具"
+// HarnesscfgPermDisableAllServer says "全部拒绝 {server} 的工具"
 // in the language of msgs.
 //
-// 全部禁止按钮的读屏名字和确认框标题（一个 MCP
+// 全部拒绝按钮的读屏名字和确认框标题（一个 MCP
 // 服务器）。
 func (msgs Messages) HarnesscfgPermDisableAllServer(server string) string {
 	return Catalog.Format(msgs.locale, "harnesscfgPermDisableAllServer", map[string]any{"server": server})

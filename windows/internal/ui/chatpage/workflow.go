@@ -172,7 +172,7 @@ func (a *Page) workflowGroup(p *chatPane, v *workflowView, g chat.WorkflowPageGr
 	if foldable {
 		row = boardFoldHeader(g.Title, open, func() { v.folds[g.Key] = !open })
 	} else {
-		row = ui.Row().Key("phase").Style(s.Margin(4, 20), s.Padding(0, 8, 0, 13))
+		row = ui.Row().Key("phase").Style(boardPhaseHeaderInset)
 	}
 	// 图标、标题、箭头和下面卡片里各行的对齐
 	row.Style(s.MinHeight(36), s.Gap(12), s.Align(s.Center)).Children(func() {
@@ -227,10 +227,6 @@ func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent c
 	if agent.Mark == chat.WorkflowPending {
 		titleInk = k.Tertiary
 	}
-	detailInk := k.Secondary
-	if agent.Mark == chat.WorkflowFailed {
-		detailInk = widget.StatusTextColor(k, widget.StatusError)
-	}
 	l.CustomRow(key, agent.Label, 12, onClick, func() {
 		mark := widget.StatusMark(stepMark(agent.Mark), 16)
 		if agent.Mark != chat.WorkflowPending && agent.Status != "" {
@@ -239,7 +235,7 @@ func (a *Page) workflowAgentRow(l *widget.List, p *chatPane, key string, agent c
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Text(agent.Label).Style(s.FontSize(widget.SizeBodyM), s.TextColor(titleInk), s.SingleLine(true), s.Ellipsis("…"))
 			if agent.Detail != "" {
-				ui.Text(agent.Detail).Style(s.FontSize(widget.SizeBodyS), s.TextColor(detailInk), s.MaxLines(2), s.Ellipsis("…"))
+				ui.Text(agent.Detail).Style(s.FontSize(widget.SizeBodyS), s.TextColor(k.Secondary), s.MaxLines(2), s.Ellipsis("…"))
 			}
 			if !wide && agent.Meta != "" {
 				widget.NumericMeta(agent.Meta, k.Tertiary).Style(s.Ellipsis("…"))

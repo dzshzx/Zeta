@@ -377,9 +377,9 @@ func (a *Page) reviewPatch(p *chatPane, t *workspaceTab) {
 
 func reviewStatusColor(k *widget.Colors, status string) s.Color {
 	switch status {
-	case "A", "U", "?":
+	case "A", "?":
 		return k.Success
-	case "D":
+	case "D", "U":
 		return k.Error
 	case "M":
 		return widget.StatusTextColor(k, widget.StatusWarning)

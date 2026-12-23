@@ -286,7 +286,7 @@ func presentToolMap(name string, input map[string]any, lang string, needDetail b
 			out.Act = knownAct(t.Kind)
 		}
 	} else {
-		out = presentMcpOrGenericTool(name, input, pretty, lang)
+		out = presentMcpOrGenericTool(name, input, pretty, lang, needDetail)
 	}
 	out.HasDetail = out.HasDetail || prettyHasInput || strings.TrimSpace(out.Detail) != ""
 	return out
@@ -399,7 +399,7 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	case harnessdef.ToolCallMcp:
 		return presentCallMcpTool(in, pretty, lang)
 	}
-	return presentMcpOrGenericTool(t.Name, in, pretty, lang)
+	return presentMcpOrGenericTool(t.Name, in, pretty, lang, needDetail)
 }
 
 func writeDetail(path string, in map[string]any, contentKeys []string, needDetail bool) (string, bool) {
@@ -746,7 +746,7 @@ func todoToolTitle(kind harnessdef.ToolKind, in map[string]any) locales.Msg {
 	return locales.M("chatTodoWrite")
 }
 
-func presentMcpOrGenericTool(name string, in map[string]any, pretty func() string, lang string) ToolPresentation {
+func presentMcpOrGenericTool(name string, in map[string]any, pretty func() string, lang string, needDetail bool) ToolPresentation {
 	if tool, ok := PhoneToolSuffix(name); ok {
 		return presentPhoneTool(tool, in, pretty, lang)
 	}
@@ -760,10 +760,37 @@ func presentMcpOrGenericTool(name string, in map[string]any, pretty func() strin
 	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {
 		return lookText(IconPuzzle, rest, pretty())
 	}
+	detail := genericFallbackDetail(in, pretty, needDetail)
 	if strings.TrimSpace(name) == "" {
-		return lookMsg(IconWrench, locales.M("chatToolGeneric"), pretty(), lang)
+		return lookMsg(IconWrench, locales.M("chatToolGeneric"), detail, lang)
 	}
-	return lookText(IconWrench, name, pretty())
+	return lookText(IconWrench, name, detail)
+}
+
+// genericFallbackDetail 格式化未特化的通用工具参数：顶层存在非空 command 字符串时提炼为 "$ <cmd>" 置顶展示，
+// 其余字段（若有）仍以 fsutil.IndentJSON 跟在下方，避免危险命令埋在 JSON 花括号中；MCP 工具保留原始 JSON。
+func genericFallbackDetail(in map[string]any, pretty func() string, needDetail bool) string {
+	if !needDetail {
+		return pretty()
+	}
+	cmd := strings.TrimSpace(strOf(in, "command"))
+	if cmd == "" {
+		return pretty()
+	}
+	if len(in) == 1 {
+		return "$ " + cmd
+	}
+	rest := make(map[string]any, len(in)-1)
+	for k, v := range in {
+		if k == "command" {
+			continue
+		}
+		rest[k] = v
+	}
+	if extra := fsutil.IndentJSON(rest); extra != "" {
+		return "$ " + cmd + "\n\n" + extra
+	}
+	return "$ " + cmd
 }
 
 func presentPeerTool(tool string, in map[string]any, pretty func() string, lang string) ToolPresentation {

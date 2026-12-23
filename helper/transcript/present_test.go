@@ -187,7 +187,10 @@ func TestPhoneToolsAndMCPFallback(t *testing.T) {
 		{"call-mcp-phone-shell", "call_mcp_tool", `{"ServerName":"phone","ToolName":"shell","Arguments":{"command":"id"}}`, "en", IconTerminal, "Phone · Shell", "id", "", "shell"},
 		{"phone-unknown-fallback", "mcp__zeta-phone-use__custom_future", `{}`, "zh-Hans", IconPhone, "手机 · custom_future", "", "", "custom_future"},
 		{"mcp-double-underscore", "mcp__github__create_issue", `{"title":"bug"}`, "zh-Hans", IconPuzzle, "github · create_issue", "", `"title"`, ""},
+		{"mcp-command-keeps-json", "mcp__ide__dispatch", `{"command":"format","target":"file.go"}`, "zh-Hans", IconPuzzle, "ide · dispatch", "", `"command": "format"`, ""},
 		{"generic-custom", "CustomTool", `{"k":1}`, "zh-Hans", IconWrench, "CustomTool", "", `"k"`, ""},
+		{"generic-command-only", "custom_shell", `{"command":"git push --force"}`, "zh-Hans", IconWrench, "custom_shell", "$ git push --force", "", ""},
+		{"generic-command-extra", "custom_shell", `{"command":"rm -rf build","cwd":"/tmp"}`, "zh-Hans", IconWrench, "custom_shell", "$ rm -rf build\n\n{\n  \"cwd\": \"/tmp\"\n}", "", ""},
 		{"generic-blank", "   ", ``, "en", IconWrench, "Tool", "", "", ""},
 	})
 }

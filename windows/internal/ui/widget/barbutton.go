@@ -110,8 +110,8 @@ func ModelMarkFor(key, symbol string) ModelMark {
 	return ModelMark{Icon: IconModelGeneric}
 }
 
-// ModelIcon 在圆钮的图标位里画 m，颜色 ink。元素符号按 dp 定字号（同手机版 ModelGlyph），不随字号设置缩放：
-// 单字母 15.5、双字母 13.5（稍收字距）、Orchestrator 外框中间 11；外框比图标位大，画满圆钮里手机版 26dp 的那一圈。
+// ModelIcon 在圆钮的图标位里画 m，颜色 ink。元素符号按 dp 定字号（乘 barScale，不随字号设置缩放）：
+// 非 Orchestrator 放进 18×18 微徽章（单字母 13.5、双字母 11.5 并稍收字距）；Orchestrator 外框画满 26dp 一圈、中间 11。
 func ModelIcon(m ModelMark, ink s.Color) {
 	if m.Icon != nil {
 		ui.Icon(m.Icon).Style(s.Width(BarIconSize), s.Height(BarIconSize), barInk(ink))

@@ -82,17 +82,21 @@ func CountBar(ended, failed, total int, height float32) ui.Element {
 // CountBarWithRunning 在 CountBar 基础上把 running 个进行中条目紧接在已结束段后画成进行中蓝色。
 func CountBarWithRunning(ended, failed, running, total int, height float32) ui.Element {
 	k := Of()
-	return ui.Box().Style(s.Width(s.Fill), s.Height(height)).Role(ui.RoleProgress).Range(0, float64(max(total, 1)), float64(ended)).
+	bound := max(total, 0)
+	ended = max(0, min(ended, bound))
+	failed = max(0, min(failed, ended))
+	running = max(0, min(running, bound-ended))
+	return ui.Box().Style(s.Width(s.Fill), s.Height(height)).Role(ui.RoleProgress).Range(0, float64(max(bound, 1)), float64(ended)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Clip(r, r.H/2, func() {
 				p.Fill(r, k.Track.Alpha(0.7), 0)
-				if total <= 0 {
+				if bound <= 0 {
 					return
 				}
-				one := r.W / float32(total)
-				done := one * float32(max(0, ended-failed))
-				fail := one * float32(max(0, failed))
-				run := one * float32(max(0, min(running, total-ended)))
+				one := r.W / float32(bound)
+				done := one * float32(ended-failed)
+				fail := one * float32(failed)
+				run := one * float32(running)
 				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: done, H: r.H}, DoneInk(k), 0)
 				p.Fill(ui.Rect{X: r.X + done, Y: r.Y, W: fail, H: r.H}, k.Error, 0)
 				if run > 0 {

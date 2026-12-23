@@ -70,10 +70,13 @@ func paintRowState(k *widget.Colors, b ui.Element) {
 	b.Style(widget.ButtonFeedback(s.Transparent, k.Hover, k.Press))
 }
 
+// boardPhaseHeaderInset 让看板阶段/分组标题的左侧内容与下方 Card 行（16+16=32）对齐。
+var boardPhaseHeaderInset = s.Of(s.Margin(4, 20), s.Padding(0, 8, 0, 12))
+
 func boardFoldHeader(label string, open bool, toggle func()) ui.Element {
 	b := widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(ui.ButtonBase().Label(label).Expanded(open))
 	b.OnClick(viewstate.Action(toggle))
-	return b.Style(s.Margin(4, 20), s.Padding(0, 8, 0, 13))
+	return b.Style(boardPhaseHeaderInset)
 }
 
 func boardAlertRow(keyPrefix string, alert boardAlertItem, onClick func(targetID string)) {

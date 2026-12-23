@@ -182,7 +182,9 @@ type Row struct {
 	// Icon 是行首的图标（20，次要文字色，同 ChatGPT 的单色图标），没有就不画。
 	Icon *ui.SVG
 	// Title 是标题（14），Summary 是下面一行小字（13，次要文字色；SummaryColor 不是零值时用它，像出错原因用 Error）。
+	// SummarySpans 非空时替代纯文本 Summary，供副标题混排等宽命令片段等富文本使用。
 	Title, Summary string
+	SummarySpans   []ui.Span
 	SummaryColor   s.Color
 	// SummaryMaxLines 限制副标题最多显示几行；0 表示不限行，>0 时超出以省略号截断。
 	SummaryMaxLines int
@@ -271,13 +273,19 @@ func (r Row) texts(k *Colors) {
 	}
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 		ui.Text(r.Title).Style(s.FontSize(SizeBodyM), s.TextColor(title), s.SingleLine(true), s.Ellipsis("…"))
-		if r.Summary != "" {
-			t := ui.Text(r.Summary).Style(s.FontSize(SizeBodyS), s.TextColor(summary))
+		if len(r.SummarySpans) > 0 || r.Summary != "" {
+			var sub ui.Element
+			if len(r.SummarySpans) > 0 {
+				sub = ui.Spans(r.SummarySpans)
+			} else {
+				sub = ui.Text(r.Summary)
+			}
+			sub.Style(s.FontSize(SizeBodyS), s.TextColor(summary))
 			if r.SummaryMaxLines > 0 {
-				t.Style(s.MaxLines(r.SummaryMaxLines), s.Ellipsis("…"))
+				sub.Style(s.MaxLines(r.SummaryMaxLines), s.Ellipsis("…"))
 			}
 			if r.OnClick == nil && !r.Disabled {
-				t.Selectable()
+				sub.Selectable()
 			}
 		}
 	})

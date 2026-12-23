@@ -494,17 +494,15 @@ func newReviewDiff(patch editor.FilePatch, numbered, partial bool) reviewDiff {
 		NoLineNumbers: !numbered,
 		Indicators:    editor.DiffClassic,
 		RenderSeparator: func(sep ui.Element, info *editor.DiffSeparator) {
-			k := widget.Of()
+			if d.view.Layout == editor.DiffSplit {
+				editor.DefaultSeparator(sep, info)
+				return
+			}
 			text := strings.TrimSpace(info.Header)
 			if text == "" {
 				text = "⋯"
 			}
-			sep.Style(s.Padding(4, 8)).Children(func() {
-				widget.Surface{Shape: widget.ShapeCompact, Fill: k.Tint}.Paint(ui.Row()).
-					Style(s.Grow(1), s.AlignSelf(s.Stretch), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
-					ui.Text(text).Style(s.Font(widget.Mono), s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"))
-				})
-			})
+			chatview.HunkGap(sep, text).Style(s.Font(widget.Mono), s.Ellipsis("…"))
 		},
 	}
 	d.view.SetPatch(patch)
