@@ -979,7 +979,7 @@ func TestSubagentToolUpdateReplacesLiveToolUseWithoutDoubleCount(t *testing.T) {
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_upd", "watch": true})
 	waitFor(t, "已订阅", func() bool {
 		_, last := h.subagentView(1, "toolu_upd")
-		return last != nil
+		return last != nil && last["loaded"] == true
 	})
 
 	callID := "a-upd:sub-tc-1"
@@ -1003,11 +1003,11 @@ func TestSubagentToolUpdateReplacesLiveToolUseWithoutDoubleCount(t *testing.T) {
 		RawInput:   json.RawMessage(`{"Path":"/w/new.go","Target":"old","Replacement":"new"}`),
 	}))
 
-	_, last := h.subagentView(1, "toolu_upd")
+	items, last := h.subagentView(1, "toolu_upd")
 	if got, _ := last["tool_uses"].(float64); got != 1 {
 		t.Fatalf("同 callID ToolUpdate 不应重复计次：tool_uses=%v，期望 1", last["tool_uses"])
 	}
-	raw, _ := json.Marshal(last["items"])
+	raw, _ := json.Marshal(items)
 	if !strings.Contains(string(raw), "edit_file") || !strings.Contains(string(raw), "/w/new.go") || strings.Contains(string(raw), "/w/old.go") {
 		t.Fatalf("子代理查看页未原地替换为改写后工具名/入参：%s", string(raw))
 	}
