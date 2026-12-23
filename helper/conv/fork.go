@@ -144,10 +144,16 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.r.Items = plan.items
 	c.r.AddNoticeMsg(locales.M("noticeForkStarted"), false)
 	c.forkSource = plan.source
+	// 仅 Codex 分支需在未显式覆写时透传 appliedEffort；Antigravity 由 agybridge 按 settings.json 自动同步默认档位，
+	// 若传 --effort 会将其固化为 effortOverridden=true，导致分支后续切模型无法恢复全局默认思考强度。
+	forkEffort := ""
+	if plan.harness == sessionproto.HarnessCodex {
+		forkEffort = plan.appliedEffort
+	}
 	c.fork = &forkState{
 		messageID: plan.forkMessageID,
 		model:     plan.shownModel,
-		effort:    plan.appliedEffort,
+		effort:    forkEffort,
 		baseItems: len(c.r.Items),
 	}
 	// 接着原会话的记录：选默认模型时要明说 default（见 chooseModel）

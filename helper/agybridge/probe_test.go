@@ -557,6 +557,32 @@ func TestBridgeResumeAndForkSyncSettingsDefaultAndRestorePrevModel(t *testing.T)
 		}
 	})
 
+	t.Run("fork_on_lower_max_model_without_effort_restores_xhigh_on_switch_to_neon", func(t *testing.T) {
+		const srcSID = "11111111-2222-3333-4444-555555555515"
+		const forkSID = "11111111-2222-3333-4444-555555555516"
+		tmp, agyDir := setupAgySettingsHome(t, "Gemini Neon (XHigh)", srcSID, &agystore.ZetaMeta{Model: "gemini-4-carbon", Effort: "medium"})
+		if err := os.MkdirAll(filepath.Join(agyDir, "brain", forkSID), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{
+			Home: tmp, Cwd: tmp, Resume: srcSID, ForkSession: true, Model: "gemini-4-carbon",
+		}})
+		serveFakeModelACP(h, fakeModelACPConfig{openMethod: "session/fork", outSID: forkSID})
+
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+		if m, e := getBridgeSettings(h, "gs-fork-carbon"); m != "gemini-4-carbon" || e != "medium" {
+			t.Fatalf("fork carbon = (%q, %q), want (gemini-4-carbon, medium)", m, e)
+		}
+		h.sendStdin(busControlReq("sm-neon", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-4-neon"
+		}))
+		h.waitControlReply("sm-neon")
+		if m, e := getBridgeSettings(h, "gs-fork-neon"); m != "gemini-4-neon" || e != "xhigh" {
+			t.Fatalf("fork carbon->neon = (%q, %q), want (gemini-4-neon, xhigh)", m, e)
+		}
+	})
+
 	t.Run("new_session_explicit_same_base_model_applies_default_xhigh", func(t *testing.T) {
 		const sid = "11111111-2222-3333-4444-555555555507"
 		tmp, _ := setupAgySettingsHome(t, "Gemini Neon (XHigh)", sid, nil)

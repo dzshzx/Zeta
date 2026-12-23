@@ -196,32 +196,61 @@ func TestCodexForkCarriesParentModelAndEffort(t *testing.T) {
 	})
 }
 
-func TestAgyForkCarriesParentModelAndEffort(t *testing.T) {
-	h := newHarness(t)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessAgy})
-	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "原消息"})
-	c, l := h.conv(1, "a"), h.link(0)
-	h.feed(c, l,
-		busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: "agy-src"}, bridgeproto.SessionInitBody{SessionID: "agy-src", Model: "gemini-helium", Mode: bridgeproto.ModeState{Canonical: "auto"}}),
-		busOut("agy", bridgeproto.AssistantMessageBody{MessageID: "a1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "原回答"}}}),
-		resultOKFor("agy"))
-	_, id := lastRequest(t, l, "get_settings")
-	h.respond(c, l, id, `{"model":"gemini-helium","effort":"low"}`, "")
-	h.settle(c)
+func TestAgyForkCarriesParentModelAndRespectsDefaultEffort(t *testing.T) {
+	t.Run("未手动改过思考强度时分叉只带模型不传 --effort 以保留跟随默认", func(t *testing.T) {
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessAgy})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "原消息"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l,
+			busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: "agy-src"}, bridgeproto.SessionInitBody{SessionID: "agy-src", Model: "gemini-4-carbon", Mode: bridgeproto.ModeState{Canonical: "auto"}}),
+			busOut("agy", bridgeproto.AssistantMessageBody{MessageID: "a1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "原回答"}}}),
+			resultOKFor("agy"))
+		_, id := lastRequest(t, l, "get_settings")
+		h.respond(c, l, id, `{"model":"gemini-4-carbon","effort":"high"}`, "")
+		h.settle(c)
 
-	b := h.forkFrom(h.item(1, "answer", "原回答")["id"])
-	st := h.clientState(1, "b")
-	if st["effort"] != nil {
-		t.Fatalf("非显式覆盖分叉不应固化 effort：%v", st["effort"])
-	}
-	if u, _ := st["usage"].(map[string]any); u["applied_effort"] != "low" {
-		t.Fatalf("分叉预览 applied_effort = %v，应为 low", u)
-	}
-	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "分支追问"})
-	h.settle(b)
-	args := h.starts[1].Args
-	if !slices.Contains(args, "--fork-session") || argAfter(args, "--resume") != "agy-src" ||
-		argAfter(args, "--model") != "gemini-helium" || argAfter(args, "--effort") != "low" {
-		t.Fatalf("Antigravity 分支首轮启动参数应与预览一致，实际 %v", args)
-	}
+		b := h.forkFrom(h.item(1, "answer", "原回答")["id"])
+		st := h.clientState(1, "b")
+		if st["effort"] != nil {
+			t.Fatalf("非显式覆盖分叉不应固化 effort：%v", st["effort"])
+		}
+		if u, _ := st["usage"].(map[string]any); u["applied_effort"] != "high" {
+			t.Fatalf("分叉初始预览 applied_effort = %v，应为 high", u)
+		}
+		h.call(1, "conv.send", map[string]any{"conv": "b", "text": "分支追问"})
+		h.settle(b)
+		args := h.starts[1].Args
+		if !slices.Contains(args, "--fork-session") || argAfter(args, "--resume") != "agy-src" ||
+			argAfter(args, "--model") != "gemini-4-carbon" {
+			t.Fatalf("Antigravity 分支应带原模型与分叉参数，实际 %v", args)
+		}
+		if slices.Contains(args, "--effort") {
+			t.Fatalf("未手动覆写时 Antigravity 分支不应传 --effort（避免锁死 effortOverridden），实际 %v", args)
+		}
+	})
+
+	t.Run("原会话手动改过思考强度时分叉保留 --effort", func(t *testing.T) {
+		h := newHarness(t)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessAgy})
+		h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "low"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "原消息"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l,
+			busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: "agy-src2"}, bridgeproto.SessionInitBody{SessionID: "agy-src2", Model: "gemini-4-carbon", Mode: bridgeproto.ModeState{Canonical: "auto"}}),
+			busOut("agy", bridgeproto.AssistantMessageBody{MessageID: "a1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "原回答"}}}),
+			resultOKFor("agy"))
+		h.settle(c)
+
+		b := h.forkFrom(h.item(1, "answer", "原回答")["id"])
+		if got := h.clientState(1, "b")["effort"]; got != "low" {
+			t.Fatalf("显式覆写分叉应保持 effort=low，实际 %v", got)
+		}
+		h.call(1, "conv.send", map[string]any{"conv": "b", "text": "分支追问"})
+		h.settle(b)
+		args := h.starts[1].Args
+		if argAfter(args, "--model") != "gemini-4-carbon" || argAfter(args, "--effort") != "low" {
+			t.Fatalf("显式覆写分叉应带出原模型和手动强度，实际 %v", args)
+		}
+	})
 }
