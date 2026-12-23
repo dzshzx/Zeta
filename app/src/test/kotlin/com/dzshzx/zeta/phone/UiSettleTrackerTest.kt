@@ -394,4 +394,37 @@ class UiSettleTrackerTest {
         assertFalse(engine.isScrollTrackingActive(0))
         assertTrue(engine.snapshotScrollEvents(session).isEmpty())
     }
+
+    @Test
+    fun imeWindowStateEventDoesNotClobberForegroundPackage() {
+        val engine = UiSettleEngine(clock = { 1_000L })
+        FakeScheduler().connect(engine, selfPkg = "com.dzshzx.zeta.dev")
+
+        engine.onEvent(
+            displayId = 0,
+            eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            packageName = "com.google.android.contacts",
+            nowUptimeMs = 1_100L,
+        )
+        assertEquals("com.google.android.contacts", engine.foregroundPackage(0))
+
+        // IME window popping up MUST NOT overwrite foregroundPackage while still recording settle
+        // event
+        val token = engine.beginAction(0)
+        val accepted =
+            engine.onEvent(
+                displayId = 0,
+                eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                packageName = "com.google.android.inputmethod.latin",
+                nowUptimeMs = 1_200L,
+                isImeWindow = true,
+            )
+        assertTrue(accepted)
+        assertEquals(
+            "输入法弹窗不得覆盖应用包名",
+            "com.google.android.contacts",
+            engine.foregroundPackage(0),
+        )
+        assertTrue(token.eventSeq < engine.beginAction(0).eventSeq)
+    }
 }

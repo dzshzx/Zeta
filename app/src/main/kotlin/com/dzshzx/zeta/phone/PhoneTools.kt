@@ -83,6 +83,7 @@ internal constructor(
     internal val sleep: (Long) -> Unit = DEFAULT_SLEEP,
     internal val main: MainThread = MainThread.android(),
     internal val observer: ScreenObserver = AndroidScreenObserver(context),
+    internal val mainInput: DisplayInputInjector = MainInputDaemon.forContext(context),
     createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
     audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     recordDelivery: RecordDelivery = RecordDelivery.Local,
@@ -153,6 +154,8 @@ internal constructor(
     @Volatile private var latestEpoch: Long = 0L
     @Volatile private var replyId: String? = null
     @Volatile internal var lastVisionGrid: ByteArray? = null
+    @Volatile internal var lastImageSize: Pair<Int, Int>? = null
+    @Volatile internal var lastImageScreenSize: Pair<Int, Int>? = null
 
     /** 画布显式状态机：取代隐式布尔，确保虚拟屏断连后立刻进入毒化墓碑态、永不静默回落主屏。 */
     internal val canvasState = AtomicReference<CanvasState>(CanvasState.Unbound)
@@ -658,6 +661,15 @@ internal constructor(
         return true
     }
 
+    /** 切入纯视觉模式时作废旧树编号，保留 [lastVisionGrid] 与 [lastImageSize] 以维持画面无变化检测和坐标映射。 */
+    @Synchronized
+    internal fun invalidateTreeObservations() {
+        observationEpoch.incrementAndGet()
+        seen = emptyList()
+        latest = emptyList()
+        lastLines = emptyList()
+    }
+
     @Synchronized
     internal fun forget() {
         observationEpoch.incrementAndGet()
@@ -665,6 +677,44 @@ internal constructor(
         latest = emptyList()
         lastLines = emptyList()
         lastVisionGrid = null
+        lastImageSize = null
+        lastImageScreenSize = null
+    }
+
+    /** 将 [space] 下的坐标 `(x, y)` 安全换算为物理屏幕像素，拦截未截过图或超出当前截图尺寸的 `image_px` 越界点。 */
+    internal fun resolvePoint(
+        x: Int,
+        y: Int,
+        space: CoordinateSpace,
+        screen: Screen,
+    ): Checked<Pair<Int, Int>> {
+        space.validatePoint(x, y)?.let {
+            return Checked.bad(it)
+        }
+        return when (space) {
+            CoordinateSpace.IMAGE_PX -> {
+                val img =
+                    lastImageSize?.takeIf {
+                        lastImageScreenSize == (screen.width to screen.height)
+                    }
+                        ?: return Checked.bad(
+                            "尚未在当前屏幕方向截过图，使用 image_px 坐标前请先调用 screen(observe_mode=\"fast_vision\")，或改用 node/match/id 或 coordinate_space=\"normalized\"",
+                        )
+                val (imgW, imgH) = img
+                if (x >= imgW || y >= imgH) {
+                    return Checked.bad(
+                        "image_px 坐标 ($x,$y) 超出当前截图尺寸 ${imgW}×${imgH}（允许 0..${imgW - 1} × 0..${imgH - 1}），请勿混用物理分辨率或错误缩放尺寸",
+                    )
+                }
+                Checked.ok(
+                    space.toPhysical(x, screen.width, imgW) to
+                        space.toPhysical(y, screen.height, imgH),
+                )
+            }
+            CoordinateSpace.NORMALIZED,
+            CoordinateSpace.SCREEN ->
+                Checked.ok(space.toPhysical(x, screen.width) to space.toPhysical(y, screen.height))
+        }
     }
 
     /** 编号对应的控件。没收到过回复的通知（比如子代理里的调用）就退回最新的一份。 */

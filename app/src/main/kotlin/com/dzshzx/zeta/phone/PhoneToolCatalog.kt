@@ -27,12 +27,12 @@ internal object PhoneToolCatalog {
     /** MCP initialize 交给代理的说明：怎么用这一整套手机工具。 */
     const val INSTRUCTIONS =
         "These tools operate the user's Android phone. This conversation itself runs on a different computer. " +
-            "Use `screen` to read what is on the display: it lists the visible controls, each with an index and its centre in physical screen pixels, plus a `coordinate_contract`. " +
+            "Use `screen` to read what is on the display: it lists the visible controls by index (`node`), plus a `coordinate_contract`. " +
             "Prefer acting on a control by its index (`node`), which stays valid until the next observation; " +
             "when you already know a control's text or resource id, `match` / `id` find it on the live screen without calling `screen` first; " +
             "use coordinates (`x`/`y` or `tap` box `x1,y1,x2,y2`) only when the control is not listed. " +
-            "Whenever passing coordinate parameters (`tap`, `long_press`, `swipe`), you MUST specify `coordinate_space`: " +
-            "`screen` for physical pixels matching the control tree, or `normalized` (0-999 across the full screen) when reading from a screenshot; `node`/`match`/`id` omit `coordinate_space`. " +
+            "When passing coordinates (`tap`, `long_press`, `swipe`), `coordinate_space` defaults to `image_px` matching the latest `image_size=WxH` header, " +
+            "or you may specify `normalized` (0-1000 across the full display) or `screen`; `node`/`match`/`id` omit `coordinate_space`. " +
             "Every action returns a fresh list of controls, so you rarely need to call `screen` again after acting. " +
             "Use `scroll` to page through lists: it reports whether the content actually moved and whether the end was reached. " +
             "Use `wait` after something slow (loading, a new page, an app starting) instead of polling with `screen`. " +

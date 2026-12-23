@@ -862,19 +862,20 @@ class PhoneToolsOrchestrationTest {
         openSettingsInBackground(phone, shell)
         shell.commands.clear()
 
-        // 缺少 coordinate_space 在 act() 前直接报错，零 shell/观察开销
+        // 超出 normalized 0..1000 范围在 act() 前直接报错，零 shell/观察开销
         val bad =
             phone.handle(
                 mcpToolCall(
                     "tap",
                     buildJsonObject {
                         put("x", 500)
-                        put("y", 500)
+                        put("y", 1028)
+                        put("coordinate_space", "normalized")
                     },
                 ),
             )
         assertTrue(toolIsError(bad))
-        assertTrue(toolTextOf(bad).contains("coordinate_space"))
+        assertTrue(toolTextOf(bad).contains("0..1000"))
         assertTrue("静态预检失败不应下发任何 shell 命令", shell.commands.isEmpty())
 
         // 矩形中心 + normalized 映射
@@ -885,16 +886,18 @@ class PhoneToolsOrchestrationTest {
                     buildJsonObject {
                         put("x1", 0)
                         put("y1", 0)
-                        put("x2", 999)
-                        put("y2", 999)
+                        put("x2", 1000)
+                        put("y2", 1000)
                         put("coordinate_space", "normalized")
                     },
                 ),
             )
         assertFalse(toolTextOf(rectTap), toolIsError(rectTap))
         assertTrue(
-            "矩形中心 (499,499) normalized 在 1000x2000 上应落到物理中心附近：${shell.commands}",
-            shell.commands.any { it == "input -d 7 tap 499 998" || it == "input -d 7 tap 499 999" },
+            "矩形中心 (500,500) normalized 在 1000x2000 上应落到物理中心附近：${shell.commands}",
+            shell.commands.any {
+                it == "input -d 7 tap 499 999" || it == "input -d 7 tap 500 1000"
+            },
         )
         assertTrue(
             "观察输出应包含 coordinate_contract",

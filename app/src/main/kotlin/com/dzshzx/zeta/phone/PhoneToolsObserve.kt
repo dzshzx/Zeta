@@ -22,8 +22,6 @@ import com.dzshzx.zeta.phone.tools.ClipboardTools
 import com.dzshzx.zeta.phone.tools.toolFailure
 import com.dzshzx.zeta.phone.tools.toolText
 import java.io.ByteArrayOutputStream
-import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -92,6 +90,12 @@ internal interface ScreenObserver {
 
     /** 测试可覆写的截屏直出（base64 JPEG）；默认 null 走真实截屏链路。 */
     fun captureBase64(displayId: Int, screen: Screen): String? = null
+
+    /** 测试可覆写的 8×16 视觉亮度网格（配合 [captureBase64] 验证画面变化检测）。 */
+    fun captureVisionGrid(displayId: Int, screen: Screen): ByteArray? = null
+
+    /** 该屏幕上当前是否正在输入密码（`fast_vision` 无全树快照时的隐私防线）。 */
+    fun typingPassword(displayId: Int): Boolean = false
 }
 
 internal class AndroidScreenObserver(private val context: Context) : ScreenObserver {
@@ -185,6 +189,9 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
     override fun appLabel(packageName: String): String =
         InstalledApps.launchable(context).firstOrNull { it.packageName == packageName }?.label
             ?: InstalledApps.label(context, packageName)
+
+    override fun typingPassword(displayId: Int): Boolean =
+        ZetaAccessibilityService.instance?.focusedInputIsPassword(displayId) == true
 }
 
 internal fun PhoneTools.screen(): Screen? {
@@ -211,8 +218,8 @@ private fun PhoneTools.stateLine(screen: Screen): String {
     val where = if (onAgentDisplay) "后台屏幕（display $display，用户看不到，除非在 Zeta 里打开查看）" else "主屏"
     val landscape = if (screen.width > screen.height) "，横屏" else ""
     val contract =
-        "coordinate_contract: screen=0..${(screen.width - 1).coerceAtLeast(0)}×0..${(screen.height - 1).coerceAtLeast(0)} px (control tree); " +
-            "normalized=0..999 (screenshot); coordinate_space required when passing coordinates"
+        "coordinate_contract: prefer node/match/id on control tree; " +
+            "coordinates default to image_px (matching latest image_size=WxH), or specify coordinate_space=normalized (0..1000)"
     return "$where ${screen.width}×${screen.height}（物理像素）$landscape" +
         notes.joinToString("") { "；$it" } +
         "\n$contract"
@@ -306,7 +313,7 @@ private fun PhoneTools.describe(
         front?.let { append("；前台应用 ").append(it) }
         if (snap.imeShown) append("；输入法键盘开着（键盘的键没有列出来，收起用 press_key back）")
         if (front?.substringBefore('/') in SYSTEM_PROMPTS)
-            append("；这是系统的授权或安装弹窗：要用户决定的交给用户，和手上的事无关就关掉它再继续")
+            append("；当前为系统权限或安装确认窗口：请核对是否属于当前任务，切勿误触弹窗外区域取消")
         append('\n')
         if (snap.lines.isEmpty()) append("（没有读到控件，多半是游戏、视频这类自绘的界面，只能看截图用坐标操作。）")
         else append(snap.lines.joinToString("\n"))
@@ -336,11 +343,6 @@ private fun controlLine(index: Int, entry: DigestEntry): String = buildString {
     if (control.editable && control.hint.isNotEmpty() && control.hint != entry.label)
         append(" 提示=\"").append(clip(control.hint)).append('"')
     control.viewId?.substringAfterLast('/')?.let { append(" id=").append(it) }
-    append(" (")
-        .append((control.bounds.left + control.bounds.right) / 2)
-        .append(',')
-        .append((control.bounds.top + control.bounds.bottom) / 2)
-        .append(')')
     val flags = flags(control, entry.checked)
     if (flags.isNotEmpty()) append(' ').append(flags.joinToString("·"))
 }
@@ -401,6 +403,7 @@ internal fun PhoneTools.observe(
     observeMode: ObserveMode = ObserveMode.AUTO,
     imageMaxEdge: Int? = null,
     retryBlankTransition: Boolean = false,
+    checkVisionUnchanged: Boolean = false,
 ): JsonObject {
     val woke = slot.takeWokeNote()
     lostAgentDisplayUnavailable(woke + notes)?.let {
@@ -420,9 +423,11 @@ internal fun PhoneTools.observe(
             screen = screen,
             notes = woke + notes,
             maxEdge = (imageMaxEdge ?: FAST_VISION_MAX_EDGE).coerceIn(320, 1568),
-            checkUnchanged = before != null || retryBlankTransition,
+            checkUnchanged = checkVisionUnchanged,
         )
     }
+    // 非纯视觉观测路径清空旧视觉网格基线，防止 A(fast_vision)->B(tree)->A(fast_vision) 跨模式误报画面未变化
+    lastVisionGrid = null
     val effectiveScreenshot =
         when (observeMode) {
             ObserveMode.TREE -> false
@@ -456,7 +461,11 @@ internal fun PhoneTools.observe(
     val head = woke + notes + listOfNotNull(UNCHANGED_NOTE.takeIf { same })
     val tree = (head + seen.text).joinToString("\n")
     val autoFallback =
-        !effectiveScreenshot && allowAutoScreenshotFallback && seen.blank && seen.readable
+        observeMode == ObserveMode.AUTO &&
+            !effectiveScreenshot &&
+            (allowAutoScreenshotFallback || retryBlankTransition) &&
+            seen.blank &&
+            seen.readable
     if (!effectiveScreenshot && !autoFallback) return toolText(tree)
     val shot =
         capture(
@@ -472,7 +481,19 @@ internal fun PhoneTools.observe(
         return it
     }
     val image = shot.image ?: return toolText(tree + "\n" + shot.problem)
-    val text = if (effectiveScreenshot) tree else "$tree\n（auto_fallback：未读到有效控件，已自动附上截图）"
+    if (shot.width > 0 && shot.height > 0) {
+        lastImageSize = shot.width to shot.height
+        lastImageScreenSize = screen.width to screen.height
+    }
+    val imgNote =
+        if (shot.width > 0 && shot.height > 0)
+            "image_size=${shot.width}x${shot.height} [coord: image_px 0..${shot.width - 1}x0..${shot.height - 1}]"
+        else ""
+    val text = buildString {
+        append(tree)
+        if (!effectiveScreenshot) append("\n（auto_fallback：未读到有效控件，已自动附上截图）")
+        if (imgNote.isNotEmpty()) append('\n').append(imgNote)
+    }
     return buildJsonObject {
         putJsonArray("content") {
             add(
@@ -498,26 +519,23 @@ internal fun PhoneTools.observe(
 }
 
 /**
- * 极速纯视觉观测：完全跳过 1500 节点跨 Binder 无障碍树遍历，仅读 O(1) 顶层包名/IME 与缓存安全标记， 输出紧凑小图（默认长边 960，JPEG
- * q68）和单行精简状态头，坐标空间统一为 `normalized (0..999)`。
+ * 极速纯视觉观测：完全跳过无障碍全树扫描与同步 `window.root` IPC（防目标 App ANR 时 5s×N 级联阻塞）， 仅读 O(1) 事件流缓存包名与 IME 窗口态，输出
+ * `image_size=W×H` 紧凑图与一等 `image_px` 坐标契约， 并作废旧控件树编号同时保留 `lastVisionGrid` 以维持画面无变化与纯黑面判定。
  */
 private fun PhoneTools.observeFastVision(
     screen: Screen,
     notes: List<String>,
     maxEdge: Int,
-    checkUnchanged: Boolean = false,
+    checkUnchanged: Boolean,
 ): JsonObject {
     val targetDisplay = requireLiveDisplayId()
+    invalidateTreeObservations()
     val service = ZetaAccessibilityService.instance
-    val front = service?.topApp(targetDisplay) ?: observer.foregroundApp(targetDisplay)
+    val front =
+        UiSettleTracker.foregroundPackage(targetDisplay) ?: observer.foregroundApp(targetDisplay)
     if (onAgentDisplay) onObservedForeground(front?.substringBefore('/'))
     val ime = service?.imeShown(targetDisplay) == true
-    val typingPassword = runCatching {
-        service?.roots(targetDisplay)?.any {
-            it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true
-        } == true
-    }
-        .getOrDefault(false)
+    val typingPassword = observer.typingPassword(targetDisplay)
     val shot =
         capture(
             screen = screen,
@@ -530,19 +548,29 @@ private fun PhoneTools.observeFastVision(
     lostAgentDisplayUnavailable(notes)?.let {
         return it
     }
+    val blankSurface = shot.grid != null && isVisionBlank(shot.grid)
     val unchanged =
         checkUnchanged &&
             shot.grid != null &&
             lastVisionGrid != null &&
             isVisionUnchanged(lastVisionGrid!!, shot.grid)
     if (shot.grid != null) lastVisionGrid = shot.grid
+    if (shot.width > 0 && shot.height > 0) {
+        lastImageSize = shot.width to shot.height
+        lastImageScreenSize = screen.width to screen.height
+    }
     val where = if (onAgentDisplay) "bg($targetDisplay)" else "main"
     val header = buildString {
-        append(where).append(' ').append(screen.width).append('x').append(screen.height)
+        append(where).append(" image_size=").append(shot.width).append('x').append(shot.height)
         front?.let { append(" app=").append(it) }
         if (ime) append(" ime=on")
+        if (blankSurface) append(" [blank_surface]")
         if (unchanged) append(" [画面未变化：可能已滑到底或未点中目标]")
-        append(" [coord: normalized 0..999]")
+        append(" [coord: image_px 0..")
+            .append((shot.width - 1).coerceAtLeast(0))
+            .append("x0..")
+            .append((shot.height - 1).coerceAtLeast(0))
+            .append(']')
     }
     val text = (notes + header).joinToString("\n")
     val image = shot.image ?: return toolText(text + "\n" + shot.problem)
@@ -565,11 +593,13 @@ private fun PhoneTools.observeFastVision(
     }
 }
 
-/** 截下来的图（base64），可选附带 8×16 亮度网格用于零开销画面变化判定。 */
+/** 截下来的图（base64）及其实际宽高，可选附带 8×16 亮度网格用于零开销画面变化与纯黑判定。 */
 private class Captured(
     val image: String?,
     val problem: String = "（截图失败）",
     val grid: ByteArray? = null,
+    val width: Int = 0,
+    val height: Int = 0,
 )
 
 private fun PhoneTools.capture(
@@ -587,8 +617,11 @@ private fun PhoneTools.capture(
     blocked(secure = false)?.let {
         return it
     }
+    val targetEdge = maxEdge ?: LEGACY_MAX_EDGE
+    val (estW, estH) = computeScaledSize(screen.width, screen.height, targetEdge)
     observer.captureBase64(display, screen)?.let {
-        return Captured(it)
+        val grid = if (computeGrid) observer.captureVisionGrid(display, screen) else null
+        return Captured(it, grid = grid, width = estW, height = estH)
     }
     val service = ZetaAccessibilityService.instance
     val raw: Bitmap =
@@ -605,24 +638,28 @@ private fun PhoneTools.capture(
             if (shot.secure) return blocked(secure = true)!!
             shot.bitmap ?: return Captured(null)
         }
-    val targetEdge = maxEdge ?: LEGACY_MAX_EDGE
-    val scale = minOf(1f, targetEdge / max(raw.width, raw.height).toFloat())
+    val (scaledW, scaledH) = computeScaledSize(raw.width, raw.height, targetEdge)
     val scaled =
-        if (scale < 1f) {
-            val w = maxOf(1, (raw.width * scale).roundToInt())
-            val h = maxOf(1, (raw.height * scale).roundToInt())
-            Bitmap.createScaledBitmap(raw, w, h, true).also {
+        if (scaledW < raw.width || scaledH < raw.height) {
+            Bitmap.createScaledBitmap(raw, scaledW, scaledH, true).also {
                 if (it !== raw) raw.recycle()
             }
         } else raw
     val grid = if (computeGrid) sampleLumaGrid(scaled) else null
+    val finalW = scaled.width
+    val finalH = scaled.height
     val out = ByteArrayOutputStream()
     try {
         scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
     } finally {
         scaled.recycle()
     }
-    return Captured(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), grid = grid)
+    return Captured(
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP),
+        grid = grid,
+        width = finalW,
+        height = finalH,
+    )
 }
 
 private fun sampleLumaGrid(bitmap: Bitmap): ByteArray {
@@ -658,10 +695,25 @@ internal fun isVisionUnchanged(prev: ByteArray, curr: ByteArray): Boolean {
     return diffSum < prev.size * 2 && changedCells <= 2
 }
 
+internal fun isVisionBlank(grid: ByteArray): Boolean {
+    if (grid.isEmpty()) return false
+    var sum = 0
+    var minV = 255
+    var maxV = 0
+    for (b in grid) {
+        val v = b.toInt() and 0xFF
+        sum += v
+        if (v < minV) minV = v
+        if (v > maxV) maxV = v
+    }
+    val mean = sum.toDouble() / grid.size
+    return mean < 12.0 && (maxV - minV) <= 4
+}
+
 private const val BLANK_RETRY_MS = 400L
 private const val TRANSITION_BLANK_RETRY_MS = 600L
-private const val FAST_VISION_MAX_EDGE = 960
-private const val LEGACY_MAX_EDGE = 1568
+private const val FAST_VISION_MAX_EDGE = 1056
+private const val LEGACY_MAX_EDGE = 1056
 private const val FAST_JPEG_QUALITY = 68
 private const val LEGACY_JPEG_QUALITY = 80
-private const val UNCHANGED_NOTE = "动作做了，但界面看上去没有变化：可能没点到地方，也可能还在加载（等一下用 wait）"
+private const val UNCHANGED_NOTE = "动作做了，但界面看上去没有变化：可能未命中目标、已在列表边界，或目标窗口无响应"

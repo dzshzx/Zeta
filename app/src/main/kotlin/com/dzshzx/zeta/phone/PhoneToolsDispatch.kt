@@ -102,7 +102,10 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
                 )
             }
         "swipe" -> act(a, visible = true) { screen, _ -> swipe(screen, a) }
-        "scroll" -> act(a, settleMs = 0) { screen, notes -> scroll(screen, a, notes) }
+        "scroll" ->
+            act(a, settleMs = 0, checkVisionUnchanged = true) { screen, notes ->
+                scroll(screen, a, notes)
+            }
         "type_text" -> act(a) { screen, notes -> typeText(screen, a, notes) }
         "press_key" ->
             act(a, visible = true) { _, notes -> pressKey(a.str("key").orEmpty(), notes) }

@@ -37,6 +37,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -163,10 +164,13 @@ class ZetaAccessibilityService : AccessibilityService() {
             )
         }
 
+        val isImeWindow =
+            type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isImeEvent(displayId, event)
         UiSettleTracker.onEvent(
             displayId = displayId,
             eventType = type,
             packageName = pkg,
+            isImeWindow = isImeWindow,
         )
 
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
@@ -231,6 +235,55 @@ class ZetaAccessibilityService : AccessibilityService() {
     /** 丢掉本地的控件缓存，下次读的都是应用那边的最新状态。页面切换、返回的动画只挪窗口，不发内容变化的事件， 缓存里的位置会一直停在动画半路上（实测返回后整列控件偏出屏幕）。 */
     fun dropCache() {
         runCatching { clearCache() }
+    }
+
+    /**
+     * 轻量检查目标屏聚焦输入框是否为密码框：不依赖软键盘可见态（覆盖后台虚拟屏 `IME_POLICY_HIDE` 与外接键盘）。 主屏直接查系统级输入焦点零 `window.root`
+     * IPC；非主屏（后台虚拟屏）若全局焦点停在主屏，则回退查该屏顶层应用窗的输入焦点。
+     */
+    internal fun focusedInputIsPassword(displayId: Int): Boolean = runCatching {
+        val windows = windowsOn(displayId)
+        val focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null && windows.any { it.id == focused.windowId }) {
+            return@runCatching focused.isPassword
+        }
+        if (displayId != safeMainDisplay()) {
+            val top =
+                windows
+                    .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                    .maxByOrNull { it.layer }
+            val bgFocus = top?.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (bgFocus != null) return@runCatching bgFocus.isPassword
+        }
+        false
+    }
+        .getOrDefault(false)
+
+    private fun isImeEvent(displayId: Int, event: AccessibilityEvent): Boolean {
+        val winId = event.windowId
+        if (winId >= 0) {
+            val win = windowsOn(displayId).firstOrNull { it.id == winId }
+            if (win != null) return win.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+        }
+        val cls = event.className?.toString().orEmpty()
+        return "InputMethod" in cls || "SoftInputWindow" in cls
+    }
+
+    /** 若某块屏上的单点/路径落在主屏后台胶囊区域，临时让开胶囊再执行外部输入注入（如 [MainInputDaemon]）。 */
+    internal inline fun clearCapsuleForRegion(
+        displayId: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int = x1,
+        y2: Int = y1,
+        block: () -> Boolean,
+    ): Boolean {
+        val path =
+            Path().apply {
+                moveTo(x1.toFloat(), y1.toFloat())
+                if (x2 != x1 || y2 != y1) lineTo(x2.toFloat(), y2.toFloat())
+            }
+        return clearOfCapsule(displayId, path, block)
     }
 
     /** 某块屏幕最上层的应用窗口属于哪个包（状态栏、输入法这些系统窗口不算）。读不到返回 null。 */
@@ -529,7 +582,7 @@ class ZetaAccessibilityService : AccessibilityService() {
             if (attempt > 0) Thread.sleep(250)
             val windows = windowsOn(displayId)
             if (!overlaysShown(displayId, windows)) {
-                if (secureOnTop(displayId)) return Capture(null, secure = true)
+                if (secureOnTopCached(displayId)) return Capture(null, secure = true)
                 displayShot(displayId)?.let {
                     return Capture(it)
                 }
@@ -568,22 +621,26 @@ class ZetaAccessibilityService : AccessibilityService() {
 
     private val secureCache = java.util.concurrent.ConcurrentHashMap<Int, SecureCacheEntry>()
 
-    /** 带顶层窗口键缓存的安全窗口检查：同一窗口未切换时在短 TTL 内免重复触发同步 takeScreenshotOfWindow。 */
+    /** 带顶层窗口键缓存的安全窗口检查：同一窗口未切换时在短 TTL 内免重复触发同步 takeScreenshotOfWindow，且零 window.root Binder IPC。 */
     internal fun secureOnTopCached(displayId: Int): Boolean {
         val top =
             windowsOn(displayId)
                 .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .maxByOrNull { it.layer } ?: return false
-        val pkg = runCatching { top.root?.packageName?.toString() }.getOrNull()
+        val pkg = UiSettleTracker.foregroundPackage(displayId)
         val key = SecureCacheKey(displayId, top.id, top.layer, pkg)
         val now = SystemClock.uptimeMillis()
         val cached = secureCache[displayId]
         if (cached != null && cached.key == key && now - cached.atMs < SECURE_CACHE_TTL_MS) {
             return cached.secure
         }
-        val secure = probeWindowSecure(top.id)
-        secureCache[displayId] = SecureCacheEntry(key, secure, now)
-        return secure
+        val probed = probeWindowSecure(top.id)
+        if (probed != null) {
+            secureCache[displayId] = SecureCacheEntry(key, probed, now)
+            return probed
+        }
+        // 限流或超时未拿到确凿结果时不写入负缓存，若同窗曾确认为安全窗口则保守延续 true
+        return cached?.takeIf { it.key == key }?.secure ?: false
     }
 
     /** 某块屏最上层的应用窗口不许截屏（FLAG_SECURE）。窗口的标记读不到，截一次看系统给的错误；问不出来当作不是。 */
@@ -592,24 +649,28 @@ class ZetaAccessibilityService : AccessibilityService() {
             windowsOn(displayId)
                 .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .maxByOrNull { it.layer } ?: return false
-        return probeWindowSecure(top.id)
+        return probeWindowSecure(top.id) == true
     }
 
-    private fun probeWindowSecure(windowId: Int): Boolean {
+    /** 探测单窗是否带 FLAG_SECURE；明确成功/安全错误分别返回 false/true，限流或超时返回 null 以免污染缓存。 */
+    private fun probeWindowSecure(windowId: Int): Boolean? {
         val done = CountDownLatch(1)
-        val secure = AtomicBoolean(false)
+        val result = AtomicReference<Boolean?>(null)
         runCatching {
             takeScreenshotOfWindow(
                 windowId,
                 executor,
                 object : TakeScreenshotCallback {
-                    override fun onSuccess(result: ScreenshotResult) {
-                        result.hardwareBuffer.close()
+                    override fun onSuccess(resultShot: ScreenshotResult) {
+                        resultShot.hardwareBuffer.close()
+                        result.set(false)
                         done.countDown()
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        secure.set(errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW)
+                        if (errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
+                            result.set(true)
+                        }
                         done.countDown()
                     }
                 },
@@ -617,7 +678,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
             .onFailure { done.countDown() }
         done.await(1, TimeUnit.SECONDS)
-        return secure.get()
+        return result.get()
     }
 
     /** 整屏截图（截屏发给代理用 root screencap）之前：胶囊让开，[block] 做完再放回来。在后台线程上调用。 */

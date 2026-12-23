@@ -3,10 +3,22 @@ package com.dzshzx.zeta.phone
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 
 /** 操作屏幕的工具的参数核对和系统命令输出的解析：不碰 Android，单元测试在 ScreenToolArgsTest。 */
+
+/** 纯函数：按长边上限 [maxEdge] 计算截图缩放后的 `(width, height)`（与真机 Bitmap 缩放严格一致）。 */
+internal fun computeScaledSize(physW: Int, physH: Int, maxEdge: Int): Pair<Int, Int> {
+    if (physW <= 0 || physH <= 0) return 1 to 1
+    val scale = minOf(1f, maxEdge / max(physW, physH).toFloat())
+    return if (scale < 1f) {
+        maxOf(1, (physW * scale).roundToInt()) to maxOf(1, (physH * scale).roundToInt())
+    } else {
+        physW to physH
+    }
+}
 
 /** 参数核对的结果：对了是 [value]，不对是给代理的一句 [problem]。 */
 internal class Checked<T>(val value: T?, val problem: String?) {
@@ -18,18 +30,37 @@ internal class Checked<T>(val value: T?, val problem: String?) {
 }
 
 /**
- * 双坐标空间契约（U4）：
- * - [NORMALIZED]：0..999 整屏比例（配截图），映射到 `[0, extent - 1]`；
- * - [SCREEN]：真实物理像素（配控件树），夹紧到 `[0, extent - 1]`。 凡传入坐标参数（`x/y`、`x1/y1/x2/y2`）必须显式指定
- *   `coordinate_space`；`node`/`match`/`id` 免填。
+ * 统一坐标空间契约：
+ * - [IMAGE_PX]（默认）：直接匹配最近一次返回截图的 `image_size=W×H` 像素坐标（所见即所得，适配 OpenAI/Claude/Qwen/Skyphone）；
+ * - [NORMALIZED]：0..1000 整屏归一化比例（适配 Gemini/Qwen-VL，越界直接报错不静默夹紧）；
+ * - [SCREEN]：真实物理屏幕像素（向后兼容显式传参及底层设备探针测试）。
  */
 internal enum class CoordinateSpace(val wire: String) {
+    IMAGE_PX("image_px"),
     NORMALIZED("normalized"),
     SCREEN("screen");
 
-    fun toPhysical(value: Int, extent: Int): Int {
+    fun validatePoint(x: Int, y: Int): String? =
+        when (this) {
+            IMAGE_PX -> if (x < 0 || y < 0) "image_px 坐标不能为负数，收到：($x,$y)" else null
+            NORMALIZED ->
+                if (x !in 0..MAX_NORMALIZED || y !in 0..MAX_NORMALIZED) {
+                    "normalized 坐标必须在 0..$MAX_NORMALIZED 之间，收到：($x,$y)"
+                } else null
+            SCREEN -> null
+        }
+
+    fun toPhysical(value: Int, extent: Int, imageExtent: Int? = null): Int {
         if (extent <= 1) return 0
         return when (this) {
+            IMAGE_PX -> {
+                val img = (imageExtent ?: extent).coerceAtLeast(1)
+                if (img <= 1) 0
+                else
+                    ((value.coerceIn(0, img - 1) * (extent - 1).toDouble()) / (img - 1))
+                        .roundToInt()
+                        .coerceIn(0, extent - 1)
+            }
             NORMALIZED ->
                 ((value.coerceIn(0, MAX_NORMALIZED) * (extent - 1).toDouble()) / MAX_NORMALIZED)
                     .roundToInt()
@@ -39,18 +70,15 @@ internal enum class CoordinateSpace(val wire: String) {
     }
 
     companion object {
-        const val MAX_NORMALIZED = 999
+        const val MAX_NORMALIZED = 1000
 
         fun parse(raw: String?): Checked<CoordinateSpace> {
             val v = raw?.trim()?.lowercase()
             return when {
-                v.isNullOrEmpty() ->
-                    Checked.bad(
-                        "传坐标参数时必须显式指定 coordinate_space：normalized（0-999 整屏比例，配截图）或 screen（物理像素，配控件树）",
-                    )
+                v.isNullOrEmpty() || v == IMAGE_PX.wire || v == "image" -> Checked.ok(IMAGE_PX)
                 v == NORMALIZED.wire -> Checked.ok(NORMALIZED)
                 v == SCREEN.wire -> Checked.ok(SCREEN)
-                else -> Checked.bad("coordinate_space 只能是 normalized 或 screen，收到：$raw")
+                else -> Checked.bad("coordinate_space 只能是 image_px、normalized 或 screen，收到：$raw")
             }
         }
     }
@@ -87,8 +115,11 @@ internal sealed interface ControlTarget {
             if (x != null || y != null) {
                 if (x == null || y == null) return Checked.bad("x 和 y 要一起给")
                 val space = CoordinateSpace.parse(a.str("coordinate_space"))
-                return space.value?.let { Checked.ok(Point(x, y, it)) }
-                    ?: Checked.bad(space.problem!!)
+                val sp = space.value ?: return Checked.bad(space.problem!!)
+                sp.validatePoint(x, y)?.let {
+                    return Checked.bad(it)
+                }
+                return Checked.ok(Point(x, y, sp))
             }
             if (allowRect) {
                 val x1 = a.int("x1")
@@ -100,7 +131,13 @@ internal sealed interface ControlTarget {
                     if (present != 4) return Checked.bad("x1、y1、x2、y2 要一起给（按矩形中心点按）")
                     val space = CoordinateSpace.parse(a.str("coordinate_space"))
                     val sp = space.value ?: return Checked.bad(space.problem!!)
-                    return Checked.ok(Point((x1!! + x2!!) / 2, (y1!! + y2!!) / 2, sp))
+                    sp.validatePoint(x1!!, y1!!)?.let {
+                        return Checked.bad(it)
+                    }
+                    sp.validatePoint(x2!!, y2!!)?.let {
+                        return Checked.bad(it)
+                    }
+                    return Checked.ok(Point((x1 + x2) / 2, (y1 + y2) / 2, sp))
                 }
             }
             return Checked.ok(Unset)
@@ -126,6 +163,12 @@ internal data class SwipeRequest(
             val y2 = a.int("y2") ?: return Checked.bad("缺少 y2")
             val space = CoordinateSpace.parse(a.str("coordinate_space"))
             val sp = space.value ?: return Checked.bad(space.problem!!)
+            sp.validatePoint(x1, y1)?.let {
+                return Checked.bad(it)
+            }
+            sp.validatePoint(x2, y2)?.let {
+                return Checked.bad(it)
+            }
             val duration = (a.int("duration_ms") ?: 300).coerceIn(50, 5000).toLong()
             val press = GesturePlan.pressMs(a)
             return Checked.ok(SwipeRequest(x1, y1, x2, y2, sp, duration, press))

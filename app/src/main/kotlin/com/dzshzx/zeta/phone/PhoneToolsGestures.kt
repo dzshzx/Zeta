@@ -21,6 +21,7 @@ internal fun PhoneTools.act(
     settleMs: Long = 500,
     /** 动完和动手前比一比，一模一样就提醒一句：只给做完一定看得出变化的动作用。 */
     visible: Boolean = false,
+    checkVisionUnchanged: Boolean = visible,
     action: (Screen, MutableList<String>) -> String?,
 ): JsonObject {
     readyFailure()?.let {
@@ -56,14 +57,16 @@ internal fun PhoneTools.act(
     if (settleToken != null) {
         fastSettleAfterAction(pinned, frameBefore, settleToken, settleMs)
     }
+    val mode = parseObserveMode(a)
     return observe(
         screenshot = a.bool("screenshot") == true,
         maxNodes = 60,
         notes = notes,
         before = before,
-        observeMode = parseObserveMode(a),
+        observeMode = mode,
         imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull(),
         retryBlankTransition = visible && !before.isNullOrEmpty(),
+        checkVisionUnchanged = checkVisionUnchanged,
     )
 }
 
@@ -117,9 +120,8 @@ internal fun PhoneTools.locate(
             ?: control.node.viewIdResourceName?.substringAfterLast('/')?.let { "id=$it" }
             ?: ""
     val kind = control.node.className?.toString()?.substringAfterLast('.') ?: "View"
-    val where = "(" + control.bounds.centerX() + "," + control.bounds.centerY() + ")"
     notes +=
-        "按 ${selector.describe()} 找到 $kind$label $where" +
+        "按 ${selector.describe()} 找到 $kind$label" +
             if (found.ties > 1) "；共有 ${found.ties} 个一样对得上，用的是最靠前的，要别的就先 screen 再用 node" else ""
     return Seen(control.node, control.bounds)
 }
@@ -141,8 +143,7 @@ internal fun PhoneTools.tap(
                 val resolved = target(screen, target.index, notes)
                 if (resolved == null) {
                     if (fallbackPoint != null) {
-                        notes +=
-                            "控件编号 ${target.index} 当前不可用，已改用附带坐标 (${fallbackPoint.first},${fallbackPoint.second}) 执行；以后请只传其一"
+                        notes += "控件编号 ${target.index} 当前不可用，已改用附带坐标执行；以后请只传其一"
                         null
                     } else {
                         return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
@@ -153,8 +154,7 @@ internal fun PhoneTools.tap(
                             abs(resolved.centerX - fallbackPoint.first) +
                                 abs(resolved.centerY - fallbackPoint.second) > MIXED_TARGET_WARN_PX
                     ) {
-                        notes +=
-                            "注意：同时传了 node=${target.index} (${resolved.centerX},${resolved.centerY}) 与坐标 (${fallbackPoint.first},${fallbackPoint.second})，偏差较大，本次按 node 执行；请勿同时传 node 与坐标"
+                        notes += "注意：同时传了 node=${target.index} 与坐标且偏差较大，本次按 node 执行；请勿同时传 node 与坐标"
                     }
                     resolved
                 }
@@ -179,13 +179,13 @@ internal fun PhoneTools.tap(
         )
         if (clickNode(clickable, longPressMs)) return null
     }
-    val (x, y) =
+    val resolvedPoint: Pair<Int, Int>? =
         item?.let { it.centerX to it.centerY }
-            ?: (target as? ControlTarget.Point)?.let {
-                it.space.toPhysical(it.x, screen.width) to it.space.toPhysical(it.y, screen.height)
+            ?: (target as? ControlTarget.Point)?.let { pt ->
+                resolvePoint(pt.x, pt.y, pt.space, screen).let { it.value ?: return it.problem }
             }
             ?: fallbackPoint
-            ?: return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或带 coordinate_space 的坐标"
+    val (x, y) = resolvedPoint ?: return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或坐标 x/y"
     if (clickable == null) {
         mark(
             screen,
@@ -198,11 +198,11 @@ internal fun PhoneTools.tap(
     return touchAt(x, y, longPressMs)
 }
 
-private fun parseFallbackPoint(a: JsonObject, screen: Screen): Pair<Int, Int>? {
+private fun PhoneTools.parseFallbackPoint(a: JsonObject, screen: Screen): Pair<Int, Int>? {
     val x = a.int("x") ?: return null
     val y = a.int("y") ?: return null
     val space = CoordinateSpace.parse(a.str("coordinate_space")).value ?: return null
-    return space.toPhysical(x, screen.width) to space.toPhysical(y, screen.height)
+    return resolvePoint(x, y, space, screen).value
 }
 
 private const val MIXED_TARGET_WARN_PX = 160
@@ -248,10 +248,10 @@ private fun PhoneTools.multiTap(
                     )
                     .let { it.centerX to it.centerY }
             is ControlTarget.Point ->
-                target.space.toPhysical(target.x, screen.width) to
-                    target.space.toPhysical(target.y, screen.height)
-            ControlTarget.Unset ->
-                return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或带 coordinate_space 的坐标"
+                resolvePoint(target.x, target.y, target.space, screen).let {
+                    it.value ?: return it.problem
+                }
+            ControlTarget.Unset -> return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或坐标 x/y"
         }
     val targetDisplay = requireLiveDisplayId()
     mark(screen, x, y)
@@ -275,14 +275,29 @@ private fun PhoneTools.touchAt(
     longPressMs: Long?,
 ): String? {
     val targetDisplay = requireLiveDisplayId()
-    // 后台虚拟屏优先经 VdHelper 常驻 system 通道直接 injectInputEvent（~2ms）
-    if (onAgentDisplay && screenRef?.injectTap(x, y, longPressMs ?: 25L) == true) {
+    val dur = longPressMs ?: 25L
+    // 后台虚拟屏走 VdHelper 常驻 system 通道直接 injectInputEvent（~2ms）
+    if (onAgentDisplay && screenRef?.injectTap(x, y, dur) == true) {
         return null
+    }
+    // 主屏优先走常驻 MainInputDaemon 原生 SOURCE_TOUCHSCREEN 注入（~2ms，绕过 Compose 模态弹窗免疫 dispatchGesture）
+    if (!onAgentDisplay) {
+        val svc = ZetaAccessibilityService.instance
+        val ok =
+            if (svc != null) {
+                svc.clearCapsuleForRegion(targetDisplay, x, y) {
+                    mainInput.injectTap(targetDisplay, x, y, dur)
+                }
+            } else {
+                mainInput.injectTap(targetDisplay, x, y, dur)
+            }
+        if (ok) return null
     }
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         if (service.gesture(targetDisplay, path, longPressMs ?: 60)) return null
+        return "点击未完成（目标窗口无响应或手势被系统取消），请检查界面状态"
     }
     val liveDisplay = requireLiveDisplayId()
     val command =
@@ -293,14 +308,11 @@ private fun PhoneTools.touchAt(
 
 internal fun PhoneTools.swipe(screen: Screen, a: JsonObject): String? {
     val req = SwipeRequest.parse(a).let { it.value ?: return it.problem }
+    val p1 = resolvePoint(req.x1, req.y1, req.space, screen).let { it.value ?: return it.problem }
+    val p2 = resolvePoint(req.x2, req.y2, req.space, screen).let { it.value ?: return it.problem }
     return drag(
         screen,
-        Stroke(
-            req.space.toPhysical(req.x1, screen.width),
-            req.space.toPhysical(req.y1, screen.height),
-            req.space.toPhysical(req.x2, screen.width),
-            req.space.toPhysical(req.y2, screen.height),
-        ),
+        Stroke(p1.first, p1.second, p2.first, p2.second),
         req.durationMs,
         holdMs = if (req.pressMs > 0) GesturePlan.DROP_HOLD_MS else 0,
         pressMs = req.pressMs,
@@ -308,8 +320,8 @@ internal fun PhoneTools.swipe(screen: Screen, a: JsonObject): String? {
 }
 
 /**
- * 沿 [stroke]（屏幕像素）滑一下：先用无障碍手势，不行再用 input 命令。[pressMs]：先在起点按住多久再走（拖动）；
- * [holdMs]：到终点后按住多久再抬手（不甩出惯性）。返回问题。
+ * 沿 [stroke]（屏幕像素）滑一下：优先走常驻 system 注入通道（支持 pressMs/holdMs），其次无障碍手势，最后 input 命令。
+ * [pressMs]：先在起点按住多久再走（拖动）；[holdMs]：到终点后按住多久再抬手（不甩出惯性）。返回问题。
  */
 internal fun PhoneTools.drag(
     screen: Screen,
@@ -329,8 +341,39 @@ internal fun PhoneTools.drag(
         durationMs = pressMs + durationMs,
     )
     val targetDisplay = requireLiveDisplayId()
-    if (onAgentDisplay && pressMs == 0L && holdMs == 0L) {
-        if (screenRef?.injectSwipe(sx1, sy1, sx2, sy2, durationMs) == true) return null
+    if (onAgentDisplay) {
+        if (screenRef?.injectSwipe(sx1, sy1, sx2, sy2, durationMs, pressMs, holdMs) == true) {
+            return null
+        }
+    } else {
+        val svc = ZetaAccessibilityService.instance
+        val ok =
+            if (svc != null) {
+                svc.clearCapsuleForRegion(targetDisplay, sx1, sy1, sx2, sy2) {
+                    mainInput.injectSwipe(
+                        targetDisplay,
+                        sx1,
+                        sy1,
+                        sx2,
+                        sy2,
+                        durationMs,
+                        pressMs,
+                        holdMs,
+                    )
+                }
+            } else {
+                mainInput.injectSwipe(
+                    targetDisplay,
+                    sx1,
+                    sy1,
+                    sx2,
+                    sy2,
+                    durationMs,
+                    pressMs,
+                    holdMs,
+                )
+            }
+        if (ok) return null
     }
     val service = ZetaAccessibilityService.instance
     if (service != null) {
@@ -340,6 +383,7 @@ internal fun PhoneTools.drag(
                 lineTo(sx2.toFloat(), sy2.toFloat())
             }
         if (service.gesture(targetDisplay, path, durationMs, holdMs, pressMs)) return null
+        return "滑动未完成（目标窗口无响应或手势被系统取消），请检查界面状态"
     }
     val liveDisplay = requireLiveDisplayId()
     if (pressMs > 0) return rootError(DragCommand.motionEvents(liveDisplay, stroke, pressMs))

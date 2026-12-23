@@ -30,9 +30,10 @@ class ScreenToolArgsTest {
                 )
                 .value,
         )
-        assertNotNull(
-            "缺 coordinate_space 必须报错",
-            ControlTarget.parse(json("""{"x":1,"y":2}"""), allowPoint = true).problem,
+        assertEquals(
+            "缺 coordinate_space 默认使用 image_px",
+            ControlTarget.Point(1, 2, CoordinateSpace.IMAGE_PX),
+            ControlTarget.parse(json("""{"x":1,"y":2}"""), allowPoint = true).value,
         )
         assertEquals(
             ControlTarget.Point(500, 300, CoordinateSpace.NORMALIZED),
@@ -45,14 +46,35 @@ class ScreenToolArgsTest {
                 )
                 .value,
         )
-        assertNotNull(
-            "矩形中心缺 coordinate_space 必须报错",
+        assertEquals(
+            "矩形中心缺 coordinate_space 默认使用 image_px",
+            ControlTarget.Point(500, 300, CoordinateSpace.IMAGE_PX),
             ControlTarget.parse(
                     json("""{"x1":400,"y1":200,"x2":600,"y2":400}"""),
                     allowPoint = true,
                     allowRect = true,
                 )
+                .value,
+        )
+        assertNotNull(
+            "normalized 超过 1000 必须报错，不得静默夹紧",
+            ControlTarget.parse(
+                    json("""{"x":230,"y":1028,"coordinate_space":"normalized"}"""),
+                    allowPoint = true,
+                )
                 .problem,
+        )
+        assertNotNull(
+            "normalized 负数必须报错",
+            ControlTarget.parse(
+                    json("""{"x":-1,"y":500,"coordinate_space":"normalized"}"""),
+                    allowPoint = true,
+                )
+                .problem,
+        )
+        assertNotNull(
+            "image_px 负数必须报错",
+            ControlTarget.parse(json("""{"x":-5,"y":100}"""), allowPoint = true).problem,
         )
         assertEquals(
             ControlTarget.Unset,
@@ -66,18 +88,33 @@ class ScreenToolArgsTest {
     }
 
     @Test
-    fun coordinateSpaceMapsNormalizedAndClampsScreenPixels() {
+    fun coordinateSpaceMapsImagePxNormalizedAndScreenPixels() {
         assertEquals(0, CoordinateSpace.NORMALIZED.toPhysical(0, 1080))
-        assertEquals(1079, CoordinateSpace.NORMALIZED.toPhysical(999, 1080))
+        assertEquals(1079, CoordinateSpace.NORMALIZED.toPhysical(1000, 1080))
+        assertEquals(1078, CoordinateSpace.NORMALIZED.toPhysical(999, 1080))
         assertEquals(540, CoordinateSpace.NORMALIZED.toPhysical(500, 1080))
         assertEquals(0, CoordinateSpace.SCREEN.toPhysical(-50, 1080))
         assertEquals(1079, CoordinateSpace.SCREEN.toPhysical(5000, 1080))
         assertEquals(420, CoordinateSpace.SCREEN.toPhysical(420, 1080))
+        // image_px: 485x1056 mapped linearly to 1220x2656
+        assertEquals(0, CoordinateSpace.IMAGE_PX.toPhysical(0, 1220, imageExtent = 485))
+        assertEquals(1219, CoordinateSpace.IMAGE_PX.toPhysical(484, 1220, imageExtent = 485))
+        assertEquals(610, CoordinateSpace.IMAGE_PX.toPhysical(242, 1220, imageExtent = 485))
+        assertEquals(1329, CoordinateSpace.IMAGE_PX.toPhysical(528, 2656, imageExtent = 1056))
+        // Pure scaled size calculation matches 1220x2656 -> 485x1056 at maxEdge=1056
+        assertEquals(485 to 1056, computeScaledSize(1220, 2656, 1056))
+        assertEquals(1080 to 2400, computeScaledSize(1080, 2400, 3000))
     }
 
     @Test
     fun preValidatorRejectsBadStaticArgsBeforeAct() {
-        assertNotNull(ScreenToolPreValidator.validate("tap", json("""{"x":10,"y":20}""")))
+        assertNull(ScreenToolPreValidator.validate("tap", json("""{"x":10,"y":20}""")))
+        assertNotNull(
+            ScreenToolPreValidator.validate(
+                "tap",
+                json("""{"x":230,"y":1028,"coordinate_space":"normalized"}"""),
+            ),
+        )
         assertNull(
             ScreenToolPreValidator.validate(
                 "tap",
@@ -85,10 +122,16 @@ class ScreenToolArgsTest {
             ),
         )
         assertNull(ScreenToolPreValidator.validate("tap", json("""{"node":0}""")))
-        assertNotNull(
+        assertNull(
             ScreenToolPreValidator.validate(
                 "swipe",
                 json("""{"x1":0,"y1":0,"x2":10,"y2":10}"""),
+            ),
+        )
+        assertNotNull(
+            ScreenToolPreValidator.validate(
+                "swipe",
+                json("""{"x1":0,"y1":0,"x2":1200,"y2":10,"coordinate_space":"normalized"}"""),
             ),
         )
         assertNull(

@@ -86,8 +86,224 @@ class PhoneToolsFastGuiTest {
         assertEquals("fast_vision 不应触发无障碍树快照", 0, snapshotCalls)
         val content = (openReply["result"] as JsonObject)["content"] as JsonArray
         assertEquals(2, content.size)
-        assertTrue(toolTextOf(openReply).contains("bg(7) 1080x2400"))
-        assertTrue(toolTextOf(openReply).contains("normalized 0..999"))
+        assertTrue(toolTextOf(openReply).contains("bg(7) image_size=475x1056"))
+        assertTrue(toolTextOf(openReply).contains("image_px 0..474x0..1055"))
+        assertFalse(
+            "fast_vision 状态头不得暴露物理分辨率 1080x2400",
+            toolTextOf(openReply).contains("1080x2400"),
+        )
+    }
+
+    @Test
+    fun mainScreenTapAndSwipePreferMainInputInjectorWithPressAndHoldAndDynamicDisplay() {
+        val injected = ArrayList<String>()
+        val mainInjector =
+            object : DisplayInputInjector {
+                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): Boolean {
+                    injected += "tap:$displayId:$x,$y:$durationMs"
+                    return true
+                }
+
+                override fun injectSwipe(
+                    displayId: Int,
+                    x1: Int,
+                    y1: Int,
+                    x2: Int,
+                    y2: Int,
+                    durationMs: Long,
+                    pressMs: Long,
+                    holdMs: Long,
+                ): Boolean {
+                    injected += "swipe:$displayId:$x1,$y1->$x2,$y2:$durationMs:$pressMs:$holdMs"
+                    return true
+                }
+
+                override fun injectKey(displayId: Int, keyCode: Int): Boolean {
+                    injected += "key:$displayId:$keyCode"
+                    return true
+                }
+            }
+        val shell = RecordingShell { CommandResult(0, "", "") }
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                displaySizes = mapOf(5 to PhoneTools.Screen(1220, 2656)),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("设置", 500, 500)) },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone =
+            testPhoneTools(
+                settings = testSettings(mapOf("phoneDisplay" to 5)),
+                shell = shell,
+                observer = observer,
+                mainInput = mainInjector,
+            )
+        // Take a fast_vision screenshot on main screen (display 5 -> 485x1056)
+        val shotReply =
+            phone.handle(
+                mcpToolCall(
+                    "screen",
+                    buildJsonObject {
+                        put("display", "main")
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(shotReply), toolIsError(shotReply))
+        assertTrue(toolTextOf(shotReply).contains("image_size=485x1056"))
+
+        // Tap using default image_px (no coordinate_space needed!): center (242, 528) -> ~ (610,
+        // 1328) on display 5
+        val tapReply =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 242)
+                        put("y", 528)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(tapReply), toolIsError(tapReply))
+        assertEquals(listOf("tap:5:610,1329:25"), injected)
+        assertFalse("走主屏常驻注入不应调 su input", shell.commands.any { it.contains("input -d 5 tap") })
+
+        // Out-of-bounds image_px (>= 485 or >= 1056) MUST error rather than silently clamp!
+        for ((bx, by) in listOf(485 to 500, 200 to 1056, 900 to 1500)) {
+            val oobReply =
+                phone.handle(
+                    mcpToolCall(
+                        "tap",
+                        buildJsonObject {
+                            put("x", bx)
+                            put("y", by)
+                            put("observe_mode", "none")
+                        },
+                    ),
+                )
+            assertTrue("超出或等于 image_px 尺寸 ($bx,$by) 应直接报错", toolIsError(oobReply))
+            assertTrue(toolTextOf(oobReply).contains("485"))
+        }
+
+        // Drag with hold_ms passes pressMs and DROP_HOLD_MS through to mainInput.injectSwipe on
+        // display 5!
+        val dragReply =
+            phone.handle(
+                mcpToolCall(
+                    "swipe",
+                    buildJsonObject {
+                        put("x1", 242)
+                        put("y1", 800)
+                        put("x2", 242)
+                        put("y2", 300)
+                        put("duration_ms", 400)
+                        put("hold_ms", 600)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(dragReply), toolIsError(dragReply))
+        assertTrue(
+            "swipe 必须透传 pressMs=600 与 holdMs=300 到主屏注入器：$injected",
+            injected.last().startsWith("swipe:5:") && injected.last().endsWith(":400:600:300"),
+        )
+    }
+
+    @Test
+    fun invalidateTreeObservationsClearsStaleNodesWhilePreservingVisionGrid() {
+        val display = FakeAgentDisplay(displayId = 7)
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("删除", 500, 800)) },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone = testPhoneTools(observer = observer, createDisplay = { display })
+        phone.handle(
+            mcpToolCall(
+                "open_app",
+                buildJsonObject {
+                    put("app", "设置")
+                    put("observe_mode", "tree")
+                },
+            ),
+        )
+        phone.onReply("m1")
+        assertNotNull("树观测后 node=0 应存在", phone.listed(0))
+        val grid = ByteArray(128) { 80.toByte() }
+        phone.lastVisionGrid = grid
+
+        // Switching to fast_vision must invalidate stale tree nodes WITHOUT erasing lastVisionGrid
+        phone.handle(
+            mcpToolCall(
+                "screen",
+                buildJsonObject { put("observe_mode", "fast_vision") },
+            ),
+        )
+        phone.onReply("m2")
+        assertEquals("切入 fast_vision 后旧树节点必须作废", null, phone.listed(0))
+        assertNotNull("lastVisionGrid 不得被误清", phone.lastVisionGrid)
+    }
+
+    @Test
+    fun visionBlankSurfaceDetectionRecognizesSolidBlackAndAllowsDarkUi() {
+        val black = ByteArray(128) { 2.toByte() }
+        val darkUi = ByteArray(128) { i -> if (i in 16..31) 180.toByte() else 12.toByte() }
+        assertTrue("全黑网格应识别为 blank_surface", isVisionBlank(black))
+        assertFalse("深色主题 UI 不得误报 blank_surface", isVisionBlank(darkUi))
+    }
+
+    @Test
+    fun observeModeTreeNeverTriggersAutoFallbackEvenOnBlankSnapshotWhileAutoTransitionDoes() {
+        val display = FakeAgentDisplay(displayId = 7)
+        val nonEmptySnap = snapOf(Triple("删除", 500, 800))
+        val blankSnap =
+            ScreenSnapshot(found = emptyList(), lines = emptyList(), topApp = "com.example.blank")
+        var currentSnap = blankSnap
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                snapshotProvider = { _, _, _ -> currentSnap },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone = testPhoneTools(observer = observer, createDisplay = { display })
+
+        // Explicit observe_mode="tree" on screen() MUST NOT attach screenshot even on blank
+        // snapshot
+        val treeReply =
+            phone.handle(
+                mcpToolCall(
+                    "screen",
+                    buildJsonObject {
+                        put("display", "main")
+                        put("observe_mode", "tree")
+                    },
+                ),
+            )
+        assertFalse(toolIsError(treeReply))
+        val treeContent = (treeReply["result"] as JsonObject)["content"] as JsonArray
+        assertEquals("显式 tree 严禁触发 auto_fallback 附图", 1, treeContent.size)
+
+        // First observe a non-empty page, then tap transitioning into a 0-node blank dialog -> AUTO
+        // attaches screenshot!
+        currentSnap = nonEmptySnap
+        phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
+        currentSnap = blankSnap
+        val tapAutoReply =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 500)
+                        put("y", 500)
+                        put("coordinate_space", "normalized")
+                    },
+                ),
+            )
+        assertFalse(toolIsError(tapAutoReply))
+        val autoContent = (tapAutoReply["result"] as JsonObject)["content"] as JsonArray
+        assertEquals("AUTO 模式从非空页切入 0 节点自绘弹窗应自动附截图", 2, autoContent.size)
     }
 
     @Test
@@ -459,5 +675,109 @@ class PhoneToolsFastGuiTest {
         assertFalse("不得留下无入口解除的暂停态", phone.paused)
         assertFalse(phone.userControlling)
         assertFalse(phone.gate.held)
+    }
+
+    @Test
+    fun fastVisionBlocksPasswordCaptureOnBackgroundDisplayEvenWhenImeIsHidden() {
+        val display = FakeAgentDisplay(displayId = 7)
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                imeOpen = false,
+                passwordTyping = true,
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone = testPhoneTools(observer = observer, createDisplay = { display })
+
+        val reply =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("package", "com.android.settings")
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(reply), toolIsError(reply))
+        val content = (reply["result"] as JsonObject)["content"] as JsonArray
+        assertEquals("后台屏无 IME 但聚焦密码框时 fast_vision 严禁泄露截图", 1, content.size)
+        assertTrue(
+            "应返回 CaptureGuard 密码提示：${toolTextOf(reply)}",
+            toolTextOf(reply).contains("密码"),
+        )
+    }
+
+    @Test
+    fun fastVisionUnchangedNoteTriggersOnlyOnActionsNotReadOnlyScreenAndClearsAcrossTreeTurns() {
+        val gridA = ByteArray(128) { 90.toByte() }
+        val display = FakeAgentDisplay(displayId = 7).apply { injectResult = true }
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("设置", 500, 500)) },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+                fakeVisionGridProvider = { gridA },
+            )
+        val phone = testPhoneTools(observer = observer, createDisplay = { display })
+
+        // 1. Read-only screen(fast_vision) twice on identical image MUST NOT emit [画面未变化]
+        val s1 =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "设置")
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(s1).contains("画面未变化"))
+        val s2 =
+            phone.handle(
+                mcpToolCall("screen", buildJsonObject { put("observe_mode", "fast_vision") }),
+            )
+        assertFalse("只读 screen(fast_vision) 不应误报画面未变化", toolTextOf(s2).contains("画面未变化"))
+
+        // 2. Action tap(fast_vision) on identical image MUST emit [画面未变化]
+        val tapSame =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 200)
+                        put("y", 400)
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        assertTrue("动作后画面网格一致应提醒画面未变化", toolTextOf(tapSame).contains("画面未变化"))
+
+        // 3. Switching through a TREE turn clears lastVisionGrid so A->B->A does not falsely warn
+        phone.handle(
+            mcpToolCall(
+                "tap",
+                buildJsonObject {
+                    put("x", 200)
+                    put("y", 400)
+                    put("observe_mode", "tree")
+                },
+            ),
+        )
+        val afterTree =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 200)
+                        put("y", 400)
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        assertFalse(
+            "经过 TREE 回合后 lastVisionGrid 应清空，防止 A->B->A 误报",
+            toolTextOf(afterTree).contains("画面未变化"),
+        )
     }
 }

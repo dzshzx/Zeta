@@ -49,6 +49,8 @@ object VdHelper {
     const val MOVED = "VD_MOVED"
     const val INJECTED = "VD_OK"
     const val NAME = "zeta-background"
+    const val INPUT_ONLY_ARG = "--input-only"
+    const val INPUT_READY_TAG = "input"
 
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_*；其中 DESTROY_CONTENT_ON_REMOVAL 防止释放时屏上的应用被系统挪到主屏最上面
     private const val FLAGS =
@@ -73,11 +75,32 @@ object VdHelper {
     @Volatile private var display: VirtualDisplay? = null
     @Volatile private var surface: Surface? = null
 
+    private data class ActiveDown(
+        val displayId: Int,
+        val downTime: Long,
+        val x: Float,
+        val y: Float,
+    )
+
+    // 记录未抬起的触摸，异常中断或管道 EOF 时自动补发 ACTION_CANCEL 防止主屏死锁在“按住态”
+    @Volatile private var activeDown: ActiveDown? = null
+
     // prepareMainLooper、setuid 在应用里不该用，但这里正是在应用之外以 root 运行
     @Suppress("DEPRECATION")
     @JvmStatic
     fun main(args: Array<String>) {
+        val inputOnly = args.firstOrNull() == INPUT_ONLY_ARG
         try {
+            val uid = Process.myUid()
+            if (uid != Process.ROOT_UID && uid != Process.SYSTEM_UID) fail("needs root, uid=$uid")
+            if (inputOnly) {
+                if (Process.myUid() == Process.ROOT_UID) Os.setuid(Process.SYSTEM_UID)
+                println(READY + INPUT_READY_TAG)
+                System.out.flush()
+                runCommandLoop(main = null)
+                cancelActiveDown()
+                exitProcess(0)
+            }
             if (args.size < 5) fail("usage: authority token width height dpi")
             val t0 = SystemClock.elapsedRealtime()
             fun stage(name: String) {
@@ -85,8 +108,6 @@ object VdHelper {
                 System.out.flush()
             }
             stage("main")
-            val uid = Process.myUid()
-            if (uid != Process.ROOT_UID && uid != Process.SYSTEM_UID) fail("needs root, uid=$uid")
             if (Looper.getMainLooper() == null) Looper.prepareMainLooper()
             val width = args[2].toInt().coerceIn(320, 4096)
             val height = args[3].toInt().coerceIn(320, 4096)
@@ -126,84 +147,152 @@ object VdHelper {
 
         val main = Handler(Looper.getMainLooper())
         thread(name = "vd-stdin", isDaemon = true) {
-            try {
-                val input = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
-                while (true) {
-                    val line = input.readLine() ?: break
-                    val trimmed = line.trim()
-                    when {
-                        trimmed == "release" -> break
-                        trimmed == "sleep" -> main.post { reply(ASLEEP) { setSurface(null) } }
-                        // 先在外面取出留着的那份：lambda 里的 surface 会解析成 VirtualDisplay.getSurface()，休眠后是 null
-                        trimmed == "wake" ->
-                            main.post {
-                                val retained = surface
-                                reply(AWAKE) { setSurface(retained ?: fail("no surface")) }
-                            }
-                        trimmed.startsWith("move ") -> {
-                            val parts = trimmed.split(' ')
-                            val taskId = parts.getOrNull(1)?.toIntOrNull()
-                            val targetDisplay = parts.getOrNull(2)?.toIntOrNull()
-                            main.post {
-                                replyAction(MOVED) {
-                                    if (taskId == null || targetDisplay == null) {
-                                        fail("bad move args: $trimmed")
-                                    }
-                                    moveTaskViaAtm(taskId, targetDisplay)
-                                }
-                            }
-                        }
-                        trimmed.startsWith("tap ") -> {
-                            val parts = trimmed.split(' ')
-                            val x = parts.getOrNull(1)?.toFloatOrNull()
-                            val y = parts.getOrNull(2)?.toFloatOrNull()
-                            val duration =
-                                (parts.getOrNull(3)?.toLongOrNull() ?: 30L).coerceIn(5L, 5000L)
-                            replyAction(INJECTED) {
-                                if (x == null || y == null) fail("bad tap args: $trimmed")
-                                val targetDisplay =
-                                    display?.display?.displayId ?: fail("no display")
-                                injectTap(targetDisplay, x, y, duration)
-                            }
-                        }
-                        trimmed.startsWith("swipe ") -> {
-                            val parts = trimmed.split(' ')
-                            val x1 = parts.getOrNull(1)?.toFloatOrNull()
-                            val y1 = parts.getOrNull(2)?.toFloatOrNull()
-                            val x2 = parts.getOrNull(3)?.toFloatOrNull()
-                            val y2 = parts.getOrNull(4)?.toFloatOrNull()
-                            val duration =
-                                (parts.getOrNull(5)?.toLongOrNull() ?: 220L).coerceIn(30L, 5000L)
-                            replyAction(INJECTED) {
-                                if (x1 == null || y1 == null || x2 == null || y2 == null) {
-                                    fail("bad swipe args: $trimmed")
-                                }
-                                val targetDisplay =
-                                    display?.display?.displayId ?: fail("no display")
-                                injectSwipe(targetDisplay, x1, y1, x2, y2, duration)
-                            }
-                        }
-                        trimmed.startsWith("key ") -> {
-                            val parts = trimmed.split(' ')
-                            val code = parts.getOrNull(1)?.toIntOrNull()
-                            replyAction(INJECTED) {
-                                if (code == null) fail("bad key args: $trimmed")
-                                val targetDisplay =
-                                    display?.display?.displayId ?: fail("no display")
-                                injectKey(targetDisplay, code)
-                            }
-                        }
-                    }
-                }
-            } catch (_: Throwable) {
-                // 管道断开按释放处理
-            }
+            runCommandLoop(main)
+            cancelActiveDown()
             main.post {
                 release()
                 exitProcess(0)
             }
         }
         Looper.loop()
+    }
+
+    private fun runCommandLoop(main: Handler?) {
+        try {
+            val input = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
+            while (true) {
+                val line = input.readLine() ?: break
+                val trimmed = line.trim()
+                when {
+                    trimmed == "release" -> break
+                    trimmed == "sleep" && main != null ->
+                        main.post { reply(ASLEEP) { setSurface(null) } }
+                    // 先在外面取出留着的那份：lambda 里的 surface 会解析成 VirtualDisplay.getSurface()，休眠后是 null
+                    trimmed == "wake" && main != null ->
+                        main.post {
+                            val retained = surface
+                            reply(AWAKE) { setSurface(retained ?: fail("no surface")) }
+                        }
+                    trimmed.startsWith("move ") && main != null -> {
+                        val parts = trimmed.split(' ')
+                        val taskId = parts.getOrNull(1)?.toIntOrNull()
+                        val targetDisplay = parts.getOrNull(2)?.toIntOrNull()
+                        main.post {
+                            replyAction(MOVED) {
+                                if (taskId == null || targetDisplay == null) {
+                                    fail("bad move args: $trimmed")
+                                }
+                                moveTaskViaAtm(taskId, targetDisplay)
+                            }
+                        }
+                    }
+                    trimmed.startsWith("tap_d ") -> {
+                        val parts = trimmed.split(' ')
+                        val targetDisplay = parts.getOrNull(1)?.toIntOrNull()
+                        val x = parts.getOrNull(2)?.toFloatOrNull()
+                        val y = parts.getOrNull(3)?.toFloatOrNull()
+                        val duration =
+                            (parts.getOrNull(4)?.toLongOrNull() ?: 25L).coerceIn(5L, 5000L)
+                        replyAction(INJECTED) {
+                            if (targetDisplay == null || x == null || y == null) {
+                                fail("bad tap_d args: $trimmed")
+                            }
+                            injectTap(targetDisplay, x, y, duration)
+                        }
+                    }
+                    trimmed.startsWith("tap ") -> {
+                        val parts = trimmed.split(' ')
+                        val x = parts.getOrNull(1)?.toFloatOrNull()
+                        val y = parts.getOrNull(2)?.toFloatOrNull()
+                        val duration =
+                            (parts.getOrNull(3)?.toLongOrNull() ?: 30L).coerceIn(5L, 5000L)
+                        replyAction(INJECTED) {
+                            if (x == null || y == null) fail("bad tap args: $trimmed")
+                            val targetDisplay = display?.display?.displayId ?: fail("no display")
+                            injectTap(targetDisplay, x, y, duration)
+                        }
+                    }
+                    trimmed.startsWith("swipe_d ") -> {
+                        val parts = trimmed.split(' ')
+                        val targetDisplay = parts.getOrNull(1)?.toIntOrNull()
+                        val x1 = parts.getOrNull(2)?.toFloatOrNull()
+                        val y1 = parts.getOrNull(3)?.toFloatOrNull()
+                        val x2 = parts.getOrNull(4)?.toFloatOrNull()
+                        val y2 = parts.getOrNull(5)?.toFloatOrNull()
+                        val duration =
+                            (parts.getOrNull(6)?.toLongOrNull() ?: 220L).coerceIn(30L, 5000L)
+                        val pressMs = (parts.getOrNull(7)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
+                        val holdMs = (parts.getOrNull(8)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
+                        replyAction(INJECTED) {
+                            if (
+                                targetDisplay == null ||
+                                    x1 == null ||
+                                    y1 == null ||
+                                    x2 == null ||
+                                    y2 == null
+                            ) {
+                                fail("bad swipe_d args: $trimmed")
+                            }
+                            injectSwipe(targetDisplay, x1, y1, x2, y2, duration, pressMs, holdMs)
+                        }
+                    }
+                    trimmed.startsWith("swipe ") -> {
+                        val parts = trimmed.split(' ')
+                        val x1 = parts.getOrNull(1)?.toFloatOrNull()
+                        val y1 = parts.getOrNull(2)?.toFloatOrNull()
+                        val x2 = parts.getOrNull(3)?.toFloatOrNull()
+                        val y2 = parts.getOrNull(4)?.toFloatOrNull()
+                        val duration =
+                            (parts.getOrNull(5)?.toLongOrNull() ?: 220L).coerceIn(30L, 5000L)
+                        val pressMs = (parts.getOrNull(6)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
+                        val holdMs = (parts.getOrNull(7)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
+                        replyAction(INJECTED) {
+                            if (x1 == null || y1 == null || x2 == null || y2 == null) {
+                                fail("bad swipe args: $trimmed")
+                            }
+                            val targetDisplay = display?.display?.displayId ?: fail("no display")
+                            injectSwipe(targetDisplay, x1, y1, x2, y2, duration, pressMs, holdMs)
+                        }
+                    }
+                    trimmed.startsWith("key_d ") -> {
+                        val parts = trimmed.split(' ')
+                        val targetDisplay = parts.getOrNull(1)?.toIntOrNull()
+                        val code = parts.getOrNull(2)?.toIntOrNull()
+                        replyAction(INJECTED) {
+                            if (targetDisplay == null || code == null) {
+                                fail("bad key_d args: $trimmed")
+                            }
+                            injectKey(targetDisplay, code)
+                        }
+                    }
+                    trimmed.startsWith("key ") -> {
+                        val parts = trimmed.split(' ')
+                        val code = parts.getOrNull(1)?.toIntOrNull()
+                        replyAction(INJECTED) {
+                            if (code == null) fail("bad key args: $trimmed")
+                            val targetDisplay = display?.display?.displayId ?: fail("no display")
+                            injectKey(targetDisplay, code)
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // 管道断开按释放处理
+        }
+    }
+
+    private fun cancelActiveDown() {
+        val held = activeDown ?: return
+        activeDown = null
+        val now = SystemClock.uptimeMillis()
+        val cancel =
+            MotionEvent.obtain(held.downTime, now, MotionEvent.ACTION_CANCEL, held.x, held.y, 0)
+                .apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        try {
+            runCatching { injectEvent(held.displayId, cancel, async = true) }
+        } finally {
+            cancel.recycle()
+        }
     }
 
     private fun fail(message: String): Nothing = throw IllegalStateException(message)
@@ -240,11 +329,12 @@ object VdHelper {
             .getOrNull()
     }
 
-    private fun injectEvent(displayId: Int, event: InputEvent): Boolean {
+    private fun injectEvent(displayId: Int, event: InputEvent, async: Boolean = false): Boolean {
         setDisplayIdMethod?.invoke(event, displayId)
         val (inst, method) = inputManager
-        // mode = 0 (ASYNC) for touch moves, 1 (WAIT_FOR_RESULT) for discrete actions
-        return method.invoke(inst, event, 1) == true
+        // MotionEvent 走 mode = 0 (ASYNC) 防目标 App ANR 时同步阻塞 5s 导致超时误判与重复点击；KeyEvent 保持 mode = 1
+        val mode = if (async) 0 else 1
+        return method.invoke(inst, event, mode) == true
     }
 
     private fun injectTap(displayId: Int, x: Float, y: Float, durationMs: Long) {
@@ -254,20 +344,26 @@ object VdHelper {
                 source = InputDevice.SOURCE_TOUCHSCREEN
             }
         try {
-            if (!injectEvent(displayId, down)) fail("inject down failed")
+            if (!injectEvent(displayId, down, async = true)) fail("inject down failed")
+            activeDown = ActiveDown(displayId, downTime, x, y)
         } finally {
             down.recycle()
         }
-        if (durationMs > 0) Thread.sleep(durationMs)
-        val upTime = SystemClock.uptimeMillis()
-        val up =
-            MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y, 0).apply {
-                source = InputDevice.SOURCE_TOUCHSCREEN
-            }
         try {
-            if (!injectEvent(displayId, up)) fail("inject up failed")
+            if (durationMs > 0) Thread.sleep(durationMs)
+            val upTime = SystemClock.uptimeMillis()
+            val up =
+                MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y, 0).apply {
+                    source = InputDevice.SOURCE_TOUCHSCREEN
+                }
+            try {
+                if (!injectEvent(displayId, up, async = true)) fail("inject up failed")
+                activeDown = null
+            } finally {
+                up.recycle()
+            }
         } finally {
-            up.recycle()
+            if (activeDown != null) cancelActiveDown()
         }
     }
 
@@ -278,6 +374,8 @@ object VdHelper {
         x2: Float,
         y2: Float,
         durationMs: Long,
+        pressMs: Long = 0L,
+        holdMs: Long = 0L,
     ) {
         val downTime = SystemClock.uptimeMillis()
         val down =
@@ -285,38 +383,48 @@ object VdHelper {
                 source = InputDevice.SOURCE_TOUCHSCREEN
             }
         try {
-            if (!injectEvent(displayId, down)) fail("inject swipe down failed")
+            if (!injectEvent(displayId, down, async = true)) fail("inject swipe down failed")
+            activeDown = ActiveDown(displayId, downTime, x1, y1)
         } finally {
             down.recycle()
         }
-        val steps = (durationMs / 16L).toInt().coerceIn(3, 60)
-        for (i in 1..steps) {
-            val targetTime = downTime + durationMs * i / steps
-            val sleepMs = targetTime - SystemClock.uptimeMillis()
-            if (sleepMs > 0) Thread.sleep(sleepMs)
-            val frac = i.toFloat() / steps.toFloat()
-            val cx = x1 + (x2 - x1) * frac
-            val cy = y1 + (y2 - y1) * frac
-            val now = SystemClock.uptimeMillis()
-            val move =
-                MotionEvent.obtain(downTime, now, MotionEvent.ACTION_MOVE, cx, cy, 0).apply {
+        try {
+            if (pressMs > 0L) Thread.sleep(pressMs)
+            val moveStart = SystemClock.uptimeMillis()
+            val steps = (durationMs / 16L).toInt().coerceIn(3, 60)
+            for (i in 1..steps) {
+                val targetTime = moveStart + durationMs * i / steps
+                val sleepMs = targetTime - SystemClock.uptimeMillis()
+                if (sleepMs > 0) Thread.sleep(sleepMs)
+                val frac = i.toFloat() / steps.toFloat()
+                val cx = x1 + (x2 - x1) * frac
+                val cy = y1 + (y2 - y1) * frac
+                val now = SystemClock.uptimeMillis()
+                val move =
+                    MotionEvent.obtain(downTime, now, MotionEvent.ACTION_MOVE, cx, cy, 0).apply {
+                        source = InputDevice.SOURCE_TOUCHSCREEN
+                    }
+                try {
+                    injectEvent(displayId, move, async = true)
+                    activeDown = ActiveDown(displayId, downTime, cx, cy)
+                } finally {
+                    move.recycle()
+                }
+            }
+            if (holdMs > 0L) Thread.sleep(holdMs)
+            val upTime = SystemClock.uptimeMillis()
+            val up =
+                MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x2, y2, 0).apply {
                     source = InputDevice.SOURCE_TOUCHSCREEN
                 }
             try {
-                injectEvent(displayId, move)
+                if (!injectEvent(displayId, up, async = true)) fail("inject swipe up failed")
+                activeDown = null
             } finally {
-                move.recycle()
+                up.recycle()
             }
-        }
-        val upTime = SystemClock.uptimeMillis()
-        val up =
-            MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x2, y2, 0).apply {
-                source = InputDevice.SOURCE_TOUCHSCREEN
-            }
-        try {
-            if (!injectEvent(displayId, up)) fail("inject swipe up failed")
         } finally {
-            up.recycle()
+            if (activeDown != null) cancelActiveDown()
         }
     }
 

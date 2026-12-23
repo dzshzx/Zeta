@@ -91,6 +91,10 @@ internal class UiSettleEngine(
     internal val isMaskExpanded: Boolean
         get() = synchronized(lock) { expanded }
 
+    /** O(1) 读取事件流缓存的某屏前台应用包名（零无障碍 Binder IPC）。 */
+    fun foregroundPackage(displayId: Int): String? =
+        synchronized(lock) { displays[displayId]?.foregroundPackage }
+
     /** O(1) 无锁判断当前是否处于该屏的瞬态滚动事件追踪窗口（仅此时允许读取 `event.source` 边界）。 */
     fun isScrollTrackingActive(displayId: Int): Boolean =
         scrollActiveCount.get() > 0 && scrollSessions.containsKey(displayId)
@@ -220,6 +224,7 @@ internal class UiSettleEngine(
         eventType: Int,
         packageName: String?,
         nowUptimeMs: Long = clock(),
+        isImeWindow: Boolean = false,
     ): Boolean {
         val own = selfPackage
         if (own != null && packageName == own) return false
@@ -233,7 +238,7 @@ internal class UiSettleEngine(
             ) {
                 return false
             }
-            if (isWindowState && !packageName.isNullOrEmpty()) {
+            if (isWindowState && !isImeWindow && !packageName.isNullOrEmpty()) {
                 state.foregroundPackage = packageName
             }
             if (!isWindowState && nowUptimeMs - state.lastRecordedAt < THROTTLE_MS) {
@@ -437,6 +442,8 @@ internal object UiSettleTracker {
     val isMaskExpanded: Boolean
         get() = engine.isMaskExpanded
 
+    fun foregroundPackage(displayId: Int): String? = engine.foregroundPackage(displayId)
+
     fun isScrollTrackingActive(displayId: Int): Boolean = engine.isScrollTrackingActive(displayId)
 
     fun onConnected(
@@ -460,8 +467,12 @@ internal object UiSettleTracker {
 
     fun endScrollTracking(session: ScrollTrackingSession) = engine.endScrollTracking(session)
 
-    fun onEvent(displayId: Int, eventType: Int, packageName: String?): Boolean =
-        engine.onEvent(displayId, eventType, packageName)
+    fun onEvent(
+        displayId: Int,
+        eventType: Int,
+        packageName: String?,
+        isImeWindow: Boolean = false,
+    ): Boolean = engine.onEvent(displayId, eventType, packageName, isImeWindow = isImeWindow)
 
     fun onScrollEvent(
         displayId: Int,

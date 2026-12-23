@@ -62,9 +62,17 @@ internal class FakeAgentDisplay(
         return true
     }
 
-    override fun injectSwipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean {
+    override fun injectSwipe(
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+        pressMs: Long,
+        holdMs: Long,
+    ): Boolean {
         if (!injectResult || !alive || _asleep.value) return false
-        injectedEvents += "swipe:$x1,$y1,$x2,$y2,$durationMs"
+        injectedEvents += "swipe:$x1,$y1,$x2,$y2,$durationMs,$pressMs,$holdMs"
         return true
     }
 
@@ -260,6 +268,7 @@ internal class FakeAudioStore(
 
 internal class FakeScreenObserver(
     var mainSize: PhoneTools.Screen = PhoneTools.Screen(1080, 2400),
+    var displaySizes: Map<Int, PhoneTools.Screen> = emptyMap(),
     var apps: List<InstalledApps.Launcher> = emptyList(),
     var home: String? = "com.miui.home",
     var foregroundByDisplay: MutableMap<Int, String> = HashMap(),
@@ -274,6 +283,8 @@ internal class FakeScreenObserver(
     var clipboardWrites: MutableList<String> = CopyOnWriteArrayList(),
     var clipboardWriteResult: Boolean = true,
     var fakeScreenshotBase64: String? = null,
+    var fakeVisionGridProvider: (() -> ByteArray?)? = null,
+    var passwordTyping: Boolean = false,
 ) : ScreenObserver {
     override fun locked(displayId: Int): Boolean = mainLocked
 
@@ -287,13 +298,19 @@ internal class FakeScreenObserver(
     override fun captureBase64(displayId: Int, screen: PhoneTools.Screen): String? =
         fakeScreenshotBase64
 
+    override fun captureVisionGrid(displayId: Int, screen: PhoneTools.Screen): ByteArray? =
+        fakeVisionGridProvider?.invoke()
+
+    override fun typingPassword(displayId: Int): Boolean = passwordTyping
+
     var snapshotCalls = 0
         private set
 
     var rootsCalls = 0
         private set
 
-    override fun displaySize(displayId: Int): PhoneTools.Screen? = mainSize
+    override fun displaySize(displayId: Int): PhoneTools.Screen? =
+        displaySizes[displayId] ?: mainSize
 
     override fun snapshot(
         displayId: Int,
@@ -455,6 +472,7 @@ internal fun testPhoneTools(
     sleep: (Long) -> Unit = {},
     main: MainThread = ImmediateMainThread(),
     observer: ScreenObserver = FakeScreenObserver(),
+    mainInput: DisplayInputInjector = NoopInputInjector,
     beforeCreate: (PhoneTools) -> Unit = {},
     onScreenGone: () -> Unit = {},
     isBusy: (PhoneTools) -> Boolean = { false },
@@ -475,6 +493,7 @@ internal fun testPhoneTools(
         sleep = sleep,
         main = main,
         observer = observer,
+        mainInput = mainInput,
         createDisplay = createDisplay,
         audioProvider = { audio },
     )

@@ -199,6 +199,7 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
             observeMode = mode,
             imageMaxEdge = imageMaxEdge,
             retryBlankTransition = lastActionVisible && abortReason == null,
+            checkVisionUnchanged = lastActionVisible && abortReason == null,
         )
     return if (abortReason == null) seen else JsonObject(seen + ("isError" to JsonPrimitive(true)))
 }

@@ -62,8 +62,16 @@ interface AgentDisplay {
     /** 通过常驻 system 辅助进程直接注入点击（~2ms）；不支持时返回 false 走回落路径。 */
     fun injectTap(x: Int, y: Int, durationMs: Long = 30L): Boolean = false
 
-    /** 通过常驻 system 辅助进程直接注入滑动；不支持时返回 false 走回落路径。 */
-    fun injectSwipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long = 220L): Boolean = false
+    /** 通过常驻 system 辅助进程直接注入滑动（支持起点按住 [pressMs] 与终点停顿消惯性 [holdMs]）；不支持时返回 false 走回落路径。 */
+    fun injectSwipe(
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long = 220L,
+        pressMs: Long = 0L,
+        holdMs: Long = 0L,
+    ): Boolean = false
 
     /** 通过常驻 system 辅助进程直接注入按键；不支持时返回 false 走回落路径。 */
     fun injectKey(keyCode: Int): Boolean = false
@@ -527,10 +535,20 @@ internal constructor(
             command("tap $x $y $durationMs") == VdHelper.INJECTED
         }
 
-    override fun injectSwipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean =
+    override fun injectSwipe(
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+        pressMs: Long,
+        holdMs: Long,
+    ): Boolean =
         synchronized(commandLock) {
             if (!alive || _asleep.value) return false
-            command("swipe $x1 $y1 $x2 $y2 $durationMs") == VdHelper.INJECTED
+            val timeout = maxOf(WAKE_TIMEOUT_MS, durationMs + pressMs + holdMs + 1_500L)
+            command("swipe $x1 $y1 $x2 $y2 $durationMs $pressMs $holdMs", timeout) ==
+                VdHelper.INJECTED
         }
 
     override fun injectKey(keyCode: Int): Boolean =
@@ -601,7 +619,7 @@ internal constructor(
         }
     }
 
-    private fun command(name: String): String? {
+    private fun command(name: String, timeoutMs: Long = WAKE_TIMEOUT_MS): String? {
         if (!alive) return null
         replies.clear()
         val sent = runCatching {
@@ -609,7 +627,7 @@ internal constructor(
             process.outputStream.flush()
         }
             .isSuccess
-        return if (sent) replies.poll(WAKE_TIMEOUT_MS, TimeUnit.MILLISECONDS) else null
+        return if (sent) replies.poll(timeoutMs, TimeUnit.MILLISECONDS) else null
     }
 
     private fun onReply(line: String) {

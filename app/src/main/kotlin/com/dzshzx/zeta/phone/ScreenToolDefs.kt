@@ -179,15 +179,15 @@ internal object ScreenToolDefs {
         }
     }
 
-    private fun JsonObjectBuilder.coordinateSpace(requiredNote: Boolean = false) {
-        val suffix =
-            if (requiredNote) " Required."
-            else
-                " Required whenever coordinate parameters (x/y or x1..y2) are provided; omit for node/match/id."
+    private fun JsonObjectBuilder.coordinateSpace() {
         enumProp(
             "coordinate_space",
-            listOf(CoordinateSpace.NORMALIZED.wire, CoordinateSpace.SCREEN.wire),
-            "Coordinate space: normalized (0-999 across the screenshot) or screen (physical pixels matching control tree).$suffix",
+            listOf(
+                CoordinateSpace.IMAGE_PX.wire,
+                CoordinateSpace.NORMALIZED.wire,
+                CoordinateSpace.SCREEN.wire,
+            ),
+            "Optional coordinate space: image_px (default, matches latest image_size=WxH), normalized (0-1000 across the display), or screen. Omit for node/match/id.",
         )
     }
 
@@ -196,7 +196,7 @@ internal object ScreenToolDefs {
             tool(
                 "screen",
                 { Strings.phoneToolScreen() },
-                "Read the current screen: the foreground app, coordinate_contract, and a numbered list of visible controls (text, kind, centre in physical screen pixels, what can be done with each). Optionally a screenshot.",
+                "Read the current screen: the foreground app, coordinate_contract, and a numbered list of visible controls (index, text, kind, flags). Optionally a screenshot.",
                 readOnly = true,
             ) {
                 schema {
@@ -223,7 +223,7 @@ internal object ScreenToolDefs {
                     prop(
                         "image_max_edge",
                         "integer",
-                        "Optional max long edge in pixels for screenshot (320-1568; default 960 in fast_vision).",
+                        "Optional max long edge in pixels for screenshot (320-1568; default 1056).",
                     )
                 }
             },
@@ -232,7 +232,7 @@ internal object ScreenToolDefs {
             tool(
                 "tap",
                 { Strings.phoneToolTap() },
-                "Tap a control (by its index from the latest observation, or found by text / resource id), a point (x, y), or the centre of a box (x1, y1, x2, y2). Explicit coordinate_space is required when passing coordinates.",
+                "Tap a control (by its index from the latest observation, or found by text / resource id), a point (x, y), or the centre of a box (x1, y1, x2, y2). Coordinates default to image_px matching latest image_size.",
             ) {
                 schema {
                     prop("node", "integer", "Index of the control to tap.")
@@ -257,7 +257,7 @@ internal object ScreenToolDefs {
             tool(
                 "long_press",
                 { Strings.phoneToolLongPress() },
-                "Press and hold a control or a point. Explicit coordinate_space is required when passing x/y.",
+                "Press and hold a control or a point. Coordinates default to image_px matching latest image_size.",
             ) {
                 schema {
                     prop("node", "integer", "Index of the control.")
@@ -277,12 +277,12 @@ internal object ScreenToolDefs {
                 "Swipe from one point to another, for precise drags (sliders, maps, carousels). To browse a list use scroll. " +
                     "With hold_ms it presses and holds at the start before moving: drag and drop (reorder list items, move icons).",
             ) {
-                schema(required = listOf("x1", "y1", "x2", "y2", "coordinate_space")) {
-                    prop("x1", "integer", "Start X in the chosen coordinate_space.")
-                    prop("y1", "integer", "Start Y in the chosen coordinate_space.")
-                    prop("x2", "integer", "End X in the chosen coordinate_space.")
-                    prop("y2", "integer", "End Y in the chosen coordinate_space.")
-                    coordinateSpace(requiredNote = true)
+                schema(required = listOf("x1", "y1", "x2", "y2")) {
+                    prop("x1", "integer", "Start X in coordinate_space (default image_px).")
+                    prop("y1", "integer", "Start Y in coordinate_space (default image_px).")
+                    prop("x2", "integer", "End X in coordinate_space (default image_px).")
+                    prop("y2", "integer", "End Y in coordinate_space (default image_px).")
+                    coordinateSpace()
                     prop(
                         "duration_ms",
                         "integer",
@@ -543,8 +543,12 @@ internal object ScreenToolDefs {
                                 prop("y2", "integer", "For swipe or box tap: end/bottom Y.")
                                 enumProp(
                                     "coordinate_space",
-                                    listOf("normalized", "screen"),
-                                    "Required when passing x/y or x1..y2.",
+                                    listOf(
+                                        CoordinateSpace.IMAGE_PX.wire,
+                                        CoordinateSpace.NORMALIZED.wire,
+                                        CoordinateSpace.SCREEN.wire,
+                                    ),
+                                    "Optional coordinate_space (default image_px matching latest image_size).",
                                 )
                                 prop("text", "string", "For type_text: text to enter.")
                                 prop("submit", "boolean", "For type_text: press Enter afterwards.")
@@ -590,8 +594,12 @@ internal object ScreenToolDefs {
                     )
                     enumProp(
                         "coordinate_space",
-                        listOf(CoordinateSpace.NORMALIZED.wire, CoordinateSpace.SCREEN.wire),
-                        "Optional default coordinate_space inherited by any step with x/y or x1..y2 that omits coordinate_space.",
+                        listOf(
+                            CoordinateSpace.IMAGE_PX.wire,
+                            CoordinateSpace.NORMALIZED.wire,
+                            CoordinateSpace.SCREEN.wire,
+                        ),
+                        "Optional default coordinate_space inherited by any step with x/y or x1..y2 (default image_px).",
                     )
                     after()
                 }
