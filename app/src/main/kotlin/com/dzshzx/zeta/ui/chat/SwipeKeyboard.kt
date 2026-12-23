@@ -28,7 +28,7 @@ private const val BottomFlingConsumeRatio = 0.70f
  * 输入法开着（[imeVisible]）时往下拖满 [closePx] 先经 [onBeforeClose] 通知调用方抑制贴底自动重粘，再调 [onClose] 收起系统键盘。
  *
  * 下拉收键盘全程零消费，保留列表零延迟跟手与系统原生 120Hz 退场动画；底端上拉呼键盘时按比例阻尼向上过滚并在触发后吃掉余量与向上惯性，
- * 避免底部回弹把正文顶出大截空白再弹落。只算手指拖动（惯性滑动不算），一次拖动最多触发一回，松手或重置后重新计。
+ * 避免底部回弹把正文顶出大截空白再弹落。同一次触摸不抬手时允许在键盘状态翻转后反向触发（先上拉弹开再直接下拉收起，或先下拉收起再上拉弹开）， 同方向只触发一回，松手或重置后重新计。
  */
 @Stable
 class SwipeKeyboard(
@@ -41,23 +41,31 @@ class SwipeKeyboard(
     var imeVisible = false
     var enabled = true
 
-    private var travel = 0f
-    private var fired = false
+    private var openTravel = 0f
+    private var closeTravel = 0f
+    private var openAttempted = false
     private var openedInGesture = false
+    private var closedInGesture = false
 
     fun reset() {
-        travel = 0f
-        fired = false
+        openTravel = 0f
+        closeTravel = 0f
+        openAttempted = false
         openedInGesture = false
+        closedInGesture = false
     }
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (!enabled || source != NestedScrollSource.UserInput || fired || !imeVisible) {
+        if (!enabled || source != NestedScrollSource.UserInput || !imeVisible) {
             return Offset.Zero
         }
-        travel = (travel + available.y).coerceAtLeast(0f)
-        if (travel >= closePx) {
-            fired = true
+        if (closedInGesture) return Offset.Zero
+        closeTravel = (closeTravel + available.y).coerceAtLeast(0f)
+        if (closeTravel >= closePx) {
+            closedInGesture = true
+            openedInGesture = false
+            openAttempted = false
+            openTravel = 0f
             onBeforeClose?.invoke()
             onClose()
         }
@@ -77,10 +85,12 @@ class SwipeKeyboard(
             return Offset(0f, available.y)
         }
         if (imeVisible) return Offset.Zero
-        if (!fired) {
-            travel = if (consumed.y < 0f) 0f else (travel - available.y).coerceAtLeast(0f)
-            if (travel >= openPx) {
-                fired = true
+        if (!openAttempted) {
+            openTravel = if (consumed.y < 0f) 0f else (openTravel - available.y).coerceAtLeast(0f)
+            if (openTravel >= openPx) {
+                openAttempted = true
+                closedInGesture = false
+                closeTravel = 0f
                 openedInGesture = onOpen()
                 if (openedInGesture) return Offset(0f, available.y)
             }

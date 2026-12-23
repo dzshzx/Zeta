@@ -236,17 +236,24 @@ fun Modifier.followBottom(follow: FollowBottom, listState: LazyListState): Modif
                                 wasPressed = true
                                 follow.onPointerDown()
                             }
-                            if (!gesturePaused) {
-                                val primary = event.changes.firstOrNull { it.pressed }
-                                if (primary != null) {
-                                    val delta = primary.position - primary.previousPosition
-                                    val nextY = (downwardY + delta.y).coerceAtLeast(0f)
-                                    downwardX = if (nextY == 0f) 0f else downwardX + delta.x
-                                    downwardY = nextY
-                                    if (downwardY > slop && downwardY >= abs(downwardX)) {
-                                        gesturePaused = true
-                                        follow.onUserScrollUpIntent()
-                                    }
+                            val primary = event.changes.firstOrNull { it.pressed }
+                            if (primary != null) {
+                                val delta = primary.position - primary.previousPosition
+                                val nextY = (downwardY + delta.y).coerceAtLeast(0f)
+                                if (nextY == 0f) {
+                                    downwardX = 0f
+                                    gesturePaused = false
+                                } else {
+                                    downwardX += delta.x
+                                }
+                                downwardY = nextY
+                                if (
+                                    !gesturePaused &&
+                                        downwardY > slop &&
+                                        downwardY >= abs(downwardX)
+                                ) {
+                                    gesturePaused = true
+                                    follow.onUserScrollUpIntent()
                                 }
                             }
                         } else if (wasPressed) {

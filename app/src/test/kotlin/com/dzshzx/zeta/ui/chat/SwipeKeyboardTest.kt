@@ -134,6 +134,49 @@ class SwipeKeyboardTest {
     }
 
     @Test
+    fun sameGestureAllowsReversingBetweenOpenAndCloseWithoutLiftingFinger() = runBlocking {
+        val events = mutableListOf<String>()
+        val swipe =
+            SwipeKeyboard(
+                openPx = 100f,
+                closePx = 40f,
+                onOpen = {
+                    events += "open"
+                    true
+                },
+                onClose = { events += "close" },
+                onBeforeClose = { events += "beforeClose" },
+            )
+
+        // 1. 不抬手：底端上拉弹开键盘
+        swipe.imeVisible = false
+        assertEquals(
+            -110f,
+            swipe.onPostScroll(Offset.Zero, Offset(0f, -110f), NestedScrollSource.UserInput).y,
+            0.01f,
+        )
+        assertEquals(listOf("open"), events)
+
+        // 2. 键盘可见后不抬手直接下拉满 closePx：必须立即收起，不得被上次开键盘的标记锁死
+        swipe.imeVisible = true
+        assertEquals(Offset.Zero, swipe.onPreScroll(Offset(0f, 50f), NestedScrollSource.UserInput))
+        assertEquals(listOf("open", "beforeClose", "close"), events)
+
+        // 3. 继续下拉不重复触发收起
+        assertEquals(Offset.Zero, swipe.onPreScroll(Offset(0f, 80f), NestedScrollSource.UserInput))
+        assertEquals(listOf("open", "beforeClose", "close"), events)
+
+        // 4. 键盘隐藏后仍不抬手，重新底端上拉满 openPx：可再次弹开
+        swipe.imeVisible = false
+        assertEquals(
+            -110f,
+            swipe.onPostScroll(Offset.Zero, Offset(0f, -110f), NestedScrollSource.UserInput).y,
+            0.01f,
+        )
+        assertEquals(listOf("open", "beforeClose", "close", "open"), events)
+    }
+
+    @Test
     fun disabledConnectionIgnoresAllScrollEvents() = runBlocking {
         var opens = 0
         var closes = 0
