@@ -599,6 +599,7 @@ class ZetaHubClientTest {
             newClient(
                 exitLog = HubExitLog(exitFile),
                 stableUptimeMs = 0L,
+                exitWaitMs = ZetaHubClient.EXIT_WAIT_MS,
                 exitApp = { exit ->
                     onDiskAtExit.set(HubExitLog(exitFile).snapshot())
                     ended.add(exit)
@@ -812,7 +813,10 @@ class ZetaHubClientTest {
                 setExecutable(true)
             }
         val exitFile = File(tempDir, "diag/hub-exits.json")
-        val client = newClient(exitLog = HubExitLog(exitFile)) { script }
+        val client =
+            newClient(exitLog = HubExitLog(exitFile), exitWaitMs = ZetaHubClient.EXIT_WAIT_MS) {
+                script
+            }
         val pid = client.start()
         client.dropAll()
         val exit = checkNotNull(appExits.poll(10, TimeUnit.SECONDS)) { "崩溃后应结束应用进程" }
@@ -1305,7 +1309,7 @@ class ZetaHubClientTest {
 
         try {
             val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
-            val client = newClient(destroyWaitMs = 400L) { script }
+            val client = newClient(destroyWaitMs = 500L) { script }
             client.addObserver(
                 object : ZetaHubClient.ChildObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
@@ -1328,7 +1332,10 @@ class ZetaHubClientTest {
             }
                 .apply { start() }
 
-            assertTrue("应进入 failProtocolMismatch 的子进程终止窗口期", waitUntil(5) { termFlag.isFile })
+            assertTrue(
+                "应进入 failProtocolMismatch 的子进程终止窗口期",
+                waitUntil(5, pollMs = 10L) { termFlag.isFile },
+            )
             assertFalse(
                 "窗口期内终止调用尚未完成（子进程仍在忽略 SIGTERM）",
                 triggerDone.await(50, TimeUnit.MILLISECONDS),
@@ -1405,7 +1412,7 @@ class ZetaHubClientTest {
 
         try {
             val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
-            val client = newClient(destroyWaitMs = 250L) { script }
+            val client = newClient(destroyWaitMs = 500L) { script }
             client.addObserver(
                 object : ZetaHubClient.ChildObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
@@ -1427,7 +1434,7 @@ class ZetaHubClientTest {
             }
                 .apply { start() }
 
-            assertTrue("startAndInit 应触发终止子进程", waitUntil(5) { termFlag.isFile })
+            assertTrue("startAndInit 应触发终止子进程", waitUntil(5, pollMs = 10L) { termFlag.isFile })
             val concurrentStart = runCatching { client.start() }.exceptionOrNull() as? HubException
             assertNotNull(concurrentStart)
             assertTrue(concurrentStart!!.isProtocolMismatch)
@@ -1496,7 +1503,7 @@ class ZetaHubClientTest {
 
         try {
             val failed = LinkedBlockingQueue<Triple<HubExit, Int, String>>()
-            val client = newClient(destroyWaitMs = 250L) { script }
+            val client = newClient(destroyWaitMs = 500L) { script }
             client.addObserver(
                 object : ZetaHubClient.ChildObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
@@ -1602,7 +1609,7 @@ class ZetaHubClientTest {
             }
 
             raceGate.countDown()
-            assertTrue("应触发清理窗口 SIGTERM", waitUntil(5) { termFlag.isFile })
+            assertTrue("应触发清理窗口 SIGTERM", waitUntil(5, pollMs = 10L) { termFlag.isFile })
 
             val windowErrors = CopyOnWriteArrayList<Pair<String, Throwable>>()
             val windowDone = CountDownLatch(3)

@@ -123,15 +123,16 @@ internal fun awaitCore(timeoutMs: Long = 20_000, condition: () -> Boolean) {
 }
 
 /**
- * 每 0.1 秒看一次 [condition]，最多等 [seconds] 秒；等到了返回 true。不执行主线程排队的消息，要等它们用 [awaitMain]。 默认的 60
+ * 按 [pollMs] 毫秒间隔轮询 [condition]，最多等 [seconds] 秒；等到了返回 true。不执行主线程排队的消息，要等它们用 [awaitMain]。 默认的 60
  * 秒只防卡死：条件一成立就返回，不拿它量快慢，机器忙时也不会误判。
  */
-internal fun waitUntil(seconds: Int = 60, condition: () -> Boolean): Boolean {
-    repeat(seconds * 10) {
+internal fun waitUntil(seconds: Int = 60, pollMs: Long = 100L, condition: () -> Boolean): Boolean {
+    val deadline = System.nanoTime() + seconds.toLong() * 1_000_000_000L
+    while (true) {
         if (condition()) return true
-        Thread.sleep(100)
+        if (System.nanoTime() >= deadline) return false
+        Thread.sleep(pollMs)
     }
-    return false
 }
 
 internal fun joinThreadsNamed(name: String, seconds: Long = 30) {
