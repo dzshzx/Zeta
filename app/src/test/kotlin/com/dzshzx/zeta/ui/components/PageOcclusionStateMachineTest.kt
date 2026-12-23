@@ -9,6 +9,7 @@ import com.dzshzx.zeta.ui.PageStackEntryState
 import com.dzshzx.zeta.ui.PageStackLayerPlan
 import com.dzshzx.zeta.ui.chat.ImeFocusLayoutKey
 import com.dzshzx.zeta.ui.chat.ImeHideFocusGuard
+import com.dzshzx.zeta.ui.chat.isImeEffectivelyVisible
 import com.dzshzx.zeta.ui.chat.scaledImeBottomPx
 import com.dzshzx.zeta.ui.components.miuix.LongPressMicroJitterGuardDelayMs
 import com.dzshzx.zeta.ui.components.miuix.LongPressMoveDecision
@@ -399,5 +400,22 @@ class PageOcclusionStateMachineTest {
         guard.onLayoutKeyChanged(portrait)
         now = 6_500L
         assertTrue(guard.onImeVisibilityChanged(false, true, true, true, false))
+    }
+
+    @Test
+    fun imeEffectiveVisibilityIgnoresTransientFalseWhileInsetOrTargetRemainsPositive() {
+        // 交互跟手拖曳中或推回展开 onEnd 瞬间 isImeVisible 闪假但键盘高度仍 > 0：必须视为仍可见，绝不得误清焦点
+        assertTrue(
+            isImeEffectivelyVisible(imeVisible = false, imeBottomPx = 540, imeTargetBottomPx = 0),
+        )
+        assertTrue(
+            isImeEffectivelyVisible(imeVisible = false, imeBottomPx = 0, imeTargetBottomPx = 959),
+        )
+        assertTrue(
+            isImeEffectivelyVisible(imeVisible = true, imeBottomPx = 0, imeTargetBottomPx = 0),
+        )
+        assertFalse(
+            isImeEffectivelyVisible(imeVisible = false, imeBottomPx = 0, imeTargetBottomPx = 0),
+        )
     }
 }

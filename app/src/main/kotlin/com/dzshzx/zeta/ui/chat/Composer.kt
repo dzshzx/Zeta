@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -62,6 +65,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -129,6 +133,9 @@ import com.dzshzx.zeta.ui.voice.insertSpoken
 import com.dzshzx.zeta.ui.voice.isDictating
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
@@ -813,6 +820,14 @@ internal class ImeHideFocusGuard(
     }
 }
 
+private const val ImeHideFocusDebounceMs = 64L
+
+internal fun isImeEffectivelyVisible(
+    imeVisible: Boolean,
+    imeBottomPx: Int,
+    imeTargetBottomPx: Int,
+): Boolean = imeVisible || imeBottomPx > 0 || imeTargetBottomPx > 0
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClearFocusOnImeHide(
@@ -820,6 +835,9 @@ private fun ClearFocusOnImeHide(
     onImeVisibleChange: ((Boolean) -> Unit)? = null,
 ) {
     val imeVisible = WindowInsets.isImeVisible
+    val imeInsets = WindowInsets.ime
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
+    val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val windowInfo = LocalWindowInfo.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -831,6 +849,7 @@ private fun ClearFocusOnImeHide(
             screenWidthDp = config.screenWidthDp,
             screenHeightDp = config.screenHeightDp,
         )
+    val currentImeVisible = rememberUpdatedState(imeVisible)
     val currentFocused by rememberUpdatedState(isFieldFocused)
     val currentWindowFocused by rememberUpdatedState(windowInfo.isWindowFocused)
     val currentPageOccluded by rememberUpdatedState(pageOccluded)
@@ -839,19 +858,35 @@ private fun ClearFocusOnImeHide(
         onImeVisibleChange?.invoke(imeVisible)
         guard.onLayoutKeyChanged(layoutKey)
     }
-    LaunchedEffect(imeVisible) {
-        val shouldClear =
-            guard.onImeVisibilityChanged(
-                imeVisible = imeVisible,
-                fieldFocused = currentFocused(),
-                windowFocused = currentWindowFocused,
-                lifecycleResumed =
-                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
-                pageOccluded = currentPageOccluded,
+    LaunchedEffect(guard, imeInsets, imeTargetInsets, density) {
+        snapshotFlow {
+            isImeEffectivelyVisible(
+                imeVisible = currentImeVisible.value,
+                imeBottomPx = imeInsets.getBottom(density),
+                imeTargetBottomPx = imeTargetInsets.getBottom(density),
             )
-        if (shouldClear) {
-            focusManager.clearFocus()
         }
+            .distinctUntilChanged()
+            .collectLatest { effectivelyVisible ->
+                if (!effectivelyVisible) {
+                    // 吸收交互控盘 onEnd 偶发的 1~2 帧 isImeVisible=false 瞬态脉冲，防止推回展开后误清焦点反手 hide(ime())。
+                    delay(ImeHideFocusDebounceMs)
+                }
+                val shouldClear =
+                    guard.onImeVisibilityChanged(
+                        imeVisible = effectivelyVisible,
+                        fieldFocused = currentFocused(),
+                        windowFocused = currentWindowFocused,
+                        lifecycleResumed =
+                            lifecycleOwner.lifecycle.currentState.isAtLeast(
+                                Lifecycle.State.RESUMED,
+                            ),
+                        pageOccluded = currentPageOccluded,
+                    )
+                if (shouldClear) {
+                    focusManager.clearFocus()
+                }
+            }
     }
 }
 
