@@ -465,4 +465,21 @@ func TestBuiltInPrices(t *testing.T) {
 	if _, ok := find(codexRows, "gemini-4-neon", "standard"); ok {
 		t.Fatal("codex BuiltInPrices should not include Gemini models")
 	}
+
+	distinct := func(rows []BuiltInPriceRow) int {
+		seen := map[string]struct{}{}
+		for _, r := range rows {
+			seen[r.Model] = struct{}{}
+		}
+		return len(seen)
+	}
+	if got, want := BuiltInModelCount("agy"), distinct(agyPost); got != want {
+		t.Fatalf("BuiltInModelCount(agy) = %d, want %d", got, want)
+	}
+	if got, want := BuiltInModelCount("codex"), distinct(codexRows); got != want {
+		t.Fatalf("BuiltInModelCount(codex) = %d, want %d", got, want)
+	}
+	if got := BuiltInModelCount("unknown"); got != 0 {
+		t.Fatalf("BuiltInModelCount(unknown) = %d, want 0", got)
+	}
 }

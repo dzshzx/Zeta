@@ -193,14 +193,3 @@ func builtInPriceEntries(tool string, at time.Time) []PriceEntry {
 	}
 	return out
 }
-
-func builtInPriceState(entries []PriceEntry) *PriceState {
-	seen := make(map[string]struct{}, len(entries))
-	for _, e := range entries {
-		seen[e.Model] = struct{}{}
-	}
-	return &PriceState{
-		URL:    "builtin",
-		Models: int64(len(seen)),
-	}
-}

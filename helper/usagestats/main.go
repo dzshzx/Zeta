@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/reading"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // Args 是解析后的命令行参数。
@@ -145,11 +146,10 @@ func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
 	if err := alignPrices(db, ctx, src); err != nil {
 		return nil, err
 	}
-	entries := builtInPriceEntries(src.Tool(), evTime(now()))
-	block.Prices = builtInPriceState(entries)
+	block.Prices = &PriceState{URL: "builtin", Models: int64(usage.BuiltInModelCount(src.Tool()))}
 	switch args.Command {
 	case "prices":
-		block.PricesTable = entries
+		block.PricesTable = builtInPriceEntries(src.Tool(), evTime(now()))
 	case "daily":
 		var err error
 		if block.Daily, err = dailyReport(db, src, max(args.Days, 1)); err != nil {

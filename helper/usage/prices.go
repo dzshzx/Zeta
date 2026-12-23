@@ -418,6 +418,33 @@ func lookupVersionedPrice(norm string, at time.Time) (versionedPrice, bool) {
 	return picked, true
 }
 
+func matchesBuiltInTool(t, model string) bool {
+	inferred := inferTool(model)
+	switch t {
+	case "codex":
+		return inferred == "codex"
+	case "agy":
+		return inferred == "agy" || inferred == "claude"
+	default:
+		return false
+	}
+}
+
+// BuiltInModelCount 返回指定工具（codex / agy）内建价目表覆盖的模型数，不展开档位或算价。
+func BuiltInModelCount(tool string) int {
+	t := normTool(tool)
+	if t != "codex" && t != "agy" {
+		return 0
+	}
+	n := 0
+	for model, versions := range basePrices {
+		if len(versions) > 0 && matchesBuiltInTool(t, model) {
+			n++
+		}
+	}
+	return n
+}
+
 // BuiltInPrices 返回指定工具（codex / agy）在时刻 at 生效的内建订阅等值价目表，按模型名升序、档位固定顺序排列。
 // agy 同时包含 Gemini 与挂在 claude_gpt 额度池下的 Anthropic 静态价格表；codex 除 standard 外附带模型实际支持的 fast / ultrafast 档。
 func BuiltInPrices(tool string, at time.Time) []BuiltInPriceRow {
@@ -428,11 +455,7 @@ func BuiltInPrices(tool string, at time.Time) []BuiltInPriceRow {
 	models := slices.Sorted(maps.Keys(basePrices))
 	rows := make([]BuiltInPriceRow, 0, len(models))
 	for _, model := range models {
-		inferred := inferTool(model)
-		if t == "codex" && inferred != "codex" {
-			continue
-		}
-		if t == "agy" && inferred != "agy" && inferred != "claude" {
+		if !matchesBuiltInTool(t, model) {
 			continue
 		}
 		vp, ok := lookupVersionedPrice(model, at)
@@ -449,9 +472,9 @@ func BuiltInPrices(tool string, at time.Time) []BuiltInPriceRow {
 			}
 		}
 		validFrom := vp.validFrom
-		if t == "agy" && (strings.TrimSuffix(model, "-tiered") == "gemini-4-carbon" || model == "gemini-pro-orchestrator") {
-			if (at.IsZero() || !at.Before(agyCarbonIncreaseAt)) && agyCarbonIncreaseAt.After(validFrom) {
-				validFrom = agyCarbonIncreaseAt
+		if t == "agy" {
+			if _, stepAt, ok := agyCarbonStep(model, at); ok && stepAt.After(validFrom) {
+				validFrom = stepAt
 			}
 		}
 		for _, tier := range tiers {

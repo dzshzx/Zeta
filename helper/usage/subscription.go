@@ -269,6 +269,16 @@ func codexUltrafastFactor(norm string, at time.Time, api bool) float64 {
 	}
 }
 
+func agyCarbonStep(norm string, at time.Time) (factor float64, validFrom time.Time, ok bool) {
+	if strings.TrimSuffix(norm, "-tiered") != "gemini-4-carbon" && norm != "gemini-pro-orchestrator" {
+		return 1.0, time.Time{}, false
+	}
+	if !at.IsZero() && at.Before(agyCarbonIncreaseAt) {
+		return 1.5, time.Time{}, true
+	}
+	return 3.0, agyCarbonIncreaseAt, true
+}
+
 func agySubscriptionRule(norm, normTier string, at time.Time) SubscriptionRule {
 	rule := SubscriptionRule{
 		ModelFactor:        1.0,
@@ -280,12 +290,8 @@ func agySubscriptionRule(norm, normTier string, at time.Time) SubscriptionRule {
 	if normTier == "fast" {
 		rule.TierFactor = 2.0
 	}
-	if strings.TrimSuffix(norm, "-tiered") == "gemini-4-carbon" || norm == "gemini-pro-orchestrator" {
-		if !at.IsZero() && at.Before(agyCarbonIncreaseAt) {
-			rule.ModelFactor = 1.5
-		} else {
-			rule.ModelFactor = 3.0
-		}
+	if factor, _, ok := agyCarbonStep(norm, at); ok {
+		rule.ModelFactor = factor
 	}
 	return rule
 }
