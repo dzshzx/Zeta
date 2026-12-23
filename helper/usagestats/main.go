@@ -55,48 +55,17 @@ func envPath(name, def string) string {
 	return def
 }
 
-func alignPrices(db *DB, ctx *Context, src Source, refreshed bool) (bool, error) {
-	if src.BuiltInPricing() {
-		unpriced, err := db.QueryRow("SELECT 1 FROM events WHERE source=? AND cost IS NULL LIMIT 1", src.Name())
-		if err != nil {
-			return false, err
-		}
-		if unpriced != nil {
-			if err := ctx.RepriceMissing(src); err != nil {
-				return false, err
-			}
-		}
-		return false, nil
-	}
-	// 上次对齐之后才出现的新模型触发提前对齐；一直查不到价的旧模型不反复重试
-	aligned, err := lastAlignedAt(db, src)
-	if err != nil {
-		return refreshed, err
-	}
-	since := 0.0
-	if aligned != nil {
-		since = *aligned
-	}
-	freshUnknown, err := db.QueryRow(
-		"SELECT 1 FROM events WHERE source=? AND cost IS NULL AND model IS NOT NULL AND ts>? LIMIT 1", src.Name(), since)
-	if err != nil {
-		return refreshed, err
-	}
-	if freshUnknown != nil && !refreshed {
-		if refreshed, err = ctx.ensurePrices(src, true); err != nil {
-			return refreshed, err
-		}
-	}
+func alignPrices(db *DB, ctx *Context, src Source, _ bool) (bool, error) {
 	unpriced, err := db.QueryRow("SELECT 1 FROM events WHERE source=? AND cost IS NULL LIMIT 1", src.Name())
 	if err != nil {
-		return refreshed, err
+		return false, err
 	}
 	if unpriced != nil {
 		if err := ctx.RepriceMissing(src); err != nil {
-			return refreshed, err
+			return false, err
 		}
 	}
-	return refreshed, nil
+	return false, nil
 }
 
 // addCycles：status/history：周期报告、额度参考与缺价模型警告写进 block。onlyActive 为真时（status）只给进行中的周期
@@ -167,12 +136,8 @@ func warnUnpriced(ctx *Context, name string, reports []*CycleReport) {
 }
 
 func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
-	args, name := ctx.Args, src.Name()
+	args := ctx.Args
 	block := &SourceBlock{Currency: src.Currency(), Symbol: src.Symbol()}
-	refreshed, err := ctx.ensurePrices(src, false)
-	if err != nil {
-		return nil, err
-	}
 	if !args.NoSync {
 		stats, err := sessionStats(ctx, src)
 		if err != nil {
@@ -180,24 +145,15 @@ func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
 		}
 		block.Sync = &stats
 	}
-	if refreshed, err = alignPrices(db, ctx, src, refreshed); err != nil {
+	if _, err := alignPrices(db, ctx, src, false); err != nil {
 		return nil, err
 	}
-	state, err := priceState(db, src)
-	if err != nil {
-		return nil, err
-	}
-	state.RefreshedNow = refreshed
-	block.Prices = state
-	if !src.BuiltInPricing() && state.LastAlignedAt == nil {
-		ctx.warn(fmt.Sprintf("%s: 尚无已采集价格，金额无法计算；联网后加 --refresh-prices 重跑（不加时距上次尝试满一小时才再抓）", name))
-	}
+	block.Prices = &PriceState{}
 	switch args.Command {
 	case "prices":
-		if block.PricesTable, err = latestPrices(db, src); err != nil {
-			return nil, err
-		}
+		block.PricesTable = []PriceEntry{}
 	case "daily":
+		var err error
 		if block.Daily, err = dailyReport(db, src, max(args.Days, 1)); err != nil {
 			return nil, err
 		}

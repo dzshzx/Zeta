@@ -588,13 +588,6 @@ func toInt(v any) int64 {
 	return 0
 }
 
-func scalarFloatP(v any) *float64 {
-	if v == nil {
-		return nil
-	}
-	return floatp(toFloat(v))
-}
-
 func (d *DB) userVersion() (int64, error) {
 	v, err := d.Scalar("PRAGMA user_version")
 	return toInt(v), err

@@ -553,7 +553,7 @@ private fun EditorConfirmDialogs(
             show = confirmDelete,
             title = deleteTitle,
             summary = deleteMessage,
-            confirmText = Strings.setupHarnessDelete(),
+            confirmText = Strings.commonDelete(),
             destructive = true,
             onConfirm = onDelete,
             onDismissRequest = onDismissDelete,
@@ -796,7 +796,7 @@ private fun SaveBar(
                         onClick = onDiscard,
                     )
                     ActionPill(
-                        text = Strings.setupHarnessSave(),
+                        text = Strings.commonSave(),
                         enabled = !overLimit,
                         loading = saving,
                         primary = true,

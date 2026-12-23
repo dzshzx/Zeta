@@ -109,8 +109,8 @@ class ToolDetailRegressionTest : ComposeUiTest() {
         }
         assertEquals(1, calls.get())
 
-        // ApplyMCPNotice updates detail keeping Status=Success and ResultInDetail=true, bumping
-        // detailVer to "v2".
+        // Background completion updates detail keeping Status=Success and ResultInDetail=true,
+        // bumping detailVer to "v2".
         currentText.set("final background completion report")
         runtime.showChat("MCP 详情更新", listOf(mcpItem("v2")))
 

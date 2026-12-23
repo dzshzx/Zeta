@@ -93,7 +93,7 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rep1, err := MigrateBareSlots(db, args, false)
+	rep1, err := MigrateBareSlots(db, args)
 	if err != nil {
 		t.Fatalf("MigrateBareSlots #1: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 			afterCodex.Cycles[0].Cost, afterCodex.Cycles[0].QuotaEstimate.Estimate)
 	}
 
-	rep2, err := MigrateBareSlots(db2, args, true)
+	rep2, err := MigrateBareSlots(db2, args)
 	if err != nil {
 		t.Fatalf("MigrateBareSlots #2: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestMigrateBareSlotsConflictSkipsDifferentAccountIDAndMergesSame(t *testing
 		t.Fatal(err)
 	}
 	defer db1.Close()
-	rep1, err := MigrateBareSlots(db1, args1, true)
+	rep1, err := MigrateBareSlots(db1, args1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestMigrateBareSlotsConflictSkipsDifferentAccountIDAndMergesSame(t *testing
 		t.Fatal(err)
 	}
 	defer db2.Close()
-	rep2, err := MigrateBareSlots(db2, args2, true)
+	rep2, err := MigrateBareSlots(db2, args2)
 	if err != nil {
 		t.Fatal(err)
 	}

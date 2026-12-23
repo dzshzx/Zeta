@@ -20,8 +20,7 @@ data class Occupant(
     val waitingFor: String? = null,
     val handsOver: Boolean = true,
     /**
-     * 是什么应用：[TERMINAL]（终端里的 CLI）、[ZETA]、[ZETA_DEV]（Zeta 正式版、测试版托管的），别的是进程登记的 entrypoint 原样；核心没给时为
-     * null。
+     * 是什么应用：terminal（终端里的 CLI）、zeta、zeta-dev（Zeta 正式版、测试版托管的），别的是进程登记的 entrypoint 原样；核心没给时为 null。
      */
     val app: String? = null,
     /**
@@ -30,20 +29,12 @@ data class Occupant(
      */
     val device: String? = null,
     val local: Boolean = false,
-    /** 占着会话的进程是哪种工具的（核心给的工具名）；[app] 是 [AGY]（那种工具自己的应用）时照这种工具描述的命令行名说它是什么。 */
+    /** 占着会话的进程是哪种工具的（核心给的工具名）。 */
     val harness: String? = null,
 ) {
     companion object {
         const val IDLE = "idle"
-        const val WAITING = "waiting"
         const val UNKNOWN = "unknown"
-        const val SHELL = "shell"
-
-        const val TERMINAL = "terminal"
-        const val ZETA = "zeta"
-        const val ZETA_DEV = "zeta-dev"
-        /** 工具自己的应用（不是终端里的命令行）占着会话，是哪种工具看 [harness]。 */
-        const val AGY = "agy"
 
         /**
          * conv.state 里的 occupant（`{status, waiting_for, hands_over, app, harness, device,

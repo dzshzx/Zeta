@@ -23,7 +23,7 @@ import (
 const codexDefaultAccount = acctlog.ToolCodex
 
 var (
-	codexPrimary   = newBuiltInToolSource(acctlog.ToolCodex, codexDefaultAccount, false, nil)
+	codexPrimary   = newBuiltInToolSource(acctlog.ToolCodex, codexDefaultAccount, nil)
 	codexTargetSrc = codexPrimary.cloneAs(targetSource)
 )
 

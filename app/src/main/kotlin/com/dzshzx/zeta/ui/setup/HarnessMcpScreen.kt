@@ -527,7 +527,7 @@ private fun McpServerDetail(
                 show = showToken,
                 title = Strings.setupMcpAuth(),
                 summary = Strings.setupMcpAuthSummary(),
-                confirmText = Strings.setupHarnessSave(),
+                confirmText = Strings.commonSave(),
                 onConfirm = ::saveToken,
                 onDismissRequest = {
                     token = ""
@@ -545,7 +545,7 @@ private fun McpServerDetail(
                 show = confirmDelete,
                 title = Strings.setupMcpDelete(),
                 summary = Strings.setupMcpDeleteSummary(server.name),
-                confirmText = Strings.setupHarnessDelete(),
+                confirmText = Strings.commonDelete(),
                 destructive = true,
                 onConfirm = ::remove,
                 onDismissRequest = { confirmDelete = false },
@@ -727,8 +727,7 @@ internal fun McpToolsGroup(
 ) {
     val list = tools.tools
     PreferenceGroup(
-        title =
-            list?.let { Strings.setupHarnessToolsCount(it.size) } ?: Strings.setupHarnessTools(),
+        title = groupTitle(Strings.setupHarnessTools(), list?.size),
         footer = footer,
     ) {
         val error = tools.error

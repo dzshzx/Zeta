@@ -200,9 +200,6 @@ func TestPinKey(t *testing.T) {
 	if PinKey("r-1", "abc") != "r-1/abc" {
 		t.Error("pin keys")
 	}
-	if hostOf("abc") != "" || hostOf("r-1/abc") != "r-1" {
-		t.Error("hostOf")
-	}
 }
 
 func readRaw(t *testing.T, dir string) map[string]json.RawMessage {

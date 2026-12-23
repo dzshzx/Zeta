@@ -90,37 +90,47 @@ func (l LegacyHostSettings) Patch() sessionproto.CoreSettingsPatch {
 	}
 }
 
+// findLegacyHost 直接从原始 remoteHosts JSON 数组中定位 backend 对应条目，保留 via:"debian" 等已不再被 Hosts() 解析的记录。
+func findLegacyHost(s *Settings, backend string) ([]map[string]json.RawMessage, int) {
+	hostsText := s.store.StringOr(keyHosts, "")
+	if strings.TrimSpace(hostsText) == "" {
+		return nil, -1
+	}
+	var items []map[string]json.RawMessage
+	if json.Unmarshal([]byte(hostsText), &items) != nil {
+		return nil, -1
+	}
+	for i, obj := range items {
+		var id string
+		if idRaw, ok := obj["id"]; ok && json.Unmarshal(idRaw, &id) == nil && id == backend {
+			return items, i
+		}
+	}
+	return nil, -1
+}
+
 // LegacyHostSettings 读取本地 zeta.json 残留的旧版主机级设置（remoteHosts 中的 defaultHarness/autoTitle 与 host.DefaultCwd）。
 func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) LegacyHostSettings {
 	var out LegacyHostSettings
-	if hostsText := s.store.StringOr(keyHosts, ""); strings.TrimSpace(hostsText) != "" {
-		var items []map[string]json.RawMessage
-		if json.Unmarshal([]byte(hostsText), &items) == nil {
-			for _, obj := range items {
-				var id string
-				if idRaw, ok := obj["id"]; !ok || json.Unmarshal(idRaw, &id) != nil || id != backend {
-					continue
+	if items, idx := findLegacyHost(s, backend); idx >= 0 {
+		obj := items[idx]
+		if dhRaw, ok := obj["defaultHarness"]; ok && !isJSONNull(dhRaw) {
+			out.HasRawEntries = true
+			var dh string
+			if json.Unmarshal(dhRaw, &dh) == nil {
+				dh = strings.TrimSpace(dh)
+				if out.DefaultHarness == nil && sessionproto.ValidHarness(dh) {
+					val := dh
+					out.DefaultHarness = &val
 				}
-				if dhRaw, ok := obj["defaultHarness"]; ok && !isJSONNull(dhRaw) {
-					out.HasRawEntries = true
-					var dh string
-					if json.Unmarshal(dhRaw, &dh) == nil {
-						dh = strings.TrimSpace(dh)
-						if out.DefaultHarness == nil && sessionproto.ValidHarness(dh) {
-							val := dh
-							out.DefaultHarness = &val
-						}
-					}
-				}
-				if atRaw, ok := obj["autoTitle"]; ok && !isJSONNull(atRaw) {
-					out.HasRawEntries = true
-					var at bool
-					if json.Unmarshal(atRaw, &at) == nil && out.AutoTitle == nil {
-						b := at
-						out.AutoTitle = &b
-					}
-				}
-				break
+			}
+		}
+		if atRaw, ok := obj["autoTitle"]; ok && !isJSONNull(atRaw) {
+			out.HasRawEntries = true
+			var at bool
+			if json.Unmarshal(atRaw, &at) == nil && out.AutoTitle == nil {
+				b := at
+				out.AutoTitle = &b
 			}
 		}
 	}
@@ -137,35 +147,26 @@ func (s *Settings) LegacyHostSettings(backend, remoteCwd, remoteHome string) Leg
 
 // ClearLegacyHostSettings 从本地 zeta.json 清理该主机在 remoteHosts 中待上迁的 defaultHarness/autoTitle。
 func (s *Settings) ClearLegacyHostSettings(backend string) error {
-	if hostsText := s.store.StringOr(keyHosts, ""); strings.TrimSpace(hostsText) != "" {
-		var items []map[string]json.RawMessage
-		if json.Unmarshal([]byte(hostsText), &items) == nil {
-			changed := false
-			for _, obj := range items {
-				var id string
-				if idRaw, ok := obj["id"]; !ok || json.Unmarshal(idRaw, &id) != nil || id != backend {
-					continue
-				}
-				if _, ok := obj["defaultHarness"]; ok {
-					delete(obj, "defaultHarness")
-					changed = true
-				}
-				if _, ok := obj["autoTitle"]; ok {
-					delete(obj, "autoTitle")
-					changed = true
-				}
-				break
-			}
-			if changed {
-				encoded, err := marshal(items)
-				if err != nil {
-					return err
-				}
-				if err := s.store.SetString(keyHosts, string(encoded)); err != nil {
-					return err
-				}
-			}
-		}
+	items, idx := findLegacyHost(s, backend)
+	if idx < 0 {
+		return nil
 	}
-	return nil
+	obj := items[idx]
+	changed := false
+	if _, ok := obj["defaultHarness"]; ok {
+		delete(obj, "defaultHarness")
+		changed = true
+	}
+	if _, ok := obj["autoTitle"]; ok {
+		delete(obj, "autoTitle")
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	encoded, err := marshal(items)
+	if err != nil {
+		return err
+	}
+	return s.store.SetString(keyHosts, string(encoded))
 }

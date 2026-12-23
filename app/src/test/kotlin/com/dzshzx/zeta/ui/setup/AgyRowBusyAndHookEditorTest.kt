@@ -142,7 +142,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("PostToolUse").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.setupHarnessSave()).performClick()
+        compose.onNodeWithText(Strings.commonSave()).performClick()
         compose.waitForIdle()
 
         assertNotNull(saved)
@@ -222,7 +222,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             compose.onNodeWithContentDescription(Strings.setupAgyHookAdd()).performClick()
             awaitNodes(hasText(Strings.setupAgyHookFieldCommand()))
             compose.onAllNodes(hasSetTextAction())[1].performTextInput("echo draft")
-            val save = Strings.setupHarnessSave()
+            val save = Strings.commonSave()
             compose.onNodeWithText(save).assertIsEnabled().performClick()
             try {
                 awaitUi { started.count == 0L }
@@ -286,7 +286,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("PostCompact").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.setupHarnessSave()).performClick()
+        compose.onNodeWithText(Strings.commonSave()).performClick()
         compose.waitForIdle()
 
         assertNotNull(saved)
@@ -328,7 +328,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             compose.waitForIdle()
 
             val updateNode = compose.onNodeWithText(Strings.setupAgyPluginUpdate())
-            val deleteNode = compose.onNodeWithText(Strings.setupHarnessDelete())
+            val deleteNode = compose.onNodeWithText(Strings.commonDelete())
             updateNode.assertIsDisplayed()
             deleteNode.assertIsDisplayed()
             val updateTop = updateNode.fetchSemanticsNode().boundsInRoot.top
@@ -378,7 +378,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
                 .performClick()
             compose.waitForIdle()
 
-            compose.onNodeWithText(Strings.setupHarnessDelete()).assertIsDisplayed()
+            compose.onNodeWithText(Strings.commonDelete()).assertIsDisplayed()
             assertTrue(
                 "不可更新的纯本地插件菜单不应显示更新入口",
                 compose

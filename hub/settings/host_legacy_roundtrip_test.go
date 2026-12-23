@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -86,12 +87,19 @@ func TestHostLegacySettingsRoundtrip(t *testing.T) {
 	if h := reloaded.Hosts(); len(h) != 1 || h[0].DefaultHarness != "" || h[0].AutoTitle != nil {
 		t.Fatalf("ClearLegacyHostSettings 后 Hosts() 仍含旧字段：%+v", h)
 	}
-	var docAfter map[string]json.RawMessage
+	var docAfter map[string]entry
 	afterBytes, err := os.ReadFile(filepath.Join(dir, settingsFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(afterBytes, &docAfter); err != nil {
 		t.Fatal(err)
+	}
+	var rawHosts string
+	if err := json.Unmarshal(docAfter[keyHosts].V, &rawHosts); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(rawHosts, `"defaultHarness"`) || strings.Contains(rawHosts, `"autoTitle"`) {
+		t.Fatalf("ClearLegacyHostSettings 后原始 remoteHosts 仍残留旧字段：%s", rawHosts)
 	}
 }

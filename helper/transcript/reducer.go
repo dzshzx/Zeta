@@ -24,7 +24,6 @@ type Reducer struct {
 	order   map[string][]*liveBlock
 	claimed map[string]int
 
-	mcpTasks     map[string]string
 	tools        map[string]stepRef
 	historyTexts map[string]map[string]bool
 	shell        *stepRef // 上一条 ! 命令那一步，等它的输出那行填结果
@@ -423,7 +422,6 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 			s.EndedAt = opts.At
 		}
 		s.Status, s.Result, s.Images, s.Patch, s.exitCode, s.fileMeta = ToolSuccess, b.Content.Flatten(), images, patch, exitCode, fileMeta
-		r.trackMCP(s)
 		s.ResultCode, s.ResultArgs = "", nil
 		if b.IsError {
 			s.Status = ToolFailed
@@ -493,7 +491,6 @@ func (r *Reducer) KeepToolsOf(old *Reducer) {
 	for id, ref := range old.tools {
 		if _, ok := r.tools[id]; !ok {
 			r.tools[id] = ref
-			r.trackMCP(ref.step)
 		}
 	}
 }

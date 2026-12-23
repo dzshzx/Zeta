@@ -89,7 +89,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
     fun switchToggleAndClearPasswordStayInDraftUntilSave() {
         val updateDrafts = open(updated = UPDATED_SETTINGS)
 
-        compose.onNodeWithContentDescription(Strings.setupHarnessSave()).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(Strings.commonSave()).assertIsNotEnabled()
         compose.onNodeWithText(Strings.setupAgySandboxSummary()).assertExists()
 
         for (lang in listOf("zh-Hans", "en")) {
@@ -105,7 +105,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.setupAgySandbox()).performClick()
         compose.waitForIdle()
         assertTrue(updateDrafts.isEmpty())
-        compose.onNodeWithContentDescription(Strings.setupHarnessSave()).assertIsEnabled()
+        compose.onNodeWithContentDescription(Strings.commonSave()).assertIsEnabled()
 
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyClearPass())
@@ -115,7 +115,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyClearPass())
 
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.setupHarnessSave()))
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.commonSave()))
         awaitUi { updateDrafts.size == 1 }
         val draft = updateDrafts.single()
         assertFalse("toolPermission" in draft)
@@ -141,7 +141,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         compose.onNode(passwordField).performTextInput("s3cret")
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
-        val saveBtn = compose.onNodeWithContentDescription(Strings.setupHarnessSave())
+        val saveBtn = compose.onNodeWithContentDescription(Strings.commonSave())
         saveBtn.assertIsEnabled()
         compose.tapNode(saveBtn)
         awaitUi { updateDrafts.isNotEmpty() }

@@ -529,7 +529,7 @@ func TestBackgroundMCPNoticeDetailVerInvalidatesToolDetailCache(t *testing.T) {
 		t.Fatalf("expected cache hit on ch2 with same DetailVer, got calls=%d", c2)
 	}
 
-	// ApplyMCPNotice updates detail keeping Status=ToolSuccess and ResultInDetail=true, advancing DetailVer to "v2".
+	// Updating tool detail keeps Status=ToolSuccess and ResultInDetail=true, advancing DetailVer to "v2".
 	mu.Lock()
 	curDetail = "final MCP completion report"
 	mu.Unlock()

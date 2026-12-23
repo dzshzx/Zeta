@@ -224,8 +224,6 @@ data class HarnessDesc(
     val cli: String = title,
     /** 终端里的命令（agy、codex） */
     val command: String = name,
-    /** 账号的网站：账号同步来的 Skill、账号的 MCP 连接器在那里管；没有时为空 */
-    val site: String = "",
     /** 登录用的账号是哪家的（Google）；没有时为空 */
     val provider: String = "",
     /** 项目指令文件名（AGENTS.md）；也认的另一个名字（GEMINI.md），没有时为空 */
@@ -235,8 +233,6 @@ data class HarnessDesc(
     val globalRulesFile: String = "",
     /** 工作区里放规则文件的目录（相对工作区），没有时为空 */
     val rulesDir: String = "",
-    /** 自动记忆的索引文件名（MEMORY.md），没有自动记忆时为空 */
-    val memoryIndexFile: String = "",
     /** 配置目录、Subagent 目录、Skill 目录（~ 开头） */
     val configDir: String = "",
     val agentsDir: String = "",
@@ -247,7 +243,7 @@ data class HarnessDesc(
     val hooksFile: String = "",
     val projectHooksFile: String = "",
     val sidecarsFile: String = "",
-    /** 登录时粘贴的东西的格式：[LOGIN_CODE_WITH_STATE]、[LOGIN_CODE_OR_URL] */
+    /** 登录时粘贴的东西的格式：[LOGIN_CODE_OR_URL] */
     val login: String = "",
     /** 中转要讲的接口（Anthropic Messages、Gemini API）、密钥输入框的占位、地址能不能不填 */
     val relayProtocol: String = "",
@@ -279,10 +275,6 @@ data class HarnessDesc(
     /** 工具级的思考强度菜单：还不知道是哪个模型、或模型没声明档位时列的几档（核心按工具算好下发，同 `HarnessInfo.EffortMenu`） */
     val effortMenu: List<String> = emptyList(),
 ) {
-    /** 授权码里带着 state（用 # 隔开），没有 # 的是没复制全 */
-    val loginCodeHasState: Boolean
-        get() = login == LOGIN_CODE_WITH_STATE
-
     /** 能粘贴授权后跳转到的网址 */
     val loginTakesUrl: Boolean
         get() = login == LOGIN_CODE_OR_URL
@@ -334,7 +326,6 @@ data class HarnessDesc(
         subagentModels.firstOrNull { it.value.equals(value, ignoreCase = true) }?.label ?: value
 
     companion object {
-        const val LOGIN_CODE_WITH_STATE = "code_with_state"
         const val LOGIN_CODE_OR_URL = "code_or_url"
 
         /** `{harnesses: [...]}`（同核心 `system.harnesses` 的结果）里的描述；不成样子的项跳过。 */

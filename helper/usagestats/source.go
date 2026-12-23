@@ -1,4 +1,4 @@
-// 来源接口、多工具来源标识与注册表；请求与价格行的数据结构。
+// 来源接口、多工具来源标识与注册表；请求的数据结构。
 package usagestats
 
 import (
@@ -46,37 +46,6 @@ func (e *Event) TotalInputTokens() int64 {
 	return e.FreshInputTokens + e.CachedInputTokens + e.CacheWrite5mTokens + e.CacheWrite1hTokens
 }
 
-// PriceRow 是价格页解析出的一行（单位为每 1M tokens）。
-type PriceRow struct {
-	Model            string
-	Tier             string
-	Input            float64
-	CachedInput      *float64
-	CacheWrite       *float64
-	CacheWrite1h     *float64
-	Output           float64
-	LongInput        *float64
-	LongCachedInput  *float64
-	LongCacheWrite   *float64
-	LongCacheWrite1h *float64
-	LongOutput       *float64
-	LongThreshold    *int64
-}
-
-// priceFields 是 prices 表里的价格列，顺序与 PriceRow.values 一致。
-var priceFields = []string{
-	"input", "cached_input", "cache_write", "cache_write_1h", "output",
-	"long_input", "long_cached_input", "long_cache_write", "long_cache_write_1h", "long_output", "long_threshold",
-}
-
-func (p PriceRow) values() []any {
-	return []any{
-		p.Input, nullable(p.CachedInput), nullable(p.CacheWrite), nullable(p.CacheWrite1h), p.Output,
-		nullable(p.LongInput), nullable(p.LongCachedInput), nullable(p.LongCacheWrite), nullable(p.LongCacheWrite1h),
-		nullable(p.LongOutput), nullableInt(p.LongThreshold),
-	}
-}
-
 func nullable(p *float64) any {
 	if p == nil {
 		return nil
@@ -119,14 +88,6 @@ type Source interface {
 	AccountName() string
 	Currency() string
 	Symbol() string
-	PricingURL() string
-	// BuiltInPricing 为真表示使用内建单价与订阅倍率，不抓取外部价格页。
-	BuiltInPricing() bool
-	// 超过长上下文阈值的请求是否按长上下文价计
-	LongContextPremium() bool
-	// 与另一来源共用价格表时为那个来源名：价格只按它抓取、落库、对齐与计价
-	PriceFrom() string
-	ParsePrices(text string) []PriceRow
 	ModelKey(model string) string
 	Sync(ctx *Context) (SyncStats, error)
 	// 日志之外的读数来源（记录文件、接口）在这里入库
@@ -141,27 +102,18 @@ type SyncStats struct {
 }
 
 type baseSource struct {
-	name               string
-	tool               string
-	account            string
-	currency           string
-	symbol             string
-	pricingURL         string
-	builtInPricing     bool
-	longContextPremium bool
-	priceFrom          string
+	name     string
+	tool     string
+	account  string
+	currency string
+	symbol   string
 }
 
-func (b *baseSource) Name() string                 { return b.name }
-func (b *baseSource) Tool() string                 { return b.tool }
-func (b *baseSource) AccountName() string          { return b.account }
-func (b *baseSource) Currency() string             { return b.currency }
-func (b *baseSource) Symbol() string               { return b.symbol }
-func (b *baseSource) PricingURL() string           { return b.pricingURL }
-func (b *baseSource) BuiltInPricing() bool         { return b.builtInPricing }
-func (b *baseSource) LongContextPremium() bool     { return b.longContextPremium }
-func (b *baseSource) PriceFrom() string            { return b.priceFrom }
-func (b *baseSource) ModelKey(model string) string { return model }
+func (b *baseSource) Name() string        { return b.name }
+func (b *baseSource) Tool() string        { return b.tool }
+func (b *baseSource) AccountName() string { return b.account }
+func (b *baseSource) Currency() string    { return b.currency }
+func (b *baseSource) Symbol() string      { return b.symbol }
 
 // builtInToolSource 承载采用内建价目表的工具来源（Codex / Antigravity），消除各工具对称空包装。
 type builtInToolSource struct {
@@ -170,20 +122,18 @@ type builtInToolSource struct {
 	syncFn  func(*Context) (SyncStats, error)
 }
 
-func newBuiltInToolSource(tool, acct string, longContextPremium bool, syncFn func(*Context) (SyncStats, error)) *builtInToolSource {
+func newBuiltInToolSource(tool, acct string, syncFn func(*Context) (SyncStats, error)) *builtInToolSource {
 	name := sourceKey(tool, acct)
 	if isTargetSource(acct) {
 		name = targetSourceFor(tool)
 	}
 	s := &builtInToolSource{
 		baseSource: baseSource{
-			name:               name,
-			tool:               tool,
-			account:            acct,
-			currency:           "USD",
-			symbol:             "$",
-			builtInPricing:     true,
-			longContextPremium: longContextPremium,
+			name:     name,
+			tool:     tool,
+			account:  acct,
+			currency: "USD",
+			symbol:   "$",
 		},
 		syncFn: syncFn,
 	}
@@ -192,13 +142,11 @@ func newBuiltInToolSource(tool, acct string, longContextPremium bool, syncFn fun
 }
 
 func (s *builtInToolSource) cloneAs(acct string) *builtInToolSource {
-	own := newBuiltInToolSource(s.tool, acct, s.longContextPremium, s.syncFn)
+	own := newBuiltInToolSource(s.tool, acct, s.syncFn)
 	own.primary = s.primary
-	own.priceFrom = s.primary.name
 	return own
 }
 
-func (s *builtInToolSource) ParsePrices(string) []PriceRow    { return nil }
 func (s *builtInToolSource) ModelKey(model string) string     { return usage.ModelKey(s.tool, model) }
 func (s *builtInToolSource) CollectReadings(c *Context) error { return collectReadingsFor(c, s) }
 func (s *builtInToolSource) Sync(ctx *Context) (SyncStats, error) {
@@ -223,27 +171,24 @@ func validToolAccount(tool, name string) bool {
 const targetSource = "@target"
 
 type toolSpec struct {
-	primary       Source
-	target        Source
-	defaultAcct   string
-	cloneAsSource func(acct string) Source
+	primary     *builtInToolSource
+	target      Source
+	defaultAcct string
 }
 
 func specForTool(tool string) (toolSpec, bool) {
 	switch tool {
 	case acctlog.ToolCodex:
 		return toolSpec{
-			primary:       codexPrimary,
-			target:        codexTargetSrc,
-			defaultAcct:   codexDefaultAccount,
-			cloneAsSource: func(acct string) Source { return codexPrimary.cloneAs(acct) },
+			primary:     codexPrimary,
+			target:      codexTargetSrc,
+			defaultAcct: codexDefaultAccount,
 		}, true
 	case acctlog.ToolAgy:
 		return toolSpec{
-			primary:       agyPrimary,
-			target:        agyTargetSrc,
-			defaultAcct:   agyDefaultAccount,
-			cloneAsSource: func(acct string) Source { return agyPrimary.cloneAs(acct) },
+			primary:     agyPrimary,
+			target:      agyTargetSrc,
+			defaultAcct: agyDefaultAccount,
 		}, true
 	default:
 		return toolSpec{}, false
@@ -264,7 +209,7 @@ func toolSource(tool, acct string) Source {
 	}
 	s := sp.primary
 	if acct != sp.defaultAcct {
-		s = sp.cloneAsSource(acct)
+		s = sp.primary.cloneAs(acct)
 	}
 	sources[key] = s
 	return s
@@ -313,7 +258,7 @@ UNION SELECT DISTINCT source FROM readings`)
 		return err
 	}
 	for _, r := range rows {
-		if tool, acct, ok := parseSourceKey(r.Str("source")); ok && validToolAccount(tool, acct) {
+		if tool, acct, ok := parseSourceKey(r.Str("source")); ok {
 			toolSource(tool, acct)
 		}
 	}
@@ -379,18 +324,6 @@ func isTargetSource(src string) bool {
 
 func isSubscriptionPool(limitID string) bool {
 	return limitID != "" && limitID != "extra_usage"
-}
-
-func priceOwner(src Source) Source {
-	if from := src.PriceFrom(); from != "" {
-		if owner, ok := sources[from]; ok {
-			return owner
-		}
-		if sp, ok := specForTool(src.Tool()); ok {
-			return sp.primary
-		}
-	}
-	return src
 }
 
 var sources = map[string]Source{}

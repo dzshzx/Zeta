@@ -142,7 +142,7 @@ internal fun HarnessSkillsScreen(
                 show = deleting != null,
                 title = Strings.setupSkillsDeleteTitle(),
                 summary = shownDeleting?.let { Strings.setupSkillsDeleteSummary(it.name) },
-                confirmText = Strings.setupHarnessDelete(),
+                confirmText = Strings.commonDelete(),
                 confirmEnabled = !operating,
                 destructive = true,
                 onConfirm = {
@@ -313,7 +313,7 @@ private fun SkillRow(
                         items =
                             listOf(
                                 MenuItem(
-                                    text = Strings.setupHarnessDelete(),
+                                    text = Strings.commonDelete(),
                                     enabled = enabled,
                                     onClick = { if (enabled) onDelete() },
                                     alert = true,

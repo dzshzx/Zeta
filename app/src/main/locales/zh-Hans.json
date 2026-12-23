@@ -2980,9 +2980,9 @@
   "@coreAccountsChecking": {
     "description": "账号页：添加账号前正在检查能不能登录。 ¦"
   },
-  "coreAccountsCodeIncomplete": "授权码不完整：请将中间的 # 及其后的内容一并复制",
+  "coreAccountsCodeIncomplete": "授权码为空，请粘贴完整授权码或回调链接",
   "@coreAccountsCodeIncomplete": {
-    "description": "登录页：贴进来的授权码缺了 # 后面那一段。 ¦"
+    "description": "登录页：提交的授权码为空。"
   },
   "coreAccountsBadReply": "无法解析主机上 Zeta 服务返回的账号信息",
   "@coreAccountsBadReply": {
@@ -3451,10 +3451,6 @@
   "@setupHarnessDiscard": {
     "description": "放弃未保存改动的按钮（确认框和编辑页底部的保存条）。"
   },
-  "setupHarnessDelete": "删除",
-  "@setupHarnessDelete": {
-    "description": "工具配置页里的删除按钮、菜单项和确认框的确认按钮。"
-  },
   "setupHarnessOverLimit": "{size} · 超过上限",
   "@setupHarnessOverLimit": {
     "description": "编辑文件页顶部的大小一行，文件超过 1 MiB 上限时。",
@@ -3475,10 +3471,6 @@
   "setupHarnessEmptyDoc": "暂无内容",
   "@setupHarnessEmptyDoc": {
     "description": "编辑文件页预览模式下文件是空的时，点一下开始写。"
-  },
-  "setupHarnessSave": "保存",
-  "@setupHarnessSave": {
-    "description": "工具配置页的保存按钮。"
   },
   "setupHarnessOverLimitHint": "已超过 1 MiB 上限，请删减",
   "@setupHarnessOverLimitHint": {
@@ -4142,15 +4134,6 @@
   "setupHarnessTools": "工具",
   "@setupHarnessTools": {
     "description": "MCP 服务器详情和工具权限页里「工具」一组的标题（还没取到清单时）。"
-  },
-  "setupHarnessToolsCount": "工具 · {count}",
-  "@setupHarnessToolsCount": {
-    "description": "「工具」一组的标题，带个数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
   },
   "setupHarnessConnecting": "正在连接…",
   "@setupHarnessConnecting": {

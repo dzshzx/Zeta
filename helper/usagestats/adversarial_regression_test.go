@@ -176,7 +176,7 @@ func TestAdversarial_ReadingMergeOffsetResetAnd5ColDedup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rep, err := MigrateBareSlots(db, args, true)
+	rep, err := MigrateBareSlots(db, args)
 	if err != nil {
 		t.Fatalf("MigrateBareSlots: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestAdversarial_ExternalDataDirMigration(t *testing.T) {
 	}
 	defer db.Close()
 
-	rep, err := MigrateBareSlots(db, args, true)
+	rep, err := MigrateBareSlots(db, args)
 	if err != nil {
 		t.Fatalf("MigrateBareSlots: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestAdversarial_ConflictDetectionReading(t *testing.T) {
 	}
 	defer db.Close()
 
-	rep, err := MigrateBareSlots(db, args, true)
+	rep, err := MigrateBareSlots(db, args)
 	if err != nil {
 		t.Fatalf("MigrateBareSlots: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestAdversarial_ArchivedBareWithAccountIDMigratesToLegacy(t *testing.T) {
 	ev.Tool, ev.Account, ev.AccountID = acctlog.ToolAgy, "agy", "uuid-archived-old"
 	mustAddEvent(t, ctx, agyPrimary, ev)
 
-	rep, err := MigrateBareSlots(db, args, true)
+	rep, err := MigrateBareSlots(db, args)
 	if err != nil {
 		t.Fatalf("MigrateBareSlots: %v", err)
 	}

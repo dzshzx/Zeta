@@ -85,7 +85,7 @@ func maybeMigrateBareSlots(db *DB, args *Args) ([]string, error) {
 	if err != nil || !pending {
 		return nil, err
 	}
-	rep, err := MigrateBareSlots(db, args, false)
+	rep, err := MigrateBareSlots(db, args)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func hasPendingBareSlots(db *DB, args *Args, home string, cfg *config) (bool, er
 		if _, archived := cfg.Archived[bareSrc]; archived {
 			return true, nil
 		}
-		layout := layoutForTool(args, home, tool)
+		layout := layoutForTool(home, tool)
 		if toolHasSlot(layout, bare) || hasBareReadingFiles(args.DataDir, tool, bare) {
 			return true, nil
 		}
@@ -126,11 +126,11 @@ func runMigrateSlots(args *Args) (*MigrateReport, error) {
 		return nil, err
 	}
 	defer db.Close()
-	return MigrateBareSlots(db, args, true)
+	return MigrateBareSlots(db, args)
 }
 
 // MigrateBareSlots 幂等迁移 codex / agy 存量裸名槽位、读数日志、归属日志、config.json 与 usage.db。
-func MigrateBareSlots(db *DB, args *Args, _ bool) (*MigrateReport, error) {
+func MigrateBareSlots(db *DB, args *Args) (*MigrateReport, error) {
 	cfg, err := loadConfig(args)
 	if err != nil {
 		return nil, err
@@ -208,17 +208,14 @@ type slotLayout struct {
 	ext      string
 }
 
-func layoutForTool(_ *Args, home, tool string) slotLayout {
+func layoutForTool(home, tool string) slotLayout {
+	if home == "" {
+		return slotLayout{}
+	}
 	switch tool {
 	case acctlog.ToolCodex:
-		if home == "" {
-			return slotLayout{}
-		}
 		return slotLayout{stateDir: filepath.Join(home, codex.StateRelDir), home: home, slotsDir: "auths", ext: ".json"}
 	case acctlog.ToolAgy:
-		if home == "" {
-			return slotLayout{}
-		}
 		return slotLayout{stateDir: filepath.Join(home, agy.StateRelDir), home: home, slotsDir: "tokens", ext: ".token"}
 	default:
 		return slotLayout{}
@@ -228,7 +225,7 @@ func layoutForTool(_ *Args, home, tool string) slotLayout {
 func migrateOneTool(db *DB, args *Args, home string, cfg *config, tool string) (res ToolMigrateResult, cfgChanged, conflict bool, err error) {
 	bare := tool
 	bareSrc := sourceKey(tool, bare)
-	layout := layoutForTool(args, home, tool)
+	layout := layoutForTool(home, tool)
 
 	hasBareSlot := toolHasSlot(layout, bare)
 	hasBareDB, bareDBIDs, err := dbSourceInfo(db, tool, bareSrc)

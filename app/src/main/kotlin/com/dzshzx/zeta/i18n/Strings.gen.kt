@@ -3816,9 +3816,9 @@ object Strings {
     fun coreAccountsChecking(): String = catalog.say("coreAccountsChecking")
 
     /**
-     * 「授权码不完整：请将中间的 # 及其后的内容一并复制」
+     * 「授权码为空，请粘贴完整授权码或回调链接」
      *
-     * 登录页：贴进来的授权码缺了 # 后面那一段。 ¦
+     * 登录页：提交的授权码为空。
      */
     fun coreAccountsCodeIncomplete(): String = catalog.say("coreAccountsCodeIncomplete")
 
@@ -4369,13 +4369,6 @@ object Strings {
     fun setupHarnessDiscard(): String = catalog.say("setupHarnessDiscard")
 
     /**
-     * 「删除」
-     *
-     * 工具配置页里的删除按钮、菜单项和确认框的确认按钮。
-     */
-    fun setupHarnessDelete(): String = catalog.say("setupHarnessDelete")
-
-    /**
      * 「{size} · 超过上限」
      *
      * 编辑文件页顶部的大小一行，文件超过 1 MiB 上限时。
@@ -4402,13 +4395,6 @@ object Strings {
      * 编辑文件页预览模式下文件是空的时，点一下开始写。
      */
     fun setupHarnessEmptyDoc(): String = catalog.say("setupHarnessEmptyDoc")
-
-    /**
-     * 「保存」
-     *
-     * 工具配置页的保存按钮。
-     */
-    fun setupHarnessSave(): String = catalog.say("setupHarnessSave")
 
     /**
      * 「已超过 1 MiB 上限，请删减」
@@ -5382,13 +5368,6 @@ object Strings {
      * MCP 服务器详情和工具权限页里「工具」一组的标题（还没取到清单时）。
      */
     fun setupHarnessTools(): String = catalog.say("setupHarnessTools")
-
-    /**
-     * 「工具 · {count}」
-     *
-     * 「工具」一组的标题，带个数。
-     */
-    fun setupHarnessToolsCount(count: Int): String = catalog.say("setupHarnessToolsCount", mapOf("count" to count))
 
     /**
      * 「正在连接…」

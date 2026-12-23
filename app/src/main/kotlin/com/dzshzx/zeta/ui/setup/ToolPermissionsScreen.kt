@@ -296,7 +296,7 @@ private fun DeleteRuleConfirmDialog(
             shownDelete?.let {
                 Strings.setupToolPermDeleteRuleSummary(behaviorLabel(it.behavior), it.rule)
             },
-        confirmText = Strings.setupHarnessDelete(),
+        confirmText = Strings.commonDelete(),
         destructive = true,
         onConfirm = {
             if (deleting != null) onConfirm(deleting) else onDismiss()
@@ -522,7 +522,7 @@ private fun RuleRow(
                         listOf(
                             MenuItem(text = Strings.setupToolPermEditMenu(), onClick = onEdit),
                             MenuItem(
-                                text = Strings.setupHarnessDelete(),
+                                text = Strings.commonDelete(),
                                 onClick = onDelete,
                                 alert = true,
                             ),
@@ -562,7 +562,7 @@ private fun PermissionEditorSheet(
     ConfirmSheet(
         show = show,
         title = title,
-        confirmText = if (saving) Strings.setupToolPermSaving() else Strings.setupHarnessSave(),
+        confirmText = if (saving) Strings.setupToolPermSaving() else Strings.commonSave(),
         busy = saving,
         onDismissRequest = onDismiss,
         onConfirm = {

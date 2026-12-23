@@ -91,14 +91,12 @@ type accountRow struct {
 
 // Context 是一次运行的同步上下文：数据库、参数、警告与跨来源共享的状态。
 type Context struct {
-	DB       *DB
-	Args     *Args
-	Warnings []string
-	Cycles   *CycleIndex
-	books    map[string]*PriceBook
-	// 本次运行已尝试过对齐的价格表来源 → 是否刷新成功：同一次运行里不再抓第二次（见 ensurePrices）
-	priceAttempts map[string]bool
-	localSynced   bool
+	DB          *DB
+	Args        *Args
+	Warnings    []string
+	Cycles      *CycleIndex
+	books       map[string]*PriceBook
+	localSynced bool
 	// 各工具本轮会话日志扫描结果缓存（按工具只扫一次，多账号复用）
 	toolSync map[string]*toolSyncStats
 	attrib   map[string]*toolAttribution
@@ -122,13 +120,12 @@ func newContext(db *DB, args *Args) (*Context, error) {
 		return nil, err
 	}
 	return &Context{
-		DB:            db,
-		Args:          args,
-		Cycles:        cycles,
-		books:         map[string]*PriceBook{},
-		priceAttempts: map[string]bool{},
-		toolSync:      map[string]*toolSyncStats{},
-		attrib:        map[string]*toolAttribution{},
+		DB:       db,
+		Args:     args,
+		Cycles:   cycles,
+		books:    map[string]*PriceBook{},
+		toolSync: map[string]*toolSyncStats{},
+		attrib:   map[string]*toolAttribution{},
 	}, nil
 }
 
@@ -141,17 +138,14 @@ func (ctx *Context) warnings() []string {
 	return ctx.Warnings
 }
 
-// Book 按价格表来源缓存：共用价格表的来源拿到同一本。
+// Book 按工具缓存 PriceBook：同一工具下的来源拿到同一本。
 func (ctx *Context) Book(src Source, reload bool) (*PriceBook, error) {
-	owner := priceOwner(src)
-	if book, ok := ctx.books[owner.Name()]; ok && !reload {
+	tool := src.Tool()
+	if book, ok := ctx.books[tool]; ok && !reload {
 		return book, nil
 	}
-	book, err := newPriceBook(ctx.DB, owner)
-	if err != nil {
-		return nil, err
-	}
-	ctx.books[owner.Name()] = book
+	book := newPriceBook(tool)
+	ctx.books[tool] = book
 	return book, nil
 }
 
@@ -428,8 +422,7 @@ func eventFromRow(r Row) *Event {
 
 // RepriceMissing 只给缺价的请求补算金额。
 func (ctx *Context) RepriceMissing(src Source) error {
-	reload := !priceOwner(src).BuiltInPricing()
-	book, err := ctx.Book(src, reload)
+	book, err := ctx.Book(src, false)
 	if err != nil {
 		return err
 	}

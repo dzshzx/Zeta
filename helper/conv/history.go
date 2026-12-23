@@ -99,7 +99,6 @@ type HistoryResult struct {
 	FullUsage           *usage.Tracker // 首次加载时按整份记录统计的用量。
 	UsageAlreadyCounted bool           // 这一页已在首次加载时计入。
 	Events              []HistoryEvent
-	LaterMCPNotices     []string // 后续页中的完成通知，只补回本页已有工具的结果
 	// FileVersions 是读历史时在 I/O 边界为回答内本地 Markdown 图片采集好的版本表（路径 → 版本串）；
 	// 非 nil 表示已在读历史时完成采集，无需在主对话再重复 Stat。
 	FileVersions map[string]string
@@ -125,8 +124,6 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 	var userIDs map[int]string
 	for i, ev := range res.Events {
 		switch {
-		case ev.Type == "system" && ev.Subtype == "mcp_result":
-			r.ApplyMCPNoticeFor(ev.Text, file)
 		case ev.Type == "system" && ev.Subtype == "compact_boundary":
 			var notice locales.Msg
 			comp := ev.Compaction
@@ -165,12 +162,6 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 				}
 			}
 		}
-	}
-	for _, notice := range res.LaterMCPNotices {
-		if !r.PendingMCP() {
-			break
-		}
-		r.ApplyMCPNoticeFor(notice, file)
 	}
 	r.FinishTurn(keepRunningTools)
 	return historyRead{res: res, reducer: r, userIDs: userIDs}

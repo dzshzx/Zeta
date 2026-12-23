@@ -17,7 +17,7 @@ const (
 )
 
 var (
-	agyPrimary   = newBuiltInToolSource(acctlog.ToolAgy, agyDefaultAccount, true, nil)
+	agyPrimary   = newBuiltInToolSource(acctlog.ToolAgy, agyDefaultAccount, nil)
 	agyTargetSrc = agyPrimary.cloneAs(targetSource)
 )
 

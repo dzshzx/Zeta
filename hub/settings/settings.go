@@ -54,14 +54,6 @@ func Load(dir string) (*Settings, error) {
 	return &Settings{store: store}, err
 }
 
-// SchemaVersion 返回设置文件记录的架构版本号；未写入时返回 0。
-func (s *Settings) SchemaVersion() int {
-	if s == nil || s.store == nil {
-		return 0
-	}
-	return int(s.store.IntOr(keySchemaVersion, 0))
-}
-
 // LoadError 返回启动读设置文件时的错误；未出错或已被重新保存有效主机清单后为 nil。
 func (s *Settings) LoadError() error {
 	if s == nil || s.store == nil {
@@ -120,13 +112,6 @@ func PinKey(backend, sessionID string) string {
 func ValidPin(key string) bool {
 	backend, id, _ := strings.Cut(key, "/")
 	return backend != "" && id != ""
-}
-
-func hostOf(key string) string {
-	if id, _, ok := strings.Cut(key, "/"); ok {
-		return id
-	}
-	return ""
 }
 
 const (
