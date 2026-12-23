@@ -29,20 +29,25 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -163,7 +168,8 @@ fun SlideInPage(
     val surfaceColor = MiuixTheme.colorScheme.surface
     val dark = MiuixTheme.colorScheme.isDark
     val clipShapeCache = remember { CachedScrubCardShape() }
-    val maxScrimAlpha = if (dark) 0.26f else 0.12f
+    val rimBrush = SolidSurface.specularRimBrush()
+    val maxScrimAlpha = if (dark) 0.34f else 0.16f
     AnimatedVisibility(
         visible = state.targetState && back.progress > 0.001f,
         enter = EnterTransition.None,
@@ -173,7 +179,7 @@ fun SlideInPage(
             Modifier.fillMaxSize().drawBehind {
                 val p = back.progress
                 val rampIn = (p / 0.12f).coerceIn(0f, 1f)
-                val alpha = maxScrimAlpha * rampIn * (1f - p * 0.85f)
+                val alpha = maxScrimAlpha * rampIn * (1f - p * 0.55f)
                 if (alpha > 0.001f) drawRect(Color.Black, alpha = alpha)
             },
         )
@@ -182,8 +188,8 @@ fun SlideInPage(
         var focused by remember { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
         LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus(force = true) }
-        val shadowAmbient = Color.Black.copy(alpha = if (dark) 0.45f else 0.14f)
-        val shadowSpot = Color.Black.copy(alpha = if (dark) 0.60f else 0.22f)
+        val shadowAmbient = Color.Black.copy(alpha = if (dark) 0.45f else 0.16f)
+        val shadowSpot = Color.Black.copy(alpha = if (dark) 0.60f else 0.24f)
         Box(
             Modifier.fillMaxSize()
                 .drawWithCache {
@@ -207,7 +213,28 @@ fun SlideInPage(
                         }
                     }
                 }
-                .pointerInput(leaving) { if (leaving) swallowAll() },
+                .pointerInput(leaving) {
+                    if (leaving) {
+                        swallowAll()
+                    } else {
+                        // 系统返回手势进行中时输入被系统截走；若页面本身收到新按下事件且仍卡在缩小态，
+                        // 说明系统丢了 onBackCancelled，这里无消费自愈弹回全屏。
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (
+                                    event.type == PointerEventType.Press &&
+                                        state.targetState &&
+                                        (gestureInProgress || back.progress > 0.001f)
+                                ) {
+                                    gestureInProgress = false
+                                    pendingReset.cancel()
+                                    back.settleToZero(ZetaMotion.SpatialStandard)
+                                }
+                            }
+                        }
+                    }
+                },
         ) {
             Box(
                 Modifier.fillMaxSize()
@@ -235,6 +262,21 @@ fun SlideInPage(
                         }
                     }
                     .background(surfaceColor)
+                    .drawWithContent {
+                        drawContent()
+                        val p = back.progress
+                        if (p > 0.001f) {
+                            val cornerPx = BackScrubMaxCorner.toPx() * (p * 3f).coerceAtMost(1f)
+                            val strokePx = SolidSurface.RimWidth.toPx()
+                            drawRoundRect(
+                                brush = rimBrush,
+                                topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                                size = Size(size.width - strokePx, size.height - strokePx),
+                                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                style = Stroke(width = strokePx),
+                            )
+                        }
+                    }
                     .onFocusChanged { focused = it.hasFocus },
             ) {
                 CompositionLocalProvider(LocalPageLeaving provides leaving, content = content)

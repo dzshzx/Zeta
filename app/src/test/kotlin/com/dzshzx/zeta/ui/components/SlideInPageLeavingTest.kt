@@ -3,12 +3,14 @@ package com.dzshzx.zeta.ui.components
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,9 +22,17 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.experimental.categories.Category
@@ -109,5 +119,51 @@ class SlideInPageLeavingTest {
         frame()
         assertEquals(1, clicks)
         assertEquals(false, leavingSeen.last())
+    }
+
+    @Test
+    fun freshTouchPassivelySelfHealsStuckPredictiveBackWithoutSwallowingClick() {
+        val dispatcher = NavigationEventDispatcher()
+        val input = DirectNavigationEventInput()
+        dispatcher.addInput(input)
+        val owner =
+            object : NavigationEventDispatcherOwner {
+                override val navigationEventDispatcher = dispatcher
+            }
+        var scrubbing = false
+        val pageState = MutableTransitionState(true)
+        compose.setContent {
+            ZetaTheme {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+                    SlideInPage(
+                        state = pageState,
+                        onBack = {},
+                        onBackScrubChange = { scrubbing = it },
+                    ) {
+                        Box(Modifier.size(100.dp).testTag("button").clickable { clicks++ })
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // 模拟 HyperOS 预测性返回中途丢 onBackCancelled，页面停在 progress=0.75
+        compose.runOnUiThread {
+            input.backStarted(
+                NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0f),
+            )
+            input.backProgressed(
+                NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.75f),
+            )
+        }
+        compose.waitForIdle()
+        assertTrue("拖曳中途应处于缩小态", scrubbing)
+
+        // 用户直接点/滑页面内容时：不吞点击，同时被动自愈回到全屏（scrubbing -> false）
+        compose.onNodeWithTag("button").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitForIdle()
+        assertEquals("被动自愈不得吞掉页面正常点击", 1, clicks)
+        assertFalse("收到页面新按下事件后应自愈退出缩小态", scrubbing)
     }
 }

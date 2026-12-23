@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -12,6 +13,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -127,6 +132,37 @@ fun PredictiveBackHandler(
             tracker.generation++
             latestCancel()
         }
+    }
+    // 截屏、录屏浮窗、下拉通知栏或系统中断手势时，HyperOS 可能丢失 onBackCancelled 且状态停在 InProgress；
+    // 窗口失焦或进入后台时兜底取消，避免页面长期卡在缩小偏移态。
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(windowInfo) {
+        snapshotFlow { windowInfo.isWindowFocused }
+            .collect { focused ->
+                if (!focused && tracker.inProgress && !tracker.settled) {
+                    tracker.inProgress = false
+                    tracker.settled = true
+                    tracker.generation++
+                    latestCancel()
+                }
+            }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (
+                (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
+                    tracker.inProgress &&
+                    !tracker.settled
+            ) {
+                tracker.inProgress = false
+                tracker.settled = true
+                tracker.generation++
+                latestCancel()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     NavigationBackHandler(
         state = state,
