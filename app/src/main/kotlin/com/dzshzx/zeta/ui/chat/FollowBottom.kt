@@ -106,15 +106,15 @@ class FollowBottom(
 
     /**
      * 必须在布局完成后（如 `onGloballyPositioned`，位于 `measureAndLayout` 之外且早于首帧绘制）调用，确保 `dispatchRawDelta`
-     * 触发的 `forceRemeasure` 当场消费 `scrollToBeConsumed` 不留脏值。
+     * 触发的 `forceRemeasure` 当场消费 `scrollToBeConsumed` 不留脏值。 [allowDuringKeyboardOpen] 仅在底端上拉已由
+     * `SwipeKeyboard` 接管吞掉 100% 手势位移、键盘正在升起时放行，避免手指尚未离屏期间底栏先盖住尾行、松手才整段瞬移。
      */
-    internal fun pinIfFollowing(listState: LazyListState) {
-        if (
-            pinning ||
-                !shouldPinNow() ||
-                listState.isScrollInProgress ||
-                !listState.canScrollForward
-        ) {
+    internal fun pinIfFollowing(
+        listState: LazyListState,
+        allowDuringKeyboardOpen: Boolean = false,
+    ) {
+        if (pinning || !following || !active() || !listState.canScrollForward) return
+        if (!allowDuringKeyboardOpen && (userTouchActive || listState.isScrollInProgress)) {
             return
         }
         pinning = true

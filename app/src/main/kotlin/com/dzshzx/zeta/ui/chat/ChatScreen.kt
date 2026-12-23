@@ -670,7 +670,12 @@ private fun ConversationBody(
         topPadding = padding.calculateTopPadding(),
         bottomInsets = bottomInsets,
         initialBottomBarHeightPx = bottomBarHeightPx,
-        onBottomBarPositioned = { follow.pinIfFollowing(listState) },
+        onBottomBarPositioned = {
+            follow.pinIfFollowing(
+                listState = listState,
+                allowDuringKeyboardOpen = swipeKeyboard.openingSequenceActive,
+            )
+        },
         bottomBar = {
             ConversationBottomOverlay(
                 conversation = conversation,

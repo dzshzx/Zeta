@@ -16,6 +16,7 @@ import com.dzshzx.zeta.devicetest.kit.turn
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitSettled
 import com.dzshzx.zeta.devicetest.kit.waitUntil
+import com.dzshzx.zeta.devicetest.kit.within
 import java.util.regex.Pattern
 import kotlin.math.abs
 import org.junit.Assert.assertFalse
@@ -289,6 +290,179 @@ class ChatMotionAndKeyboardTest {
                 }
             }
             RemoteHost.run("rm -f ${Device.q(previewFile)}")
+        }
+    }
+
+    @Test
+    fun tapOpenLockstepShortFlickUnreadBadgeAndDrawerSwitch() {
+        val longBody = buildString {
+            appendLine("长对话甲首行：切会话时绝不允许先闪现这行顶部内容。")
+            for (i in 1..10) {
+                appendLine()
+                appendLine("### 长对话甲第 $i 节")
+                appendLine("用于验证直接点输入框同帧跟底、底端轻划无鬼影、以及从抽屉切回长对话时首帧锚底与顶栏零透字。")
+            }
+            appendLine()
+            appendLine("长对话甲尾行：基线落位完成。")
+        }
+            .trim()
+        FakeAgy.play(
+            turn("长对话甲", Step.text(longBody, chunk = 160, delayMs = 4)),
+            turn(
+                "长对话甲",
+                Step.wait("scrolled-up"),
+                Step.text("未读流式回复：校验回底按钮未读角标位置与贴合度。", chunk = 20, delayMs = 15),
+                Step.wait("finish-conv1"),
+                Step.text("\n长对话甲全部结束。", chunk = 80, delayMs = 5),
+            ),
+            turn(
+                "后台对话乙",
+                Step.text("后台对话乙运行中，用于在抽屉顶部展示后台运行入口条。", chunk = 80, delayMs = 5),
+                Step.wait("finish-conv2"),
+                Step.text("\n后台对话乙收尾完成。", chunk = 80, delayMs = 5),
+            ),
+        )
+        val log1 = FakeLog()
+        val w = Device.ui.displayWidth
+        val h = Device.ui.displayHeight
+        try {
+            // 1. 生成长对话甲并落底
+            Zeta.send("conv-one")
+            log1.awaitResult(1, TURN_MS)
+            waitUntil("长对话甲尾行落屏", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("长对话甲尾行"))
+            }
+
+            // 2. 底端短距离轻划（小于 OpenDistance）：不应弹出键盘或出现空白 IME 插槽
+            Device.sh(
+                "input swipe ${w / 2} ${(h * 0.65).toInt()} ${w / 2} ${(h * 0.61).toInt()} 120",
+            )
+            assertFalse("底端短距轻划不应误弹键盘", within("短距轻划不弹键盘", 500) { Keyboard.visible() })
+
+            // 3. 贴底态直接点输入框：键盘平滑升起且列表同帧跟底不盖字不瞬移
+            Zeta.composer().tap("直接点输入框")
+            waitUntil("直接点输入框后键盘弹出", 10_000) { Keyboard.visible() }
+            waitSettled(
+                "直接点输入框后列表与底栏停稳",
+                UI_MS,
+                key = { it.visibleBounds.bottom },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).textContains("长对话甲尾行"))
+            }
+            assertTrue("直接点输入框后键盘保持开启", Keyboard.shown())
+
+            // 4. 按系统返回键收起键盘，再在底端上拉呼出键盘并下拉跟手收起
+            Device.back()
+            waitUntil("按返回键收起键盘", 10_000) { !Keyboard.visible() }
+            waitSettled(
+                "返回键收起键盘后列表停稳",
+                UI_MS,
+                key = { it.visibleBounds.bottom },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).textContains("长对话甲尾行"))
+            }
+            Device.sh(
+                "input swipe ${w / 2} ${(h * 0.65).toInt()} ${w / 2} ${(h * 0.25).toInt()} 380",
+            )
+            waitUntil("返回键收键盘后再次底端上拉应重新弹出", 10_000) { Keyboard.visible() }
+            waitSettled(
+                "上拉呼出键盘后列表停稳",
+                UI_MS,
+                key = { it.visibleBounds.bottom },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).textContains("长对话甲尾行"))
+            }
+            assertTrue("二次上拉松手后键盘应稳定开启", Keyboard.shown())
+            Device.sh(
+                "input swipe ${w / 2} ${(h * 0.22).toInt()} ${w / 2} ${(h * 0.56).toInt()} 400",
+            )
+            waitUntil("下拉跟手收起键盘", 10_000) { !Keyboard.visible() }
+
+            // 5. 发起流式回复并在出字前滚离底部，验证 ↓ 回到底部按钮与未读角标位置（保持活跃以便驻留抽屉供切回验收）
+            Zeta.send("stream-badge")
+            Device.sh(
+                "input swipe ${w / 2} ${(h * 0.35).toInt()} ${w / 2} ${(h * 0.78).toInt()} 280",
+            )
+            waitFor("滚离底部出现回到底部按钮", UI_MS) { Device.ui.findObject(backToBottom()) }
+            FakeAgy.mark("scrolled-up")
+            waitUntil("流式回复在离底态挂出未读角标 1", TURN_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("1"))
+            }
+            waitFor("点带未读角标的回到底部按钮", UI_MS) { Device.ui.findObject(backToBottom()) }.tap("回到底部")
+            waitUntil("回到最底端显示未读流式回复且隐藏回底钮", UI_MS) {
+                !Device.ui.hasObject(backToBottom()) &&
+                    Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("未读流式回复"))
+            }
+
+            // 6. 新开后台对话乙使其在抽屉顶部显示「后台运行」，再从抽屉切回长对话甲验证首帧锚底、顶栏零透字与抽屉收起无跳位
+            waitFor("顶栏侧栏按钮", UI_MS) {
+                    Device.ui.findObject(
+                        By.displayId(0).pkg(Zeta.PKG).desc(Pattern.compile("对话列表|打开侧栏|历史对话")),
+                    )
+                }
+                .tap("侧栏按钮")
+            waitSettled(
+                "抽屉滑稳准备新开对话",
+                UI_MS,
+                key = { it.visibleBounds.centerX() },
+                accept = { it > w / 2 },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("新对话"))
+            }
+            waitFor("抽屉新对话按钮", UI_MS) {
+                    Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("新对话"))
+                }
+                .tap("新对话")
+            waitUntil("切到空白新对话", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("开始新对话"))
+            }
+            Zeta.send("conv-two")
+            waitUntil("后台对话乙开始输出", TURN_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("后台对话乙运行中"))
+            }
+            waitFor("再次打开侧栏抽屉", UI_MS) {
+                    Device.ui.findObject(
+                        By.displayId(0).pkg(Zeta.PKG).desc(Pattern.compile("对话列表|打开侧栏|历史对话")),
+                    )
+                }
+                .tap("侧栏按钮")
+            waitSettled(
+                "抽屉滑稳且顶部显示后台运行入口",
+                UI_MS,
+                key = { it.visibleBounds.left },
+                accept = { it >= 0 && it < w / 2 },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).textContains("后台运行"))
+            }
+            waitFor("打开后台运行面板", UI_MS) {
+                    Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).textContains("后台运行"))
+                }
+                .tap("后台运行")
+            waitSettled(
+                "后台运行页展示长对话甲",
+                UI_MS,
+                key = { it.visibleBounds.left },
+                accept = { it >= 0 && it < w / 2 },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("长对话甲"))
+            }
+            waitFor("点击切回长对话甲", UI_MS) {
+                    Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("长对话甲"))
+                }
+                .tap("长对话甲")
+            waitUntil("切回长对话甲直接落底显示尾行", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("未读流式回复"))
+            }
+            FakeAgy.mark("finish-conv1")
+            FakeAgy.mark("finish-conv2")
+            log1.awaitResult(2, TURN_MS)
+            waitUntil("长对话甲收尾完成", TURN_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("长对话甲全部结束"))
+            }
+        } finally {
+            FakeAgy.mark("scrolled-up")
+            FakeAgy.mark("finish-conv1")
+            FakeAgy.mark("finish-conv2")
         }
     }
 

@@ -345,6 +345,28 @@ class FollowBottomTest : ComposeUiTest() {
             compose.waitForIdle()
             assertFalse("底栏升至 ${step}px 当帧应已同步跟底（无滞后遮字）", state.canScrollForward)
         }
+
+        // 模拟底端上拉呼出键盘期间手指尚未离屏：默认阻断回拽，但允许在 allowDuringKeyboardOpen = true 时同步跟底。
+        val syncFollow = FollowBottom(listState = state, following = true)
+        compose.runOnUiThread {
+            followBottom.pause()
+            imeBottomPx = 700
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertTrue("暂停异步跟随后增大底留白应产生可滚余量", state.canScrollForward)
+
+        compose.runOnUiThread {
+            syncFollow.onPointerDown()
+            syncFollow.pinIfFollowing(state, allowDuringKeyboardOpen = false)
+        }
+        assertTrue("未放行时手指按住应阻断布局期回拽", state.canScrollForward)
+
+        compose.runOnUiThread {
+            syncFollow.pinIfFollowing(state, allowDuringKeyboardOpen = true)
+            syncFollow.onPointerUp()
+        }
+        assertFalse("键盘上拉呼出期放行同帧跟底后应立即贴底", state.canScrollForward)
     }
 
     @Test
