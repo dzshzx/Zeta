@@ -16,7 +16,9 @@ import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.Fixtures
 import java.time.Duration
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -195,12 +197,20 @@ class TurnAlertsTest {
         val (rt, _) = newRuntime()
         rt.conversations.foreground = true
         rt.conversations.current.ask(bash("r1"))
-        assertNull("正在看着该对话，不上岛", statusNotification()!!.extras.getString(FocusParam.EXTRA))
+        val watching = statusNotification()!!
+        assertNotNull("前台正看着该对话仍保持焦点通知以支持直接上岛", watching.extras.getString(FocusParam.EXTRA))
+        assertEquals("前台正看着该对话：静默组不响铃", Notifier.SILENT_GROUP, watching.group)
+        assertTrue(watching.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertFalse(focusParamV2(watching)["enableFloat"]!!.jsonPrimitive.boolean)
+        assertFalse(focusParamV2(watching)["islandFirstFloat"]!!.jsonPrimitive.boolean)
         rt.conversations.current.withdraw("r1")
         assertEquals(emptyList<String>(), alerts())
         rt.conversations.foreground = false
         rt.conversations.current.ask(bash("r2"))
+        val background = statusNotification()!!
         assertEquals(listOf("需要你确认：列出文件"), alerts())
+        assertTrue(focusParamV2(background)["enableFloat"]!!.jsonPrimitive.boolean)
+        assertTrue(focusParamV2(background)["islandFirstFloat"]!!.jsonPrimitive.boolean)
     }
 
     @Test
@@ -208,16 +218,25 @@ class TurnAlertsTest {
         val (rt, _) = newRuntime()
         rt.conversations.foreground = true
         rt.conversations.current.ask(bash("r1"))
-        assertNull(statusNotification()!!.extras.getString(FocusParam.EXTRA))
+        val watching = statusNotification()!!
+        assertNotNull("前台保留静默焦点通知供切回桌面直接上岛", watching.extras.getString(FocusParam.EXTRA))
+        assertEquals(Notifier.SILENT_GROUP, watching.group)
+        assertFalse(focusParamV2(watching)["enableFloat"]!!.jsonPrimitive.boolean)
         rt.conversations.foreground = false
         val first = statusNotification()!!
         assertEquals("需要你确认：列出文件", text(first))
         assertEquals("第一次响铃", Notifier.CHANNEL_ALERT, first.channelId)
+        assertNotEquals(Notifier.SILENT_GROUP, first.group)
+        assertTrue(focusParamV2(first)["enableFloat"]!!.jsonPrimitive.boolean)
         rt.conversations.foreground = true
-        assertNull(statusNotification()!!.extras.getString(FocusParam.EXTRA))
+        val backInApp = statusNotification()!!
+        assertNotNull(backInApp.extras.getString(FocusParam.EXTRA))
+        assertEquals(Notifier.SILENT_GROUP, backInApp.group)
+        assertFalse(focusParamV2(backInApp)["enableFloat"]!!.jsonPrimitive.boolean)
         rt.conversations.foreground = false
         val again = statusNotification()!!
         assertEquals("再次离开静默更新", Notifier.SILENT_GROUP, again.group)
+        assertFalse(focusParamV2(again)["enableFloat"]!!.jsonPrimitive.boolean)
         assertEquals(listOf("允许", "拒绝"), again.actions.map { it.title.toString() })
     }
 
@@ -656,7 +675,11 @@ class TurnAlertsTest {
         assertTrue(statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
         rt.conversations.foreground = true
         rt.platform.alerts.sync()
-        assertNull(statusNotification()!!.extras.getString(FocusParam.EXTRA))
+        val fgProgress = statusNotification()!!
+        assertTrue("回到前台仍保留焦点参数，保证再次上滑回桌面时直接上岛", fgProgress.extras.containsKey(FocusParam.EXTRA))
+        assertEquals(Notifier.SILENT_GROUP, fgProgress.group)
+        assertFalse(focusParamV2(fgProgress)["enableFloat"]!!.jsonPrimitive.boolean)
+        assertFalse(focusParamV2(fgProgress)["islandFirstFloat"]!!.jsonPrimitive.boolean)
         assertEquals(1, allNotifications().size)
     }
 

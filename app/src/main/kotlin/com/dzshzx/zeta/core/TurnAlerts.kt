@@ -239,7 +239,7 @@ internal constructor(
                 title = title(conversation),
                 conversationActive = conversation.active,
                 stopped = stopped,
-                quiet = quiet(conversation),
+                quiet = suppressCompletion(conversation),
                 showedResultCard = showed,
                 text = text,
                 preview = preview,
@@ -267,7 +267,8 @@ internal constructor(
         sync()
     }
 
-    private fun quiet(conversation: Conversation) =
+    /** 通用完成通知静默条件：用户正看着该对话或它由后台运行托管（各自另有提醒机制）。 */
+    private fun suppressCompletion(conversation: Conversation) =
         conversations.isWatching(conversation) || conversation.unattended != null
 
     override fun beginTurnFinalizing(conversation: Conversation) {
@@ -350,7 +351,8 @@ internal constructor(
                     busy = conv.busy,
                     backgroundTasks = conv.backgroundTasks,
                     offline = conv.offline,
-                    quiet = quiet(conv),
+                    // 仅后台运行托管对话彻底静默不上岛；用户正看着的对话保留静默焦点通知，使 HyperOS 置于应用态并在切回桌面时直接上岛
+                    quiet = conv.unattended != null,
                     pending = conv.pending,
                     step = conv.overlay?.stepInfo ?: Step("", StepKind.THINKING),
                     agentDisplayApp = conv.phoneSession?.agentDisplayApp,

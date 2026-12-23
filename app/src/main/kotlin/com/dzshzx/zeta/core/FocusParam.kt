@@ -40,14 +40,14 @@ internal object FocusParam {
     /** 大岛右边那句截到几个字（再接省略号），再长岛放不下。 */
     const val ISLAND_CHARS = 11
 
-    /** 回答进行中：接管、暂停这类停下来等用户的步骤岛自己展开。 */
-    fun of(live: LiveStatus, text: String = live.text) =
+    /** 回答进行中：接管、暂停这类停下来等用户的步骤且未静默时岛自己展开。 */
+    fun of(live: LiveStatus, text: String = live.text, float: Boolean = live.kind.needsUser) =
         IslandContent(
             title = live.title,
             text = text,
             short = live.short,
             right = live.text,
-            float = live.kind.needsUser,
+            float = float,
         )
 
     /**

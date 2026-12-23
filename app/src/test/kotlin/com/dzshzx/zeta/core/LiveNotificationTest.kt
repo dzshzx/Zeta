@@ -195,6 +195,21 @@ class LiveNotificationTest {
         assertEquals(true, focus(pausedNote)["enableFloat"]?.jsonPrimitive?.boolean)
         assertEquals(true, focus(pausedNote)["islandFirstFloat"]?.jsonPrimitive?.boolean)
 
+        val silentPausedNote =
+            svc.notification(
+                StatusNotice(
+                    active = true,
+                    busy = true,
+                    runningText = "排查构建超时",
+                    runningCount = 1,
+                    focus = AgentFocus.Progress(pausedLive, silent = true),
+                ),
+            )
+        assertEquals(Notifier.SILENT_GROUP, silentPausedNote.group)
+        assertTrue(silentPausedNote.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+        assertEquals(false, focus(silentPausedNote)["enableFloat"]?.jsonPrimitive?.boolean)
+        assertEquals(false, focus(silentPausedNote)["islandFirstFloat"]?.jsonPrimitive?.boolean)
+
         val waiting =
             AgentFocus.Waiting(
                 key = "s-wait",

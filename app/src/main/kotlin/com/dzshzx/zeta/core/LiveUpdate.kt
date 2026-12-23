@@ -166,8 +166,11 @@ internal sealed interface AgentFocus {
         val silent: Boolean,
     ) : AgentFocus
 
-    /** 回答进行中（上超级岛、走秒）。 */
-    data class Progress(val live: LiveStatus) : AgentFocus {
+    /** 回答进行中（上超级岛、走秒）。[silent] 为 true 时静默驻留不主动展开（常规步骤，或用户正看着该对话）。 */
+    data class Progress(
+        val live: LiveStatus,
+        val silent: Boolean = !live.kind.needsUser,
+    ) : AgentFocus {
         override val key: String
             get() = live.key
     }

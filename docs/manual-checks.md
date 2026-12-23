@@ -13,13 +13,13 @@
 ## 通知与超级岛
 
 ### island-waiting
-用正式版（测试版这个渠道重要度低，岛不一定自己展开）。让 Zeta 执行一条要确认的命令或问一道单选题，然后切到桌面 → 超级岛自己展开，带「允许」「拒绝」或各个选项的按钮；点按钮后这一轮接着跑完。要读系统状态：`dumpsys notification --noredact | grep -A60 'pkg=com.dzshzx.zeta ' | grep -E 'id=1|miui.focus.pics|actions'`。
+用正式版（测试版这个渠道重要度低，岛不一定自己展开）。让 Zeta 执行一条要确认的命令或问一道单选题（前台期间不弹窗不响铃），然后上滑切到桌面 → 应用窗口直接上岛并展开，带「允许」「拒绝」或各个选项的按钮；点按钮后这一轮接着跑完。要读系统状态：`dumpsys notification --noredact | grep -A60 'pkg=com.dzshzx.zeta ' | grep -E 'id=1|miui.focus.pics|actions'`。
 
 ### notice-card
-有对话在跑、Zeta 在前台时下拉通知栏 → Zeta 的常驻卡片有图标和标题，不是空白。要读系统状态：`dumpsys notification --noredact | grep -A20 'pkg=com.dzshzx.zeta ' | grep flags=` 里没有 `PROMOTED_ONGOING`。
+有对话在跑、Zeta 在前台时下拉通知栏 → Zeta 的常驻焦点卡片有图标和标题，不是空白，且顶部状态栏不出现重复胶囊（HyperOS 应用态）。要读系统状态：`dumpsys notification --noredact | grep -A20 'pkg=com.dzshzx.zeta ' | grep flags=` 里没有 `PROMOTED_ONGOING`。
 
 ### island-progress
-让 Zeta 跑一条耗时几秒的命令（可带任务清单），期间切到桌面 → 超级岛上正常显示当前步骤（不退回普通通知），这一轮结束后前台服务通知撤掉，通知栏只留 1 条普通的「已完成」通知。
+让 Zeta 跑一条耗时几秒的命令（可带任务清单），期间在 Zeta 前台无顶部岛胶囊遮挡，上滑切到桌面 → 应用窗口直接收进超级岛胶囊（而非先缩回桌面图标再由通知转岛），岛上正常显示当前步骤（不退回普通通知）；从岛点回 Zeta 再上滑回桌面仍直接上岛；这一轮结束后前台服务通知撤掉，通知栏只留 1 条普通的「已完成」通知。
 
 ### capsule-island
 让 Zeta 在后台屏幕上用手机工具，顶部出现胶囊时 → 同一个对话没有超级岛，前台服务退回普通保活通知；胶囊收起后超级岛回来。再把胶囊推到屏幕侧边停靠 → 超级岛回来、这一轮结束时有「已完成」通知；点停靠的小标记能展开，从它上面往里拖不会触发系统的返回手势。

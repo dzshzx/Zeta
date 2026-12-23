@@ -13,7 +13,7 @@ internal data class ConversationStatus(
     val busy: Boolean,
     val backgroundTasks: Int = 0,
     val offline: Boolean = false,
-    /** 用户正看着或由后台运行托管的对话保持静默，不上超级岛、不发通用完成通知。 */
+    /** 后台运行（定时任务/通知触发）托管的对话保持静默，不上超级岛、不发通用完成通知。 */
     val quiet: Boolean = false,
     val pending: UserPrompt? = null,
     val step: Step = Step("", StepKind.THINKING),
@@ -165,7 +165,7 @@ internal class FocusCoordinator {
         lastProgress
             ?.takeIf { it.key == from }
             ?.let {
-                lastProgress = AgentFocus.Progress(it.live.copy(key = to))
+                lastProgress = it.copy(live = it.live.copy(key = to))
             }
     }
 
@@ -236,10 +236,17 @@ internal class FocusCoordinator {
 
     private fun resolveFocus(snapshot: FocusSnapshot): FocusOutcome {
         val visible = snapshot.conversations.filterNot { it.quiet }
-        // 高优 Waiting 审批永不被胶囊或结果卡片压制
-        val waitingConv = visible.firstOrNull { it.pending != null }
+        // 高优 Waiting 审批永不被胶囊或结果卡片压制；未在看着的后台等待优先于当前正在看的对话
+        val waitingConv =
+            visible.firstOrNull { it.pending != null && it.key != snapshot.watchingKey }
+                ?: visible.firstOrNull { it.pending != null }
         if (waitingConv != null) {
-            return resolveWaiting(waitingConv, waitingConv.pending!!, visible)
+            return resolveWaiting(
+                conversation = waitingConv,
+                request = waitingConv.pending!!,
+                visible = visible,
+                watchingKey = snapshot.watchingKey,
+            )
         }
         if (snapshot.resultCardVisible) {
             progressThrottle = null
@@ -250,10 +257,12 @@ internal class FocusCoordinator {
         val running = visible.filter { it.busy && it.key != capsuleKey }
         if (running.isNotEmpty()) {
             if (!snapshot.interactive) {
-                val frozen = lastProgress ?: resolveProgress(running, snapshot.monoNowMs)
+                val frozen =
+                    lastProgress
+                        ?: resolveProgress(running, snapshot.watchingKey, snapshot.monoNowMs)
                 return FocusOutcome(frozen)
             }
-            return FocusOutcome(resolveProgress(running, snapshot.monoNowMs))
+            return FocusOutcome(resolveProgress(running, snapshot.watchingKey, snapshot.monoNowMs))
         }
         progressThrottle = null
         lastProgress = null
@@ -264,6 +273,7 @@ internal class FocusCoordinator {
         conversation: ConversationStatus,
         request: UserPrompt,
         visible: List<ConversationStatus>,
+        watchingKey: String?,
     ): FocusOutcome {
         progressThrottle = null
         val tool = AlertNotice.detailed(request)
@@ -287,6 +297,13 @@ internal class FocusCoordinator {
                     val held =
                         lastProgress
                             ?.takeIf { lp -> visible.any { it.key == lp.key && it.busy } }
+                            ?.let { lp ->
+                                if (watchingKey != null && lp.key == watchingKey) {
+                                    lp.copy(silent = true)
+                                } else {
+                                    lp
+                                }
+                            }
                             .also { lastProgress = it }
                     return FocusOutcome(held, fetch)
                 }
@@ -303,16 +320,20 @@ internal class FocusCoordinator {
                 right = notice.subject,
                 detail = notice.detail,
                 replies = notice.replies,
-                silent = false,
+                silent = watchingKey != null && conversation.key == watchingKey,
             ),
         )
     }
 
     private fun resolveProgress(
         running: List<ConversationStatus>,
+        watchingKey: String?,
         monoNowMs: Long,
     ): AgentFocus.Progress {
-        val lead = running.first()
+        val lead =
+            running.firstOrNull { it.step.kind.needsUser && it.key != watchingKey }
+                ?: running.firstOrNull { it.step.kind.needsUser }
+                ?: running.first()
         val throttle =
             progressThrottle
                 ?: Throttle(LIVE_INTERVAL_MS, LiveUpdate::minorChange).also {
@@ -328,11 +349,15 @@ internal class FocusCoordinator {
                 runningCount = running.size,
             )
         val next = throttle.offer(status, monoNowMs)
-        return when {
-            next != null -> AgentFocus.Progress(next).also { lastProgress = it }
-            else ->
-                lastProgress?.takeIf { it.live == throttle.published }
-                    ?: AgentFocus.Progress(throttle.published!!).also { lastProgress = it }
+        val live =
+            when {
+                next != null -> next
+                else ->
+                    lastProgress?.live?.takeIf { it == throttle.published } ?: throttle.published!!
+            }
+        val watched = watchingKey != null && live.key == watchingKey
+        return AgentFocus.Progress(live, silent = watched || !live.kind.needsUser).also {
+            lastProgress = it
         }
     }
 
@@ -342,8 +367,11 @@ internal class FocusCoordinator {
         val emitted =
             when (val focus = base.focus) {
                 is AgentFocus.Waiting -> {
-                    val first = rungRequests.add(focus.requestId)
-                    if (first) base else base.copy(focus = focus.copy(silent = true))
+                    if (focus.silent) base
+                    else {
+                        val first = rungRequests.add(focus.requestId)
+                        if (first) base else base.copy(focus = focus.copy(silent = true))
+                    }
                 }
                 else -> base
             }

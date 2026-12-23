@@ -1061,4 +1061,165 @@ class FocusCoordinatorTest {
         assertFalse(inactiveCalling.service.wakeLock)
         assertFalse(inactiveCalling.service.phoneKeepAlive)
     }
+
+    @Test
+    fun foregroundWatchingKeepsSilentIslandAndSuppressesAlertUntilLeaving() {
+        val coordinator = FocusCoordinator()
+
+        // 1. 前台正在查看运行中对话：保留静默 Progress 焦点（使 HyperOS 置于应用态，上滑回桌面直接上岛），且退后台时通知状态不变
+        val watchingProgress =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(key = "c1", title = "代码审查", step = Step("读文件", StepKind.TOOL)),
+                        ),
+                    watchingKey = "c1",
+                    monoNowMs = 1_000L,
+                    wallNowMs = 10_000L,
+                ),
+            )
+        val fgFocus = watchingProgress.service.focus as AgentFocus.Progress
+        assertEquals("c1", fgFocus.key)
+        assertTrue("前台常规运行保持静默", fgFocus.silent)
+        assertEquals(FocusCoordinator.BACKGROUND_TICK_MS, watchingProgress.liveTickDelayMs)
+
+        val leftProgress =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(key = "c1", title = "代码审查", step = Step("读文件", StepKind.TOOL)),
+                        ),
+                    watchingKey = null,
+                    monoNowMs = 2_000L,
+                    wallNowMs = 11_000L,
+                ),
+            )
+        assertEquals(
+            "退后台前后 StatusNotice 完全一致，不触发重复补发",
+            watchingProgress.service,
+            leftProgress.service,
+        )
+
+        // 2. 前台正在查看暂停态对话：静默不弹岛，离开前台后转为非静默弹岛
+        val watchingPaused =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(
+                                key = "c1",
+                                title = "代码审查",
+                                step = Step("已暂停", StepKind.PAUSED),
+                            ),
+                        ),
+                    watchingKey = "c1",
+                    monoNowMs = 3_000L,
+                    wallNowMs = 12_000L,
+                ),
+            )
+        assertTrue((watchingPaused.service.focus as AgentFocus.Progress).silent)
+
+        val leftPaused =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(
+                                key = "c1",
+                                title = "代码审查",
+                                step = Step("已暂停", StepKind.PAUSED),
+                            ),
+                        ),
+                    watchingKey = null,
+                    monoNowMs = 4_000L,
+                    wallNowMs = 13_000L,
+                ),
+            )
+        assertFalse((leftPaused.service.focus as AgentFocus.Progress).silent)
+
+        // 3. 前台正在查看等待确认的对话：先静默挂岛不消费响铃配额；首次离开响铃弹岛；再次回来看再离开保持静默
+        val prompt = questionPrompt("q-fg")
+        val watchingWaiting =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", title = "代码审查", pending = prompt)),
+                    watchingKey = "c1",
+                    monoNowMs = 5_000L,
+                    wallNowMs = 14_000L,
+                ),
+            )
+        val fgWait = watchingWaiting.service.focus as AgentFocus.Waiting
+        assertEquals("q-fg", fgWait.requestId)
+        assertTrue("前台正看着该审批：静默不响不弹", fgWait.silent)
+
+        val firstLeave =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", title = "代码审查", pending = prompt)),
+                    watchingKey = null,
+                    monoNowMs = 6_000L,
+                    wallNowMs = 15_000L,
+                ),
+            )
+        assertFalse("首次离开前台：响铃并展开超级岛", (firstLeave.service.focus as AgentFocus.Waiting).silent)
+
+        val backAgain =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", title = "代码审查", pending = prompt)),
+                    watchingKey = "c1",
+                    monoNowMs = 7_000L,
+                    wallNowMs = 16_000L,
+                ),
+            )
+        assertTrue((backAgain.service.focus as AgentFocus.Waiting).silent)
+
+        val secondLeave =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations = listOf(conv(key = "c1", title = "代码审查", pending = prompt)),
+                    watchingKey = null,
+                    monoNowMs = 8_000L,
+                    wallNowMs = 17_000L,
+                ),
+            )
+        assertTrue("同一请求已响过，再次离开保持静默", (secondLeave.service.focus as AgentFocus.Waiting).silent)
+
+        // 4. 未观看的后台等待 / 暂停态优先于前台正看着的对话
+        val bgWaitingWins =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(key = "c1", title = "前台对话", pending = prompt),
+                            conv(key = "c2", title = "后台对话", pending = questionPrompt("q-bg")),
+                        ),
+                    watchingKey = "c1",
+                    monoNowMs = 9_000L,
+                    wallNowMs = 18_000L,
+                ),
+            )
+        val bgWait = bgWaitingWins.service.focus as AgentFocus.Waiting
+        assertEquals("c2", bgWait.key)
+        assertFalse("后台未查看的审批优先并响铃", bgWait.silent)
+
+        val bgPausedWins =
+            coordinator.reconcile(
+                FocusSnapshot(
+                    conversations =
+                        listOf(
+                            conv(key = "c1", title = "前台对话", step = Step("读文件", StepKind.TOOL)),
+                            conv(key = "c2", title = "后台对话", step = Step("已暂停", StepKind.PAUSED)),
+                        ),
+                    watchingKey = "c1",
+                    monoNowMs = 10_000L,
+                    wallNowMs = 19_000L,
+                ),
+            )
+        val bgPaused = bgPausedWins.service.focus as AgentFocus.Progress
+        assertEquals("c2", bgPaused.key)
+        assertFalse("后台未查看的暂停态优先于前台常规进度", bgPaused.silent)
+    }
 }

@@ -205,8 +205,8 @@ internal fun Notification.Builder.applySilent(silent: Boolean): Notification.Bui
 
 /**
  * 保活与对话实时状态的唯一通知载体：有对话在忙或有事需要保活时，只保留这一条前台服务通知（[Notifier.ID_STATUS]）。
- * 有需要用户关注的对话（等你确认、后台进行中）时直接在这条上挂小米超级岛参数；没有时退回安静的普通保活通知。 对话全部结束后停掉本服务，再由 [TurnAlerts]
- * 发最多一条普通完成通知（[Notifier.ID_ALERT]），保证全应用任何时候最多 1 条。
+ * 有活跃对话（等你确认或回答进行中）时直接在这条上挂小米超级岛参数（前台查看该对话期间静默不弹岛，由 HyperOS 置于应用态并在切回桌面时直接上岛）；
+ * 没有时退回安静的普通保活通知。对话全部结束后停掉本服务，再由 [TurnAlerts] 发最多一条普通完成通知（[Notifier.ID_ALERT]），保证全应用任何时候最多 1 条。
  */
 class AgentService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
@@ -283,7 +283,7 @@ class AgentService : Service() {
         if (manager.getNotificationChannel(neededChannel) == null) Notifier.ensureChannels(this)
         return when (val focus = state.focus) {
             is AgentFocus.Waiting -> waitingNotification(focus)
-            is AgentFocus.Progress -> progressNotification(focus.live)
+            is AgentFocus.Progress -> progressNotification(focus)
             null -> serviceNotification(state)
         }
     }
@@ -353,16 +353,16 @@ class AgentService : Service() {
         }
     }
 
-    private fun progressNotification(live: LiveStatus): Notification =
+    private fun progressNotification(focus: AgentFocus.Progress): Notification =
         focusNotification(
-            key = live.key,
-            title = live.title,
-            text = live.text,
-            silent = !live.kind.needsUser,
-            island = FocusParam.of(live, live.text),
-            liveUpdate = { LiveUpdateAdapter.applyProgress(this, it, live) },
+            key = focus.live.key,
+            title = focus.live.title,
+            text = focus.live.text,
+            silent = focus.silent,
+            island = FocusParam.of(focus.live, focus.live.text, float = !focus.silent),
+            liveUpdate = { LiveUpdateAdapter.applyProgress(this, it, focus.live) },
         ) {
-            setWhen(live.startedAt).setShowWhen(true).setUsesChronometer(true)
+            setWhen(focus.live.startedAt).setShowWhen(true).setUsesChronometer(true)
         }
 
     private fun serviceNotification(state: StatusNotice): Notification {
