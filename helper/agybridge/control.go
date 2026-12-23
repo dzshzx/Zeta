@@ -202,10 +202,14 @@ func (b *bridge) controlSetAllowAll(reqID string, on bool) {
 	}
 	b.pendingAllowAll++
 	b.PostConfigRPC(func() {
-		_ = b.ensureSession()
+		err := b.ensureSession()
 		b.RunOnLoop(func() {
 			b.pendingAllowAll--
 			if b.Closing.Load() {
+				return
+			}
+			if err != nil {
+				b.replyControlError(reqID, err.Error())
 				return
 			}
 			b.applyAllowAllAndReply(reqID, on)

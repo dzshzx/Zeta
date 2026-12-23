@@ -329,8 +329,8 @@ func (c *Conversation) initialized(r bridgeproto.ControlResponseBody) {
 		if body.CurrentModel != "" {
 			c.reportedModel = body.CurrentModel
 		}
-		if body.CurrentEffort != "" && c.effort == "" && !c.effortTouched {
-			c.usage.SeedAppliedEffort(body.CurrentEffort)
+		if body.CurrentEffort != "" {
+			c.usage.SetAppliedEffort(body.CurrentEffort)
 		}
 		c.applyModeState(body.Mode, true)
 		if slices.Contains(body.Capabilities, "step_inject_non_cancellable_v1") {

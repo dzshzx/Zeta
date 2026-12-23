@@ -42,7 +42,11 @@ func newConfiguredSpeedHarness(t *testing.T, opts bridgekit.Options, model, thre
 	h.b.loadModels()
 	method := "thread/start"
 	if opts.Resume != "" {
-		method = "thread/resume"
+		if opts.ForkSession {
+			method = "thread/fork"
+		} else {
+			method = "thread/resume"
+		}
 	}
 	h.srv.on(method, func(id, _ json.RawMessage) {
 		reply := map[string]any{"model": model, "thread": map[string]any{"id": "thr-1"}, "serviceTier": nil}
@@ -93,12 +97,19 @@ func TestStandardSpeedSentWhenUnset(t *testing.T) {
 	}
 }
 
-// 模型清单里没有速度档的（旧版 Codex、不支持的服务商）不带：旧版认不得 default。
+// 模型清单里没有速度档的（旧版 Codex、不支持的服务商/中转）不带：旧版与中转认不得 serviceTier。
 func TestSpeedNotSentWithoutTiers(t *testing.T) {
-	h := newTestHarness(t, RunOptions{})
+	h := newConfiguredHarness(t, RunOptions{}, map[string]any{"service_tier": "priority"})
 	h.b.loadModels()
 	if got := h.turns()().ServiceTier; got != nil {
-		t.Fatalf("不该带速度档：%v", got)
+		t.Fatalf("无速度档清单（含中转/旧版）即便配置了 service_tier 也不该带速度档：%v", got)
+	}
+}
+
+func TestForkInheritsConfigUltrafastDegradeToFast(t *testing.T) {
+	h, turnSpeed := newConfiguredSpeedHarness(t, bridgekit.Options{Resume: "thr-src", ForkSession: true}, "fast-only", "", map[string]any{"service_tier": "ultrafast"})
+	if applied, sent := h.appliedSpeed(), turnSpeed(); applied != "priority" || sent != "priority" {
+		t.Fatalf("分支继承默认 Ultrafast 在 fast-only 上应退到 priority：applied=%v sent=%v", applied, sent)
 	}
 }
 

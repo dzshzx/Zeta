@@ -971,6 +971,15 @@ func (t *Tracker) SeedAppliedEffort(effort string) bool {
 	return t.changed()
 }
 
+// SetAppliedEffort 用进程实时回报的最新生效思考强度更新记录（空串表示清空，如切到不可调模型）。
+func (t *Tracker) SetAppliedEffort(effort string) bool {
+	if effort == t.appliedEffort {
+		return false
+	}
+	t.appliedEffort = effort
+	return t.changed()
+}
+
 // ClearAppliedEffort 清除当前记录的实际生效思考强度（例如进程尚未启动时切换了模型或重置了覆盖）。
 func (t *Tracker) ClearAppliedEffort() bool {
 	if t.appliedEffort == "" {

@@ -56,13 +56,40 @@ type Projection struct {
 // Project 一次性算出输入栏的启动项可改、权限模式与排队摘要。
 func Project(in ProjectionInput) Projection {
 	harness := cmp.Or(in.State.Harness, in.Harness)
+	info := chat.HarnessInfo(harness)
+	modeOpt := chat.FindConfigOption(in.State.ConfigOptions, "mode", "mode")
 	effectiveMode := in.State.Mode.Effective()
+	if effectiveMode == "" && modeOpt != nil {
+		effectiveMode = modeOpt.CurrentValue
+	}
+	native := strings.TrimSpace(in.State.Mode.Native)
+	modeLabel := ModeLabelForInfo(info, effectiveMode)
+	if _, known := info.PermissionModeOption(effectiveMode); !known && effectiveMode != "" {
+		if modeOpt != nil {
+			for _, ch := range modeOpt.Options {
+				if ch.Value == effectiveMode || (native != "" && ch.Value == native) {
+					modeLabel = cmp.Or(ch.Name, ch.Value)
+					break
+				}
+			}
+		} else if native != "" {
+			modeLabel = native
+		}
+	}
+	modes := ModeChoicesFor(harness)
+	if modeOpt != nil && len(modeOpt.Options) > 0 {
+		for _, ch := range modeOpt.Options {
+			if !slices.ContainsFunc(modes, func(m Choice) bool { return m.Value == ch.Value }) {
+				modes = append(modes, Choice{Value: ch.Value, Name: cmp.Or(ch.Name, ch.Value)})
+			}
+		}
+	}
 	return Projection{
 		CanEditLaunch: in.HasConv && in.EmptySession && in.State.CanSwitchHarness() && in.ConvCanSwitch,
 		EffectiveMode: effectiveMode,
-		ModeLabel:     ModeLabelFor(harness, effectiveMode),
-		Modes:         ModeChoicesFor(harness),
-		Permissions:   PermissionMenus(chat.HarnessInfo(harness), effectiveMode),
+		ModeLabel:     modeLabel,
+		Modes:         modes,
+		Permissions:   PermissionMenus(info, effectiveMode),
 		AllowAll:      in.State.AllowAll,
 		Queued:        ProjectQueued(in.State.Queued),
 	}

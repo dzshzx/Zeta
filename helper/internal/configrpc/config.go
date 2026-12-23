@@ -47,7 +47,8 @@ func methodTimeout(method string) time.Duration {
 // Handler 做核心的 config.* RPC。实现 core.ContextHandler，经 core.Mux.HandleAsync 挂载后
 // 由核心按连接取消并在退出排空时中止在途请求。
 type Handler struct {
-	Store *harnesscfg.Store
+	Store             *harnesscfg.Store
+	OnDefaultsChanged func(harness string)
 }
 
 func (h Handler) Request(c *core.Client, r core.Request) (any, error) {
@@ -61,7 +62,17 @@ func (h Handler) RequestContext(ctx context.Context, c *core.Client, r core.Requ
 	if c != nil {
 		lang = c.Lang()
 	}
-	return Handle(ctx, h.Store.In(lang), r.Method, r.Raw)
+	res, err := Handle(ctx, h.Store.In(lang), r.Method, r.Raw)
+	if err == nil && h.OnDefaultsChanged != nil && strings.HasPrefix(r.Method, "config.defaults.set") {
+		var hdr struct {
+			Harness string `json:"harness"`
+		}
+		if len(r.Raw) > 0 {
+			_ = json.Unmarshal(r.Raw, &hdr)
+		}
+		h.OnDefaultsChanged(strings.TrimSpace(hdr.Harness))
+	}
+	return res, err
 }
 
 func (Handler) Gone(*core.Client) {}

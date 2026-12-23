@@ -48,7 +48,7 @@ func EnsureReadOnlySettings(home, cliDirName string) error {
 		if raw, err := os.ReadFile(origPath); err == nil {
 			var orig map[string]any
 			if json.Unmarshal(raw, &orig) == nil {
-				for _, k := range []string{"model", "modelProvider", "geminiApiKey", "baseUrl"} {
+				for _, k := range []string{"model", "agentMode", "modelProvider", "geminiApiKey", "baseUrl"} {
 					if v, ok := orig[k]; ok {
 						cfg[k] = v
 					}

@@ -49,19 +49,30 @@ func (s speedState) wanted(model string) string {
 	return want
 }
 
+func (s speedState) hasAnyTier() bool {
+	for _, tiers := range s.tiers {
+		if len(tiers) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // override 是开轮时要告诉 Codex 的速度档；为空时不发。只要有模型能用标准以外的档位，清单里的模型每轮都明说，标准也说：
 // 会话的首选速度档保存在桥接里，换模型时重新按模型支持的档位计算。
-// 没有一个模型有速度档（旧版 Codex、不支持的服务商）又没选过时不发：旧版认不得 default。
+// 没有一个模型有速度档（旧版 Codex、不支持的服务商/中转）又没选过时不发：旧版与中转认不得 serviceTier。
 func (s speedState) override(model string) string {
-	if s.chosen != "" || (s.thread != "" && s.thread != sessionproto.SpeedStandard) {
+	if s.chosen != "" {
+		return s.wanted(model)
+	}
+	if !s.hasAnyTier() {
+		return ""
+	}
+	if s.thread != "" && s.thread != sessionproto.SpeedStandard {
 		return s.wanted(model)
 	}
 	if _, listed := s.tiers[model]; listed {
-		for _, tiers := range s.tiers {
-			if len(tiers) > 0 {
-				return s.wanted(model)
-			}
-		}
+		return s.wanted(model)
 	}
 	return ""
 }

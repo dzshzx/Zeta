@@ -474,6 +474,8 @@ func (b *bridge) openSessionOnce() error {
 
 	if !relay {
 		b.syncSettingsDefault(resume, settingsModel, initModel)
+	} else if resume != "" && initModel == "" {
+		b.restoreMetaModel(resume)
 	}
 	b.applyInitialOptions(initModel, initEffort, initMode)
 	var appliedModel, appliedEffort, initTitle string
@@ -599,11 +601,12 @@ func (b *bridge) syncSettingsDefault(resume, rawSetting, initModel string) {
 			}
 			return
 		}
-		_ = b.setConfigOption("model", rawSetting)
-		b.RunOnLoop(func() {
-			b.defaultModel = b.currentModel
-			b.defaultEffort = b.currentEffort
-		})
+		if b.setConfigOption("model", rawSetting) == nil {
+			b.RunOnLoop(func() {
+				b.defaultModel = b.currentModel
+				b.defaultEffort = b.currentEffort
+			})
+		}
 	default:
 		if known && targetBase != "" {
 			b.RunOnLoop(func() {
@@ -612,12 +615,32 @@ func (b *bridge) syncSettingsDefault(resume, rawSetting, initModel string) {
 			})
 		}
 		// 恢复/分支且未显式指定模型：先按 .zeta_meta.json 还原原会话模型（仍在当前目录中时）。
-		if prev := strings.TrimSpace(agystore.ReadZetaMeta(b.agyDir, resume).Model); prev != "" && prev != curModel {
-			if _, ok := cat.FindBase(prev); ok {
-				_ = b.setConfigOption("model", prev)
-			}
+		b.restoreMetaModel(resume)
+	}
+}
+
+func (b *bridge) restoreMetaModel(resume string) {
+	if resume == "" {
+		return
+	}
+	var curModel string
+	var cat agystore.ModelCatalog
+	if !b.RunOnLoop(func() {
+		curModel = b.currentModel
+		cat = b.catalog
+	}) {
+		return
+	}
+	prev := strings.TrimSpace(agystore.ReadZetaMeta(b.agyDir, resume).Model)
+	if prev == "" || prev == curModel {
+		return
+	}
+	if len(cat.Models) > 0 {
+		if _, ok := cat.FindBase(prev); !ok {
+			return
 		}
 	}
+	_ = b.setConfigOption("model", prev)
 }
 
 type agySettings struct {

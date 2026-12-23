@@ -128,7 +128,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 		cwd: c.cwd, title: c.displayTitle(), harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
-		shownModel: shown, effort: c.effort, appliedEffort: appliedEffort, speed: c.speed.forFork(), mode: c.modes.user,
+		shownModel: shown, effort: c.effort, appliedEffort: appliedEffort, speed: c.speedForFork(), mode: c.modes.user,
 		agent: c.agent, extraDirs: slices.Clone(c.extraDirs), sandbox: c.sandbox, allowUser: c.allow.user,
 		options: c.options[client],
 	}, nil

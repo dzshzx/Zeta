@@ -789,6 +789,24 @@ func (m *Manager) registerConvLocked(spec Spec) *Conversation {
 	return c
 }
 
+// RefreshDefaults 在磁盘默认配置被修改后，通知所有尚未起进程的同工具对话刷新默认模式、放行锁定与速度视图。
+func (m *Manager) RefreshDefaults(harness string) {
+	m.mu.Lock()
+	convs := make([]*Conversation, 0, len(m.all))
+	for c := range m.all {
+		convs = append(convs, c)
+	}
+	m.mu.Unlock()
+	for _, c := range convs {
+		c.do(func() {
+			if !c.closing && c.proc == nil && (harness == "" || c.harness == harness) {
+				c.changed()
+				c.flush()
+			}
+		})
+	}
+}
+
 func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	m.mu.Lock()
 	if before != "" && m.bySession[before] == c {

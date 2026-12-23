@@ -228,3 +228,36 @@ func TestAgyNewChatModelSwitchInheritsDefaultEffort(t *testing.T) {
 	check(&carbon, true, "medium")
 	check(&orch, false, "")
 }
+
+func TestConfigOptionsFallbackForModelsAndEffort(t *testing.T) {
+	opts := []ConfigOption{
+		{
+			ID:           "model",
+			Category:     "model",
+			CurrentValue: "dyn-model-a",
+			Options: []ConfigOptionChoice{
+				{Value: "dyn-model-a", Name: "Dynamic A"},
+				{Value: "dyn-model-b", Name: "Dynamic B"},
+			},
+		},
+		{
+			ID:           "thought_level",
+			Category:     "reasoning",
+			CurrentValue: "high",
+			Options: []ConfigOptionChoice{
+				{Value: "low", Name: "Low"},
+				{Value: "high", Name: "High"},
+			},
+		},
+	}
+	var spec ModelMenuSpec
+	ApplyConfigOptionModels(&spec, opts)
+	if !spec.CanOpen || spec.Chosen != "dyn-model-a" || spec.ChosenName != "Dynamic A" || len(spec.Latest) != 2 {
+		t.Fatalf("ApplyConfigOptionModels = %+v", spec)
+	}
+	var eff EffortSpec
+	dyn := ApplyConfigOptionEffort(&eff, opts)
+	if !eff.Visible || eff.Active != "high" || eff.ActiveIndex != 2 || !slices.Equal(eff.Levels, []string{"low", "high"}) || len(dyn) != 2 {
+		t.Fatalf("ApplyConfigOptionEffort = %+v dyn=%+v", eff, dyn)
+	}
+}

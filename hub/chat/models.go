@@ -869,6 +869,68 @@ func (m ModelMenuSpec) EffortMenu(s State) EffortSpec {
 	return BuildEffortSpec(s, m.FallbackModel, m.InheritedEffort, m.LatestOptions, m.OlderOptions)
 }
 
+// FindConfigOption 在 ACP 动态下发的 configOptions 中按 category 或 id 查找首项（不区分大小写）。
+func FindConfigOption(opts []ConfigOption, category, id string) *ConfigOption {
+	for i := range opts {
+		if (category != "" && strings.EqualFold(opts[i].Category, category)) || (id != "" && strings.EqualFold(opts[i].ID, id)) {
+			return &opts[i]
+		}
+	}
+	return nil
+}
+
+// ApplyConfigOptionModels 在常规模型清单未就绪（spec.CanOpen 为假）时，用 ACP 动态下发的 model configOption 兜底填充菜单。
+func ApplyConfigOptionModels(spec *ModelMenuSpec, opts []ConfigOption) {
+	opt := FindConfigOption(opts, "model", "model")
+	if opt == nil || len(opt.Options) == 0 || spec.CanOpen {
+		return
+	}
+	choices := make([]MenuChoice, 0, len(opt.Options))
+	chosen := cmp.Or(spec.Chosen, opt.CurrentValue)
+	chosenName := spec.ChosenName
+	for _, ch := range opt.Options {
+		name := cmp.Or(ch.Name, ReadableModel(ch.Value))
+		choices = append(choices, MenuChoice{Value: ch.Value, Name: name})
+		if ch.Value == chosen && chosenName == "" {
+			chosenName = name
+		}
+	}
+	spec.Available = true
+	spec.Latest = choices
+	spec.Chosen = chosen
+	spec.ChosenName = cmp.Or(chosenName, ReadableModel(chosen))
+	if (spec.IconKey == "" || spec.IconKey == ModelIconDefault) && chosen != "" {
+		spec.IconKey = ModelIconKey(chosen)
+		spec.IconSymbol = ModelIconSymbol(spec.IconKey)
+	}
+	spec.CanOpen = len(choices) > 0
+}
+
+// ApplyConfigOptionEffort 在常规思考强度规则不可见（spec.Visible 为假）时，用 ACP 动态下发的 reasoning/thought_level 兜底，
+// 并返回原始动态选项列表供界面按原生名称展示。
+func ApplyConfigOptionEffort(spec *EffortSpec, opts []ConfigOption) []ConfigOptionChoice {
+	if spec.Visible {
+		return nil
+	}
+	opt := FindConfigOption(opts, "reasoning", "thought_level")
+	if opt == nil || len(opt.Options) == 0 {
+		return nil
+	}
+	if spec.Active == "" {
+		spec.Active = opt.CurrentValue
+	}
+	levels := make([]string, 0, len(opt.Options))
+	for i, ch := range opt.Options {
+		levels = append(levels, ch.Value)
+		if ch.Value == spec.Active {
+			spec.ActiveIndex = i + 1
+		}
+	}
+	spec.Visible = true
+	spec.Levels = levels
+	return opt.Options
+}
+
 // BuildEffortSpec 按当前模型声明分开普通档位和特殊模式。
 func BuildEffortSpec(s State, fallbackModel, inherited string, lists ...[]ModelOption) EffortSpec {
 	levels := s.EffortLevels(fallbackModel, lists...)

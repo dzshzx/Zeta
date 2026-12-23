@@ -196,3 +196,44 @@ func TestForkCarriesSpeed(t *testing.T) {
 		t.Fatalf("分支起进程时下发的速度档：%v", got)
 	}
 }
+
+func TestForkPreservesInheritedUltrafastAndReroutedDoesNotCorruptSpeed(t *testing.T) {
+	// 1) 未显式覆盖的默认 Ultrafast 分叉后保留 speed_inherited=true，不固化成 picked。
+	h := codexChat(t, "ultrafast")
+	c, l := h.startCodex()
+	answerSettings(h, c, l, `{"service_tier":"ultrafast"}`)
+	h.feed(c, l, answerLinesFor(bridgeproto.HarnessCodex, "a1", "答一")...)
+	h.feed(c, l, resultOKFor(bridgeproto.HarnessCodex))
+	b := h.forkFrom(h.item(1, "answer", "答一")["id"])
+	h.settle(b)
+	st := h.clientState(1, "b")
+	if st["speed"] != "ultrafast" || st["speed_inherited"] != true {
+		t.Fatalf("继承默认 Ultrafast 分叉应保留 speed_inherited=true：speed=%v inherited=%v", st["speed"], st["speed_inherited"])
+	}
+	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "分支追问"})
+	h.settle(b)
+	if got := speedRequests(h.link(1)); len(got) != 0 {
+		t.Fatalf("继承默认 Ultrafast 分叉不应下发显式 picked 覆写：%v", got)
+	}
+
+	// 2) model/rerouted（model_fallback）后单轮 UsageUpdateBody.ServiceTier 不得覆写会话级 speed。
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	h.feed(c, l,
+		busOut(bridgeproto.HarnessCodex, bridgeproto.NoticeBody{Level: "info", Subtype: "model_fallback", OriginalModel: "both", FallbackModel: "plain"}),
+		busOut(bridgeproto.HarnessCodex, bridgeproto.UsageUpdateBody{Model: "plain", ServiceTier: "default"}),
+	)
+	h.settle(c)
+	if got := h.clientState(1, "a")["speed"]; got != "ultrafast" {
+		t.Fatalf("model/rerouted 后会话 a 速度档应保持 ultrafast，实际 %v", got)
+	}
+
+	// 3) RefreshDefaults 刷新已打开新对话的默认速度。
+	curDefault := "default"
+	hRef := newHarness(t)
+	toolOf(&hRef.m.deps, sessionproto.HarnessCodex).DefaultSpeed = func() string { return curDefault }
+	hRef.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+	wantSpeed(t, hRef, "default")
+	curDefault = "priority"
+	hRef.m.RefreshDefaults(sessionproto.HarnessCodex)
+	waitFor(t, "RefreshDefaults 推送新默认速度", func() bool { return hRef.state(1, "speed") == "priority" })
+}

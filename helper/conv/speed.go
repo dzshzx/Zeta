@@ -11,9 +11,10 @@ import (
 // speed 是 Codex 对话的速度档（标准、Fast、Ultrafast，取值见 sessionproto.SpeedStandard 等）。只管这个对话；
 // Codex 把它记在会话记录里，续接时自己恢复。
 type speed struct {
-	known   string
-	picked  string
-	pending bool
+	known     string
+	picked    string
+	pending   bool
+	inherited bool // 分支继承自默认 Ultrafast 且用户未显式选过，允许按模型逐档退到 Fast
 }
 
 func (s speed) shown(hasProcess bool) string {
@@ -26,6 +27,10 @@ func (s speed) shown(hasProcess bool) string {
 func (c *Conversation) speedView() (value *string, inherited bool) {
 	if !c.def().Caps().Speed {
 		return nil, false
+	}
+	if c.speed.inherited && c.speed.picked == "" && c.speed.known == "" {
+		v := sessionproto.SpeedUltrafast
+		return &v, true
 	}
 	v := c.speed.shown(c.proc != nil)
 	if f := c.tool().DefaultSpeed; v == "" && f != nil && !c.resumed() {
@@ -81,9 +86,16 @@ func shownSpeed(value string) string {
 	return sessionproto.SpeedStandard
 }
 
-// forFork 是分支带走的：Codex 分支出的会话不带原会话的速度档，原对话在用的算用户选的，起进程时下发。
-func (s speed) forFork() speed {
-	return speed{picked: cmp.Or(s.picked, s.known)}
+// speedForFork 是分支带走的：Codex 分支出的会话不带原会话的速度档；若原对话是未显式覆写的默认 Ultrafast，
+// 分支保留继承态（仍可按模型退到 Fast），否则原对话在用的算用户选的，起进程时下发。
+func (c *Conversation) speedForFork() speed {
+	if c.speed.picked == "" && c.def().Caps().Speed {
+		if f := c.tool().DefaultSpeed; f != nil && f() == sessionproto.SpeedUltrafast &&
+			(c.speed.known == "" || c.speed.known == sessionproto.SpeedUltrafast || c.speed.inherited) {
+			return speed{inherited: true}
+		}
+	}
+	return speed{picked: cmp.Or(c.speed.picked, c.speed.known)}
 }
 
 // speedAnswered 照 get_settings 的 bridgeproto v2 应答记下实际生效的速度档，返回有没有变化。
@@ -103,6 +115,6 @@ func (c *Conversation) speedAnswered(r bridgeproto.ControlResponseBody) bool {
 		}
 		return c.speed != prev
 	}
-	c.speed.known, c.speed.pending = shownSpeed(s.ServiceTier), false
+	c.speed.known, c.speed.pending, c.speed.inherited = shownSpeed(s.ServiceTier), false, false
 	return c.speed != prev
 }

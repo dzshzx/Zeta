@@ -451,3 +451,55 @@ func TestAgyMcpJSONCScanEditAndWriteBack(t *testing.T) {
 		t.Fatalf("解析失败时不得覆写原文件：%q", got)
 	}
 }
+
+func TestAgyDefaultEffortNoProbeWhenModelUnsetAndPreserveOnClear(t *testing.T) {
+	home := t.TempDir()
+	ctx := context.Background()
+	probed := 0
+	s := mustHarness(NewWithOptions(home, Options{
+		ProbeAgyModels: func(context.Context, string) (agyparse.ModelCatalog, error) {
+			probed++
+			return sampleAgyCatalog(), nil
+		},
+	}), "agy")
+	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	write(t, settingsFile, `{}`)
+
+	if _, err := s.SetDefaultEffort(ctx, "", "high"); err == nil {
+		t.Fatal("未设置默认模型时设默认思考强度应报错")
+	}
+	if probed != 0 {
+		t.Fatalf("未设置默认模型时不应持锁探测模型目录，probed=%d", probed)
+	}
+
+	// 模型目录里 DefaultEffort 为空时，SettingLabel 应回退首个支持档位，setAgyDefaultEffort("") 不得误删 model。
+	catNoDefault := sampleAgyCatalog()
+	catNoDefault.Models[0].DefaultEffort = ""
+	s2 := mustHarness(NewWithOptions(home, Options{
+		ProbeAgyModels: func(context.Context, string) (agyparse.ModelCatalog, error) { return catNoDefault, nil },
+	}), "agy")
+	write(t, settingsFile, `{"model":"Gemini 4 Neon (XHigh)"}`)
+	d, err := s2.SetDefaultEffort(ctx, "", "")
+	if err != nil || d.Model != "gemini-4-neon" || d.Effort != "low" {
+		t.Fatalf("空 DefaultEffort 重置应回退首个支持档位而不删 model：d=%+v err=%v", d, err)
+	}
+	if raw := read(t, settingsFile); !strings.Contains(raw, `"model": "Gemini 4 Neon (Low)"`) {
+		t.Fatalf("settings.json 异常：\n%s", raw)
+	}
+
+	// 中转模式下未设默认模型，不得把 settings.json 里的原生展示名当作 relay 模型 ID 下发。
+	sRelay := mustHarness(NewWithOptions(home, Options{
+		Relay: func(harnessdef.Harness, string) RelayOps {
+			return RelayOps{
+				Active: func() bool { return true },
+				ReadCatalog: func(context.Context) (ModelCatalog, error) {
+					return ModelCatalog{Relay: "gw", Models: []RelayModel{{ID: "gemini-2.5-pro"}}}, nil
+				},
+			}
+		},
+	}), "agy")
+	gotCat, err := sRelay.ModelCatalog(ctx)
+	if err != nil || gotCat.Model != "" {
+		t.Fatalf("中转模式未设默认模型时不应泄露 settings.json 原生展示名：%+v err=%v", gotCat, err)
+	}
+}

@@ -85,7 +85,10 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	cfgStore := configrpc.NewStoreFor(e.Home, e.Name, func(h harnessdef.Harness, home string) harnesscfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
-	m.HandleAsync("config.", configrpc.Handler{Store: cfgStore})
+	m.HandleAsync("config.", configrpc.Handler{
+		Store:             cfgStore,
+		OnDefaultsChanged: convs.Manager.RefreshDefaults,
+	})
 	return &m
 }
 

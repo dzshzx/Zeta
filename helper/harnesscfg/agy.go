@@ -123,6 +123,12 @@ func (st *Store) setAgyDefaultEffort(ctx context.Context, level string) (Default
 	st = st.prepareAgyCatalog(ctx, false)
 	return st.editDefaults(ctx, func(s *object) error {
 		raw := nonBlank(s, "model")
+		if raw == "" {
+			if level == "" {
+				return nil
+			}
+			return locales.Err("errAgyConfigUnsupported")
+		}
 		cat := st.agyCatalog(ctx)
 		baseID, _, known := cat.ResolveSetting(raw)
 		if !known || baseID == "" {
@@ -132,11 +138,11 @@ func (st *Store) setAgyDefaultEffort(ctx context.Context, level string) (Default
 			return locales.Err("errAgyConfigUnsupported")
 		}
 		if level == "" {
-			if label, _, ok := cat.SettingLabel(baseID, ""); ok {
-				s.set("model", label)
-			} else {
-				s.del("model")
+			label, _, ok := cat.SettingLabel(baseID, "")
+			if !ok {
+				return locales.Err("errAgyConfigUnsupported")
 			}
+			s.set("model", label)
 			return nil
 		}
 		if !cat.SupportsEffortLevel(baseID, level) {

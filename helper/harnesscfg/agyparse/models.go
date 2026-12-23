@@ -246,6 +246,9 @@ func (c ModelCatalog) SettingLabel(baseID, effort string) (label, resolvedEffort
 	if lv == "" || !slices.Contains(m.SupportedEffortLevels, lv) {
 		lv = m.DefaultEffort
 	}
+	if lv == "" || !slices.Contains(m.SupportedEffortLevels, lv) {
+		lv = m.SupportedEffortLevels[0]
+	}
 	wantID := m.ID + "-" + lv
 	for _, v := range m.Variants {
 		if v.ID == wantID {

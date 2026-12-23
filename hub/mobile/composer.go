@@ -108,6 +108,7 @@ func (c *Core) modelMenu(convID, backend string, s chat.State) (out ModelMenu, s
 	src := c.hub.ModelSourceFor(backend, h, r, tok.harness == nil)
 	src.ObserveConversation(&tok.harness, h, s.Models)
 	spec = src.BuildMenu(h, s)
+	chat.ApplyConfigOptionModels(&spec, s.ConfigOptions)
 	out.Available = spec.Available
 	out.CanOpen = spec.CanOpen
 	out.Chosen = spec.Chosen
@@ -345,6 +346,7 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 	}
 	menu, spec := c.modelMenu(ch.ConvID, ch.Backend, s)
 	effort := spec.EffortMenu(s)
+	chat.ApplyConfigOptionEffort(&effort, s.ConfigOptions)
 
 	proj := comp.Project(comp.ProjectionInput{
 		HasConv:       true,

@@ -188,41 +188,11 @@ func makeConfigOptionsRef(opts []chat.ConfigOption) configOptionsRef {
 }
 
 func findConfigOption(opts []chat.ConfigOption, category, id string) *chat.ConfigOption {
-	for i := range opts {
-		if (category != "" && strings.EqualFold(opts[i].Category, category)) || (id != "" && strings.EqualFold(opts[i].ID, id)) {
-			return &opts[i]
-		}
-	}
-	return nil
+	return chat.FindConfigOption(opts, category, id)
 }
 
 func applyConfigOptionModels(spec *chat.ModelMenuSpec, opts []chat.ConfigOption) {
-	opt := findConfigOption(opts, "model", "model")
-	if opt == nil || len(opt.Options) == 0 {
-		return
-	}
-	if spec.CanOpen {
-		return
-	}
-	choices := make([]chat.MenuChoice, 0, len(opt.Options))
-	chosen := cmp.Or(spec.Chosen, opt.CurrentValue)
-	chosenName := spec.ChosenName
-	for _, ch := range opt.Options {
-		name := cmp.Or(ch.Name, chat.ReadableModel(ch.Value))
-		choices = append(choices, chat.MenuChoice{Value: ch.Value, Name: name})
-		if ch.Value == chosen && chosenName == "" {
-			chosenName = name
-		}
-	}
-	spec.Available = true
-	spec.Latest = choices
-	spec.Chosen = chosen
-	spec.ChosenName = cmp.Or(chosenName, chat.ReadableModel(chosen))
-	if (spec.IconKey == "" || spec.IconKey == chat.ModelIconDefault) && chosen != "" {
-		spec.IconKey = chat.ModelIconKey(chosen)
-		spec.IconSymbol = chat.ModelIconSymbol(spec.IconKey)
-	}
-	spec.CanOpen = len(choices) > 0
+	chat.ApplyConfigOptionModels(spec, opts)
 }
 
 // modelChoices 缓存当前设备和工具的模型菜单。对话状态中的模型切片只读，同一份清单复用同一菜单。
@@ -336,21 +306,7 @@ func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen strin
 func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 	spec := m.EffortMenu(p.state)
 	speed := chat.BuildSpeedSpec(p.state, m.Harness, m.FallbackModel, m.LatestOptions, m.OlderOptions)
-	var dynamicChoices []chat.ConfigOptionChoice
-	if !spec.Visible {
-		if opt := findConfigOption(p.state.ConfigOptions, "reasoning", "thought_level"); opt != nil && len(opt.Options) > 0 {
-			dynamicChoices = opt.Options
-			if spec.Active == "" {
-				spec.Active = opt.CurrentValue
-			}
-			for i, ch := range dynamicChoices {
-				if ch.Value == spec.Active {
-					spec.ActiveIndex = i + 1
-					break
-				}
-			}
-		}
-	}
+	dynamicChoices := chat.ApplyConfigOptionEffort(&spec, p.state.ConfigOptions)
 	if !spec.Visible && len(dynamicChoices) == 0 && len(speed.Choices) == 0 {
 		return
 	}
@@ -392,13 +348,13 @@ func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
 			}))
 		}
-		if len(spec.Levels) > 0 {
-			for i, v := range spec.Levels {
-				pick(widget.Gauge(i+1, len(spec.Levels), 0), harnesscfg.EffortLabel(v), v)
-			}
-		} else {
+		if len(dynamicChoices) > 0 {
 			for i, ch := range dynamicChoices {
 				pick(widget.Gauge(i+1, len(dynamicChoices), 0), cmp.Or(ch.Name, harnesscfg.EffortLabel(ch.Value)), ch.Value)
+			}
+		} else {
+			for i, v := range spec.Levels {
+				pick(widget.Gauge(i+1, len(spec.Levels), 0), harnesscfg.EffortLabel(v), v)
 			}
 		}
 		if (len(spec.Levels) > 0 || len(dynamicChoices) > 0) && len(spec.Modes) > 0 {

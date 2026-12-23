@@ -620,3 +620,38 @@ func TestSetConfigOptionSyncsCoreModelEffortAndMode(t *testing.T) {
 		t.Fatalf("切到 Orchestrator 后应清空 effort 和 EffortStore：state=%v store=%q", got, store.Get("s-cfg"))
 	}
 }
+
+func TestConfigOptionsUpdatedAndEffortTouchedAppliedEffort(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	// 未起进程前调整过思考强度再选回默认（effortTouched=true），不应阻塞后续实时进程回报。
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "low"})
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": ""})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: "s-live"}, bridgeproto.SessionInitBody{
+		SessionID: "s-live", Model: "gemini-4-neon", Effort: "xhigh", Mode: bridgeproto.ModeState{Canonical: "auto"},
+	}))
+	h.settle(c)
+	if got := appliedEffortOf(h, 1); got != "xhigh" {
+		t.Fatalf("实时 SessionInit 应更新 applied_effort 为 xhigh，实际 %q", got)
+	}
+	// config_options_updated 切到新档位应覆写旧值
+	h.feed(c, l, busOut("agy", bridgeproto.ConfigOptionsUpdatedBody{
+		CurrentModel: "gemini-4-carbon", CurrentEffort: "medium",
+		ConfigOptions: []bridgeproto.ConfigOption{{ID: "model", CurrentValue: "gemini-4-carbon"}, {ID: "thought_level", CurrentValue: "medium"}},
+	}))
+	h.settle(c)
+	if got := appliedEffortOf(h, 1); got != "medium" {
+		t.Fatalf("config_options_updated 应覆写 applied_effort 为 medium，实际 %q", got)
+	}
+	// 切到不可调模型（configOptions 含 model 但无 thought_level）应清空 applied_effort
+	h.feed(c, l, busOut("agy", bridgeproto.ConfigOptionsUpdatedBody{
+		CurrentModel:  "gemini-pro-orchestrator-neon",
+		ConfigOptions: []bridgeproto.ConfigOption{{ID: "model", CurrentValue: "gemini-pro-orchestrator-neon"}},
+	}))
+	h.settle(c)
+	if got := appliedEffortOf(h, 1); got != "" {
+		t.Fatalf("切到不可调模型后应清空 applied_effort，实际 %q", got)
+	}
+}

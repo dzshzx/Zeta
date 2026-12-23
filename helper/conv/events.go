@@ -139,10 +139,10 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 	case bridgeproto.PlanUpdateBody:
 		c.handlePlanUpdate(b)
 	case bridgeproto.UsageUpdateBody:
-		if b.ServiceTier != "" && c.def().Caps().Speed {
+		if b.ServiceTier != "" && c.def().Caps().Speed && !c.turnRerouted {
 			next := shownSpeed(b.ServiceTier)
 			if next != c.speed.known || c.speed.pending {
-				c.speed.known, c.speed.pending = next, false
+				c.speed.known, c.speed.pending, c.speed.inherited = next, false, false
 				c.changed()
 			}
 		}
@@ -208,8 +208,8 @@ func (c *Conversation) handleSessionInit(b bridgeproto.SessionInitBody, lf host.
 	if b.Model != "" {
 		c.reportedModel = b.Model
 	}
-	if b.Effort != "" && c.effort == "" && !c.effortTouched {
-		c.usage.SeedAppliedEffort(b.Effort)
+	if b.Effort != "" {
+		c.usage.SetAppliedEffort(b.Effort)
 	}
 	if b.ConfigOptions != nil {
 		c.configOptions = slices.Clone(b.ConfigOptions)
@@ -242,6 +242,19 @@ func (c *Conversation) handleSessionInit(b bridgeproto.SessionInitBody, lf host.
 	c.changed()
 }
 
+func configOptionsOmitEffort(opts []bridgeproto.ConfigOption) bool {
+	var sawModel, sawThought bool
+	for _, opt := range opts {
+		switch opt.ID {
+		case "model":
+			sawModel = true
+		case "thought_level":
+			sawThought = true
+		}
+	}
+	return sawModel && !sawThought
+}
+
 func (c *Conversation) handleConfigOptionsUpdated(b bridgeproto.ConfigOptionsUpdatedBody) {
 	if b.ConfigOptions != nil {
 		c.configOptions = slices.Clone(b.ConfigOptions)
@@ -252,8 +265,11 @@ func (c *Conversation) handleConfigOptionsUpdated(b bridgeproto.ConfigOptionsUpd
 	if b.CurrentModel != "" {
 		c.reportedModel = b.CurrentModel
 	}
-	if b.CurrentEffort != "" && c.effort == "" && !c.effortTouched {
-		c.usage.SeedAppliedEffort(b.CurrentEffort)
+	switch {
+	case b.CurrentEffort != "":
+		c.usage.SetAppliedEffort(b.CurrentEffort)
+	case configOptionsOmitEffort(b.ConfigOptions) || (b.CurrentModel != "" && sessionproto.IsOrchestratorModel(b.CurrentModel)):
+		c.usage.ClearAppliedEffort()
 	}
 	if b.Models != nil {
 		c.models = busModelsToJSON(b.Models)
@@ -408,6 +424,7 @@ func (c *Conversation) handleNotice(b bridgeproto.NoticeBody) bool {
 		c.r.AddNoticeMsg(sessionWritesLostNotice(b), true)
 		return true
 	case "model_fallback":
+		c.turnRerouted = true
 		if b.FallbackModel != "" {
 			c.reportedModel = b.FallbackModel
 		}
@@ -716,6 +733,12 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 		return false
 	}
 	c.lastStopReason = b.StopReason
+	if c.turnRerouted {
+		c.turnRerouted = false
+		if c.proc != nil {
+			c.querySettings(c.proc)
+		}
+	}
 	c.usage.FinishLiveTurn()
 	if m := c.pendingStart(); m != nil {
 		if m.phase == behindTurn {
@@ -866,6 +889,7 @@ type turnMsg struct {
 
 func (c *Conversation) startTurn() {
 	c.turnActive = true
+	c.turnRerouted = false
 	c.turnStartedAt = c.deps.now()
 	c.lastStopReason = ""
 	c.delegatedLastErr = ""
