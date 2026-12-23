@@ -78,6 +78,9 @@ func (c *Conversation) applyEarlier(res HistoryResult, err error, file string, s
 	// 先按旧状态结算一次惰性失效，避免已被 rewind/reload/权威工具淘汰的 livePlan 在重锚后复活。
 	_ = c.todos()
 	c.r.Items = append(read.reducer.Items, c.r.Items...)
+	if c.fork != nil {
+		c.fork.baseItems += len(read.reducer.Items)
+	}
 	c.earlier, c.earlierAnchor = res.Skipped, res.Anchor
 	c.epochGen++
 	c.todoSeed = res.TodoSeed

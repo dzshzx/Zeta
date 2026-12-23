@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func argAfter(args []string, flag string) string {
@@ -344,5 +346,103 @@ func TestSetConfigOptionStaleReplyAndResetEffortFlag(t *testing.T) {
 	flags := l.lines("control_request/apply_flag_settings")
 	if len(flags) <= beforeFlag {
 		t.Fatalf("set_config_option 清空不兼容 effort 后应下发 apply_flag_settings，before=%d after=%d", beforeFlag, len(flags))
+	}
+}
+
+func TestChooseModelDropsInFlightThoughtLevelAndModeWithoutPayloadKeepsAllowAllLocked(t *testing.T) {
+	h := newHarness(t)
+	h.m.deps.Harnesses = map[string]*Harness{
+		"agy": {
+			AllowAllLocked: func() bool { return true },
+			CachedModels: func() json.RawMessage {
+				return json.RawMessage(`[
+					{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},
+					{"value":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}
+				]`)
+			},
+		},
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "low"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLineFor(bridgeproto.HarnessAgy, "s-race"))
+	// 报告锁定全部放行。
+	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.StatusUpdateBody{
+		Status: bridgeproto.StatusIdle,
+		Mode:   &bridgeproto.ModeState{Canonical: "default", Native: "default", AllowAllLocked: true},
+	}))
+	h.feed(c, l, resultOK)
+	h.settle(c)
+	if allowAll, _ := h.state(1, "allow_all").(map[string]any); allowAll["locked"] != true || allowAll["on"] != true {
+		t.Fatalf("前置条件未锁定 allow_all：%v", allowAll)
+	}
+
+	// 1) 有已有 effort="low" 时发 thought_level="xhigh"，回包前 chooseModel 切到不可调模型 -> clearUnsupportedEfforts 递增 effortGen，丢弃晚到回包。
+	done1 := make(chan error, 1)
+	go func() {
+		_, err := h.m.Request(1, "conv.set_config_option", raw(map[string]any{
+			"conv": "a", "config_id": "thought_level", "value": "xhigh",
+		}))
+		done1 <- err
+	}()
+	waitFor(t, "thought_level 1", func() bool { return len(l.lines("control_request/set_config_option")) == 1 })
+	_, reqID1 := lastRequest(t, l, "set_config_option")
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-pro-orchestrator-neon"})
+	h.respond(c, l, reqID1, `{"current_model":"gemini-4-neon","current_effort":"xhigh"}`, "")
+	if err := <-done1; err != nil {
+		t.Fatalf("thought_level 1 err=%v", err)
+	}
+	h.settle(c)
+	if got, _ := h.state(1, "effort").(string); got != "" {
+		t.Fatalf("chooseModel 清空不兼容 effort 后，在途 thought_level 晚到回包不应复活 effort，实际 %q", got)
+	}
+
+	// 2) c.effort=="" 时发 thought_level="xhigh"，回包前切到不可调模型 -> 晚到回包不得污染 effort/reported_model，且补发清空 apply_flag_settings。
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
+	h.settle(c)
+	beforeFlag := len(l.lines("control_request/apply_flag_settings"))
+	done2 := make(chan error, 1)
+	go func() {
+		_, err := h.m.Request(1, "conv.set_config_option", raw(map[string]any{
+			"conv": "a", "config_id": "thought_level", "value": "xhigh",
+		}))
+		done2 <- err
+	}()
+	waitFor(t, "thought_level 2", func() bool { return len(l.lines("control_request/set_config_option")) == 2 })
+	_, reqID2 := lastRequest(t, l, "set_config_option")
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-pro-orchestrator-neon"})
+	h.respond(c, l, reqID2, `{"current_model":"gemini-4-neon","current_effort":"xhigh"}`, "")
+	if err := <-done2; err != nil {
+		t.Fatalf("thought_level 2 err=%v", err)
+	}
+	h.settle(c)
+	gotEffort, _ := h.state(1, "effort").(string)
+	if gotEffort != "" || h.state(1, "reported_model") == "gemini-4-neon" {
+		t.Fatalf("c.effort 为空时晚到 thought_level 回包污染了新模型状态：effort=%q reported=%v", gotEffort, h.state(1, "reported_model"))
+	}
+	if len(l.lines("control_request/apply_flag_settings")) <= beforeFlag {
+		t.Fatalf("丢弃不兼容在途 thought_level 回包时应通知进程清 effortOverridden")
+	}
+
+	// 3) set_config_option("mode", "plan") 应答缺少 mode 对象时，不得覆盖已锁定的 allow_all。
+	done3 := make(chan error, 1)
+	go func() {
+		_, err := h.m.Request(1, "conv.set_config_option", raw(map[string]any{
+			"conv": "a", "config_id": "mode", "value": "plan",
+		}))
+		done3 <- err
+	}()
+	waitFor(t, "mode without payload", func() bool { return len(l.lines("control_request/set_config_option")) == 3 })
+	_, reqID3 := lastRequest(t, l, "set_config_option")
+	h.respond(c, l, reqID3, `{}`, "")
+	if err := <-done3; err != nil {
+		t.Fatalf("mode set_config_option err=%v", err)
+	}
+	h.settle(c)
+	allowAll, _ := h.state(1, "allow_all").(map[string]any)
+	if allowAll["locked"] != true || allowAll["on"] != true {
+		t.Fatalf("缺少 mode 载荷的 set_config_option 不得覆写已锁定的 allow_all：%v", allowAll)
 	}
 }

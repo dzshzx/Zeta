@@ -740,3 +740,92 @@ func TestModelSourceCatalogRereadEdges(t *testing.T) {
 		t.Fatalf("目录为空时应采纳对话报的清单：%+v", got)
 	}
 }
+
+func TestSyncDefaultsClearModelResetsImmediatelyAndRereadPendingKeepsCatalogDone(t *testing.T) {
+	loop := hubtest.NewLoop(t)
+	do := loop.Do
+	h, d := newModelCacheHub(t, func(fn func()) { go fn() }, loop.Post)
+
+	var xID string
+	var r *Remote
+	do(func() {
+		x, err := h.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		xID = x.ID
+		r = h.Remote(xID)
+	})
+
+	gate1 := make(chan struct{})
+	gate2 := make(chan struct{})
+	var calls atomic.Int32
+	d.Chat(xID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method != "config.models.read" {
+			return nil, nil
+		}
+		n := calls.Add(1)
+		switch n {
+		case 1:
+			return json.RawMessage(`{"relay":"","model":"claude-opus-5-5","models":[]}`), nil
+		case 2:
+			<-gate1
+			return json.RawMessage(`{"relay":"","model":"claude-opus-5-5","models":[]}`), nil
+		default:
+			<-gate2
+			return json.RawMessage(`{"relay":"","model":"gpt-5.4","models":[]}`), nil
+		}
+	})
+
+	var s *ModelSource
+	var done <-chan struct{}
+	do(func() {
+		s = h.ModelSourceFor(xID, sessionproto.HarnessCodex, r, false)
+		done = s.CatalogDone()
+	})
+	<-done
+
+	// 1) 非中转清空默认模型：在重读返回前应立即清掉旧显式模型。
+	var doneClear <-chan struct{}
+	var midModel string
+	do(func() {
+		h.SyncDefaults(xID, sessionproto.HarnessCodex, r, coreapi.Defaults{Model: ""}, true)
+		midModel = s.Catalog().Model
+		doneClear = s.CatalogDone()
+	})
+	if midModel != "" {
+		t.Fatalf("非中转清空默认模型后在目录返回前不应保留旧显式模型，实际 %q", midModel)
+	}
+
+	// 2) 重读在途期间再次清空（rereadPending）：首包陈旧结果不应提前唤醒 doneClear 或回写旧模型。
+	do(func() {
+		h.SyncDefaults(xID, sessionproto.HarnessCodex, r, coreapi.Defaults{Model: ""}, true)
+	})
+	close(gate1)
+	// 等第 3 次（补读）RPC 真正发出，确认第 2 次回包已被主循环处理完毕。
+	deadline := time.Now().Add(3 * time.Second)
+	for calls.Load() < 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("rereadPending 应触发第 3 次补读，实际 calls=%d", calls.Load())
+	}
+	select {
+	case <-doneClear:
+		t.Fatal("首包陈旧回包不应在 rereadPending 补读完成前关闭 CatalogDone")
+	default:
+	}
+	var duringReread string
+	do(func() { duringReread = s.Catalog().Model })
+	if duringReread != "" {
+		t.Fatalf("首包陈旧回包不应把已清空的模型写回缓存，实际 %q", duringReread)
+	}
+
+	close(gate2)
+	<-doneClear
+	var finalModel string
+	do(func() { finalModel = s.Catalog().Model })
+	if finalModel != "gpt-5.4" {
+		t.Fatalf("补读完成后应落入最新内置默认模型，实际 %q", finalModel)
+	}
+}

@@ -59,20 +59,23 @@ type ModeState struct {
 	Effective string
 	Label     string
 	Native    string
-	Option    *chat.ConfigOption
 	Extra     []chat.ConfigOptionChoice
 }
 
 // ResolveMode 按给定工具描述与会话状态解析生效权限模式、展示文案与静态清单之外的动态模式选项。
 func ResolveMode(info sessionproto.HarnessInfo, s chat.State) ModeState {
+	return resolveModeLocalized(info.In(i18n.Locale()), s)
+}
+
+func resolveModeLocalized(loc sessionproto.HarnessInfo, s chat.State) ModeState {
 	modeOpt := chat.FindConfigOption(s.ConfigOptions, "mode", "mode")
 	effective := s.Mode.Effective()
 	if effective == "" && modeOpt != nil {
 		effective = modeOpt.CurrentValue
 	}
 	native := strings.TrimSpace(s.Mode.Native)
-	label := ModeLabelForInfo(info, effective)
-	if _, known := info.PermissionModeOption(effective); !known && effective != "" {
+	label := modeLabelLocalized(loc, effective)
+	if _, known := loc.PermissionModeOption(effective); !known && effective != "" {
 		matched := false
 		if modeOpt != nil {
 			for _, ch := range modeOpt.Options {
@@ -90,7 +93,7 @@ func ResolveMode(info sessionproto.HarnessInfo, s chat.State) ModeState {
 	var extra []chat.ConfigOptionChoice
 	if modeOpt != nil && len(modeOpt.Options) > 0 {
 		for _, ch := range modeOpt.Options {
-			if !slices.ContainsFunc(info.PermissionModeOptions, func(o sessionproto.HarnessOption) bool { return o.Value == ch.Value }) {
+			if !slices.ContainsFunc(loc.PermissionModeOptions, func(o sessionproto.HarnessOption) bool { return o.Value == ch.Value }) {
 				extra = append(extra, ch)
 			}
 		}
@@ -99,7 +102,6 @@ func ResolveMode(info sessionproto.HarnessInfo, s chat.State) ModeState {
 		Effective: effective,
 		Label:     label,
 		Native:    native,
-		Option:    modeOpt,
 		Extra:     extra,
 	}
 }
@@ -111,8 +113,9 @@ func Project(in ProjectionInput) Projection {
 	if in.Info != nil && in.Info.Name != "" {
 		info = *in.Info
 	}
-	resolved := ResolveMode(info, in.State)
-	modes := ModeChoicesForInfo(info)
+	loc := info.In(i18n.Locale())
+	resolved := resolveModeLocalized(loc, in.State)
+	modes := modeChoicesLocalized(loc)
 	for _, ch := range resolved.Extra {
 		if !slices.ContainsFunc(modes, func(m Choice) bool { return m.Value == ch.Value }) {
 			modes = append(modes, Choice{Value: ch.Value, Name: cmp.Or(ch.Name, ch.Value)})
@@ -123,7 +126,7 @@ func Project(in ProjectionInput) Projection {
 		EffectiveMode: resolved.Effective,
 		ModeLabel:     resolved.Label,
 		Modes:         modes,
-		Permissions:   PermissionMenus(info, resolved.Effective),
+		Permissions:   permissionMenusLocalized(loc, resolved.Effective),
 		AllowAll:      in.State.AllowAll,
 		Queued:        ProjectQueued(in.State.Queued),
 	}
@@ -152,10 +155,17 @@ func PermissionMenus(info sessionproto.HarnessInfo, mode string) []PermissionMen
 	if len(info.PermissionFields) == 0 {
 		return nil
 	}
+	return permissionMenusLocalized(info.In(i18n.Locale()), mode)
+}
+
+func permissionMenusLocalized(loc sessionproto.HarnessInfo, mode string) []PermissionMenu {
+	if len(loc.PermissionFields) == 0 {
+		return nil
+	}
 	var out []PermissionMenu
-	picks, _ := info.PermissionPicks(mode)
-	unset := ModeLabelForInfo(info, info.DefaultMode)
-	for _, f := range info.In(i18n.Locale()).PermissionFields {
+	picks, _ := loc.PermissionPicks(mode)
+	unset := modeLabelLocalized(loc, loc.DefaultMode)
+	for _, f := range loc.PermissionFields {
 		m := PermissionMenu{Key: f.Key, Name: f.Label, Value: picks[f.Key], Label: unset}
 		for _, o := range f.Options {
 			m.Choices = append(m.Choices, Choice{Value: o.Value, Name: o.Label})
@@ -170,7 +180,11 @@ func PermissionMenus(info sessionproto.HarnessInfo, mode string) []PermissionMen
 
 // ModeChoicesForInfo 返回工具描述 info 按当前语言出好标签的有序模式选项列表。
 func ModeChoicesForInfo(info sessionproto.HarnessInfo) []Choice {
-	modes := info.In(i18n.Locale()).PermissionModeOptions
+	return modeChoicesLocalized(info.In(i18n.Locale()))
+}
+
+func modeChoicesLocalized(loc sessionproto.HarnessInfo) []Choice {
+	modes := loc.PermissionModeOptions
 	out := make([]Choice, 0, len(modes))
 	for _, m := range modes {
 		out = append(out, Choice{Value: m.Value, Name: m.Label})
@@ -178,19 +192,18 @@ func ModeChoicesForInfo(info sessionproto.HarnessInfo) []Choice {
 	return out
 }
 
-// ModeChoicesFor 返回工具 harness 按当前语言出好标签的有序模式选项列表（Antigravity 四种，没有完全放行）。
-func ModeChoicesFor(harness string) []Choice {
-	return ModeChoicesForInfo(chat.HarnessInfo(harness))
-}
-
 // ModeLabelForInfo 从工具描述 info 返回权限模式 mode 按当前语言显示的标签；
 // 空串返回工具描述里未选时的叫法（ModeUnset），不认识时原样返回。
 func ModeLabelForInfo(info sessionproto.HarnessInfo, mode string) string {
-	if opt, ok := info.In(i18n.Locale()).PermissionModeOption(mode); ok {
+	return modeLabelLocalized(info.In(i18n.Locale()), mode)
+}
+
+func modeLabelLocalized(loc sessionproto.HarnessInfo, mode string) string {
+	if opt, ok := loc.PermissionModeOption(mode); ok {
 		return opt.Label
 	}
 	if mode == "" {
-		return info.ModeUnset.In(i18n.Locale()).Label
+		return loc.ModeUnset.Label
 	}
 	return mode
 }

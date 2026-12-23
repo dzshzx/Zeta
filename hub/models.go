@@ -1,7 +1,6 @@
 package hub
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -200,18 +199,17 @@ func (h *Hub) SyncDefaults(backend, tool string, r *Remote, d coreapi.Defaults, 
 			efforts[v.Model] = v.Level
 		}
 	}
-	effectiveModel := d.Model
-	if !modelCleared {
-		effectiveModel = cmp.Or(d.Model, s.catalog.Model)
-	}
-	if s.catalog.Relay == "" && effectiveModel != "" && d.Effort != "" && len(efforts) == 0 && !h.Harness(s.backend, s.tool).Caps.EffortStandalone {
-		efforts = map[string]string{effectiveModel: d.Effort}
-	}
 	nextModel := s.catalog.Model
 	if d.Model != "" {
 		nextModel = d.Model
-	} else if modelCleared && s.catalog.Relay != "" {
+	} else if modelCleared {
 		nextModel = ""
+		if s.catalog.Relay == "" && len(s.catalog.Models) > 0 && chat.CatalogIsList(s.tool) {
+			nextModel = s.catalog.Models[0].ID
+		}
+	}
+	if s.catalog.Relay == "" && nextModel != "" && d.Effort != "" && len(efforts) == 0 && !h.Harness(s.backend, s.tool).Caps.EffortStandalone {
+		efforts = map[string]string{nextModel: d.Effort}
 	}
 	changed := s.catalog.Model != nextModel || s.catalog.Effort != d.Effort || !maps.Equal(s.catalog.ModelEfforts, efforts)
 	if changed {
@@ -234,23 +232,29 @@ func (h *Hub) readModelCatalog(s *ModelSource) {
 	s.pending = true
 	done := make(chan struct{})
 	s.catalogDone = done
+	h.fetchModelCatalog(s, done)
+}
+
+func (h *Hub) fetchModelCatalog(s *ModelSource, done chan struct{}) {
 	core := s.remote.CoreFor(s.tool)
 	h.run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), ModelsTimeout)
 		defer cancel()
 		catalog, err := core.ModelCatalog(ctx)
 		h.post(func() {
+			if s.rereadPending {
+				s.rereadPending = false
+				s.rereading = false
+				if h.modelLists[modelKey{backend: s.backend, harness: s.tool}] == s && s.Current(s.remote) {
+					h.fetchModelCatalog(s, done)
+					return
+				}
+			}
 			s.setCatalog(catalog, err, h.nowTime())
 			if s.catalogDone == done {
 				s.catalogDone = nil
 			}
 			close(done)
-			if s.rereadPending {
-				s.rereadPending = false
-				if s.Current(s.remote) {
-					h.readModelCatalog(s)
-				}
-			}
 		})
 	})
 }

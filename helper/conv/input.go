@@ -542,24 +542,7 @@ func (c *Conversation) chooseModel(value string) {
 	}
 	// 上次 init 报的模型作废，下一轮的 init 再报实际用的
 	c.reportedModel = ""
-	effortCleared := false
-	forkEffortCleared := false
-	hasForkEffort := prevForkEffort != ""
-	if hasForkEffort || c.effort != "" {
-		known, matched, levels := c.modelSupportedEfforts(value)
-		if hasForkEffort && effortUnsupported(c.fork.effort, known, matched, levels) {
-			c.fork.effort = ""
-			forkEffortCleared = c.effort == ""
-		}
-		if effortUnsupported(c.effort, known, matched, levels) {
-			c.effort = ""
-			effortCleared = true
-			if c.proc == nil {
-				c.effortTouched = true
-			}
-			c.saveSessionEffort()
-		}
-	}
+	effortCleared, forkEffortCleared, _, _ := c.clearUnsupportedEfforts(value, c.proc == nil)
 	if c.proc == nil && (c.fork == nil || c.fork.effort == "") {
 		c.usage.ClearAppliedEffort()
 	}
@@ -575,11 +558,13 @@ func (c *Conversation) chooseModel(value string) {
 				c.model = prevModel
 				c.reportedModel = prevReported
 				if effortCleared && c.effort == "" {
+					c.effortGen++
 					c.effort = prevEffort
 					c.saveSessionEffort()
 					p.request(effortSettingsControl(prevEffort), nil)
 					c.querySettings(p)
 				} else if forkEffortCleared && c.fork != nil && c.fork.effort == "" && c.effort == "" {
+					c.effortGen++
 					c.fork.effort = prevForkEffort
 					p.request(effortSettingsControl(prevForkEffort), nil)
 					c.querySettings(p)
@@ -594,6 +579,31 @@ func (c *Conversation) chooseModel(value string) {
 		c.queryUsage(p)
 	}
 	c.changed()
+}
+
+func (c *Conversation) clearUnsupportedEfforts(target string, markTouched bool) (effortCleared, forkEffortCleared, known bool, levels []string) {
+	hasForkEffort := c.fork != nil && c.fork.effort != ""
+	if !hasForkEffort && c.effort == "" {
+		return false, false, false, nil
+	}
+	var matched bool
+	known, matched, levels = c.modelSupportedEfforts(target)
+	if hasForkEffort && effortUnsupported(c.fork.effort, known, matched, levels) {
+		c.fork.effort = ""
+		forkEffortCleared = c.effort == ""
+	}
+	if effortUnsupported(c.effort, known, matched, levels) {
+		c.effort = ""
+		effortCleared = true
+		if markTouched {
+			c.effortTouched = true
+		}
+		c.saveSessionEffort()
+	}
+	if effortCleared || forkEffortCleared {
+		c.effortGen++
+	}
+	return effortCleared, forkEffortCleared, known, levels
 }
 
 func effortUnsupported(effort string, known, matched bool, levels []string) bool {
@@ -724,10 +734,11 @@ func (c *Conversation) chooseHarness(value string) error {
 }
 
 func (c *Conversation) hasStartedTurn() bool {
+	base := 0
 	if c.fork != nil {
-		return len(c.r.Items) > c.fork.baseItems
+		base = min(c.fork.baseItems, len(c.r.Items))
 	}
-	return slices.ContainsFunc(c.r.Items, func(it *transcript.Item) bool {
+	return slices.ContainsFunc(c.r.Items[base:], func(it *transcript.Item) bool {
 		return it.Kind != transcript.KindNotice
 	})
 }
@@ -875,6 +886,7 @@ func (c *Conversation) setConfigOption(configID, val string) <-chan answer {
 		c.modeGen++
 		reqGen = c.modeGen
 	}
+	reqModelGen := c.modelGen
 	p.requestOr(bridgeproto.ControlRequestBody{
 		Action:   bridgeproto.ControlSetConfigOption,
 		ConfigID: configID,
@@ -898,7 +910,21 @@ func (c *Conversation) setConfigOption(configID, val string) <-chan answer {
 				(configID == "thought_level" && c.effortGen != reqGen) ||
 				(configID == "mode" && c.modeGen != reqGen)
 			if !stale {
-				if decodedOK {
+				modelChanged := configID == "thought_level" && c.modelGen != reqModelGen
+				if modelChanged {
+					if wanted := cmp.Or(updated.CurrentEffort, strings.TrimSpace(val)); strings.TrimSpace(val) != "" && wanted != "" {
+						target := c.reportedModel
+						if target == "" && c.model != nil {
+							target = *c.model
+						}
+						known, matched, levels := c.modelSupportedEfforts(target)
+						if effortUnsupported(wanted, known, matched, levels) {
+							p.request(effortSettingsControl(""), nil)
+							out <- answer{}
+							return
+						}
+					}
+				} else if decodedOK {
 					c.handleConfigOptionsUpdated(updated)
 				}
 				c.syncConfigOptionApplied(p, configID, val, updated)
@@ -920,27 +946,19 @@ func (c *Conversation) syncConfigOptionApplied(p *process, configID, val string,
 		if updated.CurrentModel == "" {
 			c.reportedModel = ""
 		}
-		effortCleared := false
-		forkEffortCleared := false
-		known, matched, levels := c.modelSupportedEfforts(target)
-		if c.effort != "" || (c.fork != nil && c.fork.effort != "") {
-			if c.fork != nil && effortUnsupported(c.fork.effort, known, matched, levels) {
-				c.fork.effort = ""
-				forkEffortCleared = c.effort == ""
-			}
-			if effortUnsupported(c.effort, known, matched, levels) {
-				c.effort = ""
-				effortCleared = true
-				c.saveSessionEffort()
-			}
-		}
+		effortCleared, forkEffortCleared, known, levels := c.clearUnsupportedEfforts(target, false)
 		if effortCleared || forkEffortCleared {
 			p.request(effortSettingsControl(""), nil)
 			if updated.CurrentEffort == "" {
 				c.usage.ClearAppliedEffort()
 			}
-		} else if updated.CurrentEffort == "" && known && len(levels) == 0 {
-			c.usage.ClearAppliedEffort()
+		} else if updated.CurrentEffort == "" {
+			if !known {
+				known, _, levels = c.modelSupportedEfforts(target)
+			}
+			if known && len(levels) == 0 {
+				c.usage.ClearAppliedEffort()
+			}
 		}
 		c.queryUsage(p)
 		c.changed()
@@ -970,7 +988,7 @@ func (c *Conversation) syncConfigOptionApplied(p *process, configID, val string,
 		}
 		if norm := c.modes.normalize(canon); norm != "" {
 			if updated.Mode == nil {
-				c.applyModeState(bridgeproto.ModeState{Canonical: norm, Native: strings.TrimSpace(val)}, false)
+				c.modes.reportedBus(bridgeproto.ModeState{Canonical: norm, Native: strings.TrimSpace(val)})
 			}
 			c.modes.user = norm
 		}
