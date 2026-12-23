@@ -14,6 +14,7 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/CaptureGuard.kt | * | 手机工具交�
 app/src/main/kotlin/com/dzshzx/zeta/phone/ControlGate.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/ControlSelector.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneTools.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsBatch.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsDispatch.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsGestures.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsInput.kt | * | 手机工具交给代理的结果和出错

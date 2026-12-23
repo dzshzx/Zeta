@@ -454,8 +454,8 @@ class PhoneToolsOrchestrationTest {
         val reply = phone.handle(mcpToolCall("open_app", buildJsonObject { put("app", "设置") }))
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
         assertFalse(toolTextOf(reply), toolIsError(reply))
-        assertEquals(listOf(1500L), slept)
-        assertTrue("注入 sleep 后应在远低于 1500ms 内完成（实际 ${elapsedMs}ms）", elapsedMs < 1_000L)
+        assertTrue("后台虚拟屏 open_app 应走帧稳态等待，不再硬睡 1500ms：$slept", slept.isEmpty())
+        assertTrue("不应阻塞真实时钟（实际 ${elapsedMs}ms）", elapsedMs < 1_000L)
     }
 
     @Test
@@ -479,7 +479,7 @@ class PhoneToolsOrchestrationTest {
         val wokeReply = phone.handle(mcpToolCall("screen", JsonObject(emptyMap())))
         assertFalse(toolTextOf(wokeReply), toolIsError(wokeReply))
         assertTrue(AgentDisplaySlot.WOKE_NOTE in toolTextOf(wokeReply))
-        assertEquals(listOf(200L), slept)
+        assertEquals(listOf(40L), slept)
 
         val nextReply = phone.handle(mcpToolCall("screen", JsonObject(emptyMap())))
         assertFalse(AgentDisplaySlot.WOKE_NOTE in toolTextOf(nextReply))

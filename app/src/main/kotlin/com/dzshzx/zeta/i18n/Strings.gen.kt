@@ -6987,6 +6987,13 @@ object Strings {
     fun phoneToolReleaseGui(): String = catalog.say("phoneToolReleaseGui")
 
     /**
+     * 「批量执行多步手机操作」
+     *
+     * 设置「工具权限」页上手机工具 run_steps 的名字，手机宽度下一行要放得下。
+     */
+    fun phoneToolRunSteps(): String = catalog.say("phoneToolRunSteps")
+
+    /**
      * 「查看系统应用自带的工具」
      *
      * 设置「工具权限」页上手机工具 app_tools 的名字，手机宽度下一行要放得下。
@@ -15497,6 +15504,13 @@ object Strings {
      * 聊天里手机操作的步骤和顶部胶囊上，release_gui 这一步做了什么。
      */
     fun phoneTitleReleaseGui(): String = catalog.say("phoneTitleReleaseGui")
+
+    /**
+     * 「批量执行手机操作」
+     *
+     * 聊天里手机操作的步骤和顶部胶囊上，run_steps 这一步做了什么。
+     */
+    fun phoneTitleRunSteps(): String = catalog.say("phoneTitleRunSteps")
 
     /**
      * 「Codex 工具预算」

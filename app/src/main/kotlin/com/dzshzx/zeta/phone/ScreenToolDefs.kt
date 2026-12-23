@@ -14,18 +14,33 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * 屏幕这一套手机工具的说明，纯数据：交给代理的定义（[tools]，带工具权限页上的中文名字）和这一步做了什么的一句中文（[title]）。 执行在
  * [PhoneTools]：记控件编号、切屏、和用户在后台屏幕上的手势互斥，所以不走工具组。
  */
 internal object ScreenToolDefs {
-    private fun JsonObjectBuilder.after() =
+    private fun JsonObjectBuilder.after() {
         prop(
             "screenshot",
             "boolean",
             "Also return a screenshot taken after the action. Default false.",
         )
+        enumProp(
+            "observe_mode",
+            listOf("auto", "tree", "fast_vision", "hybrid", "none"),
+            "Observation format after action: auto (default tree), fast_vision (compact screenshot only, skips slow control tree walk, coordinates normalized 0..999), tree, hybrid, or none.",
+        )
+        prop(
+            "image_max_edge",
+            "integer",
+            "Optional max long edge in pixels for returned screenshot (320-1568; default 960 in fast_vision, 1568 otherwise).",
+        )
+    }
 
     private fun JsonObjectBuilder.target(insteadOfNode: Boolean = true) {
         val instead = if (insteadOfNode) " instead of node" else ""
@@ -88,6 +103,7 @@ internal object ScreenToolDefs {
                 if (a.str("action") == "stop") Strings.phoneTitleRecordStop()
                 else Strings.phoneTitleRecordStart()
             "release_gui" -> Strings.phoneTitleReleaseGui()
+            "run_steps" -> Strings.phoneTitleRunSteps()
             else -> null
         }
     }
@@ -198,6 +214,16 @@ internal object ScreenToolDefs {
                         "max_nodes",
                         "integer",
                         "How many controls to list at most (10-250, default 80).",
+                    )
+                    enumProp(
+                        "observe_mode",
+                        listOf("auto", "tree", "fast_vision", "hybrid", "none"),
+                        "Observation format: auto (default tree), fast_vision (compact screenshot only, skips control tree), tree, hybrid, or none.",
+                    )
+                    prop(
+                        "image_max_edge",
+                        "integer",
+                        "Optional max long edge in pixels for screenshot (320-1568; default 960 in fast_vision).",
                     )
                 }
             },
@@ -444,6 +470,130 @@ internal object ScreenToolDefs {
                         "integer",
                         "start: stop by itself after this long (1-${ScreenRecording.MAX_SECONDS}, default ${ScreenRecording.DEFAULT_SECONDS}); stop still returns the file.",
                     )
+                }
+            },
+        )
+        add(
+            tool(
+                "run_steps",
+                { Strings.phoneToolRunSteps() },
+                "Execute 1-10 predictable UI steps in ONE round-trip without intermediate observations, returning ONE fresh observation at the end (or immediately on error/window change). Use `op` to name each step (never `action`, which is reserved for open_app intent actions).",
+            ) {
+                schema(required = listOf("steps")) {
+                    putJsonObject("steps") {
+                        put("type", "array")
+                        put(
+                            "description",
+                            "Ordered list of 1-10 steps. Each step MUST specify `op` and that op's parameters.",
+                        )
+                        putJsonObject("items") {
+                            put("type", "object")
+                            putJsonObject("properties") {
+                                enumProp(
+                                    "op",
+                                    listOf(
+                                        "open_app",
+                                        "tap",
+                                        "long_press",
+                                        "swipe",
+                                        "scroll",
+                                        "type_text",
+                                        "press_key",
+                                        "wait",
+                                        "release_gui",
+                                    ),
+                                    "Step operation type (required).",
+                                )
+                                prop(
+                                    "app",
+                                    "string",
+                                    "For open_app: app name or package name (e.g. com.android.settings).",
+                                )
+                                prop("uri", "string", "For open_app: link or deep link URI.")
+                                prop(
+                                    "action",
+                                    "string",
+                                    "For open_app: Android intent action (e.g. android.settings.DEVICE_INFO_SETTINGS).",
+                                )
+                                enumProp(
+                                    "display",
+                                    listOf("auto", "background", "main"),
+                                    "For open_app: target display.",
+                                )
+                                prop(
+                                    "node",
+                                    "integer",
+                                    "For tap/long_press/type_text/scroll: control index from latest tree.",
+                                )
+                                prop(
+                                    "match",
+                                    "string",
+                                    "For tap/long_press/type_text/scroll: control text or content-desc.",
+                                )
+                                prop(
+                                    "id",
+                                    "string",
+                                    "For tap/long_press/type_text/scroll: control resource id.",
+                                )
+                                prop("x", "integer", "For tap/long_press: X coordinate.")
+                                prop("y", "integer", "For tap/long_press: Y coordinate.")
+                                prop("x1", "integer", "For swipe or box tap: start/left X.")
+                                prop("y1", "integer", "For swipe or box tap: start/top Y.")
+                                prop("x2", "integer", "For swipe or box tap: end/right X.")
+                                prop("y2", "integer", "For swipe or box tap: end/bottom Y.")
+                                enumProp(
+                                    "coordinate_space",
+                                    listOf("normalized", "screen"),
+                                    "Required when passing x/y or x1..y2.",
+                                )
+                                prop("text", "string", "For type_text: text to enter.")
+                                prop("submit", "boolean", "For type_text: press Enter afterwards.")
+                                prop(
+                                    "append",
+                                    "boolean",
+                                    "For type_text: append instead of replace.",
+                                )
+                                prop(
+                                    "key",
+                                    "string",
+                                    "For press_key: back|home|recents|enter|delete|paste.",
+                                )
+                                enumProp(
+                                    "direction",
+                                    listOf("up", "down", "left", "right"),
+                                    "For scroll: direction.",
+                                )
+                                enumProp("amount", listOf("page", "small"), "For scroll: distance.")
+                                prop(
+                                    "duration_ms",
+                                    "integer",
+                                    "For wait/long_press/swipe: duration in ms.",
+                                )
+                                prop(
+                                    "close_background",
+                                    "boolean",
+                                    "For release_gui: close background virtual screen.",
+                                )
+                            }
+                            putJsonArray("required") { add("op") }
+                        }
+                    }
+                    prop(
+                        "step_delay_ms",
+                        "integer",
+                        "Brief pause between steps in ms (0-1000, default 50).",
+                    )
+                    prop(
+                        "abort_on_window_change",
+                        "boolean",
+                        "Stop remaining steps early if foreground app unexpectedly changes mid-batch. Default false.",
+                    )
+                    enumProp(
+                        "coordinate_space",
+                        listOf(CoordinateSpace.NORMALIZED.wire, CoordinateSpace.SCREEN.wire),
+                        "Optional default coordinate_space inherited by any step with x/y or x1..y2 that omits coordinate_space.",
+                    )
+                    after()
                 }
             },
         )

@@ -14,11 +14,15 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools.Companion.clip
 import com.dzshzx.zeta.phone.PhoneTools.Screen
 import com.dzshzx.zeta.phone.tools.toolFailure
 import com.dzshzx.zeta.phone.tools.toolText
 import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -244,13 +248,25 @@ private fun PhoneTools.describe(
     detail: Boolean,
     retryBlank: Boolean,
     obsEpoch: Long,
+    retryBudgetMs: Long = BLANK_RETRY_MS,
+    singleRetry: Boolean = true,
 ): Described {
     val targetDisplay = requireLiveDisplayId()
     var snap = observer.snapshot(targetDisplay, screen, maxNodes)
     if (retryBlank && snap?.blank == true) {
-        // 仅在主动读屏时补读一次：页面刚打开可能窗口先有、控件后到；交互动作已由 UiSettleTracker 等稳，不再重复盲睡
-        sleep(BLANK_RETRY_MS)
-        snap = observer.snapshot(requireLiveDisplayId(), screen, maxNodes)
+        if (singleRetry) {
+            sleep(retryBudgetMs)
+            snap = observer.snapshot(requireLiveDisplayId(), screen, maxNodes)
+        } else {
+            // 切页过渡期窗口先切换、控件树滞后几十到几百毫秒到达；按短片轮询等待首份有效控件，避免返回空壳迫使模型白花一整轮 screen()
+            var waited = 0L
+            while (snap?.blank == true && waited < retryBudgetMs) {
+                val step = minOf(75L, retryBudgetMs - waited)
+                sleep(step)
+                waited += step
+                snap = observer.snapshot(requireLiveDisplayId(), screen, maxNodes)
+            }
+        }
     }
     if (snap == null) {
         forget()
@@ -329,6 +345,35 @@ private fun flags(control: RawControl, checked: Boolean?): List<String> = buildL
     if (control.password) add("密码")
 }
 
+/** 观测返回模式：支持跳过无障碍全树扫描的 `fast_vision` 小图模式与零观测 `none` 模式。 */
+internal enum class ObserveMode(val wire: String) {
+    AUTO("auto"),
+    TREE("tree"),
+    FAST_VISION("fast_vision"),
+    HYBRID("hybrid"),
+    NONE("none");
+
+    companion object {
+        fun parse(raw: String?): ObserveMode =
+            when (raw?.trim()?.lowercase()) {
+                "fast_vision",
+                "vision" -> FAST_VISION
+                "tree" -> TREE
+                "hybrid" -> HYBRID
+                "none" -> NONE
+                else -> AUTO
+            }
+    }
+}
+
+internal fun parseObserveMode(a: JsonObject): ObserveMode = ObserveMode.parse(a.str("observe_mode"))
+
+internal fun parseImageMaxEdge(a: JsonObject, fastVision: Boolean): Int =
+    (a.int("image_max_edge") ?: if (fastVision) FAST_VISION_MAX_EDGE else LEGACY_MAX_EDGE).coerceIn(
+        320,
+        1568,
+    )
+
 /**
  * 交回当前画面。[screenshot] 为 false 时，仅当 [allowAutoScreenshotFallback] 为 true（主动 `screen`
  * 调用）且控件树为空壳时自动补一张截图， 并附带 `auto_fallback` 提示与 `_meta` 标记；锁着屏、禁止截屏、正在输密码时哪种都不截（[CaptureGuard]）。
@@ -341,24 +386,43 @@ internal fun PhoneTools.observe(
     detail: Boolean = false,
     before: List<String>? = null,
     allowAutoScreenshotFallback: Boolean = false,
+    observeMode: ObserveMode = ObserveMode.AUTO,
+    imageMaxEdge: Int? = null,
+    retryBlankTransition: Boolean = false,
 ): JsonObject {
     val woke = slot.takeWokeNote()
     lostAgentDisplayUnavailable(woke + notes)?.let {
         return it
+    }
+    if (observeMode == ObserveMode.NONE) {
+        val summary = (woke + notes).ifEmpty { listOf("OK") }.joinToString("\n")
+        return toolText(summary)
     }
     val obsEpoch = observationEpoch.get()
     val screen =
         screen()
             ?: return lostAgentDisplayUnavailable(woke + notes)
                 ?: toolFailure("找不到编号为 $display 的屏幕")
+    if (observeMode == ObserveMode.FAST_VISION) {
+        return observeFastVision(
+            screen = screen,
+            notes = woke + notes,
+            maxEdge = (imageMaxEdge ?: FAST_VISION_MAX_EDGE).coerceIn(320, 1568),
+            checkUnchanged = before != null || retryBlankTransition,
+        )
+    }
+    val effectiveScreenshot = screenshot || observeMode == ObserveMode.HYBRID
     val seen =
         try {
             describe(
                 screen,
                 maxNodes,
                 detail,
-                retryBlank = allowAutoScreenshotFallback,
+                retryBlank = allowAutoScreenshotFallback || retryBlankTransition,
                 obsEpoch = obsEpoch,
+                retryBudgetMs =
+                    if (allowAutoScreenshotFallback) BLANK_RETRY_MS else TRANSITION_BLANK_RETRY_MS,
+                singleRetry = allowAutoScreenshotFallback,
             )
         } catch (unavailable: DisplayUnavailableException) {
             return CanvasRouter.displayUnavailableFailure(
@@ -374,14 +438,24 @@ internal fun PhoneTools.observe(
     if (obsEpoch == observationEpoch.get()) lastLines = seen.lines
     val head = woke + notes + listOfNotNull(UNCHANGED_NOTE.takeIf { same })
     val tree = (head + seen.text).joinToString("\n")
-    val autoFallback = !screenshot && allowAutoScreenshotFallback && seen.blank && seen.readable
-    if (!screenshot && !autoFallback) return toolText(tree)
-    val shot = capture(screen, seen.typingPassword)
+    val autoFallback =
+        !effectiveScreenshot && allowAutoScreenshotFallback && seen.blank && seen.readable
+    if (!effectiveScreenshot && !autoFallback) return toolText(tree)
+    val shot =
+        capture(
+            screen = screen,
+            typingPassword = seen.typingPassword,
+            maxEdge = imageMaxEdge,
+            quality =
+                if (imageMaxEdge != null && imageMaxEdge <= FAST_VISION_MAX_EDGE) FAST_JPEG_QUALITY
+                else LEGACY_JPEG_QUALITY,
+            useSecureCache = true,
+        )
     lostAgentDisplayUnavailable(woke + notes)?.let {
         return it
     }
     val image = shot.image ?: return toolText(tree + "\n" + shot.problem)
-    val text = if (screenshot) tree else "$tree\n（auto_fallback：未读到有效控件，已自动附上截图）"
+    val text = if (effectiveScreenshot) tree else "$tree\n（auto_fallback：未读到有效控件，已自动附上截图）"
     return buildJsonObject {
         putJsonArray("content") {
             add(
@@ -406,10 +480,89 @@ internal fun PhoneTools.observe(
     }
 }
 
-/** 截下来的图（base64），或者没截成的原因。 */
-private class Captured(val image: String?, val problem: String = "（截图失败）")
+/**
+ * 极速纯视觉观测：完全跳过 1500 节点跨 Binder 无障碍树遍历，仅读 O(1) 顶层包名/IME 与缓存安全标记， 输出紧凑小图（默认长边 960，JPEG
+ * q68）和单行精简状态头，坐标空间统一为 `normalized (0..999)`。
+ */
+private fun PhoneTools.observeFastVision(
+    screen: Screen,
+    notes: List<String>,
+    maxEdge: Int,
+    checkUnchanged: Boolean = false,
+): JsonObject {
+    val targetDisplay = requireLiveDisplayId()
+    val service = ZetaAccessibilityService.instance
+    val front = service?.topApp(targetDisplay) ?: observer.foregroundApp(targetDisplay)
+    if (onAgentDisplay) onObservedForeground(front?.substringBefore('/'))
+    val ime = service?.imeShown(targetDisplay) == true
+    val typingPassword = runCatching {
+        service?.roots(targetDisplay)?.any {
+            it.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true
+        } == true
+    }
+        .getOrDefault(false)
+    val shot =
+        capture(
+            screen = screen,
+            typingPassword = typingPassword,
+            maxEdge = maxEdge,
+            quality = FAST_JPEG_QUALITY,
+            useSecureCache = true,
+            computeGrid = true,
+        )
+    lostAgentDisplayUnavailable(notes)?.let {
+        return it
+    }
+    val unchanged =
+        checkUnchanged &&
+            shot.grid != null &&
+            lastVisionGrid != null &&
+            isVisionUnchanged(lastVisionGrid!!, shot.grid)
+    if (shot.grid != null) lastVisionGrid = shot.grid
+    val where = if (onAgentDisplay) "bg($targetDisplay)" else "main"
+    val header = buildString {
+        append(where).append(' ').append(screen.width).append('x').append(screen.height)
+        front?.let { append(" app=").append(it) }
+        if (ime) append(" ime=on")
+        if (unchanged) append(" [画面未变化：可能已滑到底或未点中目标]")
+        append(" [coord: normalized 0..999]")
+    }
+    val text = (notes + header).joinToString("\n")
+    val image = shot.image ?: return toolText(text + "\n" + shot.problem)
+    return buildJsonObject {
+        putJsonArray("content") {
+            add(
+                buildJsonObject {
+                    put("type", "text")
+                    put("text", text)
+                },
+            )
+            add(
+                buildJsonObject {
+                    put("type", "image")
+                    put("data", image)
+                    put("mimeType", "image/jpeg")
+                },
+            )
+        }
+    }
+}
 
-private fun PhoneTools.capture(screen: Screen, typingPassword: Boolean): Captured {
+/** 截下来的图（base64），可选附带 8×16 亮度网格用于零开销画面变化判定。 */
+private class Captured(
+    val image: String?,
+    val problem: String = "（截图失败）",
+    val grid: ByteArray? = null,
+)
+
+private fun PhoneTools.capture(
+    screen: Screen,
+    typingPassword: Boolean,
+    maxEdge: Int? = null,
+    quality: Int = LEGACY_JPEG_QUALITY,
+    useSecureCache: Boolean = false,
+    computeGrid: Boolean = false,
+): Captured {
     fun blocked(secure: Boolean) =
         CaptureGuard.check(onAgentDisplay, observer.locked(display), secure, typingPassword)?.let {
             Captured(null, CaptureGuard.explain(it, onAgentDisplay))
@@ -423,7 +576,10 @@ private fun PhoneTools.capture(screen: Screen, typingPassword: Boolean): Capture
     val service = ZetaAccessibilityService.instance
     val raw: Bitmap =
         if (onAgentDisplay) {
-            if (service?.secureOnTop(display) == true) return blocked(secure = true)!!
+            val secure =
+                if (useSecureCache) service?.secureOnTopCached(display) == true
+                else service?.secureOnTop(display) == true
+            if (secure) return blocked(secure = true)!!
             (screenRef as? VirtualScreen)?.capture() ?: return Captured(null)
         } else {
             // 主屏只经无障碍截：root 的截屏分不出是不是密码页、安全窗口，不拿它当退路
@@ -432,14 +588,63 @@ private fun PhoneTools.capture(screen: Screen, typingPassword: Boolean): Capture
             if (shot.secure) return blocked(secure = true)!!
             shot.bitmap ?: return Captured(null)
         }
+    val targetEdge = maxEdge ?: LEGACY_MAX_EDGE
+    val scale = minOf(1f, targetEdge / max(raw.width, raw.height).toFloat())
     val scaled =
-        if (screen.scale < 1f)
-            Bitmap.createScaledBitmap(raw, screen.modelWidth, screen.modelHeight, true)
-        else raw
+        if (scale < 1f) {
+            val w = maxOf(1, (raw.width * scale).roundToInt())
+            val h = maxOf(1, (raw.height * scale).roundToInt())
+            Bitmap.createScaledBitmap(raw, w, h, true).also {
+                if (it !== raw) raw.recycle()
+            }
+        } else raw
+    val grid = if (computeGrid) sampleLumaGrid(scaled) else null
     val out = ByteArrayOutputStream()
-    scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
-    return Captured(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+    try {
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+    } finally {
+        scaled.recycle()
+    }
+    return Captured(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), grid = grid)
+}
+
+private fun sampleLumaGrid(bitmap: Bitmap): ByteArray {
+    val cols = 8
+    val rows = 16
+    val out = ByteArray(cols * rows)
+    val w = bitmap.width
+    val h = bitmap.height
+    var idx = 0
+    for (r in 0 until rows) {
+        val y = ((r + 0.5f) * h / rows).toInt().coerceIn(0, h - 1)
+        for (c in 0 until cols) {
+            val x = ((c + 0.5f) * w / cols).toInt().coerceIn(0, w - 1)
+            val px = bitmap.getPixel(x, y)
+            val luma =
+                (((px shr 16) and 0xFF) * 77 + ((px shr 8) and 0xFF) * 150 + (px and 0xFF) * 29) shr
+                    8
+            out[idx++] = luma.toByte()
+        }
+    }
+    return out
+}
+
+internal fun isVisionUnchanged(prev: ByteArray, curr: ByteArray): Boolean {
+    if (prev.size != curr.size || prev.isEmpty()) return false
+    var diffSum = 0
+    var changedCells = 0
+    for (i in prev.indices) {
+        val d = kotlin.math.abs((prev[i].toInt() and 0xFF) - (curr[i].toInt() and 0xFF))
+        diffSum += d
+        if (d > 6) changedCells++
+    }
+    return diffSum < prev.size * 2 && changedCells <= 2
 }
 
 private const val BLANK_RETRY_MS = 400L
+private const val TRANSITION_BLANK_RETRY_MS = 600L
+private const val FAST_VISION_MAX_EDGE = 960
+private const val LEGACY_MAX_EDGE = 1568
+private const val FAST_JPEG_QUALITY = 68
+private const val LEGACY_JPEG_QUALITY = 80
 private const val UNCHANGED_NOTE = "动作做了，但界面看上去没有变化：可能没点到地方，也可能还在加载（等一下用 wait）"

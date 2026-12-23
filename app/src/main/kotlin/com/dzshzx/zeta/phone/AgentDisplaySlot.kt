@@ -159,8 +159,17 @@ internal class AgentDisplaySlot(
         if (!screen.asleep.value) return null
         if (!screen.wake())
             return if (screen.alive) "后台屏幕在休眠，没能唤醒。可以再试一次，或者用 open_app 重新打开应用" else gone()
-        // 第一帧出来了，再稍等让无障碍那边的窗口列表也跟上
-        sleep(WAKE_SETTLE_MS)
+        // wake() 已等首帧到达，仅短等画面稳态或退回短延迟，不再硬睡 200ms
+        if (
+            !screen.awaitFrameStable(
+                screen.frameCount,
+                quietMs = 40L,
+                initialWaitMs = 50L,
+                maxWaitMs = 120L,
+            )
+        ) {
+            sleep(40L)
+        }
         justWoke = true
         return null
     }

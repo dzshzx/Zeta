@@ -59,6 +59,29 @@ interface AgentDisplay {
     /** 通过辅助进程的 system 身份（IActivityTaskManager）把任务栈移到目标屏幕；不支持时返回 false。 */
     fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean = false
 
+    /** 通过常驻 system 辅助进程直接注入点击（~2ms）；不支持时返回 false 走回落路径。 */
+    fun injectTap(x: Int, y: Int, durationMs: Long = 30L): Boolean = false
+
+    /** 通过常驻 system 辅助进程直接注入滑动；不支持时返回 false 走回落路径。 */
+    fun injectSwipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long = 220L): Boolean = false
+
+    /** 通过常驻 system 辅助进程直接注入按键；不支持时返回 false 走回落路径。 */
+    fun injectKey(keyCode: Int): Boolean = false
+
+    /** 底层 Surface 已收到的累计帧计数（用于事件驱动等待新帧，取代盲睡）。 */
+    val frameCount: Long
+        get() = 0L
+
+    /**
+     * 等待画面自 [afterFrameCount] 之后出现新帧并在 [quietMs] 内稳定（无帧变化超过 [initialWaitMs] 或达 [maxWaitMs] 立即返回）。
+     */
+    fun awaitFrameStable(
+        afterFrameCount: Long,
+        quietMs: Long = 100L,
+        initialWaitMs: Long = 180L,
+        maxWaitMs: Long = 700L,
+    ): Boolean = false
+
     fun close()
 }
 
@@ -194,6 +217,12 @@ internal constructor(
     private val commandLock = Any()
     private val replies = LinkedBlockingQueue<String>()
     @Volatile private var frameWaiter: CountDownLatch? = null
+    private val frameSignal = Object()
+    @Volatile private var rawFrameCount = 0L
+    @Volatile private var lastFrameAtMs = 0L
+
+    override val frameCount: Long
+        get() = rawFrameCount
 
     private val awakeWatchers = AtomicInteger()
     private var sleepWhenUnwatched = false
@@ -237,6 +266,11 @@ internal constructor(
             latest = image
             snapshot = null
             frozenFrame = null
+        }
+        synchronized(frameSignal) {
+            rawFrameCount++
+            lastFrameAtMs = SystemClock.uptimeMillis()
+            frameSignal.notifyAll()
         }
         frameWaiter?.countDown()
         schedulePublish()
@@ -487,6 +521,54 @@ internal constructor(
             command("move $taskId $targetDisplayId") == VdHelper.MOVED
         }
 
+    override fun injectTap(x: Int, y: Int, durationMs: Long): Boolean =
+        synchronized(commandLock) {
+            if (!alive || _asleep.value) return false
+            command("tap $x $y $durationMs") == VdHelper.INJECTED
+        }
+
+    override fun injectSwipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean =
+        synchronized(commandLock) {
+            if (!alive || _asleep.value) return false
+            command("swipe $x1 $y1 $x2 $y2 $durationMs") == VdHelper.INJECTED
+        }
+
+    override fun injectKey(keyCode: Int): Boolean =
+        synchronized(commandLock) {
+            if (!alive || _asleep.value) return false
+            command("key $keyCode") == VdHelper.INJECTED
+        }
+
+    override fun awaitFrameStable(
+        afterFrameCount: Long,
+        quietMs: Long,
+        initialWaitMs: Long,
+        maxWaitMs: Long,
+    ): Boolean {
+        val start = SystemClock.uptimeMillis()
+        val deadline = start + maxWaitMs.coerceAtLeast(0L)
+        synchronized(frameSignal) {
+            while (alive) {
+                val now = SystemClock.uptimeMillis()
+                val changed = rawFrameCount > afterFrameCount
+                val targetAt =
+                    if (!changed) start + initialWaitMs
+                    else maxOf(lastFrameAtMs + quietMs, start + quietMs)
+                if (now >= targetAt) return changed
+                if (now >= deadline) return changed
+                val waitMs = minOf(targetAt, deadline) - now
+                if (waitMs <= 0L) continue
+                try {
+                    frameSignal.wait(waitMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return changed
+                }
+            }
+            return rawFrameCount > afterFrameCount
+        }
+    }
+
     /** 唤醒并等到新的一帧（最多约 [WAKE_TIMEOUT_MS]），好让紧接着的截图是当前画面。本来就醒着时立即返回。 返回是否醒着。不要在界面线程上调用。 */
     override fun wake(): Boolean =
         synchronized(commandLock) {
@@ -536,6 +618,7 @@ internal constructor(
             line == VdHelper.ASLEEP ||
                 line == VdHelper.AWAKE ||
                 line == VdHelper.MOVED ||
+                line == VdHelper.INJECTED ||
                 line.startsWith(VdHelper.ERROR)
         )
             replies.offer(line)
@@ -617,6 +700,7 @@ internal constructor(
         onGone = null
         replies.offer(VdHelper.ERROR + "released")
         frameWaiter?.countDown()
+        synchronized(frameSignal) { frameSignal.notifyAll() }
         runCatching {
             process.outputStream.write("release\n".toByteArray())
             process.outputStream.close()

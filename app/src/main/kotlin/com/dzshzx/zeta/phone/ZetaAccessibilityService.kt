@@ -594,17 +594,54 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
     }
 
+    private data class SecureCacheKey(
+        val displayId: Int,
+        val windowId: Int,
+        val layer: Int,
+        val pkg: String?,
+    )
+
+    private data class SecureCacheEntry(
+        val key: SecureCacheKey,
+        val secure: Boolean,
+        val atMs: Long,
+    )
+
+    private val secureCache = java.util.concurrent.ConcurrentHashMap<Int, SecureCacheEntry>()
+
+    /** 带顶层窗口键缓存的安全窗口检查：同一窗口未切换时在短 TTL 内免重复触发同步 takeScreenshotOfWindow。 */
+    internal fun secureOnTopCached(displayId: Int): Boolean {
+        val top =
+            windowsOn(displayId)
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .maxByOrNull { it.layer } ?: return false
+        val pkg = runCatching { top.root?.packageName?.toString() }.getOrNull()
+        val key = SecureCacheKey(displayId, top.id, top.layer, pkg)
+        val now = SystemClock.uptimeMillis()
+        val cached = secureCache[displayId]
+        if (cached != null && cached.key == key && now - cached.atMs < SECURE_CACHE_TTL_MS) {
+            return cached.secure
+        }
+        val secure = probeWindowSecure(top.id)
+        secureCache[displayId] = SecureCacheEntry(key, secure, now)
+        return secure
+    }
+
     /** 某块屏最上层的应用窗口不许截屏（FLAG_SECURE）。窗口的标记读不到，截一次看系统给的错误；问不出来当作不是。 */
     internal fun secureOnTop(displayId: Int): Boolean {
         val top =
             windowsOn(displayId)
                 .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .maxByOrNull { it.layer } ?: return false
+        return probeWindowSecure(top.id)
+    }
+
+    private fun probeWindowSecure(windowId: Int): Boolean {
         val done = CountDownLatch(1)
         val secure = AtomicBoolean(false)
         runCatching {
             takeScreenshotOfWindow(
-                top.id,
+                windowId,
                 executor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
@@ -866,5 +903,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         private const val RESTORE_AFTER_GESTURE_MS = 900L
 
         private const val ASIDE_SETTLE_MS = 120L
+
+        private const val SECURE_CACHE_TTL_MS = 5_000L
     }
 }

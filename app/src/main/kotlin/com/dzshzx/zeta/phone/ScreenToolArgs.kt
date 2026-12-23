@@ -230,7 +230,7 @@ internal class OpenRequest(val app: String?, val uri: String?, val action: Strin
         private val ACTION = Regex("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
 
         fun parse(a: JsonObject): Checked<OpenRequest> {
-            val app = a.str("app")?.trim()?.takeIf { it.isNotEmpty() }
+            val app = (a.str("app") ?: a.str("package"))?.trim()?.takeIf { it.isNotEmpty() }
             val uri = a.str("uri")?.trim()?.takeIf { it.isNotEmpty() }
             val action = a.str("action")?.trim()?.takeIf { it.isNotEmpty() }
             if (app == null && uri == null && action == null)

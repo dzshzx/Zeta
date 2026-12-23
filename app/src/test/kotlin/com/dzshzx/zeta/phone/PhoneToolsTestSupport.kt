@@ -53,6 +53,27 @@ internal class FakeAgentDisplay(
     var closeCalls = 0
         private set
 
+    var injectResult: Boolean = false
+    val injectedEvents = CopyOnWriteArrayList<String>()
+
+    override fun injectTap(x: Int, y: Int, durationMs: Long): Boolean {
+        if (!injectResult || !alive || _asleep.value) return false
+        injectedEvents += "tap:$x,$y,$durationMs"
+        return true
+    }
+
+    override fun injectSwipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean {
+        if (!injectResult || !alive || _asleep.value) return false
+        injectedEvents += "swipe:$x1,$y1,$x2,$y2,$durationMs"
+        return true
+    }
+
+    override fun injectKey(keyCode: Int): Boolean {
+        if (!injectResult || !alive || _asleep.value) return false
+        injectedEvents += "key:$keyCode"
+        return true
+    }
+
     override fun wake(): Boolean {
         wakeCalls++
         if (!alive) return false

@@ -114,6 +114,7 @@ class PhoneToolTitlesTest {
             title("open_app") { put("action", "android.settings.WIFI_SETTINGS") },
         )
         assertEquals("将应用移至主屏", title("show_to_user"))
+        assertEquals("批量执行手机操作", title("run_steps"))
         assertEquals("查找应用 计算器", title("find_apps") { put("query", "计算器") })
         assertEquals(
             "Android：dumpsys battery",

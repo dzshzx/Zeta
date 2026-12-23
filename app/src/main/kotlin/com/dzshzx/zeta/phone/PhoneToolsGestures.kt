@@ -33,6 +33,7 @@ internal fun PhoneTools.act(
             ?: return lostAgentDisplayUnavailable() ?: toolFailure("找不到编号为 ${pinned.displayId} 的屏幕")
     val notes = ArrayList<String>()
     val before = lastLines.takeIf { visible }
+    val frameBefore = pinned.screen?.frameCount ?: 0L
     val settleToken = if (settleMs > 0) UiSettleTracker.beginAction(pinned.displayId) else null
     val error =
         try {
@@ -43,23 +44,54 @@ internal fun PhoneTools.act(
                     screenshot = a.bool("screenshot") == true,
                     maxNodes = 60,
                     notes = notes + missing.message.orEmpty(),
+                    observeMode = parseObserveMode(a),
+                    imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull(),
                 )
             return JsonObject(seen + ("isError" to JsonPrimitive(true)))
         }
     if (error != null) return toolFailure(error)
     if (settleToken != null) {
-        if (UiSettleTracker.isAttached) {
-            UiSettleTracker.awaitSettle(settleToken)
-        } else {
-            sleep(settleMs)
-        }
+        fastSettleAfterAction(pinned, frameBefore, settleToken, settleMs)
     }
     return observe(
         screenshot = a.bool("screenshot") == true,
         maxNodes = 60,
         notes = notes,
         before = before,
+        observeMode = parseObserveMode(a),
+        imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull(),
+        retryBlankTransition = visible && !before.isNullOrEmpty(),
     )
+}
+
+internal fun PhoneTools.fastSettleAfterAction(
+    pinned: PinnedTarget,
+    frameBefore: Long,
+    settleToken: SettleToken,
+    fallbackMs: Long,
+    maxWaitMs: Long = 650L,
+) {
+    val bgScreen = pinned.screen
+    if (bgScreen != null) {
+        bgScreen.awaitFrameStable(
+            afterFrameCount = frameBefore,
+            quietMs = 110L,
+            initialWaitMs = 120L,
+            maxWaitMs = maxWaitMs,
+        )
+        return
+    }
+    if (UiSettleTracker.isAttached) {
+        UiSettleTracker.awaitSettle(
+            settleToken,
+            initialQuietMs = 120L,
+            quietMs = 120L,
+            windowChangeQuietMs = 240L,
+            maxWaitMs = maxWaitMs,
+        )
+    } else {
+        sleep(minOf(fallbackMs, 300L))
+    }
 }
 
 /** 当前屏幕上按文字、id 找控件。找不到抛 [Missing]；有几个一样好的时在 [notes] 里说一句，并说清用的是哪个。 */
@@ -218,6 +250,10 @@ private fun PhoneTools.touchAt(
     indicate: Boolean = true,
 ): String? {
     val targetDisplay = requireLiveDisplayId()
+    // 后台虚拟屏优先经 VdHelper 常驻 system 通道直接 injectInputEvent（~2ms）
+    if (onAgentDisplay && screenRef?.injectTap(x, y, longPressMs ?: 25L) == true) {
+        return null
+    }
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
@@ -269,6 +305,9 @@ internal fun PhoneTools.drag(
         durationMs = pressMs + durationMs,
     )
     val targetDisplay = requireLiveDisplayId()
+    if (onAgentDisplay && pressMs == 0L && holdMs == 0L) {
+        if (screenRef?.injectSwipe(sx1, sy1, sx2, sy2, durationMs) == true) return null
+    }
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path =

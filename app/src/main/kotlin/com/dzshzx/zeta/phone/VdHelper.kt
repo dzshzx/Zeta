@@ -5,6 +5,7 @@ import android.content.Context
 import android.hardware.display.VirtualDisplay
 import android.hardware.display.VirtualDisplayConfig
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -13,6 +14,11 @@ import android.os.Process
 import android.os.SystemClock
 import android.system.Os
 import android.util.Log
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Surface
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -41,6 +47,7 @@ object VdHelper {
     const val ASLEEP = "VD_ASLEEP"
     const val AWAKE = "VD_AWAKE"
     const val MOVED = "VD_MOVED"
+    const val INJECTED = "VD_OK"
     const val NAME = "zeta-background"
 
     // DisplayManager.VIRTUAL_DISPLAY_FLAG_*；其中 DESTROY_CONTENT_ON_REMOVAL 防止释放时屏上的应用被系统挪到主屏最上面
@@ -146,6 +153,46 @@ object VdHelper {
                                 }
                             }
                         }
+                        trimmed.startsWith("tap ") -> {
+                            val parts = trimmed.split(' ')
+                            val x = parts.getOrNull(1)?.toFloatOrNull()
+                            val y = parts.getOrNull(2)?.toFloatOrNull()
+                            val duration =
+                                (parts.getOrNull(3)?.toLongOrNull() ?: 30L).coerceIn(5L, 5000L)
+                            replyAction(INJECTED) {
+                                if (x == null || y == null) fail("bad tap args: $trimmed")
+                                val targetDisplay =
+                                    display?.display?.displayId ?: fail("no display")
+                                injectTap(targetDisplay, x, y, duration)
+                            }
+                        }
+                        trimmed.startsWith("swipe ") -> {
+                            val parts = trimmed.split(' ')
+                            val x1 = parts.getOrNull(1)?.toFloatOrNull()
+                            val y1 = parts.getOrNull(2)?.toFloatOrNull()
+                            val x2 = parts.getOrNull(3)?.toFloatOrNull()
+                            val y2 = parts.getOrNull(4)?.toFloatOrNull()
+                            val duration =
+                                (parts.getOrNull(5)?.toLongOrNull() ?: 220L).coerceIn(30L, 5000L)
+                            replyAction(INJECTED) {
+                                if (x1 == null || y1 == null || x2 == null || y2 == null) {
+                                    fail("bad swipe args: $trimmed")
+                                }
+                                val targetDisplay =
+                                    display?.display?.displayId ?: fail("no display")
+                                injectSwipe(targetDisplay, x1, y1, x2, y2, duration)
+                            }
+                        }
+                        trimmed.startsWith("key ") -> {
+                            val parts = trimmed.split(' ')
+                            val code = parts.getOrNull(1)?.toIntOrNull()
+                            replyAction(INJECTED) {
+                                if (code == null) fail("bad key args: $trimmed")
+                                val targetDisplay =
+                                    display?.display?.displayId ?: fail("no display")
+                                injectKey(targetDisplay, code)
+                            }
+                        }
                     }
                 }
             } catch (_: Throwable) {
@@ -172,6 +219,126 @@ object VdHelper {
         val cause = (error as? java.lang.reflect.InvocationTargetException)?.cause ?: error
         println(if (cause == null) ok else ERROR + cause)
         System.out.flush()
+    }
+
+    private val inputManager: Pair<Any, java.lang.reflect.Method> by lazy {
+        val cls =
+            Class.forName(
+                if (Build.VERSION.SDK_INT >= 34) "android.hardware.input.InputManagerGlobal"
+                else "android.hardware.input.InputManager",
+            )
+        val inst = cls.getMethod("getInstance").invoke(null) ?: fail("no InputManager instance")
+        val method =
+            cls.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+        inst to method
+    }
+
+    private val setDisplayIdMethod: java.lang.reflect.Method? by lazy {
+        runCatching {
+            InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+        }
+            .getOrNull()
+    }
+
+    private fun injectEvent(displayId: Int, event: InputEvent): Boolean {
+        setDisplayIdMethod?.invoke(event, displayId)
+        val (inst, method) = inputManager
+        // mode = 0 (ASYNC) for touch moves, 1 (WAIT_FOR_RESULT) for discrete actions
+        return method.invoke(inst, event, 1) == true
+    }
+
+    private fun injectTap(displayId: Int, x: Float, y: Float, durationMs: Long) {
+        val downTime = SystemClock.uptimeMillis()
+        val down =
+            MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
+        try {
+            if (!injectEvent(displayId, down)) fail("inject down failed")
+        } finally {
+            down.recycle()
+        }
+        if (durationMs > 0) Thread.sleep(durationMs)
+        val upTime = SystemClock.uptimeMillis()
+        val up =
+            MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y, 0).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
+        try {
+            if (!injectEvent(displayId, up)) fail("inject up failed")
+        } finally {
+            up.recycle()
+        }
+    }
+
+    private fun injectSwipe(
+        displayId: Int,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        durationMs: Long,
+    ) {
+        val downTime = SystemClock.uptimeMillis()
+        val down =
+            MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x1, y1, 0).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
+        try {
+            if (!injectEvent(displayId, down)) fail("inject swipe down failed")
+        } finally {
+            down.recycle()
+        }
+        val steps = (durationMs / 16L).toInt().coerceIn(3, 60)
+        for (i in 1..steps) {
+            val targetTime = downTime + durationMs * i / steps
+            val sleepMs = targetTime - SystemClock.uptimeMillis()
+            if (sleepMs > 0) Thread.sleep(sleepMs)
+            val frac = i.toFloat() / steps.toFloat()
+            val cx = x1 + (x2 - x1) * frac
+            val cy = y1 + (y2 - y1) * frac
+            val now = SystemClock.uptimeMillis()
+            val move =
+                MotionEvent.obtain(downTime, now, MotionEvent.ACTION_MOVE, cx, cy, 0).apply {
+                    source = InputDevice.SOURCE_TOUCHSCREEN
+                }
+            try {
+                injectEvent(displayId, move)
+            } finally {
+                move.recycle()
+            }
+        }
+        val upTime = SystemClock.uptimeMillis()
+        val up =
+            MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x2, y2, 0).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
+        try {
+            if (!injectEvent(displayId, up)) fail("inject swipe up failed")
+        } finally {
+            up.recycle()
+        }
+    }
+
+    private fun injectKey(displayId: Int, keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        val down =
+            KeyEvent(
+                now,
+                now,
+                KeyEvent.ACTION_DOWN,
+                keyCode,
+                0,
+                0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD,
+                0,
+                0,
+                InputDevice.SOURCE_KEYBOARD,
+            )
+        val up = KeyEvent.changeAction(down, KeyEvent.ACTION_UP)
+        if (!injectEvent(displayId, down) || !injectEvent(displayId, up)) {
+            fail("inject key $keyCode failed")
+        }
     }
 
     /** 二级移交：借辅助进程 system 身份直调 IActivityTaskManager 将任务栈迁往目标屏幕。 */

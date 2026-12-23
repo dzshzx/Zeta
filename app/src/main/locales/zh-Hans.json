@@ -5260,6 +5260,10 @@
   "@phoneToolReleaseGui": {
     "description": "设置「工具权限」页上手机工具 release_gui 的名字，手机宽度下一行要放得下。"
   },
+  "phoneToolRunSteps": "批量执行多步手机操作",
+  "@phoneToolRunSteps": {
+    "description": "设置「工具权限」页上手机工具 run_steps 的名字，手机宽度下一行要放得下。"
+  },
   "phoneToolAppTools": "查看系统应用自带的工具",
   "@phoneToolAppTools": {
     "description": "设置「工具权限」页上手机工具 app_tools 的名字，手机宽度下一行要放得下。"
@@ -11361,6 +11365,10 @@
   "phoneTitleReleaseGui": "释放屏幕控制",
   "@phoneTitleReleaseGui": {
     "description": "聊天里手机操作的步骤和顶部胶囊上，release_gui 这一步做了什么。"
+  },
+  "phoneTitleRunSteps": "批量执行手机操作",
+  "@phoneTitleRunSteps": {
+    "description": "聊天里手机操作的步骤和顶部胶囊上，run_steps 这一步做了什么。"
   },
   "mcpBudgetGroupTitle": "Codex 工具预算",
   "@mcpBudgetGroupTitle": {

@@ -73,7 +73,7 @@ class AgentDisplayWakeTest {
         assertNull(slot.wakeIfAsleep(display) { "没了" })
         assertEquals(1, display.wakeCalls)
         assertFalse(display.asleep.value)
-        assertEquals(listOf(200L), slept)
+        assertEquals(listOf(40L), slept)
         assertEquals(listOf(AgentDisplaySlot.WOKE_NOTE), slot.takeWokeNote())
         assertTrue("说过一次就不再说", slot.takeWokeNote().isEmpty())
     }

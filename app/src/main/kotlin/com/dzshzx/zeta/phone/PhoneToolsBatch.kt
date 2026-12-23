@@ -1,0 +1,270 @@
+package com.dzshzx.zeta.phone
+
+import com.dzshzx.zeta.core.bool
+import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.phone.PhoneTools.Missing
+import com.dzshzx.zeta.phone.PhoneTools.Screen
+import com.dzshzx.zeta.phone.tools.toolFailure
+import com.dzshzx.zeta.phone.tools.toolText
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * 批量乐观执行多步 GUI 动作（`run_steps`）：
+ * - 步骤操作字段为 `op`（`open_app|tap|long_press|swipe|scroll|type_text|press_key|wait|release_gui`），
+ *   彻底避免与 `open_app` 的 intent `action`（如 `android.settings.DEVICE_INFO_SETTINGS`）撞名；同时兼容旧 `action`
+ *   写法。
+ * - 任一步失败、目标缺失、虚拟屏断连或（开启 `abort_on_window_change` 时）顶层应用异常切换即立刻刹车，返回已完成步数与当前实况画面；
+ * - 支持在末尾直接附带 `release_gui` 步骤，省掉收尾多跑一轮对话。
+ */
+internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
+    val rawSteps = a["steps"] as? JsonArray ?: return toolFailure("缺少 steps 数组")
+    if (rawSteps.isEmpty()) return toolFailure("steps 不能为空")
+    if (rawSteps.size > MAX_BATCH_STEPS) {
+        return toolFailure("单次 run_steps 最多支持 $MAX_BATCH_STEPS 步，收到 ${rawSteps.size} 步")
+    }
+    val steps = rawSteps.mapIndexed { idx, el ->
+        (el as? JsonObject) ?: return toolFailure("steps[$idx] 必须是对象")
+    }
+
+    val stepDelayMs = (a.int("step_delay_ms") ?: DEFAULT_STEP_DELAY_MS).coerceIn(0, 1000).toLong()
+    val abortOnWindowChange = a.bool("abort_on_window_change") == true
+    val defaultCoordSpace = a.str("coordinate_space")?.trim()?.takeIf { it.isNotEmpty() }
+    val mode = parseObserveMode(a)
+    val imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull()
+    val notes = ArrayList<String>()
+
+    var executed = 0
+    var releasedGui = false
+    var abortReason: String? = null
+    var lastFrameBefore = screenRef?.frameCount ?: 0L
+    var lastSettleToken: SettleToken? = null
+    var lastActionVisible = false
+    var anchorApp = currentTopPackage()
+
+    for ((idx, step) in steps.withIndex()) {
+        val op = resolveStepOp(step)
+        if (op.isEmpty()) {
+            abortReason =
+                "steps[$idx] 缺少 op（open_app|tap|long_press|swipe|scroll|type_text|press_key|wait|release_gui）"
+            break
+        }
+        val nextOp = steps.getOrNull(idx + 1)?.let(::resolveStepOp)
+
+        if (op == "release_gui") {
+            val closeBg = step.bool("close_background") == true
+            val relRes = releaseGui(closeBackground = closeBg)
+            executed++
+            releasedGui = true
+            notes += "已连续执行 $executed/${steps.size} 步并释放屏幕"
+            if (idx == steps.lastIndex) {
+                return withBatchNotes(relRes, notes)
+            }
+            continue
+        }
+
+        if (op == "open_app") {
+            val normalized = normalizeOpenStep(step)
+            val res = openApp(normalized)
+            if (res.bool("isError") == true) {
+                abortReason = "steps[$idx](open_app) 失败：${extractFirstText(res)}"
+                break
+            }
+            executed++
+            anchorApp = currentTopPackage()
+            lastActionVisible = true
+            continue
+        }
+
+        if (op == "wait") {
+            val ms =
+                (step.int("duration_ms") ?: step.int("ms") ?: 300).coerceIn(50, 10_000).toLong()
+            sleep(ms)
+            executed++
+            continue
+        }
+
+        readyFailure()?.let {
+            return it
+        }
+        val pinned = pinTargetForAction()
+        val screen =
+            pinned.screen?.let { bound ->
+                ensureTargetAlive(pinned)
+                Screen(bound.width, bound.height)
+            }
+                ?: screen()
+                ?: return lostAgentDisplayUnavailable()
+                    ?: toolFailure("找不到编号为 ${pinned.displayId} 的屏幕")
+
+        if (abortOnWindowChange && idx > 0) {
+            val nowApp = currentTopPackage()
+            if (anchorApp != null && nowApp != null && nowApp != anchorApp) {
+                abortReason = "在 steps[$idx]($op) 前检测到顶层应用变化（$anchorApp -> $nowApp），已提前中止"
+                break
+            }
+        }
+
+        val frameBefore = pinned.screen?.frameCount ?: 0L
+        val settleToken = UiSettleTracker.beginAction(pinned.displayId)
+        val stepNotes = ArrayList<String>()
+        val effectiveStep = withInheritedCoordinateSpace(step, defaultCoordSpace)
+        val err: String? =
+            try {
+                when (op) {
+                    "tap" -> tapTimes(screen, effectiveStep, stepNotes)
+                    "long_press" ->
+                        tap(
+                            screen,
+                            effectiveStep,
+                            longPressMs =
+                                (effectiveStep.int("duration_ms") ?: 700)
+                                    .coerceIn(300, 5000)
+                                    .toLong(),
+                            stepNotes,
+                        )
+                    "swipe" -> swipe(screen, effectiveStep)
+                    "scroll" -> scroll(screen, effectiveStep, stepNotes)
+                    "type_text" -> typeText(screen, effectiveStep, stepNotes)
+                    "press_key" -> pressKey(effectiveStep.str("key").orEmpty(), stepNotes)
+                    else -> "steps[$idx] 不支持的 op：$op"
+                }
+            } catch (missing: Missing) {
+                missing.message ?: "未找到目标控件"
+            }
+
+        if (err != null) {
+            abortReason = "steps[$idx]($op) 中止：$err"
+            break
+        }
+
+        executed++
+        lastFrameBefore = frameBefore
+        lastSettleToken = settleToken
+        lastActionVisible = op in VISIBLE_STEP_OPS
+
+        // 非末步仅做轻量步间等待；下一步是 type_text 时只短让出 50ms，由 typeText 自身动态轮询焦点（最长 800ms）
+        if (idx < steps.lastIndex) {
+            when {
+                nextOp == "type_text" -> sleep(50L)
+                nextOp == "release_gui" -> if (stepDelayMs > 0) sleep(minOf(stepDelayMs, 50L))
+                op == "scroll" || op == "swipe" -> {
+                    val bg = pinned.screen
+                    if (bg != null) {
+                        bg.awaitFrameStable(
+                            afterFrameCount = frameBefore,
+                            quietMs = 90L,
+                            initialWaitMs = 120L,
+                            maxWaitMs = 350L,
+                        )
+                    } else if (stepDelayMs > 0) {
+                        sleep(maxOf(stepDelayMs, 120L))
+                    }
+                }
+                stepDelayMs > 0 -> sleep(stepDelayMs)
+            }
+        }
+    }
+
+    if (releasedGui) {
+        return toolText(notes.joinToString("\n"))
+    }
+
+    if (abortReason != null) {
+        notes += "已执行 $executed/${steps.size} 步，$abortReason"
+    } else {
+        notes += "已连续执行 $executed/${steps.size} 步"
+        val tok = lastSettleToken
+        if (tok != null) {
+            val pinned = runCatching { pinTargetForAction() }.getOrNull()
+            if (pinned != null) {
+                fastSettleAfterAction(
+                    pinned,
+                    lastFrameBefore,
+                    tok,
+                    fallbackMs = 250L,
+                    maxWaitMs = 550L,
+                )
+            }
+        }
+    }
+
+    val seen =
+        observe(
+            screenshot = a.bool("screenshot") == true,
+            maxNodes = 60,
+            notes = notes,
+            observeMode = mode,
+            imageMaxEdge = imageMaxEdge,
+            retryBlankTransition = lastActionVisible && abortReason == null,
+        )
+    return if (abortReason == null) seen else JsonObject(seen + ("isError" to JsonPrimitive(true)))
+}
+
+/** 当子步骤传入坐标但未填 `coordinate_space` 时，自动继承 `run_steps` 顶层的 `coordinate_space`。 */
+private fun withInheritedCoordinateSpace(step: JsonObject, defaultSpace: String?): JsonObject {
+    if (defaultSpace == null || step["coordinate_space"] != null) return step
+    val hasCoord =
+        step["x"] != null || step["y"] != null || step["x1"] != null || step["y1"] != null
+    if (!hasCoord) return step
+    return JsonObject(step + ("coordinate_space" to JsonPrimitive(defaultSpace)))
+}
+
+private fun resolveStepOp(step: JsonObject): String {
+    val explicit = step.str("op")?.trim()?.lowercase()
+    if (!explicit.isNullOrEmpty()) return explicit
+    val legacy = step.str("action")?.trim()?.lowercase().orEmpty()
+    return if (legacy in KNOWN_STEP_OPS) legacy else ""
+}
+
+/**
+ * 规范化 open_app 步骤参数：剥离非 intent 的 `action: "open_app"`、兼容 `package` 别名，强制中间步 `observe_mode: "none"`。
+ */
+private fun normalizeOpenStep(step: JsonObject): JsonObject {
+    val map = LinkedHashMap(step)
+    if (map["app"] == null && map["package"] != null) {
+        map["app"] = map["package"]!!
+    }
+    if (map["action"]?.let { (it as? JsonPrimitive)?.content?.lowercase() } == "open_app") {
+        map.remove("action")
+    }
+    if (map["action"] == null && map["intent_action"] != null) {
+        map["action"] = map["intent_action"]!!
+    }
+    map["observe_mode"] = JsonPrimitive(ObserveMode.NONE.wire)
+    return JsonObject(map)
+}
+
+private fun PhoneTools.currentTopPackage(): String? =
+    ZetaAccessibilityService.instance?.topApp(display)?.substringBefore('/')
+
+private fun extractFirstText(obj: JsonObject): String {
+    val arr = obj["content"] as? JsonArray ?: return ""
+    val first = arr.firstOrNull() as? JsonObject ?: return ""
+    return first.str("text").orEmpty().take(120)
+}
+
+private fun withBatchNotes(res: JsonObject, notes: List<String>): JsonObject {
+    if (notes.isEmpty()) return res
+    val text = notes.joinToString("\n")
+    val existing = extractFirstText(res)
+    return toolText(if (existing.isBlank()) text else "$text\n$existing")
+}
+
+private const val MAX_BATCH_STEPS = 10
+private const val DEFAULT_STEP_DELAY_MS = 50
+private val KNOWN_STEP_OPS =
+    setOf(
+        "open_app",
+        "tap",
+        "long_press",
+        "swipe",
+        "scroll",
+        "type_text",
+        "press_key",
+        "wait",
+        "release_gui",
+    )
+private val VISIBLE_STEP_OPS = setOf("tap", "long_press", "swipe", "press_key")

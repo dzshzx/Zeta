@@ -32,9 +32,26 @@ internal fun PhoneTools.typeText(
             }
             is ControlTarget.Find -> editableAt(screen, target.selector, notes)
             else -> {
-                val roots =
+                var roots =
                     observer.roots(requireLiveDisplayId(), dropCache = false, enableIfOff = false)
-                val focused = focusedInput(roots)
+                var focused = focusedInput(roots)
+                // 刚点完搜索框/输入框（可能跨 Activity 启动，如设置搜索页）时焦点常需 300-600ms 建立：
+                // 按 50ms 切片动态轮询最长 800ms，焦点一出现立刻返回，零多余盲等
+                if (focused == null) {
+                    var waited = 0L
+                    while (focused == null && waited < FOCUS_WAIT_MAX_MS) {
+                        val step = minOf(50L, FOCUS_WAIT_MAX_MS - waited)
+                        sleep(step)
+                        waited += step
+                        roots =
+                            observer.roots(
+                                requireLiveDisplayId(),
+                                dropCache = true,
+                                enableIfOff = false,
+                            )
+                        focused = focusedInput(roots) ?: singleEditable(roots)
+                    }
+                }
                 noFocusWithService = focused == null && roots != null
                 focused
             }
@@ -59,7 +76,10 @@ internal fun PhoneTools.typeText(
                         )
                     }
                     .getOrDefault(false)
-        if (!entered) return rootError("input -d $submitDisplay keyevent 66")
+        if (!entered) {
+            if (onAgentDisplay && screenRef?.injectKey(66) == true) return null
+            return rootError("input -d $submitDisplay keyevent 66")
+        }
     }
     return null
 }
@@ -125,6 +145,11 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
             return it
         }
     if (name == "paste") return paste(notes)
+    // 后台虚拟屏优先经 VdHelper 常驻通道注入按键（~2ms），避免每次冷起 su -c input
+    if (onAgentDisplay) {
+        val code = fastKeyCode(name)
+        if (code != null && screenRef?.injectKey(code) == true) return null
+    }
     // 全局动作只作用在主屏上；别的屏幕、或者没有无障碍服务时走按键事件
     if (service != null && !onAgentDisplay && targetDisplay == 0) {
         val action = globalAction(name)
@@ -187,6 +212,37 @@ internal fun keyCommand(display: Int, name: String): String? =
         "quick_settings" -> "cmd statusbar expand-settings"
         else -> null
     }
+
+private fun fastKeyCode(name: String): Int? =
+    when (name) {
+        "back" -> 4
+        "enter" -> 66
+        "delete" -> 67
+        else -> null
+    }
+
+private fun singleEditable(roots: List<AccessibilityNodeInfo>?): AccessibilityNodeInfo? {
+    if (roots.isNullOrEmpty()) return null
+    var found: AccessibilityNodeInfo? = null
+    val stack = ArrayDeque<AccessibilityNodeInfo>()
+    roots.forEach(stack::addLast)
+    var visited = 0
+    while (stack.isNotEmpty() && visited < 250) {
+        val node = stack.removeFirst()
+        visited++
+        if (node.isEditable && node.isVisibleToUser) {
+            if (found != null) return null
+            found = node
+        }
+        val count = node.childCount
+        for (i in 0 until count) {
+            node.getChild(i)?.let(stack::addLast)
+        }
+    }
+    return found
+}
+
+private const val FOCUS_WAIT_MAX_MS = 800L
 
 private fun focusedInput(roots: List<AccessibilityNodeInfo>?): AccessibilityNodeInfo? =
     roots?.firstNotNullOfOrNull {

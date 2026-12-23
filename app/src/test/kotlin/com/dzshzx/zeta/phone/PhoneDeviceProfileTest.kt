@@ -49,7 +49,8 @@ class PhoneDeviceProfileTest {
             "U4 应清除旧 screenshot pixels 文案",
             combined.contains("screenshot pixels", ignoreCase = true),
         )
-        assertTrue("总工具数应为 35（含 release_gui）", PhoneToolCatalog.tools.size == 35)
+        assertTrue("总工具数应为 36（含 release_gui 与 run_steps）", PhoneToolCatalog.tools.size == 36)
         assertTrue(PhoneToolCatalog.tools.any { it.name == "release_gui" })
+        assertTrue(PhoneToolCatalog.tools.any { it.name == "run_steps" })
     }
 }

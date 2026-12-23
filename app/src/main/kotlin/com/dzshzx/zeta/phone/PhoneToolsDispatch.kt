@@ -109,6 +109,7 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
         "wait" -> waitFor(a)
         "open_app" -> openApp(a)
         "show_to_user" -> showToUser(a)
+        "run_steps" -> runSteps(a)
         "screen_record" -> record(a)
         else -> toolFailure("没有这个工具：$name")
     }
@@ -160,6 +161,8 @@ private fun PhoneTools.look(a: JsonObject): JsonObject {
         maxNodes = (a.int("max_nodes") ?: 80).coerceIn(10, 250),
         detail = true,
         allowAutoScreenshotFallback = true,
+        observeMode = parseObserveMode(a),
+        imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull(),
     )
 }
 
@@ -186,5 +189,17 @@ internal fun targetsMainDisplay(onAgentDisplay: Boolean, name: String, a: JsonOb
         return true
     }
     if (name == "press_key" && a.str("key")?.lowercase() in PhoneTools.GLOBAL_KEYS) return true
+    if (name == "run_steps") {
+        val steps = a["steps"] as? kotlinx.serialization.json.JsonArray ?: return false
+        return steps.any { el ->
+            val obj = el as? JsonObject ?: return@any false
+            val op = obj.str("op")?.trim()?.lowercase() ?: obj.str("action")?.trim()?.lowercase()
+            when (op) {
+                "open_app" -> obj.str("display")?.trim()?.lowercase() == "main"
+                "press_key" -> obj.str("key")?.lowercase() in PhoneTools.GLOBAL_KEYS
+                else -> false
+            }
+        }
+    }
     return false
 }

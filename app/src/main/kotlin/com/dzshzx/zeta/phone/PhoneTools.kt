@@ -152,6 +152,7 @@ internal constructor(
     @Volatile internal var latest: List<Seen> = emptyList()
     @Volatile private var latestEpoch: Long = 0L
     @Volatile private var replyId: String? = null
+    @Volatile internal var lastVisionGrid: ByteArray? = null
 
     /** 画布显式状态机：取代隐式布尔，确保虚拟屏断连后立刻进入毒化墓碑态、永不静默回落主屏。 */
     internal val canvasState = AtomicReference<CanvasState>(CanvasState.Unbound)
@@ -663,6 +664,7 @@ internal constructor(
         seen = emptyList()
         latest = emptyList()
         lastLines = emptyList()
+        lastVisionGrid = null
     }
 
     /** 编号对应的控件。没收到过回复的通知（比如子代理里的调用）就退回最新的一份。 */
@@ -920,6 +922,7 @@ internal constructor(
                 "wait",
                 "open_app",
                 "show_to_user",
+                "run_steps",
             )
 
         /** 判定工具名是否属于交互式 GUI 工具（用于防止纯文本/数据查询工具抢占或覆写 GUI 浮窗控制权）。 */

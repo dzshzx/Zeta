@@ -45,6 +45,8 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
     val launchAndObserve: () -> JsonObject = {
         if (screen != null && handler != null)
             slot.audio.mute(handler, screen.displayId, ::foregroundOnMain)
+        val frameBefore = screen?.frameCount ?: 0L
+        val settleToken = UiSettleTracker.beginAction(target)
         val launchErr = rootError(startCommand(request, opening, target))
         if (launchErr != null) {
             toolFailure(launchErr)
@@ -72,8 +74,16 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
             } else if (request.isIntent) {
                 notes += "已在主屏上打开 $opened"
             }
-            sleep(OPEN_SETTLE_MS)
-            observe(screenshot = a.bool("screenshot") == true, maxNodes = 60, notes = notes)
+            waitOpenReady(screen, target, handler, frameBefore, settleToken)
+            val mode = parseObserveMode(a)
+            observe(
+                screenshot = a.bool("screenshot") == true,
+                maxNodes = 60,
+                notes = notes,
+                observeMode = mode,
+                imageMaxEdge = a.str("image_max_edge")?.toIntOrNull() ?: parseOptionalEdge(a),
+                retryBlankTransition = true,
+            )
         }
     }
     val gate = mainDisplayGate
@@ -260,7 +270,18 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
                 null
             }
     if (error != null) return toolFailure(error)
-    sleep(HANDOFF_SETTLE_MS)
+    if (UiSettleTracker.isAttached) {
+        val tok = UiSettleTracker.beginAction(mainDisplay)
+        UiSettleTracker.awaitSettle(
+            tok,
+            initialQuietMs = 150L,
+            quietMs = 120L,
+            windowChangeQuietMs = 220L,
+            maxWaitMs = HANDOFF_SETTLE_MS,
+        )
+    } else {
+        sleep(300L)
+    }
     val reason = a.str("reason")?.takeIf { it.isNotBlank() }
     return observe(
         screenshot = a.bool("screenshot") == true,
@@ -273,6 +294,9 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
                     (reason?.let { "（$it）" } ?: "") +
                     "，接下来在主屏上操作",
             ),
+        observeMode = parseObserveMode(a),
+        imageMaxEdge = parseOptionalEdge(a),
+        retryBlankTransition = true,
     )
 }
 
@@ -337,6 +361,52 @@ private fun PhoneTools.waitMainDisplaySettle(packageName: String) {
         sleep(LAUNCH_SETTLE_STEP_MS)
     }
 }
+
+internal fun PhoneTools.waitOpenReady(
+    screen: AgentDisplay?,
+    targetDisplay: Int,
+    expectedPackage: String?,
+    frameBefore: Long,
+    settleToken: SettleToken,
+) {
+    // 严禁在 am start 后立刻轮询 service.topApp()：冷启阶段目标应用主线程未就绪会触发 Android 5000ms 无障碍 Binder 超时。
+    // 纯靠 VirtualScreen 本地 SurfaceFlinger 帧计数等新画面到达并稳态后再碰无障碍：
+    // - 第一阶段：等待首个新帧（冷启给足 950ms，热启 50-150ms 即唤醒）；
+    // - 第二阶段：等开屏闪屏过渡到真实内容帧并静默 180ms（最长再等 750ms）。
+    if (screen != null) {
+        val sawFirst =
+            screen.awaitFrameStable(
+                afterFrameCount = frameBefore,
+                quietMs = 180L,
+                initialWaitMs = 950L,
+                maxWaitMs = 1350L,
+            )
+        if (sawFirst && screen.frameCount - frameBefore <= 1L) {
+            // 只出了 1 帧往往是纯色开屏/过渡帧，再给一个短窗口等真实内容帧到达
+            screen.awaitFrameStable(
+                afterFrameCount = screen.frameCount,
+                quietMs = 150L,
+                initialWaitMs = 450L,
+                maxWaitMs = 700L,
+            )
+        }
+        return
+    }
+    if (UiSettleTracker.isAttached) {
+        UiSettleTracker.awaitSettle(
+            settleToken,
+            initialQuietMs = 180L,
+            quietMs = 120L,
+            windowChangeQuietMs = 240L,
+            maxWaitMs = OPEN_SETTLE_MS,
+        )
+    } else {
+        sleep(350L)
+    }
+}
+
+private fun parseOptionalEdge(a: JsonObject): Int? =
+    (a["image_max_edge"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
 
 private const val LIST_TASKS = "am stack list"
 private const val OPEN_SETTLE_MS = 1500L
