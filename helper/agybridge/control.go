@@ -80,7 +80,20 @@ func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
 		}
 		return
 	}
-	if err := b.setConfigOption(configID, value); err != nil {
+	var err error
+	switch {
+	case configID == "model":
+		err = b.controlSetModel(value)
+	case configID == "thought_level" && strings.TrimSpace(value) == "":
+		b.RunOnLoop(func() { b.effortOverridden = false })
+		err = b.restoreDefaultEffort()
+	default:
+		err = b.setConfigOption(configID, value)
+		if err == nil && configID == "thought_level" {
+			b.RunOnLoop(func() { b.effortOverridden = true })
+		}
+	}
+	if err != nil {
 		if !b.Closing.Load() {
 			b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
 		}
@@ -90,9 +103,6 @@ func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
 		return
 	}
 	b.RunOnLoop(func() {
-		if configID == "thought_level" {
-			b.effortOverridden = strings.TrimSpace(value) != ""
-		}
 		b.emitConfigOptionsUpdatedLocked()
 		b.replyControlSuccess(reqID, bridgeproto.ConfigOptionsUpdatedBody{
 			ConfigOptions: slices.Clone(b.configOptions),
@@ -366,6 +376,11 @@ func (b *bridge) controlSetModel(model string) error {
 	if err := b.setConfigOption("model", val); err != nil {
 		return err
 	}
+	if isDefault {
+		if !b.RunOnLoop(func() { b.effortOverridden = false }) {
+			return nil
+		}
+	}
 	if defEffort != "" && (isDefault || (!effortOverridden && val == defModel)) {
 		var curEffort string
 		if !b.RunOnLoop(func() { curEffort = b.currentEffort }) {
@@ -446,10 +461,10 @@ func (b *bridge) applyEffortValue(lv string) {
 		return
 	}
 	b.RunOnLoop(func() { b.effortOverridden = false })
-	b.restoreDefaultEffort()
+	_ = b.restoreDefaultEffort()
 }
 
-func (b *bridge) restoreDefaultEffort() {
+func (b *bridge) restoreDefaultEffort() error {
 	var curModel, curEffort, defModel, defEffort string
 	var cat agystore.ModelCatalog
 	if !b.RunOnLoop(func() {
@@ -457,7 +472,7 @@ func (b *bridge) restoreDefaultEffort() {
 		defModel, defEffort = b.defaultModel, b.defaultEffort
 		cat = b.catalog
 	}) {
-		return
+		return nil
 	}
 	target := ""
 	if curModel == defModel && defEffort != "" {
@@ -466,8 +481,9 @@ func (b *bridge) restoreDefaultEffort() {
 		target = m.DefaultEffort
 	}
 	if target != "" && target != curEffort {
-		_ = b.setConfigOption("thought_level", target)
+		return b.setConfigOption("thought_level", target)
 	}
+	return nil
 }
 
 func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {

@@ -430,10 +430,6 @@ func (b *bridge) openSessionOnce() error {
 	cat := buildCatalogFromSession(res)
 	inherited := resume != ""
 	resumed := resume != "" && (!forkSession || res.SessionID == resume)
-	var prevMeta agystore.ZetaMeta
-	if inherited {
-		prevMeta = agystore.ReadZetaMeta(b.agyDir, resume)
-	}
 	mediaBefore := agystore.MediaFiles(b.agyDir, res.SessionID)
 	transcriptBaseline := 0
 	var transcriptStat fsutil.FileStat
@@ -469,16 +465,13 @@ func (b *bridge) openSessionOnce() error {
 		}
 		initModel = strings.TrimSpace(b.opts.Model)
 		initEffort = strings.TrimSpace(b.opts.Effort)
-		if initEffort != "" {
-			b.effortOverridden = true
-		}
 		initMode = cmp.Or(b.userMode, settings.mode)
 	}) {
 		return errors.New("agy bridge closed")
 	}
 
 	if !relay {
-		b.syncSettingsDefault(inherited, settingsModel, prevMeta.Model, initModel)
+		b.syncSettingsDefault(resume, settingsModel, initModel)
 	}
 	b.applyInitialOptions(initModel, initEffort, initMode)
 	var appliedModel, appliedEffort, initTitle string
@@ -565,7 +558,8 @@ func (b *bridge) reportSessionTier(res acpSessionResult) {
 // syncSettingsDefault 同步 ~/.gemini/antigravity-cli/settings.json 的默认模型与思考强度到桥接默认态，
 // 并补齐 ACP 的初始模型：agy acp 在 session/new、session/resume 与 session/fork 下均不读 settings.json，
 // 恢复/分支时也不会还原原会话模型与思考强度。
-func (b *bridge) syncSettingsDefault(inherited bool, rawSetting, prevModel, initModel string) {
+func (b *bridge) syncSettingsDefault(resume, rawSetting, initModel string) {
+	inherited := resume != ""
 	var cat agystore.ModelCatalog
 	var curModel string
 	if !b.RunOnLoop(func() {
@@ -579,24 +573,27 @@ func (b *bridge) syncSettingsDefault(inherited bool, rawSetting, prevModel, init
 	var known bool
 	if rawSetting != "" {
 		targetBase, targetEffort, known = cat.ResolveSetting(rawSetting)
+	}
+
+	switch {
+	case initModel != "" && initModel != "default":
+		// 显式指定模型由 applyInitialOptions 切换；默认强度也在那里按最终模型补齐。
 		if known && targetBase != "" {
 			b.RunOnLoop(func() {
 				b.defaultModel = targetBase
 				b.defaultEffort = targetEffort
 			})
 		}
-	}
-
-	switch {
-	case initModel != "" && initModel != "default":
-		// 显式指定模型由 applyInitialOptions 切换；默认强度也在那里按最终模型补齐。
 	case !inherited || initModel == "default":
 		if rawSetting == "" {
 			return
 		}
 		if known && targetBase != "" {
-			if targetBase != curModel {
-				_ = b.setConfigOption("model", targetBase)
+			if targetBase == curModel || b.setConfigOption("model", targetBase) == nil {
+				b.RunOnLoop(func() {
+					b.defaultModel = targetBase
+					b.defaultEffort = targetEffort
+				})
 			}
 			return
 		}
@@ -606,8 +603,14 @@ func (b *bridge) syncSettingsDefault(inherited bool, rawSetting, prevModel, init
 			b.defaultEffort = b.currentEffort
 		})
 	default:
+		if known && targetBase != "" {
+			b.RunOnLoop(func() {
+				b.defaultModel = targetBase
+				b.defaultEffort = targetEffort
+			})
+		}
 		// 恢复/分支且未显式指定模型：先按 .zeta_meta.json 还原原会话模型（仍在当前目录中时）。
-		if prev := strings.TrimSpace(prevModel); prev != "" && prev != curModel {
+		if prev := strings.TrimSpace(agystore.ReadZetaMeta(b.agyDir, resume).Model); prev != "" && prev != curModel {
 			if _, ok := cat.FindBase(prev); ok {
 				_ = b.setConfigOption("model", prev)
 			}
@@ -662,12 +665,14 @@ func (b *bridge) applyInitialOptions(model, effort, mode string) {
 			curEffort = b.currentEffort
 		})
 	}
-	targetEffort := effort
-	if targetEffort == "" && curModel != "" && curModel == defModel && defEffort != "" {
-		targetEffort = defEffort
-	}
-	if targetEffort != "" && targetEffort != curEffort {
-		_ = b.setConfigOption("thought_level", targetEffort)
+	if effort != "" {
+		if effort == curEffort {
+			b.RunOnLoop(func() { b.effortOverridden = true })
+		} else if err := b.setConfigOption("thought_level", effort); err == nil {
+			b.RunOnLoop(func() { b.effortOverridden = true })
+		}
+	} else if curModel != "" && curModel == defModel && defEffort != "" && defEffort != curEffort {
+		_ = b.setConfigOption("thought_level", defEffort)
 	}
 	if acpMode, ok := zetaModeToACP(mode); ok && mode != "" {
 		b.RunOnLoop(func() { b.userMode = mode })

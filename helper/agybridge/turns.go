@@ -603,14 +603,24 @@ func (b *bridge) emitPromptResultWithTiming(sid string, pr acpPromptResult, dura
 }
 
 func (b *bridge) runClear(uuid string) {
-	var model, effort, mode, oldSID string
+	var model, oldSID string
 	if !b.RunOnLoop(func() {
 		b.stopOutOfTurnTimerLocked()
 		b.stopAllActiveTasks()
 		oldSID = b.SessionID()
 		model = b.currentModel
-		effort = b.currentEffort
-		mode = b.userMode
+		effort := b.currentEffort
+		effortOverridden := b.effortOverridden
+		b.opts.Resume = ""
+		b.opts.ForkSession = false
+		b.opts.ForkMessageID = ""
+		b.opts.Model = model
+		if effortOverridden {
+			b.opts.Effort = effort
+		} else {
+			b.opts.Effort = ""
+		}
+		b.effortOverridden = false
 		b.windowSize = 0
 		b.contextTokens = 0
 		b.cumInput, b.cumOutput, b.cumThought, b.cumCacheRead, b.cumCacheWrite = 0, 0, 0, 0, 0
@@ -639,12 +649,6 @@ func (b *bridge) runClear(uuid string) {
 		b.resumed = false
 		b.prompted = false
 		b.title = ""
-		b.opts.Resume = ""
-		b.opts.ForkSession = false
-		b.opts.ForkMessageID = ""
-		b.opts.Model = model
-		b.opts.Effort = effort
-		b.userMode = mode
 		b.emitCommandLifecycle(uuid, bridgeproto.LifecycleStarted)
 	}) {
 		return
