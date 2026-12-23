@@ -71,10 +71,11 @@ type WorkflowRun struct {
 
 func (r WorkflowRun) Running() bool { return r.Mark == WorkflowRunning }
 
-// WorkflowCount 是一组子代理的计数：Ended 是已结束的（含失败的），Total 是已经派出的（含排队的）。进度条按它们画。
+// WorkflowCount 是一组子代理的计数：Ended 是已结束的（含失败的），Active 是正在运行的，Total 是已经派出的（含排队的）。进度条按它们画。
 type WorkflowCount struct {
 	Ended  int `json:"ended"`
 	Failed int `json:"failed"`
+	Active int `json:"active,omitempty"`
 	Total  int `json:"total"`
 }
 
@@ -240,7 +241,7 @@ func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Mes
 			Key:           cmp.Or(p.Key, "name:"+p.Title),
 			agentIDs:      p.AgentIDs,
 			Title:         cmp.Or(tasks.SingleLine(p.Title), msgs.WorkflowAgentsGroup()),
-			WorkflowCount: WorkflowCount{Ended: p.Done + p.Failed, Failed: p.Failed, Total: p.Total},
+			WorkflowCount: WorkflowCount{Ended: p.Done + p.Failed, Failed: p.Failed, Active: p.Running, Total: p.Total},
 			queued:        p.Queued,
 		}
 		v.Progress = strconv.Itoa(v.Ended) + "/" + strconv.Itoa(v.Total)
@@ -260,7 +261,7 @@ func (r *WorkflowRun) addPhases(phases []coreapi.WorkflowPhase, msgs locales.Mes
 		default:
 			v.Mark = WorkflowDone
 		}
-		r.Ended, r.Failed, r.Total = r.Ended+v.Ended, r.Failed+v.Failed, r.Total+v.Total
+		r.Ended, r.Failed, r.Active, r.Total = r.Ended+v.Ended, r.Failed+v.Failed, r.Active+v.Active, r.Total+v.Total
 		running += p.Running
 		r.Phases = append(r.Phases, v)
 	}

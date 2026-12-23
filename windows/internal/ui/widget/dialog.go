@@ -21,6 +21,8 @@ const (
 	Recommend
 	// Destructive 是危险操作：红底白字。
 	Destructive
+	// DangerOutline 是轻量否定/警告操作（如拒绝权限审批）：红字淡红边，与中性次按钮拉开语义层级。
+	DangerOutline
 )
 
 // Action 是对话框的一个按钮。

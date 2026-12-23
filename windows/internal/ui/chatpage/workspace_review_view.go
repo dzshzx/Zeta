@@ -257,8 +257,18 @@ func (a *Page) reviewTree(p *chatPane, t *workspaceTab, wide bool) {
 						}
 					})).Children(func() {
 						workspacePathLabel(f.Path, k.Text)
-						if f.Status != "M" {
-							ui.Text(f.Status).Style(s.NoShrink(true), s.FontSize(widget.SizeBodyXS), s.Font(widget.Mono), s.TextColor(k.Secondary))
+						if !wide && !f.Binary && (f.Added > 0 || f.Deleted > 0) {
+							ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+								if f.Added > 0 {
+									ui.Text("+"+strconv.Itoa(f.Added)).Style(s.FontSize(widget.SizeBodyXS), s.Font(widget.Mono), s.FontFeatures("tnum"), s.TextColor(k.Success), s.SingleLine(true))
+								}
+								if f.Deleted > 0 {
+									ui.Text("−"+strconv.Itoa(f.Deleted)).Style(s.FontSize(widget.SizeBodyXS), s.Font(widget.Mono), s.FontFeatures("tnum"), s.TextColor(k.Error), s.SingleLine(true))
+								}
+							})
+						}
+						if st := strings.TrimSpace(f.Status); st != "" {
+							ui.Text(st).Style(s.NoShrink(true), s.FontSize(widget.SizeBodyXS), s.Font(widget.Mono), s.FontWeight(s.Weight(widget.WeightLabel)), s.TextColor(reviewStatusColor(k, st)))
 						}
 					})
 				}).RowHeight(workspaceFileRowHeight).RowLabel(func(f coreapi.ReviewFile) string { return f.Path })
@@ -362,5 +372,18 @@ func (a *Page) reviewPatch(p *chatPane, t *workspaceTab) {
 				widget.FlatButton(widget.IconChevronDown, locales.WsReviewNextHunk(), widget.FlatSM).OnClick(jump(1))
 			})
 		}
+	}
+}
+
+func reviewStatusColor(k *widget.Colors, status string) s.Color {
+	switch status {
+	case "A", "U", "?":
+		return k.Success
+	case "D":
+		return k.Error
+	case "M":
+		return widget.StatusTextColor(k, widget.StatusWarning)
+	default:
+		return k.Secondary
 	}
 }

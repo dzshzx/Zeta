@@ -90,3 +90,63 @@ func TestSectionHeadingDoesNotSqueezeHeaderEnd(t *testing.T) {
 		t.Errorf("右侧按钮「刷新」位置或宽度异常：rect=%+v", btnRect)
 	}
 }
+
+func TestListRowDividerIndentFollowsPrevIcon(t *testing.T) {
+	tt := tester.New(t, func() {
+		Group("", "", func(l *List) {
+			l.Row(Row{Title: "无图标首行"})
+			l.Row(Row{Icon: IconFolder, Title: "带图标次行"})
+			l.Row(Row{Icon: IconFolder, Title: "带图标三行"})
+		})
+	}, 420, 260)
+	tt.Frame()
+	r1, ok1 := tt.Find("无图标首行")
+	r2, ok2 := tt.Find("带图标次行")
+	r3, ok3 := tt.Find("带图标三行")
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatalf("未找到测试行：%q", tt.Texts())
+	}
+	img := tt.Image()
+	hasLineAtX := func(x, yTop, yBot int) bool {
+		// 浅色卡片底为纯白 (255,255,255)，分隔线会使像素明显变暗。
+		for y := yTop; y <= yBot; y++ {
+			c := img.RGBAAt(x, y)
+			if int(c.R)+int(c.G)+int(c.B) < 250*3 {
+				return true
+			}
+		}
+		return false
+	}
+	// 无图标首行左边缘（r1.X）处：第 1、2 行之间应画出通栏分隔线，第 2、3 行之间因两行均有图标应缩进跳过此处。
+	probeX := int(r1.X + 4)
+	if !hasLineAtX(probeX, int(r1.Y+r1.H)+2, int(r2.Y)-2) {
+		t.Errorf("无图标行与带图标行之间的分隔线未对齐左侧文字起始位 x=%d", probeX)
+	}
+	if hasLineAtX(probeX, int(r2.Y+r2.H)+2, int(r3.Y)-2) {
+		t.Errorf("连续两行均带图标时分隔线应在图标右侧缩进，不应出现在 x=%d", probeX)
+	}
+}
+
+func TestCountBarWithRunningPaintsRunningBlueSegment(t *testing.T) {
+	tt := tester.New(t, func() {
+		ui.Box().Style(s.Width(200), s.Padding(10)).Children(func() {
+			CountBarWithRunning(3, 1, 2, 10, 6)
+		})
+	}, 240, 40)
+	tt.Frame()
+	img := tt.Image()
+	// 进度条宽度 180，起点 x=10；running 段位于 30%..50%（x=64..100），期望出现蓝色像素（B 显著高于 R）。
+	blueFound := false
+	for x := 70; x < 95; x++ {
+		for y := 10; y < 18; y++ {
+			c := img.RGBAAt(x, y)
+			if int(c.B) > int(c.R)+60 {
+				blueFound = true
+				break
+			}
+		}
+	}
+	if !blueFound {
+		t.Errorf("CountBarWithRunning 的进行中区段未渲染主题蓝")
+	}
+}

@@ -332,6 +332,9 @@ func agentGroupRow(key, label, desc, avatarID string, indent float32, onClick fu
 		configure(b)
 	}
 	b.Children(func() {
+		if indent > 0 {
+			agentTreeIndentConnector(8, indent)
+		}
 		agentAvatar(avatarID, agentRowAvatar)
 		body()
 	})

@@ -40,7 +40,7 @@ func StatusColor(k *Colors, tone StatusTone) s.Color {
 	case StatusSuccess:
 		return k.Success
 	case StatusWarning:
-		return k.Warning
+		return k.WarningGraphic
 	case StatusError:
 		return k.Error
 	case StatusDisabled:

@@ -52,8 +52,8 @@ func buildAgentShape(render agentavatar.Render, colorHex string, shape agentavat
 		return ui.MustParseSVG([]byte(svg.String()))
 	}
 	return agentShape{
-		light: sync.OnceValue(func() *ui.SVG { return draw(render.LightFillAlpha, "#fff", render.LightStrokeAlpha) }),
-		dark:  sync.OnceValue(func() *ui.SVG { return draw(render.DarkFillAlpha, "#000", render.DarkStrokeAlpha) }),
+		light: sync.OnceValue(func() *ui.SVG { return draw(render.LightFillAlpha*0.68, "#fff", render.LightStrokeAlpha) }),
+		dark:  sync.OnceValue(func() *ui.SVG { return draw(render.DarkFillAlpha*0.72, "#000", render.DarkStrokeAlpha) }),
 	}
 }
 

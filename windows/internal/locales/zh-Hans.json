@@ -1505,25 +1505,25 @@
   "@harnesscfgPermShowMoreLabel": {
     "description": "展开按钮的读屏名字。"
   },
-  "harnesscfgPermEnableAll": "全部开启",
+  "harnesscfgPermEnableAll": "全部允许",
   "@harnesscfgPermEnableAll": {
     "description": "工具权限一组上面的按钮，也是确认框的确认按钮。"
   },
-  "harnesscfgPermDisableAll": "全部关闭",
+  "harnesscfgPermDisableAll": "全部禁止",
   "@harnesscfgPermDisableAll": {
     "description": "工具权限一组上面的按钮，也是确认框的确认按钮。"
   },
-  "harnesscfgPermEnableAllBuiltin": "全部开启内置工具",
+  "harnesscfgPermEnableAllBuiltin": "全部允许内置工具",
   "@harnesscfgPermEnableAllBuiltin": {
-    "description": "全部开启按钮的读屏名字和确认框标题（内置工具一组）。"
+    "description": "全部允许按钮的读屏名字和确认框标题（内置工具一组）。"
   },
-  "harnesscfgPermDisableAllBuiltin": "全部关闭内置工具",
+  "harnesscfgPermDisableAllBuiltin": "全部禁止内置工具",
   "@harnesscfgPermDisableAllBuiltin": {
-    "description": "全部关闭按钮的读屏名字和确认框标题（内置工具一组）。"
+    "description": "全部禁止按钮的读屏名字和确认框标题（内置工具一组）。"
   },
-  "harnesscfgPermEnableAllServer": "全部开启{server} 的工具",
+  "harnesscfgPermEnableAllServer": "全部允许 {server} 的工具",
   "@harnesscfgPermEnableAllServer": {
-    "description": "全部开启按钮的读屏名字和确认框标题（一个 MCP 服务器）。",
+    "description": "全部允许按钮的读屏名字和确认框标题（一个 MCP 服务器）。",
     "placeholders": {
       "server": {
         "type": "String",
@@ -1531,9 +1531,9 @@
       }
     }
   },
-  "harnesscfgPermDisableAllServer": "全部关闭{server} 的工具",
+  "harnesscfgPermDisableAllServer": "全部禁止 {server} 的工具",
   "@harnesscfgPermDisableAllServer": {
-    "description": "全部关闭按钮的读屏名字和确认框标题（一个 MCP 服务器）。",
+    "description": "全部禁止按钮的读屏名字和确认框标题（一个 MCP 服务器）。",
     "placeholders": {
       "server": {
         "type": "String",

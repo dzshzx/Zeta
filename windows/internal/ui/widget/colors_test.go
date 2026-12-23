@@ -168,6 +168,7 @@ func TestColorContrastCompliance(t *testing.T) {
 			check(tc.name+" on Selected", fg, k.Selected, minText)
 			fillBg := blendOver(widget.StatusFill(k, tc.tone), k.Card)
 			check(tc.name+" on StatusFill", fg, fillBg, minText)
+			check(tc.name+" graphic on Card", widget.StatusColor(k, tc.tone), k.Card, minGraphic)
 		}
 
 		// 4. 深色代码块底色（CodeBody）不得比 Card/Dialog 更亮，维持视觉纵深

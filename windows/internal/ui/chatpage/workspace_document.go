@@ -187,6 +187,10 @@ func (a *Page) fileContent(p *chatPane, t *workspaceTab, body func()) {
 	}).Children(body)
 }
 
+func toolbarDivider() {
+	ui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 2), style.Background(widget.Of().Divider), style.NoShrink(true))
+}
+
 func (a *Page) fileToolbar(p *chatPane, t *workspaceTab, subtitle string, actions func()) {
 	k := widget.Of()
 	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(6, 10), style.Gap(6), style.Wrap(true), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider), style.NoShrink(true)).Children(func() {
@@ -203,12 +207,19 @@ func (a *Page) fileToolbar(p *chatPane, t *workspaceTab, subtitle string, action
 			widget.Footnote(subtitle).Style(style.SingleLine(true))
 		}
 		ui.Spacer()
+		hasRefresh := false
 		if d := t.top().doc; d != nil && d.content != nil && d.path != "" {
+			hasRefresh = true
 			widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatToolbar).Disabled(d.saving).OnClick(viewstate.Action(func() { a.loadArtifactDoc(p, d) }))
 		} else if w := t.top().web; w != nil && !w.loading && w.path != "" {
+			hasRefresh = true
 			widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatToolbar).Disabled(w.busy).OnClick(viewstate.Action(func() { a.loadWebPreview(p, w) }))
 		} else if ar := t.top().archive; ar != nil && !ar.loading && ar.path != "" {
+			hasRefresh = true
 			widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatToolbar).Disabled(ar.busy).OnClick(viewstate.Action(func() { a.loadArchivePreview(p, ar) }))
+		}
+		if hasRefresh && actions != nil {
+			toolbarDivider()
 		}
 		if actions != nil {
 			actions()

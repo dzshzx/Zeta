@@ -174,4 +174,18 @@ func TestProjectViewMenuAndLiveStatus(t *testing.T) {
 			t.Errorf("项目标题：%q", r.text)
 		}
 	}
+	// 单设备时项目行不再重复显示设备名；新增第二台设备后再展示设备名以区分来源。
+	headingHas := func(want string) bool {
+		texts := f.tt.Texts()
+		start, end := slices.Index(texts, "web"), slices.Index(texts, "修登录页")
+		return start >= 0 && end > start && slices.Contains(texts[start:end], want)
+	}
+	if headingHas("box") {
+		t.Fatalf("单设备下项目标题行不应重复显示设备名：%q", f.tt.Texts())
+	}
+	f.withHosts(t, "lab")
+	tester.Refresh(f.tt)
+	if !headingHas("box") {
+		t.Fatalf("多设备下项目标题行应显示设备名 box：%q", f.tt.Texts())
+	}
 }

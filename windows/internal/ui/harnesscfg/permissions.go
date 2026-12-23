@@ -289,8 +289,9 @@ func (p *Page) bulkButtons(l *widget.List, g coreapi.PermissionGroup, pair corea
 	}
 
 	l.Custom(func() {
+		ui.Spacer()
 		widget.SmallButton(locales.HarnesscfgPermEnableAll()).Label(bulkLabel(g, true)).Disabled(disabled || pair.Enable.Empty()).OnClick(viewstate.Action(func() { ask(true, pair.Enable) }))
-		widget.SmallButton(locales.HarnesscfgPermDisableAll()).Label(bulkLabel(g, false)).Disabled(disabled || pair.Disable.Empty()).OnClick(viewstate.Action(func() { ask(false, pair.Disable) }))
+		widget.SmallDangerButton(locales.HarnesscfgPermDisableAll()).Label(bulkLabel(g, false)).Disabled(disabled || pair.Disable.Empty()).OnClick(viewstate.Action(func() { ask(false, pair.Disable) }))
 	})
 }
 

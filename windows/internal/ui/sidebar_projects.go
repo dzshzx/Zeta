@@ -177,7 +177,9 @@ func (a *App) projectHeading(it sideRow) {
 			ui.Icon(icon).Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(k.Secondary))
 		})
 		widget.RowLabel(name, widget.SizeBodyM, k.Secondary)
-		ui.Text(device).Style(style.FontSize(widget.SizeBodyS), style.MaxWidth(style.Percent(42)), style.MinWidth(0), style.Shrink(1), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+		ui.Show(viewstate.Bind(func() bool { return a.hub.HostCount() > 1 }), func() {
+			ui.Text(device).Style(style.FontSize(widget.SizeBodyS), style.MaxWidth(style.Percent(42)), style.MinWidth(0), style.Shrink(1), style.TextColor(k.Tertiary), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+		})
 		if it.status.Activity != hub.Quiet && it.status.Activity != hub.Idle {
 			tone := widget.StatusSuccess
 			if it.status.Activity == hub.Waiting {

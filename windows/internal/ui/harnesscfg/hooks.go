@@ -11,6 +11,8 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // hooksFooter 是钩子页的说明：用户级、项目级钩子文件照工具描述（files.hooks、files.project_hooks），缺一个时不说。
@@ -126,22 +128,20 @@ func hookScopeLabel(scope string) string {
 
 func (p *Page) hookRow(l *widget.List, h coreapi.HookEntry, globalToggle bool) {
 	s := &p.hooks
+	k := widget.Of()
 	scopeLabel := hookScopeLabel(h.Scope)
-	summary := scopeLabel
+	meta := scopeLabel
 	if h.Plugin != "" {
-		summary += " (" + h.Plugin + ")"
+		meta += " (" + h.Plugin + ")"
 	}
 	if len(h.Events) > 0 {
-		summary += " · " + strings.Join(h.Events, ", ")
-	}
-	if h.Command != "" {
-		summary += " · " + h.Command
+		meta += " · " + strings.Join(h.Events, ", ")
 	}
 	maxLines := 2
 	if h.ReadOnly {
 		maxLines = 0
 	}
-	l.Row(widget.Row{Title: h.Name, Summary: summary, SummaryMaxLines: maxLines, End: func() {
+	end := func() {
 		if h.ReadOnly {
 			widget.Tag(locales.HarnesscfgHookReadOnly(), widget.StatusNeutral)
 			return
@@ -167,7 +167,24 @@ func (p *Page) hookRow(l *widget.List, h coreapi.HookEntry, globalToggle bool) {
 		if !globalToggle {
 			itemSwitch(locales.HarnesscfgHookEnableOf(h.Name, scopeLabel), h.Enabled, s.working, func(on bool) { p.setHookEnabled(h.Scope, h.Name, on) }).Key("hk-" + h.Scope + "-" + h.Name)
 		}
-	}})
+	}
+	if h.Command == "" {
+		l.Row(widget.Row{Title: h.Name, Summary: meta, SummaryMaxLines: maxLines, End: end})
+		return
+	}
+	l.CustomRow(nil, h.Name, 12, nil, func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+			ui.Text(h.Name).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Text), style.SingleLine(true), style.Ellipsis("…"))
+			sub := ui.Spans([]ui.Span{
+				{Text: meta + " · "},
+				{Text: h.Command, Style: style.Of(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(k.Text))},
+			}).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary)).Selectable()
+			if maxLines > 0 {
+				sub.Style(style.MaxLines(maxLines), style.Ellipsis("…"))
+			}
+		})
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(end)
+	})
 }
 
 func (p *Page) hookCall(do func(ctx context.Context) (coreapi.HooksView, error)) {

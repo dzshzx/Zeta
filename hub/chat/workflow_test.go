@@ -30,7 +30,7 @@ func TestWorkflowRunWhileRunning(t *testing.T) {
 		t.Fatalf("两处是同一次运行：%+v", runs)
 	}
 	r := runs[0]
-	if r.Title != "清理四个仓" || r.Name != "cleanup" || r.Mark != WorkflowRunning || r.Current != 1 || r.WorkflowCount != (WorkflowCount{7, 1, 10}) ||
+	if r.Title != "清理四个仓" || r.Name != "cleanup" || r.Mark != WorkflowRunning || r.Current != 1 || r.WorkflowCount != (WorkflowCount{Ended: 7, Failed: 1, Active: 2, Total: 10}) ||
 		r.Summary != "2 个运行中" || r.Failures != "1 个失败" || r.Tokens != "共 715K Token" || r.Record != "进行中" || r.Now != "审查 3/6" || r.EndedAt != 0 || r.StartedAt != 900 {
 		t.Errorf("总的：%+v", r)
 	}

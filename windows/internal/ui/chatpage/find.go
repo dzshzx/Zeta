@@ -100,7 +100,7 @@ func (a *Page) findBar(p *chatPane) {
 		}
 		return s.Px(400)
 	})
-	box := ui.Column().Key("find").Style(s.Position(s.Absolute), s.Top(4), s.Right(20), s.Width(width), s.Gap(4), s.Padding(6), s.Overflow(s.Clip))
+	box := ui.Column().Key("find").Style(s.Position(s.Absolute), s.Top(10), s.Right(20), s.Width(width), s.Gap(6), s.Padding(6, 6, 8, 6), s.Overflow(s.Clip))
 	widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(box), k)
 	box.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(2), s.Align(s.Center)).Children(func() {
@@ -136,7 +136,8 @@ func (a *Page) findBar(p *chatPane) {
 			widget.FlatButtonTip(widget.IconChevronDown, locales.FindNext(), widget.FlatMD, 7).Disabled(none).OnClick(viewstate.Action(func() { p.list.FindStep(1) }))
 			widget.FlatButtonTip(widget.IconClose, locales.FindClose(), widget.FlatMD, 7).OnClick(viewstate.Action(p.closeFind))
 		})
-		ui.Text(viewstate.Bind(func() string { return findScope(p.state.Earlier, clientlocales.ErrorText(p.earlier.failed)) })).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.Padding(0, 10))
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(k.Divider))
+		ui.Text(viewstate.Bind(func() string { return findScope(p.state.Earlier, clientlocales.ErrorText(p.earlier.failed)) })).Style(s.FontSize(widget.SizeBodyXS), s.LineHeight(1.35), s.TextColor(k.Secondary), s.Padding(0, 8))
 	})
 }
 

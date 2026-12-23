@@ -128,11 +128,15 @@ func ModelIcon(m ModelMark, ink s.Color) {
 		}
 	}
 	if !m.Halo {
-		size := float32(15.5)
+		k := Of()
+		size := float32(13.5)
 		if multi {
-			size = 13.5
+			size = 11.5
 		}
-		glyph(size * barScale)
+		badge := ui.Box().Style(s.Width(BarIconSize), s.Height(BarIconSize), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true))
+		Surface{Shape: ShapeMicro, Fill: k.Chip, Edge: k.Divider}.Paint(badge).Children(func() {
+			glyph(size * barScale)
+		})
 		return
 	}
 	halo := 26 * barScale

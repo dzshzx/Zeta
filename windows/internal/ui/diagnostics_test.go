@@ -189,6 +189,11 @@ func TestDiagnosticsRunLog(t *testing.T) {
 
 	f.click(t, "查看运行日志")
 	f.see(t, "类别", "级别", "Zeta 0.8.0 启动", "会话列表连不上", "14:00:03 · 设备", "错误")
+	catRect, okCat := f.tt.Find("类别")
+	lvlRect, okLvl := f.tt.Find("级别")
+	if !okCat || !okLvl || catRect.Y-lvlRect.Y > 6 || lvlRect.Y-catRect.Y > 6 {
+		t.Fatalf("运行日志筛选「类别」与「级别」应紧凑合并为同一横排：cat=%+v lvl=%+v", catRect, lvlRect)
+	}
 	f.notSee(t, "w1 重新打开失败：Authorization: Bearer fake-token-1")
 	f.see(t, "w1 重新打开失败：Authorization: Bearer "+redact.Mask)
 

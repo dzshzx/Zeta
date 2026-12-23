@@ -189,19 +189,30 @@ func (p *Page) filtered(entries []runlog.Entry) []runlog.Entry {
 
 func (p *Page) logFilters() {
 	s := &p.log
+	k := widget.Of()
 	widget.Group("", "", func(l *widget.List) {
 		topics := []string{locales.DiagFilterAll()}
 		for _, t := range runlog.Topics {
 			topics = append(topics, t.Name())
 		}
-		category := locales.DiagCategory()
-		l.SelectRow(category, widget.Row{Title: category}, topics, s.topic, false, func(i int) { s.topic = i })
 		var levels []string
 		for _, lv := range levelChoices {
 			levels = append(levels, lv.label())
 		}
+		category := locales.DiagCategory()
 		severity := locales.DiagSeverity()
-		l.SelectRow(severity, widget.Row{Title: severity}, levels, s.level, false, func(i int) { s.level = i })
+		l.Custom(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(16), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(category).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.SingleLine(true))
+					widget.SelectMenu(category, category, topics, s.topic, false, func(i int) { s.topic = i })
+				})
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(severity).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.SingleLine(true))
+					widget.SelectMenu(severity, severity, levels, s.level, false, func(i int) { s.level = i })
+				})
+			})
+		})
 	})
 }
 

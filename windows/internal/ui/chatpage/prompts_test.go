@@ -109,6 +109,21 @@ func TestAsyncDraftSurvivesApprovalAndCompletion(t *testing.T) {
 	}
 }
 
+func TestToolPromptDetailExtractsGenericCommand(t *testing.T) {
+	got := toolPromptDetail("custom_shell", json.RawMessage(`{"command":"git push --force"}`), "zh-Hans")
+	if got != "$ git push --force" {
+		t.Fatalf("单字段 command 未提取：got=%q", got)
+	}
+	gotExtra := toolPromptDetail("custom_shell", json.RawMessage(`{"command":"rm -rf build","cwd":"/tmp"}`), "zh-Hans")
+	if !strings.HasPrefix(gotExtra, "$ rm -rf build\n\n") || !strings.Contains(gotExtra, `"/tmp"`) {
+		t.Fatalf("多字段 command 未置顶：got=%q", gotExtra)
+	}
+	gotBash := toolPromptDetail("Bash", json.RawMessage(`{"command":"ls -la"}`), "zh-Hans")
+	if strings.HasPrefix(gotBash, "{") {
+		t.Fatalf("Bash 详情不应退回 JSON：got=%q", gotBash)
+	}
+}
+
 func TestAsyncQuestionPartialAndLateFailure(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)

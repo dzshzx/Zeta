@@ -421,15 +421,20 @@ func inspectorSection(lead func(), title, count string, countColor style.Color, 
 	ui.Column().Style(style.Width(style.Fill), style.Padding(4, 14, 10, 14), style.Gap(bodyGap)).Children(body)
 }
 
-func inspectorTodoCard(todos []sessionproto.Todo) {
-	k := widget.Of()
-	countColor := widget.StatusTextColor(k, widget.StatusRunning)
+func todoProgressTone(todos []sessionproto.Todo) widget.StatusTone {
 	switch {
 	case todoAt(todos, sessionproto.TodoFailed) >= 0:
-		countColor = widget.StatusTextColor(k, widget.StatusError)
+		return widget.StatusError
 	case todosAllTerminal(todos) && todosDone(todos) > 0:
-		countColor = widget.StatusTextColor(k, widget.StatusSuccess)
+		return widget.StatusSuccess
+	default:
+		return widget.StatusRunning
 	}
+}
+
+func inspectorTodoCard(todos []sessionproto.Todo) {
+	k := widget.Of()
+	countColor := widget.StatusTextColor(k, todoProgressTone(todos))
 	dividerSection("", func() {
 		inspectorSection(func() { inspectorTodoRing(todos) }, locales.InspectorTodoTitle(), todoPosition(todos), countColor, 8, func() {
 			for _, t := range todos {
@@ -482,7 +487,7 @@ func inspectorTodoRow(t sessionproto.Todo) {
 		case sessionproto.TodoInProgress:
 			text.Style(style.TextColor(k.Text), style.FontWeight(style.Weight(widget.WeightSelected)))
 		case sessionproto.TodoFailed:
-			text.Style(style.TextColor(k.Error))
+			text.Style(style.TextColor(k.Text))
 		case sessionproto.TodoCancelled:
 			text.Style(style.TextColor(k.Tertiary), style.Strikethrough(true))
 		case sessionproto.TodoSkipped:
@@ -491,7 +496,11 @@ func inspectorTodoRow(t sessionproto.Todo) {
 			text.Style(style.TextColor(k.Secondary))
 		}
 		if label, tone, ok := todoPriorityBadge(t.Priority); ok {
-			widget.Tag(label, tone).Style(style.NoShrink(true))
+			switch t.Status {
+			case sessionproto.TodoCompleted, sessionproto.TodoCancelled, sessionproto.TodoSkipped:
+				tone = widget.StatusNeutral
+			}
+			widget.Tag(label, tone).Style(style.Margin(1, 0, 0, 0), style.NoShrink(true))
 		}
 	})
 }

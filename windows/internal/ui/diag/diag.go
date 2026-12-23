@@ -424,7 +424,7 @@ func (p *Page) fileView() {
 	widget.HeaderCrumbWith(locales.DiagTitle(), fileTitle(v.f), func() { p.open = nil }, func() {
 		widget.WrapLinesButton(wrapped, p.setWrapLines).Disabled(v.loading)
 		widget.CopyIconButton(&v.copiedAt, locales.CommonCopy(), func() string { return v.tail.Text }).Disabled(v.loading || v.err != nil || v.tail.Text == "")
-		widget.SmallButton(locales.CommonRefresh(), widget.ButtonHeight(widget.ControlMD)).Disabled(v.loading).OnClick(viewstate.Action(p.reload))
+		widget.IconButton(widget.IconRefresh, locales.CommonRefresh()).Disabled(v.loading).OnClick(viewstate.Action(p.reload))
 	})
 	widget.PageColumn().Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 0, 16, 0), style.Gap(8)).
 		Children(func() {
@@ -446,8 +446,10 @@ func (p *Page) fileView() {
 			case v.tail.Text == "":
 				widget.Group("", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
 			default:
-				box := widget.OutputSurface(k).Paint(widget.ScrollPage()).Style(style.Margin(0, 16))
-				logTailOutput(box, v.tail.Text, wrapped, "diag-tail/"+v.f.Path, "diag-tail-nowrap/"+v.f.Path, style.Padding(12, 16))
+				ui.Box().Style(style.Width(style.Fill), style.Padding(0, 16), style.Shrink(1), style.MinHeight(0)).Children(func() {
+					box := widget.OutputSurface(k).Paint(widget.ScrollBody()).Style(style.Width(style.Fill))
+					logTailOutput(box, v.tail.Text, wrapped, "diag-tail/"+v.f.Path, "diag-tail-nowrap/"+v.f.Path, style.Padding(12, 16))
+				})
 			}
 		})
 }

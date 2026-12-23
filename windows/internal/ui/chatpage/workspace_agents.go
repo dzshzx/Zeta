@@ -113,10 +113,14 @@ func (a *Page) workspacePlanBody(p *chatPane) {
 					return
 				}
 				k := widget.Of()
-				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-					inspectorTodoRing(todos)
-					widget.RowLabel(locales.InspectorTodoTitle(), widget.SizeBodyM, k.Text).Style(style.FontWeight(style.Weight(widget.WeightSectionTitle)))
-					widget.NumericValue(todoPosition(todos), k.Secondary)
+				barTone := todoProgressTone(todos)
+				ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+						inspectorTodoRing(todos)
+						widget.RowLabel(locales.InspectorTodoTitle(), widget.SizeBodyM, k.Text).Style(style.FontWeight(style.Weight(widget.WeightSectionTitle)))
+						widget.NumericValue(todoPosition(todos), k.Secondary)
+					})
+					widget.ProgressBar(todoRingFraction(todos), widget.StatusColor(k, barTone), locales.InspectorTodoTitle())
 				})
 				for _, todo := range todos {
 					inspectorTodoRow(todo)

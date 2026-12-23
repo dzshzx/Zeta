@@ -44,6 +44,18 @@ func Tag(text string, tone StatusTone) ui.Element {
 	})
 }
 
+// TagWithIcon 是带前置小图标的状态标签，用于突出需要立即处理的阻塞态（如需要登录、失败）。
+func TagWithIcon(icon *ui.SVG, text string, tone StatusTone) ui.Element {
+	k := Of()
+	return Surface{Shape: ShapeMicro, Fill: StatusFill(k, tone), Edge: StatusEdge(k, tone)}.Paint(ui.Row()).
+		Style(s.Padding(2, 7), s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		if icon != nil {
+			ui.Icon(icon).Style(s.Width(12), s.Height(12), s.TextColor(StatusColor(k, tone)), s.NoShrink(true))
+		}
+		ui.Text(text).Style(s.FontSize(SizeBodyXS), s.FontWeight(s.Weight(WeightAction)), s.TextColor(StatusTextColor(k, tone)), s.SingleLine(true))
+	})
+}
+
 // ActionPillButton 是透明底主色图标文字胶囊按钮（如「立即打断并发送」），统一胶囊圆角与悬停/按下反馈。
 func ActionPillButton(icon *ui.SVG, label string) ui.Element {
 	k := Of()

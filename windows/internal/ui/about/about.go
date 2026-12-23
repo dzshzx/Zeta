@@ -135,7 +135,7 @@ func checkResult(st update.Status) {
 	case update.CheckFailed:
 		value(locales.CommonRetry(), widget.StatusTextColor(k, widget.StatusNeutral))
 	case update.Available:
-		value(locales.AboutAvailable(st.Manifest.VersionName), widget.StatusTextColor(k, widget.StatusRunning))
+		widget.Badge(locales.AboutAvailable(st.Manifest.VersionName), widget.StatusRunning)
 	}
 }
 

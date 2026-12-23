@@ -278,7 +278,7 @@ func (a *Page) swarmMessageCard(p *chatPane, v *swarmView, m chat.SwarmBoardMess
 	if m.Seq <= 0 {
 		key = "unseq/" + strconv.Itoa(i)
 	}
-	surface.Paint(ui.Column().Key(key)).Style(s.Margin(0, 16, 8, 16), s.Padding(10, 14, 12, 14), s.Gap(4)).Children(func() {
+	surface.Paint(ui.Column().Key(key)).Style(s.Margin(0, 16, 6, 16), s.Padding(8, 12, 10, 12), s.Gap(3)).Children(func() {
 		swarmMessageHeader(m)
 		a.swarmMessageBody(p, v, m)
 	})

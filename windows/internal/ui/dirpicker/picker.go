@@ -194,7 +194,7 @@ func (d *Dialog) shortcutRow() {
 		for _, sc := range d.state.Shortcuts {
 			if sc.Kind == hubpicker.ShortcutRecent && hadFixed && !divided {
 				divided = true
-				ui.Box().Key("sc-sep").Style(s.Width(1), s.Height(16), s.Margin(0, 2), s.Background(k.Divider), s.NoShrink(true))
+				ui.Box().Key("sc-sep").Style(s.Width(1), s.Height(16), s.Margin(0, 4), s.AlignSelf(s.Center), s.Background(k.Edge), s.NoShrink(true))
 			}
 			hadFixed = hadFixed || sc.Kind != hubpicker.ShortcutRecent
 			d.shortcutChip(sc)
@@ -336,10 +336,19 @@ func (d *Dialog) dirRow(e hubpicker.Entry) {
 			Disabled(viewstate.Bind(func() bool { return d.state.Checking || d.state.DimList() })).DimDisabled(false),
 	)
 	row.Children(func() {
-		ui.Icon(widget.IconFolder).Style(s.Width(16), s.Height(16), s.TextColor(k.Secondary), s.NoShrink(true))
+		if e.Target != "" {
+			ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
+				ui.Icon(widget.IconFolder).Style(s.Width(16), s.Height(16), s.TextColor(k.Secondary))
+				ui.Box().Style(s.Position(s.Absolute), s.Right(-2), s.Bottom(-2), s.Width(10), s.Height(10), s.Radius(widget.RadiusPill), s.Background(k.Dialog), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(widget.IconLink).Style(s.Width(8), s.Height(8), s.TextColor(k.PrimaryText))
+				})
+			})
+		} else {
+			ui.Icon(widget.IconFolder).Style(s.Width(16), s.Height(16), s.TextColor(k.Secondary), s.NoShrink(true))
+		}
 		widget.PathLabel(e.Name, widget.SizeBodyM, k.Text).Tooltip(e.Name)
 		if e.Target != "" {
-			ui.Text("→ "+e.Target).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.MaxLines(1), s.Ellipsis("…"), s.MaxWidth(210), s.NoShrink(true)).TruncateMiddle().Tooltip(e.Target)
+			ui.Text("→ "+e.Target).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.MaxLines(1), s.Ellipsis("…"), s.MaxWidth(180), s.NoShrink(true)).TruncateMiddle().Tooltip(e.Target)
 		}
 	})
 	name := e.Name

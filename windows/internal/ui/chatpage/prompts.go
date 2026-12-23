@@ -343,7 +343,7 @@ func detailBlock(text string, wrapLines bool) {
 		}
 		widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock, Edge: k.Divider}.Paint(box).
 			Style(mygostyle.Width(mygostyle.Fill)).Selectable().Children(func() {
-			widget.OutputText(text).Style(mygostyle.NoWrap(!wrapLines), mygostyle.LineHeight(1.25), mygostyle.TextColor(k.Secondary), mygostyle.Padding(10, 12))
+			widget.OutputText(text).Style(mygostyle.NoWrap(!wrapLines), mygostyle.LineHeight(1.3), mygostyle.TextColor(k.Text), mygostyle.Padding(10, 12))
 		})
 	})
 }
@@ -439,6 +439,39 @@ func (a *Page) locationList(p *chatPane, listKey, itemKeyPrefix string, locs []l
 	})
 }
 
+// toolPromptDetail 优先使用核心的友好参数格式；若工具未特化而回退为 JSON 且含 command 字符串字段，
+// 提取命令置顶突出显示，避免危险命令埋在 JSON 花括号里。
+func toolPromptDetail(toolName string, input json.RawMessage, locale string) string {
+	detail := chatview.ToolDetail(toolName, input, locale)
+	trimmed := strings.TrimSpace(detail)
+	if !strings.HasPrefix(trimmed, "{") {
+		return detail
+	}
+	var m map[string]any
+	if err := json.Unmarshal(input, &m); err != nil {
+		return detail
+	}
+	cmd, _ := m["command"].(string)
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return detail
+	}
+	if len(m) == 1 {
+		return "$ " + cmd
+	}
+	rest := make(map[string]any, len(m)-1)
+	for k, v := range m {
+		if k == "command" {
+			continue
+		}
+		rest[k] = v
+	}
+	if raw, err := json.MarshalIndent(rest, "", "  "); err == nil {
+		return "$ " + cmd + "\n\n" + string(raw)
+	}
+	return "$ " + cmd
+}
+
 // toolCard 是工具确认（ToolSheet）：命令或参数、涉及文件位置；支持 ACP 动态多选项权限审批（OptionID），
 // 静态模式下工具给了「以后不再问」建议时可勾「以后不再询问」；拒绝时可写理由让模型调整做法。
 func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
@@ -450,7 +483,7 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 		if len(pr.Input) == 0 {
 			return ""
 		}
-		return chatview.ToolDetail(pr.ToolName, pr.Input, c.Locale())
+		return toolPromptDetail(pr.ToolName, pr.Input, c.Locale())
 	}
 	summary := []string{pr.TitleIn(c.Locale())}
 	if pr.AgentID != "" {
@@ -502,15 +535,11 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 			if primaryIdx < 0 && len(allows) > 0 {
 				primaryIdx = 0
 			}
-			renderOption := func(o dynOpt, primary, bindEsc bool) {
-				style := widget.Plain
-				if primary {
-					style = widget.Recommend
-				}
+			renderOption := func(o dynOpt, btnStyle widget.Style, primary, bindEsc bool) {
 				do := func() {
 					a.answer(p, pr, dynamicOptionReply(o.id, o.kind, ts))
 				}
-				b := widget.DialogButton(o.label, style).Key("perm-option/" + o.id).Disabled(viewstate.Bind(func() bool { return f.sending })).OnClick(viewstate.Action(do))
+				b := widget.DialogButton(o.label, btnStyle).Key("perm-option/" + o.id).Disabled(viewstate.Bind(func() bool { return f.sending })).OnClick(viewstate.Action(do))
 				if o.desc != "" {
 					b.Tooltip(o.desc)
 				}
@@ -526,10 +555,14 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 				}
 			}
 			for i, o := range rejects {
-				renderOption(o, false, i == 0)
+				renderOption(o, widget.DangerOutline, false, i == 0)
 			}
 			for i, o := range allows {
-				renderOption(o, i == primaryIdx, false)
+				btnStyle := widget.Plain
+				if i == primaryIdx {
+					btnStyle = widget.Recommend
+				}
+				renderOption(o, btnStyle, i == primaryIdx, false)
 			}
 			return
 		}
@@ -538,8 +571,10 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 			if ts.hasFeedback() {
 				deny = locales.PromptDenyAndTell()
 			}
-			cardButton(deny, false, f.sending, func() {
-				a.answer(p, pr, ts.denyReply())
+			do := func() { a.answer(p, pr, ts.denyReply()) }
+			widget.DialogButton(deny, widget.DangerOutline).Disabled(viewstate.Bind(func() bool { return f.sending })).OnClick(viewstate.Action(do))
+			ui.Show(viewstate.Bind(func() bool { return !f.sending }), func() {
+				ui.Shortcut(0, ui.KeyEscape, viewstate.Action(do))
 			})
 		})
 		cardButton(locales.PromptAllow(), true, f.sending, func() {

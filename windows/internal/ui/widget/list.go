@@ -165,8 +165,9 @@ func GroupWith(title, footer string, headerEnd func(), rows func(l *List)) {
 
 // List 是一张卡片里的行：每加一行，和上一行之间画一条分隔线。
 type List struct {
-	c *ui.Context
-	n int
+	c        *ui.Context
+	n        int
+	prevIcon bool
 }
 
 func (l *List) divider(start float32) {
@@ -219,10 +220,11 @@ func cardRowContainer(label string, onClick func()) ui.Element {
 func (l *List) Row(r Row) ui.Element {
 	k := Of()
 	start := float32(16)
-	if r.Icon != nil {
+	if l.prevIcon && r.Icon != nil {
 		start += 20 + 12
 	}
 	l.divider(start)
+	l.prevIcon = r.Icon != nil
 	if r.Disabled {
 		r.OnClick = nil
 	}
@@ -319,6 +321,7 @@ func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.
 // CustomRow 加一行自定义横排内容，并与 Row 共用分隔线、4 DIP 同心缩进圆角、悬停/禁用态和焦点环策略。
 func (l *List) CustomRow(key any, label string, gap float32, onClick func(), fn func()) ui.Element {
 	l.divider(16)
+	l.prevIcon = false
 	row := cardRowContainer(label, onClick).Style(s.MinHeight(44), s.Gap(gap), s.Align(s.Center))
 	if key != nil {
 		row.Key(key)
@@ -330,18 +333,21 @@ func (l *List) CustomRow(key any, label string, gap float32, onClick func(), fn 
 // Custom 加一行自己排的内容（比如一行输入框和按钮），左右留 16、上下留 6，前面照样画分隔线。
 func (l *List) Custom(fn func()) {
 	l.divider(16)
+	l.prevIcon = false
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(6, 16), s.Gap(12), s.Align(s.Center)).Children(fn)
 }
 
 // Block 加一块纵向排布的自定义内容（输入框、表单字段、行内提示条等），左右留 16、上下留 10，前面照样画分隔线。
 func (l *List) Block(fn func()) {
 	l.divider(16)
+	l.prevIcon = false
 	ui.Column().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(10, 16)).Children(fn)
 }
 
 // Message 加一行灰字（列表空着、正在读之类的说明）。
 func (l *List) Message(text string) {
 	l.divider(16)
+	l.prevIcon = false
 	ui.Text(text).Style(s.FontSize(SizeBodyS), s.TextColor(Of().Secondary), s.Padding(14, 16))
 }
 

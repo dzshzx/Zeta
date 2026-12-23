@@ -403,7 +403,7 @@ func (a *Page) agentTreePipelines(p *chatPane, board chat.AgentTreeBoard, showFo
 					if extraDepth == 0 {
 						stageLabel = chat.AgentTreeStageLabel(stage.StageKind, pl.Kind, lang)
 					}
-					indent := float32(min(extraDepth, 4)) * 20
+					indent := float32(min(extraDepth, 4)) * 24
 					a.agentTreeNodeRow(l, p, stage, stageLabel, indent)
 				}
 			})
@@ -465,7 +465,7 @@ func (a *Page) agentTreeNodesCard(p *chatPane, nodes []chat.AgentTreeBoardNode, 
 					if n.ID != "" {
 						open = func() { a.openSubagent(p, n.ID) }
 					}
-					agentGroupRow("node/"+key, primary, statuses[i], key, float32(depth)*20, open, nil, func() {
+					agentGroupRow("node/"+key, primary, statuses[i], key, float32(depth)*24, open, nil, func() {
 						a.agentTreeNodeLeft(p, n, primary, tag, secondary)
 						agentGroupedTrailing(specs[i], now)
 					})
@@ -492,6 +492,7 @@ func (a *Page) agentTreeNodeRow(l *widget.List, p *chatPane, n chat.AgentTreeBoa
 	key := "node/" + cmp.Or(nodeID, n.Label, n.Role, n.TypeName)
 	l.CustomRow(key, btnLabel, 16, onClick, func() {
 		if indent > 0 {
+			agentTreeIndentConnector(16, indent)
 			ui.Row().Style(style.Padding(0, 0, 0, indent), style.Gap(16), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 				agentAvatar(nodeID, 24)
 				a.agentTreeNodeLeft(p, n, primary, tag, secondary)
@@ -502,6 +503,22 @@ func (a *Page) agentTreeNodeRow(l *widget.List, p *chatPane, n chat.AgentTreeBoa
 		}
 		a.agentTreeNodeRight(n, nodeID != "")
 	})
+}
+
+// agentTreeIndentConnector 在子代理缩进槽内绘制轻盈的 1px L 形树形连接线，直观呈现父子层级而不挤压行内布局。
+func agentTreeIndentConnector(leftOffset, indent float32) {
+	if indent <= 0 {
+		return
+	}
+	k := widget.Of()
+	ui.Box().Style(style.Position(style.Absolute), style.Left(leftOffset), style.Top(0), style.Bottom(0), style.Width(indent)).AccessHidden(true).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			x := r.X + r.W - 14
+			midY := r.Y + min(r.H/2, 20)
+			line := k.Divider
+			p.Fill(ui.Rect{X: x, Y: r.Y, W: 1, H: max(0, midY-r.Y)}, line, 0)
+			p.Fill(ui.Rect{X: x, Y: midY, W: max(0, r.X+r.W-x-4), H: 1}, line, 0)
+		})
 }
 
 func (a *Page) agentTreeNodeLeft(p *chatPane, n chat.AgentTreeBoardNode, primary, tag, secondary string) {

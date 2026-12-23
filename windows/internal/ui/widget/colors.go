@@ -51,8 +51,8 @@ type Colors struct {
 	// DarkDiff* 用于深色模式代码差异与语法高亮对比度校准，避免暗红/暗绿行底压低代码与行号可读性。
 	DarkDiffAdded, DarkDiffDeleted, DarkDiffModified, DarkDiffLineNumber                               s.Color
 	DarkDiffKeyword, DarkDiffType, DarkDiffFunction, DarkDiffProperty, DarkDiffString, DarkDiffComment s.Color
-	// Error 是出错的红，Warning 是要注意的黄，Success 是成功的绿。
-	Error, Warning, Success s.Color
+	// Error 是出错的红，Warning 是警告文字用的高对比琥珀橙，WarningGraphic 是进度条/圆点/图标用的清亮琥珀橙，Success 是成功的绿。
+	Error, Warning, WarningGraphic, Success s.Color
 	// 色板：行首图标、Markdown 标记这类点缀色。
 	Red, Orange, Yellow, Green, Blue, Purple s.Color
 	// FindMatch、FindCurrent 是页内查找的高亮底色（普通命中、当前命中）；LineHighlight 是代码预览目标行范围的柔和底色。
@@ -114,15 +114,16 @@ var (
 		ScrimBottom:  argb(0xD9000000),
 		ScrimSubtext: argb(0xEBFFFFFF),
 
-		Error:   s.Hex("#CC2925"),
-		Warning: s.Hex("#A35400"),
-		Success: s.Hex("#007A30"),
-		Red:     s.Hex("#CC2925"),
-		Orange:  s.Hex("#E25507"),
-		Yellow:  s.Hex("#FFC300"),
-		Green:   s.Hex("#007A30"),
-		Blue:    s.Hex("#0169CC"),
-		Purple:  s.Hex("#924FF7"),
+		Error:          s.Hex("#CC2925"),
+		Warning:        s.Hex("#A85400"),
+		WarningGraphic: s.Hex("#D97706"),
+		Success:        s.Hex("#007A30"),
+		Red:            s.Hex("#CC2925"),
+		Orange:         s.Hex("#E25507"),
+		Yellow:         s.Hex("#FFC300"),
+		Green:          s.Hex("#007A30"),
+		Blue:           s.Hex("#0169CC"),
+		Purple:         s.Hex("#924FF7"),
 
 		FindMatch:     s.Hex("#FFC300").Alpha(0.30),
 		FindCurrent:   s.Hex("#FFC300").Alpha(0.75),
@@ -195,15 +196,16 @@ var (
 		DarkDiffString:     s.Hex("#BCE0FF"),
 		DarkDiffComment:    s.Hex("#A8B2BC"),
 
-		Error:   s.Hex("#FF7B78"),
-		Warning: s.Hex("#E5A100"),
-		Success: s.Hex("#40C977"),
-		Red:     s.Hex("#FF7B78"),
-		Orange:  s.Hex("#FF9E6C"),
-		Yellow:  s.Hex("#FFD240"),
-		Green:   s.Hex("#40C977"),
-		Blue:    s.Hex("#339CFF"),
-		Purple:  s.Hex("#B588FF"),
+		Error:          s.Hex("#FF7B78"),
+		Warning:        s.Hex("#E5A100"),
+		WarningGraphic: s.Hex("#E5A100"),
+		Success:        s.Hex("#40C977"),
+		Red:            s.Hex("#FF7B78"),
+		Orange:         s.Hex("#FF9E6C"),
+		Yellow:         s.Hex("#FFD240"),
+		Green:          s.Hex("#40C977"),
+		Blue:           s.Hex("#339CFF"),
+		Purple:         s.Hex("#B588FF"),
 
 		FindMatch:     s.Hex("#FFD240").Alpha(0.20),
 		FindCurrent:   s.Hex("#FFD240").Alpha(0.45),

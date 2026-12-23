@@ -497,7 +497,7 @@ func sessionMark(v sessionLook) {
 	case v.status.Activity != hub.Quiet:
 		ui.Box().Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if v.inProject && v.status.Activity == hub.Answering {
-				widget.SpinnerColored(widget.Of().Tertiary).Style(style.Width(12), style.Height(12)).Label(statusText(v.status))
+				widget.SpinnerColored(widget.StatusColor(widget.Of(), widget.StatusRunning)).Style(style.Width(12), style.Height(12)).Label(statusText(v.status))
 				return
 			}
 			statusLabel(v.status)

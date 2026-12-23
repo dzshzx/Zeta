@@ -73,7 +73,7 @@ func paintRowState(k *widget.Colors, b ui.Element) {
 func boardFoldHeader(label string, open bool, toggle func()) ui.Element {
 	b := widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(ui.ButtonBase().Label(label).Expanded(open))
 	b.OnClick(viewstate.Action(toggle))
-	return b.Style(s.Margin(4, 20), s.Padding(0, 8, 0, 12))
+	return b.Style(s.Margin(4, 20), s.Padding(0, 8, 0, 13))
 }
 
 func boardAlertRow(keyPrefix string, alert boardAlertItem, onClick func(targetID string)) {

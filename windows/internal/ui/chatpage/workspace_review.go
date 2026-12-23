@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -487,7 +488,25 @@ func newReviewDiff(patch editor.FilePatch, numbered, partial bool) reviewDiff {
 	if len(patch.Hunks) == 0 {
 		return d
 	}
-	d.view = &editor.DiffState{Font: editor.Font{Family: widget.Mono}, LineHeight: 1.45, NoLineNumbers: !numbered, Indicators: editor.DiffClassic}
+	d.view = &editor.DiffState{
+		Font:          editor.Font{Family: widget.Mono},
+		LineHeight:    1.45,
+		NoLineNumbers: !numbered,
+		Indicators:    editor.DiffClassic,
+		RenderSeparator: func(sep ui.Element, info *editor.DiffSeparator) {
+			k := widget.Of()
+			text := strings.TrimSpace(info.Header)
+			if text == "" {
+				text = "⋯"
+			}
+			sep.Style(s.Padding(4, 8)).Children(func() {
+				widget.Surface{Shape: widget.ShapeCompact, Fill: k.Tint}.Paint(ui.Row()).
+					Style(s.Grow(1), s.AlignSelf(s.Stretch), s.Align(s.Center), s.Padding(0, 10)).Children(func() {
+					ui.Text(text).Style(s.Font(widget.Mono), s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary), s.SingleLine(true), s.Ellipsis("…"))
+				})
+			})
+		},
+	}
 	d.view.SetPatch(patch)
 	if numbered {
 		for _, h := range patch.Hunks {

@@ -368,8 +368,8 @@ func (a *Page) swarmJump(p *chatPane) {
 	inspectorJumpRow("jump/swarm", locales.SwarmOpenBoard(), func() { a.openSwarm(p) })
 }
 
-// crewAvatar 是成员的头像：图标按身份的类别；协调者黑底，审查的白底一圈边，巡检的最淡，其余浅灰。右下角的圆点蓝色是
-// 正在工作，灰色是在等，出了错是红色或橙色；behind 是头像背后的底色，圆点外面留一圈。
+// crewAvatar 是成员的头像：图标按身份的类别；协调者黑底，巡检的最淡，其余统一浅灰圆底保证视觉体量一致。
+// 工作中给头像外圈加柔和蓝环、右下角实心蓝点；等待中无外环配浅灰圆点；出错时用红/橙圆点。
 func crewAvatar(m chat.SwarmCrewMember, size float32, behind style.Color) {
 	k := widget.Of()
 	icon, fill, ink, edge := widget.IconCircleUser, k.Press, k.Text, style.Color{}
@@ -379,7 +379,7 @@ func crewAvatar(m chat.SwarmCrewMember, size float32, behind style.Color) {
 	case sessionproto.SwarmKindMonitor:
 		icon, fill, ink = widget.IconPulse, k.Chip, k.Tertiary
 	case sessionproto.SwarmKindReview:
-		icon, fill, edge = widget.IconReview, k.Card, widget.DoneInk(k)
+		icon = widget.IconReview
 	case sessionproto.SwarmKindBuild:
 		icon = widget.IconBuild
 	case sessionproto.SwarmKindResearch:
@@ -393,6 +393,7 @@ func crewAvatar(m chat.SwarmCrewMember, size float32, behind style.Color) {
 		tone = boardAlertTone(m.AlertSeverity)
 	case m.Working:
 		tone = widget.StatusRunning
+		edge = widget.StatusColor(k, widget.StatusRunning).Alpha(0.55)
 	}
 	disc := ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size/2), style.Background(fill), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
 	if edge.A > 0 {
@@ -401,8 +402,8 @@ func crewAvatar(m chat.SwarmCrewMember, size float32, behind style.Color) {
 	disc.Children(func() {
 		glyph := size * 0.54
 		ui.Icon(icon).Style(style.Width(glyph), style.Height(glyph), style.TextColor(ink))
-		dot := max(size*0.3, 8)
-		off := -dot * 0.15
+		dot := max(size*0.32, 9)
+		off := -dot * 0.14
 		if edge.A > 0 {
 			off -= 1.5 // 绝对定位从边框里面算起
 		}

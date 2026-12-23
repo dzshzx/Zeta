@@ -76,6 +76,11 @@ func StatusMark(mark StepMark, size float32) ui.Element {
 
 // CountBar 画一条计数进度条：total 个里结束了 ended 个，其中 failed 个失败画成红色。
 func CountBar(ended, failed, total int, height float32) ui.Element {
+	return CountBarWithRunning(ended, failed, 0, total, height)
+}
+
+// CountBarWithRunning 在 CountBar 基础上把 running 个进行中条目紧接在已结束段后画成进行中蓝色。
+func CountBarWithRunning(ended, failed, running, total int, height float32) ui.Element {
 	k := Of()
 	return ui.Box().Style(s.Width(s.Fill), s.Height(height)).Role(ui.RoleProgress).Range(0, float64(max(total, 1)), float64(ended)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
@@ -85,9 +90,14 @@ func CountBar(ended, failed, total int, height float32) ui.Element {
 					return
 				}
 				one := r.W / float32(total)
-				done := one * float32(ended-failed)
+				done := one * float32(max(0, ended-failed))
+				fail := one * float32(max(0, failed))
+				run := one * float32(max(0, min(running, total-ended)))
 				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: done, H: r.H}, DoneInk(k), 0)
-				p.Fill(ui.Rect{X: r.X + done, Y: r.Y, W: one * float32(failed), H: r.H}, k.Error, 0)
+				p.Fill(ui.Rect{X: r.X + done, Y: r.Y, W: fail, H: r.H}, k.Error, 0)
+				if run > 0 {
+					p.Fill(ui.Rect{X: r.X + done + fail, Y: r.Y, W: run, H: r.H}, StatusColor(k, StatusRunning), 0)
+				}
 			})
 		})
 }

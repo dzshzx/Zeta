@@ -82,11 +82,13 @@ func MarkdownBaseTheme(fontSize float32) markdown.Theme {
 // 深色模式下收紧 Diff 增删基色并提亮行号与语法色，确保增删行底与词级高亮上的代码和行号均保持高对比度。
 func EditorTheme(bg s.Color) *editor.Theme {
 	c := ui.Current()
+	k := Of()
 	th := editor.DefaultTheme(c.Theme())
+	th.GutterBorder = k.Divider
 	if bg.A > 0 {
 		th.Background = bg
 	}
-	if k := Of(); k.Dark {
+	if k.Dark {
 		th.Added = k.DarkDiffAdded
 		th.Deleted = k.DarkDiffDeleted
 		th.Modified = k.DarkDiffModified

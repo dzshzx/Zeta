@@ -50,10 +50,11 @@ const (
 	kindPlain buttonKind = iota
 	kindPrimary
 	kindDanger
-	kindDialogDanger // 对话框里的危险操作
+	kindDialogDanger  // 对话框里的危险操作（实心红底白字）
+	kindDialogCaution // 对话框里的轻量否定操作（红字淡红边）
 )
 
-// DialogButton 是对话框底下的按钮：Recommend 是主按钮，Destructive 是红底白字，Plain 是细边的次按钮。
+// DialogButton 是对话框底下的按钮：Recommend 是主按钮，Destructive 是红底白字，DangerOutline 是红字淡红边，Plain 是细边的次按钮。
 func DialogButton(label string, style Style) ui.Element {
 	kind := kindPlain
 	switch style {
@@ -61,6 +62,8 @@ func DialogButton(label string, style Style) ui.Element {
 		kind = kindPrimary
 	case Destructive:
 		kind = kindDialogDanger
+	case DangerOutline:
+		kind = kindDialogCaution
 	}
 	c := ui.Current()
 	return button(label, kind, true).Style(s.When(func() bool { return c.Size().Get().Width < DialogWidth }, s.MinWidth(48), s.PaddingX(8)))
@@ -102,7 +105,7 @@ func button(label string, kind buttonKind, large bool, opts ...ButtonOption) ui.
 	case kind == kindDialogDanger, kind == kindDanger && large:
 		fill, text, edge = k.DangerFill, k.OnDanger, s.Color{}
 		mixTarget = k.Mask
-	case kind == kindDanger:
+	case kind == kindDanger, kind == kindDialogCaution:
 		text = k.Error
 		edge = k.Error.Alpha(0.36)
 	}

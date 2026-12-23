@@ -228,7 +228,7 @@ func (p *Page) mcpPage() {
 						Title:   s.Name,
 						Summary: serverSummary(s),
 						Arrow:   true,
-						End:     func() { widget.Tag(stateLabel(st), stateTone(st)) },
+						End:     func() { mcpStateTag(st) },
 						OnClick: func() { p.openMcpServer(s) },
 					}).Label(locales.HarnesscfgOpenEntry(s.Name))
 				})
@@ -277,7 +277,19 @@ func (p *Page) codexBudgetCard() {
 				}))
 			},
 		})
+		l.Custom(func() {
+			widget.ProgressBar(float32(b.TotalTools)/float32(b.Limit), widget.StatusColor(widget.Of(), tone), locales.HarnesscfgMcpBudgetTitle()).Style(style.Grow(1))
+		})
 	})
+}
+
+func mcpStateTag(st *coreapi.McpState) {
+	label, tone := stateLabel(st), stateTone(st)
+	if st != nil && (st.State == "auth" || st.State == "failed" || st.State == "rejected") {
+		widget.TagWithIcon(widget.IconWarning, label, tone)
+		return
+	}
+	widget.Tag(label, tone)
 }
 
 func serverSummary(s coreapi.McpServer) string {

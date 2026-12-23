@@ -229,7 +229,7 @@ func artifactMeta(art coreapi.ArtifactInfo) string {
 
 // 图片产物的一格：一样高，宽按图的比例定，限在两个比例之间，超出的裁掉（竖长的图露出顶上那一段）；图还没取到时先按 pending 的比例占位。
 const (
-	artifactImageHeight   = 200
+	artifactImageHeight   = 136
 	artifactImageMinRatio = 0.62
 	artifactImageMaxRatio = 1.6
 	artifactImagePending  = 0.75
@@ -292,7 +292,7 @@ func artifactImages(p *chatPane, images []coreapi.ArtifactInfo) {
 								{Color: k.ScrimBottom, At: 1},
 							},
 						},
-					}.Paint(ui.Column()).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Padding(32, 12, 10, 12)).Children(func() {
+					}.Paint(ui.Column()).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Padding(24, 10, 8, 10)).Children(func() {
 						ui.Text(art.Name).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.OnDanger), style.MaxLines(1), style.Ellipsis("…")).TruncateMiddle()
 						ui.Text(attach.FormatBytes(art.Size)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.ScrimSubtext), style.SingleLine(true))
 					})
@@ -305,6 +305,7 @@ func artifactImages(p *chatPane, images []coreapi.ArtifactInfo) {
 func (a *Page) artifactDocs(p *chatPane, docs []coreapi.ArtifactInfo) {
 	if p.artifactPreview == nil {
 		p.artifactPreview = a.newDocRenderer(p)
+		p.artifactPreview.Compact = true
 	}
 	col := ui.Column().Style(style.Width(style.Fill), style.Padding(0, 16, 16, 16), style.Gap(12))
 	col.Children(func() {
@@ -431,18 +432,25 @@ func (a *Page) artifactDocPage(p *chatPane, d *artifactDoc) {
 	var right func()
 	if d.path != "" || d.content != nil {
 		right = func() {
+			hasViewGroup := false
 			if isCSV && d.code.line == 0 {
+				hasViewGroup = true
 				widget.Segmented("csv-mode", locales.PreviewModeLabel(), &d.mode,
 					locales.PreviewModeTable(), locales.PreviewModeSource())
+			}
+			if d.content != nil && (!isCSV || d.mode == 1 || d.code.line > 0) {
+				hasViewGroup = true
+				widget.WrapLinesButton(wrapped, a.setWrapLines)
+			}
+			hasExportGroup := d.path != "" || d.content != nil
+			if hasViewGroup && hasExportGroup {
+				toolbarDivider()
 			}
 			if d.path != "" {
 				widget.IconButton(widget.IconFile, locales.ChatCopyFilePath()).Tooltip(d.path).
 					OnClick(func() { chatview.CopyFilePath(d.path) })
 			}
 			if d.content != nil {
-				if !isCSV || d.mode == 1 || d.code.line > 0 {
-					widget.WrapLinesButton(wrapped, a.setWrapLines)
-				}
 				widget.CopyIconButton(&d.copiedAt, locales.ChatCopyAll(), func() string { return d.content.Content })
 				widget.IconButton(widget.IconDownload, locales.PreviewSaveToLocal()).Disabled(d.saving).
 					OnClick(viewstate.Action(func() { a.saveArtifactDocToLocal(p, d) }))

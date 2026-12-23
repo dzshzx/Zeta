@@ -532,11 +532,15 @@ func (a *Page) elicitCard(p *chatPane, pr prompt.Prompt, es *elicitPromptState) 
 	}
 	widget.Panel(title, pr.Message, 520, func() {
 		if pr.URL != "" {
-			ui.Column().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding), style.Gap(6), style.Align(style.Center)).Children(func() {
-				ui.Text(pr.URL).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.TextAlign(style.Center), style.Width(style.Fill)).Selectable()
-				if len(fields) > 0 {
-					widget.SmallButton(locales.PromptOpenPage()).OnClick(func() { c.OpenURL(pr.URL) })
-				}
+			ui.Box().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding)).Children(func() {
+				row := ui.Row().Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(10), style.Align(style.Center))
+				widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock}.Paint(row).Children(func() {
+					ui.Icon(widget.IconLink).Style(style.Width(15), style.Height(15), style.TextColor(k.Secondary), style.NoShrink(true))
+					ui.Text(pr.URL).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.PrimaryText), style.Grow(1), style.MinWidth(0)).Selectable()
+					if len(fields) > 0 {
+						widget.SmallButton(locales.PromptOpenPage()).OnClick(func() { c.OpenURL(pr.URL) })
+					}
+				})
 			})
 		}
 		for _, field := range fields {
@@ -573,8 +577,14 @@ func elicitField(field prompt.Field, es *elicitPromptState) {
 	switch field.Kind {
 	case prompt.FieldToggle:
 		on := len(value) > 0 && value[0] == "true"
-		widget.Choice(title, field.Description, widget.MarkSwitch, on).Key("toggle").
-			OnClick(viewstate.Action(func() { es.set(field.Key, []string{strconv.FormatBool(!on)}) }))
+		ui.Box().Style(style.Width(style.Fill), style.Padding(4, widget.DialogPadding, 0, widget.DialogPadding)).Children(func() {
+			box := ui.Box().Style(style.Width(style.Fill), style.Overflow(style.Clip))
+			widget.Surface{Shape: widget.ShapeBlock, Fill: k.NestedBlock}.Paint(box).Children(func() {
+				widget.Choice(title, field.Description, widget.MarkSwitch, on).Key("toggle").
+					Style(style.Padding(10, 12)).
+					OnClick(viewstate.Action(func() { es.set(field.Key, []string{strconv.FormatBool(!on)}) }))
+			})
+		})
 	case prompt.FieldSingle, prompt.FieldMulti:
 		ui.Row().Style(style.Padding(10, widget.DialogPadding, 4, widget.DialogPadding), style.Gap(6), style.Align(style.Center)).Children(func() {
 			ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
