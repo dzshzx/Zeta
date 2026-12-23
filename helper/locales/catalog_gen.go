@@ -3136,24 +3136,6 @@ func (msgs Messages) ErrLoginStart(detail string) string {
 	return Catalog.Format(msgs.locale, "errLoginStart", map[string]any{"detail": detail})
 }
 
-// ErrLoginIncomplete says "授权码不完整：请连同中间的 # 及后面的部分一起复制"
-// in the language the app shows.
-//
-// 出错应答：授权码不完整（要连 #
-// 和后面的一起复制）。
-func ErrLoginIncomplete() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginIncomplete() })
-}
-
-// ErrLoginIncomplete says "授权码不完整：请连同中间的 # 及后面的部分一起复制"
-// in the language of msgs.
-//
-// 出错应答：授权码不完整（要连 #
-// 和后面的一起复制）。
-func (msgs Messages) ErrLoginIncomplete() string {
-	return Catalog.Format(msgs.locale, "errLoginIncomplete", nil)
-}
-
 // ErrLoginRejected says "授权码未被接受，可能已过期或复制有误，请重新开始登录。"
 // in the language the app shows.
 //

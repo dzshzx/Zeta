@@ -1289,13 +1289,6 @@ object CoreStrings {
     fun errLoginStart(detail: String): String = catalog.say("errLoginStart", mapOf("detail" to detail))
 
     /**
-     * 「授权码不完整：请连同中间的 # 及后面的部分一起复制」
-     *
-     * 出错应答：授权码不完整（要连 # 和后面的一起复制）。
-     */
-    fun errLoginIncomplete(): String = catalog.say("errLoginIncomplete")
-
-    /**
      * 「授权码未被接受，可能已过期或复制有误，请重新开始登录。」
      *
      * 出错应答：授权码没被接受。

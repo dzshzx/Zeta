@@ -183,7 +183,6 @@
   "errLoginCodeTimeout": "No result a minute after submitting the code. Please start again.",
   "errLoginFailed": "Login failed",
   "errLoginStart": "Couldn't start the login command: {detail}",
-  "errLoginIncomplete": "The code is incomplete. Copy it including the # in the middle and everything after it.",
   "errLoginRejected": "The code wasn't accepted. It may have expired or been copied wrong. Please start the login again.",
   "taskNoOutput": "Couldn't read the output",
   "elapsedHours": "{h} h {m} min",

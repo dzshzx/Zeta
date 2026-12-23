@@ -44,7 +44,7 @@ var store = slotstore.New(slotstore.Spec{
 	TrimFingerprint: true,
 	RelayNameErr:    locales.Err("errCodexRelayName"),
 	AccountInUseErr: locales.Err("errAgyAccountInUse"),
-	LoginMissingErr: locales.Err("errLoginIncomplete"),
+	LoginMissingErr: locales.Err("errLoginFailed"),
 	BlockedElsewhere: func(others, othersBusy int) locales.Msg {
 		return locales.M("errCodexBlockedElsewhere", "others", others, "othersBusy", othersBusy)
 	},
