@@ -534,7 +534,7 @@ func TestFastSwitchForgottenConvStillCachesStateRefsForNext(t *testing.T) {
 
 	// Late conv.state from forgotten w1 arrives on the wire with full commands & models.
 	d.Chat(backendID).Push(fmt.Sprintf(
-		`{"type":"conv.state","conv":%q,"full":true,"session":"s1","commands_digest":"cmd-fast","commands":[{"name":"/fast","description":"Fast cmd"}],"models_digest":"mod-fast","models":[{"value":"claude-fast","displayName":"FastModel","description":"m"}]}`,
+		`{"type":"conv.state","conv":%q,"full":true,"session":"s1","commands_digest":"cmd-fast","commands":[{"name":"/fast","description":"Fast cmd"}],"models_digest":"mod-fast","models":[{"value":"model-fast","displayName":"FastModel","description":"m"}]}`,
 		w1Name,
 	))
 	close(s1StatePushed)
@@ -547,7 +547,7 @@ func TestFastSwitchForgottenConvStillCachesStateRefsForNext(t *testing.T) {
 		}
 		st := c2.Conv.State()
 		return len(st.Commands) == 1 && st.Commands[0].Name == "/fast" &&
-			len(st.Models) == 1 && st.Models[0].Value == "claude-fast"
+			len(st.Models) == 1 && st.Models[0].Value == "model-fast"
 	})
 }
 

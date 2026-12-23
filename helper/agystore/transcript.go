@@ -775,7 +775,7 @@ func genericToolResultMessage(callID, status, output string, images []string) tr
 	}
 }
 
-// genericToolResultEvent 是一步工具结果：文字 output，加上 images 各位置上的图（写法同 history 给 Claude Code 记录里图片的位置）。
+// genericToolResultEvent 是一步工具结果：文字 output，加上 images 各位置上的图（写法同 history 给会话记录里图片的位置）。
 func genericToolResultEvent(callID, status, output string, images []string, ts int64) conv.HistoryEvent {
 	msg := genericToolResultMessage(callID, status, output, images)
 	return conv.HistoryEvent{

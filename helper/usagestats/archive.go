@@ -36,7 +36,10 @@ func reportNames(args *Args, archived map[string]string) []string {
 		return ok
 	})
 	if args.Command == "prices" && len(names) == 0 {
-		return []string{acctlog.FirstSlot(acctlog.ToolClaude)}
+		return []string{
+			sourceKey(acctlog.ToolCodex, acctlog.FirstSlot(acctlog.ToolCodex)),
+			sourceKey(acctlog.ToolAgy, acctlog.FirstSlot(acctlog.ToolAgy)),
+		}
 	}
 	return names
 }

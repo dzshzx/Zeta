@@ -119,8 +119,8 @@ const (
 	folderPrefix = "[Attached folder: "
 )
 
-// WithAttachedFiles 是发给 Claude Code 的消息文字：files 写成开头的附件行，空一行再接 text。
-// 复制进来的文件写它的路径；引用的路径以 @ 开头（文件夹以 / 结尾），写成 @"路径"，Claude Code 照它读文件或列目录。
+// WithAttachedFiles 是发给 CLI 的消息文字：files 写成开头的附件行，空一行再接 text。
+// 复制进来的文件写它的路径；引用的路径以 @ 开头（文件夹以 / 结尾），写成 @"路径"，供 CLI 照它读文件或列目录。
 func WithAttachedFiles(text string, files []string) string {
 	if len(files) == 0 {
 		return text

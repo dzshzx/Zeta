@@ -105,7 +105,7 @@ class SessionRestoreTest {
         runtime.conversations.renewBlank()
         try {
             runtime.conversations.open(
-                SessionSummary("s-old", "", "/workspace/claude", "旧对话", "", 0),
+                SessionSummary("s-old", "", "/workspace/zeta", "旧对话", "", 0),
             )
             val source = runtime.conversations.current
             runtime.host.flushSync()

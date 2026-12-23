@@ -29,7 +29,7 @@ const CodeNoProcess = "errNoProcess"
 type Account struct {
 	// AccountKey 是当前账号的匿名标识，供账号列表与额度读数核对归属。
 	AccountKey string `json:"accountKey,omitempty"`
-	// Name 是账号名（claude、claude-b…）；在用的登录还没记过、认不出是哪个号时为空。
+	// Name 是账号名（acct-a、acct-b…）；在用的登录还没记过、认不出是哪个号时为空。
 	Name         string `json:"name"`
 	Email        string `json:"email,omitempty"`
 	Organization string `json:"organization,omitempty"`
@@ -42,7 +42,7 @@ type Account struct {
 	PlanCode string `json:"planCode,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时刻（Unix 毫秒），过了只能重新登录；不知道时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
-	// LoginEnded 是 Claude Code 已经结束了这个号的登录（凭据里的续期令牌是空字符串），只能重新登录。
+	// LoginEnded 是上游已结束了这个号的登录（凭据里的续期令牌是空字符串），只能重新登录。
 	LoginEnded bool `json:"loginEnded,omitempty"`
 	// Current、Parked：在用的、存着档的。
 	Current bool `json:"current"`
@@ -64,7 +64,7 @@ func (a Account) PlanLabelIn(locale string) string {
 	return PlanText(locale, a.PlanCode, a.Plan, a.Subscription)
 }
 
-// Expired 报告这个号在 now 时只能重新登录：Claude Code 结束了它的登录（LoginEnded），或续期凭证过了期。两种对用户是一回事，
+// Expired 报告这个号在 now 时只能重新登录：上游结束了它的登录（LoginEnded），或续期凭证过了期。两种对用户是一回事，
 // 界面都说「登录已失效」；在用的号是这样时额度那里也只说这一句，「当前」换成「重新登录」。
 func (a Account) Expired(now time.Time) bool {
 	return a.LoginEnded || (a.RefreshExpiresAt > 0 && a.RefreshExpiresAt <= now.UnixMilli())
@@ -122,7 +122,7 @@ func (l AccountList) CurrentRelay() *Relay {
 	return nil
 }
 
-// ListAccounts 列这台主机上的账号、开着的 Claude Code 和挡着换号的原因（accounts.list）。
+// ListAccounts 列这台主机上的账号、开着的 CLI 进程和挡着换号的原因（accounts.list）。
 func (cl *Client) ListAccounts(ctx context.Context) (AccountList, error) {
 	return get[AccountList](ctx, cl.c, "accounts.list", params{})
 }
@@ -144,9 +144,8 @@ func (cl *Client) RemoveAccount(ctx context.Context, name string) error {
 }
 
 //
-// 中转是 claude-switch 的非账号目标：一份 Claude Code 设置（地址、读密钥的 apiKeyHelper、默认模型），换过去同换号，用
-// SwitchAccount。协议只有 Anthropic Messages，不用选鉴权方式：Claude Code 用密钥文件时 x-api-key 和 Authorization: Bearer 两个头都发，
-// 核心拉模型列表时也两个都带。
+// 中转是非账号目标：一份地址、密钥与默认模型配置，换过去同换号，用 SwitchAccount。
+// 核心拉模型列表时同时兼容 x-api-key 和 Authorization: Bearer 两个头。
 
 // Relay 是一个中转（同 helper/accounts 的 Relay），没有密钥的值。
 type Relay struct {
@@ -210,7 +209,7 @@ type LoginStart struct {
 	ID   string `json:"id,omitempty"`
 }
 
-// LoginStart 把在用的号存档并退出登录，在主机上起 claude auth login，返回授权网址（accounts.login_start）。
+// LoginStart 把在用的号存档并退出登录，在主机上起登录流程，返回授权网址（accounts.login_start）。
 func (cl *Client) LoginStart(ctx context.Context) (LoginStart, error) {
 	return get[LoginStart](ctx, cl.c, "accounts.login_start", params{})
 }
@@ -462,8 +461,8 @@ func pickWindow(windows []QuotaWindow, match func(QuotaWindow) bool) (QuotaWindo
 }
 
 // QuotaState 是 quota.get 的结果，也是推送 quota.snapshot 的样子：在用账号存着的额度（还没有时 Snapshot 为 nil）。Relay 不空时
-// 这台设备在用中转（claude-switch 的非账号目标），没有订阅额度，Snapshot 一定为 nil：客户端据 Subscribed 决定显不显示额度，
-// 不在各个界面自己猜。LoginEnded 为真时 Claude Code 已经结束了在用的登录，Snapshot 同样为 nil：额度那里只说「登录已失效」（和「这种登录
+// 这台设备在用中转（非账号目标），没有订阅额度，Snapshot 一定为 nil：客户端据 Subscribed 决定显不显示额度，
+// 不在各个界面自己猜。LoginEnded 为真时上游已经结束了在用的登录，Snapshot 同样为 nil：额度那里只说「登录已失效」（和「这种登录
 // 没有订阅额度」的 QuotaSnapshot.Unavailable 是两回事）。
 type QuotaState struct {
 	Harness    string         `json:"harness,omitempty"`
@@ -496,7 +495,7 @@ func (cl *Client) ConsumeResetCredit(ctx context.Context, key string) (string, e
 // QuotaUsage 是 quota.usage 的结果。
 type QuotaUsage struct {
 	Snapshot *QuotaSnapshot `json:"snapshot"`
-	// Fresh 为假：Claude Code 这次没取到服务器的数，留着的是已有的窗口。
+	// Fresh 为假：这次没取到服务器的数，留着的是已有的窗口。
 	Fresh bool `json:"fresh"`
 	// Relay 不空时在用中转：没读没存，Snapshot 为 nil。
 	Relay string `json:"relay"`
@@ -525,8 +524,7 @@ func (cl *Client) SubmitQuotaEvent(ctx context.Context, info json.RawMessage) (Q
 	return get[QuotaEvent](ctx, cl.c, "quota.event", params{"info": info})
 }
 
-// Logout 退出这台主机上在用的登录（accounts.logout）：Claude Code 是 claude auth logout，Antigravity 删掉在用的令牌、
-// 撤下在用的中转。
+// Logout 退出这台主机上在用的登录（accounts.logout）：Antigravity 删掉在用的令牌、撤下在用的中转。
 func (cl *Client) Logout(ctx context.Context) error {
 	return call(ctx, cl.c, "accounts.logout", nil)
 }

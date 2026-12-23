@@ -38,7 +38,7 @@ func TestRecordWritesToExplicitAccount(t *testing.T) {
 func TestRecordRequiresExplicitAccount(t *testing.T) {
 	ctx := newTestContext(t)
 	if err := runRecord(ctx.Args, strings.NewReader(weekUsage), time.Unix(1795300000, 0)); err == nil {
-		t.Fatal("未指定 --account 应报错（零 Claude 实时探针回退）")
+		t.Fatal("未指定 --account 应报错")
 	}
 }
 
@@ -52,19 +52,19 @@ func TestRecordRejectsUnknownInput(t *testing.T) {
 
 func TestRecordedReadingFeedsTheCycleReport(t *testing.T) {
 	ctx := newTestContext(t)
-	ctx.Args.Account = "claude:claude-a"
+	ctx.Args.Account = "codex:codex-a"
 	var resets int64 = 1_790_000_000
 	for i := int64(1); i <= 6; i++ {
-		cycAddEvent(t, ctx, "claude-a", resets-cycWeek+i*1000)
+		cycAddEvent(t, ctx, "codex:codex-a", resets-cycWeek+i*1000)
 	}
 	info := `{"unifiedWindows":{"seven_day":{"utilization":0.3,"resetsAt":1790000000}}}`
 	if err := runRecord(ctx.Args, strings.NewReader(info), time.Unix(resets-cycWeek+7000, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := accountSource("claude-a").CollectReadings(ctx); err != nil {
+	if err := accountSource("codex:codex-a").CollectReadings(ctx); err != nil {
 		t.Fatal(err)
 	}
-	rows := mustQuery(t, ctx, "SELECT used_percent, resets_at FROM readings WHERE source='claude-a'")
+	rows := mustQuery(t, ctx, "SELECT used_percent, resets_at FROM readings WHERE source='codex:codex-a'")
 	if len(rows) != 1 || rows[0].Float("used_percent") != 30 || rows[0].Int("resets_at") != resets {
 		t.Fatalf("readings = %v，期望一行 30%%、重置于 %d", rows, resets)
 	}

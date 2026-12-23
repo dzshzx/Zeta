@@ -5,9 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/acctlog"
 )
 
-func TestAdversarial_LegacyStatePathFallbackForFirstSlot(t *testing.T) {
+func TestAdversarial_IgnoresLegacyUnscopedStateFile(t *testing.T) {
 	dir := t.TempDir()
 	const resets = 1_790_442_000
 	legacy := filepath.Join(dir, "rate-limits.state")
@@ -16,18 +18,18 @@ func TestAdversarial_LegacyStatePathFallbackForFirstSlot(t *testing.T) {
 	}
 
 	written, err := Append(dir, Entry{
-		Tool:          ToolClaude,
-		Account:       "claude-a",
-		LimitID:       Window,
+		Tool:          acctlog.ToolAgy,
+		Account:       "agy-a",
+		LimitID:       "gemini",
 		WindowMinutes: WeeklyMinutes,
 		Used:          50,
 		ResetsAt:      resets,
-		Step:          1,
+		Step:          0,
 	}, time.Unix(200, 0))
 	if err != nil {
-		t.Fatalf("Append(claude-a): %v", err)
+		t.Fatalf("Append(agy-a): %v", err)
 	}
-	if written {
-		t.Fatalf("claude-a 应回退读取历史 rate-limits.state 去重，不应重复写入")
+	if !written {
+		t.Fatalf("agy-a 不应受遗留无工具前缀 rate-limits.state 影响，首次写入应成功")
 	}
 }

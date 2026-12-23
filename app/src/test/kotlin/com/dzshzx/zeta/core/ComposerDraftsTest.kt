@@ -508,7 +508,7 @@ class ComposerDraftsTest {
                     it.path = "/home/dzshzx/.cache/zeta/files/ab12/报告.pdf"
                 }
             session.uploads +=
-                FileUpload("u2", "docs").also { it.path = "@/workspace/claude/zeta/docs/" }
+                FileUpload("u2", "docs").also { it.path = "@/workspace/zeta/zeta/docs/" }
             before.drafts.save(session)
             val fresh = before.drafts.of(before.conversations.current)
             fresh.type("新对话里写了一半")
@@ -527,7 +527,7 @@ class ComposerDraftsTest {
             assertEquals(
                 listOf(
                     "/home/dzshzx/.cache/zeta/files/ab12/报告.pdf",
-                    "@/workspace/claude/zeta/docs/",
+                    "@/workspace/zeta/zeta/docs/",
                 ),
                 restored.uploads.map { it.path },
             )

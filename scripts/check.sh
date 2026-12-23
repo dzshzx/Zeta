@@ -325,7 +325,7 @@ check_main_deps() {
 check_desktop_no_cli_protocol() {
   local main_mod_re
   main_mod_re=$(printf '%s' "$main_mod" | sed 's/[][\.|$(){}?+*^]/\\&/g')
-  local forbidden_deps="^${main_mod_re}/helper/(bridgekit|agybridge|codexbridge|conv|host|agystore|codexstore|sessionstore|accounts|internal/migratev2)(/|$)"
+  local forbidden_deps="^${main_mod_re}/helper/(bridgekit|agybridge|codexbridge|conv|host|agystore|codexstore|sessionstore|accounts)(/|$)"
   local forbidden_direct="^${main_mod_re}/helper/bridgeproto(/|$)"
   local out hit fail=0
 
@@ -367,33 +367,6 @@ check_desktop_no_cli_protocol() {
   return "$fail"
 }
 
-# 业务运行时包严禁依赖一次性迁移包 helper/internal/migratev2（仅宿主入口 helper 根包与 migratev2 自身例外）。
-check_no_migratev2_in_runtime() {
-  local main_mod_re
-  main_mod_re=$(printf '%s' "$main_mod" | sed 's/[][\.|$(){}?+*^]/\\&/g')
-  local target="$main_mod/helper/internal/migratev2"
-  local raw hit fail=0
-
-  raw=$(GOOS=linux GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
-    -f '{{$p := .ImportPath}}{{range .Deps}}{{if eq . "'"$target"'"}}{{$p}}{{"\n"}}{{end}}{{end}}' \
-    ./helper/... ./client/... ./hub/...) || return 1
-  hit=$(grep -v -x -E "^($|$main_mod_re/helper(/internal/migratev2)?)$" <<<"$raw" | LC_ALL=C sort -u || true)
-  if [[ -n $hit ]]; then
-    printf 'check: 业务运行时包不得导入一次性迁移包 %s（仅宿主入口 helper 根包例外）：\n%s\n' "$target" "$hit" >&2
-    fail=1
-  fi
-
-  raw=$(GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
-    -f '{{$p := .ImportPath}}{{range .Deps}}{{if eq . "'"$target"'"}}{{$p}}{{"\n"}}{{end}}{{end}}' \
-    ./client/... ./hub/... ./windows/...) || return 1
-  hit=$(grep -v -x '^$' <<<"$raw" | LC_ALL=C sort -u || true)
-  if [[ -n $hit ]]; then
-    printf 'check: Windows 侧运行时包不得导入一次性迁移包 %s：\n%s\n' "$target" "$hit" >&2
-    fail=1
-  fi
-  return "$fail"
-}
-
 # 重任务先入队以尽快占满并发槽，其余依赖资产与生成文件的检查合并到同一批并行完成。
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
@@ -412,7 +385,6 @@ par_start check_main_deps hub linux hub client helper
 par_start check_main_deps hub windows hub client helper
 par_start check_main_deps windows windows windows hub client helper
 par_start check_desktop_no_cli_protocol
-par_start check_no_migratev2_in_runtime
 par_wait
 
 results=app/build/test-results/testDebugUnitTest

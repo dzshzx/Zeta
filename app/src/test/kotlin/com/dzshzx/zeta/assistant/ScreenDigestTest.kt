@@ -198,8 +198,7 @@ class ScreenDigestTest {
         val running = AssistantReplies.view(asked + WorkItem("w", listOf(tool)), true, null)
         assertTrue(running.entries.last() is ReplyEntry.Work)
         assertTrue(running.busy)
-        val waiting =
-            status(AssistantReplies.view(asked, busy = true, waitingFor = "Claude 想用 Bash"))
+        val waiting = status(AssistantReplies.view(asked, busy = true, waitingFor = "代理想用 Bash"))
         assertTrue(waiting!!.attention)
         assertTrue(waiting.text.contains("Bash"))
         val failed =

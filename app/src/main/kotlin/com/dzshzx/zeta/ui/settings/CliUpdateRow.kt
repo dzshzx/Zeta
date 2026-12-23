@@ -122,7 +122,7 @@ internal fun rememberCliVersion(backend: String, harness: String, ready: Boolean
             read.version = result.getOrNull()
             read.failure =
                 result.exceptionOrNull()?.let {
-                    Strings.settingsClaudeUpdateVersionFailed(it.problem())
+                    Strings.settingsCliUpdateVersionFailed(it.problem())
                 }
             read.loaded = result.isSuccess
         }
@@ -163,8 +163,8 @@ private fun runCliAction(
 }
 
 private fun cliActionError(action: CliAction, error: Throwable): String =
-    if (action == CliAction.INSTALL) Strings.settingsClaudeInstallFailed(error.problem())
-    else Strings.settingsClaudeUpdateFailed(error.problem())
+    if (action == CliAction.INSTALL) Strings.settingsCliInstallFailed(error.problem())
+    else Strings.settingsCliUpdateFailed(error.problem())
 
 private fun cliVersionLabel(reading: Boolean, loaded: Boolean, version: String?): String? =
     when {
@@ -181,9 +181,9 @@ private fun cliRowSummary(
 ): String =
     when {
         problem != null -> problem
-        action == CliAction.INSTALL -> Strings.settingsClaudeInstallInstalling()
-        action == CliAction.UPDATE -> Strings.settingsClaudeUpdateUpdating()
+        action == CliAction.INSTALL -> Strings.settingsCliInstallInstalling()
+        action == CliAction.UPDATE -> Strings.settingsCliUpdateUpdating()
         note != null -> note
-        notInstalled -> Strings.settingsClaudeInstallHint()
-        else -> Strings.settingsClaudeUpdateHint()
+        notInstalled -> Strings.settingsCliInstallHint()
+        else -> Strings.settingsCliUpdateHint()
     }

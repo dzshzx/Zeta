@@ -10,10 +10,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Zeta 之外占着会话的 Claude Code（终端里的，或另一个包托管的）现在的样子：核心 conv.state 的 occupant（blocked 时核心自己每 3
- * 秒查一次，变了才推）。 [status] 是 Claude Code 登记的忙闲：idle、waiting（在等确认，[waitingFor]
- * 是在等什么）、busy（正在跑一轮）、shell（在跑 ! 命令）；旧版不报时是 unknown。 [handsOver]：现在能交给
- * Zeta（两轮之间），由核心判断。正跑着的一轮在那边的进程里，交接会丢掉它。
+ * Zeta 之外占着会话的 CLI 进程（终端里的，或另一个包托管的）现在的样子：核心 conv.state 的 occupant（blocked 时核心自己每 3 秒查一次，变了才推）。
+ * [status] 是进程登记的忙闲：idle、waiting（在等确认，[waitingFor] 是在等什么）、busy（正在跑一轮）、shell（在跑 ! 命令）；旧版不报时是
+ * unknown。 [handsOver]：现在能交给 Zeta（两轮之间），由核心判断。正跑着的一轮在那边的进程里，交接会丢掉它。
  */
 @Immutable
 data class Occupant(
@@ -21,8 +20,8 @@ data class Occupant(
     val waitingFor: String? = null,
     val handsOver: Boolean = true,
     /**
-     * 是什么应用：[TERMINAL]（终端里的 Claude Code）、[ZETA]、[ZETA_DEV]（Zeta 正式版、测试版托管的），别的是 Claude Code 登记的
-     * entrypoint 原样（比如 claude-vscode）；核心没给时为 null。
+     * 是什么应用：[TERMINAL]（终端里的 CLI）、[ZETA]、[ZETA_DEV]（Zeta 正式版、测试版托管的），别的是进程登记的 entrypoint 原样；核心没给时为
+     * null。
      */
     val app: String? = null,
     /**

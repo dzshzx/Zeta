@@ -1,4 +1,4 @@
-// 各模块共用的常量、库结构、时间与金额解析、Markdown 表格与 JSONL 增量读取。
+// 各模块共用的常量、库结构、时间解析与 JSONL 增量读取。
 package usagestats
 
 import (
@@ -8,11 +8,8 @@ import (
 	"fmt"
 	"github.com/dzshzx/Zeta/helper/reading"
 	"io"
-	"io/fs"
 	"math"
 	"os"
-	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -179,76 +176,6 @@ func parseTs(value string) (float64, error) {
 	return float64(t.UnixMicro()) / 1e6, nil
 }
 
-var moneyRe = regexp.MustCompile(`\$\s*([0-9][0-9,]*(?:\.[0-9]+)?)`)
-
-func parseMoney(cell string) *float64 {
-	cell = strings.TrimSpace(cell)
-	if strings.ToLower(cell) == "free" {
-		return floatp(0)
-	}
-	m := moneyRe.FindStringSubmatch(cell)
-	if m == nil {
-		return nil
-	}
-	v, err := strconv.ParseFloat(strings.ReplaceAll(m[1], ",", ""), 64)
-	if err != nil {
-		return nil
-	}
-	return floatp(v)
-}
-
-type mdTable struct {
-	context []string
-	header  []string
-	rows    [][]string
-}
-
-func markdownTables(text string) []mdTable {
-	var out []mdTable
-	var context []string
-	var cur *mdTable
-	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(raw)
-		if !strings.HasPrefix(line, "|") {
-			if line != "" {
-				if cur != nil {
-					context = nil
-				}
-				cur = nil
-				context = append(context, line)
-			}
-			continue
-		}
-		cells := strings.Split(strings.Trim(line, "|"), "|")
-		for i := range cells {
-			cells[i] = strings.TrimSpace(cells[i])
-		}
-		if cur == nil {
-			header := make([]string, len(cells))
-			for i, c := range cells {
-				header[i] = strings.ToLower(c)
-			}
-			out = append(out, mdTable{context: append([]string(nil), context...), header: header})
-			cur = &out[len(out)-1]
-			continue
-		}
-		if len(cells) != len(cur.header) || isSeparatorRow(cells) {
-			continue
-		}
-		cur.rows = append(cur.rows, cells)
-	}
-	return out
-}
-
-func isSeparatorRow(cells []string) bool {
-	for _, c := range cells {
-		if strings.Trim(c, "-: ") != "" {
-			return false
-		}
-	}
-	return true
-}
-
 // lineError 是单行日志字段缺失或结构异常时的错误；只跳过这一行，同一文件的其他行照常入库。
 // 文本写明字段与期望类型，只进 warning 给人看。
 type lineError struct{ msg string }
@@ -349,33 +276,9 @@ func strp(s string) *string     { return &s }
 func floatp(f float64) *float64 { return &f }
 func intp(i int64) *int64       { return &i }
 
-func zipColumns(header, cells []string) map[string]string {
-	col := make(map[string]string, len(header))
-	for i, h := range header {
-		if i < len(cells) {
-			col[h] = cells[i]
-		}
-	}
-	return col
-}
-
 func isDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
-}
-
-func globRecursive(dir, pattern string) []string {
-	var out []string
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		if ok, _ := filepath.Match(pattern, d.Name()); ok {
-			out = append(out, path)
-		}
-		return nil
-	})
-	return out
 }
 
 func roundTo(x float64, n int) float64 {

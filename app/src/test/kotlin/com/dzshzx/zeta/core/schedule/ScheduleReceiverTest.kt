@@ -74,7 +74,7 @@ class ScheduleReceiverTest {
                         put("session_id", "")
                         put("key", "k-sched")
                         put("cwd", cwd)
-                        put("harness", "claude")
+                        put("harness", "agy")
                         put("busy", true)
                     }
                 }

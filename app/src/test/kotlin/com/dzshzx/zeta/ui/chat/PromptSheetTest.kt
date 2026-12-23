@@ -609,7 +609,7 @@ class PromptSheetTest : ComposeUiTest() {
                 SessionSummary(
                     id = targetId,
                     file = "/home/dzshzx/.codex/sessions/2026/12/05/$targetId.jsonl",
-                    cwd = "/workspace/claude",
+                    cwd = "/workspace/zeta",
                     title = "目标会话",
                     preview = "",
                     updated = 100L,

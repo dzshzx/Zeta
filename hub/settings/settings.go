@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -77,7 +76,7 @@ func (s *Settings) Hosts() []sshlink.Host {
 	return sshlink.DecodeHosts(text)
 }
 
-// SetHosts 存设备清单；同时清掉已删除设备和无主机前缀的历史残留配置与会话工作区。
+// SetHosts 存设备清单；同时清掉已删除设备的会话工作区。
 func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 	if err := s.store.SetString(keyHosts, sshlink.EncodeHosts(hosts)); err != nil {
 		return err
@@ -87,19 +86,7 @@ func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 	for _, h := range hosts {
 		kept[h.ID] = true
 	}
-	entries := s.store.StringsOr(keyRemoteClaude, nil)
-	var left []string
-	for _, entry := range entries {
-		name, _, _ := strings.Cut(entry, "=")
-		if host := hostOf(name); host != "" && kept[host] {
-			left = append(left, entry)
-		}
-	}
-	var err error
-	if len(left) != len(entries) {
-		err = s.store.SetStrings(keyRemoteClaude, left)
-	}
-	return errors.Join(err, s.filterWorkspaces(func(k workspaceKey) bool { return kept[k.Backend] }))
+	return s.filterWorkspaces(func(k workspaceKey) bool { return kept[k.Backend] })
 }
 
 // Backend 是存着的侧栏正看着的设备编号，没存过是空；那台不在清单里时选哪台由 hub.Hub.Backend 定。

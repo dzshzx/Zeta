@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 附件行的写法是和 Claude Code 约定的：复制进来的文件写路径，引用的写成 @"路径"；读记录时照样拆回来。
+// 附件行的写法约定：复制进来的文件写路径，引用的写成 @"路径"；读记录时照样拆回来。
 func TestAttachedFileHeaders(t *testing.T) {
 	for _, c := range []struct {
 		files []string

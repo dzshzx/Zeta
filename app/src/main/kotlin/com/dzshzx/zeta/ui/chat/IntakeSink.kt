@@ -119,9 +119,7 @@ class IntakeSink(
         }
     }
 
-    /**
-     * 选的、分享来的文件：原样复制进对话所在的主机，让 Claude Code 用工具去读。图片也复制原文件，另随消息内联一张缩小的给模型先看 （[FileUpload.inline]）。
-     */
+    /** 选的、分享来的文件：原样复制进对话所在的主机，让 CLI 用工具去读。图片也复制原文件，另随消息内联一张缩小的给模型先看 （[FileUpload.inline]）。 */
     fun addFiles(files: List<PickedFile>) {
         if (files.size > FileLimits.MAX_FILES) {
             report(

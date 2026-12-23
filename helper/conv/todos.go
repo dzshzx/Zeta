@@ -14,14 +14,14 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// 任务清单（conv.state 的 todos）：从对话里 Claude 的清单工具调用还原它当前的清单，核心归约时顺手维护，客户端照着画。
+// 任务清单（conv.state 的 todos）：从对话里 CLI 的清单工具调用还原它当前的清单，核心归约时顺手维护，客户端照着画。
 //
-// Claude Code 有两套清单工具，同一时间只开其中一套：
+// 清单工具支持两套语义，同一时间只开其中一套：
 //   - 任务工具（默认）：TaskCreate（subject、activeForm，结果文字「Task #<id> created successfully: …」给出编号）逐项新建，
 //     TaskUpdate（taskId，可选 status、subject、activeForm；status 为 deleted 时删掉）逐项改；
-//   - TodoWrite（设了 CLAUDE_CODE_ENABLE_TASKS=false 时）：每次给出整份清单 todos: [{content, status, activeForm}]。
+//   - TodoWrite：每次给出整份清单 todos: [{content, status, activeForm}]。
 //
-// 归并照 Claude Code 自己给远程会话还原清单的做法：任务工具的清单不空就用它，否则用最后一次 TodoWrite。
+// 归并策略：任务工具的清单不空就用它，否则用最后一次 TodoWrite。
 // 另加一条：旧清单全部做完后又新建任务，算开了一份新清单，旧的那些不再显示。
 // 接着旧会话时，没载入的更早历史里的清单工具调用在读历史时一并给出（todo_seed），先套用它们。
 // 清单的一项是 sessionproto.Todo，客户端照它解。

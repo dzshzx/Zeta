@@ -133,7 +133,7 @@ class SessionHandoffTest {
                             """"button":"等待对方空闲","enabled":false}""",
                     )
                     .jsonObject
-            runtime.conversations.open(SessionSummary("s-held", "", "/workspace/claude", "", "", 0))
+            runtime.conversations.open(SessionSummary("s-held", "", "/workspace/zeta", "", "", 0))
             val chat = runtime.conversations.current
             runtime.host.flushSync()
             val convId = checkNotNull(runtime.bridge.convIdOf(chat))

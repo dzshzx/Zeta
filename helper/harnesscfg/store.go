@@ -25,10 +25,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 没成功的操作：Zeta 自己说的是 *locales.Error（核心按发请求的客户端的语言出字），claude、MCP 服务器原样给的话是 *Error。
+// 没成功的操作：Zeta 自己说的是 *locales.Error（核心按发请求的客户端的语言出字），CLI、MCP 服务器原样给的话是 *Error。
 // 两种都不含 Token（maskErr）。
 
-// Error 是 claude 或 MCP 服务器原样给的出错（不翻译）。
+// Error 是 CLI 或 MCP 服务器原样给的出错（不翻译）。
 type Error struct{ msg string }
 
 func (e *Error) Error() string { return e.msg }
@@ -55,7 +55,7 @@ func maskErr(err error, secrets []string) error {
 	return err
 }
 
-// ErrConflict：文件在读到之后被别人改过（多半是 Claude 在对话里改的），这次没写。
+// ErrConflict：文件在读到之后被别人改过（多半是在对话里改的），这次没写。
 var ErrConflict = errors.New("文件已经被改过了")
 
 // MaxText 是记忆、Subagent 这类文本文件能读写的上限。
@@ -63,7 +63,7 @@ const MaxText = 1 << 20
 
 const defaultTimeout = time.Minute
 
-// Store 是家目录 home 下的 Claude Code 或 Antigravity（agy）配置。
+// Store 是家目录 home 下的 Antigravity（agy）或 Codex 配置。
 type Store struct {
 	relayModel string // 仅 withEffectiveModel 的请求副本持有本次读取的中转模型。
 	home       string
@@ -285,7 +285,7 @@ func hasControl(s string) bool {
 	return false
 }
 
-// loginCommand 是经登录 shell（bash -lc）跑的 script：要用登录配置里的 PATH 和环境变量（claude/agy 命令、MCP 配置引用的
+// loginCommand 是经登录 shell（bash -lc）跑的 script：要用登录配置里的 PATH 和环境变量（agy/codex 命令、MCP 配置引用的
 // 变量）。$1… 是 args；HOME 是这份配置的家目录，extraEnv 追加在后面。
 func (s *Store) loginCommand(ctx context.Context, script string, args []string, extraEnv []string) *exec.Cmd {
 	return loginShellCommand(ctx, s.Home(), script, args, extraEnv, nil)

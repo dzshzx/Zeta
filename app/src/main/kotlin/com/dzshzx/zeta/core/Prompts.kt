@@ -6,7 +6,7 @@ import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonObject
 
 /*
- * Claude Code 等用户回应的请求，和终端版（TUI）里弹出的那些对话框一一对应：工具确认、计划审批、提问（can_use_tool），
+ * CLI 等用户回应的请求，和终端版（TUI）里弹出的那些对话框一一对应：工具确认、计划审批、提问（can_use_tool），
  * MCP 服务器的表单或网址（elicitation）。读请求、拼应答、校验表单都在核心里（helper/prompt），这里只是核心推来的样子
  * （conv.state 的 prompts，读法见 conv/ConvState.kt）和用户的回应（经 conv.answer、conv.elicit 交回核心）。
  */
@@ -167,7 +167,7 @@ data class ElicitationRequest(
     override val delegatedSession: String = "",
 ) : UserPrompt
 
-/** 跨对话入站消息被扣留（Claude 原生 peer_message_hold 与 Zeta 核心权限对等扣留共用），等待用户放行或丢弃。 */
+/** 跨对话入站消息被扣留（核心权限对等扣留），等待用户放行或丢弃。 */
 @Immutable
 data class PeerHoldRequest(
     override val requestId: String,
@@ -221,13 +221,10 @@ sealed interface PermissionReply {
     /** 允许这一次。 */
     data object Allow : PermissionReply
 
-    /** 允许，并照 Claude Code 的建议以后不再问（TUI 的 “Yes, and don't ask again …”）。 */
+    /** 允许，并照 CLI 的建议以后不再问（TUI 的 “Yes, and don't ask again …”）。 */
     data object AllowAlways : PermissionReply
 
-    /**
-     * 拒绝。没写理由时和 TUI 按 Esc 一样：这一轮停下等用户；写了理由（TUI 的 “No, and tell Claude what to do differently”）
-     * 就把它交给 Claude，它接着做。计划审批的“不批准、继续完善”也走这里，理由必填。
-     */
+    /** 拒绝。没写理由时和 TUI 按 Esc 一样：这一轮停下等用户；写了理由（告诉代理接下来怎么改） 就把它交给代理，它接着做。计划审批的“不批准、继续完善”也走这里，理由必填。 */
     data class Deny(val feedback: String?, val optionId: String? = null) : PermissionReply
 
     /** 批准计划，之后按 [mode] 跑（acceptEdits 是自动接受改动，default 是逐项确认）。 */

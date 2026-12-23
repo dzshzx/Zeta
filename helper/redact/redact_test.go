@@ -79,7 +79,7 @@ func TestCountsAndFlagsAreKept(t *testing.T) {
 	for _, s := range []string{
 		`{"input_tokens":1234,"output_tokens":56,"cache_read_input_tokens":0}`,
 		`{"hasToken":true,"apiKey":null,"password":""}`,
-		"PWD=/workspace/claude SHELL=/bin/bash",
+		"PWD=/workspace/agent SHELL=/bin/bash",
 		"sessionId: 0a1b2c3d author: someone",
 		`{"token_type":"bearer","max_tokens":4096}`,
 	} {
@@ -88,7 +88,7 @@ func TestCountsAndFlagsAreKept(t *testing.T) {
 }
 
 func TestCommandLineFlags(t *testing.T) {
-	check(t, "claude mcp add x --api-key "+mask+" --verbose", "claude mcp add x --api-key fake-key-4 --verbose")
+	check(t, "agent mcp add x --api-key "+mask+" --verbose", "agent mcp add x --api-key fake-key-4 --verbose")
 	check(t, "tool --token="+mask+" -p", "tool --token=fake-token-9 -p")
 	check(t, "tool --password '"+mask+"'", "tool --password 'fake-pass-2'")
 	check(t, "tool --verbose --model opus", "tool --verbose --model opus")
@@ -136,7 +136,7 @@ func TestSecretNames(t *testing.T) {
 }
 
 func TestStackTraceFromStderr(t *testing.T) {
-	text := "# zeta: claude 退出码 1，2026-11-19 09:59:50 +0800\n" +
+	text := "# zeta: agent 退出码 1，2026-11-19 09:59:50 +0800\n" +
 		"[ERROR] MCP server \"github\" connection failed: Authorization: Bearer fake-token-1\n" +
 		"Error: spawn npx ENOENT\n    at ChildProcess._handle.onexit (node:internal/child_process:285:19)"
 	out := redacted(t, text)
@@ -146,6 +146,6 @@ func TestStackTraceFromStderr(t *testing.T) {
 }
 
 func TestPlainTextUntouched(t *testing.T) {
-	text := "2026-11-19 10:00:00.123 信息 [Claude 进程] 起 Claude 进程（cwd /workspace/claude，--model opus）\nexit code 143"
+	text := "2026-11-19 10:00:00.123 信息 [CLI 进程] 起 CLI 进程（cwd /workspace/agent，--model opus）\nexit code 143"
 	check(t, text, text)
 }

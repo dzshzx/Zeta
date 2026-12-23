@@ -523,7 +523,7 @@ private fun UncheckedCwdDialog(
         show = askSave != null,
         title = Strings.dirPickerUncheckedTitle(),
         summary = last?.let { uncheckedDialogSummary(deviceName, it) },
-        confirmText = Strings.setupClaudeSaveAnyway(),
+        confirmText = Strings.setupHarnessSaveAnyway(),
         onConfirm = {
             askSave?.let { pending ->
                 deviceSettings.setDefaultCwd(backend, pending.path)

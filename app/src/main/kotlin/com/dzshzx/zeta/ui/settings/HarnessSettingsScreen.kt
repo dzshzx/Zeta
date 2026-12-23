@@ -303,7 +303,7 @@ private fun extraConfigPages(pages: List<String>): List<Pair<String, HarnessPage
 private fun hostConfigGroup(harness: String, ready: Boolean, onOpen: (HarnessPage) -> Unit) {
     val desc = Harnesses.desc(harness)
     PreferenceGroup(
-        title = Strings.settingsHostClaudeConfig(desc.title),
+        title = Strings.settingsHostHarnessConfig(desc.title),
         footer = Strings.settingsHostConfigFooter(desc.cli, desc.configDir, desc.command),
     ) {
         fun entry(title: String, page: HarnessPage) = item {

@@ -107,7 +107,7 @@ object GuardPolicy {
 
 /**
  * 无障碍守护：系统会把 Zeta 的无障碍服务从启用列表里拿掉（应用被强行停止时 AOSP 的
- * `onPackagesForceStoppedLocked`，或者别的设置程序），用户多半不知道，下次让 Claude 操作手机时才失败。
+ * `onPackagesForceStoppedLocked`，或者别的设置程序），用户多半不知道，下次让代理操作手机时才失败。
  *
  * 什么时候查：Zeta 启动时（[start]），对话开始用手机工具时，以及系统设置变化时（ContentObserver 盯着
  * `enabled_accessibility_services`）。只守“之前开着”的服务：看到它在列表里就记下（armed）， 在 Zeta

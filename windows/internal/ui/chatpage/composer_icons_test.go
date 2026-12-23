@@ -129,17 +129,17 @@ func TestCompactComposerToolbarIconsOnly(t *testing.T) {
 	f.checkIconsOnly(t, []string{
 		locales.ComposerAddAttachment(),
 		locales.ComposerPermissionMode("逐项确认"),
-		locales.ComposerModelDescription("claude-fake"),
+		locales.ComposerModelDescription("agy-fake"),
 		locales.ComposerEffortChosen("中"),
 		locales.ComposerContextPercent(0),
 		tip,
-	}, []string{"93"}, []string{"逐项确认", "claude-fake", "思考：默认（中）", "上下文 0%", "CPU 93%"})
+	}, []string{"93"}, []string{"逐项确认", "agy-fake", "思考：默认（中）", "上下文 0%", "CPU 93%"})
 	if f.shows(locales.ComposerHarness("Antigravity")) || f.shows(locales.EmptyChatHostLabel("box")) {
 		t.Errorf("有了消息还能换设备或工具：%q", f.tt.Texts())
 	}
 
 	// 悬停在圆钮上一会儿，提示气泡里是完整说明
-	model := f.toolbarButtons(t, locales.ComposerModelDescription("claude-fake"))[0]
+	model := f.toolbarButtons(t, locales.ComposerModelDescription("agy-fake"))[0]
 	before := countText(f.tt.Texts(), model.Name)
 	f.tt.MoveTo(model.Bounds.Center())
 	f.tt.Advance(time.Second)

@@ -41,10 +41,10 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * 交给 Claude Code 的“手机”工具：读屏、点按、输入、开应用、在 Android 侧以 root 执行命令。
+ * 交给 CLI 的“手机”工具：读屏、点按、输入、开应用、在 Android 侧以 root 执行命令。
  *
- * 它是一个 MCP 服务器，但不开端口：Claude Code 把 MCP 消息夹在本来就有的控制通道里发过来 （`--mcp-config` 里声明
- * `{"type":"sdk"}`），[handle] 处理完再原路送回去。
+ * 它是一个 MCP 服务器，但不开端口：CLI 把 MCP 消息夹在本来就有的控制通道里发过来 （`--mcp-config` 里声明 `{"type":"sdk"}`），[handle]
+ * 处理完再原路送回去。
  *
  * 坐标一律用“截图坐标”：屏幕按比例缩到长边不超过 [MAX_EDGE] 之后的像素。 这样模型看到的截图、控件列表里的位置、它填的点击位置是同一套数，不用换算。
  *
@@ -141,12 +141,12 @@ internal constructor(
         ) : this(node, bounds.centerX(), bounds.centerY())
     }
 
-    /** 按文字或 id 没找到控件：不算动作失败到底，把当前画面一并交回去，省得 Claude 再看一次屏。 */
+    /** 按文字或 id 没找到控件：不算动作失败到底，把当前画面一并交回去，省得代理再看一次屏。 */
     internal class Missing(message: String) : Exception(message)
 
     /**
-     * 按编号操作用的控件列表：Claude 这条回复看到的那一份。 动作之后交回去的新列表，Claude 要到下一条回复才看得到，先放在
-     * [latest]。同一条回复里一起发出的几个动作都照这一份编号， 不然前一个动作改了界面、编号挪了位，后一个就点错（按 C 之后再点“1”，点到的是“2”）。
+     * 按编号操作用的控件列表：代理这条回复看到的那一份。 动作之后交回去的新列表，代理要到下一条回复才看得到，先放在 [latest]。同一条回复里一起发出的几个动作都照这一份编号，
+     * 不然前一个动作改了界面、编号挪了位，后一个就点错（按 C 之后再点“1”，点到的是“2”）。
      */
     @Volatile private var seen: List<Seen> = emptyList()
     @Volatile internal var latest: List<Seen> = emptyList()
@@ -443,16 +443,16 @@ internal constructor(
     val paused: Boolean
         get() = gate.paused
 
-    /** 用户在胶囊的展开画面上接管了后台屏幕：Claude 的手机工具调用先等着，直到交还。 */
+    /** 用户在胶囊的展开画面上接管了后台屏幕：代理的手机工具调用先等着，直到交还。 */
     val userControlling: Boolean
         get() = gate.userControlling
 
     private val touchFlow = MutableSharedFlow<TouchMark>(extraBufferCapacity = 16)
 
-    /** Claude 和用户的每次点按、长按、滑动，坐标按所在屏幕归一化。 */
+    /** 代理和用户的每次点按、长按、滑动，坐标按所在屏幕归一化。 */
     val touches: SharedFlow<TouchMark> = touchFlow
 
-    /** 用户在后台屏幕上动过手：下一次看屏 / 动手时旧的控件编号作废，并告诉 Claude。 */
+    /** 用户在后台屏幕上动过手：下一次看屏 / 动手时旧的控件编号作废，并告诉代理。 */
     internal val touchedByUser = AtomicBoolean(false)
 
     /** 正在处理的工具调用数（在闸门前等用户放行的也算）。 */
@@ -462,22 +462,22 @@ internal constructor(
     val inCall: Boolean
         get() = callsInFlight.get() > 0
 
-    /** 用户做了 Claude 不知道的事（比如把应用移到了主屏），下一次看屏 / 动手时附在结果前面。 */
+    /** 用户做了代理不知道的事（比如把应用移到了主屏），下一次看屏 / 动手时附在结果前面。 */
     internal val userNotes = ConcurrentLinkedQueue<String>()
 
     /** 在主线程上执行：已经在主线程就当场做，否则投递过去、不等它做完（和等结果的 core 的 onMain 不同）。 */
     private fun onMainAsync(block: () -> Unit) = main.runOrPost(block)
 
-    /** 胶囊上的“暂停”：Claude 下一次手机操作起先等着。 */
+    /** 胶囊上的“暂停”：代理下一次手机操作起先等着。 */
     fun pauseByUser() = gate.set(pause = true, control = false)
 
-    /** 胶囊上的接管：用户在展开画面上自己操作后台屏幕，Claude 的手机操作先等着。没有后台屏幕时不接管。 */
+    /** 胶囊上的接管：用户在展开画面上自己操作后台屏幕，代理的手机操作先等着。没有后台屏幕时不接管。 */
     fun takeOverByUser() {
         if (slot.displayOnUi == null) return
         gate.set(pause = false, control = true)
     }
 
-    /** 继续 / 交还给 Claude。 */
+    /** 继续 / 交还给代理。 */
     fun resumeByUser() = gate.set(pause = false, control = false)
 
     /** 停止这一轮（或别的原因 [reason]）：闸门前等着的调用作废，暂停和接管都解除。等着用户交还浏览器的调用也一并作废。 */
@@ -551,7 +551,7 @@ internal constructor(
         }
     }
 
-    /** 用户的手势（[userGestures] 的线程上，按先后一个个做）：拿着 [lock]，不和 Claude 正在做的动作交错。 */
+    /** 用户的手势（[userGestures] 的线程上，按先后一个个做）：拿着 [lock]，不和代理正在做的动作交错。 */
     private fun dispatchByUser(
         screen: AgentDisplay,
         path: Path,
@@ -570,7 +570,7 @@ internal constructor(
         }
     }
 
-    /** 胶囊上的“全屏”：把后台屏幕上的应用移到主屏。用户正在接管的话改为暂停，免得 Claude 接着在主屏上和用户抢。 */
+    /** 胶囊上的“全屏”：把后台屏幕上的应用移到主屏。用户正在接管的话改为暂停，免得代理接着在主屏上和用户抢。 */
     fun handoffToMainByUser() {
         if (userControlling) gate.set(pause = true, control = false)
         moveToMainByUser()
@@ -640,7 +640,7 @@ internal constructor(
         }
     }
 
-    /** Claude 开始了一条新回复（消息 id 变了）：上一批工具结果它已经看到了，仅在观察世代未失效时切入新控件列表。 */
+    /** 代理开始了一条新回复（消息 id 变了）：上一批工具结果它已经看到了，仅在观察世代未失效时切入新控件列表。 */
     @Synchronized
     override fun onReply(messageId: String) {
         if (messageId == replyId) return
@@ -703,7 +703,7 @@ internal constructor(
 
     internal fun nodeLabel(node: AccessibilityNodeInfo): String? = extractNodeLabel(node)
 
-    /** Claude 的一次触摸（[Screen] 的像素），归一化后交给悬浮层画光效。 */
+    /** 代理的一次触摸（[Screen] 的像素），归一化后交给悬浮层画光效。 */
     internal fun mark(
         screen: Screen,
         x: Int,
@@ -791,7 +791,7 @@ internal constructor(
                         accessibilityChecked = true
                         AccessibilityGuard.checkSoon("对话调用手机工具")
                     }
-                    // 从 _meta 或参数里取调用标识（兼容 Claude Code 与 agy/通用 MCP），胶囊据此把描述对到聊天里正在跑的那一步
+                    // 从 _meta 或参数里取调用标识（兼容 agy/通用 MCP），胶囊据此把描述对到聊天里正在跑的那一步
                     val toolUseId = extractToolUseId(params)
                     if (name in ENGAGING) engage()
                     if (callsInFlight.incrementAndGet() == 1) main.post { onChanged() }
@@ -832,7 +832,7 @@ internal constructor(
         }
     }
 
-    /** 界面上的“移到主屏”（聊天页的按钮、胶囊上的“全屏”）。Claude 下次看屏或动手时告诉它。 */
+    /** 界面上的“移到主屏”（聊天页的按钮、胶囊上的“全屏”）。代理下次看屏或动手时告诉它。 */
     fun moveToMainByUser() {
         thread(name = "zeta-phone-ui", isDaemon = true) {
             synchronized(lock) {
@@ -858,9 +858,7 @@ internal constructor(
         slot.onTurnEnded()
     }
 
-    /**
-     * 对话的进程结束了：后台屏幕和上面的应用留着，只让它睡下，用 --resume 接着的 Claude 还在原来那块屏上；一直没人接着，由登记处到点收掉。 控件编号跟着上一个进程作废。
-     */
+    /** 对话的进程结束了：后台屏幕和上面的应用留着，只让它睡下，用 --resume 接着的会话还在原来那块屏上；一直没人接着，由登记处到点收掉。 控件编号跟着上一个进程作废。 */
     override fun detach() {
         slot.detach { forget() }
         resetOverlay()
@@ -901,7 +899,7 @@ internal constructor(
         private const val MAX_EDGE = 1568
         private const val STOPPED = "用户停止了这一轮，这次手机操作没有执行"
 
-        /** 暂停、接管时用户补充了一句：等着的调用作废，Claude Code 才会在这个间隙把那句话交给 Claude。 */
+        /** 暂停、接管时用户补充了一句：等着的调用作废，CLI 才会在这个间隙把那句话交给代理。 */
         const val SUPPLEMENTED = "用户暂停时补充了新的要求，这次手机操作没有执行：先看用户的补充，再看清屏幕继续"
 
         /** 无障碍浮层断开，暂停/接管已失去交互入口：作废挂起调用，避免卡死或无人看管误放行。 */
@@ -949,12 +947,11 @@ internal fun extractNodeLabel(node: AccessibilityNodeInfo): String? {
     return raw.clipLine(12)
 }
 
-/** 从 MCP `tools/call` 参数中提取工具调用标识（兼容 Claude Code 与 agy/通用 MCP 字段）；缺失时返回 null，由胶囊按工具名兜底匹配。 */
+/** 从 MCP `tools/call` 参数中提取工具调用标识（兼容 agy/通用 MCP 字段）；缺失时返回 null，由胶囊按工具名兜底匹配。 */
 internal fun extractToolUseId(params: JsonObject?): String? {
     val meta = params?.obj("_meta")
     val candidates =
         listOf(
-            meta?.str("claudecode/toolUseId"),
             meta?.str("antigravity/toolCallId"),
             meta?.str("antigravity/toolUseId"),
             meta?.str("agy/toolCallId"),

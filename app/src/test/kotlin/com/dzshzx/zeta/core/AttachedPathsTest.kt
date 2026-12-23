@@ -9,16 +9,16 @@ import org.junit.Test
 class AttachedPathsTest {
     @Test
     fun referenceEntriesRoundTrip() {
-        val folder = AttachedPaths.reference("/workspace/claude/zeta", folder = true)
-        assertEquals("@/workspace/claude/zeta/", folder)
+        val folder = AttachedPaths.reference("/workspace/zeta/zeta", folder = true)
+        assertEquals("@/workspace/zeta/zeta/", folder)
         assertTrue(AttachedPaths.isFolder(folder))
-        assertEquals("/workspace/claude/zeta", AttachedPaths.path(folder))
+        assertEquals("/workspace/zeta/zeta", AttachedPaths.path(folder))
         assertEquals("zeta", AttachedPaths.label(folder))
 
-        val file = AttachedPaths.reference("/workspace/claude/notes.md", folder = false)
+        val file = AttachedPaths.reference("/workspace/zeta/notes.md", folder = false)
         assertTrue(AttachedPaths.isReference(file))
         assertFalse(AttachedPaths.isFolder(file))
-        assertEquals("/workspace/claude/notes.md", AttachedPaths.path(file))
+        assertEquals("/workspace/zeta/notes.md", AttachedPaths.path(file))
         assertEquals("notes.md", AttachedPaths.label(file))
 
         val root = AttachedPaths.reference("/", folder = true)
@@ -41,8 +41,8 @@ class AttachedPathsTest {
 
     @Test
     fun normalizeTypedPaths() {
-        assertEquals("/workspace/claude", AttachedPaths.normalize("  /workspace//claude/ "))
-        assertEquals("/workspace", AttachedPaths.normalize("/workspace/claude/.."))
+        assertEquals("/workspace/zeta", AttachedPaths.normalize("  /workspace//zeta/ "))
+        assertEquals("/workspace", AttachedPaths.normalize("/workspace/zeta/.."))
         assertEquals("/home/u/x", AttachedPaths.normalize("~/x", home = "/home/u"))
         assertEquals("/home/u", AttachedPaths.normalize("~", home = "/home/u"))
         assertEquals("/", AttachedPaths.normalize("/"))

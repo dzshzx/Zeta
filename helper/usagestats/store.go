@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -242,8 +242,6 @@ func fillEventToolAccount(ev *Event) {
 		if ev.Tool == "" {
 			if rest, ok := strings.CutPrefix(ev.Source, targetSource+":"); ok && rest != "" {
 				ev.Tool = rest
-			} else {
-				ev.Tool = acctlog.ToolClaude
 			}
 		}
 		if ev.Account == "" {
@@ -251,8 +249,7 @@ func fillEventToolAccount(ev *Event) {
 		}
 		return
 	}
-	tool, acct, ok := parseSourceKey(ev.Source)
-	if ok {
+	if tool, acct, ok := parseSourceKey(ev.Source); ok {
 		if ev.Tool == "" {
 			ev.Tool = tool
 		}
@@ -260,9 +257,6 @@ func fillEventToolAccount(ev *Event) {
 			ev.Account = acct
 		}
 		return
-	}
-	if ev.Tool == "" {
-		ev.Tool = acctlog.ToolClaude
 	}
 	if ev.Account == "" {
 		ev.Account = ev.Source
@@ -304,14 +298,18 @@ func (ctx *Context) writeEvents(evs []*Event, merge bool) (int, error) {
 }
 
 func (ctx *Context) bookForTool(tool string) (*PriceBook, error) {
-	return ctx.Book(specForTool(tool).primary, false)
+	sp, ok := specForTool(tool)
+	if !ok {
+		return nil, fmt.Errorf("未知工具：%q", tool)
+	}
+	return ctx.Book(sp.primary, false)
 }
 
-// AddReading 写入一条额度读数（默认推断 Claude 整数步长兼容旧测试辅助）；完整字段走 AddReadingFull。
+// AddReading 写入一条额度读数（默认按数值是否整数推断步长）；完整字段走 AddReadingFull。
 func (ctx *Context) AddReading(source, limitID string, window int64, ts, used float64, resets int64, droppedFrom *float64) (bool, error) {
 	tool, acct, ok := parseSourceKey(source)
 	if !ok {
-		tool, acct = acctlog.ToolClaude, source
+		return false, fmt.Errorf("非法读数来源：%q", source)
 	}
 	step := 0.0
 	if used == math.Trunc(used) {

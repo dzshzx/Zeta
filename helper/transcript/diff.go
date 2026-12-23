@@ -91,7 +91,7 @@ func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff
 	switch t.Kind {
 	case harnessdef.ToolWrite:
 		if patch != nil {
-			// 整份重写已有的文件、内容没变：Claude Code 给的对比是空的，不当新文件画
+			// 整份重写已有的文件、内容没变：结果里的对比是空的，不当新文件画
 			return &Diff{Path: path, Overwrite: true, Numbered: true, Hunks: []Hunk{}}
 		}
 		p = writeAsNewFile(t, path, input, clipped)
@@ -114,7 +114,7 @@ func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff
 func patchDiff(t harnessdef.Tool, path string, input map[string]any, patch *Patch, clipped bool) *Diff {
 	switch {
 	case t.Kind == harnessdef.ToolWrite && patch.Created:
-		// Claude Code 新建文件时 structuredPatch 是空的：整份内容在参数里
+		// 新建文件时 structuredPatch 为空：整份内容在参数里
 		if p := writeAsNewFile(t, path, input, clipped); p != nil {
 			return p
 		}

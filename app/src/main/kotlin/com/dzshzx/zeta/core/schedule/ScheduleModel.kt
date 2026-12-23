@@ -99,12 +99,12 @@ enum class RunOutcome(val key: String) {
     Running("running"),
     Done("done"),
 
-    /** 只在有变化时提醒的任务：Claude 上报这次没有值得说的，没发通知。 */
+    /** 只在有变化时提醒的任务：代理上报这次没有值得说的，没发通知。 */
     NoChange("no_change"),
     Failed("failed"),
     Stopped("stopped"),
 
-    /** Zeta 在这一轮结束前被关掉了，没等到结果（Claude Code 可能已经在后台跑完）。 */
+    /** Zeta 在这一轮结束前被关掉了，没等到结果（CLI 可能已经在后台跑完）。 */
     Interrupted("interrupted");
 
     val label: String
@@ -136,13 +136,13 @@ data class TaskRun(
 data class ScheduledTask(
     val id: String,
     val name: String,
-    /** 到点时原样发给 Claude 的指令。 */
+    /** 到点时原样发给代理的指令。 */
     val prompt: String,
     val rule: ScheduleRule,
     val enabled: Boolean = true,
     /** 工作目录；null 用运行那一刻的默认工作目录。 */
     val cwd: String? = null,
-    /** null 用 Claude Code 的默认模型。 */
+    /** null 用 CLI 的默认模型。 */
     val model: String? = null,
     /** 运行时的权限模式。没有“跟随”：没人看着的运行能做什么，在任务上明确定，不随别处的默认值变。 */
     val permissionMode: String = Schedules.DEFAULT_MODE,
@@ -150,7 +150,7 @@ data class ScheduledTask(
     val newSession: Boolean = true,
     /** 接着同一个对话时用的会话（第一次运行后才有）。 */
     val sessionId: String? = null,
-    /** 只在有变化时提醒：Claude 上报“没有变化”时不发通知，只记进运行记录。 */
+    /** 只在有变化时提醒：代理上报“没有变化”时不发通知，只记进运行记录。 */
     val onlyOnChange: Boolean = false,
     val created: Long = 0L,
     val lastRun: TaskRun? = null,
@@ -180,7 +180,7 @@ data class TaskDraft(
     val allowAll: Boolean = false,
 )
 
-/** Claude 在只在有变化时提醒的运行里上报的结论（手机工具 report_scheduled_run）。 */
+/** 代理在只在有变化时提醒的运行里上报的结论（手机工具 report_scheduled_run）。 */
 data class RunReport(
     /** true：有结果要告诉用户；false：没有变化。 */
     val changed: Boolean,
@@ -201,13 +201,13 @@ object Schedules {
     const val MAX_NAME = 40
     const val MAX_PROMPT = 8000
 
-    /** 通知里那段摘要（回答的开头、Claude 上报的结论）最多多少字。 */
+    /** 通知里那段摘要（回答的开头、代理上报的结论）最多多少字。 */
     const val MAX_SUMMARY = 200
 
     private const val STOPPED_NOTICE = "noticeStopped"
 
     /**
-     * 没选权限模式的任务按自动判断跑：没人确认，由 Claude Code 判断每一步放不放行，一般不用停下来等用户。
+     * 没选权限模式的任务按自动判断跑：没人确认，由 CLI 判断每一步放不放行，一般不用停下来等用户。
      * 通知触发的规则不同，默认逐项确认（NotifyRules.DEFAULT_MODE）：通知谁都能发。
      */
     const val DEFAULT_MODE = "auto"
@@ -465,8 +465,8 @@ object Schedules {
     }
 
     /**
-     * 一次运行跑完：[outcome]、[answer] 是 [outcomeOf] 看对话得出的，[report] 是 Claude 上报的结论（没上报为 null）， [asked]
-     * 是这次停下来等过用户确认。只在有变化时提醒的任务，Claude 上报了“没有变化”才不发通知，记成 [RunOutcome.NoChange]；
+     * 一次运行跑完：[outcome]、[answer] 是 [outcomeOf] 看对话得出的，[report] 是代理上报的结论（没上报为 null）， [asked]
+     * 是这次停下来等过用户确认。只在有变化时提醒的任务，代理上报了“没有变化”才不发通知，记成 [RunOutcome.NoChange]；
      * 没上报、出了错、等过确认的照常提醒（宁可多提醒一次，不漏）。上报了有结果的，通知用它的摘要。用户叫停的不提醒。 不是只在有变化时提醒的任务不看上报。
      */
     fun settle(

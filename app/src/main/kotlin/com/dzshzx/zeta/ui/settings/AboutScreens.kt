@@ -250,11 +250,6 @@ private val CREDITS =
     listOf(
         Credit("Miuix", Strings::aboutCreditMiuix, "https://github.com/compose-miuix-ui/miuix"),
         Credit(
-            "Claude Code",
-            Strings::aboutCreditClaudeCode,
-            "https://github.com/anthropics/claude-code",
-        ),
-        Credit(
             "Antigravity CLI",
             Strings::aboutCreditAntigravity,
             "https://antigravity.google",

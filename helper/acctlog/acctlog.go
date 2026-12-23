@@ -2,7 +2,7 @@
 // 供终端切号、客户端账号操作、SessionStart 登记与多工具用量统计共用。
 //
 // 两条日志均存放在数据目录（DataDir）下，每条记录以 O_APPEND 单次短写追加一行 JSON，并发写入不会互相截断。
-// 会话归属日志兼容不带 tool 字段的历史 Claude 记录（读取时视为 ToolClaude）。
+// 仅支持 ToolCodex 与 ToolAgy 两家工具。
 package acctlog
 
 import (
@@ -19,10 +19,9 @@ import (
 )
 
 const (
-	// ToolClaude 仅用于历史只读兼容；ToolCodex、ToolAgy 标识当前受支持的两家工具。
-	ToolClaude = "claude"
-	ToolCodex  = "codex"
-	ToolAgy    = "agy"
+	// ToolCodex 与 ToolAgy 标识当前受支持的两家工具。
+	ToolCodex = "codex"
+	ToolAgy   = "agy"
 
 	// SessionLogFile 是会话归属日志文件名。
 	SessionLogFile = "session-accounts.jsonl"

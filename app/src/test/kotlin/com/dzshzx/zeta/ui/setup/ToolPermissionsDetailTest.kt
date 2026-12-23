@@ -156,7 +156,7 @@ class ToolPermissionsDetailTest {
             awaitUi { present(hasText(Strings.setupToolPermMoreBuiltin())) }
             scrollListTo(SERVER).performClick()
             awaitUi { present(retry) }
-            assertTrue(present(hasText(Strings.setupClaudeToolsError())))
+            assertTrue(present(hasText(Strings.setupHarnessToolsError())))
             assertTrue(present(hasText("connect timed out")))
 
             failTools.set(false)

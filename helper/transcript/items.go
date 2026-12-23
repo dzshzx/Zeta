@@ -196,7 +196,7 @@ type Step struct {
 	ResultCode string         `json:"result_code,omitempty"`
 	ResultArgs map[string]any `json:"result_args,omitempty"`
 	Images     []Image        `json:"images,omitempty"` // tool：结果里的图
-	// Patch：tool 是改文件的工具时 Claude Code 在结果里给的改动（tool_use_result 的 structuredPatch），带文件里的真实行号。
+	// Patch：tool 是改文件的工具时结果里给的改动（tool_use_result 的 structuredPatch），带文件里的真实行号。
 	// 仅在核心内部作为 diffOf 的输入，不下发给客户端（客户端统一画 Diff）。
 	Patch *Patch `json:"-"`
 	// Diff：tool 是改文件的工具时客户端该怎么画它改了什么，核心算好的（diff.go 的 diffOf），客户端照着画、不认工具名；
@@ -209,7 +209,7 @@ type Step struct {
 	// Terminals：工具调用携带的实时或终态终端块列表（能力 3）。
 	Terminals []bridgeproto.ToolTerminalBlock `json:"terminals,omitempty"`
 	// Subagent：tool 这一步起了子代理，客户端让它能点进子代理查看页。发起子代理的工具（Agent 一类）一开始就是；
-	// 别的工具要等 Claude Code 报了才知道，比如在子代理里跑的技能（Skill 的结果是 forked）
+	// 别的工具要等引擎事件报了才知道，比如在子代理里跑的技能（Skill 的结果是 forked）
 	Subagent bool `json:"subagent,omitempty"`
 	// StartedAt、EndedAt：tool 这一步开始和结束的时刻（Unix 毫秒），0 表示未知（或还没结束）。
 	StartedAt int64 `json:"started_at,omitempty"`
@@ -220,7 +220,7 @@ type Step struct {
 	// FileActivityPreview 是只读文件工具在步骤内联携带结果（Result != "" && !ResultInDetail）时
 	// 由核心预解析的头尾预览（<=10 行）；精简推送剥离 Result 时置 nil，改由 conv.tool_detail 下发。
 	FileActivityPreview *FileActivityView `json:"file_activity_preview,omitempty"`
-	// agent 是那个子代理的 id，Claude Code 报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
+	// agent 是那个子代理的 id，事件报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
 	agent string
 	// exitCode 是命令步骤的结构化退出码源字段（来自 ToolUseResult 或 finishShell），与 Patch/agent 同级避免 derive 重建 Look 时丢失。
 	exitCode *int
@@ -235,7 +235,7 @@ type Compaction struct {
 	Trigger string `json:"trigger,omitempty"`
 	// PreTokens 是压缩前的实测上下文 token 数；未知时为 nil。
 	PreTokens *int64 `json:"pre_tokens,omitempty"`
-	// PostTokens 是压缩后的 token 数；Claude Code 此值不含系统提示和工具定义（PostTokensExcludesSystem 为真）。
+	// PostTokens 是压缩后的 token 数；部分引擎此值不含系统提示和工具定义（PostTokensExcludesSystem 为真）。
 	PostTokens *int64 `json:"post_tokens,omitempty"`
 	// PostTokensExcludesSystem 为真表示 PostTokens 不含系统提示与工具定义，界面展示须标注以免误解。
 	PostTokensExcludesSystem bool `json:"post_tokens_excludes_system,omitempty"`
@@ -297,19 +297,19 @@ type Image struct {
 	ReadFrom string `json:"read_from,omitempty"`
 }
 
-// Patch 是 Claude Code 在改文件的工具结果里给的改动（tool_use_result 的 structuredPatch；Antigravity 实时对话里桥按 ACP 的
+// Patch 是改文件的工具结果里给的改动（tool_use_result 的 structuredPatch；Antigravity 实时对话里桥按 ACP 的
 // diff 块补的也算，见 agybridge 的 buildToolPatch）：Created 是新建了文件，Hunks 带文件里的真实行号。
 type Patch struct {
 	Created bool   `json:"created,omitempty"`
 	Hunks   []Hunk `json:"hunks"`
 }
 
-// Diff 是一次改文件的工具调用改了什么、客户端该怎么画。Claude Code 在结果里给了 structuredPatch 时照它（带文件里的真实行号），
+// Diff 是一次改文件的工具调用改了什么、客户端该怎么画。结果里给了 structuredPatch 时照它（带文件里的真实行号），
 // 没给时（会话记录里读来的、还在跑的、Antigravity 的）核心按工具名和参数里的新旧内容对比出来（diff.go 的 diffOf）。
 type Diff struct {
 	// Path 是改的那个文件。
 	Path string `json:"path,omitempty"`
-	// Created：画成新文件，Hunks 是整份内容。Claude Code 说新建了文件，或是还不知道是不是新建的 Write（结果还没到、没给）。
+	// Created：画成新文件，Hunks 是整份内容。结果标明新建了文件，或是还不知道是不是新建的 Write（结果还没到、没给）。
 	Created bool `json:"created,omitempty"`
 	// Overwrite：Write 整份重写了已有的文件。Created、Overwrite 都不是时是改了其中几处。
 	Overwrite bool `json:"overwrite,omitempty"`

@@ -42,9 +42,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
- * Zeta 的无障碍服务：给 [PhoneTools] 读屏幕上的控件、做手势、截图。 它自己不监听什么，也不主动做任何事，只在 Claude 调用手机工具时被用到。
+ * Zeta 的无障碍服务：给 [PhoneTools] 读屏幕上的控件、做手势、截图。 它自己不监听什么，也不主动做任何事，只在代理调用手机工具时被用到。
  *
- * Zeta 自己的悬浮层（顶部胶囊、主屏边缘光、触摸指示）也挂在这里，但 Claude 看到的控件列表和截图都不含它们； Claude 在主屏上的手势经过胶囊时，先请胶囊让开再注入。
+ * Zeta 自己的悬浮层（顶部胶囊、主屏边缘光、触摸指示）也挂在这里，但代理看到的控件列表和截图都不含它们；代理在主屏上的手势经过胶囊时，先请胶囊让开再注入。
  */
 class ZetaAccessibilityService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
@@ -457,8 +457,8 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * 只画触摸指示、不注入：控件自己处理了点击（ACTION_CLICK）时用，用户照样看得到 Claude 点了哪里。 只在主屏上画；[durationMs] 和 [gesture]
-     * 的一样（点按 60，长按的时长）。
+     * 只画触摸指示、不注入：控件自己处理了点击（ACTION_CLICK）时用，用户照样看得到代理点了哪里。 只在主屏上画；[durationMs] 和 [gesture] 的一样（点按
+     * 60，长按的时长）。
      */
     fun indicateTap(displayId: Int, x: Int, y: Int, durationMs: Long) {
         if (displayId != safeMainDisplay()) return
@@ -559,7 +559,7 @@ class ZetaAccessibilityService : AccessibilityService() {
     fun screenshot(displayId: Int): Bitmap? = capture(displayId).bitmap
 
     /**
-     * 截一张屏，不含 Zeta 自己的悬浮层（胶囊、边缘光、触摸指示），Claude 看到的只有屏幕上的应用本身。最上面是安全窗口时不截，告诉调用方。
+     * 截一张屏，不含 Zeta 自己的悬浮层（胶囊、边缘光、触摸指示），代理看到的只有屏幕上的应用本身。最上面是安全窗口时不截，告诉调用方。
      *
      * 屏上有我们的悬浮层时，逐个窗口截（takeScreenshotOfWindow，Android 14 起），跳过自己的浮层再按层级拼起来；
      * 没有时直接整屏截。逐窗口拼不出来时，先请悬浮层都让开再整屏截。 系统限制两次截图的间隔，太快会失败一次，所以失败后稍等再试。
@@ -582,7 +582,7 @@ class ZetaAccessibilityService : AccessibilityService() {
             if (!shot.retry) break
         }
         if (!overlaid) return Capture(null)
-        // 兜底：胶囊让开、边缘光和触摸指示先藏起来，整屏截完再放回来。胶囊会闪一下，但 Claude 不会看到它
+        // 兜底：胶囊让开、边缘光和触摸指示先藏起来，整屏截完再放回来。胶囊会闪一下，但代理不会看到它
         return withOverlaysHidden {
             Capture(
                 displayShot(displayId)
@@ -624,7 +624,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         return secure.get()
     }
 
-    /** 整屏截图（截屏发给 Claude 用 root screencap）之前：胶囊让开，边缘光和触摸指示藏起来，[block] 做完再放回来。 在后台线程上调用。 */
+    /** 整屏截图（截屏发给代理用 root screencap）之前：胶囊让开，边缘光和触摸指示藏起来，[block] 做完再放回来。 在后台线程上调用。 */
     fun <T> withOverlaysHidden(block: () -> T): T {
         val wait = holdCapsule()
         EdgeGlowHost.hideForCapture(true)
@@ -654,9 +654,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
     }
 
-    /**
-     * Zeta 自己的无障碍浮层。别的无障碍服务的浮层照样截进去：它们真的挡在屏幕上、会接住触摸， Claude 得看到。读不到内容的无障碍浮层也当作自己的（它在控件列表里同样是空的）。
-     */
+    /** Zeta 自己的无障碍浮层。别的无障碍服务的浮层照样截进去：它们真的挡在屏幕上、会接住触摸，代理得看到。读不到内容的无障碍浮层也当作自己的（它在控件列表里同样是空的）。 */
     private fun isOwnOverlay(
         window: AccessibilityWindowInfo,
         root: AccessibilityNodeInfo?,
@@ -694,7 +692,7 @@ class ZetaAccessibilityService : AccessibilityService() {
                 }
                 .sortedBy { (window, _) -> window.layer }
         if (kept.isEmpty()) return Shot(null, retry = true)
-        // 最上层的应用窗口和焦点 / 活动窗口是画面的主体，截不到就不拼，免得给 Claude 一张缺了主体的图
+        // 最上层的应用窗口和焦点 / 活动窗口是画面的主体，截不到就不拼，免得给代理一张缺了主体的图
         val topApp =
             kept
                 .lastOrNull { (window, _) ->
@@ -779,7 +777,7 @@ class ZetaAccessibilityService : AccessibilityService() {
             for (target in targets) {
                 val bitmap = bitmaps[target.id]
                 if (bitmap == null) {
-                    // 截不到的窗口涂黑，不能把被它挡住的下层露给 Claude
+                    // 截不到的窗口涂黑，不能把被它挡住的下层露给代理
                     canvas.drawRect(target.bounds, black)
                     continue
                 }

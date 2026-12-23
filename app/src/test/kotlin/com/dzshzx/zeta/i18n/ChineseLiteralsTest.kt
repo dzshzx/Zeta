@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ChineseLiteralsTest {
     @Test
-    fun chineseLiteralsAreLoggedSentToClaudeOrListed() {
+    fun chineseLiteralsAreLoggedSentToAgentOrListed() {
         val allowed = allowList()
         val literals = sources().flatMap { (path, file) -> chineseLiterals(path, file.readText()) }
         assertTrue("没有扫到任何含中文的字面量，扫描的目录不对？", literals.isNotEmpty())

@@ -23,7 +23,7 @@ type State struct {
 	Preview string `json:"preview"`
 	Cwd     string `json:"cwd"`
 	Harness string `json:"harness"`
-	// Process：接着 Claude Code 或 Antigravity 进程。
+	// Process：接着 CLI 对话进程。
 	Process      bool   `json:"process"`
 	AgentControl string `json:"agent_control"`
 	// Busy：在回答。
@@ -44,7 +44,7 @@ type State struct {
 	Recalled *coreapi.Message  `json:"recalled"`
 	// Steering：立即插话发出去了，还没有结果。
 	Steering bool `json:"steering"`
-	// Model、Effort 是这个对话指定的（nil 是用默认），ReportedModel 是 Claude Code 报的。
+	// Model、Effort 是这个对话指定的（nil 是用默认），ReportedModel 是进程上报的。
 	Model         *string                 `json:"model"`
 	Effort        *string                 `json:"effort"`
 	Agent         *string                 `json:"agent"`
@@ -436,7 +436,7 @@ func isAllASCIIDigits(s string) bool {
 	return true
 }
 
-// ModelOption 是模型菜单里的一项：Claude Code 或 Antigravity 的 initialize 应答里 models 的一项，原样转来（键是它的驼峰写法）。
+// ModelOption 是模型菜单里的一项：CLI 的 initialize 应答里 models 的一项，原样转来（键是它的驼峰写法）。
 type ModelOption struct {
 	Value       string `json:"value"`
 	DisplayName string `json:"displayName"`
@@ -453,5 +453,5 @@ type ModelOption struct {
 	SpeedTiers []string `json:"speedTiers,omitempty"`
 }
 
-// DefaultModel 是模型菜单里「默认」那一项的值（Claude Code 认的写法）。
+// DefaultModel 是模型菜单里「默认」那一项的值。
 const DefaultModel = "default"

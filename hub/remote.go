@@ -14,7 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// Remote 是设置里一台设备上经它的 serve 做的几样：核心的请求（Claude Code / Antigravity 配置 config.*、闲置超时 system.* 等）、
+// Remote 是设置里一台设备上经它的 serve 做的几样：核心的请求（Antigravity / Codex 配置 config.*、闲置超时 system.* 等）、
 // 账号与额度（accounts.*、quota.*）。请求走这台给对话用的那条 serve 连接（chatConn），不另开。
 type Remote struct {
 	// Core 是这台的核心，发不针对哪种工具的请求（system.*、diag.*、转发的 core 方法）。

@@ -60,7 +60,7 @@ private fun stateLabel(state: McpState?): String =
         "auth" -> Strings.setupMcpStateAuth()
         "pending" -> Strings.setupMcpStatePending()
         "rejected" -> Strings.setupMcpStateRejected()
-        "disabled" -> Strings.setupClaudeDisabled()
+        "disabled" -> Strings.setupHarnessDisabled()
         "unconfigured" -> Strings.setupMcpStateUnconfigured()
         "shadowed" -> Strings.setupMcpStateShadowed()
         else -> Strings.setupMcpStateUnknown()
@@ -246,7 +246,7 @@ private fun ServersGroup(
             list == null ->
                 loadPendingItem(loadError, Strings.setupMcpLoadFailed(), onRetry, onOpenSetup)
             list.isEmpty() ->
-                item { EmptyRow(Strings.setupMcpNone(), Strings.setupClaudeTapPlusToAdd()) }
+                item { EmptyRow(Strings.setupMcpNone(), Strings.setupHarnessTapPlusToAdd()) }
             else ->
                 list.forEach { server ->
                     item(key = server.scope + "/" + server.name) {
@@ -499,7 +499,7 @@ private fun McpServerDetail(
                     tools.load()
                 }
                 .onFailure {
-                    notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
+                    notice = ConfigNotice(Strings.setupHarnessChangeFailed(), it.problem())
                 }
         }
     }
@@ -512,7 +512,7 @@ private fun McpServerDetail(
             result
                 .onSuccess { onRemoved() }
                 .onFailure {
-                    notice = ConfigNotice(Strings.setupClaudeDeleteFailed(), it.problem())
+                    notice = ConfigNotice(Strings.setupHarnessDeleteFailed(), it.problem())
                 }
         }
     }
@@ -527,7 +527,7 @@ private fun McpServerDetail(
                 show = showToken,
                 title = Strings.setupMcpAuth(),
                 summary = Strings.setupMcpAuthSummary(),
-                confirmText = Strings.setupClaudeSave(),
+                confirmText = Strings.setupHarnessSave(),
                 onConfirm = ::saveToken,
                 onDismissRequest = {
                     token = ""
@@ -545,7 +545,7 @@ private fun McpServerDetail(
                 show = confirmDelete,
                 title = Strings.setupMcpDelete(),
                 summary = Strings.setupMcpDeleteSummary(server.name),
-                confirmText = Strings.setupClaudeDelete(),
+                confirmText = Strings.setupHarnessDelete(),
                 destructive = true,
                 onConfirm = ::remove,
                 onDismissRequest = { confirmDelete = false },
@@ -727,16 +727,17 @@ internal fun McpToolsGroup(
 ) {
     val list = tools.tools
     PreferenceGroup(
-        title = list?.let { Strings.setupClaudeToolsCount(it.size) } ?: Strings.setupClaudeTools(),
+        title =
+            list?.let { Strings.setupHarnessToolsCount(it.size) } ?: Strings.setupHarnessTools(),
         footer = footer,
     ) {
         val error = tools.error
         when {
-            tools.loading -> item { LoadingRow(Strings.setupClaudeConnecting()) }
+            tools.loading -> item { LoadingRow(Strings.setupHarnessConnecting()) }
             error != null ->
                 item {
                     ErrorRow(
-                        Strings.setupClaudeToolsError(),
+                        Strings.setupHarnessToolsError(),
                         summary = error,
                         onRetry = tools::load,
                     )
@@ -744,15 +745,15 @@ internal fun McpToolsGroup(
             list == null ->
                 item {
                     ActionRow(
-                        title = Strings.setupClaudeListTools(),
+                        title = Strings.setupHarnessListTools(),
                         summary =
-                            if (oauth) Strings.setupClaudeListToolsOauth()
-                            else Strings.setupClaudeListToolsHint(),
+                            if (oauth) Strings.setupHarnessListToolsOauth()
+                            else Strings.setupHarnessListToolsHint(),
                         enabled = !oauth,
                         onClick = tools::load,
                     )
                 }
-            list.isEmpty() -> item { EmptyRow(Strings.setupClaudeNoTools()) }
+            list.isEmpty() -> item { EmptyRow(Strings.setupHarnessNoTools()) }
             else -> list.forEach { tool -> item(key = tool.name) { row(tool) } }
         }
     }

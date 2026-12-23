@@ -17,8 +17,8 @@ var errBusy = locales.Err(locales.AccountsBusy)
 
 // Service 是一台主机的账号页背后的状态：那台上记着哪些账号和中转（relays.go）、当前是哪个、正在做什么、
 // 上一件事为什么没做成。
-// 换号和记下账号都改那台上 Linux 用户的 Claude Code 登录状态，两个 Zeta 和终端里的 claude 共用这一份，所以只在没有
-// 别的 Claude Code 进程开着时做（accounts.list 的 blocker）。
+// 换号和记下账号都改那台上 Linux 用户的 CLI 登录状态，多个 Zeta 和终端里的 CLI 共用这一份，所以只在没有
+// 别的 CLI 进程开着时做（accounts.list 的 blocker）。
 //
 // 方法和读状态都在界面线程上；后台的事（loop.Run）做完经 loop.Post 回到界面线程改状态。
 type Service struct {
@@ -159,7 +159,7 @@ func (s *Service) Refresh() {
 	})
 }
 
-// Switch 换成存着的 target：先看有没有别的 Claude Code 进程开着，再收掉本客户端闲着的对话进程，然后在主机上换。
+// Switch 换成存着的 target：先看有没有别的 CLI 进程开着，再收掉本客户端闲着的对话进程，然后在主机上换。
 func (s *Service) Switch(target coreapi.Account) {
 	s.change(func() string { return locales.AccountsSwitching(target.Title()) }, func(ctx context.Context) error {
 		return s.core.SwitchAccount(ctx, target.Name)

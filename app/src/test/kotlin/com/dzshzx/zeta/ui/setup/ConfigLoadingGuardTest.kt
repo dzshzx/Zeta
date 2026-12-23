@@ -27,7 +27,7 @@ import org.junit.Test
 
 class ConfigLoadingGuardTest : ComposeUiTest() {
     @Test
-    fun claudeAgentsScreenUsesSubagentsTitleAndHidesAddWhileLoadingOrFailed() {
+    fun harnessAgentsScreenUsesSubagentsTitleAndHidesAddWhileLoadingOrFailed() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val shouldFail = AtomicBoolean(true)
@@ -150,7 +150,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
     }
 
     @Test
-    fun claudeSkillsScreenHidesImportWhileLoadingAndOnError() {
+    fun harnessSkillsScreenHidesImportWhileLoadingAndOnError() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val transport =
@@ -187,7 +187,7 @@ class ConfigLoadingGuardTest : ComposeUiTest() {
     }
 
     @Test
-    fun claudeMcpScreenHidesTopbarActionsWhileLoadingAndOnError() {
+    fun harnessMcpScreenHidesTopbarActionsWhileLoadingAndOnError() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val transport =

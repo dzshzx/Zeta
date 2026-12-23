@@ -72,7 +72,7 @@ type HookDraft struct {
 type HooksView struct {
 	UserPath    string      `json:"userPath"`
 	ProjectPath string      `json:"projectPath,omitempty"`
-	Disabled    bool        `json:"disabled,omitempty"` // 仅支持全局开关的工具（Claude Code、Codex）当前是否已全局禁用钩子
+	Disabled    bool        `json:"disabled,omitempty"` // 仅支持全局开关的工具（如 Codex）当前是否已全局禁用钩子
 	Hooks       []HookEntry `json:"hooks"`
 }
 

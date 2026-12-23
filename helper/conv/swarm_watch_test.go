@@ -602,14 +602,14 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 	}
 
 	hc := newHarness(t)
-	fakeClaude := &fakeSubagent{reply: fake.reply}
-	hc.m.deps.Store.Subagent = fakeClaude.run
+	fakeSub := &fakeSubagent{reply: fake.reply}
+	hc.m.deps.Store.Subagent = fakeSub.run
 	hc.call(1, "conv.open", map[string]any{"conv": "c", "cwd": "/w", "session": "s1"})
 	if err := callConvErr(t, hc, "conv.subagent", map[string]any{"conv": "c", "tool_use_id": intruderID, "watch": true}); err == nil {
-		t.Fatal("Claude Code 对话传入任意 UUID 应被拒绝")
+		t.Fatal("非 swarm 对话传入任意 UUID 应被拒绝")
 	}
-	if fakeClaude.count() != 0 {
-		t.Fatalf("Claude Code 对话被拒绝的 UUID 不应调用 Deps.Store.Subagent，实际调用 %d 次", fakeClaude.count())
+	if fakeSub.count() != 0 {
+		t.Fatalf("非 swarm 对话被拒绝的 UUID 不应调用 Deps.Store.Subagent，实际调用 %d 次", fakeSub.count())
 	}
 }
 

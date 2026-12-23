@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
- * 截屏发给 Claude：收起通知栏和控制中心，藏起 Zeta 自己的悬浮层，经 root `screencap` 截下主屏， 做成图片附件交给「放进哪个对话」（[offerIntake]），再把
- * Zeta 打开到那一步。不自动发送，用户补一句话再发。
+ * 截屏发给代理：收起通知栏和控制中心，藏起 Zeta 自己的悬浮层，经 root `screencap` 截下主屏， 做成图片附件交给「放进哪个对话」（[offerIntake]），再把 Zeta
+ * 打开到那一步。不自动发送，用户补一句话再发。
  *
  * 入口：快速设置磁贴 [CaptureTileService]，和运行状态通知上的「截屏」。 主屏平时是 0 号屏；调试时是设置里的 phoneDisplay（测试用的虚拟屏），screencap
  * 截不到它，改用无障碍截图。
@@ -115,7 +115,7 @@ object ScreenCapture {
     }
 }
 
-/** 快速设置里的「截屏给 Claude」磁贴：点一下截下当前屏幕，放进 Zeta 对话的输入框。 */
+/** 快速设置里的「截屏给代理」磁贴：点一下截下当前屏幕，放进 Zeta 对话的输入框。 */
 class CaptureTileService : TileService() {
     override fun onClick() {
         if (isLocked) unlockAndRun { ScreenCapture.start(this) } else ScreenCapture.start(this)

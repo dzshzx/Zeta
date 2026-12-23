@@ -9,7 +9,7 @@ import (
 )
 
 // ErrorText 是 err 按界面现在的语言怎么说：核心答的出错（*hostlink.ReplyError，code 是核心文字表的键）按 code 和 args
-// 重新出字（取字规则见 `corelocales.Msg.InOr`）；别的（包了一层的、主机或 Claude Code 给的原文）是 err.Error()。err 为 nil 时是空。
+// 重新出字（取字规则见 `corelocales.Msg.InOr`）；别的（包了一层的、主机或 CLI 给的原文）是 err.Error()。err 为 nil 时是空。
 func ErrorText(err error) string {
 	if err == nil {
 		return ""

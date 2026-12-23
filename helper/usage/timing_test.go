@@ -89,7 +89,7 @@ func TestFormatSpeedAndTTFT(t *testing.T) {
 	}
 }
 
-func TestClaudeStreamTimingSingleAndMultiStep(t *testing.T) {
+func TestStreamTimingSingleAndMultiStep(t *testing.T) {
 	tr := New()
 
 	// 第 1 步：1000ms 发请求，1800ms 吐首个 thinking chunk（TTFT 800ms），2800ms message_delta 结算 100 output tokens（1000ms -> 100 tok/s）
@@ -150,7 +150,7 @@ func TestClaudeStreamTimingSingleAndMultiStep(t *testing.T) {
 	}
 }
 
-func TestClaudeStreamTimingFiltersSubagentsCompactionAndShortDecode(t *testing.T) {
+func TestStreamTimingFiltersSubagentsCompactionAndShortDecode(t *testing.T) {
 	tr := New()
 
 	// 压缩期间应清空 reqStart，不把压缩耗时错算成 TTFT
@@ -223,7 +223,7 @@ func TestExternalTimingCodexAndAgyAggregation(t *testing.T) {
 	}
 }
 
-func TestClaudeEmptyToolUseStartWaitsForFirstTokenDelta(t *testing.T) {
+func TestEmptyToolUseStartWaitsForFirstTokenDelta(t *testing.T) {
 	tr := New()
 	tr.MarkRequestStart(1000)
 	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m-tool"}}}`), 1200)

@@ -85,7 +85,7 @@ class QuotaService(
         bridgeProvider()?.accounts?.refreshQuota(backend, normalizedHarness, force)
     }
 
-    /** 不问 Claude Code，只向中枢重读一遍写好的额度：相对现在的话（几分钟后重置、几分钟前更新）跟上时间。在主线程上调用。 */
+    /** 不问 CLI，只向中枢重读一遍写好的额度：相对现在的话（几分钟后重置、几分钟前更新）跟上时间。在主线程上调用。 */
     fun reread() {
         if (relay != null) return
         bridgeProvider()?.accounts?.rereadQuota()

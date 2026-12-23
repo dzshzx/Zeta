@@ -61,7 +61,6 @@ func TestSwitchCLIMultiToolLifecycleRelaysJSONAndLogs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("AGENT_USAGE_DATA_DIR", filepath.Join(home, "usage-data"))
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	fixedNow := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
 	r := New(home)
@@ -160,7 +159,6 @@ func TestSwitchCLIParityWithAcctRPC(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("AGENT_USAGE_DATA_DIR", filepath.Join(home, "usage-data"))
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	writeFile(t, filepath.Join(home, ".codex", "auth.json"),
 		`{"auth_mode":"chatgpt","tokens":{"account_id":"acct-1","access_token":"tok-1"}}`, 0o600)

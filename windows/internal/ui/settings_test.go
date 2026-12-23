@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -536,63 +534,6 @@ func TestSettingsResetCredit(t *testing.T) {
 	f.click(t, "使用")
 	f.until(t, "刷新余额", func() bool { return f.shows("重置卡 · 剩余 1 张") })
 	f.see(t, "0%", "已使用 1 张重置卡，额度已重置。")
-}
-
-func TestSettingsArchivedAutomationsSection(t *testing.T) {
-	// 无归档项时不显示该分组
-	empty := newSettingsFixture(t)
-	empty.app.open(pageSettings)
-	tester.Refresh(empty.tt)
-	if empty.shows(locales.SettingsArchivedAutomations()) {
-		t.Fatal("无历史归档项时不应展示已归档自动化分组")
-	}
-
-	// 有归档项时只读展示任务与规则
-	dir := t.TempDir()
-	rawTasks := `[{"id":"arch-t1","name":"旧日报任务","prompt":"写日报","backend":"r-1","harness":"claude","enabled":false,"archived":true}]`
-	rawRules := `[{"id":"arch-n1","name":"旧通知规则","prompt":"总结","backend":"r-1","harness":"claude","enabled":false,"archived":true}]`
-	tasksEntry, _ := json.Marshal(rawTasks)
-	rulesEntry, _ := json.Marshal(rawRules)
-	data, err := json.Marshal(map[string]any{
-		"schemaVersion":  map[string]any{"t": "i", "v": 2},
-		"scheduledTasks": map[string]any{"t": "s", "v": json.RawMessage(tasksEntry)},
-		"notifyRules":    map[string]any{"t": "s", "v": json.RawMessage(rulesEntry)},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "zeta.json"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s, err := settings.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(s.ArchivedScheduledTasks()) != 1 || len(s.ArchivedNotifyRules()) != 1 {
-		t.Fatalf("期望读出 1 条归档任务和 1 条归档规则，实际 %d / %d", len(s.ArchivedScheduledTasks()), len(s.ArchivedNotifyRules()))
-	}
-	run := func(fn func()) { fn() }
-	post := func(fn func()) { fn() }
-	d := hubtest.NewDevices()
-	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, run, post)
-	app := newTestApp(t, h, run, post)
-	app.now = func() time.Time { return now }
-	h.Start()
-	tt := tester.NewWith(t, app.View, uitest.WindowWidth, 1200, ui.TesterOptions{Now: time.Now()})
-	app.open(pageSettings)
-	tester.Refresh(tt)
-	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{
-		locales.SettingsArchivedAutomations(),
-		"旧日报任务",
-		locales.SettingsArchivedScheduledTask("claude"),
-		"旧通知规则",
-		locales.SettingsArchivedNotifyRule("claude"),
-	} {
-		if !strings.Contains(texts, want) {
-			t.Fatalf("设置页缺少只读归档文案 %q，实际：%s", want, texts)
-		}
-	}
 }
 
 func assertTextOrder(t *testing.T, texts []string, want ...string) {

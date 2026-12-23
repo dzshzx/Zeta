@@ -92,8 +92,8 @@ class RedactTest {
             redacted("""{"hasToken":true,"apiKey":null,"password":""}"""),
         )
         assertEquals(
-            "PWD=/workspace/claude SHELL=/bin/bash",
-            redacted("PWD=/workspace/claude SHELL=/bin/bash"),
+            "PWD=/workspace/zeta SHELL=/bin/bash",
+            redacted("PWD=/workspace/zeta SHELL=/bin/bash"),
         )
         assertEquals(
             "sessionId: 0a1b2c3d author: someone",
@@ -108,8 +108,8 @@ class RedactTest {
     @Test
     fun commandLineFlags() {
         assertEquals(
-            "claude mcp add x --api-key $mask --verbose",
-            redacted("claude mcp add x --api-key fake-key-4 --verbose"),
+            "codex mcp add x --api-key $mask --verbose",
+            redacted("codex mcp add x --api-key fake-key-4 --verbose"),
         )
         assertEquals("tool --token=$mask -p", redacted("tool --token=fake-token-9 -p"))
         assertEquals("tool --password '$mask'", redacted("tool --password 'fake-pass-2'"))
@@ -187,7 +187,7 @@ class RedactTest {
     @Test(timeout = 5_000)
     fun stackTraceFromStderr() {
         val text =
-            "# zeta: claude 退出码 1，2026-11-19 09:59:50 +0800\n" +
+            "# zeta: codex 退出码 1，2026-11-19 09:59:50 +0800\n" +
                 "[ERROR] MCP server \"github\" connection failed: Authorization: Bearer fake-token-1\n" +
                 "Error: spawn npx ENOENT\n    at ChildProcess._handle.onexit (node:internal/child_process:285:19)"
         val out = redacted(text)
@@ -198,7 +198,7 @@ class RedactTest {
     @Test
     fun plainTextUntouched() {
         val text =
-            "2026-11-19 10:00:00.123 信息 [Claude 进程] 起 Claude 进程（cwd /workspace/claude，--model opus）\nexit code 143"
+            "2026-11-19 10:00:00.123 信息 [CLI 进程] 起 CLI 进程（cwd /workspace/zeta，--model opus）\nexit code 143"
         assertEquals(text, redacted(text))
     }
 }

@@ -45,7 +45,7 @@ class ConfigStateTest {
         state.change(done = { done++ }) { error("changed elsewhere") }
         job.settle()
         assertEquals("read 2", state.value)
-        assertEquals(Strings.setupClaudeChangeFailed(), state.notice?.title)
+        assertEquals(Strings.setupHarnessChangeFailed(), state.notice?.title)
         assertEquals("changed elsewhere", state.notice?.message)
         assertEquals(0, done)
         assertEquals(false, state.working)
@@ -60,7 +60,7 @@ class ConfigStateTest {
         offline = true
         state.change { error("write refused") }
         job.settle()
-        assertEquals(Strings.setupClaudeChangeFailed(), state.notice?.title)
+        assertEquals(Strings.setupHarnessChangeFailed(), state.notice?.title)
         assertEquals("write refused", state.notice?.message)
         assertEquals("ok", state.value)
     }
@@ -84,7 +84,7 @@ class ConfigStateTest {
         state.act { error("half done") }
         job.settle()
         assertEquals("read 2", state.value)
-        assertEquals(Strings.setupClaudeChangeFailed(), state.notice?.title)
+        assertEquals(Strings.setupHarnessChangeFailed(), state.notice?.title)
         assertEquals(false, state.working)
     }
 

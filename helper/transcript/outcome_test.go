@@ -52,7 +52,7 @@ func TestExitCode(t *testing.T) {
 		step Step
 		want int // 0 表示预期为 nil
 	}{
-		{"Claude 首行退出码", Step{Status: ToolFailed, Result: "Exit code 2\nls: no such file", Look: Look{Act: ActRun}}, 2},
+		{"首行大写退出码", Step{Status: ToolFailed, Result: "Exit code 2\nls: no such file", Look: Look{Act: ActRun}}, 2},
 		{"Codex 仅退出码", Step{Status: ToolFailed, Result: "exit code 127", Look: Look{Act: ActRun}}, 127},
 		{"带冒号与 ANSI", Step{Status: ToolFailed, Result: "boom\n\x1b[31mExit code: 1\x1b[0m\n", Look: Look{Act: ActRun}}, 1},
 		{"后台退出语式", Step{Status: ToolFailed, Result: "failed\nCommand exited with code 3.", Look: Look{Act: ActRun}}, 3},

@@ -13,7 +13,7 @@ type Turn struct {
 	// CostUSD 是实际费用或按价目表折算的费用，算不出来时没有。Codex 订阅号用订阅等值美元，官方 API Key 用 API 标价，第三方中转不估价。
 	CostUSD    *float64 `json:"cost_usd,omitempty"`
 	DurationMs *int64   `json:"duration_ms,omitempty"`
-	// CostEstimated：费用不是 Claude Code 报的，是按 token 数和价目表估的。从会话记录恢复的含子代理（各按自己的模型估）；
+	// CostEstimated：费用不是引擎直接报的，是按 token 数和价目表估的。从会话记录恢复的含子代理（各按自己的模型估）；
 	// 基线未知的实时一轮（接上的进程还一轮没跑完、/clear 之后，见 Tracker）只有主对话的，不含子代理。
 	CostEstimated bool `json:"cost_estimated,omitempty"`
 
@@ -46,17 +46,17 @@ const (
 
 // Usage 是一个对话的用量，整份推给客户端（conv.state 的 usage），客户端照着显示，不再计算。
 type Usage struct {
-	// ContextTokens 是主对话最近一次请求实测的上下文占用；还没有实测或刚压缩完时是 Claude Code 的估算（ContextEstimated）。
+	// ContextTokens 是主对话最近一次请求实测的上下文占用；还没有实测或刚压缩完时是引擎的估算（ContextEstimated）。
 	ContextTokens    *int64 `json:"context_tokens,omitempty"`
 	ContextEstimated bool   `json:"context_estimated,omitempty"`
-	// ContextWindow 是上下文窗口：优先用 Claude Code 自己算的（会按 autoCompactWindow 设置缩小），
+	// ContextWindow 是上下文窗口：优先用引擎自己算的（会按 autoCompactWindow 设置缩小），
 	// 其次是以前在这台主机上学到的，最后是模型本身的窗口。
 	ContextWindow *int64 `json:"context_window,omitempty"`
 	// Model 是主对话实际用的模型（如 claude-opus-5-5）。
 	Model       string `json:"model,omitempty"`
 	Turns       []Turn `json:"turns,omitempty"`
 	Compactions int    `json:"compactions,omitempty"`
-	// AppliedEffort 是 Claude Code 报告的、当前实际生效的思考强度。
+	// AppliedEffort 是引擎报告的、当前实际生效的思考强度。
 	AppliedEffort string `json:"applied_effort,omitempty"`
 	// AutoCompact：这个进程开没开自动压缩（get_context_usage 的 isAutoCompactEnabled）；还没问到时没有。
 	AutoCompact *bool `json:"auto_compact,omitempty"`
@@ -136,7 +136,7 @@ func ratio(part, whole *int64) *float32 {
 }
 
 // level：快满时提醒。知道压缩点时按离压缩点多近算（到 95% 就是马上要压缩了）；不知道时按窗口算：
-// Claude Code 默认在窗口减去约 3.3 万处压缩，92% 左右就到了；自动压缩关着时窗口满了就发不出去。
+// 默认在窗口减去约 3.3 万处压缩，92% 左右就到了；自动压缩关着时窗口满了就发不出去。
 func (u *Usage) level() Level {
 	if u.ContextTokens == nil {
 		return LevelNormal
@@ -161,15 +161,15 @@ func (u *Usage) level() Level {
 	return LevelNormal
 }
 
-// summaryBuffer 是 Claude Code 在有效窗口里留给压缩摘要的余量。
+// summaryBuffer 是在有效窗口里留给压缩摘要的余量。
 const summaryBuffer = 13_000
 
 // compactThreshold 是实际的压缩点。reported 是 get_context_usage 的 autoCompactThreshold（不含百分比），
-// percent 是起进程时给的 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE（1..100 以外当作没给）。
+// percent 是起进程时给的自动压缩百分比覆盖值（1..100 以外当作没给）。
 //
-// Claude Code 的做法（2.1.328 实测）：有效窗口 E = 压缩窗口 − min(模型最大输出, 20000)，默认在 E − 13000 处压缩，
+// 算法：有效窗口 E = 压缩窗口 − min(模型最大输出, 20000)，默认在 E − 13000 处压缩，
 // 也就是它报的 autoCompactThreshold；给了百分比 p 时压到 min(⌊E × p/100⌋, E − 13000)，只会更早、不会更晚。
-// 照它的算法用双精度算（JS 的 Math.floor(e * (p / 100))），整数算法在个别数上会差 1（比如 10 万的 29%）。
+// 用双精度算（与 JS 的 Math.floor(e * (p / 100)) 一致），整数算法在个别数上会差 1（比如 10 万的 29%）。
 func compactThreshold(reported *int64, percent int) *int64 {
 	if reported == nil {
 		return nil

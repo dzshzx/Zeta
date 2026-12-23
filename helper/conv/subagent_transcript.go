@@ -14,7 +14,7 @@ import (
 
 // 子代理查看页的内容：一个子代理在做什么，归约成和聊天里一样的条目。
 //
-// 两个来源：Claude Code 写在 <会话目录>/subagents/agent-<id>.jsonl 的记录（核心按偏移增量读出，Deps.Store.Subagent），
+// 两个来源：CLI 写在 <会话目录>/subagents/agent-<id>.jsonl 的记录（核心按偏移增量读出，Deps.Store.Subagent），
 // 这是全的；输出流里 parent_tool_use_id 是它的事件，比读文件及时，但不全（前台子代理的文字不进输出流），
 // 只在文件还没读到时补上，文件里有了就丢掉。
 
@@ -46,7 +46,7 @@ type SubagentMeta struct {
 	// Model、Effort 是模型和思考强度：记录里最近一次回答实际用的；还没有回答时是派它时指定的（没指定时空着）
 	Model      string `json:"model,omitempty"`
 	Effort     string `json:"effort,omitempty"`
-	Finished   bool   `json:"finished"`         // 做完了：Claude Code 在子代理结束时写 finished
+	Finished   bool   `json:"finished"`         // 做完了：CLI 在子代理结束时写 finished
 	Stopped    bool   `json:"stopped"`          // 被停下了：stoppedByUser 或 killed
 	Failed     bool   `json:"failed,omitempty"` // 报错停下了：上游错误导致未能完成
 	Background *bool  `json:"background"`

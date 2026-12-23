@@ -180,8 +180,8 @@ data class AnswerItem(
 }
 
 /**
- * 写给用户看的中间说明：带文字的思考块（Claude 在工具调用之间说它在做什么、接下来做什么），不折进工作组，同回答一样排正文， 但不带复制、朗读这些回答的操作（见
- * helper/transcript 的 KindThought）。
+ * 写给用户看的中间说明：带文字的思考块（代理在工具调用之间说它在做什么、接下来做什么），不折进工作组，同回答一样排正文， 但不带复制、朗读这些回答的操作（见 helper/transcript 的
+ * KindThought）。
  */
 @Immutable
 data class ThoughtItem(
@@ -240,7 +240,7 @@ data class Compaction(
 
 /**
  * 一条提示（出错、已停止等）。[code]、[args] 是核心自己说的提示的种类码和参数（核心文字表的键，docs/i18n.md），有码时按界面语言出字（[said]）； [text]
- * 是核心附带的源语言文字，没有码（Claude Code 给的原文）或这边不认识这个码时显示它。
+ * 是核心附带的源语言文字，没有码（CLI 给的原文）或这边不认识这个码时显示它。
  */
 @Immutable
 data class NoticeItem(
@@ -381,7 +381,7 @@ data class SessionSummary(
     val archived: Boolean = false,
     /** 会话记录在哪台远程主机上（[RemoteHost.id]）。 */
     val backend: String = "",
-    /** 有还活着的 Claude Code 进程（Zeta 托管的、终端里的都算）；为假是已结束的会话，侧栏里灰着显示。 */
+    /** 有还活着的 CLI 进程（Zeta 托管的、终端里的都算）；为假是已结束的会话，侧栏里灰着显示。 */
     val live: Boolean = true,
     /** 当前是否可由 Zeta 结束（由 Go 共用中枢统一计算；共享服务占用或已结束时为 false）。 */
     val canEnd: Boolean = live,

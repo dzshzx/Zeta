@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	_ "modernc.org/sqlite"
 )
@@ -183,7 +182,6 @@ const (
 	usageCalibrationRepairMetaKey = "usage_calibration_v2"
 	ultrafastRepriceMetaKey       = "usage_ultrafast_reprice_v2"
 	codexAstraRepriceMetaKey      = "usage_codex_astra_reprice_v1"
-	backfillEmptyToolMetaKey      = "usage_backfill_empty_tool_v3"
 )
 
 // runRepairs 在调用方已开启的 BEGIN IMMEDIATE 事务内修正存量数据，每项做完在 meta 里记下键，幂等不重复跑。
@@ -195,7 +193,6 @@ func runRepairs(db *DB) error {
 		{usageCalibrationRepairMetaKey, repairCalibration},
 		{ultrafastRepriceMetaKey, repriceUltrafast},
 		{codexAstraRepriceMetaKey, repriceCodexAstra},
-		{backfillEmptyToolMetaKey, backfillEmptyTool},
 	} {
 		if done, err := db.meta(r.key); err != nil {
 			return err
@@ -212,22 +209,13 @@ func runRepairs(db *DB) error {
 	return nil
 }
 
-// backfillEmptyTool 将历史库中空 tool 行显式回填为 "claude"，确保多工具账本中每行归属明确。
-func backfillEmptyTool(db *DB) error {
-	if _, err := db.Exec("UPDATE events SET tool=? WHERE tool IS NULL OR TRIM(tool)=''", acctlog.ToolClaude); err != nil {
-		return err
-	}
-	_, err := db.Exec("UPDATE readings SET tool=? WHERE tool IS NULL OR TRIM(tool)=''", acctlog.ToolClaude)
-	return err
-}
-
-// repairCalibration 原位修正三项存量数据：
-// 1) 清空倍率已校准模型（claude-fable-5-2、claude-mythos-5-2、gpt-6.2-astra）的旧金额，由后续 RepriceMissing 重算；
+// repairCalibration 原位修正存量数据：
+// 1) 清空倍率已校准模型（gpt-6.2-astra）的旧金额，由后续 RepriceMissing 重算；
 // 2) 将 Codex 中带 provider 前缀的第三方中转模型迁至 @target:codex；
 // 3) 将 Antigravity 旧读数键 seven_day_gemini / seven_day_claude_gpt 对齐抖动后归一至 gemini / claude_gpt。
 func repairCalibration(db *DB) error {
 	stmts := []string{
-		"UPDATE events SET cost=NULL, price_id=NULL WHERE (tool='claude' AND (model LIKE 'claude-fable-5-2%' OR model LIKE 'claude-mythos-5-2%')) OR (tool='codex' AND model LIKE 'gpt-6.2-astra%')",
+		"UPDATE events SET cost=NULL, price_id=NULL WHERE tool='codex' AND model LIKE 'gpt-6.2-astra%'",
 		"UPDATE events SET source='@target:codex', account='@target' WHERE tool='codex' AND source!='@target:codex' AND model LIKE '%/%'",
 	}
 	for _, q := range stmts {

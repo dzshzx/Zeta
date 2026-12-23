@@ -1,4 +1,4 @@
-// Package usage 从 Claude Code 的 stream-json 事件（以及会话记录）累计一个对话的上下文占用与花费，
+// Package usage 从 stream-json 事件（以及会话记录）累计一个对话的上下文占用与花费，
 // 算成 Usage 推给客户端（docs/core.md 的 conv.state 的 usage）。各台主机学到的上下文窗口记在 Windows 里。
 //
 // 用法：起进程时调 ProcessStarted；每行输出事件交给 Observe；get_context_usage、get_settings 的应答交给
@@ -17,11 +17,11 @@ import (
 
 // Tracker 累计一个对话的用量。
 //
-//   - 上下文占用：主对话最近一次请求的 usage 四项之和（提示词含缓存读写，加上输出）。这正是 Claude Code 判断自动压缩用的数，
+//   - 上下文占用：主对话最近一次请求的 usage 四项之和（提示词含缓存读写，加上输出）。这正是判断自动压缩用的数，
 //     压缩前的 pre_tokens 与它一致。压缩后的 post_tokens 只算消息、不含系统提示和工具定义（实测压缩后下一次请求比它多两万多），
 //     所以压缩后先显示它，再用 get_context_usage 的估算（含这些固定开销）替换，下一次请求的实测数到了再以实测为准。
 //   - 每轮用量：result 行的 modelUsage 和 total_cost_usd 是累计（含子代理和压缩请求），相邻两个 result 相减就是这一轮。
-//     全新会话的进程从零开始累计；--resume 续上（含 --fork-session 分支）时，Claude Code 从那份会话记录里最后一行 cost-state
+//     全新会话的进程从零开始累计；续上已有会话（含分支）时，从那份会话记录里最后一行 cost-state
 //     接着累计，起进程前读同一行就知道第一轮的基线；接上已在跑的进程时，基线是它输出日志里接上之前最后一个 result
 //     的累计（Carried、Rebase）。还是不知道时（接上的进程还一轮没跑完、/clear 之后）第一轮的基线未知：token 改用
 //     result.usage（只含主对话这一轮），费用只在累计与这一轮完全对得上时才算。
@@ -30,9 +30,9 @@ import (
 //     token 数），算进那一轮。
 type Tracker struct {
 	contextTokens *int64
-	// estimated：contextTokens 不是请求实测的（还没有、或是压缩后的数），Claude Code 的估算到了就换上。
+	// estimated：contextTokens 不是请求实测的（还没有、或是压缩后的数），引擎的估算到了就换上。
 	estimated         bool
-	claudeWindow      *int64
+	reportedWindow    *int64
 	modelWindow       *int64
 	model             string
 	turns             []Turn
@@ -67,10 +67,10 @@ type Tracker struct {
 
 	liveMsgs map[string]liveMessage
 
-	// externalTiming 为真时，步级计时由桥接（Codex / Antigravity）显式上报，不启用 Claude 原生流式计时。
+	// externalTiming 为真时，步级计时由桥接（Codex / Antigravity）显式上报，不启用原生流式计时。
 	externalTiming bool
 	liveTiming     StepTiming
-	claudeStep     claudeStepState
+	streamStep     streamStepState
 
 	// 外部磁盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
 	// mainSettled 是已结算进历史或已完成实时轮次的主会话累计，extMainTotal/extMainModel 是最近从磁盘读取的结果；
@@ -110,14 +110,14 @@ type liveMessage struct {
 	main bool
 }
 
-type claudeStepState struct {
+type streamStepState struct {
 	clock      StepClock
 	msgID      string
 	settled    bool
 	settledIDs map[string]bool
 }
 
-// SetExternalTiming 声明本对话的步级计时是否由外部桥接显式上报（非 Claude 原生流时设为真）。
+// SetExternalTiming 声明本对话的步级计时是否由外部桥接显式上报（非原生流式计时时设为真）。
 func (t *Tracker) SetExternalTiming(on bool) {
 	t.externalTiming = on
 }
@@ -133,13 +133,13 @@ func (t *Tracker) BeginHistoryTurn(id string) {
 	t.historyTurnID = id
 }
 
-// MarkRequestStart 记录主对话发起模型请求的时刻（Unix 毫秒），供 Claude 原生流计算首字延迟。
+// MarkRequestStart 记录主对话发起模型请求的时刻（Unix 毫秒），供原生流式计算首字延迟。
 // 尚未收到当前步首字前再次调用会更新为更准确的起点（如剔除冷启动开销）。
 func (t *Tracker) MarkRequestStart(now int64) {
 	if t.externalTiming {
 		return
 	}
-	t.claudeStep.clock.SetRequestStart(now)
+	t.streamStep.clock.SetRequestStart(now)
 }
 
 // New 建一个空的 Tracker。
@@ -154,7 +154,7 @@ func New() *Tracker {
 // Version 每有一次变化加一，调用方据此决定要不要推送。
 func (t *Tracker) Version() int { return t.version }
 
-// LearnedWindow 是 Claude Code 最近告诉我们的模型和它的窗口，调用方记进 Windows，给还没起进程的旧会话用。
+// LearnedWindow 是引擎最近告诉我们的模型和它的窗口，调用方记进 Windows，给还没起进程的旧会话用。
 func (t *Tracker) LearnedWindow() (model string, window int64, ok bool) {
 	return t.learnedModel, t.learnedWindow, t.learnedModel != ""
 }
@@ -172,7 +172,7 @@ func (t *Tracker) ProcessStarted(compactPercent int) {
 	t.autoCompact = nil
 	t.reportedThreshold = nil
 	t.liveTiming = StepTiming{}
-	t.resetClaudeTurn()
+	t.resetStreamTurn()
 }
 
 // message 是 assistant 事件和 message_start 里的消息。
@@ -242,7 +242,7 @@ type event struct {
 	Models    []subagentModel `json:"models"`
 }
 
-// Observe 处理一行实时输出事件（不含主机时钟，不推算 Claude 原生流式计时），返回用量有没有变化。
+// Observe 处理一行实时输出事件（不含主机时钟，不推算原生流式计时），返回用量有没有变化。
 func (t *Tracker) Observe(line []byte) bool {
 	return t.ObserveAt(line, 0)
 }
@@ -500,7 +500,7 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 		if t.observeStream(e.Event.Type, e.Event.Message, e.Event.Usage) {
 			changed = true
 		}
-		if !t.externalTiming && now > 0 && t.observeClaudeStreamTiming(e.Event, now) {
+		if !t.externalTiming && now > 0 && t.observeStreamTiming(e.Event, now) {
 			changed = true
 		}
 		return changed
@@ -509,14 +509,14 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 		if t.observeLiveMessage(e.Message, main) {
 			changed = true
 		}
-		if main && !t.externalTiming && now > 0 && t.observeClaudeAssistantTiming(e.Message, now) {
+		if main && !t.externalTiming && now > 0 && t.observeAssistantTiming(e.Message, now) {
 			changed = true
 		}
 		return changed
 	case "user":
 		if main && !t.externalTiming && now > 0 && e.Message != nil && hasToolResult(e.Message) {
-			t.resetClaudeActiveStep()
-			t.claudeStep.clock.SetRequestStart(now)
+			t.resetStreamActiveStep()
+			t.streamStep.clock.SetRequestStart(now)
 		}
 		return false
 	case "result":
@@ -529,20 +529,20 @@ func (t *Tracker) observeEvent(e event, now int64) bool {
 			t.legacyResumeTurn = ""
 		}
 		if e.Subtype == "status" && e.Status != nil && *e.Status == "compacting" {
-			t.claudeStep.clock.ClearRequestStart()
+			t.streamStep.clock.ClearRequestStart()
 			return false
 		}
 		if e.Subtype != "compact_boundary" {
 			return false
 		}
-		t.claudeStep.clock.ClearRequestStart()
+		t.streamStep.clock.ClearRequestStart()
 		t.compactions++
 		t.pendingCompact = true
 		t.contextTokens = postTokens(e.CompactMetadata)
 		t.estimated = true
 		return t.changed()
 	case "conversation_reset":
-		// /clear 换了新会话，之前的上下文都不在了；Claude Code 的累计也可能跟着清零，下一轮的基线算未知
+		// /clear 换了新会话，之前的上下文都不在了；引擎累计也可能跟着清零，下一轮的基线算未知
 		return t.resetConversation()
 	}
 	return false
@@ -611,92 +611,92 @@ func hasToolResult(m *message) bool {
 	return false
 }
 
-func (t *Tracker) resetClaudeActiveStep() {
-	t.claudeStep.msgID = ""
-	t.claudeStep.clock.ResetStream()
-	t.claudeStep.settled = false
+func (t *Tracker) resetStreamActiveStep() {
+	t.streamStep.msgID = ""
+	t.streamStep.clock.ResetStream()
+	t.streamStep.settled = false
 }
 
-func (t *Tracker) resetClaudeTurn() {
-	t.claudeStep.clock.Reset()
-	t.claudeStep.msgID = ""
-	t.claudeStep.settled = false
-	clear(t.claudeStep.settledIDs)
+func (t *Tracker) resetStreamTurn() {
+	t.streamStep.clock.Reset()
+	t.streamStep.msgID = ""
+	t.streamStep.settled = false
+	clear(t.streamStep.settledIDs)
 }
 
-func (t *Tracker) observeClaudeStreamTiming(ev *streamEventPayload, now int64) bool {
+func (t *Tracker) observeStreamTiming(ev *streamEventPayload, now int64) bool {
 	switch ev.Type {
 	case "message_start":
-		t.resetClaudeActiveStep()
+		t.resetStreamActiveStep()
 		if ev.Message != nil {
-			t.claudeStep.msgID = ev.Message.ID
+			t.streamStep.msgID = ev.Message.ID
 		}
 	case "content_block_start":
 		// 仅在块头已直接携带正文/思考文本时记首字；空的 tool_use 块头不含生成参数，
 		// 等后续首个非空 input_json_delta / text_delta / thinking_delta 到达再记首字。
 		b := &ev.ContentBlock
 		if b.Text || b.Thinking {
-			return t.recordClaudeToken(now)
+			return t.recordStreamToken(now)
 		}
 	case "content_block_delta":
 		d := &ev.Delta
 		if (d.Type == "text_delta" && d.Text) ||
 			(d.Type == "thinking_delta" && d.Thinking) ||
 			(d.Type == "input_json_delta" && d.PartialJSON) {
-			return t.recordClaudeToken(now)
+			return t.recordStreamToken(now)
 		}
 	case "message_delta":
 		if ev.Usage != nil {
 			if tokens, ok := ev.Usage.tokens(); ok && tokens.Output > 0 {
-				return t.settleClaudeDecode(now, tokens.Output)
+				return t.settleStreamDecode(now, tokens.Output)
 			}
 		}
 	case "message_stop":
-		t.claudeStep.clock.LockEnd(now)
+		t.streamStep.clock.LockEnd(now)
 	}
 	return false
 }
 
-func (t *Tracker) observeClaudeAssistantTiming(m *message, now int64) bool {
+func (t *Tracker) observeAssistantTiming(m *message, now int64) bool {
 	// 仅在收到 message_stop 后（message_delta 未带 output_tokens 导致尚未结算）才由 assistant 兜底，
 	// 避免多内容块消息中首块的 assistant 事件抢先锁死 settled 并丢弃后续完整 message_delta。
-	if m == nil || m.Usage == nil || t.claudeStep.settled || !t.claudeStep.clock.Active() || !t.claudeStep.clock.Ended() {
+	if m == nil || m.Usage == nil || t.streamStep.settled || !t.streamStep.clock.Active() || !t.streamStep.clock.Ended() {
 		return false
 	}
-	if t.claudeStep.msgID != "" && m.ID != "" && m.ID != t.claudeStep.msgID {
+	if t.streamStep.msgID != "" && m.ID != "" && m.ID != t.streamStep.msgID {
 		return false
 	}
 	tokens, ok := m.Usage.tokens()
 	if !ok || tokens.Output <= 0 {
 		return false
 	}
-	return t.settleClaudeDecode(now, tokens.Output)
+	return t.settleStreamDecode(now, tokens.Output)
 }
 
-func (t *Tracker) recordClaudeToken(now int64) bool {
-	if st := t.claudeStep.clock.RecordToken(now); !st.Empty() {
+func (t *Tracker) recordStreamToken(now int64) bool {
+	if st := t.streamStep.clock.RecordToken(now); !st.Empty() {
 		t.liveTiming = t.liveTiming.Add(st)
 		return t.changed()
 	}
 	return false
 }
 
-func (t *Tracker) settleClaudeDecode(now, outputTokens int64) bool {
-	if t.claudeStep.settled || !t.claudeStep.clock.Active() || outputTokens <= 0 {
+func (t *Tracker) settleStreamDecode(now, outputTokens int64) bool {
+	if t.streamStep.settled || !t.streamStep.clock.Active() || outputTokens <= 0 {
 		return false
 	}
-	if id := t.claudeStep.msgID; id != "" {
-		if t.claudeStep.settledIDs[id] {
-			t.claudeStep.settled = true
+	if id := t.streamStep.msgID; id != "" {
+		if t.streamStep.settledIDs[id] {
+			t.streamStep.settled = true
 			return false
 		}
-		if t.claudeStep.settledIDs == nil {
-			t.claudeStep.settledIDs = map[string]bool{}
+		if t.streamStep.settledIDs == nil {
+			t.streamStep.settledIDs = map[string]bool{}
 		}
-		t.claudeStep.settledIDs[id] = true
+		t.streamStep.settledIDs[id] = true
 	}
-	t.claudeStep.settled = true
-	st := NewDecodeStep(t.claudeStep.clock.DecodeMs(now), outputTokens)
+	t.streamStep.settled = true
+	st := NewDecodeStep(t.streamStep.clock.DecodeMs(now), outputTokens)
 	if st.Empty() {
 		return false
 	}
@@ -791,14 +791,14 @@ func (t *Tracker) observeResult(e *event) bool {
 		t.liveTurnStartMs = 0
 	} else if !t.externalTiming || e.IsError {
 		// 外部桥接抢占提前收尾时会发出无用量的空 result，其实际 token 随下一轮累计入账，保留 liveTiming 不清零；
-		// 错误结束或 Claude 本地命令则清空本轮未落账计时。
+		// 错误结束或本地命令则清空本轮未落账计时。
 		t.liveTiming = StepTiming{}
 		if e.IsError {
 			t.pendingError = true
 			t.liveTurnStartMs = 0
 		}
 	}
-	t.resetClaudeTurn()
+	t.resetStreamTurn()
 	return t.changed()
 }
 
@@ -876,7 +876,7 @@ func (t *Tracker) ContextUsageAnsweredBus(resp bridgeproto.ControlResponseBody) 
 	if err := bridgeproto.DecodeControlResult(resp, &r); err != nil || r.MaxTokens <= 0 {
 		return false
 	}
-	t.claudeWindow = ptr(r.MaxTokens)
+	t.reportedWindow = ptr(r.MaxTokens)
 	if r.Model != "" {
 		t.model = r.Model
 		t.learnedModel, t.learnedWindow = r.Model, r.MaxTokens
@@ -920,12 +920,12 @@ func (t *Tracker) ContextUsageAnswered(answer []byte) bool {
 	if r.MaxTokens == nil || *r.MaxTokens <= 0 {
 		return false
 	}
-	t.claudeWindow = ptr(*r.MaxTokens)
+	t.reportedWindow = ptr(*r.MaxTokens)
 	if r.Model != "" {
 		t.model = r.Model
 		t.learnedModel, t.learnedWindow = r.Model, *r.MaxTokens
 	}
-	// 还没有实测数时（刚起的新会话、刚压缩完）用 Claude Code 的估算，它含系统提示、工具定义这些固定开销
+	// 还没有实测数时（刚起的新会话、刚压缩完）用引擎的估算，它含系统提示、工具定义这些固定开销
 	if t.estimated && r.TotalTokens != nil && *r.TotalTokens > 0 {
 		t.contextTokens = ptr(*r.TotalTokens)
 	}
@@ -1137,7 +1137,7 @@ func (t *Tracker) resetConversation() bool {
 	t.liveTurnStartMs = 0
 	clear(t.liveMsgs)
 	t.liveTiming = StepTiming{}
-	t.resetClaudeTurn()
+	t.resetStreamTurn()
 	t.mainSettled, t.mainSettledThought, t.extMainTotal, t.extMainThought, t.extMainModel = Tokens{}, 0, Tokens{}, 0, ""
 	clear(t.childBase)
 	t.childThoughtBase = 0
@@ -1315,8 +1315,8 @@ func (t *Tracker) SnapshotFor(known *Windows, harness string) Usage {
 	switch w, ok := known.WindowFor(harness, t.model); {
 	case t.codexTotal.Total() > 0 && t.modelWindow != nil:
 		u.ContextWindow = ptr(*t.modelWindow)
-	case t.claudeWindow != nil:
-		u.ContextWindow = ptr(*t.claudeWindow)
+	case t.reportedWindow != nil:
+		u.ContextWindow = ptr(*t.reportedWindow)
 	case t.model != "" && ok:
 		u.ContextWindow = ptr(w)
 	default:

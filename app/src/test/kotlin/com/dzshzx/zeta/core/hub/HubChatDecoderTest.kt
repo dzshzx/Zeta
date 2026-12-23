@@ -50,7 +50,7 @@ class HubChatDecoderTest {
     private fun newConversation(): Conversation =
         Conversation(
             ConversationStore(DeviceSettingsStore(Settings.of(app))),
-            "/workspace/claude",
+            "/workspace/zeta",
             null,
             "",
         )
@@ -89,7 +89,7 @@ class HubChatDecoderTest {
 
     @Test
     fun sessionLink() {
-        val link = "Claude Code session s1 | cwd: /w"
+        val link = "Codex session s1 | cwd: /w"
         val chat =
             HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","session_link":"$link"}"""))
                 .conversations
@@ -154,16 +154,16 @@ class HubChatDecoderTest {
         assertEquals("", agyUnset.mode.shown)
         assertEquals("默认模式", agyUnset.modeLabel)
 
-        val claude =
+        val plain =
             HubChatDecoder.decodeDelta(
                     delta("""{"conv_id":"r1/w1","composer":{"mode":"default","modes":[]}}"""),
                 )
                 .conversations
                 .single()
                 .state
-        assertNull(claude.allowAll)
-        assertTrue(claude.modes.isEmpty())
-        assertEquals("", claude.modeLabel)
+        assertNull(plain.allowAll)
+        assertTrue(plain.modes.isEmpty())
+        assertEquals("", plain.modeLabel)
 
         assertThrows(HubFormatException::class.java) {
             HubChatDecoder.decodeDelta(

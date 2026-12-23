@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonObject
 
 /** 操作屏幕的工具的参数核对和系统命令输出的解析：不碰 Android，单元测试在 ScreenToolArgsTest。 */
 
-/** 参数核对的结果：对了是 [value]，不对是给 Claude 的一句 [problem]。 */
+/** 参数核对的结果：对了是 [value]，不对是给代理的一句 [problem]。 */
 internal class Checked<T>(val value: T?, val problem: String?) {
     companion object {
         fun <T> ok(value: T) = Checked(value, null)

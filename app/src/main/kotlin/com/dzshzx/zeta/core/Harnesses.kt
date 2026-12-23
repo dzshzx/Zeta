@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /**
- * 对话背后的命令行工具。工具名（[CLAUDE]、[AGY]）只当标识用：参数、存取用的键、图标；叫法、能力和各页用的表都查核心的工具描述（[desc]），
+ * 对话背后的命令行工具。工具名（[AGY]、[CODEX]）只当标识用：参数、存取用的键、图标；叫法、能力和各页用的表都查核心的工具描述（[desc]），
  * 不按名字分支。描述是核心编进来的那份（helper/harnessdef/harnesses.json，构建时打进包里），不起 zeta-hub 时也同步读得到：
  * 定时任务、通知触发在应用一起来就要按能力规整存着的设置。
  */
@@ -216,19 +216,19 @@ data class HarnessCaps(
 /** 核心下发的一种工具的描述（`sessionproto.HarnessInfo`）。[name] 以外都有缺省值：比 Android 旧的核心少给的项按缺省处理， 多给的字段忽略。 */
 data class HarnessDesc(
     val name: String,
-    /** 界面上的名字（Claude Code、Antigravity） */
+    /** 界面上的名字（Antigravity、Codex） */
     val title: String = name,
-    /** 位置紧时的短名（Claude、Antigravity） */
+    /** 位置紧时的短名（Antigravity、Codex） */
     val short: String = title,
-    /** 说命令行工具本身时的名字（Claude Code、Antigravity CLI） */
+    /** 说命令行工具本身时的名字（Antigravity CLI、Codex CLI） */
     val cli: String = title,
-    /** 终端里的命令（claude、agy） */
+    /** 终端里的命令（agy、codex） */
     val command: String = name,
-    /** 账号的网站（claude.ai）：账号同步来的 Skill、账号的 MCP 连接器在那里管；没有时为空 */
+    /** 账号的网站：账号同步来的 Skill、账号的 MCP 连接器在那里管；没有时为空 */
     val site: String = "",
     /** 登录用的账号是哪家的（Google）；没有时为空 */
     val provider: String = "",
-    /** 项目指令文件名（CLAUDE.md、AGENTS.md）；也认的另一个名字（GEMINI.md），没有时为空 */
+    /** 项目指令文件名（AGENTS.md）；也认的另一个名字（GEMINI.md），没有时为空 */
     val instructionsFile: String = "",
     val instructionsAltFile: String = "",
     /** 所有项目通用的用户级指令或规则文件（~ 开头） */

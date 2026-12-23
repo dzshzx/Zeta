@@ -15,10 +15,10 @@ type ReplyKind string
 const (
 	// ReplyAllow 允许这一次。
 	ReplyAllow ReplyKind = "allow"
-	// ReplyAllowAlways 允许，并照 Claude Code 的建议以后不再问（TUI 的 “Yes, and don't ask again …”）。
+	// ReplyAllowAlways 允许，并照引擎的建议以后不再问。
 	ReplyAllowAlways ReplyKind = "allow_always"
-	// ReplyDeny 拒绝。没写理由时和 TUI 按 Esc 一样：这一轮停下等用户；写了理由（TUI 的 “No, and tell Claude
-	// what to do differently”）就把它交给 Claude，它接着做。计划审批的「不批准、继续完善」也走这里，理由必填。
+	// ReplyDeny 拒绝。没写理由时这一轮停下等用户；写了理由就把它交给模型，它接着做。
+	// 计划审批的「不批准、继续完善」也走这里，理由必填。
 	ReplyDeny ReplyKind = "deny"
 	// ReplyApprovePlan 批准计划，之后按 Mode 跑（acceptEdits 是自动接受改动，default 是逐项确认）。
 	ReplyApprovePlan ReplyKind = "approve_plan"
@@ -114,7 +114,7 @@ func (p *Prompt) Respond(r Reply) (Response, error) {
 	case ReplyDeny:
 		feedback := strings.TrimSpace(r.Feedback)
 		if feedback == "" {
-			// 带 interrupt 时 Claude Code 用它自己的那句（STOP … wait for the user），message 不交给模型
+			// 带 interrupt 时引擎使用内置中止文案，message 不交给模型
 			return Response{Behavior: "deny", Message: RejectNoFeedback, Interrupt: true, DecisionClassification: "user_reject"}, nil
 		}
 		return Response{Behavior: "deny", Message: RejectWithFeedback + feedback, DecisionClassification: "user_reject"}, nil

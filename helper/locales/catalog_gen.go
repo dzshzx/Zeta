@@ -1058,81 +1058,80 @@ func (msgs Messages) NoticeNoWorkDir(tool string, cwd string) string {
 	return Catalog.Format(msgs.locale, "noticeNoWorkDir", map[string]any{"tool": tool, "cwd": cwd})
 }
 
-// NoticeClaudeNotStarted says "{tool} 未能启动"
+// NoticeHarnessNotStarted says "{tool} 未能启动"
 // in the language the app shows.
 //
 // 对话里的出错提示：新对话的 CLI
 // 一启动就退出了，没说原因。
-func NoticeClaudeNotStarted(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeClaudeNotStarted(tool) })
+func NoticeHarnessNotStarted(tool string) string {
+	return i18n.Say(func(l string) string { return In(l).NoticeHarnessNotStarted(tool) })
 }
 
-// NoticeClaudeNotStarted says "{tool} 未能启动"
+// NoticeHarnessNotStarted says "{tool} 未能启动"
 // in the language of msgs.
 //
 // 对话里的出错提示：新对话的 CLI
 // 一启动就退出了，没说原因。
-func (msgs Messages) NoticeClaudeNotStarted(tool string) string {
-	return Catalog.Format(msgs.locale, "noticeClaudeNotStarted", map[string]any{"tool": tool})
+func (msgs Messages) NoticeHarnessNotStarted(tool string) string {
+	return Catalog.Format(msgs.locale, "noticeHarnessNotStarted", map[string]any{"tool": tool})
 }
 
-// NoticeClaudeKilled says "{tool} 进程已被终止"
+// NoticeHarnessKilled says "{tool} 进程已被终止"
 // in the language the app shows.
 //
 // 对话里的出错提示：CLI 进程被信号结束（退出码 143 或
 // 137）。
-func NoticeClaudeKilled(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeClaudeKilled(tool) })
+func NoticeHarnessKilled(tool string) string {
+	return i18n.Say(func(l string) string { return In(l).NoticeHarnessKilled(tool) })
 }
 
-// NoticeClaudeKilled says "{tool} 进程已被终止"
+// NoticeHarnessKilled says "{tool} 进程已被终止"
 // in the language of msgs.
 //
 // 对话里的出错提示：CLI 进程被信号结束（退出码 143 或
 // 137）。
-func (msgs Messages) NoticeClaudeKilled(tool string) string {
-	return Catalog.Format(msgs.locale, "noticeClaudeKilled", map[string]any{"tool": tool})
+func (msgs Messages) NoticeHarnessKilled(tool string) string {
+	return Catalog.Format(msgs.locale, "noticeHarnessKilled", map[string]any{"tool": tool})
 }
 
-// NoticeClaudeExited says "{tool} 进程已退出（{code}）"
+// NoticeHarnessExited says "{tool} 进程已退出（{code}）"
 // in the language the app shows.
 //
 // 对话里的出错提示：CLI 进程意外退出，code 是退出码。
-func NoticeClaudeExited(tool string, code string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeClaudeExited(tool, code) })
+func NoticeHarnessExited(tool string, code string) string {
+	return i18n.Say(func(l string) string { return In(l).NoticeHarnessExited(tool, code) })
 }
 
-// NoticeClaudeExited says "{tool} 进程已退出（{code}）"
+// NoticeHarnessExited says "{tool} 进程已退出（{code}）"
 // in the language of msgs.
 //
 // 对话里的出错提示：CLI 进程意外退出，code 是退出码。
-func (msgs Messages) NoticeClaudeExited(tool string, code string) string {
-	return Catalog.Format(msgs.locale, "noticeClaudeExited", map[string]any{"tool": tool, "code": code})
+func (msgs Messages) NoticeHarnessExited(tool string, code string) string {
+	return Catalog.Format(msgs.locale, "noticeHarnessExited", map[string]any{"tool": tool, "code": code})
 }
 
-// NoticeClaudeExitedDetail says "{tool} 进程已退出（{code}）\n{detail}"
+// NoticeHarnessExitedDetail says "{tool} 进程已退出（{code}）\n{detail}"
 // in the language the app shows.
 //
 // 对话里的出错提示：CLI 进程意外退出，code
 // 是退出码，detail 是它最后的标准错误（原文）。
-func NoticeClaudeExitedDetail(tool string, code string, detail string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeClaudeExitedDetail(tool, code, detail) })
+func NoticeHarnessExitedDetail(tool string, code string, detail string) string {
+	return i18n.Say(func(l string) string { return In(l).NoticeHarnessExitedDetail(tool, code, detail) })
 }
 
-// NoticeClaudeExitedDetail says "{tool} 进程已退出（{code}）\n{detail}"
+// NoticeHarnessExitedDetail says "{tool} 进程已退出（{code}）\n{detail}"
 // in the language of msgs.
 //
 // 对话里的出错提示：CLI 进程意外退出，code
 // 是退出码，detail 是它最后的标准错误（原文）。
-func (msgs Messages) NoticeClaudeExitedDetail(tool string, code string, detail string) string {
-	return Catalog.Format(msgs.locale, "noticeClaudeExitedDetail", map[string]any{"tool": tool, "code": code, "detail": detail})
+func (msgs Messages) NoticeHarnessExitedDetail(tool string, code string, detail string) string {
+	return Catalog.Format(msgs.locale, "noticeHarnessExitedDetail", map[string]any{"tool": tool, "code": code, "detail": detail})
 }
 
 // NoticeHandedToTerminal says "对话已转到电脑终端继续"
 // in the language the app shows.
 //
-// 对话里的灰色提示：用户在终端里用 claude --resume
-// 把会话接过去了。
+// 对话里的灰色提示：用户在终端里把会话接过去了。
 func NoticeHandedToTerminal() string {
 	return i18n.Say(func(l string) string { return In(l).NoticeHandedToTerminal() })
 }
@@ -1140,8 +1139,7 @@ func NoticeHandedToTerminal() string {
 // NoticeHandedToTerminal says "对话已转到电脑终端继续"
 // in the language of msgs.
 //
-// 对话里的灰色提示：用户在终端里用 claude --resume
-// 把会话接过去了。
+// 对话里的灰色提示：用户在终端里把会话接过去了。
 func (msgs Messages) NoticeHandedToTerminal() string {
 	return Catalog.Format(msgs.locale, "noticeHandedToTerminal", nil)
 }
@@ -1866,20 +1864,20 @@ func (msgs Messages) ErrHistoryLoading() string {
 	return Catalog.Format(msgs.locale, "errHistoryLoading", nil)
 }
 
-// ErrClaudeNoAnswer says "等待 30 秒后仍无响应"
+// ErrHarnessNoAnswer says "等待 30 秒后仍无响应"
 // in the language the app shows.
 //
 // 出错应答：等引擎的控制应答超时。
-func ErrClaudeNoAnswer() string {
-	return i18n.Say(func(l string) string { return In(l).ErrClaudeNoAnswer() })
+func ErrHarnessNoAnswer() string {
+	return i18n.Say(func(l string) string { return In(l).ErrHarnessNoAnswer() })
 }
 
-// ErrClaudeNoAnswer says "等待 30 秒后仍无响应"
+// ErrHarnessNoAnswer says "等待 30 秒后仍无响应"
 // in the language of msgs.
 //
 // 出错应答：等引擎的控制应答超时。
-func (msgs Messages) ErrClaudeNoAnswer() string {
-	return Catalog.Format(msgs.locale, "errClaudeNoAnswer", nil)
+func (msgs Messages) ErrHarnessNoAnswer() string {
+	return Catalog.Format(msgs.locale, "errHarnessNoAnswer", nil)
 }
 
 // ErrNoProcess says "该对话的命令行工具进程未在运行"
@@ -2691,8 +2689,7 @@ func (msgs Messages) ErrAccountMissing() string {
 // ErrRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
 // in the language the app shows.
 //
-// 出错应答：添加中转时名称不合规（claude-switch
-// 的名字规则）。
+// 出错应答：添加中转时名称不合规（与账号槽位命名规则一致）。
 func ErrRelayName() string {
 	return i18n.Say(func(l string) string { return In(l).ErrRelayName() })
 }
@@ -2700,8 +2697,7 @@ func ErrRelayName() string {
 // ErrRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
 // in the language of msgs.
 //
-// 出错应答：添加中转时名称不合规（claude-switch
-// 的名字规则）。
+// 出错应答：添加中转时名称不合规（与账号槽位命名规则一致）。
 func (msgs Messages) ErrRelayName() string {
 	return Catalog.Format(msgs.locale, "errRelayName", nil)
 }
@@ -3244,20 +3240,20 @@ func (msgs Messages) ElapsedSeconds(s string) string {
 	return Catalog.Format(msgs.locale, "elapsedSeconds", map[string]any{"s": s})
 }
 
-// ErrClaudeUpdateTimeout says "更新超时，未能完成"
+// ErrCliUpdateTimeout says "更新超时，未能完成"
 // in the language the app shows.
 //
-// 出错应答：claude update 超时没跑完。
-func ErrClaudeUpdateTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ErrClaudeUpdateTimeout() })
+// 出错应答：CLI 更新超时没跑完。
+func ErrCliUpdateTimeout() string {
+	return i18n.Say(func(l string) string { return In(l).ErrCliUpdateTimeout() })
 }
 
-// ErrClaudeUpdateTimeout says "更新超时，未能完成"
+// ErrCliUpdateTimeout says "更新超时，未能完成"
 // in the language of msgs.
 //
-// 出错应答：claude update 超时没跑完。
-func (msgs Messages) ErrClaudeUpdateTimeout() string {
-	return Catalog.Format(msgs.locale, "errClaudeUpdateTimeout", nil)
+// 出错应答：CLI 更新超时没跑完。
+func (msgs Messages) ErrCliUpdateTimeout() string {
+	return Catalog.Format(msgs.locale, "errCliUpdateTimeout", nil)
 }
 
 // ErrCliInstallTimeout says "安装超时，未能完成"

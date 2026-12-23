@@ -87,6 +87,6 @@ internal fun bashPermissionRequest(id: String): PermissionRequest =
                 put("command", "ls")
                 put("description", "列出文件")
             },
-        notice = "Claude 想用 Bash",
+        notice = "代理想用 Bash",
         look = ToolLook(icon = "terminal", title = "列出文件"),
     )

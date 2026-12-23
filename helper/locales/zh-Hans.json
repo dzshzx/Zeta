@@ -240,25 +240,25 @@
   "@noticeNoWorkDir": {
     "description": "对话里的出错提示：工具进不去工作目录 cwd，告诉用户去哪改。"
   },
-  "noticeClaudeNotStarted": "{tool} 未能启动",
-  "@noticeClaudeNotStarted": {
+  "noticeHarnessNotStarted": "{tool} 未能启动",
+  "@noticeHarnessNotStarted": {
     "description": "对话里的出错提示：新对话的 CLI 一启动就退出了，没说原因。"
   },
-  "noticeClaudeKilled": "{tool} 进程已被终止",
-  "@noticeClaudeKilled": {
+  "noticeHarnessKilled": "{tool} 进程已被终止",
+  "@noticeHarnessKilled": {
     "description": "对话里的出错提示：CLI 进程被信号结束（退出码 143 或 137）。"
   },
-  "noticeClaudeExited": "{tool} 进程已退出（{code}）",
-  "@noticeClaudeExited": {
+  "noticeHarnessExited": "{tool} 进程已退出（{code}）",
+  "@noticeHarnessExited": {
     "description": "对话里的出错提示：CLI 进程意外退出，code 是退出码。"
   },
-  "noticeClaudeExitedDetail": "{tool} 进程已退出（{code}）\n{detail}",
-  "@noticeClaudeExitedDetail": {
+  "noticeHarnessExitedDetail": "{tool} 进程已退出（{code}）\n{detail}",
+  "@noticeHarnessExitedDetail": {
     "description": "对话里的出错提示：CLI 进程意外退出，code 是退出码，detail 是它最后的标准错误（原文）。"
   },
   "noticeHandedToTerminal": "对话已转到电脑终端继续",
   "@noticeHandedToTerminal": {
-    "description": "对话里的灰色提示：用户在终端里用 claude --resume 把会话接过去了。"
+    "description": "对话里的灰色提示：用户在终端里把会话接过去了。"
   },
   "noticeForkStarted": "已从此处分支出新对话，原对话保持不变。发送消息后保存。",
   "@noticeForkStarted": {
@@ -428,8 +428,8 @@
   "@errHistoryLoading": {
     "description": "出错应答：历史还没载入完。"
   },
-  "errClaudeNoAnswer": "等待 30 秒后仍无响应",
-  "@errClaudeNoAnswer": {
+  "errHarnessNoAnswer": "等待 30 秒后仍无响应",
+  "@errHarnessNoAnswer": {
     "description": "出错应答：等引擎的控制应答超时。"
   },
   "errNoProcess": "该对话的命令行工具进程未在运行",
@@ -624,9 +624,9 @@
   "@errAccountMissing": {
     "description": "出错应答（code 是 no_account）：要换、要删的账号已经不在了。"
   },
-  "errRelayName": "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 个字符，且不能为 claude",
+  "errRelayName": "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 个字符，且不能使用工具保留名",
   "@errRelayName": {
-    "description": "出错应答：添加中转时名称不合规（claude-switch 的名字规则）。"
+    "description": "出错应答：添加中转时名称不合规（与账号槽位命名规则一致）。"
   },
   "errRelayURL": "地址须以 http:// 或 https:// 开头",
   "@errRelayURL": {
@@ -756,9 +756,9 @@
   "@elapsedSeconds": {
     "description": "后台任务、用量里的时长：几秒。"
   },
-  "errClaudeUpdateTimeout": "更新超时，未能完成",
-  "@errClaudeUpdateTimeout": {
-    "description": "出错应答：claude update 超时没跑完。"
+  "errCliUpdateTimeout": "更新超时，未能完成",
+  "@errCliUpdateTimeout": {
+    "description": "出错应答：CLI 更新超时没跑完。"
   },
   "errCliInstallTimeout": "安装超时，未能完成",
   "@errCliInstallTimeout": {

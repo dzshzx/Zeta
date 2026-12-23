@@ -95,7 +95,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         editor.apply()
     }
 
-    /** 把手机工具（读屏、点按、Android 侧命令）交给 Claude。只影响之后新开的 Claude Code 进程；已经开着的对话下次重启进程时生效。 */
+    /** 把手机工具（读屏、点按、Android 侧命令）交给代理。只影响之后新开的 CLI 进程；已经开着的对话下次重启进程时生效。 */
     var phoneTools: Boolean by
         pref(
             read = { getBoolean("phoneTools", true) },
@@ -125,7 +125,7 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
             if (BuildConfig.TEST_BUILD) prefs.getInt("phoneDisplay", Display.DEFAULT_DISPLAY)
             else Display.DEFAULT_DISPLAY
 
-    /** Claude 打开应用时默认放到后台屏幕上，不占用主屏。立即生效：之后打开的应用放到哪块屏上。键名 backgroundScreen 是历史名字，存盘的键不改。 */
+    /** 代理打开应用时默认放到后台屏幕上，不占用主屏。立即生效：之后打开的应用放到哪块屏上。键名 backgroundScreen 是历史名字，存盘的键不改。 */
     var agentDisplay: Boolean by pref("backgroundScreen", true)
 
     /** 内置浏览器默认用桌面版布局；在浏览器页的菜单里改。 */
@@ -172,10 +172,10 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     /** 数字助理新开的对话用的命令行工具；null 表示跟随绑定主机的默认工具。只影响数字助理开的对话。 */
     var assistantHarness: String? by optionalString("assistantHarness")
 
-    /** 数字助理新开的对话用的模型；null 表示跟随 Claude Code（新对话的默认模型）。只影响数字助理开的对话。 */
+    /** 数字助理新开的对话用的模型；null 表示跟随工具默认（新对话的默认模型）。只影响数字助理开的对话。 */
     var assistantModel: String? by optionalString("assistantModel")
 
-    /** 数字助理新开的对话用的思考强度；null 表示跟随 Claude Code（按模型存的默认）。只影响数字助理开的对话。 */
+    /** 数字助理新开的对话用的思考强度；null 表示跟随工具默认（按模型存的默认）。只影响数字助理开的对话。 */
     var assistantEffort: String? by optionalString("assistantEffort")
 
     /**

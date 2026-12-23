@@ -42,70 +42,70 @@ func TestAccountsMethods(t *testing.T) {
 	}{
 		{
 			name:  "列账号",
-			reply: `{"current":{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},"accounts":[{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},{"name":"claude-b","refreshExpiresAt":1700000000000,"loginEnded":true,"parked":true}],"procs":[{"pid":42,"owner":"zeta","status":"idle","kind":"interactive"}],"blocker":"终端里有 Claude Code 开着"}`,
+			reply: `{"current":{"name":"acct-a","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},"accounts":[{"name":"acct-a","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},{"name":"acct-b","refreshExpiresAt":1700000000000,"loginEnded":true,"parked":true}],"procs":[{"pid":42,"owner":"zeta","status":"idle","kind":"interactive"}],"blocker":"终端里有 CLI 进程开着"}`,
 			run: func(cl *Client) (any, error) {
 				return cl.ListAccounts(context.Background())
 			},
 			method: "accounts.list",
 			params: map[string]any{},
 			wantResult: AccountList{
-				Current: &Account{Name: "claude", Email: "a@example.com", Subscription: "max", Plan: "Ultra", Current: true, Parked: true},
+				Current: &Account{Name: "acct-a", Email: "a@example.com", Subscription: "max", Plan: "Ultra", Current: true, Parked: true},
 				Accounts: []Account{
-					{Name: "claude", Email: "a@example.com", Subscription: "max", Plan: "Ultra", Current: true, Parked: true},
-					{Name: "claude-b", RefreshExpiresAt: 1700000000000, LoginEnded: true, Parked: true},
+					{Name: "acct-a", Email: "a@example.com", Subscription: "max", Plan: "Ultra", Current: true, Parked: true},
+					{Name: "acct-b", RefreshExpiresAt: 1700000000000, LoginEnded: true, Parked: true},
 				},
 				Procs:   []HarnessProcess{{PID: 42, Owner: "zeta", Status: "idle", Kind: "interactive"}},
-				Blocker: "终端里有 Claude Code 开着",
+				Blocker: "终端里有 CLI 进程开着",
 			},
 		},
 		{
 			name:  "换号",
 			reply: `{}`,
 			run: func(cl *Client) (any, error) {
-				return nil, cl.SwitchAccount(context.Background(), "claude-b")
+				return nil, cl.SwitchAccount(context.Background(), "acct-b")
 			},
 			method: "accounts.switch",
-			params: map[string]any{"name": "claude-b"},
+			params: map[string]any{"name": "acct-b"},
 		},
 		{
 			name:  "记下",
-			reply: `{"name":"claude-c"}`,
+			reply: `{"name":"acct-c"}`,
 			run: func(cl *Client) (any, error) {
 				return cl.SaveAccount(context.Background())
 			},
 			method:     "accounts.save",
 			params:     map[string]any{},
-			wantResult: "claude-c",
+			wantResult: "acct-c",
 		},
 		{
 			name:  "登录前",
-			reply: `{"name":"claude-d"}`,
+			reply: `{"name":"acct-d"}`,
 			run: func(cl *Client) (any, error) {
 				return cl.PrepareLogin(context.Background())
 			},
 			method:     "accounts.prepare_login",
 			params:     map[string]any{},
-			wantResult: "claude-d",
+			wantResult: "acct-d",
 		},
 		{
 			name:  "开始登录",
-			reply: `{"url":"https://claude.ai/oauth/authorize?x=1","name":"claude-d"}`,
+			reply: `{"url":"https://auth.example.com/oauth/authorize?x=1","name":"acct-d"}`,
 			run: func(cl *Client) (any, error) {
 				return cl.LoginStart(context.Background())
 			},
 			method:     "accounts.login_start",
 			params:     map[string]any{},
-			wantResult: LoginStart{URL: "https://claude.ai/oauth/authorize?x=1", Name: "claude-d"},
+			wantResult: LoginStart{URL: "https://auth.example.com/oauth/authorize?x=1", Name: "acct-d"},
 		},
 		{
 			name:  "交授权码",
-			reply: `{"name":"claude-d"}`,
+			reply: `{"name":"acct-d"}`,
 			run: func(cl *Client) (any, error) {
 				return cl.LoginCode(context.Background(), "a#b")
 			},
 			method:     "accounts.login_code",
 			params:     map[string]any{"code": "a#b"},
-			wantResult: "claude-d",
+			wantResult: "acct-d",
 		},
 		{
 			name:  "取消登录",
@@ -120,10 +120,10 @@ func TestAccountsMethods(t *testing.T) {
 			name:  "删号",
 			reply: `{}`,
 			run: func(cl *Client) (any, error) {
-				return nil, cl.RemoveAccount(context.Background(), "claude-b")
+				return nil, cl.RemoveAccount(context.Background(), "acct-b")
 			},
 			method: "accounts.remove",
-			params: map[string]any{"name": "claude-b"},
+			params: map[string]any{"name": "acct-b"},
 		},
 		{
 			name:  "退出登录",
@@ -209,13 +209,13 @@ func TestAccountsMethods(t *testing.T) {
 		},
 		{
 			name:  "登录已失效",
-			reply: `{"harness":"claude","snapshot":null,"relay":"","loginEnded":true}`,
+			reply: `{"harness":"codex","snapshot":null,"relay":"","loginEnded":true}`,
 			run: func(cl *Client) (any, error) {
 				return cl.Quota(context.Background())
 			},
 			method:     "quota.get",
 			params:     map[string]any{},
-			wantResult: QuotaState{Harness: "claude", LoginEnded: true},
+			wantResult: QuotaState{Harness: "codex", LoginEnded: true},
 		},
 		{
 			name: "订阅额度",
@@ -291,13 +291,13 @@ func TestAccountsSnapshotAt(t *testing.T) {
 
 func TestQuotaHeadlinePrefersWeeklyAndClearsExpiredActive(t *testing.T) {
 	t.Parallel()
-	claude := QuotaSnapshot{Windows: []QuotaWindow{
+	weekly := QuotaSnapshot{Windows: []QuotaWindow{
 		{Kind: "session", Group: "session", Used: 0.85, Active: true},
 		{Kind: "weekly_all", Group: "weekly", Used: 0.12},
 		{Kind: "weekly_scoped", Group: "weekly", Scope: "Fable", Used: 0.10},
 	}}
-	if h, ok := claude.Headline(); !ok || h.Kind != "weekly_all" || h.PercentText() != "12" {
-		t.Fatalf("Claude 头条应取全部模型周限：%+v %v", h, ok)
+	if h, ok := weekly.Headline(); !ok || h.Kind != "weekly_all" || h.PercentText() != "12" {
+		t.Fatalf("头条应取全部模型周限：%+v %v", h, ok)
 	}
 
 	agy := QuotaSnapshot{Windows: []QuotaWindow{
@@ -347,15 +347,15 @@ func TestPlanLabel(t *testing.T) {
 }
 
 // 百分数按上游读数精度显示：步长有几位小数就显示几位，最多 2 位；连续浮点（步长 0）取 2 位；末尾的 0 和小数点都去掉。
-// 用例的读数取自各家实际缓存：Claude 的 percent_precise（步长 0.1）、Codex 的整数（步长 1）、Antigravity 的剩余比例（连续浮点）。
+// 用例的读数取自各家实际缓存：percent_precise（步长 0.1）、Codex 的整数（步长 1）、Antigravity 的剩余比例（连续浮点）。
 func TestFormatPercent(t *testing.T) {
 	cases := []struct {
 		name      string
 		pct, step float64
 		want      string
 	}{
-		{"Claude 0.1 精度", 0.011000000000000001 * 100, 0.1, "1.1"},
-		{"Claude 0.1 精度整数省小数", 12.0, 0.1, "12"},
+		{"0.1 精度", 0.011000000000000001 * 100, 0.1, "1.1"},
+		{"0.1 精度整数省小数", 12.0, 0.1, "12"},
 		{"Codex 整数精度不受浮点误差影响", 0.13 * 100, 1, "13"},
 		{"Codex 整数精度四舍五入", 0.29 * 100, 1, "29"},
 		{"Antigravity 连续浮点取 2 位", 0.9955381560139358 * 100, 0, "99.55"},

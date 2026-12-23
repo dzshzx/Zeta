@@ -90,7 +90,7 @@ internal class ControlSelector private constructor(val match: String?, val id: S
             ControlPurpose.ANY -> true
         }
 
-    /** 说给 Claude 和用户听的：「搜索」、id=search_bar、「搜索」(id=search_bar)。 */
+    /** 说给代理和用户听的：「搜索」、id=search_bar、「搜索」(id=search_bar)。 */
     fun describe(): String =
         listOfNotNull(match?.let { "「$it」" }, id?.let { "id=$it" }).joinToString(" ")
 

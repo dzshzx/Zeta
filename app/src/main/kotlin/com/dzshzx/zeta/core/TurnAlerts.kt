@@ -248,7 +248,7 @@ internal constructor(
         if (!stopped) autoRead(conversation, answer)
     }
 
-    /** 对话等着的请求变了（来了一个、处理掉了、Claude Code 撤回了、进程没了）：统一经协调器刷新焦点与响铃状态。 */
+    /** 对话等着的请求变了（来了一个、处理掉了、CLI 撤回了、进程没了）：统一经协调器刷新焦点与响铃状态。 */
     override fun pendingChanged(conversation: Conversation) = sync()
 
     /** 用户看着的对话变了（回到前台、切到后台、切了对话）：看着的那个的完成通知撤掉，并刷新前台服务唯一通知。 */
@@ -419,7 +419,7 @@ internal constructor(
     }
 
     /**
-     * 一轮结束时说的那句：这一轮答完了、后台任务（子代理、后台命令）还在跑时，活还没干完，不说 [text]（“已完成”），说还有几个在跑。 它们做完后 Claude Code
+     * 一轮结束时说的那句：这一轮答完了、后台任务（子代理、后台命令）还在跑时，活还没干完，不说 [text]（“已完成”），说还有几个在跑。 它们做完后 CLI
      * 会接着答一轮，那一轮结束时才是“已完成”。
      */
     private fun endText(conversation: Conversation, text: String): String {

@@ -44,7 +44,7 @@ func TestStepMarksSubagentLaunch(t *testing.T) {
 	}
 }
 
-// 会话记录里读出来的没有 task_started：技能的结果带着子代理 id（Claude Code 记的 toolUseResult.agentId），照它标上。
+// 会话记录里读出来的没有 task_started：技能的结果带着子代理 id（toolUseResult.agentId），照它标上。
 func TestStepMarksSubagentFromResult(t *testing.T) {
 	r := New("p")
 	toolUse(r, "m1", "skill1", "Skill")

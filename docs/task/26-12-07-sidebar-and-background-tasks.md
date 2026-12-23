@@ -35,6 +35,6 @@
 
 - **现状**：
   - **跨目录重复**：`helper/locales/`、`app/src/main/locales/` 与 `windows/internal/locales/` 三处重复定义 `tasksKind*`（`tasksKindAgent`、`tasksKindAgentType`、`tasksKindCommand`、`tasksKindMonitor`、`tasksKindOther`），且 `app/src/main/locales/` 与 `windows/internal/locales/` 之间存在二十余项重复的 `tasks*` / `sidebar*` 键。
-  - **Android 内部重复键**：`app/src/main/locales/` 内存在 `tasksConvWaiting`/`sidebarStatusWaiting`、`tasksStateEnded`/`sidebarEnded`、`tasksUntitled`/`sidebarNewConversation` 等同义重复键（另 `@tasksKindMonitor` 注释仍残留已退场的 Claude Code 描述）。
+  - **Android 内部重复键**：`app/src/main/locales/` 内存在 `tasksConvWaiting`/`sidebarStatusWaiting`、`tasksStateEnded`/`sidebarEnded`、`tasksUntitled`/`sidebarNewConversation` 等同义重复键。
   - **Windows 命名与英文文案**：`windows/internal/locales/` 仍沿用 `searchStatus*` 键名（实际用于侧栏与搜索会话状态）；`en.json` 中 `tasksNoneSummary` 的 `Monitor` 大小写及单复数与前后 `commands`/`subagents` 不一致（`"Background commands, Monitor and background subagents appear here"`），且 `activeChatsSummary*`、`tasksFailedCount` 存在 `one`/`other` 完全相同的冗余 ICU `plural` 模板（当前 `windows/internal/locales/en.json` 侧栏与任务词条已无漏写单复数变形的错误）。
 - **验收**：中文字面量扫描与文字表完整性测试全部通过，两端中英文界面无缺词、无重复键且术语与英文形式一致。

@@ -39,14 +39,14 @@ FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
 
 ## 双引擎范围与能力对齐
 
-界面面向 **Antigravity（默认首选）与 Codex** 双引擎设计，Ultracode、Rewind、MCPPanel、autoMemory/autoDream 与 `~/.claude` 存储分组已下线（历史 `Claude*.kt` 源文件与内部键名待后续重构中性化）。7 项 Antigravity 原生能力（动态 `configOptions`、独立 `thought_tokens`、富工具内容、6 态计划优先级、动态多选项权限、结构化 Elicitation、子代理控制）的协议契约以 `docs/core.md` 与 `helper/sessionproto/` 为准。
+界面面向 **Antigravity（默认首选）与 Codex** 双引擎设计。7 项 Antigravity 原生能力（动态 `configOptions`、独立 `thought_tokens`、富工具内容、6 态计划优先级、动态多选项权限、结构化 Elicitation、子代理控制）的协议契约以 `docs/core.md` 与 `helper/sessionproto/` 为准。
 
 ## 设置页信息密度
 
 - **首页分组顺序**：设备 → 手机与工具 → 通用 → 关于；每个设置项只在单一位置修改，其他页面仅指引跳转。
 - **首页行只写当前状态**：右侧值或一行状态摘要，不写功能说明、不加组下说明（仅「关于」组保留 `Strings.aboutUnofficial` 非官方声明）。
 - **设置子页行不放图标**（目录浏览页 `RemoteDirPickerScreen` 除外）：摘要最多一行，长说明放 `PreferenceGroup(footer = …)`；配置子页加载失败用 `loadPendingItem`，出错时不放顶栏刷新、读不出列表时不放添加。
-- **存储管理页**：分区按 **剩余空间 → Zeta → 对话记录（Antigravity / Codex） → Antigravity（运行缓存 / 孤立残留 / 运行日志） → Codex（运行日志）** 排布，不含 `~/.claude` 分组与 `cleanupPeriodDays`；各目录口径与子项明细见 `ui/settings/StorageScreen.kt` 与 `docs/core.md`。
+- **存储管理页**：分区按 **剩余空间 → Zeta → 对话记录（Antigravity / Codex） → Antigravity（运行缓存 / 孤立残留 / 运行日志） → Codex（运行日志）** 排布；各目录口径与子项明细见 `ui/settings/StorageScreen.kt` 与 `docs/core.md`。
 
 ## 状态胶囊
 

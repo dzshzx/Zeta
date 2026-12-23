@@ -118,7 +118,7 @@ internal fun HarnessRulesScreen(
             onDelete =
                 if (t.entry != null) {
                     {
-                        state.act(Strings.setupClaudeDeleteFailed(), done = { editing = null }) {
+                        state.act(Strings.setupHarnessDeleteFailed(), done = { editing = null }) {
                             client.deleteRule(t.path)
                         }
                     }

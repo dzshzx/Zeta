@@ -124,7 +124,7 @@ func (s *Store) ensureMcpSymlink(serverName string) (string, error) {
 	return linkPath, nil
 }
 
-// PhoneMcpStatus 查询本主机上 zeta-phone-use 入口与三家工具（Claude / Antigravity / Codex）的配置状态。
+// PhoneMcpStatus 查询本主机上 zeta-phone-use 入口与各工具（Antigravity / Codex）的配置状态。
 func (s *Store) PhoneMcpStatus(ctx context.Context) (PhoneMcpStatus, error) {
 	return s.phoneMcpStatusWithInstalled(ctx, s.detectInstalledCLIs(ctx)), nil
 }

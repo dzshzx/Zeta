@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
+func TestAgyDefaultsAndNoForeignKeys(t *testing.T) {
 	home := t.TempDir()
 	s := mustHarness(New(home), "agy")
 	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
@@ -41,7 +41,7 @@ func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
 		t.Fatalf("AgyDefaultModeFromSettings = %q, want default", mode)
 	}
 
-	// Claude 专有配置方法对 agy 必须拒绝且不写脏 settings.json
+	// 不适用于 agy 的配置方法必须拒绝且不写脏 settings.json
 	if _, err := s.SetDefaultEffort(ctx, "", "high"); err == nil {
 		t.Error("SetDefaultEffort should fail for agy")
 	}

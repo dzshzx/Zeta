@@ -7,14 +7,14 @@ import androidx.compose.runtime.Stable
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.SharedFlow
 
-/** 胶囊的阶段：运行中（转圈）、暂停（用户点了暂停，Claude 停下等你，橙色空心环）、 接管（用户在展开画面上自己操作后台屏幕，紫色触点）、刚结束（实心点，稍后收起）。 */
+/** 胶囊的阶段：运行中（转圈）、暂停（用户点了暂停，代理停下等你，橙色空心环）、 接管（用户在展开画面上自己操作后台屏幕，紫色触点）、刚结束（实心点，稍后收起）。 */
 enum class OverlayPhase {
     RUNNING,
     PAUSED,
     CONTROLLING,
     FINISHED;
 
-    /** Claude 的手机操作停着、等用户（暂停或接管）：胶囊上是“继续”，展开画面描边。 */
+    /** 代理的手机操作停着、等用户（暂停或接管）：胶囊上是“继续”，展开画面描边。 */
     val held: Boolean
         get() = this == PAUSED || this == CONTROLLING
 
@@ -75,18 +75,18 @@ interface OverlayFocus {
     val appName: String?
     /** 这一轮最近一次手机操作是在主屏上（主屏边缘流光据此显示）。 */
     val actingOnMain: Boolean
-    /** 用户正在展开画面上手动接管（Claude 的手机操作先等着）。和 [phase] 是 [OverlayPhase.CONTROLLING] 一回事。 */
+    /** 用户正在展开画面上手动接管（代理的手机操作先等着）。和 [phase] 是 [OverlayPhase.CONTROLLING] 一回事。 */
     val userControlling: Boolean
-    /** Claude 和用户的每次触摸。 */
+    /** 代理和用户的每次触摸。 */
     val touches: SharedFlow<TouchMark>
 
-    /** 接管：Claude 之后的手机操作先挂起，直到 [resumeAuto]。 */
+    /** 接管：代理之后的手机操作先挂起，直到 [resumeAuto]。 */
     fun takeOver()
 
-    /** 交还给 Claude 继续。 */
+    /** 交还给代理继续。 */
     fun resumeAuto()
 
-    /** 暂停（不接管画面，只让 Claude 的手机操作先等着）。 */
+    /** 暂停（不接管画面，只让代理的手机操作先等着）。 */
     fun pause()
 
     fun resume()
@@ -94,7 +94,7 @@ interface OverlayFocus {
     /** 停止这一轮（和聊天页的停止键一样）。 */
     fun stop()
 
-    /** 补充一句话给正在运行的这一轮（Claude Code 会在下一个工具调用的间隙读到）。 */
+    /** 补充一句话给正在运行的这一轮（代理会在下一个工具调用的间隙读到）。 */
     fun supplement(text: String)
 
     /** 用户在展开画面上点按 / 滑动，坐标按画面归一化到 0..1，作用在后台屏幕上。 */

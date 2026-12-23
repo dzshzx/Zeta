@@ -26,7 +26,7 @@ internal fun idleLabel(minutes: Int): String =
     if (minutes == 0) Strings.settingsIdleNever() else NotifyRules.cooldownText(minutes)
 
 /**
- * 设备页「闲置超时」：主机 [backend] 上没有客户端看着、又闲着（不在回答、不在等确认、没有后台任务）的 Claude Code 进程，
+ * 设备页「闲置超时」：主机 [backend] 上没有客户端看着、又闲着（不在回答、不在等确认、没有后台任务）的 CLI 进程，
  * 过这么久由那台的托管进程结束，腾出内存；对话内容留着，下次发消息时接上。值存在那台主机上（docs/core.md「协议兼容性」的
  * system.settings），手机和电脑连同一台看到的是同一个，改了马上对已经在跑的进程生效。还没读到时灰着，副标题写「正在读取…」或设备的状态
  * （[hostProblem]）；设备用得了却读不出来（主机上的 Zeta 服务比这个旧、没应答）时换成出错行，写原因、行尾重试。

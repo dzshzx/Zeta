@@ -203,7 +203,7 @@ func (t *CLITool) runAction(ctx context.Context, home, lang string, isInstall bo
 }
 
 func (t *CLITool) Update(ctx context.Context, home, lang string) (any, error) {
-	return t.runAction(ctx, home, lang, false, nil, func() error { return locales.Err("errClaudeUpdateTimeout") }, t.Script, true, "update")
+	return t.runAction(ctx, home, lang, false, nil, func() error { return locales.Err("errCliUpdateTimeout") }, t.Script, true, "update")
 }
 
 func (t *CLITool) Install(ctx context.Context, home, lang string) (any, error) {

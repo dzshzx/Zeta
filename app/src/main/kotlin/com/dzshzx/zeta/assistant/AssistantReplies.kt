@@ -22,7 +22,7 @@ internal data class ScreenChip(
 )
 
 /**
- * 面板上显示的一份对话。[answerLength] 是最后一问之后回答正文（去掉首尾空白）的总字数，调用方拿它判断 Claude 开口没有；[questions]
+ * 面板上显示的一份对话。[answerLength] 是最后一问之后回答正文（去掉首尾空白）的总字数，调用方拿它判断代理开口没有；[questions]
  * 是提问的条数，变了说明又发出了一问，回答区据此恢复跟到底。
  */
 @Immutable

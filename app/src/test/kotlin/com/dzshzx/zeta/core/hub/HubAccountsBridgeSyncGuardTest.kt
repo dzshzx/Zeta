@@ -229,6 +229,6 @@ class HubAccountsBridgeSyncGuardTest {
 
     private fun settledAccountsReply(email: String): JsonObject =
         ZetaHubProtocol.parseObject(
-            """{"loaded":true,"reading":false,"working":"","problem":"","relay":"","accounts":[{"name":"claude","email":"$email","subscription":"max","current":true}],"relays":[]}""",
+            """{"loaded":true,"reading":false,"working":"","problem":"","relay":"","accounts":[{"name":"acct-a","email":"$email","subscription":"max","current":true}],"relays":[]}""",
         )
 }

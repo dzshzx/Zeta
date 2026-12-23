@@ -9,7 +9,7 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * 暂停、接管的闸门（一个对话一份，[PhoneTools] 持有）：用户在胶囊上点了暂停，或者接管了后台屏幕， Claude 接下来的手机工具调用先在 [await]
+ * 暂停、接管的闸门（一个对话一份，[PhoneTools] 持有）：用户在胶囊上点了暂停，或者接管了后台屏幕，代理接下来的手机工具调用先在 [await]
  * 前等着，直到继续、交还，或者被作废（停止这一轮、用户补充了要求）。
  *
  * 工具线程在 [await] 里等，主线程在 [set] 里开关。它用自己的锁，不用 PhoneTools 的屏幕锁： 等着的时候用户在后台屏幕上的手势要拿那把锁。界面看的
@@ -20,7 +20,7 @@ internal class ControlGate(private val timeoutMs: Long = TimeUnit.MINUTES.toMill
     var paused by mutableStateOf(false)
         private set
 
-    /** 用户在胶囊的展开画面上接管了后台屏幕：Claude 的手机工具调用先等着，直到交还。 */
+    /** 用户在胶囊的展开画面上接管了后台屏幕：代理的手机工具调用先等着，直到交还。 */
     var userControlling by mutableStateOf(false)
         private set
 
@@ -35,7 +35,7 @@ internal class ControlGate(private val timeoutMs: Long = TimeUnit.MINUTES.toMill
     val held: Boolean
         get() = lock.withLock { closed }
 
-    /** 在主线程上调用。[cancel]：在闸门前等着的调用作废，这是交给 Claude 的原因。 */
+    /** 在主线程上调用。[cancel]：在闸门前等着的调用作废，这是交给代理的原因。 */
     fun set(pause: Boolean, control: Boolean, cancel: String? = null) {
         paused = pause
         userControlling = control

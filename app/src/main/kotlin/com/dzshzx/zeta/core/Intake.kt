@@ -128,7 +128,7 @@ object FileLimits {
     /** 超过它，附件上注明大小。 */
     const val NOTE_BYTES = 10_000_000L
 
-    /** 超过它不复制：复制进 Linux 要多占一份同样大的空间，Claude 也读不完这么大的文件。 */
+    /** 超过它不复制：复制进 Linux 要多占一份同样大的空间，代理也读不完这么大的文件。 */
     const val MAX_BYTES = 200_000_000L
 
     /** 一次最多收几个文件。 */

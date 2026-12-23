@@ -116,8 +116,8 @@ func TestSwitchToRelay(t *testing.T) {
 		t.Fatal("在用中转时不该显示额度")
 	}
 
-	f.svc.Switch(coreapi.Account{Name: "claude-b", Email: "b@example.com"})
-	f.loop.until(t, "换回", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
+	f.svc.Switch(coreapi.Account{Name: "acct-b", Email: "b@example.com"})
+	f.loop.until(t, "换回", func() bool { return f.svc.Working() == "" && current(f.svc) == "acct-b" })
 	f.loop.until(t, "重取额度", func() bool { _, ok := f.quota.Snapshot(); return ok && !f.quota.Refreshing() })
 	if !f.quota.Shown() || f.src.asked.Load() != asked+1 {
 		t.Fatalf("换回账号后：%q，问 %d 次", f.quota.Relay(), f.src.asked.Load())
@@ -132,7 +132,7 @@ func TestSwitchToRelayRefused(t *testing.T) {
 		t.Fatalf("%q", f.svc.Problem())
 	}
 	f.convs.busy = false
-	f.serve.blocker = "终端里开着 1 个 Claude Code"
+	f.serve.blocker = "终端里开着 1 个 CLI 进程"
 	f.svc.SwitchRelay(f.serve.relays[0])
 	f.loop.until(t, "做完", func() bool { return f.svc.Working() == "" })
 	if f.svc.Problem() != f.serve.blocker || f.serve.called("accounts.switch cpa") {
@@ -154,7 +154,7 @@ func TestQuotaFollowsCore(t *testing.T) {
 	}
 
 	f.serve.mu.Lock()
-	f.serve.current, f.serve.relay = "claude", ""
+	f.serve.current, f.serve.relay = "acct-a", ""
 	f.serve.mu.Unlock()
 	f.quota.Refresh(true)
 	f.loop.until(t, "读完", func() bool { return !f.quota.Refreshing() })

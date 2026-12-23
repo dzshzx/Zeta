@@ -56,7 +56,7 @@ func TestSegmentBounds(t *testing.T) {
 
 func TestSegmentReportSplitsCostContextAndSubagents(t *testing.T) {
 	ctx := newTestContext(t)
-	src := primary
+	src := agyPrimary
 	base := mustParseTs(t, "2026-09-02T00:00:00Z")
 	main := testEvent("a", base, "p/s.jsonl", "claude-opus-5", "", 10_000)
 	main.CachedInputTokens, main.CacheWrite5mTokens, main.OutputTokens = 100_000, 40_000, 1_000
@@ -120,7 +120,7 @@ func TestSegmentReportSplitsCostContextAndSubagents(t *testing.T) {
 
 func TestSegmentActiveHours(t *testing.T) {
 	ctx := newTestContext(t)
-	src := primary
+	src := agyPrimary
 	base := mustParseTs(t, "2026-09-02T00:00:00Z")
 	for i := range activeHourMinRequests {
 		ev := testEvent("busy"+string(rune('a'+i)), base+float64(i*60), "p/s.jsonl", "claude-opus-5", "", 0)

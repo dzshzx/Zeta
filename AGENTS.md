@@ -7,7 +7,7 @@
 
 ## 本机配置
 - 配置表见 `docs/testing.md#本机配置`（实现 `tools/config.sh`）。
-- 维护者本机信息放主工作区未跟踪 `CLAUDE.local.md`（worktree 定位见同节）。
+- 维护者本机信息放主工作区未跟踪 `AGENTS.local.md`（worktree 定位见同节）。
 
 ## 构建、检查与测试
 - **检查**：日常不开 `ZETA_GATE_FULL=1`；补测范围与无 PTY 前缀见 `docs/testing.md`。

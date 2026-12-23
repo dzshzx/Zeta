@@ -133,22 +133,22 @@ func (msgs Messages) HostProbeNotConnected() string {
 	return Catalog.Format(msgs.locale, "hostProbeNotConnected", nil)
 }
 
-// HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）"
+// HostProbeNoCli says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）"
 // in the language the app shows.
 //
 // 添加设备、检查连接时的结果：那边既没装 Antigravity CLI
 // 也没装 Codex CLI。
-func HostProbeNoClaude() string {
-	return i18n.Say(func(l string) string { return In(l).HostProbeNoClaude() })
+func HostProbeNoCli() string {
+	return i18n.Say(func(l string) string { return In(l).HostProbeNoCli() })
 }
 
-// HostProbeNoClaude says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）"
+// HostProbeNoCli says "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）"
 // in the language of msgs.
 //
 // 添加设备、检查连接时的结果：那边既没装 Antigravity CLI
 // 也没装 Codex CLI。
-func (msgs Messages) HostProbeNoClaude() string {
-	return Catalog.Format(msgs.locale, "hostProbeNoClaude", nil)
+func (msgs Messages) HostProbeNoCli() string {
+	return Catalog.Format(msgs.locale, "hostProbeNoCli", nil)
 }
 
 // HostProbeUnknownSystem says "未知系统"
@@ -1060,7 +1060,7 @@ func (msgs Messages) ResetCreditUnknown() string {
 // AccountsQuotaTimedOut says "等待超时，未返回结果"
 // in the language the app shows.
 //
-// 额度没取到的原因：问 Claude Code 等太久了。
+// 额度没取到的原因：查询额度等待超时。
 func AccountsQuotaTimedOut() string {
 	return i18n.Say(func(l string) string { return In(l).AccountsQuotaTimedOut() })
 }
@@ -1068,7 +1068,7 @@ func AccountsQuotaTimedOut() string {
 // AccountsQuotaTimedOut says "等待超时，未返回结果"
 // in the language of msgs.
 //
-// 额度没取到的原因：问 Claude Code 等太久了。
+// 额度没取到的原因：查询额度等待超时。
 func (msgs Messages) AccountsQuotaTimedOut() string {
 	return Catalog.Format(msgs.locale, "accountsQuotaTimedOut", nil)
 }
@@ -1092,8 +1092,7 @@ func (msgs Messages) AccountsQuotaFailed(error string) string {
 // AccountsQuotaStale says "未能获取最新额度，当前显示的是{age}的数据"
 // in the language the app shows.
 //
-// 额度说明后面：Claude Code
-// 这次没取到服务器的数，显示的是多久以前的。
+// 额度说明后面：这次没取到服务器的最新额度数据，显示的是多久以前的。
 func AccountsQuotaStale(age string) string {
 	return i18n.Say(func(l string) string { return In(l).AccountsQuotaStale(age) })
 }
@@ -1101,8 +1100,7 @@ func AccountsQuotaStale(age string) string {
 // AccountsQuotaStale says "未能获取最新额度，当前显示的是{age}的数据"
 // in the language of msgs.
 //
-// 额度说明后面：Claude Code
-// 这次没取到服务器的数，显示的是多久以前的。
+// 额度说明后面：这次没取到服务器的最新额度数据，显示的是多久以前的。
 func (msgs Messages) AccountsQuotaStale(age string) string {
 	return Catalog.Format(msgs.locale, "accountsQuotaStale", map[string]any{"age": age})
 }
@@ -1158,8 +1156,7 @@ func (msgs Messages) AccountsQuotaUnavailable() string {
 // AccountsLoginExpired says "登录已失效"
 // in the language the app shows.
 //
-// 额度说明：在用账号的登录已经结束（Claude Code
-// 把续期令牌清空了），只能重新登录；这时额度那里只有这一句。
+// 额度说明：在用账号的登录已经失效，只能重新登录；这时额度那里只有这一句。
 func AccountsLoginExpired() string {
 	return i18n.Say(func(l string) string { return In(l).AccountsLoginExpired() })
 }
@@ -1167,8 +1164,7 @@ func AccountsLoginExpired() string {
 // AccountsLoginExpired says "登录已失效"
 // in the language of msgs.
 //
-// 额度说明：在用账号的登录已经结束（Claude Code
-// 把续期令牌清空了），只能重新登录；这时额度那里只有这一句。
+// 额度说明：在用账号的登录已经失效，只能重新登录；这时额度那里只有这一句。
 func (msgs Messages) AccountsLoginExpired() string {
 	return Catalog.Format(msgs.locale, "accountsLoginExpired", nil)
 }
@@ -1822,7 +1818,7 @@ func (msgs Messages) MobilePromptExists() string {
 //
 // 斜杠命令 /config
 // 的说明（桌面版），单独发出是打开这台设备上对话所用工具的配置页；name
-// 是工具名（Claude Code、Antigravity）。
+// 是工具名（Antigravity、Codex）。
 func ChatSlashConfig(name string) string {
 	return i18n.Say(func(l string) string { return In(l).ChatSlashConfig(name) })
 }
@@ -1832,7 +1828,7 @@ func ChatSlashConfig(name string) string {
 //
 // 斜杠命令 /config
 // 的说明（桌面版），单独发出是打开这台设备上对话所用工具的配置页；name
-// 是工具名（Claude Code、Antigravity）。
+// 是工具名（Antigravity、Codex）。
 func (msgs Messages) ChatSlashConfig(name string) string {
 	return Catalog.Format(msgs.locale, "chatSlashConfig", map[string]any{"name": name})
 }

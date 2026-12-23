@@ -432,33 +432,33 @@ object CoreStrings {
      *
      * 对话里的出错提示：新对话的 CLI 一启动就退出了，没说原因。
      */
-    fun noticeClaudeNotStarted(tool: String): String = catalog.say("noticeClaudeNotStarted", mapOf("tool" to tool))
+    fun noticeHarnessNotStarted(tool: String): String = catalog.say("noticeHarnessNotStarted", mapOf("tool" to tool))
 
     /**
      * 「{tool} 进程已被终止」
      *
      * 对话里的出错提示：CLI 进程被信号结束（退出码 143 或 137）。
      */
-    fun noticeClaudeKilled(tool: String): String = catalog.say("noticeClaudeKilled", mapOf("tool" to tool))
+    fun noticeHarnessKilled(tool: String): String = catalog.say("noticeHarnessKilled", mapOf("tool" to tool))
 
     /**
      * 「{tool} 进程已退出（{code}）」
      *
      * 对话里的出错提示：CLI 进程意外退出，code 是退出码。
      */
-    fun noticeClaudeExited(tool: String, code: String): String = catalog.say("noticeClaudeExited", mapOf("tool" to tool, "code" to code))
+    fun noticeHarnessExited(tool: String, code: String): String = catalog.say("noticeHarnessExited", mapOf("tool" to tool, "code" to code))
 
     /**
      * 「{tool} 进程已退出（{code}） {detail}」
      *
      * 对话里的出错提示：CLI 进程意外退出，code 是退出码，detail 是它最后的标准错误（原文）。
      */
-    fun noticeClaudeExitedDetail(tool: String, code: String, detail: String): String = catalog.say("noticeClaudeExitedDetail", mapOf("tool" to tool, "code" to code, "detail" to detail))
+    fun noticeHarnessExitedDetail(tool: String, code: String, detail: String): String = catalog.say("noticeHarnessExitedDetail", mapOf("tool" to tool, "code" to code, "detail" to detail))
 
     /**
      * 「对话已转到电脑终端继续」
      *
-     * 对话里的灰色提示：用户在终端里用 claude --resume 把会话接过去了。
+     * 对话里的灰色提示：用户在终端里把会话接过去了。
      */
     fun noticeHandedToTerminal(): String = catalog.say("noticeHandedToTerminal")
 
@@ -761,7 +761,7 @@ object CoreStrings {
      *
      * 出错应答：等引擎的控制应答超时。
      */
-    fun errClaudeNoAnswer(): String = catalog.say("errClaudeNoAnswer")
+    fun errHarnessNoAnswer(): String = catalog.say("errHarnessNoAnswer")
 
     /**
      * 「该对话的命令行工具进程未在运行」
@@ -1100,9 +1100,9 @@ object CoreStrings {
     fun errAccountMissing(): String = catalog.say("errAccountMissing")
 
     /**
-     * 「中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 个字符，且不能为 claude」
+     * 「中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 个字符，且不能使用工具保留名」
      *
-     * 出错应答：添加中转时名称不合规（claude-switch 的名字规则）。
+     * 出错应答：添加中转时名称不合规（与账号槽位命名规则一致）。
      */
     fun errRelayName(): String = catalog.say("errRelayName")
 
@@ -1333,9 +1333,9 @@ object CoreStrings {
     /**
      * 「更新超时，未能完成」
      *
-     * 出错应答：claude update 超时没跑完。
+     * 出错应答：CLI 更新超时没跑完。
      */
-    fun errClaudeUpdateTimeout(): String = catalog.say("errClaudeUpdateTimeout")
+    fun errCliUpdateTimeout(): String = catalog.say("errCliUpdateTimeout")
 
     /**
      * 「安装超时，未能完成」

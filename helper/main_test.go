@@ -188,7 +188,6 @@ func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("AGENT_USAGE_DATA_DIR", home+"/usage-data")
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "")
 

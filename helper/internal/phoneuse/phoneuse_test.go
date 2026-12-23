@@ -400,7 +400,7 @@ func TestExternalClientSendsClientClosedOnEOF(t *testing.T) {
 	requireClientClosed(t, closed)
 }
 
-// Claude Code 结束 MCP 服务器时直接发 SIGINT，不先关标准输入。
+// 结束 MCP 服务器时可能直接发 SIGINT，不先关标准输入。
 func TestExternalClientSendsClientClosedOnSignal(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) {

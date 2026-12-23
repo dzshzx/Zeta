@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/acctlog"
 )
 
 func readRawLines(t *testing.T, path string) []string {
@@ -29,10 +31,10 @@ func TestNextStructuredReadingKeepsOnlyChanges(t *testing.T) {
 	step1 := 1.0
 	last := Line{
 		TS:            1,
-		Tool:          "claude",
-		Account:       "claude",
-		Window:        "seven_day",
-		LimitID:       "seven_day",
+		Tool:          acctlog.ToolCodex,
+		Account:       "codex-a",
+		Window:        "codex",
+		LimitID:       "codex",
 		WindowMinutes: WeeklyMinutes,
 		Used:          50,
 		ResetsAt:      resets,
@@ -50,15 +52,15 @@ func TestNextStructuredReadingKeepsOnlyChanges(t *testing.T) {
 		step    float64
 		dropped *float64
 	}{
-		{"头一份连续精度", Entry{Tool: "agy", Account: "agy", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 10, ResetsAt: resets, Step: 0}, Line{}, true, 10, resets, 0, nil},
-		{"同一窗口升高", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 51, ResetsAt: resets + 1, Step: 1}, last, true, 51, resets, 1, nil},
-		{"同一窗口没变", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 50, ResetsAt: resets, Step: 1}, last, false, 0, 0, 0, nil},
-		{"乱序到达小幅回落", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 48, ResetsAt: resets, Step: 1}, last, false, 0, 0, 0, nil},
-		{"中途清零", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 2, ResetsAt: resets, Step: 1}, last, true, 2, resets, 1, &drop},
-		{"新窗口", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 1, ResetsAt: resets + 7*86400, Step: 0.1}, last, true, 1, resets + 7*86400, 0.1, nil},
-		{"旧窗口迟到", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 99, ResetsAt: resets - 7*86400, Step: 1}, last, false, 0, 0, 0, nil},
-		{"浮点边界恰好回落3个点", Entry{Tool: "claude", Account: "claude", LimitID: "seven_day", WindowMinutes: WeeklyMinutes, Used: 7.2, ResetsAt: resets, Step: 0.1}, Line{Used: 10.2, ResetsAt: resets}, true, 7.2, resets, 0.1, &dropEdge},
-		{"无效重置时刻不记", Entry{Tool: "agy", Account: "agy", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 0, ResetsAt: 0, Step: 0}, Line{}, false, 0, 0, 0, nil},
+		{"头一份连续精度", Entry{Tool: acctlog.ToolAgy, Account: "agy-a", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 10, ResetsAt: resets, Step: 0}, Line{}, true, 10, resets, 0, nil},
+		{"同一窗口升高", Entry{Tool: acctlog.ToolCodex, Account: "codex-a", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 51, ResetsAt: resets + 1, Step: 1}, last, true, 51, resets, 1, nil},
+		{"同一窗口没变", Entry{Tool: acctlog.ToolCodex, Account: "codex-a", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 50, ResetsAt: resets, Step: 1}, last, false, 0, 0, 0, nil},
+		{"乱序到达小幅回落", Entry{Tool: acctlog.ToolCodex, Account: "codex-a", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 48, ResetsAt: resets, Step: 1}, last, false, 0, 0, 0, nil},
+		{"中途清零", Entry{Tool: acctlog.ToolCodex, Account: "codex-a", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 2, ResetsAt: resets, Step: 1}, last, true, 2, resets, 1, &drop},
+		{"新窗口", Entry{Tool: acctlog.ToolCodex, Account: "codex-a", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 1, ResetsAt: resets + 7*86400, Step: 0.1}, last, true, 1, resets + 7*86400, 0.1, nil},
+		{"旧窗口迟到", Entry{Tool: acctlog.ToolCodex, Account: "codex-a", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 99, ResetsAt: resets - 7*86400, Step: 1}, last, false, 0, 0, 0, nil},
+		{"浮点边界恰好回落3个点", Entry{Tool: acctlog.ToolCodex, Account: "codex-a", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 7.2, ResetsAt: resets, Step: 0.1}, Line{Used: 10.2, ResetsAt: resets}, true, 7.2, resets, 0.1, &dropEdge},
+		{"无效重置时刻不记", Entry{Tool: acctlog.ToolAgy, Account: "agy-a", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 0, ResetsAt: 0, Step: 0}, Line{}, false, 0, 0, 0, nil},
 	} {
 		got, ok := Next(c.e, 100, c.last)
 		if ok != c.ok {
@@ -75,19 +77,15 @@ func TestNextStructuredReadingKeepsOnlyChanges(t *testing.T) {
 	}
 }
 
-func TestLogPathAndParseLogFileNameNoCollision(t *testing.T) {
+func TestLogPathAndParseLogFileName(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
 		tool, acct, wantBase string
 	}{
-		{"claude", "claude", "rate-limits.jsonl"},
-		{"claude", "work", "rate-limits.work.jsonl"},
-		// 允许 Claude 账号命名为 codex / agy，绝不与 Codex / Agy 的 rate-limits.<tool>.<acct>.jsonl 冲突
-		{"claude", "codex", "rate-limits.codex.jsonl"},
-		{"claude", "agy", "rate-limits.agy.jsonl"},
-		{"codex", "codex", "rate-limits.codex.codex.jsonl"},
-		{"codex", "codex-b", "rate-limits.codex.codex-b.jsonl"},
-		{"agy", "agy", "rate-limits.agy.agy.jsonl"},
+		{acctlog.ToolCodex, "codex-a", "rate-limits.codex.codex-a.jsonl"},
+		{acctlog.ToolCodex, "codex-b", "rate-limits.codex.codex-b.jsonl"},
+		{acctlog.ToolAgy, "agy-a", "rate-limits.agy.agy-a.jsonl"},
+		{acctlog.ToolAgy, "agy-b", "rate-limits.agy.agy-b.jsonl"},
 	}
 	for _, tc := range cases {
 		p := LogPathFor(dir, tc.tool, tc.acct)
@@ -102,7 +100,17 @@ func TestLogPathAndParseLogFileNameNoCollision(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, ignore := range []string{"rate-limits.state", "rate-limits.codex.codex.codex.300m.state", "rate-limits.lock", "other.jsonl"} {
+	for _, ignore := range []string{
+		"rate-limits.jsonl",
+		"rate-limits.work.jsonl",
+		"rate-limits.state",
+		"rate-limits.codex.codex-a.codex.300m.state",
+		"rate-limits.lock",
+		"other.jsonl",
+	} {
+		if _, _, ok := ParseLogFileName(ignore); ok {
+			t.Fatalf("ParseLogFileName(%s) 应返回 ok=false", ignore)
+		}
 		if err := os.WriteFile(filepath.Join(dir, ignore), []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -117,10 +125,10 @@ func TestIndependentStatePerToolAccountLimitAndWindow(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Unix(1_795_000_000, 0)
 	entries := []Entry{
-		{Tool: "codex", Account: "codex", AccountID: "id-c1", LimitID: "codex", WindowMinutes: FiveHourMinutes, Used: 15, ResetsAt: 1_795_010_000, Step: 1},
-		{Tool: "codex", Account: "codex", AccountID: "id-c1", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 30, ResetsAt: 1_795_500_000, Step: 1},
-		{Tool: "codex", Account: "codex", AccountID: "id-c1", LimitID: "codex_bengalfox", WindowMinutes: FiveHourMinutes, Used: 50, ResetsAt: 1_795_010_000, Step: 1},
-		{Tool: "codex", Account: "codex", AccountID: "id-c1", LimitID: "codex_bengalfox", WindowMinutes: WeeklyMinutes, Used: 80, ResetsAt: 1_795_500_000, Step: 1},
+		{Tool: acctlog.ToolCodex, Account: "codex-a", AccountID: "id-c1", LimitID: "codex", WindowMinutes: FiveHourMinutes, Used: 15, ResetsAt: 1_795_010_000, Step: 1},
+		{Tool: acctlog.ToolCodex, Account: "codex-a", AccountID: "id-c1", LimitID: "codex", WindowMinutes: WeeklyMinutes, Used: 30, ResetsAt: 1_795_500_000, Step: 1},
+		{Tool: acctlog.ToolCodex, Account: "codex-a", AccountID: "id-c1", LimitID: "codex_bengalfox", WindowMinutes: FiveHourMinutes, Used: 50, ResetsAt: 1_795_010_000, Step: 1},
+		{Tool: acctlog.ToolCodex, Account: "codex-a", AccountID: "id-c1", LimitID: "codex_bengalfox", WindowMinutes: WeeklyMinutes, Used: 80, ResetsAt: 1_795_500_000, Step: 1},
 	}
 	for _, e := range entries {
 		rec, err := Append(dir, e, now)
@@ -145,7 +153,7 @@ func TestIndependentStatePerToolAccountLimitAndWindow(t *testing.T) {
 		}
 	}
 
-	got, bad, err := ReadLog(LogPathFor(dir, "codex", "codex"))
+	got, bad, err := ReadLog(LogPathFor(dir, acctlog.ToolCodex, "codex-a"))
 	if err != nil || bad != 0 || len(got) != 4 {
 		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v)", len(got), bad, err)
 	}
@@ -160,12 +168,12 @@ func TestIndependentStatePerToolAccountLimitAndWindow(t *testing.T) {
 
 func TestReadLogBackwardsCompatibilityAndExplicitZeroStep(t *testing.T) {
 	dir := t.TempDir()
-	path := LogPath(dir, "claude")
+	path := LogPathFor(dir, acctlog.ToolAgy, "agy-a")
 	raw := strings.Join([]string{
 		`{"ts":1795000000,"window":"seven_day","used_percentage":40,"resets_at":1795500000}`,
 		`{"ts":1795000010,"window":"seven_day","used_percentage":40.3,"resets_at":1795500000}`,
-		`{"ts":1795000020,"tool":"agy","account":"agy","account_id":"aid-1","window":"gemini","limit_id":"gemini","window_minutes":10080,"used_percentage":40,"resets_at":1795500000,"step":0}`,
-		`{"ts":1795000030,"tool":"claude","account":"claude","limit_id":"seven_day","window_minutes":10080,"used_percentage":40,"resets_at":1795500000,"step":0.1}`,
+		`{"ts":1795000020,"tool":"agy","account":"agy-a","account_id":"aid-1","window":"gemini","limit_id":"gemini","window_minutes":10080,"used_percentage":40,"resets_at":1795500000,"step":0}`,
+		`{"ts":1795000030,"tool":"codex","account":"codex-a","limit_id":"codex","window_minutes":10080,"used_percentage":40,"resets_at":1795500000,"step":0.1}`,
 		`not json`,
 	}, "\n") + "\n"
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -176,47 +184,24 @@ func TestReadLogBackwardsCompatibilityAndExplicitZeroStep(t *testing.T) {
 	if err != nil || bad != 1 || len(lines) != 4 {
 		t.Fatalf("ReadLog = %d 条 (bad=%d err=%v)", len(lines), bad, err)
 	}
-	// 历史缺省行：EffectiveTool 零回退为空，其余历史字段仍兼容
+	// 缺省 tool 行：EffectiveTool 零回退为空，其余字段仍可读取
 	if lines[0].EffectiveTool() != "" || lines[0].EffectiveLimitID() != "seven_day" ||
 		lines[0].EffectiveWindowMinutes() != WeeklyMinutes || lines[0].EffectiveStep() != 1 {
 		t.Fatalf("历史整数行兼容失败：%+v", lines[0])
 	}
 	// 缺少 tool 的写入必须报错（零运行时回退）
-	if _, err := Append(dir, Entry{Tool: "", Account: "agy", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 10, ResetsAt: 1795500000}, time.Unix(1795000000, 0)); err == nil {
+	if _, err := Append(dir, Entry{Tool: "", Account: "agy-a", LimitID: "gemini", WindowMinutes: WeeklyMinutes, Used: 10, ResetsAt: 1795500000}, time.Unix(1795000000, 0)); err == nil {
 		t.Fatal("Append 缺少 tool 应报错")
 	}
 	// 历史缺省小数行：EffectiveStep 为 0
 	if lines[1].EffectiveStep() != 0 {
 		t.Fatalf("历史小数行 step = %v, want 0", lines[1].EffectiveStep())
 	}
-	if lines[2].EffectiveTool() != "agy" || lines[2].EffectiveLimitID() != "gemini" || lines[2].EffectiveStep() != 0 {
+	if lines[2].EffectiveTool() != acctlog.ToolAgy || lines[2].EffectiveLimitID() != "gemini" || lines[2].EffectiveStep() != 0 {
 		t.Fatalf("显式 step=0 行解析失败：%+v", lines[2])
 	}
 	if lines[3].EffectiveStep() != 0.1 {
 		t.Fatalf("显式 step=0.1 行解析失败：%+v", lines[3])
-	}
-}
-
-func TestLegacyStateFallbackForClaudeSevenDay(t *testing.T) {
-	dir := t.TempDir()
-	// 升级前保存的旧 rate-limits.state
-	legacy := `{"ts":1795000000,"window":"seven_day","used_percentage":50,"resets_at":1795500000}`
-	if err := os.WriteFile(filepath.Join(dir, "rate-limits.state"), []byte(legacy), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rec, err := Append(dir, Entry{
-		Tool: "claude", Account: "claude", LimitID: "seven_day",
-		WindowMinutes: WeeklyMinutes, Used: 50, ResetsAt: 1795500000, Step: 1,
-	}, time.Unix(1795000010, 0))
-	if err != nil || rec {
-		t.Fatalf("同值读数应命中旧 state 去重：rec=%v err=%v", rec, err)
-	}
-	rec, err = Append(dir, Entry{
-		Tool: "claude", Account: "claude", LimitID: "seven_day",
-		WindowMinutes: WeeklyMinutes, Used: 51, ResetsAt: 1795500000, Step: 1,
-	}, time.Unix(1795000020, 0))
-	if err != nil || !rec {
-		t.Fatalf("升高读数应写入：rec=%v err=%v", rec, err)
 	}
 }
 
@@ -229,7 +214,7 @@ func TestConcurrentRecordsStayOrdered(t *testing.T) {
 		go func(v int) {
 			defer wg.Done()
 			e := Entry{
-				Tool: "claude", Account: "claude", LimitID: Window,
+				Tool: acctlog.ToolAgy, Account: "agy-a", LimitID: "gemini",
 				WindowMinutes: WeeklyMinutes, Used: float64(v), ResetsAt: 1_790_442_000, Step: 1,
 			}
 			if _, err := Append(dir, e, time.Unix(1790000000, 0)); err != nil {
@@ -238,7 +223,7 @@ func TestConcurrentRecordsStayOrdered(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	lines := readRawLines(t, LogPath(dir, "claude"))
+	lines := readRawLines(t, LogPathFor(dir, acctlog.ToolAgy, "agy-a"))
 	prev := 0.0
 	for i, l := range lines {
 		var r Line
@@ -253,7 +238,7 @@ func TestConcurrentRecordsStayOrdered(t *testing.T) {
 		}
 		prev = r.Used
 	}
-	state, err := os.ReadFile(StatePath(dir, "claude", "claude", Window, WeeklyMinutes))
+	state, err := os.ReadFile(StatePath(dir, acctlog.ToolAgy, "agy-a", "gemini", WeeklyMinutes))
 	if err != nil || string(state) != lines[len(lines)-1] {
 		t.Errorf(".state = %q，期望最后一行 %q", state, lines[len(lines)-1])
 	}

@@ -63,25 +63,25 @@ func (h *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		h.params = append(h.params, p)
 		return h.relayCall(method, name, p)
 	case "accounts.save":
-		h.unknown.Name = "claude-c"
+		h.unknown.Name = "agy-c"
 		h.accounts = append(h.accounts, *h.unknown)
-		h.current, h.unknown = "claude-c", nil
+		h.current, h.unknown = "agy-c", nil
 	case "accounts.remove":
 		h.accounts = slices.DeleteFunc(h.accounts, func(a coreapi.Account) bool { return a.Name == name })
 	case "accounts.login_start":
 		h.current = ""
-		out = map[string]any{"url": "https://auth.example.com/oauth/authorize?state=fake", "name": "claude-c", "id": "boot-7"}
+		out = map[string]any{"url": "https://auth.example.com/oauth/authorize?state=fake", "name": "agy-c", "id": "boot-7"}
 	case "accounts.login_code":
 		switch code, _ := p["code"].(string); code {
 		case "good#code":
 			if h.ended { // 重新登录失效的号：登回同一个号，记在原来的名字下
-				h.ended, h.current = false, "claude"
-				out = map[string]any{"name": "claude"}
+				h.ended, h.current = false, "agy"
+				out = map[string]any{"name": "agy"}
 				break
 			}
-			h.accounts = append(h.accounts, coreapi.Account{Name: "claude-c", Email: "c@example.com", Subscription: "pro"})
-			h.current = "claude-c"
-			out = map[string]any{"name": "claude-c"}
+			h.accounts = append(h.accounts, coreapi.Account{Name: "agy-c", Email: "c@example.com", Subscription: "pro"})
+			h.current = "agy-c"
+			out = map[string]any{"name": "agy-c"}
 		case "half#":
 			return nil, replyErr{coreapi.CodeLoginIncomplete, "授权码不完整：要连中间的 # 和它后面的部分一起复制"}
 		default:
@@ -176,9 +176,9 @@ type fixture struct {
 }
 
 func newFixture() *fixture {
-	host := &fakeServe{current: "claude", accounts: []coreapi.Account{
-		{Name: "claude", Email: "a@example.com", Organization: "Org A", Subscription: "max"},
-		{Name: "claude-b", Email: "b@example.com", Subscription: "pro"},
+	host := &fakeServe{current: "agy", accounts: []coreapi.Account{
+		{Name: "agy", Email: "a@example.com", Organization: "Org A", Subscription: "max"},
+		{Name: "agy-b", Email: "b@example.com", Subscription: "pro"},
 	}}
 	return newFixtureWith(host, host)
 }
@@ -233,7 +233,7 @@ func TestPageShowsQuotaAndAccounts(t *testing.T) {
 	tt := f.window(t, 560, 900)
 	f.until(t, tt, "读完", f.loaded)
 	hasAll(t, tt, "订阅额度", "每周 · 全部模型", "已用 86%", "每周 · Fable", "已用 40%", "2 小时后重置", "刚刚更新",
-		"账号", "a@example.com", "claude · Org A · Max", "当前", "b@example.com", "claude-b · Pro", "切换", "移除")
+		"账号", "a@example.com", "agy · Org A · Max", "当前", "b@example.com", "agy-b · Pro", "切换", "移除")
 	if shows(tt, "正在读取") || shows(tt, "保存") {
 		t.Errorf("读完以后：%q", tt.Texts())
 	}
@@ -251,7 +251,7 @@ func TestSwitchAsksFirst(t *testing.T) {
 	click(t, tt, "切换")
 	hasAll(t, tt, "切换到 b@example.com？")
 	click(t, tt, "取消")
-	if f.page.Accounts.Working() != "" || f.host.called("accounts.switch claude-b") {
+	if f.page.Accounts.Working() != "" || f.host.called("accounts.switch agy-b") {
 		t.Fatal("取消了还在换")
 	}
 	click(t, tt, "切换")
@@ -259,9 +259,9 @@ func TestSwitchAsksFirst(t *testing.T) {
 	hasAll(t, tt, "正在切换到 b@example.com")
 	f.until(t, tt, "换好", func() bool {
 		st, _ := f.page.Accounts.State()
-		return f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-b"
+		return f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "agy-b"
 	})
-	if !f.host.called("accounts.switch claude-b") {
+	if !f.host.called("accounts.switch agy-b") {
 		t.Fatalf("没换：%q", f.host.calls)
 	}
 	// 换了号额度清掉重取
@@ -275,7 +275,7 @@ func TestRemoveAsksFirst(t *testing.T) {
 	click(t, tt, "移除")
 	hasAll(t, tt, "移除 b@example.com？")
 	click(t, tt, "移除")
-	f.until(t, tt, "移除做完", func() bool { return f.host.called("accounts.remove claude-b") && f.page.Accounts.Working() == "" })
+	f.until(t, tt, "移除做完", func() bool { return f.host.called("accounts.remove agy-b") && f.page.Accounts.Working() == "" })
 }
 
 func TestProblemIsShown(t *testing.T) {
@@ -298,7 +298,7 @@ func TestUnknownLoginCanBeSaved(t *testing.T) {
 	click(t, tt, "保存")
 	f.until(t, tt, "记下", func() bool {
 		st, _ := f.page.Accounts.State()
-		return f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-c"
+		return f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "agy-c"
 	})
 	if shows(tt, "保存") {
 		t.Fatal("记下以后不该再有这个按钮")
@@ -347,7 +347,7 @@ func TestAddAccount(t *testing.T) {
 	f.until(t, tt, "登录成", func() bool {
 		st, _ := f.page.Accounts.State()
 		_, logging := f.page.Accounts.Login()
-		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-c"
+		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "agy-c"
 	})
 	hasAll(t, tt, "c@example.com", "添加", "已登录 c@example.com")
 
@@ -379,17 +379,17 @@ func TestAddAccountCallbackAutoFinish(t *testing.T) {
 	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
 
 	f.host.mu.Lock()
-	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "claude-c", Email: "c@example.com", Subscription: "pro"})
-	f.host.current = "claude-c"
+	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "agy-c", Email: "c@example.com", Subscription: "pro"})
+	f.host.current = "agy-c"
 	f.host.mu.Unlock()
 
 	tester.Update(tt, func() {
-		f.page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
+		f.page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "agy-c"})
 	})
 	f.until(t, tt, "回调登录完成", func() bool {
 		st, _ := f.page.Accounts.State()
 		_, logging := f.page.Accounts.Login()
-		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-c"
+		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "agy-c"
 	})
 	if shows(tt, "登录新账号") {
 		t.Fatalf("回调完成后登录卡片应关闭：%q", tt.Texts())
@@ -404,19 +404,19 @@ func TestAddAccountCallbackAutoFinish(t *testing.T) {
 	f.until(t, tt, "再次拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
 
 	f.host.mu.Lock()
-	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "claude-d", Subscription: "pro"})
-	f.host.current = "claude-d"
+	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "agy-d", Subscription: "pro"})
+	f.host.current = "agy-d"
 	f.host.mu.Unlock()
 
 	tester.Update(tt, func() {
-		f.page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-d"})
+		f.page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "agy-d"})
 	})
 	f.until(t, tt, "无邮箱回调登录完成", func() bool {
 		st, _ := f.page.Accounts.State()
 		_, logging := f.page.Accounts.Login()
-		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-d"
+		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "agy-d"
 	})
-	hasAll(t, tt, "已登录 claude-d")
+	hasAll(t, tt, "已登录 agy-d")
 
 	// 退出登录应清掉登录成功提示。
 	tester.Update(tt, f.page.runLogout)
@@ -461,7 +461,7 @@ func TestAddAccountLoginSuccessDoesNotLeakAcrossPages(t *testing.T) {
 	f.until(t, tt, "登录成", func() bool {
 		st, _ := page.Accounts.State()
 		_, logging := page.Accounts.Login()
-		return !logging && page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-c"
+		return !logging && page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "agy-c"
 	})
 	hasAll(t, tt, "已登录 c@example.com")
 
@@ -476,16 +476,16 @@ func TestAddAccountLoginSuccessDoesNotLeakAcrossPages(t *testing.T) {
 	click(t, tt, "添加")
 	f.until(t, tt, "再次拿到授权网址", func() bool { _, ok := page.Accounts.Login(); return ok && page.Accounts.Working() == "" })
 	f.host.mu.Lock()
-	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "claude-d", Email: "d@example.com", Subscription: "pro"})
-	f.host.current = "claude-d"
+	f.host.accounts = append(f.host.accounts, coreapi.Account{Name: "agy-d", Email: "d@example.com", Subscription: "pro"})
+	f.host.current = "agy-d"
 	f.host.mu.Unlock()
 	tester.Update(tt, func() {
-		page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-d"})
+		page.Accounts.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "agy-d"})
 	})
 	f.until(t, tt, "第二次回调登录成", func() bool {
 		st, _ := page.Accounts.State()
 		_, logging := page.Accounts.Login()
-		return !logging && page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude-d"
+		return !logging && page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "agy-d"
 	})
 	hasAll(t, tt, "已登录 d@example.com")
 
@@ -534,8 +534,8 @@ func TestAddAccountCancelBeforeURL(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var starts atomic.Int32
-	base := &fakeServe{current: "claude", accounts: []coreapi.Account{
-		{Name: "claude", Email: "a@example.com", Organization: "Org A", Subscription: "max"},
+	base := &fakeServe{current: "agy", accounts: []coreapi.Account{
+		{Name: "agy", Email: "a@example.com", Organization: "Org A", Subscription: "max"},
 	}}
 	caller := &interceptedServe{
 		base: base,
@@ -549,7 +549,7 @@ func TestAddAccountCancelBeforeURL(t *testing.T) {
 				}
 			case "accounts.login_cancel":
 				base.mu.Lock()
-				base.current = "claude"
+				base.current = "agy"
 				base.mu.Unlock()
 			}
 			return next()
@@ -596,7 +596,7 @@ func TestLoginEnded(t *testing.T) {
 		_, ok := f.page.Accounts.State()
 		return ok && f.page.Quota.LoginEnded() && !f.page.Quota.Refreshing()
 	})
-	hasAll(t, tt, "订阅额度", "登录已失效", "claude · Org A · Max · 登录已失效", "重新登录", "claude-b · Pro")
+	hasAll(t, tt, "订阅额度", "登录已失效", "agy · Org A · Max · 登录已失效", "重新登录", "agy-b · Pro")
 	for _, s := range []string{"当前", "刷新", "已用 86%", "该登录方式没有订阅额度"} {
 		if shows(tt, s) {
 			t.Errorf("登录结束时不该有「%s」：%q", s, tt.Texts())
@@ -619,7 +619,7 @@ func TestLoginEnded(t *testing.T) {
 	f.until(t, tt, "登回来", func() bool {
 		st, _ := f.page.Accounts.State()
 		_, logging := f.page.Accounts.Login()
-		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude" &&
+		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "agy" &&
 			!st.Current.LoginEnded && f.loaded()
 	})
 	hasAll(t, tt, "当前", "已用 86%", "刷新", "已登录 a@example.com")
@@ -652,7 +652,7 @@ func TestUsageBarZeroHasNoFill(t *testing.T) {
 
 func TestBlockerAndLogout(t *testing.T) {
 	f := newFixture()
-	f.host.blocker = "终端里正开着 claude"
+	f.host.blocker = "终端里正开着 agy"
 	logoutCalls := 0
 	var logoutErr error
 	f.page.Logout = func(done func(error)) {
@@ -661,7 +661,7 @@ func TestBlockerAndLogout(t *testing.T) {
 	}
 	tt := f.window(t, 560, 1200)
 	f.until(t, tt, "读完", f.loaded)
-	hasAll(t, tt, "终端里正开着 claude", "退出登录")
+	hasAll(t, tt, "终端里正开着 agy", "退出登录")
 
 	// 只有行尾按钮可点：点行标题不弹确认框，点按钮才弹。
 	uitest.ClickRole(t, tt, ui.RoleText, "退出登录")

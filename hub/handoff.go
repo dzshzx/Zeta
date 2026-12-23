@@ -7,7 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// Handoff 是对话的会话正被 Zeta 之外的进程（终端里的 Claude Code）占着时，「别处运行」卡片上「接管」背后的状态
+// Handoff 是对话的会话正被 Zeta 之外的进程（终端里的 CLI）占着时，「别处运行」卡片上「接管」背后的状态
 // （同 Kotlin 版的 SessionHandoff）。那边闲不闲由核心盯着，推在 conv.state 的 occupant 里；那边自己退出时核心自动解开
 // blocked。这里只管用户点了「接管」：sessions.handoff 把会话接过来，交出来了核心解开 blocked、推来 conv.state，卡片跟着收起。
 type Handoff struct {

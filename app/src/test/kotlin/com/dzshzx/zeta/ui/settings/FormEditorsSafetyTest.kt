@@ -47,7 +47,7 @@ class FormEditorsSafetyTest : ComposeUiTest() {
         compose.waitForIdle()
         assertTrue(
             compose
-                .onAllNodesWithText(Strings.setupClaudeDiscardTitle())
+                .onAllNodesWithText(Strings.setupHarnessDiscardTitle())
                 .fetchSemanticsNodes()
                 .isEmpty(),
         )
@@ -63,14 +63,14 @@ class FormEditorsSafetyTest : ComposeUiTest() {
         compose.onNodeWithText("早间检查").assertExists()
 
         compose.onAllNodesWithContentDescription(Strings.commonBack()).onLast().performClick()
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
         compose.onNodeWithText(Strings.commonCancel()).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("早间检查").assertExists()
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
-        compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
+        compose.onNodeWithText(Strings.setupHarnessDiscard()).performClick()
         compose.waitForIdle()
         awaitNodes(hasText(Strings.settingsScheduleEmpty()))
     }
@@ -104,14 +104,14 @@ class FormEditorsSafetyTest : ComposeUiTest() {
         compose.onNodeWithText("快递提醒").assertExists()
 
         compose.onAllNodesWithContentDescription(Strings.commonBack()).onLast().performClick()
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
         compose.onNodeWithText(Strings.commonCancel()).performClick()
         compose.waitForIdle()
         compose.onNodeWithText("快递提醒").assertExists()
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
-        compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
+        compose.onNodeWithText(Strings.setupHarnessDiscard()).performClick()
         compose.waitForIdle()
         awaitNodes(hasText(Strings.notifyNoRules()))
     }
@@ -142,15 +142,15 @@ class FormEditorsSafetyTest : ComposeUiTest() {
             compose.onNodeWithText("my-relay").assertExists()
 
             compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
-            awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
+            awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
             assertFalse(backed)
             compose.onNodeWithText(Strings.commonCancel()).performClick()
             compose.waitForIdle()
             assertFalse(backed)
 
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
-            compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
+            awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
+            compose.onNodeWithText(Strings.setupHarnessDiscard()).performClick()
             compose.waitForIdle()
             assertTrue(backed)
         }

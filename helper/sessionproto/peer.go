@@ -78,7 +78,7 @@ func FormatPeerEnvelope(meta PeerMeta, body string) string {
 }
 
 // ParseZetaPeerEnvelope 仅解析 Zeta 核心注入的 <zeta-peer-message> 信封；
-// 用于非 Claude 存储与普通用户文本行，避免用户手贴 <cross-session-message> 伪造跨对话卡片。
+// 用于普通用户文本行，避免用户手贴 <cross-session-message> 伪造跨对话卡片。
 func ParseZetaPeerEnvelope(text string) (meta PeerMeta, body string, ok bool) {
 	trimmed := strings.TrimSpace(text)
 	if !strings.HasPrefix(trimmed, "<zeta-peer-message") {

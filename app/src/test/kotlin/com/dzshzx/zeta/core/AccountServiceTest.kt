@@ -107,20 +107,20 @@ class AccountServiceTest {
     fun addSwitchAndRemoveAccountsThroughHubBridge() {
         val rowA =
             AccountRowWire(
-                name = "claude",
+                name = "acct-a",
                 email = "a@example.com",
                 subscription = "max",
                 current = true,
             )
-        val rowB = AccountRowWire(name = "claude-b", email = "b@example.com", subscription = "max")
-        val accA = HarnessAccount("claude", "a@example.com", "", "", "max")
-        val accB = HarnessAccount("claude-b", "b@example.com", "", "", "max")
+        val rowB = AccountRowWire(name = "acct-b", email = "b@example.com", subscription = "max")
+        val accA = HarnessAccount("acct-a", "a@example.com", "", "", "max")
+        val accB = HarnessAccount("acct-b", "b@example.com", "", "", "max")
         accountsReply = encodeAccounts(AccountsWire(loaded = true, accounts = listOf(rowA)))
 
         service.refresh()
         flush()
         assertEquals("a@example.com", service.state?.current?.email)
-        assertEquals("claude", service.state?.current?.id)
+        assertEquals("acct-a", service.state?.current?.id)
 
         accountsReply =
             encodeAccounts(
@@ -129,7 +129,7 @@ class AccountServiceTest {
                     accounts = listOf(rowA.copy(current = false)),
                     login =
                         AccountLoginWire(
-                            url = "https://claude.ai/oauth/authorize?code=true&state=fake",
+                            url = "https://auth.example.com/oauth/authorize?code=true&state=fake",
                         ),
                 ),
             )
@@ -137,7 +137,7 @@ class AccountServiceTest {
         flush()
         assertEquals(1, transport.calls("accounts.login").size)
         val waiting = login.state as LoginState.WaitingCode
-        assertEquals("https://claude.ai/oauth/authorize?code=true&state=fake", waiting.url)
+        assertEquals("https://auth.example.com/oauth/authorize?code=true&state=fake", waiting.url)
 
         login.submit("   ")
         flush()
@@ -156,7 +156,7 @@ class AccountServiceTest {
         flush()
         assertEquals("good#code", transport.lastCall("accounts.code")?.params?.str("code"))
         assertEquals("b@example.com", service.state?.current?.email)
-        assertEquals(listOf("claude-b", "claude"), service.state!!.all.map { it.id })
+        assertEquals(listOf("acct-b", "acct-a"), service.state!!.all.map { it.id })
 
         accountsReply =
             encodeAccounts(
@@ -164,20 +164,20 @@ class AccountServiceTest {
             )
         service.switchTo(accA)
         flush()
-        assertEquals("claude", transport.lastCall("accounts.switch")?.params?.str("name"))
+        assertEquals("acct-a", transport.lastCall("accounts.switch")?.params?.str("name"))
         assertEquals("a@example.com", service.state?.current?.email)
         assertNull(service.problem)
 
         accountsReply = encodeAccounts(AccountsWire(loaded = true, accounts = listOf(rowA)))
         service.remove(accB)
         flush()
-        assertEquals("claude-b", transport.lastCall("accounts.remove")?.params?.str("name"))
-        assertTrue(service.state!!.all.none { it.id == "claude-b" })
+        assertEquals("acct-b", transport.lastCall("accounts.remove")?.params?.str("name"))
+        assertTrue(service.state!!.all.none { it.id == "acct-b" })
     }
 
     @Test
     fun blockerAndCancelFlowPropagateFromBridge() {
-        val blocker = "其他位置还运行着 1 个 Claude Code（如终端中的 claude），其中 1 个正在进行，请先退出。"
+        val blocker = "其他位置还运行着 1 个 CLI 进程（如终端中的 codex），其中 1 个正在进行，请先退出。"
         accountsReply =
             encodeAccounts(AccountsWire(loaded = true, accounts = emptyList(), blocker = blocker))
 
@@ -198,7 +198,7 @@ class AccountServiceTest {
                     loaded = true,
                     login =
                         AccountLoginWire(
-                            url = "https://claude.ai/oauth/authorize?code=true&state=fake",
+                            url = "https://auth.example.com/oauth/authorize?code=true&state=fake",
                         ),
                 ),
             )

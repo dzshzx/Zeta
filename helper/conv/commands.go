@@ -34,18 +34,16 @@ type CommandStore struct {
 	home      string
 	now       func() time.Time
 
-	mu       sync.Mutex
-	loaded   bool
-	loadErr  error
-	byKey    map[string]*commandEntry
-	archived map[string]*commandEntry
-	usage    usageCache
+	mu      sync.Mutex
+	loaded  bool
+	loadErr error
+	byKey   map[string]*commandEntry
+	usage   usageCache
 }
 
 type commandsFileV2 struct {
-	SchemaVersion   int                      `json:"schema_version"`
-	Entries         map[string]*commandEntry `json:"entries"`
-	ArchivedEntries map[string]*commandEntry `json:"archived_entries,omitempty"`
+	SchemaVersion int                      `json:"schema_version"`
+	Entries       map[string]*commandEntry `json:"entries"`
 }
 
 type commandEntry struct {
@@ -53,7 +51,6 @@ type commandEntry struct {
 	Cwd      string          `json:"cwd"`
 	Commands json.RawMessage `json:"commands"`
 	Seq      int64           `json:"seq"`
-	Archived bool            `json:"archived,omitempty"`
 }
 
 // NewCommandStore 用文件 path 存命令；第一次用时才读。
@@ -100,7 +97,6 @@ func (s *CommandStore) load() {
 	}
 	s.loaded = true
 	s.byKey = map[string]*commandEntry{}
-	s.archived = nil
 	if s.path == "" {
 		return
 	}
@@ -125,28 +121,6 @@ func (s *CommandStore) load() {
 		log.Print("commands.json rejected unsupported schema: ", s.loadErr)
 		return
 	}
-	if len(file.ArchivedEntries) > 0 {
-		for k, e := range file.ArchivedEntries {
-			if e == nil {
-				s.loadErr = fmt.Errorf("commands.json nil archived entry for key %q", k)
-				log.Print("commands.json skipped nil archived entry: ", s.loadErr)
-				continue
-			}
-			_, cwd, err := validateCommandEntryKey(k, e)
-			if err != nil {
-				s.loadErr = fmt.Errorf("commands.json archived %w", err)
-				log.Print("commands.json skipped invalid archived entry: ", s.loadErr)
-				continue
-			}
-			if e.Cwd == "" {
-				e.Cwd = cwd
-			}
-			if s.archived == nil {
-				s.archived = map[string]*commandEntry{}
-			}
-			s.archived[k] = e
-		}
-	}
 	for k, e := range file.Entries {
 		if e == nil {
 			continue
@@ -155,19 +129,6 @@ func (s *CommandStore) load() {
 		if err != nil {
 			s.loadErr = fmt.Errorf("commands.json %w", err)
 			log.Print("commands.json skipped invalid entry: ", s.loadErr)
-			continue
-		}
-		// 显式标记归档的历史条目保留进 s.archived，避免后续 save() 静默丢失；活跃 entries 中的未知或已移除 harness 必须严格记录 loadErr。
-		if e.Archived {
-			if s.archived == nil {
-				s.archived = map[string]*commandEntry{}
-			}
-			if _, exists := s.archived[k]; !exists {
-				if e.Cwd == "" {
-					e.Cwd = cwd
-				}
-				s.archived[k] = e
-			}
 			continue
 		}
 		if _, err := harnessdef.Lookup(h); err != nil {
@@ -279,9 +240,8 @@ func (s *CommandStore) save() error {
 		return nil
 	}
 	payload := commandsFileV2{
-		SchemaVersion:   commandsSchemaVersion,
-		Entries:         s.byKey,
-		ArchivedEntries: s.archived,
+		SchemaVersion: commandsSchemaVersion,
+		Entries:       s.byKey,
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

@@ -468,7 +468,7 @@ func (p *publishedItems) update(now []*transcript.Item, head, tail int) {
 	}
 }
 
-// usageView 是用量快照：Claude Code 报了上下文窗口就记进这台主机学到的那份（别的对话、下次进程还没报时用）。
+// usageView 是用量快照：CLI 报了上下文窗口就记进这台主机学到的那份（别的对话、下次进程还没报时用）。
 func (c *Conversation) usageView() usage.Usage {
 	if c.deps.Store.Windows != nil {
 		if model, window, ok := c.usage.LearnedWindow(); ok {

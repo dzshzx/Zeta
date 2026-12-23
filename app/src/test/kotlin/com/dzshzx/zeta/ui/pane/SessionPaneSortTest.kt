@@ -47,7 +47,7 @@ class SessionPaneSortTest : ComposeUiTest() {
             backend = Fixtures.workstation.id,
         )
 
-    private val yesterdayLink = "Claude Code session 昨天发起的 | cwd: /w"
+    private val yesterdayLink = "Codex session 昨天发起的 | cwd: /w"
 
     private val defaultSessions =
         listOf(

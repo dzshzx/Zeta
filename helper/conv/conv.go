@@ -77,7 +77,7 @@ type Conversation struct {
 	turnStartedAt          int64 // 本轮开始（忙碌由假变真）的主机 Unix 毫秒；接回进程时不知道，为 0
 	turnActive             bool
 	status                 locales.Msg             // 等待指示旁的一句（正在压缩、正在重试），没有时 Key 为空；推送见 stateFields
-	blocked                bool                    // 会话正被 Zeta 之外的 Claude Code 占着
+	blocked                bool                    // 会话正被 Zeta 之外的 CLI 进程占着
 	occupant               *sessionproto.Occupancy // blocked 时占着会话的那个进程的样子，还没查到时为 nil（occupant.go）
 	watchingOccupant       bool
 	blockedRecord          recordStamp
@@ -128,7 +128,7 @@ type Conversation struct {
 	liveOutputBg           map[string]bool
 
 	model              *string // 这个对话指定的模型；nil 是不指定
-	reportedModel      string  // Claude Code 报的、实际在用的模型
+	reportedModel      string  // CLI 报的、实际在用的模型
 	switchedInTerminal string
 	effort             string // 这个对话显式覆盖的思考强度；空串为跟随默认
 	effortTouched      bool   // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort

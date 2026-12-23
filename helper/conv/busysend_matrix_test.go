@@ -13,7 +13,7 @@ func TestBusySendThreeEnginesThreeModesMatrix(t *testing.T) {
 		canCancel    bool
 	}
 	engines := []engineSpec{
-		{name: "claude", harness: "", capabilities: nil, canCancel: true},
+		{name: "cancellable", harness: "", capabilities: nil, canCancel: true},
 		{name: "codex", harness: "codex", capabilities: []string{"step_inject_non_cancellable_v1"}, canCancel: false},
 		{name: "agy", harness: "agy", capabilities: []string{"step_inject_non_cancellable_v1"}, canCancel: false},
 	}

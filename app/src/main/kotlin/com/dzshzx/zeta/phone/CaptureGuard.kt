@@ -12,7 +12,7 @@ internal enum class CaptureBlock {
     Password,
 }
 
-/** 能不能把当前画面截给 Claude。锁着屏、应用禁止截屏、正在输密码时都不截，也不换 root 的截屏绕过去：说清原因，让用户自己来。 后台屏幕和锁屏无关，手机锁着也能照常用。 */
+/** 能不能把当前画面截给代理。锁着屏、应用禁止截屏、正在输密码时都不截，也不换 root 的截屏绕过去：说清原因，让用户自己来。 后台屏幕和锁屏无关，手机锁着也能照常用。 */
 internal object CaptureGuard {
     fun check(
         onAgentDisplay: Boolean,

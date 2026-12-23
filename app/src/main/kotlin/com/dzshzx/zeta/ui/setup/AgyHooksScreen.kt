@@ -120,9 +120,9 @@ internal fun AgyHooksScreen(
             )
             ConfirmDialog(
                 show = deleting != null,
-                title = Strings.setupClaudeDelete(),
+                title = Strings.setupHarnessDelete(),
                 summary = shownDeleting?.name,
-                confirmText = Strings.setupClaudeDelete(),
+                confirmText = Strings.setupHarnessDelete(),
                 confirmEnabled = shownDeleting?.let { !state.isBusy(hookKey(it)) } ?: true,
                 destructive = true,
                 onConfirm = {
@@ -306,19 +306,19 @@ private fun HookRowMenu(
     onDelete: () -> Unit,
 ) {
     RowMoreMenu(
-        contentDescription = Strings.setupClaudeMoreFor(name),
+        contentDescription = Strings.setupHarnessMoreFor(name),
         entries =
             listOf(
                 MenuEntry(
                     items =
                         listOf(
                             MenuItem(
-                                text = Strings.setupClaudeEdit(),
+                                text = Strings.setupHarnessEdit(),
                                 enabled = !busy,
                                 onClick = onEdit,
                             ),
                             MenuItem(
-                                text = Strings.setupClaudeDelete(),
+                                text = Strings.setupHarnessDelete(),
                                 enabled = !busy,
                                 onClick = onDelete,
                                 alert = true,
@@ -361,7 +361,7 @@ internal fun HookEditorDialog(
         show = draft != null,
         onDismissRequest = onDismiss,
         title = Strings.setupAgyHooksTitle(),
-        confirmText = Strings.setupClaudeSave(),
+        confirmText = Strings.setupHarnessSave(),
         confirmEnabled = canSave,
         busy = saving,
         onConfirm = {

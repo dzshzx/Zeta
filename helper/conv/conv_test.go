@@ -780,7 +780,7 @@ func TestBusySendModesUnified(t *testing.T) {
 			t.Fatalf("result 后应重新写入 stdin，实际 user 数=%d", len(afterUsers))
 		}
 		if afterUsers[2]["uuid"].(string) == origWireUUID {
-			t.Fatalf("重发必须使用全新 wire UUID 避免 Claude 去重：%s", origWireUUID)
+			t.Fatalf("重发必须使用全新 wire UUID 避免 CLI 去重：%s", origWireUUID)
 		}
 		h.feed(c, l, resultOK)
 		if h.state(1, "busy") != false {

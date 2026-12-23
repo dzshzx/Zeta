@@ -31,7 +31,7 @@ const (
 	MaxEdge = 1568
 	// MaxFiles 是一次最多收几个文件。
 	MaxFiles = 20
-	// MaxBytes 是一个文件（文件夹是打包后的总量）最大多少：再大传上去要多占一份同样大的空间，Claude 也读不完。
+	// MaxBytes 是一个文件（文件夹是打包后的总量）最大多少：再大传上去要多占一份同样大的空间，模型也读不完。
 	MaxBytes = 200_000_000
 	// NoteBytes：超过它，附件上注明大小。
 	NoteBytes = 10_000_000

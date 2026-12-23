@@ -7,7 +7,7 @@ import (
 	"regexp"
 )
 
-// controlRequest 是 Claude Code 发来的一行 control_request。
+// controlRequest 是引擎发来的一行 control_request。
 type controlRequest struct {
 	Type      string       `json:"type"`
 	RequestID *string      `json:"request_id"`
@@ -44,7 +44,7 @@ func stripANSI(s string) string {
 	return ansiEscape.ReplaceAllString(s, "")
 }
 
-// decisionReason 是 Claude Code 说明为什么要问。它有时写成一个字符串，有时写成带 reason 的对象；只有空白时当作没有。
+// decisionReason 说明为什么要问。它有时写成一个字符串，有时写成带 reason 的对象；只有空白时当作没有。
 type decisionReason string
 
 // UnmarshalJSON 认字符串和带 reason 的对象，别的当作没有；清理其中可能夹带的 ANSI 转义符。
@@ -85,7 +85,7 @@ type wireOption struct {
 	Preview     *string `json:"preview"`
 }
 
-// wireOptions 兼容两种提问选项数组：对象列表（Claude Code 的 {label, description, preview}）与字符串列表（Antigravity 的 string[]）；
+// wireOptions 兼容两种提问选项数组：对象列表（{label, description, preview}）与字符串列表（Antigravity 的 string[]）；
 // 其余元素丢弃，不连累别的。
 type wireOptions []wireOption
 

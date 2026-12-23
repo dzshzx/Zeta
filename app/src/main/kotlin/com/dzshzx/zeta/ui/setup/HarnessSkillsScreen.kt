@@ -107,7 +107,7 @@ internal fun HarnessSkillsScreen(
 
     fun delete(skill: SkillInfo) {
         busy = skill.name
-        state.act(Strings.setupClaudeDeleteFailed()) { client.deleteSkill(skill.name) }
+        state.act(Strings.setupHarnessDeleteFailed()) { client.deleteSkill(skill.name) }
     }
 
     val shownDescription = rememberRetained(describing)
@@ -122,7 +122,7 @@ internal fun HarnessSkillsScreen(
                 show = describing != null,
                 title = shownDescription?.first,
                 summary = shownDescription?.second,
-                closeText = Strings.setupClaudeGotIt(),
+                closeText = Strings.setupHarnessGotIt(),
                 onDismissRequest = { describing = null },
             )
             ConfirmDialog(
@@ -142,7 +142,7 @@ internal fun HarnessSkillsScreen(
                 show = deleting != null,
                 title = Strings.setupSkillsDeleteTitle(),
                 summary = shownDeleting?.let { Strings.setupSkillsDeleteSummary(it.name) },
-                confirmText = Strings.setupClaudeDelete(),
+                confirmText = Strings.setupHarnessDelete(),
                 confirmEnabled = !operating,
                 destructive = true,
                 onConfirm = {
@@ -297,7 +297,7 @@ private fun SkillRow(
             ?.let { Strings.setupSkillsTitleWithName(it, skill.name) } ?: skill.name
     val menu: @Composable () -> Unit = {
         RowMoreMenu(
-            contentDescription = Strings.setupClaudeMoreFor(skill.name),
+            contentDescription = Strings.setupHarnessMoreFor(skill.name),
             entries =
                 listOf(
                     MenuEntry(
@@ -313,7 +313,7 @@ private fun SkillRow(
                         items =
                             listOf(
                                 MenuItem(
-                                    text = Strings.setupClaudeDelete(),
+                                    text = Strings.setupHarnessDelete(),
                                     enabled = enabled,
                                     onClick = { if (enabled) onDelete() },
                                     alert = true,

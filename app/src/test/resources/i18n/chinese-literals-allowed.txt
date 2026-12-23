@@ -3,64 +3,64 @@
 # 日志调用（DiagLog、Log、xposed 的 log.info）的参数和 UiLanguage.forAgent { … } 里的字面量测试自己认，不用登记。
 # 条目对不上任何字面量时测试失败：字面量改掉了就删掉条目；界面上显示的字放进 app/src/main/locales，不加在这里。
 
-# 手机工具：结果、出错和参数说明是交给 Claude 的，固定用源语言（docs/i18n.md「不翻译的范围」）。界面上的工具名和标题已在文字表里。
-app/src/main/kotlin/com/dzshzx/zeta/phone/AgentDisplaySlot.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/browser/AgentBrowser.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserPage.kt | * | 手机工具交给 Claude 的结果和出错
+# 手机工具：结果、出错和参数说明是交给代理的，固定用源语言（docs/i18n.md「不翻译的范围」）。界面上的工具名和标题已在文字表里。
+app/src/main/kotlin/com/dzshzx/zeta/phone/AgentDisplaySlot.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/browser/AgentBrowser.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserPage.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserScripts.kt | * | 注入网页的脚本里的注释，不显示
-app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserTyping.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/CanvasRouter.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/CaptureGuard.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/ControlGate.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/ControlSelector.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneTools.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsDispatch.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsGestures.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsInput.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsObserve.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsOpenApp.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsRecordScroll.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsTarget.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsWait.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenControls.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenRecorder.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolArgs.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/ScrollCheck.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppPackages.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppToolCall.kt | * | 手机工具交给 Claude 的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/browser/BrowserTyping.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/CanvasRouter.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/CaptureGuard.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/ControlGate.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/ControlSelector.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneTools.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsDispatch.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsGestures.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsInput.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsObserve.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsOpenApp.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsRecordScroll.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsTarget.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/PhoneToolsWait.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenControls.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenRecorder.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolArgs.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/ScrollCheck.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppPackages.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppToolCall.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppToolDefs.kt | ，、;； | 分词检索的标点分隔符（中英文标点都认），不显示
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppTools.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/CalendarWrites.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ChatImages.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ClipboardHistory.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ClipboardTools.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/DeviceLogcat.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/DeviceShell.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/DeviceSwitches.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/DeviceTools.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HealthReader.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HealthSummary.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/MiuiNotes.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/MiuiNoteWrites.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/NoteTools.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/OrderHints.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PersonalQueries.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PersonalTools.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PhoneToolGroup.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PhotoContent.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ProviderHelper.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/RootFiles.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ScheduleTools.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/SoundRecorder.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/Torch.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/Wxgf.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/tools/XiaomiClock.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/VirtualScreen.kt | * | 手机工具交给 Claude 的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 微信 | 交给 Claude 的工具参数说明里举的中文应用名
-app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 需要你输入支付密码 | 交给 Claude 的工具参数说明里举的中文例子
-app/src/main/kotlin/com/dzshzx/zeta/core/BridgeFocus.kt | 用户在手机上点了停止 | 交给外部客户端里 Claude 的工具结果
-app/src/main/kotlin/com/dzshzx/zeta/assistant/ScreenDigest.kt | * | 数字助理随消息交给 Claude 的屏幕内容说明
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/AppTools.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/CalendarWrites.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ChatImages.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ClipboardHistory.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ClipboardTools.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/DeviceLogcat.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/DeviceShell.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/DeviceSwitches.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/DeviceTools.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HealthReader.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HealthSummary.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/MiuiNotes.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/MiuiNoteWrites.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/NoteTools.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/OrderHints.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PersonalQueries.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PersonalTools.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PhoneToolGroup.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/PhotoContent.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ProviderHelper.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/RootFiles.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/ScheduleTools.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/SoundRecorder.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/Torch.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/Wxgf.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/tools/XiaomiClock.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/VirtualScreen.kt | * | 手机工具交给代理的结果和出错
+app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 微信 | 交给代理的工具参数说明里举的中文应用名
+app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 需要你输入支付密码 | 交给代理的工具参数说明里举的中文例子
+app/src/main/kotlin/com/dzshzx/zeta/core/BridgeFocus.kt | 用户在手机上点了停止 | 交给外部客户端里代理的工具结果
+app/src/main/kotlin/com/dzshzx/zeta/assistant/ScreenDigest.kt | * | 数字助理随消息交给代理的屏幕内容说明
 app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt | ，、;； | 认用户输入的关键词分隔符（中英文标点都认），不显示
 
 # 日志、诊断包和只进日志的内部出错（docs/i18n.md「不翻译的范围」）。

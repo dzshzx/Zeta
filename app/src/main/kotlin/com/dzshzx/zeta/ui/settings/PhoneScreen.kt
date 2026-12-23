@@ -169,7 +169,7 @@ internal fun PhoneScreen(
                 onOpenHost = onOpenHost,
             )
         }
-        // Zeta 只在 Claude 调用手机工具时才用到无障碍服务，要用而没连上时经 root 自动打开（AccessibilityGuard.enable），
+        // Zeta 只在代理调用手机工具时才用到无障碍服务，要用而没连上时经 root 自动打开（AccessibilityGuard.enable），
         // 在这里关掉的也一样。「被系统关掉后自动打开」是另一回事（AccessibilityGuard）：Zeta 被强行停止等情况下系统会停用它，
         // Zeta 启动、对话开始用手机工具、系统设置变化时检查，被关了就只把 Zeta 这一项加回启用列表，别的服务原样保留；
         // 没有 root 时只发通知提醒。在这里关掉的，守护不会加回

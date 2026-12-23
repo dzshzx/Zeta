@@ -33,20 +33,20 @@ interface RunRecords {
 data class RunSpec(
     val id: String,
     val name: String,
-    /** 发给 Claude 的指令（通知触发的已经填好了通知内容）。 */
+    /** 发给代理的指令（通知触发的已经填好了通知内容）。 */
     val prompt: String,
     /** 在哪台主机上跑。 */
     val backend: String,
     /** 工作目录；null 用运行那一刻那台主机的默认工作目录。 */
     val cwd: String?,
-    /** null 用 Claude Code 的默认模型。 */
+    /** null 用工具的默认模型。 */
     val model: String?,
     /** 这次运行发的指令用的权限模式，在任务上明确定，不跟随别处的默认值。 */
     val permissionMode: String,
     val newSession: Boolean,
     /** 接着同一个对话时用的会话。 */
     val sessionId: String?,
-    /** 加在系统提示词后面：告诉 Claude 这一轮是怎么来的、没人看着。 */
+    /** 加在系统提示词后面：告诉代理这一轮是怎么来的、没人看着。 */
     val hint: String,
     /** 只在有变化时提醒（见 [Schedules.settle]）。 */
     val onlyOnChange: Boolean = false,
@@ -58,9 +58,9 @@ data class RunSpec(
 
 /**
  * 一次无人值守的后台运行，从开始到跑完挂在跑它的对话上（Conversation.unattended，手机工具上同步挂一份给工具调用用）。 它就是这个对话的来源标记：挂着时完成和确认提醒由
- * [ScheduleRunner] 发（带任务名），通用的那条不发，回答也不念（见 TurnAlerts）。 这次运行的状态都记在这里：只在有变化时提醒的运行里 Claude 上报的结论
+ * [ScheduleRunner] 发（带任务名），通用的那条不发，回答也不念（见 TurnAlerts）。 这次运行的状态都记在这里：只在有变化时提醒的运行里代理上报的结论
  * [report]（工具线程写，主线程跑完时读）， 为哪个确认请求提醒过（[notifiedRequest]）。跑完怎么算、提不提醒见 [settle]。
- * 管理定时任务的工具在后台运行里拦两道：Claude Code 的权限规则让模型调不到（见 ScheduleTools.unattendedRules）， 漏过来的调用再由
+ * 管理定时任务的工具在后台运行里拦两道：CLI 的权限规则让模型调不到（见 ScheduleTools.unattendedRules）， 漏过来的调用再由
  * ScheduleTools.refusal 看它拒掉。
  */
 class UnattendedRun(val onlyOnChange: Boolean) : Unattended {
@@ -77,7 +77,7 @@ class UnattendedRun(val onlyOnChange: Boolean) : Unattended {
     fun settle(raw: RunOutcome, answer: String): Settled =
         Schedules.settle(raw, answer, onlyOnChange, report, asked)
 
-    /** 这一轮跑完不提醒（Claude 上报了没有变化）：屏幕底部也不弹结果卡片。 */
+    /** 这一轮跑完不提醒（代理上报了没有变化）：屏幕底部也不弹结果卡片。 */
     override val quiet: Boolean
         get() = !settle(RunOutcome.Done, "").notify
 }

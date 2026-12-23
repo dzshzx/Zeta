@@ -78,7 +78,7 @@ internal fun AgyPluginsScreen(
                 show = removing != null,
                 title = Strings.setupAgyPluginUninstall(),
                 summary = shownRemoving?.name,
-                confirmText = Strings.setupClaudeDelete(),
+                confirmText = Strings.setupHarnessDelete(),
                 confirmEnabled = shownRemoving?.name?.let { !state.isBusy(it) } ?: true,
                 destructive = true,
                 onConfirm = {
@@ -168,7 +168,7 @@ private fun PluginRow(
                 }
                 add(
                     MenuItem(
-                        text = Strings.setupClaudeDelete(),
+                        text = Strings.setupHarnessDelete(),
                         enabled = !busy,
                         onClick = onUninstall,
                         alert = true,
@@ -176,7 +176,7 @@ private fun PluginRow(
                 )
             }
             RowMoreMenu(
-                contentDescription = Strings.setupClaudeMoreFor(plugin.name),
+                contentDescription = Strings.setupHarnessMoreFor(plugin.name),
                 entries = listOf(MenuEntry(items = menuItems)),
             )
         },

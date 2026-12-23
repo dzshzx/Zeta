@@ -86,7 +86,7 @@ func CodeBlockHandler(opts *markdown.Options, getWrap func() bool, setWrap func(
 	}
 }
 
-// Document 是照回答的样子排的一段 Markdown（同一套字号、代码块、公式），给聊天以外要这样排的地方用：记忆、CLAUDE.md、产物文档的预览。
+// Document 是照回答的样子排的一段 Markdown（同一套字号、代码块、公式），给聊天以外要这样排的地方用：记忆、AGENTS.md、产物文档的预览。
 // 一段文字一个，只在界面线程上用。链接照 mygo 的默认，网址用系统浏览器打开。
 type Document struct {
 	// WrapLines / SetWrapLines：全局控制文档内代码块是否自动折行；未提供时回退到 wrapFallback（默认 true）。

@@ -13,7 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
-// 样本取自 Claude Code 2.1.327 在手机上的一次真实 stream-json 输出（三轮：两条短消息、一次 /compact），
+// 样本为 stream-json 用量输出（三轮：两条短消息、一次 /compact），
 // 只留与用量有关的字段，会话号等换成了假的。用例和 Kotlin 的 UsageTrackerTest 一一对应。
 const (
 	start1 = `{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-opus-5-5","id":"msg_1","usage":{"input_tokens":2,"cache_creation_input_tokens":11329,"cache_read_input_tokens":13021,"output_tokens":4}}},"parent_tool_use_id":null}`
@@ -68,21 +68,21 @@ func TestContextIsTheLastRequestAndCompactionShrinksIt(t *testing.T) {
 	observe(meter, start1)
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 24356)
 	observe(meter, delta1, result1, delta2)
-	// 和压缩时 Claude Code 报的 pre_tokens 一致
+	// 和压缩时报告的 pre_tokens 一致
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 26852)
 	observe(meter, result2, boundary)
 	after := meter.Snapshot(nil)
 	eqPtr(t, "压缩后 context", after.ContextTokens, 7459)
 	eq(t, "compactions", after.Compactions, 1)
 	eq(t, "model", after.Model, "claude-opus-5-5")
-	// 没问过 Claude Code 时用模型本身的窗口
+	// 没问过引擎时用模型本身的窗口
 	eqPtr(t, "window", after.ContextWindow, 1_000_000)
-	// post_tokens 不含系统提示和工具：压缩后 Claude Code 的估算到了就换上
+	// post_tokens 不含系统提示和工具：压缩后引擎的估算到了就换上
 	eq(t, "estimated", after.ContextEstimated, true)
 	meter.ContextUsageAnswered(contextAnswer(27040, 400_000))
 	eqPtr(t, "估算的 context", meter.Snapshot(nil).ContextTokens, 27040)
 	eq(t, "estimated", meter.Snapshot(nil).ContextEstimated, true)
-	eqPtr(t, "Claude Code 的窗口", meter.Snapshot(nil).ContextWindow, 400_000)
+	eqPtr(t, "引擎上报的窗口", meter.Snapshot(nil).ContextWindow, 400_000)
 	// 有实测数之后，估算不再覆盖它
 	observe(meter, delta2)
 	meter.ContextUsageAnswered(contextAnswer(30000, 400_000))
@@ -138,7 +138,7 @@ func TestSubagentMessagesDoNotMoveTheContext(t *testing.T) {
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 24356)
 }
 
-func TestClaudeWindowWinsAndIsRemembered(t *testing.T) {
+func TestReportedWindowWinsAndIsRemembered(t *testing.T) {
 	meter := New()
 	observe(meter, result1)
 	meter.ContextUsageAnswered([]byte(`{"subtype":"success","request_id":"zeta-2","response":{"totalTokens":12410,"maxTokens":400000,"rawMaxTokens":400000,"model":"claude-opus-5-5"}}`))
@@ -148,7 +148,7 @@ func TestClaudeWindowWinsAndIsRemembered(t *testing.T) {
 	if !ok || model != "claude-opus-5-5" || window != 400_000 {
 		t.Errorf("learned = %q %d %v", model, window, ok)
 	}
-	// result1 之前没有消息事件，上下文先用 Claude Code 的估算
+	// result1 之前没有消息事件，上下文先用引擎的估算
 	eqPtr(t, "context", u.ContextTokens, 12410)
 	meter.SettingsAnswered([]byte(`{"subtype":"success","request_id":"zeta-3","response":{"effective":{},"applied":{"model":"claude-opus-5-5","effort":"xhigh"}}}`))
 	eq(t, "applied effort", meter.Snapshot(nil).AppliedEffort, "xhigh")
@@ -201,7 +201,7 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 		`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":181,"post_tokens":60}}`))
 	eqPtr(t, "压缩后 context", compacted.Snapshot(nil).ContextTokens, 60)
 	eq(t, "compactions", compacted.Snapshot(nil).Compactions, 1)
-	// 重新打开后起了进程：压缩后的数是估算，换成 Claude Code 报的
+	// 重新打开后起了进程：压缩后的数是估算，换成引擎报的
 	reopened := New()
 	reopened.PrependHistory(compacted)
 	reopened.ContextUsageAnswered(contextAnswer(24400, 400_000))
@@ -299,7 +299,7 @@ func TestCacheHitRateAndFormatting(t *testing.T) {
 	eq(t, "FormatTokens 0", FormatTokens(0), "0")
 }
 
-// 压缩点：Claude Code 报的不含百分比，按百分比压到更早；关着时没有压缩点。
+// 压缩点：上报的不含百分比，按百分比压到更早；关着时没有压缩点。
 func TestCompactPointAndFractions(t *testing.T) {
 	meter := New()
 	meter.ProcessStarted(50)
@@ -314,7 +314,7 @@ func TestCompactPointAndFractions(t *testing.T) {
 	u.fill()
 	eq(t, "level near compact", u.Level, LevelWarning)
 
-	// 40 万窗口（报的压缩点 367000）、70%：Claude Code 实际在 266000 压缩
+	// 40 万窗口（报的压缩点 367000）、70%：实际在 266000 压缩
 	// （契约测试 helper/tests/contract/autocompact 的 TestPercentOverrideThresholdForA400kWindowAt70）
 	eqPtr(t, "40 万的 70%", compactThreshold(ptr[int64](367_000), 70), 266_000)
 	// 10 万的 29%：双精度算出 28999
@@ -461,7 +461,7 @@ func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
 	near(t, "进行中估算费用", mid.TotalCost, wantMidCost, 1e-12)
 	eq(t, "进行中费用标估算", mid.CostEstimated, true)
 
-	// result 到达后清空 liveMsgs，以 Claude Code 权威累计结算，不重复计算
+	// result 到达后清空 liveMsgs，以权威累计结算，不重复计算
 	meter.Observe([]byte(`{"type":"result","subtype":"success","total_cost_usd":0.05,"usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":10000,"cache_creation_input_tokens":0},"modelUsage":{"claude-opus-5-5":{"inputTokens":1000,"outputTokens":200,"cacheReadInputTokens":10000,"cacheCreationInputTokens":0},"claude-sonnet-5-5":{"inputTokens":500,"outputTokens":100,"cacheReadInputTokens":2000,"cacheCreationInputTokens":0}}}`))
 	done := meter.Snapshot(nil)
 	eq(t, "结算后 total 不重复", done.Total, Tokens{Input: 1500, Output: 300, CacheRead: 12000})

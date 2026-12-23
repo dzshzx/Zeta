@@ -59,6 +59,6 @@ func (m *Manager) handOffWith(ctx context.Context, session string, c *Conversati
 	return result, nil
 }
 
-// Pending 是要等一会儿才有结果的应答（等 Claude Code 应答、等别处的进程退出）。Manager.Start 在请求的顺序里把事情发出去，
+// Pending 是要等一会儿才有结果的应答（等 CLI 应答、等别处的进程退出）。Manager.Start 在请求的顺序里把事情发出去，
 // 返回它；调用方在别的 goroutine 里调它拿结果，这个客户端后面的请求不用排在它后面等。
 type Pending func() (any, error)

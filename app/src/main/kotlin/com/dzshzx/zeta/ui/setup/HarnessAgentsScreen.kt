@@ -128,7 +128,7 @@ internal fun HarnessAgentsScreen(
                     shownAgent?.let { agent ->
                         ButtonBar(
                             ButtonBarAction(
-                                Strings.setupClaudeDelete(),
+                                Strings.setupHarnessDelete(),
                                 role = ButtonRole.Destructive,
                                 onClick = {
                                     inspected = null
@@ -136,7 +136,7 @@ internal fun HarnessAgentsScreen(
                                 },
                             ),
                             ButtonBarAction(
-                                Strings.setupClaudeEdit(),
+                                Strings.setupHarnessEdit(),
                                 role = ButtonRole.Primary,
                                 onClick = {
                                     inspected = null
@@ -155,11 +155,11 @@ internal fun HarnessAgentsScreen(
                 show = deleting != null,
                 title = Strings.setupAgentsDeleteTitle(),
                 summary = shownDeleting?.let { Strings.setupAgentsDeleteSummary(it.name) },
-                confirmText = Strings.setupClaudeDelete(),
+                confirmText = Strings.setupHarnessDelete(),
                 destructive = true,
                 onConfirm = {
                     deleting?.let { agent ->
-                        state.act(Strings.setupClaudeDeleteFailed()) {
+                        state.act(Strings.setupHarnessDeleteFailed()) {
                             client.deleteAgent(agent.file)
                         }
                     }
@@ -353,7 +353,7 @@ private fun AgentEditor(
         dirty = dirty,
         canSave = valid,
         saving = saving,
-        saveDescription = Strings.setupClaudeSave(),
+        saveDescription = Strings.setupHarnessSave(),
         onSave = ::save,
         onBack = onBack,
     ) {

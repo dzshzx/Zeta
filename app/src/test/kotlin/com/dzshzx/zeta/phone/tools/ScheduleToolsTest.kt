@@ -151,7 +151,7 @@ class ScheduleToolsTest {
     }
 
     @Test
-    fun repliesToClaudeStayInTheSourceLanguage() {
+    fun repliesToAgentStayInTheSourceLanguage() {
         ScheduleStore.forContext(app).update(app) { listOf(daily.copy(backend = "r-1")) }
         val zh = Schedules.describe(daily.rule)
         UiLanguage.current = UiLanguage.ENGLISH

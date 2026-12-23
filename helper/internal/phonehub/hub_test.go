@@ -301,7 +301,7 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 					ConvKey:   "c2",
 					HostKey:   "hk-win",
 					SessionID: "sess-win",
-					Harness:   "claude",
+					Harness:   "agy",
 					MessageID: "msg-42",
 				}, true
 			}
@@ -344,7 +344,7 @@ func TestPhoneHubHostEventsDeliveredWithoutHoldingConv(t *testing.T) {
 		ConvKey:   "c2",
 		HostKey:   "hk-win",
 		SessionID: "sess-win",
-		Harness:   "claude",
+		Harness:   "agy",
 		Holders:   map[int]string{999: "win-conv-1"},
 	})
 	cancelPush := provider.readMap(t)

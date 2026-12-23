@@ -39,34 +39,27 @@ func cliRun(t *testing.T, ctx *Context, argv ...string) map[string]any {
 func cliPathArgs(ctx *Context) []string {
 	a := ctx.Args
 	return []string{
-		"--data-dir", a.DataDir, "--claude-home", a.ClaudeHome,
+		"--data-dir", a.DataDir,
 		"--codex-home", a.CodexHome, "--agy-home", a.AgyHome,
-		"--claude-switch-dir", a.SwitchStateDir, "--config", a.ConfigPath,
+		"--config", a.ConfigPath,
 	}
 }
 
 func cliWriteSession(t *testing.T, ctx *Context, model string) {
 	t.Helper()
 	ev := &Event{
-		Tool:             "claude",
-		Ukey:             "m1",
+		Tool:             "agy",
+		Ukey:             "agy:m1",
 		Ts:               mustParseTs(t, "2026-09-02T00:00:00Z"),
-		File:             "proj/s.jsonl",
+		File:             "proj/transcript.jsonl",
 		Model:            strp(model),
 		Tier:             "standard",
 		FreshInputTokens: 2,
 		OutputTokens:     10,
-		LimitID:          strp("seven_day"),
+		LimitID:          strp("claude_gpt"),
 		Agent:            strp(mainAgent),
 	}
-	if _, err := ctx.AddEvent(accountSource("claude-a"), ev); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func cliMustExec(t *testing.T, ctx *Context, query string) {
-	t.Helper()
-	if _, err := ctx.DB.Exec(query); err != nil {
+	if _, err := ctx.AddEvent(accountSource("agy:agy-a"), ev); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -96,17 +89,17 @@ func cliWarnings(t *testing.T, out map[string]any) []string {
 func TestStatusSyncsAndWarnsWithoutActiveCycle(t *testing.T) {
 	ctx := newTestContext(t)
 	cliWriteSession(t, ctx, "claude-opus-5")
-	out := cliRun(t, ctx, "status", "--offline", "--source", "claude")
+	out := cliRun(t, ctx, "status", "--offline", "--source", "agy:agy-a")
 	srcs := cliSources(t, out)
 	if len(srcs) != 1 {
-		t.Fatalf("sources 应只有 claude: %v", srcs)
+		t.Fatalf("sources 应只有 agy:agy-a: %v", srcs)
 	}
-	block, ok := srcs["claude"].(map[string]any)
+	block, ok := srcs["agy:agy-a"].(map[string]any)
 	if !ok {
-		t.Fatalf("缺少 claude 块: %v", srcs)
+		t.Fatalf("缺少 agy:agy-a 块: %v", srcs)
 	}
-	if block["currency"] != primary.Currency() {
-		t.Errorf("currency = %v，期望 %v", block["currency"], primary.Currency())
+	if block["currency"] != agyPrimary.Currency() {
+		t.Errorf("currency = %v，期望 %v", block["currency"], agyPrimary.Currency())
 	}
 	if _, ok := block["sync"]; !ok {
 		t.Error("缺少 sync")
@@ -121,7 +114,7 @@ func TestStatusSyncsAndWarnsWithoutActiveCycle(t *testing.T) {
 	if prices["refreshed_now"] != false {
 		t.Errorf("refreshed_now = %v，期望 false", prices["refreshed_now"])
 	}
-	want := "claude: 当前没有进行中的周期（本周期内尚无读数）"
+	want := "agy:agy-a: 当前没有进行中的周期（本周期内尚无读数）"
 	if ws := cliWarnings(t, out); !slices.Contains(ws, want) {
 		t.Errorf("warnings %q 缺少 %q", ws, want)
 	}
@@ -130,12 +123,12 @@ func TestStatusSyncsAndWarnsWithoutActiveCycle(t *testing.T) {
 func TestHistoryListsUnpricedModels(t *testing.T) {
 	ctx := newTestContext(t)
 	cliWriteSession(t, ctx, "mystery-9")
-	out := cliRun(t, ctx, "history", "--offline", "--source", "claude-a")
-	block := cliSources(t, out)["claude-a"].(map[string]any)
+	out := cliRun(t, ctx, "history", "--offline", "--source", "agy:agy-a")
+	block := cliSources(t, out)["agy:agy-a"].(map[string]any)
 	if cycles, ok := block["cycles"].([]any); !ok || len(cycles) != 1 {
 		t.Errorf("cycles 应有 1 个: %#v", block["cycles"])
 	}
-	want := []string{"claude-a: 以下模型在价格表中找不到，其请求未计入金额: mystery-9"}
+	want := []string{"agy:agy-a: 以下模型在价格表中找不到，其请求未计入金额: mystery-9"}
 	if ws := cliWarnings(t, out); !slices.Equal(ws, want) {
 		t.Errorf("warnings = %q，期望 %q", ws, want)
 	}
@@ -152,6 +145,7 @@ func TestDailyAndPricesBlocks(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.command, func(t *testing.T) {
 			ctx := newTestContext(t)
+			cliWriteSession(t, ctx, "claude-opus-5")
 			out := cliRun(t, ctx, tc.command, "--offline", "--no-sync")
 			srcs := cliSources(t, out)
 			var got []string
@@ -177,53 +171,14 @@ func TestDailyAndPricesBlocks(t *testing.T) {
 	}
 }
 
-func TestNoPricesWarns(t *testing.T) {
-	ctx := newTestContext(t)
-	cliMustExec(t, ctx, "DELETE FROM price_checks")
-	out := cliRun(t, ctx, "prices", "--offline", "--no-sync", "--source", "claude")
-	prices := cliSources(t, out)["claude"].(map[string]any)["prices"].(map[string]any)
-	if v, ok := prices["last_aligned_at"]; !ok || v != nil {
-		t.Errorf("last_aligned_at 应为 null: %#v (存在=%v)", v, ok)
-	}
-	if !slices.ContainsFunc(cliWarnings(t, out), func(w string) bool {
-		return strings.HasPrefix(w, "claude: 尚无已采集价格")
-	}) {
-		t.Errorf("warnings 缺少「claude: 尚无已采集价格」: %q", cliWarnings(t, out))
-	}
-}
-
-func TestPriceFetchFailureNotRetried(t *testing.T) {
-	ctx := newTestContext(t)
-	cliMustExec(t, ctx, "DELETE FROM price_checks")
-	fetched := 0
-	orig := fetchText
-	fetchText = func(string) (string, error) { fetched++; return "", errors.New("connection timed out") }
-	defer func() { fetchText = orig }()
-	for i, c := range []struct {
-		argv []string
-		want int
-	}{
-		{[]string{"status", "--no-sync"}, 1},
-		{[]string{"status", "--no-sync"}, 1},
-		{[]string{"status", "--no-sync", "--refresh-prices"}, 2},
-	} {
-		cliRun(t, ctx, c.argv...)
-		if fetched != c.want {
-			t.Errorf("第 %d 次运行后共抓了 %d 次，want %d", i+1, fetched, c.want)
-		}
-	}
-}
-
 func TestV2SchemaUpgradesInPlaceWithoutDeletingDB(t *testing.T) {
 	ctx := newTestContext(t)
 	cliWriteSession(t, ctx, "claude-opus-5")
-	cliMustExec(t, ctx, "UPDATE events SET tool='' WHERE ukey='m1'")
-	cliMustExec(t, ctx, "DELETE FROM meta WHERE key='"+backfillEmptyToolMetaKey+"'")
 	if err := ctx.DB.setUserVersion(2); err != nil {
 		t.Fatal(err)
 	}
 	dir := ctx.Args.DataDir
-	cliRun(t, ctx, "history", "--offline", "--source", "claude-a")
+	cliRun(t, ctx, "history", "--offline", "--source", "agy:agy-a")
 	db, err := openSQLite(filepath.Join(dir, "usage.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -232,29 +187,9 @@ func TestV2SchemaUpgradesInPlaceWithoutDeletingDB(t *testing.T) {
 	if v, err := db.userVersion(); err != nil || v != schemaVersion {
 		t.Errorf("user_version = %d (err=%v)，期望 %d", v, err, schemaVersion)
 	}
-	toolVal, err := db.Scalar("SELECT tool FROM events WHERE ukey='m1'")
-	if err != nil || jsonText(toolVal) != "claude" {
-		t.Errorf("v2 升级至 v3 后空 tool 应回填为 claude，实际 %v (err=%v)", toolVal, err)
-	}
-}
-
-func TestNewUnknownModelAfterAlignmentTriggersRefresh(t *testing.T) {
-	ctx := newTestContext(t)
-	cliMustExec(t, ctx, "UPDATE price_checks SET checked_at = checked_at - 7200")
-	cliMustExec(t, ctx, "INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, "+
-		"cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id) "+
-		"VALUES ('claude-a', 'claude', 'claude-a', 'u', 4102444800, 'f', 'mystery-1', 'standard', 1, 0, 0, 0, 1, 0, 'seven_day')")
-	var fetched []string
-	orig := fetchText
-	fetchText = func(url string) (string, error) {
-		fetched = append(fetched, url)
-		return "", nil
-	}
-	defer func() { fetchText = orig }()
-	cliRun(t, ctx, "prices", "--no-sync", "--source", "claude-a")
-	want := []string{primary.PricingURL()}
-	if !slices.Equal(fetched, want) {
-		t.Errorf("fetched = %q，期望 %q", fetched, want)
+	toolVal, err := db.Scalar("SELECT tool FROM events WHERE ukey='agy:m1'")
+	if err != nil || jsonText(toolVal) != "agy" {
+		t.Errorf("v2 升级至 v3 后 tool 应保持 agy，实际 %v (err=%v)", toolVal, err)
 	}
 }
 
@@ -274,17 +209,18 @@ func TestParseArgsRejectsBadArguments(t *testing.T) {
 		msg  string
 	}{
 		{[]string{"status", "daily"}, "unrecognized arguments: daily"},
-		{[]string{"bogus"}, "argument command: invalid choice: 'bogus' (choose from 'status', 'history', 'daily', 'prices', 'segments', 'time', 'sync', 'export', 'import', 'peer', 'record', 'migrate-slots', 'version')"},
-		{[]string{"status", "--account", "claude"}, `参数 --account 只用于 record，且须为账号名："claude"`},
+		{[]string{"bogus"}, "argument command: invalid choice: 'bogus' (choose from 'status', 'history', 'daily', 'prices', 'segments', 'sync', 'export', 'import', 'peer', 'record', 'migrate-slots', 'version')"},
+		{[]string{"status", "--account", "agy:agy-a"}, `参数 --account 只用于 record，且须为账号名："agy:agy-a"`},
 		{[]string{"record", "--account", "@target"}, `参数 --account 只用于 record，且须为账号名："@target"`},
-		{[]string{"record", "--account", "add"}, `参数 --account 只用于 record，且须为账号名："add"`},
+		{[]string{"record", "--account", "claude"}, `参数 --account 只用于 record，且须为账号名："claude"`},
+		{[]string{"--source", "claude"}, `参数 --source 不是账号名："claude"`},
 		{[]string{"--source", "Nope"}, `参数 --source 不是账号名："Nope"`},
 		{[]string{"--source", "@target"}, `参数 --source 不是账号名："@target"`},
 		{[]string{"status", "--after", "x"}, "unrecognized arguments: --after"},
 		{[]string{"export", "--text"}, "export、import、peer 不接受 --text 与 --source"},
 		{[]string{"--days", "x"}, "argument --days: invalid int value: 'x'"},
 		{[]string{"--max-price-age", "x"}, "argument --max-price-age: invalid float value: 'x'"},
-		{[]string{"status", "--since", "2026-09-01"}, "--since、--until、--split 只用于 segments 与 time"},
+		{[]string{"status", "--since", "2026-09-01"}, "--since、--until、--split 只用于 segments"},
 		{[]string{"segments", "--since", "2026-09-03", "--until", "2026-09-01"}, "--since 须早于 --until"},
 	} {
 		var stdout, stderr bytes.Buffer
@@ -300,12 +236,12 @@ func TestParseArgsRejectsBadArguments(t *testing.T) {
 
 func TestParseArgsReadsValues(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	args, code := parseArgs([]string{"daily", "--days", "3", "--max-price-age", "2.5", "--source", "claude-b"}, &stdout, &stderr)
+	args, code := parseArgs([]string{"daily", "--days", "3", "--max-price-age", "2.5", "--source", "codex:codex-b"}, &stdout, &stderr)
 	if code != 0 || args == nil {
 		t.Fatalf("退出码 %d，stderr: %s", code, stderr.String())
 	}
-	if args.Command != "daily" || args.Days != 3 || args.MaxPriceAge != 2.5 || !slices.Equal(args.Sources, []string{"claude-b"}) {
-		t.Errorf("args = %+v，期望 daily、3 天、2.5、[claude-b]", args)
+	if args.Command != "daily" || args.Days != 3 || args.MaxPriceAge != 2.5 || !slices.Equal(args.Sources, []string{"codex:codex-b"}) {
+		t.Errorf("args = %+v，期望 daily、3 天、2.5、[codex:codex-b]", args)
 	}
 }
 
@@ -318,11 +254,11 @@ func TestDailyModelsOrderedByCostDescending(t *testing.T) {
 	}{{"cheap", 0.5}, {"unpriced", nil}, {"dear", 7.25}, {"mid", 2.0}} {
 		if _, err := ctx.DB.Exec("INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, "+
 			"cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, cost) "+
-			"VALUES ('claude', 'claude', 'claude', ?, ?, 'f', ?, 'standard', 1, 0, 0, 0, 1, 0, ?)", "u"+strconv.Itoa(i), ts, row.model, row.cost); err != nil {
+			"VALUES ('agy:agy', 'agy', 'agy', ?, ?, 'f', ?, 'standard', 1, 0, 0, 0, 1, 0, ?)", "u"+strconv.Itoa(i), ts, row.model, row.cost); err != nil {
 			t.Fatal(err)
 		}
 	}
-	days, err := dailyReport(ctx.DB, primary, 1)
+	days, err := dailyReport(ctx.DB, agyPrimary, 1)
 	if err != nil || len(days) != 1 {
 		t.Fatalf("days = %v, err = %v", days, err)
 	}
@@ -342,12 +278,12 @@ func TestSourcesListedByName(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	a := ctx.Args
-	if code := run([]string{"prices", "--offline", "--no-sync", "--text", "--source", "claude-b", "--source", "claude",
-		"--data-dir", a.DataDir, "--claude-home", a.ClaudeHome}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"prices", "--offline", "--no-sync", "--text", "--source", "codex:codex-a", "--source", "agy:agy-a",
+		"--data-dir", a.DataDir}, &stdout, &stderr); code != 0 {
 		t.Fatalf("退出码 %d：%s", code, stderr.String())
 	}
 	text := stdout.String()
-	if i, j := strings.Index(text, "━━ claude (USD)"), strings.Index(text, "━━ claude-b (USD)"); i < 0 || j < 0 || i > j {
+	if i, j := strings.Index(text, "━━ agy:agy-a (USD)"), strings.Index(text, "━━ codex:codex-a (USD)"); i < 0 || j < 0 || i > j {
 		t.Errorf("--text 的来源顺序不对:\n%s", text)
 	}
 }

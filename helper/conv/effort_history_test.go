@@ -213,8 +213,8 @@ func TestAdoptRestoresExplicitUserEffortAndKeepsDefaultPreview(t *testing.T) {
 		Events: []HistoryEvent{histUser("u1", "跑着")},
 	}
 	h.m.Adopt([]Hosted{
-		{Key: "k-explicit", Session: "s-exp", File: "/exp.jsonl", Harness: "claude", Cwd: "/w", Lines: 2, Busy: true, UserEffort: "low"},
-		{Key: "k-default", Session: "s-def", File: "/def.jsonl", Harness: "claude", Cwd: "/w", Lines: 2, Busy: true},
+		{Key: "k-explicit", Session: "s-exp", File: "/exp.jsonl", Harness: "agy", Cwd: "/w", Lines: 2, Busy: true, UserEffort: "low"},
+		{Key: "k-default", Session: "s-def", File: "/def.jsonl", Harness: "agy", Cwd: "/w", Lines: 2, Busy: true},
 	})
 	waitAttachCount(t, h, 2)
 

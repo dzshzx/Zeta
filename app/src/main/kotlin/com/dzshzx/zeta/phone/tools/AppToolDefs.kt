@@ -14,8 +14,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * 系统应用开给系统智能体的工具的纯逻辑：解析应用 APK 里的 `assets/app_tools.json`，决定哪些给 Claude（[offered]）， 排版给 Claude
- * 看，按包名或应用名找应用，算出聊天里那一句标题。读文件和调用在 [AppToolCall]，给 Claude 的工具在 [AppTools]。
+ * 系统应用开给系统智能体的工具的纯逻辑：解析应用 APK 里的 `assets/app_tools.json`，决定哪些给代理（[offered]）， 排版给代理
+ * 看，按包名或应用名找应用，算出聊天里那一句标题。读文件和调用在 [AppToolCall]，给代理的工具在 [AppTools]。
  *
  * `app_tools.json` 是一个数组，一项一个工具：`name`、说明、`params`（每个参数 `name`、`type`、说明、`required`，数组另有 `items`）。
  * 各应用用的 SDK 不同，说明有两种写法：字符串 `description`，或按语言分的 `descriptions`（`{"zh": …, "en": …}`）； 多数工具还带
@@ -52,7 +52,7 @@ internal object AppToolDefs {
                 ?: services.first()
     }
 
-    /** 应用 [packageName] 的这些 [tools] 由 Zeta 自己的工具 [use] 做，因为 [why]：不给 Claude，调到时答一句该用哪个。 */
+    /** 应用 [packageName] 的这些 [tools] 由 Zeta 自己的工具 [use] 做，因为 [why]：不给代理，调到时答一句该用哪个。 */
     data class Superseded(
         val packageName: String,
         val tools: Set<String>,
@@ -116,7 +116,7 @@ internal object AppToolDefs {
             }
             ?.instead
 
-    /** 给 Claude 的那部分：去掉被取代的工具；一个都不剩时是 null。 */
+    /** 给代理的那部分：去掉被取代的工具；一个都不剩时是 null。 */
     fun offered(app: App): App? {
         val hidden = superseded(app.packageName)?.tools ?: return app
         return app.copy(tools = app.tools.filter { it.name !in hidden }).takeIf {

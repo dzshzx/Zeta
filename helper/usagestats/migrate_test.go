@@ -23,10 +23,8 @@ func setupMigrateHome(t *testing.T) (string, *Args) {
 	t.Setenv("HOME", home)
 	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	t.Setenv("AGENT_USAGE_CONFIG", "")
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("AGY_HOME", "")
-	t.Setenv("CLAUDE_SWITCH_STATE_DIR", "")
 	args := defaultArgs()
 	args.Offline = true
 	args.NoSync = true
@@ -35,7 +33,7 @@ func setupMigrateHome(t *testing.T) (string, *Args) {
 
 func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	home, args := setupMigrateHome(t)
-	writeFile(t, args.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"claude":"2026-11-25"}}`)
+	writeFile(t, args.ConfigPath, `{"peers":[],"auto_sync_minutes":0,"archived":{"codex:codex":"2026-11-25"}}`)
 
 	agyID := slotstore.AccountKey("a@example.com", "")
 	codexID := slotstore.AccountKey("raw-codex-1", "")
@@ -55,14 +53,10 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		obj{"ts": begin + 1000, "tool": "codex", "account": "codex", "limit_id": "codex", "window_minutes": 10080, "used_percentage": 20, "resets_at": resets, "step": 1},
 		obj{"ts": begin + 5000, "tool": "codex", "account": "codex", "account_id": codexID, "limit_id": "codex", "window_minutes": 10080, "used_percentage": 60, "resets_at": resets, "step": 1},
 	)
-	writeJSONL(t, reading.LogPath(args.DataDir, "claude"),
-		obj{"ts": 1795000000, "tool": "claude", "account": "claude", "limit_id": "seven_day", "window_minutes": 10080, "used_percentage": 40, "resets_at": 1795500000, "step": 1},
-	)
 	writeJSONL(t, acctlog.SwitchLogPath(args.DataDir),
 		obj{"ts": begin + 100, "tool": "codex", "account": "codex", "account_id": codexID, "before": "codex-b", "action": "switch"},
 	)
 	writeJSONL(t, acctlog.SessionLogPath(args.DataDir),
-		obj{"ts": 1795000000, "tool": "claude", "session_id": "s-old", "account": "claude"},
 		obj{"ts": begin + 200, "tool": "agy", "session_id": "s-agy", "account": "agy", "account_id": agyID},
 	)
 
@@ -75,13 +69,6 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		t.Fatal(err)
 	}
 	resetSources()
-	url, rows, err := cachedFixturePrices(primary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Tx(func() error { return storePrices(db, primary, url, now(), rows) }); err != nil {
-		t.Fatal(err)
-	}
 	addEv := func(tool, acct, aid, ukey, model, limit string, ts float64) {
 		ev := testEvent(ukey, ts, "f.jsonl", model, limit, 1_000_000)
 		ev.Tool, ev.Account, ev.AccountID = tool, acct, aid
@@ -91,8 +78,7 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	addEv(acctlog.ToolAgy, "agy", agyID, "agy:id-1", "gemini-4-neon-high", "gemini", float64(begin+3000))
 	addEv(acctlog.ToolCodex, "codex", "", "codex:null-1", "gpt-5.4", "codex", float64(begin+2000))
 	addEv(acctlog.ToolCodex, "codex", codexID, "codex:id-1", "gpt-5.4", "codex", float64(begin+3000))
-	addEv(acctlog.ToolClaude, "claude", "", "claude:old-1", "claude-opus-5", "seven_day", 1795000000)
-	for _, src := range []Source{toolSource(acctlog.ToolAgy, "agy"), toolSource(acctlog.ToolCodex, "codex"), primary} {
+	for _, src := range []Source{toolSource(acctlog.ToolAgy, "agy"), toolSource(acctlog.ToolCodex, "codex")} {
 		if err := src.CollectReadings(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +102,7 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	}
 
 	for _, tbl := range []string{"events", "readings"} {
-		n, err := db.Scalar("SELECT COUNT(*) FROM " + tbl + " WHERE source IN ('claude','codex:codex','agy:agy')")
+		n, err := db.Scalar("SELECT COUNT(*) FROM " + tbl + " WHERE source IN ('codex:codex','agy:agy')")
 		if err != nil || toInt(n) != 0 {
 			t.Fatalf("%s 仍残留裸名记录: n=%v err=%v", tbl, n, err)
 		}
@@ -131,7 +117,7 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Archived["claude-legacy"] != "2026-11-25" || cfg.Archived["claude"] != "" {
+	if cfg.Archived["codex:codex-a"] != "2026-11-25" || cfg.Archived["codex:codex"] != "" {
 		t.Fatalf("config.json archived 未正确迁移: %+v", cfg.Archived)
 	}
 	db.Close()
@@ -141,12 +127,10 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 		t.Fatalf("status 失败 %d: %s", code, errBuf.String())
 	}
 	text1 := out1.String()
-	for _, want := range []string{"━━ agy:agy-a (USD)", "━━ codex:codex-a (USD)"} {
-		if !strings.Contains(text1, want) {
-			t.Errorf("status --text 缺少 %q:\n%s", want, text1)
-		}
+	if !strings.Contains(text1, "━━ agy:agy-a (USD)") {
+		t.Errorf("status --text 缺少 agy:agy-a:\n%s", text1)
 	}
-	for _, bad := range []string{"━━ agy:agy (USD)", "━━ codex:codex (USD)", "━━ claude (USD)"} {
+	for _, bad := range []string{"━━ agy:agy (USD)", "━━ codex:codex (USD)"} {
 		if strings.Contains(text1, bad) {
 			t.Errorf("status --text 不应包含裸名 %q:\n%s", bad, text1)
 		}

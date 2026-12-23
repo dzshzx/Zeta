@@ -196,7 +196,7 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
                 .onFailure {
                     val problem = it.problem()
                     if (onError != null) onError(problem)
-                    else notice = ConfigNotice(Strings.setupClaudeChangeFailed(), problem)
+                    else notice = ConfigNotice(Strings.setupHarnessChangeFailed(), problem)
                     reload()
                 }
         }
@@ -204,7 +204,7 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
 
     /** 不返回新内容的改动：没成就告知（标题 [failTitle]），成了调 [done]；成不成都照上一次的读法重读一遍（改了一半时页面也跟实际一致）。 */
     fun act(
-        failTitle: String = Strings.setupClaudeChangeFailed(),
+        failTitle: String = Strings.setupHarnessChangeFailed(),
         key: String? = null,
         done: () -> Unit = {},
         op: () -> Unit,
@@ -259,7 +259,7 @@ internal fun groupTitle(title: String, count: Int?): String =
     count?.let { Strings.setupGroupCount(title, it) } ?: title
 
 internal fun Throwable.problem(): String =
-    message?.takeIf { it.isNotBlank() } ?: Strings.setupClaudeFailed()
+    message?.takeIf { it.isNotBlank() } ?: Strings.setupHarnessFailed()
 
 internal data class ConfigNotice(val title: String, val message: String)
 
@@ -270,7 +270,7 @@ internal fun ConfigNoticeDialog(notice: ConfigNotice?, onDismiss: () -> Unit) {
         show = notice != null,
         title = shown?.title,
         summary = shown?.message,
-        closeText = Strings.setupClaudeGotIt(),
+        closeText = Strings.setupHarnessGotIt(),
         onDismissRequest = onDismiss,
     )
 }
@@ -361,7 +361,7 @@ internal fun ConfigDocumentEditor(
                         onSaved()
                     }
                 }
-                .onFailure { notice = ConfigNotice(Strings.setupClaudeSaveFailed(), it.problem()) }
+                .onFailure { notice = ConfigNotice(Strings.setupHarnessSaveFailed(), it.problem()) }
         }
     }
 
@@ -405,7 +405,7 @@ internal fun ConfigDocumentEditor(
                 PreferenceGroup {
                     item {
                         ErrorRow(
-                            Strings.setupClaudeLoadFailed(),
+                            Strings.setupHarnessLoadFailed(),
                             summary = error,
                             onRetry = { loads++ },
                         )
@@ -536,9 +536,9 @@ private fun EditorConfirmDialogs(
 ) {
     ConfirmDialog(
         show = conflict,
-        title = Strings.setupClaudeConflictTitle(),
-        summary = Strings.setupClaudeConflictSummary(),
-        confirmText = Strings.setupClaudeSaveAnyway(),
+        title = Strings.setupHarnessConflictTitle(),
+        summary = Strings.setupHarnessConflictSummary(),
+        confirmText = Strings.setupHarnessSaveAnyway(),
         destructive = true,
         onConfirm = onForceSave,
         onDismissRequest = onDismissConflict,
@@ -553,7 +553,7 @@ private fun EditorConfirmDialogs(
             show = confirmDelete,
             title = deleteTitle,
             summary = deleteMessage,
-            confirmText = Strings.setupClaudeDelete(),
+            confirmText = Strings.setupHarnessDelete(),
             destructive = true,
             onConfirm = onDelete,
             onDismissRequest = onDismissDelete,
@@ -640,14 +640,14 @@ internal fun DocumentCardHeader(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = if (overLimit) Strings.setupClaudeOverLimit(sizeLine) else sizeLine,
+                text = if (overLimit) Strings.setupHarnessOverLimit(sizeLine) else sizeLine,
                 style = MiuixTheme.textStyles.footnote2,
                 color = if (overLimit) colors.error else colors.onSurfaceVariantSummary,
             )
         }
         Spacer(Modifier.width(8.dp))
         SegmentedTabs(
-            tabs = listOf(Strings.setupClaudePreview(), Strings.setupClaudeEdit()),
+            tabs = listOf(Strings.setupHarnessPreview(), Strings.setupHarnessEdit()),
             selectedIndex = DocumentMode.entries.indexOf(mode),
             onSelect = { index -> DocumentMode.entries.getOrNull(index)?.let(onModeChange) },
             modifier = Modifier.width(160.dp),
@@ -700,7 +700,7 @@ private fun DocumentPreview(
     val body = remember(content) { stripFrontmatter(content) }
     if (body.isBlank()) {
         PageMessage(
-            title = Strings.setupClaudeEmptyDoc(),
+            title = Strings.setupHarnessEmptyDoc(),
             message = placeholder,
             modifier = Modifier.clickable(role = Role.Button, onClick = onStartEditing),
         )
@@ -791,12 +791,12 @@ private fun SaveBar(
                 InPanelSurface {
                     UnsavedHint(overLimit, Modifier.weight(1f))
                     ActionPill(
-                        text = Strings.setupClaudeDiscard(),
+                        text = Strings.setupHarnessDiscard(),
                         enabled = !saving,
                         onClick = onDiscard,
                     )
                     ActionPill(
-                        text = Strings.setupClaudeSave(),
+                        text = Strings.setupHarnessSave(),
                         enabled = !overLimit,
                         loading = saving,
                         primary = true,
@@ -812,7 +812,7 @@ private fun SaveBar(
 private fun UnsavedHint(overLimit: Boolean, modifier: Modifier) {
     StatusDotLabel(
         if (overLimit) StatusTone.Error else StatusTone.Running,
-        if (overLimit) Strings.setupClaudeOverLimitHint() else Strings.setupClaudeUnsaved(),
+        if (overLimit) Strings.setupHarnessOverLimitHint() else Strings.setupHarnessUnsaved(),
         modifier,
         mutedText = !overLimit,
         maxLines = 2,

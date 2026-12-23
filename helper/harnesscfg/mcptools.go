@@ -20,8 +20,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 直接按 MCP 协议连上服务器要工具清单（initialize → tools/list）：Claude Code 本身不提供这个查询。HTTP、SSE 从这台主机连
-// （和 Claude Code 连的是同一个地址），stdio 经登录 shell 起进程。用 OAuth 登录的取不到（Token 在 Claude Code 自己的凭据里）。
+// 直接按 MCP 协议连上服务器要工具清单（initialize → tools/list）。HTTP、SSE 从这台主机连，
+// stdio 经登录 shell 起进程。用 OAuth 登录的取不到（Token 在引擎自己的凭据里）。
 
 // McpTool 是 MCP 服务器的一个工具。
 type McpTool struct {
@@ -204,7 +204,7 @@ func referencedVars(cfg *object) []string {
 	return out
 }
 
-// expandAll 把配置里的字符串都展开：变量没设时用默认值，没有默认值就是空串（和 Claude Code 一样）。values 只放设了的变量。
+// expandAll 把配置里的字符串都展开：变量没设时用默认值，没有默认值就是空串。values 只放设了的变量。
 func expandAll(v any, values map[string]string) any {
 	switch v := v.(type) {
 	case string:
@@ -262,7 +262,7 @@ func (s *Store) envValues(ctx context.Context, names []string) (map[string]strin
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // stdioScript 在 $1 里起 stdio 的 MCP 服务器，其余参数是命令和它的参数；cwd 不在时在家目录里起。配置里的环境变量经
-// ZETA_MCP_ENV_<序号>=名字=值 带进来，读完登录配置以后再设上（和 Claude Code 一样压过登录环境里的），不放命令行。
+// ZETA_MCP_ENV_<序号>=名字=值 带进来，读完登录配置以后再设上（压过登录环境里的），不放命令行。
 const stdioScript = `for e in "${!ZETA_MCP_ENV_@}"; do export "${!e}"; unset "$e"; done
 cd -- "$1" 2>/dev/null || cd; shift; exec "$@"`
 

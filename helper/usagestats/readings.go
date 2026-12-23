@@ -90,9 +90,6 @@ func readingLineLimitID(rec map[string]any, tool string) (string, error) {
 	} else if s != nil && *s != "" {
 		return normalizeReadingLimitID(tool, *s), nil
 	}
-	if tool == "" || tool == acctlog.ToolClaude {
-		return weekLimitID, nil
-	}
 	return tool, nil
 }
 

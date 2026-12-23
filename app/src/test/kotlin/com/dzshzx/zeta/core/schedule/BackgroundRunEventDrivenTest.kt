@@ -122,7 +122,7 @@ class BackgroundRunEventDrivenTest {
                     put("session_id", sessionId.orEmpty())
                     put("key", "k-1")
                     put("title", "后台巡检")
-                    put("cwd", "/workspace/claude")
+                    put("cwd", "/workspace/zeta")
                     put("harness", Harnesses.AGY)
                     put("busy", busy)
                 }
@@ -155,7 +155,7 @@ class BackgroundRunEventDrivenTest {
                     put("session_id", "s-bg")
                     put("key", "k-1")
                     put("title", "后台巡检")
-                    put("cwd", "/workspace/claude")
+                    put("cwd", "/workspace/zeta")
                     put("harness", Harnesses.AGY)
                     put("busy", true)
                 }
@@ -225,7 +225,7 @@ class BackgroundRunEventDrivenTest {
         put("kind", "permission")
         put("request_id", id)
         put("tool_name", "Bash")
-        put("notice", "Claude 想执行命令 $id")
+        put("notice", "代理想执行命令 $id")
         putJsonObject("look") {
             put("icon", "terminal")
             put("title", "执行 $id")

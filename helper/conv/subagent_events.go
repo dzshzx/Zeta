@@ -188,7 +188,7 @@ func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
 			s.parents.put(transcript.ForkedCommandParent(name), toolUse)
 		}
 		s.bindCallToAgent(toolUse, sys.TaskID)
-		// 做完的子代理被 SendMessage 续派时，Claude Code 对同一个任务再发一次 task_started：
+		// 做完的子代理被 SendMessage 续派时，CLI 对同一个任务再发一次 task_started：
 		// 清掉上次结局、失败摘要并记入实时运行集（压过磁盘上还没刷新的旧 meta.Finished/Stopped），唤醒查看页接着拉记录
 		s.clearEnded(sys.TaskID)
 		s.active.put(sys.TaskID, "1")
@@ -403,7 +403,7 @@ func decodeAgentCall(raw json.RawMessage) *agentCall {
 }
 
 // skillOutcome 是技能那一步 toolUseID 起的子代理的结局：completed、failed，还没有结果、中断了时为空。在子代理里跑的技能（模型调的
-// Skill，和核心给直接输入的命令补的那一步）占着那一步直到子代理答完才有结果，Claude Code 又不往这种子代理的 meta.json
+// Skill，和核心给直接输入的命令补的那一步）占着那一步直到子代理答完才有结果，CLI 又不往这种子代理的 meta.json
 // 写 finished：载入历史后没有输出流的 task_notification，结局只看得出那一步的结果。
 func skillOutcome(items []*transcript.Item, toolUseID string) string {
 	for _, it := range slices.Backward(items) {

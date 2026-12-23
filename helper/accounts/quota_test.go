@@ -13,7 +13,7 @@ import (
 
 var now = time.UnixMilli(1_795_000_000_000)
 
-// usageAnswer 是 get_usage 的应答，结构照 Claude Code 2.1.328 在真账号上的实测（数改过，多余的键删了一些）。
+// usageAnswer 是 get_usage 的应答样本（数改过，多余的键删了一些）。
 const usageAnswer = `{"session":{"total_cost_usd":0},"subscription_type":"max","rate_limits_available":true,
  "rate_limits":{"five_hour":null,
    "seven_day":{"utilization":86,"resets_at":"2026-11-21T17:00:00.685462+00:00","limit_dollars":null},
@@ -386,7 +386,7 @@ func TestApplyEventMultiBucketLimitsAndEmptyStatus(t *testing.T) {
 }
 
 func TestWindowMetadataAndExplicitStep(t *testing.T) {
-	// 1. Claude fixedWindows：utilization_precise 即使恰为整数 40.0 也标为步长 0.1；普通 utilization 标为 1。
+	// 1. fixedWindows：utilization_precise 即使恰为整数 40.0 也标为步长 0.1；普通 utilization 标为 1。
 	raw := []byte(`{
 		"subscription_type": "max",
 		"rate_limits_available": true,
@@ -481,7 +481,7 @@ func TestApplyEventUpgradesLegacyWindowMetadata(t *testing.T) {
 	if w.LimitID != "five_hour" || w.WindowMinutes != 300 || w.Step != 1 {
 		t.Fatalf("升级后的窗口元数据不对：%+v", w)
 	}
-	entries := SnapshotReadingEntries("claude", "work", "acct-1", next)
+	entries := SnapshotReadingEntries("codex", "work", "acct-1", next)
 	if len(entries) != 1 || entries[0].Step != 1 || entries[0].LimitID != "five_hour" || entries[0].WindowMinutes != 300 {
 		t.Fatalf("读数条目步长不对：%+v", entries)
 	}

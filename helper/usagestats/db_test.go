@@ -96,7 +96,7 @@ func TestTxWritesAfterConcurrentCommit(t *testing.T) {
 	}
 }
 
-// seedV2DB 创建一个包含历史空 tool 行与多工具行的 schema v2 数据库。
+// seedV2DB 创建一个包含多工具行的 schema v2 数据库。
 func seedV2DB(t *testing.T, dir string) string {
 	t.Helper()
 	dbPath := filepath.Join(dir, "usage.db")
@@ -113,11 +113,11 @@ func seedV2DB(t *testing.T, dir string) string {
 	stmts := []string{
 		`INSERT INTO meta (key, value) VALUES ('instance', 'inst-v2-keep')`,
 		`INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id, agent, cost)
-		 VALUES ('claude-a', '', 'claude-a', 'u-empty-tool', 1790001000, 'proj/s1.jsonl', 'claude-opus-5-5', 'standard', 1000000, 0, 0, 0, 0, 0, 'seven_day', 'main', 4.0)`,
+		 VALUES ('agy:agy-a', 'agy', 'agy-a', 'u-agy', 1790001000, 'proj/transcript.jsonl', 'claude-opus-5-5', 'standard', 1000000, 0, 0, 0, 0, 0, 'claude_gpt', 'main', 4.0)`,
 		`INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id, agent, cost)
 		 VALUES ('codex:codex-a', 'codex', 'codex-a', 'u-codex', 1790002000, 'r1.jsonl', 'gpt-5.4', 'standard', 500000, 0, 0, 0, 0, 0, 'codex', 'main', 1.25)`,
 		`INSERT INTO readings (source, tool, account, limit_id, window_minutes, ts, used_percent, step, resets_at)
-		 VALUES ('claude-a', '', 'claude-a', 'seven_day', 10080, 1790003000, 25.0, 1.0, 1790600000)`,
+		 VALUES ('agy:agy-a', 'agy', 'agy-a', 'seven_day_claude_gpt', 10080, 1790003000, 25.0, 0.0, 1790600000)`,
 		`PRAGMA user_version=2`,
 	}
 	for _, q := range stmts {
@@ -131,7 +131,7 @@ func seedV2DB(t *testing.T, dir string) string {
 	return dbPath
 }
 
-func TestOpenDBUpgradesV2ToV3AtomicallyAndBackfillsEmptyTool(t *testing.T) {
+func TestOpenDBUpgradesV2ToV3AtomicallyWithoutClaudeBackfill(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	seedV2DB(t, dir)
@@ -147,17 +147,17 @@ func TestOpenDBUpgradesV2ToV3AtomicallyAndBackfillsEmptyTool(t *testing.T) {
 	if err != nil || inst == nil || *inst != "inst-v2-keep" {
 		t.Fatalf("升级不应重建删库：instance = %v (err=%v)", inst, err)
 	}
-	evTool, err := db.Scalar("SELECT tool FROM events WHERE ukey='u-empty-tool'")
-	if err != nil || jsonText(evTool) != "claude" {
-		t.Fatalf("空 tool 事件应回填为 claude，实际 %v (err=%v)", evTool, err)
+	evTool, err := db.Scalar("SELECT tool FROM events WHERE ukey='u-agy'")
+	if err != nil || jsonText(evTool) != "agy" {
+		t.Fatalf("agy 事件 tool 不应被改写，实际 %v (err=%v)", evTool, err)
 	}
 	codexTool, err := db.Scalar("SELECT tool FROM events WHERE ukey='u-codex'")
 	if err != nil || jsonText(codexTool) != "codex" {
-		t.Fatalf("非空 tool 事件不应被改写，实际 %v (err=%v)", codexTool, err)
+		t.Fatalf("codex 事件 tool 不应被改写，实际 %v (err=%v)", codexTool, err)
 	}
-	rdTool, err := db.Scalar("SELECT tool FROM readings WHERE source='claude-a'")
-	if err != nil || jsonText(rdTool) != "claude" {
-		t.Fatalf("空 tool 读数应回填为 claude，实际 %v (err=%v)", rdTool, err)
+	rdLimit, err := db.Scalar("SELECT limit_id FROM readings WHERE source='agy:agy-a'")
+	if err != nil || jsonText(rdLimit) != "claude_gpt" {
+		t.Fatalf("agy 旧读数键应归一为 claude_gpt，实际 %v (err=%v)", rdLimit, err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
@@ -193,7 +193,7 @@ func TestOpenDBV2ToV3RollbackOnRepairFailure(t *testing.T) {
 		t.Fatalf("openDB err = %v, want %v", err, boom)
 	}
 
-	// 事务回滚后 user_version 必须仍为 2，且空 tool 行保持原值（原子性）。
+	// 事务回滚后 user_version 必须仍为 2，且旧读数键保持原值（原子性）。
 	raw, err := openSQLite(dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -202,13 +202,9 @@ func TestOpenDBV2ToV3RollbackOnRepairFailure(t *testing.T) {
 	if v, err := raw.userVersion(); err != nil || v != 2 {
 		t.Fatalf("回滚后 user_version = %d (err=%v), want 2", v, err)
 	}
-	evTool, err := raw.Scalar("SELECT tool FROM events WHERE ukey='u-empty-tool'")
-	if err != nil || jsonText(evTool) != "" {
-		t.Fatalf("回滚后空 tool 应保持空串，实际 %q (err=%v)", jsonText(evTool), err)
-	}
-	rdTool, err := raw.Scalar("SELECT tool FROM readings WHERE source='claude-a'")
-	if err != nil || jsonText(rdTool) != "" {
-		t.Fatalf("回滚后读数空 tool 应保持空串，实际 %q (err=%v)", jsonText(rdTool), err)
+	rdLimit, err := raw.Scalar("SELECT limit_id FROM readings WHERE source='agy:agy-a'")
+	if err != nil || jsonText(rdLimit) != "seven_day_claude_gpt" {
+		t.Fatalf("回滚后读数 limit_id 应保持 seven_day_claude_gpt，实际 %q (err=%v)", jsonText(rdLimit), err)
 	}
 }
 
@@ -411,15 +407,14 @@ func TestOpenDBSteadyStateV3FastPathIsLockFree(t *testing.T) {
 	}
 }
 
-func TestHistoricalClaudeReadOnlyContractsAndNoClaudeProjectsScan(t *testing.T) {
+func TestDualToolIngestAndSessionContracts(t *testing.T) {
 	dir := t.TempDir()
-	claudeHome := filepath.Join(dir, "claude")
 	codexHome := filepath.Join(dir, "codex")
 	agyHome := filepath.Join(dir, "agy")
 	cfgPath := filepath.Join(dir, "config.json")
-	switchDir := filepath.Join(dir, "claude-switch")
 
-	// 1. 构造含历史 claude-a 主会话 + 子代理事件（空 tool、无 DB prices 行）的 v2 库，验证升级 + 静态只读价表 + segments / history --by-session。
+	var resets int64 = 1_790_600_000
+	baseTS := float64(resets - 3600)
 	dbPath := filepath.Join(dir, "usage.db")
 	old, err := openSQLite(dbPath)
 	if err != nil {
@@ -431,15 +426,13 @@ func TestHistoricalClaudeReadOnlyContractsAndNoClaudeProjectsScan(t *testing.T) 
 	if err := createSchema(old); err != nil {
 		t.Fatal(err)
 	}
-	var resets int64 = 1_790_600_000
-	baseTS := float64(resets - 3600)
 	for _, q := range []string{
 		`INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id, agent, cost)
-		 VALUES ('claude-a', '', 'claude-a', 'hist-main', 1790596400, 'proj/sess-1.jsonl', 'claude-opus-5-5', 'standard', 1000000, 0, 0, 0, 0, 0, 'seven_day', 'main', NULL)`,
+		 VALUES ('agy:agy-a', 'agy', 'agy-a', 'hist-main', 1790596400, 'proj/sess-1.jsonl', 'claude-opus-5-5', 'standard', 1000000, 0, 0, 0, 0, 0, 'claude_gpt', 'main', NULL)`,
 		`INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, limit_id, agent, cost)
-		 VALUES ('claude-a', '', 'claude-a', 'hist-sub', 1790596500, 'proj/sess-1/subagents/agent-1.jsonl', 'claude-sonnet-5-5', 'standard', 500000, 0, 0, 0, 0, 0, 'seven_day', 'Explore', NULL)`,
+		 VALUES ('agy:agy-a', 'agy', 'agy-a', 'hist-sub', 1790596500, 'proj/sess-1/subagents/agent-1.jsonl', 'claude-sonnet-5-5', 'standard', 500000, 0, 0, 0, 0, 0, 'claude_gpt', 'Explore', NULL)`,
 		`INSERT INTO readings (source, tool, account, limit_id, window_minutes, ts, used_percent, step, resets_at)
-		 VALUES ('claude-a', '', 'claude-a', 'seven_day', 10080, 1790596600, 15.0, 1.0, 1790600000)`,
+		 VALUES ('agy:agy-a', 'agy', 'agy-a', 'claude_gpt', 10080, 1790596600, 15.0, 0.0, 1790600000)`,
 		`PRAGMA user_version=2`,
 	} {
 		if _, err := old.Exec(q); err != nil {
@@ -450,9 +443,6 @@ func TestHistoricalClaudeReadOnlyContractsAndNoClaudeProjectsScan(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// 2. 在 ~/.claude/projects 放新文件（必须被忽略），同时放 AGY + Codex 新文件（必须被采集）。
-	writeJSONL(t, filepath.Join(claudeHome, "projects", "p", "ignored.jsonl"),
-		claudeMessage("claude-should-not-ingest", 99, isoOf(baseTS+60), "claude-opus-5-5"))
 	writeJSONL(t, filepath.Join(codexHome, "sessions", "2026", "12", "10", "rollout-2026-12-10T10-00-00-22222222-2222-4222-8222-222222222222.jsonl"),
 		obj{"timestamp": "2026-12-10T10:00:00Z", "type": "session_meta", "payload": obj{"id": "22222222-2222-4222-8222-222222222222", "cwd": "/tmp"}},
 		obj{"timestamp": "2026-12-10T10:00:01Z", "type": "turn_context", "payload": obj{"model": "gpt-5.4"}},
@@ -466,15 +456,12 @@ func TestHistoricalClaudeReadOnlyContractsAndNoClaudeProjectsScan(t *testing.T) 
 
 	commonFlags := []string{
 		"--data-dir", dir,
-		"--claude-home", claudeHome,
 		"--codex-home", codexHome,
 		"--agy-home", agyHome,
-		"--claude-switch-dir", switchDir,
 		"--config", cfgPath,
 		"--offline",
 	}
 
-	// 3. 运行 history --by-session（同步本地：采集 AGY+Codex，忽略 ~/.claude/projects，保留历史 claude-a 并用静态价格补价）。
 	var outBuf, errBuf bytes.Buffer
 	if code := Run(append([]string{"history", "--by-session"}, commonFlags...), "test", nil, &outBuf, &errBuf); code != 0 {
 		t.Fatalf("history --by-session exit=%d stderr=%s", code, errBuf.String())
@@ -487,40 +474,29 @@ func TestHistoricalClaudeReadOnlyContractsAndNoClaudeProjectsScan(t *testing.T) 
 	if _, ok := srcs["codex:codex-a"]; !ok {
 		t.Fatalf("应采集到 codex:codex-a，实际 sources=%v", maps.Keys(srcs))
 	}
-	if _, ok := srcs["agy:agy-a"]; !ok {
+	agyBlk, ok := srcs["agy:agy-a"].(map[string]any)
+	if !ok {
 		t.Fatalf("应采集到 agy:agy-a，实际 sources=%v", maps.Keys(srcs))
 	}
-	claudeBlk, ok := srcs["claude-a"].(map[string]any)
-	if !ok {
-		t.Fatalf("应保留历史 claude-a，实际 sources=%v", srcs)
+	cycles := agyBlk["cycles"].([]any)
+	if len(cycles) == 0 {
+		t.Fatalf("agy:agy-a cycles 为空")
 	}
-	cycles := claudeBlk["cycles"].([]any)
-	if len(cycles) != 1 {
-		t.Fatalf("claude-a cycles = %d, want 1", len(cycles))
+	foundSub := false
+	for _, c := range cycles {
+		for _, s := range c.(map[string]any)["sessions"].([]any) {
+			if sc, _ := s.(map[string]any)["subagent_cost"].(float64); sc > 0 {
+				foundSub = true
+			}
+		}
 	}
-	sessions := cycles[0].(map[string]any)["sessions"].([]any)
-	if len(sessions) != 1 {
-		t.Fatalf("claude-a sessions = %+v, want 1", sessions)
-	}
-	sess := sessions[0].(map[string]any)
-	if sess["subagent_cost"].(float64) <= 0 {
-		t.Fatalf("history --by-session 应返回正的 subagent_cost，实际 %+v", sess)
-	}
-
-	// 验证 ~/.claude/projects 里的文件未被入库。
-	checkDB, err := openDB(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer checkDB.Close()
-	if n, err := checkDB.Scalar("SELECT COUNT(*) FROM events WHERE ukey='claude-should-not-ingest'"); err != nil || toInt(n) != 0 {
-		t.Fatalf("不应扫描入库 ~/.claude/projects：n=%v err=%v", n, err)
+	if !foundSub {
+		t.Fatalf("history --by-session 应返回正的 subagent_cost: %+v", cycles)
 	}
 
-	// 4. 验证 zeta-helper usage segments 契约在历史 claude-a 上正常工作。
 	outBuf.Reset()
 	errBuf.Reset()
-	segArgs := append([]string{"segments", "--source", "claude-a", "--since", isoOf(baseTS - 600), "--until", isoOf(baseTS + 600)}, commonFlags...)
+	segArgs := append([]string{"segments", "--source", "agy:agy-a", "--since", isoOf(baseTS - 600), "--until", isoOf(baseTS + 600)}, commonFlags...)
 	if code := Run(segArgs, "test", nil, &outBuf, &errBuf); code != 0 {
 		t.Fatalf("segments exit=%d stderr=%s", code, errBuf.String())
 	}
@@ -528,12 +504,7 @@ func TestHistoricalClaudeReadOnlyContractsAndNoClaudeProjectsScan(t *testing.T) 
 	if err := json.Unmarshal(outBuf.Bytes(), &segOut); err != nil {
 		t.Fatalf("segments invalid json: %v\n%s", err, outBuf.String())
 	}
-	segBlk := segOut["sources"].(map[string]any)["claude-a"].(map[string]any)
-	segs := segBlk["segments"].([]any)
-	if len(segs) != 1 {
-		t.Fatalf("segments len = %d, want 1", len(segs))
-	}
-	seg0 := segs[0].(map[string]any)
+	seg0 := segOut["sources"].(map[string]any)["agy:agy-a"].(map[string]any)["segments"].([]any)[0].(map[string]any)
 	if seg0["requests"].(float64) != 2 || seg0["cost"].(float64) <= 0 || seg0["subagent_cost"].(float64) <= 0 {
 		t.Fatalf("segments 契约异常: %+v", seg0)
 	}

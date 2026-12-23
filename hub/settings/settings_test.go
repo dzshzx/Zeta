@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -86,17 +87,43 @@ func TestWritingKeepsWhatThisVersionDoesNotUse(t *testing.T) {
 func TestRemovingAHostForgetsItsSettings(t *testing.T) {
 	dir, _ := sampleFile(t)
 	s, _ := Load(dir)
-	if err := s.SetLegacyHostSettingsRaw([]string{"r-1/autoTitle=false", "r-2/autoTitle=true", "legacyNoPrefix=true", "local/autoTitle=false"}); err != nil {
+	if err := s.SetWorkspace("r-1", "agy", "s1", Workspace{Open: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetWorkspace("r-2", "agy", "s2", Workspace{Open: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetHosts(s.Hosts()[1:]); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.LegacyHostSettingsRaw(); !reflect.DeepEqual(got, []string{"r-2/autoTitle=true"}) {
-		t.Errorf("legacy host settings %v", got)
+	if _, ok := s.Workspace("r-1", "agy", "s1"); ok {
+		t.Error("已删除设备 r-1 的工作区应被清理")
+	}
+	if _, ok := s.Workspace("r-2", "agy", "s2"); !ok {
+		t.Error("保留设备 r-2 的工作区不应被清理")
 	}
 	if len(s.Pins()) != 2 {
 		t.Errorf("pins %v", s.Pins())
+	}
+}
+
+func TestOpenRejectsFutureSchemaVersion(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "zeta.json")
+	content := `{"schemaVersion":{"t":"i","v":99}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if !errors.Is(err, ErrUnsupportedSchema) {
+		t.Fatalf("Load future schema err = %v, want %v", err, ErrUnsupportedSchema)
+	}
+	if !errors.Is(s.LoadError(), ErrUnsupportedSchema) {
+		t.Fatalf("LoadError = %v, want %v", s.LoadError(), ErrUnsupportedSchema)
+	}
+	after, rerr := os.ReadFile(path)
+	if rerr != nil || string(after) != content {
+		t.Fatalf("原文件不应被修改：%q (err=%v)", after, rerr)
 	}
 }
 

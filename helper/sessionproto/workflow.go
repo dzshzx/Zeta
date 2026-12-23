@@ -2,10 +2,10 @@ package sessionproto
 
 import "slices"
 
-// Workflow 是一次工作流（Claude Code 的 Workflow 工具）的总进度：按脚本里声明的先后列出各阶段，还没开始的也在内。只读，换新时整个换掉。
+// Workflow 是一次工作流（Workflow 工具）的总进度：按脚本里声明的先后列出各阶段，还没开始的也在内。只读，换新时整个换掉。
 type Workflow struct {
 	Name string `json:"name,omitempty"`
-	// Tokens 是各子代理用量之和（Claude Code 自己的口径：各自最后一条消息的上下文大小）。
+	// Tokens 是各子代理用量之和（各自最后一条消息的上下文大小）。
 	Tokens int64           `json:"tokens,omitempty"`
 	Phases []WorkflowPhase `json:"phases"`
 }

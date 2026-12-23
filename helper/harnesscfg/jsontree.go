@@ -132,7 +132,7 @@ func decodeArray(d *json.Decoder) ([]any, error) {
 	return list, err
 }
 
-// renderJSON 和 JSON.stringify(v, null, 2) + "\n" 一样的写法（Claude Code 自己写 settings.json 就是这样）。
+// renderJSON 和 JSON.stringify(v, null, 2) + "\n" 一样的写法。
 func renderJSON(v any) string {
 	var b strings.Builder
 	writeJSON(&b, v, 0, true)

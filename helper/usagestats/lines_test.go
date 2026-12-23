@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/acctlog"
 )
 
 func TestReadingLineAcceptanceRules(t *testing.T) {
@@ -21,8 +23,8 @@ func TestReadingLineAcceptanceRules(t *testing.T) {
 		`{"ts": 1790000010, "used_percentage": 35, "resets_at": 1790442000, "dropped_from": "x"}`,
 		`[1]`,
 	}
-	writeFile(t, ctx.Args.rateLimitLog("claude"), strings.Join(lines, "\n")+"\n")
-	if err := primary.CollectReadings(ctx); err != nil {
+	writeFile(t, ctx.Args.rateLimitLogFor(acctlog.ToolCodex, "codex-a"), strings.Join(lines, "\n")+"\n")
+	if err := toolSource(acctlog.ToolCodex, "codex-a").CollectReadings(ctx); err != nil {
 		t.Fatal(err)
 	}
 	type reading struct {

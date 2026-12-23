@@ -269,13 +269,13 @@ func TestStreamingTurn(t *testing.T) {
 	f.hub.NewChat()
 	f.take()
 	f.replay("turn")
-	if got := f.texts(); got != "user:你好，介绍一下自己|work:|answer:你好，我是按剧本回话的假 Claude" {
+	if got := f.texts(); got != "user:你好，介绍一下自己|work:|answer:你好，我是按剧本回话的假 AGY" {
 		t.Fatalf("条目：%s", got)
 	}
 	if steps := f.shown[1].Steps; len(steps) != 1 || steps[0].Kind != items.Thinking || steps[0].Text != "想一想" {
 		t.Fatalf("思考步骤：%v", steps)
 	}
-	if f.state.Title != "假 Claude 起的标题" || f.state.Busy || f.state.Usage.Model != "claude-fake" {
+	if f.state.Title != "假 AGY 起的标题" || f.state.Busy || f.state.Usage.Model != "agy-fake" {
 		t.Fatalf("状态：%+v", f.state)
 	}
 	if len(f.turns) != 2 || f.turns[1].Outcome != chat.OutcomeDone {

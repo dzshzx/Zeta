@@ -1,4 +1,4 @@
-━━ claude (USD)
+━━ agy:agy-a (USD)
   seven_day  2026-10-17T08:00 → 2026-10-24T08:00  进行中
   已用 42.5%（读数 10-20 14:35）  折算 $123.46  估算总额度 $290.50 (delta, 9 个读数)
     claude-opus-5-very-long-mo fast         12 次  入    1.2M  缓存  987.7K  出    4.3K  $    100.00  按 Claude Opus 5 估价  2 次未计价
@@ -28,8 +28,8 @@
   claude-haiku-5-5              standard 入 0.1     缓存 0.01    出 0.5     
     输入超过 100000 tokens               入 0.5     缓存 0.05    出 2.5     
 
-━━ claude-b (USD)
+━━ codex:codex-a (USD)
   2026-10-22  $      0.00      30 次  入     999  出    1.0K  
 
-warning: claude: 示例警告
-warning: claude-b: 第二条
+warning: agy:agy-a: 示例警告
+warning: codex:codex-a: 第二条

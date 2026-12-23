@@ -10,10 +10,10 @@ import com.dzshzx.zeta.i18n.Strings
 import kotlinx.serialization.json.JsonObject
 
 /**
- * 系统应用开给 HyperOS 系统智能体的工具，全部接给 Claude：装着哪些就有哪些，运行时现查，不写死。 哪些应用有、怎么调在 [AppToolCall]；解析、排版、哪些不给
- * Claude（被 Zeta 自己的工具取代的）在 [AppToolDefs]。
+ * 系统应用开给 HyperOS 系统智能体的工具，全部接给代理：装着哪些就有哪些，运行时现查，不写死。 哪些应用有、怎么调在 [AppToolCall]；解析、排版、哪些不给 代理（被 Zeta
+ * 自己的工具取代的）在 [AppToolDefs]。
  *
- * 给 Claude 两个工具：`app_tools` 先看有哪些应用、某个应用的工具和参数，`app_tool` 再调用。不把上百个工具的长说明
+ * 给代理两个工具：`app_tools` 先看有哪些应用、某个应用的工具和参数，`app_tool` 再调用。不把上百个工具的长说明
  * 都放进工具清单：说明是小米写给它自己的助手的，很长，还提到这里没有的工具。
  */
 internal object AppTools : PhoneToolGroup {

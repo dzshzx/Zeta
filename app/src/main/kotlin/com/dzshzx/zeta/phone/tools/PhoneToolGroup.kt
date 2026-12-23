@@ -16,7 +16,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * 交给 Claude 的一个手机工具：MCP 定义 [definition]，加上工具权限页上的名字 [label]（按界面语言出字，手机宽度下要一行放得下）。
+ * 交给代理的一个手机工具：MCP 定义 [definition]，加上工具权限页上的名字 [label]（按界面语言出字，手机宽度下要一行放得下）。
  * 这一步做了什么的一句话（聊天里的步骤、顶部胶囊）由所在的组给（[PhoneToolGroup.title]）。用 [tool] 写。
  */
 internal class PhoneTool(private val labelText: () -> String, val definition: JsonObject) {
@@ -43,7 +43,7 @@ internal class CallContext(
  * [PhoneToolGroups.all] 里加一行。 加一个工具只改所在的组：[tools] 里一项（带中文名字）、[call] 和 [title] 里各一个分支。
  */
 internal interface PhoneToolGroup {
-    /** 工具定义，用 [tool]、[schema]、[prop]、[enumProp] 写。名字在交给 Claude 的整份清单（PhoneToolCatalog）里不能重复。 */
+    /** 工具定义，用 [tool]、[schema]、[prop]、[enumProp] 写。名字在交给代理的整份清单（PhoneToolCatalog）里不能重复。 */
     val tools: List<PhoneTool>
 
     /** 执行一次调用，返回 MCP 的 result（[toolText]、[toolFailure]）。只会收到 [tools] 里有的名字；在后台线程调用，可以阻塞。 */
@@ -104,7 +104,7 @@ internal fun toolFailure(
     if (meta != null) putJsonObject("_meta", meta)
 }
 
-/** 执行一次调用：[ToolError]（含参数不对的 [BadInput]）照原话交给 Claude，别的异常报「执行失败」加原因。 */
+/** 执行一次调用：[ToolError]（含参数不对的 [BadInput]）照原话交给代理，别的异常报「执行失败」加原因。 */
 internal inline fun toolCall(block: () -> JsonObject): JsonObject =
     try {
         block()
@@ -114,7 +114,7 @@ internal inline fun toolCall(block: () -> JsonObject): JsonObject =
         toolFailure("执行失败：" + (e.message ?: e.javaClass.simpleName))
     }
 
-/** 一个工具：[label] 取工具权限页上的名字（文字表里的取字函数），[description] 和 [build] 写的参数是交给 Claude 的英文定义。 */
+/** 一个工具：[label] 取工具权限页上的名字（文字表里的取字函数），[description] 和 [build] 写的参数是交给代理的英文定义。 */
 internal fun tool(
     name: String,
     label: () -> String,

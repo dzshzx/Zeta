@@ -44,7 +44,7 @@ type BulkPair struct {
 // ServerView 是一个 MCP 服务器整体的设置。
 type ServerView struct {
 	Name  string    `json:"name"`
-	Rule  string    `json:"rule"` // 整个服务器的规则名（Claude 为 mcp__服务器，agy 为 mcp(服务器/*)）
+	Rule  string    `json:"rule"` // 整个服务器的规则名（如 agy 为 mcp(服务器/*)）
 	Scope string    `json:"scope"`
 	OAuth bool      `json:"oauth"`
 	State ToolState `json:"state"`

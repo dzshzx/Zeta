@@ -480,7 +480,7 @@ internal object ScrollCheck {
     private const val MIN_TOLERANCE = 8
 }
 
-/** 滚动结果说给 Claude 听的一句。[atEnd]：滚完以后这个方向是不是到头了（不知道是 null）。距离直接按物理像素报告（U4）。 */
+/** 滚动结果说给代理听的一句。[atEnd]：滚完以后这个方向是不是到头了（不知道是 null）。距离直接按物理像素报告（U4）。 */
 internal fun scrollSummary(
     result: ScrollResult,
     atEnd: Boolean?,

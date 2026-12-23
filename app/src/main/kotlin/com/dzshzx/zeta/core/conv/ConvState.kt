@@ -82,7 +82,7 @@ data class ConvState(
     val session: String? = null,
     val title: String = "",
     val cwd: String = "",
-    /** 接着 Claude Code 进程。 */
+    /** 接着 CLI 进程。 */
     val process: Boolean = false,
     /** 是否存在可结束的存活进程或外部占用（由中枢 `can_end` 计算）。 */
     val canEnd: Boolean = false,
@@ -106,7 +106,7 @@ data class ConvState(
     val earlier: Int = 0,
     /** 正在载入更早的一段（核心第二批的字段，没推来时为 false）。 */
     val earlierLoading: Boolean = false,
-    /** Claude 当前的任务清单（核心归并好的）；没有清单时为 null。 */
+    /** 代理当前的任务清单（核心归并好的）；没有清单时为 null。 */
     val todos: TodoList? = null,
     val tasks: List<BackgroundTask> = emptyList(),
     /** 排队等发的消息。 */
@@ -119,22 +119,22 @@ data class ConvState(
     val recalled: ConvMessage? = null,
     /** 这个对话指定的模型；null 是用默认。 */
     val model: String? = null,
-    /** Claude Code 报的模型，还没报时为 null。 */
+    /** CLI 报的模型，还没报时为 null。 */
     val reportedModel: String? = null,
     /** 这个对话指定的思考强度；null 是用默认。 */
     val effort: String? = null,
     /** 工具实际生效的思考强度（`composer.applied_effort`）；为空或未推来时为 null。 */
     val appliedEffort: String? = null,
     val mode: ConvMode = ConvMode(),
-    /** 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；还没推来时为空。 */
+    /** 权限模式按钮上显示的字（中枢按工具和界面语言出好：例如 Antigravity 的「默认模式」）；还没推来时为空。 */
     val modeLabel: String = "",
-    /** 这个对话的工具能选的模式（值和按界面语言出好的名字，中枢给的：Claude Code 五种，Antigravity 四种）；还没推来时是空的。 */
+    /** 这个对话的工具能选的模式（值和按界面语言出好的名字，中枢给的，按各工具定义）；还没推来时是空的。 */
     val modes: List<Pair<String, String>> = emptyList(),
     /** 逐项权限（Codex 的审批策略、审批方、沙箱）和这个对话里选的；没有的工具和还没推来时是空的。 */
     val permissions: List<ComposerPermission> = emptyList(),
-    /** Antigravity 对话的本对话全部放行；Claude Code 对话和还没推来时为 null。 */
+    /** Antigravity 对话的本对话全部放行；非 Antigravity 对话和还没推来时为 null。 */
     val allowAll: AllowAll? = null,
-    /** Claude Code 报的斜杠命令；进程还没起过时是核心按工作目录记着的上一份，都没有时是空的。 */
+    /** CLI 报的斜杠命令；进程还没起过时是核心按工作目录记着的上一份，都没有时是空的。 */
     val commands: List<SlashCommand> = emptyList(),
     /** 中枢算好的输入栏模型菜单与当前模型展示（`composer.model`）。 */
     val composerModel: ComposerModelMenu = ComposerModelMenu(),
@@ -216,7 +216,7 @@ data class ComposerModelMenu(
 
 /**
  * 权限模式（conv.state 的 mode）：[user] 是用户选的，[process] 是进程此刻实际在用的（计划模式批准后等会变），[shown] 是输入栏显示的
- * （[user]，没有时是 Claude Code 设置里的默认，核心算好的）；不知道时是空串。
+ * （[user]，没有时是 CLI 设置里的默认，核心算好的）；不知道时是空串。
  */
 @Immutable
 data class ConvMode(
@@ -551,7 +551,7 @@ data class SubagentMeta(
     /** 模型和思考强度：记录里最近一次回答实际用的；还没有回答时是派它时指定的（没指定时为 null）。 */
     val model: String? = null,
     val effort: String? = null,
-    /** 做完了：Claude Code 在子代理结束时写 finished。 */
+    /** 做完了：CLI 在子代理结束时写 finished。 */
     val finished: Boolean = false,
     /** 被停下了：stoppedByUser。 */
     val stopped: Boolean = false,

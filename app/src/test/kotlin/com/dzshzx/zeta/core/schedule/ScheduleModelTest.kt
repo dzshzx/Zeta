@@ -132,7 +132,7 @@ class ScheduleModelTest {
                             setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY),
                             LocalTime.of(8, 0),
                         ),
-                    cwd = "/workspace/claude",
+                    cwd = "/workspace/zeta",
                     model = "sonnet",
                     permissionMode = "acceptEdits",
                     newSession = false,
@@ -443,10 +443,10 @@ class ScheduleModelTest {
             earlier +
                 listOf(
                     UserItem("u1", prompt),
-                    NoticeItem("n1", "Claude Code 进程已退出（1）", error = true),
+                    NoticeItem("n1", "CLI 进程已退出（1）", error = true),
                 )
         assertEquals(
-            RunOutcome.Failed to "Claude Code 进程已退出（1）",
+            RunOutcome.Failed to "CLI 进程已退出（1）",
             Schedules.outcomeOf(failed, prompt),
         )
         val stopped =

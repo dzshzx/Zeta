@@ -125,11 +125,11 @@ func TestAddActionError(t *testing.T) {
 
 func TestStartFailedNoticeFromHost(t *testing.T) {
 	checkNotices(t, []noticeCase{
-		{"提前退出带输出", startFailedNotice(locales.Err("errHostExitedOutput", "reason", "exit status 1", "output", "boom"), "/w", "Claude Code"),
+		{"提前退出带输出", startFailedNotice(locales.Err("errHostExitedOutput", "reason", "exit status 1", "output", "boom"), "/w", "Codex"),
 			"noticeStartFailed", "启动失败：托管进程提前退出（exit status 1）：boom", "Couldn't start: the hosted process exited early (exit status 1): boom"},
-		{"提前退出", startFailedNotice(locales.Err("errHostExited", "reason", "signal: killed"), "/w", "Claude Code"),
+		{"提前退出", startFailedNotice(locales.Err("errHostExited", "reason", "signal: killed"), "/w", "Codex"),
 			"noticeStartFailed", "启动失败：托管进程提前退出（signal: killed）", "Couldn't start: the hosted process exited early (signal: killed)"},
-		{"就绪超时", startFailedNotice(locales.Err("errHostReadyTimeout"), "/w", "Claude Code"),
+		{"就绪超时", startFailedNotice(locales.Err("errHostReadyTimeout"), "/w", "Codex"),
 			"noticeStartFailed", "启动失败：等待托管进程就绪超时", "Couldn't start: timed out waiting for the hosted process to be ready"},
 	})
 }

@@ -20,7 +20,7 @@ func isTaskTool(name string) bool {
 	return ok && t.TracksTask()
 }
 
-// Board 把 Claude Code 的事件归约成后台任务清单。
+// Board 把事件归约成后台任务清单。
 //
 // 列出的是进过 background_tasks_changed 清单的任务：前台跑着的（比如没放后台的子代理）只记下它的 task_started，
 // 等它转到后台进了清单再列出来。结束了的留最近 keepFinished 个，好让用户看结局和输出。
@@ -355,7 +355,7 @@ var _ = json.RawMessage(nil)
 // StopRequested：发出了 stop_task，先显示「正在停止」。返回清单有没有变。
 func (b *Board) StopRequested(id string) bool { return b.markStopping(id, true) }
 
-// StopAnswered 处理 stop_task 的应答（control_response 里的 response 一项）。Claude Code 对不认识的任务也答 success，
+// StopAnswered 处理 stop_task 的应答（control_response 里的 response 一项）。引擎对不认识的任务也可能答 success，
 // 真停没停看随后的 task_updated；答错时把「正在停止」撤掉。返回清单有没有变。
 func (b *Board) StopAnswered(id string, answer []byte) bool {
 	var a struct {
@@ -374,7 +374,7 @@ func (b *Board) markStopping(id string, stopping bool) bool {
 	return true
 }
 
-// ProcessEnded：Claude Code 进程没了，它的后台任务也都跟着没了。返回清单有没有变。
+// ProcessEnded：进程没了，它的后台任务也都跟着没了。返回清单有没有变。
 func (b *Board) ProcessEnded(now int64) bool {
 	changed := false
 	for _, t := range b.entries {
@@ -442,7 +442,7 @@ func (b *Board) taskStarted(e *event, now int64) bool {
 }
 
 // enrich 用 task_started 补全：发起它的调用、命令、子代理类型。发起它的调用以第一次为准：停下的子代理被 SendMessage
-// 续派时，Claude Code 对同一个任务再发一次 task_started，带的是那次 SendMessage 调用（2.1.330 实测），
+// 续派时，引擎可能对同一个任务再发一次 task_started，带的是那次 SendMessage 调用，
 // 换成它的话子代理查看页按调用找记录就对不上了。
 func (b *Board) enrich(t *Task, start *event) {
 	use := t.ToolUseID

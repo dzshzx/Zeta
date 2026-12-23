@@ -184,7 +184,6 @@ func (a *App) settingsPage() {
 			return chatSettings{prefs.AutoLoadRemoteImages(), prefs.WrapLines(), prefs.BusySendMode()}
 		}), func(chatSettings) { a.chatSection() })
 		shortcutsSection()
-		a.archivedAutomationsSection()
 	})
 }
 
@@ -464,32 +463,5 @@ func (a *App) chatSection() {
 				a.say(locales.CommonSaveFailed(), err.Error())
 			}
 		})
-	})
-}
-
-func (a *App) archivedAutomationsSection() {
-	s := a.hub.Settings()
-	tasks := s.ArchivedScheduledTasks()
-	rules := s.ArchivedNotifyRules()
-	if len(tasks) == 0 && len(rules) == 0 {
-		return
-	}
-	widget.Group(locales.SettingsArchivedAutomations(), locales.SettingsArchivedAutomationsFooter(), func(l *widget.List) {
-		for _, item := range tasks {
-			title := cmp.Or(item.Name, item.ID)
-			l.Row(widget.Row{
-				Icon:    widget.IconClock,
-				Title:   title,
-				Summary: locales.SettingsArchivedScheduledTask(item.Harness),
-			})
-		}
-		for _, item := range rules {
-			title := cmp.Or(item.Name, item.ID)
-			l.Row(widget.Row{
-				Icon:    widget.IconArchive,
-				Title:   title,
-				Summary: locales.SettingsArchivedNotifyRule(item.Harness),
-			})
-		}
 	})
 }

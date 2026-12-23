@@ -14,7 +14,7 @@ func TestFileSubdir(t *testing.T) {
 		{coreapi.DiagFile{Kind: coreapi.DiagRunning}, "running"},
 		{coreapi.DiagFile{Kind: coreapi.DiagFinished}, "finished"},
 		{coreapi.DiagFile{Kind: coreapi.DiagDebug}, "debug"},
-		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: "claude"}, "claude-debug"},
+		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: "codex"}, "codex-debug"},
 		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: "agy"}, "agy-debug"},
 		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: "a/b"}, "a_b-debug"},
 		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: " . "}, "debug"},

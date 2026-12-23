@@ -107,30 +107,12 @@ type PinsReply struct {
 	Pins []string `json:"pins"`
 }
 
-// ArchivedAutomationsReply 是 settings.archived_automations 的只读结果：展示 v1 迁入的历史归档自动化（始终禁用，绝不执行）。
-type ArchivedAutomationsReply struct {
-	ScheduledTasks []settings.ArchivedAutomation `json:"scheduled_tasks"`
-	NotifyRules    []settings.ArchivedAutomation `json:"notify_rules"`
-}
-
 func init() {
 	onLoop("settings.open", func(c *Core, _ none) (any, error) {
 		for _, x := range c.hub.Hosts() {
 			c.refreshDeviceAll(x.ID)
 		}
 		return ok, nil
-	})
-	reading("settings.archived_automations", func(c *Core, _ none) (any, error) {
-		s := c.hub.Settings()
-		tasks := s.ArchivedScheduledTasks()
-		if tasks == nil {
-			tasks = []settings.ArchivedAutomation{}
-		}
-		rules := s.ArchivedNotifyRules()
-		if rules == nil {
-			rules = []settings.ArchivedAutomation{}
-		}
-		return ArchivedAutomationsReply{ScheduledTasks: tasks, NotifyRules: rules}, nil
 	})
 	blocking("device.setharness", func(c *Core, p deviceSetHarnessParams) (any, error) {
 		val, err := sessionproto.ParseHarness(p.Harness)

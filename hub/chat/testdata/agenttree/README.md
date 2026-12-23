@@ -15,19 +15,16 @@
 
 | 文件 | 来源工具 | 截取时刻（相对快照最早时间戳） | 覆盖情形 |
 |---|---|---|---|
-| `claude-parallel-running.json` | Claude Code | +15 秒，第 1 个子代理开始后 15 秒 | 同一轮并行派出 4 个子代理，4 个节点都是 `running`，`activeCount` 为 4 |
 | `codex-parallel-running.json` | Codex | +15 秒 | 3 个子代理同时 `running` |
 | `agy-parallel-running.json` | Antigravity | +15 秒 | 4 个子代理同一秒开始、同时 `running`（Antigravity 的记录时间戳精确到秒） |
-| `claude-failed.json` | Claude Code | +223 秒，会话最后一条记录 | 4 个子代理中 1 个 `failed`（`failure.kind = error`），另外 3 个 `completed`，带 1 条告警 |
 | `codex-failed.json` | Codex | 会话最后一条记录 | 6 个子代理中 1 个 `failed`（`failure.kind = quota`，原文是模型容量不足，按 `codex_error_info = server_overloaded` 归类），另外 5 个 `completed`，带 1 条告警。取自新格式记录 |
 | `agy-failed.json` | Antigravity | +4769 秒，执行树最后一条记录 | 两层执行树：根节点与 1 个二级节点因配额 `failed`（`failure.kind = quota`），另外 2 个二级节点 `completed`，带 2 条告警 |
-| `claude-earlier-turn.json` | Claude Code | +593 秒，本轮开始后 1 秒 | 上一轮派出 4 个子代理且都已 `completed`，本轮没有派出 |
 | `codex-earlier-turn.json` | Codex | +214 秒，本轮开始后 60 秒 | 上一轮派出 2 个子代理且都已 `completed`，本轮没有派出 |
 | `agy-earlier-turn.json` | Antigravity | +135 秒，本轮开始后 60 秒 | 上一轮派出 3 个子代理，本轮没有派出，但这 3 个节点在本轮仍是 `running`（上一轮派出、跨轮仍在运行） |
 
 `<工具>-earlier-turn.turn.json` 记录与快照配套的轮次信息：
 
-- `turnStartedAt`：本轮开始时刻（毫秒，已按同一规则平移；测试把它当作核心推的 `conv.state.turn_started_at`），取主会话记录里本轮那条用户输入的时间戳：Claude Code 取开启新 `promptId` 的那条用户消息；Codex 取 `event_msg` 中 `item_completed` 且条目类型为 `UserMessage` 的记录；Antigravity 取 `USER_INPUT` 步骤的 `created_at`。
+- `turnStartedAt`：本轮开始时刻（毫秒，已按同一规则平移；测试把它当作核心推的 `conv.state.turn_started_at`），取主会话记录里本轮那条用户输入的时间戳：Codex 取 `event_msg` 中 `item_completed` 且条目类型为 `UserMessage` 的记录；Antigravity 取 `USER_INPUT` 步骤的 `created_at`。
 
 ## 缺口
 

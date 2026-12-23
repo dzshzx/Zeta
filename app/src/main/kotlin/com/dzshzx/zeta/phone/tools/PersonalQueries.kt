@@ -21,7 +21,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-/** 调用参数不对：message 原样交给 Claude（见 [ToolError]）。 */
+/** 调用参数不对：message 原样交给代理（见 [ToolError]）。 */
 internal class BadInput(message: String) : ToolError(message)
 
 internal enum class PersonalSource(val key: String, val label: String) {
@@ -1170,7 +1170,7 @@ internal object PersonalQueries {
         return if (historyEnabled) text else text + "\n" + HISTORY_OFF
     }
 
-    /** 系统通知历史没开时附在结果后面，Claude 据此告诉用户怎么开。 */
+    /** 系统通知历史没开时附在结果后面，代理据此告诉用户怎么开。 */
     const val HISTORY_OFF =
         "（系统的通知历史没有开启，只查得到当前通知栏里的。用户在 Zeta 的「设置 → 权限健康 → 通知历史」点一下即可开启，之后能查 24 小时内已划掉的通知）"
 

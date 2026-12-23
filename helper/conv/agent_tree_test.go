@@ -361,7 +361,7 @@ func TestAgentTreeMessageRPCAndDeterministicCap(t *testing.T) {
 	}
 }
 
-func TestAgentTreeDirectOpenClaudeNonUUIDNode(t *testing.T) {
+func TestAgentTreeDirectOpenNonUUIDNode(t *testing.T) {
 	const rootSID = "50000000-0000-4000-8000-000000000001"
 	const l1ID = "a1000000000000001"
 	const l2ID = "a2000000000000002"
@@ -402,7 +402,7 @@ func TestAgentTreeDirectOpenClaudeNonUUIDNode(t *testing.T) {
 	})
 
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": l2ID, "watch": true})
-	waitFor(t, "非 UUID Claude 嵌套节点直开并传递规范 AgentID", func() bool {
+	waitFor(t, "非 UUID 嵌套节点直开并传递规范 AgentID", func() bool {
 		v, _ := c.Call(func() (any, error) {
 			l := c.subagents.resolveLog(l2ID)
 			return l != nil && l.agentID == l2ID && l.treeNode != nil && l.t.loaded, nil

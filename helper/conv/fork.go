@@ -55,8 +55,8 @@ func (c *Conversation) deliver(p *process, m *outgoing) {
 // forkPlan 是从一个对话分支时从它那里带走的：新对话先显示的条目、要剪的、原对话还没载入的更早历史，
 // 和原对话当时显示的模型、用的思考强度和权限模式。
 //
-// 模型不带进启动参数：--fork-session 复制出的会话由 Claude Code 照原会话的记录接着用原来的模型，
-// shownModel 只是 Claude Code 报来之前先显示的。思考强度 Claude Code 不恢复，effort 接着用；权限模式也一样。
+// 模型不带进启动参数：--fork-session 复制出的会话由 CLI 照原会话的记录接着用原来的模型，
+// shownModel 只是 CLI 报来之前先显示的。思考强度 CLI 不恢复，effort 接着用；权限模式也一样。
 type forkPlan struct {
 	fullUsage     *usage.Tracker
 	source        string
@@ -213,7 +213,7 @@ func copyItems(items []*transcript.Item) []*transcript.Item {
 var branchPrefix = regexp.MustCompile(`^(?:分支|Branch)(?: \d+)? · `)
 
 // branchTitle 是分支的标题：原标题前加「分支 · 」，和 taken 里的重名时编号成「分支 2 · 」；从分支再分支不叠前缀
-// （Claude Code 自己的 /branch 也是这样）。标记放在前面，是因为侧栏和标题栏都窄，长标题的尾巴会被省略号吃掉。
+// （与终端 /branch 语义一致）。标记放在前面，是因为侧栏和标题栏都窄，长标题的尾巴会被省略号吃掉。
 // 标题会存进会话记录，用发起分支的客户端的语言 lang 写。
 func branchTitle(title string, taken []string, lang string) string {
 	base := cmp.Or(strings.TrimSpace(branchPrefix.ReplaceAllString(strings.TrimSpace(title), "")), locales.M("convUntitled").In(lang))

@@ -537,13 +537,13 @@ func exitNotice(e host.Exit, fresh bool, tool string) locales.Msg {
 	}
 	switch {
 	case e.Code == 1 && detail == "" && fresh:
-		return locales.M("noticeClaudeNotStarted", "tool", tool)
+		return locales.M("noticeHarnessNotStarted", "tool", tool)
 	case e.Code == 143 || e.Code == 137:
-		return locales.M("noticeClaudeKilled", "tool", tool)
+		return locales.M("noticeHarnessKilled", "tool", tool)
 	case detail != "":
-		return locales.M("noticeClaudeExitedDetail", "tool", tool, "code", strconv.Itoa(e.Code), "detail", detail)
+		return locales.M("noticeHarnessExitedDetail", "tool", tool, "code", strconv.Itoa(e.Code), "detail", detail)
 	}
-	return locales.M("noticeClaudeExited", "tool", tool, "code", strconv.Itoa(e.Code))
+	return locales.M("noticeHarnessExited", "tool", tool, "code", strconv.Itoa(e.Code))
 }
 
 // startFailedNotice 是进程没起来时列表里的那句：工作目录进不去（host.ErrNoWorkDir，Manager.Start 起 host-run 前查的）时

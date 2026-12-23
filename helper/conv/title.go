@@ -43,7 +43,7 @@ type autoTitle struct {
 const (
 	titleAttempts       = 3
 	titleReevalTurns    = 4
-	titleMaxDescription = 1500 // 交给工具起标题的内容最多这么多字（Claude Code 也只看开头 2000 字）
+	titleMaxDescription = 1500 // 交给工具起标题的内容最多这么多字
 	titleReevalHead     = 400  // 长对话重评时保留的开头字数，其余配额给最新对话
 	titleMinDescription = 10   // 少于 10 个字不起标题
 )

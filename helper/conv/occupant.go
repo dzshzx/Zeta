@@ -24,7 +24,7 @@ func (c *Conversation) occupantView() *sessionproto.Occupancy {
 	return c.occupant
 }
 
-// noProcessHere：背后没有自己的 Claude Code 进程（没起过、已结束，也没有等历史载完再接上的），又没锁着，
+// noProcessHere：背后没有自己的 CLI 进程（没起过、已结束，也没有等历史载完再接上的），又没锁着，
 // 别处后来开了这个会话它不会知道（打开时要查，见 Manager.open）。在对话的 goroutine 里调用。
 func (c *Conversation) noProcessHere() bool {
 	return c.proc == nil && c.attachAfterHistory == nil && !c.blocked

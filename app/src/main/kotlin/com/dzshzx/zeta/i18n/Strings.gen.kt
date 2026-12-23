@@ -836,7 +836,7 @@ object Strings {
     /**
      * 「后台屏幕」
      *
-     * Claude 操作手机用的后台虚拟屏：聊天页上那一条和查看页的标签。
+     * 代理操作手机用的后台虚拟屏：聊天页上那一条和查看页的标签。
      */
     fun chatAgentDisplay(): String = catalog.say("chatAgentDisplay")
 
@@ -1165,7 +1165,7 @@ object Strings {
     /**
      * 「允许这次操作？」
      *
-     * Claude 请求权限时对话框的标题。
+     * 代理请求权限时对话框的标题。
      */
     fun composerAllowTitle(): String = catalog.say("composerAllowTitle")
 
@@ -1214,7 +1214,7 @@ object Strings {
     /**
      * 「按这个计划执行？」
      *
-     * 计划模式里 Claude 交出计划时对话框的标题。
+     * 计划模式里代理交出计划时对话框的标题。
      */
     fun composerPlanTitle(): String = catalog.say("composerPlanTitle")
 
@@ -1242,7 +1242,7 @@ object Strings {
     /**
      * 「继续完善」
      *
-     * 计划对话框的按钮：不批准，把填的意见发给 Claude 接着改计划。
+     * 计划对话框的按钮：不批准，把填的意见发给代理接着改计划。
      */
     fun composerPlanKeepRefining(): String = catalog.say("composerPlanKeepRefining")
 
@@ -1256,7 +1256,7 @@ object Strings {
     /**
      * 「请选择」
      *
-     * Claude 一次问多个问题时对话框的标题。
+     * 代理一次问多个问题时对话框的标题。
      */
     fun composerQuestionTitle(): String = catalog.say("composerQuestionTitle")
 
@@ -1585,7 +1585,7 @@ object Strings {
     /**
      * 「压缩上下文」
      *
-     * 用量对话框的按钮：让 Claude Code 压缩上下文（/compact）。
+     * 用量对话框的按钮：让 CLI 压缩上下文（/compact）。
      */
     fun composerCompact(): String = catalog.say("composerCompact")
 
@@ -1858,14 +1858,14 @@ object Strings {
     /**
      * 「后台命令」
      *
-     * 后台任务的种类：Claude 放到后台跑的命令。
+     * 后台任务的种类：代理放到后台跑的命令。
      */
     fun tasksKindCommand(): String = catalog.say("tasksKindCommand")
 
     /**
      * 「监视器」
      *
-     * 后台任务的种类：Claude Code 的 Monitor。
+     * 后台任务的种类：CLI 的 Monitor。
      */
     fun tasksKindMonitor(): String = catalog.say("tasksKindMonitor")
 
@@ -1879,14 +1879,14 @@ object Strings {
     /**
      * 「子代理 · {type}」
      *
-     * 后台任务的种类：带类型的子代理，type 是 Claude Code 给的子代理类型名。
+     * 后台任务的种类：带类型的子代理，type 是 CLI 给的子代理类型名。
      */
     fun tasksKindAgentType(type: String): String = catalog.say("tasksKindAgentType", mapOf("type" to type))
 
     /**
      * 「后台任务」
      *
-     * 后台任务的种类：认不出种类、Claude Code 也没给类型名时。
+     * 后台任务的种类：认不出种类、CLI 也没给类型名时。
      */
     fun tasksKindOther(): String = catalog.say("tasksKindOther")
 
@@ -1949,7 +1949,7 @@ object Strings {
     /**
      * 「正在回答」
      *
-     * 后台对话一行的状态：Claude 在回答。
+     * 后台对话一行的状态：代理在回答。
      */
     fun tasksConvAnswering(): String = catalog.say("tasksConvAnswering")
 
@@ -2145,7 +2145,7 @@ object Strings {
     /**
      * 「对话的进程已结束」
      *
-     * 任务详情里停止那一行变灰时下面的说明：任务跑在对话的 Claude Code 进程里，进程不在了就没法叫停。
+     * 任务详情里停止那一行变灰时下面的说明：任务跑在对话的 CLI 进程里，进程不在了就没法叫停。
      */
     fun tasksStopProcessGone(): String = catalog.say("tasksStopProcessGone")
 
@@ -2222,7 +2222,7 @@ object Strings {
     /**
      * 「进程已结束，无法读取输出」
      *
-     * Claude Code 进程已经结束、读不到任务输出时。
+     * CLI 进程已经结束、读不到任务输出时。
      */
     fun tasksOutputProcessGone(): String = catalog.say("tasksOutputProcessGone")
 
@@ -2397,7 +2397,7 @@ object Strings {
     /**
      * 「回答中」
      *
-     * 侧栏会话一行行尾的状态：Claude 在回答。
+     * 侧栏会话一行行尾的状态：代理在回答。
      */
     fun sidebarStatusAnswering(): String = catalog.say("sidebarStatusAnswering")
 
@@ -2824,7 +2824,7 @@ object Strings {
     /**
      * 「已结束」
      *
-     * 侧栏一行的无障碍状态：会话没有活着的 Claude Code 进程（灰着显示）。
+     * 侧栏一行的无障碍状态：会话没有活着的 CLI 进程（灰着显示）。
      */
     fun sidebarEnded(): String = catalog.say("sidebarEnded")
 
@@ -2838,7 +2838,7 @@ object Strings {
     /**
      * 「别处运行中」
      *
-     * 侧栏一行标题下面的小字（接在工作目录后面）：会话正被别处的 Claude Code 开着。
+     * 侧栏一行标题下面的小字（接在工作目录后面）：会话正被别处的 CLI 进程开着。
      */
     fun sidebarRunningElsewhere(): String = catalog.say("sidebarRunningElsewhere")
 
@@ -2915,7 +2915,7 @@ object Strings {
     /**
      * 「没有变化」
      *
-     * 定时任务一次运行的结果：只在有变化时提醒的任务，Claude 说这次没什么新的；也存成这次运行的摘要。
+     * 定时任务一次运行的结果：只在有变化时提醒的任务，代理说这次没什么新的；也存成这次运行的摘要。
      */
     fun scheduleOutcomeNoChange(): String = catalog.say("scheduleOutcomeNoChange")
 
@@ -3293,7 +3293,7 @@ object Strings {
     /**
      * 「附件」
      *
-     * 存储页能清理的一类：发给 Claude 的文件在远程设备上的副本。
+     * 存储页能清理的一类：发给代理的文件在远程设备上的副本。
      */
     fun coreStorageZetaFilesTitle(): String = catalog.say("coreStorageZetaFilesTitle")
 
@@ -3538,28 +3538,28 @@ object Strings {
     /**
      * 「正在回答」
      *
-     * 顶部胶囊、对话那条通知上的当前步骤：Claude 正在写回答。
+     * 顶部胶囊、对话那条通知上的当前步骤：代理正在写回答。
      */
     fun coreStepAnswering(): String = catalog.say("coreStepAnswering")
 
     /**
      * 「正在思考」
      *
-     * 顶部胶囊、对话那条通知上的当前步骤：Claude 在想。
+     * 顶部胶囊、对话那条通知上的当前步骤：代理在想。
      */
     fun coreStepThinking(): String = catalog.say("coreStepThinking")
 
     /**
      * 「需要你回答」
      *
-     * 顶部胶囊、对话那条通知上的当前步骤：Claude 提了问题或 MCP 服务器要填表。
+     * 顶部胶囊、对话那条通知上的当前步骤：代理提了问题或 MCP 服务器要填表。
      */
     fun coreStepNeedsAnswer(): String = catalog.say("coreStepNeedsAnswer")
 
     /**
      * 「需要你确认」
      *
-     * 顶部胶囊、对话那条通知上的当前步骤：Claude 要用工具，等用户批准。
+     * 顶部胶囊、对话那条通知上的当前步骤：代理要用工具，等用户批准。
      */
     fun coreStepNeedsApproval(): String = catalog.say("coreStepNeedsApproval")
 
@@ -3573,14 +3573,14 @@ object Strings {
     /**
      * 「允许」
      *
-     * 提醒通知上的按钮：批准 Claude 这次用工具。
+     * 提醒通知上的按钮：批准代理这次用工具。
      */
     fun coreAlertAllow(): String = catalog.say("coreAlertAllow")
 
     /**
      * 「拒绝」
      *
-     * 提醒通知上的按钮：拒绝 Claude 这次用工具，这一轮停下。
+     * 提醒通知上的按钮：拒绝代理这次用工具，这一轮停下。
      */
     fun coreAlertDeny(): String = catalog.say("coreAlertDeny")
 
@@ -3713,14 +3713,14 @@ object Strings {
     /**
      * 「退出登录」
      *
-     * 设备页维护卡片的标题：Claude Code 退出登录。
+     * 设备页维护卡片的标题：CLI 退出登录。
      */
     fun coreMaintainLogout(): String = catalog.say("coreMaintainLogout")
 
     /**
      * 「本轮没有文字回复。」
      *
-     * 结果卡片上的正文：这一轮结束了，但 Claude 没写文字回答。
+     * 结果卡片上的正文：这一轮结束了，但代理没写文字回答。
      */
     fun coreResultNoAnswer(): String = catalog.say("coreResultNoAnswer")
 
@@ -4056,7 +4056,7 @@ object Strings {
     /**
      * 「主机上的 Zeta 服务未返回更新结果」
      *
-     * 更新 Claude Code 时核心没答结果。 ¦
+     * 更新 CLI 时核心没答结果。 ¦
      */
     fun coreConvNoUpdateReply(): String = catalog.say("coreConvNoUpdateReply")
 
@@ -4070,14 +4070,14 @@ object Strings {
     /**
      * 「无法解析主机上 Zeta 服务返回的结果（{method}）」
      *
-     * Claude Code 配置页：核心的应答认不出，括号里是请求的方法名。
+     * 工具配置页：核心的应答认不出，括号里是请求的方法名。
      */
     fun coreConfigBadReply(method: String): String = catalog.say("coreConfigBadReply", mapOf("method" to method))
 
     /**
      * 「主机上的 Zeta 服务未确认写入结果」
      *
-     * Claude Code 配置页：保存后核心没答结果。 ¦
+     * 工具配置页：保存后核心没答结果。 ¦
      */
     fun coreConfigNoSha(): String = catalog.say("coreConfigNoSha")
 
@@ -4112,7 +4112,7 @@ object Strings {
     /**
      * 「退出登录」
      *
-     * 设备页 Claude Code 一组的一行和确认框标题：退出 Claude 账号。
+     * 设备页工具一组的一行和确认框标题：退出账号。
      */
     fun setupLogout(): String = catalog.say("setupLogout")
 
@@ -4154,14 +4154,14 @@ object Strings {
     /**
      * 「未登录」
      *
-     * Claude 账号的状态。
+     * 账号的状态。
      */
     fun setupNotLoggedIn(): String = catalog.say("setupNotLoggedIn")
 
     /**
      * 「已登录」
      *
-     * Claude 账号的状态。
+     * 账号的状态。
      */
     fun setupLoggedIn(): String = catalog.say("setupLoggedIn")
 
@@ -4294,16 +4294,16 @@ object Strings {
     /**
      * 「操作失败」
      *
-     * Claude Code 配置页读写出错、又没有具体原因时的说明。
+     * 工具配置页读写出错、又没有具体原因时的说明。
      */
-    fun setupClaudeFailed(): String = catalog.say("setupClaudeFailed")
+    fun setupHarnessFailed(): String = catalog.say("setupHarnessFailed")
 
     /**
      * 「知道了」
      *
-     * Claude Code 配置页出错告知框的关闭按钮。
+     * 工具配置页出错告知框的关闭按钮。
      */
-    fun setupClaudeGotIt(): String = catalog.say("setupClaudeGotIt")
+    fun setupHarnessGotIt(): String = catalog.say("setupHarnessGotIt")
 
     /**
      * 「去设置」
@@ -4315,9 +4315,9 @@ object Strings {
     /**
      * 「读取失败」
      *
-     * Claude Code 配置页读文件或配置出错时告知框的标题。
+     * 工具配置页读文件或配置出错时告知框的标题。
      */
-    fun setupClaudeLoadFailed(): String = catalog.say("setupClaudeLoadFailed")
+    fun setupHarnessLoadFailed(): String = catalog.say("setupHarnessLoadFailed")
 
     /**
      * 「{title} · {count}」
@@ -4329,114 +4329,114 @@ object Strings {
     /**
      * 「保存失败」
      *
-     * Claude Code 配置页保存文件出错时告知框的标题。
+     * 工具配置页保存文件出错时告知框的标题。
      */
-    fun setupClaudeSaveFailed(): String = catalog.say("setupClaudeSaveFailed")
+    fun setupHarnessSaveFailed(): String = catalog.say("setupHarnessSaveFailed")
 
     /**
      * 「文件已被修改」
      *
-     * 编辑 CLAUDE.md、记忆等文件时，保存前发现文件被别人改过，确认框的标题。
+     * 编辑 AGENTS.md、记忆等文件时，保存前发现文件被别人改过，确认框的标题。
      */
-    fun setupClaudeConflictTitle(): String = catalog.say("setupClaudeConflictTitle")
+    fun setupHarnessConflictTitle(): String = catalog.say("setupHarnessConflictTitle")
 
     /**
      * 「编辑期间该文件已被修改（可能是在对话中更新的）。继续保存将用当前内容覆盖。」
      *
      * 文件冲突确认框的说明。
      */
-    fun setupClaudeConflictSummary(): String = catalog.say("setupClaudeConflictSummary")
+    fun setupHarnessConflictSummary(): String = catalog.say("setupHarnessConflictSummary")
 
     /**
      * 「仍然保存」
      *
      * 文件冲突确认框的确认按钮。
      */
-    fun setupClaudeSaveAnyway(): String = catalog.say("setupClaudeSaveAnyway")
+    fun setupHarnessSaveAnyway(): String = catalog.say("setupHarnessSaveAnyway")
 
     /**
      * 「放弃未保存的更改？」
      *
      * 编辑文件时有未保存的改动又要离开，确认框的标题。
      */
-    fun setupClaudeDiscardTitle(): String = catalog.say("setupClaudeDiscardTitle")
+    fun setupHarnessDiscardTitle(): String = catalog.say("setupHarnessDiscardTitle")
 
     /**
      * 「放弃」
      *
      * 放弃未保存改动的按钮（确认框和编辑页底部的保存条）。
      */
-    fun setupClaudeDiscard(): String = catalog.say("setupClaudeDiscard")
+    fun setupHarnessDiscard(): String = catalog.say("setupHarnessDiscard")
 
     /**
      * 「删除」
      *
-     * Claude Code 配置页里的删除按钮、菜单项和确认框的确认按钮。
+     * 工具配置页里的删除按钮、菜单项和确认框的确认按钮。
      */
-    fun setupClaudeDelete(): String = catalog.say("setupClaudeDelete")
+    fun setupHarnessDelete(): String = catalog.say("setupHarnessDelete")
 
     /**
      * 「{size} · 超过上限」
      *
      * 编辑文件页顶部的大小一行，文件超过 1 MiB 上限时。
      */
-    fun setupClaudeOverLimit(size: String): String = catalog.say("setupClaudeOverLimit", mapOf("size" to size))
+    fun setupHarnessOverLimit(size: String): String = catalog.say("setupHarnessOverLimit", mapOf("size" to size))
 
     /**
      * 「预览」
      *
      * 编辑文件页的分段按钮：看渲染后的 Markdown。
      */
-    fun setupClaudePreview(): String = catalog.say("setupClaudePreview")
+    fun setupHarnessPreview(): String = catalog.say("setupHarnessPreview")
 
     /**
      * 「编辑」
      *
      * 编辑文件页的分段按钮、各配置页的编辑按钮。
      */
-    fun setupClaudeEdit(): String = catalog.say("setupClaudeEdit")
+    fun setupHarnessEdit(): String = catalog.say("setupHarnessEdit")
 
     /**
      * 「暂无内容」
      *
      * 编辑文件页预览模式下文件是空的时，点一下开始写。
      */
-    fun setupClaudeEmptyDoc(): String = catalog.say("setupClaudeEmptyDoc")
+    fun setupHarnessEmptyDoc(): String = catalog.say("setupHarnessEmptyDoc")
 
     /**
      * 「保存」
      *
-     * Claude Code 配置页的保存按钮。
+     * 工具配置页的保存按钮。
      */
-    fun setupClaudeSave(): String = catalog.say("setupClaudeSave")
+    fun setupHarnessSave(): String = catalog.say("setupHarnessSave")
 
     /**
      * 「已超过 1 MiB 上限，请删减」
      *
      * 编辑文件页底部保存条：内容超过上限。
      */
-    fun setupClaudeOverLimitHint(): String = catalog.say("setupClaudeOverLimitHint")
+    fun setupHarnessOverLimitHint(): String = catalog.say("setupHarnessOverLimitHint")
 
     /**
      * 「未保存的更改」
      *
      * 编辑文件页底部保存条左边的提示。
      */
-    fun setupClaudeUnsaved(): String = catalog.say("setupClaudeUnsaved")
+    fun setupHarnessUnsaved(): String = catalog.say("setupHarnessUnsaved")
 
     /**
      * 「修改失败」
      *
-     * Claude Code 配置页改设置出错时告知框的标题。
+     * 工具配置页改设置出错时告知框的标题。
      */
-    fun setupClaudeChangeFailed(): String = catalog.say("setupClaudeChangeFailed")
+    fun setupHarnessChangeFailed(): String = catalog.say("setupHarnessChangeFailed")
 
     /**
      * 「删除失败」
      *
-     * Claude Code 配置页删除出错时告知框的标题。
+     * 工具配置页删除出错时告知框的标题。
      */
-    fun setupClaudeDeleteFailed(): String = catalog.say("setupClaudeDeleteFailed")
+    fun setupHarnessDeleteFailed(): String = catalog.say("setupHarnessDeleteFailed")
 
     /**
      * 「关于你」
@@ -4518,7 +4518,7 @@ object Strings {
     /**
      * 「用户指令」
      *
-     * 记忆页「用户指令」一组的标题，也是编辑 ~/.claude/CLAUDE.md 页的标题。
+     * 记忆页「用户指令」一组的标题，也是编辑全局指令文件（如 AGENTS.md）页的标题。
      */
     fun setupMemoryInstructions(): String = catalog.say("setupMemoryInstructions")
 
@@ -4532,14 +4532,14 @@ object Strings {
     /**
      * 「尚未创建，点击即可编写」
      *
-     * CLAUDE.md 一行：文件还不存在。
+     * AGENTS.md 一行：文件还不存在。
      */
     fun setupMemoryInstructionsMissing(): String = catalog.say("setupMemoryInstructionsMissing")
 
     /**
      * 「例如：回答使用中文；主要技术栈为 Go；修改代码前先说明方案」
      *
-     * 编辑 CLAUDE.md 时空白处的示例提示。
+     * 编辑 AGENTS.md 时空白处的示例提示。
      */
     fun setupMemoryInstructionsHint(): String = catalog.say("setupMemoryInstructionsHint")
 
@@ -4772,7 +4772,7 @@ object Strings {
      *
      * Skill、MCP 服务器被停用时右边的值或状态。
      */
-    fun setupClaudeDisabled(): String = catalog.say("setupClaudeDisabled")
+    fun setupHarnessDisabled(): String = catalog.say("setupHarnessDisabled")
 
     /**
      * 「缺少 SKILL.md」
@@ -4793,7 +4793,7 @@ object Strings {
      *
      * 列表一行「更多」菜单按钮的无障碍说明。
      */
-    fun setupClaudeMoreFor(name: String): String = catalog.say("setupClaudeMoreFor", mapOf("name" to name))
+    fun setupHarnessMoreFor(name: String): String = catalog.say("setupHarnessMoreFor", mapOf("name" to name))
 
     /**
      * 「查看说明」
@@ -4994,7 +4994,7 @@ object Strings {
     /**
      * 「思考强度」
      *
-     * 编辑 Subagent 页选思考强度（前言的 effort）的一行，在模型一行下面；只有 Claude Code 有。
+     * 编辑 Subagent 页选思考强度（前言的 effort）的一行，在模型一行下面；仅部分工具支持。
      */
     fun setupAgentsEffort(): String = catalog.say("setupAgentsEffort")
 
@@ -5192,7 +5192,7 @@ object Strings {
      *
      * 空列表一行的说明（MCP 服务器、工具权限规则）。
      */
-    fun setupClaudeTapPlusToAdd(): String = catalog.say("setupClaudeTapPlusToAdd")
+    fun setupHarnessTapPlusToAdd(): String = catalog.say("setupHarnessTapPlusToAdd")
 
     /**
      * 「请输入服务器名称」
@@ -5381,56 +5381,56 @@ object Strings {
      *
      * MCP 服务器详情和工具权限页里「工具」一组的标题（还没取到清单时）。
      */
-    fun setupClaudeTools(): String = catalog.say("setupClaudeTools")
+    fun setupHarnessTools(): String = catalog.say("setupHarnessTools")
 
     /**
      * 「工具 · {count}」
      *
      * 「工具」一组的标题，带个数。
      */
-    fun setupClaudeToolsCount(count: Int): String = catalog.say("setupClaudeToolsCount", mapOf("count" to count))
+    fun setupHarnessToolsCount(count: Int): String = catalog.say("setupHarnessToolsCount", mapOf("count" to count))
 
     /**
      * 「正在连接…」
      *
      * 「工具」一组正在连 MCP 服务器取工具清单。
      */
-    fun setupClaudeConnecting(): String = catalog.say("setupClaudeConnecting")
+    fun setupHarnessConnecting(): String = catalog.say("setupHarnessConnecting")
 
     /**
      * 「无法获取工具清单」
      *
      * 「工具」一组取清单出错，点一下重试。
      */
-    fun setupClaudeToolsError(): String = catalog.say("setupClaudeToolsError")
+    fun setupHarnessToolsError(): String = catalog.say("setupHarnessToolsError")
 
     /**
      * 「列出工具」
      *
      * 「工具」一组还没取清单时的一行。
      */
-    fun setupClaudeListTools(): String = catalog.say("setupClaudeListTools")
+    fun setupHarnessListTools(): String = catalog.say("setupHarnessListTools")
 
     /**
      * 「使用 OAuth 登录的服务器无法获取」
      *
      * 「列出工具」一行的说明：服务器要 OAuth。
      */
-    fun setupClaudeListToolsOauth(): String = catalog.say("setupClaudeListToolsOauth")
+    fun setupHarnessListToolsOauth(): String = catalog.say("setupHarnessListToolsOauth")
 
     /**
      * 「连接服务器以获取工具清单」
      *
      * 「列出工具」一行的说明。
      */
-    fun setupClaudeListToolsHint(): String = catalog.say("setupClaudeListToolsHint")
+    fun setupHarnessListToolsHint(): String = catalog.say("setupHarnessListToolsHint")
 
     /**
      * 「没有工具」
      *
      * 「工具」一组：服务器没有工具。
      */
-    fun setupClaudeNoTools(): String = catalog.say("setupClaudeNoTools")
+    fun setupHarnessNoTools(): String = catalog.say("setupHarnessNoTools")
 
     /**
      * 「规则按「拒绝 > 询问 > 允许」取最严格的一项，与规则粒度无关。完全放行模式下，询问和拒绝依然生效。」
@@ -5713,7 +5713,7 @@ object Strings {
     fun setupToolPermDisableAllTitle(group: String): String = catalog.say("setupToolPermDisableAllTitle", mapOf("group" to group))
 
     /**
-     * 「先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。」
+     * 「先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。」
      *
      * 添加远程设备页「加设备」一组下面的说明，以及无远程设备空态引导正文。
      */
@@ -5974,7 +5974,7 @@ object Strings {
     /**
      * 「连接成功：{summary}」
      *
-     * 远程设备页检查连接的结果：连上了；summary 是 Claude Code 版本和系统。
+     * 远程设备页检查连接的结果：连上了；summary 是 CLI 版本和系统。
      */
     fun setupRemoteCheckOk(summary: String): String = catalog.say("setupRemoteCheckOk", mapOf("summary" to summary))
 
@@ -6114,21 +6114,21 @@ object Strings {
     /**
      * 「你正在操作，自动操作已暂停」
      *
-     * 浏览器页下方的条：用户接管了页面，Claude 暂停。
+     * 浏览器页下方的条：用户接管了页面，代理暂停。
      */
     fun browserUserControlling(): String = catalog.say("browserUserControlling")
 
     /**
      * 「正在自动操作：{action}」
      *
-     * 浏览器页下方的条：Claude 正在做的这一步；action 是这一步的说明。
+     * 浏览器页下方的条：代理正在做的这一步；action 是这一步的说明。
      */
-    fun browserClaudeActing(action: String): String = catalog.say("browserClaudeActing", mapOf("action" to action))
+    fun browserAgentActing(action: String): String = catalog.say("browserAgentActing", mapOf("action" to action))
 
     /**
      * 「交还控制」
      *
-     * 浏览器页下方条上的按钮：用户操作完，让 Claude 接着做。
+     * 浏览器页下方条上的按钮：用户操作完，让代理接着做。
      */
     fun browserHandBack(): String = catalog.say("browserHandBack")
 
@@ -6394,21 +6394,21 @@ object Strings {
     /**
      * 「这页讲了什么」
      *
-     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给 Claude；要短，三个放一行。
+     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理；要短，三个放一行。
      */
     fun assistantSuggestAbout(): String = catalog.say("assistantSuggestAbout")
 
     /**
      * 「总结要点」
      *
-     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给 Claude；要短，三个放一行。
+     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理；要短，三个放一行。
      */
     fun assistantSuggestSummary(): String = catalog.say("assistantSuggestSummary")
 
     /**
      * 「翻译成中文」
      *
-     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给 Claude，译成界面的语言；要短，三个放一行。
+     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理，译成界面的语言；要短，三个放一行。
      */
     fun assistantSuggestTranslate(): String = catalog.say("assistantSuggestTranslate")
 
@@ -8221,7 +8221,7 @@ object Strings {
     /**
      * 「手机操作」
      *
-     * 设置里「手机操作」页的名字（让 Claude 操作手机界面的一组设置）。
+     * 设置里「手机操作」页的名字（让代理操作手机界面的一组设置）。
      */
     fun settingsTitlePhone(): String = catalog.say("settingsTitlePhone")
 
@@ -8235,7 +8235,7 @@ object Strings {
     /**
      * 「通知触发」
      *
-     * 设置里「通知触发」页的名字（收到某类通知时让 Claude 做事）。
+     * 设置里「通知触发」页的名字（收到某类通知时让代理做事）。
      */
     fun settingsTitleNotifyTriggers(): String = catalog.say("settingsTitleNotifyTriggers")
 
@@ -8711,21 +8711,21 @@ object Strings {
     /**
      * 「让 Zeta 操作手机」
      *
-     * 手机操作页的开关：把手机工具交给 Claude。
+     * 手机操作页的开关：把手机工具交给代理。
      */
     fun settingsPhoneTools(): String = catalog.say("settingsPhoneTools")
 
     /**
      * 「读屏、点按、输入及执行 root 命令」
      *
-     * 「让 Claude 操作手机」开关的说明。
+     * 「让代理操作手机」开关的说明。
      */
     fun settingsPhoneToolsSummary(): String = catalog.say("settingsPhoneToolsSummary")
 
     /**
      * 「在后台屏幕上操作」
      *
-     * 手机操作页的开关：Claude 打开的应用放在看不见的后台屏幕上。
+     * 手机操作页的开关：代理打开的应用放在看不见的后台屏幕上。
      */
     fun settingsPhoneAgentDisplay(): String = catalog.say("settingsPhoneAgentDisplay")
 
@@ -9040,7 +9040,7 @@ object Strings {
     /**
      * 「对话记录」
      *
-     * 存储页一组的标题：Claude Code 的会话记录（~/.claude/projects）。
+     * 存储页一组的标题：CLI 的会话记录。
      */
     fun settingsStorageSessions(): String = catalog.say("settingsStorageSessions")
 
@@ -9175,7 +9175,7 @@ object Strings {
      *
      * 设备页一组的标题：命令行工具自己的配置（记忆或规则、Skills、MCP、Subagent、工具权限）。{tool} 为工具显示名。
      */
-    fun settingsHostClaudeConfig(tool: String): String = catalog.say("settingsHostClaudeConfig", mapOf("tool" to tool))
+    fun settingsHostHarnessConfig(tool: String): String = catalog.say("settingsHostHarnessConfig", mapOf("tool" to tool))
 
     /**
      * 「MCP 服务器」
@@ -9187,14 +9187,14 @@ object Strings {
     /**
      * 「子代理」
      *
-     * 设备页的一行：Claude Code 的子代理。
+     * 设备页的一行：工具的子代理。
      */
     fun settingsHostSubagents(): String = catalog.say("settingsHostSubagents")
 
     /**
      * 「工具权限」
      *
-     * 设备页的一行：Claude Code 的工具权限规则。
+     * 设备页的一行：工具的权限规则。
      */
     fun settingsHostToolPermissions(): String = catalog.say("settingsHostToolPermissions")
 
@@ -10062,21 +10062,21 @@ object Strings {
     /**
      * 「示例标题」
      *
-     * 「发给 Claude 的样子」预览里示例通知的标题。
+     * 「发给代理的样子」预览里示例通知的标题。
      */
     fun notifySampleTitle(): String = catalog.say("notifySampleTitle")
 
     /**
      * 「示例正文」
      *
-     * 「发给 Claude 的样子」预览里示例通知的正文。
+     * 「发给代理的样子」预览里示例通知的正文。
      */
     fun notifySampleText(): String = catalog.say("notifySampleText")
 
     /**
      * 「示例应用」
      *
-     * 「发给 Claude 的样子」预览里没选应用时的应用名。
+     * 「发给代理的样子」预览里没选应用时的应用名。
      */
     fun notifySampleApp(): String = catalog.say("notifySampleApp")
 
@@ -10377,7 +10377,7 @@ object Strings {
     /**
      * 「指令」
      *
-     * 编辑定时任务页指令输入框的标题：到点发给 Claude 的话。
+     * 编辑定时任务页指令输入框的标题：到点发给代理的话。
      */
     fun settingsSchedulePrompt(): String = catalog.say("settingsSchedulePrompt")
 
@@ -10713,7 +10713,7 @@ object Strings {
     /**
      * 「对话进程的错误输出」
      *
-     * 诊断页一组的标题：Claude Code 进程写到标准错误的日志文件。
+     * 诊断页一组的标题：CLI 进程写到标准错误的日志文件。
      */
     fun diagStderrTitle(): String = catalog.say("diagStderrTitle")
 
@@ -10748,12 +10748,12 @@ object Strings {
     /**
      * 「CLI 调试日志」
      *
-     * 诊断页一组的标题：~/.claude/debug 与 ~/.gemini/antigravity-cli/log 下的调试日志。
+     * 诊断页一组的标题：~/.gemini/antigravity-cli/log 等工具调试运行日志。
      */
     fun diagDebugTitle(): String = catalog.say("diagDebugTitle")
 
     /**
-     * 「{count, plural, other {包含 Claude Code 调试日志与 Antigravity 运行日志，各类只列出最近 {count} 个。}}」
+     * 「{count, plural, other {包含 Antigravity 与 Codex 等工具的调试运行日志，各类只列出最近 {count} 个。}}」
      *
      * 「CLI 调试日志」一组下面的说明。
      */
@@ -11287,7 +11287,7 @@ object Strings {
     /**
      * 「手机工具」
      *
-     * 运行日志的类别：给 Claude 用的手机工具。
+     * 运行日志的类别：给代理用的手机工具。
      */
     fun diagTopicPhone(): String = catalog.say("diagTopicPhone")
 
@@ -11315,7 +11315,7 @@ object Strings {
     /**
      * 「调试日志」
      *
-     * 诊断页日志文件的种类：Claude Code 自己的调试日志。
+     * 诊断页日志文件的种类：工具自己的调试日志。
      */
     fun diagLogDebug(): String = catalog.say("diagLogDebug")
 
@@ -11448,7 +11448,7 @@ object Strings {
     /**
      * 「未登录」
      *
-     * 「账号与额度」一行的摘要：那台设备上的 Claude Code 没登录。
+     * 「账号与额度」一行的摘要：那台设备上的工具没登录。
      */
     fun settingsAccountsSignedOut(): String = catalog.say("settingsAccountsSignedOut")
 
@@ -11469,7 +11469,7 @@ object Strings {
     /**
      * 「切换到 {name}？」
      *
-     * 切换 Claude 账号的确认框标题，name 是账号名。
+     * 切换账号的确认框标题，name 是账号名。
      */
     fun settingsAccountsSwitchTitle(name: String): String = catalog.say("settingsAccountsSwitchTitle", mapOf("name" to name))
 
@@ -11490,14 +11490,14 @@ object Strings {
     /**
      * 「移除 {name}？」
      *
-     * 移除 Claude 账号的确认框标题，name 是账号名。
+     * 移除账号的确认框标题，name 是账号名。
      */
     fun settingsAccountsRemoveTitle(name: String): String = catalog.say("settingsAccountsRemoveTitle", mapOf("name" to name))
 
     /**
      * 「仅删除此设备上保存的登录信息与记录，服务器端登录状态不受影响。之后如需使用须重新登录。」
      *
-     * 移除 Claude 账号的确认框说明。
+     * 移除账号的确认框说明。
      */
     fun settingsAccountsRemoveSummary(): String = catalog.say("settingsAccountsRemoveSummary")
 
@@ -11525,7 +11525,7 @@ object Strings {
     /**
      * 「账号」
      *
-     * 账号与额度页上 claude-switch 管着的各账号那一组的标题。
+     * 账号与额度页上各账号那一组的标题。
      */
     fun settingsAccountsGroup(): String = catalog.say("settingsAccountsGroup")
 
@@ -11546,7 +11546,7 @@ object Strings {
     /**
      * 「添加账号」
      *
-     * 账号一组最后一行，点了登录另一个 Claude 账号。
+     * 账号一组最后一行，点了登录另一个账号。
      */
     fun settingsAccountsAdd(): String = catalog.say("settingsAccountsAdd")
 
@@ -11567,7 +11567,7 @@ object Strings {
     /**
      * 「尚未保存，添加账号时会自动保存」
      *
-     * 一个账号的说明里的一段：在用的登录还没在 claude-switch 里保存成一个账号（没有 claude、claude-b 这样的名字），添加账号时会自动保存。
+     * 一个账号的说明里的一段：在用的登录还没保存成一个命名账号，添加账号时会自动保存。
      */
     fun settingsAccountsUnnamed(): String = catalog.say("settingsAccountsUnnamed")
 
@@ -11833,7 +11833,7 @@ object Strings {
     /**
      * 「内置默认」
      *
-     * 设置首页一台设备右边：没设默认模型，用工具内置的默认（主机页下拉里那一项「Claude Code 内置默认」的短说法，首页地方小）。
+     * 设置首页一台设备右边：没设默认模型，用工具内置的默认（主机页下拉里那一项「内置默认」的短说法，首页地方小）。
      */
     fun settingsHomeModelBuiltin(): String = catalog.say("settingsHomeModelBuiltin")
 
@@ -11931,21 +11931,21 @@ object Strings {
     /**
      * 「自动生成对话标题」
      *
-     * 设备页的开关：第一轮回答后由 Claude Code 起个简短标题。
+     * 设备页的开关：第一轮回答后由 CLI 起个简短标题。
      */
     fun settingsCompactAutoTitle(): String = catalog.say("settingsCompactAutoTitle")
 
     /**
      * 「不自动结束」
      *
-     * 「闲置超时」的选项：闲着的 Claude Code 进程不自动结束。
+     * 「闲置超时」的选项：闲着的 CLI 进程不自动结束。
      */
     fun settingsIdleNever(): String = catalog.say("settingsIdleNever")
 
     /**
      * 「闲置超时」
      *
-     * 设备页的一行：没人看着又闲着的 Claude Code 进程过多久结束。
+     * 设备页的一行：没人看着又闲着的 CLI 进程过多久结束。
      */
     fun settingsIdleTimeout(): String = catalog.say("settingsIdleTimeout")
 
@@ -11959,58 +11959,58 @@ object Strings {
     /**
      * 「无法读取版本：{error}」
      *
-     * 远程设备页「Claude Code」一行的摘要：查版本失败。
+     * 远程设备页 CLI 一行的摘要：查版本失败。
      */
-    fun settingsClaudeUpdateVersionFailed(error: String): String = catalog.say("settingsClaudeUpdateVersionFailed", mapOf("error" to error))
+    fun settingsCliUpdateVersionFailed(error: String): String = catalog.say("settingsCliUpdateVersionFailed", mapOf("error" to error))
 
     /**
      * 「正在更新…」
      *
-     * 远程设备页「Claude Code」一行的摘要：正在跑 claude update。
+     * 远程设备页 CLI 一行的摘要：正在运行更新命令。
      */
-    fun settingsClaudeUpdateUpdating(): String = catalog.say("settingsClaudeUpdateUpdating")
+    fun settingsCliUpdateUpdating(): String = catalog.say("settingsCliUpdateUpdating")
 
     /**
      * 「正在安装…」
      *
      * 远程设备页 CLI 一行的摘要：正在安装对应 CLI。
      */
-    fun settingsClaudeInstallInstalling(): String = catalog.say("settingsClaudeInstallInstalling")
+    fun settingsCliInstallInstalling(): String = catalog.say("settingsCliInstallInstalling")
 
     /**
      * 「点按更新到最新版」
      *
-     * 远程设备页「Claude Code」一行的摘要：点它更新。
+     * 远程设备页 CLI 一行的摘要：点它更新。
      */
-    fun settingsClaudeUpdateHint(): String = catalog.say("settingsClaudeUpdateHint")
+    fun settingsCliUpdateHint(): String = catalog.say("settingsCliUpdateHint")
 
     /**
      * 「点按安装」
      *
      * 远程设备页 CLI 一行的摘要：未安装时点它安装。
      */
-    fun settingsClaudeInstallHint(): String = catalog.say("settingsClaudeInstallHint")
+    fun settingsCliInstallHint(): String = catalog.say("settingsCliInstallHint")
 
     /**
      * 「更新失败：{reason}」
      *
-     * 更新 Claude Code 失败，reason 是原因或 claude update 输出的最后一行。
+     * 更新 CLI 失败，reason 是原因或更新命令输出的最后一行。
      */
-    fun settingsClaudeUpdateFailed(reason: String): String = catalog.say("settingsClaudeUpdateFailed", mapOf("reason" to reason))
+    fun settingsCliUpdateFailed(reason: String): String = catalog.say("settingsCliUpdateFailed", mapOf("reason" to reason))
 
     /**
      * 「安装失败：{reason}」
      *
      * 安装 CLI 失败，reason 是原因或安装脚本输出的最后一行。
      */
-    fun settingsClaudeInstallFailed(reason: String): String = catalog.say("settingsClaudeInstallFailed", mapOf("reason" to reason))
+    fun settingsCliInstallFailed(reason: String): String = catalog.say("settingsCliInstallFailed", mapOf("reason" to reason))
 
     /**
      * 「{command} update 执行出错」
      *
      * 命令行工具更新失败、又没有输出时的原因。{command} 为终端里的命令名。
      */
-    fun settingsClaudeUpdateError(command: String): String = catalog.say("settingsClaudeUpdateError", mapOf("command" to command))
+    fun settingsCliUpdateError(command: String): String = catalog.say("settingsCliUpdateError", mapOf("command" to command))
 
     /**
      * 「自定义设备名」
@@ -12181,13 +12181,6 @@ object Strings {
     fun aboutCreditMiuix(): String = catalog.say("aboutCreditMiuix")
 
     /**
-     * 「Anthropic 的编程代理，Zeta 可接入」
-     *
-     * 鸣谢页里 Claude Code 一行的介绍。
-     */
-    fun aboutCreditClaudeCode(): String = catalog.say("aboutCreditClaudeCode")
-
-    /**
      * 「Google DeepMind 的编程代理，Zeta 可接入」
      *
      * 鸣谢页里 Antigravity CLI 一行的介绍。
@@ -12202,7 +12195,7 @@ object Strings {
     fun aboutCreditCodex(): String = catalog.say("aboutCreditCodex")
 
     /**
-     * 「Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标。Zeta 是个人维护的非官方项目，与 Anthropic、Google、OpenAI 没有关联。」
+     * 「Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标，Claude（可选模型）是 Anthropic 的商标。Zeta 是个人维护的非官方项目，与 Google、OpenAI、Anthropic 没有关联。」
      *
      * 「关于」一组和鸣谢页下面的非官方声明。
      */
@@ -12603,7 +12596,7 @@ object Strings {
     /**
      * 「运行中」
      *
-     * 悬浮胶囊上没有具体步骤时：Claude 在操作手机。
+     * 悬浮胶囊上没有具体步骤时：代理在操作手机。
      */
     fun overlayPhaseRunning(): String = catalog.say("overlayPhaseRunning")
 
@@ -12631,7 +12624,7 @@ object Strings {
     /**
      * 「后台画布」
      *
-     * 展开的悬浮画面下方：Claude 在后台屏幕上操作（没有应用名时）。
+     * 展开的悬浮画面下方：代理在后台屏幕上操作（没有应用名时）。
      */
     fun overlayStageCanvas(): String = catalog.say("overlayStageCanvas")
 
@@ -12680,7 +12673,7 @@ object Strings {
     /**
      * 「暂停」
      *
-     * 悬浮胶囊的按钮（无障碍朗读）：暂停 Claude 操作手机。
+     * 悬浮胶囊的按钮（无障碍朗读）：暂停代理操作手机。
      */
     fun overlayPause(): String = catalog.say("overlayPause")
 
@@ -12694,7 +12687,7 @@ object Strings {
     /**
      * 「交还给助手继续」
      *
-     * 悬浮胶囊的按钮（无障碍朗读）：结束接管，让 Claude 接着做。
+     * 悬浮胶囊的按钮（无障碍朗读）：结束接管，让代理接着做。
      */
     fun overlayHandBack(): String = catalog.say("overlayHandBack")
 
@@ -13114,14 +13107,14 @@ object Strings {
     /**
      * 「命令行工具」
      *
-     * 安装向导里选择安装 Claude Code、Antigravity CLI、Codex CLI 或全部安装的一行标题。
+     * 安装向导里选择安装 Antigravity CLI、Codex CLI 或全部安装的一行标题。
      */
     fun setupInstallCli(): String = catalog.say("setupInstallCli")
 
     /**
      * 「新对话默认工具」
      *
-     * 设备设置页选择这台设备上新建对话默认使用 Claude Code 还是 Antigravity。
+     * 设备设置页选择这台设备上新建对话默认使用哪个编程工具。
      */
     fun settingsHostDefaultHarness(): String = catalog.say("settingsHostDefaultHarness")
 
@@ -13135,7 +13128,7 @@ object Strings {
     /**
      * 「命令行工具」
      *
-     * 设备页一组的标题：这台设备上的各个编程工具（Claude Code、Antigravity、Codex），每个一行，点进去是这个工具的设置。
+     * 设备页一组的标题：这台设备上的各个编程工具（Antigravity、Codex），每个一行，点进去是这个工具的设置。
      */
     fun settingsHostHarnesses(): String = catalog.say("settingsHostHarnesses")
 
@@ -13702,7 +13695,7 @@ object Strings {
     /**
      * 「启动项」
      *
-     * 新对话输入栏的启动项按钮（Claude Code 与 Antigravity 都有）。
+     * 新对话输入栏的启动项按钮。
      */
     fun composerLaunch(): String = catalog.say("composerLaunch")
 
@@ -13767,7 +13760,7 @@ object Strings {
      *
      * 新对话启动选项弹窗的标题。{tool} 为工具显示名。
      */
-    fun composerClaudeLaunchTitle(tool: String): String = catalog.say("composerClaudeLaunchTitle", mapOf("tool" to tool))
+    fun composerHarnessLaunchTitle(tool: String): String = catalog.say("composerHarnessLaunchTitle", mapOf("tool" to tool))
 
     /**
      * 「子代理（--agent）」
@@ -14386,7 +14379,7 @@ object Strings {
     fun setupPeerMcpUninstallOneSummary(harness: String): String = catalog.say("setupPeerMcpUninstallOneSummary", mapOf("harness" to harness))
 
     /**
-     * 「为 Claude Code、Antigravity 与 Codex 安装手机工具 MCP」
+     * 「为 Antigravity 与 Codex 安装手机工具 MCP」
      *
      * 主机设置页里「手机工具（zeta-phone-use）」入口行的副标题说明。
      */
@@ -14472,7 +14465,7 @@ object Strings {
     /**
      * 「命令行工具」
      *
-     * 手机工具 MCP 页按工具列出 Claude Code / Antigravity / Codex 状态的分组标题。
+     * 手机工具 MCP 页按工具列出 Antigravity / Codex 状态的分组标题。
      */
     fun setupPhoneMcpHarnessesGroup(): String = catalog.say("setupPhoneMcpHarnessesGroup")
 
@@ -14561,7 +14554,7 @@ object Strings {
     fun settingsPhoneMcpGroup(): String = catalog.say("settingsPhoneMcpGroup")
 
     /**
-     * 「进入对应设备的设置页，可在「手机工具（zeta-phone-use）」中为该设备上的 Claude Code、Antigravity 与 Codex 安装或卸载手机工具 MCP。」
+     * 「进入对应设备的设置页，可在「手机工具（zeta-phone-use）」中为该设备上的 Antigravity 与 Codex 安装或卸载手机工具 MCP。」
      *
      * 手机操作页里各设备 MCP 安装分组的底部说明。
      */
@@ -14570,7 +14563,7 @@ object Strings {
     /**
      * 「启用 hook」
      *
-     * 仅支持全局开关的工具（如 Claude Code、Codex）在钩子页顶部的全局启停开关标题。
+     * 仅支持全局开关的工具（如 Codex）在钩子页顶部的全局启停开关标题。
      */
     fun setupAgyHooksGlobalEnable(): String = catalog.say("setupAgyHooksGlobalEnable")
 

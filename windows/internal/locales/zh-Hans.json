@@ -552,7 +552,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -562,7 +562,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       },
       "dir": {
         "type": "String",
@@ -570,7 +570,7 @@
       },
       "command": {
         "type": "String",
-        "example": "claude"
+        "example": "agy"
       }
     }
   },
@@ -596,7 +596,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       },
       "effort": {
         "type": "String",
@@ -614,7 +614,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -624,7 +624,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -658,7 +658,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -668,7 +668,7 @@
     "placeholders": {
       "command": {
         "type": "String",
-        "example": "claude"
+        "example": "agy"
       }
     }
   },
@@ -782,7 +782,7 @@
   },
   "harnesscfgCliUpdating": "正在更新…",
   "@harnesscfgCliUpdating": {
-    "description": "设备页 编程助手 一行的说明：正在跑 claude update。"
+    "description": "设备页 编程助手 一行的说明：正在执行 CLI 更新命令。"
   },
   "harnesscfgCliInstalling": "正在安装…",
   "@harnesscfgCliInstalling": {
@@ -798,7 +798,7 @@
   },
   "harnesscfgCliUpdate": "更新",
   "@harnesscfgCliUpdate": {
-    "description": "设备页 编程助手 一行右边的按钮：在那台上跑 claude update。"
+    "description": "设备页 编程助手 一行右边的按钮：在那台上执行 CLI 更新命令。"
   },
   "harnesscfgCliInstallFailed": "安装失败：{reason}",
   "@harnesscfgCliInstallFailed": {
@@ -811,7 +811,7 @@
   },
   "harnesscfgCliUpdateFailed": "更新失败：{reason}",
   "@harnesscfgCliUpdateFailed": {
-    "description": "设备页 编程助手 一行的说明：更新没成，原因是报错或 claude update 输出的最后一行。",
+    "description": "设备页 编程助手 一行的说明：更新没成，原因是报错或 CLI 更新命令输出的最后一行。",
     "placeholders": {
       "reason": {
         "type": "String",
@@ -849,7 +849,7 @@
       },
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -979,7 +979,7 @@
   },
   "harnesscfgMemoryInstructions": "用户指令",
   "@harnesscfgMemoryInstructions": {
-    "description": "记忆页的一组标题，也是编辑 CLAUDE.md 那一页的标题。"
+    "description": "记忆页的一组标题，也是编辑 AGENTS.md 那一页的标题。"
   },
   "harnesscfgMemoryInstructionsFooter": "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
   "@harnesscfgMemoryInstructionsFooter": {
@@ -991,17 +991,17 @@
       },
       "name": {
         "type": "String",
-        "example": "Claude"
+        "example": "Antigravity"
       }
     }
   },
   "harnesscfgMemoryInstructionsMissing": "尚未创建，打开即可编辑",
   "@harnesscfgMemoryInstructionsMissing": {
-    "description": "CLAUDE.md 一行的说明：文件还不存在。"
+    "description": "AGENTS.md 一行的说明：文件还不存在。"
   },
   "harnesscfgMemoryInstructionsPlaceholder": "例如：使用中文回答；我的主要技术栈是 Go；修改代码前先说明改动方案",
   "@harnesscfgMemoryInstructionsPlaceholder": {
-    "description": "编辑 CLAUDE.md 时正文的占位。"
+    "description": "编辑 AGENTS.md 时正文的占位。"
   },
   "harnesscfgMemoryDefaultProject": "{project}（默认工作目录）",
   "@harnesscfgMemoryDefaultProject": {
@@ -1391,7 +1391,7 @@
     "placeholders": {
       "command": {
         "type": "String",
-        "example": "claude"
+        "example": "agy"
       }
     }
   },
@@ -1725,7 +1725,7 @@
       },
       "toggle": {
         "type": "String",
-        "example": "停用后文件会保留，Claude 不再调用。"
+        "example": "停用后文件会保留，助手不再调用。"
       }
     }
   },
@@ -1735,7 +1735,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude"
+        "example": "Antigravity"
       }
     }
   },
@@ -1961,7 +1961,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -2250,7 +2250,7 @@
     "placeholders": {
       "tool": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       },
       "why": {
         "type": "String",
@@ -2269,7 +2269,7 @@
   },
   "chatAnswering": "正在回答",
   "@chatAnswering": {
-    "description": "等待指示一行：Claude 在回答，核心没给别的说法时。"
+    "description": "等待指示一行：助手在回答，核心没给别的说法时。"
   },
   "chatWaited": "{status} · 已等待 {seconds} 秒",
   "@chatWaited": {
@@ -2524,7 +2524,7 @@
   },
   "composerPastedImageName": "粘贴的图片-{time}.png",
   "@composerPastedImageName": {
-    "description": "粘贴图片时给它起的文件名（会传到设备上、给 Claude 看），time 是日期时间。",
+    "description": "粘贴图片时给它起的文件名（会传到设备上、给助手看），time 是日期时间。",
     "placeholders": {
       "time": {
         "type": "String"
@@ -3144,7 +3144,7 @@
   },
   "searchStatusAnswering": "回答中",
   "@searchStatusAnswering": {
-    "description": "会话行尾的状态：Claude 正在回答。"
+    "description": "会话行尾的状态：助手正在回答。"
   },
   "searchStatusBackground": "后台 {count}",
   "@searchStatusBackground": {
@@ -3558,7 +3558,7 @@
   },
   "tasksChatAnswering": "正在回答",
   "@tasksChatAnswering": {
-    "description": "后台对话一行的状态：Claude 正在回答。"
+    "description": "后台对话一行的状态：助手正在回答。"
   },
   "tasksChatTasks": "{count, plural, other {# 个后台任务运行中}}",
   "@tasksChatTasks": {
@@ -3594,7 +3594,7 @@
       }
     }
   },
-  "settingsUnofficial": "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标。Zeta 是个人维护的非官方项目，与 Anthropic、Google、OpenAI 没有关联。",
+  "settingsUnofficial": "Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标。Zeta 是个人维护的非官方项目，与 Google、OpenAI 没有关联。",
   "@settingsUnofficial": {
     "description": "设置「关于」页最下面的一段说明。"
   },
@@ -4052,7 +4052,7 @@
     "placeholders": {
       "summary": {
         "type": "String",
-        "example": "Claude Code 2.1.330 · Linux x86-64"
+        "example": "Antigravity 1.0.0 · Linux x86-64"
       }
     }
   },
@@ -4274,7 +4274,7 @@
   },
   "notifyQuestion": "需要你回答：{question}",
   "@notifyQuestion": {
-    "description": "系统通知的正文：Claude 问了一个问题，后面是原文。",
+    "description": "系统通知的正文：助手问了一个问题，后面是原文。",
     "placeholders": {
       "question": {
         "type": "String",
@@ -4284,7 +4284,7 @@
   },
   "notifyQuestions": "需要你回答",
   "@notifyQuestions": {
-    "description": "系统通知的正文：Claude 问了几个问题。"
+    "description": "系统通知的正文：助手问了几个问题。"
   },
   "notifyPlan": "需要你确认计划",
   "@notifyPlan": {
@@ -4364,7 +4364,7 @@
   },
   "promptPlanRevise": "继续完善",
   "@promptPlanRevise": {
-    "description": "计划审批卡的按钮：不批准，按写的意见让 Claude 接着改计划。"
+    "description": "计划审批卡的按钮：不批准，按写的意见让助手接着改计划。"
   },
   "promptPlanApprove": "批准",
   "@promptPlanApprove": {
@@ -4376,7 +4376,7 @@
   },
   "promptQuestionClarify": "暂不回答，先讨论这些问题",
   "@promptQuestionClarify": {
-    "description": "提问卡底部的链接：先不作答，把已选的带上和 Claude 聊。"
+    "description": "提问卡底部的链接：先不作答，把已选的带上和助手聊。"
   },
   "promptQuestionSkip": "跳过",
   "@promptQuestionSkip": {
@@ -4649,7 +4649,7 @@
       },
       "title": {
         "type": "String",
-        "example": "Claude Code 日志"
+        "example": "Antigravity 日志"
       }
     }
   },
@@ -4693,7 +4693,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -5369,7 +5369,7 @@
     "placeholders": {
       "command": {
         "type": "String",
-        "example": "claude"
+        "example": "agy"
       }
     }
   },
@@ -5421,11 +5421,11 @@
   },
   "accountsFooter": "该设备上各端 Zeta 与终端中的 {command} 共用同一份登录，切换前会先结束闲置的对话进程。添加新账号时会先保存当前账号，以便日后切回。",
   "@accountsFooter": {
-    "description": "账号页「账号」一组的说明；command 是工具在终端里的命令（claude、agy）。",
+    "description": "账号页「账号」一组的说明；command 是工具在终端里的命令（agy、codex）。",
     "placeholders": {
       "command": {
         "type": "String",
-        "example": "claude"
+        "example": "agy"
       }
     }
   },
@@ -5542,7 +5542,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       },
       "protocol": {
         "type": "String",
@@ -5581,7 +5581,7 @@
     "placeholders": {
       "command": {
         "type": "String",
-        "example": "claude"
+        "example": "agy"
       }
     }
   },
@@ -6310,7 +6310,7 @@
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -7996,32 +7996,6 @@
   "promptLocations": "涉及文件",
   "@promptLocations": {
     "description": "权限确认卡片中涉及文件位置列表的标题。"
-  },
-  "settingsArchivedAutomations": "已归档自动化",
-  "@settingsArchivedAutomations": {
-    "description": "桌面端常规设置页历史归档自动化只读分组标题。"
-  },
-  "settingsArchivedAutomationsFooter": "这些是从旧版迁入的历史定时任务和通知规则，已禁用且仅只读保留，不会执行。",
-  "@settingsArchivedAutomationsFooter": {
-    "description": "桌面端常规设置页历史归档自动化只读分组说明。"
-  },
-  "settingsArchivedScheduledTask": "定时任务 · {harness}",
-  "@settingsArchivedScheduledTask": {
-    "description": "桌面端历史归档定时任务副标题。",
-    "placeholders": {
-      "harness": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsArchivedNotifyRule": "通知规则 · {harness}",
-  "@settingsArchivedNotifyRule": {
-    "description": "桌面端历史归档通知规则副标题。",
-    "placeholders": {
-      "harness": {
-        "type": "String"
-      }
-    }
   },
   "chatWaitingReply": "等待回复 · {elapsed}",
   "@chatWaitingReply": {

@@ -26,7 +26,7 @@ class Attachment(
 }
 
 object Attachments {
-    /** 长边上限：内联的只是让模型先看一眼，要细节时 Claude Code 去读原文件（见 [FileUpload.inline]）。 */
+    /** 长边上限：内联的只是让模型先看一眼，要细节时 CLI 去读原文件（见 [FileUpload.inline]）。 */
     const val MAX_EDGE = 1568
     const val PREVIEW_EDGE = 360
 

@@ -17,7 +17,7 @@ import kotlinx.serialization.json.put
 
 /**
  * 常用指令（用户存下来的提问）的清单操作，纯函数。由 Go 共用中枢 `zeta-hub` 持久化，备份格式中沿用 [KEY] 键名（JSON 数组）。 顺序就是用户排的顺序，新加的放最前面。不进
- * `/` 菜单：那里是 Claude Code 的斜杠命令。
+ * `/` 菜单：那里是 CLI 的斜杠命令。
  */
 object SavedPrompts {
     const val KEY = "savedPrompts"

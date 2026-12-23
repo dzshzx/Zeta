@@ -25,7 +25,7 @@ type slowHandler struct {
 
 type codeErr struct{}
 
-func (codeErr) Error() string { return "有 Claude Code 开着" }
+func (codeErr) Error() string { return "有 CLI 进程开着" }
 func (codeErr) Code() string  { return "busy" }
 
 func (h *slowHandler) Request(_ *Client, r Request) (any, error) {
@@ -70,7 +70,7 @@ func TestAsyncRepliesLater(t *testing.T) {
 	if r := c.next(); r["id"] != float64(1) || r["result"] != "等到了" {
 		t.Fatalf("慢请求的应答：%v", r)
 	}
-	if r := c.call(`{"id":3,"method":"slow.coded"}`); r["ok"] != false || r["code"] != "busy" || r["error"] != "有 Claude Code 开着" {
+	if r := c.call(`{"id":3,"method":"slow.coded"}`); r["ok"] != false || r["code"] != "busy" || r["error"] != "有 CLI 进程开着" {
 		t.Fatalf("带代号的错：%v", r)
 	}
 }

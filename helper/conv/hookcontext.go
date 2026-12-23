@@ -69,12 +69,12 @@ func (c *Conversation) seenHookContext(keys ...string) {
 	}
 }
 
-// hookContextCompacted：压缩之前的内容 Claude Code 已经看不到，hook 再给同样的一段它会重新写。
+// hookContextCompacted：压缩之前的内容 CLI 已经看不到，hook 再给同样的一段它会重新写。
 func (c *Conversation) hookContextCompacted(p *process) {
 	c.hookSeen, p.hookHeld = nil, false
 }
 
-// hookContextCleared：/clear 换了新会话，它的记录是空的；原会话里 hook 给了、还没轮到显示的 Claude Code 也不带过来。
+// hookContextCleared：/clear 换了新会话，它的记录是空的；原会话里 hook 给了、还没轮到显示的 CLI 也不带过来。
 func (c *Conversation) hookContextCleared(p *process) {
 	c.hookSeen, p.hookContext, p.hookHeld, p.hookDue = nil, nil, false, false
 }

@@ -70,7 +70,7 @@ class AssistantPresetTest {
     }
 
     @Test
-    fun unsetFollowsClaudeCode() {
+    fun unsetFollowsDefault() {
         val transport = InMemoryHubTransport().installDefaultConvHandlers()
         val runtime =
             testRuntime(

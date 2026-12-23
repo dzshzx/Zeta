@@ -28,7 +28,7 @@ class SessionListTest {
         val deviceSettings =
             DeviceSettingsStore(settings = Settings.of(app)).also {
                 it.updateRemoteHosts(
-                    listOf(RemoteHost("r-1", "工作站", "me@dev-box", "/home/u", "/workspace/claude")),
+                    listOf(RemoteHost("r-1", "工作站", "me@dev-box", "/home/u", "/workspace/zeta")),
                 )
             }
         lateinit var conversations: ConversationStore
@@ -51,7 +51,7 @@ class SessionListTest {
         SessionSummary(
             id,
             "/home/dzshzx/.codex/sessions/2026/12/05/$id.jsonl",
-            "/workspace/claude",
+            "/workspace/zeta",
             title,
             "",
             0,

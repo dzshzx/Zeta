@@ -93,61 +93,27 @@ func TestWindowsV2ExplicitHarnessAndNoFallback(t *testing.T) {
 	}
 }
 
-func TestWindowsV2SkipsMigratedHistoricalPrefixWithoutDroppingActiveEntries(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "context-windows.json")
-	migrated := `{"schema_version":2,"windows":{"claude:claude-opus-4-6":200000,"agy:gemini-4-pro":1000000,"codex:gpt-5.4":400000}}`
-	if err := os.WriteFile(path, []byte(migrated), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	w, err := LoadWindows(path)
-	if err != nil {
-		t.Fatalf("LoadWindows migrated v2 file failed: %v", err)
-	}
-	if v, ok := w.WindowFor("agy", "gemini-4-pro"); !ok || v != 1_000_000 {
-		t.Fatalf("agy window = (%d, %v), want (1000000, true)", v, ok)
-	}
-	if v, ok := w.WindowFor("codex", "gpt-5.4"); !ok || v != 400_000 {
-		t.Fatalf("codex window = (%d, %v), want (400000, true)", v, ok)
-	}
-	if _, ok := w.WindowFor("claude", "claude-opus-4-6"); ok {
-		t.Fatal("historical claude entry must not be exposed by WindowFor")
-	}
-	if err := w.LearnFor("claude", "claude-opus-4-6", 200_000); err == nil {
-		t.Fatal("LearnFor(claude) must still be rejected")
-	}
-
-	// 后续 LearnFor 不得因遇到历史前缀而覆盖丢失既有 codex/agy 条目。
-	if err := w.LearnFor("agy", "gemini-4-flash", 512_000); err != nil {
-		t.Fatalf("LearnFor agy after load: %v", err)
-	}
-	reloaded, err := LoadWindows(path)
-	if err != nil {
-		t.Fatalf("reload after LearnFor: %v", err)
-	}
-	for _, tc := range []struct {
-		h, m string
-		want int64
-	}{
-		{"agy", "gemini-4-pro", 1_000_000},
-		{"agy", "gemini-4-flash", 512_000},
-		{"codex", "gpt-5.4", 400_000},
+func TestWindowsV2RejectsInactiveHarnessPrefix(t *testing.T) {
+	for _, raw := range []string{
+		`{"schema_version":2,"windows":{"claude:claude-opus-4-6":200000,"agy:gemini-4-pro":1000000,"codex:gpt-5.4":400000}}`,
+		`{"schema_version":2,"windows":{"unknown:some-model":128000}}`,
 	} {
-		if v, ok := reloaded.WindowFor(tc.h, tc.m); !ok || v != tc.want {
-			t.Errorf("reloaded WindowFor(%q, %q) = (%d, %v), want (%d, true)", tc.h, tc.m, v, ok, tc.want)
+		path := filepath.Join(t.TempDir(), "context-windows.json")
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
 		}
-	}
-
-	// D13: 磁盘上归档的历史 claude: 条目在后续 LearnFor 写回后仍应完整保留。
-	rawAfter, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wf windowsFile
-	if err := json.Unmarshal(rawAfter, &wf); err != nil {
-		t.Fatalf("unmarshal after LearnFor: %v", err)
-	}
-	if got := wf.Windows["claude:claude-opus-4-6"]; got != 200_000 {
-		t.Fatalf("历史 claude 条目在 LearnFor 写回后丢失: %+v", wf.Windows)
+		w, err := LoadWindows(path)
+		if !errors.Is(err, ErrInvalidWindowsFormat) {
+			t.Fatalf("LoadWindows(%s) err = %v, want ErrInvalidWindowsFormat", raw, err)
+		}
+		if _, ok := w.WindowFor("agy", "gemini-4-pro"); ok {
+			t.Fatal("fail-closed LoadWindows should return empty cache")
+		}
+		if _, ok := w.WindowFor("claude", "claude-opus-4-6"); ok {
+			t.Fatal("inactive claude entry must not be exposed by WindowFor")
+		}
+		if err := w.LearnFor("claude", "claude-opus-4-6", 200_000); err == nil {
+			t.Fatal("LearnFor(claude) must be rejected")
+		}
 	}
 }

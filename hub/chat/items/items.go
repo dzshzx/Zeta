@@ -23,7 +23,7 @@ const (
 	Answer Kind = "answer" // 一段回答
 	Notice Kind = "notice" // Zeta 自己加的提示（出错、已停止等）
 	Work   Kind = "work"   // 连续的思考与工具调用折成的一组
-	// Thought 是写给用户看的中间说明：带文字的思考块（Claude 在工具调用之间说它在做什么），不折进工作组（见 helper/transcript 的 KindThought）
+	// Thought 是写给用户看的中间说明：带文字的思考块（模型在工具调用之间说它在做什么），不折进工作组（见 helper/transcript 的 KindThought）
 	Thought Kind = "thought"
 )
 
@@ -524,7 +524,7 @@ func (im Image) FilePath() string {
 	return ""
 }
 
-// Diff 是一次改文件的工具调用改了什么、该怎么画，核心算好的（helper/transcript 的 Diff）：Claude Code 给了 structuredPatch 时照它，
+// Diff 是一次改文件的工具调用改了什么、该怎么画，核心算好的（helper/transcript 的 Diff）：工具给了 structuredPatch 时照它，
 // 没给时核心按工具名和参数对比出来。界面照着画，不认工具名。
 type Diff struct {
 	// Path 是改的那个文件。

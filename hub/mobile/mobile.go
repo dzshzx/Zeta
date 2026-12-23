@@ -121,11 +121,6 @@ func Start(c Config) (core *Core, err error) {
 			core, err = nil, fmt.Errorf("internal panic: %v", r)
 		}
 	}()
-	if c.Dir != "" {
-		if err := settings.MigrateV2(c.Dir); err != nil {
-			return nil, fmt.Errorf("migrate settings v2: %w", err)
-		}
-	}
 	prefs, err := settings.Load(c.Dir)
 	if err != nil {
 		log.Printf("zeta: %v", err)

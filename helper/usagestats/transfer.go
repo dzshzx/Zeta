@@ -16,7 +16,7 @@
 //
 // 跨机导入时优先按 (tool, account_id) 稳定账号标识映射至接收方本地槽位（支持不同名同号对齐）；
 // 若远端某 (tool, account_id) 在本机无对应槽位且与本机同名槽位指向不同账号，则拒绝导入。
-// 请求不再按 limit_id 过滤，全量同步（含 Claude fast extra_usage 与三家工具各额度池），金额按收方价格与订阅倍率重算。
+// 请求不再按 limit_id 过滤，全量同步（含双工具各额度池），金额按收方价格与订阅倍率重算。
 package usagestats
 
 import (
@@ -96,12 +96,6 @@ func writeJSONLine(w io.Writer, v any) error {
 	return err
 }
 
-// switchAccounts 读 claude-switch 的 accounts.json（账号名 → 账号编号）；没有这个文件时为空。
-func switchAccounts(args *Args) (map[string]string, error) {
-	out := map[string]string{}
-	return out, readJSONFile(filepath.Join(args.SwitchStateDir, "accounts.json"), &out)
-}
-
 // localSyncAccounts 汇总本机各工具已知的 (tool, account, account_id) 映射表，供同步握手与跨机槽位对齐。
 // 在单次 exchange / servePeer 握手期间复用缓存，避免同一轮握手重复扫表与重读 JSONL 日志。
 func localSyncAccounts(ctx *Context) ([]syncAccount, error) {
@@ -138,14 +132,6 @@ UNION SELECT DISTINCT tool, account, account_id FROM readings WHERE account_id I
 				set(e.Tool, e.Account, e.AccountID)
 			}
 		}
-	}
-	// 3. Claude 切号状态表（权威优先）
-	claudeAccts, err := switchAccounts(ctx.Args)
-	if err != nil {
-		return nil, err
-	}
-	for name, id := range claudeAccts {
-		set(acctlog.ToolClaude, name, id)
 	}
 	out := make([]syncAccount, 0, len(byKey))
 	for k, id := range byKey {
@@ -213,9 +199,6 @@ func (ctx *Context) syncLocal() error {
 		}
 	}
 	for _, name := range sourceNames() {
-		if sources[name].Tool() == acctlog.ToolClaude {
-			continue
-		}
 		if err := sources[name].CollectReadings(ctx); err != nil {
 			return err
 		}

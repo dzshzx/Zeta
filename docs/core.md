@@ -4,11 +4,11 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
 
 ## 支持的工具与核心模块边界
 
-- **AGY-first & Codex 双引擎**：核心仅支持 **Antigravity CLI（`agy`，新建默认首选）** 与 **Codex CLI（`codex`）**，已彻底移除 Claude Code 运行时以及 Ultracode、Rewind、MCPPanel、autoMemory/autoDream、`claude.ai` 与原生 `cc-socks` handoff。`harnessdef.Lookup` 与 `sessionproto.ParseHarness` 严格 fail-closed 校验 `"agy"` / `"codex"`，缺失或传入 `"claude"` 一律报错；新建默认引擎经 `harnessdef.DefaultNew()` 取 `agy`，不作旧数据静默回退。
+- **AGY-first & Codex 双引擎**：核心仅支持 **Antigravity CLI（`agy`，新建默认首选）** 与 **Codex CLI（`codex`）**。`harnessdef.Lookup` 与 `sessionproto.ParseHarness` 严格 fail-closed 校验 `"agy"` / `"codex"`，缺失或传入不支持的引擎名一律报错；新建默认引擎经 `harnessdef.DefaultNew()` 取 `agy`，不作旧数据静默回退。
 - **核心包职责**：
-  - `helper/harnesscfg`（替代旧 `helper/claudecfg`）：管理 Antigravity 与 Codex 的配置、权限、MCP、插件、技能与默认项；其叶子包 `helper/harnesscfg/agyparse` 仅依赖本仓底层无状态/文件安全叶子包（`atomicfile`、`filelock`、`internal/fsutil`、`sessionproto`），隔离 Antigravity 路径、Git 工作区、MCP、模型与配置解析。
-  - `helper/sessionstore`（替代旧 `helper/claudestore`）：提供与具体工具无关的会话存储中性类型与通用读取/导出辅助，具体会话记录读写分别由 `helper/agystore` 与 `helper/codexstore` 提供。
-  - `helper/switchcli`（替代旧 `helper/claudeswitch`）：提供 `zeta-helper switch` 统一多工具（`agy` / `codex`）账号与中转冷切换入口。
+  - `helper/harnesscfg`：管理 Antigravity 与 Codex 的配置、权限、MCP、插件、技能与默认项；其叶子包 `helper/harnesscfg/agyparse` 仅依赖本仓底层无状态/文件安全叶子包（`atomicfile`、`filelock`、`internal/fsutil`、`sessionproto`），隔离 Antigravity 路径、Git 工作区、MCP、模型与配置解析。
+  - `helper/sessionstore`：提供与具体工具无关的会话存储中性类型与通用读取/导出辅助，具体会话记录读写分别由 `helper/agystore` 与 `helper/codexstore` 提供。
+  - `helper/switchcli`：提供 `zeta-helper switch` 统一多工具（`agy` / `codex`）账号与中转冷切换入口。
   - `helper/bridgeproto`：核心/托管进程与 `agybridge` / `codexbridge` 之间的强类型中性 NDJSON 总线协议（`bus_protocol: 2`），详述见 [总线协议](bridge-protocol.md)。
 
 ## 协议兼容性
@@ -24,19 +24,13 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
 - **本轮开始时刻（`conv.state.turn_started_at`）**：核心在每轮开始时（发出消息、引擎自行起轮、排队消息接着开始）按主机时钟记下，在忙时下发，闲着为 0。中枢拿它与执行树根节点的 `startedAt`（同一台主机的时钟，取自工具记录）比较，判定本轮派出的子代理，按秒取整（Antigravity 记录只精确到秒），只认核心报的忙碌。核心接回托管进程时不知道本轮何时开始，下发 0，此时只按在跑的节点算。
 - **工作流（Workflow）与协同队伍（Antigravity swarm）不混进执行树**：`conv.agent_tree` 推送仍带工作流的节点，`sessionproto.SplitWorkflowNodes` 把它们分出来，`AgentTreeState.Workflows` 单独给每次运行的进度，`Roots` 与各计数只管其余的。在跑时以后台任务的进度为准（有没开始的阶段和排队的），结束后以磁盘上的整份结果为准。
 - **协同成员的身份取自协调者交办的原话**（`helper/agystore/swarm_identity.go`）：`identity` 原样下发，`kind` 只决定头像画哪种；读不出时身份留空、按普通成员画，不按名字猜。
-- **主机级配置（`system.settings` / `system.set_settings` / `system.settings_watch`）**：归属某台主机的配置（`default_harness`、`auto_title`、`default_cwd`、`idle_minutes`）统一存放在该主机 `~/.config/<ZETA_NAME>/settings.json`，由核心在起进程与生成标题时直接生效并经 `system.settings_watch` 实时推送给所有已连接端；修改时支持 `if_unset` 仅填未显式设过项（用于旧客户端首次上迁）。Codex 自动压缩上限归各自 `config.toml` 经 `harnesscfg` 管理，核心不再维护宿主级 `~/.claude/settings.json` 副本。
+- **主机级配置（`system.settings` / `system.set_settings` / `system.settings_watch`）**：归属某台主机的配置（`default_harness`、`auto_title`、`default_cwd`、`idle_minutes`）统一存放在该主机 `~/.config/<ZETA_NAME>/settings.json`，由核心在起进程与生成标题时直接生效并经 `system.settings_watch` 实时推送给所有已连接端；修改时支持 `if_unset` 仅填未显式设过项（用于旧客户端首次上迁）。Codex 自动压缩上限归各自 `config.toml` 经 `harnesscfg` 管理。
 - **工具描述排序唯一来源**：`helper/harnessdef.Infos` 按 `names.title` 字母序排列并经 `system.harnesses` 下发，两端照此顺序展示；`harnessdef.All` 按默认推荐序（Antigravity 优先、Codex 次之）排列。
 - **用量计时与提示种类码**：`agybridge` 与 `codexbridge` 经 `bridgeproto` 上报步级计时（`StepTiming`）与独立 `thought_tokens`；`usage.turn_stats` 按稳定 `turn_id` 下发全量轮次预格式化读数，`usage.turns` 截断保留最近 50 轮结构化明细（含 `turn_id`/`ttft`/`speed`/`thought_tokens`），客户端查不到对应 `turns` 项时回退展示 `turn_stats` 文本。`NoticeItem` 种类码（如 `noticeCompacted*`、`noticeHookContext`）在核心侧与 `core/ChatModels.kt` 的 `NoticeCode` 集中定义，UI 层不裸写字符串。
 
-## Host 侧一次性迁移（`migratev2`）与 D7 存储管理
+## D7 存储管理
 
-- **Host 侧一次性事务迁移（`helper/internal/migratev2`）**：将旧 v1 主机配置无损升级至 schema v2，全部历史 `"claude"` 兼容字面量严格隔离在此包内，且不触碰 `~/.claude`：
-  - `commands.json` 升级为显式携带 `harness` 的 v2 格式（历史裸键显式标 `"claude"`，绝不静默改写为 `"agy"`）；
-  - `context-windows.json` 包装为 `{"schema_version": 2, "windows": {...}}`（裸模型键显式标 `"claude:<model>"`）；
-  - `settings.json` 吸收旧 `idle-minutes` 并清理已退出的 `"claude"` 默认引擎，仅在提交后删除 `idle-minutes`；
-  - `session-accounts.jsonl` 与 `rate-limits.jsonl` 将空 `tool` 行回填为显式 `"claude"`，保留全部历史行供只读用量统计；
-  - 经 `helper/filelock` 独占锁串行执行，落盘前全量校验（损坏/截断/高版本一律 fail-closed、零改写原文件），按 `.pre-v2.bak` 备份 → `.v2.staged` 暂存 → `helper/atomicfile` 原子替换 → `.migrate-v2.done` 提交标记推进，重复执行完全幂等。
-- **D7 存储清理项（`helper/internal/harness/`）**：已移除全部 `~/.claude` 存储项与 `cleanupPeriodDays`，主机侧保留四类按工具归组的清理计划与对话项目汇总：
+- **D7 存储清理项（`helper/internal/harness/`）**：主机侧保留四类按工具归组的清理计划与对话项目汇总：
   - `agy-cache`：清理 `~/.gemini/antigravity-cli/{cache,scratch,crashes}` 中非符号链接旧条目（跳过 10 分钟内新鲜文件，严禁触碰 OAuth 凭据、`settings.json`、`mcp*`、`plugin_data` 与会话目录）。
   - `agy-orphan`：双向扫描 `conversations`/`annotations`/`presence` 缺少对应 `brain/<id>` 的文件，以及 `brain/<id>` 既无 `conversations/<id>.{pb,db}` 又无有效 `transcript.jsonl` 的孤立/空目录（跳过活跃会话、子代理与 10 分钟内新鲜文件，按子目录拆 `parts`）。
   - `agy-logs`：清理 `~/.gemini/antigravity-cli/log` 运行日志。

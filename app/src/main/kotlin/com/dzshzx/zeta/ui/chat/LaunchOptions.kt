@@ -104,7 +104,7 @@ internal fun LaunchDialog(
     ConfirmSheet(
         show = open,
         onDismissRequest = onDismiss,
-        title = Strings.composerClaudeLaunchTitle(Harnesses.title(harness)),
+        title = Strings.composerHarnessLaunchTitle(Harnesses.title(harness)),
         confirmText = Strings.commonSave(),
         onConfirm = {
             val dirs = dirsRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }

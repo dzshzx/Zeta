@@ -142,7 +142,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("PostToolUse").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.setupClaudeSave()).performClick()
+        compose.onNodeWithText(Strings.setupHarnessSave()).performClick()
         compose.waitForIdle()
 
         assertNotNull(saved)
@@ -222,7 +222,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             compose.onNodeWithContentDescription(Strings.setupAgyHookAdd()).performClick()
             awaitNodes(hasText(Strings.setupAgyHookFieldCommand()))
             compose.onAllNodes(hasSetTextAction())[1].performTextInput("echo draft")
-            val save = Strings.setupClaudeSave()
+            val save = Strings.setupHarnessSave()
             compose.onNodeWithText(save).assertIsEnabled().performClick()
             try {
                 awaitUi { started.count == 0L }
@@ -286,7 +286,7 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText("PostCompact").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.setupClaudeSave()).performClick()
+        compose.onNodeWithText(Strings.setupHarnessSave()).performClick()
         compose.waitForIdle()
 
         assertNotNull(saved)
@@ -323,12 +323,12 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             }
             awaitNodes(hasText("demo@market"))
             compose
-                .onNodeWithContentDescription(Strings.setupClaudeMoreFor("demo@market"))
+                .onNodeWithContentDescription(Strings.setupHarnessMoreFor("demo@market"))
                 .performClick()
             compose.waitForIdle()
 
             val updateNode = compose.onNodeWithText(Strings.setupAgyPluginUpdate())
-            val deleteNode = compose.onNodeWithText(Strings.setupClaudeDelete())
+            val deleteNode = compose.onNodeWithText(Strings.setupHarnessDelete())
             updateNode.assertIsDisplayed()
             deleteNode.assertIsDisplayed()
             val updateTop = updateNode.fetchSemanticsNode().boundsInRoot.top
@@ -374,11 +374,11 @@ class AgyRowBusyAndHookEditorTest : ComposeUiTest() {
             }
             awaitNodes(hasText("local-only"))
             compose
-                .onNodeWithContentDescription(Strings.setupClaudeMoreFor("local-only"))
+                .onNodeWithContentDescription(Strings.setupHarnessMoreFor("local-only"))
                 .performClick()
             compose.waitForIdle()
 
-            compose.onNodeWithText(Strings.setupClaudeDelete()).assertIsDisplayed()
+            compose.onNodeWithText(Strings.setupHarnessDelete()).assertIsDisplayed()
             assertTrue(
                 "不可更新的纯本地插件菜单不应显示更新入口",
                 compose

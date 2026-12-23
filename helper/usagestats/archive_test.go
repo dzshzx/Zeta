@@ -16,17 +16,17 @@ func TestArchivedAccountLeavesOnlyCurrentReports(t *testing.T) {
 		{"status", []string{"status"}, false},
 		{"daily", []string{"daily"}, false},
 		{"history", []string{"history"}, true},
-		{"点名", []string{"status", "--source", "claude-a"}, true},
+		{"点名", []string{"status", "--source", "agy:agy-a"}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := newTestContext(t)
 			cliWriteSession(t, ctx, "claude-opus-5")
-			writeFile(t, ctx.Args.ConfigPath, `{"archived":{"claude-a":"2026-09-10"}}`)
+			writeFile(t, ctx.Args.ConfigPath, `{"archived":{"agy:agy-a":"2026-09-10"}}`)
 			out := cliRun(t, ctx, append(tc.argv, "--offline")...)
-			block, ok := cliSources(t, out)["claude-a"].(map[string]any)
+			block, ok := cliSources(t, out)["agy:agy-a"].(map[string]any)
 			if ok != tc.listed {
-				t.Fatalf("列出 claude-a = %v，期望 %v: %v", ok, tc.listed, slices.Collect(maps.Keys(cliSources(t, out))))
+				t.Fatalf("列出 agy:agy-a = %v，期望 %v: %v", ok, tc.listed, slices.Collect(maps.Keys(cliSources(t, out))))
 			}
 			if ok && block["archived"] != "2026-09-10" {
 				t.Errorf("archived = %v", block["archived"])
@@ -38,11 +38,11 @@ func TestArchivedAccountLeavesOnlyCurrentReports(t *testing.T) {
 func TestArchivedEntryThatNoLongerFitsWarns(t *testing.T) {
 	ctx := newTestContext(t)
 	cliWriteSession(t, ctx, "claude-opus-5")
-	writeFile(t, ctx.Args.ConfigPath, `{"archived":{"claude-a":"2026-09-01","gone":"2026-09-01"}}`)
+	writeFile(t, ctx.Args.ConfigPath, `{"archived":{"agy:agy-a":"2026-09-01","agy:gone":"2026-09-01"}}`)
 	ws := cliWarnings(t, cliRun(t, ctx, "daily", "--offline"))
 	for _, want := range []string{
-		fmt.Sprintf("claude-a: 已归档（%s），这天起仍有请求或读数；核对账号归属，或从配置的 archived 里删掉", "2026-09-01"),
-		"gone: 配置里归档了它，但没有这个账号的数据",
+		fmt.Sprintf("agy:agy-a: 已归档（%s），这天起仍有请求或读数；核对账号归属，或从配置的 archived 里删掉", "2026-09-01"),
+		"agy:gone: 配置里归档了它，但没有这个账号的数据",
 	} {
 		if !slices.Contains(ws, want) {
 			t.Errorf("warnings %q 缺少 %q", ws, want)

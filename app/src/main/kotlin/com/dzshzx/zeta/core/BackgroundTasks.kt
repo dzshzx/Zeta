@@ -24,11 +24,11 @@ enum class TaskState {
     Ended,
 }
 
-/** Claude Code 在一个对话里起的一个后台任务：核心归约好、经 conv.state 的 tasks 推来的一项。 */
+/** CLI 在一个对话里起的一个后台任务：核心归约好、经 conv.state 的 tasks 推来的一项。 */
 @Immutable
 data class BackgroundTask(
     val id: String,
-    /** Claude Code 的 task_type：local_bash（后台命令和监视器）、local_agent（子代理）等。 */
+    /** 任务类型 task_type：local_bash（后台命令和监视器）、local_agent（子代理）等。 */
     val type: String,
     val kind: TaskKind,
     val description: String,
@@ -66,7 +66,7 @@ data class TaskOutput(
     val totalBytes: Long,
     val truncated: Boolean,
     val error: String? = null,
-    /** [error] 是核心自己写的（Claude Code 没给原因）时它的种类码；是 Claude Code 的原文时为空。 */
+    /** [error] 是核心自己写的（CLI 没给原因）时它的种类码；是 CLI 的原文时为空。 */
     val errorCode: String = "",
 ) {
     /** 没读成的原因用界面语言说出来。 */

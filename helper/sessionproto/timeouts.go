@@ -11,7 +11,7 @@ const (
 	DefaultCoreCallTimeout = 60 * time.Second
 	// SlowConfigCallTimeout 是连 MCP 服务器、装卸插件、模型探测等配置类慢请求的超时。
 	SlowConfigCallTimeout = 3 * time.Minute
-	// CLIActionTimeout 是安装或更新 CLI（claude/agy/codex install、update）的超时（核心端自身上限 5 分钟）。
+	// CLIActionTimeout 是安装或更新 CLI（agy/codex install、update）的超时（核心端自身上限 5 分钟）。
 	CLIActionTimeout = 6 * time.Minute
 )
 

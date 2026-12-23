@@ -23,8 +23,7 @@ func TestDataDirUsesEnvOrHome(t *testing.T) {
 func TestSessionLogRoundTripAndRejectsMissingTool(t *testing.T) {
 	dir := t.TempDir()
 	// 缺 tool 的未迁移行与坏行均视为坏行跳过（零运行时回退）
-	raw := "{\"ts\":1795300000.5,\"session_id\":\"s-no-tool\",\"account\":\"claude-b\"}\n" +
-		"{\"ts\":1795300000.6,\"tool\":\"claude\",\"session_id\":\"s-claude\",\"account\":\"claude-b\"}\n" +
+	raw := "{\"ts\":1795300000.5,\"session_id\":\"s-no-tool\",\"account\":\"agy-b\"}\n" +
 		"{not json\n" +
 		"{\"ts\":1795300001,\"tool\":\"codex\",\"session_id\":\"\"}\n"
 	if err := os.WriteFile(SessionLogPath(dir), []byte(raw), 0o644); err != nil {
@@ -57,22 +56,19 @@ func TestSessionLogRoundTripAndRejectsMissingTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bad != 3 || len(all) != 3 {
-		t.Fatalf("ReadSessions('') = len %d, bad %d; want 3, 3", len(all), bad)
+	if bad != 3 || len(all) != 2 {
+		t.Fatalf("ReadSessions('') = len %d, bad %d; want 2, 3", len(all), bad)
 	}
-	if all[0].EffectiveTool() != ToolClaude || all[0].SessionID != "s-claude" || all[0].Account != "claude-b" {
-		t.Errorf("显式历史 Claude 行解析不符: %+v", all[0])
+	if all[0].EffectiveTool() != ToolCodex || all[0].AccountID != "0123456789abcdef" || all[0].TS != 1795300010.25 {
+		t.Errorf("Codex 行解析不符: %+v", all[0])
 	}
-	if all[1].Tool != ToolCodex || all[1].AccountID != "0123456789abcdef" || all[1].TS != 1795300010.25 {
-		t.Errorf("Codex 行解析不符: %+v", all[1])
-	}
-	if all[2].Tool != ToolAgy || !all[2].Target || all[2].Source != "resume" {
-		t.Errorf("Agy 行解析不符: %+v", all[2])
+	if all[1].EffectiveTool() != ToolAgy || !all[1].Target || all[1].Source != "resume" {
+		t.Errorf("Agy 行解析不符: %+v", all[1])
 	}
 
-	claudeOnly, bad, err := ReadSessions(dir, ToolClaude)
-	if err != nil || bad != 3 || len(claudeOnly) != 1 || claudeOnly[0].SessionID != "s-claude" {
-		t.Fatalf("ReadSessions(claude) = %+v (bad=%d, err=%v)", claudeOnly, bad, err)
+	agyOnly, bad, err := ReadSessions(dir, ToolAgy)
+	if err != nil || bad != 3 || len(agyOnly) != 1 || agyOnly[0].SessionID != "s-agy" {
+		t.Fatalf("ReadSessions(agy) = %+v (bad=%d, err=%v)", agyOnly, bad, err)
 	}
 	codexOnly, _, err := ReadSessions(dir, ToolCodex)
 	if err != nil || len(codexOnly) != 1 || codexOnly[0].SessionID != "s-codex" {
@@ -83,17 +79,17 @@ func TestSessionLogRoundTripAndRejectsMissingTool(t *testing.T) {
 func TestSwitchLogRoundTripAndValidation(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Unix(1795300100, 0)
-	if err := AppendSwitch(dir, SwitchEntry{Tool: "", Account: "claude"}, now); err == nil {
+	if err := AppendSwitch(dir, SwitchEntry{Tool: "", Account: "agy-a"}, now); err == nil {
 		t.Error("缺少 tool 应报错")
 	}
-	if err := AppendSwitch(dir, SwitchEntry{Tool: ToolClaude, Account: ""}, now); err == nil {
+	if err := AppendSwitch(dir, SwitchEntry{Tool: ToolAgy, Account: ""}, now); err == nil {
 		t.Error("缺少 account 应报错")
 	}
 	if err := AppendSwitch(dir, SwitchEntry{
-		Tool:      ToolClaude,
-		Account:   "claude-b",
+		Tool:      ToolAgy,
+		Account:   "agy-b",
 		AccountID: "uuid-b",
-		Before:    "claude",
+		Before:    "agy-a",
 		Action:    "switch",
 	}, now); err != nil {
 		t.Fatal(err)
@@ -102,18 +98,18 @@ func TestSwitchLogRoundTripAndValidation(t *testing.T) {
 		Tool:    ToolCodex,
 		Account: "relay-1",
 		Target:  true,
-		Before:  "codex",
+		Before:  "codex-a",
 		Action:  "switch",
 	}, now.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 
-	got, bad, err := ReadSwitches(dir, ToolClaude)
+	got, bad, err := ReadSwitches(dir, ToolAgy)
 	if err != nil || bad != 0 || len(got) != 1 {
-		t.Fatalf("ReadSwitches(claude) = %+v (bad=%d, err=%v)", got, bad, err)
+		t.Fatalf("ReadSwitches(agy) = %+v (bad=%d, err=%v)", got, bad, err)
 	}
-	if got[0].Account != "claude-b" || got[0].AccountID != "uuid-b" || got[0].Before != "claude" {
-		t.Errorf("Claude 切换行不符: %+v", got[0])
+	if got[0].Account != "agy-b" || got[0].AccountID != "uuid-b" || got[0].Before != "agy-a" {
+		t.Errorf("Agy 切换行不符: %+v", got[0])
 	}
 
 	all, bad, err := ReadSwitches(dir, "")

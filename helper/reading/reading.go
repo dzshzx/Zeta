@@ -1,10 +1,8 @@
 // Package reading 是纯结构化的多工具额度读数记录器，供 accounts.QuotaStore、slotstore.QuotaStore、
 // `zeta-helper usage record` 与状态栏调用方统一保存额度读数。
 //
-// 读数按 (tool, account) 追加在数据目录的 rate-limits*.jsonl（Claude 主号 rate-limits.jsonl，
-// Claude 其余账号 rate-limits.<account>.jsonl，Codex / Antigravity 为 rate-limits.<tool>.<account>.jsonl，
-// 因 account.Valid 禁止 '.' 故与 Claude 账号名绝不冲突）；去重状态 .state 按
-// (tool, account, limit_id, window_minutes) 独立拆分，避免同账号多桶或多窗口互相覆盖。
+// 读数按 (tool, account) 追加在数据目录的 rate-limits.<tool>.<account>.jsonl；
+// 去重状态 .state 按 (tool, account, limit_id, window_minutes) 独立拆分，避免同账号多桶或多窗口互相覆盖。
 package reading
 
 import (
@@ -27,11 +25,7 @@ import (
 )
 
 const (
-	// PrimaryAccount 是历史上无后缀读数文件 rate-limits.jsonl 的兼容归属名（claude）。
-	PrimaryAccount = acctlog.ToolClaude
-	// ToolClaude 是 Claude Code 工具标识。
-	ToolClaude = acctlog.ToolClaude
-	// Window 是 Claude 7 天全模型限额的默认标识。
+	// Window 是 7 天全模型限额的默认标识。
 	Window = "seven_day"
 	// FiveHourMinutes 与 WeeklyMinutes 是 5 小时与 7 天窗口的标准时长（分钟）。
 	FiveHourMinutes = 300
@@ -57,8 +51,8 @@ type Entry struct {
 	Step          float64
 }
 
-// Line 是读数文件（rate-limits*.jsonl）与去重状态文件（.state）中的一行。
-// 兼容缺省字段的历史 Claude 行：空 Tool 视为 claude，空 LimitID 回退 Window（再回退 seven_day），
+// Line 是读数文件（rate-limits.<tool>.<account>.jsonl）与去重状态文件（.state）中的一行。
+// 兼容缺省字段的历史行：空 LimitID 回退 Window（再回退 seven_day），
 // 零 WindowMinutes 按 LimitID 推断，缺 Step（nil）按历史口径推断。
 type Line struct {
 	TS            int64    `json:"ts"`
@@ -119,34 +113,15 @@ func Dir(home string) string {
 	return filepath.Join(home, ".local/share/agent-usage")
 }
 
-// LogPath 是 Claude 账号的读数文件：主号 rate-limits.jsonl，其余 rate-limits.<账号>.jsonl。
-func LogPath(dir, name string) string {
-	return LogPathFor(dir, ToolClaude, name)
-}
-
-// LogPathFor 返回 (tool, acct) 对应的读数日志路径。
-// Claude 主号为 rate-limits.jsonl、其余 Claude 账号为 rate-limits.<account>.jsonl；
-// 非 Claude 工具为 rate-limits.<tool>.<account>.jsonl，与 Claude 账号名互不冲突。
+// LogPathFor 返回 (tool, acct) 对应的读数日志路径（rate-limits.<tool>.<account>.jsonl）。
 func LogPathFor(dir, tool, acct string) string {
 	tool = normalizeTool(tool)
-	acct = strings.TrimSpace(acct)
-	if acct == "" {
-		acct = acctlog.FirstSlot(tool)
-	}
-	if tool == ToolClaude {
-		if acct == PrimaryAccount {
-			return filepath.Join(dir, "rate-limits.jsonl")
-		}
-		return filepath.Join(dir, "rate-limits."+acct+".jsonl")
-	}
+	acct = normalizeAccount(tool, acct)
 	return filepath.Join(dir, "rate-limits."+tool+"."+acct+".jsonl")
 }
 
-// ParseLogFileName 解析读数日志文件名，返回归属工具与账号名。
+// ParseLogFileName 解析读数日志文件名（rate-limits.<tool>.<account>.jsonl），返回归属工具与账号名。
 func ParseLogFileName(base string) (tool, acct string, ok bool) {
-	if base == "rate-limits.jsonl" {
-		return ToolClaude, PrimaryAccount, true
-	}
 	stem, hasPrefix := strings.CutPrefix(base, "rate-limits.")
 	if !hasPrefix {
 		return "", "", false
@@ -155,13 +130,11 @@ func ParseLogFileName(base string) (tool, acct string, ok bool) {
 	if !hasSuffix || stem == "" {
 		return "", "", false
 	}
-	if t, a, hasDot := strings.Cut(stem, "."); hasDot {
-		if t == "" || a == "" || strings.Contains(a, ".") {
-			return "", "", false
-		}
-		return t, a, true
+	t, a, hasDot := strings.Cut(stem, ".")
+	if !hasDot || t == "" || a == "" || strings.Contains(a, ".") {
+		return "", "", false
 	}
-	return ToolClaude, stem, true
+	return t, a, true
 }
 
 // ListLogs 列出 dir 下所有合法的 rate-limits*.jsonl 读数文件（按路径升序）。
@@ -203,10 +176,6 @@ func StatePath(dir, tool, acct, limitID string, windowMinutes int) string {
 	name := fmt.Sprintf("rate-limits.%s.%s.%s.%dm.state",
 		sanitizeSegment(tool), sanitizeSegment(acct), sanitizeSegment(limitID), windowMinutes)
 	return filepath.Join(dir, name)
-}
-
-func legacyStatePath(dir, acct string) string {
-	return strings.TrimSuffix(LogPath(dir, acct), ".jsonl") + ".state"
 }
 
 func normalizeTool(tool string) string {
@@ -323,7 +292,7 @@ func Append(dir string, e Entry, now time.Time) (recorded bool, err error) {
 	}
 	defer unlock()
 	state := StatePath(dir, tool, acct, limitID, winMins)
-	last, err := readLastState(dir, state, tool, acct, limitID, winMins)
+	last, err := readLastState(state)
 	if err != nil {
 		return false, err
 	}
@@ -351,14 +320,8 @@ func Append(dir string, e Entry, now time.Time) (recorded bool, err error) {
 	return true, atomicfile.WriteAtomic(state, encoded)
 }
 
-func readLastState(dir, state, tool, acct, limitID string, winMins int) (Line, error) {
+func readLastState(state string) (Line, error) {
 	data, err := os.ReadFile(state)
-	if errors.Is(err, os.ErrNotExist) && tool == ToolClaude && limitID == Window && winMins == WeeklyMinutes {
-		data, err = os.ReadFile(legacyStatePath(dir, acct))
-		if errors.Is(err, os.ErrNotExist) && normalizeAccount(ToolClaude, acct) == acctlog.FirstSlot(ToolClaude) {
-			data, err = os.ReadFile(filepath.Join(dir, "rate-limits.state"))
-		}
-	}
 	if errors.Is(err, os.ErrNotExist) {
 		return Line{}, nil
 	}

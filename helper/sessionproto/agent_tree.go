@@ -21,7 +21,7 @@ const (
 	AgentNodeKilled    = "killed"
 )
 
-// AgentTypeWorkflow 是一次工作流（Claude Code 的 Workflow 工具）运行那个节点的 TypeName：它的子节点是派出的子代理，各带所在阶段 Phase。
+// AgentTypeWorkflow 是一次工作流（Workflow 工具）运行那个节点的 TypeName：它的子节点是派出的子代理，各带所在阶段 Phase。
 const AgentTypeWorkflow = "workflow"
 
 // AgentNodeSummaryMaxRunes 是执行树节点完成摘要的统一最大字符数。

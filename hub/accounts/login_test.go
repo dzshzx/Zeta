@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-var accountC = coreapi.Account{Name: "claude-c", Email: "c@example.com", Subscription: "pro"}
+var accountC = coreapi.Account{Name: "acct-c", Email: "c@example.com", Subscription: "pro"}
 
 func startLogin(t *testing.T, f *fixture) {
 	t.Helper()
@@ -25,15 +25,15 @@ func TestLoginSavedPushFinishesLogin(t *testing.T) {
 	startLogin(t, f)
 	f.serve.mu.Lock()
 	f.serve.accounts = append(f.serve.accounts, accountC)
-	f.serve.current = "claude-c"
+	f.serve.current = "acct-c"
 	f.serve.mu.Unlock()
 
-	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "acct-c"})
 	f.loop.until(t, "登录结束并读到新号", func() bool {
 		_, logging := f.svc.Login()
-		return !logging && f.svc.Working() == "" && current(f.svc) == "claude-c"
+		return !logging && f.svc.Working() == "" && current(f.svc) == "acct-c"
 	})
-	if f.svc.LoginSaved() != "claude-c" || f.svc.Problem() != "" {
+	if f.svc.LoginSaved() != "acct-c" || f.svc.Problem() != "" {
 		t.Fatalf("saved = %q, problem = %q", f.svc.LoginSaved(), f.svc.Problem())
 	}
 }
@@ -41,7 +41,7 @@ func TestLoginSavedPushFinishesLogin(t *testing.T) {
 func TestLoginSavedPushForOtherLoginIgnored(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
-	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-6", Name: "claude-x"})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-6", Name: "acct-x"})
 	if _, ok := f.svc.Login(); !ok || f.svc.LoginSaved() != "" {
 		t.Fatal("别的登录不该结束这次登录")
 	}
@@ -50,27 +50,27 @@ func TestLoginSavedPushForOtherLoginIgnored(t *testing.T) {
 func TestLoginSavedAfterCode(t *testing.T) {
 	f := newFixture()
 	startLogin(t, f)
-	f.serve.loginCode = "claude-c"
+	f.serve.loginCode = "acct-c"
 	f.svc.SubmitCode("good#code")
 	f.loop.until(t, "交码完成", func() bool { _, logging := f.svc.Login(); return !logging && f.svc.Working() == "" })
-	if f.svc.LoginSaved() != "claude-c" {
+	if f.svc.LoginSaved() != "acct-c" {
 		t.Fatalf("saved = %q", f.svc.LoginSaved())
 	}
-	f.svc.Switch(coreapi.Account{Name: "claude-b"})
-	f.loop.until(t, "切换完成", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
+	f.svc.Switch(coreapi.Account{Name: "acct-b"})
+	f.loop.until(t, "切换完成", func() bool { return f.svc.Working() == "" && current(f.svc) == "acct-b" })
 	if f.svc.LoginSaved() != "" {
 		t.Fatal("开始下一件事时应清掉")
 	}
 
 	startLogin(t, f)
-	f.serve.loginCode = "claude-c"
+	f.serve.loginCode = "acct-c"
 	f.svc.SubmitCode("good#code")
 	f.loop.until(t, "再次交码完成", func() bool { _, logging := f.svc.Login(); return !logging && f.svc.Working() == "" })
-	if f.svc.LoginSaved() != "claude-c" {
+	if f.svc.LoginSaved() != "acct-c" {
 		t.Fatalf("saved = %q", f.svc.LoginSaved())
 	}
-	if got := f.svc.TakeSaved(); got != "claude-c" {
-		t.Fatalf("TakeSaved = %q, want claude-c", got)
+	if got := f.svc.TakeSaved(); got != "acct-c" {
+		t.Fatalf("TakeSaved = %q, want acct-c", got)
 	}
 	if f.svc.LoginSaved() != "" || f.svc.TakeSaved() != "" {
 		t.Fatalf("TakeSaved 后应清掉，got %q", f.svc.LoginSaved())
@@ -83,19 +83,19 @@ func TestLoginSavedPushDuringIncompleteCode(t *testing.T) {
 	f.serve.mu.Lock()
 	f.serve.loginIncomplete = true
 	f.serve.accounts = append(f.serve.accounts, accountC)
-	f.serve.current = "claude-c"
+	f.serve.current = "acct-c"
 	f.serve.mu.Unlock()
 
 	f.svc.SubmitCode("half#")
-	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "acct-c"})
 	if _, ok := f.svc.Login(); !ok {
 		t.Fatal("交码中途推来的不该马上结束登录")
 	}
 	f.loop.until(t, "交码答回后登录结束", func() bool {
 		_, logging := f.svc.Login()
-		return !logging && f.svc.Working() == "" && current(f.svc) == "claude-c"
+		return !logging && f.svc.Working() == "" && current(f.svc) == "acct-c"
 	})
-	if f.svc.LoginSaved() != "claude-c" {
+	if f.svc.LoginSaved() != "acct-c" {
 		t.Fatalf("saved = %q", f.svc.LoginSaved())
 	}
 }
@@ -103,7 +103,7 @@ func TestLoginSavedPushDuringIncompleteCode(t *testing.T) {
 func hostHasC(f *fixture) {
 	f.serve.mu.Lock()
 	f.serve.accounts = append(f.serve.accounts, accountC)
-	f.serve.current = "claude-c"
+	f.serve.current = "acct-c"
 	f.serve.mu.Unlock()
 }
 
@@ -113,9 +113,9 @@ func TestLoginSavedPushAfterCancel(t *testing.T) {
 	f.svc.CancelLogin()
 	f.loop.until(t, "取消发出", func() bool { return f.serve.called("accounts.login_cancel") })
 	hostHasC(f)
-	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "acct-c"})
 	f.loop.until(t, "读到新号", func() bool {
-		return f.svc.Working() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
+		return f.svc.Working() == "" && current(f.svc) == "acct-c" && f.svc.LoginSaved() == "acct-c"
 	})
 }
 
@@ -128,9 +128,9 @@ func TestLoginSavedPushAfterCodeTimeout(t *testing.T) {
 	f.svc.SubmitCode("good#code")
 	f.loop.until(t, "交码报失败", func() bool { return f.svc.Working() == "" && f.svc.Problem() != "" })
 	hostHasC(f)
-	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "acct-c"})
 	f.loop.until(t, "改说成功", func() bool {
-		return f.svc.Working() == "" && f.svc.Problem() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
+		return f.svc.Working() == "" && f.svc.Problem() == "" && current(f.svc) == "acct-c" && f.svc.LoginSaved() == "acct-c"
 	})
 }
 
@@ -142,10 +142,10 @@ func TestLoginSavedPushBeforeStartSettles(t *testing.T) {
 		t.Fatal("测试前提：开始登录还没收尾")
 	}
 	hostHasC(f)
-	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "acct-c"})
 	f.loop.until(t, "登录结束并读到新号", func() bool {
 		_, logging := f.svc.Login()
-		return !logging && f.svc.Working() == "" && current(f.svc) == "claude-c" && f.svc.LoginSaved() == "claude-c"
+		return !logging && f.svc.Working() == "" && current(f.svc) == "acct-c" && f.svc.LoginSaved() == "acct-c"
 	})
 }
 
@@ -154,9 +154,9 @@ func TestLoginSavedPushAfterCancelThenSwitchIgnored(t *testing.T) {
 	startLogin(t, f)
 	f.svc.CancelLogin()
 	f.loop.until(t, "取消收尾", func() bool { return f.serve.called("accounts.login_cancel") && f.svc.Working() == "" })
-	f.svc.Switch(coreapi.Account{Name: "claude-b"})
-	f.loop.until(t, "切换完成", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
-	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
+	f.svc.Switch(coreapi.Account{Name: "acct-b"})
+	f.loop.until(t, "切换完成", func() bool { return f.svc.Working() == "" && current(f.svc) == "acct-b" })
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "acct-c"})
 	if f.svc.LoginSaved() != "" || f.svc.Working() != "" {
 		t.Fatalf("saved = %q, working = %q：换号之后不该再认取消掉的登录", f.svc.LoginSaved(), f.svc.Working())
 	}
@@ -167,12 +167,12 @@ func TestLoginSavedPushDuringCancelWaits(t *testing.T) {
 	startLogin(t, f)
 	f.svc.CancelLogin()
 	hostHasC(f)
-	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "claude-c"})
+	f.svc.ApplyLoginSaved(coreapi.SavedLogin{ID: "boot-7", Name: "acct-c"})
 	if f.svc.LoginSaved() != "" || f.svc.Working() == "" {
 		t.Fatalf("saved = %q, working = %q：取消收尾前不该认", f.svc.LoginSaved(), f.svc.Working())
 	}
 	f.loop.until(t, "取消收尾后认领", func() bool {
-		return f.svc.Working() == "" && f.svc.LoginSaved() == "claude-c" && current(f.svc) == "claude-c"
+		return f.svc.Working() == "" && f.svc.LoginSaved() == "acct-c" && current(f.svc) == "acct-c"
 	})
 }
 
@@ -232,7 +232,7 @@ func TestCancelLoginBeforeURLLateReply(t *testing.T) {
 			}
 		case "accounts.login_cancel":
 			f.serve.mu.Lock()
-			f.serve.current = "claude"
+			f.serve.current = "acct-a"
 			f.serve.mu.Unlock()
 		}
 		return next()
@@ -265,7 +265,7 @@ func TestCancelLoginBeforeURLLateReply(t *testing.T) {
 	if _, ok := f.svc.Login(); ok {
 		t.Fatal("晚到的授权网址不应写入 Login")
 	}
-	if f.svc.Problem() != "" || current(f.svc) != "claude" || f.src.asked.Load() != 0 {
+	if f.svc.Problem() != "" || current(f.svc) != "acct-a" || f.src.asked.Load() != 0 {
 		t.Fatalf("取消后状态不对：problem=%q current=%q asked=%d", f.svc.Problem(), current(f.svc), f.src.asked.Load())
 	}
 
@@ -354,7 +354,7 @@ func TestCancelLoginAfterURLBeforeStartFinishSettles(t *testing.T) {
 			f.serve.mu.Unlock()
 		case "accounts.login_cancel":
 			f.serve.mu.Lock()
-			f.serve.current = "claude"
+			f.serve.current = "acct-a"
 			f.serve.mu.Unlock()
 		case "accounts.list":
 			if lists.Add(1) == 2 {
@@ -381,7 +381,7 @@ func TestCancelLoginAfterURLBeforeStartFinishSettles(t *testing.T) {
 	f.loop.until(t, "取消收尾完成", func() bool {
 		return f.svc.Working() == "" && f.serve.called("accounts.login_cancel")
 	})
-	if _, ok := f.svc.Login(); ok || f.svc.Problem() != "" || current(f.svc) != "claude" || f.src.asked.Load() != 0 {
+	if _, ok := f.svc.Login(); ok || f.svc.Problem() != "" || current(f.svc) != "acct-a" || f.src.asked.Load() != 0 {
 		t.Fatalf("旧 StartLogin 收尾污染了取消状态：problem=%q current=%q asked=%d", f.svc.Problem(), current(f.svc), f.src.asked.Load())
 	}
 }

@@ -16,7 +16,7 @@ import (
 // viaDirect 是设置里 via 唯一认的值：别的（旧版经手机 Debian 中转的）读到就丢。
 const viaDirect = "direct"
 
-// Host 是一台远程设备，上面装着 Claude Code。
+// Host 是一台远程设备，上面装着受支持的 CLI。
 type Host struct {
 	ID             string // r- 开头的编号
 	CustomName     string // 用户起的名字，没起是空

@@ -228,7 +228,7 @@ private fun PhoneTools.topActivity(): String? {
         ?.let(SystemOutput::shortComponent)
 }
 
-/** 读一次屏：给 Claude 的文字，加上要不要补截图、能不能截要看的几样。 */
+/** 读一次屏：给代理的文字，加上要不要补截图、能不能截要看的几样。 */
 private class Described(
     val text: String,
     val lines: List<String>,

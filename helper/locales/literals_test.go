@@ -8,7 +8,7 @@ import (
 
 // 核心推给客户端的话从文字表来（docs/i18n.md「文字表与生成命令」）：扫对话链路上的包（对话、条目、确认卡、托管进程）的非测试 Go 文件，
 // 含汉字的字符串字面量只能是下面例外清单里的。推给客户端的提示和出错用种类码（locales.M、locales.Err）；
-// 确实不该翻译的（日志、只在有缺陷时出现的内部错误、认 Claude Code 文字的正则）加一条例外，写明理由。
+// 确实不该翻译的（日志、只在有缺陷时出现的内部错误、认 CLI 输出文字的正则）加一条例外，写明理由。
 //
 // 这是 hub、windows、app 已有同类检查在核心的延伸：那三处只扫各自的界面代码，核心推给客户端的文字由这里管。
 
@@ -20,8 +20,8 @@ const (
 	whyBadRequest = literalcheck.WhyInner + "（请求缺参数或不合协议，只在客户端有缺陷时出现）"
 	// whyPeerChecked：zeta-peers 投递前已校验过目标、内容和是不是发给自己，走到这里是核心有缺陷。
 	whyPeerChecked = literalcheck.WhyInner + "（zeta-peers 投递前已校验过，走到这里是核心有缺陷）"
-	// whyMatch：认 Claude Code 或模型写的文字，中英两种写法都认，不显示。
-	whyMatch = "认 Claude Code 或模型写的文字的正则（中英两种写法都认），不是给人看的"
+	// whyMatch：认 CLI 或模型写的文字，中英两种写法都认，不显示。
+	whyMatch = "认 CLI 或模型写的文字的正则（中英两种写法都认），不是给人看的"
 	// whyPanic：编解码自己的条目失败时 panic，只在程序有缺陷时出现。
 	whyPanic = literalcheck.WhyInner + "（panic）"
 	// whyHostInner：托管标识与工作目录由核心自己生成，托管进程的应答不合协议，都只在程序有缺陷时出现。

@@ -82,33 +82,33 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 			t.Fatalf("codex unlimited = %+v", codexUnlimited)
 		}
 
-		claudeMonthly := FormatExtra(coreapi.QuotaExtra{
+		usdMonthly := FormatExtra(coreapi.QuotaExtra{
 			Enabled: true, UsedMin: new(767.0), LimitMin: new(1000.0), Currency: "USD", DecimalPlaces: &dp2, Used: new(0.767),
 		}, "max")
-		if claudeMonthly.Label != "额外用量（本月）" || claudeMonthly.Value != "剩余 $2.33" ||
-			claudeMonthly.Detail != "已用 $7.67 / $10.00（76.7%）" || claudeMonthly.Used == nil || *claudeMonthly.Used != 0.767 {
-			t.Fatalf("claude monthly = %+v", claudeMonthly)
+		if usdMonthly.Label != "额外用量（本月）" || usdMonthly.Value != "剩余 $2.33" ||
+			usdMonthly.Detail != "已用 $7.67 / $10.00（76.7%）" || usdMonthly.Used == nil || *usdMonthly.Used != 0.767 {
+			t.Fatalf("usd monthly = %+v", usdMonthly)
 		}
 
-		claudePrepaid := FormatExtra(coreapi.QuotaExtra{
+		usdPrepaid := FormatExtra(coreapi.QuotaExtra{
 			Enabled: true, UsedMin: new(750.0), BalanceMin: new(4250.0), Currency: "USD", DecimalPlaces: &dp2,
 		}, "max")
-		if claudePrepaid.Label != "额外用量" || claudePrepaid.Value != "剩余 $42.50" || claudePrepaid.Detail != "本月已用 $7.50" {
-			t.Fatalf("claude prepaid = %+v", claudePrepaid)
+		if usdPrepaid.Label != "额外用量" || usdPrepaid.Value != "剩余 $42.50" || usdPrepaid.Detail != "本月已用 $7.50" {
+			t.Fatalf("usd prepaid = %+v", usdPrepaid)
 		}
 
-		claudeNoLimit := FormatExtra(coreapi.QuotaExtra{
+		usdNoLimit := FormatExtra(coreapi.QuotaExtra{
 			Enabled: true, UsedMin: new(0.0), Currency: "USD", DecimalPlaces: &dp2,
 		}, "max")
-		if claudeNoLimit.Label != "额外用量（本月）" || claudeNoLimit.Value != "已用 $0.00" || claudeNoLimit.Detail != "无月度上限" || claudeNoLimit.Used != nil {
-			t.Fatalf("claude no limit = %+v", claudeNoLimit)
+		if usdNoLimit.Label != "额外用量（本月）" || usdNoLimit.Value != "已用 $0.00" || usdNoLimit.Detail != "无月度上限" || usdNoLimit.Used != nil {
+			t.Fatalf("usd no limit = %+v", usdNoLimit)
 		}
 
-		claudeBalanceOnly := FormatExtra(coreapi.QuotaExtra{
+		usdBalanceOnly := FormatExtra(coreapi.QuotaExtra{
 			Enabled: true, BalanceMin: new(4250.0), Currency: "USD", DecimalPlaces: &dp2, Used: new(0.123456),
 		}, "max")
-		if claudeBalanceOnly.Value != "剩余 $42.50" || claudeBalanceOnly.Detail != "已用 12.35%" {
-			t.Fatalf("claude balance only = %+v", claudeBalanceOnly)
+		if usdBalanceOnly.Value != "剩余 $42.50" || usdBalanceOnly.Detail != "已用 12.35%" {
+			t.Fatalf("usd balance only = %+v", usdBalanceOnly)
 		}
 	})
 
@@ -128,11 +128,11 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 		if codex.Label != "Credits" || codex.Value != "48,212 credits left" {
 			t.Fatalf("en codex = %+v", codex)
 		}
-		claude := FormatExtra(coreapi.QuotaExtra{
+		usd := FormatExtra(coreapi.QuotaExtra{
 			Enabled: true, UsedMin: new(700.0), LimitMin: new(2000.0), Currency: "USD", DecimalPlaces: &dp2,
 		}, "max")
-		if claude.Label != "Extra usage (this month)" || claude.Value != "$13.00 left" || claude.Detail != "Used $7.00 / $20.00 (35%)" {
-			t.Fatalf("en claude = %+v", claude)
+		if usd.Label != "Extra usage (this month)" || usd.Value != "$13.00 left" || usd.Detail != "Used $7.00 / $20.00 (35%)" {
+			t.Fatalf("en usd = %+v", usd)
 		}
 	})
 }

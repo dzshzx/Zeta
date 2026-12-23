@@ -228,7 +228,7 @@ func (c *Conversation) SetOptions(ctx context.Context, o coreapi.Options) error 
 	return c.applyOptions(ctx, func(cur *coreapi.Options) { *cur = o })
 }
 
-// Prepare 只起好 Claude Code 进程、不发消息（conv.prepare；打 / 时、设置要设备的模型清单时）：起好后斜杠命令和模型清单随 conv.state 推来。
+// Prepare 只起好对话进程、不发消息（conv.prepare；打 / 时、设置要设备的模型清单时）：起好后斜杠命令和模型清单随 conv.state 推来。
 // 已经接着进程时核心什么也不做。
 func (c *Conversation) Prepare(ctx context.Context) error {
 	return c.do(func(v coreapi.Conv) error { return v.Prepare(ctx) })
@@ -242,7 +242,7 @@ func (c *Conversation) StopTask(ctx context.Context, task string) error {
 	return c.do(func(v coreapi.Conv) error { return v.StopTask(ctx, task) })
 }
 
-// End 结束 Claude Code 进程（等于终端里的 /exit）；对话内容留着，下次发消息时接上。
+// End 结束对话进程（等于终端里的 /exit）；对话内容留着，下次发消息时接上。
 func (c *Conversation) End(ctx context.Context) error {
 	return c.do(func(v coreapi.Conv) error { return v.End(ctx) })
 }
@@ -336,7 +336,7 @@ func IsEarlierStale(err error) bool {
 	return code == sessionproto.CodeHistoryChanged
 }
 
-// Quota 借这个对话开着的 Claude Code 进程问一次订阅额度（conv.quota），返回 get_usage 应答的原文，交给 quota.usage 读。
+// Quota 借这个对话开着的 CLI 进程问一次订阅额度（conv.quota），返回额度应答的原文，交给 quota.usage 读。
 // 没有进程时核心答出错。
 func (c *Conversation) Quota(ctx context.Context) (json.RawMessage, error) {
 	if err := c.ready(); err != nil {

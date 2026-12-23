@@ -279,7 +279,7 @@ class LoginFlow internal constructor(private val service: AccountService) {
     fun submit(code: String) {
         val waiting = state as? LoginState.WaitingCode ?: return
         val trimmed = code.trim()
-        // 授权码带着 state 的工具（Claude Code）：没有 # 的是没复制全
+        // 授权码带着 state 的工具：没有 # 的是没复制全
         val needsState = Harnesses.desc(service.harness).loginCodeHasState
         if (trimmed.isEmpty() || (needsState && '#' !in trimmed)) {
             state = waiting.copy(notice = Strings.coreAccountsCodeIncomplete())

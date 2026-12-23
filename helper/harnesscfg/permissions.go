@@ -142,7 +142,7 @@ type ToolState struct {
 }
 
 // editTables 改 permissions 里的三张表：edit 拿到每张表（没有就是空的），返回新表；表没变就不动它。原来没有的表只在加了
-// 规则时才建；原来有的表删空了留着 []，和 Claude Code 自己写的一样。
+// 规则时才建；原来有的表删空了留着 []。
 func editTables(s *object, edit func(b Behavior, list []any) []any) error {
 	p, err := permissionsOf(s)
 	if err != nil {

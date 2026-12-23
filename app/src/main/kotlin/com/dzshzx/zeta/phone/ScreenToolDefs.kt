@@ -16,7 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 
 /**
- * 屏幕这一套手机工具的说明，纯数据：交给 Claude 的定义（[tools]，带工具权限页上的中文名字）和这一步做了什么的一句中文（[title]）。 执行在
+ * 屏幕这一套手机工具的说明，纯数据：交给代理的定义（[tools]，带工具权限页上的中文名字）和这一步做了什么的一句中文（[title]）。 执行在
  * [PhoneTools]：记控件编号、切屏、和用户在后台屏幕上的手势互斥，所以不走工具组。
  */
 internal object ScreenToolDefs {

@@ -27,7 +27,7 @@ internal interface ScreenNode {
     fun child(index: Int): ScreenNode
 }
 
-/** 把唤起助理时的屏幕整理成一段给 Claude 的精简文字：应用名、包名、网址、主要可见文字。 纯函数，单元测试覆盖。截图另作图片附件，这里只说有没有。 */
+/** 把唤起助理时的屏幕整理成一段给代理的精简文字：应用名、包名、网址、主要可见文字。 纯函数，单元测试覆盖。截图另作图片附件，这里只说有没有。 */
 object ScreenDigest {
     /** 一个应用最多收多少行、多少字。 */
     const val MAX_LINES = 150
@@ -129,7 +129,7 @@ object ScreenDigest {
         }
     }
 
-    /** 发给 Claude 的消息：用户的问题，后面空一行接屏幕内容（有的话）。 */
+    /** 发给代理的消息：用户的问题，后面空一行接屏幕内容（有的话）。 */
     fun message(prompt: String, block: String?): String {
         val question = prompt.trim()
         return if (block == null) question else "$question\n\n$block"

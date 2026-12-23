@@ -11,7 +11,7 @@ import (
 )
 
 // 后台命令的输出页：客户端发 conv.task_output {task, watch} 开始或停止看一个后台任务的输出，核心在有人看着时
-// 隔 taskOutputPoll 问一次 Claude Code（get_task_output），输出变了才推 conv.task_output。任务结束后再读一次就不再问。
+// 隔 taskOutputPoll 问一次 CLI（get_task_output），输出变了才推 conv.task_output。任务结束后再读一次就不再问。
 // 不带 watch 的 conv.task_output 照旧只读一次（taskOutput）。
 
 var taskOutputPoll = time.Second
@@ -200,7 +200,7 @@ func (c *Conversation) syncLiveOutputSteps() {
 
 // resolveTaskOutputID 解析传给子进程 get_task_output 的编号并判断来源是否仍在运行：
 // 1. 精确命中后台任务 ID 时沿用后台任务状态；
-// 2. 命中可读后台任务的 ToolUseID 时转查该后台任务（兼容 Claude/Agy 后台命令卡片按 step.ID 订阅）；
+// 2. 命中可读后台任务的 ToolUseID 时转查该后台任务（兼容各引擎后台命令卡片按 step.ID 订阅）；
 // 3. 其余检查当前条目中是否存在同 ID 的运行中工具步骤（Codex 运行中命令实时输出）。
 func (c *Conversation) resolveTaskOutputID(id string) (queryID string, running bool) {
 	if t, ok := c.tasks.Find(id); ok {

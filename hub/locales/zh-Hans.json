@@ -56,8 +56,8 @@
   "@hostProbeNotConnected": {
     "description": "添加设备、检查连接时的结果：没连上，SSH 也没说原因。"
   },
-  "hostProbeNoClaude": "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）",
-  "@hostProbeNoClaude": {
+  "hostProbeNoCli": "在该设备登录 shell 的 PATH 与 ~/.local/bin 中均未找到 Antigravity CLI（agy）或 Codex CLI（codex）",
+  "@hostProbeNoCli": {
     "description": "添加设备、检查连接时的结果：那边既没装 Antigravity CLI 也没装 Codex CLI。"
   },
   "hostProbeUnknownSystem": "未知系统",
@@ -418,7 +418,7 @@
   },
   "accountsQuotaTimedOut": "等待超时，未返回结果",
   "@accountsQuotaTimedOut": {
-    "description": "额度没取到的原因：问 Claude Code 等太久了。"
+    "description": "额度没取到的原因：查询额度等待超时。"
   },
   "accountsQuotaFailed": "未能获取最新额度：{error}",
   "@accountsQuotaFailed": {
@@ -431,7 +431,7 @@
   },
   "accountsQuotaStale": "未能获取最新额度，当前显示的是{age}的数据",
   "@accountsQuotaStale": {
-    "description": "额度说明后面：Claude Code 这次没取到服务器的数，显示的是多久以前的。",
+    "description": "额度说明后面：这次没取到服务器的最新额度数据，显示的是多久以前的。",
     "placeholders": {
       "age": {
         "type": "String"
@@ -452,7 +452,7 @@
   },
   "accountsLoginExpired": "登录已失效",
   "@accountsLoginExpired": {
-    "description": "额度说明：在用账号的登录已经结束（Claude Code 把续期令牌清空了），只能重新登录；这时额度那里只有这一句。"
+    "description": "额度说明：在用账号的登录已经失效，只能重新登录；这时额度那里只有这一句。"
   },
   "accountsQuotaNotYet": "尚未获取到该账号的额度",
   "@accountsQuotaNotYet": {
@@ -726,11 +726,11 @@
   },
   "chatSlashConfig": "{name} 配置",
   "@chatSlashConfig": {
-    "description": "斜杠命令 /config 的说明（桌面版），单独发出是打开这台设备上对话所用工具的配置页；name 是工具名（Claude Code、Antigravity）。",
+    "description": "斜杠命令 /config 的说明（桌面版），单独发出是打开这台设备上对话所用工具的配置页；name 是工具名（Antigravity、Codex）。",
     "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Antigravity"
       }
     }
   },
@@ -768,7 +768,7 @@
     "placeholders": {
       "path": {
         "type": "String",
-        "example": "/home/me/.claude/debug/a.txt"
+        "example": "/home/me/.gemini/antigravity-cli/log/a.txt"
       },
       "error": {
         "type": "String",

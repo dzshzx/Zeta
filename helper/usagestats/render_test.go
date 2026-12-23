@@ -61,7 +61,7 @@ func rendSampleResult() *Result {
 	c1 := rendCycle()
 	c1.Agents = &agents
 	c1.Sessions = &[]SessionRow{
-		{Session: "/home/u/.claude/projects/中文会话目录/会话甲乙丙丁戊己庚辛壬癸-0123456789abcdef", Agent: strp("reviewer"),
+		{Session: "/home/u/.gemini/antigravity/brain/中文会话目录/会话甲乙丙丁戊己庚辛壬癸-0123456789abcdef", Agent: strp("reviewer"),
 			FirstRequestAt: "2026-10-18T09:05:00+08:00", LastRequestAt: "2026-10-18T10:45:30+08:00", Subagents: 2, Requests: 15, SubagentCost: 345.67,
 			InputTokens: 12_345, CachedInputTokens: 0, OutputTokens: 678, Cost: 1234.567, Share: floatp(0.255), QuotaPercent: floatp(7.5)},
 		{Session: "short", Agent: strp("main"), FirstRequestAt: "2026-10", LastRequestAt: "", Requests: 1, Cost: 0.004},
@@ -82,7 +82,7 @@ func rendSampleResult() *Result {
 
 	day1 := &DayReport{Date: "2026-10-22", Cost: 12.5, Requests: 30, InputTokens: 999, OutputTokens: 1_000}
 	day2 := &DayReport{Date: "2026-10-23", Cost: 50.0, Requests: 70, InputTokens: 5_000_000, OutputTokens: 2}
-	claude := &SourceBlock{
+	agyBlock := &SourceBlock{
 		Currency:       "USD",
 		Symbol:         "$",
 		Cycles:         []*CycleReport{c1, c2, c3},
@@ -102,8 +102,8 @@ func rendSampleResult() *Result {
 	zeroDay.Cost = 0.0
 	zeroDays := &SourceBlock{Currency: "USD", Symbol: "$", Daily: []*DayReport{&zeroDay}}
 
-	srcs := map[string]*SourceBlock{"claude": claude, "claude-b": zeroDays}
-	return &Result{Sources: srcs, Warnings: []string{"claude: 示例警告", "claude-b: 第二条"}}
+	srcs := map[string]*SourceBlock{"agy:agy-a": agyBlock, "codex:codex-a": zeroDays}
+	return &Result{Sources: srcs, Warnings: []string{"agy:agy-a: 示例警告", "codex:codex-a: 第二条"}}
 }
 
 func rendLineDiff(got, want string) string {

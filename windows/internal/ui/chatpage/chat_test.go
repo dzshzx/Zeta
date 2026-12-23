@@ -156,7 +156,7 @@ func TestComposerSendsWithEnter(t *testing.T) {
 	}
 	// 流式回答一轮：条目跟着推送变；回答中发的照样发（核心让它排队），也能停止
 	f.replay("turn")
-	f.see(t, "你好，我是按剧本回话的假 Claude", "假 Claude 起的标题")
+	f.see(t, "你好，我是按剧本回话的假 AGY", "假 AGY 起的标题")
 	f.replay("permission")
 	f.replay("permission-answered")
 	f.replay("queued")
@@ -461,7 +461,7 @@ func TestReconnectAndNotify(t *testing.T) {
 	f.newChat(t)
 	f.win.front = false
 	f.replay("turn")
-	if len(f.win.notes) != 1 || f.win.notes[0] != "假 Claude 起的标题：你好，我是按剧本回话的假 Claude" {
+	if len(f.win.notes) != 1 || f.win.notes[0] != "假 AGY 起的标题：你好，我是按剧本回话的假 AGY" {
 		t.Fatalf("通知：%v", f.win.notes)
 	}
 	f.link().Drop("连接断了：EOF")
@@ -480,10 +480,10 @@ func TestModeModelEffortAndUsage(t *testing.T) {
 	f.newChat(t)
 	f.replay("turn")
 	f.push(`"models":[{"value":"opus","displayName":"Opus"},{"value":"sonnet","displayName":"Sonnet"}]`)
-	f.see(t, "逐项确认", "claude-fake", "思考强度：中")
+	f.see(t, "逐项确认", "agy-fake", "思考强度：中")
 	f.click(t, "权限模式：逐项确认")
 	f.click(t, "计划模式")
-	f.click(t, "模型：claude-fake")
+	f.click(t, "模型：agy-fake")
 	f.click(t, "Opus")
 	f.click(t, "思考强度：中")
 	f.click(t, "超高")
@@ -536,11 +536,11 @@ func (f *chatFixture) showTurn(t *testing.T) {
 	}})
 	f.newChat(t)
 	// 用户消息上的 forkable、round_last 照核心的算法写：没有 uuid，改不了；最后一轮能分支，后面还有一轮时下一条也没有 uuid，分支不了
-	items := `{"kind":"user","id":"u1","forkable":true,"round_last":"a1","text":"README 里的构建命令还是 ./gradlew，改成 tools/gradle，顺便看看 CLAUDE.md 要不要同步"},` +
+	items := `{"kind":"user","id":"u1","forkable":true,"round_last":"a1","text":"README 里的构建命令还是 ./gradlew，改成 tools/gradle，顺便看看 AGENTS.md 要不要同步"},` +
 		`{"kind":"work","id":"w1","steps":[{"kind":"thinking","id":"t1","text":"先找出两个文件里所有直接调用 gradlew 的地方。","seconds":3},` +
-		`{"kind":"tool","id":"s1","name":"Bash","input":{"command":"grep -n gradlew README.md CLAUDE.md","description":"找出直接调用 gradlew 的地方"},"status":"success","result":"README.md:12:./gradlew :app:assembleDebug"},` +
+		`{"kind":"tool","id":"s1","name":"Bash","input":{"command":"grep -n gradlew README.md AGENTS.md","description":"找出直接调用 gradlew 的地方"},"status":"success","result":"README.md:12:./gradlew :app:assembleDebug"},` +
 		`{"kind":"tool","id":"s2","name":"Read","input":{"file_path":"/home/box/project/README.md"},"status":"success","result":"（README.md 的内容）"}]},` +
-		`{"kind":"answer","id":"a1","text":"改好了：\n\n- **README.md**：构建命令换成 ` + "`tools/gradle`" + `\n- **CLAUDE.md**：没有直接调用，不用改\n\n在本机构建测试版：\n\n` +
+		`{"kind":"answer","id":"a1","text":"改好了：\n\n- **README.md**：构建命令换成 ` + "`tools/gradle`" + `\n- **AGENTS.md**：没有直接调用，不用改\n\n在本机构建测试版：\n\n` +
 		"```bash\\ncd ~/project\\ntools/gradle :app:assembleDebug\\n```" + `\n\n第一次构建要下载依赖，之后几分钟就好。","streaming":false}`
 	f.link().Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[` + items + `]}`)
 	f.push(`"session":"s0","cwd":"/home/box/project","title":"改 README 的构建命令","reported_model":"claude-opus-5-5"`)

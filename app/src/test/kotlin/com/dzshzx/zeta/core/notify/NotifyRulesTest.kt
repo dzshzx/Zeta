@@ -339,7 +339,7 @@ class NotifyRulesTest {
                         shanghai,
                     )
                     .copy(
-                        cwd = "/workspace/claude",
+                        cwd = "/workspace/zeta",
                         model = "sonnet",
                         permissionMode = "plan",
                         created = 9,

@@ -91,7 +91,7 @@ var (
 	agyShowingLinesRe    = regexp.MustCompile(`^Showing lines (\d+)-(\d+) of (\d+)`)
 	agyPartialReadRe     = regexp.MustCompile(`^Partial read \(lines (\d+)-(\d+) of (\d+)\)`)
 	agyTimestampLineRe   = regexp.MustCompile(`^(?:Created|Completed) At:\s+\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}`)
-	claudeCatLineRe      = regexp.MustCompile(`^\s*(\d+)[→\t](.*)$`)
+	numberedCatLineRe    = regexp.MustCompile(`^\s*(\d+)[→\t](.*)$`)
 	grepMatchLineRe      = regexp.MustCompile(`^(.+?):(\d+)(?::(\d+))?:(.*)$`)
 	foundResultsHeaderRe = regexp.MustCompile(`^Found \d+ results?$`)
 	lsTotalLineRe        = regexp.MustCompile(`^total\s+\d+$`)
@@ -221,8 +221,8 @@ func fillReadActivity(fa *FileActivity, raw string, clipped bool, meta *ToolUseR
 	}
 }
 
-func matchClaudeCatLine(ln string) (num int, text string, ok bool) {
-	m := claudeCatLineRe.FindStringSubmatch(ln)
+func matchNumberedCatLine(ln string) (num int, text string, ok bool) {
+	m := numberedCatLineRe.FindStringSubmatch(ln)
 	if len(m) != 3 {
 		return 0, "", false
 	}
@@ -289,11 +289,11 @@ func fillReadActivityBody(fa *FileActivity, raw string, clipped bool, meta *Tool
 		}
 		return
 	}
-	// Claude Read cat -n numbered lines: "     1→..."
+	// cat -n 带行号输出："     1→..."
 	firstNum, lastNum, numberedCount, total := 0, 0, 0, 0
 	forEachLine(clean, func(ln string) {
 		total++
-		if n, _, ok := matchClaudeCatLine(ln); ok {
+		if n, _, ok := matchNumberedCatLine(ln); ok {
 			if firstNum == 0 {
 				firstNum = n
 			}
@@ -601,7 +601,7 @@ func stripAgyReadPreamble(raw string) (body string, start, end, total int, parti
 }
 
 func parseReadViewLine(ln string, fallback int, previewOnly bool) FileActivityReadLine {
-	if n, text, ok := matchClaudeCatLine(ln); ok {
+	if n, text, ok := matchNumberedCatLine(ln); ok {
 		return FileActivityReadLine{Num: n, Text: previewClip(text, previewOnly)}
 	}
 	return FileActivityReadLine{Num: fallback, Text: previewClip(ln, previewOnly)}

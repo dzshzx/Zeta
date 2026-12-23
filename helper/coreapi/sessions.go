@@ -44,7 +44,7 @@ type SessionSummary struct {
 	SharedNote     string `json:"shared_note,omitempty"`
 	Archived       bool   `json:"archived"`
 	Pinned         bool   `json:"pinned"`
-	// Live：有还活着的 Claude Code 进程登记着它；为假是已结束的会话
+	// Live：有还活着的进程登记着它；为假是已结束的会话
 	Live bool `json:"live"`
 }
 
@@ -223,8 +223,8 @@ func (cl *Client) HandOffSession(ctx context.Context, session string) (sessionpr
 	return get[sessionproto.Handoff](ctx, cl.c, "sessions.handoff", params{"session": session})
 }
 
-// EndSession 结束本包占着会话的 Claude Code 进程（sessions.end，等于终端里 /exit），返回结束了几个；
-// 对话内容留着，下次发消息时 --resume 接上。Zeta 之外占着的不管，那是 EndElsewhere。
+// EndSession 结束本包占着会话的进程（sessions.end，等于终端里 /exit），返回结束了几个；
+// 对话内容留着，下次发消息时接上。Zeta 之外占着的不管，那是 EndElsewhere。
 func (cl *Client) EndSession(ctx context.Context, session string) (int, error) {
 	r, err := get[struct {
 		Ended int `json:"ended"`
@@ -232,7 +232,7 @@ func (cl *Client) EndSession(ctx context.Context, session string) (int, error) {
 	return r.Ended, err
 }
 
-// EndElsewhere 结束 Zeta 之外占着会话的 Claude Code 进程（sessions.end_elsewhere），不管那边闲不闲，返回结束了几个。
+// EndElsewhere 结束 Zeta 之外占着会话的进程（sessions.end_elsewhere），不管那边闲不闲，返回结束了几个。
 func (cl *Client) EndElsewhere(ctx context.Context, session string) (int, error) {
 	r, err := get[struct {
 		Ended int `json:"ended"`

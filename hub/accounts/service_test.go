@@ -57,11 +57,11 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		f.params = append(f.params, p)
 		return f.relayCall(method, name, p)
 	case "accounts.save":
-		f.unknown.Name = "claude-c"
+		f.unknown.Name = "acct-c"
 		f.accounts = append(f.accounts, *f.unknown)
-		f.current, f.unknown = "claude-c", nil
+		f.current, f.unknown = "acct-c", nil
 	case "accounts.login_start":
-		out = map[string]string{"url": "https://example.com/auth", "name": "claude-c", "id": "boot-7"}
+		out = map[string]string{"url": "https://example.com/auth", "name": "acct-c", "id": "boot-7"}
 	case "accounts.login_cancel":
 	case "accounts.login_code":
 		if f.loginIncomplete {
@@ -73,7 +73,7 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		out = map[string]string{"name": f.loginCode}
 	case "accounts.remove":
 		if name == f.current {
-			return nil, errors.New("claude-b 是在用的账号，未改动")
+			return nil, errors.New("acct-b 是在用的账号，未改动")
 		}
 		f.accounts = slices.DeleteFunc(f.accounts, func(a coreapi.Account) bool { return a.Name == name })
 	case "quota.get":
@@ -151,9 +151,9 @@ func snapshotJSON(percent int) string {
 }
 
 func newServe() *fakeServe {
-	return &fakeServe{current: "claude", accounts: []coreapi.Account{
-		{Name: "claude", Email: "a@example.com", Subscription: "max"},
-		{Name: "claude-b", Email: "b@example.com", Subscription: "pro"},
+	return &fakeServe{current: "acct-a", accounts: []coreapi.Account{
+		{Name: "acct-a", Email: "a@example.com", Subscription: "max"},
+		{Name: "acct-b", Email: "b@example.com", Subscription: "pro"},
 	}}
 }
 
@@ -248,15 +248,15 @@ func current(s *Service) string {
 
 func TestSwitch(t *testing.T) {
 	f := newFixture()
-	f.svc.Switch(coreapi.Account{Name: "claude-b", Email: "b@example.com"})
+	f.svc.Switch(coreapi.Account{Name: "acct-b", Email: "b@example.com"})
 	if f.svc.Working() != "正在切换到 b@example.com" {
 		t.Fatalf("%q", f.svc.Working())
 	}
-	f.svc.Switch(coreapi.Account{Name: "claude"})
+	f.svc.Switch(coreapi.Account{Name: "acct-a"})
 	if f.svc.Problem() != "上一项操作尚未完成" {
 		t.Fatalf("%q", f.svc.Problem())
 	}
-	f.loop.until(t, "换好", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-b" })
+	f.loop.until(t, "换好", func() bool { return f.svc.Working() == "" && current(f.svc) == "acct-b" })
 	if f.svc.Problem() != "" || f.convs.closed != 1 {
 		t.Fatalf("%q，收掉 %d 次", f.svc.Problem(), f.convs.closed)
 	}
@@ -269,23 +269,23 @@ func TestSwitch(t *testing.T) {
 func TestSwitchRefused(t *testing.T) {
 	f := newFixture()
 	f.convs.busy = true
-	f.svc.Switch(coreapi.Account{Name: "claude-b"})
+	f.svc.Switch(coreapi.Account{Name: "acct-b"})
 	if f.svc.Problem() != errOwnBusy.Error() || f.svc.Working() != "" {
 		t.Fatalf("本客户端有对话在进行：%q", f.svc.Problem())
 	}
 
 	f.convs.busy, f.convs.refuse = false, true
-	f.svc.Switch(coreapi.Account{Name: "claude-b"})
+	f.svc.Switch(coreapi.Account{Name: "acct-b"})
 	f.loop.until(t, "做完", func() bool { return f.svc.Working() == "" })
-	if f.svc.Problem() != errOwnBusy.Error() || f.serve.called("accounts.switch claude-b") {
+	if f.svc.Problem() != errOwnBusy.Error() || f.serve.called("accounts.switch acct-b") {
 		t.Fatalf("查进程时有对话开始了：%q", f.svc.Problem())
 	}
 
 	f.convs.refuse = false
 	f.serve.blocker = "另一个 Zeta（测试版）开着 1 个对话"
-	f.svc.Switch(coreapi.Account{Name: "claude-b"})
+	f.svc.Switch(coreapi.Account{Name: "acct-b"})
 	f.loop.until(t, "做完", func() bool { return f.svc.Working() == "" })
-	if f.svc.Problem() != f.serve.blocker || f.convs.closed != 0 || f.serve.called("accounts.switch claude-b") {
+	if f.svc.Problem() != f.serve.blocker || f.convs.closed != 0 || f.serve.called("accounts.switch acct-b") {
 		t.Fatalf("别处挡着：%q，收掉 %d 次", f.svc.Problem(), f.convs.closed)
 	}
 }
@@ -294,9 +294,9 @@ func TestSaveAndRemove(t *testing.T) {
 	f := newFixture()
 	f.serve.current, f.serve.unknown = "", &coreapi.Account{Email: "x@example.com"}
 	f.svc.Save()
-	f.loop.until(t, "记下", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-c" })
+	f.loop.until(t, "记下", func() bool { return f.svc.Working() == "" && current(f.svc) == "acct-c" })
 
-	f.svc.Remove(coreapi.Account{Name: "claude-b", Email: "b@example.com"})
+	f.svc.Remove(coreapi.Account{Name: "acct-b", Email: "b@example.com"})
 	if f.svc.Working() != "正在移除 b@example.com" {
 		t.Fatalf("%q", f.svc.Working())
 	}
@@ -305,7 +305,7 @@ func TestSaveAndRemove(t *testing.T) {
 	if f.svc.Problem() != "" || len(st.Accounts) != 2 {
 		t.Fatalf("%q %+v", f.svc.Problem(), st.Accounts)
 	}
-	f.svc.Remove(coreapi.Account{Name: "claude-c"})
+	f.svc.Remove(coreapi.Account{Name: "acct-c"})
 	f.loop.until(t, "移除", func() bool { return f.svc.Working() == "" })
 	if !strings.HasPrefix(f.svc.Problem(), "移除失败：") {
 		t.Fatalf("删在用的号：%q", f.svc.Problem())
@@ -375,10 +375,10 @@ func TestQuotaRefreshRules(t *testing.T) {
 	}
 
 	clock = clock.Add(20 * time.Second)
-	f.src.err = errors.New("Claude Code 起不来")
+	f.src.err = errors.New("CLI 起不来")
 	q.Refresh(true)
 	f.loop.until(t, "问完", func() bool { return !q.Refreshing() })
-	if f.src.asked.Load() != 2 || q.Footnote(clock) != "刚刚更新。未能获取最新额度：Claude Code 起不来" {
+	if f.src.asked.Load() != 2 || q.Footnote(clock) != "刚刚更新。未能获取最新额度：CLI 起不来" {
 		t.Fatalf("%d %q", f.src.asked.Load(), q.Footnote(clock))
 	}
 	if _, ok := q.Snapshot(); !ok {

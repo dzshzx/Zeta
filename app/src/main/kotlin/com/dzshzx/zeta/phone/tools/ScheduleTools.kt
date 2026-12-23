@@ -45,7 +45,7 @@ import kotlinx.serialization.json.putJsonObject
  * [ScheduleStore]、[ScheduleAlarms] 管（清单一改闹钟就重排），这里只是把参数翻译过去。
  *
  * 无人值守的后台运行里（定时任务、通知触发跑起来的那一轮，见 [UnattendedRun]）管理定时任务的工具都用不了：一次运行常读网页、
- * 通知这类外来的文字，要是能新建、改、删、跑别的任务，里面冒充指令的文字就能让自己反复跑下去，或者把别的任务改成不经确认、 照它的意思跑。所以拦两道：Claude Code
+ * 通知这类外来的文字，要是能新建、改、删、跑别的任务，里面冒充指令的文字就能让自己反复跑下去，或者把别的任务改成不经确认、 照它的意思跑。所以拦两道：CLI
  * 自己的权限规则（[unattendedRules]）让模型看不到它们；调用还是到了 Zeta 时（规则没生效， 或者用户插话撤了规则而这一轮还在跑），[call] 先问
  * [refusal]，照样不执行。上报结论的 [REPORT] 一直列着，记在调用带来的 这个对话正在跑的运行上（[CallContext.unattended]）。
  */
@@ -60,8 +60,8 @@ internal object ScheduleTools : PhoneToolGroup {
     private val MANAGE = setOf(CREATE, LIST, UPDATE, DELETE, RUN)
 
     /**
-     * 后台运行期间加给 Claude Code 的权限规则（apply_flag_settings 的 permissions 一层，经 ScheduleRunner 随后台发送下发）：
-     * 管理定时任务的工具拒绝，模型看不到，硬调 Claude Code 直接答没有这个工具，到不了 Zeta；上报结论的不用问。 只拦 Zeta 自己的工具，Claude Code 自带的
+     * 后台运行期间加给 CLI 的权限规则（apply_flag_settings 的 permissions 一层，经 ScheduleRunner 随后台发送下发）：
+     * 管理定时任务的工具拒绝，模型看不到，硬调 CLI 直接答没有这个工具，到不了 Zeta；上报结论的不用问。 只拦 Zeta 自己的工具，CLI 自带的
      * CronCreate、ScheduleWakeup 不管。helper/tests/contract/unattended 固定这些行为。
      */
     val unattendedRules: JsonObject = buildJsonObject {
@@ -254,7 +254,7 @@ internal object ScheduleTools : PhoneToolGroup {
 
     /**
      * 后台运行里调到管理定时任务的工具时不执行（[refusal]，第二道）；上报记在这次调用所在的运行上。 结果借用了设置页那边的取字（规则说明
-     * [Schedules.describe]、时间、运行结果的叫法、校验的问题），交给 Claude 的固定用源语言
+     * [Schedules.describe]、时间、运行结果的叫法、校验的问题），交给代理的固定用源语言
      * （[UiLanguage.forAgent]，只管这个工具线程；立即运行在主线程上起，不受它影响）。
      */
     override fun call(call: CallContext, name: String, input: JsonObject): JsonObject =
@@ -319,7 +319,7 @@ internal object ScheduleTools : PhoneToolGroup {
                 harness = targetHarness,
                 allowAll = allowAll(input, targetHarness),
             )
-        // 主机的时区可能和手机不同，Claude 照主机的 date 算出来的时间会差几个小时：报错时带上手机本地的现在
+        // 主机的时区可能和手机不同，代理照主机的 date 算出来的时间会差几个小时：报错时带上手机本地的现在
         Schedules.problem(draft, now, zone)?.let { throw BadInput(it + localNote(now, zone)) }
         val store = ScheduleStore.forContext(context)
         if (store.load(context).size >= Schedules.MAX_TASKS)
@@ -376,7 +376,7 @@ internal object ScheduleTools : PhoneToolGroup {
         val nextHarness =
             if (given(input, "harness")) harness(input, defaultHarness) else task.harness
         // 没传 permission_mode 时沿用原来的；和设置页换工具、读盘一样经 Harnesses.normalizePermission 规整：
-        // Claude 的完全放行到 Antigravity 是自动判断加全部放行，到 Claude 清掉全部放行
+        // 跨工具切换时规整权限模式与全部放行标志
         val (nextMode, keptAllowAll) =
             Harnesses.normalizePermission(
                 nextHarness,

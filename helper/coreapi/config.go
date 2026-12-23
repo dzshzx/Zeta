@@ -73,7 +73,7 @@ func (cl *Client) SetPermissionField(ctx context.Context, key, value string) (De
 	return get[Defaults](ctx, cl.c, "config.defaults.setPermissionField", params{"key": key, "value": value})
 }
 
-// SetDefaultToolPermission 设 Antigravity 的默认工具放行（config.defaults.setToolPermission）；Claude Code 答出错。
+// SetDefaultToolPermission 设 Antigravity 的默认工具放行（config.defaults.setToolPermission）；不支持的工具答出错。
 func (cl *Client) SetDefaultToolPermission(ctx context.Context, value string) (Defaults, error) {
 	return get[Defaults](ctx, cl.c, "config.defaults.setToolPermission", params{"value": value})
 }
@@ -229,7 +229,7 @@ func (cl *Client) ImportSkill(ctx context.Context, fileName string, zip []byte, 
 	return get[SkillImport](ctx, cl.c, "config.skills.import", params{"fileName": fileName, "zip": zip, "replace": replace})
 }
 
-// SetSkillEnabled 启用或停用一个 Skill（写 skillOverrides，和 Claude Code 里 /skills 一样；config.skills.setEnabled）。
+// SetSkillEnabled 启用或停用一个 Skill（写 skillOverrides；config.skills.setEnabled）。
 func (cl *Client) SetSkillEnabled(ctx context.Context, s Skill, enabled bool) error {
 	return call(ctx, cl.c, "config.skills.setEnabled", params{"name": s.Name, "title": s.Title, "enabled": enabled})
 }
@@ -297,7 +297,7 @@ type Rule struct {
 	Text     string   `json:"rule"`
 }
 
-// RuleView 是页面上的一条规则；Malformed 是括号不配对，Claude Code 认不出。
+// RuleView 是页面上的一条规则；Malformed 是括号不配对，引擎认不出。
 type RuleView struct {
 	Rule
 	Malformed bool `json:"malformed"`

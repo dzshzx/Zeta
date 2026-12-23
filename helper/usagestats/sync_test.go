@@ -9,10 +9,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/acctlog"
 )
 
 func syncEvent(ukey string, ago float64) *Event {
-	ev := testEvent(ukey, now()-ago, "s.jsonl", "claude-opus-5", weekLimitID, 1000)
+	ev := testEvent(ukey, now()-ago, "s.jsonl", "claude-opus-5", "claude_gpt", 1000)
 	ev.OutputTokens = 10
 	return ev
 }
@@ -80,16 +83,16 @@ func syncUkeys(t *testing.T, ctx *Context, account string) string {
 
 func TestMessageRoundTrip(t *testing.T) {
 	a := newTestContext(t)
-	ev := testEvent("m1", 1790000000.123, "proj/s.jsonl", "claude-opus-5", weekLimitID, 200)
+	ev := testEvent("m1", 1790000000.123, "proj/s.jsonl", "claude-opus-5", "claude_gpt", 200)
 	ev.CachedInputTokens, ev.CacheWrite5mTokens, ev.CacheWrite1hTokens = 1000, 100, 200
 	ev.OutputTokens, ev.ReasoningTokens, ev.Agent, ev.Effort = 30, 7, strp("Explore"), strp("high")
-	mustAddEvent(t, a, accountSource("claude"), ev)
-	syncAddEvent(t, a, "work", "m2", 7200)
-	syncAddEvent(t, a, targetSource, "m_target", 7200)
-	fastEv := testEvent("m_fast", now()-7200, "f", "claude-opus-5", "extra_usage", 500)
-	fastEv.Tier = "fast"
-	mustAddEvent(t, a, accountSource("claude"), fastEv)
-	if _, err := a.AddReadingFull("work", "claude", "work", "", weekLimitID, weekMinutes, 1790000100, 12.5, 0.1, 1790442000, floatp(40)); err != nil {
+	mustAddEvent(t, a, accountSource("agy:agy-a"), ev)
+	syncAddEvent(t, a, "agy:work", "m2", 7200)
+	syncAddEvent(t, a, targetSourceFor(acctlog.ToolAgy), "m_target", 7200)
+	extraEv := testEvent("m_extra", now()-7200, "f", "claude-opus-5", "extra_usage", 500)
+	extraEv.Tier = "fast"
+	mustAddEvent(t, a, accountSource("agy:agy-a"), extraEv)
+	if _, err := a.AddReadingFull("agy:work", "agy", "work", "", "gemini", weekMinutes, 1790000100, 12.5, 0.1, 1790442000, floatp(40)); err != nil {
 		t.Fatal(err)
 	}
 	data, end := syncMessage(t, a, map[string]int64{})
@@ -105,7 +108,7 @@ func TestMessageRoundTrip(t *testing.T) {
 	got := mustQuery(t, b, "SELECT * FROM events WHERE ukey='m1'")[0]
 	for col, want := range map[string]any{"ts": 1790000000.123, "file": "proj/s.jsonl", "fresh_input_tokens": int64(200),
 		"cached_input_tokens": int64(1000), "cache_write_5m_tokens": int64(100), "cache_write_1h_tokens": int64(200),
-		"output_tokens": int64(30), "reasoning_tokens": int64(7), "agent": "Explore", "effort": "high", "limit_id": weekLimitID} {
+		"output_tokens": int64(30), "reasoning_tokens": int64(7), "agent": "Explore", "effort": "high", "limit_id": "claude_gpt"} {
 		if got[col] != want {
 			t.Errorf("m1.%s = %v，want %v", col, got[col], want)
 		}
@@ -114,14 +117,14 @@ func TestMessageRoundTrip(t *testing.T) {
 		t.Errorf("m1 没有按收方价格表算金额或没记出处: %v", got)
 	}
 	r := mustQuery(t, b, "SELECT * FROM readings")[0]
-	if r.Str("source") != "work" || r.Float("used_percent") != 12.5 || r.Float("step") != 0.1 || r.Float("dropped_from") != 40 {
+	if r.Str("source") != "agy:work" || r.Float("used_percent") != 12.5 || r.Float("step") != 0.1 || r.Float("dropped_from") != 40 {
 		t.Errorf("读数 = %v", r)
 	}
-	if n := count(t, b, "events", "source='@target'"); n != 0 {
+	if n := count(t, b, "events", "source='@target:agy'"); n != 0 {
 		t.Errorf("非账号目标被发了 %d 条", n)
 	}
-	if n := count(t, b, "events", "ukey='m_fast' AND limit_id='extra_usage'"); n != 1 {
-		t.Errorf("extra_usage fast 请求未全量同步: %d", n)
+	if n := count(t, b, "events", "ukey='m_extra' AND limit_id='extra_usage'"); n != 1 {
+		t.Errorf("extra_usage 请求未全量同步: %d", n)
 	}
 	again := syncImport(t, b, data.Bytes())
 	if again.EventsAdded != 0 || again.ReadingsAdded != 0 || count(t, b, "events", "") != 3 {
@@ -131,17 +134,17 @@ func TestMessageRoundTrip(t *testing.T) {
 
 func TestMessageSendsOnlyWhatPeerLacks(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
-	syncAddEvent(t, a, "claude", "old", 7200)
-	syncAddEvent(t, a, "claude", "streaming", 60)
+	syncAddEvent(t, a, "agy:agy-a", "old", 7200)
+	syncAddEvent(t, a, "agy:agy-a", "streaming", 60)
 	data, _ := syncMessage(t, a, syncVector(t, b))
 	syncImport(t, b, data.Bytes())
 	if _, idle := syncMessage(t, a, syncVector(t, b)); idle.Events != 0 || idle.Readings != 0 {
 		t.Errorf("对方都有了还发 %+v", idle)
 	}
-	syncAddEvent(t, a, "claude", "new", 30)
+	syncAddEvent(t, a, "agy:agy-a", "new", 30)
 	grown := syncEvent("streaming", 60)
 	grown.OutputTokens = 500
-	mustAddEvent(t, a, accountSource("claude"), grown)
+	mustAddEvent(t, a, accountSource("agy:agy-a"), grown)
 	data, end := syncMessage(t, a, syncVector(t, b))
 	if plain := syncPlain(t, data.Bytes()); end.Events != 2 || strings.Contains(plain, `"old"`) {
 		t.Errorf("增量发了 %d 条:\n%s", end.Events, plain)
@@ -158,7 +161,7 @@ func TestMessageSendsOnlyWhatPeerLacks(t *testing.T) {
 func TestMessageInternsRepeatedStrings(t *testing.T) {
 	a := newTestContext(t)
 	for i := range 50 {
-		syncAddEvent(t, a, "claude", fmt.Sprintf("m%d", i), 7200)
+		syncAddEvent(t, a, "agy:agy-a", fmt.Sprintf("m%d", i), 7200)
 	}
 	data, _ := syncMessage(t, a, map[string]int64{})
 	if n := strings.Count(syncPlain(t, data.Bytes()), `"s.jsonl"`); n != 1 {
@@ -172,19 +175,19 @@ func TestMessageInternsRepeatedStrings(t *testing.T) {
 
 func TestImportRejectsAndDedupes(t *testing.T) {
 	a := newTestContext(t)
-	syncAddEvent(t, a, "claude-a", "dup", 7200)
-	syncAddEvent(t, a, "claude-a", "fresh", 7200)
+	syncAddEvent(t, a, "agy:agy-a", "dup", 7200)
+	syncAddEvent(t, a, "agy:agy-a", "fresh", 7200)
 	grown := syncEvent("mine", 7200)
 	grown.OutputTokens = 900
-	mustAddEvent(t, a, accountSource("claude-a"), grown)
+	mustAddEvent(t, a, accountSource("agy:agy-a"), grown)
 	data, _ := syncMessage(t, a, map[string]int64{})
 
 	b := newTestContext(t)
-	syncAddEvent(t, b, "claude-b", "dup", 7200)
-	syncAddEvent(t, b, "claude-a", "mine", 7200)
+	syncAddEvent(t, b, "agy:agy-b", "dup", 7200)
+	syncAddEvent(t, b, "agy:agy-a", "mine", 7200)
 	stats := syncImport(t, b, data.Bytes())
-	if stats.EventsAdded != 1 || syncUkeys(t, b, "claude-b") != "dup" || syncUkeys(t, b, "claude-a") != "fresh,mine" {
-		t.Errorf("导入结果 %+v，claude-b = %q，claude-a = %q", stats, syncUkeys(t, b, "claude-b"), syncUkeys(t, b, "claude-a"))
+	if stats.EventsAdded != 1 || syncUkeys(t, b, "agy:agy-b") != "dup" || syncUkeys(t, b, "agy:agy-a") != "fresh,mine" {
+		t.Errorf("导入结果 %+v，agy:agy-b = %q，agy:agy-a = %q", stats, syncUkeys(t, b, "agy:agy-b"), syncUkeys(t, b, "agy:agy-a"))
 	}
 	if r := mustQuery(t, b, "SELECT output_tokens, origin FROM events WHERE ukey='mine'")[0]; r.Int("output_tokens") != 10 || !r.IsNull("origin") {
 		t.Errorf("外来的行改了本机的行: %v", r)
@@ -193,8 +196,8 @@ func TestImportRejectsAndDedupes(t *testing.T) {
 		t.Errorf("去重没写入的行下次还要发 %d 条", rest.Events)
 	}
 	twice := newTestContext(t)
-	syncAddEvent(t, twice, "claude", "both", 7200)
-	syncAddEvent(t, twice, "claude-b", "both", 7200)
+	syncAddEvent(t, twice, "agy:agy-a", "both", 7200)
+	syncAddEvent(t, twice, "agy:agy-b", "both", 7200)
 	data2, _ := syncMessage(t, twice, map[string]int64{})
 	if got := syncImport(t, newTestContext(t), data2.Bytes()); got.EventsAdded != 1 {
 		t.Errorf("同一消息两个账号: %+v", got)
@@ -224,11 +227,19 @@ func TestImportRejectsAndDedupes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	writeJSONL(t, filepath.Join(a.Args.SwitchStateDir, "accounts.json"), obj{"claude": "uuid-1", "work": "uuid-w"})
-	writeJSONL(t, filepath.Join(c.Args.SwitchStateDir, "accounts.json"), obj{"claude": "uuid-2"})
+	if err := acctlog.AppendSwitch(a.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1790000000, Tool: acctlog.ToolAgy, Account: "agy-a", AccountID: "uuid-1", Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := acctlog.AppendSwitch(c.Args.DataDir, acctlog.SwitchEntry{
+		TS: 1790000000, Tool: acctlog.ToolAgy, Account: "agy-a", AccountID: "uuid-2", Action: "switch",
+	}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
 	data, _ = syncMessage(t, a, map[string]int64{})
 	if _, _, err := readMessage(c, newFrameReader(data)); err == nil ||
-		!strings.Contains(err.Error(), "账号 claude 在两台机器上") ||
+		!strings.Contains(err.Error(), "账号 agy:agy-a 在两台机器上") ||
 		!strings.Contains(err.Error(), "uuid-2") || !strings.Contains(err.Error(), "uuid-1") {
 		t.Errorf("账号编号不同: err = %v", err)
 	}
@@ -239,24 +250,24 @@ func TestImportRejectsAndDedupes(t *testing.T) {
 
 func TestBulkImportMatchesMerge(t *testing.T) {
 	sender := newTestContext(t)
-	syncAddEvent(t, sender, "claude", "grow", 7200)
+	syncAddEvent(t, sender, "agy:agy-a", "grow", 7200)
 	early, _ := syncMessage(t, sender, map[string]int64{})
 	grow := syncEvent("grow", 7200)
 	grow.OutputTokens = 900
-	mustAddEvent(t, sender, accountSource("claude"), grow)
+	mustAddEvent(t, sender, accountSource("agy:agy-a"), grow)
 	for i := range 5 {
-		syncAddEvent(t, sender, "claude", fmt.Sprintf("m%d", i), 7200)
+		syncAddEvent(t, sender, "agy:agy-a", fmt.Sprintf("m%d", i), 7200)
 	}
-	syncAddEvent(t, sender, "claude", "dup", 7200)
+	syncAddEvent(t, sender, "agy:agy-a", "dup", 7200)
 	grown := syncEvent("mine", 7200)
 	grown.OutputTokens = 900
-	mustAddEvent(t, sender, accountSource("claude"), grown)
+	mustAddEvent(t, sender, accountSource("agy:agy-a"), grown)
 	data, n := syncMessage(t, sender, map[string]int64{})
 
 	dump := func(ctx *Context) string {
 		var rows []string
 		for _, r := range mustQuery(t, ctx, "SELECT source, ukey, output_tokens, origin IS NULL AS mine FROM events "+
-			"WHERE source != 'pad' ORDER BY ukey") {
+			"WHERE source != 'agy:pad' ORDER BY ukey") {
 			rows = append(rows, fmt.Sprintf("%s:%s:%d:%d", r.Str("source"), r.Str("ukey"), r.Int("output_tokens"), r.Int("mine")))
 		}
 		return strings.Join(rows, ",")
@@ -264,10 +275,10 @@ func TestBulkImportMatchesMerge(t *testing.T) {
 	run := func(pad int) (string, *importStats) {
 		b := newTestContext(t)
 		syncImport(t, b, early.Bytes())
-		syncAddEvent(t, b, "claude-b", "dup", 7200)
-		syncAddEvent(t, b, "claude-a", "mine", 7200)
+		syncAddEvent(t, b, "agy:agy-b", "dup", 7200)
+		syncAddEvent(t, b, "agy:agy-a", "mine", 7200)
 		for i := range pad {
-			syncAddEvent(t, b, "pad", fmt.Sprintf("pad%d", i), 7200)
+			syncAddEvent(t, b, "agy:pad", fmt.Sprintf("pad%d", i), 7200)
 		}
 		stats := syncImport(t, b, data.Bytes())
 		if n := count(t, b, "sqlite_master", "tbl_name='events' AND type='index' AND sql IS NOT NULL"); n != int64(len(eventIndexes)) {
@@ -276,8 +287,8 @@ func TestBulkImportMatchesMerge(t *testing.T) {
 		return dump(b), stats
 	}
 	want, wantStats := run(n.Events)
-	if !strings.Contains(want, "claude-b:dup:10:1") || !strings.Contains(want, "claude-a:mine:10:1") ||
-		!strings.Contains(want, "claude-a:grow:900:0") || wantStats.EventsAdded != 6 {
+	if !strings.Contains(want, "agy:agy-b:dup:10:1") || !strings.Contains(want, "agy:agy-a:mine:10:1") ||
+		!strings.Contains(want, "agy:agy-a:grow:900:0") || wantStats.EventsAdded != 6 {
 		t.Fatalf("逐批合并: %s %+v", want, wantStats)
 	}
 	if got, stats := run(0); got != want || stats.EventsAdded != wantStats.EventsAdded {
@@ -287,12 +298,11 @@ func TestBulkImportMatchesMerge(t *testing.T) {
 
 func TestImportIntoFreshDBPricesRowsFirst(t *testing.T) {
 	a := newTestContext(t)
-	syncAddEvent(t, a, "claude", "m1", 7200)
+	syncAddEvent(t, a, "agy:agy-a", "m1", 7200)
 	data, _ := syncMessage(t, a, map[string]int64{})
 	for _, offline := range []bool{false, true} {
 		args := *a.Args
 		args.DataDir, args.Offline = t.TempDir(), offline
-		args.PricingURL = fileURL(fixturePath(t, "anthropic-pricing.md"))
 		if stats, err := runImport(&args, bytes.NewReader(data.Bytes())); err != nil || stats.EventsAdded != 1 {
 			t.Fatalf("offline=%v: %+v %v", offline, stats, err)
 		}
@@ -306,8 +316,8 @@ func TestImportIntoFreshDBPricesRowsFirst(t *testing.T) {
 		if err != nil || toInt(n) != 1 {
 			t.Errorf("offline=%v: 有金额的请求 %v 条，want 1（%v）", offline, n, err)
 		}
-		if wantPID := map[bool]int64{false: 1, true: 0}[offline]; pidErr != nil || toInt(withPriceID) != wantPID {
-			t.Errorf("offline=%v: 带 DB price_id 的请求 %v 条，want %d（%v）", offline, withPriceID, wantPID, pidErr)
+		if pidErr != nil || toInt(withPriceID) != 0 {
+			t.Errorf("offline=%v: 内建单价不应写 DB price_id，实际 %v（%v）", offline, withPriceID, pidErr)
 		}
 	}
 }
@@ -359,9 +369,9 @@ func syncMust(t *testing.T, ctx *Context, host string) *peerSync {
 
 func TestSyncAccumulatesAcrossThreeMachines(t *testing.T) {
 	a, b, c := newTestContext(t), newTestContext(t), newTestContext(t)
-	syncAddEvent(t, a, "claude-a", "from_a", 7200)
-	syncAddEvent(t, b, "work", "from_b", 7200)
-	syncAddEvent(t, c, "claude-b", "from_c", 7200)
+	syncAddEvent(t, a, "agy:agy-a", "from_a", 7200)
+	syncAddEvent(t, b, "agy:work", "from_b", 7200)
+	syncAddEvent(t, c, "agy:agy-b", "from_c", 7200)
 	f := &fakePeers{peers: map[string]*Context{"a": a, "b": b, "c": c}}
 	f.install(t)
 
@@ -374,7 +384,7 @@ func TestSyncAccumulatesAcrossThreeMachines(t *testing.T) {
 	syncMust(t, c, "b")
 	syncMust(t, a, "b")
 	for name, ctx := range map[string]*Context{"A": a, "B": b, "C": c} {
-		got := syncUkeys(t, ctx, "claude-a") + "|" + syncUkeys(t, ctx, "claude-b") + "|" + syncUkeys(t, ctx, "work")
+		got := syncUkeys(t, ctx, "agy:agy-a") + "|" + syncUkeys(t, ctx, "agy:agy-b") + "|" + syncUkeys(t, ctx, "agy:work")
 		if got != "from_a|from_c|from_b" {
 			t.Errorf("%s 上的请求 = %q", name, got)
 		}
@@ -386,8 +396,8 @@ func TestSyncAccumulatesAcrossThreeMachines(t *testing.T) {
 
 func TestSyncRecoversFromRebuildAndRestore(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
-	syncAddEvent(t, a, "claude-a", "m1", 7200)
-	syncAddEvent(t, a, "claude-a", "m2", 7200)
+	syncAddEvent(t, a, "agy:agy-a", "m1", 7200)
+	syncAddEvent(t, a, "agy:agy-a", "m2", 7200)
 	f := &fakePeers{peers: map[string]*Context{"b": b}}
 	f.install(t)
 	syncMust(t, a, "b")
@@ -407,16 +417,16 @@ func TestSyncRecoversFromRebuildAndRestore(t *testing.T) {
 	if r := mustQuery(t, a, "SELECT origin FROM events WHERE ukey='m2'"); len(r) != 1 || !r[0].IsNull("origin") {
 		t.Errorf("拿回的 m2 应按本机的行收下: %v", r)
 	}
-	syncAddEvent(t, a, "claude-a", "m3", 60)
+	syncAddEvent(t, a, "agy:agy-a", "m3", 60)
 	syncMust(t, a, "b")
-	if got := syncUkeys(t, rebuilt, "claude-a"); got != "m1,m2,m3" {
+	if got := syncUkeys(t, rebuilt, "agy:agy-a"); got != "m1,m2,m3" {
 		t.Errorf("恢复备份后新写的行没传过去: 对端 = %q", got)
 	}
 }
 
 func TestAutoSyncRespectsInterval(t *testing.T) {
 	a, b := newTestContext(t), newTestContext(t)
-	syncAddEvent(t, b, "claude-a", "from_b", 7200)
+	syncAddEvent(t, b, "agy:agy-a", "from_b", 7200)
 	f := &fakePeers{peers: map[string]*Context{"b": b}, down: map[string]bool{"phone": true}}
 	f.install(t)
 	writeJSONL(t, a.Args.ConfigPath, obj{"peers": []string{"b", "phone"}, "auto_sync_minutes": 30})
@@ -430,7 +440,7 @@ func TestAutoSyncRespectsInterval(t *testing.T) {
 	if len(a.Warnings) != 1 || !strings.Contains(a.Warnings[0], "同步 phone：连不上") {
 		t.Errorf("警告 = %v", a.Warnings)
 	}
-	if syncUkeys(t, a, "claude-a") != "from_b" {
+	if syncUkeys(t, a, "agy:agy-a") != "from_b" {
 		t.Error("自动同步没有拉回对端的请求")
 	}
 	f.calls = nil

@@ -20,33 +20,29 @@ import (
 
 // Args 是解析后的命令行参数。
 type Args struct {
-	Command        string
-	Sources        []string
-	Days           int
-	RefreshPrices  bool
-	Offline        bool
-	NoSync         bool
-	MaxPriceAge    float64
-	Text           bool
-	ByAgent        bool
-	BySession      bool
-	ClaudeHome     string
-	CodexHome      string
-	AgyHome        string
-	SwitchStateDir string // claude-switch 的状态目录，同步时核对账号编号
-	DataDir        string // 数据库 usage.db、读数 rate-limits*.jsonl 与统一账号日志所在目录
-	PricingURL     string
-	Since          string
-	Until          string
-	Splits         []string
-	Bounds         []float64 // segments、time 的各段边界，parseArgs 算好
-	Hosts          []string  // sync 的对端（ssh 主机名）；不给时取配置里的 peers
-	RemoteCommand  string    // sync 在对端执行的 zeta-helper
-	ConfigPath     string    // 同步配置：对端与自动同步间隔，见 sync.go 的 syncConfig
-	Account        string    // record 记到哪个账号；空时按 claude-switch 的切换记录
+	Command       string
+	Sources       []string
+	Days          int
+	RefreshPrices bool
+	Offline       bool
+	NoSync        bool
+	MaxPriceAge   float64
+	Text          bool
+	ByAgent       bool
+	BySession     bool
+	CodexHome     string
+	AgyHome       string
+	DataDir       string // 数据库 usage.db、读数 rate-limits*.jsonl 与统一账号日志所在目录
+	PricingURL    string
+	Since         string
+	Until         string
+	Splits        []string
+	Bounds        []float64 // segments 的各段边界，parseArgs 算好
+	Hosts         []string  // sync 的对端（ssh 主机名）；不给时取配置里的 peers
+	RemoteCommand string    // sync 在对端执行的 zeta-helper
+	ConfigPath    string    // 同步配置：对端与自动同步间隔，见 sync.go 的 syncConfig
+	Account       string    // record 记到哪个账号（必填）
 }
-
-func (a *Args) rateLimitLog(account string) string { return reading.LogPath(a.DataDir, account) }
 
 func (a *Args) rateLimitLogFor(tool, account string) string {
 	return reading.LogPathFor(a.DataDir, tool, account)
@@ -302,9 +298,6 @@ func openContext(args *Args, local bool) (*DB, *Context, error) {
 		resetSources()
 		err = discoverAccounts(ctx)
 	}
-	if err == nil {
-		err = ensureFirstPrices(ctx)
-	}
 	if err == nil && local {
 		err = ctx.syncLocal()
 	}
@@ -315,18 +308,7 @@ func openContext(args *Args, local bool) (*DB, *Context, error) {
 	return db, ctx, nil
 }
 
-func ensureFirstPrices(ctx *Context) error {
-	aligned, err := lastAlignedAt(ctx.DB, primary)
-	if err == nil && aligned == nil {
-		_, err = ctx.ensurePrices(primary, false)
-	}
-	return err
-}
-
 func execute(args *Args) (*Result, error) {
-	if args.Command == "time" {
-		return timeResult(args), nil
-	}
 	if _, err := loadConfig(args); err != nil {
 		return nil, err
 	}
@@ -350,7 +332,11 @@ func execute(args *Args) (*Result, error) {
 		return nil, err
 	}
 	for _, name := range reportNames(args, archived) {
-		block, err := sourceBlock(db, ctx, accountSource(name))
+		src := accountSource(name)
+		if src == nil {
+			return nil, fmt.Errorf("未知来源：%q", name)
+		}
+		block, err := sourceBlock(db, ctx, src)
 		if err != nil {
 			return nil, err
 		}

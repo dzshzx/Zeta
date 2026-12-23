@@ -11,7 +11,6 @@ func TestFirstSlotAndLegacyArchivedSlot(t *testing.T) {
 		wantFirst  string
 		wantLegacy string
 	}{
-		{ToolClaude, "claude-a", "claude-legacy"},
 		{ToolCodex, "codex-a", "codex-legacy"},
 		{ToolAgy, "agy-a", "agy-legacy"},
 		{"demo", "demo-a", "demo-legacy"},
@@ -28,7 +27,7 @@ func TestFirstSlotAndLegacyArchivedSlot(t *testing.T) {
 }
 
 func TestNextFreeSlot(t *testing.T) {
-	prefixes := []string{ToolClaude, ToolCodex, ToolAgy, "demo"}
+	prefixes := []string{ToolCodex, ToolAgy, "demo"}
 	for _, prefix := range prefixes {
 		t.Run(prefix, func(t *testing.T) {
 			if got, want := NextFreeSlot(prefix, nil), prefix+"-a"; got != want {

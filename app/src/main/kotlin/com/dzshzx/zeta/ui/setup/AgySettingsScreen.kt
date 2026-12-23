@@ -196,7 +196,7 @@ internal fun AgySettingsScreen(
         saving = working,
         onSave = ::save,
         onBack = onBack,
-        saveDescription = Strings.setupClaudeSave(),
+        saveDescription = Strings.setupHarnessSave(),
         dialogs = { ConfigNoticeDialog(state.notice) { state.notice = null } },
     ) {
         agySettingsBody(

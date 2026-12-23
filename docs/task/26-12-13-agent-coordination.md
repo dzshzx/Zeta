@@ -1,6 +1,6 @@
 # 多代理协调：主会话互通与跨工具委派
 
-目标：让用户留在任一主会话里，既能请另一个已有会话提供信息，也能指定另一种工具新开独立子会话做事，随时追问、停止并收回结果。自 `8885194b6` 移除 Claude Code 运行时后，当前架构与后续里程碑 3 全面面向同一台主机上的 **Antigravity CLI** 与 **Codex CLI** 双引擎。
+目标：让用户留在任一主会话里，既能请另一个已有会话提供信息，也能指定另一种工具新开独立子会话做事，随时追问、停止并收回结果。当前架构与后续里程碑 3 面向同一台主机上的 **Antigravity CLI** 与 **Codex CLI** 双引擎。
 
 两种操作的区别在于谁负责任务。比如 Antigravity 问正在改接口的 Codex「字段定了吗」，对方可以回复，双方仍各自工作。若 Antigravity 要求「让 Codex 独立审查这份改动」，用户应能从 Antigravity 看见这次审查、取消它、收到结论，再让同一个 Codex 追查一处疑点；取消审查不能打断原来改接口的会话。
 
@@ -13,7 +13,7 @@
 
 ## 已落地基线（里程碑 1 & 2）
 
-里程碑 1 与 2 已于 `7ca7b8667` 落地并经 `8885194b6` 收敛为 Antigravity + Codex 双引擎实现，统一复用 [内部总线协议（`bridgeproto` v2）](../bridge-protocol.md)、[Antigravity 桥接](../../helper/agybridge/turns.go)与 [Codex 桥接](../../helper/codexbridge/bridge.go)。
+里程碑 1 与 2 已于 `7ca7b8667` 落地，现收敛为 Antigravity + Codex 双引擎实现，统一复用 [内部总线协议（`bridgeproto` v2）](../bridge-protocol.md)、[Antigravity 桥接](../../helper/agybridge/turns.go)与 [Codex 桥接](../../helper/codexbridge/bridge.go)。
 
 - **主会话互通（里程碑 1）**：
   - [工具定义](../../helper/internal/peerhub/catalog.go)与[路由器](../../helper/internal/peerhub/hub.go)面向 `zeta-peers` 暴露 `list_conversations`（返回 `state`、`blocked`、`scope`、Git `branch` 与简短工作摘要，并排除当前会话与委派子会话）及 `send_to_conversation`（支持 `msg_id`/`reply_to` 倒序关联、`idempotency_key` 去重与基于 `conv.activity` 的零开销 `notify_when_idle`）。

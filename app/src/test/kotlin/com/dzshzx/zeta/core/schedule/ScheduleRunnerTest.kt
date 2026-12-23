@@ -323,7 +323,7 @@ class ScheduleRunnerTest {
                     put("kind", "permission")
                     put("request_id", "r1")
                     put("tool_name", "Bash")
-                    put("notice", "Claude 想用 Bash")
+                    put("notice", "代理想用 Bash")
                     putJsonObject("look") {
                         put("icon", "terminal")
                         put("title", "列出文件")

@@ -8,8 +8,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
-// 停止紧跟着消息一起被 Claude Code 读到时（新进程还在启动，两行都在 stdin 里等着），它只报这条 cancelled，不开始这一轮，
-// 也不出 result（helper/tests/contract/fakeclaude 的 early 固定）：对话要回到空闲，消息放回输入框。
+// 停止紧跟着消息一起被 CLI 读到时（新进程还在启动，两行都在 stdin 里等着），它只报这条 cancelled，不开始这一轮，
+// 也不出 result：对话要回到空闲，消息放回输入框。
 func TestInterruptBeforeTheTurnStarts(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -131,7 +131,7 @@ func TestInterruptBeforeCompactStarts(t *testing.T) {
 	}
 }
 
-func TestInterruptWhileClaudeRunsItsOwnTurn(t *testing.T) {
+func TestInterruptWhileCLIRunsItsOwnTurn(t *testing.T) {
 	for _, cancelledFirst := range []bool{true, false} {
 		h, c, l := twoTurns(t)
 		_, before := turnEnds(h)

@@ -242,7 +242,7 @@ class AgentBrowserReleaseTest : ComposeUiTest() {
         secondOpen = false
         advanceUi(400)
         assertSame("后开的页面关掉后，先开的应当拿回 WebView", frameA, web.parent)
-        // Claude 操作过一次，做完会重新排闲置释放（没打开过网页，当场就有结果）
+        // 代理操作过一次，做完会重新排闲置释放（没打开过网页，当场就有结果）
         AgentBrowser.execute(app, buildJsonObject { put("action", "read") })
         idle(Duration.ZERO)
         idle(IDLE)

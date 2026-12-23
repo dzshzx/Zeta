@@ -74,8 +74,8 @@ class TextFieldCursorTest : ComposeUiTest() {
     @Test
     fun typedTextGoesAfterInitialText() {
         showField("/workspace")
-        field().performTextInput("/claude")
-        assertEquals("/workspace/claude", text)
+        field().performTextInput("/zeta")
+        assertEquals("/workspace/zeta", text)
     }
 
     @Test
@@ -91,8 +91,8 @@ class TextFieldCursorTest : ComposeUiTest() {
     fun dialogOpensFocusedWithCursorAtEnd() {
         showDialogField("/workspace")
         field().assertIsFocused()
-        field().performTextInput("/claude")
-        assertEquals("/workspace/claude", text)
+        field().performTextInput("/zeta")
+        assertEquals("/workspace/zeta", text)
     }
 
     @Test

@@ -86,7 +86,7 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
 
 private class OpeningApp(val launcher: InstalledApps.Launcher?, val packageName: String?)
 
-/** 打开的东西由谁处理：包名 [packageName]（系统的选择界面时为 null）和给 Claude 看的名字 [label]。 */
+/** 打开的东西由谁处理：包名 [packageName]（系统的选择界面时为 null）和给代理看的名字 [label]。 */
 private class OpenHandler(val packageName: String?, val label: String)
 
 private fun PhoneTools.openingApp(request: OpenRequest): Checked<OpeningApp> {

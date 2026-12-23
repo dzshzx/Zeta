@@ -66,19 +66,19 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * Zeta 的内置浏览器：全应用一个 WebView，Claude 经 `browser`
+ * Zeta 的内置浏览器：全应用一个 WebView，代理经 `browser`
  * 工具在屏幕外驱动它，用户在浏览器页（[com.dzshzx.zeta.ui.browser.BrowserActivity]）里看同一个页面。
  *
  * - 屏幕外：不在浏览器页上时，WebView 挂在 Zeta 自己的私有虚拟屏上的一个窗口里（[OffscreenWindow]），用户看不到， 但一直有窗口、有帧，Zeta
  *   在前台还是后台都能加载、执行脚本、截图；截图是把它画进一张位图。
  * - 全应用一个而不是每个对话一个：工具组是无状态的单例（不知道是哪个对话在调），Cookie 本来就是整个 WebView 共用的；
  *   一个页面、一个入口，用户在设置里和聊天里打开看到的都是它。几个对话同时用时按先后排队执行。
- * - 布局：默认桌面版（用户能在浏览器页上改，Claude 能在 open、reload 时指定），见 [BrowserLayout]。换布局要换标识和视口， 所以连 WebView
+ * - 布局：默认桌面版（用户能在浏览器页上改，代理能在 open、reload 时指定），见 [BrowserLayout]。换布局要换标识和视口， 所以连 WebView
  *   一起换新的，旧的元素编号和截图坐标随之作废。
  * - 歇着：手机息屏、又没有操作在做时停帧、停定时器，页面原样留着，下次用时接着（[rest]、[wake]）；从最后一次使用算起满 [IDLE_RELEASE_MS]（按真实时间，手机睡着也算）才收掉，收之前存下浏览记录。息屏时记录也存一份到磁盘（[BrowserStore]）。
- * - 接管：用户在浏览器页上点按（或用地址栏、前进后退）就是接管，Claude 的浏览器操作在 [BrowserGate.await] 里等，交还或离开浏览器页后继续，
+ * - 接管：用户在浏览器页上点按（或用地址栏、前进后退）就是接管，代理的浏览器操作在 [BrowserGate.await] 里等，交还或离开浏览器页后继续，
  *   并在下一次结果的开头说一句“用户手动操作过，页面可能变了”。
- * - 安全：只开 http / https；不开文件和 content 访问；下载、弹窗、权限请求一律拦下，下一次结果里告诉 Claude。
+ * - 安全：只开 http / https；不开文件和 content 访问；下载、弹窗、权限请求一律拦下，下一次结果里告诉代理。
  *
  * WebView 只在主线程上碰；工具调用在各自的线程上，经 [onMain] 切过去，同一时间只做一个（[op]）。
  */
@@ -102,11 +102,11 @@ internal object AgentBrowser {
     var canGoForward by mutableStateOf(false)
         private set
 
-    /** 用户接管着：Claude 的浏览器操作在等。 */
+    /** 用户接管着：代理的浏览器操作在等。 */
     var userControlling by mutableStateOf(false)
         private set
 
-    /** Claude 正在做的浏览器操作（一句中文），没在做时为 null。 */
+    /** 代理正在做的浏览器操作（一句中文），没在做时为 null。 */
     var agentAction by mutableStateOf<String?>(null)
         private set
 
@@ -477,7 +477,7 @@ internal object AgentBrowser {
         }
     }
 
-    /** 页面概况（给 Claude 的标准结果）。[head]：放在最前面的几句。 */
+    /** 页面概况（给代理的标准结果）。[head]：放在最前面的几句。 */
     private fun pageView(head: List<String>): JsonObject {
         val value =
             try {
@@ -559,7 +559,7 @@ internal object AgentBrowser {
         return "页面 ${timeoutMs / 1000} 秒还没加载完，下面是目前的样子"
     }
 
-    /** 动作之后：要是引起了导航就等加载完，再等页面停下来。返回要告诉 Claude 的一句（超时），没有就是 null。 */
+    /** 动作之后：要是引起了导航就等加载完，再等页面停下来。返回要告诉代理的一句（超时），没有就是 null。 */
     private fun afterAction(s0: Long, f0: Long): String? {
         Thread.sleep(350)
         val note =
@@ -649,13 +649,13 @@ internal object AgentBrowser {
         gate.hold(control)
     }
 
-    /** 用户在浏览器页上动手了（主线程上）：接管，Claude 的浏览器操作先等着。 */
+    /** 用户在浏览器页上动手了（主线程上）：接管，代理的浏览器操作先等着。 */
     fun takeOverByUser() {
         touched.set(true)
         if (!userControlling) setControl(true)
     }
 
-    /** 交还给 Claude（主线程上）。 */
+    /** 交还给代理（主线程上）。 */
     fun handBackByUser() {
         if (userControlling) setControl(false)
     }
@@ -1119,7 +1119,7 @@ internal object AgentBrowser {
             if (v === view) title = value.orEmpty()
         }
 
-        /** 用户在浏览器页上自己操作时，弹窗照常显示给他；屏幕外（Claude 在用）时自动处理，告诉 Claude。 */
+        /** 用户在浏览器页上自己操作时，弹窗照常显示给他；屏幕外（代理在用）时自动处理，告诉代理。 */
         private fun userSees(): Boolean = host != null && userControlling
 
         override fun onJsAlert(
@@ -1201,7 +1201,7 @@ internal object AgentBrowser {
         }
     }
 
-    /** 在主线程上执行并等结果（工具线程上调用）；主线程没响应时报 [BrowserFailure]，原话交给 Claude。 */
+    /** 在主线程上执行并等结果（工具线程上调用）；主线程没响应时报 [BrowserFailure]，原话交给代理。 */
     private fun <T> onMain(block: () -> T): T =
         try {
             com.dzshzx.zeta.core.onMain(MAIN_TIMEOUT_MS, block)

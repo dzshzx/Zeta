@@ -89,7 +89,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
     fun switchToggleAndClearPasswordStayInDraftUntilSave() {
         val updateDrafts = open(updated = UPDATED_SETTINGS)
 
-        compose.onNodeWithContentDescription(Strings.setupClaudeSave()).assertIsNotEnabled()
+        compose.onNodeWithContentDescription(Strings.setupHarnessSave()).assertIsNotEnabled()
         compose.onNodeWithText(Strings.setupAgySandboxSummary()).assertExists()
 
         for (lang in listOf("zh-Hans", "en")) {
@@ -105,7 +105,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.setupAgySandbox()).performClick()
         compose.waitForIdle()
         assertTrue(updateDrafts.isEmpty())
-        compose.onNodeWithContentDescription(Strings.setupClaudeSave()).assertIsEnabled()
+        compose.onNodeWithContentDescription(Strings.setupHarnessSave()).assertIsEnabled()
 
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyClearPass())
@@ -115,7 +115,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.tap(Strings.setupAgyProxyClearPass())
 
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.setupClaudeSave()))
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.setupHarnessSave()))
         awaitUi { updateDrafts.size == 1 }
         val draft = updateDrafts.single()
         assertFalse("toolPermission" in draft)
@@ -141,7 +141,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         compose.onNode(passwordField).performTextInput("s3cret")
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
-        val saveBtn = compose.onNodeWithContentDescription(Strings.setupClaudeSave())
+        val saveBtn = compose.onNodeWithContentDescription(Strings.setupHarnessSave())
         saveBtn.assertIsEnabled()
         compose.tapNode(saveBtn)
         awaitUi { updateDrafts.isNotEmpty() }
@@ -170,7 +170,7 @@ class AgySettingsScreenTest : ComposeUiTest() {
         compose.waitForIdle()
 
         compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
         assertFalse(backed)
 
         compose.onNodeWithText(Strings.commonCancel()).performClick()
@@ -178,8 +178,8 @@ class AgySettingsScreenTest : ComposeUiTest() {
         assertFalse(backed)
 
         compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
-        awaitNodes(hasText(Strings.setupClaudeDiscard()))
-        compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
+        awaitNodes(hasText(Strings.setupHarnessDiscard()))
+        compose.onNodeWithText(Strings.setupHarnessDiscard()).performClick()
         compose.waitForIdle()
         assertTrue(backed)
     }

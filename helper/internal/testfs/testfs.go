@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// PinProjectRoot 建好 dir 并在里面放一个空的 .git 目录，把它钉成项目根。Claude Code、Codex、Antigravity 与配置读取都从工作目录
+// PinProjectRoot 建好 dir 并在里面放一个空的 .git 目录，把它钉成项目根。Codex、Antigravity 与配置读取都从工作目录
 // 往上找第一个 .git；不钉的话会越出测试目录，临时目录上层残留的 .git（例如 /tmp/.git）就会被当成项目根，改变项目键与项目级配置的位置。
 func PinProjectRoot(t testing.TB, dir string) {
 	t.Helper()

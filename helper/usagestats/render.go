@@ -26,8 +26,7 @@ func fmtTokens(n int64) string {
 // Result 是一次运行的完整输出。
 type Result struct {
 	GeneratedAt string                  `json:"generated_at"`
-	Sources     map[string]*SourceBlock `json:"sources"`        // 键按来源名的字母序输出
-	Time        []*TimeSegment          `json:"time,omitempty"` // 仅 time 子命令
+	Sources     map[string]*SourceBlock `json:"sources"` // 键按来源名的字母序输出
 	Warnings    []string                `json:"warnings"`
 }
 
@@ -82,7 +81,6 @@ func renderText(result *Result) string {
 	for _, name := range slices.Sorted(maps.Keys(result.Sources)) {
 		lines = append(lines, renderSource(name, result.Sources[name])...)
 	}
-	lines = append(lines, renderTime(result.Time)...)
 	for _, w := range result.Warnings {
 		lines = append(lines, "warning: "+w)
 	}

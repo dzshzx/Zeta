@@ -437,7 +437,7 @@ class HubSessionBridgeTest {
                       "problem": "",
                       "sessions": [
                         {
-                          "backend": "r-1", "id": "s-wait", "harness": "claude",
+                          "backend": "r-1", "id": "s-wait", "harness": "codex",
                           "title": "等确认", "place": "proj", "cwd": "/home/me/proj",
                           "file": "/home/me/s-wait.jsonl", "updated": 1000,
                           "pinned": true, "external": false, "can_end": true, "ended": false, "archived": false,
@@ -457,7 +457,7 @@ class HubSessionBridgeTest {
                         "background": [
                           {
                             "backend": "r-2", "id": "s-bg", "title": "远端后台",
-                            "activity": "answering", "tasks": 1, "harness": "claude"
+                            "activity": "answering", "tasks": 1, "harness": "codex"
                           }
                         ],
                         "failed": ""
@@ -594,7 +594,7 @@ class HubSessionBridgeTest {
                     }
                     if ("s-live" in ids) {
                         add(
-                            """{"backend":"r-1","id":"s-live","harness":"claude","file":"/home/u/l.jsonl","cwd":"/w","title":"活跃","external":false,"can_end":true,"ended":false}""",
+                            """{"backend":"r-1","id":"s-live","harness":"codex","file":"/home/u/l.jsonl","cwd":"/w","title":"活跃","external":false,"can_end":true,"ended":false}""",
                         )
                     }
                 }

@@ -77,7 +77,7 @@ class SettingsBackupTest {
             "uid" to 5000,
             "gid" to 5000,
             "home" to "/home/someone",
-            "cwd" to "/workspace/claude",
+            "cwd" to "/workspace/zeta",
             "assistantModel" to "opus",
             "model" to "opus",
             "permissionMode" to "acceptEdits",

@@ -160,7 +160,7 @@ func TestAgyModelLockSerializesRelaySwitchAndSetDefaultModel(t *testing.T) {
 	}
 }
 
-func TestAgySettingsConcurrentWritesAcrossAccountsClaudecfgAndHooks(t *testing.T) {
+func TestAgySettingsConcurrentWritesAcrossAccountsCfgAndHooks(t *testing.T) {
 	home := t.TempDir()
 	ctx := context.Background()
 

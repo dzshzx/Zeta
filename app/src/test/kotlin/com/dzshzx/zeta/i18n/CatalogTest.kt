@@ -91,7 +91,7 @@ class CatalogTest {
         UiLanguage.current = "en"
         assertEquals("Stopped", stopped.said())
         assertEquals("旧文字", NoticeItem("n-2", "旧文字", error = false, code = "noticeNew").said())
-        assertEquals("Claude Code 的原文", NoticeItem("n-3", "Claude Code 的原文", error = true).said())
+        assertEquals("CLI 的原文", NoticeItem("n-3", "CLI 的原文", error = true).said())
     }
 
     @Test

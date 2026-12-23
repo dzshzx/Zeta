@@ -83,7 +83,7 @@ func (r *Reducer) AddPeerUser(text string, images []Image, files []string, uuid 
 	return it
 }
 
-// AddNotice 加一条提示（原文，比如 Claude Code 给的出错，不翻译）。
+// AddNotice 加一条提示（原文，比如引擎直接给的出错，不翻译）。
 func (r *Reducer) AddNotice(text string, isError bool) *Item {
 	it := &Item{Kind: KindNotice, ID: r.nextID("n"), Text: text, Error: isError}
 	r.Items = append(r.Items, it)
@@ -436,8 +436,8 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 	}
 }
 
-// skippedResultPrefix 是 Claude Code 给没执行的工具调用补的结果开头：同一条回复里排在提问（AskUserQuestion）后面的调用，
-// 这一轮停下等回答时不再执行，补一条 is_error 的结果（2.1.345 实测，tool_use_result 是同一句纯文字）。
+// skippedResultPrefix 是未执行工具调用的占位结果开头：同一条回复里排在提问（AskUserQuestion）后面的调用，
+// 这一轮停下等回答时不再执行，补一条 is_error 的结果。
 const skippedResultPrefix = "[Tool call skipped:"
 
 func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {

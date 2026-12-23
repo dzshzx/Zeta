@@ -91,8 +91,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Claude Code 等用户回应时从底部弹出，和终端版的几个对话框一一对应（选项和交回去的应答见 core/Prompts.kt）： 工具确认、计划审批、AskUserQuestion，以及
- * MCP 服务器的表单（[ElicitationSheet]）。一次只弹一个，答完弹下一个。提供 [onMinimize] 时支持点右上角向下钮、暗幕或返回键收起到聊天底栏以便翻看对话，
+ * CLI 等用户回应时从底部弹出，和终端版的几个对话框一一对应（选项和交回去的应答见 core/Prompts.kt）： 工具确认、计划审批、AskUserQuestion，以及 MCP
+ * 服务器的表单（[ElicitationSheet]）。一次只弹一个，答完弹下一个。提供 [onMinimize] 时支持点右上角向下钮、暗幕或返回键收起到聊天底栏以便翻看对话，
  * 且保留已填写草稿，绝不替用户拒绝或跳过。要放在 Miuix 的 Scaffold 里（聊天页的内容里），对话框才显示得出来。
  */
 @Composable

@@ -12,7 +12,7 @@ internal object DeviceLogcat {
     const val DEFAULT_LINES = 100
     const val MAX_LINES = 500
 
-    /** 返回给 Claude 的总字数上限；单行过长截断。 */
+    /** 返回给代理的总字数上限；单行过长截断。 */
     const val MAX_CHARS = 60_000
     private const val MAX_LINE = 1_000
 

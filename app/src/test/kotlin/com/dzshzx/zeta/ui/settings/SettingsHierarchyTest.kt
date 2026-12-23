@@ -64,7 +64,7 @@ class SettingsHierarchyTest : ComposeUiTest() {
             }
         }
 
-        // Codex 页：第 1 组含账号与额度 + CLI 行，第 3 组显示上下文窗口 + 自动压缩阈值与范围，无 Claude 自动压缩开关与自动标题
+        // Codex 页：第 1 组含账号与额度 + CLI 行，第 3 组显示上下文窗口 + 自动压缩阈值与范围，无自动压缩开关与自动标题
         compose.onNodeWithText(Strings.settingsHostAccountAndCli()).assertExists()
         compose.onNodeWithText(Strings.settingsAccountsTitle()).assertExists()
         compose.onAllNodesWithText(Harnesses.cliName(Harnesses.CODEX)).assertCountEquals(1)
@@ -74,7 +74,7 @@ class SettingsHierarchyTest : ComposeUiTest() {
         compose.scrollListTo(Strings.settingsDefaultsAutoCompactLimit()).assertExists()
         compose.scrollListTo(Strings.settingsDefaultsAutoCompactScope()).assertExists()
         compose
-            .scrollListTo(Strings.settingsHostClaudeConfig(Harnesses.title(Harnesses.CODEX)))
+            .scrollListTo(Strings.settingsHostHarnessConfig(Harnesses.title(Harnesses.CODEX)))
             .assertExists()
         compose.onAllNodesWithText(Strings.settingsCompactAutoTitle()).assertCountEquals(0)
 
@@ -126,11 +126,11 @@ class SettingsHierarchyTest : ComposeUiTest() {
                         {
                           "picker_id": "p1",
                           "state_seq": 1,
-                          "path": "/workspace/claude",
-                          "input": "/workspace/claude",
+                          "path": "/workspace/zeta",
+                          "input": "/workspace/zeta",
                           "parent": "/workspace",
                           "status": "ready",
-                          "entries": [{"name": "repo", "target": "/workspace/claude/repo"}],
+                          "entries": [{"name": "repo", "target": "/workspace/zeta/repo"}],
                           "can_confirm": true
                         }
                         """
@@ -143,11 +143,11 @@ class SettingsHierarchyTest : ComposeUiTest() {
                         {
                           "picker_id": "p1",
                           "state_seq": 2,
-                          "path": "/workspace/claude",
-                          "input": "/workspace/claude",
+                          "path": "/workspace/zeta",
+                          "input": "/workspace/zeta",
                           "parent": "/workspace",
                           "status": "ready",
-                          "entries": [{"name": "repo", "target": "/workspace/claude/repo"}],
+                          "entries": [{"name": "repo", "target": "/workspace/zeta/repo"}],
                           "can_confirm": true
                         }
                         """

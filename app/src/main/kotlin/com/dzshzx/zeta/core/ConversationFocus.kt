@@ -55,11 +55,11 @@ internal class ConversationFocus(
     /** 和聊天页的停止键一样；闸门（暂停、接管）在 interrupt 里一并放开，一轮已经结束时也放开。 */
     override fun stop() = conversation.interrupt()
 
-    /** 回答进行中发出的消息由 Claude Code 排队，在下一个工具调用的间隙并进这一轮；已经结束就另起一轮。 */
+    /** 回答进行中发出的消息由 CLI 排队，在下一个工具调用的间隙并进这一轮；已经结束就另起一轮。 */
     override fun supplement(text: String) {
         conversation.send(text)
-        // 暂停或接管着的话，手机工具调用卡在闸门前，等不到下一个间隙：让它作废返回，补充随即交给 Claude。
-        // 先发消息再放开：两者走同一条有序的通道，Claude Code 先排上这句话、再收到工具结果
+        // 暂停或接管着的话，手机工具调用卡在闸门前，等不到下一个间隙：让它作废返回，补充随即交给代理。
+        // 先发消息再放开：两者走同一条有序的通道，CLI 先排上这句话、再收到工具结果
         if (conversation.busy && (phone.paused || phone.userControlling))
             phone.cancelWaiting(PhoneTools.SUPPLEMENTED)
     }

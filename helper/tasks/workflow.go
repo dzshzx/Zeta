@@ -11,8 +11,8 @@ import (
 
 const maxWorkflowAgents = 512
 
-// WorkflowItem 是 Claude Code 的 workflow_progress 里的一项：一个阶段（Type 是 workflow_phase）或一个子代理（workflow_agent）。
-// 同一份清单有两处：运行中随 task_progress 整份推来；结束后写进会话目录的 workflows/<运行号>.json（2.1.345 实测）。
+// WorkflowItem 是 workflow_progress 里的一项：一个阶段（Type 是 workflow_phase）或一个子代理（workflow_agent）。
+// 同一份清单有两处：运行中随 task_progress 整份推来；结束后写进会话目录的 workflows/<运行号>.json。
 type WorkflowItem struct {
 	Type  string `json:"type"`
 	Index *int   `json:"index"`

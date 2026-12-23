@@ -10,7 +10,7 @@ var mcpStarted = regexp.MustCompile(`^MCP tool "[^"\n]+" .*?moved to the backgro
 var mcpNotice = regexp.MustCompile(`(?s)^<task-notification>\s*<task-id>([a-zA-Z0-9_-]+)</task-id>\s*<status>(completed|failed)</status>\s*<summary>MCP task [^\n]*</summary>\s*<result>\n?(.*?)\n?</result>\s*</task-notification>$`)
 var mcpSavedImage = regexp.MustCompile(`([^\s\]"'` + "`" + `<>]+[/\\]tool-results[/\\]([a-zA-Z0-9._-]+\.(?:png|jpe?g|webp|gif|bmp|svg)))`)
 
-const claudeToolResultImagePrefix = "claude-tool-result:"
+const toolResultImagePrefix = "tool-result:"
 
 func (r *Reducer) trackMCP(s *Step) {
 	if !strings.HasPrefix(s.Name, "mcp__") {
@@ -77,7 +77,7 @@ func attachMCPResultImages(s *Step, result, sessionFile string) {
 		if filepath.Clean(rawPath) != filepath.Join(toolResultsDir, name) {
 			continue
 		}
-		ref := claudeToolResultImagePrefix + name
+		ref := toolResultImagePrefix + name
 		if seen[ref] {
 			continue
 		}

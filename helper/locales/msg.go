@@ -436,7 +436,7 @@ func ErrArg(err error) any {
 	return err.Error()
 }
 
-// Said 是 err 在语言 lang 里怎么说：错误链里有 *Error 时按它出字，否则是 err.Error()（原文，比如 Claude Code 给的）。
+// Said 是 err 在语言 lang 里怎么说：错误链里有 *Error 时按它出字，否则是 err.Error()（原文，比如 CLI 给的）。
 func Said(err error, lang string) string {
 	if said, ok := errors.AsType[*Error](err); ok {
 		return said.In(lang)

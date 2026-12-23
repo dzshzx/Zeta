@@ -83,7 +83,7 @@ type SessionStore struct {
 	CompactionSummary func(file, boundaryAnchor, summaryAnchor string, maxBytes int) (summary string, available, truncated bool, err error)
 }
 
-// SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言、手机取消及同机 Claude 对等会话解析。
+// SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言、手机取消及同机对等会话解析。
 type SessionCoord struct {
 	// Occupant 查 Zeta 之外有没有进程占着会话 session；可以是 nil，那时当没人占着。
 	Occupant func(session string) sessionproto.Occupancy
@@ -156,13 +156,13 @@ type Quota interface {
 	// RateLimit 收下输出里一条 rate_limit_event 的 rate_limit_info（原样）。
 	RateLimit(info json.RawMessage)
 	// ClaimQuery：刚起或刚接上进程，要不要顺便问一次 get_usage；返回 true 时算作问过了。
-	// 由它定多久问一次（Claude Code 取额度的接口会限流），对话只管问。
+	// 由它定多久问一次（取额度的接口会限流），对话只管问。
 	ClaimQuery() bool
 	// QueryDropped：ClaimQuery 答了 true 的那次没等到应答，进程的连接先结束了；这次不算问过。
 	QueryDropped()
 	// Usage 收下 get_usage 的应答（control_response 的 response.response，原样）。
 	Usage(response json.RawMessage)
-	// Subscribed 是这台主机有订阅额度可问：在用中转（claude-switch 的非账号目标）或在用的登录已经结束时为假，conv.quota 不问。
+	// Subscribed 是这台主机有订阅额度可问：在用中转（非账号目标）或在用的登录已经结束时为假，conv.quota 不问。
 	Subscribed() bool
 }
 

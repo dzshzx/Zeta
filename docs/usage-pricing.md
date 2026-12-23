@@ -5,7 +5,7 @@
 ## 统一计价原则
 
 - **单套订阅等值美元**：不再维护「API 原价」与「订阅折算价」双层金额，所有报表、按日趋势、分段统计与额度估算共用同一套订阅等值美元。各模型基础单价、额度池归属与订阅倍率见 `helper/usage/prices.go`、`helper/usage/subscription.go`，下文只记代码里读不出的来源与实测依据。
-- **倍率取同窗口成对对比**：不同模型在官方 API 单价之外的订阅消耗比例（如 Antigravity Carbon，以及历史只读账本中的 Claude 模型）只在同周期、同窗口内成对实测比较后定案，用于对齐同一订阅池内的相对消耗权重。
+- **倍率取同窗口成对对比**：不同模型在官方 API 单价之外的订阅消耗比例（如 Antigravity Carbon）只在同周期、同窗口内成对实测比较后定案，用于对齐同一订阅池内的相对消耗权重。
 
 ---
 
@@ -48,15 +48,6 @@
 
 ---
 
-## 历史 `claude-*` 静态价格表与只读查询兼容
+## Anthropic `claude-*` 静态价格表
 
-Zeta 已移除 Claude Code 运行时、实时额度探针与账号切换；`helper/usage/prices.go` 与 `helper/usage/subscription.go` 仅保留 **Anthropic `claude-*` 静态官方基础价格表** 及 **历史 `claude` 账本记录（由 `migratev2` 回填保留）的只读统计与折算兼容**，同时供 Antigravity 侧选用 Claude 模型时查询基础单价。
-
-### 历史只读折算口径与实测出处
-
-- **额度池归属**：历史 `claude` 记录中 `fast` 归入 `extra_usage`（计入日报、分段统计与跨机同步，不进入订阅池周期额度估算），其余归入 `seven_day`。
-- **历史订阅倍率**（基于退场前的同窗口实测锁定，供历史账本只读折算）：
-  - `Opus 5.5`：基准 `×1`（0 缓存跳格实测 `$1.636 / 0.1%`）；
-  - `Sonnet 5.5`：`1.35×`（0 缓存跳格实测 `$1.211 / 0.1%`）；
-  - `Fable 5.2`：`2.6×`（基于 `2026-11-18` 至 `2026-12-16` 连续 4 个周期高缓存长会话对照校准）；
-  - 缓存读沿用官方 API 缓存读口径（`CachedInputFactor = 1`）。
+`helper/usage/prices.go` 保留 **Anthropic `claude-*` 静态官方基础价格表**，供 Antigravity 侧选用 Claude 模型（归入 `agy` 的 `claude_gpt` 池）时查询基础单价。

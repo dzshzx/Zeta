@@ -128,7 +128,7 @@ class Conversation(
             }
 
     /**
-     * 会话正被别处（比如终端里的 Claude Code）占着：不让发送，等用户把它接过来（[handoff]）或那边自己退出。以核心 conv.state 的 blocked 为准：
+     * 会话正被别处（比如终端里的 CLI）占着：不让发送，等用户把它接过来（[handoff]）或那边自己退出。以核心 conv.state 的 blocked 为准：
      * 打开时正被占着、起进程时才发现被占着都由核心置上，接过来以后由核心解开。
      */
     val blockedByExternal: Boolean
@@ -227,7 +227,7 @@ class Conversation(
     val earlierState: EarlierState
         get() = slots.earlierState
 
-    /** Claude 当前的任务清单（核心归并好的，连同没载入的更早历史）；没有清单时为 null。 */
+    /** 代理当前的任务清单（核心归并好的，连同没载入的更早历史）；没有清单时为 null。 */
     val todos: TodoList?
         get() = slots.todos
 
@@ -271,11 +271,11 @@ class Conversation(
     val openKey: String
         get() = sessionId ?: key
 
-    /** 这个对话指定的模型（"default" 是 Claude Code 的默认模型）；null 是不指定。界面显示的是 [shownModelName]。 */
+    /** 这个对话指定的模型（"default" 是工具的默认模型）；null 是不指定。界面显示的是 [shownModelName]。 */
     val model: String?
         get() = slots.model
 
-    /** Claude Code 报的、这个对话实际在用的模型；还不知道时是 null。 */
+    /** CLI 报的、这个对话实际在用的模型；还不知道时是 null。 */
     val reportedModel: String?
         get() = slots.reportedModel
 
@@ -310,15 +310,15 @@ class Conversation(
     val permissionMode: String?
         get() = slots.mode.user.ifEmpty { null }
 
-    /** 输入栏显示的权限模式：核心算好的（这个对话的，没有时是 Claude Code 设置里的默认）。核心还没推来（新对话还没打开）、 或它读不到默认值时，用这边读到的那台主机的默认。 */
+    /** 输入栏显示的权限模式：核心算好的（这个对话的，没有时是 CLI 设置里的默认）。核心还没推来（新对话还没打开）、 或它读不到默认值时，用这边读到的那台主机的默认。 */
     val shownPermissionMode: String?
         get() =
             slots.mode.shown.ifEmpty { null }
                 ?: store.deviceSettings.defaultPermissionMode(backend, harness)
 
     /**
-     * 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；中枢未推来模式但本端已有主机默认模式时，从
-     * [permissionModes] 查找其标签（找不到为空，由界面按本地标签兜底）。
+     * 权限模式按钮上显示的字（中枢按工具和界面语言出好：例如 Antigravity 的「默认模式」）；中枢未推来模式但本端已有主机默认模式时，从 [permissionModes]
+     * 查找其标签（找不到为空，由界面按本地标签兜底）。
      */
     val permissionModeLabel: String
         get() {
@@ -337,11 +337,11 @@ class Conversation(
     val permissions: List<ComposerPermission>
         get() = slots.permissions
 
-    /** Antigravity 对话的本对话全部放行（开着、是否锁定，核心定好）；Claude Code 对话和还没推来时为 null。 */
+    /** Antigravity 对话的本对话全部放行（开着、是否锁定，核心定好）；非 Antigravity 对话和还没推来时为 null。 */
     val allowAll: AllowAll?
         get() = slots.allowAll
 
-    /** 思考强度；null 表示不指定，沿用 Claude Code 自己的设置。 */
+    /** 思考强度；null 表示不指定，沿用 CLI 自己的设置。 */
     val effort: String?
         get() = slots.effort
 
@@ -407,7 +407,7 @@ class Conversation(
         store.overlayFactory(store, this, it)
     }
 
-    /** 接着 Claude Code 进程。 */
+    /** 接着 CLI 进程。 */
     val isProcessAlive: Boolean
         get() = !slots.released && slots.process
 
@@ -1367,7 +1367,7 @@ class Conversation(
     }
 
     companion object {
-        /** 选择器里 Claude Code 默认模型那一项的值，也是 set_model、--model 认的写法。 */
+        /** 选择器里 CLI 默认模型那一项的值，也是 set_model、--model 认的写法。 */
         const val DEFAULT_MODEL = "default"
 
         /** conv.earlier 答出错、重试也没用（会话记录在别处改过）时的 code。 */

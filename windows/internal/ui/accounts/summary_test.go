@@ -14,9 +14,9 @@ func TestSummaryShowsPlanName(t *testing.T) {
 		account coreapi.Account
 		want    string
 	}{
-		{coreapi.Account{Name: "claude", Organization: "Org A", Subscription: "max", Plan: "Ultra"}, "claude · Org A · Ultra"},
-		{coreapi.Account{Name: "claude", Subscription: "max"}, "claude · Max"},
-		{coreapi.Account{Name: "claude-b", Subscription: "pro", Plan: "Pro"}, "claude-b · Pro"},
+		{coreapi.Account{Name: "agy", Organization: "Org A", Subscription: "max", Plan: "Ultra"}, "agy · Org A · Ultra"},
+		{coreapi.Account{Name: "agy", Subscription: "max"}, "agy · Max"},
+		{coreapi.Account{Name: "agy-b", Subscription: "pro", Plan: "Pro"}, "agy-b · Pro"},
 		// 还不知道套餐：按种类码说「套餐未知」，不显示占位名
 		{coreapi.Account{Name: "agy-b", Subscription: "antigravity", Plan: "Antigravity", PlanCode: "planUnknown"}, "agy-b · 套餐未知"},
 	}

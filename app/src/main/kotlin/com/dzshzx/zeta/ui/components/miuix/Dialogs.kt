@@ -543,9 +543,9 @@ fun DialogTextField(
 fun DiscardChangesDialog(show: Boolean, onDiscard: () -> Unit, onDismiss: () -> Unit) {
     ConfirmDialog(
         show = show,
-        title = Strings.setupClaudeDiscardTitle(),
+        title = Strings.setupHarnessDiscardTitle(),
         summary = null,
-        confirmText = Strings.setupClaudeDiscard(),
+        confirmText = Strings.setupHarnessDiscard(),
         destructive = true,
         onConfirm = onDiscard,
         onDismissRequest = onDismiss,

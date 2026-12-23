@@ -75,7 +75,7 @@ func (c *Conversation) finishWaitingSends(err error) {
 	}
 }
 
-// sendMessage 发一条消息；回答进行中时排队，Claude Code 在下一个工具边界把它并进这一轮，没有可等的就在这一轮结束后另起一轮。
+// sendMessage 发一条消息；回答进行中时排队，CLI 在下一个工具边界把它并进这一轮，没有可等的就在这一轮结束后另起一轮。
 func (c *Conversation) sendMessage(client int, m Message) error {
 	text := strings.TrimSpace(m.Text)
 	switch {
@@ -84,8 +84,8 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 	case c.blocked:
 		return errBlocked
 	}
-	// /exit（别名 /quit，同 Claude Code 2.1.330 的 exit 命令）：照终端里那样结束进程，不发给 Claude Code
-	// （它在 stream-json 下答「isn't available in this environment」），也不进会话记录。下次发消息时 --resume 接上
+	// /exit（别名 /quit）：照终端里那样结束进程，不发给 CLI
+	// （在非交互流式模式下不可用），也不进会话记录。下次发消息时 --resume 接上
 	if isExitCommand(text, m) {
 		c.end()
 		return nil
@@ -138,7 +138,7 @@ func (c *Conversation) deliverStaged(p *process, out *outgoing, immediate bool) 
 	}
 }
 
-// placeholderTitle 是新对话第一句话截出来的临时标题，等 Claude Code 起好标题再换。只有图时用发消息的客户端的语言 lang 写「图片」。
+// placeholderTitle 是新对话第一句话截出来的临时标题，等 CLI 起好标题再换。只有图时用发消息的客户端的语言 lang 写「图片」。
 func placeholderTitle(text string, m Message, lang string) string {
 	first, _, _ := strings.Cut(sessionproto.PromptPreview(text), "\n")
 	if r := []rune(first); len(r) > 40 {
@@ -225,7 +225,7 @@ func (c *Conversation) switchModeWithRollback(p *process, mode string, onFail fu
 	}
 }
 
-// addActionError 加一条「做什么失败了」的出错提示：action 是做什么失败了，detail（Claude Code 给的原文）非空时原样跟在后面。
+// addActionError 加一条「做什么失败了」的出错提示：action 是做什么失败了，detail（CLI 给的原文）非空时原样跟在后面。
 func (c *Conversation) addActionError(action locales.Msg, detail string) {
 	if d := strings.TrimSpace(detail); d != "" {
 		action = locales.M("noticeActionFailed", "action", action, "detail", d)
@@ -522,11 +522,11 @@ func (c *Conversation) takeRecalled() *messageView {
 	return &v
 }
 
-// defaultModel 是选择器里 Claude Code 默认模型那一项，也是 set_model、--model 认的写法。
+// defaultModel 是选择器里默认模型那一项，也是 set_model、--model 认的写法。
 const defaultModel = "default"
 
 // chooseModel：用户在这个对话里选了模型（空是默认模型），只管这个对话。新对话选默认就是不指定；
-// 接着已有会话的要明说 default，否则 Claude Code 会照会话记录恢复原来的模型。
+// 接着已有会话的要明说 default，否则 CLI 会照会话记录恢复原来的模型。
 func (c *Conversation) chooseModel(value string) {
 	prevModel, prevReported, prevEffort := c.model, c.reportedModel, c.effort
 	prevForkEffort := ""
@@ -660,7 +660,7 @@ func (c *Conversation) resumed() bool { return c.openedSession != "" }
 // 值的写法同 conv.model、conv.effort、conv.mode 的 value；nil 是没选过，空串是选回默认。
 //
 // 这时选的只在核心的内存里：核心收掉没人拿着的对话、换了核心，或者选的那次请求没送到（连接刚好断着），选择就没了，
-// 客户端重新打开时靠它补回来。有了会话号以后进程已经按选的起过，之后 Claude Code 照会话记录接着，不再看它。
+// 客户端重新打开时靠它补回来。有了会话号以后进程已经按选的起过，之后 CLI 照会话记录接着，不再看它。
 type Choices struct {
 	Harness   *string   `json:"harness,omitempty"`
 	Model     *string   `json:"model"`

@@ -1890,7 +1890,7 @@ func (msgs Messages) HarnesscfgCliVersionFailed(error string) string {
 // HarnesscfgCliUpdating says "正在更新…"
 // in the language the app shows.
 //
-// 设备页 编程助手 一行的说明：正在跑 claude update。
+// 设备页 编程助手 一行的说明：正在执行 CLI 更新命令。
 func HarnesscfgCliUpdating() string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliUpdating() })
 }
@@ -1898,7 +1898,7 @@ func HarnesscfgCliUpdating() string {
 // HarnesscfgCliUpdating says "正在更新…"
 // in the language of msgs.
 //
-// 设备页 编程助手 一行的说明：正在跑 claude update。
+// 设备页 编程助手 一行的说明：正在执行 CLI 更新命令。
 func (msgs Messages) HarnesscfgCliUpdating() string {
 	return Catalog.Format(msgs.locale, "harnesscfgCliUpdating", nil)
 }
@@ -1954,8 +1954,8 @@ func (msgs Messages) HarnesscfgCliInstall() string {
 // HarnesscfgCliUpdate says "更新"
 // in the language the app shows.
 //
-// 设备页 编程助手 一行右边的按钮：在那台上跑 claude
-// update。
+// 设备页 编程助手 一行右边的按钮：在那台上执行 CLI
+// 更新命令。
 func HarnesscfgCliUpdate() string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliUpdate() })
 }
@@ -1963,8 +1963,8 @@ func HarnesscfgCliUpdate() string {
 // HarnesscfgCliUpdate says "更新"
 // in the language of msgs.
 //
-// 设备页 编程助手 一行右边的按钮：在那台上跑 claude
-// update。
+// 设备页 编程助手 一行右边的按钮：在那台上执行 CLI
+// 更新命令。
 func (msgs Messages) HarnesscfgCliUpdate() string {
 	return Catalog.Format(msgs.locale, "harnesscfgCliUpdate", nil)
 }
@@ -1991,8 +1991,8 @@ func (msgs Messages) HarnesscfgCliInstallFailed(reason string) string {
 // in the language the app shows.
 //
 // 设备页 编程助手
-// 一行的说明：更新没成，原因是报错或 claude update
-// 输出的最后一行。
+// 一行的说明：更新没成，原因是报错或 CLI
+// 更新命令输出的最后一行。
 func HarnesscfgCliUpdateFailed(reason string) string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgCliUpdateFailed(reason) })
 }
@@ -2001,8 +2001,8 @@ func HarnesscfgCliUpdateFailed(reason string) string {
 // in the language of msgs.
 //
 // 设备页 编程助手
-// 一行的说明：更新没成，原因是报错或 claude update
-// 输出的最后一行。
+// 一行的说明：更新没成，原因是报错或 CLI
+// 更新命令输出的最后一行。
 func (msgs Messages) HarnesscfgCliUpdateFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "harnesscfgCliUpdateFailed", map[string]any{"reason": reason})
 }
@@ -2514,7 +2514,7 @@ func (msgs Messages) HarnesscfgMemoryLoadFailed() string {
 // HarnesscfgMemoryInstructions says "用户指令"
 // in the language the app shows.
 //
-// 记忆页的一组标题，也是编辑 CLAUDE.md 那一页的标题。
+// 记忆页的一组标题，也是编辑 AGENTS.md 那一页的标题。
 func HarnesscfgMemoryInstructions() string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryInstructions() })
 }
@@ -2522,7 +2522,7 @@ func HarnesscfgMemoryInstructions() string {
 // HarnesscfgMemoryInstructions says "用户指令"
 // in the language of msgs.
 //
-// 记忆页的一组标题，也是编辑 CLAUDE.md 那一页的标题。
+// 记忆页的一组标题，也是编辑 AGENTS.md 那一页的标题。
 func (msgs Messages) HarnesscfgMemoryInstructions() string {
 	return Catalog.Format(msgs.locale, "harnesscfgMemoryInstructions", nil)
 }
@@ -2550,7 +2550,7 @@ func (msgs Messages) HarnesscfgMemoryInstructionsFooter(file string, name string
 // HarnesscfgMemoryInstructionsMissing says "尚未创建，打开即可编辑"
 // in the language the app shows.
 //
-// CLAUDE.md 一行的说明：文件还不存在。
+// AGENTS.md 一行的说明：文件还不存在。
 func HarnesscfgMemoryInstructionsMissing() string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryInstructionsMissing() })
 }
@@ -2558,7 +2558,7 @@ func HarnesscfgMemoryInstructionsMissing() string {
 // HarnesscfgMemoryInstructionsMissing says "尚未创建，打开即可编辑"
 // in the language of msgs.
 //
-// CLAUDE.md 一行的说明：文件还不存在。
+// AGENTS.md 一行的说明：文件还不存在。
 func (msgs Messages) HarnesscfgMemoryInstructionsMissing() string {
 	return Catalog.Format(msgs.locale, "harnesscfgMemoryInstructionsMissing", nil)
 }
@@ -2566,7 +2566,7 @@ func (msgs Messages) HarnesscfgMemoryInstructionsMissing() string {
 // HarnesscfgMemoryInstructionsPlaceholder says "例如：使用中文回答；我的主要技术栈是 Go；修改代码前先说明改动方案"
 // in the language the app shows.
 //
-// 编辑 CLAUDE.md 时正文的占位。
+// 编辑 AGENTS.md 时正文的占位。
 func HarnesscfgMemoryInstructionsPlaceholder() string {
 	return i18n.Say(func(l string) string { return In(l).HarnesscfgMemoryInstructionsPlaceholder() })
 }
@@ -2574,7 +2574,7 @@ func HarnesscfgMemoryInstructionsPlaceholder() string {
 // HarnesscfgMemoryInstructionsPlaceholder says "例如：使用中文回答；我的主要技术栈是 Go；修改代码前先说明改动方案"
 // in the language of msgs.
 //
-// 编辑 CLAUDE.md 时正文的占位。
+// 编辑 AGENTS.md 时正文的占位。
 func (msgs Messages) HarnesscfgMemoryInstructionsPlaceholder() string {
 	return Catalog.Format(msgs.locale, "harnesscfgMemoryInstructionsPlaceholder", nil)
 }
@@ -6426,7 +6426,7 @@ func (msgs Messages) ChatReconnecting(why string) string {
 // ChatAnswering says "正在回答"
 // in the language the app shows.
 //
-// 等待指示一行：Claude 在回答，核心没给别的说法时。
+// 等待指示一行：助手在回答，核心没给别的说法时。
 func ChatAnswering() string {
 	return i18n.Say(func(l string) string { return In(l).ChatAnswering() })
 }
@@ -6434,7 +6434,7 @@ func ChatAnswering() string {
 // ChatAnswering says "正在回答"
 // in the language of msgs.
 //
-// 等待指示一行：Claude 在回答，核心没给别的说法时。
+// 等待指示一行：助手在回答，核心没给别的说法时。
 func (msgs Messages) ChatAnswering() string {
 	return Catalog.Format(msgs.locale, "chatAnswering", nil)
 }
@@ -7134,8 +7134,8 @@ func (msgs Messages) ComposerPastedText(count int) string {
 // ComposerPastedImageName says "粘贴的图片-{time}.png"
 // in the language the app shows.
 //
-// 粘贴图片时给它起的文件名（会传到设备上、给 Claude
-// 看），time 是日期时间。
+// 粘贴图片时给它起的文件名（会传到设备上、给助手看），time
+// 是日期时间。
 func ComposerPastedImageName(time_ string) string {
 	return i18n.Say(func(l string) string { return In(l).ComposerPastedImageName(time_) })
 }
@@ -7143,8 +7143,8 @@ func ComposerPastedImageName(time_ string) string {
 // ComposerPastedImageName says "粘贴的图片-{time}.png"
 // in the language of msgs.
 //
-// 粘贴图片时给它起的文件名（会传到设备上、给 Claude
-// 看），time 是日期时间。
+// 粘贴图片时给它起的文件名（会传到设备上、给助手看），time
+// 是日期时间。
 func (msgs Messages) ComposerPastedImageName(time_ string) string {
 	return Catalog.Format(msgs.locale, "composerPastedImageName", map[string]any{"time": time_})
 }
@@ -9018,7 +9018,7 @@ func (msgs Messages) SearchStatusWaiting() string {
 // SearchStatusAnswering says "回答中"
 // in the language the app shows.
 //
-// 会话行尾的状态：Claude 正在回答。
+// 会话行尾的状态：助手正在回答。
 func SearchStatusAnswering() string {
 	return i18n.Say(func(l string) string { return In(l).SearchStatusAnswering() })
 }
@@ -9026,7 +9026,7 @@ func SearchStatusAnswering() string {
 // SearchStatusAnswering says "回答中"
 // in the language of msgs.
 //
-// 会话行尾的状态：Claude 正在回答。
+// 会话行尾的状态：助手正在回答。
 func (msgs Messages) SearchStatusAnswering() string {
 	return Catalog.Format(msgs.locale, "searchStatusAnswering", nil)
 }
@@ -10122,7 +10122,7 @@ func (msgs Messages) TasksChatWaiting() string {
 // TasksChatAnswering says "正在回答"
 // in the language the app shows.
 //
-// 后台对话一行的状态：Claude 正在回答。
+// 后台对话一行的状态：助手正在回答。
 func TasksChatAnswering() string {
 	return i18n.Say(func(l string) string { return In(l).TasksChatAnswering() })
 }
@@ -10130,7 +10130,7 @@ func TasksChatAnswering() string {
 // TasksChatAnswering says "正在回答"
 // in the language of msgs.
 //
-// 后台对话一行的状态：Claude 正在回答。
+// 后台对话一行的状态：助手正在回答。
 func (msgs Messages) TasksChatAnswering() string {
 	return Catalog.Format(msgs.locale, "tasksChatAnswering", nil)
 }
@@ -10199,7 +10199,7 @@ func (msgs Messages) TasksFailedCount(count int) string {
 	return Catalog.Format(msgs.locale, "tasksFailedCount", map[string]any{"count": count})
 }
 
-// SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI …"
+// SettingsUnofficial says "Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标。Zeta …"
 // in the language the app shows.
 //
 // 设置「关于」页最下面的一段说明。
@@ -10207,7 +10207,7 @@ func SettingsUnofficial() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsUnofficial() })
 }
 
-// SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI …"
+// SettingsUnofficial says "Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标。Zeta …"
 // in the language of msgs.
 //
 // 设置「关于」页最下面的一段说明。
@@ -12146,7 +12146,7 @@ func (msgs Messages) NotifyElicitation(server string) string {
 // NotifyQuestion says "需要你回答：{question}"
 // in the language the app shows.
 //
-// 系统通知的正文：Claude 问了一个问题，后面是原文。
+// 系统通知的正文：助手问了一个问题，后面是原文。
 func NotifyQuestion(question string) string {
 	return i18n.Say(func(l string) string { return In(l).NotifyQuestion(question) })
 }
@@ -12154,7 +12154,7 @@ func NotifyQuestion(question string) string {
 // NotifyQuestion says "需要你回答：{question}"
 // in the language of msgs.
 //
-// 系统通知的正文：Claude 问了一个问题，后面是原文。
+// 系统通知的正文：助手问了一个问题，后面是原文。
 func (msgs Messages) NotifyQuestion(question string) string {
 	return Catalog.Format(msgs.locale, "notifyQuestion", map[string]any{"question": question})
 }
@@ -12162,7 +12162,7 @@ func (msgs Messages) NotifyQuestion(question string) string {
 // NotifyQuestions says "需要你回答"
 // in the language the app shows.
 //
-// 系统通知的正文：Claude 问了几个问题。
+// 系统通知的正文：助手问了几个问题。
 func NotifyQuestions() string {
 	return i18n.Say(func(l string) string { return In(l).NotifyQuestions() })
 }
@@ -12170,7 +12170,7 @@ func NotifyQuestions() string {
 // NotifyQuestions says "需要你回答"
 // in the language of msgs.
 //
-// 系统通知的正文：Claude 问了几个问题。
+// 系统通知的正文：助手问了几个问题。
 func (msgs Messages) NotifyQuestions() string {
 	return Catalog.Format(msgs.locale, "notifyQuestions", nil)
 }
@@ -12436,8 +12436,7 @@ func (msgs Messages) PromptPlanFeedbackLabel() string {
 // PromptPlanRevise says "继续完善"
 // in the language the app shows.
 //
-// 计划审批卡的按钮：不批准，按写的意见让 Claude
-// 接着改计划。
+// 计划审批卡的按钮：不批准，按写的意见让助手接着改计划。
 func PromptPlanRevise() string {
 	return i18n.Say(func(l string) string { return In(l).PromptPlanRevise() })
 }
@@ -12445,8 +12444,7 @@ func PromptPlanRevise() string {
 // PromptPlanRevise says "继续完善"
 // in the language of msgs.
 //
-// 计划审批卡的按钮：不批准，按写的意见让 Claude
-// 接着改计划。
+// 计划审批卡的按钮：不批准，按写的意见让助手接着改计划。
 func (msgs Messages) PromptPlanRevise() string {
 	return Catalog.Format(msgs.locale, "promptPlanRevise", nil)
 }
@@ -12486,8 +12484,7 @@ func (msgs Messages) PromptQuestionTitle() string {
 // PromptQuestionClarify says "暂不回答，先讨论这些问题"
 // in the language the app shows.
 //
-// 提问卡底部的链接：先不作答，把已选的带上和 Claude
-// 聊。
+// 提问卡底部的链接：先不作答，把已选的带上和助手聊。
 func PromptQuestionClarify() string {
 	return i18n.Say(func(l string) string { return In(l).PromptQuestionClarify() })
 }
@@ -12495,8 +12492,7 @@ func PromptQuestionClarify() string {
 // PromptQuestionClarify says "暂不回答，先讨论这些问题"
 // in the language of msgs.
 //
-// 提问卡底部的链接：先不作答，把已选的带上和 Claude
-// 聊。
+// 提问卡底部的链接：先不作答，把已选的带上和助手聊。
 func (msgs Messages) PromptQuestionClarify() string {
 	return Catalog.Format(msgs.locale, "promptQuestionClarify", nil)
 }
@@ -15443,7 +15439,7 @@ func (msgs Messages) AccountsTitle() string {
 // in the language the app shows.
 //
 // 账号页「账号」一组的说明；command
-// 是工具在终端里的命令（claude、agy）。
+// 是工具在终端里的命令（agy、codex）。
 func AccountsFooter(command string) string {
 	return i18n.Say(func(l string) string { return In(l).AccountsFooter(command) })
 }
@@ -15452,7 +15448,7 @@ func AccountsFooter(command string) string {
 // in the language of msgs.
 //
 // 账号页「账号」一组的说明；command
-// 是工具在终端里的命令（claude、agy）。
+// 是工具在终端里的命令（agy、codex）。
 func (msgs Messages) AccountsFooter(command string) string {
 	return Catalog.Format(msgs.locale, "accountsFooter", map[string]any{"command": command})
 }
@@ -23075,70 +23071,6 @@ func PromptLocations() string {
 // 权限确认卡片中涉及文件位置列表的标题。
 func (msgs Messages) PromptLocations() string {
 	return Catalog.Format(msgs.locale, "promptLocations", nil)
-}
-
-// SettingsArchivedAutomations says "已归档自动化"
-// in the language the app shows.
-//
-// 桌面端常规设置页历史归档自动化只读分组标题。
-func SettingsArchivedAutomations() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsArchivedAutomations() })
-}
-
-// SettingsArchivedAutomations says "已归档自动化"
-// in the language of msgs.
-//
-// 桌面端常规设置页历史归档自动化只读分组标题。
-func (msgs Messages) SettingsArchivedAutomations() string {
-	return Catalog.Format(msgs.locale, "settingsArchivedAutomations", nil)
-}
-
-// SettingsArchivedAutomationsFooter says "这些是从旧版迁入的历史定时任务和通知规则，已禁用且仅只读保留，不会执行。"
-// in the language the app shows.
-//
-// 桌面端常规设置页历史归档自动化只读分组说明。
-func SettingsArchivedAutomationsFooter() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsArchivedAutomationsFooter() })
-}
-
-// SettingsArchivedAutomationsFooter says "这些是从旧版迁入的历史定时任务和通知规则，已禁用且仅只读保留，不会执行。"
-// in the language of msgs.
-//
-// 桌面端常规设置页历史归档自动化只读分组说明。
-func (msgs Messages) SettingsArchivedAutomationsFooter() string {
-	return Catalog.Format(msgs.locale, "settingsArchivedAutomationsFooter", nil)
-}
-
-// SettingsArchivedScheduledTask says "定时任务 · {harness}"
-// in the language the app shows.
-//
-// 桌面端历史归档定时任务副标题。
-func SettingsArchivedScheduledTask(harness string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsArchivedScheduledTask(harness) })
-}
-
-// SettingsArchivedScheduledTask says "定时任务 · {harness}"
-// in the language of msgs.
-//
-// 桌面端历史归档定时任务副标题。
-func (msgs Messages) SettingsArchivedScheduledTask(harness string) string {
-	return Catalog.Format(msgs.locale, "settingsArchivedScheduledTask", map[string]any{"harness": harness})
-}
-
-// SettingsArchivedNotifyRule says "通知规则 · {harness}"
-// in the language the app shows.
-//
-// 桌面端历史归档通知规则副标题。
-func SettingsArchivedNotifyRule(harness string) string {
-	return i18n.Say(func(l string) string { return In(l).SettingsArchivedNotifyRule(harness) })
-}
-
-// SettingsArchivedNotifyRule says "通知规则 · {harness}"
-// in the language of msgs.
-//
-// 桌面端历史归档通知规则副标题。
-func (msgs Messages) SettingsArchivedNotifyRule(harness string) string {
-	return Catalog.Format(msgs.locale, "settingsArchivedNotifyRule", map[string]any{"harness": harness})
 }
 
 // ChatWaitingReply says "等待回复 · {elapsed}"

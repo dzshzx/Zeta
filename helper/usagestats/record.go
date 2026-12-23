@@ -14,7 +14,7 @@ import (
 )
 
 // runRecord 是 usage record：读 stdin、解析额度载荷并记入 --account 显式指定的来源读数文件。
-// 未指定 --account 时报错（零 Claude 实时探针回退）；非认得的额度 JSON 返回 reading.ErrNotReading。
+// 未指定 --account 时报错；非认得的额度 JSON 返回 reading.ErrNotReading。
 func runRecord(args *Args, stdin io.Reader, now time.Time) error {
 	data, err := io.ReadAll(stdin)
 	if err != nil {

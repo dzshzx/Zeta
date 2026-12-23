@@ -32,7 +32,7 @@ internal class RawControl(
         get() = text.isNotEmpty() || description.isNotEmpty()
 }
 
-/** 列给 Claude 的一行。[label] 是上面的字，自己没有字的行（列表里的一条）是把下面的字收上来的。 */
+/** 列给代理的一行。[label] 是上面的字，自己没有字的行（列表里的一条）是把下面的字收上来的。 */
 internal class DigestEntry(
     val control: RawControl,
     val label: String,
@@ -133,7 +133,7 @@ internal object ControlDigest {
 }
 
 /**
- * 认控件用的样子：动手前重新读一次，和 Claude 看到时的比。列表滚过、刷新过以后同一个控件对象可能已经换成了另一条， 所以除了控件 id、类名，上面的字也要对得上；
+ * 认控件用的样子：动手前重新读一次，和代理看到时的比。列表滚过、刷新过以后同一个控件对象可能已经换成了另一条， 所以除了控件 id、类名，上面的字也要对得上；
  * 数字不算（倒计时、计数每次都不一样），输入框里的字也不算。
  */
 internal data class ControlIdentity(

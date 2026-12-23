@@ -46,12 +46,8 @@ class PhoneCallInFlightTest {
     }
 
     @Test
-    fun extractToolUseIdSupportsClaudeAgyAndGenericFields() {
+    fun extractToolUseIdSupportsAgyAndGenericFields() {
         fun params(raw: String) = Json.parseToJsonElement(raw) as JsonObject
-        assertEquals(
-            "toolu_claude",
-            extractToolUseId(params("""{"_meta":{"claudecode/toolUseId":"toolu_claude"}}""")),
-        )
         assertEquals(
             "call_agy",
             extractToolUseId(params("""{"_meta":{"antigravity/toolCallId":"call_agy"}}""")),
@@ -64,7 +60,7 @@ class PhoneCallInFlightTest {
             "call_param",
             extractToolUseId(params("""{"toolCallId":"call_param"}""")),
         )
-        assertNull(extractToolUseId(params("""{"_meta":{"claudecode/toolUseId":"  "}}""")))
+        assertNull(extractToolUseId(params("""{"_meta":{"antigravity/toolCallId":"  "}}""")))
         assertNull(extractToolUseId(params("""{"name":"tap","arguments":{}}""")))
     }
 }

@@ -8,7 +8,7 @@ import androidx.webkit.WebViewFeature
 
 /**
  * 网页按哪种布局开。两种的区别是浏览器标识（[agent]）和页面排版的宽度：桌面版不管 WebView 挂在屏幕外的窗口里还是挂在手机上的浏览器页里， 都按 [DESKTOP_WIDTH] 个
- * CSS 像素排（[BrowserScripts.fixWidth]），所以 Claude 看到的和用户接管时看到的是同一种排版。
+ * CSS 像素排（[BrowserScripts.fixWidth]），所以代理看到的和用户接管时看到的是同一种排版。
  */
 internal enum class BrowserLayout(val id: String) {
     Desktop("desktop"),

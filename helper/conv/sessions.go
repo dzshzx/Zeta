@@ -73,7 +73,7 @@ func (m *Manager) RenameSession(session, title string) (written string, open boo
 	case <-c.quit:
 		return "", false, nil
 	case <-time.After(renameProcessWait):
-		return "", true, locales.Err("errClaudeNoAnswer")
+		return "", true, locales.Err("errHarnessNoAnswer")
 	}
 }
 

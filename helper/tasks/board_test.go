@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 后台任务清单的归约。事件照 Claude Code 2.1.328 的真实输出删减。
+// 后台任务清单的归约测试。
 const (
 	bashCall = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_0","name":"run_command",
         "input":{"command":"echo hello-bg; sleep 300","description":"ticker in background","run_in_background":true}}]},"parent_tool_use_id":null}`
@@ -279,7 +279,7 @@ func TestRememberedCallsAreBounded(t *testing.T) {
 	}
 }
 
-// 停下的子代理被 SendMessage 续派：Claude Code 对同一个任务再发一次 task_started，带的是 SendMessage 调用（2.1.330 实测）。
+// 停下的子代理被 SendMessage 续派：引擎对同一个任务再发一次 task_started，带的是 SendMessage 调用。
 // 发起它的仍是原来的 Agent 调用，子代理查看页按它找记录。
 func TestResumedSubagentKeepsTheLaunchingCall(t *testing.T) {
 	agent := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_agent","name":"invoke_subagent","input":{"description":"viewer","prompt":"build the viewer","subagent_type":"general-purpose","run_in_background":true}}]}}`

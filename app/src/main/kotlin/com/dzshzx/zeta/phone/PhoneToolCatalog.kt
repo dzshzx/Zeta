@@ -24,7 +24,7 @@ internal object PhoneToolCatalog {
     fun instructionsFor(profile: PhoneDeviceProfile?): String =
         if (profile == null) INSTRUCTIONS else INSTRUCTIONS + "\n" + profile.toInstructionLine()
 
-    /** MCP initialize 交给 Claude 的说明：怎么用这一整套手机工具。 */
+    /** MCP initialize 交给代理的说明：怎么用这一整套手机工具。 */
     const val INSTRUCTIONS =
         "These tools operate the user's Android phone. This conversation itself runs on a different computer. " +
             "Use `screen` to read what is on the display: it lists the visible controls, each with an index and its centre in physical screen pixels, plus a `coordinate_contract`. " +

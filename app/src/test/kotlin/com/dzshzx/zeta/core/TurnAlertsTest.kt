@@ -90,7 +90,7 @@ class TurnAlertsTest {
     private fun text(n: Notification?): String? = notificationText(n)
 
     private fun conversation(store: ConversationStore, title: String) =
-        Conversation(store, "/workspace/claude", sessionId = null, title = title)
+        Conversation(store, "/workspace/zeta", sessionId = null, title = title)
 
     private fun bash(id: String) = bashPermissionRequest(id)
 
@@ -167,7 +167,7 @@ class TurnAlertsTest {
         val other =
             Conversation(
                 rt.conversations,
-                "/workspace/claude",
+                "/workspace/zeta",
                 sessionId = null,
                 title = "别的",
             )

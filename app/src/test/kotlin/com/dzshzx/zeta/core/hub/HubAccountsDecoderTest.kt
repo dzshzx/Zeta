@@ -18,8 +18,8 @@ class HubAccountsDecoderTest {
                 """
                 {"loaded":true,
                  "accounts":[
-                   {"name":"claude","email":"a@example.invalid","subscription":"max","current":true,"expired":true},
-                   {"name":"claude-b","email":"b@example.invalid","subscription":"pro","expired":false}],
+                   {"name":"acct-a","email":"a@example.invalid","subscription":"max","current":true,"expired":true},
+                   {"name":"acct-b","email":"b@example.invalid","subscription":"pro","expired":false}],
                  "quota":{"login_ended":true,"footnote":"登录已失效","windows":[]}}
                 """,
             )
@@ -38,8 +38,8 @@ class HubAccountsDecoderTest {
                 """
                 {"loaded":true,
                  "accounts":[
-                   {"name":"claude","email":"a@example.invalid","subscription":"max","current":true,"expired":false},
-                   {"name":"claude-b","email":"b@example.invalid","subscription":"pro","expired":true}],
+                   {"name":"acct-a","email":"a@example.invalid","subscription":"max","current":true,"expired":false},
+                   {"name":"acct-b","email":"b@example.invalid","subscription":"pro","expired":true}],
                  "quota":{"login_ended":false,"footnote":"","windows":[]}}
                 """,
             )

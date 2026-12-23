@@ -183,7 +183,7 @@ func (m *Manager) Request(client int, method string, line []byte) (any, error) {
 	return v, err
 }
 
-// Start 同 Request，只是要等的请求（等 Claude Code 应答的、载入更早历史、从别处接过会话）在请求的顺序里发出去后返回 Pending，
+// Start 同 Request，只是要等的请求（等 CLI 应答的、载入更早历史、从别处接过会话）在请求的顺序里发出去后返回 Pending，
 // 不在这里等：服务端一条连接的请求是一个一个处理的，在这里等会挡住这个客户端后面的请求（比如等后台任务输出时发不了消息）。
 func (m *Manager) Start(client int, method string, line []byte) (any, error) {
 	var r request
@@ -302,7 +302,7 @@ func startEarlier(c *Conversation, rest bool) (any, error) {
 	}), nil
 }
 
-// startAsk 在对话的 goroutine 上发出要等 Claude Code 应答的请求，Pending 等应答，最多 wait。
+// startAsk 在对话的 goroutine 上发出要等 CLI 应答的请求，Pending 等应答，最多 wait。
 func startAsk(c *Conversation, wait time.Duration, ask func() <-chan answer) (any, error) {
 	v, err := c.Call(func() (any, error) { return ask(), nil })
 	if err != nil {
@@ -315,7 +315,7 @@ func startAsk(c *Conversation, wait time.Duration, ask func() <-chan answer) (an
 		case <-c.quit:
 			return nil, errClosed
 		case <-time.After(wait):
-			return nil, locales.Err("errClaudeNoAnswer")
+			return nil, locales.Err("errHarnessNoAnswer")
 		}
 	}), nil
 }

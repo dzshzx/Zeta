@@ -112,7 +112,7 @@ func TestCodexCompactWindow(t *testing.T) {
 		t.Fatal("SetCompactWindow(<MinCompactWindow) 应失败")
 	}
 
-	// 写入后以 TOML 整数存进 model_context_window，不写 Claude 的 autoCompactWindow，并保留其他字段
+	// 写入后以 TOML 整数存进 model_context_window，不写 autoCompactWindow，并保留其他字段
 	d, err = st.SetCompactWindow(ctx, 400_000)
 	if err != nil || d.CompactWindow != 400_000 {
 		t.Fatalf("SetCompactWindow(400000) = %+v, err=%v", d, err)

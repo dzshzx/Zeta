@@ -664,7 +664,7 @@
   },
   "chatAgentDisplay": "后台屏幕",
   "@chatAgentDisplay": {
-    "description": "Claude 操作手机用的后台虚拟屏：聊天页上那一条和查看页的标签。"
+    "description": "代理操作手机用的后台虚拟屏：聊天页上那一条和查看页的标签。"
   },
   "chatAgentDisplayAsleep": "后台屏幕 · 休眠中",
   "@chatAgentDisplayAsleep": {
@@ -870,7 +870,7 @@
   },
   "composerAllowTitle": "允许这次操作？",
   "@composerAllowTitle": {
-    "description": "Claude 请求权限时对话框的标题。"
+    "description": "代理请求权限时对话框的标题。"
   },
   "composerFromSubagent": "来自子代理：{agent}",
   "@composerFromSubagent": {
@@ -904,7 +904,7 @@
   },
   "composerPlanTitle": "按这个计划执行？",
   "@composerPlanTitle": {
-    "description": "计划模式里 Claude 交出计划时对话框的标题。"
+    "description": "计划模式里代理交出计划时对话框的标题。"
   },
   "composerPlanAcceptEdits": "批准，自动接受改动",
   "@composerPlanAcceptEdits": {
@@ -920,7 +920,7 @@
   },
   "composerPlanKeepRefining": "继续完善",
   "@composerPlanKeepRefining": {
-    "description": "计划对话框的按钮：不批准，把填的意见发给 Claude 接着改计划。"
+    "description": "计划对话框的按钮：不批准，把填的意见发给代理接着改计划。"
   },
   "composerApprove": "批准",
   "@composerApprove": {
@@ -928,7 +928,7 @@
   },
   "composerQuestionTitle": "请选择",
   "@composerQuestionTitle": {
-    "description": "Claude 一次问多个问题时对话框的标题。"
+    "description": "代理一次问多个问题时对话框的标题。"
   },
   "composerQuestionClarify": "暂不回答，先和 {tool} 讨论这些问题",
   "@composerQuestionClarify": {
@@ -1220,7 +1220,7 @@
   },
   "composerCompact": "压缩上下文",
   "@composerCompact": {
-    "description": "用量对话框的按钮：让 Claude Code 压缩上下文（/compact）。"
+    "description": "用量对话框的按钮：让 CLI 压缩上下文（/compact）。"
   },
   "composerTotals": "本对话累计",
   "@composerTotals": {
@@ -1424,11 +1424,11 @@
   },
   "tasksKindCommand": "后台命令",
   "@tasksKindCommand": {
-    "description": "后台任务的种类：Claude 放到后台跑的命令。"
+    "description": "后台任务的种类：代理放到后台跑的命令。"
   },
   "tasksKindMonitor": "监视器",
   "@tasksKindMonitor": {
-    "description": "后台任务的种类：Claude Code 的 Monitor。"
+    "description": "后台任务的种类：CLI 的 Monitor。"
   },
   "tasksKindAgent": "子代理",
   "@tasksKindAgent": {
@@ -1436,7 +1436,7 @@
   },
   "tasksKindAgentType": "子代理 · {type}",
   "@tasksKindAgentType": {
-    "description": "后台任务的种类：带类型的子代理，type 是 Claude Code 给的子代理类型名。",
+    "description": "后台任务的种类：带类型的子代理，type 是 CLI 给的子代理类型名。",
     "placeholders": {
       "type": {
         "type": "String"
@@ -1445,7 +1445,7 @@
   },
   "tasksKindOther": "后台任务",
   "@tasksKindOther": {
-    "description": "后台任务的种类：认不出种类、Claude Code 也没给类型名时。"
+    "description": "后台任务的种类：认不出种类、CLI 也没给类型名时。"
   },
   "tasksStopping": "正在停止",
   "@tasksStopping": {
@@ -1486,7 +1486,7 @@
   },
   "tasksConvAnswering": "正在回答",
   "@tasksConvAnswering": {
-    "description": "后台对话一行的状态：Claude 在回答。"
+    "description": "后台对话一行的状态：代理在回答。"
   },
   "tasksConvTasks": "{count} 个后台任务运行中",
   "@tasksConvTasks": {
@@ -1631,7 +1631,7 @@
   },
   "tasksStopProcessGone": "对话的进程已结束",
   "@tasksStopProcessGone": {
-    "description": "任务详情里停止那一行变灰时下面的说明：任务跑在对话的 Claude Code 进程里，进程不在了就没法叫停。"
+    "description": "任务详情里停止那一行变灰时下面的说明：任务跑在对话的 CLI 进程里，进程不在了就没法叫停。"
   },
   "tasksAgentType": "子代理类型",
   "@tasksAgentType": {
@@ -1680,7 +1680,7 @@
   },
   "tasksOutputProcessGone": "进程已结束，无法读取输出",
   "@tasksOutputProcessGone": {
-    "description": "Claude Code 进程已经结束、读不到任务输出时。"
+    "description": "CLI 进程已经结束、读不到任务输出时。"
   },
   "tasksOutputFailed": "读取失败：{error}",
   "@tasksOutputFailed": {
@@ -1845,7 +1845,7 @@
   },
   "sidebarStatusAnswering": "回答中",
   "@sidebarStatusAnswering": {
-    "description": "侧栏会话一行行尾的状态：Claude 在回答。"
+    "description": "侧栏会话一行行尾的状态：代理在回答。"
   },
   "sidebarStatusBackground": "后台 {count}",
   "@sidebarStatusBackground": {
@@ -2157,7 +2157,7 @@
   },
   "sidebarEnded": "已结束",
   "@sidebarEnded": {
-    "description": "侧栏一行的无障碍状态：会话没有活着的 Claude Code 进程（灰着显示）。"
+    "description": "侧栏一行的无障碍状态：会话没有活着的 CLI 进程（灰着显示）。"
   },
   "sidebarDraft": "[草稿]",
   "@sidebarDraft": {
@@ -2165,7 +2165,7 @@
   },
   "sidebarRunningElsewhere": "别处运行中",
   "@sidebarRunningElsewhere": {
-    "description": "侧栏一行标题下面的小字（接在工作目录后面）：会话正被别处的 Claude Code 开着。"
+    "description": "侧栏一行标题下面的小字（接在工作目录后面）：会话正被别处的 CLI 进程开着。"
   },
   "sidebarArchivedMark": "已归档",
   "@sidebarArchivedMark": {
@@ -2209,7 +2209,7 @@
   },
   "scheduleOutcomeNoChange": "没有变化",
   "@scheduleOutcomeNoChange": {
-    "description": "定时任务一次运行的结果：只在有变化时提醒的任务，Claude 说这次没什么新的；也存成这次运行的摘要。"
+    "description": "定时任务一次运行的结果：只在有变化时提醒的任务，代理说这次没什么新的；也存成这次运行的摘要。"
   },
   "scheduleOutcomeFailed": "未完成",
   "@scheduleOutcomeFailed": {
@@ -2544,7 +2544,7 @@
   },
   "coreStorageZetaFilesTitle": "附件",
   "@coreStorageZetaFilesTitle": {
-    "description": "存储页能清理的一类：发给 Claude 的文件在远程设备上的副本。"
+    "description": "存储页能清理的一类：发给代理的文件在远程设备上的副本。"
   },
   "coreStorageZetaFilesWhat": "对话中发送的文件在远程主机上的副本",
   "@coreStorageZetaFilesWhat": {
@@ -2775,19 +2775,19 @@
   },
   "coreStepAnswering": "正在回答",
   "@coreStepAnswering": {
-    "description": "顶部胶囊、对话那条通知上的当前步骤：Claude 正在写回答。"
+    "description": "顶部胶囊、对话那条通知上的当前步骤：代理正在写回答。"
   },
   "coreStepThinking": "正在思考",
   "@coreStepThinking": {
-    "description": "顶部胶囊、对话那条通知上的当前步骤：Claude 在想。"
+    "description": "顶部胶囊、对话那条通知上的当前步骤：代理在想。"
   },
   "coreStepNeedsAnswer": "需要你回答",
   "@coreStepNeedsAnswer": {
-    "description": "顶部胶囊、对话那条通知上的当前步骤：Claude 提了问题或 MCP 服务器要填表。"
+    "description": "顶部胶囊、对话那条通知上的当前步骤：代理提了问题或 MCP 服务器要填表。"
   },
   "coreStepNeedsApproval": "需要你确认",
   "@coreStepNeedsApproval": {
-    "description": "顶部胶囊、对话那条通知上的当前步骤：Claude 要用工具，等用户批准。"
+    "description": "顶部胶囊、对话那条通知上的当前步骤：代理要用工具，等用户批准。"
   },
   "coreStepWithDetail": "{step}：{detail}",
   "@coreStepWithDetail": {
@@ -2805,11 +2805,11 @@
   },
   "coreAlertAllow": "允许",
   "@coreAlertAllow": {
-    "description": "提醒通知上的按钮：批准 Claude 这次用工具。"
+    "description": "提醒通知上的按钮：批准代理这次用工具。"
   },
   "coreAlertDeny": "拒绝",
   "@coreAlertDeny": {
-    "description": "提醒通知上的按钮：拒绝 Claude 这次用工具，这一轮停下。"
+    "description": "提醒通知上的按钮：拒绝代理这次用工具，这一轮停下。"
   },
   "coreBridgeOperatingPhone": "操作手机",
   "@coreBridgeOperatingPhone": {
@@ -2910,11 +2910,11 @@
   },
   "coreMaintainLogout": "退出登录",
   "@coreMaintainLogout": {
-    "description": "设备页维护卡片的标题：Claude Code 退出登录。"
+    "description": "设备页维护卡片的标题：CLI 退出登录。"
   },
   "coreResultNoAnswer": "本轮没有文字回复。",
   "@coreResultNoAnswer": {
-    "description": "结果卡片上的正文：这一轮结束了，但 Claude 没写文字回答。"
+    "description": "结果卡片上的正文：这一轮结束了，但代理没写文字回答。"
   },
   "coreShareImage": "分享图片",
   "@coreShareImage": {
@@ -2950,7 +2950,7 @@
     "placeholders": {
       "title": {
         "type": "String",
-        "example": "Claude 在回答"
+        "example": "代理在回答"
       }
     }
   },
@@ -3248,7 +3248,7 @@
   },
   "coreConvNoUpdateReply": "主机上的 Zeta 服务未返回更新结果",
   "@coreConvNoUpdateReply": {
-    "description": "更新 Claude Code 时核心没答结果。 ¦"
+    "description": "更新 CLI 时核心没答结果。 ¦"
   },
   "coreConvNoIdleReply": "主机上的 Zeta 服务未返回闲置时长",
   "@coreConvNoIdleReply": {
@@ -3256,7 +3256,7 @@
   },
   "coreConfigBadReply": "无法解析主机上 Zeta 服务返回的结果（{method}）",
   "@coreConfigBadReply": {
-    "description": "Claude Code 配置页：核心的应答认不出，括号里是请求的方法名。",
+    "description": "工具配置页：核心的应答认不出，括号里是请求的方法名。",
     "placeholders": {
       "method": {
         "type": "String",
@@ -3266,7 +3266,7 @@
   },
   "coreConfigNoSha": "主机上的 Zeta 服务未确认写入结果",
   "@coreConfigNoSha": {
-    "description": "Claude Code 配置页：保存后核心没答结果。 ¦"
+    "description": "工具配置页：保存后核心没答结果。 ¦"
   },
   "coreConfigZipTooLarge": "文件超过 {mb} MB，可能不是有效的 Skill 包",
   "@coreConfigZipTooLarge": {
@@ -3292,7 +3292,7 @@
   },
   "setupLogout": "退出登录",
   "@setupLogout": {
-    "description": "设备页 Claude Code 一组的一行和确认框标题：退出 Claude 账号。"
+    "description": "设备页工具一组的一行和确认框标题：退出账号。"
   },
   "setupLogoutSummary": "退出后需重新登录才能继续使用 {tool}。",
   "@setupLogoutSummary": {
@@ -3316,11 +3316,11 @@
   },
   "setupNotLoggedIn": "未登录",
   "@setupNotLoggedIn": {
-    "description": "Claude 账号的状态。"
+    "description": "账号的状态。"
   },
   "setupLoggedIn": "已登录",
   "@setupLoggedIn": {
-    "description": "Claude 账号的状态。"
+    "description": "账号的状态。"
   },
   "setupFinish": "完成",
   "@setupFinish": {
@@ -3399,21 +3399,21 @@
   "@setupAdd": {
     "description": "对话框的确认按钮：添加（公钥、共享文件夹）。"
   },
-  "setupClaudeFailed": "操作失败",
-  "@setupClaudeFailed": {
-    "description": "Claude Code 配置页读写出错、又没有具体原因时的说明。"
+  "setupHarnessFailed": "操作失败",
+  "@setupHarnessFailed": {
+    "description": "工具配置页读写出错、又没有具体原因时的说明。"
   },
-  "setupClaudeGotIt": "知道了",
-  "@setupClaudeGotIt": {
-    "description": "Claude Code 配置页出错告知框的关闭按钮。"
+  "setupHarnessGotIt": "知道了",
+  "@setupHarnessGotIt": {
+    "description": "工具配置页出错告知框的关闭按钮。"
   },
   "setupGoToSetup": "去设置",
   "@setupGoToSetup": {
     "description": "配置页读不出来、原因是这台设备用不了（没连上）时出错行尾的按钮：回到设备页。要短。"
   },
-  "setupClaudeLoadFailed": "读取失败",
-  "@setupClaudeLoadFailed": {
-    "description": "Claude Code 配置页读文件或配置出错时告知框的标题。"
+  "setupHarnessLoadFailed": "读取失败",
+  "@setupHarnessLoadFailed": {
+    "description": "工具配置页读文件或配置出错时告知框的标题。"
   },
   "setupGroupCount": "{title} · {count}",
   "@setupGroupCount": {
@@ -3427,36 +3427,36 @@
       }
     }
   },
-  "setupClaudeSaveFailed": "保存失败",
-  "@setupClaudeSaveFailed": {
-    "description": "Claude Code 配置页保存文件出错时告知框的标题。"
+  "setupHarnessSaveFailed": "保存失败",
+  "@setupHarnessSaveFailed": {
+    "description": "工具配置页保存文件出错时告知框的标题。"
   },
-  "setupClaudeConflictTitle": "文件已被修改",
-  "@setupClaudeConflictTitle": {
-    "description": "编辑 CLAUDE.md、记忆等文件时，保存前发现文件被别人改过，确认框的标题。"
+  "setupHarnessConflictTitle": "文件已被修改",
+  "@setupHarnessConflictTitle": {
+    "description": "编辑 AGENTS.md、记忆等文件时，保存前发现文件被别人改过，确认框的标题。"
   },
-  "setupClaudeConflictSummary": "编辑期间该文件已被修改（可能是在对话中更新的）。继续保存将用当前内容覆盖。",
-  "@setupClaudeConflictSummary": {
+  "setupHarnessConflictSummary": "编辑期间该文件已被修改（可能是在对话中更新的）。继续保存将用当前内容覆盖。",
+  "@setupHarnessConflictSummary": {
     "description": "文件冲突确认框的说明。"
   },
-  "setupClaudeSaveAnyway": "仍然保存",
-  "@setupClaudeSaveAnyway": {
+  "setupHarnessSaveAnyway": "仍然保存",
+  "@setupHarnessSaveAnyway": {
     "description": "文件冲突确认框的确认按钮。"
   },
-  "setupClaudeDiscardTitle": "放弃未保存的更改？",
-  "@setupClaudeDiscardTitle": {
+  "setupHarnessDiscardTitle": "放弃未保存的更改？",
+  "@setupHarnessDiscardTitle": {
     "description": "编辑文件时有未保存的改动又要离开，确认框的标题。"
   },
-  "setupClaudeDiscard": "放弃",
-  "@setupClaudeDiscard": {
+  "setupHarnessDiscard": "放弃",
+  "@setupHarnessDiscard": {
     "description": "放弃未保存改动的按钮（确认框和编辑页底部的保存条）。"
   },
-  "setupClaudeDelete": "删除",
-  "@setupClaudeDelete": {
-    "description": "Claude Code 配置页里的删除按钮、菜单项和确认框的确认按钮。"
+  "setupHarnessDelete": "删除",
+  "@setupHarnessDelete": {
+    "description": "工具配置页里的删除按钮、菜单项和确认框的确认按钮。"
   },
-  "setupClaudeOverLimit": "{size} · 超过上限",
-  "@setupClaudeOverLimit": {
+  "setupHarnessOverLimit": "{size} · 超过上限",
+  "@setupHarnessOverLimit": {
     "description": "编辑文件页顶部的大小一行，文件超过 1 MiB 上限时。",
     "placeholders": {
       "size": {
@@ -3464,37 +3464,37 @@
       }
     }
   },
-  "setupClaudePreview": "预览",
-  "@setupClaudePreview": {
+  "setupHarnessPreview": "预览",
+  "@setupHarnessPreview": {
     "description": "编辑文件页的分段按钮：看渲染后的 Markdown。"
   },
-  "setupClaudeEdit": "编辑",
-  "@setupClaudeEdit": {
+  "setupHarnessEdit": "编辑",
+  "@setupHarnessEdit": {
     "description": "编辑文件页的分段按钮、各配置页的编辑按钮。"
   },
-  "setupClaudeEmptyDoc": "暂无内容",
-  "@setupClaudeEmptyDoc": {
+  "setupHarnessEmptyDoc": "暂无内容",
+  "@setupHarnessEmptyDoc": {
     "description": "编辑文件页预览模式下文件是空的时，点一下开始写。"
   },
-  "setupClaudeSave": "保存",
-  "@setupClaudeSave": {
-    "description": "Claude Code 配置页的保存按钮。"
+  "setupHarnessSave": "保存",
+  "@setupHarnessSave": {
+    "description": "工具配置页的保存按钮。"
   },
-  "setupClaudeOverLimitHint": "已超过 1 MiB 上限，请删减",
-  "@setupClaudeOverLimitHint": {
+  "setupHarnessOverLimitHint": "已超过 1 MiB 上限，请删减",
+  "@setupHarnessOverLimitHint": {
     "description": "编辑文件页底部保存条：内容超过上限。"
   },
-  "setupClaudeUnsaved": "未保存的更改",
-  "@setupClaudeUnsaved": {
+  "setupHarnessUnsaved": "未保存的更改",
+  "@setupHarnessUnsaved": {
     "description": "编辑文件页底部保存条左边的提示。"
   },
-  "setupClaudeChangeFailed": "修改失败",
-  "@setupClaudeChangeFailed": {
-    "description": "Claude Code 配置页改设置出错时告知框的标题。"
+  "setupHarnessChangeFailed": "修改失败",
+  "@setupHarnessChangeFailed": {
+    "description": "工具配置页改设置出错时告知框的标题。"
   },
-  "setupClaudeDeleteFailed": "删除失败",
-  "@setupClaudeDeleteFailed": {
-    "description": "Claude Code 配置页删除出错时告知框的标题。"
+  "setupHarnessDeleteFailed": "删除失败",
+  "@setupHarnessDeleteFailed": {
+    "description": "工具配置页删除出错时告知框的标题。"
   },
   "setupMemoryTypeUser": "关于你",
   "@setupMemoryTypeUser": {
@@ -3547,7 +3547,7 @@
   },
   "setupMemoryInstructions": "用户指令",
   "@setupMemoryInstructions": {
-    "description": "记忆页「用户指令」一组的标题，也是编辑 ~/.claude/CLAUDE.md 页的标题。"
+    "description": "记忆页「用户指令」一组的标题，也是编辑全局指令文件（如 AGENTS.md）页的标题。"
   },
   "setupMemoryInstructionsFooter": "{path} 存放写给 {tool} 的长期指令，对所有项目生效。改动将应用于之后新建的对话。",
   "@setupMemoryInstructionsFooter": {
@@ -3555,11 +3555,11 @@
   },
   "setupMemoryInstructionsMissing": "尚未创建，点击即可编写",
   "@setupMemoryInstructionsMissing": {
-    "description": "CLAUDE.md 一行：文件还不存在。"
+    "description": "AGENTS.md 一行：文件还不存在。"
   },
   "setupMemoryInstructionsHint": "例如：回答使用中文；主要技术栈为 Go；修改代码前先说明方案",
   "@setupMemoryInstructionsHint": {
-    "description": "编辑 CLAUDE.md 时空白处的示例提示。"
+    "description": "编辑 AGENTS.md 时空白处的示例提示。"
   },
   "setupMemoryProject": "项目",
   "@setupMemoryProject": {
@@ -3742,8 +3742,8 @@
   "@setupSkillsNoneSummary": {
     "description": "Skills 页没有用户 Skill 时的说明。{tool} 为命令行工具简称。"
   },
-  "setupClaudeDisabled": "已停用",
-  "@setupClaudeDisabled": {
+  "setupHarnessDisabled": "已停用",
+  "@setupHarnessDisabled": {
     "description": "Skill、MCP 服务器被停用时右边的值或状态。"
   },
   "setupSkillsMissingFile": "缺少 SKILL.md",
@@ -3762,8 +3762,8 @@
       }
     }
   },
-  "setupClaudeMoreFor": "更多：{name}",
-  "@setupClaudeMoreFor": {
+  "setupHarnessMoreFor": "更多：{name}",
+  "@setupHarnessMoreFor": {
     "description": "列表一行「更多」菜单按钮的无障碍说明。",
     "placeholders": {
       "name": {
@@ -3900,7 +3900,7 @@
   },
   "setupAgentsEffort": "思考强度",
   "@setupAgentsEffort": {
-    "description": "编辑 Subagent 页选思考强度（前言的 effort）的一行，在模型一行下面；只有 Claude Code 有。"
+    "description": "编辑 Subagent 页选思考强度（前言的 effort）的一行，在模型一行下面；仅部分工具支持。"
   },
   "setupAgentsEffortFollow": "跟随主对话",
   "@setupAgentsEffortFollow": {
@@ -4015,8 +4015,8 @@
   "@setupMcpNone": {
     "description": "MCP 服务器列表是空的时的一行。"
   },
-  "setupClaudeTapPlusToAdd": "点击右上角 + 添加",
-  "@setupClaudeTapPlusToAdd": {
+  "setupHarnessTapPlusToAdd": "点击右上角 + 添加",
+  "@setupHarnessTapPlusToAdd": {
     "description": "空列表一行的说明（MCP 服务器、工具权限规则）。"
   },
   "setupMcpNameMissing": "请输入服务器名称",
@@ -4135,16 +4135,16 @@
     "placeholders": {
       "command": {
         "type": "String",
-        "example": "claude"
+        "example": "codex"
       }
     }
   },
-  "setupClaudeTools": "工具",
-  "@setupClaudeTools": {
+  "setupHarnessTools": "工具",
+  "@setupHarnessTools": {
     "description": "MCP 服务器详情和工具权限页里「工具」一组的标题（还没取到清单时）。"
   },
-  "setupClaudeToolsCount": "工具 · {count}",
-  "@setupClaudeToolsCount": {
+  "setupHarnessToolsCount": "工具 · {count}",
+  "@setupHarnessToolsCount": {
     "description": "「工具」一组的标题，带个数。",
     "placeholders": {
       "count": {
@@ -4152,28 +4152,28 @@
       }
     }
   },
-  "setupClaudeConnecting": "正在连接…",
-  "@setupClaudeConnecting": {
+  "setupHarnessConnecting": "正在连接…",
+  "@setupHarnessConnecting": {
     "description": "「工具」一组正在连 MCP 服务器取工具清单。"
   },
-  "setupClaudeToolsError": "无法获取工具清单",
-  "@setupClaudeToolsError": {
+  "setupHarnessToolsError": "无法获取工具清单",
+  "@setupHarnessToolsError": {
     "description": "「工具」一组取清单出错，点一下重试。"
   },
-  "setupClaudeListTools": "列出工具",
-  "@setupClaudeListTools": {
+  "setupHarnessListTools": "列出工具",
+  "@setupHarnessListTools": {
     "description": "「工具」一组还没取清单时的一行。"
   },
-  "setupClaudeListToolsOauth": "使用 OAuth 登录的服务器无法获取",
-  "@setupClaudeListToolsOauth": {
+  "setupHarnessListToolsOauth": "使用 OAuth 登录的服务器无法获取",
+  "@setupHarnessListToolsOauth": {
     "description": "「列出工具」一行的说明：服务器要 OAuth。"
   },
-  "setupClaudeListToolsHint": "连接服务器以获取工具清单",
-  "@setupClaudeListToolsHint": {
+  "setupHarnessListToolsHint": "连接服务器以获取工具清单",
+  "@setupHarnessListToolsHint": {
     "description": "「列出工具」一行的说明。"
   },
-  "setupClaudeNoTools": "没有工具",
-  "@setupClaudeNoTools": {
+  "setupHarnessNoTools": "没有工具",
+  "@setupHarnessNoTools": {
     "description": "「工具」一组：服务器没有工具。"
   },
   "setupToolPermSemantics": "规则按「拒绝 > 询问 > 允许」取最严格的一项，与规则粒度无关。完全放行模式下，询问和拒绝依然生效。",
@@ -4392,7 +4392,7 @@
       }
     }
   },
-  "setupRemoteAddFooterDirect": "先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。",
+  "setupRemoteAddFooterDirect": "先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连接后可继续查看。",
   "@setupRemoteAddFooterDirect": {
     "description": "添加远程设备页「加设备」一组下面的说明，以及无远程设备空态引导正文。"
   },
@@ -4619,7 +4619,7 @@
   },
   "setupRemoteCheckOk": "连接成功：{summary}",
   "@setupRemoteCheckOk": {
-    "description": "远程设备页检查连接的结果：连上了；summary 是 Claude Code 版本和系统。",
+    "description": "远程设备页检查连接的结果：连上了；summary 是 CLI 版本和系统。",
     "placeholders": {
       "summary": {
         "type": "String"
@@ -4704,11 +4704,11 @@
   },
   "browserUserControlling": "你正在操作，自动操作已暂停",
   "@browserUserControlling": {
-    "description": "浏览器页下方的条：用户接管了页面，Claude 暂停。"
+    "description": "浏览器页下方的条：用户接管了页面，代理暂停。"
   },
-  "browserClaudeActing": "正在自动操作：{action}",
-  "@browserClaudeActing": {
-    "description": "浏览器页下方的条：Claude 正在做的这一步；action 是这一步的说明。",
+  "browserAgentActing": "正在自动操作：{action}",
+  "@browserAgentActing": {
+    "description": "浏览器页下方的条：代理正在做的这一步；action 是这一步的说明。",
     "placeholders": {
       "action": {
         "type": "String"
@@ -4717,7 +4717,7 @@
   },
   "browserHandBack": "交还控制",
   "@browserHandBack": {
-    "description": "浏览器页下方条上的按钮：用户操作完，让 Claude 接着做。"
+    "description": "浏览器页下方条上的按钮：用户操作完，让代理接着做。"
   },
   "browserGo": "前往",
   "@browserGo": {
@@ -4902,15 +4902,15 @@
   },
   "assistantSuggestAbout": "这页讲了什么",
   "@assistantSuggestAbout": {
-    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给 Claude；要短，三个放一行。"
+    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理；要短，三个放一行。"
   },
   "assistantSuggestSummary": "总结要点",
   "@assistantSuggestSummary": {
-    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给 Claude；要短，三个放一行。"
+    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理；要短，三个放一行。"
   },
   "assistantSuggestTranslate": "翻译成中文",
   "@assistantSuggestTranslate": {
-    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给 Claude，译成界面的语言；要短，三个放一行。"
+    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理，译成界面的语言；要短，三个放一行。"
   },
   "voiceReadAloudChannel": "朗读",
   "@voiceReadAloudChannel": {
@@ -6287,7 +6287,7 @@
   },
   "settingsTitlePhone": "手机操作",
   "@settingsTitlePhone": {
-    "description": "设置里「手机操作」页的名字（让 Claude 操作手机界面的一组设置）。"
+    "description": "设置里「手机操作」页的名字（让代理操作手机界面的一组设置）。"
   },
   "settingsTitleSchedules": "定时任务",
   "@settingsTitleSchedules": {
@@ -6295,7 +6295,7 @@
   },
   "settingsTitleNotifyTriggers": "通知触发",
   "@settingsTitleNotifyTriggers": {
-    "description": "设置里「通知触发」页的名字（收到某类通知时让 Claude 做事）。"
+    "description": "设置里「通知触发」页的名字（收到某类通知时让代理做事）。"
   },
   "commonThemeLight": "浅色",
   "@commonThemeLight": {
@@ -6577,15 +6577,15 @@
   },
   "settingsPhoneTools": "让 Zeta 操作手机",
   "@settingsPhoneTools": {
-    "description": "手机操作页的开关：把手机工具交给 Claude。"
+    "description": "手机操作页的开关：把手机工具交给代理。"
   },
   "settingsPhoneToolsSummary": "读屏、点按、输入及执行 root 命令",
   "@settingsPhoneToolsSummary": {
-    "description": "「让 Claude 操作手机」开关的说明。"
+    "description": "「让代理操作手机」开关的说明。"
   },
   "settingsPhoneAgentDisplay": "在后台屏幕上操作",
   "@settingsPhoneAgentDisplay": {
-    "description": "手机操作页的开关：Claude 打开的应用放在看不见的后台屏幕上。"
+    "description": "手机操作页的开关：代理打开的应用放在看不见的后台屏幕上。"
   },
   "settingsPhoneAgentDisplaySummary": "Zeta 打开的应用不会占用主屏幕",
   "@settingsPhoneAgentDisplaySummary": {
@@ -6770,7 +6770,7 @@
   },
   "settingsStorageSessions": "对话记录",
   "@settingsStorageSessions": {
-    "description": "存储页一组的标题：Claude Code 的会话记录（~/.claude/projects）。"
+    "description": "存储页一组的标题：CLI 的会话记录。"
   },
   "settingsStorageSessionsFooter": "如需删除对话，请在侧栏长按或多选。",
   "@settingsStorageSessionsFooter": {
@@ -6854,8 +6854,8 @@
   "@settingsHostDefaults": {
     "description": "设备页一组的标题：新对话的默认模型、思考强度、权限模式。"
   },
-  "settingsHostClaudeConfig": "{tool} 配置",
-  "@settingsHostClaudeConfig": {
+  "settingsHostHarnessConfig": "{tool} 配置",
+  "@settingsHostHarnessConfig": {
     "description": "设备页一组的标题：命令行工具自己的配置（记忆或规则、Skills、MCP、Subagent、工具权限）。{tool} 为工具显示名。"
   },
   "settingsHostMcpServers": "MCP 服务器",
@@ -6864,11 +6864,11 @@
   },
   "settingsHostSubagents": "子代理",
   "@settingsHostSubagents": {
-    "description": "设备页的一行：Claude Code 的子代理。"
+    "description": "设备页的一行：工具的子代理。"
   },
   "settingsHostToolPermissions": "工具权限",
   "@settingsHostToolPermissions": {
-    "description": "设备页的一行：Claude Code 的工具权限规则。"
+    "description": "设备页的一行：工具的权限规则。"
   },
   "settingsHostDevice": "设备",
   "@settingsHostDevice": {
@@ -7526,15 +7526,15 @@
   },
   "notifySampleTitle": "示例标题",
   "@notifySampleTitle": {
-    "description": "「发给 Claude 的样子」预览里示例通知的标题。"
+    "description": "「发给代理的样子」预览里示例通知的标题。"
   },
   "notifySampleText": "示例正文",
   "@notifySampleText": {
-    "description": "「发给 Claude 的样子」预览里示例通知的正文。"
+    "description": "「发给代理的样子」预览里示例通知的正文。"
   },
   "notifySampleApp": "示例应用",
   "@notifySampleApp": {
-    "description": "「发给 Claude 的样子」预览里没选应用时的应用名。"
+    "description": "「发给代理的样子」预览里没选应用时的应用名。"
   },
   "notifyPreviewHeader": "发送给 Zeta 的内容预览",
   "@notifyPreviewHeader": {
@@ -7754,7 +7754,7 @@
   },
   "settingsSchedulePrompt": "指令",
   "@settingsSchedulePrompt": {
-    "description": "编辑定时任务页指令输入框的标题：到点发给 Claude 的话。"
+    "description": "编辑定时任务页指令输入框的标题：到点发给代理的话。"
   },
   "settingsSchedulePromptHint": "例如：汇总今天的日程和昨晚以来的通知，用三五行概括",
   "@settingsSchedulePromptHint": {
@@ -8009,7 +8009,7 @@
   },
   "diagStderrTitle": "对话进程的错误输出",
   "@diagStderrTitle": {
-    "description": "诊断页一组的标题：Claude Code 进程写到标准错误的日志文件。"
+    "description": "诊断页一组的标题：CLI 进程写到标准错误的日志文件。"
   },
   "diagStderrFooter": "{count, plural, other {正在进行的对话和最近结束的 {count} 个。}}",
   "@diagStderrFooter": {
@@ -8034,9 +8034,9 @@
   },
   "diagDebugTitle": "CLI 调试日志",
   "@diagDebugTitle": {
-    "description": "诊断页一组的标题：~/.claude/debug 与 ~/.gemini/antigravity-cli/log 下的调试日志。"
+    "description": "诊断页一组的标题：~/.gemini/antigravity-cli/log 等工具调试运行日志。"
   },
-  "diagDebugFooter": "{count, plural, other {包含 Claude Code 调试日志与 Antigravity 运行日志，各类只列出最近 {count} 个。}}",
+  "diagDebugFooter": "{count, plural, other {包含 Antigravity 与 Codex 等工具的调试运行日志，各类只列出最近 {count} 个。}}",
   "@diagDebugFooter": {
     "description": "「CLI 调试日志」一组下面的说明。",
     "placeholders": {
@@ -8468,7 +8468,7 @@
   },
   "diagTopicPhone": "手机工具",
   "@diagTopicPhone": {
-    "description": "运行日志的类别：给 Claude 用的手机工具。"
+    "description": "运行日志的类别：给代理用的手机工具。"
   },
   "diagTopicA11y": "无障碍",
   "@diagTopicA11y": {
@@ -8484,7 +8484,7 @@
   },
   "diagLogDebug": "调试日志",
   "@diagLogDebug": {
-    "description": "诊断页日志文件的种类：Claude Code 自己的调试日志。"
+    "description": "诊断页日志文件的种类：工具自己的调试日志。"
   },
   "diagExportOpenFailed": "无法打开目标保存文件",
   "@diagExportOpenFailed": {
@@ -8587,7 +8587,7 @@
   },
   "settingsAccountsSignedOut": "未登录",
   "@settingsAccountsSignedOut": {
-    "description": "「账号与额度」一行的摘要：那台设备上的 Claude Code 没登录。"
+    "description": "「账号与额度」一行的摘要：那台设备上的工具没登录。"
   },
   "settingsAccountsSignedIn": "已登录",
   "@settingsAccountsSignedIn": {
@@ -8604,7 +8604,7 @@
   },
   "settingsAccountsSwitchTitle": "切换到 {name}？",
   "@settingsAccountsSwitchTitle": {
-    "description": "切换 Claude 账号的确认框标题，name 是账号名。",
+    "description": "切换账号的确认框标题，name 是账号名。",
     "placeholders": {
       "name": {}
     }
@@ -8615,7 +8615,7 @@
     "placeholders": {
       "command": {
         "type": "String",
-        "example": "claude"
+        "example": "codex"
       }
     }
   },
@@ -8625,14 +8625,14 @@
   },
   "settingsAccountsRemoveTitle": "移除 {name}？",
   "@settingsAccountsRemoveTitle": {
-    "description": "移除 Claude 账号的确认框标题，name 是账号名。",
+    "description": "移除账号的确认框标题，name 是账号名。",
     "placeholders": {
       "name": {}
     }
   },
   "settingsAccountsRemoveSummary": "仅删除此设备上保存的登录信息与记录，服务器端登录状态不受影响。之后如需使用须重新登录。",
   "@settingsAccountsRemoveSummary": {
-    "description": "移除 Claude 账号的确认框说明。"
+    "description": "移除账号的确认框说明。"
   },
   "settingsAccountsRemove": "移除",
   "@settingsAccountsRemove": {
@@ -8648,7 +8648,7 @@
   },
   "settingsAccountsGroup": "账号",
   "@settingsAccountsGroup": {
-    "description": "账号与额度页上 claude-switch 管着的各账号那一组的标题。"
+    "description": "账号与额度页上各账号那一组的标题。"
   },
   "settingsAccountsFooter": "此设备上的 Zeta 与终端中的 {command} 共用同一份登录状态（保存在 {dir}），有对话进行中时无法切换。",
   "@settingsAccountsFooter": {
@@ -8660,7 +8660,7 @@
   },
   "settingsAccountsAdd": "添加账号",
   "@settingsAccountsAdd": {
-    "description": "账号一组最后一行，点了登录另一个 Claude 账号。"
+    "description": "账号一组最后一行，点了登录另一个账号。"
   },
   "settingsAccountsLoginEnded": "登录已失效",
   "@settingsAccountsLoginEnded": {
@@ -8672,7 +8672,7 @@
   },
   "settingsAccountsUnnamed": "尚未保存，添加账号时会自动保存",
   "@settingsAccountsUnnamed": {
-    "description": "一个账号的说明里的一段：在用的登录还没在 claude-switch 里保存成一个账号（没有 claude、claude-b 这样的名字），添加账号时会自动保存。"
+    "description": "一个账号的说明里的一段：在用的登录还没保存成一个命名账号，添加账号时会自动保存。"
   },
   "settingsAccountsSwitchTo": "切换至此账号",
   "@settingsAccountsSwitchTo": {
@@ -8845,7 +8845,7 @@
   },
   "settingsHomeModelBuiltin": "内置默认",
   "@settingsHomeModelBuiltin": {
-    "description": "设置首页一台设备右边：没设默认模型，用工具内置的默认（主机页下拉里那一项「Claude Code 内置默认」的短说法，首页地方小）。"
+    "description": "设置首页一台设备右边：没设默认模型，用工具内置的默认（主机页下拉里那一项「内置默认」的短说法，首页地方小）。"
   },
   "settingsDefaultsContextWindow": "上下文窗口",
   "@settingsDefaultsContextWindow": {
@@ -8901,59 +8901,59 @@
   },
   "settingsCompactAutoTitle": "自动生成对话标题",
   "@settingsCompactAutoTitle": {
-    "description": "设备页的开关：第一轮回答后由 Claude Code 起个简短标题。"
+    "description": "设备页的开关：第一轮回答后由 CLI 起个简短标题。"
   },
   "settingsIdleNever": "不自动结束",
   "@settingsIdleNever": {
-    "description": "「闲置超时」的选项：闲着的 Claude Code 进程不自动结束。"
+    "description": "「闲置超时」的选项：闲着的 CLI 进程不自动结束。"
   },
   "settingsIdleTimeout": "闲置超时",
   "@settingsIdleTimeout": {
-    "description": "设备页的一行：没人看着又闲着的 Claude Code 进程过多久结束。"
+    "description": "设备页的一行：没人看着又闲着的 CLI 进程过多久结束。"
   },
   "settingsIdleLoadFailed": "读取闲置超时失败",
   "@settingsIdleLoadFailed": {
     "description": "设备页「闲置超时」读不出来时出错行的标题，说明是原因，行尾重试。"
   },
-  "settingsClaudeUpdateVersionFailed": "无法读取版本：{error}",
-  "@settingsClaudeUpdateVersionFailed": {
-    "description": "远程设备页「Claude Code」一行的摘要：查版本失败。",
+  "settingsCliUpdateVersionFailed": "无法读取版本：{error}",
+  "@settingsCliUpdateVersionFailed": {
+    "description": "远程设备页 CLI 一行的摘要：查版本失败。",
     "placeholders": {
       "error": {}
     }
   },
-  "settingsClaudeUpdateUpdating": "正在更新…",
-  "@settingsClaudeUpdateUpdating": {
-    "description": "远程设备页「Claude Code」一行的摘要：正在跑 claude update。"
+  "settingsCliUpdateUpdating": "正在更新…",
+  "@settingsCliUpdateUpdating": {
+    "description": "远程设备页 CLI 一行的摘要：正在运行更新命令。"
   },
-  "settingsClaudeInstallInstalling": "正在安装…",
-  "@settingsClaudeInstallInstalling": {
+  "settingsCliInstallInstalling": "正在安装…",
+  "@settingsCliInstallInstalling": {
     "description": "远程设备页 CLI 一行的摘要：正在安装对应 CLI。"
   },
-  "settingsClaudeUpdateHint": "点按更新到最新版",
-  "@settingsClaudeUpdateHint": {
-    "description": "远程设备页「Claude Code」一行的摘要：点它更新。"
+  "settingsCliUpdateHint": "点按更新到最新版",
+  "@settingsCliUpdateHint": {
+    "description": "远程设备页 CLI 一行的摘要：点它更新。"
   },
-  "settingsClaudeInstallHint": "点按安装",
-  "@settingsClaudeInstallHint": {
+  "settingsCliInstallHint": "点按安装",
+  "@settingsCliInstallHint": {
     "description": "远程设备页 CLI 一行的摘要：未安装时点它安装。"
   },
-  "settingsClaudeUpdateFailed": "更新失败：{reason}",
-  "@settingsClaudeUpdateFailed": {
-    "description": "更新 Claude Code 失败，reason 是原因或 claude update 输出的最后一行。",
+  "settingsCliUpdateFailed": "更新失败：{reason}",
+  "@settingsCliUpdateFailed": {
+    "description": "更新 CLI 失败，reason 是原因或更新命令输出的最后一行。",
     "placeholders": {
       "reason": {}
     }
   },
-  "settingsClaudeInstallFailed": "安装失败：{reason}",
-  "@settingsClaudeInstallFailed": {
+  "settingsCliInstallFailed": "安装失败：{reason}",
+  "@settingsCliInstallFailed": {
     "description": "安装 CLI 失败，reason 是原因或安装脚本输出的最后一行。",
     "placeholders": {
       "reason": {}
     }
   },
-  "settingsClaudeUpdateError": "{command} update 执行出错",
-  "@settingsClaudeUpdateError": {
+  "settingsCliUpdateError": "{command} update 执行出错",
+  "@settingsCliUpdateError": {
     "description": "命令行工具更新失败、又没有输出时的原因。{command} 为终端里的命令名。"
   },
   "settingsRowsDeviceName": "自定义设备名",
@@ -9060,10 +9060,6 @@
   "@aboutCreditMiuix": {
     "description": "鸣谢页里 Miuix 一行的介绍。"
   },
-  "aboutCreditClaudeCode": "Anthropic 的编程代理，Zeta 可接入",
-  "@aboutCreditClaudeCode": {
-    "description": "鸣谢页里 Claude Code 一行的介绍。"
-  },
   "aboutCreditAntigravity": "Google DeepMind 的编程代理，Zeta 可接入",
   "@aboutCreditAntigravity": {
     "description": "鸣谢页里 Antigravity CLI 一行的介绍。"
@@ -9072,7 +9068,7 @@
   "@aboutCreditCodex": {
     "description": "鸣谢页里 Codex CLI 一行的介绍。"
   },
-  "aboutUnofficial": "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标。Zeta 是个人维护的非官方项目，与 Anthropic、Google、OpenAI 没有关联。",
+  "aboutUnofficial": "Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标，Claude（可选模型）是 Anthropic 的商标。Zeta 是个人维护的非官方项目，与 Google、OpenAI、Anthropic 没有关联。",
   "@aboutUnofficial": {
     "description": "「关于」一组和鸣谢页下面的非官方声明。"
   },
@@ -9302,7 +9298,7 @@
   },
   "overlayPhaseRunning": "运行中",
   "@overlayPhaseRunning": {
-    "description": "悬浮胶囊上没有具体步骤时：Claude 在操作手机。"
+    "description": "悬浮胶囊上没有具体步骤时：代理在操作手机。"
   },
   "overlayPhasePaused": "已暂停",
   "@overlayPhasePaused": {
@@ -9318,7 +9314,7 @@
   },
   "overlayStageCanvas": "后台画布",
   "@overlayStageCanvas": {
-    "description": "展开的悬浮画面下方：Claude 在后台屏幕上操作（没有应用名时）。"
+    "description": "展开的悬浮画面下方：代理在后台屏幕上操作（没有应用名时）。"
   },
   "overlayCapsuleCollapse": "{step}，点按收起",
   "@overlayCapsuleCollapse": {
@@ -9346,7 +9342,7 @@
   },
   "overlayPause": "暂停",
   "@overlayPause": {
-    "description": "悬浮胶囊的按钮（无障碍朗读）：暂停 Claude 操作手机。"
+    "description": "悬浮胶囊的按钮（无障碍朗读）：暂停代理操作手机。"
   },
   "overlayResume": "继续",
   "@overlayResume": {
@@ -9354,7 +9350,7 @@
   },
   "overlayHandBack": "交还给助手继续",
   "@overlayHandBack": {
-    "description": "悬浮胶囊的按钮（无障碍朗读）：结束接管，让 Claude 接着做。"
+    "description": "悬浮胶囊的按钮（无障碍朗读）：结束接管，让代理接着做。"
   },
   "overlayStop": "停止",
   "@overlayStop": {
@@ -9617,11 +9613,11 @@
   },
   "setupInstallCli": "命令行工具",
   "@setupInstallCli": {
-    "description": "安装向导里选择安装 Claude Code、Antigravity CLI、Codex CLI 或全部安装的一行标题。"
+    "description": "安装向导里选择安装 Antigravity CLI、Codex CLI 或全部安装的一行标题。"
   },
   "settingsHostDefaultHarness": "新对话默认工具",
   "@settingsHostDefaultHarness": {
-    "description": "设备设置页选择这台设备上新建对话默认使用 Claude Code 还是 Antigravity。"
+    "description": "设备设置页选择这台设备上新建对话默认使用哪个编程工具。"
   },
   "settingsHostDefaultHarnessSummary": "未发送前仍可在对话页切换",
   "@settingsHostDefaultHarnessSummary": {
@@ -9629,7 +9625,7 @@
   },
   "settingsHostHarnesses": "命令行工具",
   "@settingsHostHarnesses": {
-    "description": "设备页一组的标题：这台设备上的各个编程工具（Claude Code、Antigravity、Codex），每个一行，点进去是这个工具的设置。"
+    "description": "设备页一组的标题：这台设备上的各个编程工具（Antigravity、Codex），每个一行，点进去是这个工具的设置。"
   },
   "settingsHostHarnessQuota": "{version} · 额度已用 {percent}",
   "@settingsHostHarnessQuota": {
@@ -9961,7 +9957,7 @@
   },
   "composerLaunch": "启动项",
   "@composerLaunch": {
-    "description": "新对话输入栏的启动项按钮（Claude Code 与 Antigravity 都有）。"
+    "description": "新对话输入栏的启动项按钮。"
   },
   "composerLaunchAgentPlaceholder": "子代理名称（选填）",
   "@composerLaunchAgentPlaceholder": {
@@ -10005,8 +10001,8 @@
   "@tasksSwarmTitle": {
     "description": "后台任务页 Antigravity Swarm 分组标题。"
   },
-  "composerClaudeLaunchTitle": "{tool} 启动选项",
-  "@composerClaudeLaunchTitle": {
+  "composerHarnessLaunchTitle": "{tool} 启动选项",
+  "@composerHarnessLaunchTitle": {
     "description": "新对话启动选项弹窗的标题。{tool} 为工具显示名。"
   },
   "composerLaunchAgent": "子代理（--agent）",
@@ -10467,7 +10463,7 @@
       }
     }
   },
-  "setupPhoneMcpEntrySummary": "为 Claude Code、Antigravity 与 Codex 安装手机工具 MCP",
+  "setupPhoneMcpEntrySummary": "为 Antigravity 与 Codex 安装手机工具 MCP",
   "@setupPhoneMcpEntrySummary": {
     "description": "主机设置页里「手机工具（zeta-phone-use）」入口行的副标题说明。"
   },
@@ -10522,7 +10518,7 @@
   },
   "setupPhoneMcpHarnessesGroup": "命令行工具",
   "@setupPhoneMcpHarnessesGroup": {
-    "description": "手机工具 MCP 页按工具列出 Claude Code / Antigravity / Codex 状态的分组标题。"
+    "description": "手机工具 MCP 页按工具列出 Antigravity / Codex 状态的分组标题。"
   },
   "setupPhoneMcpInstalledLatest": "已安装 · 最新",
   "@setupPhoneMcpInstalledLatest": {
@@ -10582,13 +10578,13 @@
   "@settingsPhoneMcpGroup": {
     "description": "手机操作页里列出本机和远程设备、引导前往设备设置页安装 zeta-phone-use 的分组标题。"
   },
-  "settingsPhoneMcpFooter": "进入对应设备的设置页，可在「手机工具（zeta-phone-use）」中为该设备上的 Claude Code、Antigravity 与 Codex 安装或卸载手机工具 MCP。",
+  "settingsPhoneMcpFooter": "进入对应设备的设置页，可在「手机工具（zeta-phone-use）」中为该设备上的 Antigravity 与 Codex 安装或卸载手机工具 MCP。",
   "@settingsPhoneMcpFooter": {
     "description": "手机操作页里各设备 MCP 安装分组的底部说明。"
   },
   "setupAgyHooksGlobalEnable": "启用 hook",
   "@setupAgyHooksGlobalEnable": {
-    "description": "仅支持全局开关的工具（如 Claude Code、Codex）在钩子页顶部的全局启停开关标题。"
+    "description": "仅支持全局开关的工具（如 Codex）在钩子页顶部的全局启停开关标题。"
   },
   "setupAgyHooksGlobalEnableSummary": "关闭后将停用所有已配置的 hook",
   "@setupAgyHooksGlobalEnableSummary": {

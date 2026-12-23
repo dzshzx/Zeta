@@ -490,7 +490,7 @@ func TestSessionsSearchBeyondLimitEmitsItemAndRefreshesOnRename(t *testing.T) {
 		t.Fatalf("after agy rename search = %v", renamedAgy)
 	}
 
-	// Claude 改名虽然会写入文件，但仍在窗口外，搜索返回改名后的完整概要。
+	// 改名虽然会写入文件，但仍在窗口外，搜索返回改名后的完整概要。
 	c.ok("sessions.rename", `"session":"`+olderID+`","title":"Renamed Beyond Limit"`)
 	c.nextWhere("zeta_sessions", func(m obj) bool { return slices.Contains(strs(m["remove"]), olderID) })
 	c.ok("sessions.search", `"query":"renamed beyond limit"`)

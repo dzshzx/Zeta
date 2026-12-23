@@ -115,7 +115,7 @@ class BrowserReleaseTest {
             .filter { it.isNotBlank() }
             .toSet()
 
-    /** 调一次 browser 工具，返回交给 Claude 的文字。 */
+    /** 调一次 browser 工具，返回交给代理的文字。 */
     private fun browser(action: String, vararg arguments: Pair<String, Any>): String {
         val replies =
             BridgeClient.talk(

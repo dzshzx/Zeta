@@ -43,7 +43,7 @@ func TestForkSwitchesTheChat(t *testing.T) {
 	}
 
 	l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-		return nil, errors.New("不能从这里分支：找不到这一项，或下一轮的消息 Claude Code 不认得")
+		return nil, errors.New("不能从这里分支：找不到这一项，或下一轮的消息 CLI 不认得")
 	})
 	var errID string
 	f.hub.Fork(context.Background(), forkID, "zz", func(id string, err error) { errID, failed = id, err })

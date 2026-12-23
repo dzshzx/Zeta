@@ -91,8 +91,8 @@ fun deletePrompt(session: SessionSummary, isActive: (String) -> Boolean): Delete
     else DeletePrompt.Confirm(session)
 
 /**
- * 在确认框里点了“删除”以后真正删的那个：只提示的框不删；框开着时才开始进行的（定时任务、通知触发、别处的 Claude Code 接上了它）也不删，
- * 因为删除会结束它的对话进程。批量删除在点“删除”时同样用 [deletable] 再筛一遍。
+ * 在确认框里点了“删除”以后真正删的那个：只提示的框不删；框开着时才开始进行的（定时任务、通知触发、别处的 CLI 接上了它）也不删， 因为删除会结束它的对话进程。批量删除在点“删除”时同样用
+ * [deletable] 再筛一遍。
  */
 fun confirmedDeletion(
     prompt: DeletePrompt?,

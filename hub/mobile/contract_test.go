@@ -34,7 +34,6 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.suggest", "composer.complete", "composer.settings_command",
 		"core", "sessions.lookup", "sessions.lookup_any", "harnesscfg.defaults", "harnesscfg.setdefaults", "harnesscfg.assistant_effort", "harnesscfg.local", "harnesscfg.setlocal", "harnesscfg.models",
-		"settings.archived_automations",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 		"subagent.controls", "subagent.send",
 		"files.ls", "files.stat", "files.read", "files.download", "files.archive_ls", "files.archive_entry",

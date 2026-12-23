@@ -6,7 +6,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
-func TestAHostedClaudeSessionIsNotExternalInLookup(t *testing.T) {
+func TestAHostedSessionIsNotExternalInLookup(t *testing.T) {
 	e := testEnv(t)
 	writeSession(t, e, handoffID, "托管着的")
 	hosted(t, e, "zeta", handoffID, turnDone...)

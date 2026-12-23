@@ -8,8 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
-// 请求和应答的样子照 Claude Code 2.1.330 实测；真的 Claude Code 怎么理解这些应答由
-// helper/tests/contract/interaction/interaction_test.go（TestToolPrompts 等）核对。
+// 请求和应答的结构对应 control_request / control_response 协议格式。
 
 const bashLine = `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch a"},
 	"decision_reason":"需要写文件","agent_id":"a7","tool_use_id":"t1",
@@ -201,7 +200,7 @@ func TestRespond(t *testing.T) {
 		stops bool
 	}{
 		{"允许这一次", bashLine, `{"kind":"allow"}`, `{"behavior":"allow","updatedInput":{"command":"touch a"},"decisionClassification":"user_temporary"}`, false},
-		{"不再问：原样交回 Claude Code 的建议", bashLine, `{"kind":"allow_always"}`,
+		{"不再问：原样交回建议", bashLine, `{"kind":"allow_always"}`,
 			`{"behavior":"allow","updatedInput":{"command":"touch a"},"updatedPermissions":` + bashSuggestions + `,"decisionClassification":"user_permanent"}`, false},
 		{"没有建议时不再问也不带", planLine, `{"kind":"allow_always"}`,
 			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},"decisionClassification":"user_permanent"}`, false},

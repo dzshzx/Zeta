@@ -111,7 +111,7 @@ internal fun cliActionNote(u: CliUpdate, harness: String = Harnesses.DEFAULT): S
     }
 
 internal fun cliUpdateFallbackError(harness: String): String =
-    Strings.settingsClaudeUpdateError(Harnesses.desc(harness).command)
+    Strings.settingsCliUpdateError(Harnesses.desc(harness).command)
 
 /** 一串字符串写成 JSON 数组（核心方法的参数用）。 */
 fun jsonStrings(values: Iterable<String>): JsonArray = JsonArray(values.map { JsonPrimitive(it) })

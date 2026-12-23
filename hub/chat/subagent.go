@@ -76,7 +76,7 @@ func (s Subagent) ChangesSince(rev int) (changes []ItemsChange, ok bool) {
 	return s.changes[len(s.changes)-behind:], true
 }
 
-// SubagentMeta 是子代理记录旁边的说明（Claude Code 写的 meta）。
+// SubagentMeta 是子代理记录旁边的说明（meta）。
 type SubagentMeta struct {
 	AgentID     string `json:"agent_id"`
 	AgentType   string `json:"agent_type"`

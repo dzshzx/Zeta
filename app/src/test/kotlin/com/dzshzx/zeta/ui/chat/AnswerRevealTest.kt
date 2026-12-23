@@ -78,7 +78,7 @@ abstract class AnswerRevealHarness(motionScale: Float) : ComposeUiTest(motionSca
         mountAnswer()
         awaitParsed("先看一下", complete = false)
         repeat(3) { frame() }
-        val tail = "改好了：构建命令换成了 tools/gradle，顺手把 CLAUDE.md 里过期的两句也删了。".repeat(6)
+        val tail = "改好了：构建命令换成了 tools/gradle，顺手把 AGENTS.md 里过期的两句也删了。".repeat(6)
         compose.runOnUiThread { item = item.copy(text = item.text + tail, streaming = false) }
         frame()
         awaitParsed(item.text, complete = true)

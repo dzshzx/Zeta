@@ -25,7 +25,7 @@ const (
 	KindPeerHold    Kind = "peer_hold"   // 另一个对话发来的消息被扣留，待用户放行或丢弃
 )
 
-// 几个有专门界面的工具（兼容 Claude Code 与 Antigravity 工具名）。
+// 几个有专门界面的工具（兼容通用工具名与 Antigravity 工具名）。
 func isExitPlanTool(name string) bool    { return name == "ExitPlanMode" || name == "exit_plan_mode" }
 func isAskQuestionTool(name string) bool { return name == "AskUserQuestion" || name == "ask_question" }
 
@@ -41,14 +41,14 @@ type Prompt struct {
 	Input json.RawMessage `json:"input,omitempty"`
 	// Questions 是 AskUserQuestion 要问的，别的工具没有。
 	Questions []Question `json:"questions,omitempty"`
-	// Suggestions 是 Claude Code 建议的「以后不再问」要做的改动（permission_suggestions），每项原样保留，
+	// Suggestions 是引擎建议的「以后不再问」要做的改动（permission_suggestions），每项原样保留，
 	// 选了就原样交回去；空的时候界面不给这个选项。
 	Suggestions []json.RawMessage `json:"suggestions,omitempty"`
 	// SuggestionLines 是 Suggestions 逐条写成的大白话（源语言）。
 	SuggestionLines []string `json:"suggestion_lines,omitempty"`
 	// SuggestionMsgs 是同样的几句：核心文字表的种类码和参数（{code, args}），客户端按自己的语言出字（SuggestionLinesIn）。
 	SuggestionMsgs []locales.Msg `json:"suggestion_msgs,omitempty"`
-	// Reason 是 Claude Code 说明为什么要问（decision_reason）。
+	// Reason 说明为什么要问（decision_reason）。
 	Reason string `json:"reason,omitempty"`
 	// AgentID 是发起它的后台子代理，主对话发起的为空。
 	AgentID string `json:"agent_id,omitempty"`

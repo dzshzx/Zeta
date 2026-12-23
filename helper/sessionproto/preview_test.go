@@ -136,9 +136,9 @@ func TestThinkingPreviewExcerpt(t *testing.T) {
 		},
 		{
 			name:  "chinese multi paragraph strips markdown and keeps head",
-			in:    "## 分析现状\n\n用户反馈 **Claude Code** 的中文思考在步骤结束后被藏起来了。\n\n- 先看 `ChatItems.kt`\n- 再看 `work.go`\n\n---\n}",
+			in:    "## 分析现状\n\n用户反馈 **Antigravity** 的中文思考在步骤结束后被藏起来了。\n\n- 先看 `ChatItems.kt`\n- 再看 `work.go`\n\n---\n}",
 			limit: MaxThinkingExcerptRunes,
-			want:  "分析现状 用户反馈 Claude Code 的中文思考在步骤结束后被藏起来了。 先看 ChatItems.kt 再看 work.go",
+			want:  "分析现状 用户反馈 Antigravity 的中文思考在步骤结束后被藏起来了。 先看 ChatItems.kt 再看 work.go",
 		},
 		{
 			name:  "clipped to limit with ellipsis",

@@ -143,7 +143,7 @@ class BrowserUseTest {
         return Ticks(count.toInt(), uptime(), born)
     }
 
-    /** 调一次 browser 工具，返回交给 Claude 的文字；[ok] 是应不应该成功。 */
+    /** 调一次 browser 工具，返回交给代理的文字；[ok] 是应不应该成功。 */
     private fun browser(
         action: String,
         vararg arguments: Pair<String, Any>,

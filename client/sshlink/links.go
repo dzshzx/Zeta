@@ -982,7 +982,7 @@ func (p *Process) Wait() int {
 	return p.waitFn()
 }
 
-// Close 关掉通道或结束进程（幂等）：那边的命令读到输入结束、写不出去就会退出（托管的 Claude Code 进程不受影响）。
+// Close 关掉通道或结束进程（幂等）：那边的命令读到输入结束、写不出去就会退出（托管的 CLI 进程不受影响）。
 func (p *Process) Close() {
 	p.closeOnce.Do(func() {
 		if p.closeFn != nil {

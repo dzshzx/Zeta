@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/acctlog"
+	"github.com/dzshzx/Zeta/helper/reading"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -208,11 +208,9 @@ func (s *builtInToolSource) Sync(ctx *Context) (SyncStats, error) {
 	return s.syncFn(ctx)
 }
 
-// validToolAccount 校验 tool 下的账号名格式：历史 Claude 沿用 ValidSlotName，Codex / Agy 用槽位名规则。
+// validToolAccount 校验 tool 下的账号名格式：仅支持 Codex 与 Antigravity。
 func validToolAccount(tool, name string) bool {
 	switch tool {
-	case "", acctlog.ToolClaude:
-		return accounts.ValidSlotName(name)
 	case acctlog.ToolCodex, acctlog.ToolAgy:
 		return slotstore.ValidAccountName(name)
 	default:
@@ -220,30 +218,150 @@ func validToolAccount(tool, name string) bool {
 	}
 }
 
-// sourceKey 返回 (tool, acct) 对应的规范来源名：
-// Claude 账号直接使用 acct（如 claude、claude-b，不含冒号），Codex / Agy 带 "<tool>:" 前缀（如 codex:codex、agy:work），
-// 从而彻底避免与允许命名为 codex / agy 的 Claude 账号产生命名冲突。
-func sourceKey(tool, acct string) string {
+// targetSource 收非账号目标（中转/API Key）的会话，不登记在 sources 里，报表与额度估算看不到，也不同步给对端；
+// 留在库里是为了 resume 复制件能查到原件、不被归到订阅账号。名字带 @，不与任何真实账号冲突。
+const targetSource = "@target"
+
+type toolSpec struct {
+	primary       Source
+	target        Source
+	defaultAcct   string
+	cloneAsSource func(acct string) Source
+}
+
+func specForTool(tool string) (toolSpec, bool) {
 	switch tool {
-	case "", acctlog.ToolClaude:
-		return acct
+	case acctlog.ToolCodex:
+		return toolSpec{
+			primary:       codexPrimary,
+			target:        codexTargetSrc,
+			defaultAcct:   codexDefaultAccount,
+			cloneAsSource: func(acct string) Source { return codexPrimary.cloneAs(acct) },
+		}, true
+	case acctlog.ToolAgy:
+		return toolSpec{
+			primary:       agyPrimary,
+			target:        agyTargetSrc,
+			defaultAcct:   agyDefaultAccount,
+			cloneAsSource: func(acct string) Source { return agyPrimary.cloneAs(acct) },
+		}, true
 	default:
-		return tool + ":" + acct
+		return toolSpec{}, false
 	}
 }
 
-// parseSourceKey 解析来源名为 (tool, account, ok)。
-// 支持裸 Claude 账号名（如 claude-b）及带前缀写法（claude:claude-b、codex:codex、agy:work）。
-func parseSourceKey(src string) (tool, acct string, ok bool) {
-	if head, rest, hasColon := strings.Cut(src, ":"); hasColon {
-		switch head {
-		case acctlog.ToolClaude, acctlog.ToolCodex, acctlog.ToolAgy:
-			return head, rest, validToolAccount(head, rest)
-		default:
-			return "", "", false
+func toolSource(tool, acct string) Source {
+	sp, ok := specForTool(tool)
+	if !ok {
+		return nil
+	}
+	if isTargetSource(acct) {
+		return sp.target
+	}
+	key := sourceKey(tool, acct)
+	if s, ok := sources[key]; ok {
+		return s
+	}
+	s := sp.primary
+	if acct != sp.defaultAcct {
+		s = sp.cloneAsSource(acct)
+	}
+	sources[key] = s
+	return s
+}
+
+// accountSource 按规范来源名（如 codex:codex-a、agy:work 或 @target:<tool>）返回来源实例；未知工具返回 nil。
+func accountSource(name string) Source {
+	if isTargetSource(name) {
+		if rest, ok := strings.CutPrefix(name, targetSource+":"); ok {
+			return toolSource(rest, targetSource)
+		}
+		return nil
+	}
+	if s, ok := sources[name]; ok {
+		return s
+	}
+	tool, acct, ok := parseSourceKey(name)
+	if !ok {
+		return nil
+	}
+	return toolSource(tool, acct)
+}
+
+// discoverAccounts 把已知的各工具账号登记进 sources：
+// 读数目录里每个 rate-limits.<tool>.<account>.jsonl（覆盖 codex/agy），以及库里已有请求或读数的非目标来源。
+func discoverAccounts(ctx *Context) error {
+	logs, err := reading.ListLogs(ctx.Args.DataDir)
+	if err != nil {
+		return err
+	}
+	for _, lf := range logs {
+		if validToolAccount(lf.Tool, lf.Account) {
+			toolSource(lf.Tool, lf.Account)
 		}
 	}
-	return acctlog.ToolClaude, src, validToolAccount(acctlog.ToolClaude, src)
+	// 利用 events_ts(source, ts) 前缀索引按不同 source 跳跃扫描，避免每次打开库都全表扫 events。
+	rows, err := ctx.DB.Query(`WITH RECURSIVE s(source) AS (
+	SELECT MIN(source) FROM events
+	UNION ALL
+	SELECT (SELECT MIN(source) FROM events WHERE source > s.source)
+	FROM s WHERE s.source IS NOT NULL
+)
+SELECT source FROM s WHERE source IS NOT NULL
+UNION SELECT DISTINCT source FROM readings`)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if tool, acct, ok := parseSourceKey(r.Str("source")); ok && validToolAccount(tool, acct) {
+			toolSource(tool, acct)
+		}
+	}
+	return nil
+}
+
+func sumAdded(m map[string]int) int {
+	total := 0
+	for _, n := range m {
+		total += n
+	}
+	return total
+}
+
+func sessionStats(ctx *Context, src Source) (SyncStats, error) {
+	tool := src.Tool()
+	sp, ok := specForTool(tool)
+	if !ok {
+		return SyncStats{}, nil
+	}
+	if _, ok := ctx.toolSync[tool]; !ok {
+		if _, err := sp.primary.Sync(ctx); err != nil {
+			return SyncStats{}, err
+		}
+	}
+	cached := ctx.toolSync[tool]
+	stats := cached.SyncStats
+	stats.EventsAdded = cached.added[src.Name()]
+	return stats, nil
+}
+
+// sourceKey 返回 (tool, acct) 对应的规范来源名（"<tool>:<account>"）。
+func sourceKey(tool, acct string) string {
+	return tool + ":" + acct
+}
+
+// parseSourceKey 解析规范来源名为 (tool, account, ok)，仅接受 codex:<acct> 与 agy:<acct>。
+func parseSourceKey(src string) (tool, acct string, ok bool) {
+	head, rest, hasColon := strings.Cut(src, ":")
+	if !hasColon {
+		return "", "", false
+	}
+	switch head {
+	case acctlog.ToolCodex, acctlog.ToolAgy:
+		return head, rest, validToolAccount(head, rest)
+	default:
+		return "", "", false
+	}
 }
 
 func isValidSourceName(src string) bool {
@@ -252,9 +370,6 @@ func isValidSourceName(src string) bool {
 }
 
 func targetSourceFor(tool string) string {
-	if tool == "" || tool == acctlog.ToolClaude {
-		return targetSource
-	}
 	return targetSource + ":" + tool
 }
 
@@ -271,7 +386,9 @@ func priceOwner(src Source) Source {
 		if owner, ok := sources[from]; ok {
 			return owner
 		}
-		return specForTool(src.Tool()).primary
+		if sp, ok := specForTool(src.Tool()); ok {
+			return sp.primary
+		}
 	}
 	return src
 }

@@ -14,7 +14,7 @@ type Loop struct {
 	Run, Post func(func())
 }
 
-// Conversations 是本客户端在这台主机上的对话。登录状态那台上两个 Zeta 和终端里的 claude 共用一份，换号、记下账号前
+// Conversations 是本客户端在这台主机上的对话。登录状态那台上多个 Zeta 与终端里的 CLI 共用一份，换号、记下账号前
 // 本客户端的对话要先放手。由中枢实现，方法在界面线程上调用。
 type Conversations interface {
 	// Busy 报告有没有对话在进行（在回答、等确认或有后台任务）。
@@ -23,7 +23,7 @@ type Conversations interface {
 	CloseIdle() bool
 }
 
-// UsageSource 向那台主机上的 Claude Code 要一次额度（核心的 conv.quota：借开着的对话进程问），返回 get_usage 应答的原文
+// UsageSource 向那台主机上的 CLI 要一次额度（核心的 conv.quota：借开着的对话进程问），返回额度应答的原文
 // （control_response 的 response.response）；没有进程可借时返回空，Quota 把空的交给核心，由核心自己问（quota.usage）。
 // 由对话核心那边实现；没有 UsageSource 时 Quota 只读主机上存着的数。
 type UsageSource interface {

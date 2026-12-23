@@ -138,7 +138,7 @@ func (c *Conversation) syncDelegatedPrompts() {
 	c.mgr.syncChildPromptsToParent(c, c.delegatedTaskID, round, gen, c.delegatedParentSession, slices.Clone(c.prompts))
 }
 
-// dropAnsweredPrompts：别的客户端（或别的版本的核心）答了的确认。Claude Code 不通知没答的这边，这边看到那次工具调用有了结果
+// dropAnsweredPrompts：别的客户端（或别的版本的核心）答了的确认。CLI 不通知没答的这边，这边看到那次工具调用有了结果
 // （同意后跑完、拒绝后的说明）就把确认收起。子代理发起的确认，结果在子代理那一行里，所以子代理的行也要看。
 func (c *Conversation) dropAnsweredPrompts(toolResultIDs []string) {
 	if len(toolResultIDs) == 0 {

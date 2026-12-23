@@ -271,7 +271,7 @@ type someFailed struct {
 func (e *someFailed) Error() string { return locales.HubSessionSomeFailed(e.bad, e.first.Error()) }
 func (e *someFailed) Unwrap() error { return e.first }
 
-// Delete 删掉 list 里的会话：会话记录连同 Claude Code 存在同名目录里的东西（核心顺手结束开着它的进程）。
+// Delete 删掉 list 里的会话：会话记录连同 CLI 存在同名目录里的东西（核心顺手结束开着它的进程）。
 // 能不能删由核心定，这边不预先筛：正在进行的它不删，答 active，这边换成 ErrActive。
 // 列表里、新回答的标记马上去掉，删成了的聊天窗格开着时关掉；答 active 的核心没动，照原样放回列表；别的没删成的不知道删到哪一步，
 // 收尾时那几台各重订一次列表、拿整份对上。原因交给 failed（几个里有没删成的时包着第一个原因）。
@@ -338,7 +338,7 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 	})
 }
 
-// End 结束 list 里还在运行的会话的 Claude Code 进程（等于终端里 /exit），对话内容留着，下次发消息时 --resume 接上。
+// End 结束 list 里还在运行的会话的 CLI 进程（等于终端里 /exit），对话内容留着，下次发消息时接上。
 // Zeta 自己的进程经核心的 sessions.end；别处运行的（External）经 sessions.end_elsewhere，不管那边闲不闲。没在运行的（Ended）跳过。
 // 结束了的在列表里马上标成已结束；聊天窗格开着它时照常开着，核心推的 conv.state 说进程没了。原因交给 failed。
 func (h *Hub) End(list []hostlink.Session, failed func(error)) {

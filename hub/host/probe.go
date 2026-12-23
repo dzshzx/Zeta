@@ -101,7 +101,7 @@ func parseProbe(r sshlink.Result) (Found, error) {
 		}
 		return f, sshlink.Problem(reason)
 	case f.Agy == "" && f.Codex == "":
-		return f, sshlink.Problem(locales.HostProbeNoClaude())
+		return f, sshlink.Problem(locales.HostProbeNoCli())
 	case !hostlink.HelperRuns(f.System):
 		system := f.System
 		if system == "" {

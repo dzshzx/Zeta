@@ -9,10 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/**
- * 一台主机上的一个中转（非账号目标，Claude 侧对应 `~/.config/claude-switch/targets/`）：包含地址、读密钥的 apiKeyHelper、
- * 默认模型。换过去同换号（accounts.switch）。密钥的值不回传，这里只有配没配、能不能改。
- */
+/** 一台主机上的一个中转（非账号目标）：包含地址、读密钥的 apiKeyHelper、 默认模型。换过去同换号（accounts.switch）。密钥的值不回传，这里只有配没配、能不能改。 */
 @Immutable
 data class HarnessRelay(
     val name: String,

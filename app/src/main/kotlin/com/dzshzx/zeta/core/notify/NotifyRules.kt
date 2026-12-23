@@ -59,7 +59,7 @@ data class PostedNotification(
     val groupSummary: Boolean = false,
 )
 
-/** 通知触发的规则：某个应用的通知到了（可以再限定关键词、时段），就在后台让 Claude 跑 [prompt]。 每次开新对话；冷却时间和每天的次数上限防止被一串通知拖着反复跑。 */
+/** 通知触发的规则：某个应用的通知到了（可以再限定关键词、时段），就在后台让代理跑 [prompt]。 每次开新对话；冷却时间和每天的次数上限防止被一串通知拖着反复跑。 */
 data class NotifyRule(
     val id: String,
     val name: String,
@@ -70,7 +70,7 @@ data class NotifyRule(
     val keywords: List<String> = emptyList(),
     /** 只在这个时段里触发；null 表示全天。 */
     val window: TimeWindow? = null,
-    /** 发给 Claude 的指令，可以有占位符 {title}、{text}、{app}。 */
+    /** 发给代理的指令，可以有占位符 {title}、{text}、{app}。 */
     val prompt: String,
     val enabled: Boolean = true,
     val cwd: String? = null,
@@ -79,7 +79,7 @@ data class NotifyRule(
     val permissionMode: String = NotifyRules.DEFAULT_MODE,
     val cooldownMinutes: Int = NotifyRules.DEFAULT_COOLDOWN,
     val dailyLimit: Int = NotifyRules.DEFAULT_DAILY_LIMIT,
-    /** 只在有变化时提醒：Claude 上报“没有变化”时不发通知，只记进运行记录。 */
+    /** 只在有变化时提醒：代理上报“没有变化”时不发通知，只记进运行记录。 */
     val onlyOnChange: Boolean = false,
     val created: Long = 0L,
     val lastRun: TaskRun? = null,

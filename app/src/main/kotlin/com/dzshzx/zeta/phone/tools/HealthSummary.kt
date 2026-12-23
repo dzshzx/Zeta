@@ -50,7 +50,7 @@ internal data class HealthData(
 )
 
 /**
- * health 的纯逻辑：要哪些权限、时间窗口、把读到的数据排成给 Claude 看的汇总。只给统计和少量明细，不给原始测量序列。 读数据在 [HealthReader]（健康连接的公开接口
+ * health 的纯逻辑：要哪些权限、时间窗口、把读到的数据排成给代理看的汇总。只给统计和少量明细，不给原始测量序列。 读数据在 [HealthReader]（健康连接的公开接口
  * androidx.health.connect），不读系统私有的数据库。
  */
 internal object HealthSummary {
@@ -71,7 +71,7 @@ internal object HealthSummary {
     /** 睡眠、运动最多列这么多段（新的在前），其余只算进合计。 */
     const val LIST_MAX = 14
 
-    /** 权限健康页上这一项的位置，告诉 Claude 用户去哪里授权。 */
+    /** 权限健康页上这一项的位置，告诉代理用户去哪里授权。 */
     const val GRANT_HINT = "用户在 Zeta 的「设置 → 权限健康 → 健康数据」点一下即可经 root 授予"
 
     /** 默认从 6 天前零点到现在（含今天共 7 天）。 */

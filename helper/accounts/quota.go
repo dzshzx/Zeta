@@ -207,7 +207,7 @@ type Snapshot struct {
 	ResetKey     string   `json:"resetKey,omitempty"`
 	Windows      []Window `json:"windows"`
 	Extra        *Extra   `json:"extra,omitempty"`
-	// Subscription 是 Claude Code 报的订阅类型（pro、max…）；Max 与 Ultra 都是 max，分不开。
+	// Subscription 是订阅类型（pro、max…）；Max 与 Ultra 都是 max，分不开。
 	Subscription string `json:"subscription,omitempty"`
 	// Plan 是套餐的展示名（Pro、Max、Ultra…），由 QuotaStore 取在用登录的资料（见 QuotaStore.login）；没有时省略，界面回落到
 	// Subscription。
@@ -252,14 +252,14 @@ func (s Snapshot) At(now time.Time) Snapshot {
 	return out
 }
 
-// usage 是控制请求 get_usage 的应答（control_response 的 response.response，Claude Code 2.1.328 实测）。
+// usage 是控制请求 get_usage 的应答（control_response 的 response.response）。
 type usage struct {
 	ResetCredits *int   `json:"reset_credits"`
 	LoginStamp   string `json:"login_stamp"`
 	Available    *bool  `json:"rate_limits_available"`
 	Subscription string `json:"subscription_type"`
 	Limits       *struct {
-		// Rows 是服务器的额度行；没有时（Claude Code 只拿到了响应头里的数）退回固定的几项。
+		// Rows 是服务器的额度行；没有时（只拿到了响应头里的数）退回固定的几项。
 		Rows           *[]usageRow   `json:"limits"`
 		FiveHour       *usageWindow  `json:"five_hour"`
 		SevenDay       *usageWindow  `json:"seven_day"`
@@ -345,7 +345,7 @@ type usageWindow struct {
 var ErrNotUsage = errors.New("不是额度的应答")
 
 // ParseUsage 读 get_usage 的应答（control_response 里 response.response 那个对象）。有服务器的额度行时照它显示：
-// 有哪些窗口、叫什么、多紧张都是服务器定的；没有时退回 Claude Code 的 /usage 文字版那几项。
+// 有哪些窗口、叫什么、多紧张都是服务器定的；没有时退回固定的 /usage 窗口项。
 func ParseUsage(raw []byte, now time.Time) (Snapshot, error) {
 	snap, _, err := ParseStampedUsage(raw, now)
 	return snap, err
@@ -626,7 +626,7 @@ func parseTime(s string) time.Time {
 }
 
 // rateLimitInfo 是 stream-json 里 rate_limit_event 的 rate_limit_info：
-//   - Claude Code 发出 unifiedWindows（five_hour / seven_day 为 0～1 比例）与顶层 status（rejected 表示请求被拒）；
+//   - 固定窗口格式发出 unifiedWindows（five_hour / seven_day 为 0～1 比例）与顶层 status（rejected 表示请求被拒）；
 //   - Codex 等多桶工具发出 limits（与 get_usage 的 rate_limits.limits 同构，可携带多桶及 Scope），外层 status 可为空。
 type rateLimitInfo struct {
 	Status         string   `json:"status"`

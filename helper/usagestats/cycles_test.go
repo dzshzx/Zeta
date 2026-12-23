@@ -12,7 +12,7 @@ const cycWeek = 7 * 86400
 
 func cycAddEvent(t *testing.T, ctx *Context, source string, ts int64) {
 	t.Helper()
-	mustAddEvent(t, ctx, accountSource(source), testEvent(fmt.Sprint(ts), float64(ts), "f", "claude-opus-5", weekLimitID, 1_000_000))
+	mustAddEvent(t, ctx, accountSource(source), testEvent(fmt.Sprint(ts), float64(ts), "f", "claude-opus-5", "claude_gpt", 1_000_000))
 }
 
 func cycKnownCycle(t *testing.T, ctx *Context, src Source) Cycle {
@@ -184,13 +184,13 @@ func TestUnanchoredWindowRollsIntoOneCycle(t *testing.T) {
 	index := ctx.Cycles
 	canon := func(resets int64, used float64) int64 {
 		t.Helper()
-		v, err := index.Canonical("claude", "seven_day", 10080, resets, used)
+		v, err := index.Canonical("agy:agy-a", "gemini", 10080, resets, used)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return v
 	}
-	key := [2]string{"claude", "seven_day"}
+	key := [2]string{"agy:agy-a", "gemini"}
 	first := canon(1790000000, 0)
 	if got := canon(1790003600, 0); got != 1790003600 {
 		t.Fatalf("未锚定周期没有随请求滚动: %d", got)
@@ -212,14 +212,14 @@ func TestUnanchoredWindowRollsIntoOneCycle(t *testing.T) {
 
 func TestRequestsFallIntoKnownAndInferredCycles(t *testing.T) {
 	ctx := newTestContext(t)
-	src := primary
+	src := agyPrimary
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
 	for _, ts := range []int64{begin - 10*86400, begin - 86400, begin + 3600, begin + 7200, resets + 3600} {
-		cycAddEvent(t, ctx, "claude", ts)
+		cycAddEvent(t, ctx, "agy:agy", ts)
 	}
-	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+5000), 10.0, resets)
-	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+8000), 20.0, resets)
+	mustAddReading(t, ctx, "agy:agy", "claude_gpt", 10080, float64(begin+5000), 10.0, resets)
+	mustAddReading(t, ctx, "agy:agy", "claude_gpt", 10080, float64(begin+8000), 20.0, resets)
 	cycles, err := listCycles(ctx.DB, src)
 	if err != nil {
 		t.Fatal(err)
@@ -255,13 +255,13 @@ func TestRequestsFallIntoKnownAndInferredCycles(t *testing.T) {
 
 func TestListCyclesFromReadingsOrEventsAlone(t *testing.T) {
 	ctx := newTestContext(t)
-	if _, err := ctx.AddReading("work", weekLimitID, weekMinutes, now()-60, 5, int64(now())+86400, nil); err != nil {
+	if _, err := ctx.AddReading("agy:work", "claude_gpt", weekMinutes, now()-60, 5, int64(now())+86400, nil); err != nil {
 		t.Fatal(err)
 	}
-	syncAddEvent(t, ctx, "claude", "m", 60)
-	for account, inferred := range map[string]bool{"work": false, "claude": true} {
+	syncAddEvent(t, ctx, "agy:agy-a", "m", 60)
+	for account, inferred := range map[string]bool{"agy:work": false, "agy:agy-a": true} {
 		cycles, err := listCycles(ctx.DB, accountSource(account))
-		if err != nil || len(cycles) != 1 || cycles[0].Inferred != inferred || cycles[0].LimitID != weekLimitID {
+		if err != nil || len(cycles) != 1 || cycles[0].Inferred != inferred || cycles[0].LimitID != "claude_gpt" {
 			t.Errorf("%s 的周期 = %+v %v", account, cycles, err)
 		}
 	}
@@ -412,13 +412,13 @@ func TestHistoryExcludesSmallObservedSpanFromReference(t *testing.T) {
 	ctx := newTestContext(t)
 	resets := int64(now()) + 3*86400
 	begin := resets - cycWeek
-	cycAddEvent(t, ctx, "claude-a", begin+3600)
-	cycAddEvent(t, ctx, "claude-a", begin+7200)
-	mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+5000), 75, resets)
-	mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+8000), 80, resets)
+	cycAddEvent(t, ctx, "agy:agy-a", begin+3600)
+	cycAddEvent(t, ctx, "agy:agy-a", begin+7200)
+	mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+5000), 75, resets)
+	mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+8000), 80, resets)
 
-	out := cliRun(t, ctx, "history", "--offline", "--source", "claude-a")
-	block := cliSources(t, out)["claude-a"].(map[string]any)
+	out := cliRun(t, ctx, "history", "--offline", "--source", "agy:agy-a")
+	block := cliSources(t, out)["agy:agy-a"].(map[string]any)
 	if block["quota_reference"] != nil {
 		t.Fatalf("小观测跨度周期不应进入 quota_reference: %v", block["quota_reference"])
 	}
@@ -443,14 +443,14 @@ func TestHistoryExcludesSmallObservedSpanFromReference(t *testing.T) {
 
 func TestByAgentBreakdownSumsToCycle(t *testing.T) {
 	ctx := newTestContext(t)
-	src := primary
+	src := agyPrimary
 	var resets int64 = 1_790_000_000
 	for i, ae := range [][2]string{{"main", "high"}, {"main", "high"}, {"reviewer", "medium"}} {
-		ev := testEvent(fmt.Sprintf("m%d", i), float64(resets-3600+int64(i)), "f"+ae[0], "claude-opus-5", "seven_day", 1_000_000)
+		ev := testEvent(fmt.Sprintf("m%d", i), float64(resets-3600+int64(i)), "f"+ae[0], "claude-opus-5", "claude_gpt", 1_000_000)
 		ev.Agent, ev.Effort = strp(ae[0]), strp(ae[1])
 		mustAddEvent(t, ctx, src, ev)
 	}
-	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(resets-60), 10.0, resets)
+	mustAddReading(t, ctx, "agy:agy", "claude_gpt", 10080, float64(resets-60), 10.0, resets)
 	cycle := cycKnownCycle(t, ctx, src)
 	report := cycReport(t, ctx, src, cycle, true, false)
 	if report.Agents == nil {
@@ -510,9 +510,9 @@ func TestCycleReportBySession(t *testing.T) {
 		textHas   []string
 	}{
 		{
-			name:    "Claude 子代理归入所在主会话",
-			source:  "claude",
-			limitID: "seven_day",
+			name:    "Agy Claude 池子代理归入所在主会话",
+			source:  "agy:agy-a",
+			limitID: "claude_gpt",
 			model:   "claude-opus-5",
 			ukey:    "m",
 			events: []cycEv{
@@ -529,7 +529,7 @@ func TestCycleReportBySession(t *testing.T) {
 		},
 		{
 			name:    "Codex 子线程按主线程号归入主线程",
-			source:  "codex",
+			source:  "codex:codex-a",
 			limitID: "codex",
 			model:   "gpt-6.2-sol",
 			ukey:    "c",
@@ -542,7 +542,7 @@ func TestCycleReportBySession(t *testing.T) {
 		},
 		{
 			name:    "Antigravity 子会话按会话号归入主会话",
-			source:  "agy",
+			source:  "agy:agy-a",
 			limitID: "gemini",
 			model:   "gemini-4-neon-high",
 			ukey:    "g",
@@ -555,8 +555,8 @@ func TestCycleReportBySession(t *testing.T) {
 		},
 		{
 			name:    "子代理日志不在 subagents 目录下时单列并标角色",
-			source:  "claude-b",
-			limitID: "seven_day",
+			source:  "agy:agy-b",
+			limitID: "claude_gpt",
 			model:   "claude-opus-5",
 			ukey:    "b",
 			events: []cycEv{
@@ -639,18 +639,18 @@ func TestStatusMatchesHistory(t *testing.T) {
 	for k := range int64(11) {
 		resets := current - k*cycWeek
 		begin := resets - cycWeek
-		cycAddEvent(t, ctx, "claude-a", begin+3600)
-		cycAddEvent(t, ctx, "claude-a", begin+7200)
+		cycAddEvent(t, ctx, "agy:agy-a", begin+3600)
+		cycAddEvent(t, ctx, "agy:agy-a", begin+7200)
 		used := 30 + float64(k)*5
 		if k == 3 {
 			used = 25
 		}
-		mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+5000), 10, resets)
-		mustAddReading(t, ctx, "claude-a", "seven_day", 10080, float64(begin+8000), used, resets)
+		mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+5000), 10, resets)
+		mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+8000), used, resets)
 	}
-	cycAddEvent(t, ctx, "claude-a", current-12*cycWeek-86400)
+	cycAddEvent(t, ctx, "agy:agy-a", current-12*cycWeek-86400)
 	block := func(cmd string) map[string]any {
-		return cliSources(t, cliRun(t, ctx, cmd, "--offline", "--source", "claude-a"))["claude-a"].(map[string]any)
+		return cliSources(t, cliRun(t, ctx, cmd, "--offline", "--source", "agy:agy-a"))["agy:agy-a"].(map[string]any)
 	}
 	status, history := block("status"), block("history")
 	ref, ok := history["quota_reference"].(map[string]any)

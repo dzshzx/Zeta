@@ -9,33 +9,30 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
-func TestMigrateV2PreservesHostLegacySettingsRoundtrip(t *testing.T) {
+func TestHostLegacySettingsRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 	zeroKey := "AAAAC3NzaC1lZDI1NTE5AAAAI" + "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	hostsJSON, err := marshal([]map[string]any{
 		{
-			"id":      "r-codex",
-			"name":    "Codex 机器",
-			"target":  "u@127.0.0.1:2222",
-			"home":    "/home/u",
-			"via":     "direct",
-			"hostKey": zeroKey,
+			"id":             "r-codex",
+			"name":           "Codex 机器",
+			"target":         "u@127.0.0.1:2222",
+			"home":           "/home/u",
+			"via":            "direct",
+			"hostKey":        zeroKey,
+			"defaultHarness": "codex",
+			"autoTitle":      false,
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := map[string]json.RawMessage{}
-	doc[keyHosts], err = encodeTypedEntry(typeString, string(hostsJSON))
+	vb, err := marshal(string(hostsJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc[keyRemoteClaude], err = encodeTypedEntry(typeSet, []string{
-		"r-codex/defaultHarness=codex",
-		"r-codex/autoTitle=false",
-	})
-	if err != nil {
-		t.Fatal(err)
+	doc := map[string]entry{
+		keyHosts: {T: typeString, V: vb},
 	}
 	raw, err := marshal(doc)
 	if err != nil {
@@ -45,17 +42,9 @@ func TestMigrateV2PreservesHostLegacySettingsRoundtrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := MigrateV2(dir); err != nil {
-		t.Fatalf("MigrateV2 失败：%v", err)
-	}
-
-	// MigrateV2 清理了旧 remoteClaude 键，但仍应通过 LegacyHostSettings 读出 defaultHarness 与 autoTitle=false。
 	s, err := Load(dir)
 	if err != nil {
 		t.Fatalf("Load 失败：%v", err)
-	}
-	if got := s.LegacyHostSettingsRaw(); len(got) != 0 {
-		t.Fatalf("MigrateV2 后不应残留 %s：%v", keyRemoteClaude, got)
 	}
 	legacy := s.LegacyHostSettings("r-codex", "", "/home/u")
 	if legacy.DefaultHarness == nil || *legacy.DefaultHarness != "codex" {
@@ -96,5 +85,13 @@ func TestMigrateV2PreservesHostLegacySettingsRoundtrip(t *testing.T) {
 	}
 	if h := reloaded.Hosts(); len(h) != 1 || h[0].DefaultHarness != "" || h[0].AutoTitle != nil {
 		t.Fatalf("ClearLegacyHostSettings 后 Hosts() 仍含旧字段：%+v", h)
+	}
+	var docAfter map[string]json.RawMessage
+	afterBytes, err := os.ReadFile(filepath.Join(dir, settingsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(afterBytes, &docAfter); err != nil {
+		t.Fatal(err)
 	}
 }

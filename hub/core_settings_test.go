@@ -17,19 +17,16 @@ func TestLegacyHostSettingsAutoMigrateToCoreOnFirstPush(t *testing.T) {
 	}
 	d := hubtest.NewDevices()
 	hostID := "r-legacy1"
+	autoTitle := false
 	if err := s.SetHosts([]sshlink.Host{{
-		ID:         hostID,
-		Target:     "u@box",
-		Home:       "/home/u",
-		DefaultCwd: "/home/u/work",
-		HostKey:    d.HostKey(),
+		ID:             hostID,
+		Target:         "u@box",
+		Home:           "/home/u",
+		DefaultCwd:     "/home/u/work",
+		DefaultHarness: sessionproto.HarnessAgy,
+		AutoTitle:      &autoTitle,
+		HostKey:        d.HostKey(),
 	}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetLegacyHostSettingsRaw([]string{
-		hostID + "/defaultHarness=agy",
-		hostID + "/autoTitle=false",
-	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -55,11 +52,8 @@ func TestLegacyHostSettingsAutoMigrateToCoreOnFirstPush(t *testing.T) {
 	if got.DefaultHarness != sessionproto.HarnessAgy || got.AutoTitle || got.DefaultCwd != "/home/u/work" {
 		t.Fatalf("旧设置未正确上迁到核心：%+v", got)
 	}
-	if left := s.LegacyHostSettingsRaw(); len(left) != 0 {
-		t.Fatalf("迁移后本地旧版主机设置应清空，实际 %v", left)
-	}
-	if rawHosts := s.Hosts(); len(rawHosts) != 1 || rawHosts[0].DefaultCwd != "" {
-		t.Fatalf("迁移后本地 remoteHosts[].cwd 应清空，实际 %+v", rawHosts)
+	if rawHosts := s.Hosts(); len(rawHosts) != 1 || rawHosts[0].DefaultCwd != "" || rawHosts[0].DefaultHarness != "" || rawHosts[0].AutoTitle != nil {
+		t.Fatalf("迁移后本地 remoteHosts[] 旧字段应清空，实际 %+v", rawHosts)
 	}
 	if x, ok := h.Host(hostID); !ok || x.DefaultCwd != "/home/u/work" {
 		t.Fatalf("迁移后 Hub.Host 仍应返回核心默认目录：%+v", x)
@@ -74,19 +68,16 @@ func TestReceiveCoreSettingsBeforeWatchMigratesRemainingLegacyFields(t *testing.
 	}
 	d := hubtest.NewDevices()
 	hostID := "r-unwatched"
+	autoTitle := false
 	if err := s.SetHosts([]sshlink.Host{{
-		ID:         hostID,
-		Target:     "u@box",
-		Home:       "/home/u",
-		DefaultCwd: "/home/u/legacy",
-		HostKey:    d.HostKey(),
+		ID:             hostID,
+		Target:         "u@box",
+		Home:           "/home/u",
+		DefaultCwd:     "/home/u/legacy",
+		DefaultHarness: sessionproto.HarnessAgy,
+		AutoTitle:      &autoTitle,
+		HostKey:        d.HostKey(),
 	}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetLegacyHostSettingsRaw([]string{
-		hostID + "/defaultHarness=agy",
-		hostID + "/autoTitle=false",
-	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -107,8 +98,8 @@ func TestReceiveCoreSettingsBeforeWatchMigratesRemainingLegacyFields(t *testing.
 	if got.DefaultHarness != sessionproto.HarnessAgy || got.AutoTitle {
 		t.Fatalf("其余未迁旧字段应经 if_unset 补迁到核心，而非被提前擦除：%+v", got)
 	}
-	if left := s.LegacyHostSettingsRaw(); len(left) != 0 {
-		t.Fatalf("补迁完成后本地旧版主机设置应清空，实际 %v", left)
+	if rawHosts := s.Hosts(); len(rawHosts) != 1 || rawHosts[0].DefaultHarness != "" || rawHosts[0].AutoTitle != nil {
+		t.Fatalf("补迁完成后本地 remoteHosts[] 待迁字段应清空，实际 %+v", rawHosts)
 	}
 
 	// 更改主机连接目标后应失效旧主机的核心设置缓存
@@ -129,7 +120,9 @@ func TestStaleMigrationCannotClearReplacementHostSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetLegacyHostSettingsRaw([]string{x.ID + "/autoTitle=false"}); err != nil {
+	autoTitle := false
+	x.AutoTitle = &autoTitle
+	if err := s.SetHosts([]sshlink.Host{x}); err != nil {
 		t.Fatal(err)
 	}
 	delete(h.coreSettings, x.ID)
@@ -148,8 +141,9 @@ func TestStaleMigrationCannotClearReplacementHostSettings(t *testing.T) {
 	for _, apply := range queued {
 		apply()
 	}
-	if _, ready := h.CoreSettings(x.ID); ready || len(s.LegacyHostSettingsRaw()) == 0 {
-		t.Fatal("旧回调覆盖了新主机或清除了待迁设置")
+	legacy := s.LegacyHostSettings(x.ID, "", "")
+	if _, ready := h.CoreSettings(x.ID); ready || legacy.AutoTitle == nil || *legacy.AutoTitle {
+		t.Fatalf("旧回调覆盖了新主机或清除了待迁设置：ready=%v legacy=%+v", ready, legacy)
 	}
 }
 
@@ -160,7 +154,9 @@ func TestConcurrentReadCannotHideMigratedSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetLegacyHostSettingsRaw([]string{x.ID + "/autoTitle=false"}); err != nil {
+	autoTitle := false
+	x.AutoTitle = &autoTitle
+	if err := s.SetHosts([]sshlink.Host{x}); err != nil {
 		t.Fatal(err)
 	}
 	h.unwatch(x.ID)

@@ -1,4 +1,4 @@
-// Package clilogin 提供基于子进程标准输入/输出的 CLI OAuth 远程登录状态机（供 Claude Code 与 Antigravity 共用）。
+// Package clilogin 提供基于子进程标准输入/输出的 CLI OAuth 远程登录状态机（供 Antigravity 与 Codex 共用）。
 package clilogin
 
 import (

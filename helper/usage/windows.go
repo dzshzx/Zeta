@@ -28,55 +28,48 @@ type windowsFile struct {
 // Windows 是这台主机上从各引擎（agy/codex）学到的各模型上下文窗口缓存（"<harness>:<model>" -> 窗口），
 // 以 {schema_version: 2, windows: {...}} 持久化，无空 harness 回退。
 type Windows struct {
-	path     string
-	mu       sync.Mutex
-	known    map[string]int64
-	archived map[string]int64
+	path  string
+	mu    sync.Mutex
+	known map[string]int64
 }
 
-// LoadWindows 读取 path 处的 v2 窗口缓存。文件不存在时返回空缓存；格式非法、版本不符或含非法的无 harness 裸键时返回错误且返回可用的空 *Windows。
+// LoadWindows 读取 path 处的 v2 窗口缓存。文件不存在时返回空缓存；格式非法、版本不符、含无 harness 裸键或非法/非活跃引擎时返回错误且返回可用的空 *Windows。
 func LoadWindows(path string) (*Windows, error) {
-	w := &Windows{path: path, known: map[string]int64{}, archived: map[string]int64{}}
-	known, archived, err := readWindows(path)
+	w := &Windows{path: path, known: map[string]int64{}}
+	known, err := readWindows(path)
 	if known != nil {
 		w.known = known
-	}
-	if archived != nil {
-		w.archived = archived
 	}
 	return w, err
 }
 
-func readWindows(path string) (map[string]int64, map[string]int64, error) {
+func readWindows(path string) (map[string]int64, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return map[string]int64{}, map[string]int64{}, nil
+		return map[string]int64{}, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var wf windowsFile
 	if err := json.Unmarshal(data, &wf); err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrInvalidWindowsFormat, err)
+		return nil, fmt.Errorf("%w: %v", ErrInvalidWindowsFormat, err)
 	}
 	if wf.SchemaVersion != WindowsSchemaVersion || wf.Windows == nil {
-		return nil, nil, fmt.Errorf("%w: schema_version=%d", ErrInvalidWindowsFormat, wf.SchemaVersion)
+		return nil, fmt.Errorf("%w: schema_version=%d", ErrInvalidWindowsFormat, wf.SchemaVersion)
 	}
 	out := make(map[string]int64, len(wf.Windows))
-	archived := map[string]int64{}
 	for k, v := range wf.Windows {
 		h, m, ok := strings.Cut(k, ":")
 		if !ok || strings.TrimSpace(h) == "" || strings.TrimSpace(h) != h || strings.TrimSpace(m) == "" || v <= 0 {
-			return nil, nil, fmt.Errorf("%w: invalid entry %q=%d", ErrInvalidWindowsFormat, k, v)
+			return nil, fmt.Errorf("%w: invalid entry %q=%d", ErrInvalidWindowsFormat, k, v)
 		}
 		if bridgeproto.ValidateHarness(h) != nil {
-			// 格式合法的非活跃历史引擎显式键（如 migratev2 归档条目）保留到 archived，写回时不丢失。
-			archived[k] = v
-			continue
+			return nil, fmt.Errorf("%w: invalid harness %q", ErrInvalidWindowsFormat, h)
 		}
 		out[k] = v
 	}
-	return out, archived, nil
+	return out, nil
 }
 
 // windowKey 把显式引擎名与模型名拼成缓存键 "<harness>:<model>"；空值或非法引擎一律拒绝，不做隐式回退。
@@ -126,21 +119,13 @@ func (w *Windows) LearnFor(harness, model string, window int64) error {
 	if v, found := w.known[key]; found && v == window {
 		return nil
 	}
-	if fresh, archived, err := readWindows(w.path); err == nil {
+	if fresh, err := readWindows(w.path); err == nil {
 		w.known = fresh
-		w.archived = archived
 	}
 	w.known[key] = window
-	merged := make(map[string]int64, len(w.archived)+len(w.known))
-	for k, v := range w.archived {
-		merged[k] = v
-	}
-	for k, v := range w.known {
-		merged[k] = v
-	}
 	data, err := json.Marshal(windowsFile{
 		SchemaVersion: WindowsSchemaVersion,
-		Windows:       merged,
+		Windows:       w.known,
 	})
 	if err != nil {
 		return err

@@ -92,7 +92,7 @@ func TestThinkingAlwaysStaysInWork(t *testing.T) {
 			{Type: "tool_use", ID: "call-2", Name: "edit_file"},
 		}},
 	}, true)
-	// 原生 Claude 的推理块没有 fold，也要和前一步合在一起。
+	// 无 fold 标记的推理块也要和前一步合在一起。
 	r.ApplyAssistant(Message{
 		ID: "m-3",
 		Content: Content{Blocks: []Block{

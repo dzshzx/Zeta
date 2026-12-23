@@ -21,11 +21,11 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 /*
- * 浏览器工具里不碰 Android 的部分：参数解析、网址规则、把页面脚本交回的 JSON 整理成给 Claude 看的精简文字。
+ * 浏览器工具里不碰 Android 的部分：参数解析、网址规则、把页面脚本交回的 JSON 整理成给代理看的精简文字。
  * 都是纯函数，单元测试在 BrowserPageTest。
  */
 
-/** 页面里一个可交互的元素（页面脚本提取，坐标是 CSS 像素、相对视口）。[id] 是交给 Claude 的编号，同一个页面里不变。 */
+/** 页面里一个可交互的元素（页面脚本提取，坐标是 CSS 像素、相对视口）。[id] 是交给代理的编号，同一个页面里不变。 */
 internal data class PageElement(
     val id: Int,
     val tag: String,
@@ -63,12 +63,12 @@ internal data class PageSnapshot(
     val next: Int,
 )
 
-/** 交给 Claude 的上限。 */
+/** 交给代理的上限。 */
 internal object BrowserLimits {
     /** 页面概况里列出的元素：视口里的最多这么多。 */
     const val VIEWPORT_ELEMENTS = 60
 
-    /** 视口下方（再滚一下就到）的元素最多列这么多，好让 Claude 知道往下有什么。 */
+    /** 视口下方（再滚一下就到）的元素最多列这么多，好让代理知道往下有什么。 */
     const val BELOW_ELEMENTS = 12
 
     /** 页面概况里的可见文字。 */
@@ -232,7 +232,7 @@ internal object BrowserPage {
         return flags
     }
 
-    /** 动作之后交给 Claude 的页面概况：地址和位置、视口里（和紧挨着下方）的可交互元素编号列表、视口里的文字。都有条数和长度上限。 */
+    /** 动作之后交给代理的页面概况：地址和位置、视口里（和紧挨着下方）的可交互元素编号列表、视口里的文字。都有条数和长度上限。 */
     fun render(
         page: PageSnapshot,
         loading: Boolean = false,
@@ -375,7 +375,7 @@ internal object BrowserUrls {
         return scheme == "http" || scheme == "https" || url.equals("about:blank", true)
     }
 
-    /** Claude 给的网址：没写协议的补 https://；不是 http(s) 的拒绝。返回 (网址, 问题)。 */
+    /** 代理给的网址：没写协议的补 https://；不是 http(s) 的拒绝。返回 (网址, 问题)。 */
     fun forAgent(raw: String?): Pair<String?, String?> {
         val value = raw?.trim().orEmpty()
         if (value.isEmpty()) return null to "open 要给 url"
@@ -405,7 +405,7 @@ internal object BrowserUrls {
         return SEARCH + URLEncoder.encode(value, Charsets.UTF_8)
     }
 
-    /** 拦下的地址给 Claude 看的样子：太长的截断。 */
+    /** 拦下的地址给代理看的样子：太长的截断。 */
     fun describe(url: String): String = BrowserPage.clip(url, 160)
 
     /** 显示用的主机名（地址栏没在编辑时显示它）。 */

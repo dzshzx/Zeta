@@ -138,7 +138,7 @@ func TestMsgInOr(t *testing.T) {
 	if got := unknown.In("en"); got != "noticeFromNewerCore" {
 		t.Errorf("In 对不认识的种类码给键名：%q", got)
 	}
-	if got := (Msg{}).InOr("en", "Claude Code 的原文"); got != "Claude Code 的原文" {
+	if got := (Msg{}).InOr("en", "CLI 的原文"); got != "CLI 的原文" {
 		t.Errorf("没有种类码：%q", got)
 	}
 }

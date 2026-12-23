@@ -337,7 +337,7 @@ func TestSearchMergesOlderExtraHitsAndLookup(t *testing.T) {
 	items := map[string]map[string]hostlink.Session{
 		a.ID: {
 			"old-agy": {ID: "old-agy", Title: "Older Agy", Harness: "agy", Archived: true, Replied: 200, Created: 200, Updated: 200, Rank: 200},
-			"old-mid": {ID: "old-mid", Title: "Older Mid", Harness: "claude", Replied: 80, Created: 80, Updated: 80, Rank: 80},
+			"old-mid": {ID: "old-mid", Title: "Older Mid", Harness: "codex", Replied: 80, Created: 80, Updated: 80, Rank: 80},
 			"recent":  {ID: "recent", Title: "stale copy", Replied: 10, Rank: 10},
 		},
 		b.ID: {"b-old": {ID: "b-old", Title: "B Older", Replied: 300, Rank: 300}},

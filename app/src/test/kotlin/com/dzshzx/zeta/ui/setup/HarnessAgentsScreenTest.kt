@@ -100,7 +100,7 @@ class HarnessAgentsScreenTest : ComposeUiTest() {
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         advanceUi(400)
-        compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
+        compose.onNodeWithText(Strings.setupHarnessDiscard()).performClick()
         compose.mainClock.advanceTimeBy(40)
         compose.onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
         advanceUi(400)
@@ -137,14 +137,14 @@ class HarnessAgentsScreenTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.setupAgentsNameInvalid()).assertExists()
 
         compose.onAllNodesWithContentDescription(Strings.commonBack()).onLast().performClick()
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
         compose.onNodeWithText(Strings.commonCancel()).performClick()
         compose.waitForIdle()
         compose.onNodeWithText(Strings.setupAgentsNameInvalid()).assertExists()
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
-        compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
+        compose.onNodeWithText(Strings.setupHarnessDiscard()).performClick()
         compose.waitForIdle()
         awaitNodes(hasText(Strings.setupAgentsNone()))
     }
@@ -203,7 +203,7 @@ class HarnessAgentsScreenTest : ComposeUiTest() {
         awaitNodes(hasText("a"))
         compose.onNodeWithText("a").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.setupClaudeEdit()).performClick()
+        compose.onNodeWithText(Strings.setupHarnessEdit()).performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText(effortLabel("ultra")!!).assertExists()

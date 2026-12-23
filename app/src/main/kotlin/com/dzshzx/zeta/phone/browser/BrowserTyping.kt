@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 往网页里输入的结果怎么告诉 Claude：以页面最后留下的内容为准，不说“输入了”就算数。密码框里的字一律不写出来。 */
+/** 往网页里输入的结果怎么告诉代理：以页面最后留下的内容为准，不说“输入了”就算数。密码框里的字一律不写出来。 */
 internal object BrowserTyping {
     fun target(value: JsonObject): String =
         (value["what"] as? JsonObject)

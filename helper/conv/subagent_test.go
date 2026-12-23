@@ -382,8 +382,8 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 	waitSubagentStopped(t, c, "toolu_1", "记录停下后不再读")
 }
 
-// 做完的子代理被 SendMessage 续派：Claude Code 对同一个任务再发一次 task_started（带的是那次 SendMessage 调用，
-// 2.1.334 实测）。上次报的结局不再算数，查看页重新算在跑、接着读记录。
+// 做完的子代理被 SendMessage 续派：CLI 对同一个任务再发一次 task_started（带的是那次 SendMessage 调用）。
+// 上次报的结局不再算数，查看页重新算在跑、接着读记录。
 func TestResumedSubagentRunsAgain(t *testing.T) {
 	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
 		res := foundSubagent(50, 2, false, subagentSettleMs, promptEvent, toolUseEvent)
@@ -672,9 +672,8 @@ func TestSubagentShowsTheModelAndEffortItActuallyUsed(t *testing.T) {
 	}
 }
 
-// 在子代理里跑的技能（Claude Code 报 Skill 的结果是 forked）：输出流里的 task_started 带着那次 Skill 调用的 id，
+// 在子代理里跑的技能（结果标记为 forked）：输出流里的 task_started 带着那次 Skill 调用的 id，
 // 那一步从这时起标成起了子代理、能点进子代理查看页，读记录时把子代理 id 交给 zeta-helper（它的 meta 里没有调用 id）。
-// 事件的字段照 Claude Code 2.x 实际发的。
 func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
 	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
 		res := foundSubagent(50, 2, false, 0, promptEvent, toolUseEvent)
@@ -707,9 +706,9 @@ func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
 	}
 }
 
-// 用户直接输入、在子代理里跑的斜杠命令（/code-review）：Claude Code 2.1.333 不发 Skill 调用，task_started 不带 tool_use_id，
+// 用户直接输入、在子代理里跑的斜杠命令（/code-review）：CLI 不发 Skill 调用，task_started 不带 tool_use_id，
 // 子代理的消息挂在「forked-command-<命令名>」下，结果是一段 local_command 输出。核心补出技能那一步，标成起了子代理、点得进查看页，
-// 结局到了收尾。事件的字段照 2.1.333 在手机真机实测取到的。
+// 结局到了收尾。
 func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
 	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
 		res := foundSubagent(50, 1, false, 0, promptEvent)
@@ -826,7 +825,7 @@ func TestForkedSkillStepFromHistoryOpensItsSubagent(t *testing.T) {
 	}
 }
 
-// 载入历史后没有输出流的结局，在子代理里跑的技能的 meta.json 里也没有 finished（Claude Code 只给 Agent 一类工具起的子代理写）：
+// 载入历史后没有输出流的结局，在子代理里跑的技能的 meta.json 里也没有 finished（只给 Agent 一类工具起的子代理写）：
 // 技能那一步有了结果，子代理就是答完了（结果出错时是失败了）。Agent 一类的那一步有结果不算：放后台的一派出去就有结果。
 func TestSubagentOutcomeFromHistoryStep(t *testing.T) {
 	for _, tc := range []struct {

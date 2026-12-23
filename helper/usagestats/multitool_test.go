@@ -459,116 +459,11 @@ func TestAgyOrchestratorWorkerModelRepairAndSync(t *testing.T) {
 	}
 }
 
-func TestClaudeMultipliersAndFastExtraUsageIsolation(t *testing.T) {
-	ctx := newTestContext(t)
-	var resets int64 = 1_790_000_000
-	begin := resets - cycWeek
-
-	claudeA := accountSource("claude-a")
-	addClaude := func(id, model, tier, limitID string, in, cached, out int64) {
-		ev := &Event{
-			Tool:              acctlog.ToolClaude,
-			Ukey:              id,
-			Ts:                float64(begin + 3600),
-			File:              "proj/s.jsonl",
-			Model:             strp(model),
-			Tier:              tier,
-			FreshInputTokens:  in,
-			CachedInputTokens: cached,
-			OutputTokens:      out,
-			LimitID:           strp(limitID),
-			Agent:             strp(mainAgent),
-		}
-		mustAddEvent(t, ctx, claudeA, ev)
-	}
-	addClaude("m_opus55", "claude-opus-5-5", "standard", "seven_day", 1_000_000, 1_000_000, 0)
-	addClaude("m_sonnet55", "claude-sonnet-5-5", "standard", "seven_day", 1_000_000, 0, 0)
-	addClaude("m_fable52", "claude-fable-5-2", "standard", "seven_day", 1_000_000, 0, 0)
-	addClaude("m_fast", "claude-opus-5-5", "fast", "extra_usage", 1_000_000, 0, 0)
-
-	costs := map[string]float64{}
-	limits := map[string]string{}
-	for _, r := range mustQuery(t, ctx, "SELECT ukey, limit_id, cost FROM events") {
-		costs[r.Str("ukey")] = r.Float("cost")
-		limits[r.Str("ukey")] = r.Str("limit_id")
-	}
-	if !approx(costs["m_opus55"], 4.20) || !approx(costs["m_sonnet55"], 2.70) ||
-		!approx(costs["m_fable52"], 20.80) || !approx(costs["m_fast"], 8.00) {
-		t.Fatalf("Claude 订阅等值美元不符: %+v", costs)
-	}
-	if limits["m_fast"] != "extra_usage" || limits["m_opus55"] != "seven_day" {
-		t.Fatalf("额度池标记不符: %+v", limits)
-	}
-	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+7200), 20.0, 0.1, resets, nil); err != nil {
-		t.Fatal(err)
-	}
-	cycles, err := listCycles(ctx.DB, claudeA)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cycles) != 1 || cycles[0].LimitID != "seven_day" {
-		t.Fatalf("cycles 应只有 seven_day（不含 extra_usage）: %+v", cycles)
-	}
-	rep := cycReport(t, ctx, claudeA, cycles[0], false, false)
-	if !approx(rep.Cost, 27.70) {
-		t.Errorf("seven_day 周期金额 = %v，期望 27.70（排除 fast $8.00）", rep.Cost)
-	}
-	if rep.QuotaEstimate == nil || len(rep.QuotaEstimate.RatioRange) != 2 || !approx(rep.QuotaEstimate.RatioRange[0], 137.81) {
-		t.Errorf("0.1%% 整数点 RatioRange 不符: %+v（期望低端 27.70/20.1*100≈137.81）", rep.QuotaEstimate)
-	}
-	book, _ := ctx.Book(claudeA, false)
-	segs, err := segmentsReport(ctx.DB, book, claudeA, []float64{float64(begin), float64(resets)})
-	if err != nil || len(segs) != 1 || !approx(segs[0].Cost, 35.70) {
-		t.Errorf("segments 应包含 fast 请求总额 35.70，实际 %+v (%v)", segs, err)
-	}
-}
-
-func TestQuotaCalibrationSubPoolsThirdPartyAndAgyLegacyLimits(t *testing.T) {
+func TestThirdPartyAndAgyLegacyLimits(t *testing.T) {
 	ctx := newTestContext(t)
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
 	ts := isoOf(float64(begin + 3600))
-
-	claudeA := accountSource("claude-a")
-	mustAddEvent(t, ctx, claudeA, testEvent("m_opus", float64(begin+3600), "proj/s.jsonl", "claude-opus-5-5", "seven_day", 1_000_000))
-	mustAddEvent(t, ctx, claudeA, testEvent("m_fable", float64(begin+3600), "proj/s.jsonl", "claude-fable-5-2", "seven_day", 1_000_000))
-	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+1800), 10.0, 0.1, resets, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+7200), 50.0, 0.1, resets, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day_fable", weekMinutes, float64(begin+1800), 10.0, 0.1, resets, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day_fable", weekMinutes, float64(begin+7200), 80.0, 0.1, resets, nil); err != nil {
-		t.Fatal(err)
-	}
-	blk := &SourceBlock{}
-	if err := addCycles(blk, ctx.DB, ctx, claudeA, false); err != nil {
-		t.Fatal(err)
-	}
-	var mainRep, fableRep *CycleReport
-	for _, c := range blk.Cycles {
-		switch c.LimitID {
-		case "seven_day":
-			mainRep = c
-		case "seven_day_fable":
-			fableRep = c
-		}
-	}
-	if mainRep == nil || fableRep == nil {
-		t.Fatalf("缺少 seven_day 或 seven_day_fable 报告: %+v", blk.Cycles)
-	}
-	if !approx(mainRep.Cost, 24.80) || mainRep.Requests != 2 {
-		t.Errorf("seven_day = cost=%v req=%d，期望 24.80 / 2", mainRep.Cost, mainRep.Requests)
-	}
-	if !approx(fableRep.Cost, 20.80) || fableRep.Requests != 1 || len(fableRep.Models) != 1 {
-		t.Errorf("seven_day_fable = cost=%v req=%d models=%d，期望 20.80 / 1 / 1", fableRep.Cost, fableRep.Requests, len(fableRep.Models))
-	}
-	if blk.QuotaReference == nil || blk.QuotaReference.Cycles != 1 || !approx(blk.QuotaReference.Median, 49.60) {
-		t.Errorf("QuotaReference 不应被 seven_day_fable 拉偏: %+v", blk.QuotaReference)
-	}
 
 	codexFile := filepath.Join(ctx.Args.CodexHome, "sessions", "2026", "12", "10", "rollout-2026-12-10T10-00-00-11111111-1111-4111-8111-111111111111.jsonl")
 	writeJSONL(t, codexFile,
@@ -686,13 +581,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 	}
 
 	if _, err := ctx.DB.Exec(
-		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) "+
-			"VALUES ('claude-a', 'claude', 'claude-a', 'm_mythos_old', ?, 's.jsonl', 'claude-mythos-5-2', 'standard', 1000000, 0, 0, 0, 0, 0, 0, 'seven_day', 8.0, 1)",
-		float64(begin+1000),
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ctx.DB.Exec(
 		"INSERT INTO readings (source, tool, account, limit_id, window_minutes, ts, used_percent, step, resets_at, seq) VALUES "+
 			"('agy:agy-b', 'agy', 'agy-b', 'gemini', ?, ?, 20.0, 0, ?, 1), "+
 			"('agy:agy-b', 'agy', 'agy-b', 'seven_day_gemini', ?, ?, 15.0, 0, ?, 2)",
@@ -706,10 +594,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 	}
 	if err := runRepairs(ctx.DB); err != nil {
 		t.Fatal(err)
-	}
-	mythosCost := mustQuery(t, ctx, "SELECT cost FROM events WHERE ukey='m_mythos_old'")[0]
-	if mythosCost["cost"] != nil {
-		t.Errorf("claude-mythos-5-2 存量金额应清空待重算，实际 %v", mythosCost["cost"])
 	}
 	resetsRows := mustQuery(t, ctx, "SELECT DISTINCT resets_at FROM readings WHERE source='agy:agy-b' AND limit_id='gemini'")
 	if len(resetsRows) != 1 {
@@ -735,30 +619,6 @@ func TestReviewFixesPlaceholderSyncJitterAndMonotonicUpsert(t *testing.T) {
 	}
 	if _, err := ctx.DB.Exec("DELETE FROM events WHERE ukey IN ('m_ultrafast_old', 'm_fast_old')"); err != nil {
 		t.Fatal(err)
-	}
-
-	if _, err := ctx.DB.Exec(
-		"INSERT INTO events (source, tool, account, ukey, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, cache_write_1h_tokens, output_tokens, reasoning_tokens, auto_approved, limit_id, cost, seq) VALUES "+
-			"('claude-a', 'claude', 'claude-a', 'm_fable_disp', ?, 's.jsonl', 'Claude Fable 5.2', 'standard', 1000, 0, 0, 0, 0, 0, 0, 'seven_day', 5.0, 10), "+
-			"('claude-a', 'claude', 'claude-a', 'm_sonnet35', ?, 's.jsonl', 'claude-3-5-sonnet-20241022', 'standard', 1000, 0, 0, 0, 0, 0, 0, 'seven_day', 3.0, 11)",
-		float64(begin+1500), float64(begin+1600),
-	); err != nil {
-		t.Fatal(err)
-	}
-	claudeA := accountSource("claude-a")
-	fableQ, err := loadCycleQuota(ctx.DB, claudeA, Cycle{LimitID: "seven_day_fable", Begin: float64(begin), End: float64(resets), ResetsAt: resets})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(fableQ.events) != 2 {
-		t.Errorf("seven_day_fable 应命中 claude-mythos-5-2 与 Claude Fable 5.2 共 2 条，实际 %d", len(fableQ.events))
-	}
-	sonnetQ, err := loadCycleQuota(ctx.DB, claudeA, Cycle{LimitID: "seven_day_sonnet", Begin: float64(begin), End: float64(resets), ResetsAt: resets})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sonnetQ.events) != 1 || !approx(sonnetQ.total, 3.0) {
-		t.Errorf("seven_day_sonnet 应命中 claude-3-5-sonnet-20241022（$3.0），实际 len=%d total=%v", len(sonnetQ.events), sonnetQ.total)
 	}
 }
 
@@ -851,7 +711,7 @@ func TestSyncV5RejectsV4AndAlignsCrossMachineAccountIDs(t *testing.T) {
 
 func TestRecordIrrelevantStatusJSONReturnsErrNotReading(t *testing.T) {
 	ctx := newTestContext(t)
-	args := &Args{DataDir: ctx.Args.DataDir, Account: "claude"}
+	args := &Args{DataDir: ctx.Args.DataDir, Account: "agy:agy-a"}
 	if err := runRecord(args, strings.NewReader(`{"status":"ok"}`), time.Unix(1790000000, 0)); !errors.Is(err, reading.ErrNotReading) {
 		t.Fatalf("非额度 status JSON 应返回 reading.ErrNotReading，实际 %v", err)
 	}
@@ -994,16 +854,16 @@ func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
 
-	mustAddEvent(t, ctx, toolSource(acctlog.ToolClaude, "claude-a"), testEvent("c1", float64(begin+1000), "c.jsonl", "claude-opus-5-5", "seven_day", 1_000_000))
 	mustAddEvent(t, ctx, toolSource(acctlog.ToolCodex, "codex-a"), testEvent("x1", float64(begin+1000), "x.jsonl", "gpt-5.4", "codex", 1_000_000))
 	mustAddEvent(t, ctx, toolSource(acctlog.ToolAgy, "agy-a"), testEvent("a1", float64(begin+1000), "a.jsonl", "gemini-4-neon-high", "gemini", 1_000_000))
-	if _, err := ctx.AddReadingFull("claude-a", "claude", "claude-a", "", "seven_day", weekMinutes, float64(begin+2000), 10, 0.1, resets, nil); err != nil {
-		t.Fatal(err)
-	}
+	mustAddEvent(t, ctx, toolSource(acctlog.ToolAgy, "agy-a"), testEvent("a2", float64(begin+1000), "a.jsonl", "claude-opus-5-5", "claude_gpt", 1_000_000))
 	if _, err := ctx.AddReadingFull("codex:codex-a", "codex", "codex-a", "", "codex", weekMinutes, float64(begin+2000), 20, 1, resets, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ctx.AddReadingFull("agy:agy-a", "agy", "agy-a", "", "gemini", weekMinutes, float64(begin+2000), 25, 0, resets, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ctx.AddReadingFull("agy:agy-a", "agy", "agy-a", "", "claude_gpt", weekMinutes, float64(begin+2000), 10, 0, resets, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := ctx.DB.Close(); err != nil {
@@ -1024,16 +884,16 @@ func TestMultiToolJSONAndTextReportConsistency(t *testing.T) {
 		t.Fatalf("JSON 解析失败: %v", err)
 	}
 	text := textOut.String()
-	for _, want := range []string{"━━ claude-a (USD)", "━━ codex:codex-a (USD)", "━━ agy:agy-a (USD)", "seven_day", "codex", "gemini"} {
+	for _, want := range []string{"━━ codex:codex-a (USD)", "━━ agy:agy-a (USD)", "codex", "gemini", "claude_gpt"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("--text 缺少 %q:\n%s", want, text)
 		}
 	}
-	if len(parsed.Sources) != 3 {
-		t.Errorf("JSON sources = %d，期望 3", len(parsed.Sources))
+	if len(parsed.Sources) != 2 {
+		t.Errorf("JSON sources = %d，期望 2", len(parsed.Sources))
 	}
-	for _, key := range []string{"claude-a", "codex:codex-a", "agy:agy-a"} {
-		if b := parsed.Sources[key]; b == nil || len(b.Cycles) != 1 || b.Cycles[0].Cost <= 0 {
+	for _, key := range []string{"codex:codex-a", "agy:agy-a"} {
+		if b := parsed.Sources[key]; b == nil || len(b.Cycles) == 0 || b.Cycles[0].Cost <= 0 {
 			t.Errorf("JSON source %s 周期异常: %+v", key, b)
 		}
 	}

@@ -211,8 +211,8 @@ func TestHookContextAfterClear(t *testing.T) {
 	h.expectShown("user:一", "hook:仓库信息", "user:/clear", "notice:上下文已清空，下面是新的对话", "hook:仓库信息")
 }
 
-// 压缩之后 hook 再给同样的一段，Claude Code 会重新写，这里也重新显示：同读历史时一样排在压缩后的下一条用户消息后面
-// （各行的先后照 Claude Code 2.1.333 的输出：压缩时的 hook_response 排在那一轮的 init 和压缩标记之前）。
+// 压缩之后 hook 再给同样的一段，CLI 会重新写，这里也重新显示：同读历史时一样排在压缩后的下一条用户消息后面
+// （各行的先后照流式输出顺序：压缩时的 hook_response 排在那一轮的 init 和压缩标记之前）。
 func TestHookContextShownAgainAfterCompact(t *testing.T) {
 	h := newHarness(t)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

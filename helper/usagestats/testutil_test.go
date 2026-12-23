@@ -2,12 +2,10 @@ package usagestats
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -17,13 +15,11 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	for k, v := range map[string]string{
-		"HOME":                    dir,
-		"CLAUDE_SWITCH_STATE_DIR": filepath.Join(dir, "claude-switch"),
-		"AGENT_USAGE_CONFIG":      filepath.Join(dir, "config.json"),
-		"AGENT_USAGE_DATA_DIR":    filepath.Join(dir, "data"),
-		"CLAUDE_CONFIG_DIR":       filepath.Join(dir, "claude"),
-		"CODEX_HOME":              filepath.Join(dir, "codex"),
-		"AGY_HOME":                filepath.Join(dir, "agy"),
+		"HOME":                 dir,
+		"AGENT_USAGE_CONFIG":   filepath.Join(dir, "config.json"),
+		"AGENT_USAGE_DATA_DIR": filepath.Join(dir, "data"),
+		"CODEX_HOME":           filepath.Join(dir, "codex"),
+		"AGY_HOME":             filepath.Join(dir, "agy"),
 	} {
 		os.Setenv(k, v)
 	}
@@ -53,8 +49,6 @@ func fixtureText(t *testing.T, name string) string {
 	return string(b)
 }
 
-func fileURL(path string) string { return "file://" + path }
-
 func updateGolden(t *testing.T, name, content string) bool {
 	t.Helper()
 	if os.Getenv("UPDATE_GOLDEN") != "1" {
@@ -66,36 +60,6 @@ func updateGolden(t *testing.T, name, content string) bool {
 	return true
 }
 
-var (
-	fixturePricingOnce sync.Once
-	fixturePricingURL  string
-	fixturePricingRows []PriceRow
-	fixturePricingErr  error
-)
-
-func cachedFixturePrices(src Source) (string, []PriceRow, error) {
-	fixturePricingOnce.Do(func() {
-		var abs string
-		abs, fixturePricingErr = filepath.Abs(filepath.Join("testdata", "anthropic-pricing.md"))
-		if fixturePricingErr != nil {
-			return
-		}
-		fixturePricingURL = fileURL(abs)
-		var raw []byte
-		raw, fixturePricingErr = os.ReadFile(abs)
-		if fixturePricingErr != nil {
-			return
-		}
-		rows := src.ParsePrices(string(raw))
-		if len(rows) < 3 {
-			fixturePricingErr = fmt.Errorf("只解析出 %d 条价格", len(rows))
-			return
-		}
-		fixturePricingRows = rows
-	})
-	return fixturePricingURL, fixturePricingRows, fixturePricingErr
-}
-
 func newTestContext(t *testing.T) *Context {
 	t.Helper()
 	resetSources()
@@ -105,24 +69,15 @@ func newTestContext(t *testing.T) *Context {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	url, rows, err := cachedFixturePrices(primary)
-	if err != nil {
-		t.Fatalf("载入 claude 价格失败: %v", err)
-	}
-	if err := db.Tx(func() error { return storePrices(db, primary, url, now(), rows) }); err != nil {
-		t.Fatalf("写入 claude 价格失败: %v", err)
-	}
 	args := &Args{
-		Command:        "status",
-		Days:           14,
-		MaxPriceAge:    defaultMaxPriceAgeDays,
-		Offline:        true,
-		ClaudeHome:     filepath.Join(dir, "claude"),
-		CodexHome:      filepath.Join(dir, "codex"),
-		AgyHome:        filepath.Join(dir, "agy"),
-		SwitchStateDir: filepath.Join(dir, "claude-switch"),
-		ConfigPath:     filepath.Join(dir, "config.json"),
-		DataDir:        dir,
+		Command:     "status",
+		Days:        14,
+		MaxPriceAge: defaultMaxPriceAgeDays,
+		Offline:     true,
+		CodexHome:   filepath.Join(dir, "codex"),
+		AgyHome:     filepath.Join(dir, "agy"),
+		ConfigPath:  filepath.Join(dir, "config.json"),
+		DataDir:     dir,
 	}
 	ctx, err := newContext(db, args)
 	if err != nil {
@@ -169,25 +124,6 @@ func count(t *testing.T, ctx *Context, table, where string) int64 {
 		t.Fatal(err)
 	}
 	return toInt(v)
-}
-
-func claudeMessage(msgID string, out int64, ts, model string) obj {
-	return obj{
-		"type":      "assistant",
-		"timestamp": ts,
-		"message": obj{
-			"id":    msgID,
-			"model": model,
-			"usage": obj{
-				"input_tokens":                2,
-				"cache_read_input_tokens":     1000,
-				"cache_creation_input_tokens": 300,
-				"cache_creation":              obj{"ephemeral_5m_input_tokens": 100, "ephemeral_1h_input_tokens": 200},
-				"output_tokens":               out,
-				"speed":                       "standard",
-			},
-		},
-	}
 }
 
 func with(base obj, extra obj) obj {

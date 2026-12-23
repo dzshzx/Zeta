@@ -256,7 +256,7 @@ func (s *Server) session(channel ssh.Channel, requests <-chan *ssh.Request) {
 func (s *Server) run(channel ssh.Channel, command string) int {
 	cmd := exec.Command("bash", "-c", command)
 	cmd.Dir = s.Home
-	// PATH 只有系统的目录，像一台新装的设备：这台电脑上装在用户目录里的东西（比如 claude）不算
+	// PATH 只有系统的目录，像一台新装的设备：这台电脑上装在用户目录里的东西（比如用户自装的 CLI）不算
 	cmd.Env = []string{"HOME=" + s.Home, "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "USER=zeta", "LANG=C.UTF-8"}
 	cmd.Stdout = channel
 	cmd.Stderr = channel.Stderr()

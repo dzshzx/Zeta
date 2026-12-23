@@ -1,4 +1,4 @@
-// Package tasks 把 Claude Code 的事件归约成一个对话的后台任务清单（docs/core.md 的 conv.state 的 tasks），
+// Package tasks 把事件归约成一个对话的后台任务清单（docs/core.md 的 conv.state 的 tasks），
 // 也处理 stop_task、get_task_output 的应答（conv.stop_task、conv.task_output）。
 //
 // 用法：每行输出事件交给 Board.Observe；发 stop_task 前调 StopRequested、应答到了交给 StopAnswered；
@@ -56,12 +56,12 @@ const (
 	StateEnded     State = "ended"
 )
 
-// Task 是 Claude Code 在一个对话里起的一个后台任务。字段取自 stream-json 的几种 system 事件（2.1.328 实测）：
+// Task 是在一个对话里起的一个后台任务。字段取自 stream-json 的几种 system 事件：
 // background_tasks_changed（当前在跑的完整清单）、task_started、task_progress、task_updated、task_notification。
 // 时间都是毫秒。没有的文字项是空字符串。
 type Task struct {
 	ID string `json:"id"`
-	// Type 是 Claude Code 的 task_type：local_bash（后台命令和监视器）、local_agent（子代理）等。
+	// Type 是 task_type：local_bash（后台命令和监视器）、local_agent（子代理）等。
 	Type        string `json:"type"`
 	Kind        Kind   `json:"kind"`
 	Description string `json:"description"`
@@ -132,8 +132,8 @@ type Output struct {
 	TotalBytes int64  `json:"total_bytes"`
 	Truncated  bool   `json:"truncated"`
 	Error      string `json:"error,omitempty"`
-	// ErrorCode 是 Error 是核心自己写的（Claude Code 没给原因）时它的种类码（docs/i18n.md），客户端按自己的语言出字（ErrorIn）；
-	// Error 是 Claude Code 的原文时为空
+	// ErrorCode 是 Error 是核心自己写的（上游没给原因）时它的种类码（docs/i18n.md），客户端按自己的语言出字（ErrorIn）；
+	// Error 是上游原文时为空
 	ErrorCode string `json:"error_code,omitempty"`
 }
 

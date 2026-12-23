@@ -12,18 +12,18 @@ import (
 
 const (
 	staleAfter = 2 * time.Minute
-	// askGap：两次向 Claude Code 要之间至少隔这么久，它取额度的接口会限流。
+	// askGap：两次向 CLI 要额度之间至少隔这么久，取额度的接口会限流。
 	askGap     = 15 * time.Second
 	askTimeout = time.Minute
 )
 
 // Quota 是一台主机上登录着的账号的订阅额度。数有两个来源，都经主机上的 serve 存成同一份（按账号分开）：
-//   - quota.get：主机上存着的上一次的数（核心接着的对话里的 rate_limit_event 核心自己并进去），不用起 Claude Code；
-//   - UsageSource（conv.quota）：向 Claude Code 要一次 get_usage，应答交给 quota.usage 读成额度、存起来。
+//   - quota.get：主机上存着的上一次的数（核心接着的对话里的 rate_limit_event 核心自己并进去），不用起 CLI 进程；
+//   - UsageSource（conv.quota）：向 CLI 要一次额度，应答交给 quota.usage 读成额度、存起来。
 //
 // 这台在用中转（不是订阅账号）时没有订阅额度：桌面版各处显不显示额度只看这里的 Shown。依据只取核心给的状态——
 // quota.get、quota.usage 结果里的 relay，accounts.list 读到的在用中转（Service 经 follow 告诉这里）。在用中转时只读
-// quota.get（看换没换回账号），不发 conv.quota、quota.usage；还不知道时先读一次 quota.get，是订阅再决定要不要问 Claude Code。
+// quota.get（看换没换回账号），不发 conv.quota、quota.usage；还不知道时先读一次 quota.get，是订阅再决定要不要问 CLI。
 //
 // 方法和读状态都在界面线程上；后台的事（loop.Run）做完经 loop.Post 回到界面线程改状态。
 type Quota struct {
@@ -86,7 +86,7 @@ func (q *Quota) usable() bool { return q.relay == "" && !q.loginEnded }
 func (q *Quota) LoginEnded() bool { return q.loginEnded }
 
 // Refresh 取一次额度。数够新、force 为 false（页面打开、小控件展开）时只读主机上存着的；数旧了或点了刷新（force）时
-// 向 Claude Code 要（两次至少隔 15 秒，没有 UsageSource 时也只读存着的）。不是订阅账号、登录已经结束、还不知道时只读 quota.get
+// 向 CLI 要（两次至少隔 15 秒，没有 UsageSource 时也只读存着的）。不是订阅账号、登录已经结束、还不知道时只读 quota.get
 // （看重新登录、换号没有）。
 func (q *Quota) Refresh(force bool) {
 	if q.Refreshing() {

@@ -54,7 +54,7 @@ internal object MiuiNoteWrites {
 
     /**
      * 修改：给了的才改，content 整篇替换正文。[note] 是现有的那一行（[MiuiNotes.NOTE_COLUMNS]，只会是列表里看得到的便签）。 整篇替换前要确认
-     * Claude 读到的就是全文：旧版富文本（勾选框、图片、录音、格式）在读出来的文字里已经变了样， 超过 [PersonalQueries.ITEM_MAX]
+     * 代理读到的就是全文：旧版富文本（勾选框、图片、录音、格式）在读出来的文字里已经变了样， 超过 [PersonalQueries.ITEM_MAX]
      * 字的正文读出来是截断的，这两种只许改标题。
      */
     fun updateArgs(id: Long, input: JsonObject, note: Row): JsonObject {

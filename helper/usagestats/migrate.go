@@ -1,4 +1,4 @@
-// 存量裸名账号统一迁移器：将历史裸名（claude / codex / agy）的槽位、状态文件、读数日志、
+// 存量裸名账号统一迁移器：将历史裸名（codex / agy）的槽位、状态文件、读数日志、
 // 归属日志与 usage.db 记录幂等迁至 <tool>-a（已归档且无本地槽位的停用历史号迁至 <tool>-legacy）。
 package usagestats
 
@@ -23,7 +23,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
-var allMigrationTools = []string{acctlog.ToolClaude, acctlog.ToolCodex, acctlog.ToolAgy}
+var allMigrationTools = []string{acctlog.ToolCodex, acctlog.ToolAgy}
 
 // ToolMigrateResult 记录单个工具的裸名迁移结果。
 type ToolMigrateResult struct {
@@ -129,7 +129,7 @@ func runMigrateSlots(args *Args) (*MigrateReport, error) {
 	return MigrateBareSlots(db, args, true)
 }
 
-// MigrateBareSlots 幂等迁移 claude / codex / agy 存量裸名槽位、读数日志、归属日志、config.json 与 usage.db。
+// MigrateBareSlots 幂等迁移 codex / agy 存量裸名槽位、读数日志、归属日志、config.json 与 usage.db。
 func MigrateBareSlots(db *DB, args *Args, _ bool) (*MigrateReport, error) {
 	cfg, err := loadConfig(args)
 	if err != nil {
@@ -206,19 +206,10 @@ type slotLayout struct {
 	home     string
 	slotsDir string
 	ext      string
-	isClaude bool
 }
 
-func layoutForTool(args *Args, home, tool string) slotLayout {
+func layoutForTool(_ *Args, home, tool string) slotLayout {
 	switch tool {
-	case acctlog.ToolClaude:
-		if home == "" {
-			if userHome, err := os.UserHomeDir(); err == nil && userHome != "" &&
-				resolvedPath(args.SwitchStateDir) == resolvedPath(filepath.Join(userHome, ".local/state/claude-switch")) {
-				return slotLayout{}
-			}
-		}
-		return slotLayout{stateDir: args.SwitchStateDir, home: home, isClaude: true}
 	case acctlog.ToolCodex:
 		if home == "" {
 			return slotLayout{}
@@ -365,24 +356,10 @@ func toolHasSlot(layout slotLayout, name string) bool {
 	if layout.stateDir == "" {
 		return false
 	}
-	if layout.isClaude {
-		return claudeHasSlot(layout.stateDir, name)
-	}
 	if _, err := os.Stat(filepath.Join(layout.stateDir, layout.slotsDir, name+layout.ext)); err == nil {
 		return true
 	}
 	return stateJSONMentionsAccount(filepath.Join(layout.stateDir, "state.json"), name)
-}
-
-func claudeHasSlot(stateDir, name string) bool {
-	if _, err := os.Stat(filepath.Join(stateDir, name+".json")); err == nil {
-		return true
-	}
-	if data, err := os.ReadFile(filepath.Join(stateDir, "current")); err == nil && strings.TrimSpace(string(data)) == name {
-		return true
-	}
-	var accts map[string]string
-	return readJSONFile(filepath.Join(stateDir, "accounts.json"), &accts) == nil && accts[name] != ""
 }
 
 func stateJSONMentionsAccount(path, name string) bool {
@@ -410,9 +387,6 @@ func slotAccountIDs(layout slotLayout, tool, name string) []string {
 	if layout.stateDir == "" {
 		return nil
 	}
-	if layout.isClaude {
-		return claudeSlotAccountIDs(layout, name)
-	}
 	data, err := os.ReadFile(filepath.Join(layout.stateDir, layout.slotsDir, name+layout.ext))
 	if err != nil || len(bytes.TrimSpace(data)) == 0 {
 		return nil
@@ -431,59 +405,6 @@ func slotAccountIDs(layout slotLayout, tool, name string) []string {
 		return []string{slotstore.AccountKey(strings.ToLower(strings.TrimSpace(raw.IDTokenEmail)), "")}
 	}
 	return nil
-}
-
-func claudeSlotAccountIDs(layout slotLayout, name string) []string {
-	var ids []string
-	var accts map[string]string
-	if readJSONFile(filepath.Join(layout.stateDir, "accounts.json"), &accts) == nil && accts[name] != "" {
-		ids = append(ids, accts[name])
-	}
-	if id := readClaudeSlotUUID(filepath.Join(layout.stateDir, name+".json")); id != "" {
-		ids = append(ids, id)
-	}
-	if layout.home != "" {
-		if cur, err := os.ReadFile(filepath.Join(layout.stateDir, "current")); err == nil && strings.TrimSpace(string(cur)) == name {
-			if id := readClaudeConfigUUID(filepath.Join(layout.home, ".claude.json")); id != "" {
-				ids = append(ids, id)
-			}
-		}
-	}
-	return ids
-}
-
-func readClaudeSlotUUID(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	var slot struct {
-		Config struct {
-			OAuth *struct {
-				UUID string `json:"accountUuid"`
-			} `json:"oauthAccount"`
-		} `json:"config"`
-	}
-	if json.Unmarshal(data, &slot) != nil || slot.Config.OAuth == nil {
-		return ""
-	}
-	return strings.TrimSpace(slot.Config.OAuth.UUID)
-}
-
-func readClaudeConfigUUID(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	var cfg struct {
-		OAuth *struct {
-			UUID string `json:"accountUuid"`
-		} `json:"oauthAccount"`
-	}
-	if json.Unmarshal(data, &cfg) != nil || cfg.OAuth == nil {
-		return ""
-	}
-	return strings.TrimSpace(cfg.OAuth.UUID)
 }
 
 func dbHasSource(db *DB, tool, src string) (bool, error) {
@@ -516,9 +437,6 @@ UNION SELECT DISTINCT account_id FROM readings WHERE tool=? AND source=? AND acc
 }
 
 func migrateToolSlotFiles(layout slotLayout, bare, target string) error {
-	if layout.isClaude {
-		return migrateClaudeSwitchFiles(layout.stateDir, bare, target)
-	}
 	oldSlot := filepath.Join(layout.stateDir, layout.slotsDir, bare+layout.ext)
 	newSlot := filepath.Join(layout.stateDir, layout.slotsDir, target+layout.ext)
 	if err := renameOrRemoveOld(oldSlot, newSlot); err != nil {
@@ -574,34 +492,6 @@ func migrateSlotStateJSON(stPath, bare, target string) error {
 	return atomicfile.Write(stPath, append(encoded, '\n'), 0o600)
 }
 
-func migrateClaudeSwitchFiles(stateDir, bare, target string) error {
-	if err := renameOrRemoveOld(filepath.Join(stateDir, bare+".json"), filepath.Join(stateDir, target+".json")); err != nil {
-		return err
-	}
-	curPath := filepath.Join(stateDir, "current")
-	if data, err := os.ReadFile(curPath); err == nil && strings.TrimSpace(string(data)) == bare {
-		if err := atomicfile.WriteAtomic(curPath, []byte(target+"\n")); err != nil {
-			return err
-		}
-	}
-	acctsPath := filepath.Join(stateDir, "accounts.json")
-	var accts map[string]string
-	if readJSONFile(acctsPath, &accts) == nil && accts != nil {
-		if v, ok := accts[bare]; ok {
-			if _, dstOK := accts[target]; !dstOK {
-				accts[target] = v
-			}
-			delete(accts, bare)
-			encoded, err := json.MarshalIndent(accts, "", "  ")
-			if err != nil {
-				return err
-			}
-			return atomicfile.Write(acctsPath, append(encoded, '\n'), 0o600)
-		}
-	}
-	return nil
-}
-
 func hasBareReadingFiles(dataDir, tool, name string) bool {
 	if _, err := os.Stat(reading.LogPathFor(dataDir, tool, name)); err == nil {
 		return true
@@ -616,19 +506,16 @@ func hasBareReadingFiles(dataDir, tool, name string) bool {
 		if strings.HasPrefix(fn, prefix) && strings.HasSuffix(fn, ".state") {
 			return true
 		}
-		if tool == acctlog.ToolClaude && name == acctlog.ToolClaude && fn == "rate-limits.state" {
-			return true
-		}
 	}
 	return false
 }
 
 func hasBareAcctLogs(dataDir, tool, bare string) bool {
-	return jsonlHasBareAccount(acctlog.SessionLogPath(dataDir), tool, bare, true) ||
-		jsonlHasBareAccount(acctlog.SwitchLogPath(dataDir), tool, bare, false)
+	return jsonlHasBareAccount(acctlog.SessionLogPath(dataDir), tool, bare) ||
+		jsonlHasBareAccount(acctlog.SwitchLogPath(dataDir), tool, bare)
 }
 
-func jsonlHasBareAccount(path, tool, bare string, defaultClaude bool) bool {
+func jsonlHasBareAccount(path, tool, bare string) bool {
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) == 0 {
 		return false
@@ -643,9 +530,6 @@ func jsonlHasBareAccount(path, tool, bare string, defaultClaude bool) bool {
 			continue
 		}
 		rowTool, _ := obj["tool"].(string)
-		if rowTool == "" && defaultClaude {
-			rowTool = acctlog.ToolClaude
-		}
 		if rowTool != tool {
 			continue
 		}
@@ -682,7 +566,7 @@ func migrateReadingFiles(dataDir, tool, bare, target string) error {
 		if e.IsDir() {
 			continue
 		}
-		newName := migratedStateName(e.Name(), tool, oldPrefix, newPrefix, target)
+		newName := migratedStateName(e.Name(), oldPrefix, newPrefix)
 		if newName == "" {
 			continue
 		}
@@ -693,12 +577,9 @@ func migrateReadingFiles(dataDir, tool, bare, target string) error {
 	return nil
 }
 
-func migratedStateName(name, tool, oldPrefix, newPrefix, target string) string {
+func migratedStateName(name, oldPrefix, newPrefix string) string {
 	if strings.HasPrefix(name, oldPrefix) && strings.HasSuffix(name, ".state") {
 		return newPrefix + strings.TrimPrefix(name, oldPrefix)
-	}
-	if tool == acctlog.ToolClaude && name == "rate-limits.state" {
-		return fmt.Sprintf("rate-limits.%s.state", target)
 	}
 	return ""
 }
@@ -737,13 +618,13 @@ func moveOrAppendFile(src, dst string) error {
 }
 
 func migrateAcctLogFiles(dataDir, tool, bare, target string) error {
-	if err := rewriteJSONLAccount(acctlog.SessionLogPath(dataDir), tool, bare, target, true); err != nil {
+	if err := rewriteJSONLAccount(acctlog.SessionLogPath(dataDir), tool, bare, target); err != nil {
 		return err
 	}
-	return rewriteJSONLAccount(acctlog.SwitchLogPath(dataDir), tool, bare, target, false)
+	return rewriteJSONLAccount(acctlog.SwitchLogPath(dataDir), tool, bare, target)
 }
 
-func rewriteJSONLAccount(path, tool, bare, target string, defaultClaude bool) error {
+func rewriteJSONLAccount(path, tool, bare, target string) error {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -758,7 +639,7 @@ func rewriteJSONLAccount(path, tool, bare, target string, defaultClaude bool) er
 		if len(trimmed) == 0 {
 			continue
 		}
-		encoded, hit, err := rewriteAccountLine(trimmed, tool, bare, target, defaultClaude)
+		encoded, hit, err := rewriteAccountLine(trimmed, tool, bare, target)
 		if err != nil {
 			return err
 		}
@@ -774,15 +655,12 @@ func rewriteJSONLAccount(path, tool, bare, target string, defaultClaude bool) er
 	return atomicfile.Write(path, out.Bytes(), 0o644)
 }
 
-func rewriteAccountLine(trimmed []byte, tool, bare, target string, defaultClaude bool) ([]byte, bool, error) {
+func rewriteAccountLine(trimmed []byte, tool, bare, target string) ([]byte, bool, error) {
 	var obj map[string]any
 	if json.Unmarshal(trimmed, &obj) != nil || obj == nil {
 		return trimmed, false, nil
 	}
 	rowTool, _ := obj["tool"].(string)
-	if rowTool == "" && defaultClaude {
-		rowTool = acctlog.ToolClaude
-	}
 	if rowTool != tool {
 		return trimmed, false, nil
 	}

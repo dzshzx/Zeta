@@ -18,9 +18,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 手机工具的外部入口（phone/PhoneBridge.kt）：工作站上的 Claude Code 经 `zeta-helper phone-mcp <包名> <标识>` 以 root
- * 身份用手机工具。以 root 跑测试版 APK 里带的那份 zeta-helper（这棵树编出的），一次调用连一次（像工作站上那样）：打开应用、重连后读屏，
- * 读到的是后台屏幕上的那个应用；Android 非 root 身份（shell，UID 2000）连，套接字按对方身份（peerCredentials）拒绝。
+ * 手机工具的外部入口（phone/PhoneBridge.kt）：工作站上的外部代理经 `zeta-helper phone-mcp <包名> <标识>` 以 root 身份用手机工具。以
+ * root 跑测试版 APK 里带的那份 zeta-helper（这棵树编出的），一次调用连一次（像工作站上那样）：打开应用、重连后读屏， 读到的是后台屏幕上的那个应用；Android 非
+ * root 身份（shell，UID 2000）连，套接字按对方身份（peerCredentials）拒绝。
  * 按客户端标识各给一份手机工具、后台屏幕满了腾哪块由单元测试覆盖（BridgeClientsTest、ScreenRoomTest）， 一行一条的转发由 PhoneBridgeTest（app
  * 的单元测试）覆盖。
  */

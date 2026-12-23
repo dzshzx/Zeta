@@ -13,7 +13,7 @@ import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.PhoneTools
 
 /**
- * 顶部状态胶囊眼里的一个外部客户端（经 [com.dzshzx.zeta.phone.PhoneBridge] 用手机工具的工作站上的 Claude Code）。
+ * 顶部状态胶囊眼里的一个外部客户端（经 [com.dzshzx.zeta.phone.PhoneBridge] 用手机工具的工作站上的 CLI）。
  *
  * 外部客户端没有“一轮”：工作站上一次调用连一次，调用之间是那边模型在想。所以有工具调用在处理时显示，最后一个调用结束后再停留 [LINGER_MS]
  * （调用之间的空档里胶囊不一闪一闪），之后收起；暂停、接管着时一直显示（不然下一个调用卡在闸门前，用户看不到）。

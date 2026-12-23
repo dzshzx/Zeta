@@ -3,44 +3,47 @@ package usagestats
 import (
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/acctlog"
 )
 
 func TestReadingDropIsStoredFromReadingLog(t *testing.T) {
 	ctx := newTestContext(t)
 	line := func(ts int64, used float64) obj {
-		return obj{"ts": ts, "window": "seven_day", "used_percentage": used, "resets_at": 1790442000}
+		return obj{"ts": ts, "limit_id": "gemini", "window_minutes": 10080, "used_percentage": used, "resets_at": 1790442000}
 	}
-	writeJSONL(t, ctx.Args.rateLimitLog("claude"),
+	logPath := ctx.Args.rateLimitLogFor(acctlog.ToolAgy, "agy-a")
+	writeJSONL(t, logPath,
 		line(1790000100, 34.0),
 		with(line(1790000200, 2.0), obj{"dropped_from": 34.0}),
 		with(line(1790000300, 3.0), obj{"dropped_from": "34"}),
 	)
-	if err := primary.CollectReadings(ctx); err != nil {
+	if err := toolSource(acctlog.ToolAgy, "agy-a").CollectReadings(ctx); err != nil {
 		t.Fatal(err)
 	}
 	rows := mustQuery(t, ctx, "SELECT used_percent, dropped_from FROM readings ORDER BY ts")
 	if len(rows) != 2 || !rows[0].IsNull("dropped_from") || rows[1].Float("dropped_from") != 34.0 {
 		t.Fatalf("readings = %v，期望 34 无标记、2 带 dropped_from=34", rows)
 	}
-	if len(ctx.Warnings) != 1 || !strings.Contains(ctx.Warnings[0], ctx.Args.rateLimitLog("claude")+" 第 3 行") {
+	if len(ctx.Warnings) != 1 || !strings.Contains(ctx.Warnings[0], logPath+" 第 3 行") {
 		t.Errorf("warnings = %q，期望第 3 行被跳过", ctx.Warnings)
 	}
 }
 
 func TestCycleReportSplitsAtDrop(t *testing.T) {
 	ctx := newTestContext(t)
-	src := primary
+	src := toolSource(acctlog.ToolAgy, "agy-a")
 	var resets int64 = 1_790_000_000
 	begin := resets - cycWeek
 	for i := int64(1); i <= 6; i++ {
-		cycAddEvent(t, ctx, "claude", begin+i*1000)
+		cycAddEvent(t, ctx, "agy:agy-a", begin+i*1000)
 	}
-	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+1500), 10.0, resets)
-	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+2500), 20.0, resets)
-	if _, err := ctx.AddReading("claude", "seven_day", 10080, float64(begin+4500), 2.0, resets, floatp(20.0)); err != nil {
+	mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+1500), 10.0, resets)
+	mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+2500), 20.0, resets)
+	if _, err := ctx.AddReading("agy:agy-a", "claude_gpt", 10080, float64(begin+4500), 2.0, resets, floatp(20.0)); err != nil {
 		t.Fatal(err)
 	}
-	mustAddReading(t, ctx, "claude", "seven_day", 10080, float64(begin+6500), 12.0, resets)
+	mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+6500), 12.0, resets)
 	cycles, err := listCycles(ctx.DB, src)
 	if err != nil {
 		t.Fatal(err)

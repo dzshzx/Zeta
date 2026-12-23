@@ -46,7 +46,7 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
             SlashCommand("compact", "压缩上下文", "<说明>"),
             SlashCommand("clear", "清空对话", ""),
             SlashCommand("review", "审查改动", ""),
-            SlashCommand("config", "Claude Code 配置", "key=value"),
+            SlashCommand("config", "CLI 配置", "key=value"),
         )
 
     @After

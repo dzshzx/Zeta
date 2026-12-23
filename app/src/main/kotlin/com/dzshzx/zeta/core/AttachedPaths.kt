@@ -2,11 +2,11 @@ package com.dzshzx.zeta.core
 
 /**
  * 随消息附带的 Linux 路径。[UserItem.files]、发送、排队和撤回时传的都是“附件说明”字符串，有两种：
- * - 以 / 开头：复制到主机上的文件（~/.cache/zeta/files/…）。消息里写成 `[Attached file: 路径]`，Claude 自己用工具去读。
+ * - 以 / 开头：复制到主机上的文件（~/.cache/zeta/files/…）。消息里写成 `[Attached file: 路径]`，代理自己用工具去读。
  * - 以 @ 开头：引用 Linux 里本来就有的路径，结尾带 / 的是文件夹。消息里写成 `[Attached file: @"路径"]` 或 `[Attached
  *   folder: @"路径"]`。
  *
- * 引用用 Claude Code 自己的 @ 提及（2.1.327 实测，stream-json 输入也认）：前面是空白的 `@"路径"` 会被当成提及，
+ * 引用使用 @ 提及写法（stream-json 输入也认）：前面是空白的 `@"路径"` 会被当成提及，
  * 文件把内容附进上下文（太大的只告诉模型去读），文件夹附上一层目录清单；路径不存在就只剩这行文字，模型照样看得到路径。
  * 带引号的写法里路径可以有空格，结尾的标点也不会被当成句读剥掉，所以路径里不能有双引号。
  */
@@ -23,7 +23,7 @@ object AttachedPaths {
     /** 图片文件的扩展名：回答里写的这类路径当图显示，附件里的这类文件在输入栏和气泡里画成缩略图。 */
     val ImageSuffixes = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif")
 
-    /** 附件是不是图片文件（按扩展名）。只是界面上画成图：发出去的仍是文件，Claude Code 自己读原图。 */
+    /** 附件是不是图片文件（按扩展名）。只是界面上画成图：发出去的仍是文件，CLI 自己读原图。 */
     fun isImage(entry: String): Boolean =
         !isFolder(entry) && path(entry).substringAfterLast('.', "").lowercase() in ImageSuffixes
 

@@ -71,8 +71,8 @@ internal fun defaultAgentDisplay(context: Context): AgentDisplay {
 }
 
 /**
- * 一个对话的后台屏幕（agent display：Claude 操作手机用的那块虚拟显示屏，[AgentDisplay]）的一生，[PhoneTools]
- * 持有：要用时建（[ensure]），一轮结束后闲置 [IDLE_SLEEP_MS] 睡下，
+ * 一个对话的后台屏幕（agent display：代理操作手机用的那块虚拟显示屏，[AgentDisplay]）的一生，[PhoneTools] 持有：要用时建（[ensure]），一轮结束后闲置
+ * [IDLE_SLEEP_MS] 睡下，
  * 对话的进程结束时也睡下（[detach]），要用时唤醒（[wakeIfAsleep]）；用户在界面上关掉、全应用屏幕太多被腾掉（[releaseAsync]）、
  * 对话没了、太久没人用（[destroy]，由登记处定）或辅助进程意外退出时释放。屏醒着时上面的应用不抢音频焦点（[audio]），睡下就还给它们。
  *
@@ -138,7 +138,7 @@ internal class AgentDisplaySlot(
             currentRef.set(value)
         }
 
-    /** 最近一次被 Claude Code 调用的时间，工具调用从开始到结束都算，还没调用过就是刚建好的时候：闲置休眠、没人用了到点收掉看它，腾地方时先收最久没用的。 */
+    /** 最近一次被 CLI 调用的时间，工具调用从开始到结束都算，还没调用过就是刚建好的时候：闲置休眠、没人用了到点收掉看它，腾地方时先收最久没用的。 */
     @Volatile var lastUse = clock()
 
     /** [destroy] 过了：不再建后台屏幕，免得还没结束的工具调用给已经没人要的会话建出一块没人管的屏。 */

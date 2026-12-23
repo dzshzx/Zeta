@@ -40,13 +40,13 @@ class SessionStatusTest {
         )
 
     private fun parked(store: ConversationStore, id: String) =
-        Conversation(store, "/workspace/claude", sessionId = id, title = "").also(store::park)
+        Conversation(store, "/workspace/zeta", sessionId = id, title = "").also(store::park)
 
     private fun summary(id: String) =
         SessionSummary(
             id,
             "/home/u/.codex/sessions/2026/12/05/$id.jsonl",
-            "/workspace/claude",
+            "/workspace/zeta",
             "",
             "",
             0,

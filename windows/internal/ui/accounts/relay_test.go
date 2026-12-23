@@ -71,7 +71,7 @@ func TestRelaySwitch(t *testing.T) {
 	asked := f.src.asked.Load()
 	click(t, tt, "cpa")
 	hasAll(t, tt, "切换到中转 cpa？")
-	click(t, tt, "切换") // 对话框里的；账号 claude-b 那行也有「切换」，对话框盖在上面
+	click(t, tt, "切换") // 对话框里的；账号 agy-b 那行也有「切换」，对话框盖在上面
 	f.until(t, tt, "换好", func() bool {
 		st, _ := f.page.Accounts.State()
 		return f.page.Accounts.Working() == "" && st.CurrentRelay() != nil && !f.page.Quota.Refreshing()

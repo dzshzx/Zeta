@@ -85,7 +85,6 @@ func TestArchitectureDependencyBoundaries(t *testing.T) {
 		"github.com/dzshzx/Zeta/helper/codexbridge",
 		"github.com/dzshzx/Zeta/helper/agystore",
 		"github.com/dzshzx/Zeta/helper/codexstore",
-		"github.com/dzshzx/Zeta/helper/internal/migratev2",
 	}
 	args := append([]string{"list", "-f", "{{.ImportPath}}\t{{join .Deps \" \"}}"}, protected...)
 	cmd := exec.Command("go", args...)

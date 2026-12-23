@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// skippedText、skippedLine 是 Claude Code 2.1.345 实测的一行：同一条回复里排在 AskUserQuestion 后面的 Bash 没执行，补的结果。
+// skippedText、skippedLine 模拟同一条回复里排在 AskUserQuestion 后面的未执行调用补回的结果。
 const (
 	skippedText = "[Tool call skipped: the turn paused before this call ran. Nothing refused it and it had no effects; re-run it if still needed.]"
 	skippedLine = `{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result",` +

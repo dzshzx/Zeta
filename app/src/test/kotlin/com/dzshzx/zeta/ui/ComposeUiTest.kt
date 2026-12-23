@@ -50,7 +50,7 @@ private val TestZone: ZoneId = ZoneId.of("Asia/Shanghai")
  * 默认走 Robolectric 的 `LEGACY` 图形模式以省去 HWUI/FreeType 渲染与缓存开销；仅依赖真实 `Bitmap` 编解码、`PdfRenderer`、
  * `StaticLayout` 或既有底层排版/像素守门用例的子类须显式标注 `@GraphicsMode(GraphicsMode.Mode.NATIVE)`（由
  * [UiTestSourcesTest] 守门）；手势、IME、预测性返回、动画中间帧与视觉渐变/阴影验收一律进 `devicetest/`（见 `docs/testing.md`）。 SDK
- * 使用 Robolectric 支持的最高版本；真机系统能力（root、无障碍、悬浮窗、虚拟屏、Claude 进程）不在此层模拟，见 [Fixtures]。
+ * 使用 Robolectric 支持的最高版本；真机系统能力（root、无障碍、悬浮窗、虚拟屏、CLI 进程）不在此层模拟，见 [Fixtures]。
  */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
