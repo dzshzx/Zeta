@@ -164,6 +164,8 @@ type bridge struct {
 	currentModel     string
 	defaultModel     string
 	defaultEffort    string
+	acpInitModel     string
+	acpInitEffort    string
 	currentEffort    string
 	effortOverridden bool
 	userMode         string
@@ -457,12 +459,10 @@ func (b *bridge) openSessionOnce() error {
 		b.opts.Resume = ""
 		b.opts.ForkSession = false
 		b.opts.ForkMessageID = ""
-		if b.defaultModel == "" {
-			b.defaultModel = b.currentModel
-		}
-		if b.defaultEffort == "" {
-			b.defaultEffort = b.currentEffort
-		}
+		b.acpInitModel = b.currentModel
+		b.acpInitEffort = b.currentEffort
+		b.defaultModel = b.currentModel
+		b.defaultEffort = ""
 		initModel = strings.TrimSpace(b.opts.Model)
 		initEffort = strings.TrimSpace(b.opts.Effort)
 		initMode = cmp.Or(b.userMode, settings.mode)
@@ -650,11 +650,41 @@ func (b *bridge) readAgySettings() agySettings {
 	return out
 }
 
+func (b *bridge) hasConfigOptionLocked(id string) bool {
+	return slices.ContainsFunc(b.configOptions, func(o bridgeproto.ConfigOption) bool { return o.ID == id })
+}
+
+// defaultEffortForModelLocked 返回 model 应采用的默认思考强度：
+// 若 settings.json 解析出用户默认强度且 model 支持该档位，则沿用该默认强度；
+// 否则回退模型目录里该模型的 DefaultEffort（不可调模型为空）；目录缺少该模型且为初始模型时回退 ACP 初始强度。
+func (b *bridge) defaultEffortForModelLocked(model string) string {
+	if model == "" || (b.currentEffort == "" && !b.hasConfigOptionLocked("thought_level")) {
+		return ""
+	}
+	if b.defaultEffort != "" && b.catalog.SupportsEffortLevel(model, b.defaultEffort) {
+		return b.defaultEffort
+	}
+	if m, ok := b.catalog.FindBase(model); ok {
+		if len(m.SupportedEffortLevels) == 0 && len(b.catalog.Variants) > 0 {
+			return ""
+		}
+		if m.DefaultEffort != "" {
+			return m.DefaultEffort
+		}
+	}
+	if model == b.defaultModel && b.defaultEffort != "" {
+		return b.defaultEffort
+	}
+	if model == b.acpInitModel {
+		return b.acpInitEffort
+	}
+	return ""
+}
+
 func (b *bridge) applyInitialOptions(model, effort, mode string) {
-	var curModel, curEffort, curMode, defModel, defEffort string
+	var curModel, curEffort, curMode string
 	if !b.RunOnLoop(func() {
 		curModel, curEffort, curMode = b.currentModel, b.currentEffort, b.acpMode
-		defModel, defEffort = b.defaultModel, b.defaultEffort
 	}) {
 		return
 	}
@@ -671,8 +701,14 @@ func (b *bridge) applyInitialOptions(model, effort, mode string) {
 		} else if err := b.setConfigOption("thought_level", effort); err == nil {
 			b.RunOnLoop(func() { b.effortOverridden = true })
 		}
-	} else if curModel != "" && curModel == defModel && defEffort != "" && defEffort != curEffort {
-		_ = b.setConfigOption("thought_level", defEffort)
+	} else {
+		var target string
+		if !b.RunOnLoop(func() { target = b.defaultEffortForModelLocked(curModel) }) {
+			return
+		}
+		if target != "" && target != curEffort {
+			_ = b.setConfigOption("thought_level", target)
+		}
 	}
 	if acpMode, ok := zetaModeToACP(mode); ok && mode != "" {
 		b.RunOnLoop(func() { b.userMode = mode })

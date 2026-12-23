@@ -204,15 +204,19 @@ func (st *Store) agyModelCatalog(ctx context.Context) ModelCatalog {
 		}
 	}
 	model := cat.DefaultModel
+	var effort string
 	var efforts map[string]string
 	if s, err := st.readSettings(); err == nil {
 		d := agyDefaultsWithCatalog(s, cat)
 		if d.Model != "" {
 			model = d.Model
 		}
-		if model != "" && d.Effort != "" {
-			efforts = map[string]string{model: d.Effort}
+		if d.Effort != "" {
+			effort = d.Effort
+			if model != "" {
+				efforts = map[string]string{model: d.Effort}
+			}
 		}
 	}
-	return ModelCatalog{Models: models, Model: model, ModelEfforts: efforts}
+	return ModelCatalog{Models: models, Model: model, Effort: effort, ModelEfforts: efforts}
 }

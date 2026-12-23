@@ -98,8 +98,8 @@ func TestAgyNativeModelAndEffortRoundTrip(t *testing.T) {
 		t.Fatalf("legacy ID resolve = %+v, err=%v", d, err)
 	}
 
-	if got := s.agyModelCatalog(ctx); got.ModelEfforts[d.Model] != "xhigh" {
-		t.Fatalf("对话使用自己的模型清单时也应继承用户的默认强度，得到 %v", got.ModelEfforts)
+	if got := s.agyModelCatalog(ctx); got.Effort != "xhigh" || got.ModelEfforts[d.Model] != "xhigh" {
+		t.Fatalf("默认思考强度应作为全局默认下发并保留当前模型映射，得到 Effort=%q ModelEfforts=%v", got.Effort, got.ModelEfforts)
 	}
 
 	// 改档位：只改 model 键为原生展示名，不写 effortLevel / modelSettings。
@@ -138,6 +138,9 @@ func TestAgyNativeModelAndEffortRoundTrip(t *testing.T) {
 	}
 	if raw = read(t, settingsFile); !strings.Contains(raw, `"model": "Orchestrator (Neon)"`) {
 		t.Fatalf("Orchestrator 展示名不对：\n%s", raw)
+	}
+	if got := s.agyModelCatalog(ctx); got.Effort != "" || len(got.ModelEfforts) != 0 {
+		t.Fatalf("不可调默认模型不应带出默认思考强度，得到 Effort=%q ModelEfforts=%v", got.Effort, got.ModelEfforts)
 	}
 	if _, err := s.SetDefaultEffort(ctx, "", "high"); err == nil {
 		t.Fatal("不可调模型不应允许设置思考强度")

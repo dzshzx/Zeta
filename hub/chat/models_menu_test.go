@@ -195,3 +195,36 @@ func TestCodexEffortModes(t *testing.T) {
 		}
 	}
 }
+
+func TestAgyNewChatModelSwitchInheritsDefaultEffort(t *testing.T) {
+	yes, no := true, false
+	cat := coreapi.ModelCatalog{
+		Model:  "gemini-4-neon",
+		Effort: "xhigh",
+		ModelEfforts: map[string]string{
+			"gemini-4-neon": "xhigh",
+		},
+		Models: []coreapi.RelayModel{
+			{ID: "gemini-4-neon", DisplayName: "Gemini Neon", DefaultEffort: "high", SupportsEffort: &yes, SupportedEffortLevels: []string{"low", "medium", "high", "xhigh"}},
+			{ID: "gemini-helium", DisplayName: "Gemini Helium", DefaultEffort: "medium", SupportsEffort: &yes, SupportedEffortLevels: []string{"low", "medium", "high", "xhigh"}},
+			{ID: "gemini-4-carbon", DisplayName: "Gemini Carbon", DefaultEffort: "medium", SupportsEffort: &yes, SupportedEffortLevels: []string{"low", "medium", "high"}},
+			{ID: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)", SupportsEffort: &no, SupportedEffortLevels: []string{}},
+		},
+	}
+	check := func(model *string, wantVisible bool, wantActive string) {
+		t.Helper()
+		s := State{Harness: sessionproto.HarnessAgy, Model: model}
+		spec := BuildModelMenu(ModelMenuInput{Tool: sessionproto.HarnessAgy, State: s, Ready: true, Catalog: cat})
+		eff := spec.EffortMenu(s)
+		if eff.Visible != wantVisible || eff.Active != wantActive {
+			t.Fatalf("model=%v: got visible=%v active=%q, want visible=%v active=%q", model, eff.Visible, eff.Active, wantVisible, wantActive)
+		}
+	}
+	helium := "gemini-helium"
+	carbon := "gemini-4-carbon"
+	orch := "gemini-pro-orchestrator-neon"
+	check(nil, true, "xhigh")
+	check(&helium, true, "xhigh")
+	check(&carbon, true, "medium")
+	check(&orch, false, "")
+}

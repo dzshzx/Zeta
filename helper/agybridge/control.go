@@ -358,11 +358,8 @@ func (b *bridge) controlSetPermissionModeRPC(reqID, mode, nativeMode string) {
 func (b *bridge) controlSetModel(model string) error {
 	isDefault := model == "" || model == "default"
 	val := model
-	var defModel, defEffort string
 	var effortOverridden bool
 	if !b.RunOnLoop(func() {
-		defModel = b.defaultModel
-		defEffort = b.defaultEffort
 		effortOverridden = b.effortOverridden
 		if isDefault {
 			val = b.defaultModel
@@ -380,14 +377,18 @@ func (b *bridge) controlSetModel(model string) error {
 		if !b.RunOnLoop(func() { b.effortOverridden = false }) {
 			return nil
 		}
+		effortOverridden = false
 	}
-	if defEffort != "" && (isDefault || (!effortOverridden && val == defModel)) {
-		var curEffort string
-		if !b.RunOnLoop(func() { curEffort = b.currentEffort }) {
+	if !effortOverridden {
+		var curEffort, target string
+		if !b.RunOnLoop(func() {
+			curEffort = b.currentEffort
+			target = b.defaultEffortForModelLocked(b.currentModel)
+		}) {
 			return nil
 		}
-		if curEffort != defEffort {
-			if err := b.setConfigOption("thought_level", defEffort); err != nil {
+		if target != "" && curEffort != target {
+			if err := b.setConfigOption("thought_level", target); err != nil {
 				return err
 			}
 		}
@@ -465,20 +466,12 @@ func (b *bridge) applyEffortValue(lv string) {
 }
 
 func (b *bridge) restoreDefaultEffort() error {
-	var curModel, curEffort, defModel, defEffort string
-	var cat agystore.ModelCatalog
+	var curEffort, target string
 	if !b.RunOnLoop(func() {
-		curModel, curEffort = b.currentModel, b.currentEffort
-		defModel, defEffort = b.defaultModel, b.defaultEffort
-		cat = b.catalog
+		curEffort = b.currentEffort
+		target = b.defaultEffortForModelLocked(b.currentModel)
 	}) {
 		return nil
-	}
-	target := ""
-	if curModel == defModel && defEffort != "" {
-		target = defEffort
-	} else if m, ok := cat.FindBase(curModel); ok {
-		target = m.DefaultEffort
 	}
 	if target != "" && target != curEffort {
 		return b.setConfigOption("thought_level", target)

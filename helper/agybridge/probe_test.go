@@ -81,10 +81,13 @@ func fakeModelCatalogOpts(neonLabel string) (modelOpts, effortOpts []any) {
 	}
 	modelOpts = []any{
 		map[string]any{"value": "gemini-4-neon", "name": neonLabel},
+		map[string]any{"value": "gemini-helium", "name": "Gemini Helium"},
+		map[string]any{"value": "gemini-4-carbon", "name": "Gemini Carbon"},
 		map[string]any{"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"},
 	}
 	effortOpts = []any{
 		map[string]any{"value": "low", "name": "Low"},
+		map[string]any{"value": "medium", "name": "Medium"},
 		map[string]any{"value": "high", "name": "High"},
 		map[string]any{"value": "xhigh", "name": "Extra"},
 	}
@@ -99,18 +102,37 @@ func serveFakeModelACP(h *inProcBridge, cfg fakeModelACPConfig) {
 		cfg.neonLabel = "Gemini Neon"
 	}
 	modelOpts, effortOpts := fakeModelCatalogOpts(cfg.neonLabel)
+	carbonEffortOpts := []any{
+		map[string]any{"value": "low", "name": "Low"},
+		map[string]any{"value": "medium", "name": "Medium"},
+		map[string]any{"value": "high", "name": "High"},
+	}
 	avail := []any{
 		map[string]any{"modelId": "gemini-4-neon-low", "name": cfg.neonLabel + " (Low)"},
+		map[string]any{"modelId": "gemini-4-neon-medium", "name": cfg.neonLabel + " (Medium)"},
 		map[string]any{"modelId": "gemini-4-neon-high", "name": cfg.neonLabel + " (High)"},
 		map[string]any{"modelId": "gemini-4-neon-xhigh", "name": cfg.neonLabel + " (XHigh)"},
+		map[string]any{"modelId": "gemini-helium-low", "name": "Gemini Helium (Low)"},
+		map[string]any{"modelId": "gemini-helium-medium", "name": "Gemini Helium (Medium)"},
+		map[string]any{"modelId": "gemini-helium-high", "name": "Gemini Helium (High)"},
+		map[string]any{"modelId": "gemini-helium-xhigh", "name": "Gemini Helium (XHigh)"},
+		map[string]any{"modelId": "gemini-4-carbon-low", "name": "Gemini Carbon (Low)"},
+		map[string]any{"modelId": "gemini-4-carbon-medium", "name": "Gemini Carbon (Medium)"},
+		map[string]any{"modelId": "gemini-4-carbon-high", "name": "Gemini Carbon (High)"},
 		map[string]any{"modelId": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"},
+	}
+	effortsFor := func(model string) []any {
+		if model == "gemini-4-carbon" {
+			return carbonEffortOpts
+		}
+		return effortOpts
 	}
 	go func() {
 		curModel := "gemini-4-neon"
 		curEffort := "high"
 		for m := range h.acpInCh {
 			switch m.Method {
-			case cfg.openMethod:
+			case cfg.openMethod, "session/new":
 				if cfg.onOpen != nil {
 					cfg.onOpen()
 				}
@@ -150,16 +172,36 @@ func serveFakeModelACP(h *inProcBridge, cfg fakeModelACPConfig) {
 					curModel, curEffort = p.Value, ""
 					cfgOpts = []any{map[string]any{"id": "model", "currentValue": curModel, "options": modelOpts}}
 				case p.ConfigID == "model":
-					curModel, curEffort = p.Value, "high"
+					prevEffort := curEffort
+					curModel = p.Value
+					switch {
+					case prevEffort == "":
+						if curModel == "gemini-4-neon" {
+							curEffort = "high"
+						} else {
+							curEffort = "medium"
+						}
+					case curModel == "gemini-4-carbon" && prevEffort == "xhigh":
+						curEffort = "high"
+					default:
+						curEffort = prevEffort
+					}
 					cfgOpts = []any{
 						map[string]any{"id": "model", "currentValue": curModel, "options": modelOpts},
-						map[string]any{"id": "thought_level", "currentValue": curEffort, "options": effortOpts},
+						map[string]any{"id": "thought_level", "currentValue": curEffort, "options": effortsFor(curModel)},
 					}
 				case p.ConfigID == "thought_level":
+					if curModel == "gemini-4-carbon" && p.Value == "xhigh" {
+						h.sendACP(map[string]any{
+							"jsonrpc": "2.0", "id": m.ID,
+							"error": map[string]any{"code": -32602, "message": "xhigh unsupported for carbon"},
+						})
+						continue
+					}
 					curEffort = p.Value
 					cfgOpts = []any{
 						map[string]any{"id": "model", "currentValue": curModel, "options": modelOpts},
-						map[string]any{"id": "thought_level", "currentValue": curEffort, "options": effortOpts},
+						map[string]any{"id": "thought_level", "currentValue": curEffort, "options": effortsFor(curModel)},
 					}
 				case p.ConfigID == "mode" && cfg.echoMode:
 					cfgOpts = []any{map[string]any{"id": "mode", "currentValue": p.Value}}
@@ -603,6 +645,101 @@ func TestBridgeResumeAndForkSyncSettingsDefaultAndRestorePrevModel(t *testing.T)
 		h.waitControlReply("cfg-neon")
 		if m, e := getBridgeSettings(h, "gs-neon"); m != "gemini-4-neon" || e != "xhigh" {
 			t.Fatalf("set_config_option back to default base model = (%q, %q), want (gemini-4-neon, xhigh)", m, e)
+		}
+	})
+
+	t.Run("non_default_model_inherits_default_effort_and_falls_back_when_unsupported", func(t *testing.T) {
+		const sid = "11111111-2222-3333-4444-555555555510"
+		tmp, _ := setupAgySettingsHome(t, "Gemini Neon (XHigh)", sid, nil)
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp, Model: "gemini-helium"}})
+		serveFakeModelACP(h, fakeModelACPConfig{outSID: sid})
+
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+		if m, e := getBridgeSettings(h, "gs-helium"); m != "gemini-helium" || e != "xhigh" {
+			t.Fatalf("new --model gemini-helium = (%q, %q), want (gemini-helium, xhigh)", m, e)
+		}
+		// 切到不支持 xhigh 的 Carbon，未覆盖时回退其自身默认档 medium；再切回 Helium 应恢复默认 xhigh。
+		h.sendStdin(busControlReq("sm-carbon", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-4-carbon"
+		}))
+		h.waitControlReply("sm-carbon")
+		if m, e := getBridgeSettings(h, "gs-carbon"); m != "gemini-4-carbon" || e != "medium" {
+			t.Fatalf("switch helium->carbon = (%q, %q), want (gemini-4-carbon, medium)", m, e)
+		}
+		h.sendStdin(busControlReq("sm-helium", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-helium"
+		}))
+		h.waitControlReply("sm-helium")
+		if m, e := getBridgeSettings(h, "gs-helium-2"); m != "gemini-helium" || e != "xhigh" {
+			t.Fatalf("switch carbon->helium = (%q, %q), want (gemini-helium, xhigh)", m, e)
+		}
+		// 从不可调 Orchestrator 切到 Helium，同样恢复默认 xhigh。
+		h.sendStdin(busControlReq("sm-orch", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-pro-orchestrator-neon"
+		}))
+		h.waitControlReply("sm-orch")
+		h.sendStdin(busControlReq("sm-helium-orch", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-helium"
+		}))
+		h.waitControlReply("sm-helium-orch")
+		if m, e := getBridgeSettings(h, "gs-helium-orch"); m != "gemini-helium" || e != "xhigh" {
+			t.Fatalf("switch orch->helium = (%q, %q), want (gemini-helium, xhigh)", m, e)
+		}
+		// 在 Helium 上 /clear 仍沿用默认 xhigh。
+		h.sendStdin(busUserText("u-clear", "/clear"))
+		h.waitOut("clear result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
+		if m, e := getBridgeSettings(h, "gs-clear"); m != "gemini-helium" || e != "xhigh" {
+			t.Fatalf("after /clear on helium = (%q, %q), want (gemini-helium, xhigh)", m, e)
+		}
+		// 手动覆盖为 low 后切到 Neon 保留 low；在 Helium 上清回默认则恢复 xhigh。
+		h.sendStdin(busControlReq("af-low", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+			v := "low"
+			r.EffortLevel = &v
+		}))
+		h.waitControlReply("af-low")
+		h.sendStdin(busControlReq("sm-neon", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-4-neon"
+		}))
+		h.waitControlReply("sm-neon")
+		if m, e := getBridgeSettings(h, "gs-neon-low"); m != "gemini-4-neon" || e != "low" {
+			t.Fatalf("overridden low helium->neon = (%q, %q), want (gemini-4-neon, low)", m, e)
+		}
+		h.sendStdin(busControlReq("sm-helium-low", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-helium"
+		}))
+		h.waitControlReply("sm-helium-low")
+		h.sendStdin(busControlReq("af-reset", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+			r.RawSettings = json.RawMessage(`{"effortLevel":null}`)
+		}))
+		h.waitControlReply("af-reset")
+		if m, e := getBridgeSettings(h, "gs-helium-reset"); m != "gemini-helium" || e != "xhigh" {
+			t.Fatalf("reset effort on helium = (%q, %q), want (gemini-helium, xhigh)", m, e)
+		}
+	})
+
+	t.Run("new_session_unsupported_model_falls_back_to_model_default_and_unset_settings_does_not_leak_neon_high", func(t *testing.T) {
+		const sid1 = "11111111-2222-3333-4444-555555555511"
+		tmp1, _ := setupAgySettingsHome(t, "Gemini Neon (XHigh)", sid1, nil)
+		h1 := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp1, Cwd: tmp1, Model: "gemini-4-carbon"}})
+		serveFakeModelACP(h1, fakeModelACPConfig{outSID: sid1})
+
+		h1.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h1.waitControlReply("init")
+		if m, e := getBridgeSettings(h1, "gs-carbon"); m != "gemini-4-carbon" || e != "medium" {
+			t.Fatalf("new --model gemini-4-carbon = (%q, %q), want (gemini-4-carbon, medium)", m, e)
+		}
+
+		// settings.json 未设置默认模型时，切到 Helium 不应把 ACP 初始 Neon 的 high 误当成用户全局默认。
+		const sid2 = "11111111-2222-3333-4444-555555555512"
+		tmp2, _ := setupAgySettingsHome(t, "", sid2, nil)
+		h2 := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp2, Cwd: tmp2, Model: "gemini-helium"}})
+		serveFakeModelACP(h2, fakeModelACPConfig{outSID: sid2})
+
+		h2.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h2.waitControlReply("init")
+		if m, e := getBridgeSettings(h2, "gs-helium-unset"); m != "gemini-helium" || e != "medium" {
+			t.Fatalf("new --model gemini-helium without settings default = (%q, %q), want (gemini-helium, medium)", m, e)
 		}
 	})
 }
