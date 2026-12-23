@@ -80,6 +80,7 @@ import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileUpload
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
@@ -137,11 +138,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 能用的权限模式和名字，按工具描述里的先后。聊天页用中枢给的模式清单（[com.dzshzx.zeta.core.Conversation.permissionModes]），
  * 配置页、定时任务、通知触发和中枢还没推来时用它。
  */
+fun permissionModesOf(desc: HarnessDesc): List<Pair<String, String>> =
+    desc.permissionModeOptions.map { it.value to it.label }
+
 fun permissionModesOf(harness: String): List<Pair<String, String>> =
-    Harnesses.desc(harness).permissionModeOptions.map { it.value to it.label }
+    permissionModesOf(Harnesses.desc(harness))
+
+fun toolPermissionsOf(desc: HarnessDesc): List<Pair<String, String>> =
+    desc.toolPermissionOptions.map { it.value to it.label }
 
 fun toolPermissionsOf(harness: String): List<Pair<String, String>> =
-    Harnesses.desc(harness).toolPermissionOptions.map { it.value to it.label }
+    toolPermissionsOf(Harnesses.desc(harness))
 
 fun permissionModeLabel(mode: String, harness: String? = null): String =
     Harnesses.permissionModeLabel(mode, harness)

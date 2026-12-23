@@ -53,12 +53,13 @@ internal fun HarnessSettingsScreen(
     val deviceSettings = LocalDeviceSettings.current
     val reason = unusableReason(deviceSettings, backend, ready)
     val resolvedHarness = Harnesses.resolveOrDefault(harness)
-    val caps = Harnesses.desc(resolvedHarness).caps
+    val desc = deviceSettings.harnessDescription(backend, resolvedHarness)
+    val caps = desc.caps
     LaunchedEffect(backend, resolvedHarness, ready) {
         if (ready) deviceSettings.refreshHarnessDefaults(backend, resolvedHarness)
     }
     Box(Modifier.fillMaxSize()) {
-        MiuixPage(title = Harnesses.title(resolvedHarness), onBack = onBack) {
+        MiuixPage(title = desc.title, onBack = onBack) {
             item(key = "account-cli") {
                 accountAndCliGroup(backend, resolvedHarness, ready, reason, cliVersion, onOpen)
             }
@@ -68,7 +69,7 @@ internal fun HarnessSettingsScreen(
                     contextAndCompactionGroup(backend, resolvedHarness, ready, problem)
                 }
             }
-            item(key = "config") { hostConfigGroup(resolvedHarness, ready, onOpen) }
+            item(key = "config") { hostConfigGroup(backend, resolvedHarness, ready, onOpen) }
         }
         SlideInPage(page, onBack = { onOpen(null) }) { shown ->
             HarnessSubPage(
@@ -160,7 +161,7 @@ private fun hostDefaultsGroup(
     problem: String?,
 ) {
     val deviceSettings = LocalDeviceSettings.current
-    val desc = Harnesses.desc(harness)
+    val desc = deviceSettings.harnessDescription(backend, harness)
     val hasSpeed = deviceSettings.modelChoices(backend, harness).speeds.isNotEmpty()
     val effortConfig =
         if (desc.caps.effortPerModel) deviceSettings.effortConfig(backend, harness) else null
@@ -241,7 +242,7 @@ private fun contextAndCompactionGroup(
     problem: String?,
 ) {
     val deviceSettings = LocalDeviceSettings.current
-    val desc = Harnesses.desc(harness)
+    val desc = deviceSettings.harnessDescription(backend, harness)
     val caps = desc.caps
     val defaults = deviceSettings.harnessDefaults(backend, harness)
     val pendingSummary =
@@ -300,8 +301,13 @@ private fun extraConfigPages(pages: List<String>): List<Pair<String, HarnessPage
     }
 
 @Composable
-private fun hostConfigGroup(harness: String, ready: Boolean, onOpen: (HarnessPage) -> Unit) {
-    val desc = Harnesses.desc(harness)
+private fun hostConfigGroup(
+    backend: String,
+    harness: String,
+    ready: Boolean,
+    onOpen: (HarnessPage) -> Unit,
+) {
+    val desc = LocalDeviceSettings.current.harnessDescription(backend, harness)
     PreferenceGroup(
         title = Strings.settingsHostHarnessConfig(desc.title),
         footer = Strings.settingsHostConfigFooter(desc.cli, desc.configDir, desc.command),

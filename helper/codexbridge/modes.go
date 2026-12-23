@@ -200,12 +200,14 @@ func (b *bridge) loadConfig() {
 	billing := b.resolveBilling(res.Config.ModelProvider, res.Config.OpenAIBaseURL)
 	b.RunOnLoop(func() {
 		b.configRead = err == nil
-		b.defaultModel = cmp.Or(strings.TrimSpace(res.Config.Model), b.defaultModel)
 		if err == nil {
+			b.defaultModel = cmp.Or(strings.TrimSpace(res.Config.Model), b.listDefaultModel, b.defaultModel)
 			b.configEffort = strings.TrimSpace(res.Config.ModelReasoningEffort)
+			b.speed.setConfig(res.Config.ServiceTier)
+			b.billing = billing
+		} else if b.billing == "" {
+			b.billing = billing
 		}
-		b.speed.setConfig(res.Config.ServiceTier)
-		b.billing = billing
 	})
 }
 

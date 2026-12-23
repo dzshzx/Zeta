@@ -11,6 +11,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestConfigReadUsesSessionDir(t *testing.T) {
@@ -259,6 +260,120 @@ func TestClearTakesNewThreadEffort(t *testing.T) {
 	})
 	if got := effort("s2"); got != "low" {
 		t.Fatalf("清空后的思考强度 = %q", got)
+	}
+}
+
+func TestClearReloadsConfigDefaults(t *testing.T) {
+	h := newTestHarness(t, RunOptions{})
+	var (
+		mu          sync.Mutex
+		cfgModel    = "gpt-5.3"
+		cfgEffort   = "medium"
+		cfgTier     = "standard"
+		configReads int
+		startParams []map[string]any
+		startSeq    int
+	)
+	h.srv.on("config/read", func(rpcID, _ json.RawMessage) {
+		mu.Lock()
+		configReads++
+		m, e, tier := cfgModel, cfgEffort, cfgTier
+		mu.Unlock()
+		h.srv.reply(rpcID, map[string]any{
+			"config": map[string]any{
+				"model":                  m,
+				"model_reasoning_effort": e,
+				"service_tier":           tier,
+			},
+		})
+	})
+	h.srv.on("model/list", func(rpcID, _ json.RawMessage) {
+		h.srv.reply(rpcID, map[string]any{
+			"data": []map[string]any{
+				{
+					"id": "gpt-5.3", "model": "gpt-5.3", "displayName": "GPT-5.3", "isDefault": true,
+					"defaultReasoningEffort": "medium",
+					"supportedReasoningEfforts": []map[string]any{
+						{"reasoningEffort": "medium"}, {"reasoningEffort": "xhigh"},
+					},
+					"serviceTiers": []map[string]any{{"id": "priority", "name": "Fast"}},
+				},
+				{
+					"id": "gpt-5.4", "model": "gpt-5.4", "displayName": "GPT-5.4",
+					"defaultReasoningEffort": "high",
+					"supportedReasoningEfforts": []map[string]any{
+						{"reasoningEffort": "medium"}, {"reasoningEffort": "high"}, {"reasoningEffort": "xhigh"},
+					},
+					"serviceTiers": []map[string]any{{"id": "priority", "name": "Fast"}},
+				},
+			},
+			"nextCursor": nil,
+		})
+	})
+	h.srv.on("thread/start", func(rpcID, params json.RawMessage) {
+		var p map[string]any
+		_ = json.Unmarshal(params, &p)
+		mu.Lock()
+		startSeq++
+		seq := startSeq
+		startParams = append(startParams, p)
+		m, e, tier := cfgModel, cfgEffort, cfgTier
+		mu.Unlock()
+		h.srv.reply(rpcID, map[string]any{
+			"model":           m,
+			"reasoningEffort": e,
+			"serviceTier":     tier,
+			"thread":          map[string]any{"id": fmt.Sprintf("thr-%d", seq)},
+		})
+	})
+
+	settings := func(reqID string) bridgeproto.SettingsResult {
+		t.Helper()
+		var res bridgeproto.SettingsResult
+		h.decodeControlResult(h.controlReq(bridgeproto.ControlRequestBody{
+			RequestID: reqID,
+			Action:    bridgeproto.ControlGetSettings,
+		}), &res)
+		return res
+	}
+
+	h.b.loadModels()
+	h.b.loadConfig()
+	h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init", Action: bridgeproto.ControlInitialize})
+	if s := settings("s1"); s.Model != "gpt-5.3" || s.Effort != "medium" || s.ServiceTier != sessionproto.SpeedStandard {
+		t.Fatalf("首轮默认设置不对：%+v", s)
+	}
+
+	mu.Lock()
+	cfgModel = "gpt-5.4"
+	cfgEffort = "xhigh"
+	cfgTier = "fast"
+	beforeReads := configReads
+	mu.Unlock()
+
+	h.sendUserText("u-clear", "/clear")
+	h.waitBus(func(ev busEvent) bool {
+		_, ok := ev.Body.(bridgeproto.ConversationResetBody)
+		return ok
+	})
+
+	mu.Lock()
+	afterReads := configReads
+	secondStart := startParams[len(startParams)-1]
+	mu.Unlock()
+	if afterReads <= beforeReads {
+		t.Fatalf("/clear 应重读 config/read：before=%d after=%d", beforeReads, afterReads)
+	}
+	if _, hasModel := secondStart["model"]; hasModel {
+		t.Fatalf("未显式指定模型时 /clear 的 thread/start 不应带旧模型：%v", secondStart)
+	}
+	if s := settings("s2"); s.Model != "gpt-5.4" || s.Effort != "xhigh" || s.ServiceTier != "priority" {
+		t.Fatalf("/clear 后应采用新的 config.toml 默认设置：%+v", s)
+	}
+	// /clear 后切换到另一模型应恢复新 config.toml 的 xhigh，而不是旧的 medium
+	h.controlReq(bridgeproto.ControlRequestBody{RequestID: "m2", Action: bridgeproto.ControlSetModel, Model: "gpt-5.3"})
+	if s := settings("s3"); s.Effort != "xhigh" {
+		t.Fatalf("/clear 后切模型应沿用新 configEffort=xhigh，实际 %+v", s)
 	}
 }
 

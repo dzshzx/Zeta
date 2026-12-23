@@ -381,6 +381,9 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 // switched 是那之后终端里 /model 换成的（显示名），认得出是哪个模型就记下、起进程时指定它（CLI 接着会话时不认这次切换）。
 func (c *Conversation) restoreModel(answered, switched string) {
 	c.switchedInTerminal = modelIDOfName(switched)
+	if c.model != nil {
+		return
+	}
 	if c.reportedModel == "" {
 		c.reportedModel = answered
 		if c.switchedInTerminal != "" {

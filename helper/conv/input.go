@@ -718,11 +718,17 @@ func (c *Conversation) chooseHarness(value string) error {
 }
 
 func (c *Conversation) restoreChoices(ch Choices) {
-	if c.session != "" {
+	if c.session != "" || c.busy || len(c.r.Items) > 0 {
 		return
 	}
-	if v := ch.Harness; v != nil && len(c.r.Items) == 0 && c.proc == nil && !c.busy && c.fork == nil {
-		_ = c.chooseHarness(*v)
+	if v := ch.Harness; v != nil {
+		if c.proc != nil || c.fork != nil {
+			if parsed, err := sessionproto.ParseHarness(*v); err != nil || parsed != c.harness {
+				return
+			}
+		} else if err := c.chooseHarness(*v); err != nil {
+			return
+		}
 	}
 	if v := ch.Model; v != nil && !sameModel(c.modelFor(*v), c.model) {
 		c.chooseModel(*v)
@@ -763,16 +769,22 @@ func sameModel(a, b *string) bool {
 // chooseEffort：思考强度只管这个对话，空是回到工具自己的设置。进程已经起来就当场改，没起来时起进程的参数带上；
 // 未连接进程期间从显式覆盖切回默认时会清掉持久化覆盖，后续接回空闲托管进程时由 OnJoinFor 对照 meta.json 的 user_effort 按需下发 effortLevel: null。
 func (c *Conversation) chooseEffort(value string) {
-	if sessionproto.IsCodexMode(value) {
-		if c.harness != sessionproto.HarnessCodex {
-			return
-		}
+	if value != "" {
 		model := c.reportedModel
-		if c.model != nil {
+		if model == "" && c.model != nil {
 			model = *c.model
 		}
-		if known, _, levels := c.modelSupportedEfforts(model); known && !slices.Contains(levels, value) {
+		known, _, levels := c.modelSupportedEfforts(model)
+		if known && len(levels) == 0 {
 			return
+		}
+		if sessionproto.IsCodexMode(value) {
+			if c.harness != sessionproto.HarnessCodex {
+				return
+			}
+			if known && !slices.Contains(levels, value) {
+				return
+			}
 		}
 	}
 	prevEffort := c.effort
@@ -919,24 +931,7 @@ func (c *Conversation) chooseMode(value string) {
 func (c *Conversation) preset(model, effort, hint string) {
 	c.launchHint = hint
 	if model != "" {
-		prevModel := c.model
-		nextModel := &model
-		c.model = nextModel
-		if p := c.proc; p != nil {
-			p.request(bridgeproto.ControlRequestBody{
-				Action: bridgeproto.ControlSetModel,
-				Model:  model,
-			}, func(r bridgeproto.ControlResponseBody) {
-				if r.OK || p != c.proc {
-					return
-				}
-				if sameModel(c.model, nextModel) {
-					c.model = prevModel
-				}
-				c.addActionError(locales.M("noticeSetModelFailed"), r.Error)
-				c.changed()
-			})
-		}
+		c.chooseModel(model)
 	}
 	if effort != "" {
 		c.chooseEffort(effort)

@@ -150,7 +150,7 @@ internal fun AgySettingsScreen(
     var draft by
         rememberSaveable(backend, stateSaver = AgySettingsDraftSaver) { mutableStateOf(null) }
 
-    val desc = remember { Harnesses.desc(Harnesses.AGY) }
+    val desc = deviceSettings.harnessDescription(backend, Harnesses.AGY)
     val orchestratorModels = deviceSettings.modelChoices(backend, desc.name).orchestratorModels
     val dirty = remember(baseline, draft) { agySettingsDirty(baseline, draft) }
 
@@ -411,7 +411,7 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
         item(key = "${role.slot.name}-effort") {
             val lang = UiLanguage.current
             val levels = remember(allowed, lang) { filterEffortLevels(allowed) }
-            if (levels.isNotEmpty()) {
+            if (levels.isNotEmpty() || role.effort.isNotBlank()) {
                 FollowDropdownPreference(
                     title = role.effortTitle,
                     choices = levels,
@@ -421,7 +421,7 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
                     enabled = enabled,
                 ) { next ->
                     if (next != null && next != role.effort) {
-                        role.onChange(shownModel, next)
+                        role.onChange(role.model, next)
                     }
                 }
             }

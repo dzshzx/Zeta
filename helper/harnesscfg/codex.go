@@ -116,12 +116,12 @@ func (st *Store) setCodexDefaultEffort(ctx context.Context, level string) (Defau
 
 // codexModelCatalog 从 ~/.codex/models_cache.json 读取本地缓存的模型清单。
 func (st *Store) codexModelCatalog(ctx context.Context) ModelCatalog {
-	models := CodexCachedModels(st.Home())
+	models, defModel := codexCachedCatalog(st.Home())
 	s, _ := st.readSettings()
 	d := ModelCatalog{Models: models, Model: nonBlank(s, "model"), Effort: nonBlank(s, "model_reasoning_effort")}
-	// 与 Codex 的 mark_default_by_picker_visibility 一致，未配置时取首个可见模型。
+	// 未配置时优先采用缓存中标记为默认的可见模型，否则与 Codex 的 mark_default_by_picker_visibility 一致取首个可见模型。
 	if d.Model == "" && len(models) != 0 {
-		d.Model = models[0].ID
+		d.Model = cmp.Or(defModel, models[0].ID)
 	}
 	return d
 }
@@ -136,6 +136,8 @@ type codexCachedModel struct {
 	DisplayName              string                    `json:"display_name"`
 	Name                     string                    `json:"name"`
 	Visibility               string                    `json:"visibility"`
+	IsDefault                bool                      `json:"is_default"`
+	IsDefaultCamel           bool                      `json:"isDefault"`
 	SupportedReasoningLevels []json.RawMessage         `json:"supported_reasoning_levels"`
 	ServiceTiers             sessionproto.ServiceTiers `json:"service_tiers"`
 }
@@ -146,6 +148,9 @@ func (m codexCachedModel) modelID() string {
 func (m codexCachedModel) visible() bool {
 	v := strings.TrimSpace(m.Visibility)
 	return v == "" || strings.EqualFold(v, "list")
+}
+func (m codexCachedModel) isDefault() bool {
+	return m.IsDefault || m.IsDefaultCamel
 }
 
 func codexModelEntries(home string) []codexCachedModel {
@@ -168,9 +173,15 @@ func codexModelEntries(home string) []codexCachedModel {
 
 // CodexCachedModels 是首轮前供对话和模型目录共用的可见模型清单。
 func CodexCachedModels(home string) []RelayModel {
+	models, _ := codexCachedCatalog(home)
+	return models
+}
+
+func codexCachedCatalog(home string) ([]RelayModel, string) {
 	entries := codexModelEntries(home)
 	out := make([]RelayModel, 0, len(entries))
 	seen := map[string]bool{}
+	var defModel string
 	for _, m := range entries {
 		if !m.visible() {
 			continue
@@ -180,6 +191,9 @@ func CodexCachedModels(home string) []RelayModel {
 			continue
 		}
 		seen[id] = true
+		if m.isDefault() && defModel == "" {
+			defModel = id
+		}
 		levels := parseCodexEffortLevels(m.SupportedReasoningLevels)
 		supports := len(levels) > 0
 		out = append(out, RelayModel{
@@ -190,7 +204,7 @@ func CodexCachedModels(home string) []RelayModel {
 			SpeedTiers:            m.ServiceTiers.Speeds(),
 		})
 	}
-	return out
+	return out, defModel
 }
 
 func parseCodexEffortLevels(raw []json.RawMessage) []string {

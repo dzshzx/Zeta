@@ -822,6 +822,22 @@ func TestNewPageInitialModelSourceUnknown(t *testing.T) {
 	}
 }
 
+func TestSetModelChoicesSourceSwitchRefreshesDefaults(t *testing.T) {
+	f := newFixture(t, Options{Harness: sessionproto.HarnessAgy})
+	f.serve.Write(t, ".gemini/antigravity-cli/settings.json", `{"model":"Gemini 4 Neon"}`)
+	f.page.SetModelChoices([]Model{
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "gemini-4-neon"},
+	}, ModelSourceHarness, false)
+	f.page.Load()
+	f.see("Gemini 4 Neon")
+
+	f.serve.Write(t, ".gemini/antigravity-cli/settings.json", `{"model":"relay-model"}`)
+	f.page.SetModelChoices([]Model{
+		{Value: "relay-model", Label: "Relay Model", ID: "relay-model"},
+	}, ModelSourceRelay, false)
+	f.see("Relay Model")
+}
+
 func (f *fixture) fieldValue(name string) string {
 	f.t.Helper()
 	f.refresh()

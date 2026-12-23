@@ -1,6 +1,9 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.chat.permissionModesOf
+import com.dzshzx.zeta.ui.chat.toolPermissionsOf
+import com.dzshzx.zeta.ui.settings.effectiveToolPermission
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -226,5 +229,25 @@ class HarnessesTest {
     fun displayCoversAll() {
         assertEquals(Harnesses.ALL.toSet(), Harnesses.DISPLAY.toSet())
         assertEquals(Harnesses.ALL.size, Harnesses.DISPLAY.size)
+    }
+
+    @Test
+    fun dynamicDescriptorOptionsAndToolPermissionFallback() {
+        val custom =
+            HarnessDesc(
+                name = Harnesses.AGY,
+                permissionModeOptions = listOf(HarnessOption("custom-mode", "Custom Mode")),
+                toolPermissionOptions =
+                    listOf(
+                        HarnessOption("review", "Review"),
+                        HarnessOption("auto", "Auto"),
+                    ),
+            )
+        assertEquals(listOf("custom-mode" to "Custom Mode"), permissionModesOf(custom))
+        val toolChoices = toolPermissionsOf(custom)
+        assertEquals(listOf("review" to "Review", "auto" to "Auto"), toolChoices)
+        assertEquals("review", effectiveToolPermission(null, toolChoices))
+        assertEquals("review", effectiveToolPermission("", toolChoices))
+        assertEquals("auto", effectiveToolPermission("auto", toolChoices))
     }
 }

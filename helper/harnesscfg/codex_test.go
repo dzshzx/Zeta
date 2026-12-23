@@ -441,6 +441,45 @@ func TestCodexModelsCacheCatalog(t *testing.T) {
 	}
 }
 
+func TestCodexModelsCachePrefersIsDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "snake_case_is_default",
+			body: `{"models":[
+				{"slug":"gpt-hidden","visibility":"hide","priority":0,"is_default":true},
+				{"slug":"gpt-first","visibility":"list","priority":1},
+				{"slug":"gpt-second","visibility":"list","priority":2,"is_default":true}
+			]}`,
+			want: "gpt-second",
+		},
+		{
+			name: "camel_case_isDefault",
+			body: `{"models":[
+				{"slug":"gpt-first","visibility":"list","priority":1},
+				{"slug":"gpt-camel","visibility":"list","priority":2,"isDefault":true}
+			]}`,
+			want: "gpt-camel",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			write(t, filepath.Join(home, ".codex", "models_cache.json"), tc.body)
+			st := mustHarness(New(home), "codex")
+			cat, err := st.ModelCatalog(context.Background())
+			if err != nil {
+				t.Fatalf("ModelCatalog: %v", err)
+			}
+			if cat.Model != tc.want {
+				t.Fatalf("cat.Model = %q, want %q", cat.Model, tc.want)
+			}
+		})
+	}
+}
+
 func TestCodexRefusesToolPermissionTableAndUsesCodexErrorWording(t *testing.T) {
 	home := t.TempDir()
 	cfgPath := filepath.Join(home, ".codex", "config.toml")

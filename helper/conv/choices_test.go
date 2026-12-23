@@ -102,3 +102,143 @@ func TestModelChoiceRejectedDuringHandover(t *testing.T) {
 		t.Fatalf("交班后选模型：%v", err)
 	}
 }
+
+func TestRestoreChoicesRejectsHarnessMismatchAndBusyTurn(t *testing.T) {
+	// 1) 无效 harness 失败后不得把 model/effort 落到默认工具上
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{
+		"conv": "bad", "cwd": "/w",
+		"choices": map[string]any{"harness": "unknown", "model": "sonnet", "effort": "low"},
+	})
+	h.settle(h.conv(1, "bad"))
+	if h.clientState(1, "bad")["model"] != nil || h.clientState(1, "bad")["effort"] != nil {
+		t.Fatalf("无效 harness 不应继续应用 model/effort：%v", h.clientState(1, "bad"))
+	}
+
+	// 2) 已 prepare 的进程重连时若 choices.harness 不匹配，不得错工具应用
+	h.call(1, "conv.open", map[string]any{"conv": "prep", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.prepare", map[string]any{"conv": "prep"})
+	cPrep, lPrep := h.conv(1, "prep"), h.link(0)
+	h.settle(cPrep)
+	keyPrep, _ := h.clientState(1, "prep")["key"].(string)
+	h.m.Gone(1)
+	h.call(2, "conv.open", map[string]any{
+		"conv": "prep2", "key": keyPrep, "cwd": "/w",
+		"choices": map[string]any{"harness": "codex", "model": "gpt-5.4", "effort": "xhigh"},
+	})
+	h.settle(cPrep)
+	if len(lPrep.lines("control_request/set_model")) != 0 || h.clientState(2, "prep2")["model"] != nil || h.clientState(2, "prep2")["effort"] != nil {
+		t.Fatalf("prepared 进程跨工具 choices 不应生效：state=%v set_model=%v", h.clientState(2, "prep2"), lPrep.lines("control_request/set_model"))
+	}
+
+	// 3) 首轮已发送（尚未拿到 session）期间，重连 choices 不应覆盖正在跑的对话
+	h.call(2, "conv.open", map[string]any{"conv": "busy", "cwd": "/w"})
+	h.call(2, "conv.send", map[string]any{"conv": "busy", "text": "开始"})
+	cBusy := h.conv(2, "busy")
+	h.settle(cBusy)
+	keyBusy, _ := h.clientState(2, "busy")["key"].(string)
+	h.call(3, "conv.open", map[string]any{
+		"conv": "busy2", "key": keyBusy, "cwd": "/w",
+		"choices": map[string]any{"model": "opus", "effort": "low"},
+	})
+	h.settle(cBusy)
+	if h.clientState(3, "busy2")["model"] != nil || h.clientState(3, "busy2")["effort"] != nil {
+		t.Fatalf("首轮已发送后 choices 不应覆盖状态：%v", h.clientState(3, "busy2"))
+	}
+}
+
+func TestChooseEffortIgnoredForUnadjustableModel(t *testing.T) {
+	h := newHarness(t)
+	h.m.deps.Harnesses = map[string]*Harness{
+		"agy": {
+			CachedModels: func() json.RawMessage {
+				return json.RawMessage(`[
+					{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]},
+					{"value":"fixed-model","displayName":"Fixed","supportsEffort":false}
+				]`)
+			},
+		},
+	}
+	h.call(1, "conv.open", map[string]any{
+		"conv": "orch", "cwd": "/w", "harness": "agy",
+		"choices": map[string]any{"model": "gemini-pro-orchestrator-neon", "effort": "high"},
+	})
+	h.settle(h.conv(1, "orch"))
+	if got := h.clientState(1, "orch")["effort"]; got != nil {
+		t.Fatalf("Orchestrator 模型不应接受显式 effort，实际 %v", got)
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "fixed", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.model", map[string]any{"conv": "fixed", "value": "fixed-model"})
+	h.call(1, "conv.effort", map[string]any{"conv": "fixed", "value": "medium"})
+	h.settle(h.conv(1, "fixed"))
+	if got := h.clientState(1, "fixed")["effort"]; got != nil {
+		t.Fatalf("supportsEffort=false 模型不应接受显式 effort，实际 %v", got)
+	}
+}
+
+func TestPresetUsesChooseModelSemantics(t *testing.T) {
+	h := newHarness(t)
+	h.m.deps.Harnesses = map[string]*Harness{
+		"agy": {
+			CachedModels: func() json.RawMessage {
+				return json.RawMessage(`[
+					{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},
+					{"value":"claude-opus-5-5","displayName":"Claude Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]}
+				]`)
+			},
+		},
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s-preset"))
+	h.feed(c, l, resultOK)
+	h.settle(c)
+
+	beforeUsage := len(l.lines("control_request/get_context_usage"))
+	h.call(1, "conv.preset", map[string]any{"conv": "a", "model": "claude-opus-5-5", "hint": "新提示"})
+	h.settle(c)
+
+	if got := h.state(1, "model"); got != "claude-opus-5-5" {
+		t.Fatalf("preset 切模型后 model=%v", got)
+	}
+	if got := h.state(1, "reported_model"); got != "" {
+		t.Fatalf("preset 切模型后应清掉旧 reported_model，实际 %v", got)
+	}
+	if got := h.state(1, "effort"); got != nil {
+		t.Fatalf("preset 切到不支持 xhigh 的模型后应清空 effort，实际 %v", got)
+	}
+	if afterUsage := len(l.lines("control_request/get_context_usage")); afterUsage <= beforeUsage {
+		t.Fatalf("preset 切模型后应刷新上下文用量：before=%d after=%d", beforeUsage, afterUsage)
+	}
+}
+
+func TestRestoreModelSkippedWhenUserAlreadyPickedModel(t *testing.T) {
+	h := newHarness(t)
+	h.history = HistoryResult{
+		Model: "old-model",
+		Events: []HistoryEvent{
+			histUser("u1", "旧问题"),
+			histAnswer("m1", "旧回答"),
+		},
+	}
+	block := make(chan struct{})
+	h.historyHold = block
+
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s-race", "file": "/s.jsonl", "cwd": "/w"})
+	// 历史尚未返回前，用户主动切模型（含切回 default）
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "new-model"})
+	close(block)
+	c := h.conv(1, "a")
+	waitLoaded(t, h, c)
+	h.settle(c)
+
+	if got := h.state(1, "model"); got != "new-model" {
+		t.Fatalf("用户已选模型应保持 new-model，实际 %v", got)
+	}
+	if got := h.state(1, "reported_model"); got != "" {
+		t.Fatalf("历史回包晚到时不应覆写 reported_model 为 old-model，实际 %v", got)
+	}
+}

@@ -57,11 +57,16 @@ const (
 )
 
 // SetModelChoices 换上默认模型下拉的选项（Older 的收进「更多模型」）、模型来源和是否还在读清单，同时刷新双模型编排与子代理可选模型。
+// 若模型来源在已知状态之间切换（官方↔中转），同步重读生效默认值以与 Android 端保持一致。
 func (p *Page) SetModelChoices(models []Model, src ModelSourceKind, pending bool) {
+	prevSrc := p.modelSource
 	p.models, p.modelSource, p.modelsPending = models, src, pending
 	p.modelsGen++
 	p.orchModels = cfg.OrchestratorModels(models)
 	p.agentModels = cfg.AgentModels(p.harness(), models)
+	if prevSrc != ModelSourceUnknown && src != ModelSourceUnknown && prevSrc != src && p.opts.Core != nil {
+		p.RefreshDefaults()
+	}
 }
 
 func (p *Page) modelSourceName() string {

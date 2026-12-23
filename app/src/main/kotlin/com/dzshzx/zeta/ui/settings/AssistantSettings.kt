@@ -122,7 +122,10 @@ private fun AssistantConversationGroup(
     val choices = backend?.let { deviceSettings.modelChoices(it, effectiveHarness) }
     val config = LocalHubBridge.current?.config
     val effortTarget =
-        if (backend != null && Harnesses.desc(effectiveHarness).caps.effortPerModel) {
+        if (
+            backend != null &&
+                deviceSettings.harnessDescription(backend, effectiveHarness).caps.effortPerModel
+        ) {
             AssistantEffortTarget(
                 backend = backend,
                 harness = effectiveHarness,

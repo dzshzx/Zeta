@@ -80,11 +80,13 @@ internal fun DefaultModelPreference(
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.harnessDefaults(backend, harness)
     val choices = deviceSettings.modelChoices(backend, harness)
+    val desc = deviceSettings.harnessDescription(backend, harness)
     val unavailable = choices.isUnknown
     ModelDropdownPreference(
         title = Strings.settingsDefaultsModel(),
         choices = choices,
         harness = harness,
+        desc = desc,
         value = defaults?.model?.takeIf { it != Conversation.DEFAULT_MODEL },
         followLabel = defaultModelFollowLabel(choices, harness),
         summary =
@@ -208,7 +210,10 @@ internal fun AutoCompactLimitScopePreference(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.harnessDefaults(backend, harness)
-    val choices = Harnesses.desc(harness).autoCompactLimitScopes.map { it.value to it.label }
+    val choices =
+        deviceSettings.harnessDescription(backend, harness).autoCompactLimitScopes.map {
+            it.value to it.label
+        }
     val canPick = enabled && defaults != null
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAutoCompactScope(),
@@ -257,13 +262,14 @@ internal fun DefaultPermissionModePreference(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
+    val desc = deviceSettings.harnessDescription(backend, harness)
     FollowDropdownPreference(
         title =
-            if (Harnesses.desc(harness).caps.allowAll) Strings.settingsDefaultsAgyMode()
+            if (desc.caps.allowAll) Strings.settingsDefaultsAgyMode()
             else Strings.settingsDefaultsMode(),
-        choices = permissionModesOf(harness),
+        choices = permissionModesOf(desc),
         value = deviceSettings.defaultPermissionMode(backend, harness),
-        unknown = ::permissionModeLabel,
+        unknown = { desc.permissionModeOption(it)?.label ?: permissionModeLabel(it, harness) },
         followLabel = null,
     ) { value ->
         value?.let { mode -> write(HubDefaultsChange.PermissionMode(mode)) }
@@ -285,6 +291,11 @@ internal fun PermissionFieldPreference(backend: String, harness: String, field: 
     }
 }
 
+internal fun effectiveToolPermission(
+    stored: String?,
+    choices: List<Pair<String, String>>,
+): String? = stored?.takeIf { it.isNotEmpty() } ?: choices.firstOrNull()?.first
+
 @Composable
 internal fun DefaultToolPermissionPreference(
     backend: String,
@@ -293,10 +304,11 @@ internal fun DefaultToolPermissionPreference(
     val deviceSettings = LocalDeviceSettings.current
     val write = rememberDefaultsWriter(backend, harness)
     val defaults = deviceSettings.harnessDefaults(backend, harness)
+    val choices = toolPermissionsOf(deviceSettings.harnessDescription(backend, harness))
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAgyToolPerm(),
-        choices = toolPermissionsOf(harness),
-        value = defaults?.toolPermission,
+        choices = choices,
+        value = effectiveToolPermission(defaults?.toolPermission, choices),
         followLabel = null,
     ) { value ->
         value?.let { write(HubDefaultsChange.ToolPermission(it)) }

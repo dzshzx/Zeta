@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.defaultEffortLevels
 import com.dzshzx.zeta.core.effortLabel
@@ -102,25 +103,26 @@ internal fun ModelDropdownPreference(
     followLabel: String,
     summary: String? = null,
     enabled: Boolean = true,
+    desc: HarnessDesc = Harnesses.desc(harness),
     onChange: (String?) -> Unit,
 ) {
     val grouped = remember(choices.models) { groupHubModelChoices(choices.models) }
     val known = remember(grouped) { grouped.orchestrators + grouped.latest + grouped.older }
     val latestWithUnknown =
-        remember(grouped.latest, known, value) {
+        remember(grouped.latest, known, value, desc) {
             val extra =
                 value
                     ?.takeIf { v -> known.none { it.first == v } }
-                    ?.let { it to Harnesses.desc(harness).subagentModelLabel(it) }
+                    ?.let { it to desc.subagentModelLabel(it) }
             grouped.latest + listOfNotNull(extra)
         }
     val currentOnChange by rememberUpdatedState(onChange)
     val shownValue =
-        remember(choices.models, value, followLabel, harness) {
+        remember(choices.models, value, followLabel, desc) {
             if (value == null) followLabel
             else
                 choices.models.firstOrNull { it.value == value }?.label
-                    ?: Harnesses.desc(harness).subagentModelLabel(value)
+                    ?: desc.subagentModelLabel(value)
         }
     DropdownPreference(
         title = title,
@@ -174,6 +176,7 @@ internal fun ModelPreference(
         title = Strings.settingsFollowModel(),
         choices = choices,
         harness = harness,
+        desc = deviceSettings.harnessDescription(backend, harness),
         value = model,
         followLabel = harnessFollowLabel(harness),
         summary =

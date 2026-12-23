@@ -91,7 +91,9 @@ type bridge struct {
 
 	title            string
 	currentModel     string
+	modelOverridden  bool
 	defaultModel     string
+	listDefaultModel string
 	threadModel      string
 	threadEffort     string
 	efforts          map[string]modelEffort
@@ -153,6 +155,7 @@ func newBridge(ctx context.Context, opts RunOptions, stdout, stderr io.Writer) *
 		stderr:           stderr,
 		userMode:         userMode,
 		currentModel:     opts.Model,
+		modelOverridden:  strings.TrimSpace(opts.Model) != "" && strings.TrimSpace(opts.Model) != "default",
 		currentEffort:    opts.Effort,
 		effortOverridden: strings.TrimSpace(opts.Effort) != "",
 		title:            opts.Title,
@@ -260,6 +263,7 @@ func (b *bridge) loadModels() {
 		b.models = list
 		b.speed.tiers = tiers
 		b.efforts = efforts
+		b.listDefaultModel = defModel
 		b.defaultModel = cmp.Or(b.defaultModel, defModel)
 		if b.currentModel == "default" {
 			b.currentModel = b.defaultModel
@@ -482,8 +486,10 @@ func (b *bridge) handleControlRequest(req bridgeproto.ControlRequestBody) {
 	case bridgeproto.ControlSetModel:
 		b.AfterConfigOnLoop(func() {
 			if req.Model == "" || req.Model == "default" {
+				b.modelOverridden = false
 				b.currentModel = b.defaultModel
 			} else {
+				b.modelOverridden = true
 				b.currentModel = req.Model
 			}
 			b.replyControlSuccess(reqID, nil)
@@ -1264,6 +1270,10 @@ func (b *bridge) runClearTurn(t *turnState) {
 		b.stopAllActiveTasks()
 		b.cancelTitleGenLocked()
 		b.SetSessionID("")
+		b.configRead = false
+		if !b.modelOverridden {
+			b.currentModel = ""
+		}
 		b.title = ""
 		b.contextTokens = 0
 		b.lastTotalOut = 0
