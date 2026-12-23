@@ -538,7 +538,7 @@ const sessionHarnessIconSize float32 = 18
 
 func harnessMark(harness, title string, ended bool) {
 	k := widget.Of()
-	ink := k.Secondary
+	ink := k.Text
 	if ended {
 		ink = k.EndedIcon
 	}

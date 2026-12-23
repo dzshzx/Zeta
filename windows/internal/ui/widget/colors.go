@@ -38,7 +38,8 @@ type Colors struct {
 
 	// Text、Secondary、Tertiary、Quaternary 是四档文字：
 	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。DisabledText 是禁用态文字色。
-	// EndedText 是协同看板里已结束成员的弱化名字色，EndedIcon 是侧栏已结束会话的行首图标色。
+	// EndedText 是协同看板里已结束成员的弱化名字色，EndedIcon 是侧栏与搜索列表已结束会话的行首图标色
+	// （半透明随行底色自适应，兼顾与活跃图标 Text 的层次拉开及各表面 ≥ 3.0:1 可读性）。
 	Text, Secondary, Tertiary, Quaternary, DisabledText, EndedText, EndedIcon s.Color
 	// Primary 是主按钮、开着的开关和勾选标记的底色（浅色黑、深色白）；PrimaryText 是链接和进行中主题蓝；
 	// OnPrimary 是主按钮底上的反色字；DangerFill 是实心危险按钮底色，OnDanger 是其上的反色字；Halftone 是主色淡底。
@@ -93,7 +94,7 @@ var (
 		Quaternary:   s.Hex("#CDCDCD"),
 		DisabledText: s.Hex("#9A9A9A"),
 		EndedText:    s.Hex("#9A9A9A"),
-		EndedIcon:    s.Hex("#757575"),
+		EndedIcon:    argb(0x6E000000),
 
 		Primary:     s.Hex("#0D0D0D"),
 		PrimaryText: s.Hex("#0169CC"),
@@ -158,7 +159,7 @@ var (
 		Quaternary:   s.Hex("#5D5D5D"),
 		DisabledText: s.Hex("#7A7A7A"),
 		EndedText:    s.Hex("#737373"),
-		EndedIcon:    s.Hex("#888888"),
+		EndedIcon:    argb(0x5AFFFFFF),
 
 		Primary:     s.Hex("#EDEDED"),
 		PrimaryText: s.Hex("#339CFF"),

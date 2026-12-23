@@ -111,6 +111,18 @@ func TestColorContrastCompliance(t *testing.T) {
 		check("EndedIcon on Sidebar", k.EndedIcon, k.Sidebar, minGraphic)
 		check("EndedIcon on Selected", k.EndedIcon, k.Selected, minGraphic)
 		check("EndedIcon on SidebarHover", k.EndedIcon, blendOver(k.SidebarHover, k.Sidebar), minGraphic)
+		check("EndedIcon on Dialog", k.EndedIcon, k.Dialog, minGraphic)
+		check("EndedIcon on DialogChip", k.EndedIcon, blendOver(k.Chip, k.Dialog), minGraphic)
+
+		// 活跃会话图标（Text）与已结束会话图标（EndedIcon）在同一行底色上须有清晰亮度分层，防两档灰撞色。
+		const (
+			minIconBaseSeparation = 4.5
+			minIconRowSeparation  = 3.5
+		)
+		check("ActiveIcon vs EndedIcon on Sidebar", k.Text, blendOver(k.EndedIcon, k.Sidebar), minIconBaseSeparation)
+		check("ActiveIcon vs EndedIcon on Selected", k.Text, blendOver(k.EndedIcon, k.Selected), minIconRowSeparation)
+		check("ActiveIcon vs EndedIcon on SidebarHover", k.Text, blendOver(k.EndedIcon, blendOver(k.SidebarHover, k.Sidebar)), minIconRowSeparation)
+		check("ActiveIcon vs EndedIcon on Dialog", k.Text, blendOver(k.EndedIcon, k.Dialog), minIconRowSeparation)
 
 		// 3. 四类彩色状态语义字（Running / Success / Warning / Error）在卡片、选中行及各自 StatusFill 淡底上 ≥ 4.5:1
 		tones := []struct {

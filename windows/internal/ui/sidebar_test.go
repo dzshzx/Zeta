@@ -126,6 +126,66 @@ func TestEndedSessionsKeepTitleInk(t *testing.T) {
 	}
 }
 
+func TestSidebarActiveVsEndedIconContrast(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		name := "light"
+		if dark {
+			name = "dark"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newChatFixture(t)
+			d := dark
+			if err := f.hub.Settings().SetDark(&d); err != nil {
+				t.Fatalf("set dark=%v: %v", dark, err)
+			}
+			f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+				{ID: "live", Harness: sessionproto.HarnessAgy, Title: "活跃对话图标", Cwd: "/srv/live", Updated: at(14)},
+				{ID: "ended", Harness: sessionproto.HarnessAgy, Title: "已结束对话图标", Cwd: "/srv/done", Updated: at(13), Ended: true},
+			}})
+			tester.Refresh(f.tt)
+			f.tt.MoveTo(ui.Point{X: 500, Y: 500})
+			f.tt.Frame()
+
+			iconPeakLuma := func(title string) int {
+				t.Helper()
+				row, ok := f.tt.AccessByRole(ui.RoleButton, title)
+				if !ok {
+					t.Fatalf("找不到会话行 %q", title)
+				}
+				img := f.tt.Image()
+				x0 := int(row.Bounds.X) + 8
+				x1 := x0 + int(sessionHarnessIconSize)
+				y0 := int(row.Bounds.Y)
+				y1 := int(row.Bounds.Y + row.Bounds.H)
+				peak := 255
+				if dark {
+					peak = 0
+				}
+				for y := y0; y < y1; y++ {
+					for x := x0; x < x1; x++ {
+						c := img.RGBAAt(x, y)
+						l := (int(c.R)*299 + int(c.G)*587 + int(c.B)*114) / 1000
+						if (!dark && l < peak) || (dark && l > peak) {
+							peak = l
+						}
+					}
+				}
+				return peak
+			}
+
+			liveLuma := iconPeakLuma("活跃对话图标")
+			endedLuma := iconPeakLuma("已结束对话图标")
+			gap := endedLuma - liveLuma
+			if dark {
+				gap = liveLuma - endedLuma
+			}
+			if gap < 100 {
+				t.Fatalf("[%s] 活跃与非活跃会话图标亮度差不足：live=%d ended=%d gap=%d (要求 >= 100)", name, liveLuma, endedLuma, gap)
+			}
+		})
+	}
+}
+
 func (f *fixture) darkestInk(t *testing.T, text string) int {
 	t.Helper()
 	r, ok := f.tt.Find(text)
