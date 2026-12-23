@@ -67,7 +67,6 @@ class HubHostLifecycleTest {
             phoneTools = true
             phoneKeepAliveCharging = false
             phoneKeepAliveWifi = false
-            assistantBackend = null
         }
     }
 
@@ -374,7 +373,6 @@ class HubHostLifecycleTest {
     fun degradedHubDevicesSnapshotDoesNotPruneSchedulesOrNotifyRules() {
         ScheduleStore().update(app) { listOf(sampleTask("t-keep", "r-work")) }
         NotifyRuleStore().update(app) { listOf(sampleRule("n-keep", "r-work")) }
-        Settings.of(app).assistantBackend = "r-work"
         val transport =
             InMemoryHubTransport()
                 .setSnapshot(StateWire(seq = 1L, devices = emptyList(), devicesDegraded = true))
@@ -391,7 +389,6 @@ class HubHostLifecycleTest {
 
         assertEquals(listOf("t-keep"), runtime.schedules.load(app).map { it.id })
         assertEquals(listOf("n-keep"), runtime.notifyRules.load(app).map { it.id })
-        assertEquals("r-work", runtime.settings.assistantBackend)
     }
 
     private fun writeFakeHubScript(rpcLog: File): File =

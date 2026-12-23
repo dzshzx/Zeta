@@ -143,9 +143,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
      */
     var mutedApps: Set<String> by stringSet("mutedApps", commit = true)
 
-    /** 一轮回答完了自动朗读（见 core/voice/ReadAloud.kt）。 */
-    var autoReadAnswers: Boolean by pref("autoReadAnswers", false)
-
     /** 发送新消息后将本轮提问停在视口顶部，回复向下自然展开而不强制贴底跟随（T-08）。 */
     var turnTopReading: Boolean by pref("turnTopReading", false)
 
@@ -165,18 +162,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     /** 最近已发更新通知的新版本 versionCode。 */
     var updateNotified: Int by
         pref({ getInt("updateNotified", 0) }, { putInt("updateNotified", it) })
-
-    /** 数字助理绑定的远程主机编号；null 表示未绑定，需用户在设置或助理页选择远程主机。 */
-    var assistantBackend: String? by optionalString("assistantBackend")
-
-    /** 数字助理新开的对话用的命令行工具；null 表示跟随绑定主机的默认工具。只影响数字助理开的对话。 */
-    var assistantHarness: String? by optionalString("assistantHarness")
-
-    /** 数字助理新开的对话用的模型；null 表示跟随工具默认（新对话的默认模型）。只影响数字助理开的对话。 */
-    var assistantModel: String? by optionalString("assistantModel")
-
-    /** 数字助理新开的对话用的思考强度；null 表示跟随工具默认（按模型存的默认）。只影响数字助理开的对话。 */
-    var assistantEffort: String? by optionalString("assistantEffort")
 
     /**
      * 测试版调试应用内更新用的覆盖（[com.dzshzx.zeta.core.update.UpdateTrust]）：清单地址、信任的签名证书（SHA-256）。

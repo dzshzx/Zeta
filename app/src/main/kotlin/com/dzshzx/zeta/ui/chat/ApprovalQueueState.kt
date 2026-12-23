@@ -26,7 +26,7 @@ internal const val ApprovalSwitchGuardMinMs = 150L
  * 审批队列与非破坏置顶停靠条的显式状态机快照。
  *
  * 四项硬不变量（构造期即校验）：
- * 1. 非破坏底栏：审批出现/展开/收起时绝不卸载 `ConversationInput` / `Talk`（零丢语音草稿，P0-05）；
+ * 1. 非破坏底栏：审批出现/展开/收起时绝不卸载 `ConversationInput`（零丢草稿，P0-05）；
  * 2. 严格左拒右允：所有按钮栏与快捷条恒为次要/拒绝在左、主操作/允许在右（含 ACP 动态选项排序，T-11）；
  * 3. 队列与高危态一致：队列为空时 `activeIndex == 0`、`!sheetExpanded`、`!guardActive`、`highRiskWarning == null`；
  * 4. 切换防误点：`requestId` 变化后触发 `250ms` 守卫窗口（`0x` 动效缩放下仍保留最低 `150ms` 安全窗），仅禁用允许类主操作（P2-04）。

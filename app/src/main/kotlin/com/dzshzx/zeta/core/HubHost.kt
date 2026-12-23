@@ -348,9 +348,6 @@ internal constructor(
     internal fun hostsRemoved(ids: Set<String>) {
         schedules.update(app) { list -> list.filter { it.backend in ids } }
         notifyRules.update(app) { list -> list.filter { it.backend in ids } }
-        if (settings.assistantBackend?.let { it !in ids } == true) {
-            settings.assistantBackend = null
-        }
     }
 
     internal fun attachBridgeForTest(bridge: HubBridge) {

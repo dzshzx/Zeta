@@ -299,7 +299,6 @@ func TestOpenAndSendCarriesImagesAndPreset(t *testing.T) {
 	call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{
 		"backend": id,
 		"effort":  "low",
-		"hint":    "assistant",
 		"text":    "看看屏幕",
 		"images":  []map[string]any{{"media_type": "image/png", "data": []byte("png")}},
 	})

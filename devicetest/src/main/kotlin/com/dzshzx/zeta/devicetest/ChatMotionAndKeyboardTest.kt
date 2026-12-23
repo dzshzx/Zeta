@@ -196,7 +196,7 @@ class ChatMotionAndKeyboardTest {
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text(Pattern.compile("^活跃.*"))),
             )
 
-            // 2. 进设置 -> 进语音输入子页 -> 右缘手势预测性返回到设置 -> 再右缘预测性返回到抽屉
+            // 2. 进设置 -> 进外观与主题子页 -> 右缘手势预测性返回到设置 -> 再右缘预测性返回到抽屉
             tapSettled(
                 "设置",
                 UI_MS,
@@ -206,21 +206,21 @@ class ChatMotionAndKeyboardTest {
                 Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("设置"))
             }
             tapSettled(
-                "语音输入",
+                "外观与主题",
                 UI_MS,
                 key = { it.visibleBounds.left },
                 accept = { it < w / 2 },
             ) {
-                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("外观与主题"))
             }
-            waitUntil("进入语音输入子页", UI_MS) {
-                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("识别服务"))
+            waitUntil("进入外观与主题子页", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("主题模式"))
             }
 
             Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
-            waitUntil("右缘预测性返回从语音输入回到设置页", UI_MS) {
-                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入")) &&
-                    !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("识别服务"))
+            waitUntil("右缘预测性返回从外观与主题回到设置页", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("外观与主题")) &&
+                    !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("主题模式"))
             }
             waitSettled(
                 "设置页恢复停稳（退场页 BackHandler 卸载）",
@@ -228,13 +228,13 @@ class ChatMotionAndKeyboardTest {
                 key = { it.visibleBounds.left },
                 accept = { it < w / 2 },
             ) {
-                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("外观与主题"))
             }
 
             Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
             waitUntil("右缘预测性返回从设置回到抽屉且抽屉仍可交互", UI_MS) {
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).desc("设置")) &&
-                    !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
+                    !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("外观与主题"))
             }
             waitSettled(
                 "抽屉恢复停稳（设置页完全退场）",

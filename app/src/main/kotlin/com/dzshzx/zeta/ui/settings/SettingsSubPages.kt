@@ -10,8 +10,6 @@ enum class SettingsSubPage(val link: String) {
     Phone("Phone"),
     Diagnostics("Diagnostics"),
     Storage("Storage"),
-    Assistant("Assistant"),
-    Voice("Voice"),
     Backup("Backup"),
     RemoteHosts("RemoteHosts"),
     SshKeys("SshKeys"),

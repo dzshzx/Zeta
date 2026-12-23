@@ -38,12 +38,11 @@ class SettingsTest {
             snapshot.enter {
                 settings.phoneTools
                 settings.keepScreenOn
-                settings.assistantBackend
             }
         } finally {
             snapshot.dispose()
         }
-        assertEquals(3, reads.size)
+        assertEquals(2, reads.size)
     }
 
     @Test
@@ -51,20 +50,12 @@ class SettingsTest {
         val settings = Settings.of(app)
         settings.writeDarkThemeSeed(true)
         settings.keepScreenOn = false
-        settings.assistantModel = "opus"
-        settings.assistantBackend = "r-1"
         assertTrue(prefs().getBoolean("dark", false))
         assertEquals(true, settings.readDarkThemeSeed())
         assertFalse(prefs().getBoolean("keepScreenOn", true))
-        assertEquals("opus", prefs().getString("assistantModel", null))
-        assertEquals("r-1", prefs().getString("assistantBackend", null))
         settings.writeDarkThemeSeed(null)
-        settings.assistantModel = null
-        settings.assistantBackend = null
         assertFalse(prefs().contains("dark"))
         assertNull(settings.readDarkThemeSeed())
-        assertFalse(prefs().contains("assistantModel"))
-        assertFalse(prefs().contains("assistantBackend"))
     }
 
     @Test
@@ -76,17 +67,12 @@ class SettingsTest {
                 mapOf(
                     "keepScreenOn" to false,
                     "interfaceScale" to 0.9f,
-                    "assistantModel" to "opus",
-                    "assistantBackend" to "r-1",
                 ),
             ),
         )
         assertFalse(settings.keepScreenOn)
         assertEquals(0.9f, settings.interfaceScale)
-        assertEquals("opus", settings.assistantModel)
-        assertEquals("r-1", settings.assistantBackend)
-        assertTrue(settings.restore(mapOf("assistantModel" to null, "assistantBackend" to null)))
-        assertNull(settings.assistantModel)
-        assertNull(settings.assistantBackend)
+        assertTrue(settings.restore(mapOf("keepScreenOn" to null)))
+        assertTrue(settings.keepScreenOn)
     }
 }

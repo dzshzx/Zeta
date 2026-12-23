@@ -15,10 +15,6 @@
 - [ ] **在 Android 15 真机实测个人热点的 `TetheringManager` 开关与状态查询是否可用。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/phone/tools/HotspotHelper.kt`）
 - [ ] **实测主线程 `Handler` 串行注册默认网络回调在真机与 Robolectric 下的兼容性，消除注册后二次读取网络状态的覆写窗口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/HubHost.kt` 的 `watchNetwork`）
 
-### 语音识别
-
-- [ ] **用真实账号和接口实测云端语音识别（百炼流式、DeepSeek 与 OpenAI 兼容）。**（起点 `hub/speech/speech.go`）
-
 ### 在真实 Antigravity 上取样
 
 - [ ] **实测以工具结果收尾的一轮，实时结果的分叉锚点与重开历史算出的锚点是否一致，不一致时统一取法。**（起点 `helper/agystore/transcript.go` 的 `bumpForkAnchor`）
@@ -47,7 +43,6 @@
 - [ ] **补齐 `hub/mobile` 跨对话侧栏后台任务汇总与 `SessionTitle` 统一、Android 侧栏剩余会话操作切 `pinKey` 及导出迁中枢，并收敛两端侧栏与后台任务文案表。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **将 Windows 端独占一行的本地音视频卡片迁入 `mygo/ui/markdown` 的 `Options.Block` 原生块渲染，消除 `zeta-media` 合成围栏。**（起点 `windows/internal/ui/chatview/richblocks.go` 的 `rewriteMediaImages`）
 - [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除 `hub/chat` 与桌面端漏看 `DelegatedPrompts` 的分支漂移。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
-- [ ] **在 `FollowBottom` 内建显式收尾贴底信号取代数字助理 260ms 定时窗口。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FollowBottom.kt`）
 - [ ] **在 `hub/androidbridge` 与 `hub/mobile` 补齐在途异步请求的取消路由与 `Context` 透传。**（起点 `hub/androidbridge/bridge.go` 的 `handleCall`）
 - [ ] **收口 `ZetaHubClient` 剩余子进程终态迁移路径，并将冷启动与异步调用的多层 `CompletableFuture` 收敛为单层请求句柄。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt`）
 

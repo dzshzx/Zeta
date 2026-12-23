@@ -79,7 +79,6 @@ type Core struct {
 	mu         sync.Mutex
 	probes     map[string]probed
 	dirPickers dirPickerPool
-	speech     speechDesk
 
 	seq atomic.Uint64
 
@@ -262,7 +261,6 @@ func (c *Core) Close() {
 	c.stopOnce.Do(func() {
 		c.closing.Store(true)
 		c.dirPickers.closeAll()
-		c.speech.close()
 		c.Do(func() {
 			c.hub.CloseChat()
 			c.hub.DropAll()

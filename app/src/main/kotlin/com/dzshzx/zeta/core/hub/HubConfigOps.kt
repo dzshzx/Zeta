@@ -88,21 +88,6 @@ internal constructor(
         return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 
-    /** 数字助理选了 [model]（null 是跟随设备默认模型）时能选的思考强度。阻塞调用，出错抛 [ServeError]。 */
-    fun fetchAssistantEffort(
-        backend: String,
-        harness: String,
-        model: String?,
-    ): HubAssistantEffort {
-        val params = buildJsonObject {
-            put("backend", backend)
-            put("harness", Harnesses.require(harness))
-            put("model", model.orEmpty())
-        }
-        val result = callConfig("harnesscfg.assistant_effort", params, MODELS_TIMEOUT_MS)
-        return HubConfigDecoder.decodeAssistantEffort(result)
-    }
-
     /** 改一项新对话默认配置，返回写后的整份配置与思考强度投影。阻塞调用，出错抛 [ServeError]。 */
     fun setDefaults(
         backend: String,

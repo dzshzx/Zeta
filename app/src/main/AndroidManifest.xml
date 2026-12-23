@@ -12,9 +12,6 @@
     <!-- 定时任务：到点准时（setAlarmClock 要它），开机后重排闹钟 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- 按住说话、数字助理的识别服务转给手机原有的识别服务：系统的识别服务替 Zeta 录音，按调用方核对麦克风权限；朗读回答时退到后台继续读 -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- 健康连接（search_personal 的 health，只读）：由权限健康页经 root 授予，和 HealthSummary.PERMISSIONS 一致 -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
@@ -39,16 +36,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
-        <!-- 系统自带的语音识别和朗读引擎（小米的在 com.xiaomi.mibrain.speech）；数字助理的识别服务也靠它找到小米的转过去 -->
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
         <!-- 系统应用开给系统智能体的工具服务（phone/tools/AppTools.kt） -->
         <intent>
             <action android:name="com.aios.osbot.action.APP_TOOL_PROVIDER" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
         <!-- 可选 Shizuku 服务存在性探测（无 root 时的只读状态感知） -->
         <package android:name="moe.shizuku.privileged.api" />
@@ -196,53 +186,6 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
-        </service>
-        <!-- 朗读回答时的前台服务：退到后台、锁屏后接着读 -->
-        <service
-            android:name=".core.voice.ReadAloudService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
-        <!-- 数字助理：系统助理会话和 ASSIST 打开的浮窗（盖在当前应用上，不进最近任务） -->
-        <activity
-            android:name=".assistant.AssistantActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
-            android:excludeFromRecents="true"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:taskAffinity="${applicationId}.assistant"
-            android:theme="@style/Theme.Zeta.Assistant"
-            android:windowSoftInputMode="adjustResize|stateHidden">
-            <intent-filter>
-                <action android:name="android.intent.action.ASSIST" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-        <service
-            android:name=".assistant.ZetaVoiceInteractionService"
-            android:exported="true"
-            android:label="@string/assistant_label"
-            android:permission="android.permission.BIND_VOICE_INTERACTION">
-            <intent-filter>
-                <action android:name="android.service.voice.VoiceInteractionService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.voice_interaction"
-                android:resource="@xml/zeta_voice_interaction" />
-        </service>
-        <service
-            android:name=".assistant.ZetaVoiceInteractionSessionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_VOICE_INTERACTION" />
-        <service
-            android:name=".assistant.ZetaRecognitionService"
-            android:exported="true"
-            android:label="@string/recognition_label">
-            <intent-filter>
-                <action android:name="android.speech.RecognitionService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.speech"
-                android:resource="@xml/zeta_recognition_service" />
         </service>
         <service
             android:name=".core.AgentService"

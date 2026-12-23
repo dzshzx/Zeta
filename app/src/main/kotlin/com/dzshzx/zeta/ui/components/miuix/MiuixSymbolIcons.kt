@@ -31,7 +31,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Keyboard
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Lock
-import top.yukonga.miuix.kmp.icon.symbol.Mic
 import top.yukonga.miuix.kmp.icon.symbol.MindMap
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.MultiSelect
@@ -62,7 +61,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Unpin
 import top.yukonga.miuix.kmp.icon.symbol.Update
 import top.yukonga.miuix.kmp.icon.symbol.Video
-import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
@@ -103,7 +101,6 @@ object MiuixSymbolIcons {
     val Layers by symbol { MiuixIcons.Symbol.Layers }
     val Link by symbol { MiuixIcons.Symbol.Link }
     val Lock by symbol { MiuixIcons.Symbol.Lock }
-    val Mic by symbol { MiuixIcons.Symbol.Mic }
     val MindMap by symbol { MiuixIcons.Symbol.MindMap }
     val More by symbol { MiuixIcons.Symbol.More }
     val MultiSelect by symbol { MiuixIcons.Symbol.MultiSelect }
@@ -134,7 +131,6 @@ object MiuixSymbolIcons {
     val Unpin by symbol { MiuixIcons.Symbol.Unpin }
     val Update by symbol { MiuixIcons.Symbol.Update }
     val Video by symbol { MiuixIcons.Symbol.Video }
-    val VolumeUp by symbol { MiuixIcons.Symbol.VolumeUp }
 }
 
 private fun symbol(source: () -> VariableSymbol): Lazy<ImageVector> = lazy {

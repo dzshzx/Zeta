@@ -7,8 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.hub.HubBridge
-import com.dzshzx.zeta.core.voice.ReadAloud
-import com.dzshzx.zeta.core.voice.VoiceInput
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.OverlayFocus
@@ -246,7 +244,6 @@ internal constructor(
                 preview = preview,
             )
         applyCompleted(action)
-        if (!stopped) autoRead(conversation, answer)
     }
 
     /** 对话等着的请求变了（来了一个、处理掉了、CLI 撤回了、进程没了）：统一经协调器刷新焦点与响铃状态。 */
@@ -475,32 +472,6 @@ internal constructor(
     /** [conversation] 最近一次结束时弹了结果卡片：它的完成提醒不必再响铃。 */
     internal fun showedResultCard(conversation: Conversation): Boolean =
         carded == conversation.openKey
-
-    private fun autoRead(conversation: Conversation, eventAnswer: String = "") {
-        if (
-            !settings.autoReadAnswers ||
-                VoiceInput.active ||
-                conversation !== conversations.current ||
-                conversation.unattended != null
-        )
-            return
-        val localAnswer = conversation.items.lastOrNull() as? AnswerItem
-        if (eventAnswer.isNotBlank()) {
-            val readId =
-                if (localAnswer != null && localAnswer.text.trim() == eventAnswer.trim()) {
-                    localAnswer.id
-                } else {
-                    "turn:${conversation.openKey}:${SystemClock.elapsedRealtime()}"
-                }
-            ReadAloud.speak(app, readId, eventAnswer)
-            return
-        }
-        val interactive = ScreenLock.isScreenInteractive(app)
-        if (!interactive) return
-        if (localAnswer != null && localAnswer.text.isNotBlank()) {
-            ReadAloud.speak(app, localAnswer.id, localAnswer.text)
-        }
-    }
 
     private val liveTick = Runnable { sync() }
 

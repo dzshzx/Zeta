@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -21,7 +22,6 @@ class PermissionHealthCoreTest {
             exactAlarms = true,
             autoStart = true,
             notificationListener = true,
-            microphone = true,
             health = true,
         )
 
@@ -34,7 +34,7 @@ class PermissionHealthCoreTest {
         )
 
     @Test
-    fun allElevenPermissionsReadyInCanonicalOrder() {
+    fun allTenPermissionsReadyInCanonicalOrder() {
         val checks = PermissionHealthCore.evaluate(allGood, readyInput)
         assertEquals(
             listOf(
@@ -43,7 +43,6 @@ class PermissionHealthCoreTest {
                 PermissionId.Battery,
                 PermissionId.BackgroundStart,
                 PermissionId.Notifications,
-                PermissionId.Microphone,
                 PermissionId.NotificationHistory,
                 PermissionId.Health,
                 PermissionId.ExactAlarm,
@@ -63,7 +62,7 @@ class PermissionHealthCoreTest {
                 input = readyInput.copy(hasRoot = null),
             )
         assertFalse(checks.any { it.id == PermissionId.AutoStart })
-        assertEquals(10, checks.size)
+        assertEquals(9, checks.size)
         assertTrue(checks.all { it.status == PermissionStatus.Checking && !it.rootFixable })
     }
 
@@ -135,11 +134,11 @@ class PermissionHealthCoreTest {
     }
 
     @Test
-    fun fixScriptMatrixCoversAllTenFixablePermissionsAndExcludesRoot() {
+    fun fixScriptMatrixCoversAllNineFixablePermissionsAndExcludesRoot() {
         assertNull(PermissionHealthCore.fixScript(PermissionId.Root, "com.dzshzx.zeta", "0"))
 
         val fixable = PermissionId.entries - setOf(PermissionId.Root)
-        assertEquals(10, fixable.size)
+        assertEquals(9, fixable.size)
         for (id in fixable) {
             val spec = PermissionHealthCore.fixScript(id, "com.dzshzx.zeta", "0")
             assertNotNull("应为 $id 提供 root 修复脚本", spec)
@@ -150,5 +149,12 @@ class PermissionHealthCoreTest {
             PermissionHealthCore.fixScript(PermissionId.AutoStart, "com.dzshzx.zeta", "0")!!
         assertTrue(autoStart.script.contains(PermissionHealthCore.MIUI_AUTO_START.toString()))
         assertEquals(listOf("com.dzshzx.zeta", "0"), autoStart.args)
+    }
+
+    @Test
+    fun microphonePermissionAndRecordAudioManifestDeclarationAreRemoved() {
+        assertFalse(PermissionId.entries.any { it.name == "Microphone" })
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertFalse("Manifest 不得再声明 RECORD_AUDIO", "RECORD_AUDIO" in manifest)
     }
 }

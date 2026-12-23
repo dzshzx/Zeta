@@ -30,7 +30,7 @@ type BackgroundOpenSpec struct {
 	AllowAll   bool            `json:"allow_all,omitempty"`
 	Rules      json.RawMessage `json:"rules,omitempty"`
 	Unattended *Unattended     `json:"unattended,omitempty"`
-	// Images 是随 Text 一起发出的图（数字助理带的截图）。
+	// Images 是随 Text 一起发出的图。
 	Images []coreapi.Image `json:"images,omitempty"`
 }
 

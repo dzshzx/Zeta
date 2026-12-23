@@ -223,7 +223,7 @@ func isLetterSpacingValue(toks []token, numIdx int) bool {
 	return false
 }
 
-// packageForRelPath 把仓库相对路径归类到分包预算键（如 ui/chat、ui/components/miuix、assistant）。
+// packageForRelPath 把仓库相对路径归类到分包预算键（如 ui/chat、ui/components/miuix）。
 func packageForRelPath(rel string) (string, bool) {
 	rel = filepath.ToSlash(rel)
 	if !strings.HasPrefix(rel, androidPrefix) || !strings.HasSuffix(rel, ".kt") {
@@ -234,21 +234,17 @@ func packageForRelPath(rel string) (string, bool) {
 	}
 	rest := strings.TrimPrefix(rel, androidPrefix)
 	dir := filepath.ToSlash(filepath.Dir(rest))
-	if dir == "assistant" || strings.HasPrefix(dir, "assistant/") {
-		return "assistant", true
-	}
 	if dir == "ui" || strings.HasPrefix(dir, "ui/") {
 		return dir, true
 	}
 	return "", false
 }
 
-// ScanRepo 扫描仓库中全部 Android UI / assistant Kotlin 文件。
+// ScanRepo 扫描仓库中全部 Android UI Kotlin 文件。
 func ScanRepo(root string) (Report, error) {
 	rep := Report{ByPackage: map[string]Counts{}}
 	roots := []string{
 		filepath.Join(root, filepath.FromSlash(androidPrefix+"ui")),
-		filepath.Join(root, filepath.FromSlash(androidPrefix+"assistant")),
 	}
 	for _, base := range roots {
 		if _, err := os.Stat(base); os.IsNotExist(err) {

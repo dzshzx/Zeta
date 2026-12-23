@@ -682,14 +682,6 @@
   "@chatCloseView": {
     "description": "后台屏幕查看页的关闭按钮（读屏说明）。"
   },
-  "chatStopReadAloud": "停止朗读",
-  "@chatStopReadAloud": {
-    "description": "回答下面朗读按钮正在读时（读屏说明）。"
-  },
-  "chatReadAloud": "朗读",
-  "@chatReadAloud": {
-    "description": "回答下面的朗读按钮（读屏说明）。"
-  },
   "chatOpenSettings": "打开设置",
   "@chatOpenSettings": {
     "description": "聊天页的按钮：去设置。"
@@ -705,14 +697,6 @@
   "chatShareFailed": "分享失败",
   "@chatShareFailed": {
     "description": "看图页分享图片失败的提示。"
-  },
-  "chatHoldToTalkReady": "可以说话了",
-  "@chatHoldToTalkReady": {
-    "description": "授了麦克风权限后的提示：现在能按住输入栏说话。"
-  },
-  "chatNoMicPermission": "未获得麦克风权限，请前往设置的权限页一键授予",
-  "@chatNoMicPermission": {
-    "description": "没授麦克风权限时的提示。"
   },
   "composerAgyAllowAll": "本对话全部放行",
   "@composerAgyAllowAll": {
@@ -784,14 +768,6 @@
   "@composerHintIdle": {
     "description": "输入框空着时的占位提示。{tool} 为命令行工具简称。"
   },
-  "composerRecognizing": "正在识别…",
-  "@composerRecognizing": {
-    "description": "语音输入：松开后正在转文字。"
-  },
-  "composerListening": "正在听，说完点「完成」",
-  "@composerListening": {
-    "description": "语音输入：正在录音。"
-  },
   "composerMenuImages": "图片",
   "@composerMenuImages": {
     "description": "附件菜单：选图片。"
@@ -815,30 +791,6 @@
   "composerMenuPrompts": "常用指令",
   "@composerMenuPrompts": {
     "description": "附件菜单：打开常用指令；也是常用指令面板的标题。"
-  },
-  "composerTalkReleaseCancel": "松开取消",
-  "@composerTalkReleaseCancel": {
-    "description": "按住说话：手指滑进取消区时。"
-  },
-  "composerTalkReleaseDraft": "松开转草稿",
-  "@composerTalkReleaseDraft": {
-    "description": "按住说话：手指右滑进转草稿区时。"
-  },
-  "composerTalkZoneLock": "锁定",
-  "@composerTalkZoneLock": {
-    "description": "按住说话扇形提示：上滑进入免提录音。"
-  },
-  "composerTalkZoneDraft": "转草稿",
-  "@composerTalkZoneDraft": {
-    "description": "按住说话扇形提示与免提录音按钮：结束录音并写入草稿。"
-  },
-  "composerTalkLocked": "免提录音中",
-  "@composerTalkLocked": {
-    "description": "上滑锁定进入免提录音且尚未出字时的状态条提示。"
-  },
-  "composerTalkReleaseSend": "松开发送，移开取消",
-  "@composerTalkReleaseSend": {
-    "description": "按住说话时底栏的提示。"
   },
   "composerExpandEditor": "全屏编辑",
   "@composerExpandEditor": {
@@ -1435,10 +1387,6 @@
   "composerPathNotAbsolute": "请输入以 / 开头的绝对路径",
   "@composerPathNotAbsolute": {
     "description": "引用路径：输入的不是绝对路径。"
-  },
-  "composerNoSpeechHeard": "未检测到语音",
-  "@composerNoSpeechHeard": {
-    "description": "按住说话松开后没识别出字（提示条）。"
   },
   "tasksKindCommand": "后台命令",
   "@tasksKindCommand": {
@@ -4744,474 +4692,6 @@
   "@browserClearAddress": {
     "description": "内置浏览器地址编辑态的清空按钮说明。"
   },
-  "assistantCurrentScreen": "当前屏幕",
-  "@assistantCurrentScreen": {
-    "description": "数字助理浮窗里带上的屏幕那一块：读不到前台应用名时显示的字。"
-  },
-  "assistantNoEnv": "请先在 Zeta 的数字助理设置中选择一台远程主机",
-  "@assistantNoEnv": {
-    "description": "数字助理浮窗发问时的报错：还没选择远程设备。"
-  },
-  "assistantNotSent": "发送失败",
-  "@assistantNotSent": {
-    "description": "数字助理浮窗发问失败、又没有更具体的原因时的报错。"
-  },
-  "assistantRoleSelf": "Zeta",
-  "@assistantRoleSelf": {
-    "description": "设置页、诊断页「默认数字助理」那一行的值：就是这个 Zeta。"
-  },
-  "assistantRoleSelfDev": "Zeta（本测试版）",
-  "@assistantRoleSelfDev": {
-    "description": "设置页、诊断页「默认数字助理」那一行的值：就是这个 Zeta 测试版。"
-  },
-  "assistantRoleNone": "未设置",
-  "@assistantRoleNone": {
-    "description": "设置页、诊断页「默认数字助理」「系统语音识别」那一行的值：系统里没设。"
-  },
-  "assistantRoleOther": "{name}",
-  "@assistantRoleOther": {
-    "description": "设置页、诊断页「默认数字助理」「系统语音识别」那一行的值：别的应用（或另一个 Zeta 版本）；name 是应用名或包名。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "assistantPowerKeyInstalled": "已安装",
-  "@assistantPowerKeyInstalled": {
-    "description": "诊断页电源键模块的状态：装上了。"
-  },
-  "assistantPowerKeyNotInstalled": "未安装",
-  "@assistantPowerKeyNotInstalled": {
-    "description": "诊断页电源键模块的状态：没装上。"
-  },
-  "assistantPowerKeyNoRecord": "无记录",
-  "@assistantPowerKeyNoRecord": {
-    "description": "诊断页电源键模块的状态：日志里什么都没有。"
-  },
-  "assistantPowerKeyHasRecord": "有记录",
-  "@assistantPowerKeyHasRecord": {
-    "description": "诊断页电源键模块的状态：日志里有记录，但没有安装记录。"
-  },
-  "assistantContinueInZeta": "在 Zeta 中继续",
-  "@assistantContinueInZeta": {
-    "description": "数字助理浮窗上的按钮（和把手的无障碍说明）：到 Zeta 里接着看这个对话。"
-  },
-  "assistantReleaseToOpen": "松手进入 Zeta",
-  "@assistantReleaseToOpen": {
-    "description": "数字助理浮窗把手下面的提示：上拉够了。"
-  },
-  "assistantPullToOpen": "继续上拉进入 Zeta",
-  "@assistantPullToOpen": {
-    "description": "数字助理浮窗把手下面的提示：还要继续上拉。"
-  },
-  "assistantIncludeScreen": "带上",
-  "@assistantIncludeScreen": {
-    "description": "数字助理浮窗里屏幕那一块去掉后的按钮：重新带上屏幕内容。"
-  },
-  "assistantExcludeScreen": "不带屏幕内容",
-  "@assistantExcludeScreen": {
-    "description": "数字助理浮窗里屏幕那一块的叉按钮的无障碍说明。"
-  },
-  "assistantAnalyzing": "正在分析任务",
-  "@assistantAnalyzing": {
-    "description": "数字助理浮窗工作过程那一行：在思考。"
-  },
-  "assistantWorkingStep": "正在处理 · 第 {step} 步 · {title}",
-  "@assistantWorkingStep": {
-    "description": "数字助理浮窗工作过程那一行：正在调用工具；step 是第几个工具，title 是这一步做什么。",
-    "placeholders": {
-      "step": {
-        "type": "int"
-      },
-      "title": {
-        "type": "String"
-      }
-    }
-  },
-  "assistantThoughtTimes": "思考 {count} 次",
-  "@assistantThoughtTimes": {
-    "description": "数字助理浮窗工作过程那一行（做完以后）的一段：思考了几次。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "assistantToolCalls": "调用 {count} 个工具",
-  "@assistantToolCalls": {
-    "description": "数字助理浮窗工作过程那一行（做完以后）的一段：调用了几个工具。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "assistantToolsFailed": "{count} 个失败",
-  "@assistantToolsFailed": {
-    "description": "数字助理浮窗工作过程那一行（做完以后）的一段：几个工具失败了。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "assistantAnalyzed": "已完成分析",
-  "@assistantAnalyzed": {
-    "description": "数字助理浮窗工作过程那一行：做完了，又没有思考和工具可数。"
-  },
-  "assistantWaitingFor": "等待处理：{what}，请前往 Zeta 操作",
-  "@assistantWaitingFor": {
-    "description": "数字助理浮窗的状态行：对话在等用户确认；what 是在等什么。",
-    "placeholders": {
-      "what": {
-        "type": "String"
-      }
-    }
-  },
-  "assistantNoAnswer": "本轮没有回复",
-  "@assistantNoAnswer": {
-    "description": "数字助理浮窗的状态行：这一轮结束了但没有回答。"
-  },
-  "assistantScreenshot": "屏幕截图",
-  "@assistantScreenshot": {
-    "description": "数字助理浮窗里截图缩略图的无障碍说明。"
-  },
-  "assistantInputHint": "问问 {tool}",
-  "@assistantInputHint": {
-    "description": "数字助理浮窗输入框空着时的提示。{tool} 为命令行工具简称。"
-  },
-  "assistantInputDescription": "输入问题",
-  "@assistantInputDescription": {
-    "description": "数字助理浮窗输入框的无障碍说明。"
-  },
-  "assistantListening": "正在听",
-  "@assistantListening": {
-    "description": "数字助理听写时状态胶囊里的字，识别出字之前显示。"
-  },
-  "assistantUseKeyboard": "改用键盘",
-  "@assistantUseKeyboard": {
-    "description": "数字助理听写时换回输入栏的按钮。"
-  },
-  "assistantStop": "停止",
-  "@assistantStop": {
-    "description": "数字助理浮窗发送按钮在回答中时的无障碍说明。"
-  },
-  "assistantSend": "发送",
-  "@assistantSend": {
-    "description": "数字助理浮窗发送按钮的无障碍说明。"
-  },
-  "assistantSuggestAbout": "这页讲了什么",
-  "@assistantSuggestAbout": {
-    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理；要短，三个放一行。"
-  },
-  "assistantSuggestSummary": "总结要点",
-  "@assistantSuggestSummary": {
-    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理；要短，三个放一行。"
-  },
-  "assistantSuggestTranslate": "翻译成中文",
-  "@assistantSuggestTranslate": {
-    "description": "数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理，译成界面的语言；要短，三个放一行。"
-  },
-  "voiceReadAloudChannel": "朗读",
-  "@voiceReadAloudChannel": {
-    "description": "朗读回答的通知渠道名（系统通知设置里看得到）。"
-  },
-  "voiceReadingAnswer": "正在朗读回答",
-  "@voiceReadingAnswer": {
-    "description": "朗读回答时常驻通知的标题。"
-  },
-  "voiceStop": "停止",
-  "@voiceStop": {
-    "description": "朗读回答通知上的按钮：停止朗读。"
-  },
-  "voiceNothingToRead": "这条回复没有可朗读的文字",
-  "@voiceNothingToRead": {
-    "description": "点朗读时的 toast：回答里没有能念的文字。"
-  },
-  "voiceTtsUnavailable": "系统朗读引擎不可用",
-  "@voiceTtsUnavailable": {
-    "description": "点朗读时的 toast：系统朗读引擎起不来。"
-  },
-  "voiceNoAudioFocus": "当前无法播放声音（可能正在通话）",
-  "@voiceNoAudioFocus": {
-    "description": "点朗读时的 toast：拿不到音频焦点。"
-  },
-  "voiceTtsRejected": "朗读引擎无法处理这段文字",
-  "@voiceTtsRejected": {
-    "description": "朗读时的 toast：引擎不接受要念的文字。"
-  },
-  "voiceTtsError": "朗读出错（{code}）",
-  "@voiceTtsError": {
-    "description": "朗读时的 toast：引擎报错；code 是引擎的错误码。",
-    "placeholders": {
-      "code": {
-        "type": "String"
-      }
-    }
-  },
-  "voiceNoMicPermission": "缺少麦克风权限，请前往设置的权限页一键授予",
-  "@voiceNoMicPermission": {
-    "description": "按住说话出错：没有麦克风权限。"
-  },
-  "voiceNoRecognizer": "手机上没有可用的语音识别服务",
-  "@voiceNoRecognizer": {
-    "description": "按住说话出错：手机上没有识别服务。"
-  },
-  "voiceRecognizerUnavailable": "语音识别服务不可用",
-  "@voiceRecognizerUnavailable": {
-    "description": "按住说话出错：识别服务建不起来。"
-  },
-  "voiceErrorNetwork": "识别服务无法连接网络",
-  "@voiceErrorNetwork": {
-    "description": "按住说话出错：识别服务的网络错误。"
-  },
-  "voiceErrorAudio": "麦克风无法录音，可能正被其他应用占用",
-  "@voiceErrorAudio": {
-    "description": "按住说话出错：录音失败。"
-  },
-  "voiceErrorServer": "识别服务出错",
-  "@voiceErrorServer": {
-    "description": "按住说话出错：识别服务端出错。"
-  },
-  "voiceErrorClient": "识别服务中途断开",
-  "@voiceErrorClient": {
-    "description": "按住说话出错：识别服务中途断开。"
-  },
-  "voiceErrorPermission": "识别服务缺少麦克风权限",
-  "@voiceErrorPermission": {
-    "description": "按住说话出错：识别服务那边没有麦克风权限。"
-  },
-  "voiceErrorBusy": "识别服务正忙，稍后再试",
-  "@voiceErrorBusy": {
-    "description": "按住说话出错：识别服务正忙。"
-  },
-  "voiceErrorTooMany": "识别请求太频繁，稍后再试",
-  "@voiceErrorTooMany": {
-    "description": "按住说话出错：请求太频繁。"
-  },
-  "voiceErrorLanguage": "识别服务不支持当前语言",
-  "@voiceErrorLanguage": {
-    "description": "按住说话出错：识别服务不支持这种语言。"
-  },
-  "voiceErrorUnavailable": "识别服务不可用",
-  "@voiceErrorUnavailable": {
-    "description": "按住说话出错：识别服务查不了支持情况或不可用。"
-  },
-  "voiceCloudUsedUp": "今天的云端识别额度用完了，手机上也没有可用的系统识别",
-  "@voiceCloudUsedUp": {
-    "description": "语音输入：云端当天额度用完，也没有系统识别可以替。"
-  },
-  "voiceMicBusy": "当前不能录音（可能正在通话）",
-  "@voiceMicBusy": {
-    "description": "语音输入：拿不到音频焦点。"
-  },
-  "voiceInterrupted": "录音被打断，已经停下",
-  "@voiceInterrupted": {
-    "description": "语音输入：来电、别的应用放声音或锁屏，录音停了。"
-  },
-  "voiceOpenSettings": "去设置",
-  "@voiceOpenSettings": {
-    "description": "语音状态条上的按钮：打开语音输入设置。"
-  },
-  "voiceInputTitle": "语音输入",
-  "@voiceInputTitle": {
-    "description": "设置页：语音输入这一页的标题和入口。"
-  },
-  "voiceProviderTitle": "识别服务",
-  "@voiceProviderTitle": {
-    "description": "设置页语音输入：选哪种识别。"
-  },
-  "voiceProviderSystem": "手机自带",
-  "@voiceProviderSystem": {
-    "description": "语音识别服务：手机自带的。"
-  },
-  "voiceProviderDashScope": "阿里云百炼",
-  "@voiceProviderDashScope": {
-    "description": "语音识别服务：百炼的实时识别。"
-  },
-  "voiceProviderOpenAI": "OpenAI 兼容接口",
-  "@voiceProviderOpenAI": {
-    "description": "语音识别服务：兼容 OpenAI 转写接口的服务。"
-  },
-  "voiceProviderDeepSeek": "DeepSeek",
-  "@voiceProviderDeepSeek": {
-    "description": "语音识别服务：DeepSeek 的语音识别接口。"
-  },
-  "voiceProviderSystemNote": "不用配置，声音交给系统的识别服务处理。",
-  "@voiceProviderSystemNote": {
-    "description": "设置页语音输入：手机自带识别的说明。"
-  },
-  "voiceProviderDashScopeNote": "边说边出字，中英混说更准。录音会发给阿里云，按它的价格计费。",
-  "@voiceProviderDashScopeNote": {
-    "description": "设置页语音输入：百炼的说明。"
-  },
-  "voiceProviderOpenAINote": "说完一次识别，没有实时文字。录音会发给你填的地址，可以是自己架的服务。",
-  "@voiceProviderOpenAINote": {
-    "description": "设置页语音输入：OpenAI 兼容接口的说明。"
-  },
-  "voiceProviderDeepSeekNote": "说完一次识别，没有实时文字。录音会压成 Ogg Opus 后发给 DeepSeek，按音频时长计费。",
-  "@voiceProviderDeepSeekNote": {
-    "description": "设置页语音输入：DeepSeek 的说明。"
-  },
-  "voiceConnection": "连接",
-  "@voiceConnection": {
-    "description": "设置页语音输入：密钥和地址的分组标题。"
-  },
-  "voiceApiKey": "API Key",
-  "@voiceApiKey": {
-    "description": "设置页语音输入：密钥输入框的提示。"
-  },
-  "voiceUrlOptional": "地址（选填）",
-  "@voiceUrlOptional": {
-    "description": "设置页语音输入：百炼地址输入框的提示。"
-  },
-  "voiceDashScopeUrlFooter": "密钥加密存在本机，不进备份。地址空着用百炼的通用地址；控制台给了工作空间专属地址的，填 wss:// 开头的那一个。",
-  "@voiceDashScopeUrlFooter": {
-    "description": "设置页语音输入：百炼连接的说明。"
-  },
-  "voiceOpenAIUrlFooter": "密钥加密存在本机，不进备份。地址填到 /v1 为止，必须是 https；内网自己架的服务可以没有密钥。",
-  "@voiceOpenAIUrlFooter": {
-    "description": "设置页语音输入：OpenAI 兼容接口连接的说明。"
-  },
-  "voiceDeepSeekUrlFooter": "密钥加密存在本机，不进备份。地址空着用 DeepSeek 官方接口；自建代理时可填自定义地址。",
-  "@voiceDeepSeekUrlFooter": {
-    "description": "设置页语音输入：DeepSeek 连接的说明。"
-  },
-  "voiceModel": "模型",
-  "@voiceModel": {
-    "description": "设置页语音输入：模型名和热词这一组的标题。"
-  },
-  "voiceVocabulary": "热词列表编号（选填）",
-  "@voiceVocabulary": {
-    "description": "设置页语音输入：百炼热词列表编号输入框的提示。"
-  },
-  "voiceVocabularyFooter": "模型空着用默认的。热词列表在百炼控制台建好后，把编号填在这里。",
-  "@voiceVocabularyFooter": {
-    "description": "设置页语音输入：百炼模型和热词的说明。"
-  },
-  "voiceDailyLimit": "每天最多录",
-  "@voiceDailyLimit": {
-    "description": "设置页语音输入：云端识别每天的时长上限。"
-  },
-  "voiceMinutes": "{count} 分钟",
-  "@voiceMinutes": {
-    "description": "时长，按分钟。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "voiceUsedToday": "今天已录",
-  "@voiceUsedToday": {
-    "description": "设置页语音输入：云端识别今天用了多久。"
-  },
-  "voiceLimitsFooter": "到了上限，或接连失败 3 次后的 10 分钟里，改用手机自带的识别。一次最多录 3 分钟。",
-  "@voiceLimitsFooter": {
-    "description": "设置页语音输入：云端识别上限的说明。"
-  },
-  "voiceLimitsFooterDeepSeek": "到了上限，或接连失败 3 次后的 10 分钟里，改用手机自带的识别。一次最多录 2 分钟。",
-  "@voiceLimitsFooterDeepSeek": {
-    "description": "设置页语音输入：DeepSeek 云端识别上限的说明（服务端单次上限 120 秒）。"
-  },
-  "voiceAllowPlain": "允许不加密的内网地址",
-  "@voiceAllowPlain": {
-    "description": "设置页语音输入：放行 http、ws 的开关。"
-  },
-  "voiceAllowPlainSummary": "同一网络里的其他设备可能听到录音、看到密钥",
-  "@voiceAllowPlainSummary": {
-    "description": "设置页语音输入：放行不加密地址的风险。"
-  },
-  "voiceAudioProcessing": "音频处理",
-  "@voiceAudioProcessing": {
-    "description": "设置页语音输入：硬件降噪、回声消除与蓝牙麦分组标题。"
-  },
-  "voiceAudioProcessingFooter": "仅作用于云端录音；手机自带识别由系统服务处理。",
-  "@voiceAudioProcessingFooter": {
-    "description": "设置页语音输入：音频处理分组说明。"
-  },
-  "voiceNoiseSuppression": "硬件降噪",
-  "@voiceNoiseSuppression": {
-    "description": "设置页语音输入：开启系统硬件降噪开关标题。"
-  },
-  "voiceNoiseSuppressionSummary": "录音时启用系统噪声抑制，减少环境杂音",
-  "@voiceNoiseSuppressionSummary": {
-    "description": "设置页语音输入：开启系统硬件降噪开关说明。"
-  },
-  "voiceEchoCancellation": "回声消除",
-  "@voiceEchoCancellation": {
-    "description": "设置页语音输入：开启系统声学回声消除开关标题。"
-  },
-  "voiceEchoCancellationSummary": "录音时启用系统声学回声消除",
-  "@voiceEchoCancellationSummary": {
-    "description": "设置页语音输入：开启系统声学回声消除开关说明。"
-  },
-  "voicePreferBluetoothMic": "优先蓝牙麦克风",
-  "@voicePreferBluetoothMic": {
-    "description": "设置页语音输入：优先蓝牙耳机麦克风开关标题。"
-  },
-  "voicePreferBluetoothMicSummary": "连接蓝牙耳机时优先路由至蓝牙通信麦（BLE 优先于 SCO）",
-  "@voicePreferBluetoothMicSummary": {
-    "description": "设置页语音输入：优先蓝牙耳机麦克风开关说明。"
-  },
-  "voiceTerms": "术语",
-  "@voiceTerms": {
-    "description": "设置页语音输入：术语表的分组标题。"
-  },
-  "voiceTermsHint": "配森=Python\nZeta",
-  "@voiceTermsHint": {
-    "description": "设置页语音输入：术语输入框里的例子。"
-  },
-  "voiceTermsFooter": "一行一条。「听错的=正确的」会在识别后替换；只写一个词的，作为提示交给 OpenAI 兼容接口。",
-  "@voiceTermsFooter": {
-    "description": "设置页语音输入：术语表的写法。"
-  },
-  "voiceTestTitle": "试一试",
-  "@voiceTestTitle": {
-    "description": "设置页语音输入：试听的分组标题。"
-  },
-  "voiceTestStart": "开始说话",
-  "@voiceTestStart": {
-    "description": "设置页语音输入：试听的按钮。"
-  },
-  "voiceTestFinish": "说完了",
-  "@voiceTestFinish": {
-    "description": "设置页语音输入：试听时结束的按钮。"
-  },
-  "voiceTestFooter": "用上面填的设置识别，不必先保存。",
-  "@voiceTestFooter": {
-    "description": "设置页语音输入：试听的说明。"
-  },
-  "voiceConsentTitle": "录音会离开手机",
-  "@voiceConsentTitle": {
-    "description": "选云端识别时的确认框标题。"
-  },
-  "voiceConsentDashScope": "开启后，按麦克风说的话会实时发给阿里云百炼识别，费用由你的账号承担。只在你说话时录音，Zeta 不保存录音。",
-  "@voiceConsentDashScope": {
-    "description": "选百炼时的确认说明。"
-  },
-  "voiceConsentOpenAI": "开启后，按麦克风说的话会在说完时发给你填的地址识别，可能产生费用。只在你说话时录音，Zeta 不保存录音。",
-  "@voiceConsentOpenAI": {
-    "description": "选 OpenAI 兼容接口时的确认说明。"
-  },
-  "voiceConsentDeepSeek": "开启后，按麦克风说的话会在说完时发给 DeepSeek 识别，费用由你的账号承担。只在你说话时录音，Zeta 不保存录音。",
-  "@voiceConsentDeepSeek": {
-    "description": "选 DeepSeek 时的确认说明。"
-  },
-  "voiceConsentConfirm": "使用",
-  "@voiceConsentConfirm": {
-    "description": "选云端识别时的确认按钮。"
-  },
-  "voiceErrorOther": "语音识别失败（{code}）",
-  "@voiceErrorOther": {
-    "description": "按住说话出错：别的错误；code 是系统的错误码。",
-    "placeholders": {
-      "code": {
-        "type": "String"
-      }
-    }
-  },
   "phoneToolScreen": "读取屏幕：前台应用、可点击控件和截图",
   "@phoneToolScreen": {
     "description": "设置「工具权限」页上手机工具 screen 的名字，手机宽度下一行要放得下。"
@@ -6282,10 +5762,6 @@
   "@commonFollowSystem": {
     "description": "选项：跟随系统的设置（深浅色等）。选界面语言另用 settingsLanguageSystem。"
   },
-  "commonFollowDefaultTool": "跟随默认工具",
-  "@commonFollowDefaultTool": {
-    "description": "选项：不另设，跟随当前选定或默认命令行工具的默认值。"
-  },
   "settingsTitleAppearance": "外观与主题",
   "@settingsTitleAppearance": {
     "description": "设置里「外观与主题」页的名字：首页那一行、页标题、备份时列出的分类都用它。"
@@ -6452,10 +5928,6 @@
   "@settingsPermAutoStart": {
     "description": "权限健康页一项：小米系统的自启动权限。"
   },
-  "settingsPermMicrophone": "麦克风",
-  "@settingsPermMicrophone": {
-    "description": "权限健康页一项：麦克风权限。"
-  },
   "settingsPermHealth": "健康数据",
   "@settingsPermHealth": {
     "description": "权限健康页一项：健康连接的读权限。"
@@ -6551,10 +6023,6 @@
   "settingsPermAutoStartOff": "Zeta 未打开时定时任务无法运行",
   "@settingsPermAutoStartOff": {
     "description": "自启动一项的说明（未允许时）。"
-  },
-  "settingsPermMicSummary": "按住发送键语音输入时使用",
-  "@settingsPermMicSummary": {
-    "description": "麦克风一项的说明。"
   },
   "settingsPermHealthOn": "Zeta 可读取步数、睡眠等数据（只读）",
   "@settingsPermHealthOn": {
@@ -6680,62 +6148,6 @@
   "settingsPhoneTurnOnFailed": "开启失败",
   "@settingsPhoneTurnOnFailed": {
     "description": "无障碍服务的状态：开启失败。"
-  },
-  "settingsAssistantTitle": "数字助理",
-  "@settingsAssistantTitle": {
-    "description": "设置首页的一行、数字助理页的标题、诊断页一组的标题。"
-  },
-  "settingsAssistantFooter": "设为默认后，系统助理入口会唤起 Zeta 浮窗，附带当前屏幕向 {tool} 提问。在 HyperOS 上长按电源键唤起还需启用 LSPosed 模块，详见诊断页。",
-  "@settingsAssistantFooter": {
-    "description": "数字助理页第一组下面的说明。{tool} 为命令行工具简称。"
-  },
-  "settingsAssistantConversations": "数字助理的对话",
-  "@settingsAssistantConversations": {
-    "description": "数字助理页一组的标题：数字助理新开对话用的模型和思考强度。"
-  },
-  "settingsAssistantConversationsFooter": "选择「{follow}」时与新对话一致，使用 {tool} 设置中的默认值（可在设置首页查看）。单独指定不会影响普通新对话。",
-  "@settingsAssistantConversationsFooter": {
-    "description": "数字助理页「数字助理的对话」一组下面的说明；{follow} 为对应的跟随选项文字，{tool} 为命令行工具全称。"
-  },
-  "settingsAssistantDefault": "默认数字助理",
-  "@settingsAssistantDefault": {
-    "description": "数字助理页、诊断页的一行：系统的默认数字助理是谁。"
-  },
-  "settingsAssistantDefaultSummary": "在系统设置中选择",
-  "@settingsAssistantDefaultSummary": {
-    "description": "「默认数字助理」一行的说明。"
-  },
-  "settingsAssistantCantOpenSettings": "无法打开系统默认助理设置",
-  "@settingsAssistantCantOpenSettings": {
-    "description": "点「默认数字助理」打不开系统设置时的提示。"
-  },
-  "settingsAssistantNoLog": "无法读取模块日志（缺少 root 权限）。",
-  "@settingsAssistantNoLog": {
-    "description": "诊断页数字助理一组下面的说明：读不到 LSPosed 模块的日志。"
-  },
-  "settingsAssistantEnableModule": "如需长按电源键唤起 Zeta，请在 LSPosed 中启用 Zeta 模块（{packageName}），作用域勾选「系统框架」，然后重启手机。目前没有模块日志，可能尚未启用模块或尚未重启。",
-  "@settingsAssistantEnableModule": {
-    "description": "诊断页数字助理一组下面的说明：模块还没有记录时说怎么启用。{packageName} 是本包的包名。"
-  },
-  "settingsAssistantRecentLog": "模块近期日志：\n{lines}",
-  "@settingsAssistantRecentLog": {
-    "description": "诊断页数字助理一组下面的说明：{lines} 是模块日志最近几行，原样显示。"
-  },
-  "settingsAssistantRecognizer": "系统语音识别",
-  "@settingsAssistantRecognizer": {
-    "description": "诊断页数字助理一组的一行：系统默认的语音识别服务。"
-  },
-  "settingsAssistantRecognizerBroken": "重启后默认助理会被系统重置",
-  "@settingsAssistantRecognizerBroken": {
-    "description": "「系统语音识别」一行的说明：识别服务不是 Zeta 的时。这一行这时可点，行尾箭头，点了去系统设置重新选默认助理。"
-  },
-  "settingsAssistantNotZeta": "不是 Zeta",
-  "@settingsAssistantNotZeta": {
-    "description": "「系统语音识别」一行右边：默认识别服务不是 Zeta 的。"
-  },
-  "settingsAssistantPowerKey": "长按电源键接管",
-  "@settingsAssistantPowerKey": {
-    "description": "诊断页数字助理一组的一行：长按电源键交给 Zeta 的 LSPosed 模块装没装上。"
   },
   "settingsStorageTitle": "存储",
   "@settingsStorageTitle": {
@@ -6875,20 +6287,12 @@
   "@settingsHostToolPermissions": {
     "description": "设备页的一行：工具的权限规则。"
   },
-  "settingsHostDevice": "设备",
-  "@settingsHostDevice": {
-    "description": "设备页一组的标题。"
-  },
   "settingsBackupBadModel": "不是有效的模型名",
   "@settingsBackupBadModel": {
     "description": "导入设置时一项被跳过的原因：模型名不对。"
   },
   "settingsBackupMachinePhoneDisplay": "调试用屏幕编号，仅对当时的虚拟屏幕有效",
   "@settingsBackupMachinePhoneDisplay": {
-    "description": "导入设置时跳过的这台手机特有的一项的原因。"
-  },
-  "settingsBackupMachineAssistantBackend": "助手使用的设备，仅对这台手机上的设备清单有效",
-  "@settingsBackupMachineAssistantBackend": {
     "description": "导入设置时跳过的这台手机特有的一项的原因。"
   },
   "settingsBackupMachineUpdateDevManifest": "调试测试版应用内更新时使用的清单地址，仅对当次测试有效",
@@ -6917,14 +6321,6 @@
   },
   "settingsBackupAccessibilityGuard": "无障碍服务被系统关闭后自动开启",
   "@settingsBackupAccessibilityGuard": {
-    "description": "备份确认清单里的设置项名。"
-  },
-  "settingsBackupAssistantModel": "数字助理模型",
-  "@settingsBackupAssistantModel": {
-    "description": "备份确认清单里的设置项名：数字助理（长按电源键唤起的）用的模型。"
-  },
-  "settingsBackupAssistantEffort": "数字助理思考强度",
-  "@settingsBackupAssistantEffort": {
     "description": "备份确认清单里的设置项名。"
   },
   "settingsBackupOnlyPhoneLinux": "仅包含旧版在手机 Linux 中运行的项，当前版本不再支持",
@@ -8565,10 +7961,6 @@
   "@settingsHomeWrapLines": {
     "description": "设置首页的开关：代码块、改动对比、命令输出与文本页是否按宽度自动折行，关着时横向滚动。"
   },
-  "settingsHomeAutoRead": "自动朗读回答",
-  "@settingsHomeAutoRead": {
-    "description": "设置首页的开关：一轮回答完了用系统朗读引擎念出来。"
-  },
   "settingsHomeDisconnected": "已断开",
   "@settingsHomeDisconnected": {
     "description": "设置首页一台远程主机右边的状态：「连接」开关关着。"
@@ -9461,48 +8853,6 @@
   "@scheduleFreshTitleTimePattern": {
     "description": "每次开新对话的后台任务，新会话标题后面带的开始时刻：java.time 的 DateTimeFormatter 模式，按界面语言的区域设置出字。不是给人看的句子，只照所在语言的习惯改。"
   },
-  "speechCodeOmitted": "代码略",
-  "@speechCodeOmitted": {
-    "description": "朗读回答时代替代码块的一句（跟着回答的语言，不看界面语言）。"
-  },
-  "speechTableOmitted": "表格略",
-  "@speechTableOmitted": {
-    "description": "朗读回答时代替表格的一句（跟着回答的语言）。"
-  },
-  "speechFormulaOmitted": "公式略",
-  "@speechFormulaOmitted": {
-    "description": "朗读回答时代替块级公式的一句（跟着回答的语言）。"
-  },
-  "speechCode": "代码",
-  "@speechCode": {
-    "description": "朗读回答时代替较长的行内代码的词（跟着回答的语言）。"
-  },
-  "speechFormula": "公式",
-  "@speechFormula": {
-    "description": "朗读回答时代替带命令的行内公式的词（跟着回答的语言）。"
-  },
-  "speechLink": "链接",
-  "@speechLink": {
-    "description": "朗读回答时代替网址的词（跟着回答的语言）。"
-  },
-  "speechTodoDone": "已完成，{item}",
-  "@speechTodoDone": {
-    "description": "朗读回答时勾上的勾选框：item 是那一项的文字（可能为空，这时只念前面的话）。",
-    "placeholders": {
-      "item": {
-        "type": "String"
-      }
-    }
-  },
-  "speechTodoOpen": "未完成，{item}",
-  "@speechTodoOpen": {
-    "description": "朗读回答时没勾的勾选框：item 是那一项的文字（可能为空，这时只念前面的话）。",
-    "placeholders": {
-      "item": {
-        "type": "String"
-      }
-    }
-  },
   "thirdPartyRustStd": "Rust 标准库（core、alloc、std，含 hashbrown、gimli、addr2line、miniz_oxide、rustc-demangle）",
   "@thirdPartyRustStd": {
     "description": "开源许可页 › RaTeX 原生库里的 Rust 代码：Rust 标准库那一项的名字。"
@@ -9558,14 +8908,6 @@
   "thirdPartyXCryptoNote": "Go 团队维护的加密库，zeta-hub 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_hub.so。",
   "@thirdPartyXCryptoNote": {
     "description": "开源许可页 golang.org/x/crypto 一条的说明。"
-  },
-  "thirdPartyXNetNote": "Go 团队维护的网络库，zeta-hub 用它的 WebSocket 客户端连云端语音识别，静态链接进 lib/arm64-v8a/libzeta_hub.so。",
-  "@thirdPartyXNetNote": {
-    "description": "开源许可页 golang.org/x/net 一条的说明。"
-  },
-  "thirdPartyGopusNote": "纯 Go 实现的 Opus 编解码与 Ogg 容器库，zeta-hub 上传 DeepSeek 语音识别音频时压成 Ogg Opus，静态链接进 lib/arm64-v8a/libzeta_hub.so。",
-  "@thirdPartyGopusNote": {
-    "description": "开源许可页 github.com/thesyncim/gopus 一条的说明。"
   },
   "thirdPartyXImageNote": "Go 团队维护的图像编解码与缩放库，zeta-helper（静态链接进 assets/zeta-helper/linux-arm64、linux-amd64）与 zeta-hub（静态链接进 lib/arm64-v8a/libzeta_hub.so）处理对话图片附件时用（BMP、WebP 与缩放）。",
   "@thirdPartyXImageNote": {
@@ -9655,14 +8997,6 @@
   "relayBaseUrlOptionalHint": "留空使用官方默认地址",
   "@relayBaseUrlOptionalHint": {
     "description": "Antigravity 中转编辑页地址输入框的占位提示。"
-  },
-  "commonFollowDeviceDefault": "跟随设备默认",
-  "@commonFollowDeviceDefault": {
-    "description": "选项：不另设，跟随当前设备的默认命令行工具。"
-  },
-  "settingsBackupAssistantHarness": "数字助理工具",
-  "@settingsBackupAssistantHarness": {
-    "description": "设置备份与恢复清单里数字助理命令行工具项的名称。"
   },
   "coreStorageAgyLogsTitle": "Antigravity 日志",
   "@coreStorageAgyLogsTitle": {
@@ -10387,18 +9721,6 @@
   "commonMoreActions": "更多操作",
   "@commonMoreActions": {
     "description": "长按菜单给读屏用户提供的自定义无障碍操作标签。"
-  },
-  "composerStartVoiceInput": "开始语音输入",
-  "@composerStartVoiceInput": {
-    "description": "输入栏按住说话按钮给读屏用户提供的开始语音输入自定义操作标签。"
-  },
-  "composerFinishVoiceInput": "结束语音输入",
-  "@composerFinishVoiceInput": {
-    "description": "输入栏按住说话按钮录音中给读屏用户提供的结束并发送自定义操作标签。"
-  },
-  "composerCancelVoiceInput": "取消语音输入",
-  "@composerCancelVoiceInput": {
-    "description": "输入栏按住说话按钮录音中给读屏用户提供的取消语音输入自定义操作标签。"
   },
   "sidebarMoveUp": "上移",
   "@sidebarMoveUp": {

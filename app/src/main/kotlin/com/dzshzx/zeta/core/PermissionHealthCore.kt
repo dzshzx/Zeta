@@ -30,7 +30,6 @@ enum class PermissionId {
     NotificationListener,
     ExactAlarm,
     AutoStart,
-    Microphone,
     Health,
 }
 
@@ -61,8 +60,6 @@ data class PermissionSnapshot(
     val autoStart: Boolean? = null,
     /** 有通知使用权（通知触发的任务用）。 */
     val notificationListener: Boolean = false,
-    /** 有麦克风权限（按住说话用）。 */
-    val microphone: Boolean = false,
     /** 健康连接的读权限都给了；这台手机没有健康连接时是 null（不列这一项）。 */
     val health: Boolean? = null,
     /** 可选 Shizuku 服务状态（无 Root 时的降级只读探测，不影响核心 11 项权限列表）。 */
@@ -112,10 +109,6 @@ sealed interface PermissionDetail {
     data class NotificationsBlockedChannels(val channels: List<String>) : PermissionDetail
 
     data object NotificationsReady : PermissionDetail
-
-    data object MicrophoneReady : PermissionDetail
-
-    data object MicrophoneNotAllowed : PermissionDetail
 
     data object NotificationHistoryOn : PermissionDetail
 
@@ -201,9 +194,6 @@ object PermissionHealthCore {
             exactAlarms = ScheduleAlarms.exact(context),
             autoStart = miuiAutoStart(context),
             notificationListener = ZetaNotificationListener.granted(context),
-            microphone =
-                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                    PackageManager.PERMISSION_GRANTED,
             health =
                 if (HealthReader.available(context))
                     HealthReader.granted(context).containsAll(HealthSummary.PERMISSIONS)
@@ -257,7 +247,6 @@ object PermissionHealthCore {
                     PermissionId.Battery,
                     PermissionId.BackgroundStart,
                     PermissionId.Notifications,
-                    PermissionId.Microphone,
                     PermissionId.NotificationHistory,
                     PermissionId.Health,
                     PermissionId.ExactAlarm,
@@ -274,7 +263,6 @@ object PermissionHealthCore {
             evalBattery(snapshot, root),
             evalBackgroundStart(snapshot, root),
             evalNotifications(snapshot, root),
-            evalMicrophone(snapshot, root),
             evalNotificationHistory(snapshot, root),
             evalHealth(snapshot, root),
         ) +
@@ -420,24 +408,6 @@ object PermissionHealthCore {
                     PermissionStatus.Ready,
                     false,
                     PermissionDetail.NotificationsReady,
-                )
-        }
-
-    private fun evalMicrophone(snapshot: PermissionSnapshot, root: Boolean?): PermissionCheck =
-        when {
-            snapshot.microphone ->
-                PermissionCheck(
-                    PermissionId.Microphone,
-                    PermissionStatus.Ready,
-                    false,
-                    PermissionDetail.MicrophoneReady,
-                )
-            else ->
-                PermissionCheck(
-                    PermissionId.Microphone,
-                    PermissionStatus.Idle,
-                    root == true,
-                    PermissionDetail.MicrophoneNotAllowed,
                 )
         }
 
@@ -596,13 +566,6 @@ object PermissionHealthCore {
                     ZetaNotificationListener.GRANT_SCRIPT,
                     listOf(ZetaNotificationListener.COMPONENT, userId),
                 )
-            PermissionId.Microphone ->
-                RootFixSpec(
-                    "pm grant --user \"\$3\" \"\$2\" android.permission.RECORD_AUDIO && " +
-                        "pm clear-permission-flags --user \"\$3\" \"\$2\" " +
-                        "android.permission.RECORD_AUDIO user-fixed",
-                    listOf(packageName, userId),
-                )
             PermissionId.Health ->
                 RootFixSpec(
                     "for p in \$4; do pm grant --user \"\$3\" \"\$2\" \"\$p\"; done",
@@ -639,7 +602,6 @@ object PermissionHealthCore {
                 }
             PermissionId.AutoStart -> miuiAutoStart(app) == true
             PermissionId.NotificationListener -> ZetaNotificationListener.granted(app)
-            PermissionId.Microphone -> snapshot(app).microphone
             PermissionId.Health -> HealthReader.granted(app).containsAll(HealthSummary.PERMISSIONS)
             PermissionId.Root -> false
         }

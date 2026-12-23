@@ -18,7 +18,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/dirpicker"
 	cfg "github.com/dzshzx/Zeta/hub/harnesscfg"
-	"github.com/dzshzx/Zeta/hub/speech"
 )
 
 func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
@@ -33,14 +32,21 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"dirpicker.open", "dirpicker.go", "dirpicker.set", "dirpicker.confirm", "dirpicker.close", "device.setcwd",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.suggest", "composer.complete", "composer.settings_command",
-		"core", "sessions.lookup", "sessions.lookup_any", "harnesscfg.defaults", "harnesscfg.setdefaults", "harnesscfg.assistant_effort", "harnesscfg.local", "harnesscfg.setlocal", "harnesscfg.models",
+		"core", "sessions.lookup", "sessions.lookup_any", "harnesscfg.defaults", "harnesscfg.setdefaults", "harnesscfg.local", "harnesscfg.setlocal", "harnesscfg.models",
 		"watch", "swarm", "swarm.earlier", "agent_tree", "agent_tree.message",
 		"subagent.controls", "subagent.send",
 		"files.ls", "files.stat", "files.read", "files.download", "files.archive_ls", "files.archive_entry",
-		"speech.check", "speech.open", "speech.push", "speech.finish", "speech.cancel",
 	} {
 		if !slices.Contains(methods, mustHave) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
+		}
+	}
+	for _, removed := range []string{
+		"harnesscfg.assistant_effort",
+		"speech.check", "speech.open", "speech.push", "speech.finish", "speech.cancel",
+	} {
+		if slices.Contains(methods, removed) {
+			t.Fatalf("RegisteredMethods() should not contain removed method %q", removed)
 		}
 	}
 }
@@ -146,8 +152,6 @@ func TestJSONContractFixtures(t *testing.T) {
 		{file: "harnesscfg_defaults.json", value: contractHarnessCfgDefaults(), make: func() any { return new(deviceDefaults) }},
 		{file: "accounts.json", value: contractAccounts(), make: func() any { return new(Accounts) }},
 		{file: "dirpicker.json", value: contractDirPicker(), make: func() any { return new(DirPickerSnapshot) }},
-		{file: "speech_push.json", value: speech.Status{Text: "打开 Zeta 的设置", Level: 0.5, Stop: speech.StopSilence}, make: func() any { return new(speech.Status) }},
-		{file: "speech_finish.json", value: SpeechFinishReply{Text: "打开 Zeta 的设置。", Seconds: 2.5}, make: func() any { return new(SpeechFinishReply) }},
 		{file: "system_harnesses.json", value: contractSystemHarnesses(), make: func() any { return new(sessionproto.HarnessesReply) }},
 	}
 

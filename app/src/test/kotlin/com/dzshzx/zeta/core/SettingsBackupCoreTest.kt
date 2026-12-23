@@ -29,7 +29,6 @@ class SettingsBackupCoreTest {
                 "dark" to true,
                 "interfaceScale" to 0.9f,
                 "keepScreenOn" to false,
-                "assistantHarness" to Harnesses.AGY,
                 "rootfs" to "/data/local/zeta/debian/rootfs",
             )
         val json = SettingsBackupCore.export(sourcePrefs, app = "test", exportedAt = "2026-12-05")
@@ -38,17 +37,14 @@ class SettingsBackupCoreTest {
         val parsed = SettingsBackupCore.parse(json) as ParsedBackup.Valid
         assertEquals(JsonPrimitive(true), parsed.values["dark"])
         assertEquals(JsonPrimitive(0.9f), parsed.values["interfaceScale"])
-        assertEquals(JsonPrimitive(Harnesses.AGY), parsed.values["assistantHarness"])
 
         val currentPrefs = mapOf<String, Any?>("dark" to true, "keepScreenOn" to true)
         val plan = SettingsBackupCore.plan(parsed, currentPrefs)
         assertTrue("dark" in plan.unchangedKeys)
         assertTrue(plan.changes.any { it.key == "keepScreenOn" })
-        assertTrue(plan.changes.any { it.key == "assistantHarness" })
 
         val writes = SettingsBackupCore.writes(parsed, plan)
         assertEquals(false, writes["keepScreenOn"])
-        assertEquals(Harnesses.AGY, writes["assistantHarness"])
         assertFalse("dark" in writes)
         assertEquals(0.9f, writes["interfaceScale"])
     }
@@ -64,7 +60,6 @@ class SettingsBackupCoreTest {
                 "dark": null,
                 "interfaceScale": 2.5,
                 "autoCompactPercent": 150,
-                "assistantModel": "bad model with spaces",
                 "defaultHarness": "unknown-cli",
                 "rootfs": "/data/local/zeta/debian/rootfs",
                 "unknownKey": true
@@ -79,7 +74,6 @@ class SettingsBackupCoreTest {
             setOf(
                 "interfaceScale",
                 "autoCompactPercent",
-                "assistantModel",
                 "defaultHarness",
                 "rootfs",
                 "unknownKey",

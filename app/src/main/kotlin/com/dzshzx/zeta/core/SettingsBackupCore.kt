@@ -93,7 +93,6 @@ object SettingsBackupCore {
     val machineKeys: Map<String, () -> String> =
         mapOf(
             "phoneDisplay" to Strings::settingsBackupMachinePhoneDisplay,
-            "assistantBackend" to Strings::settingsBackupMachineAssistantBackend,
             "updateDevManifest" to Strings::settingsBackupMachineUpdateDevManifest,
             "updateDevCert" to Strings::settingsBackupMachineUpdateDevCert,
             "capsuleSpot" to Strings::settingsBackupMachineCapsuleSpot,
@@ -185,16 +184,12 @@ object SettingsBackupCore {
                 check = ::busySendMode,
                 write = { v -> BusySendModes.normalize(v.text()) },
             ),
-            boolSpec("autoReadAnswers", default = false),
             boolSpec("phoneTools", default = true),
             boolSpec("phoneKeepAliveCharging", default = false),
             boolSpec("phoneKeepAliveWifi", default = false),
             boolSpec("backgroundScreen", default = true),
             boolSpec("browserDesktop", default = true),
             boolSpec("accessibilityGuard", default = true),
-            optionalSpec("assistantHarness") { v -> choice(v, Harnesses.ALL) },
-            optionalSpec("assistantModel", ::modelName),
-            optionalSpec("assistantEffort") { v -> choice(v, EffortLevels.toMap().keys) },
             boolSpec("autoUpdateCheck", default = true),
             BackupKeySpec(
                 key = "pinnedSessions",

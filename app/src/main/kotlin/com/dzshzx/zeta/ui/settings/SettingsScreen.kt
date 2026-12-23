@@ -137,8 +137,6 @@ internal fun SettingsScreen(
                 SettingsSubPage.OpenSource -> OpenSourceScreen(onBack = closePage)
                 SettingsSubPage.Credits -> CreditsScreen(onBack = closePage)
                 SettingsSubPage.Update -> UpdateScreen(onBack = closePage)
-                SettingsSubPage.Assistant -> AssistantSettingsScreen(onBack = closePage)
-                SettingsSubPage.Voice -> VoiceInputScreen(onBack = closePage)
                 SettingsSubPage.Backup -> SettingsBackupScreen(onBack = closePage)
                 SettingsSubPage.Storage ->
                     StorageScreen(
@@ -238,8 +236,6 @@ private fun SettingsHome(
                         onClick = { onOpenSubPage(SettingsSubPage.Phone) },
                     )
                 }
-                item { AssistantEntry { onOpenSubPage(SettingsSubPage.Assistant) } }
-                item { VoiceInputEntry { onOpenSubPage(SettingsSubPage.Voice) } }
                 item {
                     ArrowPreference(
                         title = Strings.settingsHomeBrowser(),
@@ -304,14 +300,6 @@ private fun SettingsHome(
                     )
                 }
                 item { BusySendModeRow(deviceSettings) }
-                item {
-                    SwitchPreference(
-                        title = Strings.settingsHomeAutoRead(),
-                        startAction = { SettingsIcon(MiuixSymbolIcons.VolumeUp) },
-                        checked = settings.autoReadAnswers,
-                        onCheckedChange = { settings.autoReadAnswers = it },
-                    )
-                }
                 item { StorageEntry { onOpenSubPage(SettingsSubPage.Storage) } }
                 item {
                     ArrowPreference(

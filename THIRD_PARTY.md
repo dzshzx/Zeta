@@ -251,16 +251,6 @@ Go 团队维护的文字编码库，zeta-helper 读 GB18030 文本时用，静�
 
     Copyright (c) 2017 The Sqlite Authors. All rights reserved.
 
-### github.com/thesyncim/gopus
-
-| 版本 | 许可证 | 上游 |
-|---|---|---|
-| v0.2.11 | BSD-3-Clause | https://github.com/thesyncim/gopus |
-
-纯 Go 实现的 Opus 编解码与 Ogg 容器库，zeta-hub 上传 DeepSeek 语音识别音频时压成 Ogg Opus，静态链接进 lib/arm64-v8a/libzeta_hub.so。
-
-    Copyright (c) 2026, The gopus Authors
-
 ### golang.org/x/crypto
 
 | 版本 | 许可证 | 上游 |
@@ -268,16 +258,6 @@ Go 团队维护的文字编码库，zeta-helper 读 GB18030 文本时用，静�
 | v0.59.0 | BSD-3-Clause | https://go.googlesource.com/crypto |
 
 Go 团队维护的加密库，zeta-hub 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_hub.so。
-
-    Copyright 2009 The Go Authors.
-
-### golang.org/x/net
-
-| 版本 | 许可证 | 上游 |
-|---|---|---|
-| v0.63.0 | BSD-3-Clause | https://go.googlesource.com/net |
-
-Go 团队维护的网络库，zeta-hub 用它的 WebSocket 客户端连云端语音识别，静态链接进 lib/arm64-v8a/libzeta_hub.so。
 
     Copyright 2009 The Go Authors.
 

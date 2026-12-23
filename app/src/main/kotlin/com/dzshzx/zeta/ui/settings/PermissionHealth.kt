@@ -82,7 +82,6 @@ internal object PermissionHealth {
             PermissionId.AutoStart -> details
             PermissionId.NotificationListener ->
                 Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            PermissionId.Microphone -> details
             PermissionId.Health ->
                 Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
                     .putExtra(Intent.EXTRA_PACKAGE_NAME, pkg)
@@ -113,7 +112,6 @@ internal object PermissionHealth {
             PermissionId.NotificationListener -> Strings.notifyListenerTitle()
             PermissionId.ExactAlarm -> Strings.settingsPermExactAlarm()
             PermissionId.AutoStart -> Strings.settingsPermAutoStart()
-            PermissionId.Microphone -> Strings.settingsPermMicrophone()
             PermissionId.Health -> Strings.settingsPermHealth()
         }
 
@@ -164,10 +162,6 @@ internal object PermissionHealth {
                 ) to Strings.settingsPermPartlyOff()
             PermissionDetail.NotificationsReady ->
                 Strings.settingsPermNotificationsSummary() to Strings.commonAllowed()
-            PermissionDetail.MicrophoneReady ->
-                Strings.settingsPermMicSummary() to Strings.commonAllowed()
-            PermissionDetail.MicrophoneNotAllowed ->
-                Strings.settingsPermMicSummary() to Strings.commonNotAllowed()
             PermissionDetail.NotificationHistoryOn ->
                 Strings.settingsPermHistoryOn() to Strings.commonOn()
             PermissionDetail.NotificationHistoryOff ->

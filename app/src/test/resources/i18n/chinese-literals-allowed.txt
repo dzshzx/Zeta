@@ -61,7 +61,6 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/VirtualScreen.kt | * | 手机工具交
 app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 微信 | 交给代理的工具参数说明里举的中文应用名
 app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 需要你输入支付密码 | 交给代理的工具参数说明里举的中文例子
 app/src/main/kotlin/com/dzshzx/zeta/core/BridgeFocus.kt | 用户在手机上点了停止 | 交给外部客户端里代理的工具结果
-app/src/main/kotlin/com/dzshzx/zeta/assistant/ScreenDigest.kt | * | 数字助理随消息交给代理的屏幕内容说明
 app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt | ，、;； | 认用户输入的关键词分隔符（中英文标点都认），不显示
 
 # 日志、诊断包和只进日志的内部出错（docs/i18n.md「不翻译的范围」）。
@@ -70,18 +69,9 @@ app/src/main/kotlin/com/dzshzx/zeta/core/PermissionHealthCore.kt | 权限健康�
 app/src/main/kotlin/com/dzshzx/zeta/ui/settings/PhoneScreen.kt | 手机操作页 | 交给 AccessibilityGuard 的原因，只进诊断日志
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/UiNodes.kt | * | 只在测试版里给设备脚本用的读控件入口，原因进日志、出错交回脚本
 app/src/main/kotlin/com/dzshzx/zeta/xposed/AccessibilityGuardHook.kt | 缺失 | Hook 点探测结果的写法，只进 LSPosed 模块的日志
-app/src/main/kotlin/com/dzshzx/zeta/xposed/PowerKeyHook.kt | * | LSPosed 模块的日志
-app/src/main/kotlin/com/dzshzx/zeta/xposed/PowerKeyPolicy.kt | * | 电源键各种走向的说法，只进 LSPosed 模块的日志
 app/src/main/kotlin/com/dzshzx/zeta/xposed/VirtualDisplayHook.kt | 缺失 | Hook 点探测结果的写法，只进 LSPosed 模块的日志
 app/src/main/kotlin/com/dzshzx/zeta/xposed/ZetaModule.kt | * | 方法签名的写法，只进 LSPosed 模块的日志
-app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantRole.kt | 装上了 | 认 LSPosed 模块日志里装没装上的那一行
-app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantRole.kt | 没装 | 认 LSPosed 模块日志里装没装上的那一行
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagnosticsCore.kt | * | 导出的诊断包正文，给维护者看
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechInput.kt | 端侧识别 | 识别服务的名字，只进诊断日志
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechConfig.kt | 、 | 术语之间的分隔，交给识别服务的提示词
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/VoiceInput.kt | 锁屏 | 录音停下的原因，只进诊断日志
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/VoiceInput.kt | 音频焦点被拿走 | 录音停下的原因，只进诊断日志
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/ReadAloud.kt | 系统还会调旧的这个 | @Deprecated 注解的说明，不显示
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagEvents.kt | * | 诊断日志的正文
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/HubExits.kt | * | 运行日志与诊断包里 zeta-hub 子进程退出记录的正文
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagLog.kt | …（截断） | 诊断日志里过长消息的截断记号
@@ -102,8 +92,4 @@ app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubBridgeRuntime.kt | flush 等待 
 
 # 不翻译的名字和文字处理。
 app/src/main/kotlin/com/dzshzx/zeta/i18n/UiLanguage.kt | 简体中文 | 语言用自己的写法叫的名字（autonym），不翻译
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | ）)》」』】 | 认句末标点的字符集，不显示
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | $line。 | 有汉字的行补中文句号，纯外文的另补英文句点
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | 。！？；.!?;，, | 切段时认的句末标点，不显示
-app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | ，。！？；：、（）【】《》 | 认网址结尾的中文标点，不显示
 app/src/main/kotlin/com/dzshzx/zeta/ui/components/Remembered.kt | 中 | 量一行中文字高用的探针字，不显示

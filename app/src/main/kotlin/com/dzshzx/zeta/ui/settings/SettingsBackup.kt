@@ -4,8 +4,6 @@ import com.dzshzx.zeta.core.BackupChange
 import com.dzshzx.zeta.core.BackupKeySpec
 import com.dzshzx.zeta.core.BackupPlan
 import com.dzshzx.zeta.core.BackupSkip
-import com.dzshzx.zeta.core.EffortLevels
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ParsedBackup
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.SettingsBackupCore
@@ -104,32 +102,12 @@ internal object SettingsBackup {
                         else -> Strings.settingsBusySendAfterStep()
                     }
                 },
-            "autoReadAnswers" to boolPresentation(Strings::settingsHomeAutoRead),
             "phoneTools" to boolPresentation(Strings::settingsTitlePhone),
             "phoneKeepAliveCharging" to boolPresentation(Strings::settingsPhoneKeepAliveCharging),
             "phoneKeepAliveWifi" to boolPresentation(Strings::settingsPhoneKeepAliveWifi),
             "backgroundScreen" to boolPresentation(Strings::settingsPhoneAgentDisplay),
             "browserDesktop" to boolPresentation(Strings::browserDesktopSite),
             "accessibilityGuard" to boolPresentation(Strings::settingsBackupAccessibilityGuard),
-            "assistantHarness" to
-                optionalPresentation(
-                    Strings::settingsBackupAssistantHarness,
-                    Strings::commonFollowDeviceDefault,
-                ) {
-                    Harnesses.ALL.associateWith(Harnesses::shortTitle)
-                },
-            "assistantModel" to
-                optionalPresentation(
-                    Strings::settingsBackupAssistantModel,
-                    Strings::commonFollowDefaultTool,
-                ),
-            "assistantEffort" to
-                optionalPresentation(
-                    Strings::settingsBackupAssistantEffort,
-                    Strings::commonFollowDefaultTool,
-                ) {
-                    EffortLevels.toMap()
-                },
             "autoUpdateCheck" to boolPresentation(Strings::settingsAutoCheckUpdates),
             "pinnedSessions" to
                 Presentation(Strings::settingsBackupPinned) { v ->
@@ -176,12 +154,8 @@ internal object SettingsBackup {
 
     fun plan(backup: BackupFile.Valid, prefs: Map<String, *>): ImportPlan {
         val corePlan = SettingsBackupCore.plan(backup.core, prefs)
-        val fromHarness = prefs["assistantHarness"] as? String
-        val toHarness =
-            if ("assistantHarness" in backup.values) backup.values["assistantHarness"]?.text()
-            else fromHarness
         return ImportPlan(
-            changes = corePlan.changes.map { toItemChange(it, fromHarness, toHarness) },
+            changes = corePlan.changes.map(::toItemChange),
             unchanged = corePlan.unchangedKeys.map { byKey.getValue(it).label },
             skipped = corePlan.skipped.map(::toSkippedItem),
             core = corePlan,
@@ -194,36 +168,15 @@ internal object SettingsBackup {
     private fun toSkippedItem(skip: BackupSkip): SkippedItem =
         SkippedItem(skip.key, byKey[skip.key]?.label ?: skip.key, skip.reason)
 
-    private fun toItemChange(
-        change: BackupChange,
-        fromHarness: String?,
-        toHarness: String?,
-    ): ItemChange {
+    private fun toItemChange(change: BackupChange): ItemChange {
         val item = byKey.getValue(change.key)
         return ItemChange(
             change.key,
             item.label,
-            formatBackupValue(item, change.from, fromHarness),
-            formatBackupValue(item, change.to, toHarness),
+            item.show(change.from),
+            item.show(change.to),
         )
     }
-
-    private fun formatBackupValue(
-        item: BackupItem,
-        value: JsonElement,
-        assistantHarness: String?,
-    ): String {
-        if (
-            (item.key == "assistantModel" || item.key == "assistantEffort") && value.text() == null
-        ) {
-            return followAssistantToolLabel(assistantHarness)
-        }
-        return item.show(value)
-    }
-
-    private fun followAssistantToolLabel(harness: String?): String =
-        harness?.takeIf { it in Harnesses.ALL }?.let(::harnessFollowLabel)
-            ?: Strings.commonFollowDefaultTool()
 
     private fun JsonElement.text(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
@@ -233,12 +186,6 @@ internal object SettingsBackup {
             if ((v as? JsonPrimitive)?.booleanOrNull == true) Strings.settingsBackupOn()
             else Strings.settingsBackupOff()
         }
-
-    private fun optionalPresentation(
-        labelOf: () -> String,
-        unset: () -> String,
-        labels: () -> Map<String, String> = { emptyMap() },
-    ) = Presentation(labelOf) { v -> v.text()?.let { labels()[it] ?: it } ?: unset() }
 
     private fun names(v: JsonElement): String =
         (v as? JsonArray)

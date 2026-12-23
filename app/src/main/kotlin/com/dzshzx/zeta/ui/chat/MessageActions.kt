@@ -32,15 +32,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.Turn
 import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.formatTokens
-import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -322,23 +318,6 @@ fun TurnActionButtons(
     }
     if (turn.user.forkable) {
         ActionButton(ZetaIcons.Branch, Strings.composerBranch(), enabled) { actions.branch(turn) }
-    }
-}
-
-@Composable
-fun ReadAloudButton(answer: AnswerItem) {
-    val context = LocalContext.current
-    val reading by
-        ReadAloud.state.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-    val active = reading.id == answer.id
-    FlatIconButton(
-        icon = if (active) ZetaIcons.Stop else MiuixSymbolIcons.VolumeUp,
-        contentDescription = if (active) Strings.chatStopReadAloud() else Strings.chatReadAloud(),
-        size = IconButtonSize.Small,
-        selected = active,
-        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    ) {
-        ReadAloud.toggle(context, answer.id, answer.text)
     }
 }
 

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
@@ -9,21 +8,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.TextRange
@@ -31,20 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.SlashCommand
-import com.dzshzx.zeta.core.voice.SpeechEngine
-import com.dzshzx.zeta.core.voice.SpeechInputError
-import com.dzshzx.zeta.core.voice.SpeechPhase
-import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.emptyStableList
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.voice.Talk
-import com.dzshzx.zeta.ui.voice.TalkBar
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -326,179 +314,5 @@ class ComposerProductivityTest : ComposeUiTest() {
             compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
         assertEquals(36f, attachBounds.width.value, 0.5f)
         assertEquals(36f, attachBounds.height.value, 0.5f)
-    }
-
-    private class FakeTalkEngine : SpeechEngine {
-        override val state = MutableStateFlow(SpeechState())
-        var finishes = 0
-        var cancels = 0
-        lateinit var deliver: (String) -> Unit
-
-        override fun start(
-            autoEnd: Boolean,
-            onResult: (String) -> Unit,
-            onError: (SpeechInputError) -> Unit,
-        ) {
-            state.value = SpeechState(SpeechPhase.Listening)
-            deliver = {
-                state.value = SpeechState()
-                onResult(it)
-            }
-        }
-
-        override fun finish() {
-            finishes++
-            state.value = state.value.copy(phase = SpeechPhase.Finishing)
-        }
-
-        override fun cancel() {
-            cancels++
-            state.value = SpeechState()
-        }
-    }
-
-    @Test
-    fun fullScreenEditorShowsTalkBarAutoClosesOnVoiceSendAndPreservesUnderlyingRootAnchor() {
-        val engine = FakeTalkEngine()
-        val talk = Talk(engine)
-        val draft = TextFieldState("line 1\nline 2\nline 3\nline 4")
-        val sent = mutableListOf<String>()
-        var fullScreen by mutableStateOf(false)
-
-        compose.setContent {
-            ZetaTheme {
-                Column {
-                    if (!fullScreen) TalkBar(talk)
-                    Composer(
-                        state = draft,
-                        busy = false,
-                        enabled = true,
-                        attachments = emptyStableList(),
-                        files = emptyStableList(),
-                        onPickImages = {},
-                        onTakePhoto = {},
-                        onPickFiles = {},
-                        onEnterPath = {},
-                        onOpenPrompts = {},
-                        onRemoveAttachment = {},
-                        onRemoveFile = {},
-                        onSend = { sent += it },
-                        onStop = {},
-                        fullScreenOpen = fullScreen,
-                        onFullScreenOpenChange = { fullScreen = it },
-                        talk = talk,
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        // 1. 展开全屏编辑器
-        compose.onNodeWithContentDescription(Strings.composerExpandEditor()).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription(Strings.composerCollapseEditor()).assertExists()
-
-        // 2. 全屏编辑器内按住说话：Dialog 内必须展示 TalkBar 提示与扇区
-        val dialogMic =
-            compose.onNode(
-                hasContentDescription(Strings.composerStartVoiceInput()) and
-                    hasAnyAncestor(isDialog()),
-            )
-        dialogMic.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(600)
-        compose.waitForIdle()
-        assertTrue(talk.holding)
-        compose
-            .onNode(hasText(Strings.composerTalkReleaseSend()) and hasAnyAncestor(isDialog()))
-            .assertExists()
-
-        // 3. 上滑锁定免提：Dialog 内可见「转草稿 / 发送」，点「发送」语音直发后自动收起全屏编辑器
-        compose
-            .onNode(
-                hasContentDescription(Strings.composerFinishVoiceInput()) and
-                    hasAnyAncestor(isDialog()),
-            )
-            .performTouchInput {
-                moveBy(Offset(0f, -80.dp.toPx()))
-                up()
-            }
-        compose.waitForIdle()
-        assertTrue(talk.locked)
-        compose
-            .onNode(hasText(Strings.composerTalkZoneDraft()) and hasAnyAncestor(isDialog()))
-            .assertExists()
-        compose
-            .onNode(hasText(Strings.composerSend()) and hasAnyAncestor(isDialog()))
-            .performClick()
-        compose.waitForIdle()
-        assertEquals(1, engine.finishes)
-        compose.runOnIdle { engine.deliver("全屏语音直发") }
-        compose.waitForIdle()
-
-        assertEquals(1, sent.size)
-        assertTrue(sent.single().endsWith("全屏语音直发"))
-        assertFalse("语音直发后全屏编辑器必须自动收起", fullScreen)
-        compose.onNodeWithContentDescription(Strings.composerCollapseEditor()).assertDoesNotExist()
-
-        // 4. 关闭全屏编辑器后，底层 MicButton 仍保持独立有效的根坐标锚点（展开 TalkBar 顶移底栏不误锁 UpLock）
-        compose.onNodeWithContentDescription(Strings.composerStartVoiceInput()).performTouchInput {
-            down(center)
-        }
-        compose.mainClock.advanceTimeBy(600)
-        compose.waitForIdle()
-        assertTrue("底层 MicButton 须正常保持按住态而非误锁", talk.holding)
-        assertFalse(talk.locked)
-        compose.onNodeWithContentDescription(Strings.composerFinishVoiceInput()).performTouchInput {
-            advanceEventTime(500)
-            up()
-        }
-        compose.waitForIdle()
-        assertEquals(2, engine.finishes)
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    @Test
-    fun fullScreenEditorCtrlEnterFinishesActiveDictation() {
-        val engine = FakeTalkEngine()
-        val talk = Talk(engine)
-        val draft = TextFieldState("l1\nl2\nl3\nl4")
-        val sent = mutableListOf<String>()
-
-        compose.setContent {
-            ZetaTheme {
-                Composer(
-                    state = draft,
-                    busy = false,
-                    enabled = true,
-                    attachments = emptyStableList(),
-                    files = emptyStableList(),
-                    onPickImages = {},
-                    onTakePhoto = {},
-                    onPickFiles = {},
-                    onEnterPath = {},
-                    onOpenPrompts = {},
-                    onRemoveAttachment = {},
-                    onRemoveFile = {},
-                    onSend = { sent += it },
-                    onStop = {},
-                    talk = talk,
-                )
-            }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithContentDescription(Strings.composerExpandEditor()).performClick()
-        compose.waitForIdle()
-
-        compose.runOnIdle { talk.tap() }
-        compose.waitForIdle()
-        compose.onNode(hasText("l1\nl2\nl3\nl4") and hasAnyAncestor(isDialog())).performKeyInput {
-            withKeyDown(Key.CtrlLeft) { pressKey(Key.Enter) }
-        }
-        compose.waitForIdle()
-        assertEquals("听写态下 Ctrl+Enter 必须对齐 SendButton 调 talk.finish(send=true)", 1, engine.finishes)
-        compose.runOnIdle { engine.deliver("听写快捷键发") }
-        compose.waitForIdle()
-        assertEquals(1, sent.size)
-        assertTrue(sent.single().endsWith("听写快捷键发"))
     }
 }

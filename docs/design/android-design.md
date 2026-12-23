@@ -10,7 +10,7 @@ description: "Xiaomi HyperOS 4.0 and Miuix lightweight translucent ceramic-surfa
 1. **Calibrated High-Opacity Translucency (`94%–98%`)**: Floating capsules, composer islands, and detached sheets let scrolling code and prose hint subtly through without hurting legibility; secondary stacked popups stay `100%` opaque to prevent double-ghosting.
 2. **Directional Ceramic Rim (`SolidSurface.specularRimBrush()`)**: A `0.75dp` vertical gradient border (`RimWidth` — subtle bottom-heavier cool grey in Light mode, top-lit highlight in Dark mode) paired with a `2%–4%` vertical ceramic surface sheen (`floatSheenBrush`) gives floating surfaces tactile edge separation without blur.
 3. **Miuix Edge Fade Scrims**: `TopBarBand` and composer bottom fades melt scrolling content smoothly under floating controls; horizontal scroll containers (code blocks, diffs, tables, math) never use edge fade masks.
-4. **Unified 6-Domain Architecture**: Strict `4dp` spacing grid (`2/4/8/12/16/20/24dp`), `0.5dp` hairline dividers (`ui/components/miuix/Dividers.kt`), integer `.sp` typography (`ZetaType`), `40×4dp` drag handles in `24dp` slots (`ZetaHandleSize`), `36dp` composer send/action circles, `16dp` chat stream alignment, preserved `WakeGlow` assistant aura, and True OLED `#000000` canvas across both Main Chat and Left Session Drawer.
+4. **Unified 6-Domain Architecture**: Strict `4dp` spacing grid (`2/4/8/12/16/20/24dp`), `0.5dp` hairline dividers (`ui/components/miuix/Dividers.kt`), integer `.sp` typography (`ZetaType`), `40×4dp` drag handles in `24dp` slots (`ZetaHandleSize`), `36dp` composer send/action circles, `16dp` chat stream alignment, and True OLED `#000000` canvas across both Main Chat and Left Session Drawer.
 
 ## Colors
 
@@ -24,7 +24,7 @@ Native Xiaomi HyperOS / Miuix primary blue (`#3482FF` Light / `#277AF7` Dark via
 - **Recessed Search Capsule** (`solidSearchCapsuleFill`):
   - Light: `rgba(236, 238, 239, 0.96)` (`#F5ECEEEF`)
   - Dark: `rgba(54, 54, 56, 0.94)` (`#F0363638`)
-- **Detached Bottom Sheets, Dialogs, Digital Assistant & `ResultCard`** (`solidPanelFill` / `solidPanelCardFill`):
+- **Detached Bottom Sheets, Dialogs & `ResultCard`** (`solidPanelFill` / `solidPanelCardFill`):
   - Light Outer Sheet: `rgba(242, 243, 245, 0.98)` (`#FAF2F3F5`) with inner section cards `rgba(255, 255, 255, 0.95)` (`#F2FFFFFF`)
   - Dark Outer Sheet: `rgba(28, 28, 30, 0.96)` (`#F51C1C1E`) with inner section cards `#2C2C2E` (`100%` opaque elevated card)
 - **Secondary Stacked Popups & Nested Menus** (`solidSecondaryPopupFill`):
@@ -196,11 +196,11 @@ A strict 7-tier `4dp` baseline (`ZetaSpacing`: `2 / 4 / 8 / 12 / 16 / 20 / 24dp`
 - **Unified `16dp` Main Stream Axis**: `ChatItemInsets.text = 16dp` aligns borderless AI responses, user bubbles, work cards, and top/bottom gutters along one vertical rail; detached sheets and Settings Home cards use `12dp` outer/inner margin (`ChatPanelContentPadding = 12dp`).
 - **Control Height Ladder (`ZetaControlSize`)**:
   - `32dp` (`Sm`): Compact filter/status/channel pills, `PendingPromptBar` pills, `DiffJumpBar` chips.
-  - `36dp` (`Md`): Composer tool circles, **Send/Stop button (`ComposerActionCircle = 36dp`)**, `SwarmAvatar`, `AssistantInput` mic/send button.
+  - `36dp` (`Md`): Composer tool circles, **Send/Stop button (`ComposerActionCircle = 36dp`)**, `SwarmAvatar`.
   - `44dp` (`Touch`): Top-bar capsules, recessed search bar, `SessionRow` min height, `DiffPreviewPage` jump bar min height.
   - `50dp` (`SheetButton`): Detached sheet `ButtonBar` (`PromptSheet`, `ElicitationSheet`, `ResultCard`).
 - **Stroke Ladder (`ZetaStroke` + `SolidSurface.RimWidth`)**: `0.5dp` (`Hairline` / unified `Dividers.kt`), `0.75dp` (`SolidSurface.RimWidth`), `1dp` (`Focus`), `1.5dp` (`Emphasis`), `2dp` (`AccentBar` for `FileChangeCard` diff bars).
-- **Drag Handle (`ZetaHandleSize`)**: `40dp × 4dp` pill centered inside a `24dp` slot across all bottom sheets, `ResultCard`, and Digital Assistant.
+- **Drag Handle (`ZetaHandleSize`)**: `40dp × 4dp` pill centered inside a `24dp` slot across all bottom sheets and `ResultCard`.
 
 ```yaml
 spacing:
@@ -231,7 +231,7 @@ Depth is expressed through **high-opacity ceramic translucency + `0.75dp` direct
 - **Domain-Specific Guardrails**:
   - **`FileChangeCard`**: Header retains **only** the single icon-only Copy Path button (`CopyIconButton`); full-diff copy stays in `MultiFileDiffPage` overflow menu. Diff lines keep fixed line-number gutter, `2dp` accent bars, and horizontal scroll without right-edge fade mask.
   - **Left Session Drawer**: Dark drawer background uses `paneBaseColor() = surface` (`#000000` True OLED) so cards/selected rows (`#242426`) stand out cleanly.
-  - **`ResultCard` & Digital Assistant**: Both adopt `SolidSurface` panel fill + `InPanelSurface` + `ZetaHandleSize` (`40×4dp` in `24dp` slot); Digital Assistant **preserves `WakeGlow`** wake aura and voice waveform animations.
+  - **`ResultCard`**: Adopts `SolidSurface` panel fill + `InPanelSurface` + `ZetaHandleSize` (`40×4dp` in `24dp` slot).
   - **Control & Icon Fidelity**: Every real Zeta button count, slot position, and `MiuixSymbolIcons` / `ZetaIcons` glyph is authoritative in code—never remove or relocate Zeta controls to match simplified Stitch HTML mockups.
 
 ## Shapes
@@ -243,10 +243,10 @@ Miuix continuous-corner hierarchy (`ZetaCorner`) enforces concentric nesting (`R
 - `control` (`8dp`): Small inputs, inline code blocks, compact pills.
 - `nested` (`12dp`): `FileChangeCard`, nested code/diff blocks (`nestedBlock`, `pageBlock`), `SideMini` PiP frame.
 - `card` (`16dp`): Settings `PreferenceGroup`, `SessionRow`, `DocumentCard`, `SwarmPostCard`.
-- `surface` (`20dp`): User message bubbles, `TalkBar`, `Home` collapsed status capsule, inner sheet cards (`32dp - 12dp = 20dp`).
+- `surface` (`20dp`): User message bubbles, `Home` collapsed status capsule, inner sheet cards (`32dp - 12dp = 20dp`).
 - `menu` (`22dp`): Anchored dropdown menus and card popups (`AnchoredMenu`, `AnchoredCardPopup`), concentric with `44dp` floating pills (`22dp` radius).
 - `panel` (`24dp`): Slide-over Session Drawer right corners, expanded virtual-display stage.
-- `sheet` (`32dp`): Floating `Composer` island, detached `PageBottomSheet`, `OverlayDialog`, `ResultCard`, Digital Assistant sheet.
+- `sheet` (`32dp`): Floating `Composer` island, detached `PageBottomSheet`, `OverlayDialog`, `ResultCard`.
 - `full` (`9999px`): Circular `36dp` composer/send buttons, `44dp` top-bar/search capsules, `32dp` `ActionPill`s.
 
 ```yaml
@@ -266,7 +266,7 @@ rounded:
 
 ## Motion & Micro-interaction
 
-All standard UI motion routes through `ui/components/ZetaMotion.kt` (raw `tween` / `spring` / `folmeSpring` / `CubicBezierEasing` calls are banned in feature UI by `scripts/source-rules.sh`, with explicit exemptions only for `WakeGlow`, `EdgeGlow`, `HorizontalScrollbar`, and assistant waveform physics).
+All standard UI motion routes through `ui/components/ZetaMotion.kt` (raw `tween` / `spring` / `folmeSpring` / `CubicBezierEasing` calls are banned in feature UI by `scripts/source-rules.sh`, with explicit exemption only for `HorizontalScrollbar`).
 
 ```yaml
 motion:
@@ -296,13 +296,13 @@ motion:
 | `bg-white/96` / `dark:bg-[#242426]/94` + `0.75px` rim | `Modifier.solidFloatSurface()` / `Modifier.solidCapsule()` | Zero blur; uses `floatSheenBrush()` + `specularRimBrush()` |
 | Detached `32px` sheet + inner cards | `PageBottomSheet` / `ConfirmSheet` / `solidPanelSurface()` + `InPanelSurface` | `ZetaCorner.Sheet` (`32dp`) + `ChatPanelContentPadding` (`12dp`) |
 | `0.5px` horizontal / vertical divider | `com.dzshzx.zeta.ui.components.miuix.HorizontalDivider` / `VerticalDivider` | Direct Miuix `*Divider` import is banned by `source-rules.sh` |
-| Drag handle `40×4px` in `24px` slot | `ZetaHandleSize` (`Width`, `Height`, `SlotHeight`) | Shared by `Sheets.kt`, `ResultCard.kt`, `AssistantScreen.kt` |
+| Drag handle `40×4px` in `24px` slot | `ZetaHandleSize` (`Width`, `Height`, `SlotHeight`) | Shared by `Sheets.kt`, `ResultCard.kt` |
 | Spacing tokens (`2..24px`) | `ZetaSpacing.{Xxs,Xs,Sm,Md,Lg,Xl,Xxl}` | Monitored cross-line by `tools/uidlint/` ratchet |
 | Icon sizes (`12..24px`) | `ZetaIconSize.{Xs,Sm,Md,Lg,Xl,Xxl}` | Monitored cross-line inside `Icon(...)` by `tools/uidlint/` |
 | Control heights (`28..50px`) | `ZetaControlSize.{Compact,Sm,Md,Lg,Touch,Tall,SheetButton}` | Composer send & tool buttons use `ZetaControlSize.Md` (`36dp`) |
 | Font weights & integer sizes | `ZetaFontWeight.*` (`ZetaFonts.kt`) + `ZetaType.*` (`ZetaType.kt`) | Raw `FontWeight.*` and fractional `.sp` banned by `source-rules.sh` |
 | Elevation (`4/8/12/16dp`) | `ZetaElevation.{None,Capsule,Panel,Menu,Overlay}` | Light-only hardware shadow; Dark uses luminance + specular rim |
-| Motion specs | `ZetaMotion.*` (`ZetaMotion.kt`) | Raw `tween`/`spring`/`folmeSpring` banned outside glow/waveform files |
+| Motion specs | `ZetaMotion.*` (`ZetaMotion.kt`) | Raw `tween`/`spring`/`folmeSpring` banned outside `HorizontalScrollbar` |
 | Icons (`Material Symbols` in HTML) | `MiuixSymbolIcons.*` + `ZetaIcons.*` | Never import Material Icons into Android; keep Zeta's real glyph mapping |
 
 ## Stitch Canvas Workflow & Visual Sign-Off Protocol
@@ -316,5 +316,5 @@ motion:
    - Keep all Android domains inside one `Zeta Android` Stitch Canvas project (folders `screens/<domain>/` + explicit `--at 0,<Y>` Light / `--at 490,<Y>` Dark grid coordinates) so cross-screen design consistency stays intact; use separate Canvas `conversation` threads per module or redesign topic.
 3. **Hard Boundary Between Stitch Canvas and Compose Verification**:
    - **Use Stitch Canvas for**: visual direction, palette/surface stratification, typography rhythm, density, card hierarchy, and multi-variant layout exploration.
-   - **Never copy blindly from Stitch HTML**: button deletions, icon swaps, or collapsed Zeta domain controls (`Composer` mic/model/tool buttons, `FileChangeCard` copy-path icon, `WakeGlow`).
+   - **Never copy blindly from Stitch HTML**: button deletions, icon swaps, or collapsed Zeta domain controls (`Composer` model/tool buttons, `FileChangeCard` copy-path icon).
    - **Verify visual fidelity on real Android, never Robolectric**: per `docs/testing.md`, final visual sign-off for translucency, specular rims, shadows, font scaling, and dark OLED contrast runs on `tools/emu` / `tools/vd` or physical device screenshots; automated checks enforce token discipline via `scripts/source-rules.sh` and `tools/uidlint/`.

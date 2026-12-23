@@ -83,7 +83,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileImage
@@ -129,10 +128,6 @@ import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.settings.choiceEntries
-import com.dzshzx.zeta.ui.voice.MicButton
-import com.dzshzx.zeta.ui.voice.Talk
-import com.dzshzx.zeta.ui.voice.insertSpoken
-import com.dzshzx.zeta.ui.voice.isDictating
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -165,8 +160,8 @@ fun permissionModeLabel(mode: String, harness: String? = null): String =
     Harnesses.permissionModeLabel(mode, harness)
 
 /**
- * 输入卡片：圆角面板里是输入框，下面是底栏：左边固定为附件键 `+` 与 [tools]（权限、模型、思考、用量，共 5 键）， 右边是麦克风键（有 [talk] 时）和圆形发送/停止键（共 2
- * 键），空出来的地方在中间。底栏只放定宽的图标按钮（[BarButton]、[BarMenuButton]，保持 36dp/20dp 紧凑尺寸），间距在这里统一给。
+ * 输入卡片：圆角面板里是输入框，下面是底栏：左边固定为附件键 `+` 与 [tools]（权限、模型、思考、用量，共 5 键），右边是圆形发送/停止键，
+ * 空出来的地方在中间。底栏只放定宽的图标按钮（[BarButton]、[BarMenuButton]，保持 36dp/20dp 紧凑尺寸），间距在这里统一给。
  */
 @Composable
 fun Composer(
@@ -193,7 +188,6 @@ fun Composer(
     onFullScreenOpenChange: ((Boolean) -> Unit)? = null,
     enableFullScreenEditor: Boolean = true,
     tools: @Composable () -> Unit = {},
-    talk: Talk? = null,
     focus: FocusRequester = remember { FocusRequester() },
     onInputFocused: (() -> Unit)? = null,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
@@ -206,27 +200,6 @@ fun Composer(
     val isFullScreen = fullScreenOpen ?: localFullScreen
     val setFullScreen: (Boolean) -> Unit = { open ->
         if (onFullScreenOpenChange != null) onFullScreenOpenChange(open) else localFullScreen = open
-    }
-    val latestEnabled by rememberUpdatedState(enabled)
-    val latestSendEnabled by rememberUpdatedState(sendEnabled)
-    val latestFiles by rememberUpdatedState(files)
-    val latestOnSend by rememberUpdatedState(onSend)
-    val latestClearOnSend by rememberUpdatedState(clearOnSend)
-    val latestIsFullScreen by rememberUpdatedState(isFullScreen)
-    val latestSetFullScreen by rememberUpdatedState(setFullScreen)
-    if (talk != null) {
-        SideEffect {
-            talk.onText = { text, send ->
-                state.insertSpoken(text)
-                // 还在上传附件时发不了，留在草稿里
-                if (
-                    send && latestEnabled && latestSendEnabled && latestFiles.none { it.uploading }
-                ) {
-                    latestOnSend(if (latestClearOnSend) state.takeText() else state.text.toString())
-                    if (latestIsFullScreen) latestSetFullScreen(false)
-                }
-            }
-        }
     }
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
@@ -310,7 +283,6 @@ fun Composer(
                     files = files,
                     attachEntries = attachEntries,
                     tools = tools,
-                    talk = talk,
                     clearOnSend = clearOnSend,
                     onSend = onSend,
                     onStop = onStop,
@@ -337,7 +309,6 @@ fun Composer(
             onPickSlash = onPickSlash,
             mention = mention,
             onPickMention = onPickMention,
-            talk = talk,
             harness = harness,
             clearOnSend = clearOnSend,
             offlineHint = offlineHint,
@@ -356,7 +327,6 @@ private fun ComposerActionRow(
     files: StableList<FileUpload>,
     attachEntries: StableList<MenuEntry>,
     tools: @Composable () -> Unit,
-    talk: Talk?,
     clearOnSend: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
@@ -376,10 +346,8 @@ private fun ComposerActionRow(
                 },
                 tools,
                 {
-                    if (talk != null) MicButton(talk, enabled)
                     SendButton(
                         state = state,
-                        talk = talk,
                         busy = busy,
                         enabled = enabled,
                         sendEnabled = sendEnabled,
@@ -932,7 +900,6 @@ private fun attachmentMenuEntries(
 @Composable
 internal fun SendButton(
     state: TextFieldState,
-    talk: Talk?,
     busy: Boolean,
     enabled: Boolean,
     sendEnabled: Boolean,
@@ -957,8 +924,7 @@ internal fun SendButton(
                 )
             }
         }
-    val dictating = talk != null && rememberDictating(talk)
-    val sendable = canSend || dictating
+    val sendable = canSend
     val showStop = busy && !sendable
     val colors = MiuixTheme.colorScheme
     val fill =
@@ -987,8 +953,6 @@ internal fun SendButton(
                             onClick = {
                                 when {
                                     showStop -> onStop()
-                                    // 听写没说完就点发送：等最后的字进了草稿再一起发
-                                    dictating -> talk.finish(send = true)
                                     else ->
                                         onSend(
                                             if (clearOnSend) state.takeText()
@@ -1028,20 +992,6 @@ internal fun SendButton(
             )
         }
     }
-}
-
-/** 正在听写，不含按住说话和等最后的字。音量一直在变，这里只在开始和结束时重组。 */
-@Composable
-private fun rememberDictating(talk: Talk): Boolean {
-    val speech = talk.state.collectAsStateWithLifecycle()
-    val dictating by
-        remember(talk) {
-            derivedStateOf {
-                // 读取 speech.value 维持生命周期感知订阅，具体判定复用 Talk.isDictating()
-                speech.value.active && talk.isDictating()
-            }
-        }
-    return dictating
 }
 
 internal fun TextFieldState.takeText(): String = text.toString().also { clearText() }

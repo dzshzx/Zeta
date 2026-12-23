@@ -756,7 +756,6 @@ private fun FlattenedAnswerFooter(
                         }
                     } else null,
             ) {
-                ReadAloudButton(item)
                 TurnActionButtons(item.id, rows.turns, rows.conversation, rows.actions)
             }
         }
@@ -888,7 +887,6 @@ private fun ChatRow(
                 externalSelectionActive = externalSelectionActive,
                 externallyDriven = externallyDriven,
                 actions = {
-                    ReadAloudButton(item)
                     TurnActionButtons(item.id, turns, conversation, actions)
                 },
                 trailing =

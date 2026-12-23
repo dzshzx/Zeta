@@ -17,7 +17,6 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import java.time.LocalTime
@@ -327,31 +326,6 @@ class AgySupportTest {
         val rule = NotifyRules.toRule(ruleDraft, 2000L, backend, id = "r1")
         val decodedRule = NotifyRules.decode(NotifyRules.encode(listOf(rule))).single()
         assertEquals(Harnesses.AGY, decodedRule.harness)
-
-        val settings = Settings.of(app)
-        assertNull(settings.assistantHarness)
-        settings.assistantHarness = Harnesses.AGY
-        assertEquals(Harnesses.AGY, settings.assistantHarness)
-
-        assertEquals(
-            "问问 Codex",
-            Strings.assistantInputHint(Harnesses.shortTitle(Harnesses.CODEX)),
-        )
-        assertEquals(
-            "问问 Antigravity",
-            Strings.assistantInputHint(Harnesses.shortTitle(Harnesses.AGY)),
-        )
-        assertTrue(
-            Strings.settingsAssistantFooter(Harnesses.shortTitle(Harnesses.AGY))
-                .contains("Antigravity"),
-        )
-        assertTrue(
-            Strings.settingsAssistantConversationsFooter(
-                    Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
-                    Harnesses.title(Harnesses.AGY),
-                )
-                .contains("跟随 Antigravity"),
-        )
     }
 
     @Test

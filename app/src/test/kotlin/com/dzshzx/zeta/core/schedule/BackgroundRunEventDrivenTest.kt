@@ -8,13 +8,11 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
-import com.dzshzx.zeta.assistant.AssistantChat
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.ZetaRuntime
-import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.hub.HubEvent
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.hub.HubPhoneBridge
@@ -33,12 +31,7 @@ import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -48,7 +41,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -624,78 +616,6 @@ class BackgroundRunEventDrivenTest {
         idle()
         assertEquals(RunOutcome.Done, runtime.notifyRules.find(app, "n1")?.lastRun?.outcome)
         assertEquals("已记录快递", runtime.notifyRules.find(app, "n1")?.lastRun?.summary)
-
-        val currentBefore = runtime.conversations.current
-        runtime.settings.assistantBackend = testHostId
-        env.setNextBgReply(convId = "c-asst-1", sessionId = "s-asst-1", busy = true)
-        val chat =
-            AssistantChat(
-                runtime.settings,
-                runtime.deviceSettings,
-                runtime.conversations,
-                capture = null,
-            )
-        runBlocking { chat.send("帮我查一下", this) }
-        env.drain()
-        val assistantConv = chat.conversation
-        assertNotNull(assistantConv)
-        assertSame(currentBefore, runtime.conversations.current)
-        assertTrue(assistantConv in runtime.conversations.parkedConversations)
-        assertTrue(runtime.bridge.conversations.isWatchingLive)
-        assertTrue(
-            env.transport.calls("away").any {
-                (it.params["watching"] as? JsonPrimitive)?.boolean == true
-            },
-        )
-
-        chat.close()
-        env.drain()
-        assertFalse(runtime.bridge.conversations.isWatchingLive)
-        assertEquals(
-            false,
-            (env.transport.calls("away").last().params["watching"] as? JsonPrimitive)?.boolean,
-        )
-    }
-
-    @Test
-    fun theAssistantWaitsForTheDeviceListInsteadOfAskingToPickOne() {
-        val transport = InMemoryHubTransport().setPendingSnapshot().installDefaultConvHandlers()
-        val runtime = testRuntime(app, transport = transport, syncInitialSnapshot = false)
-        try {
-            runtime.settings.assistantBackend = testHostId
-            val chat =
-                AssistantChat(
-                    runtime.settings,
-                    runtime.deviceSettings,
-                    runtime.conversations,
-                    capture = null,
-                )
-            val scope = CoroutineScope(Dispatchers.Main)
-            chat.send("帮我查一下", scope)
-            idle()
-            assertNull(chat.problem)
-            assertTrue(chat.sending)
-
-            runtime.deviceSettings.useHost()
-            awaitMain { chat.conversation != null }
-            transport.awaitCall("bg.open_and_send")
-            assertNull(chat.problem)
-            chat.close()
-
-            runtime.settings.assistantBackend = "r-gone"
-            val unbound =
-                AssistantChat(
-                    runtime.settings,
-                    runtime.deviceSettings,
-                    runtime.conversations,
-                    capture = null,
-                )
-            unbound.send("帮我查一下", scope)
-            idle()
-            assertEquals(Strings.assistantNoEnv(), unbound.problem)
-        } finally {
-            runtime.host.shutdown()
-        }
     }
 
     @Test

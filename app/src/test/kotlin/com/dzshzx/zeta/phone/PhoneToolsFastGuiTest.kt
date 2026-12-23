@@ -437,7 +437,21 @@ class PhoneToolsFastGuiTest {
         phone.gate.set(pause = false, control = true)
         assertTrue(phone.userControlling && phone.gate.held)
 
-        val waiter = java.util.concurrent.CompletableFuture.supplyAsync { phone.gate.await() }
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val waiter =
+            java.util.concurrent.CompletableFuture.supplyAsync {
+                entered.countDown()
+                phone.gate.await()
+            }
+        assertTrue(entered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        val stillBlocked =
+            try {
+                waiter.get(150, java.util.concurrent.TimeUnit.MILLISECONDS)
+                false
+            } catch (_: java.util.concurrent.TimeoutException) {
+                true
+            }
+        assertTrue("应先在闸门前挂起等待", stillBlocked)
         phone.handoffToMainByUser()
 
         val reason = waiter.get(2, java.util.concurrent.TimeUnit.SECONDS)

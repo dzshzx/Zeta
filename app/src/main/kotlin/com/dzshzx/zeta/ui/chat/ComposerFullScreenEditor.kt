@@ -63,10 +63,6 @@ import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
-import com.dzshzx.zeta.ui.voice.MicButton
-import com.dzshzx.zeta.ui.voice.Talk
-import com.dzshzx.zeta.ui.voice.TalkBar
-import com.dzshzx.zeta.ui.voice.isDictating
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -119,7 +115,6 @@ internal fun ComposerFullScreenEditor(
     onPickSlash: (String) -> Unit,
     mention: ComposerMentionState,
     onPickMention: (MentionFileEntry) -> Unit,
-    talk: Talk?,
     harness: String,
     clearOnSend: Boolean,
     offlineHint: String? = null,
@@ -180,10 +175,6 @@ internal fun ComposerFullScreenEditor(
                     .chatKeyboardShortcuts(
                         ChatShortcutHandlers(
                             onSend = {
-                                if (talk != null && talk.isDictating()) {
-                                    talk.finish(send = true)
-                                    return@ChatShortcutHandlers true
-                                }
                                 if (!canSend) return@ChatShortcutHandlers false
                                 val text =
                                     if (clearOnSend) state.takeText() else state.text.toString()
@@ -272,12 +263,6 @@ internal fun ComposerFullScreenEditor(
                     )
                 }
             }
-            if (talk != null) {
-                TalkBar(
-                    talk = talk,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                )
-            }
             HorizontalDivider(color = colors.dividerLine)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -285,10 +270,8 @@ internal fun ComposerFullScreenEditor(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))
-                if (talk != null) MicButton(talk, enabled)
                 SendButton(
                     state = state,
-                    talk = talk,
                     busy = busy,
                     enabled = enabled,
                     sendEnabled = sendEnabled,

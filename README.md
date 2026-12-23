@@ -12,7 +12,7 @@
 - **远程开发**：经 SSH 连 Linux 主机，桌面与手机可同时附着同一会话，断线不丢进度。
 - **多工具管理**：原生排版、思考/工具步骤与子代理，直接读写真实配置、账号与额度。
 - **终端交接**：配好 `SessionStart` hook 后终端接回时自动让出（[配置](docs/session-handoff.md)）。
-- **Android 扩展**：后台虚拟屏操作、个人数据、语音助理（超级岛）与定时任务。
+- **Android 扩展**：后台虚拟屏操作、个人数据、超级岛与定时任务。
 
 ## 截图
 
@@ -45,7 +45,7 @@
 
 - [核心](docs/core.md) · [终端交接](docs/session-handoff.md) · [计价](docs/usage-pricing.md)
 - [总线协议](docs/bridge-protocol.md) · [桌面版](docs/desktop.md) · [多语言](docs/i18n.md)
-- [界面](docs/ui.md) · [数字助理](docs/assistant.md) · [权限](docs/android-permissions.md)
+- [界面](docs/ui.md) · [HyperOS](docs/hyperos.md) · [权限](docs/android-permissions.md)
 - [测试](docs/testing.md) · [真机清单](docs/manual-checks.md) · [发版](docs/release.md)
 - **参与鸣谢**：[参与](CONTRIBUTING.md) · [安全](SECURITY.md)；谢 Miuix、mygo 与各 CLI。
 - **协议**：[Apache-2.0](LICENSE)（[NOTICE](NOTICE)）· [第三方](THIRD_PARTY.md)；个人非官方项目。

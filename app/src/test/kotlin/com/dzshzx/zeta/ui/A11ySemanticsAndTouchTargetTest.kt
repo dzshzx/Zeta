@@ -97,7 +97,6 @@ import com.dzshzx.zeta.ui.chat.MultiFileDiffTarget
 import com.dzshzx.zeta.ui.chat.OfflineReconnectStrip
 import com.dzshzx.zeta.ui.chat.PendingPromptBar
 import com.dzshzx.zeta.ui.chat.PromptSheet
-import com.dzshzx.zeta.ui.chat.ReadAloudButton
 import com.dzshzx.zeta.ui.chat.SubagentPage
 import com.dzshzx.zeta.ui.chat.TableFullScreenPage
 import com.dzshzx.zeta.ui.chat.TerminalFullScreenPage
@@ -138,7 +137,6 @@ import com.dzshzx.zeta.ui.markdown.MarkdownTableCell
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import com.dzshzx.zeta.ui.overlay.ResultCard
 import com.dzshzx.zeta.ui.pane.TestSessionPane
-import com.dzshzx.zeta.ui.voice.BarAction
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -458,7 +456,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                             size = IconButtonSize.Small,
                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
-                        ReadAloudButton(answer)
                     }
                     FoldHeaderRow(
                         icon = MiuixSymbolIcons.Edit,
@@ -478,7 +475,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                         ActionPill(text = "好", onClick = {})
                         SelectPill(text = "选", selected = false, onClick = {})
                         LabelPill(text = "点", onClick = {})
-                        BarAction(text = "完成", primary = true, onClick = {})
                     }
                     Column(Modifier.fillMaxWidth().pageBlock()) {
                         FileActivityHeader(
@@ -518,16 +514,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         compose.waitForIdle()
 
         // 1. 消息操作栏与折叠行保持紧凑密度且具备正确无障碍语义（不再强行撑高至 48dp）
-        val copyBounds =
-            compose.onNodeWithContentDescription(Strings.commonCopy()).getBoundsInRoot()
-        val readBounds =
-            compose.onNodeWithContentDescription(Strings.chatReadAloud()).getBoundsInRoot()
-        val copyCenterX = (copyBounds.left + copyBounds.right) / 2
-        val readCenterX = (readBounds.left + readBounds.right) / 2
-        assertTrue(
-            "复制与朗读按钮应保持紧凑水平间距（实际 ${readCenterX - copyCenterX}）",
-            readCenterX - copyCenterX in 29.dp..36.dp,
-        )
+        compose.onNodeWithContentDescription(Strings.commonCopy()).assertExists()
 
         // 2. IconButtonSize.Medium 视觉规格锁定 36dp / 20dp
         assertEquals(36.dp, IconButtonSize.Medium.box)
@@ -549,7 +536,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             cardNode.config.getOrNull(SemanticsProperties.StateDescription),
         )
 
-        // 4. 短文案 ActionPill / SelectPill / 可点 LabelPill / BarAction 保持紧凑单行视觉高度
+        // 4. 短文案 ActionPill / SelectPill / 可点 LabelPill 保持紧凑单行视觉高度
         val pillsRowHeight = compose.onNodeWithTag("pills-row").getBoundsInRoot().height
         assertTrue("胶囊行视觉布局高应保持紧凑（< 40dp，实际 $pillsRowHeight）", pillsRowHeight < 40.dp)
 
@@ -583,7 +570,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                         onPickSlash = {},
                         mention = ComposerMentionState(),
                         onPickMention = {},
-                        talk = null,
                         harness = Harnesses.DEFAULT,
                         clearOnSend = true,
                     )

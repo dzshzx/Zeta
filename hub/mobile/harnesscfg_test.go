@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	cfg "github.com/dzshzx/Zeta/hub/harnesscfg"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -105,7 +104,6 @@ func TestHarnessCfgRejectsMissingOrUnsupportedHarness(t *testing.T) {
 		"harnesscfg.defaults",
 		"harnesscfg.setdefaults",
 		"harnesscfg.models",
-		"harnesscfg.assistant_effort",
 	} {
 		for _, bad := range []string{"", "claude", "unknown"} {
 			raw, _ := json.Marshal(map[string]any{"backend": id, "harness": bad})
@@ -294,37 +292,6 @@ func TestModelChoicesReprojectEffortWithKnownDefaults(t *testing.T) {
 	models := call[modelChoices](t, c, "harnesscfg.models", map[string]string{"backend": id, "harness": "agy"})
 	if models.Effort == nil || models.Effort.InlineValue != "xhigh" || len(models.Effort.InlineLevels) != 4 || models.Rev <= before.Rev {
 		t.Fatalf("清单读到后应带重算的投影：%+v，编号 %d → %d", models.Effort, before.Rev, models.Rev)
-	}
-}
-
-func TestAssistantEffortFollowsChosenOrDefaultModel(t *testing.T) {
-	c, d, id := effortDevice(t)
-	levels := func(harness, model string) assistantEffort {
-		t.Helper()
-		return call[assistantEffort](t, c, "harnesscfg.assistant_effort", map[string]string{"backend": id, "harness": harness, "model": model})
-	}
-	all := []string{"low", "medium", "high", "xhigh"}
-	if got := levels("agy", ""); !got.Ready || !slices.Equal(got.Levels, all) {
-		t.Fatalf("模型清单和默认配置都没读过，该自己读来再答：%+v", got)
-	}
-	for _, model := range []string{"gemini-4-neon", "gemini-4-neon-high"} {
-		if got := levels("agy", model); !got.Ready || !slices.Equal(got.Levels, all) {
-			t.Fatalf("%s：%+v", model, got)
-		}
-	}
-	for _, model := range []string{"gemini-pro-orchestrator-neon", "gone"} {
-		if got := levels("agy", model); !got.Ready || len(got.Levels) != 0 {
-			t.Fatalf("%s 不能选思考强度：%+v", model, got)
-		}
-	}
-	d.Handle("config.defaults.read", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
-		return nil, &hostlink.ReplyError{Message: "读不了"}
-	})
-	if got := levels("codex", ""); got.Ready || len(got.Levels) != 0 {
-		t.Fatalf("默认配置读不到，不该当成读好了：%+v", got)
-	}
-	if got := levels("codex", "gpt-5.4-mini"); !got.Ready || !slices.Equal(got.Levels, []string{"low", "medium", "high"}) {
-		t.Fatalf("Codex 中转：%+v", got)
 	}
 }
 

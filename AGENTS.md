@@ -28,5 +28,5 @@
 - Compose 退后台仍重组，流式高频状态须经 `whileStarted`（`Remembered.kt`）订阅。
 
 ## 文档路由
-- 核心 `docs/core.md`；桌面 `docs/desktop.md`；界面 `docs/ui.md`；助理 `docs/assistant.md`。
+- 核心 `docs/core.md`；桌面 `docs/desktop.md`；界面 `docs/ui.md`；HyperOS `docs/hyperos.md`。
 - 多语言 `docs/i18n.md`；清单 `docs/manual-checks.md`；待办 `TODO.md`。

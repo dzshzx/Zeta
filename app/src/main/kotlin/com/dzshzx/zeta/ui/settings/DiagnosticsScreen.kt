@@ -201,7 +201,6 @@ internal fun DiagnosticsScreen(
             item(key = "hub") { HubExitsGroup(hubExits) { page = DiagPage.HubExitDetail(it) } }
             item(key = "environment") { EnvironmentGroup(hasRoot) }
             item(key = "permissions") { PermissionsGroup(snapshot, hasRoot) }
-            item(key = "assistant") { AssistantDiagnosticsGroup(reloads) }
             if (backends.size > 1) {
                 item(key = "log-device") {
                     LogDeviceGroup(backends, selectedBackend) { selectedBackend = it }

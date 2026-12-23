@@ -13,8 +13,7 @@ import java.lang.reflect.Method
 
 /**
  * Zeta 自带的 LSPosed 模块（libxposed API 102，入口登记在 resources/META-INF/xposed/java_init.list），作用域是
- * system（system_server）和系统界面（scope.list）。做五件事，各自装不上时互不影响，也都只认本包：
- * - [PowerKeyHook]：HyperOS 长按电源键时系统直接拉起小爱，默认助理是本包时改为显示它的助理会话。
+ * system（system_server）和系统界面（scope.list）。做四件事，各自装不上时互不影响，也都只认本包：
  * - [AppToolBindHook]：放行本包绑定系统应用开给系统智能体的工具服务（签名级权限，Zeta 拿不到）。
  * - [VirtualDisplayHook]：本包后台虚拟屏独立焦点、阻断输入法回落主屏、息屏保活与平滑切回主屏（失败自动熔断降级至 VdHelper）。
  * - [AccessibilityGuardHook]：可选的事件驱动无障碍守护（默认关闭，含包签名+UID 校验，100% 保留其他已启用服务）。
@@ -35,7 +34,6 @@ class ZetaModule : XposedModule() {
     }
 
     override fun onSystemServerStarting(param: SystemServerStartingParam) {
-        PowerKeyHook.install(this, param.classLoader, variant)
         AppToolBindHook.install(this, param.classLoader, variant)
         VirtualDisplayHook.install(this, param.classLoader, variant)
         AccessibilityGuardHook.install(this, param.classLoader, variant)

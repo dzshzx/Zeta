@@ -78,7 +78,6 @@ class SettingsBackupTest {
             "gid" to 5000,
             "home" to "/home/someone",
             "cwd" to "/workspace/zeta",
-            "assistantModel" to "opus",
             "model" to "opus",
             "permissionMode" to "acceptEdits",
             "contextWindows" to setOf("opus=200000"),
@@ -186,7 +185,6 @@ class SettingsBackupTest {
                 .jsonObject["settings"]!!
                 .jsonObject
         assertEquals(JsonNull, settings["dark"])
-        assertEquals(JsonNull, settings["assistantModel"])
         assertEquals(JsonPrimitive(true), settings["phoneTools"])
         assertEquals(JsonPrimitive(false), settings["autoLoadRemoteImages"])
         assertEquals(JsonPrimitive(1f), settings["interfaceScale"])
@@ -227,7 +225,6 @@ class SettingsBackupTest {
         )
         assertTrue(prompts.none { it.id == "a" || it.id == "b" })
         assertEquals(false, writes["accessibilityGuard"])
-        assertEquals("opus", writes["assistantModel"])
         assertEquals(setOf("r-1/0a1b2c3d-0000-4000-8000-000000000001"), writes["pinnedSessions"])
         assertFalse("phoneTools" in writes)
         assertTrue(writes.keys.all { key -> SettingsBackup.items.any { it.key == key } })
@@ -422,15 +419,13 @@ class SettingsBackupTest {
                 file(
                     buildJsonObject {
                         put("dark", JsonNull)
-                        put("assistantModel", JsonNull)
                     },
                 ),
             )
         val plan = SettingsBackup.plan(backup, phone)
-        assertEquals(setOf("dark", "assistantModel"), plan.changes.map { it.key }.toSet())
+        assertEquals(setOf("dark"), plan.changes.map { it.key }.toSet())
         val writes = SettingsBackup.writes(backup, plan)
         assertTrue("dark" in writes && writes["dark"] == null)
-        assertTrue("assistantModel" in writes && writes["assistantModel"] == null)
     }
 
     @Test
@@ -471,8 +466,6 @@ class SettingsBackupTest {
                         put("pureBlack", true)
                         put("accent", "teal")
                         put("interfaceScale", 5.0)
-                        put("assistantModel", "opus; rm -rf /")
-                        put("assistantEffort", "xhigh")
                         put("permissionMode", "acceptEdits")
                         put("cwd", "relative/dir")
                         put("keepScreenOn", JsonNull)
@@ -512,7 +505,6 @@ class SettingsBackupTest {
         assertEquals(
             mapOf(
                 "autoLoadRemoteImages" to JsonPrimitive(true),
-                "assistantEffort" to JsonPrimitive("xhigh"),
             ),
             backup.values,
         )
@@ -522,7 +514,6 @@ class SettingsBackupTest {
                 "phoneTools",
                 "accent",
                 "interfaceScale",
-                "assistantModel",
                 "permissionMode",
                 "cwd",
                 "keepScreenOn",
@@ -556,7 +547,7 @@ class SettingsBackupTest {
         val plan = SettingsBackup.plan(backup, emptyMap<String, Any?>())
         assertEquals(backup.skipped, plan.skipped)
         assertEquals(
-            setOf("autoLoadRemoteImages", "assistantEffort"),
+            setOf("autoLoadRemoteImages"),
             plan.changes.map { it.key }.toSet(),
         )
     }
@@ -671,79 +662,5 @@ class SettingsBackupTest {
         val migratedRule = NotifyRules.decode(legacyWrites[NotifyRules.KEY] as String).single()
         assertEquals("auto", migratedRule.permissionMode)
         assertTrue(migratedRule.allowAll)
-    }
-
-    @Test
-    fun assistantSkipsCodexOnlyModes() {
-        for (mode in listOf("ultra", "persistent")) {
-            val parsed = valid(export(mapOf<String, Any?>("assistantEffort" to mode)))
-            assertTrue(parsed.skipped.any { it.key == "assistantEffort" })
-            assertFalse("assistantEffort" in parsed.values)
-        }
-    }
-
-    @Test
-    fun assistantFollowLabelUsesItsToolAndFallsBackToDefaultTool() {
-        val unsetAssistantBackup =
-            valid(
-                file(
-                    buildJsonObject {
-                        put("assistantModel", JsonNull)
-                        put("assistantEffort", JsonNull)
-                    },
-                ),
-            )
-        val noHarnessPlan =
-            SettingsBackup.plan(
-                unsetAssistantBackup,
-                mapOf("assistantModel" to "opus", "assistantEffort" to "high"),
-            )
-        val noHarnessChanges = noHarnessPlan.changes.associateBy { it.key }
-        assertEquals(
-            Strings.commonFollowDefaultTool(),
-            noHarnessChanges.getValue("assistantModel").to,
-        )
-        assertEquals(
-            Strings.commonFollowDefaultTool(),
-            noHarnessChanges.getValue("assistantEffort").to,
-        )
-
-        val agyPlan =
-            SettingsBackup.plan(
-                unsetAssistantBackup,
-                mapOf(
-                    "assistantHarness" to Harnesses.AGY,
-                    "assistantModel" to "gemini-2.5-pro",
-                    "assistantEffort" to "high",
-                ),
-            )
-        val agyChanges = agyPlan.changes.associateBy { it.key }
-        assertEquals(
-            Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
-            agyChanges.getValue("assistantModel").to,
-        )
-        assertEquals(
-            Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
-            agyChanges.getValue("assistantEffort").to,
-        )
-
-        val switchToCodexBackup =
-            valid(
-                file(
-                    buildJsonObject {
-                        put("assistantHarness", Harnesses.CODEX)
-                        put("assistantModel", JsonNull)
-                    },
-                ),
-            )
-        val toCodexPlan =
-            SettingsBackup.plan(
-                switchToCodexBackup,
-                mapOf("assistantHarness" to null, "assistantModel" to "gpt-5"),
-            )
-        assertEquals(
-            Strings.commonFollowTool(Harnesses.title(Harnesses.CODEX)),
-            toCodexPlan.changes.first { it.key == "assistantModel" }.to,
-        )
     }
 }

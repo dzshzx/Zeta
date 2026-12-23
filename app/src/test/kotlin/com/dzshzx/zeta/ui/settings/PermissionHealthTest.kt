@@ -44,7 +44,6 @@ class PermissionHealthTest {
             exactAlarms = true,
             autoStart = true,
             notificationListener = true,
-            microphone = true,
             health = true,
         )
 
@@ -76,7 +75,6 @@ class PermissionHealthTest {
             PermissionId.Battery,
             PermissionId.BackgroundStart,
             PermissionId.Notifications,
-            PermissionId.Microphone,
             PermissionId.NotificationHistory,
             PermissionId.Health,
             PermissionId.ExactAlarm,
@@ -189,11 +187,9 @@ class PermissionHealthTest {
 
     @Test
     fun optionalItemsAreIdleWhenMissing() {
-        val missing =
-            items(allGood.copy(microphone = false, notificationHistory = false, health = false))
+        val missing = items(allGood.copy(notificationHistory = false, health = false))
         for (id in
             listOf(
-                PermissionId.Microphone,
                 PermissionId.NotificationHistory,
                 PermissionId.Health,
             )) {

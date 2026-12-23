@@ -42,7 +42,6 @@ remote='local-chat remote-host remote-direct remote-network-change helper-instal
 process='local-chat hub-exit blank-chat-hub-late release-when-unwatched mode-reattach overlays-cold'
 stored='local-chat upgrade'
 overlay='bridge-capsule capsule-live overlays-cold result-card'
-assistant='assistant assistant-chat-window'
 phone='local-chat phone-bridge phone-gate phone-tool-gaps sensitive-screen'
 composer='local-chat composer-camera ime-menu textfield-cursor chat-motion-and-keyboard'
 rules=(
@@ -122,8 +121,6 @@ rules=(
   "$P/core/BridgeFocus.kt|$overlay"
   "$P/core/ResultCard.kt|result-card"
   "$P/core/TurnAlerts.kt|local-chat capsule-live"
-  # 数字助理
-  "$P/assistant/*|$assistant"
   # 手机工具与外部入口
   "$P/phone/AccessibilityGuard.kt|$phone overlays-cold"
   "$P/phone/tools/*|local-chat phone-tool-gaps sensitive-screen"
@@ -155,7 +152,6 @@ rules=(
   "$P/ui/chat/FileActivityCard.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/chat/FilePreviewHost.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/settings/SettingsScreen.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/settings/VoiceInputScreen.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/pane/SessionPane.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/pane/PaneChrome.kt|local-chat chat-motion-and-keyboard"
   # 界面
@@ -185,20 +181,13 @@ manual_rules=(
   "$P/core/LiveUpdate.kt|notice-card island-progress"
   "$P/core/FocusParam.kt|island-waiting island-progress"
   "$P/xposed/FocusAuthHook.kt|island-waiting island-progress"
-  "$P/xposed/ZetaModule.kt|assistant-reboot app-tools island-waiting island-progress"
-  "app/src/main/resources/META-INF/xposed/*|assistant-reboot app-tools island-waiting island-progress"
+  "$P/xposed/ZetaModule.kt|app-tools island-waiting island-progress"
+  "app/src/main/resources/META-INF/xposed/*|app-tools island-waiting island-progress"
   "$P/core/AlertNotice.kt|island-waiting"
   "$P/core/AlertReplyReceiver.kt|island-waiting"
   "$P/ui/overlay/StatusCapsule.kt|capsule-island"
   "$P/ui/overlay/CapsuleDrag.kt|capsule-island"
   "$P/ui/overlay/CapsulePlacement.kt|capsule-island"
-  # 默认助理与语音识别
-  "$P/assistant/AssistantRole.kt|assistant-reboot"
-  "$P/assistant/ZetaVoiceInteraction.kt|assistant-reboot"
-  "$P/assistant/ZetaRecognitionService.kt|assistant-reboot voice-input"
-  "$P/xposed/PowerKey*|assistant-reboot"
-  "$P/core/voice/*|voice-input"
-  "$P/ui/voice/*|voice-input"
   # 小米自带应用与数据
   "$P/phone/tools/AppTool*|app-tools"
   "$P/xposed/AppToolBindHook.kt|app-tools"

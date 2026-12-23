@@ -40,7 +40,7 @@ func (h *Hub) Silent() bool { return h.silent.Load() }
 // Grace 报告当前是否处于锁屏短宽限期（可在任意 goroutine 调用）。
 func (h *Hub) Grace() bool { return h.grace.Load() }
 
-// BackgroundWatching 报告当前是否有悬浮胶囊/数字助理面板正在后台观看流式输出。主线程上调用。
+// BackgroundWatching 报告当前是否有悬浮胶囊正在后台观看流式输出。主线程上调用。
 func (h *Hub) BackgroundWatching() bool { return h.bgWatching }
 
 func (h *Hub) effectiveAway() bool { return h.away.Load() && !h.bgWatching }
@@ -98,7 +98,7 @@ func (h *Hub) SetSilent(silent bool) {
 	h.SetPresence(h.away.Load(), nil, &silent, nil)
 }
 
-// SetBackgroundWatching 设当前是否有悬浮胶囊/数字助理正在后台观看对话（away.watching 为真）。主线程上调用。
+// SetBackgroundWatching 设当前是否有悬浮胶囊正在后台观看对话（away.watching 为真）。主线程上调用。
 func (h *Hub) SetBackgroundWatching(watching bool) {
 	h.SetPresence(h.away.Load(), &watching, nil, nil)
 }

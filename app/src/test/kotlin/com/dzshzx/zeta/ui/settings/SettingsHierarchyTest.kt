@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -187,25 +186,5 @@ class SettingsHierarchyTest : ComposeUiTest() {
             ),
         )
         awaitNodes(hasText("repo"))
-    }
-
-    @Test
-    fun assistantDiagnosticsRowsAreReadOnly() {
-        val runtime = Fixtures.readyRuntime(app)
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    com.dzshzx.zeta.ui.components.miuix.MiuixPage(
-                        title = Strings.settingsAssistantTitle(),
-                        onBack = {},
-                    ) {
-                        item(key = "diag") { AssistantDiagnosticsGroup(reloads = 0) }
-                    }
-                }
-            }
-        }
-        compose.onNodeWithText(Strings.settingsAssistantDefault()).assertHasNoClickAction()
-        compose.onNodeWithText(Strings.settingsAssistantRecognizer()).assertHasNoClickAction()
-        compose.onNodeWithText(Strings.settingsAssistantPowerKey()).assertHasNoClickAction()
     }
 }

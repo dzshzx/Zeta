@@ -12,7 +12,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.core.voice.ReadAloudService
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.Fixtures
@@ -27,7 +26,6 @@ import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -41,7 +39,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 通知（Robolectric 上用真的 Notification.Builder）：前台服务那唯一一条通知在有对话进行中或等你确认时直接挂超级岛焦点参数， 不申请 Android 16
- * 的实时通知（见 docs/assistant.md「超级岛（焦点通知）鉴权」）；无对话焦点时退回安静的普通保活通知。 胶囊那句当前步骤分出的类别（大岛左边的词据此取）。岛和卡片的样子要上真机看。
+ * 的实时通知（见 docs/hyperos.md「超级岛（焦点通知）鉴权」）；无对话焦点时退回安静的普通保活通知。 胶囊那句当前步骤分出的类别（大岛左边的词据此取）。岛和卡片的样子要上真机看。
  */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
@@ -341,17 +339,6 @@ class LiveNotificationTest {
             "请重新开启无障碍服务",
             a11yNote.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
-
-        val readAloudController =
-            Robolectric.buildService(
-                ReadAloudService::class.java,
-                Intent(app, ReadAloudService::class.java),
-            )
-        readAloudController.create().startCommand(0, 1)
-        val readAloudNote = shadowOf(readAloudController.get()).lastForegroundNotification
-        assertNotNull(readAloudNote)
-        assertEquals(Notification.VISIBILITY_PUBLIC, readAloudNote.visibility)
-        readAloudController.destroy()
     }
 
     @Test

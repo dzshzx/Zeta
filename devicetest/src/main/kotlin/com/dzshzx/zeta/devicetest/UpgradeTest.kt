@@ -135,7 +135,6 @@ class UpgradeTest {
                 """
                 echo uid=${'$'}(stat -c %u ${Zeta.DATA})
                 echo notify=${'$'}(dumpsys package ${Zeta.PKG} | grep -m1 'POST_NOTIFICATIONS: granted' | grep -o 'granted=[a-z]*')
-                echo assistant=${'$'}(cmd role get-role-holders --user 0 android.app.role.ASSISTANT)
                 case ${'$'}(settings get secure enabled_accessibility_services) in *${Zeta.PKG}/*) echo a11y=on ;; *) echo a11y=off ;; esac
                 """
                     .trimIndent(),

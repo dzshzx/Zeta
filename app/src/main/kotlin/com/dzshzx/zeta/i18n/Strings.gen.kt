@@ -869,20 +869,6 @@ object Strings {
     fun chatCloseView(): String = catalog.say("chatCloseView")
 
     /**
-     * 「停止朗读」
-     *
-     * 回答下面朗读按钮正在读时（读屏说明）。
-     */
-    fun chatStopReadAloud(): String = catalog.say("chatStopReadAloud")
-
-    /**
-     * 「朗读」
-     *
-     * 回答下面的朗读按钮（读屏说明）。
-     */
-    fun chatReadAloud(): String = catalog.say("chatReadAloud")
-
-    /**
      * 「打开设置」
      *
      * 聊天页的按钮：去设置。
@@ -909,20 +895,6 @@ object Strings {
      * 看图页分享图片失败的提示。
      */
     fun chatShareFailed(): String = catalog.say("chatShareFailed")
-
-    /**
-     * 「可以说话了」
-     *
-     * 授了麦克风权限后的提示：现在能按住输入栏说话。
-     */
-    fun chatHoldToTalkReady(): String = catalog.say("chatHoldToTalkReady")
-
-    /**
-     * 「未获得麦克风权限，请前往设置的权限页一键授予」
-     *
-     * 没授麦克风权限时的提示。
-     */
-    fun chatNoMicPermission(): String = catalog.say("chatNoMicPermission")
 
     /**
      * 「本对话全部放行」
@@ -1016,20 +988,6 @@ object Strings {
     fun composerHintIdle(tool: String): String = catalog.say("composerHintIdle", mapOf("tool" to tool))
 
     /**
-     * 「正在识别…」
-     *
-     * 语音输入：松开后正在转文字。
-     */
-    fun composerRecognizing(): String = catalog.say("composerRecognizing")
-
-    /**
-     * 「正在听，说完点「完成」」
-     *
-     * 语音输入：正在录音。
-     */
-    fun composerListening(): String = catalog.say("composerListening")
-
-    /**
      * 「图片」
      *
      * 附件菜单：选图片。
@@ -1070,48 +1028,6 @@ object Strings {
      * 附件菜单：打开常用指令；也是常用指令面板的标题。
      */
     fun composerMenuPrompts(): String = catalog.say("composerMenuPrompts")
-
-    /**
-     * 「松开取消」
-     *
-     * 按住说话：手指滑进取消区时。
-     */
-    fun composerTalkReleaseCancel(): String = catalog.say("composerTalkReleaseCancel")
-
-    /**
-     * 「松开转草稿」
-     *
-     * 按住说话：手指右滑进转草稿区时。
-     */
-    fun composerTalkReleaseDraft(): String = catalog.say("composerTalkReleaseDraft")
-
-    /**
-     * 「锁定」
-     *
-     * 按住说话扇形提示：上滑进入免提录音。
-     */
-    fun composerTalkZoneLock(): String = catalog.say("composerTalkZoneLock")
-
-    /**
-     * 「转草稿」
-     *
-     * 按住说话扇形提示与免提录音按钮：结束录音并写入草稿。
-     */
-    fun composerTalkZoneDraft(): String = catalog.say("composerTalkZoneDraft")
-
-    /**
-     * 「免提录音中」
-     *
-     * 上滑锁定进入免提录音且尚未出字时的状态条提示。
-     */
-    fun composerTalkLocked(): String = catalog.say("composerTalkLocked")
-
-    /**
-     * 「松开发送，移开取消」
-     *
-     * 按住说话时底栏的提示。
-     */
-    fun composerTalkReleaseSend(): String = catalog.say("composerTalkReleaseSend")
 
     /**
      * 「全屏编辑」
@@ -1861,13 +1777,6 @@ object Strings {
      * 引用路径：输入的不是绝对路径。
      */
     fun composerPathNotAbsolute(): String = catalog.say("composerPathNotAbsolute")
-
-    /**
-     * 「未检测到语音」
-     *
-     * 按住说话松开后没识别出字（提示条）。
-     */
-    fun composerNoSpeechHeard(): String = catalog.say("composerNoSpeechHeard")
 
     /**
      * 「后台命令」
@@ -6168,741 +6077,6 @@ object Strings {
     fun browserClearAddress(): String = catalog.say("browserClearAddress")
 
     /**
-     * 「当前屏幕」
-     *
-     * 数字助理浮窗里带上的屏幕那一块：读不到前台应用名时显示的字。
-     */
-    fun assistantCurrentScreen(): String = catalog.say("assistantCurrentScreen")
-
-    /**
-     * 「请先在 Zeta 的数字助理设置中选择一台远程主机」
-     *
-     * 数字助理浮窗发问时的报错：还没选择远程设备。
-     */
-    fun assistantNoEnv(): String = catalog.say("assistantNoEnv")
-
-    /**
-     * 「发送失败」
-     *
-     * 数字助理浮窗发问失败、又没有更具体的原因时的报错。
-     */
-    fun assistantNotSent(): String = catalog.say("assistantNotSent")
-
-    /**
-     * 「Zeta」
-     *
-     * 设置页、诊断页「默认数字助理」那一行的值：就是这个 Zeta。
-     */
-    fun assistantRoleSelf(): String = catalog.say("assistantRoleSelf")
-
-    /**
-     * 「Zeta（本测试版）」
-     *
-     * 设置页、诊断页「默认数字助理」那一行的值：就是这个 Zeta 测试版。
-     */
-    fun assistantRoleSelfDev(): String = catalog.say("assistantRoleSelfDev")
-
-    /**
-     * 「未设置」
-     *
-     * 设置页、诊断页「默认数字助理」「系统语音识别」那一行的值：系统里没设。
-     */
-    fun assistantRoleNone(): String = catalog.say("assistantRoleNone")
-
-    /**
-     * 「{name}」
-     *
-     * 设置页、诊断页「默认数字助理」「系统语音识别」那一行的值：别的应用（或另一个 Zeta 版本）；name 是应用名或包名。
-     */
-    fun assistantRoleOther(name: String): String = catalog.say("assistantRoleOther", mapOf("name" to name))
-
-    /**
-     * 「已安装」
-     *
-     * 诊断页电源键模块的状态：装上了。
-     */
-    fun assistantPowerKeyInstalled(): String = catalog.say("assistantPowerKeyInstalled")
-
-    /**
-     * 「未安装」
-     *
-     * 诊断页电源键模块的状态：没装上。
-     */
-    fun assistantPowerKeyNotInstalled(): String = catalog.say("assistantPowerKeyNotInstalled")
-
-    /**
-     * 「无记录」
-     *
-     * 诊断页电源键模块的状态：日志里什么都没有。
-     */
-    fun assistantPowerKeyNoRecord(): String = catalog.say("assistantPowerKeyNoRecord")
-
-    /**
-     * 「有记录」
-     *
-     * 诊断页电源键模块的状态：日志里有记录，但没有安装记录。
-     */
-    fun assistantPowerKeyHasRecord(): String = catalog.say("assistantPowerKeyHasRecord")
-
-    /**
-     * 「在 Zeta 中继续」
-     *
-     * 数字助理浮窗上的按钮（和把手的无障碍说明）：到 Zeta 里接着看这个对话。
-     */
-    fun assistantContinueInZeta(): String = catalog.say("assistantContinueInZeta")
-
-    /**
-     * 「松手进入 Zeta」
-     *
-     * 数字助理浮窗把手下面的提示：上拉够了。
-     */
-    fun assistantReleaseToOpen(): String = catalog.say("assistantReleaseToOpen")
-
-    /**
-     * 「继续上拉进入 Zeta」
-     *
-     * 数字助理浮窗把手下面的提示：还要继续上拉。
-     */
-    fun assistantPullToOpen(): String = catalog.say("assistantPullToOpen")
-
-    /**
-     * 「带上」
-     *
-     * 数字助理浮窗里屏幕那一块去掉后的按钮：重新带上屏幕内容。
-     */
-    fun assistantIncludeScreen(): String = catalog.say("assistantIncludeScreen")
-
-    /**
-     * 「不带屏幕内容」
-     *
-     * 数字助理浮窗里屏幕那一块的叉按钮的无障碍说明。
-     */
-    fun assistantExcludeScreen(): String = catalog.say("assistantExcludeScreen")
-
-    /**
-     * 「正在分析任务」
-     *
-     * 数字助理浮窗工作过程那一行：在思考。
-     */
-    fun assistantAnalyzing(): String = catalog.say("assistantAnalyzing")
-
-    /**
-     * 「正在处理 · 第 {step} 步 · {title}」
-     *
-     * 数字助理浮窗工作过程那一行：正在调用工具；step 是第几个工具，title 是这一步做什么。
-     */
-    fun assistantWorkingStep(step: Int, title: String): String = catalog.say("assistantWorkingStep", mapOf("step" to step, "title" to title))
-
-    /**
-     * 「思考 {count} 次」
-     *
-     * 数字助理浮窗工作过程那一行（做完以后）的一段：思考了几次。
-     */
-    fun assistantThoughtTimes(count: Int): String = catalog.say("assistantThoughtTimes", mapOf("count" to count))
-
-    /**
-     * 「调用 {count} 个工具」
-     *
-     * 数字助理浮窗工作过程那一行（做完以后）的一段：调用了几个工具。
-     */
-    fun assistantToolCalls(count: Int): String = catalog.say("assistantToolCalls", mapOf("count" to count))
-
-    /**
-     * 「{count} 个失败」
-     *
-     * 数字助理浮窗工作过程那一行（做完以后）的一段：几个工具失败了。
-     */
-    fun assistantToolsFailed(count: Int): String = catalog.say("assistantToolsFailed", mapOf("count" to count))
-
-    /**
-     * 「已完成分析」
-     *
-     * 数字助理浮窗工作过程那一行：做完了，又没有思考和工具可数。
-     */
-    fun assistantAnalyzed(): String = catalog.say("assistantAnalyzed")
-
-    /**
-     * 「等待处理：{what}，请前往 Zeta 操作」
-     *
-     * 数字助理浮窗的状态行：对话在等用户确认；what 是在等什么。
-     */
-    fun assistantWaitingFor(what: String): String = catalog.say("assistantWaitingFor", mapOf("what" to what))
-
-    /**
-     * 「本轮没有回复」
-     *
-     * 数字助理浮窗的状态行：这一轮结束了但没有回答。
-     */
-    fun assistantNoAnswer(): String = catalog.say("assistantNoAnswer")
-
-    /**
-     * 「屏幕截图」
-     *
-     * 数字助理浮窗里截图缩略图的无障碍说明。
-     */
-    fun assistantScreenshot(): String = catalog.say("assistantScreenshot")
-
-    /**
-     * 「问问 {tool}」
-     *
-     * 数字助理浮窗输入框空着时的提示。{tool} 为命令行工具简称。
-     */
-    fun assistantInputHint(tool: String): String = catalog.say("assistantInputHint", mapOf("tool" to tool))
-
-    /**
-     * 「输入问题」
-     *
-     * 数字助理浮窗输入框的无障碍说明。
-     */
-    fun assistantInputDescription(): String = catalog.say("assistantInputDescription")
-
-    /**
-     * 「正在听」
-     *
-     * 数字助理听写时状态胶囊里的字，识别出字之前显示。
-     */
-    fun assistantListening(): String = catalog.say("assistantListening")
-
-    /**
-     * 「改用键盘」
-     *
-     * 数字助理听写时换回输入栏的按钮。
-     */
-    fun assistantUseKeyboard(): String = catalog.say("assistantUseKeyboard")
-
-    /**
-     * 「停止」
-     *
-     * 数字助理浮窗发送按钮在回答中时的无障碍说明。
-     */
-    fun assistantStop(): String = catalog.say("assistantStop")
-
-    /**
-     * 「发送」
-     *
-     * 数字助理浮窗发送按钮的无障碍说明。
-     */
-    fun assistantSend(): String = catalog.say("assistantSend")
-
-    /**
-     * 「这页讲了什么」
-     *
-     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理；要短，三个放一行。
-     */
-    fun assistantSuggestAbout(): String = catalog.say("assistantSuggestAbout")
-
-    /**
-     * 「总结要点」
-     *
-     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理；要短，三个放一行。
-     */
-    fun assistantSuggestSummary(): String = catalog.say("assistantSuggestSummary")
-
-    /**
-     * 「翻译成中文」
-     *
-     * 数字助理浮窗的建议问题（带了屏幕内容时）：点了直接作为问题发给代理，译成界面的语言；要短，三个放一行。
-     */
-    fun assistantSuggestTranslate(): String = catalog.say("assistantSuggestTranslate")
-
-    /**
-     * 「朗读」
-     *
-     * 朗读回答的通知渠道名（系统通知设置里看得到）。
-     */
-    fun voiceReadAloudChannel(): String = catalog.say("voiceReadAloudChannel")
-
-    /**
-     * 「正在朗读回答」
-     *
-     * 朗读回答时常驻通知的标题。
-     */
-    fun voiceReadingAnswer(): String = catalog.say("voiceReadingAnswer")
-
-    /**
-     * 「停止」
-     *
-     * 朗读回答通知上的按钮：停止朗读。
-     */
-    fun voiceStop(): String = catalog.say("voiceStop")
-
-    /**
-     * 「这条回复没有可朗读的文字」
-     *
-     * 点朗读时的 toast：回答里没有能念的文字。
-     */
-    fun voiceNothingToRead(): String = catalog.say("voiceNothingToRead")
-
-    /**
-     * 「系统朗读引擎不可用」
-     *
-     * 点朗读时的 toast：系统朗读引擎起不来。
-     */
-    fun voiceTtsUnavailable(): String = catalog.say("voiceTtsUnavailable")
-
-    /**
-     * 「当前无法播放声音（可能正在通话）」
-     *
-     * 点朗读时的 toast：拿不到音频焦点。
-     */
-    fun voiceNoAudioFocus(): String = catalog.say("voiceNoAudioFocus")
-
-    /**
-     * 「朗读引擎无法处理这段文字」
-     *
-     * 朗读时的 toast：引擎不接受要念的文字。
-     */
-    fun voiceTtsRejected(): String = catalog.say("voiceTtsRejected")
-
-    /**
-     * 「朗读出错（{code}）」
-     *
-     * 朗读时的 toast：引擎报错；code 是引擎的错误码。
-     */
-    fun voiceTtsError(code: String): String = catalog.say("voiceTtsError", mapOf("code" to code))
-
-    /**
-     * 「缺少麦克风权限，请前往设置的权限页一键授予」
-     *
-     * 按住说话出错：没有麦克风权限。
-     */
-    fun voiceNoMicPermission(): String = catalog.say("voiceNoMicPermission")
-
-    /**
-     * 「手机上没有可用的语音识别服务」
-     *
-     * 按住说话出错：手机上没有识别服务。
-     */
-    fun voiceNoRecognizer(): String = catalog.say("voiceNoRecognizer")
-
-    /**
-     * 「语音识别服务不可用」
-     *
-     * 按住说话出错：识别服务建不起来。
-     */
-    fun voiceRecognizerUnavailable(): String = catalog.say("voiceRecognizerUnavailable")
-
-    /**
-     * 「识别服务无法连接网络」
-     *
-     * 按住说话出错：识别服务的网络错误。
-     */
-    fun voiceErrorNetwork(): String = catalog.say("voiceErrorNetwork")
-
-    /**
-     * 「麦克风无法录音，可能正被其他应用占用」
-     *
-     * 按住说话出错：录音失败。
-     */
-    fun voiceErrorAudio(): String = catalog.say("voiceErrorAudio")
-
-    /**
-     * 「识别服务出错」
-     *
-     * 按住说话出错：识别服务端出错。
-     */
-    fun voiceErrorServer(): String = catalog.say("voiceErrorServer")
-
-    /**
-     * 「识别服务中途断开」
-     *
-     * 按住说话出错：识别服务中途断开。
-     */
-    fun voiceErrorClient(): String = catalog.say("voiceErrorClient")
-
-    /**
-     * 「识别服务缺少麦克风权限」
-     *
-     * 按住说话出错：识别服务那边没有麦克风权限。
-     */
-    fun voiceErrorPermission(): String = catalog.say("voiceErrorPermission")
-
-    /**
-     * 「识别服务正忙，稍后再试」
-     *
-     * 按住说话出错：识别服务正忙。
-     */
-    fun voiceErrorBusy(): String = catalog.say("voiceErrorBusy")
-
-    /**
-     * 「识别请求太频繁，稍后再试」
-     *
-     * 按住说话出错：请求太频繁。
-     */
-    fun voiceErrorTooMany(): String = catalog.say("voiceErrorTooMany")
-
-    /**
-     * 「识别服务不支持当前语言」
-     *
-     * 按住说话出错：识别服务不支持这种语言。
-     */
-    fun voiceErrorLanguage(): String = catalog.say("voiceErrorLanguage")
-
-    /**
-     * 「识别服务不可用」
-     *
-     * 按住说话出错：识别服务查不了支持情况或不可用。
-     */
-    fun voiceErrorUnavailable(): String = catalog.say("voiceErrorUnavailable")
-
-    /**
-     * 「今天的云端识别额度用完了，手机上也没有可用的系统识别」
-     *
-     * 语音输入：云端当天额度用完，也没有系统识别可以替。
-     */
-    fun voiceCloudUsedUp(): String = catalog.say("voiceCloudUsedUp")
-
-    /**
-     * 「当前不能录音（可能正在通话）」
-     *
-     * 语音输入：拿不到音频焦点。
-     */
-    fun voiceMicBusy(): String = catalog.say("voiceMicBusy")
-
-    /**
-     * 「录音被打断，已经停下」
-     *
-     * 语音输入：来电、别的应用放声音或锁屏，录音停了。
-     */
-    fun voiceInterrupted(): String = catalog.say("voiceInterrupted")
-
-    /**
-     * 「去设置」
-     *
-     * 语音状态条上的按钮：打开语音输入设置。
-     */
-    fun voiceOpenSettings(): String = catalog.say("voiceOpenSettings")
-
-    /**
-     * 「语音输入」
-     *
-     * 设置页：语音输入这一页的标题和入口。
-     */
-    fun voiceInputTitle(): String = catalog.say("voiceInputTitle")
-
-    /**
-     * 「识别服务」
-     *
-     * 设置页语音输入：选哪种识别。
-     */
-    fun voiceProviderTitle(): String = catalog.say("voiceProviderTitle")
-
-    /**
-     * 「手机自带」
-     *
-     * 语音识别服务：手机自带的。
-     */
-    fun voiceProviderSystem(): String = catalog.say("voiceProviderSystem")
-
-    /**
-     * 「阿里云百炼」
-     *
-     * 语音识别服务：百炼的实时识别。
-     */
-    fun voiceProviderDashScope(): String = catalog.say("voiceProviderDashScope")
-
-    /**
-     * 「OpenAI 兼容接口」
-     *
-     * 语音识别服务：兼容 OpenAI 转写接口的服务。
-     */
-    fun voiceProviderOpenAI(): String = catalog.say("voiceProviderOpenAI")
-
-    /**
-     * 「DeepSeek」
-     *
-     * 语音识别服务：DeepSeek 的语音识别接口。
-     */
-    fun voiceProviderDeepSeek(): String = catalog.say("voiceProviderDeepSeek")
-
-    /**
-     * 「不用配置，声音交给系统的识别服务处理。」
-     *
-     * 设置页语音输入：手机自带识别的说明。
-     */
-    fun voiceProviderSystemNote(): String = catalog.say("voiceProviderSystemNote")
-
-    /**
-     * 「边说边出字，中英混说更准。录音会发给阿里云，按它的价格计费。」
-     *
-     * 设置页语音输入：百炼的说明。
-     */
-    fun voiceProviderDashScopeNote(): String = catalog.say("voiceProviderDashScopeNote")
-
-    /**
-     * 「说完一次识别，没有实时文字。录音会发给你填的地址，可以是自己架的服务。」
-     *
-     * 设置页语音输入：OpenAI 兼容接口的说明。
-     */
-    fun voiceProviderOpenAINote(): String = catalog.say("voiceProviderOpenAINote")
-
-    /**
-     * 「说完一次识别，没有实时文字。录音会压成 Ogg Opus 后发给 DeepSeek，按音频时长计费。」
-     *
-     * 设置页语音输入：DeepSeek 的说明。
-     */
-    fun voiceProviderDeepSeekNote(): String = catalog.say("voiceProviderDeepSeekNote")
-
-    /**
-     * 「连接」
-     *
-     * 设置页语音输入：密钥和地址的分组标题。
-     */
-    fun voiceConnection(): String = catalog.say("voiceConnection")
-
-    /**
-     * 「API Key」
-     *
-     * 设置页语音输入：密钥输入框的提示。
-     */
-    fun voiceApiKey(): String = catalog.say("voiceApiKey")
-
-    /**
-     * 「地址（选填）」
-     *
-     * 设置页语音输入：百炼地址输入框的提示。
-     */
-    fun voiceUrlOptional(): String = catalog.say("voiceUrlOptional")
-
-    /**
-     * 「密钥加密存在本机，不进备份。地址空着用百炼的通用地址；控制台给了工作空间专属地址的，填 wss:// 开头的那一个。」
-     *
-     * 设置页语音输入：百炼连接的说明。
-     */
-    fun voiceDashScopeUrlFooter(): String = catalog.say("voiceDashScopeUrlFooter")
-
-    /**
-     * 「密钥加密存在本机，不进备份。地址填到 /v1 为止，必须是 https；内网自己架的服务可以没有密钥。」
-     *
-     * 设置页语音输入：OpenAI 兼容接口连接的说明。
-     */
-    fun voiceOpenAIUrlFooter(): String = catalog.say("voiceOpenAIUrlFooter")
-
-    /**
-     * 「密钥加密存在本机，不进备份。地址空着用 DeepSeek 官方接口；自建代理时可填自定义地址。」
-     *
-     * 设置页语音输入：DeepSeek 连接的说明。
-     */
-    fun voiceDeepSeekUrlFooter(): String = catalog.say("voiceDeepSeekUrlFooter")
-
-    /**
-     * 「模型」
-     *
-     * 设置页语音输入：模型名和热词这一组的标题。
-     */
-    fun voiceModel(): String = catalog.say("voiceModel")
-
-    /**
-     * 「热词列表编号（选填）」
-     *
-     * 设置页语音输入：百炼热词列表编号输入框的提示。
-     */
-    fun voiceVocabulary(): String = catalog.say("voiceVocabulary")
-
-    /**
-     * 「模型空着用默认的。热词列表在百炼控制台建好后，把编号填在这里。」
-     *
-     * 设置页语音输入：百炼模型和热词的说明。
-     */
-    fun voiceVocabularyFooter(): String = catalog.say("voiceVocabularyFooter")
-
-    /**
-     * 「每天最多录」
-     *
-     * 设置页语音输入：云端识别每天的时长上限。
-     */
-    fun voiceDailyLimit(): String = catalog.say("voiceDailyLimit")
-
-    /**
-     * 「{count} 分钟」
-     *
-     * 时长，按分钟。
-     */
-    fun voiceMinutes(count: Int): String = catalog.say("voiceMinutes", mapOf("count" to count))
-
-    /**
-     * 「今天已录」
-     *
-     * 设置页语音输入：云端识别今天用了多久。
-     */
-    fun voiceUsedToday(): String = catalog.say("voiceUsedToday")
-
-    /**
-     * 「到了上限，或接连失败 3 次后的 10 分钟里，改用手机自带的识别。一次最多录 3 分钟。」
-     *
-     * 设置页语音输入：云端识别上限的说明。
-     */
-    fun voiceLimitsFooter(): String = catalog.say("voiceLimitsFooter")
-
-    /**
-     * 「到了上限，或接连失败 3 次后的 10 分钟里，改用手机自带的识别。一次最多录 2 分钟。」
-     *
-     * 设置页语音输入：DeepSeek 云端识别上限的说明（服务端单次上限 120 秒）。
-     */
-    fun voiceLimitsFooterDeepSeek(): String = catalog.say("voiceLimitsFooterDeepSeek")
-
-    /**
-     * 「允许不加密的内网地址」
-     *
-     * 设置页语音输入：放行 http、ws 的开关。
-     */
-    fun voiceAllowPlain(): String = catalog.say("voiceAllowPlain")
-
-    /**
-     * 「同一网络里的其他设备可能听到录音、看到密钥」
-     *
-     * 设置页语音输入：放行不加密地址的风险。
-     */
-    fun voiceAllowPlainSummary(): String = catalog.say("voiceAllowPlainSummary")
-
-    /**
-     * 「音频处理」
-     *
-     * 设置页语音输入：硬件降噪、回声消除与蓝牙麦分组标题。
-     */
-    fun voiceAudioProcessing(): String = catalog.say("voiceAudioProcessing")
-
-    /**
-     * 「仅作用于云端录音；手机自带识别由系统服务处理。」
-     *
-     * 设置页语音输入：音频处理分组说明。
-     */
-    fun voiceAudioProcessingFooter(): String = catalog.say("voiceAudioProcessingFooter")
-
-    /**
-     * 「硬件降噪」
-     *
-     * 设置页语音输入：开启系统硬件降噪开关标题。
-     */
-    fun voiceNoiseSuppression(): String = catalog.say("voiceNoiseSuppression")
-
-    /**
-     * 「录音时启用系统噪声抑制，减少环境杂音」
-     *
-     * 设置页语音输入：开启系统硬件降噪开关说明。
-     */
-    fun voiceNoiseSuppressionSummary(): String = catalog.say("voiceNoiseSuppressionSummary")
-
-    /**
-     * 「回声消除」
-     *
-     * 设置页语音输入：开启系统声学回声消除开关标题。
-     */
-    fun voiceEchoCancellation(): String = catalog.say("voiceEchoCancellation")
-
-    /**
-     * 「录音时启用系统声学回声消除」
-     *
-     * 设置页语音输入：开启系统声学回声消除开关说明。
-     */
-    fun voiceEchoCancellationSummary(): String = catalog.say("voiceEchoCancellationSummary")
-
-    /**
-     * 「优先蓝牙麦克风」
-     *
-     * 设置页语音输入：优先蓝牙耳机麦克风开关标题。
-     */
-    fun voicePreferBluetoothMic(): String = catalog.say("voicePreferBluetoothMic")
-
-    /**
-     * 「连接蓝牙耳机时优先路由至蓝牙通信麦（BLE 优先于 SCO）」
-     *
-     * 设置页语音输入：优先蓝牙耳机麦克风开关说明。
-     */
-    fun voicePreferBluetoothMicSummary(): String = catalog.say("voicePreferBluetoothMicSummary")
-
-    /**
-     * 「术语」
-     *
-     * 设置页语音输入：术语表的分组标题。
-     */
-    fun voiceTerms(): String = catalog.say("voiceTerms")
-
-    /**
-     * 「配森=Python Zeta」
-     *
-     * 设置页语音输入：术语输入框里的例子。
-     */
-    fun voiceTermsHint(): String = catalog.say("voiceTermsHint")
-
-    /**
-     * 「一行一条。「听错的=正确的」会在识别后替换；只写一个词的，作为提示交给 OpenAI 兼容接口。」
-     *
-     * 设置页语音输入：术语表的写法。
-     */
-    fun voiceTermsFooter(): String = catalog.say("voiceTermsFooter")
-
-    /**
-     * 「试一试」
-     *
-     * 设置页语音输入：试听的分组标题。
-     */
-    fun voiceTestTitle(): String = catalog.say("voiceTestTitle")
-
-    /**
-     * 「开始说话」
-     *
-     * 设置页语音输入：试听的按钮。
-     */
-    fun voiceTestStart(): String = catalog.say("voiceTestStart")
-
-    /**
-     * 「说完了」
-     *
-     * 设置页语音输入：试听时结束的按钮。
-     */
-    fun voiceTestFinish(): String = catalog.say("voiceTestFinish")
-
-    /**
-     * 「用上面填的设置识别，不必先保存。」
-     *
-     * 设置页语音输入：试听的说明。
-     */
-    fun voiceTestFooter(): String = catalog.say("voiceTestFooter")
-
-    /**
-     * 「录音会离开手机」
-     *
-     * 选云端识别时的确认框标题。
-     */
-    fun voiceConsentTitle(): String = catalog.say("voiceConsentTitle")
-
-    /**
-     * 「开启后，按麦克风说的话会实时发给阿里云百炼识别，费用由你的账号承担。只在你说话时录音，Zeta 不保存录音。」
-     *
-     * 选百炼时的确认说明。
-     */
-    fun voiceConsentDashScope(): String = catalog.say("voiceConsentDashScope")
-
-    /**
-     * 「开启后，按麦克风说的话会在说完时发给你填的地址识别，可能产生费用。只在你说话时录音，Zeta 不保存录音。」
-     *
-     * 选 OpenAI 兼容接口时的确认说明。
-     */
-    fun voiceConsentOpenAI(): String = catalog.say("voiceConsentOpenAI")
-
-    /**
-     * 「开启后，按麦克风说的话会在说完时发给 DeepSeek 识别，费用由你的账号承担。只在你说话时录音，Zeta 不保存录音。」
-     *
-     * 选 DeepSeek 时的确认说明。
-     */
-    fun voiceConsentDeepSeek(): String = catalog.say("voiceConsentDeepSeek")
-
-    /**
-     * 「使用」
-     *
-     * 选云端识别时的确认按钮。
-     */
-    fun voiceConsentConfirm(): String = catalog.say("voiceConsentConfirm")
-
-    /**
-     * 「语音识别失败（{code}）」
-     *
-     * 按住说话出错：别的错误；code 是系统的错误码。
-     */
-    fun voiceErrorOther(code: String): String = catalog.say("voiceErrorOther", mapOf("code" to code))
-
-    /**
      * 「读取屏幕：前台应用、可点击控件和截图」
      *
      * 设置「工具权限」页上手机工具 screen 的名字，手机宽度下一行要放得下。
@@ -8205,13 +7379,6 @@ object Strings {
     fun commonFollowSystem(): String = catalog.say("commonFollowSystem")
 
     /**
-     * 「跟随默认工具」
-     *
-     * 选项：不另设，跟随当前选定或默认命令行工具的默认值。
-     */
-    fun commonFollowDefaultTool(): String = catalog.say("commonFollowDefaultTool")
-
-    /**
      * 「外观与主题」
      *
      * 设置里「外观与主题」页的名字：首页那一行、页标题、备份时列出的分类都用它。
@@ -8485,13 +7652,6 @@ object Strings {
     fun settingsPermAutoStart(): String = catalog.say("settingsPermAutoStart")
 
     /**
-     * 「麦克风」
-     *
-     * 权限健康页一项：麦克风权限。
-     */
-    fun settingsPermMicrophone(): String = catalog.say("settingsPermMicrophone")
-
-    /**
      * 「健康数据」
      *
      * 权限健康页一项：健康连接的读权限。
@@ -8658,13 +7818,6 @@ object Strings {
      * 自启动一项的说明（未允许时）。
      */
     fun settingsPermAutoStartOff(): String = catalog.say("settingsPermAutoStartOff")
-
-    /**
-     * 「按住发送键语音输入时使用」
-     *
-     * 麦克风一项的说明。
-     */
-    fun settingsPermMicSummary(): String = catalog.say("settingsPermMicSummary")
 
     /**
      * 「Zeta 可读取步数、睡眠等数据（只读）」
@@ -8875,104 +8028,6 @@ object Strings {
      * 无障碍服务的状态：开启失败。
      */
     fun settingsPhoneTurnOnFailed(): String = catalog.say("settingsPhoneTurnOnFailed")
-
-    /**
-     * 「数字助理」
-     *
-     * 设置首页的一行、数字助理页的标题、诊断页一组的标题。
-     */
-    fun settingsAssistantTitle(): String = catalog.say("settingsAssistantTitle")
-
-    /**
-     * 「设为默认后，系统助理入口会唤起 Zeta 浮窗，附带当前屏幕向 {tool} 提问。在 HyperOS 上长按电源键唤起还需启用 LSPosed 模块，详见诊断页。」
-     *
-     * 数字助理页第一组下面的说明。{tool} 为命令行工具简称。
-     */
-    fun settingsAssistantFooter(tool: String): String = catalog.say("settingsAssistantFooter", mapOf("tool" to tool))
-
-    /**
-     * 「数字助理的对话」
-     *
-     * 数字助理页一组的标题：数字助理新开对话用的模型和思考强度。
-     */
-    fun settingsAssistantConversations(): String = catalog.say("settingsAssistantConversations")
-
-    /**
-     * 「选择「{follow}」时与新对话一致，使用 {tool} 设置中的默认值（可在设置首页查看）。单独指定不会影响普通新对话。」
-     *
-     * 数字助理页「数字助理的对话」一组下面的说明；{follow} 为对应的跟随选项文字，{tool} 为命令行工具全称。
-     */
-    fun settingsAssistantConversationsFooter(follow: String, tool: String): String = catalog.say("settingsAssistantConversationsFooter", mapOf("follow" to follow, "tool" to tool))
-
-    /**
-     * 「默认数字助理」
-     *
-     * 数字助理页、诊断页的一行：系统的默认数字助理是谁。
-     */
-    fun settingsAssistantDefault(): String = catalog.say("settingsAssistantDefault")
-
-    /**
-     * 「在系统设置中选择」
-     *
-     * 「默认数字助理」一行的说明。
-     */
-    fun settingsAssistantDefaultSummary(): String = catalog.say("settingsAssistantDefaultSummary")
-
-    /**
-     * 「无法打开系统默认助理设置」
-     *
-     * 点「默认数字助理」打不开系统设置时的提示。
-     */
-    fun settingsAssistantCantOpenSettings(): String = catalog.say("settingsAssistantCantOpenSettings")
-
-    /**
-     * 「无法读取模块日志（缺少 root 权限）。」
-     *
-     * 诊断页数字助理一组下面的说明：读不到 LSPosed 模块的日志。
-     */
-    fun settingsAssistantNoLog(): String = catalog.say("settingsAssistantNoLog")
-
-    /**
-     * 「如需长按电源键唤起 Zeta，请在 LSPosed 中启用 Zeta 模块（{packageName}），作用域勾选「系统框架」，然后重启手机。目前没有模块日志，可能尚未启用模块或尚未重启。」
-     *
-     * 诊断页数字助理一组下面的说明：模块还没有记录时说怎么启用。{packageName} 是本包的包名。
-     */
-    fun settingsAssistantEnableModule(packageName: String): String = catalog.say("settingsAssistantEnableModule", mapOf("packageName" to packageName))
-
-    /**
-     * 「模块近期日志： {lines}」
-     *
-     * 诊断页数字助理一组下面的说明：{lines} 是模块日志最近几行，原样显示。
-     */
-    fun settingsAssistantRecentLog(lines: String): String = catalog.say("settingsAssistantRecentLog", mapOf("lines" to lines))
-
-    /**
-     * 「系统语音识别」
-     *
-     * 诊断页数字助理一组的一行：系统默认的语音识别服务。
-     */
-    fun settingsAssistantRecognizer(): String = catalog.say("settingsAssistantRecognizer")
-
-    /**
-     * 「重启后默认助理会被系统重置」
-     *
-     * 「系统语音识别」一行的说明：识别服务不是 Zeta 的时。这一行这时可点，行尾箭头，点了去系统设置重新选默认助理。
-     */
-    fun settingsAssistantRecognizerBroken(): String = catalog.say("settingsAssistantRecognizerBroken")
-
-    /**
-     * 「不是 Zeta」
-     *
-     * 「系统语音识别」一行右边：默认识别服务不是 Zeta 的。
-     */
-    fun settingsAssistantNotZeta(): String = catalog.say("settingsAssistantNotZeta")
-
-    /**
-     * 「长按电源键接管」
-     *
-     * 诊断页数字助理一组的一行：长按电源键交给 Zeta 的 LSPosed 模块装没装上。
-     */
-    fun settingsAssistantPowerKey(): String = catalog.say("settingsAssistantPowerKey")
 
     /**
      * 「存储」
@@ -9199,13 +8254,6 @@ object Strings {
     fun settingsHostToolPermissions(): String = catalog.say("settingsHostToolPermissions")
 
     /**
-     * 「设备」
-     *
-     * 设备页一组的标题。
-     */
-    fun settingsHostDevice(): String = catalog.say("settingsHostDevice")
-
-    /**
      * 「不是有效的模型名」
      *
      * 导入设置时一项被跳过的原因：模型名不对。
@@ -9218,13 +8266,6 @@ object Strings {
      * 导入设置时跳过的这台手机特有的一项的原因。
      */
     fun settingsBackupMachinePhoneDisplay(): String = catalog.say("settingsBackupMachinePhoneDisplay")
-
-    /**
-     * 「助手使用的设备，仅对这台手机上的设备清单有效」
-     *
-     * 导入设置时跳过的这台手机特有的一项的原因。
-     */
-    fun settingsBackupMachineAssistantBackend(): String = catalog.say("settingsBackupMachineAssistantBackend")
 
     /**
      * 「调试测试版应用内更新时使用的清单地址，仅对当次测试有效」
@@ -9274,20 +8315,6 @@ object Strings {
      * 备份确认清单里的设置项名。
      */
     fun settingsBackupAccessibilityGuard(): String = catalog.say("settingsBackupAccessibilityGuard")
-
-    /**
-     * 「数字助理模型」
-     *
-     * 备份确认清单里的设置项名：数字助理（长按电源键唤起的）用的模型。
-     */
-    fun settingsBackupAssistantModel(): String = catalog.say("settingsBackupAssistantModel")
-
-    /**
-     * 「数字助理思考强度」
-     *
-     * 备份确认清单里的设置项名。
-     */
-    fun settingsBackupAssistantEffort(): String = catalog.say("settingsBackupAssistantEffort")
 
     /**
      * 「仅包含旧版在手机 Linux 中运行的项，当前版本不再支持」
@@ -11411,13 +10438,6 @@ object Strings {
     fun settingsHomeWrapLines(): String = catalog.say("settingsHomeWrapLines")
 
     /**
-     * 「自动朗读回答」
-     *
-     * 设置首页的开关：一轮回答完了用系统朗读引擎念出来。
-     */
-    fun settingsHomeAutoRead(): String = catalog.say("settingsHomeAutoRead")
-
-    /**
      * 「已断开」
      *
      * 设置首页一台远程主机右边的状态：「连接」开关关着。
@@ -12874,62 +11894,6 @@ object Strings {
     fun scheduleFreshTitleTimePattern(): String = catalog.say("scheduleFreshTitleTimePattern")
 
     /**
-     * 「代码略」
-     *
-     * 朗读回答时代替代码块的一句（跟着回答的语言，不看界面语言）。
-     */
-    fun speechCodeOmitted(): String = catalog.say("speechCodeOmitted")
-
-    /**
-     * 「表格略」
-     *
-     * 朗读回答时代替表格的一句（跟着回答的语言）。
-     */
-    fun speechTableOmitted(): String = catalog.say("speechTableOmitted")
-
-    /**
-     * 「公式略」
-     *
-     * 朗读回答时代替块级公式的一句（跟着回答的语言）。
-     */
-    fun speechFormulaOmitted(): String = catalog.say("speechFormulaOmitted")
-
-    /**
-     * 「代码」
-     *
-     * 朗读回答时代替较长的行内代码的词（跟着回答的语言）。
-     */
-    fun speechCode(): String = catalog.say("speechCode")
-
-    /**
-     * 「公式」
-     *
-     * 朗读回答时代替带命令的行内公式的词（跟着回答的语言）。
-     */
-    fun speechFormula(): String = catalog.say("speechFormula")
-
-    /**
-     * 「链接」
-     *
-     * 朗读回答时代替网址的词（跟着回答的语言）。
-     */
-    fun speechLink(): String = catalog.say("speechLink")
-
-    /**
-     * 「已完成，{item}」
-     *
-     * 朗读回答时勾上的勾选框：item 是那一项的文字（可能为空，这时只念前面的话）。
-     */
-    fun speechTodoDone(item: String): String = catalog.say("speechTodoDone", mapOf("item" to item))
-
-    /**
-     * 「未完成，{item}」
-     *
-     * 朗读回答时没勾的勾选框：item 是那一项的文字（可能为空，这时只念前面的话）。
-     */
-    fun speechTodoOpen(item: String): String = catalog.say("speechTodoOpen", mapOf("item" to item))
-
-    /**
      * 「Rust 标准库（core、alloc、std，含 hashbrown、gimli、addr2line、miniz_oxide、rustc-demangle）」
      *
      * 开源许可页 › RaTeX 原生库里的 Rust 代码：Rust 标准库那一项的名字。
@@ -13026,20 +11990,6 @@ object Strings {
      * 开源许可页 golang.org/x/crypto 一条的说明。
      */
     fun thirdPartyXCryptoNote(): String = catalog.say("thirdPartyXCryptoNote")
-
-    /**
-     * 「Go 团队维护的网络库，zeta-hub 用它的 WebSocket 客户端连云端语音识别，静态链接进 lib/arm64-v8a/libzeta_hub.so。」
-     *
-     * 开源许可页 golang.org/x/net 一条的说明。
-     */
-    fun thirdPartyXNetNote(): String = catalog.say("thirdPartyXNetNote")
-
-    /**
-     * 「纯 Go 实现的 Opus 编解码与 Ogg 容器库，zeta-hub 上传 DeepSeek 语音识别音频时压成 Ogg Opus，静态链接进 lib/arm64-v8a/libzeta_hub.so。」
-     *
-     * 开源许可页 github.com/thesyncim/gopus 一条的说明。
-     */
-    fun thirdPartyGopusNote(): String = catalog.say("thirdPartyGopusNote")
 
     /**
      * 「Go 团队维护的图像编解码与缩放库，zeta-helper（静态链接进 assets/zeta-helper/linux-arm64、linux-amd64）与 zeta-hub（静态链接进 lib/arm64-v8a/libzeta_hub.so）处理对话图片附件时用（BMP、WebP 与缩放）。」
@@ -13159,20 +12109,6 @@ object Strings {
      * Antigravity 中转编辑页地址输入框的占位提示。
      */
     fun relayBaseUrlOptionalHint(): String = catalog.say("relayBaseUrlOptionalHint")
-
-    /**
-     * 「跟随设备默认」
-     *
-     * 选项：不另设，跟随当前设备的默认命令行工具。
-     */
-    fun commonFollowDeviceDefault(): String = catalog.say("commonFollowDeviceDefault")
-
-    /**
-     * 「数字助理工具」
-     *
-     * 设置备份与恢复清单里数字助理命令行工具项的名称。
-     */
-    fun settingsBackupAssistantHarness(): String = catalog.say("settingsBackupAssistantHarness")
 
     /**
      * 「Antigravity 日志」
@@ -14258,27 +13194,6 @@ object Strings {
      * 长按菜单给读屏用户提供的自定义无障碍操作标签。
      */
     fun commonMoreActions(): String = catalog.say("commonMoreActions")
-
-    /**
-     * 「开始语音输入」
-     *
-     * 输入栏按住说话按钮给读屏用户提供的开始语音输入自定义操作标签。
-     */
-    fun composerStartVoiceInput(): String = catalog.say("composerStartVoiceInput")
-
-    /**
-     * 「结束语音输入」
-     *
-     * 输入栏按住说话按钮录音中给读屏用户提供的结束并发送自定义操作标签。
-     */
-    fun composerFinishVoiceInput(): String = catalog.say("composerFinishVoiceInput")
-
-    /**
-     * 「取消语音输入」
-     *
-     * 输入栏按住说话按钮录音中给读屏用户提供的取消语音输入自定义操作标签。
-     */
-    fun composerCancelVoiceInput(): String = catalog.say("composerCancelVoiceInput")
 
     /**
      * 「上移」

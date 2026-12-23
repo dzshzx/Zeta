@@ -39,18 +39,6 @@ type deviceDefaults struct {
 	Rev uint64 `json:"rev"`
 }
 
-type assistantEffortParams struct {
-	backendParams
-	Model string `json:"model"`
-}
-
-// assistantEffort 是手机数字助理按所选模型能选的思考强度。Ready 为假时模型清单或默认配置读不到，Levels 不作数，
-// 界面端不能拿它判断已存的档位能不能用。
-type assistantEffort struct {
-	Ready  bool     `json:"ready"`
-	Levels []string `json:"levels"`
-}
-
 type defaultsKey struct {
 	backend string
 	harness string
@@ -116,7 +104,6 @@ func (c *Core) harnessLocal(backend string) (harnessLocal, error) {
 
 func init() {
 	reading("harnesscfg.local", func(c *Core, p backendParams) (any, error) { return c.harnessLocal(p.Backend) })
-	blocking("harnesscfg.assistant_effort", func(c *Core, p assistantEffortParams) (any, error) { return c.assistantEffort(p) })
 	blocking("harnesscfg.defaults", func(c *Core, p backendParams) (any, error) {
 		return c.harnessDefaults(p.Backend, p.Harness)
 	})
@@ -162,52 +149,6 @@ func (c *Core) knownDefaults(backend, harness string) (d coreapi.Defaults, ok bo
 		return coreapi.Defaults{}, false
 	}
 	return s.value, true
-}
-
-// assistantEffort 按数字助理选的模型算能选的思考强度；没单独选模型时跟随设备的默认模型。模型清单和默认配置缺哪份先读哪份：
-// 界面端手上留着旧的一份时不会再来要，不能等它。
-func (c *Core) assistantEffort(p assistantEffortParams) (out assistantEffort, err error) {
-	h, err := sessionproto.ParseHarness(p.Harness)
-	if err != nil {
-		return assistantEffort{}, err
-	}
-	p.Harness = h
-	var noModels, noDefaults bool
-	c.Do(func() {
-		source, _ := modelChoicesOf(c.hub.CachedModelSource(p.Backend, p.Harness))
-		_, known := c.knownDefaults(p.Backend, p.Harness)
-		noModels, noDefaults = source == cfg.ModelSourceUnknown, p.Model == "" && !known
-	})
-	if noModels {
-		if m, merr := c.modelChoices(p.Backend, p.Harness); merr != nil || m.Source == cfg.ModelSourceUnknown {
-			return assistantEffort{Levels: []string{}}, nil
-		}
-	}
-	if noDefaults {
-		_, _ = c.harnessDefaults(p.Backend, p.Harness)
-	}
-	c.Do(func() { out = c.projectAssistantEffort(p.Backend, p.Harness, p.Model) })
-	return out, nil
-}
-
-// projectAssistantEffort 用手上的模型清单和默认配置算，缺了就是没就绪。仅在主线程调用。
-func (c *Core) projectAssistantEffort(backend, h, model string) assistantEffort {
-	out := assistantEffort{Levels: []string{}}
-	source, models := modelChoicesOf(c.hub.CachedModelSource(backend, h))
-	if source == cfg.ModelSourceUnknown {
-		return out
-	}
-	if model == "" {
-		d, ok := c.knownDefaults(backend, h)
-		if !ok {
-			return out
-		}
-		model = d.Model
-	}
-	out.Ready = true
-	effort := cfg.BuildEffortConfig(c.hub.Harness(backend, h), source, models, coreapi.Defaults{Model: model})
-	out.Levels = append(out.Levels, effort.InlineLevels...)
-	return out
 }
 
 func (c *Core) nextDefaultsRev() uint64 {

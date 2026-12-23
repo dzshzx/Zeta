@@ -62,9 +62,6 @@ import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
 import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
-import com.dzshzx.zeta.ui.voice.TalkBar
-import com.dzshzx.zeta.ui.voice.isDictating
-import com.dzshzx.zeta.ui.voice.rememberTalk
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -293,7 +290,7 @@ internal fun ConversationBottomOverlay(
                 blockedByExternal ->
                     ExternalSessionNotice(conversation, modifier = solidBottomModifier)
                 else ->
-                    // 审批期间始终保持 ConversationInput 与 Talk 挂载（P0-05），零丢语音稿与草稿；
+                    // 审批期间始终保持 ConversationInput 挂载（P0-05），零丢草稿；
                     // 最小化审批条停靠在 Composer/CrewDock 上方。
                     ConversationInput(
                         conversation = conversation,
@@ -461,12 +458,6 @@ private fun ConversationInput(
                     onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
-                val talk = rememberTalk()
-                // 换了对话就丢掉这一场，免得话进了别的对话的草稿
-                DisposableEffect(talk, draft) { onDispose { talk?.cancel() } }
-                if (talk != null && !fullScreenEditorOpen) {
-                    TalkBar(talk, Modifier.padding(bottom = 6.dp))
-                }
                 val openConfig = onOpenHarnessConfig
                 val slashController =
                     rememberHubSlash(
@@ -507,7 +498,6 @@ private fun ConversationInput(
                     scope,
                     slashSend,
                     flow,
-                    talk,
                 ) {
                     if (shortcuts == null) return@DisposableEffect onDispose {}
                     val sendHandler: () -> Boolean = {
@@ -527,37 +517,31 @@ private fun ConversationInput(
                         ) {
                             false
                         } else {
-                            val dictating = talk != null && talk.isDictating()
-                            if (dictating) {
-                                talk.finish(send = true)
-                                true
+                            val canSendNow =
+                                !currentLoading &&
+                                    uploads.none { it.uploading } &&
+                                    (input.text.isNotBlank() ||
+                                        attachments.isNotEmpty() ||
+                                        uploads.any { it.path != null })
+                            if (!canSendNow) {
+                                false
                             } else {
-                                val canSendNow =
-                                    !currentLoading &&
-                                        uploads.none { it.uploading } &&
-                                        (input.text.isNotBlank() ||
-                                            attachments.isNotEmpty() ||
-                                            uploads.any { it.path != null })
-                                if (!canSendNow) {
-                                    false
-                                } else {
-                                    sendDraft(
-                                        text = input.text.toString(),
-                                        conversations = conversations,
-                                        drafts = drafts,
-                                        conversation = conversation,
-                                        draft = draft,
-                                        follow = follow,
-                                        openConfig = currentOpenConfig,
-                                        bridge = bridge,
-                                        scope = scope,
-                                        slashSend = slashSend,
-                                        flow = flow,
-                                        onDispatched = currentOnUserMessageSent,
-                                        onSendCancelled = currentOnUserMessageSendCancelled,
-                                    )
-                                    true
-                                }
+                                sendDraft(
+                                    text = input.text.toString(),
+                                    conversations = conversations,
+                                    drafts = drafts,
+                                    conversation = conversation,
+                                    draft = draft,
+                                    follow = follow,
+                                    openConfig = currentOpenConfig,
+                                    bridge = bridge,
+                                    scope = scope,
+                                    slashSend = slashSend,
+                                    flow = flow,
+                                    onDispatched = currentOnUserMessageSent,
+                                    onSendCancelled = currentOnUserMessageSendCancelled,
+                                )
+                                true
                             }
                         }
                     }
@@ -617,7 +601,6 @@ private fun ConversationInput(
                         LiveEffortChip(conversation)
                         LiveUsageButton(conversation, onClick = flow::openUsage)
                     },
-                    talk = talk,
                     focus = composerFocus,
                     onInputFocused = onInputFocused,
                 )
