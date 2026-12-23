@@ -143,17 +143,21 @@ internal fun JsonObjectBuilder.schema(
     }
 }
 
-internal fun JsonObjectBuilder.prop(name: String, type: String, description: String) {
+internal fun JsonObjectBuilder.prop(name: String, type: String, description: String = "") {
     putJsonObject(name) {
         put("type", type)
-        put("description", description)
+        if (description.isNotEmpty()) put("description", description)
     }
 }
 
-internal fun JsonObjectBuilder.enumProp(name: String, values: List<String>, description: String) {
+internal fun JsonObjectBuilder.enumProp(
+    name: String,
+    values: List<String>,
+    description: String = "",
+) {
     putJsonObject(name) {
         put("type", "string")
         put("enum", JsonArray(values.map { JsonPrimitive(it) }))
-        put("description", description)
+        if (description.isNotEmpty()) put("description", description)
     }
 }

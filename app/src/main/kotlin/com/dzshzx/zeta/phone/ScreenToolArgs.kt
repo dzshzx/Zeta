@@ -250,7 +250,10 @@ internal sealed interface WaitRequest {
                 app != null -> Checked.ok(App(app, timeout))
                 else ->
                     Checked.ok(
-                        Time((a.int("duration_ms")?.toLong() ?: 1000L).coerceIn(100, 30_000)),
+                        Time(
+                            ((a.int("duration_ms") ?: a.int("timeout_ms"))?.toLong() ?: 1000L)
+                                .coerceIn(100, 30_000),
+                        ),
                     )
             }
         }
@@ -386,12 +389,88 @@ internal object SystemOutput {
     }
 }
 
-/** 填完输入框后重新读取的内容对不对得上：一样就算对；要清空时，读出来是空的或者只剩提示文字（有的输入框空着时把提示当文字报）也算对。 */
+/**
+ * 填完输入框后重新读取的内容对不对得上：
+ * - 完全一致直接通过；
+ * - 清空场景：读回为空或仅剩提示词（hint）算通过；
+ * - 常规文本：仅归一化 Unicode 双向/格式控制符与不换行空格，绝不剥离普通空格、负号或连字符；
+ * - 纯数字/金额/电话：保留负号；含小数点或负号时仅忽略千分位逗号与空白；无符号纯数字/电话允许常见分隔符（`-()–—,`）， 且长度 ≥ 7
+ *   位（典型手机号/座机号）时允许输入框自动补国际区号前缀（`+`、`00`、`1`、`86` 且前缀长度 1..4），严防吞旧残留数字与截断。
+ */
 internal fun textLanded(expected: String, actual: String?, hint: String?): Boolean {
     val now = actual.orEmpty()
     if (now == expected) return true
-    return expected.isEmpty() && (now.isEmpty() || now == hint)
+    if (expected.isEmpty()) return now.isEmpty() || now == hint
+    val cleanExp = stripBidiAndNbsp(expected)
+    val cleanNow = stripBidiAndNbsp(now)
+    if (cleanExp == cleanNow) return true
+    if (!isNumericLike(cleanExp)) return false
+    val expTrim = cleanExp.trimStart()
+    val nowTrim = cleanNow.trimStart()
+    val expNeg = expTrim.startsWith('-')
+    if (expNeg != nowTrim.startsWith('-')) return false
+    if (expNeg || '.' in cleanExp || '.' in cleanNow) {
+        return stripNumericGrouping(cleanExp) == stripNumericGrouping(cleanNow)
+    }
+    val digitsExp = stripPhoneFormatting(cleanExp)
+    val digitsNow = stripPhoneFormatting(cleanNow)
+    if (digitsExp.isEmpty() || digitsNow.isEmpty()) return false
+    if (!digitsExp.all { it.isDigit() } || !digitsNow.all { it.isDigit() }) return false
+    if (digitsNow == digitsExp) return true
+    if (digitsExp.length >= 7 && digitsNow.endsWith(digitsExp)) {
+        val prefix = digitsNow.dropLast(digitsExp.length)
+        val plausibleCountryCode =
+            prefix.length in 1..4 &&
+                (nowTrim.startsWith("+") ||
+                    prefix.startsWith("00") ||
+                    prefix == "1" ||
+                    prefix == "86")
+        if (plausibleCountryCode) return true
+    }
+    return false
 }
+
+private fun stripBidiAndNbsp(text: String): String =
+    buildString(text.length) {
+        for (c in text) {
+            when {
+                c.category == CharCategory.FORMAT -> continue
+                c == '\u00A0' -> append(' ')
+                else -> append(c)
+            }
+        }
+    }
+
+private fun isNumericLike(text: String): Boolean {
+    var hasDigit = false
+    for (c in text) {
+        when {
+            c.isDigit() -> hasDigit = true
+            c.isWhitespace() || c in NUMERIC_ALLOWED_CHARS -> continue
+            else -> return false
+        }
+    }
+    return hasDigit
+}
+
+private fun stripNumericGrouping(text: String): String =
+    buildString(text.length) {
+        for (c in text) {
+            if (c.isWhitespace() || c == ',') continue
+            append(c)
+        }
+    }
+
+private fun stripPhoneFormatting(text: String): String =
+    buildString(text.length) {
+        for (c in text) {
+            if (c.isWhitespace() || c in PHONE_FORMATTING_DELIMITERS) continue
+            append(c)
+        }
+    }
+
+private const val NUMERIC_ALLOWED_CHARS = "-()+–—.,"
+private const val PHONE_FORMATTING_DELIMITERS = "-()+–—,"
 
 /** tap 的 count：连着点几下（2 是双击）。没给是 1。 */
 internal fun tapCount(a: JsonObject): Checked<Int> {

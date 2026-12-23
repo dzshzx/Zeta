@@ -58,8 +58,6 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/tools/Torch.kt | * | 手机工具交�
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/Wxgf.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/tools/XiaomiClock.kt | * | 手机工具交给代理的结果和出错
 app/src/main/kotlin/com/dzshzx/zeta/phone/VirtualScreen.kt | * | 手机工具交给代理的结果和出错
-app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 微信 | 交给代理的工具参数说明里举的中文应用名
-app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 需要你输入支付密码 | 交给代理的工具参数说明里举的中文例子
 app/src/main/kotlin/com/dzshzx/zeta/core/BridgeFocus.kt | 用户在手机上点了停止 | 交给外部客户端里代理的工具结果
 app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt | ，、;； | 认用户输入的关键词分隔符（中英文标点都认），不显示
 

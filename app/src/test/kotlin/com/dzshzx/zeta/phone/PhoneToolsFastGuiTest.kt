@@ -780,4 +780,464 @@ class PhoneToolsFastGuiTest {
             toolTextOf(afterTree).contains("画面未变化"),
         )
     }
+
+    @Test
+    fun mainScreenKeysAndPasteUseMainInputInjectorFastPath() {
+        val injectedKeys = ArrayList<String>()
+        val mainInjector =
+            object : DisplayInputInjector {
+                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
+
+                override fun injectSwipe(
+                    displayId: Int,
+                    x1: Int,
+                    y1: Int,
+                    x2: Int,
+                    y2: Int,
+                    durationMs: Long,
+                    pressMs: Long,
+                    holdMs: Long,
+                ) = true
+
+                override fun injectKey(displayId: Int, keyCode: Int): Boolean {
+                    injectedKeys += "$displayId:$keyCode"
+                    return true
+                }
+            }
+        val shell = RecordingShell { CommandResult(0, "", "") }
+        val observer =
+            FakeScreenObserver(
+                rootsProvider = { _, _, _ -> emptyList() },
+                imeOpen = true,
+            )
+        val phone = testPhoneTools(shell = shell, observer = observer, mainInput = mainInjector)
+
+        // enter / delete on main screen use mainInput.injectKey (zero su input keyevent!)
+        val enterRes =
+            phone.handle(
+                mcpToolCall(
+                    "press_key",
+                    buildJsonObject {
+                        put("key", "enter")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        val delRes =
+            phone.handle(
+                mcpToolCall(
+                    "press_key",
+                    buildJsonObject {
+                        put("key", "delete")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        // Chinese type_text fallback paste + submit=true also use mainInput.injectKey(279) & (66)
+        val zhRes =
+            phone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "万象城")
+                        put("submit", true)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(enterRes), toolIsError(enterRes))
+        assertFalse(toolTextOf(delRes), toolIsError(delRes))
+        assertFalse(toolTextOf(zhRes), toolIsError(zhRes))
+        assertEquals(listOf("0:66", "0:67", "0:279", "0:66"), injectedKeys)
+        assertFalse(
+            "主屏常驻按键注入成功时不应冷起 su input keyevent：${shell.commands}",
+            shell.commands.any { it.contains("keyevent") },
+        )
+    }
+
+    @Test
+    fun waitRespectsObserveModeFastVisionAndNone() {
+        var snapshotCalls = 0
+        var now = 1_000L
+        val observer =
+            FakeScreenObserver(
+                snapshotProvider = { _, _, _ ->
+                    snapshotCalls++
+                    snapOf(Triple("内容", 500, 500))
+                },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone =
+            testPhoneTools(observer = observer, clock = { now }, sleep = { ms -> now += ms })
+
+        val fvReply =
+            phone.handle(
+                mcpToolCall(
+                    "wait",
+                    buildJsonObject {
+                        put("duration_ms", 100)
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(fvReply), toolIsError(fvReply))
+        assertEquals("wait(fast_vision) 不应触发无障碍树扫描", 0, snapshotCalls)
+        val fvContent = (fvReply["result"] as JsonObject)["content"] as JsonArray
+        assertEquals(2, fvContent.size)
+        assertTrue(toolTextOf(fvReply).contains("image_size="))
+
+        val noneReply =
+            phone.handle(
+                mcpToolCall(
+                    "wait",
+                    buildJsonObject {
+                        put("duration_ms", 100)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(noneReply), toolIsError(noneReply))
+        assertEquals("wait(none) 不应触发无障碍树扫描", 0, snapshotCalls)
+    }
+
+    @Test
+    fun runStepsCapsMidStepWaitAndSkipsExtraSettleAfterTrailingWait() {
+        val sleeps = ArrayList<Long>()
+        val display = FakeAgentDisplay(displayId = 7).apply { injectResult = true }
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("秒表", 500, 500)) },
+            )
+        val phone =
+            testPhoneTools(
+                observer = observer,
+                createDisplay = { display },
+                sleep = { ms -> sleeps += ms },
+            )
+
+        // 1. Mid-step wait 8000ms must be capped to 3000ms, while 1500ms stopwatch timing is kept
+        // intact!
+        val reply =
+            phone.handle(
+                mcpToolCall(
+                    "run_steps",
+                    buildJsonObject {
+                        put("observe_mode", "none")
+                        put("step_delay_ms", 0)
+                        putJsonArray("steps") {
+                            addJsonObject {
+                                put("op", "wait")
+                                put("duration_ms", 8000)
+                            }
+                            addJsonObject {
+                                put("op", "wait")
+                                put("duration_ms", 1500)
+                            }
+                        }
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(reply), toolIsError(reply))
+        assertEquals(
+            "单步 wait 上限应为 3000ms 且保留 1500ms 计时，末尾 wait 后不额外补 settle",
+            listOf(3000L, 1500L),
+            sleeps,
+        )
+    }
+
+    @Test
+    fun openAppInheritsExplicitMainCanvasWithoutLeakingToBackground() {
+        var createdDisplays = 0
+        val shell = RecordingShell { CommandResult(0, "", "") }
+        val clockApp =
+            InstalledApps.Launcher(
+                label = "时钟",
+                packageName = "com.google.android.deskclock",
+                activity = ".DeskClock",
+            )
+        val observer = FakeScreenObserver(apps = listOf(settingsApp, clockApp))
+        val phone =
+            testPhoneTools(
+                shell = shell,
+                observer = observer,
+                createDisplay = {
+                    createdDisplays++
+                    FakeAgentDisplay(displayId = 9)
+                },
+            )
+
+        // 1. Explicitly open first app on main -> CanvasState.Main(explicit = true)
+        val first =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "设置")
+                        put("display", "main")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(first), toolIsError(first))
+        assertEquals(CanvasState.Main(explicit = true), phone.canvasState.get())
+        assertEquals(0, createdDisplays)
+
+        // 2. Subsequent open_app omitting display MUST inherit explicit main (no background leak!)
+        shell.commands.clear()
+        val second =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "时钟")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(second), toolIsError(second))
+        assertEquals("显式主屏会话中 open_app 省略 display 应保持在主屏", 0, createdDisplays)
+        assertEquals(CanvasState.Main(explicit = true), phone.canvasState.get())
+        assertTrue(shell.commands.any { it.contains("am start --user 0 --display 0") })
+
+        // 3. Explicit display="background" still overrides and creates background display!
+        val third =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "设置")
+                        put("display", "background")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(third), toolIsError(third))
+        assertEquals(1, createdDisplays)
+        assertTrue(phone.canvasState.get() is CanvasState.Background)
+
+        // 4. After release_gui (explicit=false), open_app(auto) returns to background default!
+        phone.handle(
+            mcpToolCall("release_gui", buildJsonObject { put("close_background", true) }),
+        )
+        assertEquals(CanvasState.Main(explicit = false), phone.canvasState.get())
+        val fourth =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "时钟")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(fourth), toolIsError(fourth))
+        assertEquals(2, createdDisplays)
+        assertTrue(phone.canvasState.get() is CanvasState.Background)
+    }
+
+    @Test
+    fun scrollFastVisionSkipsAccessibilityTreeWalkAndInjectsDirectSwipe() {
+        val swipes = ArrayList<String>()
+        val mainInjector =
+            object : DisplayInputInjector {
+                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
+
+                override fun injectSwipe(
+                    displayId: Int,
+                    x1: Int,
+                    y1: Int,
+                    x2: Int,
+                    y2: Int,
+                    durationMs: Long,
+                    pressMs: Long,
+                    holdMs: Long,
+                ): Boolean {
+                    swipes += "$displayId:$x1,$y1->$x2,$y2:$durationMs:$holdMs"
+                    return true
+                }
+
+                override fun injectKey(displayId: Int, keyCode: Int) = true
+            }
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1220, 2656),
+                rootsProvider = { _, _, _ -> emptyList() },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone = testPhoneTools(observer = observer, mainInput = mainInjector)
+
+        val reply =
+            phone.handle(
+                mcpToolCall(
+                    "scroll",
+                    buildJsonObject {
+                        put("direction", "down")
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(reply), toolIsError(reply))
+        assertEquals("scroll(fast_vision) 无目标时不得调用 observer.roots()", 0, observer.rootsCalls)
+        assertEquals("scroll(fast_vision) 不得触发无障碍树快照", 0, observer.snapshotCalls)
+        assertEquals(1, swipes.size)
+        assertTrue("应带 holdMs=150 止惯性：${swipes[0]}", swipes[0].endsWith(":150"))
+    }
+
+    @Test
+    fun screenToolDefsSchemaIsSlimAndFreshWithoutStaleCoordsOrMissingKeys() {
+        val json = JsonArray(ScreenToolDefs.tools.map { it.definition }).toString()
+        val bytes = json.toByteArray(Charsets.UTF_8).size
+        assertTrue("ScreenToolDefs JSON 应瘦身至 <8192B，当前=${bytes}B", bytes < 8192)
+        assertFalse("不得残留旧 0..999 坐标文案", json.contains("0..999"))
+        assertFalse("不得残留旧 default 960 文案", json.contains("default 960"))
+        assertEquals(13, ScreenToolDefs.tools.size)
+        val pressKeyJson =
+            ScreenToolDefs.tools.first { it.name == "press_key" }.definition.toString()
+        for (k in listOf("wake", "notifications", "quick_settings", "back", "home", "paste")) {
+            assertTrue("press_key 必须保留 $k", pressKeyJson.contains("\"$k\""))
+        }
+        val waitJson = ScreenToolDefs.tools.first { it.name == "wait" }.definition.toString()
+        assertTrue("wait 必须区分 duration_ms 与 timeout_ms", waitJson.contains("without match/id/app"))
+        val scrollJson = ScreenToolDefs.tools.first { it.name == "scroll" }.definition.toString()
+        assertTrue(
+            "scroll 必须说明 target 仅匹配可见容器而非 scrollIntoView",
+            scrollJson.contains("scrollIntoView"),
+        )
+    }
+
+    @Test
+    fun runStepsScrollFastVisionUsesFastLaneAndEmitsVisionUnchanged() {
+        val gridA = ByteArray(128) { 90.toByte() }
+        val swipes = ArrayList<String>()
+        val mainInjector =
+            object : DisplayInputInjector {
+                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
+
+                override fun injectSwipe(
+                    displayId: Int,
+                    x1: Int,
+                    y1: Int,
+                    x2: Int,
+                    y2: Int,
+                    durationMs: Long,
+                    pressMs: Long,
+                    holdMs: Long,
+                ): Boolean {
+                    swipes += "$displayId:$x1,$y1->$x2,$y2:$holdMs"
+                    return true
+                }
+
+                override fun injectKey(displayId: Int, keyCode: Int) = true
+            }
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1220, 2656),
+                rootsProvider = { _, _, _ -> emptyList() },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+                fakeVisionGridProvider = { gridA },
+            )
+        val phone = testPhoneTools(observer = observer, mainInput = mainInjector)
+        // Baseline screenshot so next unchanged scroll triggers [画面未变化]
+        phone.handle(
+            mcpToolCall(
+                "screen",
+                buildJsonObject {
+                    put("display", "main")
+                    put("observe_mode", "fast_vision")
+                },
+            ),
+        )
+        val batchReply =
+            phone.handle(
+                mcpToolCall(
+                    "run_steps",
+                    buildJsonObject {
+                        put("observe_mode", "fast_vision")
+                        put("step_delay_ms", 0)
+                        putJsonArray("steps") {
+                            addJsonObject {
+                                put("op", "scroll")
+                                put("direction", "down")
+                            }
+                        }
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(batchReply), toolIsError(batchReply))
+        assertEquals("run_steps 内 scroll(fast_vision) 不得调 observer.roots()", 0, observer.rootsCalls)
+        assertEquals(1, swipes.size)
+        assertTrue(
+            "run_steps 末步 scroll(fast_vision) 画面未变时应发出 [画面未变化]：${toolTextOf(batchReply)}",
+            toolTextOf(batchReply).contains("画面未变化"),
+        )
+    }
+
+    @Test
+    fun releaseGuiResetsExplicitMainWithoutBackgroundDisplayAndTargetsMainChecksDisconnectedRunSteps() {
+        var createdDisplays = 0
+        val shell = RecordingShell { CommandResult(0, "", "") }
+        val observer = FakeScreenObserver(apps = listOf(settingsApp))
+        val phone =
+            testPhoneTools(
+                shell = shell,
+                observer = observer,
+                createDisplay = {
+                    createdDisplays++
+                    FakeAgentDisplay(displayId = 11)
+                },
+            )
+        // Pure main-screen session (screenRef == null) -> release_gui() MUST reset explicit=false!
+        phone.handle(
+            mcpToolCall(
+                "open_app",
+                buildJsonObject {
+                    put("app", "设置")
+                    put("display", "main")
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        assertEquals(CanvasState.Main(explicit = true), phone.canvasState.get())
+        phone.handle(mcpToolCall("release_gui", buildJsonObject {}))
+        assertEquals(
+            "纯主屏会话 release_gui 后必须复位 explicit=false，避免永久劫持后续后台任务",
+            CanvasState.Main(explicit = false),
+            phone.canvasState.get(),
+        )
+        // Next auto open_app now opens on background virtual display as expected
+        phone.handle(
+            mcpToolCall(
+                "open_app",
+                buildJsonObject {
+                    put("app", "设置")
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        assertEquals(1, createdDisplays)
+        assertTrue(phone.canvasState.get() is CanvasState.Background)
+
+        // BackgroundDisconnected + run_steps containing open_app(display="main") MUST target main
+        // display!
+        val tomb = CanvasState.BackgroundDisconnected(7, 1L, DisconnectReason.HELPER_EXITED)
+        val recoverBatch = buildJsonObject {
+            putJsonArray("steps") {
+                addJsonObject {
+                    put("op", "open_app")
+                    put("app", "设置")
+                    put("display", "main")
+                }
+                addJsonObject {
+                    put("op", "tap")
+                    put("x", 100)
+                    put("y", 100)
+                }
+            }
+        }
+        assertTrue(
+            "墓碑态下含 open_app(main) 的 run_steps 必须命中主屏锁",
+            targetsMainDisplay(tomb, "run_steps", recoverBatch),
+        )
+    }
 }

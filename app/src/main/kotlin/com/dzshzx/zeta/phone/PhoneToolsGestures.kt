@@ -168,6 +168,7 @@ internal fun PhoneTools.tap(
                 )
             else -> null
         }?.let { reachable(it, touching = !canClick(it, longPressMs != null), notes) }
+    var resolvedItem = item
     val clickable = item?.takeIf { canClick(it, longPressMs != null) }
     if (clickable != null) {
         mark(
@@ -178,9 +179,11 @@ internal fun PhoneTools.tap(
             durationMs = longPressMs ?: 0L,
         )
         if (clickNode(clickable, longPressMs)) return null
+        // ACTION_CLICK 失败需降级物理点按时，重新检查键盘遮挡并收起键盘后再取最新坐标（保留 Cover.Window 拒单）
+        resolvedItem = reachable(clickable, touching = true, notes)
     }
     val resolvedPoint: Pair<Int, Int>? =
-        item?.let { it.centerX to it.centerY }
+        resolvedItem?.let { it.centerX to it.centerY }
             ?: (target as? ControlTarget.Point)?.let { pt ->
                 resolvePoint(pt.x, pt.y, pt.space, screen).let { it.value ?: return it.problem }
             }

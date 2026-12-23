@@ -18,12 +18,56 @@ internal fun PhoneTools.target(
     val node = item.node ?: return item
     val wanted = item.identity ?: return item
     val whole = Box(0, 0, screen.width, screen.height)
-    val alive = runCatching { node.refresh() }.getOrDefault(false) && node.isVisibleToUser
-    val now = if (alive) ControlReader(IDENTITY_NODES).read(node) else null
+    val refreshed = runCatching { node.refresh() }.getOrDefault(false)
+    val targetDisplay = requireLiveDisplayId()
+    var isAlive = refreshed && node.isVisibleToUser
+    var searchedRoots = false
+    // 软键盘遮挡底部控件时 node.refresh() 为 true 但 isVisibleToUser 变为 false：
+    // 先核对 observer.cover 排除上层业务弹窗（绝不盲按 back 误关弹窗），再收起键盘并重新刷新核对，且不重复二次全树扫描
+    if (refreshed && !node.isVisibleToUser && observer.imeShown(targetDisplay)) {
+        if (
+            observer.cover(targetDisplay, node.windowId, item.centerX, item.centerY) == Cover.Window
+        ) {
+            throw Missing("这个控件被上面弹出来的窗口盖住了，这次没有执行：先处理弹窗（不相干的就关掉），再继续")
+        }
+        pressKey("back", notes)
+        sleep(KEYBOARD_GONE_MS)
+        isAlive = runCatching { node.refresh() }.getOrDefault(false) && node.isVisibleToUser
+        if (isAlive) {
+            val afterIme = ControlReader(IDENTITY_NODES).read(node)
+            if (afterIme != null && ControlIdentity.of(afterIme, node.windowId, whole) == wanted) {
+                notes += "控件被输入法键盘挡着，先收起了键盘"
+                return moved(item, Rect().also(node::getBoundsInScreen))
+            }
+        }
+        if (wanted.findable) {
+            searchedRoots = true
+            val afterImeFound =
+                ScreenControls.identical(
+                    observer
+                        .roots(requireLiveDisplayId(), dropCache = true, enableIfOff = false)
+                        .orEmpty(),
+                    wanted,
+                    whole,
+                )
+            if (afterImeFound != null) {
+                notes += "控件被输入法键盘挡着，先收起了键盘"
+                return moved(
+                    Seen(afterImeFound.node, afterImeFound.bounds),
+                    afterImeFound.bounds,
+                    label = item.label,
+                    identity = wanted,
+                )
+            }
+        }
+        // 已收键盘且未命中，清空 isAlive 避免下方再用过期节点重复读
+        isAlive = false
+    }
+    val now = if (isAlive) ControlReader(IDENTITY_NODES).read(node) else null
     if (now != null && ControlIdentity.of(now, node.windowId, whole) == wanted)
         return moved(item, Rect().also(node::getBoundsInScreen))
     val again =
-        if (wanted.findable)
+        if (!searchedRoots && wanted.findable)
             ScreenControls.identical(
                 observer
                     .roots(requireLiveDisplayId(), dropCache = true, enableIfOff = false)

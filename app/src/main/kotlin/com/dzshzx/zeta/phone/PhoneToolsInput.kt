@@ -93,8 +93,8 @@ internal fun PhoneTools.typeText(
                     }
                     .getOrDefault(false)
         if (!entered) {
-            if (onAgentDisplay && screenRef?.injectKey(66) == true) return null
-            return rootError("input -d $submitDisplay keyevent 66")
+            if (injectKeyFast(submitDisplay, KEYCODE_ENTER)) return null
+            return rootError("input -d $submitDisplay keyevent $KEYCODE_ENTER")
         }
     }
     return null
@@ -126,10 +126,21 @@ private fun PhoneTools.setText(
         node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
     }
         .getOrDefault(false)
-    // 重新读取核对一下（提交前读：发送之类的提交会清空输入框）。密码框读不到真实内容，不核对
+    // 重新读取核对一下（提交前读：发送之类的提交会清空输入框）。密码框读不到真实内容，不核对。
+    // Compose 输入框状态重组常滞后 1 帧：首读不一致时短等 50ms 重读一次；若二次 refresh 脱树则不再用过期旧值误报
     if (done && !node.isPassword && runCatching { node.refresh() }.getOrDefault(false)) {
-        val now = node.text?.toString()
-        if (!textLanded(full, now, node.hintText?.toString())) {
+        var now = node.text?.toString()
+        var hint = node.hintText?.toString()
+        var validRead = true
+        if (!textLanded(full, now, hint)) {
+            sleep(COMPOSE_RECOMPOSE_RETRY_MS)
+            validRead = runCatching { node.refresh() }.getOrDefault(false)
+            if (validRead) {
+                now = node.text?.toString()
+                hint = node.hintText?.toString()
+            }
+        }
+        if (validRead && !textLanded(full, now, hint)) {
             notes += "填完读回来是「" + clip(now.orEmpty()) + "」，和要填的不一样（输入框可能改了格式、限制了长度，或者没填进去）"
         }
     }
@@ -146,8 +157,7 @@ private fun PhoneTools.pasteTextFallback(value: String, notes: MutableList<Strin
         return inputTextProblem(value) ?: "写入剪贴板失败，无法粘贴输入文字"
     }
     val pasteDisplay = requireLiveDisplayId()
-    val injected = onAgentDisplay && screenRef?.injectKey(KEYCODE_PASTE) == true
-    if (!injected) {
+    if (!injectKeyFast(pasteDisplay, KEYCODE_PASTE)) {
         rootError("input -d $pasteDisplay keyevent $KEYCODE_PASTE")?.let {
             return it
         }
@@ -182,14 +192,22 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
         val code = fastKeyCode(name)
         if (code != null && screenRef?.injectKey(code) == true) return null
     }
-    // 全局动作只作用在主屏上；别的屏幕、或者没有无障碍服务时走按键事件
+    // 全局动作只作用在主屏上；别的屏幕、或者没有无障碍服务时走常驻按键注入/root 回退
     if (service != null && !onAgentDisplay && targetDisplay == 0) {
         val action = globalAction(name)
         if (action != null && service.performGlobalAction(action)) return null
     }
+    if (!onAgentDisplay) {
+        val code = mainFastKeyCode(name)
+        if (code != null && mainInput.injectKey(targetDisplay, code)) return null
+    }
     val command = keyCommand(requireLiveDisplayId(), name) ?: return "不认识的按键：$key"
     return rootError(command)
 }
+
+private fun PhoneTools.injectKeyFast(displayId: Int, keyCode: Int): Boolean =
+    if (onAgentDisplay) screenRef?.injectKey(keyCode) == true
+    else mainInput.injectKey(displayId, keyCode)
 
 private fun PhoneTools.paste(notes: MutableList<String>): String? {
     val targetDisplay = requireLiveDisplayId()
@@ -202,7 +220,7 @@ private fun PhoneTools.paste(notes: MutableList<String>): String? {
                 .getOrDefault(false)
     if (!pasted) {
         val pasteDisplay = requireLiveDisplayId()
-        if (!(onAgentDisplay && screenRef?.injectKey(KEYCODE_PASTE) == true)) {
+        if (!injectKeyFast(pasteDisplay, KEYCODE_PASTE)) {
             rootError("input -d $pasteDisplay keyevent $KEYCODE_PASTE")?.let {
                 return it
             }
@@ -252,7 +270,17 @@ internal fun keyCommand(display: Int, name: String): String? =
 private fun fastKeyCode(name: String): Int? =
     when (name) {
         "back" -> 4
-        "enter" -> 66
+        "enter" -> KEYCODE_ENTER
+        "delete" -> 67
+        else -> null
+    }
+
+private fun mainFastKeyCode(name: String): Int? =
+    when (name) {
+        "back" -> 4
+        "home" -> 3
+        "recents" -> 187
+        "enter" -> KEYCODE_ENTER
         "delete" -> 67
         else -> null
     }
@@ -280,6 +308,8 @@ private fun singleEditable(roots: List<AccessibilityNodeInfo>?): AccessibilityNo
 
 private const val FOCUS_WAIT_MAX_MS = 800L
 private const val IME_FALLBACK_GRACE_MS = 200L
+private const val COMPOSE_RECOMPOSE_RETRY_MS = 50L
+private const val KEYCODE_ENTER = 66
 private const val KEYCODE_PASTE = 279
 
 private fun focusedInput(roots: List<AccessibilityNodeInfo>?): AccessibilityNodeInfo? =

@@ -176,8 +176,20 @@ private val BLIND_ACTIONS = setOf("tap", "long_press", "swipe", "scroll", "type_
  */
 internal fun targetsMainDisplay(state: CanvasState, name: String, a: JsonObject): Boolean {
     if (state is CanvasState.BackgroundDisconnected) {
-        return (name == "screen" || name == "open_app") &&
-            a.str("display")?.trim()?.lowercase() == "main"
+        return when (name) {
+            "screen",
+            "open_app" -> a.str("display")?.trim()?.lowercase() == "main"
+            "run_steps" -> {
+                val steps = a["steps"] as? kotlinx.serialization.json.JsonArray ?: return false
+                steps.any { el ->
+                    val obj = el as? JsonObject ?: return@any false
+                    val op =
+                        obj.str("op")?.trim()?.lowercase() ?: obj.str("action")?.trim()?.lowercase()
+                    op == "open_app" && obj.str("display")?.trim()?.lowercase() == "main"
+                }
+            }
+            else -> false
+        }
     }
     return targetsMainDisplay(state.isBackground, name, a)
 }

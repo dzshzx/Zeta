@@ -155,6 +155,15 @@ class ScreenToolArgsTest {
             WaitRequest.parse(json("""{"duration_ms":999999}""")).value,
         )
         assertEquals(WaitRequest.Time(100), WaitRequest.parse(json("""{"duration_ms":5}""")).value)
+        // 无 match/id/app 且仅传 timeout_ms 时兼容当作纯时间等待（避免静默退回 1000ms）
+        assertEquals(
+            WaitRequest.Time(5000),
+            WaitRequest.parse(json("""{"timeout_ms":5000}""")).value,
+        )
+        assertEquals(
+            WaitRequest.Time(30_000),
+            WaitRequest.parse(json("""{"timeout_ms":50000}""")).value,
+        )
     }
 
     @Test
@@ -279,6 +288,24 @@ class ScreenToolArgsTest {
         assertTrue(textLanded("", null, "Search"))
         assertTrue(textLanded("", "Search", "Search"))
         assertFalse(textLanded("", "old text", "Search"))
+        // 格式化等价：空格、连字符、括号、双向标记、国家码前缀、千分位数字
+        assertTrue(textLanded("13800138000", "138 0013 8000", null))
+        assertTrue(textLanded("13800138000", "1 (380) 013-8000", null))
+        assertTrue(textLanded("13800138000", "+86 138-0013-8000", null))
+        assertTrue(textLanded("13800138000", "\u202A138 0013 8000\u202C", null))
+        assertTrue(textLanded("1000000", "1,000,000", null))
+        assertTrue(textLanded("1000.50", "1,000.50", null))
+        assertTrue(textLanded("-500", "-500", null))
+        // 截断、错号、丢负号、吞空格/连字符、旧数字前缀残留与短数字不得误放行
+        assertFalse(textLanded("13800138000", "1380013800", null))
+        assertFalse(textLanded("10086", "10015", null))
+        assertFalse(textLanded("86", "10086", null))
+        assertFalse(textLanded("a,b", "ab", null))
+        assertFalse(textLanded("-500", "500", null))
+        assertFalse(textLanded("--input-only", "inputonly", null))
+        assertFalse(textLanded("Zeta Bench", "ZetaBench", null))
+        assertFalse(textLanded("5000", "15000", null))
+        assertFalse(textLanded("1234", "991234", null))
     }
 
     @Test

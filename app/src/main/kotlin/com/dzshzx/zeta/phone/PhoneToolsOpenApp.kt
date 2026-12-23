@@ -31,10 +31,14 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
         DisplayRequest.parse(a.str("display")).let {
             it.value ?: return toolFailure(it.problem.orEmpty())
         }
-    val wasDisconnected = canvasState.get() is CanvasState.BackgroundDisconnected
+    val initialCanvas = canvasState.get()
+    val wasDisconnected = initialCanvas is CanvasState.BackgroundDisconnected
+    // 若当前会话已显式切入主屏（如 open_app/screen display="main" 或 show_to_user），后续 auto 继承主屏不漏建后台屏
+    val inheritExplicitMain =
+        requested == DisplayRequest.AUTO && initialCanvas == CanvasState.Main(explicit = true)
     val notes = ArrayList<String>()
     val screen =
-        if (requested != DisplayRequest.MAIN) {
+        if (requested != DisplayRequest.MAIN && !inheritExplicitMain) {
             val resolved = backgroundFor(requested, wasDisconnected, handled, notes)
             resolved.problem?.let {
                 return toolFailure(it)
@@ -62,7 +66,9 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
                 )
             } else {
                 transitionCanvas(
-                    CanvasState.Main(explicit = requested == DisplayRequest.MAIN),
+                    CanvasState.Main(
+                        explicit = requested == DisplayRequest.MAIN || inheritExplicitMain,
+                    ),
                     invalidateObservations = prevState !is CanvasState.Main,
                 )
             }

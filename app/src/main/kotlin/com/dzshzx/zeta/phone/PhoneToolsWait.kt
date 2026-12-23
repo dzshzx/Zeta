@@ -58,6 +58,8 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
             screenshot = a.bool("screenshot") == true,
             maxNodes = 60,
             notes = listOfNotNull(summary, stopped),
+            observeMode = parseObserveMode(a),
+            imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull(),
         )
     return if (met || request is WaitRequest.Time) seen
     else JsonObject(seen + ("isError" to JsonPrimitive(true)))

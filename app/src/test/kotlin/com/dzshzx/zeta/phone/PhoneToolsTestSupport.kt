@@ -285,7 +285,11 @@ internal class FakeScreenObserver(
     var fakeScreenshotBase64: String? = null,
     var fakeVisionGridProvider: (() -> ByteArray?)? = null,
     var passwordTyping: Boolean = false,
+    var coverProvider: (Int, Int, Int, Int) -> Cover? = { _, _, _, _ -> null },
 ) : ScreenObserver {
+    override fun cover(displayId: Int, windowId: Int, x: Int, y: Int): Cover? =
+        coverProvider(displayId, windowId, x, y)
+
     override fun locked(displayId: Int): Boolean = mainLocked
 
     override fun imeShown(displayId: Int): Boolean = imeOpen

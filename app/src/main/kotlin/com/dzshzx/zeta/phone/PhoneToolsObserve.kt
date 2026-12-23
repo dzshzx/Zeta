@@ -467,13 +467,14 @@ internal fun PhoneTools.observe(
             seen.blank &&
             seen.readable
     if (!effectiveScreenshot && !autoFallback) return toolText(tree)
+    val clampedEdge = imageMaxEdge?.coerceIn(320, 1568)
     val shot =
         capture(
             screen = screen,
             typingPassword = seen.typingPassword,
-            maxEdge = imageMaxEdge,
+            maxEdge = clampedEdge,
             quality =
-                if (imageMaxEdge != null && imageMaxEdge <= FAST_VISION_MAX_EDGE) FAST_JPEG_QUALITY
+                if (clampedEdge != null && clampedEdge <= FAST_VISION_MAX_EDGE) FAST_JPEG_QUALITY
                 else LEGACY_JPEG_QUALITY,
             useSecureCache = true,
         )

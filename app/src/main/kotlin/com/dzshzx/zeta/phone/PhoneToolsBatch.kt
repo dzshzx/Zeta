@@ -42,7 +42,7 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     var lastFrameBefore = screenRef?.frameCount ?: 0L
     var lastSettleToken: SettleToken? = null
     var lastActionVisible = false
-    var anchorApp = currentTopPackage()
+    var anchorApp = if (abortOnWindowChange) currentTopPackage() else null
 
     for ((idx, step) in steps.withIndex()) {
         val op = resolveStepOp(step)
@@ -73,16 +73,20 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
                 break
             }
             executed++
-            anchorApp = currentTopPackage()
+            if (abortOnWindowChange) anchorApp = currentTopPackage()
             lastActionVisible = true
             continue
         }
 
         if (op == "wait") {
             val ms =
-                (step.int("duration_ms") ?: step.int("ms") ?: 300).coerceIn(50, 10_000).toLong()
+                (step.int("duration_ms") ?: step.int("ms") ?: 300)
+                    .coerceIn(50, MAX_BATCH_WAIT_MS)
+                    .toLong()
             sleep(ms)
             executed++
+            // 末尾刚做过显式等待，无需再叠加一次动作静默等待
+            lastSettleToken = null
             continue
         }
 
@@ -126,7 +130,14 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
                             stepNotes,
                         )
                     "swipe" -> swipe(screen, effectiveStep)
-                    "scroll" -> scroll(screen, effectiveStep, stepNotes)
+                    "scroll" ->
+                        scroll(
+                            screen,
+                            effectiveStep,
+                            stepNotes,
+                            fastVisionOverride = (mode == ObserveMode.FAST_VISION),
+                            settleAfterFastVision = false,
+                        )
                     "type_text" -> typeText(screen, effectiveStep, stepNotes)
                     "press_key" -> pressKey(effectiveStep.str("key").orEmpty(), stepNotes)
                     else -> "steps[$idx] 不支持的 op：$op"
@@ -245,7 +256,9 @@ private fun normalizeOpenStep(step: JsonObject): JsonObject {
 }
 
 private fun PhoneTools.currentTopPackage(): String? =
-    ZetaAccessibilityService.instance?.topApp(display)?.substringBefore('/')
+    UiSettleTracker.foregroundPackage(display)?.substringBefore('/')
+        ?: observer.foregroundApp(display)?.substringBefore('/')
+        ?: ZetaAccessibilityService.instance?.topApp(display)?.substringBefore('/')
 
 private fun extractFirstText(obj: JsonObject): String {
     val arr = obj["content"] as? JsonArray ?: return ""
@@ -262,6 +275,7 @@ private fun withBatchNotes(res: JsonObject, notes: List<String>): JsonObject {
 
 private const val MAX_BATCH_STEPS = 16
 private const val DEFAULT_STEP_DELAY_MS = 50
+private const val MAX_BATCH_WAIT_MS = 3_000
 private val KNOWN_STEP_OPS =
     setOf(
         "open_app",
@@ -274,4 +288,4 @@ private val KNOWN_STEP_OPS =
         "wait",
         "release_gui",
     )
-private val VISIBLE_STEP_OPS = setOf("tap", "long_press", "swipe", "press_key")
+private val VISIBLE_STEP_OPS = setOf("tap", "long_press", "swipe", "scroll", "press_key")

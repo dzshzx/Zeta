@@ -444,7 +444,9 @@ object VdHelper {
                 InputDevice.SOURCE_KEYBOARD,
             )
         val up = KeyEvent.changeAction(down, KeyEvent.ACTION_UP)
-        if (!injectEvent(displayId, down) || !injectEvent(displayId, up)) {
+        if (
+            !injectEvent(displayId, down, async = true) || !injectEvent(displayId, up, async = true)
+        ) {
             fail("inject key $keyCode failed")
         }
     }

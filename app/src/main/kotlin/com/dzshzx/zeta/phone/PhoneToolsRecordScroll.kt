@@ -29,16 +29,49 @@ internal fun PhoneTools.record(a: JsonObject): JsonObject {
 /**
  * 按内容方向滚动（down 露出下面的内容）：给了 node、match 或 id 就滚那个控件所在的列表，否则滚屏上的主列表。 滚完核对有没有真的动、动了多少、到没到头，写进 [notes]。
  */
-internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList<String>): String? {
+internal fun PhoneTools.scroll(
+    screen: Screen,
+    a: JsonObject,
+    notes: MutableList<String>,
+    fastVisionOverride: Boolean = false,
+    settleAfterFastVision: Boolean = true,
+): String? {
     val direction =
         ScrollDirection.parse(a.str("direction")) ?: return "direction 要是 up、down、left 或 right"
     val amount = ScrollAmount.parse(a.str("amount")) ?: return "amount 只能是 page 或 small"
     val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
     val targetDisplay = requireLiveDisplayId()
+    val whole = Box(0, 0, screen.width, screen.height)
+    // fast_vision（含 run_steps 顶层透传）且未指定控件目标时走零无障碍树直滑快车道：绕开 ANR 应用的 roots() 级联超时
+    if (
+        (fastVisionOverride || parseObserveMode(a) == ObserveMode.FAST_VISION) &&
+            target == ControlTarget.Unset
+    ) {
+        val stroke =
+            ScrollPlan.stroke(whole.inset(0.1f, 0.15f), direction, amount) ?: return "可滚动的区域太小，滑不动"
+        val pinned = pinTargetForAction()
+        val frameBefore = pinned.screen?.frameCount ?: 0L
+        val settleToken = UiSettleTracker.beginAction(pinned.displayId)
+        drag(screen, stroke, GestureMotionSpec.DEFAULT_SCROLL_ACTION_MS, holdMs = SCROLL_HOLD_MS)
+            ?.let {
+                return it
+            }
+        // 单步 scroll 在 PhoneToolsDispatch 中 settleMs=0 需显式等落定；run_steps 已有步间/末步等待时不重复 settle
+        if (settleAfterFastVision) {
+            fastSettleAfterAction(
+                pinned,
+                frameBefore,
+                settleToken,
+                fallbackMs = 180L,
+                maxWaitMs = 350L,
+            )
+        }
+        notes += "已${direction.word}滑动"
+        return null
+    }
     val roots =
         observer.roots(targetDisplay, dropCache = true, enableIfOff = true)
             ?: return "无障碍服务没有开启，滚动以后核对不了；可以先用 swipe"
-    val whole = Box(0, 0, screen.width, screen.height)
     val container =
         when (target) {
             is ControlTarget.Index,

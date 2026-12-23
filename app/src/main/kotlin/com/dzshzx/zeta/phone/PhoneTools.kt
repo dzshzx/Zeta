@@ -609,7 +609,15 @@ internal constructor(
                 }
                 val screen = screenRef?.takeIf { it.alive }
                 when {
-                    screen == null -> "已释放屏幕控制并收起悬浮胶囊。"
+                    screen == null -> {
+                        if (canvasState.get() == CanvasState.Main(explicit = true)) {
+                            transitionCanvas(
+                                CanvasState.Main(explicit = false),
+                                invalidateObservations = false,
+                            )
+                        }
+                        "已释放屏幕控制并收起悬浮胶囊。"
+                    }
                     closeBackground -> {
                         slot.release(DisconnectReason.USER_CLOSED)
                         transitionCanvas(
@@ -620,6 +628,12 @@ internal constructor(
                     }
                     else -> {
                         screen.sleep()
+                        if (canvasState.get() == CanvasState.Main(explicit = true)) {
+                            transitionCanvas(
+                                CanvasState.Main(explicit = false),
+                                invalidateObservations = false,
+                            )
+                        }
                         "已释放屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
                     }
                 }
