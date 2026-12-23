@@ -553,8 +553,8 @@ class GlassBackdropContractTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        assertFalse(
-            "Miuix 0.9.5-rc06 开启超椭圆会强制 CompositingStrategy.Offscreen 离屏 RT，ZetaTheme 默认关闭以走零离屏硬件解析圆角",
+        assertTrue(
+            "ZetaTheme 应统一启用 Miuix 原生 G2 连续超椭圆曲线",
             squircleEnabledInTheme,
         )
         assertEquals("标准发丝线描边线宽应锁定为 0.5dp", 0.5.dp, SolidSurface.StrokeWidth)

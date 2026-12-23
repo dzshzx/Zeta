@@ -226,7 +226,7 @@ spacing:
 
 Depth is expressed through **high-opacity ceramic translucency + `0.75dp` top-lit specular rims + softened Light-only ambient hardware shadows** (`ZetaElevation`: `0 / 4 / 8 / 12 / 16dp`):
 
-- **Light Mode Shadows & Popup Dimming**: `floatingShadow` uses crisp `12%` ambient / `20%` spot black (`surfaceShadow` `16%` / `22%`) so floating capsules, composer islands, and `ResultCard` lift clearly off `#F7F7F7`; `OverlayListPopup` menus and card popups keep `enableWindowDim = true` and opaque `#FFFFFF` / `#2C2C2E` fills (never pass `floatingShadow` to `OverlayListPopup(popupModifier = ...)`, which wraps the full-screen overlay host and would cast a dark outer frame around the viewport edges).
+- **Light Mode Shadows & Popup Dimming**: `floatingShadow` uses crisp `12%` ambient / `20%` spot black (`surfaceShadow` `16%` / `22%`) so floating capsules, composer islands, popup menus, and `ResultCard` lift clearly off `#F7F7F7`; `AnchoredMenu` and `AnchoredCardPopup` render via `MiuixPopupUtils.PopupLayout` with a uniform full-screen `windowDimming` scrim, `ZetaCorner.Menu` (`22dp`) G2 squircle geometry, card-scoped `floatingShadow`, anchor-centered `0.86× → 1.0×` spring reveal (never shrinking corners into sharp boxes mid-flight), and opaque `#FFFFFF` / `#2C2C2E` fills.
 - **Dark Mode Shadows**: Hardware black drop shadows are disabled (`return this` in `isDark`) because black shadows on `#000000` OLED are invisible or muddy; separation comes strictly from surface-container luminance steps (`#000000` → `#1C1C1E` → `#242426` → `#2C2C2E`) plus the `0.75dp` top-lit specular rim (`rgba(255,255,255,0.22)` → `0.06`).
 - **Domain-Specific Guardrails**:
   - **`FileChangeCard`**: Header retains **only** the single icon-only Copy Path button (`CopyIconButton`); full-diff copy stays in `MultiFileDiffPage` overflow menu. Diff lines keep fixed line-number gutter, `2dp` accent bars, and horizontal scroll without right-edge fade mask.
@@ -236,7 +236,7 @@ Depth is expressed through **high-opacity ceramic translucency + `0.75dp` top-li
 
 ## Shapes
 
-Miuix continuous-corner hierarchy (`ZetaCorner`) enforces concentric nesting (`R_inner = R_outer - padding`). While Miuix `0.9.5-rc06` runs with `LocalSquircleEnabled = false` to avoid offscreen shader memory overhead, `Surfaces.kt` automatically tracks `LocalSquircleEnabled` so rims stay pixel-aligned both today (analytic rounded corners) and once upstream removes offscreen squircle layers:
+Miuix continuous-corner hierarchy (`ZetaCorner`) enforces concentric nesting (`R_inner = R_outer - padding`) with `LocalSquircleEnabled = true` enabled at `ZetaTheme` root so cards, menus, dialogs, and detached sheets render native G2 continuous squircle curves:
 
 - `micro` (`4dp`): Diff accent bars, drag handle (`40×4dp`), asymmetric user-bubble tail.
 - `compact` (`6dp`): Inline badges, compact code chips.
@@ -244,6 +244,7 @@ Miuix continuous-corner hierarchy (`ZetaCorner`) enforces concentric nesting (`R
 - `nested` (`12dp`): `FileChangeCard`, nested code/diff blocks (`nestedBlock`, `pageBlock`), `SideMini` PiP frame.
 - `card` (`16dp`): Settings `PreferenceGroup`, `SessionRow`, `DocumentCard`, `SwarmPostCard`.
 - `surface` (`20dp`): User message bubbles, `TalkBar`, `Home` collapsed status capsule, inner sheet cards (`32dp - 12dp = 20dp`).
+- `menu` (`22dp`): Anchored dropdown menus and card popups (`AnchoredMenu`, `AnchoredCardPopup`), concentric with `44dp` floating pills (`22dp` radius).
 - `panel` (`24dp`): Slide-over Session Drawer right corners, expanded virtual-display stage.
 - `sheet` (`32dp`): Floating `Composer` island, detached `PageBottomSheet`, `OverlayDialog`, `ResultCard`, Digital Assistant sheet.
 - `full` (`9999px`): Circular `36dp` composer/send buttons, `44dp` top-bar/search capsules, `32dp` `ActionPill`s.

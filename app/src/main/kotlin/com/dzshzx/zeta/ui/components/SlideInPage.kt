@@ -164,9 +164,8 @@ fun SlideInPage(
         }
     }
 
-    val scrubbing by remember {
-        derivedStateOf { gestureInProgress || back.progress > 0.001f }
-    }
+    val hasBackProgress by remember { derivedStateOf { back.progress > 0.001f } }
+    val scrubbing by remember { derivedStateOf { gestureInProgress || hasBackProgress } }
     LaunchedEffect(scrubbing) { latestScrubChange?.invoke(scrubbing) }
     DisposableEffect(Unit) { onDispose { latestScrubChange?.invoke(false) } }
 
@@ -191,7 +190,7 @@ fun SlideInPage(
     // 对齐 Telegram 预测性返回：全程保持稳重底层压暗（浅色 ~26%–32%、深色 ~39%–48%），让浅色卡片与底页一眼分离
     val maxScrimAlpha = if (dark) 0.48f else 0.32f
     AnimatedVisibility(
-        visible = state.targetState && back.progress > 0.001f,
+        visible = state.targetState && hasBackProgress,
         enter = EnterTransition.None,
         exit = fadeOut(ZetaMotion.EffectsStandard),
     ) {
@@ -204,7 +203,9 @@ fun SlideInPage(
             },
         )
     }
-    val exitLeft = back.progress > 0.001f && back.swipeEdge == NavigationEvent.EDGE_RIGHT
+    val exitLeft by remember {
+        derivedStateOf { back.progress > 0.001f && back.swipeEdge == NavigationEvent.EDGE_RIGHT }
+    }
     val pageExit = if (exitLeft) PageExitLeft else PageExitRight
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = pageExit) {
         var focused by remember { mutableStateOf(false) }
@@ -346,16 +347,15 @@ private class JobHolder(var job: Job? = null) {
 }
 
 private class CachedScrubCardShape {
-    private var lastHalfDp = -1
+    private var lastDp = -1
     private var cached: Shape = RectangleShape
 
     fun forProgress(progress: Float, maxCorner: Dp): Shape {
         if (progress <= 0f) return RectangleShape
-        val radiusDp = maxCorner.value * progress.coerceIn(0f, 1f)
-        val halfDp = (radiusDp * 2f).roundToInt().coerceAtLeast(1)
-        if (halfDp != lastHalfDp) {
-            lastHalfDp = halfDp
-            cached = RoundedCornerShape((halfDp / 2f).dp)
+        val radiusDp = (maxCorner.value * progress.coerceIn(0f, 1f)).roundToInt().coerceAtLeast(1)
+        if (radiusDp != lastDp) {
+            lastDp = radiusDp
+            cached = RoundedCornerShape(radiusDp.dp)
         }
         return cached
     }

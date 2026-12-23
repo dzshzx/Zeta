@@ -1,9 +1,13 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
@@ -27,24 +32,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -52,6 +64,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -59,10 +72,13 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupPositionProvider as ComposePopupPositionProvider
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaControlSize
+import com.dzshzx.zeta.ui.components.ZetaElevation
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
@@ -78,11 +94,9 @@ import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
 import top.yukonga.miuix.kmp.basic.TooltipBox
 import top.yukonga.miuix.kmp.basic.TooltipDefaults
 import top.yukonga.miuix.kmp.basic.rememberTooltipState
-import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.LocalWindowComponentFrame
-import top.yukonga.miuix.kmp.window.WindowComponentFrame
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 
 @Immutable
 data class MenuItem(
@@ -100,7 +114,7 @@ data class MenuItem(
 
 @Immutable data class MenuEntry(val items: List<MenuItem>, val enabled: Boolean = true)
 
-/** B2 纯实色下拉菜单（`miuix-ui` `OverlayListPopup` 动态跟踪锚点 + Bug #4 IME 避让 + Bug #5 8 项防截断）。 */
+/** 锚点下拉菜单（22dp 连续超椭圆 + 锚点弹簧缩放 + 卡片独立投影 + 动态锚点跟随 + IME 避让）。 */
 @Composable
 fun BoxScope.AnchoredMenu(
     show: Boolean,
@@ -118,7 +132,7 @@ fun BoxScope.AnchoredMenu(
         bottomMarginPx = bottomMarginPx,
     )
 
-/** 弹出卡片（经 Miuix `OverlayListPopup` 提供原生背景压暗与锚点展开动画；禁把阴影挂到全屏 `popupModifier` 上）。 */
+/** 弹出卡片（经 Miuix `PopupLayout` 托管，22dp 连续超椭圆 + 锚点弹簧缩放 + 卡片独立投影 + 均匀全屏压暗）。 */
 @Composable
 fun BoxScope.AnchoredCardPopup(
     show: Boolean,
@@ -133,28 +147,36 @@ fun BoxScope.AnchoredCardPopup(
     bottomMarginPx: () -> Int = { 0 },
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var anchorBounds by remember { mutableStateOf(IntRect.Zero) }
+    Box(
+        Modifier.matchParentSize().onGloballyPositioned { coords ->
+            if (coords.isAttached) anchorBounds = coords.boundsInWindow().roundToIntRect()
+        },
+    )
     val provider = remember {
         AnchoredMenuPositionProvider(alignEnd = false, maxAnchorCenterWidthPx = Int.MAX_VALUE)
     }
-    WithPopupImeFrame(bottomMarginPx) {
-        OverlayListPopup(
-            show,
-            popupPositionProvider = provider,
-            enableWindowDim = true,
-            onDismissRequest = onDismiss,
-            maxHeight = maxHeight,
-            minWidth = minWidth,
+    AnchoredPopupOverlay(
+        show = show,
+        anchorBounds = { anchorBounds },
+        provider = provider,
+        enableWindowDim = true,
+        bottomMarginPx = bottomMarginPx,
+        onDismissRequest = onDismiss,
+        minWidth = minWidth,
+        maxHeight = maxHeight,
+    ) {
+        val rimShape = rememberSquircleShape(MenuPopupCorner)
+        Column(
+            Modifier.widthIn(minWidth, maxWidth)
+                .floatingShadow(MenuPopupShadowShape, ZetaElevation.Menu)
+                .clip(rimShape)
+                .background(SolidSurface.secondaryPopupFill(), rimShape)
+                .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
+                .padding(contentPadding),
+            horizontalAlignment = horizontalAlignment,
         ) {
-            val rimShape = rememberSquircleShape(MenuPopupCorner)
-            Column(
-                Modifier.widthIn(minWidth, maxWidth)
-                    .squircleSurface(SolidSurface.secondaryPopupFill(), MenuPopupCorner)
-                    .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
-                    .padding(contentPadding),
-                horizontalAlignment = horizontalAlignment,
-            ) {
-                InPanelSurface { content() }
-            }
+            InPanelSurface { content() }
         }
     }
 }
@@ -172,33 +194,23 @@ internal fun BoxScope.anchoredMenu(
 ) {
     val groups = remember(entries) { entries.filter { it.items.isNotEmpty() } }
     var openChild by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var anchorWidthPx by remember { mutableIntStateOf(0) }
-    var anchorTopPx by remember { mutableIntStateOf(0) }
-    var anchorBottomPx by remember { mutableIntStateOf(0) }
+    var anchorBounds by remember { mutableStateOf(IntRect.Zero) }
     LaunchedEffect(show) { if (!show) openChild = null }
-    if (coverAnchor || show) {
-        Box(
-            Modifier.matchParentSize().onGloballyPositioned { coords ->
-                if (!coords.isAttached) return@onGloballyPositioned
-                if (coverAnchor) anchorWidthPx = coords.size.width
-                if (show) {
-                    val b = coords.boundsInWindow()
-                    anchorTopPx = b.top.roundToInt()
-                    anchorBottomPx = b.bottom.roundToInt()
-                }
-            },
-        )
-    }
+    Box(
+        Modifier.matchParentSize().onGloballyPositioned { coords ->
+            if (coords.isAttached) anchorBounds = coords.boundsInWindow().roundToIntRect()
+        },
+    )
     val density = LocalDensity.current
     val maxCenterPx = with(density) { MenuMaxWidth.roundToPx() }
     val minWidth =
-        if (coverAnchor && anchorWidthPx > 0)
-            with(density) { anchorWidthPx.toDp() }.coerceIn(MenuMinWidth, MenuMaxWidth)
+        if (coverAnchor && anchorBounds.width > 0)
+            with(density) { anchorBounds.width.toDp() }.coerceIn(MenuMinWidth, MenuMaxWidth)
         else MenuMinWidth
     val maxHeight =
         rememberAvailableMenuHeight(
-            anchorTopPx,
-            anchorBottomPx,
+            anchorBounds.top,
+            anchorBounds.bottom,
             bottomMarginPx,
             coverAnchor = coverAnchor,
         )
@@ -210,40 +222,219 @@ internal fun BoxScope.anchoredMenu(
         item.onClick?.invoke()
         onDismiss()
     }
-    // 注意：Miuix ListPopupLayout 会把 popupModifier 挂到全屏 fillMaxSize() 宿主上，绝不可传 shadow/floatingShadow，
-    // 否则会在全屏四边画出一圈 46px 透明大盒子阴影造成边缘明暗分层。
-    WithPopupImeFrame(bottomMarginPx) {
-        OverlayListPopup(
-            show = show,
-            popupPositionProvider = provider,
-            alignment =
-                if (alignEnd) MiuixPopupPositionProvider.Align.End
-                else MiuixPopupPositionProvider.Align.Start,
-            enableWindowDim = true,
-            onDismissRequest = onDismiss,
-            onDismissFinished = {
-                openChild = null
-                onDismissFinished?.invoke()
-            },
-            maxHeight = maxHeight,
+    AnchoredPopupOverlay(
+        show = show,
+        anchorBounds = { anchorBounds },
+        provider = provider,
+        alignment =
+            if (alignEnd) MiuixPopupPositionProvider.Align.End
+            else MiuixPopupPositionProvider.Align.Start,
+        enableWindowDim = true,
+        bottomMarginPx = bottomMarginPx,
+        onDismissRequest = onDismiss,
+        onDismissFinished = {
+            openChild = null
+            onDismissFinished?.invoke()
+        },
+        minWidth = minWidth,
+        maxHeight = maxHeight,
+    ) {
+        MenuPanel(
+            fill = SolidSurface.secondaryPopupFill(),
             minWidth = minWidth,
+            maxHeight = maxHeight,
+            dimmed = openChild != null,
         ) {
-            MenuPanel(
-                fill = SolidSurface.secondaryPopupFill(),
-                minWidth = minWidth,
-                maxHeight = maxHeight,
-                dimmed = openChild != null,
-            ) {
-                MenuGroupRows(
-                    groups,
-                    allowChildren = true,
-                    showPrimary = show,
-                    openChild = openChild,
-                    bottomMarginPx = bottomMarginPx,
-                    onOpenChild = { openChild = it },
-                    onCloseChild = { openChild = null },
-                    onPick = pick,
+            MenuGroupRows(
+                groups,
+                allowChildren = true,
+                showPrimary = show,
+                openChild = openChild,
+                bottomMarginPx = bottomMarginPx,
+                onOpenChild = { openChild = it },
+                onCloseChild = { openChild = null },
+                onPick = pick,
+            )
+        }
+    }
+}
+
+private class PopupPivotHolder(var origin: TransformOrigin = TransformOrigin.Center)
+
+/**
+ * 托管于 `MiuixPopupUtils.PopupLayout` 的锚点弹层宿主：
+ * - 不经上游 `ListPopupContentImpl` 写死的 16dp 圆角与 0.15× 缩放裁剪，确保展开全程保持 22dp 连续超椭圆不发方；
+ * - 全屏压暗层零阴影保证四边绝对均匀，阴影直接挂在菜单卡片本身且永不被裁剪；
+ * - 动画进度只在 `graphicsLayer` 读取，展开/收起零重组；完整支持动态锚点跟随、IME 避让与二级菜单 LIFO 返回键。
+ */
+@Composable
+private fun AnchoredPopupOverlay(
+    show: Boolean,
+    anchorBounds: () -> IntRect,
+    provider: MiuixPopupPositionProvider,
+    alignment: MiuixPopupPositionProvider.Align = MiuixPopupPositionProvider.Align.Start,
+    enableWindowDim: Boolean = true,
+    bottomMarginPx: () -> Int = { 0 },
+    onDismissRequest: () -> Unit,
+    onDismissFinished: (() -> Unit)? = null,
+    minWidth: Dp = MenuMinWidth,
+    maxHeight: Dp = MenuMaxHeight,
+    content: @Composable () -> Unit,
+) {
+    val hostVisible = remember { mutableStateOf(show) }
+    val progress = remember { Animatable(if (show) 1f else 0f) }
+    val latestDismiss by rememberUpdatedState(onDismissRequest)
+    val latestDismissFinished by rememberUpdatedState(onDismissFinished)
+    val latestAnchorBounds by rememberUpdatedState(anchorBounds)
+    val latestBottomMargin by rememberUpdatedState(bottomMarginPx)
+
+    LaunchedEffect(show) {
+        if (show) {
+            hostVisible.value = true
+            progress.animateTo(1f, ZetaMotion.SpatialSnappy)
+        } else if (hostVisible.value) {
+            progress.animateTo(0f, ZetaMotion.effectsTweenFast())
+            hostVisible.value = false
+            latestDismissFinished?.invoke()
+        }
+    }
+
+    val safeInsets =
+        WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .union(WindowInsets.ime)
+            .union(remember(latestBottomMargin) { BottomReservedInsets { latestBottomMargin() } })
+    val windowInfo = LocalWindowInfo.current
+    val pivotHolder = remember { PopupPivotHolder() }
+
+    MiuixPopupUtils.PopupLayout(
+        visible = hostVisible,
+        enterTransition = EnterTransition.None,
+        exitTransition = ExitTransition.None,
+        enableWindowDim = false,
+        enableBackHandler = false,
+        renderInRootScaffold = true,
+    ) {
+        BackHandler(enabled = show) { latestDismiss() }
+        var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+        Box(
+            Modifier.fillMaxSize().onGloballyPositioned { coords ->
+                if (coords.isAttached) overlayOrigin = coords.positionInWindow()
+            },
+        ) {
+            if (enableWindowDim) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+                        .background(MiuixTheme.colorScheme.windowDimming),
                 )
+            }
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { latestDismiss() } },
+            )
+            Box(
+                Modifier.fillMaxSize().layout { measurable, constraints ->
+                    val marginPadding = provider.getMargins()
+                    val popupMargin =
+                        IntRect(
+                            left = marginPadding.calculateLeftPadding(layoutDirection).roundToPx(),
+                            top = marginPadding.calculateTopPadding().roundToPx(),
+                            right =
+                                marginPadding.calculateRightPadding(layoutDirection).roundToPx(),
+                            bottom = marginPadding.calculateBottomPadding().roundToPx(),
+                        )
+                    val containerSize = windowInfo.containerSize
+                    val winW =
+                        if (containerSize.width > 0) containerSize.width else constraints.maxWidth
+                    val winH =
+                        if (containerSize.height > 0) containerSize.height
+                        else constraints.maxHeight
+                    val insetL = safeInsets.getLeft(this, layoutDirection)
+                    val insetT = safeInsets.getTop(this)
+                    val insetR = safeInsets.getRight(this, layoutDirection)
+                    val insetB = safeInsets.getBottom(this)
+                    val windowBounds =
+                        IntRect(
+                            left = insetL,
+                            top = insetT,
+                            right = (winW - insetR).coerceAtLeast(insetL),
+                            bottom = (winH - insetB).coerceAtLeast(insetT),
+                        )
+                    val maxCardW =
+                        (windowBounds.width - popupMargin.left - popupMargin.right).coerceAtLeast(1)
+                    val maxCardH =
+                        minOf(
+                                maxHeight.roundToPx(),
+                                (windowBounds.height - popupMargin.top - popupMargin.bottom)
+                                    .coerceAtLeast(1),
+                            )
+                            .coerceAtLeast(1)
+                    val minCardW = minWidth.roundToPx().coerceAtMost(maxCardW)
+                    val placeable =
+                        measurable.measure(
+                            Constraints(
+                                minWidth = minCardW,
+                                maxWidth = maxCardW,
+                                minHeight = 0,
+                                maxHeight = maxCardH,
+                            ),
+                        )
+                    val anchor = latestAnchorBounds()
+                    val effectiveAnchor =
+                        if (anchor == IntRect.Zero) {
+                            IntRect(
+                                left = windowBounds.left + windowBounds.width / 2,
+                                top = windowBounds.top + windowBounds.height / 2,
+                                right = windowBounds.left + windowBounds.width / 2,
+                                bottom = windowBounds.top + windowBounds.height / 2,
+                            )
+                        } else {
+                            anchor
+                        }
+                    val pos =
+                        provider.calculatePosition(
+                            anchorBounds = effectiveAnchor,
+                            windowBounds = windowBounds,
+                            layoutDirection = layoutDirection,
+                            popupContentSize = IntSize(placeable.width, placeable.height),
+                            popupMargin = popupMargin,
+                            alignment = alignment,
+                        )
+                    val anchorCenterX = (effectiveAnchor.left + effectiveAnchor.right) * 0.5f
+                    val anchorCenterY = (effectiveAnchor.top + effectiveAnchor.bottom) * 0.5f
+                    val pivotX =
+                        if (placeable.width > 0) {
+                            ((anchorCenterX - pos.x) / placeable.width).coerceIn(0f, 1f)
+                        } else {
+                            0.5f
+                        }
+                    val pivotY =
+                        if (placeable.height > 0) {
+                            ((anchorCenterY - pos.y) / placeable.height).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                    pivotHolder.origin = TransformOrigin(pivotX, pivotY)
+                    val placeX = pos.x - overlayOrigin.x.roundToInt()
+                    val placeY = pos.y - overlayOrigin.y.roundToInt()
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.place(placeX, placeY)
+                    }
+                },
+            ) {
+                Box(
+                    Modifier.pointerInput(Unit) { detectTapGestures {} }
+                        .graphicsLayer {
+                            val p = progress.value
+                            val s = MenuOpenMinScale + (1f - MenuOpenMinScale) * p
+                            scaleX = s
+                            scaleY = s
+                            alpha = (p * 1.4f).coerceIn(0f, 1f)
+                            transformOrigin = pivotHolder.origin
+                        },
+                ) {
+                    content()
+                }
             }
         }
     }
@@ -303,7 +494,9 @@ private fun MenuPanel(
         Modifier.width(IntrinsicSize.Max)
             .widthIn(min = minWidth, max = MenuMaxWidth)
             .heightIn(max = maxHeight)
-            .squircleSurface(fill, MenuPopupCorner)
+            .floatingShadow(MenuPopupShadowShape, ZetaElevation.Menu)
+            .clip(rimShape)
+            .background(fill, rimShape)
             .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
             .drawWithContent {
                 drawContent()
@@ -350,20 +543,18 @@ private fun MenuGroupRows(
                 val secProvider = remember {
                     AnchoredMenuPositionProvider(alignEnd = true, maxAnchorCenterWidthPx = 0)
                 }
-                var childAnchorTopPx by remember { mutableIntStateOf(0) }
-                var childAnchorBottomPx by remember { mutableIntStateOf(0) }
+                var childAnchorBounds by remember { mutableStateOf(IntRect.Zero) }
                 val childMaxHeight =
                     rememberAvailableMenuHeight(
-                        childAnchorTopPx,
-                        childAnchorBottomPx,
+                        childAnchorBounds.top,
+                        childAnchorBounds.bottom,
                         bottomMarginPx,
                     )
                 Box(
                     Modifier.fillMaxWidth().onGloballyPositioned { coords ->
-                        if (!showChild || !coords.isAttached) return@onGloballyPositioned
-                        val b = coords.boundsInWindow()
-                        childAnchorTopPx = b.top.roundToInt()
-                        childAnchorBottomPx = b.bottom.roundToInt()
+                        if (coords.isAttached) {
+                            childAnchorBounds = coords.boundsInWindow().roundToIntRect()
+                        }
                     },
                 ) {
                     MenuRow(
@@ -373,11 +564,13 @@ private fun MenuGroupRows(
                         hasChildren = true,
                         onClick = { onOpenChild(itemKey) },
                     )
-                    OverlayListPopup(
-                        showChild,
-                        popupPositionProvider = secProvider,
+                    AnchoredPopupOverlay(
+                        show = showChild,
+                        anchorBounds = { childAnchorBounds },
+                        provider = secProvider,
                         alignment = MiuixPopupPositionProvider.Align.End,
                         enableWindowDim = false,
+                        bottomMarginPx = bottomMarginPx,
                         onDismissRequest = onCloseChild,
                         maxHeight = childMaxHeight,
                     ) {
@@ -488,16 +681,6 @@ private fun MenuRow(
 private fun MenuDivider() =
     HorizontalDivider(Modifier.padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Sm))
 
-@Composable
-private fun WithPopupImeFrame(bottomMarginPx: () -> Int, content: @Composable () -> Unit) {
-    val ime = WindowInsets.ime
-    val frame =
-        remember(ime, bottomMarginPx) {
-            WindowComponentFrame(ime.union(BottomReservedInsets(bottomMarginPx)))
-        }
-    CompositionLocalProvider(LocalWindowComponentFrame provides frame, content = content)
-}
-
 private class BottomReservedInsets(private val bottomPx: () -> Int) : WindowInsets {
     override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
 
@@ -544,7 +727,9 @@ private class AnchoredMenuPositionProvider(
     }
 }
 
-private val MenuPopupCorner = ZetaCorner.Card
+private val MenuPopupCorner = ZetaCorner.Menu
+private val MenuPopupShadowShape: Shape = RoundedCornerShape(MenuPopupCorner)
+private const val MenuOpenMinScale = 0.86f
 private val MenuMinWidth = 168.dp
 private val MenuMaxWidth = 288.dp
 private val MenuMaxHeight = 600.dp

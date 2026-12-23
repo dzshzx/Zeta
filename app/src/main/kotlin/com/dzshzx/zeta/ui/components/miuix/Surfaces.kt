@@ -57,6 +57,7 @@ object ZetaCorner {
     val Nested = 12.dp
     val Card = 16.dp
     val Surface = 20.dp
+    val Menu = 22.dp
     val Panel = 24.dp
     val Sheet = 32.dp
 }

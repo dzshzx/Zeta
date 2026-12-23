@@ -66,11 +66,8 @@ fun ZetaTheme(
         LocalWindowLayout provides windowLayout,
     ) {
         MiuixTheme(controller = controller) {
-            // Miuix 0.9.5-rc06 的 squircleSurface/squircleClip/Card 在开启时会强制
-            // CompositingStrategy.Offscreen + RuntimeShader(DstIn)，实测使流式 RenderTarget
-            // 暴涨至 118 MB、设置页暴涨 51x–117x（历史 60abe47ec 亦据此关闭）。保留原生
-            // miuix-squircle 调用点不动，待上游消除离屏层后即可在此一键翻开。
-            CompositionLocalProvider(LocalSquircleEnabled provides false) {
+            // 启用 Miuix 原生 G2 连续超椭圆曲线，并由 ZetaTheme 统一收口、禁止业务文件零散关闭。
+            CompositionLocalProvider(LocalSquircleEnabled provides true) {
                 ProvideIndicatorClock {
                     if (fillMaxSize) Box(Modifier.fillMaxSize()) { content() } else content()
                 }
