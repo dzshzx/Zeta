@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -17,6 +18,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -30,37 +32,63 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
     var progress by mutableFloatStateOf(0f)
         private set
 
+    var swipeEdge by mutableIntStateOf(NavigationEvent.EDGE_NONE)
+        private set
+
+    var touchDeltaY by mutableFloatStateOf(0f)
+        private set
+
+    private var initialTouchY = Float.NaN
     private var settleJob: Job? = null
 
-    fun update(value: Float) {
+    fun update(value: Float, edge: Int = swipeEdge, touchY: Float = Float.NaN) {
         settleJob?.cancel()
         settleJob = null
-        progress = clampProgress(value)
+        val p = clampProgress(value)
+        if (progress <= 0.001f && p > 0f) {
+            initialTouchY = if (touchY.isFinite() && touchY > 0f) touchY else Float.NaN
+            touchDeltaY = 0f
+        } else if (touchY.isFinite() && touchY > 0f) {
+            if (!initialTouchY.isFinite()) initialTouchY = touchY
+            touchDeltaY = touchY - initialTouchY
+        }
+        swipeEdge = edge
+        progress = p
     }
 
     fun snapZero() {
         settleJob?.cancel()
         settleJob = null
         progress = 0f
+        touchDeltaY = 0f
+        swipeEdge = NavigationEvent.EDGE_NONE
+        initialTouchY = Float.NaN
     }
 
     fun settleToZero(spec: AnimationSpec<Float> = ZetaMotion.SpatialSnappy) {
         settleJob?.cancel()
-        val start = clampProgress(progress)
-        if (start == 0f) {
+        val startP = clampProgress(progress)
+        val startDy = touchDeltaY
+        initialTouchY = Float.NaN
+        if (startP == 0f && startDy == 0f) {
             progress = 0f
+            touchDeltaY = 0f
             settleJob = null
             return
         }
         settleJob = scope.launch {
             if (currentMotionScale() <= 0f) {
                 progress = 0f
+                touchDeltaY = 0f
                 return@launch
             }
-            animate(start, 0f, animationSpec = spec) { value, _ ->
-                progress = clampProgress(value)
+            animate(1f, 0f, animationSpec = spec) { factor, _ ->
+                val f = factor.coerceIn(0f, 1f)
+                progress = clampProgress(startP * f)
+                touchDeltaY = startDy * f
             }
             progress = 0f
+            touchDeltaY = 0f
         }
     }
 
@@ -90,11 +118,13 @@ private class PredictiveBackGestureTracker {
 fun PredictiveBackHandler(
     enabled: Boolean = true,
     onProgress: suspend (progress: Float, edge: Int) -> Unit = { _, _ -> },
+    onEvent: (suspend (NavigationEvent) -> Unit)? = null,
     onCancel: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val state = rememberNavigationEventState(NavigationEventInfo.None)
     val latestProgress by rememberUpdatedState(onProgress)
+    val latestEvent by rememberUpdatedState(onEvent)
     val latestCancel by rememberUpdatedState(onCancel)
     val latestBack by rememberUpdatedState(onBack)
     val tracker = remember { PredictiveBackGestureTracker() }
@@ -113,6 +143,7 @@ fun PredictiveBackHandler(
                     tracker.settled = false
                     val event = transition.latestEvent
                     if (tracker.generation == gen) {
+                        latestEvent?.invoke(event)
                         latestProgress(clampProgress(event.progress), event.swipeEdge)
                     }
                 } else if (tracker.inProgress) {

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
+import android.view.RoundedCorner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -44,12 +45,16 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEvent
 import com.dzshzx.zeta.ui.components.miuix.SolidSurface
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import kotlin.math.roundToInt
+import kotlin.math.tanh
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -106,16 +111,16 @@ fun SlideInPage(
 
     PredictiveBackHandler(
         enabled = state.targetState && onBack != null,
-        onProgress = { progress, _ ->
+        onEvent = { event ->
             pendingReset.cancel()
             if (!gestureInProgress) latestScrubChange?.invoke(true)
             gestureInProgress = true
-            back.update(progress)
+            back.update(event.progress, event.swipeEdge, event.touchY)
         },
         onCancel = {
             gestureInProgress = false
             pendingReset.cancel()
-            back.settleToZero(ZetaMotion.SpatialStandard)
+            back.settleToZero(ZetaMotion.SpatialSnappy)
         },
         onBack = {
             gestureInProgress = false
@@ -123,11 +128,11 @@ fun SlideInPage(
             back.cancel()
             if (state.targetState) {
                 latestOnBack?.invoke()
-                // 若 onBack 未关闭页面（如弹出未保存确认框），下一帧柔和回弹归位；已退场则保持偏移续播退场。
+                // 若 onBack 未关闭页面（如弹出未保存确认框），下一帧柔和回弹归位；已退场则保持当前缩进卡片姿态无缝续播滑出。
                 pendingReset.job = scope.launch {
                     withFrameNanos {}
                     if (state.targetState && !gestureInProgress && back.progress > 0f) {
-                        back.settleToZero(ZetaMotion.SpatialStandard)
+                        back.settleToZero(ZetaMotion.SpatialSnappy)
                     }
                 }
             }
@@ -138,7 +143,7 @@ fun SlideInPage(
         if (onBack == null) {
             pendingReset.cancel()
             gestureInProgress = false
-            back.settleToZero(ZetaMotion.SpatialStandard)
+            back.settleToZero(ZetaMotion.SpatialSnappy)
         }
     }
 
@@ -167,29 +172,45 @@ fun SlideInPage(
     val leaving = !state.targetState || LocalPageLeaving.current
     val surfaceColor = MiuixTheme.colorScheme.surface
     val dark = MiuixTheme.colorScheme.isDark
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val maxCardCorner =
+        remember(view, density) {
+            val px =
+                view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius
+                    ?: 0
+            if (px > 0) {
+                with(density) { (px.toDp() * 0.92f).coerceIn(28.dp, 44.dp) }
+            } else {
+                BackScrubFallbackCorner
+            }
+        }
     val clipShapeCache = remember { CachedScrubCardShape() }
     val rimBrush = SolidSurface.specularRimBrush()
-    val maxScrimAlpha = if (dark) 0.34f else 0.16f
+    // 对齐 Telegram 预测性返回：全程保持稳重底层压暗（浅色 ~26%–32%、深色 ~39%–48%），让浅色卡片与底页一眼分离
+    val maxScrimAlpha = if (dark) 0.48f else 0.32f
     AnimatedVisibility(
         visible = state.targetState && back.progress > 0.001f,
         enter = EnterTransition.None,
-        exit = fadeOut(ZetaMotion.EffectsFast),
+        exit = fadeOut(ZetaMotion.EffectsStandard),
     ) {
         Box(
             Modifier.fillMaxSize().drawBehind {
                 val p = back.progress
-                val rampIn = (p / 0.12f).coerceIn(0f, 1f)
-                val alpha = maxScrimAlpha * rampIn * (1f - p * 0.55f)
+                val rampIn = (p / 0.15f).coerceIn(0f, 1f)
+                val alpha = maxScrimAlpha * rampIn * (1f - p * 0.18f)
                 if (alpha > 0.001f) drawRect(Color.Black, alpha = alpha)
             },
         )
     }
-    AnimatedVisibility(visibleState = state, enter = PageEnter, exit = PageExit) {
+    val exitLeft = back.progress > 0.001f && back.swipeEdge == NavigationEvent.EDGE_RIGHT
+    val pageExit = if (exitLeft) PageExitLeft else PageExitRight
+    AnimatedVisibility(visibleState = state, enter = PageEnter, exit = pageExit) {
         var focused by remember { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
         LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus(force = true) }
-        val shadowAmbient = Color.Black.copy(alpha = if (dark) 0.45f else 0.16f)
-        val shadowSpot = Color.Black.copy(alpha = if (dark) 0.60f else 0.24f)
+        val shadowAmbient = Color.Black.copy(alpha = if (dark) 0.50f else 0.18f)
+        val shadowSpot = Color.Black.copy(alpha = if (dark) 0.65f else 0.28f)
         Box(
             Modifier.fillMaxSize()
                 .drawWithCache {
@@ -229,7 +250,7 @@ fun SlideInPage(
                                 ) {
                                     gestureInProgress = false
                                     pendingReset.cancel()
-                                    back.settleToZero(ZetaMotion.SpatialStandard)
+                                    back.settleToZero(ZetaMotion.SpatialSnappy)
                                 }
                             }
                         }
@@ -244,18 +265,34 @@ fun SlideInPage(
                             val scale = 1f - BackScrubScaleFraction * p
                             scaleX = scale
                             scaleY = scale
-                            translationX = size.width * BackScrubShiftFraction * p
-                            val cornerProgress = (p * 3f).coerceAtMost(1f)
-                            shape = clipShapeCache.forProgress(cornerProgress)
+                            // 左右缘顺手方向偏移，并严格限制最大位移确保四角完整留在屏内（对侧保留 8dp 细缝）
+                            val dir = if (back.swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
+                            val insetX = size.width * (1f - scale) / 2f
+                            val maxShiftX = (insetX - BackScrubFarEdgeGap.toPx()).coerceAtLeast(0f)
+                            translationX = dir * maxShiftX
+                            // 纵向 touchY 阻尼跟手（tanh 软限幅，不顶出屏幕上下缘）
+                            val insetY = size.height * (1f - scale) / 2f
+                            val maxShiftY =
+                                minOf(
+                                    (insetY - BackScrubFarEdgeGap.toPx()).coerceAtLeast(0f),
+                                    BackScrubMaxVerticalShift.toPx(),
+                                )
+                            val dyNorm =
+                                if (size.height > 0f) back.touchDeltaY / (size.height * 0.28f)
+                                else 0f
+                            translationY = maxShiftY * tanh(dyNorm.toDouble()).toFloat() * p
+                            val cornerProgress = (p * 4f).coerceAtMost(1f)
+                            shape = clipShapeCache.forProgress(cornerProgress, maxCardCorner)
                             clip = true
                             shadowElevation =
-                                BackScrubShadowElevation.toPx() * (p * 2f).coerceAtMost(1f)
+                                BackScrubShadowElevation.toPx() * (p * 2.5f).coerceAtMost(1f)
                             ambientShadowColor = shadowAmbient
                             spotShadowColor = shadowSpot
                         } else {
                             scaleX = 1f
                             scaleY = 1f
                             translationX = 0f
+                            translationY = 0f
                             shape = RectangleShape
                             clip = false
                             shadowElevation = 0f
@@ -266,7 +303,7 @@ fun SlideInPage(
                         drawContent()
                         val p = back.progress
                         if (p > 0.001f) {
-                            val cornerPx = BackScrubMaxCorner.toPx() * (p * 3f).coerceAtMost(1f)
+                            val cornerPx = maxCardCorner.toPx() * (p * 4f).coerceAtMost(1f)
                             val strokePx = SolidSurface.RimWidth.toPx()
                             drawRoundRect(
                                 brush = rimBrush,
@@ -302,9 +339,9 @@ private class CachedScrubCardShape {
     private var lastHalfDp = -1
     private var cached: Shape = RectangleShape
 
-    fun forProgress(progress: Float): Shape {
+    fun forProgress(progress: Float, maxCorner: Dp): Shape {
         if (progress <= 0f) return RectangleShape
-        val radiusDp = BackScrubMaxCorner.value * progress.coerceIn(0f, 1f)
+        val radiusDp = maxCorner.value * progress.coerceIn(0f, 1f)
         val halfDp = (radiusDp * 2f).roundToInt().coerceAtLeast(1)
         if (halfDp != lastHalfDp) {
             lastHalfDp = halfDp
@@ -320,15 +357,20 @@ private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScop
     }
 }
 
-private const val BackScrubScaleFraction = 0.12f
-private const val BackScrubShiftFraction = 0.10f
-private val BackScrubMaxCorner = ZetaCorner.Panel
-private val BackScrubShadowElevation = 16.dp
+private const val BackScrubScaleFraction = 0.135f
+private val BackScrubFarEdgeGap = 8.dp
+private val BackScrubMaxVerticalShift = 28.dp
+private val BackScrubFallbackCorner = 36.dp
+private val BackScrubShadowElevation = 20.dp
 private val PageEdgeShadowWidth = 14.dp
 
 private val PageEnter: EnterTransition =
     slideInHorizontally(ZetaMotion.spatialStandard(IntOffset.VisibilityThreshold)) { it }
-private val PageExit: ExitTransition =
+private val PageExitRight: ExitTransition =
     slideOutHorizontally(ZetaMotion.spatialStandardExit(IntOffset.VisibilityThreshold)) {
-        (it * 1.16f).roundToInt()
+        (it * 1.12f).roundToInt()
+    }
+private val PageExitLeft: ExitTransition =
+    slideOutHorizontally(ZetaMotion.spatialStandardExit(IntOffset.VisibilityThreshold)) {
+        -(it * 1.12f).roundToInt()
     }
