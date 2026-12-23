@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +48,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.StableList
@@ -548,7 +548,7 @@ private fun ConversationList(
                 ) {
                     earlier?.let { skipped ->
                         item(key = EarlierRowKey, contentType = EarlierRowKey) {
-                            DisableSelection {
+                            DisableTextSelection {
                                 EarlierHistoryRow(
                                     skipped = skipped,
                                     state = earlierState,
@@ -571,7 +571,7 @@ private fun ConversationList(
                     )
                     if (waiting) {
                         item(key = WaitingRowKey, contentType = WaitingRowKey) {
-                            DisableSelection {
+                            DisableTextSelection {
                                 ConversationWaitingRow(
                                     conversation = conversation,
                                     status = status,
@@ -587,7 +587,7 @@ private fun ConversationList(
                     val turnTopSpacerIndex = plan.index.totalItems + (if (waiting) 1 else 0)
                     if (turnTopAnchorUserId != null && turnTopAnchorIndex >= 0) {
                         item(key = TurnTopSpacerKey, contentType = TurnTopSpacerKey) {
-                            DisableSelection {
+                            DisableTextSelection {
                                 TurnTopTrailingSpacer(
                                     listState = listState,
                                     anchorKey = turnTopAnchorUserId,
@@ -683,7 +683,7 @@ private fun TurnTopTrailingSpacer(
  * 将聊天消息序列挂载到主 `LazyColumn`：
  * - 块数 ≥ [VIRTUALIZE_CHAT_MIN_BLOCKS] 的 `AnswerItem` / `ThoughtItem` 按顶层块展平为 `key =
  *   "${item.id}:b:${entry.key}"`、`contentType = "md:${entry.contentType}"`，相邻尾部挂载轻量化操作栏项；
- * - 其余消息保持单条目渲染并复用外层 `TextSelectionContainer`（用户气泡与工作组置入 `DisableSelection` 保持各自交互隔离）。
+ * - 其余消息保持单条目渲染并复用外层 `TextSelectionContainer`（用户气泡与工作组置入 `DisableTextSelection` 保持各自交互隔离）。
  */
 internal fun LazyListScope.chatMessageItems(
     shown: List<ChatItem>,
@@ -714,7 +714,7 @@ internal fun LazyListScope.chatMessageItems(
                 findItem = if (!item.streaming) item.id else null,
             )
             item(key = "${item.id}:footer", contentType = "thought_footer") {
-                DisableSelection {
+                DisableTextSelection {
                     TurnActionRow(
                         item.id,
                         rows.turns,
@@ -749,7 +749,7 @@ private fun FlattenedAnswerFooter(
 ) {
     val imageGroups = item.answerImages?.groups.orEmpty()
     val statsData = rememberTurnStatsData(item.id, rows.turns, rows.conversation)
-    DisableSelection {
+    DisableTextSelection {
         Column(
             modifier = Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 6.dp),
         ) {
@@ -878,7 +878,7 @@ private fun ChatRow(
     val actions = rows.actions
     when (item) {
         is UserItem -> {
-            DisableSelection {
+            DisableTextSelection {
                 UserBubble(
                     item,
                     onSave =
@@ -929,7 +929,7 @@ private fun ChatRow(
                     externalSelectionActive = externalSelectionActive,
                     externallyDriven = externallyDriven,
                 )
-                DisableSelection {
+                DisableTextSelection {
                     TurnActionRow(
                         item.id,
                         turns,
@@ -941,7 +941,7 @@ private fun ChatRow(
                 }
             }
         is WorkItem ->
-            DisableSelection {
+            DisableTextSelection {
                 Column {
                     val liveThinking =
                         remember(conversation, item.id) {
@@ -985,7 +985,7 @@ private fun ChatRow(
                     onOpenCompaction = rows.openCompaction,
                     wrapSelection = false,
                 )
-                DisableSelection {
+                DisableTextSelection {
                     TurnActionRow(
                         item.id,
                         turns,

@@ -56,13 +56,18 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
+import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.resolveDragOffset
+import com.dzshzx.zeta.ui.markdown.FindableText
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -77,6 +82,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
+import top.yukonga.miuix.kmp.basic.Scaffold
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatSelectionAutoScrollTest : ComposeUiTest() {
@@ -707,5 +713,63 @@ class ChatSelectionAutoScrollTest : ComposeUiTest() {
             diffCopied.contains("val fixedSelection = true"),
         )
         assertFalse("FileChangeCard 复制不应混入增删符号 +: $diffCopied", diffCopied.contains("+"))
+    }
+
+    @Test
+    fun longPressOnDisabledUserBubbleOpensMenuWithoutSelectingNearbyAnswer() {
+        val toolbar = RecordingToolbarProvider()
+        val firstReply = "第一段回复内容用于垫在用户气泡上方。"
+        val userBubbleText = "用户消息气泡很长一段文字用于验证禁用选区时不串位到下一段回复"
+        val secondReply = "targetWord 后面跟着正文用来验证长按气泡不误选也不错位。"
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+                ZetaTheme(darkTheme = false) {
+                    Scaffold {
+                        TextSelectionContainer(Modifier.fillMaxSize()) {
+                            Column(Modifier.fillMaxSize()) {
+                                SelectableText(firstReply, TextStyle.Default)
+                                Spacer(Modifier.height(16.dp))
+                                DisableTextSelection {
+                                    LongPressMenu(
+                                        entries =
+                                            listOf(
+                                                MenuEntry(
+                                                    listOf(MenuItem("气泡菜单项", onClick = {})),
+                                                ),
+                                            ),
+                                    ) {
+                                        FindableText(
+                                            text = userBubbleText,
+                                            block = 0,
+                                            itemId = "user-1",
+                                            style = TextStyle.Default,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(16.dp))
+                                SelectableText(secondReply, TextStyle.Default)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        advanceUi()
+
+        compose.onNodeWithText(userBubbleText).performTouchInput { longClick(Offset(32f, 12f)) }
+        advanceUi(1000)
+        assertEquals("长按用户气泡应弹出气泡长按菜单", 1, placed("气泡菜单项"))
+        assertFalse("长按禁用选区的用户气泡不得触发外层系统选词工具栏", toolbar.hasCopy)
+
+        // 收起菜单后长按下方的 AI 回复，仍应精准命中目标词且字符偏移未被用户气泡污染
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        advanceUi(1000)
+        assertEquals("返回键应收起气泡菜单", 0, placed("气泡菜单项"))
+
+        compose.onNodeWithText(secondReply).performTouchInput { longClick(Offset(12f, 12f)) }
+        advanceUi(300)
+        assertTrue("长按下方 AI 回复应正常触发系统选词工具栏", toolbar.hasCopy)
+        assertEquals("targetWord", toolbar.copySelection().trim())
     }
 }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -59,6 +58,7 @@ import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
@@ -772,7 +772,7 @@ internal fun HunkGap(
     gapCount: Int = 0,
     onExpand: (() -> Unit)? = null,
 ) {
-    DisableSelection {
+    DisableTextSelection {
         val expandable = onExpand != null
         Row(
             modifier =
@@ -1028,7 +1028,7 @@ private fun Gutter(
     palette: DiffPalette,
     modifier: Modifier = Modifier,
 ) {
-    DisableSelection {
+    DisableTextSelection {
         Box(modifier) {
             Text(
                 text,

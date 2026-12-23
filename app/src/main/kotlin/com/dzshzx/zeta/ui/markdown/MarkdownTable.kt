@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
@@ -249,7 +249,7 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
     }
 }
 
-/** 宽表格或大表格下方的非侵入轻量操作条（全屏 / 复制 CSV / 复制 Markdown），置入 [DisableSelection] 不干扰选字。 */
+/** 宽表格或大表格下方的非侵入轻量操作条（全屏 / 复制 CSV / 复制 Markdown），置入 [DisableTextSelection] 不干扰选字。 */
 @Composable
 private fun TableActionStrip(
     table: MarkdownTable,
@@ -258,7 +258,7 @@ private fun TableActionStrip(
     val context = LocalContext.current
     val (csvCopied, markCsvCopied) = rememberCopiedFeedback(table to "csv")
     val (mdCopied, markMdCopied) = rememberCopiedFeedback(table to "md")
-    DisableSelection {
+    DisableTextSelection {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),

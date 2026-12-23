@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ import kotlinx.coroutines.isActive
 
 internal val DefaultSelectionEdgeZone = 56.dp
 private val DefaultHandleBringMargin = 20.dp
+private val SelectionAnchorVerticalSlop = 6.dp
 private val MinAutoScrollSpeed = 180.dp
 private val MaxAutoScrollSpeed = 1120.dp
 
@@ -65,6 +67,42 @@ internal val LocalSelectionScrollViewport =
 
 internal val LocalSelectableBlockRegistry =
     staticCompositionLocalOf<SelectableBlockRegistry?> { null }
+
+@Stable
+internal class SelectionLongPressBlocker {
+    private var blockedPointerId: Long = -1L
+
+    fun block(pointerId: Long) {
+        blockedPointerId = pointerId
+    }
+
+    fun consumeIfBlocked(pointerId: Long): Boolean {
+        if (blockedPointerId != pointerId) return false
+        blockedPointerId = -1L
+        return true
+    }
+
+    fun clear(pointerId: Long) {
+        if (blockedPointerId == pointerId) blockedPointerId = -1L
+    }
+}
+
+internal val LocalSelectionLongPressBlocker =
+    staticCompositionLocalOf<SelectionLongPressBlocker?> { null }
+
+/**
+ * 与 Compose [DisableSelection] 同步清空 [LocalSelectableBlockRegistry]，防止不可选区域（用户气泡、工作组、操作栏等）内的
+ * `FindableText` / `SelectableText` 仍注册进自研选区表，避免长按气泡串选下方 AI 正文或污染整条会话的字符偏移。
+ */
+@Composable
+fun DisableTextSelection(content: @Composable () -> Unit) {
+    DisableSelection {
+        CompositionLocalProvider(
+            LocalSelectableBlockRegistry provides null,
+            content = content,
+        )
+    }
+}
 
 internal class ActiveSelectionDrag(
     val token: Any,
@@ -364,13 +402,18 @@ internal class SelectableBlockRegistry {
     fun resolveAnchor(
         containerCoords: LayoutCoordinates,
         windowPos: Offset,
+        maxVerticalDistancePx: Float = Float.POSITIVE_INFINITY,
     ): SelectionAnchor? {
         if (!containerCoords.isAttached) return null
         val aligned =
             if (cacheAligned) computeAndCacheAligned(containerCoords)
             else alignedBlocks(containerCoords)
         val hit =
-            findClosestPlacedBlock(aligned, containerCoords.windowToLocal(windowPos)) ?: return null
+            findClosestPlacedBlock(
+                aligned,
+                containerCoords.windowToLocal(windowPos),
+                maxVerticalDistancePx = maxVerticalDistancePx,
+            ) ?: return null
         val coords = hit.coordinates?.takeIf { it.isAttached } ?: return null
         val localPos = coords.windowToLocal(windowPos)
         val wordRange = resolveNonEmptyWordRange(hit.layout, localPos) ?: return null
@@ -463,6 +506,7 @@ internal class SelectableBlockRegistry {
     private fun findClosestPlacedBlock(
         aligned: List<AlignedBlock>,
         containerPos: Offset,
+        maxVerticalDistancePx: Float = Float.POSITIVE_INFINITY,
     ): AlignedBlock? {
         var best: AlignedBlock? = null
         var bestDy = Float.POSITIVE_INFINITY
@@ -479,6 +523,7 @@ internal class SelectableBlockRegistry {
                     containerPos.y > rect.bottom -> containerPos.y - rect.bottom
                     else -> 0f
                 }
+            if (dy > maxVerticalDistancePx) continue
             val dx =
                 when {
                     containerPos.x < rect.left -> rect.left - containerPos.x
@@ -665,12 +710,14 @@ fun TextSelectionContainer(
     val containerCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun attachedCoords() = containerCoordsHolder[0]?.takeIf { it.isAttached }
     val dragToken = remember(scrollsInternally) { Any() }
+    val longPressBlocker = remember { SelectionLongPressBlocker() }
     val clearAction = remember(state) { { state.clear() } }
     val latestHaptic = rememberUpdatedState(haptic)
     val gestureModifier =
         modifier
             .onGloballyPositioned { containerCoordsHolder[0] = it }
-            .pointerInput(state, viewport, dragToken) {
+            .pointerInput(state, viewport, dragToken, longPressBlocker) {
+                val anchorVerticalSlopPx = SelectionAnchorVerticalSlop.toPx()
                 awaitEachGesture {
                     val down =
                         awaitFirstDown(
@@ -678,17 +725,22 @@ fun TextSelectionContainer(
                             pass = PointerEventPass.Final,
                         )
                     if (down.type != PointerType.Touch) return@awaitEachGesture
+                    longPressBlocker.clear(down.id.value)
                     val downPosInContainer = down.position
                     val downCoords = attachedCoords() ?: return@awaitEachGesture
                     val downWindowPos = downCoords.localToWindow(downPosInContainer)
 
                     val longPressed =
                         awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    if (longPressBlocker.consumeIfBlocked(down.id.value)) return@awaitEachGesture
 
                     val coordsAtLongPress = attachedCoords() ?: return@awaitEachGesture
                     val anchor =
-                        registry.resolveAnchor(coordsAtLongPress, downWindowPos)
-                            ?: return@awaitEachGesture
+                        registry.resolveAnchor(
+                            coordsAtLongPress,
+                            downWindowPos,
+                            maxVerticalDistancePx = anchorVerticalSlopPx,
+                        ) ?: return@awaitEachGesture
                     val nativeSelected = anySelected()
                     var tookOverDrag = !nativeSelected
                     var dragged = false
@@ -763,6 +815,7 @@ fun TextSelectionContainer(
     CompositionLocalProvider(
         LocalSelectableBlockRegistry provides registry,
         LocalClearTextSelection provides clearAction,
+        LocalSelectionLongPressBlocker provides longPressBlocker,
     ) {
         SelectionContainer(state, gestureModifier) { content() }
     }

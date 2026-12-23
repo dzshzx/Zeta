@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileActivityKind
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.MonoFont
@@ -428,7 +428,7 @@ internal fun CodeGutterLineRow(
         verticalAlignment = Alignment.Top,
     ) {
         if (showGutter) {
-            DisableSelection {
+            DisableTextSelection {
                 Text(
                     text = lineNumber.orEmpty(),
                     style = numberStyle,

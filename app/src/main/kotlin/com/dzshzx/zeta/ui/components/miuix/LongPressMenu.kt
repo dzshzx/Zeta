@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalClearTextSelection
+import com.dzshzx.zeta.ui.components.LocalSelectionLongPressBlocker
 import kotlin.math.abs
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -53,10 +55,14 @@ fun LongPressMenu(
     val active = enabled && LocalLongPressMenuEnabled.current
     var expanded by remember { mutableStateOf(false) }
     val hapticState = rememberUpdatedState(LocalHapticFeedback.current)
+    val clearSelectionState = rememberUpdatedState(LocalClearTextSelection.current)
+    val selectionBlockerState = rememberUpdatedState(LocalSelectionLongPressBlocker.current)
     val dragState = rememberUpdatedState(drag)
     val onOpen =
-        remember(hapticState) {
-            { longPress: Boolean ->
+        remember(hapticState, clearSelectionState, selectionBlockerState) {
+            { pointerId: Long?, longPress: Boolean ->
+                if (pointerId != null) selectionBlockerState.value?.block(pointerId)
+                clearSelectionState.value?.invoke()
                 if (longPress) hapticState.value.performHapticFeedback(HapticFeedbackType.LongPress)
                 expanded = true
             }
@@ -102,7 +108,7 @@ fun LongPressMenu(
 
 private fun Modifier.longPressMenuGesture(
     enabled: Boolean,
-    onOpen: (longPress: Boolean) -> Unit,
+    onOpen: (pointerId: Long?, longPress: Boolean) -> Unit,
     onDismissForDrag: () -> Unit,
     dragState: State<LongPressDragHandler?>,
 ): Modifier {
@@ -112,12 +118,12 @@ private fun Modifier.longPressMenuGesture(
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (currentEvent.buttons.isSecondaryPressed) {
                 down.consume()
-                onOpen(false)
+                onOpen(down.id.value, false)
                 consumeUntilUp()
                 return@awaitEachGesture
             }
             if (!awaitLongPress(down)) return@awaitEachGesture
-            onOpen(true)
+            onOpen(down.id.value, true)
             if (dragState.value == null) {
                 consumeUntilUp()
             } else {

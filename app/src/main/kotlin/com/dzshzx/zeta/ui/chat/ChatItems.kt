@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -81,6 +80,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
@@ -661,7 +661,7 @@ fun AnswerBlock(
                 content()
             }
         }
-        DisableSelection {
+        DisableTextSelection {
             AnswerImageGroups(imageGroups)
             AnswerActionRow(
                 text = item.text,
@@ -813,7 +813,7 @@ fun NoticeRow(
     } else if (item.isCompaction) {
         val clickable = onOpenCompaction != null
         val clickLabel = if (clickable) Strings.compactionViewDetails() else null
-        DisableSelection {
+        DisableTextSelection {
             Box(
                 modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
@@ -870,7 +870,7 @@ fun NoticeRow(
             }
         }
     } else {
-        DisableSelection {
+        DisableTextSelection {
             Box(
                 modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
                 contentAlignment = Alignment.Center,

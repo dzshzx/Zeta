@@ -32,7 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -81,6 +80,7 @@ import com.dzshzx.zeta.core.hub.HubFileOps
 import com.dzshzx.zeta.core.readFileTextBounded
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
@@ -992,7 +992,7 @@ internal fun ArtifactPlainTextBody(
                                     .padding(vertical = 1.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
-                            DisableSelection {
+                            DisableTextSelection {
                                 Text(
                                     text = lineNo.toString(),
                                     style = mono,

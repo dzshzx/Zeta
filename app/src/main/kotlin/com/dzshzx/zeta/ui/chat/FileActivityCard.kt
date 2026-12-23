@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -33,6 +32,7 @@ import com.dzshzx.zeta.core.ToolDetailData
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
@@ -939,7 +939,7 @@ internal fun FileActivityLineRow(
                 verticalAlignment = Alignment.Top,
             ) {
                 if (numberWidth > 0 && line.lineNumber != null) {
-                    DisableSelection {
+                    DisableTextSelection {
                         Text(
                             text = line.lineNumber.padStart(numberWidth),
                             style = numberStyle,

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.applyMultilineHangingIndent
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
@@ -73,7 +73,7 @@ internal fun NestedCodeCardHeader(
     minHeight: Dp = 34.dp,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    DisableSelection {
+    DisableTextSelection {
         Row(
             modifier =
                 Modifier.fillMaxWidth()
@@ -363,7 +363,7 @@ private fun CodeBlockBody(
 
 /**
  * 固定左侧行号槽（自动换行与横滚模式共用）：
- * - 置入 [DisableSelection]，绝不混入复制或全选文本；
+ * - 置入 [DisableTextSelection]，绝不混入复制或全选文本；
  * - 按 `textLayout` 中每个逻辑行的真实首行 Y 坐标绘制行号，折行续行留空且后续逻辑行号精准顶对齐；
  * - 预测量 `'0'..'9'` 十个等宽数字字形并按可见裁切区二分定位首行跳过视口外行，重绘期零 `measure()` 与 `String` 分配；
  * - 右侧绘制 `0.5.dp` 发丝分割线。
@@ -392,7 +392,7 @@ private fun CodeLineGutter(
             }
         }
     val clipBounds = remember { AndroidRect() }
-    DisableSelection {
+    DisableTextSelection {
         Box(
             modifier =
                 Modifier.testTag(CODE_LINE_GUTTER_TAG)

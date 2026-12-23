@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -56,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
@@ -310,7 +310,7 @@ internal fun BlockMathView(
     }
 }
 
-/** 块级公式溢出或轻点显露的非侵入操作条（全屏缩放 / 复制 LaTeX 源码），不遮挡公式字形且置入 [DisableSelection]。 */
+/** 块级公式溢出或轻点显露的非侵入操作条（全屏缩放 / 复制 LaTeX 源码），不遮挡公式字形且置入 [DisableTextSelection]。 */
 @Composable
 private fun MathActionStrip(
     block: MarkdownMath,
@@ -318,7 +318,7 @@ private fun MathActionStrip(
 ) {
     val context = LocalContext.current
     val (copied, markCopied) = rememberCopiedFeedback(block.source)
-    DisableSelection {
+    DisableTextSelection {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),

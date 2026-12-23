@@ -14,6 +14,8 @@ class ShapeSourcesTest {
 
     private val squircleDisabled = Regex("""\bLocalSquircleEnabled\s+provides\s+false\b""")
 
+    private val rawDisableSelection = Regex("""\bDisableSelection\b""")
+
     private val horizontalOverflowFade =
         Regex("""\.overflowFade\s*\([^)]*Orientation\.Horizontal|\bfadeHorizontalEdge\b""")
 
@@ -41,6 +43,14 @@ class ShapeSourcesTest {
             "全应用已在 ZetaTheme.kt 统一启用 Miuix 原生超椭圆，禁止在源码中关闭 LocalSquircleEnabled",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", squircleDisabled),
+        )
+
+    @Test
+    fun rawDisableSelectionOnlyInTextSelectionWrapper() =
+        assertEquals(
+            "业务代码禁直接调用裸 DisableSelection（会漏清 LocalSelectableBlockRegistry 导致串选），统一改用 DisableTextSelection",
+            listOf("TextSelection.kt"),
+            sourcesMatching("src/main/kotlin", rawDisableSelection),
         )
 
     @Test

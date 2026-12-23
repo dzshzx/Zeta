@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -39,6 +38,7 @@ import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.fileBaseName
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
@@ -245,7 +245,7 @@ private fun AlertView(block: MarkdownAlert, scope: MarkdownScope, modifier: Modi
             .noticeSurface(colors.accent, ZetaCorner.Nested)
             .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
-        DisableSelection {
+        DisableTextSelection {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = alertIcon(block.kind),
@@ -367,7 +367,7 @@ private fun MarkdownFileCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    DisableSelection {
+    DisableTextSelection {
         Row(
             modifier =
                 surface

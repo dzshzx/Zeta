@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.IndicatorPace
@@ -398,7 +398,7 @@ internal fun WorkCardFooter(text: String, countLabel: String?, onClick: () -> Un
 
 /**
  * 卡片末尾展开、收起的一行：[text]（「展开」「收起」或带行数的说法）后面跟纵向展开箭头 [VerticalChevron]（收起朝下、展开朝上），整行可点；字是 footnote1、说明灰。
- * [contentPadding] 让字的左缘对齐卡片里正文的左缘。内置 [DisableSelection]，避免在可选区容器内把按钮文字误框选。
+ * [contentPadding] 让字的左缘对齐卡片里正文的左缘。内置 [DisableTextSelection]，避免在可选区容器内把按钮文字误框选。
  */
 @Composable
 fun FoldToggleRow(
@@ -409,7 +409,7 @@ fun FoldToggleRow(
     minHeight: Dp = Dp.Unspecified,
     trailing: String? = null,
 ) {
-    DisableSelection {
+    DisableTextSelection {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier =
