@@ -46,7 +46,7 @@ Codex 与 Antigravity 各账号在限额周期内各模型的 token 用量、按
   --account ACCOUNT     record 记到哪个账号（必填，如 agy:agy-a、codex:codex-a）
   --days DAYS           daily 回看的天数（默认 14）
   --refresh-prices      立即对齐官方价格
-  --offline             不联网，只用已采集的价格与读数
+  --offline             不联网，跳过自动跨机同步
   --no-sync             不扫描会话日志，只读数据库
   --max-price-age DAYS  价格超过该天数自动对齐（默认 ` + strconv.FormatFloat(defaultMaxPriceAgeDays, 'g', -1, 64) + `）
   --text                输出给人看的文本而非 JSON

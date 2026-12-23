@@ -115,5 +115,15 @@ func TestWindowsV2RejectsInactiveHarnessPrefix(t *testing.T) {
 		if err := w.LearnFor("claude", "claude-opus-4-6", 200_000); err == nil {
 			t.Fatal("LearnFor(claude) must be rejected")
 		}
+		if err := w.LearnFor("agy", "gemini-4-pro", 512_000); !errors.Is(err, ErrInvalidWindowsFormat) {
+			t.Fatalf("LearnFor(agy) on invalid file err = %v, want ErrInvalidWindowsFormat", err)
+		}
+		got, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatalf("read context-windows.json after rejected LearnFor: %v", readErr)
+		}
+		if string(got) != raw {
+			t.Fatalf("rejected LearnFor overwrote context-windows.json: got %q, want %q", got, raw)
+		}
 	}
 }

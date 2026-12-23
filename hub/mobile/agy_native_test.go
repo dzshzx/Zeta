@@ -2,9 +2,63 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
+	"golang.org/x/crypto/ssh"
 )
+
+type noopKeyStore struct{}
+
+func (noopKeyStore) OwnSigner() (ssh.Signer, error)            { return nil, os.ErrNotExist }
+func (noopKeyStore) ImportedSigner(string) (ssh.Signer, error) { return nil, os.ErrNotExist }
+func (noopKeyStore) ImportedIDs() ([]string, error)            { return nil, nil }
+func (noopKeyStore) DropKey(string)                            {}
+
+func TestStartFailsClosedOnFutureOrInvalidSchemaSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+		wantErr error
+	}{
+		{name: "future_schema_v99", content: `{"schemaVersion":{"t":"i","v":99}}`, wantErr: settings.ErrUnsupportedSchema},
+		{name: "invalid_schema_v0", content: `{"schemaVersion":{"t":"i","v":0}}`, wantErr: settings.ErrCorruptSettings},
+		{name: "invalid_schema_type", content: `{"schemaVersion":{"t":"s","v":"2"}}`, wantErr: settings.ErrCorruptSettings},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			cfgPath := filepath.Join(dir, "zeta.json")
+			if err := os.WriteFile(cfgPath, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			d := hubtest.NewDevices()
+			c, err := Start(Config{
+				Dir:      dir,
+				KeyStore: noopKeyStore{},
+				Ports:    testPorts(d),
+			})
+			if c != nil {
+				c.Close()
+				t.Fatalf("Start should return nil Core on %s", tc.name)
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Start(%s) err = %v, want %v", tc.name, err, tc.wantErr)
+			}
+			got, readErr := os.ReadFile(cfgPath)
+			if readErr != nil {
+				t.Fatalf("read zeta.json after fail-closed Start: %v", readErr)
+			}
+			if string(got) != tc.content {
+				t.Fatalf("zeta.json was modified on fail-closed Start: got %q, want %q", got, tc.content)
+			}
+		})
+	}
+}
 
 func TestMobileAGYAll7NativeCapabilitiesAndOptionIDAnswer(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)

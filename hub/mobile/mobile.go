@@ -123,6 +123,9 @@ func Start(c Config) (core *Core, err error) {
 	}()
 	prefs, err := settings.Load(c.Dir)
 	if err != nil {
+		if errors.Is(err, settings.ErrUnsupportedSchema) || errors.Is(err, settings.ErrCorruptSettings) {
+			return nil, fmt.Errorf("load settings: %w", err)
+		}
 		log.Printf("zeta: %v", err)
 	}
 	if c.Ports.Conn == nil || c.Ports.Files == nil {

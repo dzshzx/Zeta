@@ -119,9 +119,11 @@ func (w *Windows) LearnFor(harness, model string, window int64) error {
 	if v, found := w.known[key]; found && v == window {
 		return nil
 	}
-	if fresh, err := readWindows(w.path); err == nil {
-		w.known = fresh
+	fresh, err := readWindows(w.path)
+	if err != nil {
+		return err
 	}
+	w.known = fresh
 	w.known[key] = window
 	data, err := json.Marshal(windowsFile{
 		SchemaVersion: WindowsSchemaVersion,

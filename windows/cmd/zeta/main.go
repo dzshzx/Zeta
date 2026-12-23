@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -58,6 +59,9 @@ func main() {
 	}
 	prefs, err := settings.Load(dir)
 	if err != nil {
+		if errors.Is(err, settings.ErrUnsupportedSchema) || errors.Is(err, settings.ErrCorruptSettings) {
+			fatal(err)
+		}
 		log.Printf("zeta: %v", err)
 	}
 	config := sshlink.NewOpenSSH()

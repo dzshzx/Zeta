@@ -173,8 +173,8 @@ func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
 	return block, nil
 }
 
-// Run 执行一次命令行调用（覆盖 status、history、daily、prices、segments、time、sync、export、import、
-// record、peer 与 version），返回退出码：0 成功（可能带 warnings）；1 运行失败；2 参数错误。
+// Run 执行一次命令行调用（覆盖 status、history、daily、prices、segments、sync、export、import、
+// record、peer、migrate-slots 与 version），返回退出码：0 成功（可能带 warnings）；1 运行失败；2 参数错误。
 func Run(argv []string, version string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if stdin == nil {
 		stdin = bytes.NewReader(nil)
@@ -234,8 +234,7 @@ func Run(argv []string, version string, stdin io.Reader, stdout, stderr io.Write
 }
 
 // openContext 打开库、重新识别账号（见 discoverAccounts），返回入库上下文；local 为真时先把本机的用量入库
-// （会话日志里新出现的账号在入库时登记，之后才列得到）。入库与同步来的请求写入时就按价格表算好金额，
-// 所以先对齐价格与计价规则：新库先拉价格（否则几十万行要等第一次出报表时整批补算，手机上要好几秒），
+// （会话日志里新出现的账号在入库时登记，之后才列得到）。入库与同步来的请求写入时就按内建价格表算好金额，
 // 规则版本旧的库先按新规则重算。
 func openContext(args *Args, local bool) (*DB, *Context, error) {
 	db, err := openDB(args.DataDir)
