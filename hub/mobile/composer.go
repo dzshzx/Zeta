@@ -181,38 +181,47 @@ const usageTurnsShown = 50
 
 // UsageView 是用量：数都按给人看的写好了，说明的句子由界面按这几个标记出字（同桌面版 contextNotes、totalsNote）。
 type UsageView struct {
-	Fraction           *float32          `json:"fraction"`
-	Level              string            `json:"level"`
-	Context            string            `json:"context"`
-	ContextKnown       bool              `json:"context_known"`
-	ContextEstimated   bool              `json:"context_estimated"`
-	Compactions        int               `json:"compactions"`
-	Model              string            `json:"model"`
-	AppliedEffort      string            `json:"applied_effort"`
-	ShowTotals         bool              `json:"show_totals"`
-	ShowCacheRead      bool              `json:"show_cache_read"`
-	ShowCacheWrite     bool              `json:"show_cache_write"`
-	CacheHitRate       string            `json:"cache_hit_rate"`
-	Input              string            `json:"input"`
-	CacheRead          string            `json:"cache_read"`
-	CacheWrite         string            `json:"cache_write"`
-	Output             string            `json:"output"`
-	ThoughtTokens      string            `json:"thought_tokens,omitempty"`
-	TotalThoughtTokens int64             `json:"total_thought_tokens,omitempty"`
-	Cost               string            `json:"cost"`
-	TTFT               string            `json:"ttft,omitempty"`
-	Speed              string            `json:"speed,omitempty"`
-	CostPartial        bool              `json:"cost_partial"`
-	Earlier            bool              `json:"earlier"`
-	TurnCount          int               `json:"turn_count"`
-	Turns              []TurnView        `json:"turns"`
-	TurnStats          map[string]string `json:"turn_stats,omitempty"`
+	Fraction           *float32             `json:"fraction"`
+	Level              string               `json:"level"`
+	Context            string               `json:"context"`
+	ContextKnown       bool                 `json:"context_known"`
+	ContextEstimated   bool                 `json:"context_estimated"`
+	Compactions        int                  `json:"compactions"`
+	Model              string               `json:"model"`
+	AppliedEffort      string               `json:"applied_effort"`
+	ShowTotals         bool                 `json:"show_totals"`
+	ShowCacheRead      bool                 `json:"show_cache_read"`
+	ShowCacheWrite     bool                 `json:"show_cache_write"`
+	CacheHitRate       string               `json:"cache_hit_rate"`
+	Input              string               `json:"input"`
+	CacheRead          string               `json:"cache_read"`
+	CacheWrite         string               `json:"cache_write"`
+	Output             string               `json:"output"`
+	ThoughtTokens      string               `json:"thought_tokens,omitempty"`
+	TotalThoughtTokens int64                `json:"total_thought_tokens,omitempty"`
+	Cost               string               `json:"cost"`
+	TTFT               string               `json:"ttft,omitempty"`
+	Speed              string               `json:"speed,omitempty"`
+	CostPartial        bool                 `json:"cost_partial"`
+	Earlier            bool                 `json:"earlier"`
+	TurnCount          int                  `json:"turn_count"`
+	Turns              []TurnView           `json:"turns"`
+	Background         *BackgroundUsageView `json:"background,omitempty"`
+	TurnStats          map[string]string    `json:"turn_stats,omitempty"`
+}
+
+// BackgroundUsageView 是不属于单一父轮的后台协同成员小计视图。
+type BackgroundUsageView struct {
+	Cost          string `json:"cost"`
+	Detail        string `json:"detail"`
+	ThoughtTokens int64  `json:"thought_tokens,omitempty"`
 }
 
 // TurnView 是一轮：新的在前。
 type TurnView struct {
 	N             int    `json:"n"`
 	TurnID        string `json:"turn_id,omitempty"`
+	InFlight      bool   `json:"in_flight,omitempty"`
 	Duration      string `json:"duration"`
 	TTFT          string `json:"ttft,omitempty"`
 	Speed         string `json:"speed,omitempty"`
@@ -233,7 +242,14 @@ func usageView(u usage.Usage, earlier int, busy bool, locale string, modelLists 
 		CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
 		TotalThoughtTokens: u.TotalThoughtTokens,
 		Cost:               comp.FormatCost(u.TotalCost, u.CostEstimated),
-		CostPartial:        u.CostPartial, Earlier: earlier > 0, TurnCount: len(u.Turns), Turns: []TurnView{}}
+		CostPartial:        u.CostPartial, Earlier: u.Incomplete, TurnCount: len(u.Turns), Turns: []TurnView{}}
+	if u.Background != nil {
+		out.Background = &BackgroundUsageView{
+			Cost:          comp.FormatCost(u.Background.CostUSD, u.Background.CostEstimated),
+			Detail:        comp.FormatTokensDetail(locale, u.Background.Tokens, showCacheRead, showCacheWrite),
+			ThoughtTokens: u.Background.ThoughtTokens,
+		}
+	}
 	if u.TotalThoughtTokens > 0 {
 		out.ThoughtTokens = f(u.TotalThoughtTokens)
 	}
@@ -268,8 +284,9 @@ func usageView(u usage.Usage, earlier int, busy bool, locale string, modelLists 
 		if shown {
 			ttft, speed := comp.FormatTurnMetrics(locale, t)
 			out.Turns = append(out.Turns, TurnView{
-				N:             i + 1,
+				N:             cmp.Or(t.Number, i+1),
 				TurnID:        t.TurnID,
+				InFlight:      t.InFlight,
 				Duration:      duration,
 				TTFT:          ttft,
 				Speed:         speed,

@@ -145,8 +145,8 @@ type Harness struct {
 	AgentTree func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot
 	// ReadAgentTreeMessage 校验 nodeID 归属 sessions 后按需读取单条执行树消息全文
 	ReadAgentTreeMessage func(sessions []string, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, error)
-	// LiveUsage 读会话 session 磁盘上的主会话与全部后代子会话（子代理、/swarm 成员）累计用量；不支持时为 nil
-	LiveUsage func(session string) *usage.ExternalUsage
+	// LiveUsage 读会话 session 磁盘上的完整会话账本快照（主会话各轮与后代子会话 / swarm 成员）；不支持时为 nil
+	LiveUsage func(session string) *usage.LedgerSnapshot
 	// CachedModels 是这种工具在磁盘缓存里记着的模型清单（同 initialize.models 的 JSON 数组）；还没起进程时打开对话先带上，起了进程换成它报的。可以是 nil
 	CachedModels func() json.RawMessage
 }

@@ -288,22 +288,32 @@ func TestSilentToolStepBusThresholdAndHistoryTimingThought(t *testing.T) {
 			t.Fatalf("history tps = %v, want 100", snap.TokensPerSecond)
 		}
 
-		// 磁盘基线包含已结算 thought 后，外部轮询同值不得双算，增量才累加
-		tr.SetExternalBaseline(ExternalUsage{
-			MainTotal:         Tokens{Input: 5000, CacheRead: 20000, Output: 400},
-			MainThoughtTokens: 160,
-		})
-		tr.SetExternalUsage(ExternalUsage{
-			MainTotal:         Tokens{Input: 5000, CacheRead: 20000, Output: 400},
-			MainThoughtTokens: 160,
+		// 切换到磁盘账本模式后，TotalThoughtTokens 严格等于各轮 + Background 之和，重复推送同快照幂等
+		tr.SetLedgerMode(true)
+		tr.SetLedger(LedgerSnapshot{
+			Model: "gemini-4-neon",
+			Turns: []Turn{{
+				Number:        1,
+				TurnID:        "step-0",
+				Tokens:        Tokens{Input: 5000, CacheRead: 20000, Output: 400},
+				ThoughtTokens: 160,
+			}},
 		})
 		if got := tr.Snapshot(nil).TotalThoughtTokens; got != 160 {
-			t.Fatalf("同基线外部轮询后 TotalThoughtTokens = %d, want 160", got)
+			t.Fatalf("账本首读 TotalThoughtTokens = %d, want 160", got)
 		}
-		tr.SetExternalUsage(ExternalUsage{
-			MainTotal:          Tokens{Input: 6000, CacheRead: 20000, Output: 500},
-			MainThoughtTokens:  220,
-			ChildThoughtTokens: 40,
+		tr.SetLedger(LedgerSnapshot{
+			Model: "gemini-4-neon",
+			Turns: []Turn{{
+				Number:        1,
+				TurnID:        "step-0",
+				Tokens:        Tokens{Input: 6000, CacheRead: 20000, Output: 500},
+				ThoughtTokens: 220,
+			}},
+			Background: &BackgroundUsage{
+				Tokens:        Tokens{Input: 1000, Output: 100},
+				ThoughtTokens: 40,
+			},
 		})
 		if got := tr.Snapshot(nil).TotalThoughtTokens; got != 260 {
 			t.Fatalf("新增思考后 TotalThoughtTokens = %d, want 260", got)

@@ -16,7 +16,7 @@ import (
 func TestUsagePopoverListsTurns(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.push(`"earlier":120,"usage":{"context_tokens":42000,"context_window":100000,"fraction":0.42,"level":"normal",` +
+	f.push(`"earlier":120,"usage":{"context_tokens":42000,"context_window":100000,"fraction":0.42,"level":"normal","incomplete":true,` +
 		`"turns":[` +
 		`{"tokens":{"input":1234,"output":56,"cache_read":0,"cache_write":7000},"cost_usd":0.0123,"duration_ms":65000},` +
 		`{"tokens":{"input":10,"output":2000,"cache_read":123456,"cache_write":0}},` +
@@ -107,7 +107,7 @@ func TestUsagePopoverWithoutTurns(t *testing.T) {
 	t.Run("有未载入更早历史时保留累计说明", func(t *testing.T) {
 		f := newChatFixture(t)
 		f.newChat(t)
-		f.push(`"earlier":5,"usage":{"level":"normal","total":{}}`)
+		f.push(`"earlier":5,"usage":{"level":"normal","incomplete":true,"total":{}}`)
 		f.click(t, "上下文用量")
 		f.see(t, "本对话累计", "未含更早的记录")
 		f.notSee(t, "0 轮", "缓存读取", "缓存率", "缓存写入", "各轮")
@@ -166,6 +166,19 @@ func TestUsageTurnsKeepsLatest(t *testing.T) {
 	if f.shows("第 5 轮") {
 		t.Errorf("第 5 轮不在最近 50 轮里")
 	}
+	f.see(t, "仅显示最近 50 轮，共 55 轮")
+}
+
+func TestUsagePopoverDecouplesIncompleteAndShowsInFlightAndBackground(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"earlier":120,"usage":{"level":"normal",` +
+		`"turns":[{"number":56,"in_flight":true,"tokens":{"input":1000,"cache_read":4000,"output":200},"cost_usd":1.2,"cost_estimated":true}],` +
+		`"background":{"tokens":{"input":500,"cache_read":2000,"output":50},"thought_tokens":30,"cost_usd":0.8,"cost_estimated":true},` +
+		`"total":{"input":1500,"cache_read":6000,"output":250},"total_cost":2.0,"cost_estimated":true}`)
+	f.click(t, "上下文用量")
+	f.see(t, "第 56 轮 · 进行中", "≈$1.20", "协同与后台代理", "≈$0.8000")
+	f.notSee(t, "未含更早的记录")
 }
 
 func TestUsagePopoverLeavesRoomForScrollbar(t *testing.T) {

@@ -881,6 +881,9 @@ func (c *Conversation) startTurn() {
 	c.turnStartedAt = c.deps.now()
 	c.lastStopReason = ""
 	c.delegatedLastErr = ""
+	if c.tool().LiveUsage != nil {
+		c.usage.BeginLedgerTurn()
+	}
 	if !c.def().Caps().ExternalTiming {
 		c.usage.MarkRequestStart(c.turnStartedAt)
 	}

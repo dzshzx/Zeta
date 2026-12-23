@@ -4,7 +4,9 @@ import "math"
 
 // Turn 是一轮（用户发一次、到 result 为止）的用量。
 type Turn struct {
-	// TurnID 是本轮对应的稳定轮次标识（Codex 为原生 turn_id，其余工具为对应用户消息条目 ID），供中枢按标识映射统计。
+	// Number 是本轮在完整对话中的 1-based 真实轮号；为 0 时展示层按数组下标补齐。
+	Number int `json:"number,omitempty"`
+	// TurnID 是本轮对应的稳定轮次标识（Codex 为原生 turn_id，Antigravity 为 step-<N>，其余工具为对应用户消息条目 ID），供中枢按标识映射统计。
 	TurnID string `json:"turn_id,omitempty"`
 	// InFlight 为真表示这一轮仍在生成中（如 Codex 流式增量已入账但尚未收到 result / 终态）；已结算轮次为 false。
 	InFlight      bool   `json:"in_flight,omitempty"`
@@ -35,6 +37,14 @@ func (t *Turn) addTiming(st StepTiming) {
 	t.StepTiming = t.StepTiming.Add(st)
 }
 
+// BackgroundUsage 是不属于单一父轮的后台协同成员（如跨多轮常驻 /swarm 成员）累计用量。
+type BackgroundUsage struct {
+	Tokens        Tokens   `json:"tokens"`
+	ThoughtTokens int64    `json:"thought_tokens,omitempty"`
+	CostUSD       *float64 `json:"cost_usd,omitempty"`
+	CostEstimated bool     `json:"cost_estimated,omitempty"`
+}
+
 // Level 是上下文快满时的提醒档位。
 type Level string
 
@@ -53,9 +63,12 @@ type Usage struct {
 	// 其次是以前在这台主机上学到的，最后是模型本身的窗口。
 	ContextWindow *int64 `json:"context_window,omitempty"`
 	// Model 是主对话实际用的模型（如 claude-opus-5-5）。
-	Model       string `json:"model,omitempty"`
-	Turns       []Turn `json:"turns,omitempty"`
-	Compactions int    `json:"compactions,omitempty"`
+	Model       string           `json:"model,omitempty"`
+	Turns       []Turn           `json:"turns,omitempty"`
+	Background  *BackgroundUsage `json:"background,omitempty"`
+	Compactions int              `json:"compactions,omitempty"`
+	// Incomplete 为真表示本用量统计尚未包含更早的历史轮次（与消息列表分页 earlier 解耦）。
+	Incomplete bool `json:"incomplete,omitempty"`
 	// AppliedEffort 是引擎报告的、当前实际生效的思考强度。
 	AppliedEffort string `json:"applied_effort,omitempty"`
 	// AutoCompact：这个进程开没开自动压缩（get_context_usage 的 isAutoCompactEnabled）；还没问到时没有。
@@ -92,11 +105,17 @@ func (u *Usage) fillWithTiming(extra StepTiming) {
 	u.Total = Tokens{}
 	u.TotalThoughtTokens = 0
 	u.TotalCost = nil
+	u.CostPartial = false
+	u.CostEstimated = false
 	timing := extra
 	for _, t := range u.Turns {
 		u.addTokensCost(t.Tokens, t.CostUSD, t.CostEstimated)
 		u.TotalThoughtTokens += t.ThoughtTokens
 		timing = timing.Add(t.StepTiming)
+	}
+	if u.Background != nil {
+		u.addTokensCost(u.Background.Tokens, u.Background.CostUSD, u.Background.CostEstimated)
+		u.TotalThoughtTokens += u.Background.ThoughtTokens
 	}
 	fillCacheDrops(u.Turns)
 	u.AvgTTFTMs = timing.AvgTTFTMs()

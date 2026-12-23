@@ -9,7 +9,6 @@ package usage
 
 import (
 	"cmp"
-	"maps"
 	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -72,31 +71,27 @@ type Tracker struct {
 	liveTiming     StepTiming
 	streamStep     streamStepState
 
-	// 外部磁盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
-	// mainSettled 是已结算进历史或已完成实时轮次的主会话累计，extMainTotal/extMainModel 是最近从磁盘读取的结果；
-	// childBase 是打开会话加载历史时已覆盖的子会话按模型基线，extChildren 是最近从磁盘读取的全部子会话按模型累计。
-	mainSettled        Tokens
-	mainSettledThought int64
-	extMainTotal       Tokens
-	extMainThought     int64
-	extMainModel       string
-	childBase          map[string]Tokens
-	childThoughtBase   int64
-	extChildren        map[string]Tokens
-	extChildThought    int64
+	// 磁盘单一真相源账本（Antigravity 主会话与全部后代子会话）：
+	// ledgerMode 为真时，轮次与费用完全以磁盘投影 LedgerSnapshot 为准，与实时上下文仪表解耦；
+	// 不再消费易因 steer / 重试漂移的 TurnResultBody 记账。
+	incomplete        bool
+	ledgerMode        bool
+	ledger            *LedgerSnapshot
+	ledgerBusy        bool
+	ledgerSettledBase int
 
 	version       int
 	learnedModel  string
 	learnedWindow int64
 }
 
-// ExternalUsage 是从磁盘会话记录实时汇总出的主会话与全部子会话（子代理、/swarm 成员及嵌套子代理）累计 token。
-type ExternalUsage struct {
-	MainTotal          Tokens
-	MainThoughtTokens  int64
-	MainLatestModel    string
-	Children           map[string]Tokens
-	ChildThoughtTokens int64
+// LedgerSnapshot 是磁盘单一真相源投影出的完整会话账本（各轮与后台协同成员），与实时上下文仪表解耦。
+type LedgerSnapshot struct {
+	Model         string
+	Turns         []Turn
+	Background    *BackgroundUsage
+	Compactions   int
+	ContextTokens *int64
 }
 
 type historyMessage struct {
@@ -338,7 +333,7 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 			}
 			return changed
 		}
-		if b.Timing != nil {
+		if b.Timing != nil && !t.ledgerMode && t.ledger == nil {
 			if st := busStepTiming(*b.Timing); !st.Empty() {
 				t.liveTiming = t.liveTiming.Add(st)
 				changed = t.changed()
@@ -398,6 +393,14 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 			}
 			return settled
 		}
+		if t.ledgerMode || t.ledger != nil {
+			t.liveTiming = StepTiming{}
+			t.liveTurnStartMs = 0
+			if b.IsError {
+				t.pendingError = true
+			}
+			return false
+		}
 		if own.Total() > 0 || thought > 0 {
 			turnModel := cmp.Or(t.model, singleModelKey(models))
 			var cost *float64
@@ -420,8 +423,6 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 			}
 			turn.addTiming(t.liveTiming)
 			t.appendTurn(turn)
-			t.mainSettled = t.mainSettled.Add(own)
-			t.mainSettledThought += thought
 			t.liveTiming = StepTiming{}
 			t.liveTurnStartMs = 0
 		} else if b.IsError || b.Outcome == bridgeproto.OutcomeCancelled {
@@ -433,7 +434,9 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		}
 		return t.changed()
 	case bridgeproto.CompactBoundaryBody:
-		t.compactions++
+		if !t.ledgerMode && t.ledger == nil {
+			t.compactions++
+		}
 		t.pendingCompact = true
 		if b.PostTokens > 0 {
 			t.contextTokens = ptr(b.PostTokens)
@@ -783,9 +786,6 @@ func (t *Tracker) observeResult(e *event) bool {
 		}
 		turn.addTiming(t.liveTiming)
 		t.appendTurn(turn)
-		if tokens.Total() > 0 {
-			t.mainSettled = t.mainSettled.Add(tokens)
-		}
 		t.clearSettledLiveMsgs(baseKnown)
 		t.liveTiming = StepTiming{}
 		t.liveTurnStartMs = 0
@@ -1147,11 +1147,10 @@ func (t *Tracker) resetConversation() bool {
 	clear(t.liveMsgs)
 	t.liveTiming = StepTiming{}
 	t.resetStreamTurn()
-	t.mainSettled, t.mainSettledThought, t.extMainTotal, t.extMainThought, t.extMainModel = Tokens{}, 0, Tokens{}, 0, ""
-	clear(t.childBase)
-	t.childThoughtBase = 0
-	clear(t.extChildren)
-	t.extChildThought = 0
+	t.incomplete = false
+	t.ledger = nil
+	t.ledgerBusy = false
+	t.ledgerSettledBase = 0
 	return t.changed()
 }
 
@@ -1224,6 +1223,34 @@ func (t *Tracker) flushHistoryTurn() {
 
 // PrependHistory 把载入的历史接到前面：历史的轮次在前；上下文占用、模型以已经收到的实时数据为准。
 func (t *Tracker) PrependHistory(history *Tracker) {
+	if history == nil {
+		return
+	}
+	if history.ledger != nil {
+		t.ledgerMode = true
+		if t.ledger == nil {
+			cloned := cloneLedgerSnapshot(*history.ledger)
+			t.ledger = &cloned
+		}
+		t.incomplete = false
+		if t.model == "" {
+			t.model = cmp.Or(history.model, history.ledger.Model)
+		}
+		if t.contextTokens == nil {
+			if history.contextTokens != nil {
+				t.contextTokens = copyPtr(history.contextTokens)
+				t.estimated = history.estimated
+			} else if history.ledger.ContextTokens != nil {
+				t.contextTokens = copyPtr(history.ledger.ContextTokens)
+				t.estimated = false
+			}
+		}
+		if t.modelWindow == nil {
+			t.modelWindow = copyPtr(history.modelWindow)
+		}
+		t.changed()
+		return
+	}
 	if t.codexTurn == "" && history.codexTotal.Total() > 0 {
 		t.codexTotal, t.codexThoughtTotal, t.codexTurn = history.codexTotal, history.codexThoughtTotal, history.codexTurn
 		t.legacyResumeTurn = history.legacyResumeTurn
@@ -1264,42 +1291,68 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 	t.changed()
 }
 
-// SetExternalBaseline 记下首次载入历史时磁盘主会话与子会话已存在的累计基线（含思考 token），防止实时轮询与历史重复计算。
-func (t *Tracker) SetExternalBaseline(base ExternalUsage) {
-	if base.MainTotal.Total() > 0 {
-		t.mainSettled = t.mainSettled.Add(base.MainTotal)
+// SetIncomplete 声明当前用量统计是否缺少更早的历史轮次（与消息分页 earlier 解耦）。
+func (t *Tracker) SetIncomplete(on bool) bool {
+	if t.ledger != nil {
+		on = false
 	}
-	if base.MainThoughtTokens > 0 {
-		t.mainSettledThought += base.MainThoughtTokens
+	if t.incomplete == on {
+		return false
 	}
-	if len(base.Children) > 0 {
-		t.childBase = maps.Clone(base.Children)
-	}
-	if base.ChildThoughtTokens > 0 {
-		t.childThoughtBase = base.ChildThoughtTokens
-	}
-	if t.extMainTotal.Total() > 0 || t.extMainThought > 0 || len(t.extChildren) > 0 || t.extChildThought > 0 {
-		t.changed()
+	t.incomplete = on
+	return t.changed()
+}
+
+// SetLedgerMode 启用或关闭磁盘单一真相源账本模式。开启后轮次与费用以 SetLedger 投影为准，忽略实时 TurnResultBody 记账。
+func (t *Tracker) SetLedgerMode(on bool) {
+	t.ledgerMode = on
+	if on {
+		t.liveTiming = StepTiming{}
 	}
 }
 
-// SetExternalUsage 更新外部磁盘记录实时统计到的主会话与子会话累计用量；无变化时返回 false。
-func (t *Tracker) SetExternalUsage(u ExternalUsage) bool {
-	if u.MainTotal == t.extMainTotal &&
-		u.MainThoughtTokens == t.extMainThought &&
-		u.MainLatestModel == t.extMainModel &&
-		u.ChildThoughtTokens == t.extChildThought &&
-		maps.Equal(u.Children, t.extChildren) {
+// BeginLedgerTurn 在发起新一轮对话时记录当前已结算的账本轮数，避免新轮尚未落盘前把上一轮误标为进行中。
+func (t *Tracker) BeginLedgerTurn() {
+	t.ledgerBusy = true
+	if t.ledger != nil {
+		t.ledgerSettledBase = len(t.ledger.Turns)
+	} else {
+		t.ledgerSettledBase = 0
+	}
+}
+
+// SetLedgerBusy 同步账本模式的运行态（如接管运行中进程时设为 true，保持 ledgerSettledBase=0 以便最新落盘轮标 InFlight）。
+func (t *Tracker) SetLedgerBusy(busy bool) bool {
+	prevInFlight := t.ledgerHasInFlight()
+	t.ledgerBusy = busy
+	if !busy && t.ledger != nil {
+		t.ledgerSettledBase = len(t.ledger.Turns)
+	}
+	if prevInFlight == t.ledgerHasInFlight() {
 		return false
 	}
-	t.extMainTotal = u.MainTotal
-	t.extMainThought = max(int64(0), u.MainThoughtTokens)
-	t.extMainModel = u.MainLatestModel
-	t.extChildThought = max(int64(0), u.ChildThoughtTokens)
-	if len(u.Children) == 0 {
-		t.extChildren = nil
-	} else {
-		t.extChildren = maps.Clone(u.Children)
+	return t.changed()
+}
+
+func (t *Tracker) ledgerHasInFlight() bool {
+	return t.ledgerBusy && t.ledger != nil && len(t.ledger.Turns) > t.ledgerSettledBase
+}
+
+// SetLedger 更新磁盘单一真相源投影出的完整会话账本；内容未变时返回 false。
+func (t *Tracker) SetLedger(snap LedgerSnapshot) bool {
+	cloned := cloneLedgerSnapshot(snap)
+	if sameLedgerSnapshot(t.ledger, &cloned) {
+		return false
+	}
+	t.ledger = &cloned
+	t.incomplete = false
+	if t.model == "" && cloned.Model != "" {
+		t.model = cloned.Model
+	}
+	if !t.ledgerBusy {
+		t.ledgerSettledBase = len(cloned.Turns)
+	} else if t.ledgerSettledBase > len(cloned.Turns) {
+		t.ledgerSettledBase = len(cloned.Turns)
 	}
 	return t.changed()
 }
@@ -1311,56 +1364,153 @@ func (t *Tracker) Snapshot(known *Windows) Usage {
 
 // SnapshotFor 是指定引擎下现在的用量，查询学到的上下文窗口时按引擎隔离。
 func (t *Tracker) SnapshotFor(known *Windows, harness string) Usage {
+	if t.ledger != nil {
+		turns := cloneTurns(t.ledger.Turns)
+		if t.ledgerHasInFlight() {
+			turns[len(turns)-1].InFlight = true
+		}
+		model := cmp.Or(t.model, t.ledger.Model)
+		ctxTok := copyPtr(t.contextTokens)
+		ctxEst := t.estimated && t.contextTokens != nil
+		if ctxTok == nil && t.ledger.ContextTokens != nil {
+			ctxTok = copyPtr(t.ledger.ContextTokens)
+			ctxEst = false
+		}
+		u := Usage{
+			ContextTokens:    ctxTok,
+			ContextEstimated: ctxEst,
+			Model:            model,
+			Turns:            turns,
+			Background:       cloneBackground(t.ledger.Background),
+			Compactions:      t.ledger.Compactions,
+			Incomplete:       false,
+			AppliedEffort:    t.appliedEffort,
+			AutoCompact:      copyPtr(t.autoCompact),
+			CompactAt:        compactThreshold(t.reportedThreshold, t.compactPercent),
+		}
+		u.ContextWindow = t.resolveContextWindow(known, harness, model)
+		u.fillWithTiming(StepTiming{})
+		return u
+	}
+
 	u := Usage{
 		ContextTokens:    copyPtr(t.contextTokens),
 		ContextEstimated: t.estimated && t.contextTokens != nil,
 		Model:            t.model,
 		Turns:            append([]Turn(nil), t.turns...),
 		Compactions:      t.compactions,
+		Incomplete:       t.incomplete,
 		AppliedEffort:    t.appliedEffort,
 		AutoCompact:      copyPtr(t.autoCompact),
 		CompactAt:        compactThreshold(t.reportedThreshold, t.compactPercent),
 	}
-	switch w, ok := known.WindowFor(harness, t.model); {
-	case t.codexTotal.Total() > 0 && t.modelWindow != nil:
-		u.ContextWindow = ptr(*t.modelWindow)
-	case t.reportedWindow != nil:
-		u.ContextWindow = ptr(*t.reportedWindow)
-	case t.model != "" && ok:
-		u.ContextWindow = ptr(w)
-	default:
-		u.ContextWindow = copyPtr(t.modelWindow)
-	}
+	u.ContextWindow = t.resolveContextWindow(known, harness, t.model)
 	u.fillWithTiming(t.liveTiming)
-	t.addLiveExtras(&u)
-	return u
-}
-
-func (t *Tracker) addLiveExtras(u *Usage) {
 	for _, m := range t.liveMsgs {
 		u.addTokensCost(m.tokens, m.cost, m.cost != nil)
 	}
-	addEstimatedExtra(u, cmp.Or(t.extMainModel, t.model), t.extMainTotal.Sub(t.mainSettled))
-	for model, cur := range t.extChildren {
-		addEstimatedExtra(u, model, cur.Sub(t.childBase[model]))
-	}
-	if d := t.extMainThought - t.mainSettledThought; d > 0 {
-		u.TotalThoughtTokens += d
-	}
-	if d := t.extChildThought - t.childThoughtBase; d > 0 {
-		u.TotalThoughtTokens += d
+	return u
+}
+
+func (t *Tracker) resolveContextWindow(known *Windows, harness, model string) *int64 {
+	switch w, ok := known.WindowFor(harness, model); {
+	case t.codexTotal.Total() > 0 && t.modelWindow != nil:
+		return ptr(*t.modelWindow)
+	case t.reportedWindow != nil:
+		return ptr(*t.reportedWindow)
+	case model != "" && ok:
+		return ptr(w)
+	default:
+		return copyPtr(t.modelWindow)
 	}
 }
 
-func addEstimatedExtra(u *Usage, model string, delta Tokens) {
-	if delta.Total() <= 0 {
-		return
+func cloneLedgerSnapshot(s LedgerSnapshot) LedgerSnapshot {
+	return LedgerSnapshot{
+		Model:         s.Model,
+		Turns:         cloneTurns(s.Turns),
+		Background:    cloneBackground(s.Background),
+		Compactions:   s.Compactions,
+		ContextTokens: copyPtr(s.ContextTokens),
 	}
-	var cost *float64
-	if usd, ok := estimateTokensCost(model, delta); ok {
-		cost = ptr(usd)
+}
+
+func cloneTurns(in []Turn) []Turn {
+	if len(in) == 0 {
+		return nil
 	}
-	u.addTokensCost(delta, cost, cost != nil)
+	out := make([]Turn, len(in))
+	for i, tr := range in {
+		tr.CostUSD = copyPtr(tr.CostUSD)
+		tr.DurationMs = copyPtr(tr.DurationMs)
+		if tr.CacheDrop != nil {
+			cd := *tr.CacheDrop
+			tr.CacheDrop = &cd
+		}
+		out[i] = tr
+	}
+	return out
+}
+
+func cloneBackground(b *BackgroundUsage) *BackgroundUsage {
+	if b == nil {
+		return nil
+	}
+	cp := *b
+	cp.CostUSD = copyPtr(b.CostUSD)
+	return &cp
+}
+
+func sameLedgerSnapshot(a, b *LedgerSnapshot) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Model != b.Model || a.Compactions != b.Compactions || !samePtr(a.ContextTokens, b.ContextTokens) {
+		return false
+	}
+	if !sameBackground(a.Background, b.Background) || len(a.Turns) != len(b.Turns) {
+		return false
+	}
+	for i := range a.Turns {
+		if !sameTurn(a.Turns[i], b.Turns[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameBackground(a, b *BackgroundUsage) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Tokens == b.Tokens && a.ThoughtTokens == b.ThoughtTokens &&
+		a.CostEstimated == b.CostEstimated && samePtr(a.CostUSD, b.CostUSD)
+}
+
+func sameTurn(a, b Turn) bool {
+	return a.Number == b.Number &&
+		a.TurnID == b.TurnID &&
+		a.InFlight == b.InFlight &&
+		a.Tokens == b.Tokens &&
+		a.ThoughtTokens == b.ThoughtTokens &&
+		a.CostEstimated == b.CostEstimated &&
+		a.StepTiming == b.StepTiming &&
+		a.Model == b.Model &&
+		a.Effort == b.Effort &&
+		a.StartedAtMs == b.StartedAtMs &&
+		a.EndedAtMs == b.EndedAtMs &&
+		a.CompactedBefore == b.CompactedBefore &&
+		a.PrevError == b.PrevError &&
+		a.IsError == b.IsError &&
+		samePtr(a.CostUSD, b.CostUSD) &&
+		samePtr(a.DurationMs, b.DurationMs)
+}
+
+func samePtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func copyPtr[T any](p *T) *T {

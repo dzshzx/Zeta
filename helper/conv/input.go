@@ -708,6 +708,7 @@ func (c *Conversation) chooseHarness(value string) error {
 	}
 	c.harness = next
 	c.usage.SetExternalTiming(c.def().Caps().ExternalTiming)
+	c.usage.SetLedgerMode(c.tool().LiveUsage != nil)
 	c.setCommands(c.deps.Store.Commands.recallRawFor(c.harness, c.cwd))
 	c.models = nil
 	if fn := c.tool().CachedModels; fn != nil {

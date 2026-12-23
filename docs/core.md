@@ -26,7 +26,7 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
 - **协同成员的身份取自协调者交办的原话**（`helper/agystore/swarm_identity.go`）：`identity` 原样下发，`kind` 只决定头像画哪种；读不出时身份留空、按普通成员画，不按名字猜。
 - **主机级配置（`system.settings` / `system.set_settings` / `system.settings_watch`）**：归属某台主机的配置（`default_harness`、`auto_title`、`default_cwd`、`idle_minutes`）统一存放在该主机 `~/.config/<ZETA_NAME>/settings.json`，由核心在起进程与生成标题时直接生效并经 `system.settings_watch` 实时推送给所有已连接端；修改时支持 `if_unset` 仅填未显式设过项（用于旧客户端首次上迁）。Codex 自动压缩上限归各自 `config.toml` 经 `harnesscfg` 管理。
 - **工具描述排序唯一来源**：`helper/harnessdef.Infos` 按 `names.title` 字母序排列并经 `system.harnesses` 下发，两端照此顺序展示；`harnessdef.All` 按默认推荐序（Antigravity 优先、Codex 次之）排列。
-- **用量计时与提示种类码**：`agybridge` 与 `codexbridge` 经 `bridgeproto` 上报步级计时（`StepTiming`）与独立 `thought_tokens`；`usage.turn_stats` 按稳定 `turn_id` 下发全量轮次预格式化读数，`usage.turns` 截断保留最近 50 轮结构化明细（含 `turn_id`/`ttft`/`speed`/`thought_tokens`），客户端查不到对应 `turns` 项时回退展示 `turn_stats` 文本。`NoticeItem` 种类码（如 `noticeCompacted*`、`noticeHookContext`）在核心侧与 `core/ChatModels.kt` 的 `NoticeCode` 集中定义，UI 层不裸写字符串。
+- **用量计时、账本与提示种类码**：`agybridge` 与 `codexbridge` 经 `bridgeproto` 上报步级计时（`StepTiming`）与独立 `thought_tokens`；Antigravity 的轮次与费用以磁盘 `transcript.jsonl` + `conv.db` + 后代子会话的 `SessionLedger` 为单一真相源（与实时上下文仪表解耦，统一走订阅等值计价并纳入 `CHECKPOINT`），跨多轮后台协同成员单列 `usage.background`，缺更早轮次由 `usage.incomplete` 显式声明而不复用消息分页 `earlier`；`usage.turn_stats` 按稳定 `turn_id`（Antigravity 为 `step-<N>`）下发全量轮次预格式化读数，`usage.turns` 截断保留最近 50 轮结构化明细（含真实 1-based `number`、`turn_id`/`in_flight`/`ttft`/`speed`/`thought_tokens`），客户端查不到对应 `turns` 项时回退展示 `turn_stats` 文本。`NoticeItem` 种类码（如 `noticeCompacted*`、`noticeHookContext`）在核心侧与 `core/ChatModels.kt` 的 `NoticeCode` 集中定义，UI 层不裸写字符串。
 
 ## D7 存储管理
 

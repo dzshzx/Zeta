@@ -324,20 +324,16 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 }
 
 // takeHistory 记下读出的历史 read（在会话记录 file 里）的用量、更早历史的位置、任务清单和已有的 hook 附加上下文；
-// withBaseline：读的就是这个对话现在的会话，记下它带的磁盘用量基线。
+// withBaseline：读的就是这个对话现在的会话，若历史未带全量账本但引擎提供磁盘账本时异步补拉。
 func (c *Conversation) takeHistory(read historyRead, file string, withBaseline bool) {
 	c.usage.PrependHistory(read.usage())
-	if b := read.res.UsageBaseline; b != nil && withBaseline {
-		c.usage.SetExternalBaseline(usage.ExternalUsage{
-			MainTotal:          b.Main,
-			MainThoughtTokens:  b.MainThought,
-			Children:           b.Children,
-			ChildThoughtTokens: b.ChildThought,
-		})
-	}
+	c.usage.SetIncomplete(read.res.FullUsage == nil && read.res.Skipped > 0)
 	c.earlier, c.earlierAnchor, c.earlierFile = read.res.Skipped, read.res.Anchor, file
 	c.todoSeed = read.res.TodoSeed
 	c.seenHookContext(read.res.HookSeen...)
+	if withBaseline && read.res.FullUsage == nil && c.tool().LiveUsage != nil && c.session != "" {
+		c.refreshLiveUsage()
+	}
 }
 
 func (c *Conversation) restoreHistoryCwd(cwd string) {

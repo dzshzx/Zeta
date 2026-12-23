@@ -6229,6 +6229,54 @@ func (msgs Messages) UsageTurn(n int) string {
 	return Catalog.Format(msgs.locale, "usageTurn", map[string]any{"n": n})
 }
 
+// UsageTurnInProgress says "进行中"
+// in the language the app shows.
+//
+// 用量弹出框各轮明细里正在运行中的轮次状态标签。
+func UsageTurnInProgress() string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnInProgress() })
+}
+
+// UsageTurnInProgress says "进行中"
+// in the language of msgs.
+//
+// 用量弹出框各轮明细里正在运行中的轮次状态标签。
+func (msgs Messages) UsageTurnInProgress() string {
+	return Catalog.Format(msgs.locale, "usageTurnInProgress", nil)
+}
+
+// UsageBackground says "协同与后台代理"
+// in the language the app shows.
+//
+// 用量弹出框各轮明细里跨多轮后台协同成员的小计标题。
+func UsageBackground() string {
+	return i18n.Say(func(l string) string { return In(l).UsageBackground() })
+}
+
+// UsageBackground says "协同与后台代理"
+// in the language of msgs.
+//
+// 用量弹出框各轮明细里跨多轮后台协同成员的小计标题。
+func (msgs Messages) UsageBackground() string {
+	return Catalog.Format(msgs.locale, "usageBackground", nil)
+}
+
+// UsageTurnsTruncated says "仅显示最近 {shown} 轮，共 {total} 轮"
+// in the language the app shows.
+//
+// 用量弹出框各轮明细超出展示上限时的底部说明。
+func UsageTurnsTruncated(shown int, total int) string {
+	return i18n.Say(func(l string) string { return In(l).UsageTurnsTruncated(shown, total) })
+}
+
+// UsageTurnsTruncated says "仅显示最近 {shown} 轮，共 {total} 轮"
+// in the language of msgs.
+//
+// 用量弹出框各轮明细超出展示上限时的底部说明。
+func (msgs Messages) UsageTurnsTruncated(shown int, total int) string {
+	return Catalog.Format(msgs.locale, "usageTurnsTruncated", map[string]any{"shown": shown, "total": total})
+}
+
 // CommonSendFailed says "发送失败：{error}"
 // in the language the app shows.
 //

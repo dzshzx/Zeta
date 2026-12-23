@@ -145,6 +145,43 @@ class ChatUsageTest {
     }
 
     @Test
+    fun turnHeaderAndTruncationNoteFormatInFlightAndTruncatedList() {
+        UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals("第 56 轮 · 进行中", turnHeader(UsageTurnView(n = 56, inFlight = true)))
+            assertEquals(
+                "第 56 轮 · 进行中 · 12 秒",
+                turnHeader(UsageTurnView(n = 56, inFlight = true, duration = "12 秒")),
+            )
+            assertEquals("第 3 轮 · 5 秒", turnHeader(UsageTurnView(n = 3, duration = "5 秒")))
+            assertEquals(
+                "仅显示最近 50 轮，共 56 轮",
+                turnsTruncatedNote(
+                    UsageView(turnCount = 56, turns = List(50) { UsageTurnView(n = it + 7) }),
+                ),
+            )
+            assertEquals(
+                "",
+                turnsTruncatedNote(
+                    UsageView(turnCount = 3, turns = List(3) { UsageTurnView(n = it + 1) }),
+                ),
+            )
+        }
+
+        UiLanguage.within(UiLanguage.ENGLISH) {
+            assertEquals(
+                "Turn 56 · In progress",
+                turnHeader(UsageTurnView(n = 56, inFlight = true)),
+            )
+            assertEquals(
+                "Showing latest 50 of 56 turns",
+                turnsTruncatedNote(
+                    UsageView(turnCount = 56, turns = List(50) { UsageTurnView(n = it + 7) }),
+                ),
+            )
+        }
+    }
+
+    @Test
     fun ordinaryEffortsExcludeCodexModes() {
         assertEquals(
             listOf("none", "low", "medium", "high", "xhigh", "max"),

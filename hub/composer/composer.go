@@ -445,8 +445,8 @@ func FormatContextSummary(u usage.Usage) string {
 }
 
 // ShowUsageTotals 报告用量弹窗是否需要显示「本对话累计」一节。
-func ShowUsageTotals(u usage.Usage, earlier int) bool {
-	return u.Total.Total() > 0 || u.TotalThoughtTokens > 0 || len(u.Turns) > 0 || u.TotalCost != nil || earlier > 0 || u.AvgTTFTMs != nil || u.TokensPerSecond != nil
+func ShowUsageTotals(u usage.Usage, _ int) bool {
+	return u.Total.Total() > 0 || u.TotalThoughtTokens > 0 || len(u.Turns) > 0 || u.Background != nil || u.TotalCost != nil || u.Incomplete || u.AvgTTFTMs != nil || u.TokensPerSecond != nil
 }
 
 // FormatTurnMetrics 按界面语言格式化单轮的首字延迟与输出速度，缺少数据时对应项为空串。
@@ -477,25 +477,35 @@ func FormatTurnStats(locale string, turn usage.Turn) string {
 	}
 }
 
+// FormatTokensDetail 按界面语言与整场对话的缓存开关拼装纯 token 明细；全 0 时返回空串。
+func FormatTokensDetail(locale string, t usage.Tokens, showCacheRead, showCacheWrite bool) string {
+	if t.Total() <= 0 {
+		return ""
+	}
+	m := hublocales.In(locale)
+	parts := make([]string, 0, 4)
+	parts = append(parts, m.UsageTurnInput(usage.FormatTokens(t.Input)))
+	if showCacheRead {
+		cr := usage.FormatTokens(t.CacheRead)
+		if rate := usage.FormatCacheHitRate(t); rate != "" {
+			parts = append(parts, m.UsageTurnCacheReadRate(cr, rate))
+		} else {
+			parts = append(parts, m.UsageTurnCacheRead(cr))
+		}
+	}
+	if showCacheWrite {
+		parts = append(parts, m.UsageTurnCacheWrite(usage.FormatTokens(t.CacheWrite)))
+	}
+	parts = append(parts, m.UsageTurnOutput(usage.FormatTokens(t.Output)))
+	return strings.Join(parts, " · ")
+}
+
 // FormatTurnDetail 按界面语言与整场对话的缓存开关拼装单轮明细（token、首字延迟、输出速度）；均无有效项时返回空串。
 func FormatTurnDetail(locale string, turn usage.Turn, showCacheRead, showCacheWrite bool) string {
 	m := hublocales.In(locale)
-	parts := make([]string, 0, 6)
-	t := turn.Tokens
-	if t.Total() > 0 {
-		parts = append(parts, m.UsageTurnInput(usage.FormatTokens(t.Input)))
-		if showCacheRead {
-			cr := usage.FormatTokens(t.CacheRead)
-			if rate := usage.FormatCacheHitRate(t); rate != "" {
-				parts = append(parts, m.UsageTurnCacheReadRate(cr, rate))
-			} else {
-				parts = append(parts, m.UsageTurnCacheRead(cr))
-			}
-		}
-		if showCacheWrite {
-			parts = append(parts, m.UsageTurnCacheWrite(usage.FormatTokens(t.CacheWrite)))
-		}
-		parts = append(parts, m.UsageTurnOutput(usage.FormatTokens(t.Output)))
+	parts := make([]string, 0, 3)
+	if tok := FormatTokensDetail(locale, turn.Tokens, showCacheRead, showCacheWrite); tok != "" {
+		parts = append(parts, tok)
 	}
 	ttft, speed := FormatTurnMetrics(locale, turn)
 	if ttft != "" {

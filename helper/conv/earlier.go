@@ -87,6 +87,7 @@ func (c *Conversation) applyEarlier(res HistoryResult, err error, file string, s
 	c.reanchorLivePlanAfterEarlier()
 	if !res.UsageAlreadyCounted {
 		c.usage.PrependHistory(read.usage())
+		c.usage.SetIncomplete(res.Skipped > 0)
 	}
 	return nil
 }

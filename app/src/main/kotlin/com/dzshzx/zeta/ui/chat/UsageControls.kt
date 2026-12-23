@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.BackgroundUsageView
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.UsageView
@@ -41,6 +42,8 @@ import com.dzshzx.zeta.core.effortChoices
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.totalsNotes
+import com.dzshzx.zeta.core.turnHeader
+import com.dzshzx.zeta.core.turnsTruncatedNote
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -282,7 +285,7 @@ fun UsageDialog(
         if (shown.showTotals) {
             SheetSectionCard(insideMargin = UsageCardPadding) { TotalsSection(shown) }
         }
-        if (shown.turns.isNotEmpty()) {
+        if (shown.turns.isNotEmpty() || shown.background != null) {
             SheetSectionCard(insideMargin = UsageCardPadding) { TurnsSection(shown) }
         }
     }
@@ -343,8 +346,33 @@ private fun TurnsSection(usage: UsageView) {
             )
         }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        usage.background?.let { bg -> BackgroundUsageRow(bg, detailStyle) }
         for (turn in usage.turns) {
             key(turn.n) { TurnRow(turn, detailStyle) }
+        }
+        val truncatedNote = turnsTruncatedNote(usage)
+        if (truncatedNote.isNotEmpty()) {
+            SmallNote(truncatedNote)
+        }
+    }
+}
+
+@Composable
+private fun BackgroundUsageRow(bg: BackgroundUsageView, detailStyle: TextStyle) {
+    val colors = MiuixTheme.colorScheme
+    val thoughtPart =
+        bg.thoughtTokens
+            .takeIf { it > 0L }
+            ?.let { "${CoreStrings.exportThinking()} ${formatTokens(it)}" }
+    val detailLine = listOfNotNull(bg.detail.ifEmpty { null }, thoughtPart).joinToString(" · ")
+    Column(modifier = Modifier.fillMaxWidth()) {
+        StatLine(Strings.composerBackgroundUsage(), bg.cost.ifEmpty { "—" })
+        if (detailLine.isNotEmpty()) {
+            Text(
+                text = detailLine,
+                style = detailStyle,
+                color = colors.onSurfaceVariantSummary,
+            )
         }
     }
 }
@@ -439,8 +467,7 @@ private fun TurnRow(turn: UsageTurnView, detailStyle: TextStyle) {
     val detailLine = listOfNotNull(turn.detail.ifEmpty { null }, thoughtPart).joinToString(" · ")
     Column(modifier = Modifier.fillMaxWidth()) {
         StatLine(
-            Strings.composerTurnNumber(turn.n.toString()) +
-                if (turn.duration.isNotEmpty()) " · ${turn.duration}" else "",
+            turnHeader(turn),
             turn.cost.ifEmpty { "—" },
         )
         if (detailLine.isNotEmpty()) {

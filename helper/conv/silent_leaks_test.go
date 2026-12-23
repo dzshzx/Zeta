@@ -633,11 +633,11 @@ func TestSilentSkipsLiveUsageAndSyncRichItems(t *testing.T) {
 		},
 		Harnesses: map[string]*Harness{
 			sessionproto.HarnessAgy: {
-				LiveUsage: func(string) *usage.ExternalUsage {
+				LiveUsage: func(string) *usage.LedgerSnapshot {
 					liveReads.Add(1)
-					return &usage.ExternalUsage{
-						MainTotal:       usage.Tokens{Input: 100, Output: 10},
-						MainLatestModel: "gemini-4-neon-high",
+					return &usage.LedgerSnapshot{
+						Model: "gemini-4-neon-high",
+						Turns: []usage.Turn{{Number: 1, TurnID: "step-0", Tokens: usage.Tokens{Input: 100, Output: 10}}},
 					}
 				},
 			},

@@ -514,6 +514,7 @@ func userEvent(text string, imgRefs []string, owner string) conv.HistoryEvent {
 	return conv.HistoryEvent{
 		Type:            "user",
 		UUID:            owner,
+		TurnID:          owner,
 		Peer:            peerMeta.Name,
 		PeerSession:     peerMeta.Session,
 		PeerHarness:     peerMeta.Harness,

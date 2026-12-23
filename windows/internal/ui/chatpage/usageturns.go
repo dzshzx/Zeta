@@ -69,10 +69,10 @@ func (a *Page) usageButton(p *chatPane, anchor ui.Element, modelKey func() *mode
 						model   *modelMenuCache
 					}
 					chatBranch(func() usageTurnsKey { return usageTurnsKey{p.summaryKey(p.revs.Usage), modelKey()} }, func() {
-						if u := p.state.Usage; len(u.Turns) > 0 {
+						if u := p.state.Usage; len(u.Turns) > 0 || u.Background != nil {
 							sp := spec()
 							ui.Divider()
-							usageTurns(u.Turns, u.Total.CacheRead > 0, u.Total.CacheWrite > 0, p.state.Models, sp.LatestOptions, sp.OlderOptions)
+							usageTurns(u.Turns, u.Background, u.Total.CacheRead > 0, u.Total.CacheWrite > 0, p.state.Models, sp.LatestOptions, sp.OlderOptions)
 						}
 					})
 				})
@@ -165,7 +165,7 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 				widget.StatLine(locales.ComposerOutputSpeed(), speed)
 			}
 		}
-		if note := totalsNote(u, p.state.Earlier); note != "" {
+		if note := totalsNote(u); note != "" {
 			ui.Text(note).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary))
 		}
 	}
@@ -216,12 +216,12 @@ func stopReasonLabel(reason string) string {
 	}
 }
 
-func totalsNote(u usage.Usage, earlier int) string {
+func totalsNote(u usage.Usage) string {
 	var notes []string
 	if u.CostPartial {
 		notes = append(notes, locales.UsageCostPartial())
 	}
-	if earlier > 0 {
+	if u.Incomplete {
 		notes = append(notes, locales.UsageEarlierNotCounted())
 	}
 	return strings.Join(notes, " · ")
@@ -231,12 +231,31 @@ const usageTurnsShown = 50
 
 // usageTurns 是用量弹出框里的各轮明细（同手机版用量弹框的「各轮」）：新的在上，每轮一行「第 N 轮 · 用时」和费用，
 // 下面一行按本对话是否产生缓存动态展示的 token 明细（全 0 轮次省略明细行）；发生缓存掉底时再附一行归因说明。不单独滚动：整个弹出框的内容一起滚。
-func usageTurns(turns []usage.Turn, showCacheRead, showCacheWrite bool, modelLists ...[]chat.ModelOption) {
+func usageTurns(turns []usage.Turn, bg *usage.BackgroundUsage, showCacheRead, showCacheWrite bool, modelLists ...[]chat.ModelOption) {
 	k := widget.Of()
 	ui.Text(locales.UsageTurns()).Style(s.FontSize(widget.SizeBodyS), s.FontWeight(s.Weight(widget.WeightSectionTitle)))
 	ui.Column().Key("usage-turns").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		if bg != nil {
+			bgCost := comp.FormatCost(bg.CostUSD, bg.CostEstimated)
+			bgDetail := comp.FormatTokensDetail(i18n.Locale(), bg.Tokens, showCacheRead, showCacheWrite)
+			if bg.ThoughtTokens > 0 {
+				thought := locales.UsageTurnThought(usage.FormatTokens(bg.ThoughtTokens))
+				if bgDetail != "" {
+					bgDetail += " · " + thought
+				} else {
+					bgDetail = thought
+				}
+			}
+			ui.Column().Key("turn-background").Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				widget.StatLine(locales.UsageBackground(), bgCost)
+				if bgDetail != "" {
+					ui.Text(bgDetail).Style(s.FontSize(widget.SizeBodyXS), s.FontFeatures("tnum"), s.TextColor(k.Secondary))
+				}
+			})
+		}
 		for i := len(turns) - 1; i >= max(0, len(turns)-usageTurnsShown); i-- {
-			head, cost, detail, cacheDrop := turnLines(i+1, turns[i], showCacheRead, showCacheWrite, modelLists...)
+			n := cmp.Or(turns[i].Number, i+1)
+			head, cost, detail, cacheDrop := turnLines(n, turns[i], showCacheRead, showCacheWrite, modelLists...)
 			ui.Column().Key(fmt.Sprint("turn", i)).Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				widget.StatLine(head, cost)
 				if detail != "" {
@@ -254,11 +273,18 @@ func usageTurns(turns []usage.Turn, showCacheRead, showCacheWrite bool, modelLis
 				}
 			})
 		}
+		if len(turns) > usageTurnsShown {
+			ui.Text(locales.UsageTurnsTruncated(usageTurnsShown, len(turns))).
+				Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Secondary))
+		}
 	})
 }
 
 func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool, modelLists ...[]chat.ModelOption) (head, cost, detail, cacheDrop string) {
 	head = locales.UsageTurn(n)
+	if turn.InFlight {
+		head += " · " + locales.UsageTurnInProgress()
+	}
 	if turn.DurationMs != nil {
 		head += " · " + tasks.FormatElapsedIn(i18n.Locale(), *turn.DurationMs)
 	}

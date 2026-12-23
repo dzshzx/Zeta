@@ -203,8 +203,14 @@ func TestShowUsageTotals(t *testing.T) {
 	if !ShowUsageTotals(usage.Usage{TotalCost: &zeroCost}, 0) {
 		t.Fatal("non-nil total cost should show totals")
 	}
-	if !ShowUsageTotals(usage.Usage{}, 1) {
-		t.Fatal("earlier > 0 should show totals")
+	if ShowUsageTotals(usage.Usage{}, 1) {
+		t.Fatal("pagination earlier alone with Incomplete=false should not show totals")
+	}
+	if !ShowUsageTotals(usage.Usage{Incomplete: true}, 0) {
+		t.Fatal("Incomplete=true should show totals")
+	}
+	if !ShowUsageTotals(usage.Usage{Background: &usage.BackgroundUsage{Tokens: usage.Tokens{Input: 10}}}, 0) {
+		t.Fatal("non-nil background usage should show totals")
 	}
 	ttft := int64(800)
 	if !ShowUsageTotals(usage.Usage{AvgTTFTMs: &ttft}, 0) {

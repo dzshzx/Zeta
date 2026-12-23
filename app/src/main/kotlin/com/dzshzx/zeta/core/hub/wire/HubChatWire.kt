@@ -222,6 +222,7 @@ internal data class ComposerModelMenuWire(
 internal data class ComposerTurnWire(
     val n: Int = 0,
     @SerialName("turn_id") val turnId: String = "",
+    @SerialName("in_flight") val inFlight: Boolean = false,
     val duration: String = "",
     val ttft: String = "",
     val speed: String = "",
@@ -229,6 +230,13 @@ internal data class ComposerTurnWire(
     val detail: String = "",
     @SerialName("thought_tokens") val thoughtTokens: Long = 0L,
     @SerialName("cache_drop") val cacheDrop: String = "",
+)
+
+@Serializable
+internal data class ComposerBackgroundUsageWire(
+    val cost: String = "",
+    val detail: String = "",
+    @SerialName("thought_tokens") val thoughtTokens: Long = 0L,
 )
 
 @Serializable
@@ -258,6 +266,7 @@ internal data class ComposerUsageWire(
     val earlier: Boolean = false,
     @SerialName("turn_count") val turnCount: Int = 0,
     val turns: List<ComposerTurnWire>? = null,
+    val background: ComposerBackgroundUsageWire? = null,
     @SerialName("turn_stats") val turnStats: Map<String, String>? = null,
 )
 

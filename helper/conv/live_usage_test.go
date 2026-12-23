@@ -15,28 +15,35 @@ import (
 
 func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 	const sid = "11111111-1111-1111-1111-111111111111"
+	cMain, cBg1, cBg2 := 0.0048, 0.0012, 0.006375
 	var (
 		mu       sync.Mutex
 		reads    int
-		curUsage = usage.ExternalUsage{
-			MainTotal:       usage.Tokens{Input: 1000, Output: 100, CacheRead: 2000},
-			MainLatestModel: "gemini-4-neon-high",
-			Children: map[string]usage.Tokens{
-				"gemini-4-hydrogen-high": {Input: 500, Output: 50, CacheRead: 1000},
+		curUsage = usage.LedgerSnapshot{
+			Model: "gemini-4-neon-high",
+			Turns: []usage.Turn{{
+				Number:        1,
+				TurnID:        "step-0",
+				Tokens:        usage.Tokens{Input: 1000, Output: 100, CacheRead: 2000},
+				CostUSD:       &cMain,
+				CostEstimated: true,
+			}},
+			Background: &usage.BackgroundUsage{
+				Tokens:        usage.Tokens{Input: 500, Output: 50, CacheRead: 1000},
+				CostUSD:       &cBg1,
+				CostEstimated: true,
 			},
 		}
 	)
 
+	histTracker := usage.New()
+	histTracker.SetLedgerMode(true)
+	histTracker.SetLedger(curUsage)
 	historyRes := HistoryResult{
-		Model: "gemini-4-neon-high",
-		UsageBaseline: &HistoryUsageBaseline{
-			Main: usage.Tokens{Input: 1000, Output: 100, CacheRead: 2000},
-			Children: map[string]usage.Tokens{
-				"gemini-4-hydrogen-high": {Input: 500, Output: 50, CacheRead: 1000},
-			},
-		},
+		Model:     "gemini-4-neon-high",
+		FullUsage: histTracker,
 		Events: []HistoryEvent{
-			histUser("", "start"),
+			{Type: "user", UUID: "step-0", TurnID: "step-0", Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "start"}}}}},
 			{
 				Type: "assistant",
 				Message: &transcript.Message{
@@ -44,15 +51,6 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 					Model:   "gemini-4-neon-high",
 					Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "ok"}}},
 				},
-				Raw: json.RawMessage(`{"type":"assistant","message":{"id":"a1","model":"gemini-4-neon-high","usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}}}`),
-			},
-			{
-				Type:      "subagent_usage",
-				ToolUseID: "agy-children",
-				Models: []SubagentUsageModel{{
-					Model: "gemini-4-hydrogen-high",
-					Usage: usage.APITokens{Input: 500, Output: 50, CacheRead: 1000},
-				}},
 			},
 		},
 	}
@@ -68,17 +66,15 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 				Members:      []sessionproto.SwarmMemberDetail{{Name: "alpha", Status: "working"}},
 			}
 		}
-		agyTool(d).LiveUsage = func(_ string) *usage.ExternalUsage {
+		agyTool(d).LiveUsage = func(_ string) *usage.LedgerSnapshot {
 			mu.Lock()
 			defer mu.Unlock()
 			reads++
-			cp := usage.ExternalUsage{
-				MainTotal:       curUsage.MainTotal,
-				MainLatestModel: curUsage.MainLatestModel,
-				Children:        map[string]usage.Tokens{},
-			}
-			for k, v := range curUsage.Children {
-				cp.Children[k] = v
+			cp := curUsage
+			cp.Turns = append([]usage.Turn(nil), curUsage.Turns...)
+			if curUsage.Background != nil {
+				bg := *curUsage.Background
+				cp.Background = &bg
 			}
 			return &cp
 		}
@@ -112,7 +108,11 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 	after := readCount()
 	waitFor(t, "答完后接着轮询", func() bool { return readCount() >= after+3 })
 	mu.Lock()
-	curUsage.Children["gemini-4-hydrogen-high"] = usage.Tokens{Input: 1500, Output: 150, CacheRead: 5000}
+	curUsage.Background = &usage.BackgroundUsage{
+		Tokens:        usage.Tokens{Input: 1500, Output: 150, CacheRead: 5000},
+		CostUSD:       &cBg2,
+		CostEstimated: true,
+	}
 	mu.Unlock()
 
 	updated := waitForTotal(usage.Tokens{Input: 2500, Output: 250, CacheRead: 7000})
@@ -124,12 +124,19 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 	firstStarted := make(chan struct{})
 	releaseFirst := make(chan struct{})
+	c1, c2 := 0.00045, 0.00216
 	var (
 		mu    sync.Mutex
 		calls int
-		value = usage.ExternalUsage{
-			MainTotal:       usage.Tokens{Input: 100, Output: 10, CacheRead: 0},
-			MainLatestModel: "gemini-4-neon-high",
+		value = usage.LedgerSnapshot{
+			Model: "gemini-4-neon-high",
+			Turns: []usage.Turn{{
+				Number:        1,
+				TurnID:        "step-0",
+				Tokens:        usage.Tokens{Input: 100, Output: 10, CacheRead: 0},
+				CostUSD:       &c1,
+				CostEstimated: true,
+			}},
 		}
 	)
 
@@ -157,11 +164,12 @@ func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 	}, Deps{
 		Harnesses: map[string]*Harness{
 			sessionproto.HarnessAgy: {
-				LiveUsage: func(_ string) *usage.ExternalUsage {
+				LiveUsage: func(_ string) *usage.LedgerSnapshot {
 					mu.Lock()
 					calls++
 					n := calls
 					cp := value
+					cp.Turns = append([]usage.Turn(nil), value.Turns...)
 					mu.Unlock()
 					if n == 1 {
 						close(firstStarted)
@@ -192,7 +200,8 @@ func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 	<-firstStarted
 
 	mu.Lock()
-	value.MainTotal = usage.Tokens{Input: 450, Output: 45, CacheRead: 900}
+	value.Turns[0].Tokens = usage.Tokens{Input: 450, Output: 45, CacheRead: 900}
+	value.Turns[0].CostUSD = &c2
 	mu.Unlock()
 	if _, err := c.Call(func() (any, error) {
 		c.refreshLiveUsage()
@@ -500,4 +509,141 @@ func TestCodexTurnBinding(t *testing.T) {
 		check(t, h, "在跑的", "t1")
 		check(t, h, "接着", "t2")
 	})
+}
+
+func TestAgyLedgerSteerDriftImmunityAndLiveTurnIDBinding(t *testing.T) {
+	const sid = "99999999-1111-4999-8999-999999999999"
+	c1, c2, c3, c4, bgCost := 1.0, 2.0, 3.0, 4.0, 0.5
+	var (
+		mu      sync.Mutex
+		curSnap = usage.LedgerSnapshot{
+			Model: "gemini-4-neon-xhigh",
+			Turns: []usage.Turn{
+				{Number: 1, TurnID: "step-0", Tokens: usage.Tokens{Input: 1000, Output: 100}, CostUSD: &c1, CostEstimated: true},
+				{Number: 2, TurnID: "step-10", Tokens: usage.Tokens{Input: 2000, Output: 200}, CostUSD: &c2, CostEstimated: true},
+			},
+			Background: &usage.BackgroundUsage{
+				Tokens: usage.Tokens{Input: 500, Output: 50}, CostUSD: &bgCost, CostEstimated: true,
+			},
+		}
+	)
+
+	histTracker := usage.New()
+	histTracker.SetLedgerMode(true)
+	histTracker.SetLedger(curSnap)
+
+	h := newAgyHarness(t, func(d *Deps) {
+		d.Store.History = func(req HistoryRequest) (HistoryResult, error) {
+			if req.Paging {
+				return HistoryResult{
+					UsageAlreadyCounted: true,
+					Events:              []HistoryEvent{histUser("step-0", "第1轮")},
+				}, nil
+			}
+			return HistoryResult{
+				Model:     "gemini-4-neon-xhigh",
+				Skipped:   40,
+				Anchor:    "step-9",
+				FullUsage: histTracker,
+				Events: []HistoryEvent{
+					{Type: "user", UUID: "step-10", TurnID: "step-10", Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "第2轮"}}}}},
+					histAnswer("a2", "答2"),
+				},
+			}, nil
+		}
+		d.Poll.LiveUsage = 15 * time.Millisecond
+		agyTool(d).LiveUsage = func(string) *usage.LedgerSnapshot {
+			mu.Lock()
+			defer mu.Unlock()
+			cp := curSnap
+			cp.Turns = append([]usage.Turn(nil), curSnap.Turns...)
+			return &cp
+		}
+	})
+	readUsage := func() usage.Usage {
+		t.Helper()
+		var u usage.Usage
+		b, _ := json.Marshal(h.state(1, "usage"))
+		if err := json.Unmarshal(b, &u); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "file": "/f.jsonl", "cwd": "/w", "harness": "agy"})
+	c := h.conv(1, "a")
+	waitLoaded(t, h, c)
+
+	u0 := readUsage()
+	if u0.Incomplete {
+		t.Fatal("全量账本加载后即使 earlier=40，Incomplete 也必须为 false")
+	}
+	if len(u0.Turns) != 2 || u0.Total.Input != 3500 || u0.Background == nil {
+		t.Fatalf("首开账本不对：%+v", u0)
+	}
+
+	// 向上翻页不得重复累加用量
+	h.call(1, "conv.earlier", map[string]any{"conv": "a"})
+	h.settle(c)
+	if uAfterEarlier := readUsage(); len(uAfterEarlier.Turns) != 2 || uAfterEarlier.Total != u0.Total {
+		t.Fatalf("翻页改动了全量账本：%+v", uAfterEarlier)
+	}
+
+	// 发起第 3 轮并中途 steer 第 4 轮：磁盘出现 step-20 与 step-30，而桥接只发一个漂移 TurnResultBody（只报 500 input）
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第3轮"})
+	l := h.link(0)
+	h.feed(c, l, initLine(sid))
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第4轮 steer"})
+	users := l.lines("user")
+	h.feed(c, l, lifecycleFor("agy", users[len(users)-1]["uuid"].(string), "started"))
+	mu.Lock()
+	curSnap.Turns = append(curSnap.Turns,
+		usage.Turn{Number: 3, TurnID: "step-20", Tokens: usage.Tokens{Input: 3000, Output: 300}, CostUSD: &c3, CostEstimated: true},
+		usage.Turn{Number: 4, TurnID: "step-30", Tokens: usage.Tokens{Input: 4000, Output: 400}, CostUSD: &c4, CostEstimated: true},
+	)
+	mu.Unlock()
+
+	waitFor(t, "在途期间实时账本同步到 4 轮", func() bool {
+		u := readUsage()
+		return len(u.Turns) == 4 && u.Turns[3].InFlight && !u.Turns[2].InFlight
+	})
+
+	// 桥接发来漂移的 TurnResultBody
+	h.feed(c, l, busOut("agy", bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 12000,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 500, OutputTokens: 50},
+	}))
+
+	waitFor(t, "结束后 InFlight 清零且无漂移残差", func() bool {
+		u := readUsage()
+		return len(u.Turns) == 4 && !u.Turns[3].InFlight && u.Total.Input == 10500
+	})
+	if got := h.item(1, "user", "第3轮")["turn_id"]; got != "step-20" {
+		t.Fatalf("实时第 3 轮 user turn_id = %v, want step-20", got)
+	}
+	if got := h.item(1, "user", "第4轮 steer")["turn_id"]; got != "step-30" {
+		t.Fatalf("实时第 4 轮 user turn_id = %v, want step-30", got)
+	}
+}
+
+func TestCodexFullUsageNotMarkedIncompleteWhenEarlierPositive(t *testing.T) {
+	h := newHarness(t)
+	history := usage.New()
+	history.ObserveCodex(usage.CodexUsage{TurnID: "one", Model: "gpt-6.3-astra", Total: &usage.Tokens{Input: 100, Output: 10}})
+	h.history = HistoryResult{FullUsage: history, Skipped: 12, Anchor: "u0", Events: []HistoryEvent{
+		histUser("u1", "问题"),
+		histAnswer("m1", "回答"),
+	}}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w", "harness": "codex"})
+	c := h.conv(1, "a")
+	waitLoaded(t, h, c)
+	var u usage.Usage
+	b, _ := json.Marshal(h.state(1, "usage"))
+	if err := json.Unmarshal(b, &u); err != nil {
+		t.Fatal(err)
+	}
+	if u.Incomplete {
+		t.Fatalf("Codex FullUsage 已有完整用量时不应因 earlier=12 标 Incomplete：%+v", u)
+	}
 }

@@ -69,7 +69,7 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	sharedCache, agentTree := e.agyAgentTree()
 	artifacts := new(agystore.ArtifactReader)
 	swarm := agystore.NewSwarmReaderWithCache(sharedCache, nil)
-	liveUsage := agystore.NewUsageReaderWithTree(agentTree)
+	liveUsage := agystore.NewSessionLedgerReaderWithTree(agentTree)
 	settings := e.Agy + "/settings.json"
 	toolPermission := (&SettingCache[string]{Path: settings, Parse: harnesscfg.AgyToolPermissionFromSettings}).Get
 	quota := h.Quota(e)
@@ -92,20 +92,8 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 		ReadAgentTreeMessage: func(sessions []string, nodeID, messageID string) (sessionproto.AgentTreeMessageContent, error) {
 			return agentTree.ReadMessageContent(e.Agy, sessions, nodeID, messageID)
 		},
-		LiveUsage: func(session string) *ctxusage.ExternalUsage {
-			u := liveUsage.ReadSession(e.Agy, session)
-			if u == nil {
-				return nil
-			}
-			mainTok := AgyTokens(u.MainTotal)
-			mainTok.CacheWrite = max(int64(0), u.MainCacheWrite)
-			return &ctxusage.ExternalUsage{
-				MainTotal:          mainTok,
-				MainThoughtTokens:  u.MainThoughtTokens,
-				MainLatestModel:    u.MainLatestModel,
-				Children:           AgyModelTokens(u.ChildModels),
-				ChildThoughtTokens: u.ChildThoughtTokens,
-			}
+		LiveUsage: func(session string) *ctxusage.LedgerSnapshot {
+			return liveUsage.ReadSession(e.Agy, session)
 		},
 		CachedModels: func() json.RawMessage { return agyCachedModelsJSON(e.Home) },
 	}
@@ -503,6 +491,14 @@ func (r agyRecord) ReadTimeline() (*Timeline, error) {
 		Owners:     tl.Owners,
 		MetaModel:  tl.Model,
 		MetaEffort: tl.Effort,
+		FullUsage: func() (*ctxusage.Tracker, SubagentUsages) {
+			tr := ctxusage.New()
+			tr.SetLedgerMode(true)
+			if snap := tl.SessionLedger(r.agyDir, r.path); snap != nil {
+				tr.SetLedger(*snap)
+			}
+			return tr, SubagentUsages{NewModelSubagents("agy-children", tl.HistoryUsage(r.agyDir, r.path))}
+		},
 		Usages: func(*Env) SubagentUsages {
 			return SubagentUsages{NewModelSubagents("agy-children", tl.HistoryUsage(r.agyDir, r.path))}
 		},

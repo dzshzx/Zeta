@@ -84,6 +84,9 @@ func (c *Conversation) adopt(h *Hosted) {
 	c.turnActive = h.Busy
 	c.turnStartedAt = 0 // 接回时这一轮早已开始，开始时刻不知道
 	c.backgroundTasks = h.Tasks
+	if h.Busy && c.tool().LiveUsage != nil {
+		c.usage.SetLedgerBusy(true)
+	}
 	now := c.deps.now()
 	c.lastActivity = now
 	for _, line := range h.TaskEvents {

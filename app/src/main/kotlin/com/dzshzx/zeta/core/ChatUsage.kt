@@ -24,6 +24,7 @@ enum class ContextLevel {
 data class UsageTurnView(
     val n: Int = 0,
     val turnId: String = "",
+    val inFlight: Boolean = false,
     val duration: String = "",
     val ttft: String = "",
     val speed: String = "",
@@ -31,6 +32,14 @@ data class UsageTurnView(
     val detail: String = "",
     val thoughtTokens: Long = 0L,
     val cacheDrop: String = "",
+)
+
+/** 用量弹窗中不属于单一父轮的后台协同成员小计视图（中枢 `hub/mobile.BackgroundUsageView`）。 */
+@Immutable
+data class BackgroundUsageView(
+    val cost: String = "",
+    val detail: String = "",
+    val thoughtTokens: Long = 0L,
 )
 
 /** 界面直接消费的对话用量视图（中枢 `hub/mobile.UsageView`）：数值与明细已由中枢按当前界面语言格式化好。 */
@@ -61,6 +70,7 @@ data class UsageView(
     val earlier: Boolean = false,
     val turnCount: Int = 0,
     val turns: List<UsageTurnView> = emptyList(),
+    val background: BackgroundUsageView? = null,
     val turnStats: Map<String, String> = emptyMap(),
 )
 
@@ -83,6 +93,20 @@ internal fun totalsNotes(usage: UsageView): String = buildList {
     if (usage.earlier) add(Strings.composerSkippedHistoryNote())
 }
     .joinToString(" · ")
+
+internal fun turnHeader(turn: UsageTurnView): String = buildList {
+    add(Strings.composerTurnNumber(turn.n.toString()))
+    if (turn.inFlight) add(Strings.composerTurnInProgress())
+    if (turn.duration.isNotEmpty()) add(turn.duration)
+}
+    .joinToString(" · ")
+
+internal fun turnsTruncatedNote(usage: UsageView): String =
+    if (usage.turnCount > usage.turns.size && usage.turns.isNotEmpty()) {
+        Strings.composerTurnsTruncatedNote(usage.turns.size, usage.turnCount)
+    } else {
+        ""
+    }
 
 internal fun contextNotes(usage: UsageView): List<String> = buildList {
     contextStatusNote(usage)?.let(::add)

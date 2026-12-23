@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.BackgroundTask
+import com.dzshzx.zeta.core.BackgroundUsageView
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.HandoffCard
@@ -50,6 +51,7 @@ import com.dzshzx.zeta.core.hub.wire.AllowAllWire
 import com.dzshzx.zeta.core.hub.wire.BackgroundInfoWire
 import com.dzshzx.zeta.core.hub.wire.BackgroundStatusWire
 import com.dzshzx.zeta.core.hub.wire.ChatWire
+import com.dzshzx.zeta.core.hub.wire.ComposerBackgroundUsageWire
 import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
 import com.dzshzx.zeta.core.hub.wire.ComposerModelMenuWire
 import com.dzshzx.zeta.core.hub.wire.ComposerSpeedWire
@@ -518,14 +520,23 @@ internal object HubChatDecoder {
             earlier = wire.earlier,
             turnCount = wire.turnCount,
             turns = wire.turns.orEmpty().map(::toUsageTurnView),
+            background = wire.background?.let(::toBackgroundUsageView),
             turnStats = wire.turnStats.orEmpty(),
         )
     }
+
+    private fun toBackgroundUsageView(wire: ComposerBackgroundUsageWire): BackgroundUsageView =
+        BackgroundUsageView(
+            cost = wire.cost,
+            detail = wire.detail,
+            thoughtTokens = wire.thoughtTokens,
+        )
 
     private fun toUsageTurnView(wire: ComposerTurnWire): UsageTurnView =
         UsageTurnView(
             n = wire.n,
             turnId = wire.turnId,
+            inFlight = wire.inFlight,
             duration = wire.duration,
             ttft = wire.ttft,
             speed = wire.speed,

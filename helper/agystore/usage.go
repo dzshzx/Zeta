@@ -547,6 +547,20 @@ func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state Transcri
 			if su, ok := stepToUsage(sid, fileKey, st, &state); ok {
 				out = append(out, su)
 			}
+		case "CHECKPOINT":
+			if !dbTelDone {
+				dbTelDone = true
+				dbTel, dbOK = readConvDBTelemetry(agyDir, sid)
+			}
+			if dbStep, ok := dbTel.Step(st.StepIndex); ok {
+				if dbStep.ClonedFromParent {
+					continue
+				}
+				st = mergeConvDBStep(st, dbStep)
+			}
+			if su, ok := stepToUsage(sid, fileKey, st, &state); ok {
+				out = append(out, su)
+			}
 		case "GENERIC":
 			if call, ok := pending.pop(st); ok {
 				if cid := invokedChildID(agyDir, call, st); cid != "" && cid != sid && !childSeen[cid] {

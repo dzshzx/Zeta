@@ -1288,6 +1288,28 @@
   "@composerPerTurn": {
     "description": "用量对话框的一节：每轮的明细。"
   },
+  "composerTurnInProgress": "进行中",
+  "@composerTurnInProgress": {
+    "description": "用量对话框各轮明细里正在运行中的轮次状态标签。"
+  },
+  "composerBackgroundUsage": "协同与后台代理",
+  "@composerBackgroundUsage": {
+    "description": "用量对话框各轮明细里跨多轮后台协同成员的小计标题。"
+  },
+  "composerTurnsTruncatedNote": "仅显示最近 {shown} 轮，共 {total} 轮",
+  "@composerTurnsTruncatedNote": {
+    "description": "用量对话框各轮明细超出展示上限时的底部提示。",
+    "placeholders": {
+      "shown": {
+        "type": "int",
+        "example": "50"
+      },
+      "total": {
+        "type": "int",
+        "example": "56"
+      }
+    }
+  },
   "composerContext": "上下文",
   "@composerContext": {
     "description": "用量对话框的一节：上下文窗口用了多少。"

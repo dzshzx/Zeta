@@ -109,13 +109,17 @@ func (t *Tracker) ResumeCodexTurn(id string) {
 	}
 }
 
-// FinishLiveTurn 在本轮结束或进程中断时收尾实时轮次状态，避免 Codex 中断后残留 InFlight 标记。
+// FinishLiveTurn 在本轮结束或进程中断时收尾实时轮次状态，避免 Codex 或磁盘账本中断后残留 InFlight 标记。
 func (t *Tracker) FinishLiveTurn() bool {
+	changed := false
+	if t.SetLedgerBusy(false) {
+		changed = true
+	}
 	if turn := t.lastTurn(); turn != nil && turn.InFlight {
 		turn.InFlight = false
-		return t.changed()
+		changed = t.changed()
 	}
-	return false
+	return changed
 }
 
 // 核心升级时旧桥仍可能在运行。它只在 result 里给出会话累计和最后一次请求。

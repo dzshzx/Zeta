@@ -262,3 +262,93 @@ func TestCodexUsageAcrossPagesAndInterruptedTurns(t *testing.T) {
 		t.Fatal("翻页不应重新汇总用量")
 	}
 }
+
+func TestAgyHistoryFullUsageAcrossPagesAndStableTurnIDs(t *testing.T) {
+	e := testEnv(t)
+	rootID := "44444444-4444-4444-8444-444444444444"
+	subID := "55555555-5555-4555-8555-555555555555"
+	rootFile := agyPath(e, rootID)
+	subFile := agyPath(e, subID)
+
+	writeLines(t, subFile,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T06:00:05Z","model":"gemini-4-carbon-high","input_tokens":10000,"cache_read_tokens":50000,"output_tokens":1000}`,
+	)
+
+	var lines []string
+	stepIdx := 0
+	const totalTurns = 60
+	for turn := 0; turn < totalTurns; turn++ {
+		lines = append(lines, fmt.Sprintf(
+			`{"step_index":%d,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-23T06:%02d:00Z","content":"<USER_REQUEST>\nturn %d\n</USER_REQUEST>"}`,
+			stepIdx, turn%60, turn+1))
+		stepIdx++
+		if turn == 1 {
+			lines = append(lines, fmt.Sprintf(
+				`{"step_index":%d,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T06:01:01Z","model":"gemini-4-neon-xhigh","input_tokens":1000,"cache_read_tokens":10000,"output_tokens":100,"tool_calls":[{"id":"call-early-sub","name":"invoke_subagent","args":{"TypeName":"\"revise\""}}]}`,
+				stepIdx))
+			stepIdx++
+			lines = append(lines, fmt.Sprintf(
+				`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-23T06:01:10Z","content":"conversationId: %s"}`,
+				stepIdx, subID))
+			stepIdx++
+		} else {
+			for j := 0; j < 2; j++ {
+				id := fmt.Sprintf("c-%d-%d", turn, j)
+				lines = append(lines, fmt.Sprintf(
+					`{"step_index":%d,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T06:%02d:01Z","model":"gemini-4-neon-xhigh","input_tokens":500,"cache_read_tokens":5000,"output_tokens":50,"tool_calls":[{"id":%q,"name":"run_command","args":{"CommandLine":"\"echo ok\""}}]}`,
+					stepIdx, turn%60, id))
+				stepIdx++
+				lines = append(lines, fmt.Sprintf(
+					`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-23T06:%02d:02Z","tool_call_id":%q,"output":"ok"}`,
+					stepIdx, turn%60, id))
+				stepIdx++
+			}
+			lines = append(lines, fmt.Sprintf(
+				`{"step_index":%d,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T06:%02d:03Z","model":"gemini-4-neon-xhigh","input_tokens":500,"cache_read_tokens":5000,"output_tokens":50,"content":"done %d"}`,
+				stepIdx, turn%60, turn+1))
+			stepIdx++
+		}
+	}
+	writeLines(t, rootFile, lines...)
+
+	res := mustHistory(t, e, conv.HistoryRequest{File: rootFile})
+	if res.Skipped == 0 || res.FullUsage == nil {
+		t.Fatalf("长 Antigravity 会话首次打开应分页且返回 FullUsage：skipped=%d fullUsage=%v", res.Skipped, res.FullUsage != nil)
+	}
+	tracker := ctxusage.New()
+	tracker.SetLedgerMode(true)
+	tracker.PrependHistory(res.FullUsage)
+	u := tracker.SnapshotFor(nil, "agy")
+	if u.Incomplete {
+		t.Fatal("FullUsage 完整账本不应标 Incomplete")
+	}
+	if len(u.Turns) != totalTurns {
+		t.Fatalf("FullUsage 应包含全部 %d 轮，实际 %d 轮", totalTurns, len(u.Turns))
+	}
+	// 早期第 2 轮的子代理（10000 input）必须归属在第 2 轮中，而非被分页丢弃
+	if u.Turns[1].Tokens.Input != 11000 {
+		t.Fatalf("第 2 轮应含早期子代理 10000 + 主步 1000 = 11000，实际 %+v", u.Turns[1].Tokens)
+	}
+	// 尾页的每个用户消息都必须携带与 Turns 匹配的稳定 TurnID（step-<N>）
+	turnByID := map[string]bool{}
+	for _, trn := range u.Turns {
+		turnByID[trn.TurnID] = true
+	}
+	userSeen := 0
+	for _, ev := range res.Events {
+		if ev.Type == "user" && ev.TurnID != "" {
+			userSeen++
+			if !turnByID[ev.TurnID] {
+				t.Fatalf("历史用户消息 TurnID=%q 未在 FullUsage.Turns 中找到", ev.TurnID)
+			}
+		}
+	}
+	if userSeen == 0 {
+		t.Fatal("历史用户消息缺少稳定 TurnID，回答底栏 TurnStats 将断链")
+	}
+
+	earlier := mustHistory(t, e, conv.HistoryRequest{File: rootFile, Paging: true, End: res.Skipped, Anchor: res.Anchor, Rest: true})
+	if !earlier.UsageAlreadyCounted || earlier.FullUsage != nil {
+		t.Fatalf("翻页不应重复统计用量：already=%v full=%v", earlier.UsageAlreadyCounted, earlier.FullUsage != nil)
+	}
+}

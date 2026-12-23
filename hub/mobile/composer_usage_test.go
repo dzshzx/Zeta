@@ -175,3 +175,47 @@ func TestUsageViewShowTotalsIncludesThoughtOnly(t *testing.T) {
 		t.Fatalf("ThoughtTokens = %q, want 120", v.ThoughtTokens)
 	}
 }
+
+func TestUsageViewEarlierDrivenByIncompleteAndShowsBackgroundAndInFlight(t *testing.T) {
+	c1, bgCost := 1.2, 0.8
+	u := usage.Usage{
+		Incomplete: false,
+		Total:      usage.Tokens{Input: 1500, CacheRead: 6000, Output: 250},
+		TotalCost:  ptrFloat(2.0),
+		Background: &usage.BackgroundUsage{
+			Tokens:        usage.Tokens{Input: 500, CacheRead: 2000, Output: 50},
+			ThoughtTokens: 30,
+			CostUSD:       &bgCost,
+			CostEstimated: true,
+		},
+		Turns: []usage.Turn{
+			{
+				Number:        56,
+				TurnID:        "step-2004",
+				InFlight:      true,
+				Tokens:        usage.Tokens{Input: 1000, CacheRead: 4000, Output: 200},
+				CostUSD:       &c1,
+				CostEstimated: true,
+			},
+		},
+	}
+
+	// 即使消息分页 earlier=120，只要 Usage.Incomplete=false 就不得显示「未含更早的记录」
+	v := usageView(u, 120, true, "zh-Hans")
+	if v.Earlier {
+		t.Fatalf("Incomplete=false 时 UsageView.Earlier 应为 false（不随消息分页 earlier=120 误报）")
+	}
+	if len(v.Turns) != 1 || v.Turns[0].N != 56 || !v.Turns[0].InFlight {
+		t.Fatalf("TurnView 应保留真实轮号 56 与 InFlight 标记：%+v", v.Turns)
+	}
+	if v.Background == nil || v.Background.Cost != "≈$0.8000" || v.Background.ThoughtTokens != 30 {
+		t.Fatalf("BackgroundView 不符：%+v", v.Background)
+	}
+
+	uInc := usage.Usage{Incomplete: true}
+	if !usageView(uInc, 0, false, "zh-Hans").Earlier {
+		t.Fatal("Incomplete=true 时 UsageView.Earlier 应为 true")
+	}
+}
+
+func ptrFloat(v float64) *float64 { return &v }

@@ -1695,6 +1695,27 @@ object Strings {
     fun composerPerTurn(): String = catalog.say("composerPerTurn")
 
     /**
+     * 「进行中」
+     *
+     * 用量对话框各轮明细里正在运行中的轮次状态标签。
+     */
+    fun composerTurnInProgress(): String = catalog.say("composerTurnInProgress")
+
+    /**
+     * 「协同与后台代理」
+     *
+     * 用量对话框各轮明细里跨多轮后台协同成员的小计标题。
+     */
+    fun composerBackgroundUsage(): String = catalog.say("composerBackgroundUsage")
+
+    /**
+     * 「仅显示最近 {shown} 轮，共 {total} 轮」
+     *
+     * 用量对话框各轮明细超出展示上限时的底部提示。
+     */
+    fun composerTurnsTruncatedNote(shown: Int, total: Int): String = catalog.say("composerTurnsTruncatedNote", mapOf("shown" to shown, "total" to total))
+
+    /**
      * 「上下文」
      *
      * 用量对话框的一节：上下文窗口用了多少。

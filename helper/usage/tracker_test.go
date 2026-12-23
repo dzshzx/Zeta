@@ -478,47 +478,6 @@ func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
 	eq(t, "含未结算估算标 estimated", afterBg.CostEstimated, true)
 }
 
-func TestExternalUsageBaselineAndLiveDelta(t *testing.T) {
-	meter := New()
-	h := readHistory([]string{
-		`{"type":"user","message":{"content":[{"type":"text","text":"hi"}]}}`,
-		`{"type":"assistant","message":{"id":"h1","model":"gemini-4-neon-high","usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":5000,"cache_creation_input_tokens":0}}}`,
-		`{"type":"subagent_usage","tool_use_id":"agy-children","models":[{"model":"gemini-4-hydrogen-high","usage":{"input_tokens":2000,"output_tokens":200,"cache_read_input_tokens":8000,"cache_creation_input_tokens":0}}]}`,
-	})
-	meter.PrependHistory(h)
-	meter.SetExternalBaseline(ExternalUsage{
-		MainTotal: Tokens{Input: 1000, Output: 100, CacheRead: 5000},
-		Children:  map[string]Tokens{"gemini-4-hydrogen-high": {Input: 2000, Output: 200, CacheRead: 8000}},
-	})
-	baseSnap := meter.Snapshot(nil)
-
-	meter.SetExternalUsage(ExternalUsage{
-		MainTotal:       Tokens{Input: 1000, Output: 100, CacheRead: 5000},
-		MainLatestModel: "gemini-4-neon-high",
-		Children:        map[string]Tokens{"gemini-4-hydrogen-high": {Input: 2000, Output: 200, CacheRead: 8000}},
-	})
-	eq(t, "基线相等时不重复", meter.Snapshot(nil).Total, baseSnap.Total)
-
-	if !meter.SetExternalUsage(ExternalUsage{
-		MainTotal:       Tokens{Input: 1500, Output: 150, CacheRead: 7000},
-		MainLatestModel: "gemini-4-neon-high",
-		Children:        map[string]Tokens{"gemini-4-hydrogen-high": {Input: 5000, Output: 500, CacheRead: 18000}},
-	}) {
-		t.Fatal("落盘增长应触发变化")
-	}
-	liveSnap := meter.Snapshot(nil)
-	eq(t, "实时增量精确叠加", liveSnap.Total, Tokens{Input: 6500, Output: 650, CacheRead: 25000})
-	wantExtra := (500*3+50*15+2000*0.15)/1e6 + (3000*1.5+300*7.5+10000*0.075)/1e6
-	near(t, "实时总费用含主会话进行中与子代理增量", liveSnap.TotalCost, *baseSnap.TotalCost+wantExtra, 1e-12)
-
-	// 本轮主会话结束上报 result，mainSettled 追平后不得把主会话 500/50/2000 再算一遍，子代理增量仍保留
-	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-neon-high","usage":{"input_tokens":7000}}}`))
-	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":500,"output_tokens":50,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-neon-high":{"inputTokens":500,"outputTokens":50,"cacheReadInputTokens":2000,"cacheCreationInputTokens":0}}}`))
-	settled := meter.Snapshot(nil)
-	eq(t, "主会话结算后总量不变且不重复", settled.Total, liveSnap.Total)
-	near(t, "主会话结算后总费用一致", settled.TotalCost, *liveSnap.TotalCost, 1e-12)
-}
-
 func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 	dir := t.TempDir()
 	local, _ := LoadWindows(filepath.Join(dir, "local", "context-windows.json"))

@@ -2189,6 +2189,26 @@
       }
     }
   },
+  "usageTurnInProgress": "进行中",
+  "@usageTurnInProgress": {
+    "description": "用量弹出框各轮明细里正在运行中的轮次状态标签。"
+  },
+  "usageBackground": "协同与后台代理",
+  "@usageBackground": {
+    "description": "用量弹出框各轮明细里跨多轮后台协同成员的小计标题。"
+  },
+  "usageTurnsTruncated": "仅显示最近 {shown} 轮，共 {total} 轮",
+  "@usageTurnsTruncated": {
+    "description": "用量弹出框各轮明细超出展示上限时的底部说明。",
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "commonSendFailed": "发送失败：{error}",
   "@commonSendFailed": {
     "description": "消息没发出去的出错说明，后面是原因（输入栏上方、编辑消息后发送）。",

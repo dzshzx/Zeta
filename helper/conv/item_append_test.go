@@ -173,7 +173,7 @@ func testAwayLiveUsageAndPrompts(t *testing.T) {
 	deps := Deps{
 		Poll: PollConfig{LiveUsage: time.Minute},
 		Harnesses: map[string]*Harness{
-			"agy": {LiveUsage: func(string) *usage.ExternalUsage { liveCalls.Add(1); return nil }},
+			"agy": {LiveUsage: func(string) *usage.LedgerSnapshot { liveCalls.Add(1); return nil }},
 		},
 	}
 	c := New("c-away", Spec{Cwd: "/w", Harness: "agy", Session: "s1"}, deps, func(_ int, msg any) {

@@ -939,6 +939,7 @@ func (c *Conversation) def() harnessdef.Harness {
 func (c *Conversation) newUsageTracker() *usage.Tracker {
 	t := usage.New()
 	t.SetExternalTiming(c.def().Caps().ExternalTiming)
+	t.SetLedgerMode(c.tool().LiveUsage != nil)
 	return t
 }
 
