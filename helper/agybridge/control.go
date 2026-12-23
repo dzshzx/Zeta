@@ -443,7 +443,10 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 
 	if hasEffort {
 		b.PostConfigRPC(func() {
-			b.applyEffortValue(rawEffort)
+			if err := b.applyEffortValue(rawEffort); err != nil {
+				b.failControlRPC(reqID, err)
+				return
+			}
 			if b.Closing.Load() {
 				return
 			}
@@ -457,18 +460,22 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 	b.replyControlSuccess(reqID, nil)
 }
 
-func (b *bridge) applyEffortValue(lv string) {
+func (b *bridge) applyEffortValue(lv string) error {
 	if err := b.ensureSession(); err != nil {
-		return
+		return err
 	}
 	if lv != "" {
-		if err := b.setConfigOption("thought_level", lv); err == nil {
-			b.RunOnLoop(func() { b.effortOverridden = true })
+		if err := b.setConfigOption("thought_level", lv); err != nil {
+			return err
 		}
-		return
+		b.RunOnLoop(func() { b.effortOverridden = true })
+		return nil
+	}
+	if err := b.restoreDefaultEffort(); err != nil {
+		return err
 	}
 	b.RunOnLoop(func() { b.effortOverridden = false })
-	_ = b.restoreDefaultEffort()
+	return nil
 }
 
 func (b *bridge) restoreDefaultEffort() error {
