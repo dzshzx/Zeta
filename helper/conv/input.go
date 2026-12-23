@@ -544,9 +544,15 @@ func (c *Conversation) chooseModel(value string) {
 	forkEffortCleared := false
 	hasForkEffort := prevForkEffort != ""
 	if hasForkEffort || c.effort != "" {
-		known, levels := c.modelSupportedEfforts(value)
+		known, matched, levels := c.modelSupportedEfforts(value)
 		unsupported := func(effort string) bool {
-			return effort != "" && (known || sessionproto.IsCodexMode(effort)) && !slices.Contains(levels, effort)
+			if effort == "" {
+				return false
+			}
+			if known {
+				return !slices.Contains(levels, effort)
+			}
+			return matched && sessionproto.IsCodexMode(effort)
 		}
 		if hasForkEffort && unsupported(c.fork.effort) {
 			c.fork.effort = ""
@@ -597,15 +603,15 @@ func (c *Conversation) chooseModel(value string) {
 	c.changed()
 }
 
-func (c *Conversation) modelSupportedEfforts(model string) (known bool, levels []string) {
+func (c *Conversation) modelSupportedEfforts(model string) (known, matched bool, levels []string) {
 	if model == "" || model == defaultModel {
-		return false, nil
+		return false, false, nil
 	}
 	if sessionproto.IsOrchestratorModel(model) {
-		return true, []string{}
+		return true, true, []string{}
 	}
 	if len(c.models) == 0 {
-		return false, nil
+		return false, false, nil
 	}
 	var list []struct {
 		Value                 string   `json:"value"`
@@ -614,7 +620,7 @@ func (c *Conversation) modelSupportedEfforts(model string) (known bool, levels [
 		SupportedEffortLevels []string `json:"supportedEffortLevels"`
 	}
 	if json.Unmarshal(c.models, &list) != nil {
-		return false, nil
+		return false, false, nil
 	}
 	matchModel := func(target string) (bool, []string, bool) {
 		for _, m := range list {
@@ -631,15 +637,15 @@ func (c *Conversation) modelSupportedEfforts(model string) (known bool, levels [
 		}
 		return false, nil, false
 	}
-	if known, levels, matched := matchModel(model); matched {
-		return known, levels
+	if known, levels, ok := matchModel(model); ok {
+		return known, true, levels
 	}
 	if base, _, ok := sessionproto.SplitEffortVariant(model); ok {
-		if known, levels, matched := matchModel(base); matched {
-			return known, levels
+		if known, levels, ok := matchModel(base); ok {
+			return known, true, levels
 		}
 	}
-	return false, nil
+	return false, false, nil
 }
 
 func (c *Conversation) modelFor(value string) *string {
@@ -765,7 +771,7 @@ func (c *Conversation) chooseEffort(value string) {
 		if c.model != nil {
 			model = *c.model
 		}
-		if known, levels := c.modelSupportedEfforts(model); known && !slices.Contains(levels, value) {
+		if known, _, levels := c.modelSupportedEfforts(model); known && !slices.Contains(levels, value) {
 			return
 		}
 	}
@@ -838,15 +844,62 @@ func (c *Conversation) setConfigOption(configID, val string) <-chan answer {
 			out <- answer{err: errors.New(cmp.Or(strings.TrimSpace(r.Error), "set_config_option failed"))}
 			return
 		}
-		if p == c.proc && len(r.Result) > 0 {
+		if p == c.proc {
 			var updated bridgeproto.ConfigOptionsUpdatedBody
-			if bridgeproto.DecodeControlResult(r, &updated) == nil {
+			if len(r.Result) > 0 && bridgeproto.DecodeControlResult(r, &updated) == nil {
 				c.handleConfigOptionsUpdated(updated)
 			}
+			c.syncConfigOptionApplied(p, configID, val, updated)
 		}
 		out <- answer{}
 	}, func() { out <- answer{err: errNoProcess} })
 	return out
+}
+
+func (c *Conversation) syncConfigOptionApplied(p *process, configID, val string, updated bridgeproto.ConfigOptionsUpdatedBody) {
+	switch configID {
+	case "model":
+		c.model = c.modelFor(val)
+		if c.fork != nil {
+			c.fork.model = ""
+		}
+		target := cmp.Or(updated.CurrentModel, val)
+		if updated.CurrentModel != "" {
+			c.reportedModel = updated.CurrentModel
+		}
+		if c.effort != "" {
+			known, matched, levels := c.modelSupportedEfforts(target)
+			if (known && !slices.Contains(levels, c.effort)) || (!known && matched && sessionproto.IsCodexMode(c.effort)) {
+				c.effort = ""
+				c.saveSessionEffort()
+			}
+		}
+		c.queryUsage(p)
+		c.changed()
+	case "thought_level":
+		c.effort = strings.TrimSpace(val)
+		if c.fork != nil {
+			c.fork.effort = ""
+		}
+		c.saveSessionEffort()
+		if c.effort == "" && updated.CurrentEffort == "" {
+			c.usage.ClearAppliedEffort()
+		}
+		c.querySettings(p)
+		c.changed()
+	case "mode":
+		canon := ""
+		if updated.Mode != nil {
+			canon = updated.Mode.Canonical
+		}
+		if canon == "" {
+			canon = bridgeproto.ACPModeToCanonical(val)
+		}
+		if norm := c.modes.normalize(canon); norm != "" {
+			c.modes.user = norm
+		}
+		c.changed()
+	}
 }
 
 func (c *Conversation) chooseMode(value string) {

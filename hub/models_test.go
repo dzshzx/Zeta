@@ -403,17 +403,52 @@ func TestModelSourceForgetSetDefaultAndModelLists(t *testing.T) {
 	syCodex := h.ModelSourceFor(y.ID, sessionproto.HarnessCodex, ry, false)
 
 	genBefore := sxCodex.Gen()
-	h.SetDefaultModel(x.ID, sessionproto.HarnessCodex, rx, "m1")
+	h.SyncDefaults(x.ID, sessionproto.HarnessCodex, rx, coreapi.Defaults{Model: "m1"})
 	if sxCodex.Gen() != genBefore {
 		t.Fatal("默认值未变不应递增 Gen")
 	}
-	h.SetDefaultModel(x.ID, sessionproto.HarnessCodex, rx, "m2")
+	h.SyncDefaults(x.ID, sessionproto.HarnessCodex, rx, coreapi.Defaults{Model: "m2"})
 	if sxCodex.Catalog().Model != "m2" || sxCodex.Gen() != genBefore+1 {
-		t.Fatalf("SetDefaultModel 未更新：model=%q gen=%d", sxCodex.Catalog().Model, sxCodex.Gen())
+		t.Fatalf("SyncDefaults 未更新模型：model=%q gen=%d", sxCodex.Catalog().Model, sxCodex.Gen())
 	}
-	h.SetDefaultModel(x.ID, sessionproto.HarnessCodex, ry, "m3")
+	h.SyncDefaults(x.ID, sessionproto.HarnessCodex, rx, coreapi.Defaults{Model: "m2", Effort: "xhigh"})
+	if sxCodex.Catalog().Effort != "xhigh" || sxCodex.Gen() != genBefore+2 {
+		t.Fatalf("SyncDefaults 未更新默认思考强度：effort=%q gen=%d", sxCodex.Catalog().Effort, sxCodex.Gen())
+	}
+	h.SyncDefaults(x.ID, sessionproto.HarnessCodex, ry, coreapi.Defaults{Model: "m3"})
 	if sxCodex.Catalog().Model != "m2" {
 		t.Fatal("不匹配的 Remote 不应修改默认模型")
+	}
+
+	// Antigravity 非中转默认项同步：改强度、切不可调模型清空旧强度、清空默认模型触发重读目录。
+	var agyCatalogReads atomic.Int32
+	d.Chat(y.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "config.models.read" {
+			agyCatalogReads.Add(1)
+			return json.RawMessage(`{"relay":"","model":"gemini-4-neon","models":[{"id":"gemini-4-neon","displayName":"Gemini Neon","defaultEffort":"high","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}]}`), nil
+		}
+		return nil, nil
+	})
+	syAgy := h.ModelSourceFor(y.ID, sessionproto.HarnessAgy, ry, false)
+	if ch := syAgy.CatalogDone(); ch != nil {
+		<-ch
+	}
+	agyGen := syAgy.Gen()
+	h.SyncDefaults(y.ID, sessionproto.HarnessAgy, ry, coreapi.Defaults{Model: "gemini-4-neon", Effort: "xhigh"})
+	if syAgy.Catalog().Effort != "xhigh" || syAgy.Catalog().ModelEfforts["gemini-4-neon"] != "xhigh" || syAgy.Gen() != agyGen+1 {
+		t.Fatalf("SyncDefaults 未同步 agy 默认思考强度：cat=%+v gen=%d", syAgy.Catalog(), syAgy.Gen())
+	}
+	h.SyncDefaults(y.ID, sessionproto.HarnessAgy, ry, coreapi.Defaults{Model: "gemini-pro-orchestrator-neon"})
+	if syAgy.Catalog().Model != "gemini-pro-orchestrator-neon" || syAgy.Catalog().Effort != "" || len(syAgy.Catalog().ModelEfforts) != 0 {
+		t.Fatalf("切到不可调模型后应清空旧默认思考强度：cat=%+v", syAgy.Catalog())
+	}
+	readsBeforeClear := agyCatalogReads.Load()
+	h.SyncDefaults(y.ID, sessionproto.HarnessAgy, ry, coreapi.Defaults{Model: ""})
+	if ch := syAgy.CatalogDone(); ch != nil {
+		<-ch
+	}
+	if agyCatalogReads.Load() <= readsBeforeClear || syAgy.Catalog().Model != "gemini-4-neon" {
+		t.Fatalf("清空默认模型后应重读目录回填内置默认：reads=%d->%d model=%q", readsBeforeClear, agyCatalogReads.Load(), syAgy.Catalog().Model)
 	}
 
 	lists := h.ModelLists(x.ID, sessionproto.HarnessCodex, []chat.ModelOption{{Value: "conv-m", DisplayName: "Conv M"}})

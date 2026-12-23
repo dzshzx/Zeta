@@ -195,3 +195,33 @@ func TestCodexForkCarriesParentModelAndEffort(t *testing.T) {
 		}
 	})
 }
+
+func TestAgyForkCarriesParentModelAndEffort(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessAgy})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "原消息"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l,
+		busOutHdr(bridgeproto.Header{Harness: "agy", SessionID: "agy-src"}, bridgeproto.SessionInitBody{SessionID: "agy-src", Model: "gemini-helium", Mode: bridgeproto.ModeState{Canonical: "auto"}}),
+		busOut("agy", bridgeproto.AssistantMessageBody{MessageID: "a1", Blocks: []bridgeproto.ContentBlock{{Type: "text", Text: "原回答"}}}),
+		resultOKFor("agy"))
+	_, id := lastRequest(t, l, "get_settings")
+	h.respond(c, l, id, `{"model":"gemini-helium","effort":"low"}`, "")
+	h.settle(c)
+
+	b := h.forkFrom(h.item(1, "answer", "原回答")["id"])
+	st := h.clientState(1, "b")
+	if st["effort"] != nil {
+		t.Fatalf("非显式覆盖分叉不应固化 effort：%v", st["effort"])
+	}
+	if u, _ := st["usage"].(map[string]any); u["applied_effort"] != "low" {
+		t.Fatalf("分叉预览 applied_effort = %v，应为 low", u)
+	}
+	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "分支追问"})
+	h.settle(b)
+	args := h.starts[1].Args
+	if !slices.Contains(args, "--fork-session") || argAfter(args, "--resume") != "agy-src" ||
+		argAfter(args, "--model") != "gemini-helium" || argAfter(args, "--effort") != "low" {
+		t.Fatalf("Antigravity 分支首轮启动参数应与预览一致，实际 %v", args)
+	}
+}

@@ -742,4 +742,45 @@ func TestBridgeResumeAndForkSyncSettingsDefaultAndRestorePrevModel(t *testing.T)
 			t.Fatalf("new --model gemini-helium without settings default = (%q, %q), want (gemini-helium, medium)", m, e)
 		}
 	})
+
+	t.Run("set_config_option_mode_normalizes_updates_userMode_and_survives_clear", func(t *testing.T) {
+		const sid = "11111111-2222-3333-4444-555555555513"
+		tmp, _ := setupAgySettingsHome(t, "Gemini Neon (XHigh)", sid, nil)
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp}})
+		var modeSets []string
+		serveFakeModelACP(h, fakeModelACPConfig{
+			outSID:   sid,
+			echoMode: true,
+			onSet: func(configID, value string) error {
+				if configID == "mode" {
+					modeSets = append(modeSets, value)
+				}
+				return nil
+			},
+		})
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+
+		h.sendStdin(busControlReq("cfg-mode", bridgeproto.ControlSetConfigOption, func(r *bridgeproto.ControlRequestBody) {
+			r.ConfigID = "mode"
+			r.Value = "acceptEdits"
+		}))
+		statusEv := h.waitOut("mode status_update", func(ev map[string]any) bool {
+			return busEvKind(ev) == bridgeproto.KindStatusUpdate && ev["mode"] == "acceptEdits"
+		})
+		if statusEv["mode"] != "acceptEdits" {
+			t.Fatalf("statusEv = %v", statusEv)
+		}
+		h.waitControlReply("cfg-mode")
+		if !slices.Contains(modeSets, "accept-edits") {
+			t.Fatalf("acceptEdits 应规范化为 accept-edits 发给 ACP，实际 %v", modeSets)
+		}
+		// /clear 后沿用 userMode = acceptEdits
+		modeSetsBeforeClear := len(modeSets)
+		h.sendStdin(busUserText("u-clear", "/clear"))
+		h.waitOut("clear result", func(ev map[string]any) bool { return busEvKind(ev) == bridgeproto.KindTurnResult })
+		if len(modeSets) <= modeSetsBeforeClear || modeSets[len(modeSets)-1] != "accept-edits" {
+			t.Fatalf("/clear 后应沿用 userMode=accept-edits，实际 modeSets=%v", modeSets)
+		}
+	})
 }

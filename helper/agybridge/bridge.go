@@ -450,6 +450,8 @@ func (b *bridge) openSessionOnce() error {
 		if len(cat.Models) > 0 || len(cat.Variants) > 0 {
 			b.catalog = cat
 		}
+		b.acpMode = ""
+		b.nativeMode = ""
 		b.applyConfigOptions(res.ConfigOptions)
 		b.allowAllLocked = settings.toolPermission == harnessdef.AgyToolAlwaysProceed
 		b.SetSessionID(res.SessionID)

@@ -163,8 +163,8 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 				return
 			}
 			p.defaults = &d
-			if p.opts.OnDefaultModel != nil {
-				p.opts.OnDefaultModel(d.Model)
+			if p.opts.OnDefaults != nil {
+				p.opts.OnDefaults(d)
 			}
 		}
 	})

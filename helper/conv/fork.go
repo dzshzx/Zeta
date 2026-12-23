@@ -23,8 +23,8 @@ import (
 type forkState struct {
 	messageID string   // 按点分叉时截断到的消息标识（如 Antigravity 的 "step-<N>"），空串表示整会话分叉
 	cutIn     *process // 已经在这个进程里分叉过；换了进程要重新标记
-	model     string   // Codex 分支未显式指定模型时沿用原会话的模型
-	effort    string   // Codex 分支未显式指定思考强度时沿用原会话的思考强度
+	model     string   // 分支未显式指定模型时沿用原会话的模型（Codex 与 Antigravity 均不自动恢复）
+	effort    string   // 分支未显式指定思考强度时沿用原会话的思考强度
 }
 
 func (c *Conversation) forkMessageID() string {
@@ -143,10 +143,10 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.r.Items = plan.items
 	c.r.AddNoticeMsg(locales.M("noticeForkStarted"), false)
 	c.forkSource = plan.source
-	c.fork = &forkState{messageID: plan.forkMessageID}
-	if plan.harness == sessionproto.HarnessCodex {
-		c.fork.model = plan.shownModel
-		c.fork.effort = plan.appliedEffort
+	c.fork = &forkState{
+		messageID: plan.forkMessageID,
+		model:     plan.shownModel,
+		effort:    plan.appliedEffort,
 	}
 	// 接着原会话的记录：选默认模型时要明说 default（见 chooseModel）
 	c.openedSession = plan.source

@@ -34,9 +34,9 @@ type Options struct {
 	Post     func(func())    // 交回主线程跑（窗口的 Update）
 	Settings hub.CoreSettingsBinding
 	// OpenZip 让用户选一个 Skill 的 ZIP，返回文件名和内容；取消时 name 为空。nil 时用系统的文件对话框。
-	OpenZip        func() (name string, data []byte, err error)
-	OnDefaultModel func(string) // 成功保存默认模型后通知聊天菜单；可以为 nil
-	OnCLIChanged   func()       // 安装或更新 CLI 成功后通知外层清掉旧模型目录缓存；可以为 nil
+	OpenZip      func() (name string, data []byte, err error)
+	OnDefaults   func(coreapi.Defaults) // 成功保存新对话默认设置后通知聊天菜单；可以为 nil
+	OnCLIChanged func()                 // 安装或更新 CLI 成功后通知外层清掉旧模型目录缓存；可以为 nil
 	// Describe 是这台设备上工具 name 的描述（hub.Hub 的 Harness，叫法是源语言），每次用时调，那台的核心换了描述也跟着变
 	Describe func(name string) sessionproto.HarnessInfo
 	// WrapLines / SetWrapLines：全局控制文档预览代码块与纯文本编辑框的自动折行开关；未提供时回退默认开启。

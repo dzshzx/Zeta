@@ -92,6 +92,8 @@ type bridge struct {
 	title            string
 	currentModel     string
 	defaultModel     string
+	threadModel      string
+	threadEffort     string
 	efforts          map[string]modelEffort
 	defaultEffort    string
 	configEffort     string
@@ -441,6 +443,8 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 	b.opts.Resume = ""
 	b.opts.ForkSession = false
 	b.currentModel = cmp.Or(b.currentModel, model, b.defaultModel)
+	b.threadModel = cmp.Or(model, b.currentModel)
+	b.threadEffort = reasoningEffort
 	if isFresh {
 		b.defaultEffort = reasoningEffort
 	} else {
@@ -449,7 +453,7 @@ func (b *bridge) applyThreadResultLocked(threadID, model, reasoningEffort string
 	b.sentEffort = reasoningEffort
 	b.effortReset = false
 	if !b.effortOverridden {
-		b.currentEffort = reasoningEffort
+		b.currentEffort = ""
 	}
 	return strings.TrimSpace(b.title)
 }
@@ -634,7 +638,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 					if ok {
 						b.configEffort = cfgEffort
 					}
-					b.currentEffort, b.effortOverridden, b.effortReset = b.configEffort, false, true
+					b.currentEffort, b.effortOverridden, b.effortReset = "", false, true
 				} else {
 					b.currentEffort, b.effortOverridden, b.effortReset = effort, true, false
 				}
@@ -953,16 +957,61 @@ type modelEffort struct {
 
 func (b *bridge) effectiveEffort() string {
 	m, ok := b.efforts[b.currentModel]
-	if b.currentEffort == "" {
+	supports := func(lv string) bool {
+		if !ok {
+			return true
+		}
+		if len(m.levels) > 0 {
+			return slices.Contains(m.levels, lv)
+		}
+		return !sessionproto.IsCodexMode(lv)
+	}
+	if b.effortOverridden || b.currentEffort != "" {
+		if b.currentEffort == "" {
+			if ok && len(m.levels) == 0 && m.fallback == "" {
+				return ""
+			}
+			return cmp.Or(m.fallback, b.defaultEffort)
+		}
+		if !supports(b.currentEffort) {
+			return m.fallback
+		}
+		return b.currentEffort
+	}
+	// 未显式覆盖时：切换到与开线程不同的模型或刚重置默认，优先采用 config.toml 默认思考强度（目标模型支持时），
+	// 否则回退目标模型自身默认档 m.fallback，避免把首模型被降档/自带的 reasoningEffort 误带到其他模型。
+	switched := b.threadModel != "" && b.currentModel != b.threadModel
+	if b.effortReset || switched {
+		if b.configEffort != "" {
+			if supports(b.configEffort) {
+				return b.configEffort
+			}
+			return m.fallback
+		}
+		if switched {
+			if ok {
+				return m.fallback
+			}
+			return b.defaultEffort
+		}
 		if ok && len(m.levels) == 0 && m.fallback == "" {
 			return ""
 		}
 		return cmp.Or(m.fallback, b.defaultEffort)
 	}
-	if ok && !slices.Contains(m.levels, b.currentEffort) && (len(m.levels) > 0 || sessionproto.IsCodexMode(b.currentEffort)) {
+	if b.threadEffort != "" {
+		return b.threadEffort
+	}
+	if b.configEffort != "" {
+		if supports(b.configEffort) {
+			return b.configEffort
+		}
 		return m.fallback
 	}
-	return b.currentEffort
+	if ok && len(m.levels) == 0 && m.fallback == "" {
+		return ""
+	}
+	return cmp.Or(m.fallback, b.defaultEffort)
 }
 
 type turnChoices struct {

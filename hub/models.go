@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -181,12 +182,39 @@ func (h *Hub) ForgetModels(backend string) {
 	}
 }
 
-// SetDefaultModel 在配置页修改设备默认模型后，同步更新对应当前来源缓存的默认模型并递增版本号。仅在主线程调用。
-func (h *Hub) SetDefaultModel(backend, tool string, r *Remote, model string) {
-	if s := h.CachedModelSource(backend, tool); s.Current(r) && s.catalog.Model != model {
-		s.catalog.Model = model
+// SyncDefaults 在配置页保存设备默认项后，同步更新对应当前来源缓存的默认模型与默认思考强度并递增版本号；
+// 默认模型被清空回工具内置默认时同时触发重读目录，以回填工具真实的内置默认模型。仅在主线程调用。
+func (h *Hub) SyncDefaults(backend, tool string, r *Remote, d coreapi.Defaults) {
+	s := h.CachedModelSource(backend, tool)
+	if !s.Current(r) {
+		return
+	}
+	var efforts map[string]string
+	for _, v := range d.Efforts {
+		if v.Model != "" && v.Level != "" {
+			if efforts == nil {
+				efforts = map[string]string{}
+			}
+			efforts[v.Model] = v.Level
+		}
+	}
+	if s.catalog.Relay == "" && d.Model != "" && d.Effort != "" && len(efforts) == 0 && !chat.HarnessInfo(s.tool).Caps.EffortStandalone {
+		efforts = map[string]string{d.Model: d.Effort}
+	}
+	nextModel := d.Model
+	if nextModel == "" && s.catalog.Relay == "" && len(s.catalog.Models) > 0 && chat.CatalogIsList(s.tool) {
+		nextModel = s.catalog.Models[0].ID
+	}
+	changed := s.catalog.Model != nextModel || s.catalog.Effort != d.Effort || !maps.Equal(s.catalog.ModelEfforts, efforts)
+	if changed {
+		s.catalog.Model = nextModel
+		s.catalog.Effort = d.Effort
+		s.catalog.ModelEfforts = efforts
 		s.gen++
 		h.revs.Models++
+	}
+	if d.Model == "" && !s.pending {
+		h.readModelCatalog(s)
 	}
 }
 

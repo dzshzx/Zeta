@@ -598,3 +598,124 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestCodexSwitchModelInheritsConfigEffortAndModelDefault(t *testing.T) {
+	models := []any{
+		map[string]any{
+			"id":                     "gpt-5.4-mini",
+			"model":                  "gpt-5.4-mini",
+			"displayName":            "GPT-5.4 Mini",
+			"defaultReasoningEffort": "medium",
+			"supportedReasoningEfforts": []any{
+				map[string]any{"reasoningEffort": "low"},
+				map[string]any{"reasoningEffort": "medium"},
+				map[string]any{"reasoningEffort": "high"},
+			},
+		},
+		map[string]any{
+			"id":                     "gpt-5.4",
+			"model":                  "gpt-5.4",
+			"displayName":            "GPT-5.4",
+			"isDefault":              true,
+			"defaultReasoningEffort": "medium",
+			"supportedReasoningEfforts": []any{
+				map[string]any{"reasoningEffort": "low"},
+				map[string]any{"reasoningEffort": "medium"},
+				map[string]any{"reasoningEffort": "high"},
+				map[string]any{"reasoningEffort": "xhigh"},
+			},
+		},
+		map[string]any{
+			"id":                     "gpt-5.3",
+			"model":                  "gpt-5.3",
+			"displayName":            "GPT-5.3",
+			"defaultReasoningEffort": "high",
+			"supportedReasoningEfforts": []any{
+				map[string]any{"reasoningEffort": "low"},
+				map[string]any{"reasoningEffort": "medium"},
+				map[string]any{"reasoningEffort": "high"},
+			},
+		},
+	}
+
+	setup := func(t *testing.T, cfg map[string]any, startModel, startEffort string) (*testHarness, func() []map[string]any) {
+		t.Helper()
+		h := newConfiguredHarness(t, RunOptions{}, cfg)
+		h.srv.on("model/list", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{"data": models})
+		})
+		h.b.loadModels()
+		h.srv.on("thread/start", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{
+				"model":           startModel,
+				"reasoningEffort": startEffort,
+				"thread":          map[string]any{"id": "thr-sw"},
+			})
+		})
+		var (
+			mu    sync.Mutex
+			turns []map[string]any
+		)
+		h.srv.on("turn/start", func(id, params json.RawMessage) {
+			var p map[string]any
+			_ = json.Unmarshal(params, &p)
+			mu.Lock()
+			turns = append(turns, p)
+			n := len(turns)
+			mu.Unlock()
+			tid := fmt.Sprintf("turn-%d", n)
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": tid, "status": "inProgress"}})
+			h.srv.notify("turn/completed", map[string]any{"threadId": "thr-sw", "turn": map[string]any{"id": tid, "status": "completed"}})
+		})
+		if resp := h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init", Action: bridgeproto.ControlInitialize}); !resp.OK {
+			t.Fatalf("initialize failed: %+v", resp)
+		}
+		return h, func() []map[string]any {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(turns)
+		}
+	}
+
+	getEffort := func(t *testing.T, h *testHarness, reqID string) string {
+		t.Helper()
+		var gs bridgeproto.SettingsResult
+		h.decodeControlResult(h.controlReq(bridgeproto.ControlRequestBody{RequestID: reqID, Action: bridgeproto.ControlGetSettings}), &gs)
+		return gs.Effort
+	}
+
+	t.Run("首模型降档为 medium 后切到支持 xhigh 的模型应恢复 config.toml 的 xhigh", func(t *testing.T) {
+		h, turns := setup(t, map[string]any{"model": "gpt-5.4-mini", "model_reasoning_effort": "xhigh"}, "gpt-5.4-mini", "medium")
+		if got := getEffort(t, h, "gs-mini"); got != "medium" {
+			t.Fatalf("mini 初始 effort = %q，应为 medium", got)
+		}
+		h.controlReq(bridgeproto.ControlRequestBody{RequestID: "m-54", Action: bridgeproto.ControlSetModel, Model: "gpt-5.4"})
+		if got := getEffort(t, h, "gs-54"); got != "xhigh" {
+			t.Fatalf("切到 gpt-5.4 后 effort = %q，应继承 config.toml 的 xhigh", got)
+		}
+		h.sendUserText("u-1", "hi")
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.TurnResultBody)
+			return ok && len(turns()) == 1
+		})
+		if got := turns()[0]["effort"]; got != "xhigh" {
+			t.Fatalf("turn/start effort = %v，应为 xhigh", got)
+		}
+	})
+
+	t.Run("未配默认思考强度时切到不同默认档模型不泄露旧模型默认", func(t *testing.T) {
+		h, turns := setup(t, map[string]any{}, "gpt-5.4", "medium")
+		h.controlReq(bridgeproto.ControlRequestBody{RequestID: "m-53", Action: bridgeproto.ControlSetModel, Model: "gpt-5.3"})
+		if got := getEffort(t, h, "gs-53"); got != "high" {
+			t.Fatalf("切到默认 high 的 gpt-5.3 后 effort = %q，应为 high", got)
+		}
+		h.sendUserText("u-1", "hi")
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.TurnResultBody)
+			return ok && len(turns()) == 1
+		})
+		if got := turns()[0]["effort"]; got != "high" {
+			t.Fatalf("turn/start effort = %v，应为 high", got)
+		}
+	})
+}

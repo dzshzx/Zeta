@@ -531,4 +531,92 @@ func TestCodexModesBeforeFirstTurn(t *testing.T) {
 			t.Fatalf("%s %s 后强度为 %v，期望 %v", step.op, step.value, got, step.want)
 		}
 	}
+
+	// 模型清单缺失或切回默认模型（known=false, matched=false）时，不应静默清空 ultra/persistent。
+	hNoCat := newHarness(t)
+	hNoCat.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "codex"})
+	cNoCat := hNoCat.conv(1, "a")
+	hNoCat.call(1, "conv.effort", map[string]any{"conv": "a", "value": "persistent"})
+	hNoCat.call(1, "conv.model", map[string]any{"conv": "a", "value": "astra"})
+	hNoCat.settle(cNoCat)
+	if got := hNoCat.state(1, "effort"); got != "persistent" {
+		t.Fatalf("无模型清单时切模型不应清空 persistent，实际 %v", got)
+	}
+	hNoCat.call(1, "conv.model", map[string]any{"conv": "a", "value": ""})
+	hNoCat.settle(cNoCat)
+	if got := hNoCat.state(1, "effort"); got != "persistent" {
+		t.Fatalf("切回默认模型时不应清空 persistent，实际 %v", got)
+	}
+}
+
+func TestSetConfigOptionSyncsCoreModelEffortAndMode(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "session-efforts.json")
+	store, err := LoadEffortStore(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t)
+	h.m.deps.Store.Efforts = store
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s-cfg"))
+	h.settle(c)
+
+	// 1) thought_level 同步 c.effort 与 EffortStore
+	doneEffort := make(chan error, 1)
+	go func() {
+		_, e := h.m.Request(1, "conv.set_config_option", raw(map[string]any{"conv": "a", "config_id": "thought_level", "value": "low"}))
+		doneEffort <- e
+	}()
+	waitFor(t, "set_config_option thought_level", func() bool { return len(l.lines("control_request/set_config_option")) == 1 })
+	_, reqID := lastRequest(t, l, "set_config_option")
+	h.respond(c, l, reqID, `{"current_model":"gemini-4-neon","current_effort":"low"}`, "")
+	if err := <-doneEffort; err != nil {
+		t.Fatalf("set_config_option thought_level err=%v", err)
+	}
+	h.settle(c)
+	if got := h.state(1, "effort"); got != "low" {
+		t.Fatalf("set_config_option 后 state.effort = %v，应为 low", got)
+	}
+	if got := store.Get("s-cfg"); got != "low" {
+		t.Fatalf("set_config_option 后 EffortStore = %q，应为 low", got)
+	}
+
+	// 2) mode 同步 c.modes.user
+	doneMode := make(chan error, 1)
+	go func() {
+		_, e := h.m.Request(1, "conv.set_config_option", raw(map[string]any{"conv": "a", "config_id": "mode", "value": "accept-edits"}))
+		doneMode <- e
+	}()
+	waitFor(t, "set_config_option mode", func() bool { return len(l.lines("control_request/set_config_option")) == 2 })
+	_, reqID = lastRequest(t, l, "set_config_option")
+	h.respond(c, l, reqID, `{"mode":{"canonical":"acceptEdits","native":"accept-edits"}}`, "")
+	if err := <-doneMode; err != nil {
+		t.Fatalf("set_config_option mode err=%v", err)
+	}
+	h.settle(c)
+	if mode, _ := h.state(1, "mode").(map[string]any); mode["user"] != "acceptEdits" {
+		t.Fatalf("set_config_option mode 后 mode.user = %v，应为 acceptEdits", mode)
+	}
+
+	// 3) model 同步 c.model、清理不兼容 effort 并请求 queryUsage
+	doneModel := make(chan error, 1)
+	go func() {
+		_, e := h.m.Request(1, "conv.set_config_option", raw(map[string]any{"conv": "a", "config_id": "model", "value": "gemini-pro-orchestrator-neon"}))
+		doneModel <- e
+	}()
+	waitFor(t, "set_config_option model", func() bool { return len(l.lines("control_request/set_config_option")) == 3 })
+	_, reqID = lastRequest(t, l, "set_config_option")
+	h.respond(c, l, reqID, `{"current_model":"gemini-pro-orchestrator-neon"}`, "")
+	if err := <-doneModel; err != nil {
+		t.Fatalf("set_config_option model err=%v", err)
+	}
+	h.settle(c)
+	if got := h.state(1, "model"); got != "gemini-pro-orchestrator-neon" {
+		t.Fatalf("set_config_option model 后 state.model = %v", got)
+	}
+	if got := h.state(1, "effort"); got != nil || store.Get("s-cfg") != "" {
+		t.Fatalf("切到 Orchestrator 后应清空 effort 和 EffortStore：state=%v store=%q", got, store.Get("s-cfg"))
+	}
 }

@@ -81,12 +81,35 @@ func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
 		return
 	}
 	var err error
+	var modeChanged string
 	switch {
 	case configID == "model":
 		err = b.controlSetModel(value)
 	case configID == "thought_level" && strings.TrimSpace(value) == "":
-		b.RunOnLoop(func() { b.effortOverridden = false })
 		err = b.restoreDefaultEffort()
+		if err == nil {
+			b.RunOnLoop(func() { b.effortOverridden = false })
+		}
+	case configID == "mode":
+		var acp string
+		var ok bool
+		if !b.RunOnLoop(func() {
+			canon := bridgeproto.ACPModeToCanonical(value)
+			acp, ok = b.resolveModeForACP(canon, "")
+			if !ok {
+				acp, ok = b.resolveModeForACP(value, "")
+			}
+		}) {
+			return
+		}
+		if !ok {
+			b.RunOnLoop(func() { b.replyControlError(reqID, "unknown permission mode: "+value) })
+			return
+		}
+		err = b.setConfigOption("mode", acp)
+		if err == nil {
+			modeChanged = bridgeproto.ACPModeToCanonical(acp)
+		}
 	default:
 		err = b.setConfigOption(configID, value)
 		if err == nil && configID == "thought_level" {
@@ -103,6 +126,10 @@ func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
 		return
 	}
 	b.RunOnLoop(func() {
+		if modeChanged != "" {
+			b.userMode = modeChanged
+			b.emitModeStatus()
+		}
 		b.emitConfigOptionsUpdatedLocked()
 		b.replyControlSuccess(reqID, bridgeproto.ConfigOptionsUpdatedBody{
 			ConfigOptions: slices.Clone(b.configOptions),

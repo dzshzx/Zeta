@@ -235,14 +235,14 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	f.see(t, "Orchestrator (Neon)")
 }
 
-// SetDefaultModel 变更中转默认模型后，必须递增 source.Gen 以刷新缓存的 ModelMenuSpec 按钮文案。
+// SyncDefaults 变更中转默认模型或默认思考强度后，必须递增 source.Gen 以刷新缓存的 ModelMenuSpec。
 func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"},{"id":"relay-b","displayName":"Relay B"}]}`
 	f.newChat(t)
 	f.see(t, "Relay A")
 
-	f.hub.SetDefaultModel(f.id, sessionproto.HarnessAgy, f.hub.Remote(f.id), "relay-b")
+	f.hub.SyncDefaults(f.id, sessionproto.HarnessAgy, f.hub.Remote(f.id), coreapi.Defaults{Model: "relay-b"})
 	tester.Refresh(f.tt)
 	f.see(t, "Relay B")
 }

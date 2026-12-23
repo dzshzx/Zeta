@@ -256,7 +256,7 @@ func (c *Core) setHarnessDefaults(p setDefaultsParams) (deviceDefaults, error) {
 			return
 		}
 		cache.wrote(d)
-		c.hub.SetDefaultModel(p.Backend, h, r, d.Model)
+		c.hub.SyncDefaults(p.Backend, h, r, d)
 		cs, _ := c.hub.CoreSettings(p.Backend)
 		out = c.projectDefaults(p.Backend, h, d, cs)
 	})
