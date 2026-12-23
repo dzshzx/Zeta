@@ -234,6 +234,12 @@ fun Modifier.followBottom(follow: FollowBottom, listState: LazyListState): Modif
                             }
                             val primary = event.changes.firstOrNull { it.pressed }
                             if (primary != null) {
+                                if (gesturePaused && follow.following) {
+                                    // 同一手势内若被半空反推键盘恢复跟底，复位锁存以便继续下拉能重新暂停跟随。
+                                    gesturePaused = false
+                                    downwardX = 0f
+                                    downwardY = 0f
+                                }
                                 val delta = primary.position - primary.previousPosition
                                 val nextY = (downwardY + delta.y).coerceAtLeast(0f)
                                 if (nextY == 0f) {

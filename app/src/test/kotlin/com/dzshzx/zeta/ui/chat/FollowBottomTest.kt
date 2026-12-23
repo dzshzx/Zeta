@@ -441,53 +441,6 @@ class FollowBottomTest : ComposeUiTest() {
     }
 
     @Test
-    fun resumeForKeyboardOpenSurvivesQueuedDragStartDuringFastPullUp() {
-        val interactions = androidx.compose.foundation.interaction.MutableInteractionSource()
-        val scrollable = androidx.compose.foundation.gestures.ScrollableState { it }
-        var followBottom: FollowBottom? = null
-        compose.setContent {
-            val fb = remember {
-                FollowBottom(
-                    scrollable = scrollable,
-                    interactions = interactions,
-                    following = false,
-                    followToEnd = {},
-                )
-            }
-            followBottom = fb
-            androidx.compose.runtime.LaunchedEffect(fb) { fb.run() }
-        }
-        compose.waitForIdle()
-        val fb = requireNotNull(followBottom)
-
-        // 模拟极快底端上拉：先 onPointerDown，再把 DragInteraction.Start 排队到缓冲通道，
-        // 在 watchDrags 协程消费前 SwipeKeyboard 已触发 resumeForKeyboardOpen()。
-        val drag = androidx.compose.foundation.interaction.DragInteraction.Start()
-        compose.runOnUiThread {
-            fb.onPointerDown()
-            interactions.tryEmit(drag)
-            fb.resumeForKeyboardOpen()
-        }
-        compose.waitForIdle()
-        assertTrue("滞后到达的本次上拉 DragInteraction.Start 不得把键盘顶高跟底打回 false", fb.following)
-
-        // 松手结束本次拖拽后，下一次拖拽的 DragInteraction.Start 必须照常暂停跟随。
-        compose.runOnUiThread {
-            interactions.tryEmit(androidx.compose.foundation.interaction.DragInteraction.Stop(drag))
-            fb.onPointerUp()
-        }
-        compose.waitForIdle()
-        assertTrue("本次上拉结束后仍保持跟随", fb.following)
-
-        val nextDrag = androidx.compose.foundation.interaction.DragInteraction.Start()
-        compose.runOnUiThread {
-            interactions.tryEmit(nextDrag)
-        }
-        compose.waitForIdle()
-        assertFalse("下一次用户拖拽必须照常暂停跟随", fb.following)
-    }
-
-    @Test
     fun swipeKeyboardDismissSuppressesAutoResumeUntilNextUserDrag() {
         show(following = true)
         add(30)

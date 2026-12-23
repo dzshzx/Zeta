@@ -31,9 +31,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ComposerFocusTest : ComposeUiTest() {
-    private fun dispatchIme(visible: Boolean) {
+    private fun dispatchIme(visible: Boolean, settleDebounce: Boolean = !visible) {
         val keyboardPx = if (visible) with(compose.density) { 320.dp.roundToPx() } else 0
         dispatchWindowInsets(ime = Insets.of(0, 0, 0, keyboardPx), imeVisible = visible)
+        if (settleDebounce) {
+            compose.mainClock.advanceTimeBy(100L)
+            compose.waitForIdle()
+        }
     }
 
     private fun showComposer(
@@ -84,6 +88,30 @@ class ComposerFocusTest : ComposeUiTest() {
         dispatchIme(visible = true)
         compose.onNode(hasSetTextAction()).assertIsFocused()
 
+        dispatchIme(visible = false)
+        compose.onNode(hasSetTextAction()).assertIsNotFocused()
+    }
+
+    @Test
+    fun transientImeHidePulseShorterThanDebounceKeepsComposerFocus() {
+        val focus = FocusRequester()
+        showComposer(focus = focus)
+
+        compose.runOnIdle { focus.requestFocus() }
+        compose.waitForIdle()
+        dispatchIme(visible = true)
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+
+        // 模拟交互控盘 finish(true) onEnd 偶发的短于防抖窗口的瞬态 false 脉冲：焦点不得被误清
+        dispatchIme(visible = false, settleDebounce = false)
+        compose.mainClock.advanceTimeBy(32L)
+        compose.waitForIdle()
+        dispatchIme(visible = true)
+        compose.mainClock.advanceTimeBy(100L)
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+
+        // 真实收起超过防抖窗口后恢复正常清焦点
         dispatchIme(visible = false)
         compose.onNode(hasSetTextAction()).assertIsNotFocused()
     }

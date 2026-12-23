@@ -524,9 +524,6 @@ private fun ConversationList(
                 onHasSelectionChange = { hasListSelection = it },
             ) {
                 SideEffect { swipeKeyboard.enabled = imeScrollEnabled }
-                LaunchedEffect(swipeKeyboard, imeScrollEnabled) {
-                    if (!imeScrollEnabled) swipeKeyboard.reset()
-                }
                 LazyColumn(
                     state = listState,
                     modifier =

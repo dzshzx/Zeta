@@ -852,11 +852,11 @@ private fun ClearFocusOnImeHide(
     val currentFocused by rememberUpdatedState(isFieldFocused)
     val currentWindowFocused by rememberUpdatedState(windowInfo.isWindowFocused)
     val currentPageOccluded by rememberUpdatedState(pageOccluded)
+    val currentFocusManager by rememberUpdatedState(focusManager)
+    val currentLifecycleOwner by rememberUpdatedState(lifecycleOwner)
+    val currentOnImeVisibleChange by rememberUpdatedState(onImeVisibleChange)
     val guard = remember { ImeHideFocusGuard(imeVisible, layoutKey) }
-    SideEffect {
-        onImeVisibleChange?.invoke(imeVisible)
-        guard.onLayoutKeyChanged(layoutKey)
-    }
+    SideEffect { guard.onLayoutKeyChanged(layoutKey) }
     LaunchedEffect(guard, imeInsets, imeTargetInsets, density) {
         snapshotFlow {
             isImeEffectivelyVisible(
@@ -867,6 +867,7 @@ private fun ClearFocusOnImeHide(
         }
             .distinctUntilChanged()
             .collectLatest { effectivelyVisible ->
+                currentOnImeVisibleChange?.invoke(effectivelyVisible)
                 if (!effectivelyVisible) {
                     // 吸收交互控盘 onEnd 偶发的 1~2 帧 isImeVisible=false 瞬态脉冲，防止推回展开后误清焦点反手 hide(ime())。
                     delay(ImeHideFocusDebounceMs)
@@ -877,13 +878,13 @@ private fun ClearFocusOnImeHide(
                         fieldFocused = currentFocused(),
                         windowFocused = currentWindowFocused,
                         lifecycleResumed =
-                            lifecycleOwner.lifecycle.currentState.isAtLeast(
+                            currentLifecycleOwner.lifecycle.currentState.isAtLeast(
                                 Lifecycle.State.RESUMED,
                             ),
                         pageOccluded = currentPageOccluded,
                     )
                 if (shouldClear) {
-                    focusManager.clearFocus()
+                    currentFocusManager.clearFocus()
                 }
             }
     }

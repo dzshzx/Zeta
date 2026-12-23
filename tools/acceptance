@@ -142,6 +142,7 @@ rules=(
   "$P/ui/components/ConversationSidePaneScaffold.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/components/PageOcclusion.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/PageStack.kt|local-chat chat-motion-and-keyboard"
+  "$P/ui/chat/SafeImeNestedScroll.kt|$composer"
   "$P/ui/chat/SwipeKeyboard.kt|$composer"
   "$P/ui/chat/FollowBottom.kt|$composer"
   "$P/ui/chat/Composer.kt|$composer"

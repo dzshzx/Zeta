@@ -45,12 +45,16 @@ class SwipeKeyboard internal constructor(internal val connection: SafeImeNestedS
         connection.cancelActiveControl()
     }
 
-    internal suspend fun settleIfOrphaned() {
-        connection.settleIfOrphaned()
+    internal suspend fun settleOrResetIfIdle() {
+        if (connection.hasActiveController) {
+            connection.settleIfOrphaned()
+        } else {
+            connection.resetGestureIfIdle()
+        }
     }
 }
 
-/** 挂到聊天列表上的 1:1 软键盘联动修饰符：常驻挂载 [SwipeKeyboard] 并在全部手指离屏后延迟 1 帧兜底收口任何未启动惯性的半空控制器。 */
+/** 挂到聊天列表上的 1:1 软键盘联动修饰符：常驻挂载 [SwipeKeyboard] 并在全部手指离屏后延迟 1 帧兜底收口任何未启动惯性的半空控制器或残留手势标记。 */
 internal fun Modifier.swipeKeyboard(swipeKeyboard: SwipeKeyboard): Modifier =
     this.nestedScroll(swipeKeyboard).pointerInput(swipeKeyboard) {
         coroutineScope {
@@ -61,18 +65,19 @@ internal fun Modifier.swipeKeyboard(swipeKeyboard: SwipeKeyboard): Modifier =
                     val event = awaitPointerEvent(PointerEventPass.Final)
                     val pressed = event.changes.any { it.pressed }
                     if (pressed) {
-                        wasPressed = true
+                        if (!wasPressed) {
+                            wasPressed = true
+                            swipeKeyboard.connection.resetGestureIfIdle()
+                        }
                         orphanSettleJob?.cancel()
                         orphanSettleJob = null
                     } else if (wasPressed) {
                         wasPressed = false
-                        if (swipeKeyboard.connection.hasActiveController) {
-                            orphanSettleJob?.cancel()
-                            orphanSettleJob = launch {
-                                // 等 1 帧让正常的 onPreFling 优先接管；仅当无活跃落位动画时兜底收口。
-                                withFrameNanos {}
-                                swipeKeyboard.settleIfOrphaned()
-                            }
+                        orphanSettleJob?.cancel()
+                        orphanSettleJob = launch {
+                            // 等 1 帧让正常的 onPreFling 优先接管；仅当无活跃落位动画时兜底收口或清理手势残留态。
+                            withFrameNanos {}
+                            swipeKeyboard.settleOrResetIfIdle()
                         }
                     }
                 }
@@ -80,18 +85,24 @@ internal fun Modifier.swipeKeyboard(swipeKeyboard: SwipeKeyboard): Modifier =
         }
     }
 
+private fun FocusRequester.tryRequestFocus(): Boolean = runCatching {
+    requestFocus()
+}
+    .getOrDefault(false)
+
 /**
  * 聊天页的 [SwipeKeyboard]：
  * - 键盘展开时下拉列表即刻经 `WindowInsetsAnimationController` 1:1 逐像素跟手拖动，并支持中途反推回升；
  * - 键盘收起时在列表底端上拉越过 [PullUpActivateDistance] 即刻启动 1:1 跟手拉起（并在落位展开后聚焦输入框）， 若 OEM 在未聚焦态拒绝控盘则在越过
  *   [OpenDistance] 时平滑降级聚焦呼出；
- * - 松手使用临界阻尼（`damping = 1.0f`）无过冲落位，彻底收起后清空焦点并经 [onBeforeClose] 抑制贴底误重粘。
+ * - 松手使用临界阻尼（`damping = 1.0f`）无过冲落位，下拉开始/收起时经 [onBeforeClose] 抑制贴底误重粘，彻底收起后清空焦点。
  */
 @Composable
 fun rememberSwipeKeyboard(
     field: FocusRequester,
     onBeforeClose: (() -> Unit)? = null,
     onOpened: (() -> Unit)? = null,
+    canOpenFromHidden: (() -> Boolean)? = null,
 ): SwipeKeyboard {
     val view = LocalView.current
     val density = LocalDensity.current
@@ -99,6 +110,7 @@ fun rememberSwipeKeyboard(
     val focusManager = LocalFocusManager.current
     val latestOnBeforeClose by rememberUpdatedState(onBeforeClose)
     val latestOnOpened by rememberUpdatedState(onOpened)
+    val latestCanOpenFromHidden by rememberUpdatedState(canOpenFromHidden)
     val swipe =
         remember(view, density, keyboard, focusManager, field) {
             SwipeKeyboard(
@@ -107,18 +119,17 @@ fun rememberSwipeKeyboard(
                     density = density,
                     pullUpActivatePx = with(density) { PullUpActivateDistance.toPx() },
                     fallbackOpenPx = with(density) { OpenDistance.toPx() },
+                    canOpenFromHidden = { latestCanOpenFromHidden?.invoke() != false },
                     onOpeningStart = { latestOnOpened?.invoke() },
+                    onDismissStart = { latestOnBeforeClose?.invoke() },
                     onShownCommitted = {
-                        if (field.requestFocus()) {
+                        if (field.tryRequestFocus()) {
                             latestOnOpened?.invoke()
                         }
                     },
-                    onDismissCommitted = {
-                        latestOnBeforeClose?.invoke()
-                        focusManager.clearFocus()
-                    },
+                    onDismissCommitted = { focusManager.clearFocus() },
                     onFallbackOpen = {
-                        val focused = field.requestFocus()
+                        val focused = field.tryRequestFocus()
                         if (focused) {
                             latestOnOpened?.invoke()
                             keyboard?.show()

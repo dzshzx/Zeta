@@ -550,6 +550,9 @@ private fun ConversationBody(
             field = composerFocus,
             onBeforeClose = follow::suppressNextAutoResume,
             onOpened = resumeFollowIfAtBottom,
+            canOpenFromHidden = {
+                !find.active && !conversation.blockedByExternal && !conversation.loadingHistory
+            },
         )
     val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
     LoadEarlierWhileFinding(find, conversation, onLoadEarlier = follow::pause)

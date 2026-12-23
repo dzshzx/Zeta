@@ -155,12 +155,19 @@ internal class SafeImeNestedScrollConnection(
     private val pullUpActivatePx: Float = 0f,
     private val fallbackOpenPx: Float = 0f,
     private val settleSpec: AnimationSpec<Float> = ZetaMotion.EffectsStandard,
+    private var canOpenFromHidden: (() -> Boolean)? = null,
     private var onOpeningStart: (() -> Unit)? = null,
+    private var onDismissStart: (() -> Unit)? = null,
     private var onShownCommitted: (() -> Unit)? = null,
     private var onDismissCommitted: (() -> Unit)? = null,
     private var onFallbackOpen: (() -> Boolean)? = null,
 ) : NestedScrollConnection {
     var enabled: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) cancelActiveControl()
+        }
 
     private val fallbackThresholdPx: Float = fallbackOpenPx.coerceAtLeast(pullUpActivatePx)
     private val decaySpec: DecayAnimationSpec<Float> by
@@ -173,53 +180,94 @@ internal class SafeImeNestedScrollConnection(
     private var partialConsumption: Float = 0f
     private var pendingDeltaBottom: Float = 0f
     private var requestingFromHidden: Boolean = false
+    private var openedFromHidden: Boolean = false
+    private var scrolledListAtHidden: Boolean = false
+    private var dismissStartNotified: Boolean = false
     private var pullUpTravel: Float = 0f
     private var controlRejectedWhileHidden: Boolean = false
+    private var controlRejectedWhileShown: Boolean = false
     private var fallbackOpenedInGesture: Boolean = false
+    private var fallbackAttemptedInGesture: Boolean = false
     private var animationJob: Job? = null
     private var continuation: CancellableContinuation<ImeInsetController?>? = null
+    private var activeSettleCount: Int = 0
+    private var settleGeneration: Int = 0
     private var disposed: Boolean = false
 
     internal val hasActiveController: Boolean
         get() = animationController?.isReady == true || isControllerRequested
 
     internal val isSettling: Boolean
-        get() = animationJob?.isActive == true || continuation?.isActive == true
+        get() =
+            activeSettleCount > 0 ||
+                animationJob?.isActive == true ||
+                continuation?.isActive == true
 
     fun resetGesture() {
         pullUpTravel = 0f
         controlRejectedWhileHidden = false
+        controlRejectedWhileShown = false
         fallbackOpenedInGesture = false
+        fallbackAttemptedInGesture = false
+        openedFromHidden = false
+        scrolledListAtHidden = false
+        dismissStartNotified = false
         pendingDeltaBottom = 0f
         partialConsumption = 0f
     }
 
-    fun cancelActiveControl() {
-        abortActiveControl { controller ->
-            val hidden = controller.hiddenBottom
-            val shown = controller.shownBottom
-            shown > hidden && (controller.currentBottom - hidden) * 2 > (shown - hidden)
+    internal fun resetGestureIfIdle() {
+        if (!hasActiveController && !isSettling) {
+            resetGesture()
         }
+    }
+
+    fun cancelActiveControl() {
+        abortActiveControl(::shouldFinishShown)
     }
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         if (disposed || !enabled || source != NestedScrollSource.UserInput || available.y == 0f) {
             return Offset.Zero
         }
+        if (fallbackOpenedInGesture) {
+            // 降级呼出后本手势离屏前吞掉双向微抖，避免劫持原生键盘入场动画或带动列表滚动。
+            return Offset(0f, available.y)
+        }
         val controller = activeReadyController()
         if (available.y > 0f) {
             // 手指下拉：收起键盘。只要键盘可见或已拿控，就立即 1:1 跟手下拖。
-            cancelAnimationJob()
-            pullUpTravel = 0f
+            fallbackAttemptedInGesture = false
             if (controller != null) {
+                pullUpTravel = 0f
+                cancelPendingSettle()
+                val hidden = controller.hiddenBottom
+                if (controller.currentBottom > hidden) {
+                    notifyDismissStartOnce()
+                } else {
+                    scrolledListAtHidden = true
+                }
                 val consumedY = applyControllerDelta(controller, available.y)
                 return if (consumedY != 0f) Offset(0f, consumedY) else Offset.Zero
             }
             if (isControllerRequested) {
+                cancelPendingSettle()
+                if (requestingFromHidden) {
+                    // 等待隐藏态 onReady 期间手指反向回拖：把 pendingDeltaBottom 钳在 >= 0f，余量交还列表。
+                    pullUpTravel = (pullUpTravel - available.y).coerceAtLeast(0f)
+                    val nextPending = (pendingDeltaBottom - available.y).coerceAtLeast(0f)
+                    val consumedY = pendingDeltaBottom - nextPending
+                    pendingDeltaBottom = nextPending
+                    return if (consumedY != 0f) Offset(0f, consumedY) else Offset.Zero
+                }
+                pullUpTravel = 0f
+                notifyDismissStartOnce()
                 pendingDeltaBottom += -available.y
                 return Offset(0f, available.y)
             }
-            if (!host.isImeVisible()) return Offset.Zero
+            pullUpTravel = 0f
+            if (controlRejectedWhileShown || !host.isImeVisible()) return Offset.Zero
+            notifyDismissStartOnce()
             pendingDeltaBottom = -available.y
             partialConsumption = 0f
             requestAnimationController(openingFromHidden = false)
@@ -229,7 +277,9 @@ internal class SafeImeNestedScrollConnection(
         if (controller != null) {
             val current = controller.currentBottom
             if (current > controller.hiddenBottom && current < controller.shownBottom) {
-                cancelAnimationJob()
+                cancelPendingSettle()
+                dismissStartNotified = false
+                scrolledListAtHidden = false
                 onOpeningStart?.invoke()
                 val consumedY = applyControllerDelta(controller, available.y)
                 return if (consumedY != 0f) Offset(0f, consumedY) else Offset.Zero
@@ -237,9 +287,20 @@ internal class SafeImeNestedScrollConnection(
             return Offset.Zero
         }
         if (isControllerRequested) {
-            cancelAnimationJob()
-            pendingDeltaBottom += -available.y
-            return Offset(0f, available.y)
+            cancelPendingSettle()
+            if (requestingFromHidden) {
+                pullUpTravel = (pullUpTravel - available.y).coerceAtLeast(0f)
+                pendingDeltaBottom += -available.y
+                return Offset(0f, available.y)
+            }
+            // 键盘展开态等待 onReady 期间先下拉再立刻反推：仅消费回到 shownBottom（0f）的位移，余量交还列表。
+            val nextPending = (pendingDeltaBottom - available.y).coerceAtMost(0f)
+            val consumedY = pendingDeltaBottom - nextPending
+            pendingDeltaBottom = nextPending
+            if (nextPending == 0f) {
+                dismissStartNotified = false
+            }
+            return if (consumedY != 0f) Offset(0f, consumedY) else Offset.Zero
         }
         return Offset.Zero
     }
@@ -249,42 +310,63 @@ internal class SafeImeNestedScrollConnection(
         available: Offset,
         source: NestedScrollSource,
     ): Offset {
-        if (disposed || !enabled || source != NestedScrollSource.UserInput || available.y >= 0f) {
+        if (disposed || !enabled || source != NestedScrollSource.UserInput) {
+            return Offset.Zero
+        }
+        val controller = activeReadyController()
+        if (
+            controller != null &&
+                controller.currentBottom <= controller.hiddenBottom &&
+                consumed.y != 0f
+        ) {
+            scrolledListAtHidden = true
+        }
+        if (available.y >= 0f) {
             return Offset.Zero
         }
         if (fallbackOpenedInGesture) {
             return Offset(0f, available.y)
         }
-        val controller = activeReadyController()
         if (controller != null) {
-            cancelAnimationJob()
-            if (controller.currentBottom == controller.hiddenBottom) {
+            val wasAtHidden = controller.currentBottom <= controller.hiddenBottom
+            if (wasAtHidden && canOpenFromHidden?.invoke() == false) {
+                return Offset.Zero
+            }
+            cancelPendingSettle()
+            dismissStartNotified = false
+            if (wasAtHidden) {
                 onOpeningStart?.invoke()
             }
             applyControllerDelta(controller, available.y)
+            if (controller.currentBottom > controller.hiddenBottom) {
+                scrolledListAtHidden = false
+            }
             // 无论是否已顶到 shownBottom，底端向上过滚均由本连接吃掉，防止撞进 HyperOS EdgeEffect 弹跳。
             return Offset(0f, available.y)
         }
         if (isControllerRequested) {
-            cancelAnimationJob()
+            cancelPendingSettle()
+            if (requestingFromHidden) {
+                pullUpTravel = (pullUpTravel - available.y).coerceAtLeast(0f)
+            }
             pendingDeltaBottom += -available.y
             return Offset(0f, available.y)
         }
-        if (host.isImeVisible()) return Offset.Zero
+        if (host.isImeVisible() || canOpenFromHidden?.invoke() == false) return Offset.Zero
         if (consumed.y < 0f) {
             pullUpTravel = 0f
             return Offset(0f, available.y * PullOverscrollConsumeRatio)
         }
         pullUpTravel = (pullUpTravel - available.y).coerceAtLeast(0f)
         if (controlRejectedWhileHidden) {
-            if (pullUpTravel >= fallbackThresholdPx) {
+            if (pullUpTravel >= fallbackThresholdPx && !fallbackAttemptedInGesture) {
+                fallbackAttemptedInGesture = true
                 fallbackOpenedInGesture = onFallbackOpen?.invoke() == true
                 if (fallbackOpenedInGesture) return Offset(0f, available.y)
             }
             return Offset(0f, available.y * PullOverscrollConsumeRatio)
         }
         if (pullUpTravel >= pullUpActivatePx) {
-            onOpeningStart?.invoke()
             pendingDeltaBottom = (pullUpTravel - pullUpActivatePx).coerceAtLeast(-available.y)
             partialConsumption = 0f
             requestAnimationController(openingFromHidden = true)
@@ -315,6 +397,7 @@ internal class SafeImeNestedScrollConnection(
             return Velocity.Zero
         }
         if (hasActiveController) {
+            if (isSettling) return Velocity.Zero
             return settleActiveController(available)
         }
         val wasFallback = fallbackOpenedInGesture
@@ -333,133 +416,194 @@ internal class SafeImeNestedScrollConnection(
     private fun tryFallbackOpenOnFling(available: Velocity): Velocity {
         val shouldOpen =
             controlRejectedWhileHidden &&
+                !fallbackAttemptedInGesture &&
+                canOpenFromHidden?.invoke() != false &&
                 (pullUpTravel >= fallbackThresholdPx || available.y < FallbackOpenFlingVelocityPx)
-        val opened = if (shouldOpen) onFallbackOpen?.invoke() == true else false
+        val opened =
+            if (shouldOpen) {
+                fallbackAttemptedInGesture = true
+                onFallbackOpen?.invoke() == true
+            } else {
+                false
+            }
         resetGesture()
         return if (opened && available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
     }
 
     private suspend fun settleActiveController(available: Velocity): Velocity {
-        cancelAnimationJob()
-        partialConsumption = 0f
-        val controller =
-            getAnimationController()
-                // 若系统在隐藏态拒绝了控盘（onCancelled(null)），在抬手时若上拉位移/速度足够则兜底呼出。
-                ?: return tryFallbackOpenOnFling(available)
-        if (!controller.isReady || disposed) {
-            if (animationController === controller) animationController = null
-            resetGesture()
-            return Velocity.Zero
-        }
-        val hidden = controller.hiddenBottom
-        val shown = controller.shownBottom
-        val current = controller.currentBottom
-        if (shown <= hidden) {
-            finishController(controller, shown = host.isImeVisible())
-            resetGesture()
-            return Velocity.Zero
-        }
-        val flingAmount = -available.y
-        if (current <= hidden && flingAmount <= 0f) {
-            finishController(controller, shown = false)
-            onDismissCommitted?.invoke()
-            resetGesture()
-            // 键盘已完全滑到 0 且继续下拉惯性：完整放行速度交给列表继续平滑滚进历史。
-            return Velocity.Zero
-        }
-        if (current >= shown && flingAmount >= 0f) {
-            finishController(controller, shown = true)
-            onShownCommitted?.invoke()
-            resetGesture()
-            // 键盘已完全升满：吸收残留向上速度，防止撞进 HyperOS EdgeEffect 弹跳。
-            return if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
-        }
-        val rawEnd = current + decaySpec.calculateTargetValue(0f, flingAmount)
-        val endPosition = if (rawEnd.isFinite()) rawEnd else current.toFloat()
-        val targetShown = (endPosition - hidden) / (shown - hidden) > 0.5f
-        val target = if (targetShown) shown else hidden
-        val hitsBoundary =
-            (targetShown && endPosition > shown) || (!targetShown && endPosition < hidden)
-        if (hitsBoundary) {
-            var leftoverVelocity = 0f
+        cancelPendingSettle()
+        val myGeneration = settleGeneration
+        activeSettleCount++
+        try {
+            partialConsumption = 0f
+            val controller =
+                getAnimationController()
+                    ?: run {
+                        if (myGeneration != settleGeneration) {
+                            return if (disposed || !enabled) Velocity.Zero
+                            else Velocity(0f, available.y)
+                        }
+                        // 若系统在隐藏态拒绝了控盘（onCancelled(null)），在抬手时若上拉位移/速度足够则兜底呼出。
+                        return tryFallbackOpenOnFling(available)
+                    }
+            if (myGeneration != settleGeneration) {
+                return if (disposed || !enabled) Velocity.Zero else Velocity(0f, available.y)
+            }
+            if (!controller.isReady || disposed) {
+                if (animationController === controller) animationController = null
+                resetGesture()
+                return Velocity.Zero
+            }
+            val hidden = controller.hiddenBottom
+            val shown = controller.shownBottom
+            val current = controller.currentBottom
+            if (shown <= hidden) {
+                val targetShown = if (openedFromHidden) false else host.isImeVisible()
+                if (!targetShown && !openedFromHidden) {
+                    notifyDismissStartOnce()
+                }
+                finishController(controller, shown = targetShown)
+                if (openedFromHidden) {
+                    controlRejectedWhileHidden = true
+                    return tryFallbackOpenOnFling(available)
+                }
+                resetGesture()
+                return Velocity.Zero
+            }
+            val flingAmount = -available.y
+            if (current <= hidden && (flingAmount <= 0f || scrolledListAtHidden)) {
+                notifyDismissStartOnce()
+                finishController(controller, shown = false)
+                onDismissCommitted?.invoke()
+                resetGesture()
+                // 键盘已完全滑到 0 且继续下拉或已在历史中滚过：完整放行速度交给列表，严禁在历史中重新弹开键盘。
+                return Velocity.Zero
+            }
+            if (current >= shown && flingAmount >= 0f) {
+                finishController(controller, shown = true)
+                onShownCommitted?.invoke()
+                resetGesture()
+                // 键盘已完全升满：吸收残留向上速度，防止撞进 HyperOS EdgeEffect 弹跳。
+                return if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
+            }
+            val rawEnd = current + decaySpec.calculateTargetValue(0f, flingAmount)
+            val endPosition = if (rawEnd.isFinite()) rawEnd else current.toFloat()
+            val targetShown = (endPosition - hidden) / (shown - hidden) > 0.5f
+            val target = if (targetShown) shown else hidden
+            if (!targetShown) {
+                // 确定朝 hidden 落位前立即抑制贴底重粘，防止滞后 DragInteraction.Stop/watchSettled 抢在动画完成前翻回
+                // following。
+                onDismissStart?.invoke()
+                dismissStartNotified = true
+            }
+            val hitsBoundary =
+                (targetShown && endPosition > shown) || (!targetShown && endPosition < hidden)
+            if (hitsBoundary) {
+                var leftoverVelocity = 0f
+                coroutineScope {
+                    val job = launch {
+                        var lastBottom = current
+                        try {
+                            val anim = Animatable(current.toFloat())
+                            anim.animateDecay(flingAmount, decaySpec) {
+                                if (!controller.isReady || disposed) {
+                                    cancelAnimationJob()
+                                    return@animateDecay
+                                }
+                                val next = value.roundToInt().coerceIn(hidden, shown)
+                                if (next != lastBottom) {
+                                    controller.setBottom(next)
+                                    lastBottom = next
+                                }
+                                if (
+                                    (targetShown && value >= shown) ||
+                                        (!targetShown && value <= hidden)
+                                ) {
+                                    leftoverVelocity = velocity
+                                    if (lastBottom != target) {
+                                        controller.setBottom(target)
+                                        lastBottom = target
+                                    }
+                                    finishController(controller, shown = targetShown)
+                                    notifyCommitted(targetShown)
+                                    cancelAnimationJob()
+                                }
+                            }
+                            if (animationController === controller) {
+                                if (lastBottom != target) {
+                                    controller.setBottom(target)
+                                    lastBottom = target
+                                }
+                                finishController(controller, shown = targetShown)
+                                notifyCommitted(targetShown)
+                            }
+                        } finally {
+                            if (animationJob === coroutineContext[Job]) {
+                                animationJob = null
+                            }
+                        }
+                    }
+                    animationJob = job
+                }
+                if (animationController == null) {
+                    resetGesture()
+                }
+                if (targetShown) {
+                    // 向展开方向触顶时吸收全部向上速度，严禁把余速甩进底部回弹。
+                    return Velocity(0f, available.y)
+                }
+                val consumedY = clampConsumed(available.y + leftoverVelocity, available.y)
+                return Velocity(0f, consumedY)
+            }
             coroutineScope {
-                animationJob = launch {
+                val job = launch {
                     var lastBottom = current
-                    val anim = Animatable(current.toFloat())
-                    anim.animateDecay(flingAmount, decaySpec) {
-                        if (!controller.isReady || disposed) {
-                            cancelAnimationJob()
-                            return@animateDecay
+                    try {
+                        val anim = Animatable(current.toFloat())
+                        anim.animateTo(
+                            targetValue = target.toFloat(),
+                            animationSpec = settleSpec,
+                            initialVelocity = flingAmount,
+                        ) {
+                            if (!controller.isReady || disposed) {
+                                cancelAnimationJob()
+                                return@animateTo
+                            }
+                            val next = value.roundToInt().coerceIn(hidden, shown)
+                            if (next != lastBottom) {
+                                controller.setBottom(next)
+                                lastBottom = next
+                            }
                         }
-                        val next = value.roundToInt().coerceIn(hidden, shown)
-                        if (next != lastBottom) {
-                            controller.setBottom(next)
-                            lastBottom = next
-                        }
-                        if ((targetShown && value >= shown) || (!targetShown && value <= hidden)) {
-                            leftoverVelocity = velocity
+                        if (animationController === controller) {
                             if (lastBottom != target) {
                                 controller.setBottom(target)
                                 lastBottom = target
                             }
                             finishController(controller, shown = targetShown)
                             notifyCommitted(targetShown)
-                            cancelAnimationJob()
                         }
-                    }
-                    if (animationController === controller) {
-                        if (lastBottom != target) {
-                            controller.setBottom(target)
-                            lastBottom = target
+                    } finally {
+                        if (animationJob === coroutineContext[Job]) {
+                            animationJob = null
                         }
-                        finishController(controller, shown = targetShown)
-                        notifyCommitted(targetShown)
                     }
                 }
+                animationJob = job
             }
             if (animationController == null) {
                 resetGesture()
             }
-            if (targetShown) {
-                // 向展开方向触顶时吸收全部向上速度，严禁把余速甩进底部回弹。
-                return Velocity(0f, available.y)
-            }
-            val consumedY = clampConsumed(available.y + leftoverVelocity, available.y)
-            return Velocity(0f, consumedY)
+            return Velocity(0f, available.y)
+        } finally {
+            activeSettleCount--
         }
-        coroutineScope {
-            animationJob = launch {
-                var lastBottom = current
-                val anim = Animatable(current.toFloat())
-                anim.animateTo(
-                    targetValue = target.toFloat(),
-                    animationSpec = settleSpec,
-                    initialVelocity = flingAmount,
-                ) {
-                    if (!controller.isReady || disposed) {
-                        cancelAnimationJob()
-                        return@animateTo
-                    }
-                    val next = value.roundToInt().coerceIn(hidden, shown)
-                    if (next != lastBottom) {
-                        controller.setBottom(next)
-                        lastBottom = next
-                    }
-                }
-                if (animationController === controller) {
-                    if (lastBottom != target) {
-                        controller.setBottom(target)
-                        lastBottom = target
-                    }
-                    finishController(controller, shown = targetShown)
-                    notifyCommitted(targetShown)
-                }
-            }
-        }
-        if (animationController == null) {
-            resetGesture()
-        }
-        return Velocity(0f, available.y)
+    }
+
+    private fun notifyDismissStartOnce() {
+        if (dismissStartNotified) return
+        dismissStartNotified = true
+        onDismissStart?.invoke()
     }
 
     private fun notifyCommitted(shown: Boolean) {
@@ -468,6 +612,12 @@ internal class SafeImeNestedScrollConnection(
         } else {
             onDismissCommitted?.invoke()
         }
+    }
+
+    private fun shouldFinishShown(controller: ImeInsetController): Boolean {
+        val hidden = controller.hiddenBottom
+        val shown = controller.shownBottom
+        return shown > hidden && (controller.currentBottom - hidden) * 2 > (shown - hidden)
     }
 
     private fun applyControllerDelta(controller: ImeInsetController, availableY: Float): Float {
@@ -555,37 +705,76 @@ internal class SafeImeNestedScrollConnection(
         pendingDeltaBottom = 0f
     }
 
+    private fun cancelPendingSettle() {
+        settleGeneration++
+        resumeContinuation(null)
+        cancelAnimationJob()
+    }
+
     private fun abortActiveControl(finishShown: (ImeInsetController) -> Boolean) {
         requestToken++
         val cancellation = activeCancellation
+        val wasOpenedFromHidden = openedFromHidden
+        val wasRequestingFromHidden = requestingFromHidden
         clearPendingRequest()
-        cancellation?.cancel()
-        resumeContinuation(null)
-        cancelAnimationJob()
+        cancelPendingSettle()
         val controller = animationController
         animationController = null
-        if (controller != null && controller.isReady) {
-            controller.finish(finishShown(controller))
+        val shown =
+            if (controller != null && controller.isReady) {
+                finishShown(controller)
+            } else {
+                null
+            }
+        if (shown == false && !wasOpenedFromHidden && !wasRequestingFromHidden) {
+            notifyDismissStartOnce()
         }
         resetGesture()
+        cancellation?.cancel()
+        if (controller != null && shown != null && controller.isReady) {
+            controller.finish(shown)
+        }
     }
 
     private fun onControllerReady(token: Int, controller: ImeInsetController) {
         if (disposed || token != requestToken) {
-            if (controller.isReady) {
-                controller.finish(controller.currentBottom != controller.hiddenBottom)
-            }
             if (token == requestToken) {
+                requestToken++
                 clearPendingRequest()
                 resumeContinuation(null)
+            }
+            if (controller.isReady) {
+                controller.finish(shouldFinishShown(controller))
+            }
+            return
+        }
+        val wasOpeningFromHidden = requestingFromHidden
+        if (controller.shownBottom <= controller.hiddenBottom) {
+            // 悬浮键盘或冷启动尚未上报 IME 高度时获授零跨度控制器：立即释放并转入降级呼出路径。
+            requestToken++
+            clearPendingRequest()
+            if (wasOpeningFromHidden) {
+                controlRejectedWhileHidden = true
+            } else {
+                controlRejectedWhileShown = true
+            }
+            resumeContinuation(null)
+            if (controller.isReady) {
+                controller.finish(if (wasOpeningFromHidden) false else host.isImeVisible())
             }
             return
         }
         isControllerRequested = false
         requestingFromHidden = false
+        openedFromHidden = wasOpeningFromHidden
+        scrolledListAtHidden = false
         animationController = controller
         val pending = pendingDeltaBottom
         pendingDeltaBottom = 0f
+        if (wasOpeningFromHidden) {
+            dismissStartNotified = false
+            onOpeningStart?.invoke()
+        }
         if (pending != 0f) {
             applyControllerDelta(controller, -pending)
         }
@@ -597,23 +786,40 @@ internal class SafeImeNestedScrollConnection(
         controller: ImeInsetController?,
         cancelled: Boolean,
     ) {
-        if (token != requestToken && controller !== animationController) return
-        val rejectedBeforeReady = cancelled && animationController == null && requestingFromHidden
+        val matchesActive = controller != null && controller === animationController
+        if (token != requestToken && !matchesActive) return
+        val rejectedBeforeReady = cancelled && animationController == null
+        val wasRequestingFromHidden = requestingFromHidden
+        val wasOpenedFromHidden = openedFromHidden
         val active = animationController
-        if (active != null && active.isReady) {
-            active.finish(host.isImeVisible())
+        if (token == requestToken) {
+            requestToken++
         }
         animationController = null
         clearPendingRequest()
         if (rejectedBeforeReady) {
-            controlRejectedWhileHidden = true
+            if (wasRequestingFromHidden) {
+                controlRejectedWhileHidden = true
+            } else {
+                controlRejectedWhileShown = true
+            }
+        }
+        val visibleNow = host.isImeVisible()
+        if (
+            !visibleNow && !wasRequestingFromHidden && !wasOpenedFromHidden && !rejectedBeforeReady
+        ) {
+            notifyDismissStartOnce()
         }
         resumeContinuation(null)
         cancelAnimationJob()
         partialConsumption = 0f
+        if (active != null && active.isReady) {
+            active.finish(visibleNow)
+        }
     }
 
     private fun finishController(controller: ImeInsetController, shown: Boolean) {
+        requestToken++
         if (animationController === controller) {
             animationController = null
         }
@@ -637,11 +843,13 @@ internal class SafeImeNestedScrollConnection(
 
     fun dispose() {
         disposed = true
+        canOpenFromHidden = null
         onOpeningStart = null
+        onDismissStart = null
         onShownCommitted = null
         onDismissCommitted = null
         onFallbackOpen = null
-        abortActiveControl { it.currentBottom != it.hiddenBottom }
+        abortActiveControl(::shouldFinishShown)
     }
 }
 

@@ -56,6 +56,16 @@ class SwipeKeyboardTest {
         assertFalse(swipe.connection.hasActiveController)
         assertEquals(1, host.cancelledCount)
 
+        // 禁用开关从 true -> false 须立即取消活跃控盘（重复赋 false 保持幂等）
+        swipe.onPreScroll(Offset(0f, 50f), NestedScrollSource.UserInput)
+        assertTrue(swipe.connection.hasActiveController)
+        swipe.enabled = false
+        assertFalse(swipe.connection.hasActiveController)
+        assertEquals(2, host.cancelledCount)
+        swipe.enabled = false
+        assertEquals(2, host.cancelledCount)
+        swipe.enabled = true
+
         host.visible = false
         assertEquals(
             Velocity(0f, -1000f * 0.70f),

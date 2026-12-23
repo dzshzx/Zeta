@@ -333,9 +333,9 @@ class ChatMotionAndKeyboardTest {
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("长对话甲尾行"))
             }
 
-            // 2. 底端短距离轻划（小于 OpenDistance）：不应弹出键盘或出现空白 IME 插槽
+            // 2. 底端短距离轻划（小于 PullUpActivateDistance）：不应弹出键盘或出现空白 IME 插槽
             Device.sh(
-                "input swipe ${w / 2} ${(h * 0.65).toInt()} ${w / 2} ${(h * 0.61).toInt()} 120",
+                "input swipe ${w / 2} ${(h * 0.65).toInt()} ${w / 2} ${(h * 0.62).toInt()} 120",
             )
             assertFalse("底端短距轻划不应误弹键盘", within("短距轻划不弹键盘", 500) { Keyboard.visible() })
 
