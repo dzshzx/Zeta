@@ -117,6 +117,7 @@ type ledgerChildCache struct {
 }
 
 // ReadSession 增量读取主会话 sessionID 与全部后代子会话，生成与 usagestats 同口径的完整账本快照。
+// 若主会话或任一子会话的 conv.db 遭遇瞬时锁冲突/超时，返回 nil 以便上层保留上一份有效账本等待下周期重试。
 func (r *SessionLedgerReader) ReadSession(agyDir, sessionID string) *usage.LedgerSnapshot {
 	if agyDir == "" || !IsSessionID(sessionID) {
 		return nil
@@ -125,8 +126,39 @@ func (r *SessionLedgerReader) ReadSession(agyDir, sessionID string) *usage.Ledge
 	if !ok {
 		return nil
 	}
-	snap, _ := r.buildSnapshot(agyDir, sessionID, mainSteps, invoked, false)
+	snap, _, dbOK := r.buildSnapshot(agyDir, sessionID, mainSteps, invoked, false)
+	if !dbOK {
+		return nil
+	}
 	return snap
+}
+
+// Forget 按会话（及已知后代 ID）淘汰账本主/子会话缓存，供删盘或重置会话时释放内存。
+func (r *SessionLedgerReader) Forget(agyDir, sessionID string, extraIDs ...string) {
+	if agyDir == "" || !IsSessionID(sessionID) {
+		return
+	}
+	r.mu.Lock()
+	delete(r.mains, TranscriptPath(agyDir, sessionID))
+	delete(r.children, TranscriptPath(agyDir, sessionID))
+	for _, id := range extraIDs {
+		if IsSessionID(id) {
+			p := TranscriptPath(agyDir, id)
+			delete(r.mains, p)
+			delete(r.children, p)
+		}
+	}
+	r.mu.Unlock()
+}
+
+// ForgetDefaultSessionLedger 清理包级默认账本与执行树缓存中的指定会话及后代。
+func ForgetDefaultSessionLedger(agyDir, sessionID string, extraIDs ...string) {
+	if agyDir == "" || !IsSessionID(sessionID) {
+		return
+	}
+	nodes := append(defaultAgentTreeReader.KnownDescendants(agyDir, sessionID), extraIDs...)
+	defaultAgentTreeReader.Forget(agyDir, sessionID)
+	defaultSessionLedgerReader.Forget(agyDir, sessionID, nodes...)
 }
 
 // SessionLedger 复用 ReadTimeline 已读解的父会话步骤生成完整账本快照，避免首次打开二次读盘。
@@ -145,7 +177,10 @@ func (tl *Timeline) SessionLedger(agyDir, parentTranscript string) *usage.Ledger
 		return defaultSessionLedgerReader.ReadSession(agyDir, sid)
 	}
 	mainSteps, invoked := extractLedgerMainSteps(agyDir, sid, tl.steps, nil)
-	snap, _ := defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, false)
+	snap, _, dbOK := defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, false)
+	if !dbOK {
+		return nil
+	}
 	return snap
 }
 
@@ -162,15 +197,24 @@ func (tl *Timeline) ConversationUsage(agyDir, parentTranscript string) (*usage.L
 	if agyDir == "" {
 		agyDir = parsedDir
 	}
+	var (
+		mainSteps []ledgerStep
+		invoked   []ledgerInvokedChild
+	)
 	if tl.steps == nil {
-		mainSteps, invoked, ok := defaultSessionLedgerReader.readMainStepsIncremental(agyDir, sid)
+		var ok bool
+		mainSteps, invoked, ok = defaultSessionLedgerReader.readMainStepsIncremental(agyDir, sid)
 		if !ok {
 			return nil, emptyHistoryUsage()
 		}
-		return defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, true)
+	} else {
+		mainSteps, invoked = extractLedgerMainSteps(agyDir, sid, tl.steps, nil)
 	}
-	mainSteps, invoked := extractLedgerMainSteps(agyDir, sid, tl.steps, nil)
-	return defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, true)
+	snap, histUsage, dbOK := defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, true)
+	if !dbOK {
+		return nil, histUsage
+	}
+	return snap, histUsage
 }
 
 func (r *SessionLedgerReader) readMainStepsIncremental(agyDir, sessionID string) ([]ledgerStep, []ledgerInvokedChild, bool) {
@@ -432,8 +476,8 @@ func agyStepCost(ns normalizedLedgerStep, atMs int64) (float64, bool) {
 	}, at, false)
 }
 
-func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerStep, invoked []ledgerInvokedChild, wantHistory bool) (*usage.LedgerSnapshot, conv.SessionHistoryUsage) {
-	dbTel, _ := r.tree.cache.readConvDBTelemetry(agyDir, sid)
+func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerStep, invoked []ledgerInvokedChild, wantHistory bool) (*usage.LedgerSnapshot, conv.SessionHistoryUsage, bool) {
+	dbTel, dbOK := r.tree.cache.readConvDBTelemetry(agyDir, sid)
 
 	var histUsage conv.SessionHistoryUsage
 	if wantHistory {
@@ -449,11 +493,13 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 
 	var (
 		buckets        []*ledgerTurnAcc
+		userTurnIDs    []string
 		cur            *ledgerTurnAcc
 		compactions    int
 		pendingCompact bool
 		pendingError   bool
 		lastContext    *int64
+		maxClonedStep  = -1
 	)
 
 	startTurn := func(stepIdx int, createdMs int64, turnID string) *ledgerTurnAcc {
@@ -488,6 +534,9 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 		var hasDB bool
 		if dbStep, hasDB = dbTel.Step(ls.stepIndex); hasDB {
 			if dbStep.ClonedFromParent {
+				if ls.stepIndex > maxClonedStep {
+					maxClonedStep = ls.stepIndex
+				}
 				return
 			}
 			raw = mergeConvDBStep(raw, dbStep)
@@ -570,7 +619,9 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 	for _, ls := range steps {
 		switch ls.kind {
 		case "USER_INPUT":
-			startTurn(ls.stepIndex, ls.createdAtMs, FormatStepID(ls.stepIndex))
+			id := FormatStepID(ls.stepIndex)
+			userTurnIDs = append(userTurnIDs, id)
+			startTurn(ls.stepIndex, ls.createdAtMs, id)
 		case "PLANNER_RESPONSE":
 			applyModelStep(ls, false)
 		case "CHECKPOINT":
@@ -596,9 +647,16 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 		return best
 	}
 
+	isClonedStep := func(stepIdx int) bool {
+		if dbStep, ok := dbTel.Step(stepIdx); ok && dbStep.ClonedFromParent {
+			return true
+		}
+		return maxClonedStep >= 0 && stepIdx <= maxClonedStep
+	}
+
 	// 后代子会话三级归属（每个子会话树仅记一次）：
-	// 1. invoke_subagent 调用所在父轮；
-	// 2. .system_generated/subagents/*.json 的 spawnStepIndex 所在父轮；
+	// 1. invoke_subagent 调用所在父轮（分叉自父会话的克隆步仅标 claimed，不重复计入分支）；
+	// 2. .system_generated/subagents/*.json 显式携带 spawnStepIndex 所在父轮；
 	// 3. 跨多轮常驻 /swarm 或其余未绑定后代 → Background。
 	var bgAcc ledgerChildSummary
 	claimed := map[string]bool{sid: true}
@@ -606,11 +664,15 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 		if !IsSessionID(inv.childID) || claimed[inv.childID] {
 			continue
 		}
-		target := findTurnForStep(inv.stepIndex)
-		if target == nil && !wantHistory {
+		if isClonedStep(inv.stepIndex) {
+			r.markChildTreeClaimed(agyDir, inv.childID, claimed)
 			continue
 		}
-		summary := r.sumChildTree(agyDir, inv.childID, claimed, wantHistory)
+		target := findTurnForStep(inv.stepIndex)
+		summary, childOK := r.sumChildTree(agyDir, inv.childID, claimed, wantHistory)
+		if !childOK {
+			dbOK = false
+		}
 		if summary.tokens.Total() > 0 || summary.thought > 0 {
 			if target != nil {
 				target.add(summary, false)
@@ -635,14 +697,22 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 	if regNames, hasSubDir := r.tree.cache.ReadDirJSONNames(subDir); hasSubDir {
 		for _, item := range r.tree.loadSubagentRegs(subDir, regNames, map[string]fsutil.FileStat{}) {
 			cid := item.reg.ConversationID
-			if !IsSessionID(cid) || claimed[cid] || item.reg.SpawnStepIndex < 0 {
+			if !IsSessionID(cid) || claimed[cid] || item.reg.SpawnStepIndex == nil || *item.reg.SpawnStepIndex < 0 {
 				continue
 			}
-			target := findTurnForStep(item.reg.SpawnStepIndex)
+			spawnStep := *item.reg.SpawnStepIndex
+			if isClonedStep(spawnStep) {
+				r.markChildTreeClaimed(agyDir, cid, claimed)
+				continue
+			}
+			target := findTurnForStep(spawnStep)
 			if target == nil {
 				continue
 			}
-			summary := r.sumChildTree(agyDir, cid, claimed, wantHistory)
+			summary, childOK := r.sumChildTree(agyDir, cid, claimed, wantHistory)
+			if !childOK {
+				dbOK = false
+			}
 			if summary.tokens.Total() > 0 || summary.thought > 0 {
 				target.add(summary, false)
 			}
@@ -660,7 +730,10 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 		if !IsSessionID(cid) || claimed[cid] {
 			continue
 		}
-		summary := r.sumChildTree(agyDir, cid, claimed, wantHistory)
+		summary, childOK := r.sumChildTree(agyDir, cid, claimed, wantHistory)
+		if !childOK {
+			dbOK = false
+		}
 		if summary.tokens.Total() > 0 || summary.thought > 0 {
 			bgAcc.add(summary, false)
 		}
@@ -726,31 +799,48 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 	return &usage.LedgerSnapshot{
 		Model:         realModel,
 		Turns:         turns,
+		UserTurnIDs:   userTurnIDs,
 		Background:    bg,
 		Compactions:   compactions,
 		ContextTokens: lastContext,
-	}, histUsage
+	}, histUsage, dbOK
 }
 
-func (r *SessionLedgerReader) sumChildTree(agyDir, rootID string, claimed map[string]bool, wantModels bool) ledgerChildSummary {
+func (r *SessionLedgerReader) markChildTreeClaimed(agyDir, rootID string, claimed map[string]bool) {
+	if !IsSessionID(rootID) || claimed[rootID] {
+		return
+	}
+	claimed[rootID] = true
+	for _, cid := range r.tree.DiscoverDescendantIDs(agyDir, rootID) {
+		if IsSessionID(cid) {
+			claimed[cid] = true
+		}
+	}
+}
+
+func (r *SessionLedgerReader) sumChildTree(agyDir, rootID string, claimed map[string]bool, wantModels bool) (ledgerChildSummary, bool) {
 	var total ledgerChildSummary
 	if !IsSessionID(rootID) || claimed[rootID] {
-		return total
+		return total, true
 	}
+	allDBOK := true
 	ids := append([]string{rootID}, r.tree.DiscoverDescendantIDs(agyDir, rootID)...)
 	for _, cid := range ids {
 		if !IsSessionID(cid) || claimed[cid] {
 			continue
 		}
 		claimed[cid] = true
-		if s, ok := r.readChildSummary(agyDir, cid); ok {
+		if s, ok, dbOK := r.readChildSummary(agyDir, cid); ok {
 			total.add(s, wantModels)
+			if !dbOK {
+				allDBOK = false
+			}
 		}
 	}
-	return total
+	return total, allDBOK
 }
 
-func (r *SessionLedgerReader) readChildSummary(agyDir, sid string) (ledgerChildSummary, bool) {
+func (r *SessionLedgerReader) readChildSummary(agyDir, sid string) (ledgerChildSummary, bool, bool) {
 	path := TranscriptPath(agyDir, sid)
 	st := fsutil.StatFile(path)
 	_, dbStat, walStat := statConvDBPair(agyDir, sid)
@@ -758,22 +848,22 @@ func (r *SessionLedgerReader) readChildSummary(agyDir, sid string) (ledgerChildS
 	if !st.Exists || !st.Regular {
 		delete(r.children, path)
 		r.mu.Unlock()
-		return ledgerChildSummary{}, false
+		return ledgerChildSummary{}, false, true
 	}
 	if hit := r.children[path]; hit != nil && hit.stat == st && hit.dbStat == dbStat && hit.walStat == walStat {
 		s := hit.summary
 		r.mu.Unlock()
-		return s, true
+		return s, true, true
 	}
 	r.mu.Unlock()
 
 	realStat, steps, err := readStepsWithStat(path)
 	if err != nil {
-		return ledgerChildSummary{}, false
+		return ledgerChildSummary{}, false, true
 	}
 	summary, dbOK := summarizeChildLedger(r.tree.cache, agyDir, sid, steps)
 	if !dbOK {
-		return summary, true
+		return summary, true, false
 	}
 	_, curDBStat, curWALStat := statConvDBPair(agyDir, sid)
 	if fsutil.StatFile(path) == realStat && curDBStat == dbStat && curWALStat == walStat {
@@ -789,7 +879,7 @@ func (r *SessionLedgerReader) readChildSummary(agyDir, sid string) (ledgerChildS
 		}
 		r.mu.Unlock()
 	}
-	return summary, true
+	return summary, true, true
 }
 
 func summarizeChildLedger(cache *SharedCache, agyDir, sid string, steps []rawStep) (ledgerChildSummary, bool) {

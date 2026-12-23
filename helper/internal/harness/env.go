@@ -78,9 +78,10 @@ type Env struct {
 }
 
 type envAgentTrees struct {
-	agyOnce  sync.Once
-	agyCache *agystore.SharedCache
-	agyTree  *agystore.AgentTreeReader
+	agyOnce   sync.Once
+	agyCache  *agystore.SharedCache
+	agyTree   *agystore.AgentTreeReader
+	agyLedger *agystore.SessionLedgerReader
 
 	codexOnce     sync.Once
 	codex         *codexstore.AgentTreeReader
@@ -95,8 +96,17 @@ func (e *Env) agyAgentTree() (*agystore.SharedCache, *agystore.AgentTreeReader) 
 	e.trees.agyOnce.Do(func() {
 		e.trees.agyCache = agystore.NewSharedCache()
 		e.trees.agyTree = agystore.NewAgentTreeReader(e.trees.agyCache, nil)
+		e.trees.agyLedger = agystore.NewSessionLedgerReaderWithTree(e.trees.agyTree)
 	})
 	return e.trees.agyCache, e.trees.agyTree
+}
+
+func (e *Env) agySessionLedger() *agystore.SessionLedgerReader {
+	_, tree := e.agyAgentTree()
+	if e == nil || e.trees == nil {
+		return agystore.NewSessionLedgerReaderWithTree(tree)
+	}
+	return e.trees.agyLedger
 }
 
 func (e *Env) codexCaches() (*codexstore.AgentTreeReader, *codexstore.SubagentCache) {
@@ -131,7 +141,10 @@ func (e *Env) ForgetSession(id string) {
 		return
 	}
 	_, agyTree := e.agyAgentTree()
+	agyNodes := agyTree.KnownDescendants(e.Agy, id)
 	agyTree.Forget(e.Agy, id)
+	e.agySessionLedger().Forget(e.Agy, id, agyNodes...)
+	agystore.ForgetDefaultSessionLedger(e.Agy, id, agyNodes...)
 	e.forgetCodexSession(codexstore.Dir(e.Home), id)
 }
 

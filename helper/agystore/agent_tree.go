@@ -43,7 +43,7 @@ type rawSubagentReg struct {
 		Role     string `json:"role"`
 	} `json:"subagentDescriptor"`
 	State          string `json:"state"`
-	SpawnStepIndex int    `json:"spawnStepIndex"`
+	SpawnStepIndex *int   `json:"spawnStepIndex"`
 }
 
 type subagentRegEntry struct {
@@ -145,6 +145,18 @@ func (r *AgentTreeReader) stats() agentTreeMetrics {
 	r.snapMu.Lock()
 	defer r.snapMu.Unlock()
 	return r.metrics
+}
+
+// KnownDescendants 返回缓存中已知属于 sessionID 的后代会话 ID 列表，供删盘后同步清理其他读取器缓存。
+func (r *AgentTreeReader) KnownDescendants(agyDir, sessionID string) []string {
+	if agyDir == "" || !IsSessionID(sessionID) {
+		return nil
+	}
+	keyPrefix := filepath.Clean(agyDir) + "\x00" + sessionID
+	r.snapMu.Lock()
+	nodes := slices.Clone(r.ownedDirs[keyPrefix])
+	r.snapMu.Unlock()
+	return nodes
 }
 
 // Forget 按会话精准淘汰执行树缓存、注册表项与消息预览缓存。
@@ -411,7 +423,9 @@ func (r *AgentTreeReader) discoverSessionTree(
 			cp := *reg
 			n.reg = &cp
 			n.regMtimeNs = regMtimeNs
-			n.spawnStepIndex = reg.SpawnStepIndex
+			if reg.SpawnStepIndex != nil {
+				n.spawnStepIndex = *reg.SpawnStepIndex
+			}
 		}
 		if args != nil && n.rawCallArgs == nil {
 			n.rawCallArgs = args
@@ -1099,8 +1113,14 @@ func (r *AgentTreeReader) loadSubagentRegs(subDir string, names []string, statOu
 		}
 		regs = append(regs, subagentRegLoaded{reg: reg, mtimeNs: st.MtimeNs})
 	}
+	spawnIdx := func(p *int) int {
+		if p == nil {
+			return -1
+		}
+		return *p
+	}
 	slices.SortStableFunc(regs, func(a, b subagentRegLoaded) int {
-		if c := cmp.Compare(a.reg.SpawnStepIndex, b.reg.SpawnStepIndex); c != 0 {
+		if c := cmp.Compare(spawnIdx(a.reg.SpawnStepIndex), spawnIdx(b.reg.SpawnStepIndex)); c != 0 {
 			return c
 		}
 		return cmp.Compare(a.reg.ConversationID, b.reg.ConversationID)

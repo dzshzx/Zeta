@@ -443,3 +443,152 @@ func TestSessionLedgerForkClonedStepsDeduped(t *testing.T) {
 		t.Fatalf("ScanTranscriptUsage 也应跳过克隆的 CHECKPOINT，实际 %+v", res.Steps)
 	}
 }
+
+func TestSessionLedgerTransientConvDBLockReturnsNil(t *testing.T) {
+	agyDir := t.TempDir()
+	sid := "99999999-cccc-4999-8999-999999999999"
+	writeTestConvTelemetryDBTyped(t, agyDir, sid, map[int64][]byte{
+		0: protoGenMeta("gemini-4-neon", "Gemini Neon (High)", nil),
+	}, map[int64]testConvDBStepRow{
+		1: {stepType: 15, meta: protoStepMeta(1_700_000_000_000, 1_700_000_001_000, 1_700_000_005_000, protoUsage(2000, 300, 10000, 120, 180), 0, sid)},
+	})
+	trPath := writeTestTranscript(t, agyDir, sid,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-23T10:00:00Z","content":"hi"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:01Z","model":"gemini-4-neon","input_tokens":2000,"cache_read_tokens":10000,"output_tokens":300}`,
+	)
+
+	lockDB, err := sql.Open("sqlite", convDBPath(agyDir, sid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockDB.Close()
+	if _, err := lockDB.Exec(`BEGIN EXCLUSIVE`); err != nil {
+		t.Fatal(err)
+	}
+
+	reader := NewSessionLedgerReader()
+	if got := reader.ReadSession(agyDir, sid); got != nil {
+		t.Fatalf("conv.db 持排他锁时 ReadSession 应返回 nil 避免降级快照覆盖账本，实际 %+v", got)
+	}
+	tl, err := ReadTimeline(trPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ := tl.ConversationUsage(agyDir, trPath); snap != nil {
+		t.Fatalf("conv.db 持排他锁时 ConversationUsage 快照应为 nil，实际 %+v", snap)
+	}
+
+	if _, err := lockDB.Exec(`ROLLBACK`); err != nil {
+		t.Fatal(err)
+	}
+	recovered := reader.ReadSession(agyDir, sid)
+	if recovered == nil || len(recovered.Turns) != 1 || recovered.Turns[0].ThoughtTokens != 120 {
+		t.Fatalf("释放锁后 ReadSession 应恢复精确遥测，实际 %+v", recovered)
+	}
+}
+
+func TestSessionLedgerMissingSpawnStepIndexGoesToBackground(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "aaaaaaaa-dddd-4aaa-8aaa-aaaaaaaaaaaa"
+	subID := "bbbbbbbb-dddd-4bbb-8bbb-bbbbbbbbbbbb"
+
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-23T10:00:00Z","content":"hi"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:01Z","model":"gemini-4-neon-high","input_tokens":1000,"output_tokens":100}`,
+	)
+	writeTestTranscript(t, agyDir, subID,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:02Z","model":"gemini-4-neon-high","input_tokens":5000,"output_tokens":500}`,
+	)
+	// 故意省略 spawnStepIndex：不得按零值 0 误归第 1 轮，必须落入 Background
+	subRegPath := filepath.Join(agyDir, "brain", rootID, ".system_generated", "subagents", subID+".json")
+	if err := os.MkdirAll(filepath.Dir(subRegPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(subRegPath, []byte(fmt.Sprintf(`{"conversationId":%q,"subagentDescriptor":{"typeName":"worker","role":"bg"},"state":"done"}`, subID)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	snap := NewSessionLedgerReader().ReadSession(agyDir, rootID)
+	if snap == nil || len(snap.Turns) != 1 {
+		t.Fatalf("账本轮数不对：%+v", snap)
+	}
+	if snap.Turns[0].Tokens.Input != 1000 {
+		t.Fatalf("缺 spawnStepIndex 的子代理不应混入第 1 轮：%+v", snap.Turns[0].Tokens)
+	}
+	if snap.Background == nil || snap.Background.Tokens.Input != 5000 {
+		t.Fatalf("缺 spawnStepIndex 的子代理应落入 Background：%+v", snap.Background)
+	}
+}
+
+func TestSessionLedgerForkSkipsClonedParentSubagents(t *testing.T) {
+	agyDir := t.TempDir()
+	parentID := "cccccccc-dddd-4ccc-8ccc-cccccccccccc"
+	childID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	parentSubID := "eeeeeeee-dddd-4eee-8eee-eeeeeeeeeeee"
+	childSubID := "ffffffff-dddd-4fff-8fff-ffffffffffff"
+
+	// 父会话克隆步骤 step 1 调用了 parentSubID；分支新步 step 4 调用了 childSubID
+	writeTestConvTelemetryDBTyped(t, agyDir, childID, map[int64][]byte{
+		0: protoGenMeta("gemini-4-neon", "Gemini Neon (High)", nil),
+	}, map[int64]testConvDBStepRow{
+		1: {stepType: 15, meta: protoStepMeta(1_700_000_000_000, 1_700_000_001_000, 1_700_000_005_000, protoUsage(5000, 200, 50000, 50, 150), 0, parentID)},
+		4: {stepType: 15, meta: protoStepMeta(1_700_000_010_000, 1_700_000_011_000, 1_700_000_015_000, protoUsage(3000, 400, 20000, 100, 300), 0, childID)},
+	})
+	writeTestTranscript(t, agyDir, parentSubID,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:02Z","model":"gemini-4-neon-high","input_tokens":90000,"output_tokens":9000}`,
+	)
+	writeTestTranscript(t, agyDir, childSubID,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:12Z","model":"gemini-4-neon-high","input_tokens":7000,"output_tokens":700}`,
+	)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-23T10:00:00Z","content":"父问题"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:01Z","model":"gemini-4-neon","input_tokens":5000,"cache_read_tokens":50000,"output_tokens":200,"tool_calls":[{"id":"call-p","name":"invoke_subagent","args":{"Role":"parent-sub"}}]}`,
+		fmt.Sprintf(`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-23T10:00:03Z","content":"conversationId: %s"}`, parentSubID),
+		`{"step_index":3,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-23T10:00:10Z","content":"分支问题"}`,
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:11Z","model":"gemini-4-neon","input_tokens":3000,"cache_read_tokens":20000,"output_tokens":400,"tool_calls":[{"id":"call-c","name":"invoke_subagent","args":{"Role":"child-sub"}}]}`,
+		fmt.Sprintf(`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-23T10:00:13Z","content":"conversationId: %s"}`, childSubID),
+	)
+	// 同时写入 subagents/*.json 验证二级和三级归属也不会把 parentSubID 漏进分支
+	subDir := filepath.Join(agyDir, "brain", childID, ".system_generated", "subagents")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, parentSubID+".json"),
+		[]byte(fmt.Sprintf(`{"conversationId":%q,"spawnStepIndex":1,"state":"done"}`, parentSubID)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	snap := NewSessionLedgerReader().ReadSession(agyDir, childID)
+	if snap == nil || len(snap.Turns) != 1 || snap.Turns[0].TurnID != "step-3" {
+		t.Fatalf("分支不应因父克隆子代理复活父轮：%+v", snap)
+	}
+	if snap.Background != nil {
+		t.Fatalf("父克隆子代理不应漏入 Background：%+v", snap.Background)
+	}
+	if snap.Turns[0].Tokens.Input != 3000+7000 || snap.Turns[0].Tokens.Output != 400+700 {
+		t.Fatalf("分支应仅含自身与 childSubID 用量，实际 %+v", snap.Turns[0].Tokens)
+	}
+}
+
+func TestSummarizeTranscriptUsageCheckpointModelFallback(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "12121212-dddd-4121-8121-121212121212"
+	subID := "34343434-dddd-4343-8343-343434343434"
+
+	rootPath := writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-23T10:00:00Z","content":"hi"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:01Z","model":"gemini-4-neon-high","input_tokens":1000,"output_tokens":100,"tool_calls":[{"id":"c1","name":"invoke_subagent","args":{"Role":"w"}}]}`,
+		fmt.Sprintf(`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-23T10:00:02Z","content":"conversationId: %s"}`, subID),
+	)
+	// 子会话包含 1 步带模型的 PLANNER_RESPONSE 和 1 步无模型字段的 CHECKPOINT
+	writeTestTranscript(t, agyDir, subID,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:01Z","model":"gemini-4-neon-high","input_tokens":2000,"output_tokens":200}`,
+		`{"step_index":2,"source":"SYSTEM","type":"CHECKPOINT","status":"DONE","created_at":"2026-12-23T10:00:02Z","input_tokens":500,"output_tokens":50}`,
+	)
+
+	hist := HistoryUsage(agyDir, rootPath)
+	got := hist.ChildModels["gemini-4-neon-high"]
+	if got != [3]int64{2500, 250, 0} {
+		t.Fatalf("无模型 CHECKPOINT 应回退到 realModel 计入 ChildModels，实际 %+v", hist.ChildModels)
+	}
+}

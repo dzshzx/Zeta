@@ -178,7 +178,7 @@ func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, 
 		entry.thought += max(int64(0), step.ThoughtTokens)
 		worker := isInternalWorkerModel(step.Model)
 		model := step.Model
-		if worker && realModel != "" {
+		if (worker || !realModelName(model)) && realModel != "" {
 			model = realModel
 		}
 		if !worker && realModelName(step.Model) {

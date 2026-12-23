@@ -647,3 +647,43 @@ func TestCodexFullUsageNotMarkedIncompleteWhenEarlierPositive(t *testing.T) {
 		t.Fatalf("Codex FullUsage 已有完整用量时不应因 earlier=12 标 Incomplete：%+v", u)
 	}
 }
+
+func TestSyncLedgerTurnIDsSkipsZeroTokenAndSyntheticTurns(t *testing.T) {
+	c := New("c-sync-turnid", Spec{
+		Harness: sessionproto.HarnessAgy,
+		Session: "77777777-7777-4777-8777-777777777777",
+	}, Deps{}, nil)
+	defer c.close()
+
+	var (
+		u1, u2, u3 *transcript.Item
+		changed    bool
+	)
+	if _, err := c.Call(func() (any, error) {
+		u1 = c.r.AddUser("第1轮（已绑定）", nil, nil, "u1")
+		u1.SetTurnID("step-5")
+		u2 = c.r.AddUser("第2轮（被取消，0 token）", nil, nil, "u2")
+		u3 = c.r.AddUser("第3轮（正常完成）", nil, nil, "u3")
+
+		// 账本中：step-1 为早于首条 USER_INPUT 的合成前导轮；step-10 为 0-token 取消轮（不在 Turns 中）；step-20 为第 3 轮。
+		// UserTurnIDs 记录全部真实 USER_INPUT：["step-5", "step-10", "step-20"]。
+		snap := &usage.LedgerSnapshot{
+			UserTurnIDs: []string{"step-5", "step-10", "step-20"},
+			Turns: []usage.Turn{
+				{Number: 1, TurnID: "step-1", Tokens: usage.Tokens{Input: 100}},
+				{Number: 2, TurnID: "step-5", Tokens: usage.Tokens{Input: 500}},
+				{Number: 3, TurnID: "step-20", Tokens: usage.Tokens{Input: 800}},
+			},
+		}
+		changed = c.syncLedgerTurnIDs(snap)
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("syncLedgerTurnIDs 应返回 true")
+	}
+	if u2.TurnID != "step-10" || u3.TurnID != "step-20" {
+		t.Fatalf("0-token 轮或合成前导轮导致 TurnID 错位：u1=%q u2=%q u3=%q", u1.TurnID, u2.TurnID, u3.TurnID)
+	}
+}

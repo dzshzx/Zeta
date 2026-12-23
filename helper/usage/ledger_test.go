@@ -251,6 +251,78 @@ func TestTrackerLedgerAdoptMarksLatestTurnInFlight(t *testing.T) {
 	}
 }
 
+func TestTrackerBeginLedgerTurnIdempotentWhileBusyAndAdopt(t *testing.T) {
+	c1, c2 := 1.0, 2.0
+	tr := New()
+	tr.SetLedgerMode(true)
+	tr.SetLedger(LedgerSnapshot{
+		Model: "gemini-4-neon-xhigh",
+		Turns: []Turn{
+			{Number: 1, TurnID: "step-0", Tokens: Tokens{Input: 1000, Output: 100}, CostUSD: &c1, CostEstimated: true},
+		},
+	})
+
+	// 1. 正常开轮后磁盘已落第 2 轮，此时收到重复 startTurn/BeginLedgerTurn 不得清掉 InFlight
+	tr.BeginLedgerTurn()
+	tr.SetLedger(LedgerSnapshot{
+		Model: "gemini-4-neon-xhigh",
+		Turns: []Turn{
+			{Number: 1, TurnID: "step-0", Tokens: Tokens{Input: 1000, Output: 100}, CostUSD: &c1, CostEstimated: true},
+			{Number: 2, TurnID: "step-4", Tokens: Tokens{Input: 2000, Output: 200}, CostUSD: &c2, CostEstimated: true},
+		},
+	})
+	tr.BeginLedgerTurn() // 模拟重复 LifecycleStarted / SessionInit / StatusRunning
+	if u := tr.SnapshotFor(nil, "agy"); !u.Turns[1].InFlight {
+		t.Fatalf("重复 BeginLedgerTurn 误清了当前在途轮 InFlight：%+v", u.Turns)
+	}
+
+	// 2. FinishLiveTurn 后紧接着排队下一轮，BeginLedgerTurn 必须正常抬升基线到 2
+	tr.FinishLiveTurn()
+	tr.BeginLedgerTurn()
+	if u := tr.SnapshotFor(nil, "agy"); u.Turns[1].InFlight {
+		t.Fatalf("FinishLiveTurn 后下一轮尚未落盘，第 2 轮不应标 InFlight：%+v", u.Turns)
+	}
+
+	// 3. adopt（SetLedgerBusy(true)）后若再收到 SessionInit/StatusRunning 触发 BeginLedgerTurn，必须保持 ledgerSettledBase=0
+	adopted := New()
+	adopted.SetLedgerMode(true)
+	adopted.SetLedgerBusy(true)
+	adopted.SetLedger(LedgerSnapshot{
+		Model: "gemini-4-neon-xhigh",
+		Turns: []Turn{
+			{Number: 1, TurnID: "step-0", Tokens: Tokens{Input: 1000, Output: 100}, CostUSD: &c1, CostEstimated: true},
+		},
+	})
+	adopted.BeginLedgerTurn()
+	if u := adopted.SnapshotFor(nil, "agy"); !u.Turns[0].InFlight {
+		t.Fatalf("adopt 后收到 BeginLedgerTurn 误清了在途轮 InFlight：%+v", u.Turns)
+	}
+}
+
+func TestTrackerLedgerModeExtractsWindowAndModelFromTurnResult(t *testing.T) {
+	tr := New()
+	tr.SetLedgerMode(true)
+	changed := tr.ObserveBusFrame(bridgeproto.Frame{Header: bridgeproto.Header{Harness: bridgeproto.HarnessAgy}}, bridgeproto.TurnResultBody{
+		Outcome: bridgeproto.OutcomeCompleted,
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{
+			"gemini-4-neon-xhigh": {ContextWindow: 1_048_576},
+		},
+	}, 0)
+	if !changed {
+		t.Fatal("账本模式收到含 ContextWindow/Model 的 TurnResultBody 应标记变更")
+	}
+	u := tr.SnapshotFor(nil, "agy")
+	if u.Model != "gemini-4-neon-xhigh" || u.ContextWindow == nil || *u.ContextWindow != 1_048_576 {
+		t.Fatalf("账本模式未提取 TurnResultBody 的模型与上下文窗口：%+v", u)
+	}
+	if len(u.Turns) != 0 {
+		t.Fatalf("账本模式 TurnResultBody 不得写入轮次：%+v", u.Turns)
+	}
+	if lm, lw, ok := tr.LearnedWindow(); !ok || lm != "gemini-4-neon-xhigh" || lw != 1_048_576 {
+		t.Fatalf("LearnedWindow = (%q, %d, %v), want (gemini-4-neon-xhigh, 1048576, true)", lm, lw, ok)
+	}
+}
+
 func TestTrackerIncompleteFlagDecoupledFromPagination(t *testing.T) {
 	tr := New()
 	tr.SetIncomplete(true)

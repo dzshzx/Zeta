@@ -69,7 +69,7 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	sharedCache, agentTree := e.agyAgentTree()
 	artifacts := new(agystore.ArtifactReader)
 	swarm := agystore.NewSwarmReaderWithCache(sharedCache, nil)
-	liveUsage := agystore.NewSessionLedgerReaderWithTree(agentTree)
+	liveUsage := e.agySessionLedger()
 	settings := e.Agy + "/settings.json"
 	toolPermission := (&SettingCache[string]{Path: settings, Parse: harnesscfg.AgyToolPermissionFromSettings}).Get
 	quota := h.Quota(e)
@@ -492,13 +492,15 @@ func (r agyRecord) ReadTimeline() (*Timeline, error) {
 		MetaModel:  tl.Model,
 		MetaEffort: tl.Effort,
 		FullUsage: func() (*ctxusage.Tracker, SubagentUsages) {
+			snap, histUsage := tl.ConversationUsage(r.agyDir, r.path)
+			subs := SubagentUsages{NewModelSubagents("agy-children", histUsage)}
+			if snap == nil {
+				return nil, subs
+			}
 			tr := ctxusage.New()
 			tr.SetLedgerMode(true)
-			snap, histUsage := tl.ConversationUsage(r.agyDir, r.path)
-			if snap != nil {
-				tr.SetLedger(*snap)
-			}
-			return tr, SubagentUsages{NewModelSubagents("agy-children", histUsage)}
+			tr.SetLedger(*snap)
+			return tr, subs
 		},
 	}, nil
 }

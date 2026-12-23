@@ -346,4 +346,66 @@ func TestConvDBTelemetryIncrementalHandlesSkippedSteps(t *testing.T) {
 	if _, skipped := inc.skippedSteps[2]; !skipped {
 		t.Fatalf("历史空步 step 2 应在 skippedSteps 中保留: %+v", inc.skippedSteps)
 	}
+
+	// 1. 历史区间（idx=2 < fromIdx=8）的空步原地补写完整 metadata：增量路径必须感知长度变化并回退全表重读。
+	wdb, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wdb.Exec(`UPDATE steps SET metadata = ? WHERE idx = 2`,
+		protoStepMeta(1_700_000_002_000, 1_700_000_003_000, 1_700_000_006_000, protoUsage(4444, 555, 6666, 77, 478), 0, sid)); err != nil {
+		wdb.Close()
+		t.Fatal(err)
+	}
+	wdb.Close()
+
+	_, dbStat2, walStat2 := statConvDBPair(agyDir, sid)
+	roDB2, err := openConvDBReadOnly(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inc2, out2 := loadConvDBTelemetryIncremental(context.Background(), roDB2, sid, inc, dbStat2, walStat2); out2 != convDBTelemetryOK || inc2 != nil {
+		roDB2.Close()
+		t.Fatalf("历史空步原地更新后增量路径应返回 (nil, OK) 触发全表回退: inc2=%+v out2=%v", inc2, out2)
+	}
+	roDB2.Close()
+
+	fullAfterStepUpdate, ok := cache.readConvDBTelemetry(agyDir, sid)
+	if !ok || fullAfterStepUpdate == nil {
+		t.Fatalf("历史步更新后读缓存失败: (%+v, %v)", fullAfterStepUpdate, ok)
+	}
+	if st2, ok := fullAfterStepUpdate.Step(2); !ok || st2.InputTokens != 4444 || st2.ThinkingTokens != 77 {
+		t.Fatalf("历史步原地补写未被全表回退读出: %+v ok=%v", st2, ok)
+	}
+
+	// 2. gen_metadata 中 idx <= prev.maxGenIdx（如 idx=0）原地补写新模型：同样必须回退全表扫描。
+	wdb2, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wdb2.Exec(`UPDATE gen_metadata SET data = ? WHERE idx = 0`,
+		protoGenMeta("gemini-4-carbon-high-updated", "Gemini Carbon (High)", nil)); err != nil {
+		wdb2.Close()
+		t.Fatal(err)
+	}
+	wdb2.Close()
+
+	_, dbStat3, walStat3 := statConvDBPair(agyDir, sid)
+	roDB3, err := openConvDBReadOnly(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inc3, out3 := loadConvDBTelemetryIncremental(context.Background(), roDB3, sid, fullAfterStepUpdate, dbStat3, walStat3); out3 != convDBTelemetryOK || inc3 != nil {
+		roDB3.Close()
+		t.Fatalf("gen_metadata 原地更新后增量路径应触发全表回退: inc3=%+v out3=%v", inc3, out3)
+	}
+	roDB3.Close()
+
+	fullAfterGenUpdate, ok := cache.readConvDBTelemetry(agyDir, sid)
+	if !ok || fullAfterGenUpdate == nil {
+		t.Fatalf("gen_metadata 更新后读缓存失败: (%+v, %v)", fullAfterGenUpdate, ok)
+	}
+	if st1, ok := fullAfterGenUpdate.Step(1); !ok || st1.ResponseModel != "gemini-4-carbon-high-updated" {
+		t.Fatalf("gen_metadata 原地更新未刷新 ResponseModel: %+v ok=%v", st1, ok)
+	}
 }

@@ -9,6 +9,7 @@ package usage
 
 import (
 	"cmp"
+	"slices"
 	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -89,6 +90,7 @@ type Tracker struct {
 type LedgerSnapshot struct {
 	Model         string
 	Turns         []Turn
+	UserTurnIDs   []string
 	Background    *BackgroundUsage
 	Compactions   int
 	ContextTokens *int64
@@ -347,23 +349,6 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		if b.ContextNote {
 			return false
 		}
-		if t.ledgerMode || t.ledger != nil {
-			t.liveTiming = StepTiming{}
-			t.liveTurnStartMs = 0
-			return false
-		}
-		t.externalTiming = true
-		if b.Timing != nil {
-			if st := busStepTiming(*b.Timing); !st.Empty() {
-				t.liveTiming = t.liveTiming.Add(st)
-			}
-		}
-		var own Tokens
-		var thought int64
-		if b.Usage != nil {
-			own = busTokens(*b.Usage)
-			thought = max(int64(0), b.Usage.ThoughtTokens)
-		}
 		models := make(map[string]modelUsage, len(b.ModelUsage))
 		for k, v := range b.ModelUsage {
 			var cw *int64
@@ -377,6 +362,40 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 				CacheCreationInputTokens: v.CacheWriteTokens,
 				ContextWindow:            cw,
 			}
+		}
+		if t.ledgerMode || t.ledger != nil {
+			t.liveTiming = StepTiming{}
+			t.liveTurnStartMs = 0
+			changed := false
+			if t.model == "" && len(models) == 1 {
+				if m := singleModelKey(models); m != "" && m != "agy" {
+					t.model = m
+					changed = true
+				}
+			}
+			if w := t.windowOf(models); w != nil && (t.modelWindow == nil || *t.modelWindow != *w) {
+				t.modelWindow = w
+				if t.model != "" {
+					t.learnedModel, t.learnedWindow = t.model, *w
+				}
+				changed = true
+			}
+			if changed {
+				return t.changed()
+			}
+			return false
+		}
+		t.externalTiming = true
+		if b.Timing != nil {
+			if st := busStepTiming(*b.Timing); !st.Empty() {
+				t.liveTiming = t.liveTiming.Add(st)
+			}
+		}
+		var own Tokens
+		var thought int64
+		if b.Usage != nil {
+			own = busTokens(*b.Usage)
+			thought = max(int64(0), b.Usage.ThoughtTokens)
 		}
 		if w := t.windowOf(models); w != nil {
 			t.modelWindow = w
@@ -1313,8 +1332,13 @@ func (t *Tracker) SetLedgerMode(on bool) {
 	}
 }
 
-// BeginLedgerTurn 在发起新一轮对话时记录当前已结算的账本轮数，避免新轮尚未落盘前把上一轮误标为进行中。
+// BeginLedgerTurn 在发起新一轮对话时记录当前已结算的账本轮数，避免新轮尚未落盘前把上一轮误标为进行中；
+// 若已处于忙碌态（如接管运行中进程或同轮收到重复开始确认/steer 注入），保持原有基线不重复抬升。
 func (t *Tracker) BeginLedgerTurn() {
+	t.ledgerMode = true
+	if t.ledgerBusy {
+		return
+	}
 	t.ledgerBusy = true
 	if t.ledger != nil {
 		t.ledgerSettledBase = len(t.ledger.Turns)
@@ -1432,6 +1456,7 @@ func cloneLedgerSnapshot(s LedgerSnapshot) LedgerSnapshot {
 	return LedgerSnapshot{
 		Model:         s.Model,
 		Turns:         cloneTurns(s.Turns),
+		UserTurnIDs:   slices.Clone(s.UserTurnIDs),
 		Background:    cloneBackground(s.Background),
 		Compactions:   s.Compactions,
 		ContextTokens: copyPtr(s.ContextTokens),
@@ -1471,7 +1496,7 @@ func sameLedgerSnapshot(a, b *LedgerSnapshot) bool {
 	if a.Model != b.Model || a.Compactions != b.Compactions || !samePtr(a.ContextTokens, b.ContextTokens) {
 		return false
 	}
-	if !sameBackground(a.Background, b.Background) || len(a.Turns) != len(b.Turns) {
+	if !sameBackground(a.Background, b.Background) || len(a.Turns) != len(b.Turns) || !slices.Equal(a.UserTurnIDs, b.UserTurnIDs) {
 		return false
 	}
 	for i := range a.Turns {

@@ -98,7 +98,7 @@ func (c *Conversation) refreshLiveUsage() {
 			c.liveUsage.reading = false
 			if gen == c.liveUsage.readGen && session == c.session && u != nil {
 				changed := c.usage.SetLedger(*u)
-				if c.syncLedgerTurnIDs(u.Turns) {
+				if c.syncLedgerTurnIDs(u) {
 					changed = true
 				}
 				if changed {
@@ -115,10 +115,10 @@ func (c *Conversation) refreshLiveUsage() {
 	}()
 }
 
-// syncLedgerTurnIDs 将磁盘账本中尚未绑定的新轮 TurnID（step-<N>）按时间顺序绑定到实时发出的未绑定用户消息条目，
-// 确保回答底栏的 TurnStats 性能胶囊在实时运行、steer 注入与重开历史后均保持一致。
-func (c *Conversation) syncLedgerTurnIDs(turns []usage.Turn) bool {
-	if len(turns) == 0 || len(c.r.Items) == 0 {
+// syncLedgerTurnIDs 将磁盘账本中尚未绑定的真实用户轮 TurnID（step-<N>）按时间顺序绑定到实时发出的未绑定用户消息条目，
+// 优先使用包含 0-token 轮且不含合成前导轮的 UserTurnIDs，避免取消轮或前导模型步导致后续 TurnStats 胶囊错位。
+func (c *Conversation) syncLedgerTurnIDs(snap *usage.LedgerSnapshot) bool {
+	if snap == nil || len(c.r.Items) == 0 {
 		return false
 	}
 	hasUnbound := false
@@ -131,10 +131,25 @@ func (c *Conversation) syncLedgerTurnIDs(turns []usage.Turn) bool {
 	if !hasUnbound {
 		return false
 	}
-	turnIdxByID := make(map[string]int, len(turns))
-	for i, t := range turns {
-		if t.TurnID != "" {
-			turnIdxByID[t.TurnID] = i
+	turnIDs := snap.UserTurnIDs
+	if len(turnIDs) == 0 {
+		if len(snap.Turns) == 0 {
+			return false
+		}
+		turnIDs = make([]string, 0, len(snap.Turns))
+		for _, t := range snap.Turns {
+			if t.TurnID != "" {
+				turnIDs = append(turnIDs, t.TurnID)
+			}
+		}
+	}
+	if len(turnIDs) == 0 {
+		return false
+	}
+	turnIdxByID := make(map[string]int, len(turnIDs))
+	for i, id := range turnIDs {
+		if id != "" {
+			turnIdxByID[id] = i
 		}
 	}
 	lastBoundTurnIdx := -1
@@ -152,18 +167,18 @@ func (c *Conversation) syncLedgerTurnIDs(turns []usage.Turn) bool {
 	}
 	turnPos := lastBoundTurnIdx + 1
 	changed := false
-	for i := lastBoundItemIdx + 1; i < len(c.r.Items) && turnPos < len(turns); i++ {
+	for i := lastBoundItemIdx + 1; i < len(c.r.Items) && turnPos < len(turnIDs); i++ {
 		it := c.r.Items[i]
 		if !isUser(it) || it.TurnID != "" {
 			continue
 		}
-		for turnPos < len(turns) && turns[turnPos].TurnID == "" {
+		for turnPos < len(turnIDs) && turnIDs[turnPos] == "" {
 			turnPos++
 		}
-		if turnPos >= len(turns) {
+		if turnPos >= len(turnIDs) {
 			break
 		}
-		it.SetTurnID(turns[turnPos].TurnID)
+		it.SetTurnID(turnIDs[turnPos])
 		turnPos++
 		changed = true
 	}
