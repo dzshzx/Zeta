@@ -39,6 +39,7 @@ import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -124,7 +125,7 @@ private fun AgentPill(
             chevronDescription = Strings.chatSwitchAgent(),
             onClick = { if (canSwitch) expanded = true },
             enabled = canSwitch,
-            leadIcon = MiuixSymbolIcons.Ai,
+            leadIcon = ZetaIcons.harness(harness),
             elevated = true,
         )
         AnchoredMenu(
@@ -144,6 +145,7 @@ internal fun harnessMenuEntries(current: String, onSelect: (String) -> Unit): Li
                 Harnesses.DISPLAY.map { h ->
                     MenuItem(
                         text = Harnesses.title(h),
+                        icon = ZetaIcons.harness(h),
                         selected = current == h,
                         onClick = { onSelect(h) },
                     )

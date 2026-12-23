@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol
 import com.dzshzx.zeta.ui.chat.buildModelMenuEntries
 import com.dzshzx.zeta.ui.chat.harnessMenuEntries
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -203,6 +204,14 @@ class ModelMenuTest {
         var pickedHarness: String? = null
         val agents = harnessMenuEntries(Harnesses.AGY) { pickedHarness = it }.single().items
         assertEquals(Harnesses.title(Harnesses.AGY), agents.single { it.selected }.text)
+        assertEquals(
+            ZetaIcons.HarnessAgy,
+            agents.first { it.text == Harnesses.title(Harnesses.AGY) }.icon,
+        )
+        assertEquals(
+            ZetaIcons.HarnessCodex,
+            agents.first { it.text == Harnesses.title(Harnesses.CODEX) }.icon,
+        )
         agents.first { it.text == Harnesses.title(Harnesses.CODEX) }.onClick?.invoke()
         assertEquals(Harnesses.CODEX, pickedHarness)
     }
