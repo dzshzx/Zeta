@@ -81,6 +81,14 @@ internal object ClipboardTools : PhoneToolGroup {
                     ?: Strings.phoneTitleWriteClipboard()
         }
 
+    /** 供 `type_text` 在无障碍无法直接写入中文（如 Compose/WebView/自定义框）时写入剪贴板并配合粘贴键输入。 */
+    internal fun writeText(context: Context, text: String): Boolean {
+        if (text.length > MAX_WRITE) return false
+        val out = run(context, "set", text)
+        return out.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("CLIP_") } ==
+            ClipboardHelper.DONE
+    }
+
     private fun run(context: Context, mode: String, stdin: String?): String {
         val result =
             RootExec.run(

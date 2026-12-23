@@ -1,7 +1,10 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.media.ImageReader
+import android.os.HandlerThread
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
@@ -19,6 +22,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleRunner
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.newFakeScreen
 import java.time.LocalTime
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -111,58 +115,71 @@ class StateConsolidationTest {
 
         val platform = runtime.platform
         val chat = runtime.conversations.current
-        chat.core { it.copy(busy = true, title = "胶囊焦点联动") }
-        chat.phone.engage()
-        shadowOf(Looper.getMainLooper()).idle()
-        platform.alerts.sync()
+        val worker = HandlerThread("state-consolidation-vd").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        try {
+            chat.phone.slot.agentDisplay = newFakeScreen(reader, worker)
+            chat.phone.slot.agentDisplayAsleep = false
+            chat.core { it.copy(busy = true, title = "胶囊焦点联动") }
+            chat.phone.engage()
+            shadowOf(Looper.getMainLooper()).idle()
+            platform.alerts.sync()
 
-        val initial = platform.overlayState.value
-        assertNull(initial.capsuleBounds)
-        assertFalse(initial.capsuleDocked)
-        assertNull(initial.imeTopPx)
-        assertFalse(initial.gestureYielded)
-        assertFalse(initial.capsuleVisible)
-        assertNotNull(
-            "胶囊未展示时，进行中的后台对话应上超级岛",
-            driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
-        )
+            val initial = platform.overlayState.value
+            assertNull(initial.capsuleBounds)
+            assertFalse(initial.capsuleDocked)
+            assertNull(initial.imeTopPx)
+            assertFalse(initial.gestureYielded)
+            assertFalse(initial.capsuleVisible)
+            assertNotNull(
+                "胶囊未展示时，进行中的后台对话应上超级岛",
+                driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
+            )
 
-        val bounds = Rect(10, 20, 210, 100)
-        platform.updateCapsuleBounds(bounds)
-        assertEquals(bounds, platform.overlayState.value.capsuleBounds)
-        assertTrue(platform.overlayState.value.capsuleVisible)
-        assertNull(
-            "capsuleVisible false -> true 应自动触发 alerts.activityChanged() 让位超级岛",
-            driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
-        )
+            val bounds = Rect(10, 20, 210, 100)
+            platform.updateCapsuleBounds(bounds)
+            assertEquals(bounds, platform.overlayState.value.capsuleBounds)
+            assertTrue(platform.overlayState.value.capsuleVisible)
+            assertNull(
+                "capsuleVisible false -> true 应自动触发 alerts.activityChanged() 让位超级岛",
+                driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
+            )
 
-        platform.updateCapsuleDocked(true)
-        assertTrue(platform.overlayState.value.capsuleDocked)
-        assertFalse("停靠态 capsuleVisible 应为 false，放行超级岛", platform.overlayState.value.capsuleVisible)
-        assertNotNull(
-            "capsuleVisible true -> false（停靠）应自动触发 alerts.activityChanged() 回弹超级岛",
-            driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
-        )
+            platform.updateCapsuleDocked(true)
+            assertTrue(platform.overlayState.value.capsuleDocked)
+            assertFalse(
+                "停靠态 capsuleVisible 应为 false，放行超级岛",
+                platform.overlayState.value.capsuleVisible,
+            )
+            assertNotNull(
+                "capsuleVisible true -> false（停靠）应自动触发 alerts.activityChanged() 回弹超级岛",
+                driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
+            )
 
-        platform.updateCapsuleDocked(false)
-        assertTrue(platform.overlayState.value.capsuleVisible)
-        assertNull(
-            "重新展开胶囊应再次自动撤下超级岛",
-            driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
-        )
+            platform.updateCapsuleDocked(false)
+            assertTrue(platform.overlayState.value.capsuleVisible)
+            assertNull(
+                "重新展开胶囊应再次自动撤下超级岛",
+                driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
+            )
 
-        platform.updateMainImeTop(1200)
-        platform.setGestureYielded(true)
-        assertEquals(1200, platform.overlayState.value.imeTopPx)
-        assertTrue(platform.overlayState.value.gestureYielded)
-        assertNull(
-            "仅更新 IME 与手势让位不改变 capsuleVisible，超级岛维持让位",
-            driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
-        )
+            platform.updateMainImeTop(1200)
+            platform.setGestureYielded(true)
+            assertEquals(1200, platform.overlayState.value.imeTopPx)
+            assertTrue(platform.overlayState.value.gestureYielded)
+            assertNull(
+                "仅更新 IME 与手势让位不改变 capsuleVisible，超级岛维持让位",
+                driver.statusNotification()?.extras?.getString(FocusParam.EXTRA),
+            )
 
-        platform.clearCapsuleWindow()
-        assertNull(platform.overlayState.value.capsuleBounds)
-        assertFalse(platform.overlayState.value.capsuleDocked)
+            platform.clearCapsuleWindow()
+            assertNull(platform.overlayState.value.capsuleBounds)
+            assertFalse(platform.overlayState.value.capsuleDocked)
+        } finally {
+            chat.phone.slot.agentDisplay = null
+            reader.close()
+            worker.quitSafely()
+        }
         assertFalse(platform.overlayState.value.capsuleVisible)
         assertEquals("清空胶囊窗口不应误清 IME 位置", 1200, platform.overlayState.value.imeTopPx)
         assertNotNull(

@@ -270,9 +270,19 @@ internal class FakeScreenObserver(
         null
     },
     var mainLocked: Boolean = false,
+    var imeOpen: Boolean = false,
+    var clipboardWrites: MutableList<String> = CopyOnWriteArrayList(),
+    var clipboardWriteResult: Boolean = true,
     var fakeScreenshotBase64: String? = null,
 ) : ScreenObserver {
     override fun locked(displayId: Int): Boolean = mainLocked
+
+    override fun imeShown(displayId: Int): Boolean = imeOpen
+
+    override fun writeClipboard(text: String): Boolean {
+        clipboardWrites += text
+        return clipboardWriteResult
+    }
 
     override fun captureBase64(displayId: Int, screen: PhoneTools.Screen): String? =
         fakeScreenshotBase64

@@ -25,9 +25,8 @@ import org.junit.Test
 
 /**
  * 进程里没有任何界面时悬浮层照样出来：测试版被 force-stop 后不打开界面，以 root 直接发定时任务的到点广播，在后台跑一轮假 AGY
- * （先在主屏上开系统设置，再在后台屏幕上开，然后结束，两步后面各等测试放的标记；不写 display 时 open_app 默认开在后台屏幕上， 边缘流光只在主屏操作时出现，所以第一步写明
- * main）。期间主屏上应先后出现顶部胶囊、边缘流光（窗口标题 ZetaCapsule、ZetaEdgeGlow）， 一轮结束后有结果卡片（ZetaResultCard），全程没有 Zeta 的
- * Activity 窗口。
+ * （先在主屏上开系统设置——期间不得出现任何胶囊/边缘流光/手势波纹；再在后台屏幕上开系统设置——主屏应出现胶囊 ZetaCapsule； 一轮结束后有结果卡片
+ * ZetaResultCard，全程没有 Zeta 的 Activity 窗口）。
  *
  * 这时悬浮层收得到状态变化全靠无障碍服务连上时挂的快照通知（ui/overlay/SnapshotNotifier.kt，逻辑由 SnapshotNotifierTest 管）；
  * force-stop 让系统把无障碍服务从启用列表里拿掉，Zeta 起来时由 AccessibilityGuard 经 root 加回去。
@@ -43,14 +42,15 @@ class OverlaysColdTest {
                 "假 AGY · 冷启动的悬浮层",
                 Step.text("先在主屏上打开设置。"),
                 Step.phone("open_app", "app" to SETTINGS_APP, "display" to "main"),
-                Step.wait("glow"),
+                Step.wait("main"),
+                Step.phone("press_key", "key" to "home"),
                 Step.phone("open_app", "app" to SETTINGS_APP, "display" to "background"),
                 Step.text("设置开在后台屏幕上了。"),
                 Step.wait("capsule"),
                 Step.text("好了。"),
             ),
         )
-        // 界面窗口都没了才算数（force-stop 后窗口还要挂一会儿 EXITING）。进程本身可以在：测试版是默认数字助理时，系统会马上为语音交互服务把它拉起来
+        // 界面窗口都没了才算数（force-stop 后窗口还要挂一会儿 EXITING）。
         var windows = ZetaWindows.now()
         val noUi =
             within("force-stop 后没有 Zeta 的界面窗口", 10_000) {
@@ -65,8 +65,13 @@ class OverlaysColdTest {
         )
 
         val watch = Watch()
-        val done = within("胶囊、边缘流光、结果卡片先后出来", 30_000) { watch.look() }
-        assertTrue("没等到：${OVERLAYS - watch.seen}（出现过 ${watch.seen}）\n${explain()}", done)
+        val done = within("主屏静默无干扰，后台屏胶囊与结果卡片先后出来", 30_000) { watch.look() }
+        assertTrue(
+            "没等到：${OVERLAYS - watch.seen}（出现过 ${watch.seen}，主屏阶段违规浮窗=${watch.mainNoise}）\n${explain()}",
+            done,
+        )
+        assertTrue("主屏操作期间不得出现任何干扰浮窗：${watch.mainNoise}", watch.mainNoise.isEmpty())
+        assertTrue("全程不得出现边缘流光或手势波纹：${watch.forbidden}", watch.forbidden.isEmpty())
         assertEquals("期间有 Zeta 的界面窗口（最多 ${watch.activities} 个），不算没开界面", 0, watch.activities)
 
         assertNotEquals(
@@ -81,17 +86,26 @@ class OverlaysColdTest {
 
     private class Watch {
         val seen = mutableSetOf<String>()
+        val mainNoise = mutableSetOf<String>()
+        val forbidden = mutableSetOf<String>()
+        var mainReleased = false
         var activities = 0
 
         fun look(): Boolean {
             val now = ZetaWindows.now()
             activities = maxOf(activities, now.activities)
+            forbidden += now.overlays.intersect(FORBIDDEN)
+            if (!mainReleased) {
+                mainNoise += now.overlays.intersect(MAIN_NOISE)
+                if (0 in Zeta.displaysWith("$SETTINGS_APP/")) {
+                    mainReleased = true
+                    FakeAgy.mark("main")
+                }
+                return false
+            }
             for (w in now.overlays.intersect(OVERLAYS) - seen) {
                 seen += w
-                when (w) {
-                    "ZetaEdgeGlow" -> FakeAgy.mark("glow")
-                    "ZetaCapsule" -> FakeAgy.mark("capsule")
-                }
+                if (w == "ZetaCapsule") FakeAgy.mark("capsule")
             }
             return "ZetaResultCard" in seen
         }
@@ -110,7 +124,9 @@ class OverlaysColdTest {
 
     private companion object {
         const val ID = "ztocold"
-        val OVERLAYS = setOf("ZetaCapsule", "ZetaEdgeGlow", "ZetaResultCard")
+        val OVERLAYS = setOf("ZetaCapsule", "ZetaResultCard")
+        val FORBIDDEN = setOf("ZetaEdgeGlow", "ZetaGestureIndicator")
+        val MAIN_NOISE = setOf("ZetaCapsule", "ZetaEdgeGlow", "ZetaGestureIndicator")
         val TASKS: JSONArray =
             JSONArray()
                 .put(

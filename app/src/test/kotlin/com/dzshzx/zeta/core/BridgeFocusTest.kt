@@ -1,6 +1,9 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.graphics.PixelFormat
+import android.media.ImageReader
+import android.os.HandlerThread
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
@@ -8,7 +11,9 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
+import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.newFakeScreen
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,11 +33,27 @@ import org.robolectric.annotation.Config
 class BridgeFocusTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private var activeRuntime: ZetaRuntime? = null
+    private val cleanups = mutableListOf<() -> Unit>()
 
     @After
     fun tearDown() {
+        cleanups.asReversed().forEach { runCatching(it) }
+        cleanups.clear()
         activeRuntime?.host?.shutdown()
         activeRuntime = null
+    }
+
+    private fun attachFakeDisplay(phone: PhoneTools) {
+        val worker = HandlerThread("bridge-focus-vd").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        val screen = newFakeScreen(reader, worker)
+        phone.slot.agentDisplay = screen
+        phone.slot.agentDisplayAsleep = false
+        cleanups += {
+            phone.slot.agentDisplay = null
+            reader.close()
+            worker.quitSafely()
+        }
     }
 
     private fun newRuntime(): ZetaRuntime {
@@ -51,9 +72,35 @@ class BridgeFocusTest {
 
     private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
-    private fun ZetaRuntime.client(key: String = "workstation"): BridgeFocus {
+    private fun ZetaRuntime.client(
+        key: String = "workstation",
+        withVirtualDisplay: Boolean = true,
+    ): BridgeFocus {
         platform.phoneHost.openLocalBridged(key) { false }
-        return platform.bridgeFoci.single { it.key == PhoneHost.localBridgeKey(key) }
+        return platform.bridgeFoci
+            .single { it.key == PhoneHost.localBridgeKey(key) }
+            .also {
+                if (withVirtualDisplay && !it.phone.agentDisplayAlive) attachFakeDisplay(it.phone)
+            }
+    }
+
+    @Test
+    fun hidesCapsuleWithoutBackgroundDisplayOrWhenActingOnMain() {
+        val rt = newRuntime()
+        val client = rt.client(withVirtualDisplay = false)
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = true)
+        assertFalse("无后台虚拟屏（主屏操作）不显示外部胶囊", client.shown)
+        assertNull("主屏操作不得弹出胶囊", rt.platform.alerts.overlayFocus)
+
+        attachFakeDisplay(client.phone)
+        assertSame("拥有后台虚拟屏且在后台操作时显示胶囊", client, rt.platform.alerts.overlayFocus)
+
+        client.phone.actingOnMain = true
+        assertFalse("切回主屏操作时隐藏胶囊", client.shown)
+        assertNull("切回主屏操作时焦点清空", rt.platform.alerts.overlayFocus)
+
+        client.phone.actingOnMain = false
+        assertSame("回到后台屏操作时恢复胶囊", client, rt.platform.alerts.overlayFocus)
     }
 
     @Test
@@ -134,6 +181,7 @@ class BridgeFocusTest {
         val rt = newRuntime()
         rt.conversations.foreground = false
         val client = rt.client()
+        attachFakeDisplay(rt.conversations.current.phone)
         rt.conversations.current.phone.pauseByUser()
         assertSame(rt.conversations.current.overlay, rt.platform.alerts.overlayFocus)
         rt.platform.phoneHost.onLocalBridgeCall("workstation", true)
@@ -206,6 +254,8 @@ class BridgeFocusTest {
             rt.platform.bridgeFoci.single { it.key == PhoneHost.localBridgeKey("shared") }
         val remoteFocus =
             rt.platform.bridgeFoci.single { it.key == PhoneHost.remoteBridgeKey("r-1", "shared") }
+        attachFakeDisplay(localPhone)
+        attachFakeDisplay(remotePhone)
         rt.platform.phoneHost.onBridgeCall("shared", started = true, backend = "r-1")
         assertFalse(localFocus.shown)
         assertSame("仅远程主机对应的外部胶囊被驱动", remoteFocus, rt.platform.alerts.overlayFocus)

@@ -288,10 +288,11 @@ enum class CapsuleVisibility {
 }
 
 /**
- * 胶囊前台自动退避纯策略（根治 P1-15 顶栏标题压盖）：
- * - Zeta 在前台且正在查看同一会话，且无活跃唤醒态后台虚拟屏（或用户已在聊天内查看该虚拟屏）-> [CapsuleVisibility.HIDDEN]；
- * - Zeta 在前台但胶囊仍需显示（同会话有活跃唤醒态后台虚拟屏、或后台停放会话/外部桥接正在操作 GUI）-> [CapsuleVisibility.RETREAT_SIDE_MINI]；
- * - Zeta 在后台 -> [CapsuleVisibility.NORMAL]。
+ * 胶囊呈现与前台退避纯策略：
+ * - 仅操作后台虚拟屏时显示主屏胶囊：无存活后台虚拟屏或当前正操作主屏（[actingOnMain]）-> [CapsuleVisibility.HIDDEN]；
+ * - Zeta 在前台且正在查看同一会话，且后台虚拟屏已休眠或用户已在聊天内预览该虚拟屏 -> [CapsuleVisibility.HIDDEN]；
+ * - Zeta 在前台但胶囊仍需显示（同会话有活跃唤醒态后台虚拟屏，或其他会话/外部桥接正在操作后台虚拟屏）-> [CapsuleVisibility.RETREAT_SIDE_MINI]；
+ * - Zeta 在后台（操作后台虚拟屏）-> [CapsuleVisibility.NORMAL]。
  */
 object CapsulePresentationPolicy {
     fun resolve(
@@ -300,11 +301,12 @@ object CapsulePresentationPolicy {
         hasAnyVirtualDisplay: Boolean,
         hasAwakeVirtualDisplay: Boolean,
         viewingVirtualDisplayInApp: Boolean = false,
+        actingOnMain: Boolean = false,
     ): CapsuleVisibility =
         when {
+            !hasAnyVirtualDisplay || actingOnMain -> CapsuleVisibility.HIDDEN
             !zetaForeground -> CapsuleVisibility.NORMAL
-            watchingOwner &&
-                (viewingVirtualDisplayInApp || !hasAnyVirtualDisplay || !hasAwakeVirtualDisplay) ->
+            watchingOwner && (viewingVirtualDisplayInApp || !hasAwakeVirtualDisplay) ->
                 CapsuleVisibility.HIDDEN
             else -> CapsuleVisibility.RETREAT_SIDE_MINI
         }

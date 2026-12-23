@@ -228,11 +228,29 @@ internal class OpenRequest(val app: String?, val uri: String?, val action: Strin
         const val VIEW = "android.intent.action.VIEW"
         private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*:.+")
         private val ACTION = Regex("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
+        private val HARMLESS_APP_ACTIONS =
+            setOf(
+                "main",
+                "view",
+                "launch",
+                "open_app",
+                "android.intent.action.main",
+                "android.intent.action.view",
+            )
 
         fun parse(a: JsonObject): Checked<OpenRequest> {
             val app = (a.str("app") ?: a.str("package"))?.trim()?.takeIf { it.isNotEmpty() }
             val uri = a.str("uri")?.trim()?.takeIf { it.isNotEmpty() }
-            val action = a.str("action")?.trim()?.takeIf { it.isNotEmpty() }
+            val rawAction = a.str("action")?.trim()?.takeIf { it.isNotEmpty() }
+            val action =
+                if (
+                    app != null &&
+                        uri == null &&
+                        rawAction != null &&
+                        rawAction.lowercase() in HARMLESS_APP_ACTIONS
+                ) {
+                    null
+                } else rawAction
             if (app == null && uri == null && action == null)
                 return Checked.bad("要给 app（应用名或包名）、uri 或 action 之一")
             if (uri != null && (!SCHEME.matches(uri) || uri.any { it == '\n' || it == '\u0000' })) {

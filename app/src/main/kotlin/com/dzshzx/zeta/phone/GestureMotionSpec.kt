@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.phone
 
-/** 手势指示的统一类型：主屏原生 Canvas 与虚拟屏 Compose 动效共用同一套时间轴与采样曲线。 */
+/** 后台虚拟屏预览窗手势指示的统一类型。 */
 enum class GestureKind {
     TAP,
     LONG_PRESS,
@@ -10,7 +10,7 @@ enum class GestureKind {
 
 /**
  * 纯函数手势动效规格（零 View / Compose / Android 框架依赖）：
- * - 统一主屏 [com.dzshzx.zeta.ui.overlay.GestureIndicator] 与虚拟屏预览/缩略图动效曲线；
+ * - 供后台虚拟屏展开预览与侧边缩略图动效曲线复用；
  * - 所有时间基准统一使用 `SystemClock.uptimeMillis()` 差值，严禁与 `elapsedRealtimeNanos` 混减。
  */
 object GestureMotionSpec {

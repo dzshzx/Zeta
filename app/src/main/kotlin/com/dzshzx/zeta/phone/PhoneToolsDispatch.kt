@@ -67,7 +67,7 @@ private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: St
                 gate.withDisplay(onAgentDisplay = !targetsMain) { screenTool(name, a) }
             } else screenTool(name, a)
         }
-    if (name == "open_app" || name == "show_to_user") {
+    if (name == "screen" || name == "open_app" || name == "show_to_user" || name == "run_steps") {
         val onMainScreen = !onAgentDisplay
         main.post { actingOnMain = onMainScreen }
     }

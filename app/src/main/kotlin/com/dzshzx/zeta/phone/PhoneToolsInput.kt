@@ -36,7 +36,8 @@ internal fun PhoneTools.typeText(
                     observer.roots(requireLiveDisplayId(), dropCache = false, enableIfOff = false)
                 var focused = focusedInput(roots)
                 // 刚点完搜索框/输入框（可能跨 Activity 启动，如设置搜索页）时焦点常需 300-600ms 建立：
-                // 按 50ms 切片动态轮询最长 800ms，焦点一出现立刻返回，零多余盲等
+                // 按 50ms 切片动态轮询最长 800ms，焦点一出现立刻返回；若是 Compose/WebView/小程序等未暴露无障碍节点的
+                // 输入框且软键盘已弹出（imeShown），满 200ms 确认无障碍无节点后立刻放行退路输入（ASCII 走 input text，中文走剪贴板粘贴）
                 if (focused == null) {
                     var waited = 0L
                     while (focused == null && waited < FOCUS_WAIT_MAX_MS) {
@@ -50,19 +51,34 @@ internal fun PhoneTools.typeText(
                                 enableIfOff = false,
                             )
                         focused = focusedInput(roots) ?: singleEditable(roots)
+                        if (
+                            focused == null &&
+                                waited >= IME_FALLBACK_GRACE_MS &&
+                                observer.imeShown(requireLiveDisplayId())
+                        ) {
+                            break
+                        }
                     }
                 }
-                noFocusWithService = focused == null && roots != null
+                val imeOpen = observer.imeShown(requireLiveDisplayId())
+                noFocusWithService = focused == null && roots != null && !imeOpen
                 focused
             }
         }
     requireLiveDisplayId()
     val done = node != null && setText(node, value, append = a.bool("append") == true, notes)
     if (!done) {
-        // 退路：系统的 input text 只认 ASCII
         if (noFocusWithService) return "没有找到输入框：先点一下要输入的地方，或者用 node、match、id 指明输入框"
-        inputText(value)?.let {
-            return it
+        if (inputTextProblem(value) == null) {
+            inputText(value)?.let {
+                return it
+            }
+        } else if (value.isNotEmpty()) {
+            pasteTextFallback(value, notes)?.let {
+                return it
+            }
+        } else {
+            return inputTextProblem(value)
         }
     }
     if (value.isNotEmpty() && node?.isPassword == true) notes += SECRET_TYPED_MARK
@@ -124,6 +140,22 @@ private fun PhoneTools.setText(
 private fun PhoneTools.inputText(value: String): String? =
     inputTextProblem(value) ?: rootError(inputTextCommand(requireLiveDisplayId(), value))
 
+/** 非 ASCII 文字（如中文）在 Compose/WebView/自定义输入框无障碍不可写时的退路：写剪贴板后派发 KEYCODE_PASTE（279）。 */
+private fun PhoneTools.pasteTextFallback(value: String, notes: MutableList<String>): String? {
+    if (!observer.writeClipboard(value)) {
+        return inputTextProblem(value) ?: "写入剪贴板失败，无法粘贴输入文字"
+    }
+    val pasteDisplay = requireLiveDisplayId()
+    val injected = onAgentDisplay && screenRef?.injectKey(KEYCODE_PASTE) == true
+    if (!injected) {
+        rootError("input -d $pasteDisplay keyevent $KEYCODE_PASTE")?.let {
+            return it
+        }
+    }
+    notes += "已通过剪贴板粘贴输入文字"
+    return null
+}
+
 /** 退回系统的 input text 输入 [value] 时的问题：它只认可见的 ASCII，空串清不掉原有内容。能输入时为 null。 */
 internal fun inputTextProblem(value: String): String? =
     when {
@@ -168,10 +200,14 @@ private fun PhoneTools.paste(notes: MutableList<String>): String? {
         focused != null &&
             runCatching { focused.performAction(AccessibilityNodeInfo.ACTION_PASTE) }
                 .getOrDefault(false)
-    if (!pasted)
-        rootError("input -d ${requireLiveDisplayId()} keyevent 279")?.let {
-            return it
+    if (!pasted) {
+        val pasteDisplay = requireLiveDisplayId()
+        if (!(onAgentDisplay && screenRef?.injectKey(KEYCODE_PASTE) == true)) {
+            rootError("input -d $pasteDisplay keyevent $KEYCODE_PASTE")?.let {
+                return it
+            }
         }
+    }
     // 剪贴板空着、或者锁屏时应用读不到剪贴板，粘贴什么也不发生，也不报错：重新读取核对一下
     if (
         focused != null &&
@@ -243,6 +279,8 @@ private fun singleEditable(roots: List<AccessibilityNodeInfo>?): AccessibilityNo
 }
 
 private const val FOCUS_WAIT_MAX_MS = 800L
+private const val IME_FALLBACK_GRACE_MS = 200L
+private const val KEYCODE_PASTE = 279
 
 private fun focusedInput(roots: List<AccessibilityNodeInfo>?): AccessibilityNodeInfo? =
     roots?.firstNotNullOfOrNull {

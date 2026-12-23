@@ -50,6 +50,8 @@ import org.robolectric.Shadows.shadowOf
 class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
     private lateinit var runtime: ZetaRuntime
     private lateinit var client: BridgeFocus
+    private lateinit var clientDisplayWorker: HandlerThread
+    private lateinit var clientDisplayReader: ImageReader
 
     @Before
     fun setUp() {
@@ -57,11 +59,21 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         runtime = Fixtures.readyRuntime(app)
         runtime.platform.phoneHost.openLocalBridged(CLIENT) { false }
         client = runtime.platform.bridgeFoci.single { it.key == PhoneHost.localBridgeKey(CLIENT) }
+        clientDisplayWorker = HandlerThread("overlay-host-test-vd").apply { start() }
+        clientDisplayReader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        client.phone.slot.agentDisplay = newFakeScreen(clientDisplayReader, clientDisplayWorker)
+        client.phone.slot.agentDisplayAsleep = false
         SnapshotNotifier.ensureStarted()
         OverlayHost.attach(Robolectric.buildService(ZetaAccessibilityService::class.java).get())
     }
 
-    @After fun tearDown() = OverlayHost.detach()
+    @After
+    fun tearDown() {
+        OverlayHost.detach()
+        client.phone.slot.agentDisplay = null
+        clientDisplayReader.close()
+        clientDisplayWorker.quitSafely()
+    }
 
     private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
@@ -556,7 +568,8 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         val saved = CapsuleSpot.decode(runtime.settings.capsuleSpot)
         assertFalse("自由位置松手不应停靠：$saved", saved.docked)
         val expectedContentW =
-            (CapsuleLayout.dockedWidth(false) + CapsuleLayout.SIDE_MARGIN_DP * 2) * density
+            (CapsuleLayout.dockedWidth(client.screen != null) + CapsuleLayout.SIDE_MARGIN_DP * 2) *
+                density
         val landLp = params()
         val landWinLeft = (screenW - landLp.width) / 2 + landLp.x
         val landCardCenterX =

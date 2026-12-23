@@ -203,9 +203,15 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     return if (abortReason == null) seen else JsonObject(seen + ("isError" to JsonPrimitive(true)))
 }
 
-/** 当子步骤传入坐标但未填 `coordinate_space` 时，自动继承 `run_steps` 顶层的 `coordinate_space`。 */
+/**
+ * 当子步骤仅用坐标定位（未给 `node`/`match`/`id`）且未填 `coordinate_space` 时，自动继承 `run_steps` 顶层的
+ * `coordinate_space`。
+ */
 private fun withInheritedCoordinateSpace(step: JsonObject, defaultSpace: String?): JsonObject {
     if (defaultSpace == null || step["coordinate_space"] != null) return step
+    if (step.int("node") != null || ControlSelector.of(step.str("match"), step.str("id")) != null) {
+        return step
+    }
     val hasCoord =
         step["x"] != null || step["y"] != null || step["x1"] != null || step["y1"] != null
     if (!hasCoord) return step
@@ -253,7 +259,7 @@ private fun withBatchNotes(res: JsonObject, notes: List<String>): JsonObject {
     return toolText(if (existing.isBlank()) text else "$text\n$existing")
 }
 
-private const val MAX_BATCH_STEPS = 10
+private const val MAX_BATCH_STEPS = 16
 private const val DEFAULT_STEP_DELAY_MS = 50
 private val KNOWN_STEP_OPS =
     setOf(

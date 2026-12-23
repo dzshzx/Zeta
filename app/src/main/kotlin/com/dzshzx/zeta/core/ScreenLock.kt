@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * 全应用唯一的锁屏、亮息屏状态源与派发口：无障碍悬浮层（顶部胶囊、边缘光、结果卡片）读 [locked]，[HubHost] 的息屏宽限随 [attach] 登记 [Listener]。
+ * 全应用唯一的锁屏、亮息屏状态源与派发口：无障碍悬浮层（后台屏胶囊、结果卡片）读 [locked]，[HubHost] 的息屏宽限随 [attach] 登记 [Listener]。
  *
  * 按持有者（owner）引用计数管理广播接收器：无障碍服务断开时不会误停别的持有者的监听，无障碍未开启时其他持有者仍能收到广播。每条广播都先更新 [locked]
  * 再派发事件，监听方里读到的状态已是最新。收到 `ACTION_SCREEN_OFF` 时直接当作锁上，避免息屏瞬间 `isInteractive == true &&

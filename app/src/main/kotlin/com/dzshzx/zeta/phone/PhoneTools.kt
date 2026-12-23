@@ -432,7 +432,7 @@ internal constructor(
     var engagedAt by mutableLongStateOf(0L)
         private set
 
-    /** 这一轮最近一次动手是在主屏上（主屏边缘光据此显示）。 */
+    /** 这一轮最近一次手机操作是在主屏上（主屏操作期间抑制主屏悬浮胶囊）。 */
     var actingOnMain by mutableStateOf(false)
         internal set
 
@@ -571,9 +571,11 @@ internal constructor(
         }
     }
 
-    /** 胶囊上的“全屏”：把后台屏幕上的应用移到主屏。用户正在接管的话改为暂停，免得代理接着在主屏上和用户抢。 */
+    /** 胶囊上的“全屏”：把后台屏幕上的应用移到主屏。若用户正暂停或接管，作废闸门前挂起的调用以免撤掉胶囊后无处继续。 */
     fun handoffToMainByUser() {
-        if (userControlling) gate.set(pause = true, control = false)
+        if (userControlling || paused) {
+            cancelWaiting("用户已将后台屏幕上的应用移到主屏，操作先停下，请确认后再继续")
+        }
         moveToMainByUser()
     }
 
@@ -593,16 +595,14 @@ internal constructor(
      * 立即取消外部 `BridgeFocus` 30 秒停留、允许超级岛回弹。
      */
     internal fun releaseGui(closeBackground: Boolean = false): JsonObject {
-        // 严守 #4 锁序：在获取 PhoneTools.lock 之前先取消 UiSettleTracker 等待并撤掉手势指示，让在途 act() 立即唤醒
+        // 严守 #4 锁序：在获取 PhoneTools.lock 之前先取消 UiSettleTracker 等待，让在途 act() 立即唤醒
         val targetDisplay = display
         UiSettleTracker.cancel(targetDisplay)
-        ZetaAccessibilityService.instance?.dismissIndicatorIfMain(targetDisplay)
         val summary =
             synchronized(lock) {
                 val currentDisplay = display
                 if (currentDisplay != targetDisplay) {
                     UiSettleTracker.cancel(currentDisplay)
-                    ZetaAccessibilityService.instance?.dismissIndicatorIfMain(currentDisplay)
                 }
                 val screen = screenRef?.takeIf { it.alive }
                 when {
@@ -845,6 +845,7 @@ internal constructor(
                         CanvasState.Main(explicit = true),
                         invalidateObservations = true,
                     )
+                    main.post { actingOnMain = true }
                     userNotes.add("用户把后台屏幕上的" + (label ?: "应用") + "移到了主屏，之后的操作在主屏上")
                 }
             }

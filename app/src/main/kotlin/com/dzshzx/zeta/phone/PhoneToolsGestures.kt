@@ -5,10 +5,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.bool
+import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools.Missing
 import com.dzshzx.zeta.phone.PhoneTools.Screen
 import com.dzshzx.zeta.phone.PhoneTools.Seen
 import com.dzshzx.zeta.phone.tools.toolFailure
+import kotlin.math.abs
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -131,11 +134,31 @@ internal fun PhoneTools.tap(
         ControlTarget.parse(a, allowPoint = true, allowRect = longPressMs == null).let {
             it.value ?: return it.problem
         }
+    val fallbackPoint = parseFallbackPoint(a, screen)
     val item =
         when (target) {
-            is ControlTarget.Index ->
-                target(screen, target.index, notes)
-                    ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+            is ControlTarget.Index -> {
+                val resolved = target(screen, target.index, notes)
+                if (resolved == null) {
+                    if (fallbackPoint != null) {
+                        notes +=
+                            "控件编号 ${target.index} 当前不可用，已改用附带坐标 (${fallbackPoint.first},${fallbackPoint.second}) 执行；以后请只传其一"
+                        null
+                    } else {
+                        return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+                    }
+                } else {
+                    if (
+                        fallbackPoint != null &&
+                            abs(resolved.centerX - fallbackPoint.first) +
+                                abs(resolved.centerY - fallbackPoint.second) > MIXED_TARGET_WARN_PX
+                    ) {
+                        notes +=
+                            "注意：同时传了 node=${target.index} (${resolved.centerX},${resolved.centerY}) 与坐标 (${fallbackPoint.first},${fallbackPoint.second})，偏差较大，本次按 node 执行；请勿同时传 node 与坐标"
+                    }
+                    resolved
+                }
+            }
             is ControlTarget.Find ->
                 locate(
                     screen,
@@ -161,6 +184,7 @@ internal fun PhoneTools.tap(
             ?: (target as? ControlTarget.Point)?.let {
                 it.space.toPhysical(it.x, screen.width) to it.space.toPhysical(it.y, screen.height)
             }
+            ?: fallbackPoint
             ?: return "要给出 node（控件编号）、match / id（按文字或 id 找控件），或带 coordinate_space 的坐标"
     if (clickable == null) {
         mark(
@@ -171,8 +195,17 @@ internal fun PhoneTools.tap(
             durationMs = longPressMs ?: 0L,
         )
     }
-    return touchAt(x, y, longPressMs, indicate = clickable == null)
+    return touchAt(x, y, longPressMs)
 }
+
+private fun parseFallbackPoint(a: JsonObject, screen: Screen): Pair<Int, Int>? {
+    val x = a.int("x") ?: return null
+    val y = a.int("y") ?: return null
+    val space = CoordinateSpace.parse(a.str("coordinate_space")).value ?: return null
+    return space.toPhysical(x, screen.width) to space.toPhysical(y, screen.height)
+}
+
+private const val MIXED_TARGET_WARN_PX = 160
 
 private fun canClick(item: Seen, longPress: Boolean): Boolean {
     val node = item.node ?: return false
@@ -229,17 +262,10 @@ private fun PhoneTools.multiTap(
 
 private fun PhoneTools.clickNode(item: Seen, longPressMs: Long?): Boolean {
     val node = item.node ?: return false
-    val targetDisplay = requireLiveDisplayId()
+    requireLiveDisplayId()
     val nodeAction =
         if (longPressMs == null) AccessibilityNodeInfo.ACTION_CLICK
         else AccessibilityNodeInfo.ACTION_LONG_CLICK
-    // 派发瞬间零延迟起笔：在同步 Binder performAction 之前先触发主屏点击视觉指示（U5=A）
-    ZetaAccessibilityService.instance?.indicateTap(
-        targetDisplay,
-        item.centerX,
-        item.centerY,
-        longPressMs ?: 60,
-    )
     return runCatching { node.performAction(nodeAction) }.getOrDefault(false)
 }
 
@@ -247,7 +273,6 @@ private fun PhoneTools.touchAt(
     x: Int,
     y: Int,
     longPressMs: Long?,
-    indicate: Boolean = true,
 ): String? {
     val targetDisplay = requireLiveDisplayId()
     // 后台虚拟屏优先经 VdHelper 常驻 system 通道直接 injectInputEvent（~2ms）
@@ -257,8 +282,7 @@ private fun PhoneTools.touchAt(
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        if (service.gesture(targetDisplay, path, longPressMs ?: 60, showIndicator = indicate))
-            return null
+        if (service.gesture(targetDisplay, path, longPressMs ?: 60)) return null
     }
     val liveDisplay = requireLiveDisplayId()
     val command =

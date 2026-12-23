@@ -33,7 +33,7 @@ internal object ScreenToolDefs {
         enumProp(
             "observe_mode",
             listOf("auto", "tree", "fast_vision", "hybrid", "none"),
-            "Observation format after action: auto (default tree), fast_vision (compact screenshot only, skips slow control tree walk, coordinates normalized 0..999), tree, hybrid, or none.",
+            "Observation format after action: auto (tree, or tree+screenshot if screenshot=true), tree (control tree only, never attaches screenshot), fast_vision (compact screenshot only, skips slow control tree walk, coordinates normalized 0..999), hybrid (tree + screenshot), or none.",
         )
         prop(
             "image_max_edge",
@@ -477,14 +477,14 @@ internal object ScreenToolDefs {
             tool(
                 "run_steps",
                 { Strings.phoneToolRunSteps() },
-                "Execute 1-10 predictable UI steps in ONE round-trip without intermediate observations, returning ONE fresh observation at the end (or immediately on error/window change). Use `op` to name each step (never `action`, which is reserved for open_app intent actions).",
+                "Execute 1-16 predictable UI steps in ONE round-trip without intermediate observations, returning ONE fresh observation at the end (or immediately on error/window change). Use `op` to name each step (never `action`, which is reserved for open_app intent actions). `step_delay_ms` already spaces consecutive taps—do not insert unnecessary `wait` steps between taps. In each step specify ONLY ONE locator (`node`, `match`/`id`, or `x`/`y`+`coordinate_space`) and omit unused empty fields.",
             ) {
                 schema(required = listOf("steps")) {
                     putJsonObject("steps") {
                         put("type", "array")
                         put(
                             "description",
-                            "Ordered list of 1-10 steps. Each step MUST specify `op` and that op's parameters.",
+                            "Ordered list of 1-16 steps. Each step MUST specify `op` and that op's parameters.",
                         )
                         putJsonObject("items") {
                             put("type", "object")

@@ -45,8 +45,13 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
             is ControlTarget.Find -> {
                 val item =
                     if (target is ControlTarget.Index) {
-                        target(screen, target.index, notes)
-                            ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+                        val resolved = target(screen, target.index, notes)
+                        if (resolved == null && latest.isEmpty()) {
+                            notes += "当前无控件树编号，已改为滚动主列表；视觉模式下 scroll 可省略 node"
+                            null
+                        } else {
+                            resolved ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+                        }
                     } else
                         locate(
                             screen,
@@ -54,10 +59,14 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
                             ControlPurpose.SCROLL,
                             notes,
                         )
-                // 有的列表（自绘的、包了一层的）不报可滚动：照样在整屏中间滑，看内容动没动
-                val around = item.node?.let { ScreenControls.scrollableAround(it, direction) }
-                if (around == null) notes += "这个控件外面没有报可滚动的列表，改为在整屏中间滑"
-                around
+                if (item == null) {
+                    ScreenControls.mainScrollable(roots, direction, whole)
+                } else {
+                    // 有的列表（自绘的、包了一层的）不报可滚动：照样在整屏中间滑，看内容动没动
+                    val around = item.node?.let { ScreenControls.scrollableAround(it, direction) }
+                    if (around == null) notes += "这个控件外面没有报可滚动的列表，改为在整屏中间滑"
+                    around
+                }
             }
             else -> ScreenControls.mainScrollable(roots, direction, whole)
         }
@@ -75,7 +84,7 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
             screen = whole,
             displayId = requireLiveDisplayId(),
             onActionScroll = { stroke ->
-                val liveDisplay = requireLiveDisplayId()
+                requireLiveDisplayId()
                 mark(
                     screen = screen,
                     x = stroke.x1,
@@ -85,14 +94,6 @@ internal fun PhoneTools.scroll(screen: Screen, a: JsonObject, notes: MutableList
                     swipe = true,
                     durationMs = GestureMotionSpec.DEFAULT_SCROLL_ACTION_MS,
                     isScrollAction = true,
-                )
-                ZetaAccessibilityService.instance?.indicateScroll(
-                    liveDisplay,
-                    stroke.x1,
-                    stroke.y1,
-                    stroke.x2,
-                    stroke.y2,
-                    GestureMotionSpec.DEFAULT_SCROLL_ACTION_MS,
                 )
             },
         ) { stroke, ms ->

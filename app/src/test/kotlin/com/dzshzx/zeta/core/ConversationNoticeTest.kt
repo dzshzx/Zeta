@@ -5,12 +5,16 @@ import android.app.Application
 import android.app.Notification
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.media.ImageReader
+import android.os.HandlerThread
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.newFakeScreen
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -217,18 +221,28 @@ class ConversationNoticeTest {
         rt.platform.alerts.sync()
         assertTrue("没用手机、没有胶囊：上岛", statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
 
-        chat.phone.engage()
-        shadowOf(android.os.Looper.getMainLooper()).idle()
-        rt.platform.updateCapsuleBounds(Rect(0, 0, 400, 120))
-        assertEquals(chat.overlay, rt.platform.alerts.overlayFocus)
-        assertNull(
-            "胶囊显示着这个对话：退回普通保活，不上岛",
-            statusNotification()!!.extras.getString(FocusParam.EXTRA),
-        )
+        val worker = HandlerThread("notice-fake-vd").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        try {
+            chat.phone.slot.agentDisplay = newFakeScreen(reader, worker)
+            chat.phone.slot.agentDisplayAsleep = false
+            chat.phone.engage()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            rt.platform.updateCapsuleBounds(Rect(0, 0, 400, 120))
+            assertEquals(chat.overlay, rt.platform.alerts.overlayFocus)
+            assertNull(
+                "胶囊显示着这个对话：退回普通保活，不上岛",
+                statusNotification()!!.extras.getString(FocusParam.EXTRA),
+            )
 
-        rt.platform.updateCapsuleBounds(null)
-        val restored = statusNotification()!!
-        assertTrue("胶囊退场：恢复上岛", restored.extras.containsKey(FocusParam.EXTRA))
-        assertEquals("胶囊退场：恢复步骤", chat.overlay!!.stepInfo.text, text(restored))
+            rt.platform.updateCapsuleBounds(null)
+            val restored = statusNotification()!!
+            assertTrue("胶囊退场：恢复上岛", restored.extras.containsKey(FocusParam.EXTRA))
+            assertEquals("胶囊退场：恢复步骤", chat.overlay!!.stepInfo.text, text(restored))
+        } finally {
+            chat.phone.slot.agentDisplay = null
+            reader.close()
+            worker.quitSafely()
+        }
     }
 }

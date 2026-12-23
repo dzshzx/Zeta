@@ -150,6 +150,7 @@ internal constructor(
                 hasAnyVirtualDisplay = hasAny,
                 hasAwakeVirtualDisplay = hasAwake,
                 viewingVirtualDisplayInApp = viewingInApp,
+                actingOnMain = phone?.actingOnMain == true,
             ) != CapsuleVisibility.HIDDEN
         }
         val items =

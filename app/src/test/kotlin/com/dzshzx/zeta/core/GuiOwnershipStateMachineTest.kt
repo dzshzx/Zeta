@@ -228,9 +228,18 @@ class GuiOwnershipStateMachineTest {
                 hasAwakeVirtualDisplay = true,
             ),
         )
-        // 5. 前台查看其他会话（停放会话或外部桥接操作中） -> 侧边退避 SideMini
+        // 5. 前台查看其他会话：有后台虚拟屏时侧边退避 SideMini；无后台虚拟屏（主屏操作）一律隐藏
         assertEquals(
             CapsuleVisibility.RETREAT_SIDE_MINI,
+            CapsulePresentationPolicy.resolve(
+                zetaForeground = true,
+                watchingOwner = false,
+                hasAnyVirtualDisplay = true,
+                hasAwakeVirtualDisplay = true,
+            ),
+        )
+        assertEquals(
+            CapsuleVisibility.HIDDEN,
             CapsulePresentationPolicy.resolve(
                 zetaForeground = true,
                 watchingOwner = false,
@@ -238,14 +247,33 @@ class GuiOwnershipStateMachineTest {
                 hasAwakeVirtualDisplay = false,
             ),
         )
-        // 6. 位于后台 -> 正常显示
+        // 6. 位于后台：仅操作后台虚拟屏时正常显示；无虚拟屏或当前在主屏操作一律隐藏
         assertEquals(
             CapsuleVisibility.NORMAL,
             CapsulePresentationPolicy.resolve(
                 zetaForeground = false,
                 watchingOwner = true,
+                hasAnyVirtualDisplay = true,
+                hasAwakeVirtualDisplay = true,
+            ),
+        )
+        assertEquals(
+            CapsuleVisibility.HIDDEN,
+            CapsulePresentationPolicy.resolve(
+                zetaForeground = false,
+                watchingOwner = true,
                 hasAnyVirtualDisplay = false,
                 hasAwakeVirtualDisplay = false,
+            ),
+        )
+        assertEquals(
+            CapsuleVisibility.HIDDEN,
+            CapsulePresentationPolicy.resolve(
+                zetaForeground = false,
+                watchingOwner = true,
+                hasAnyVirtualDisplay = true,
+                hasAwakeVirtualDisplay = true,
+                actingOnMain = true,
             ),
         )
     }

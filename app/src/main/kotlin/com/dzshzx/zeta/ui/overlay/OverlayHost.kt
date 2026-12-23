@@ -402,9 +402,13 @@ object OverlayHost {
         scope =
             MainScope().apply {
                 launch {
-                    combine(snapshotFlow { alerts.overlayFocus }, ScreenLock.locked) { focus, _ ->
+                    combine(
+                            snapshotFlow { alerts.overlayFocus },
+                            ScreenLock.locked,
+                            ZetaAccessibilityService.systemPromptOnMain,
+                        ) { focus, _, systemPrompt ->
                             focus.takeUnless {
-                                ScreenLock.hides(OverlayWindow.mainDisplay(service))
+                                systemPrompt || ScreenLock.hides(OverlayWindow.mainDisplay(service))
                             }
                         }
                         .collect(::onFocus)
@@ -543,7 +547,8 @@ object OverlayHost {
             state.shown = false
             state.expanded = false
             state.autoDockBlocked = false
-            val lockedOut = ScreenLock.hides(service)
+            val lockedOut =
+                ScreenLock.hides(service) || ZetaAccessibilityService.systemPromptOnMain.value
             if (lockedOut) cancelMaterialize()
             if (capsule?.isAttached != true || lockedOut) {
                 retireCapsule()

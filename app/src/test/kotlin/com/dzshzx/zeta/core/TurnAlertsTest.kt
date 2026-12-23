@@ -2,7 +2,10 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import android.app.Notification
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.media.ImageReader
+import android.os.HandlerThread
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
@@ -14,6 +17,7 @@ import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.Fixtures
+import com.dzshzx.zeta.ui.newFakeScreen
 import java.time.Duration
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -45,6 +49,7 @@ class TurnAlertsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val driver = NoticeTestDriver(app)
     private var activeRuntime: ZetaRuntime? = null
+    private val cleanups = mutableListOf<() -> Unit>()
     private val manager
         get() = driver.manager
 
@@ -52,10 +57,25 @@ class TurnAlertsTest {
 
     @After
     fun tearDown() {
+        cleanups.asReversed().forEach { runCatching(it) }
+        cleanups.clear()
         activeRuntime?.host?.shutdown()
         activeRuntime = null
         ZetaRuntime.setForTest(null)
         driver.tearDown()
+    }
+
+    private fun attachFakeDisplay(phone: PhoneTools) {
+        if (phone.agentDisplayAlive) return
+        val worker = HandlerThread("alerts-fake-vd").apply { start() }
+        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
+        phone.slot.agentDisplay = newFakeScreen(reader, worker)
+        phone.slot.agentDisplayAsleep = false
+        cleanups += {
+            phone.slot.agentDisplay = null
+            reader.close()
+            worker.quitSafely()
+        }
     }
 
     private fun newRuntime(
@@ -133,14 +153,15 @@ class TurnAlertsTest {
     private fun Conversation.goOffline() =
         mirror(view.copy(state = view.state.copy(busy = false), connected = false))
 
-    /** 用手机答完一轮，返回时胶囊正停留在它的“已完成”上。 */
+    /** 用后台虚拟屏答完一轮，返回时胶囊正停留在它的“已完成”上。 */
     private fun finishPhoneTurn(rt: ZetaRuntime): Conversation {
         rt.conversations.foreground = false
         val chat = rt.conversations.current
         val alerts = rt.platform.alerts
+        attachFakeDisplay(chat.phone)
         chat.core { it.copy(busy = true) }
         chat.usePhone()
-        assertSame("正在用手机", chat.overlay, alerts.overlayFocus)
+        assertSame("正在用后台虚拟屏", chat.overlay, alerts.overlayFocus)
         chat.applyHubTurnEnding("已完成")
         alerts.sync()
         chat.applyHubTurnFinished(stopped = false, text = "已完成", answer = "")
@@ -608,6 +629,7 @@ class TurnAlertsTest {
         val (rt, _) = newRuntime()
         rt.conversations.foreground = false
         val chat = rt.conversations.current
+        attachFakeDisplay(chat.phone)
         for (hold in holds) {
             chat.core { it.copy(busy = true) }
             chat.usePhone()
@@ -767,10 +789,12 @@ class TurnAlertsTest {
         serviceField.set(null, Robolectric.buildService(ZetaAccessibilityService::class.java).get())
         try {
             val chat = rt.conversations.current
+            attachFakeDisplay(chat.phone)
             chat.core { it.copy(busy = true, title = "整理截图") }
             chat.usePhone()
             assertTrue(chat.phone.engagedThisTurn)
             assertTrue(chat.phone.usedPhoneInTurn)
+            assertSame("后台虚拟屏操作中应显示胶囊", chat.overlay, rt.platform.alerts.overlayFocus)
             rt.platform.updateCapsuleBounds(Rect(0, 0, 200, 80))
             rt.platform.updateCapsuleDocked(false)
             assertNull(
@@ -859,6 +883,40 @@ class TurnAlertsTest {
             rt.conversations.current.phone.slot.agentDisplay = null
             reader.close()
             worker.quitSafely()
+        }
+    }
+
+    @Test
+    fun mainScreenPhoneUseHidesCapsuleWhileKeepingSuperIslandAndResultCard() {
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val serviceField =
+            ZetaAccessibilityService::class.java.getDeclaredField("instance").apply {
+                isAccessible = true
+            }
+        serviceField.set(null, Robolectric.buildService(ZetaAccessibilityService::class.java).get())
+        try {
+            val chat = rt.conversations.current
+            chat.core { it.copy(busy = true, title = "主屏查销量") }
+            chat.usePhone()
+            assertNull("主屏操作（无后台虚拟屏）不得弹出主屏胶囊", rt.platform.alerts.overlayFocus)
+            assertNotNull(
+                "主屏操作无胶囊时超级岛应保持展示",
+                statusNotification()?.extras?.getString(FocusParam.EXTRA),
+            )
+
+            // 即使挂有后台虚拟屏，切回主屏操作时也应立即隐藏胶囊
+            attachFakeDisplay(chat.phone)
+            assertSame(chat.overlay, rt.platform.alerts.overlayFocus)
+            chat.phone.actingOnMain = true
+            assertNull("actingOnMain=true 时必须抑制主屏胶囊", rt.platform.alerts.overlayFocus)
+
+            chat.applyHubTurnEnding("已完成")
+            chat.applyHubTurnFinished(stopped = false, text = "已完成", answer = "今日销量 2 台")
+            assertNotNull("主屏操作结束后仍保留 ResultCard", rt.platform.alerts.resultCard)
+        } finally {
+            rt.platform.clearCapsuleWindow()
+            serviceField.set(null, null)
         }
     }
 }

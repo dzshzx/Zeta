@@ -27,8 +27,6 @@ import com.dzshzx.zeta.core.SwipedAway
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.ui.overlay.EdgeGlowHost
-import com.dzshzx.zeta.ui.overlay.GestureIndicator
 import com.dzshzx.zeta.ui.overlay.OverlayDisplays
 import com.dzshzx.zeta.ui.overlay.OverlayHost
 import com.dzshzx.zeta.ui.overlay.OverlayWindow
@@ -40,26 +38,18 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Zeta 的无障碍服务：给 [PhoneTools] 读屏幕上的控件、做手势、截图。 它自己不监听什么，也不主动做任何事，只在代理调用手机工具时被用到。
  *
- * Zeta 自己的悬浮层（顶部胶囊、主屏边缘光、触摸指示）也挂在这里，但代理看到的控件列表和截图都不含它们；代理在主屏上的手势经过胶囊时，先请胶囊让开再注入。
+ * Zeta 自己的悬浮层（后台屏胶囊、结果卡片）也挂在这里，但代理看到的控件列表和截图都不含它们；代理在主屏上的手势经过胶囊时，先请胶囊让开再注入。
  */
 class ZetaAccessibilityService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
     private val syncMaskTask = Runnable { applyEventMask(active = UiSettleTracker.isMaskExpanded) }
-    private val lockListener =
-        object : ScreenLock.Listener {
-            override fun onLockedChanged(locked: Boolean) {
-                if (locked) GestureIndicator.dismiss()
-            }
-
-            override fun onScreenOff() {
-                GestureIndicator.dismiss()
-            }
-        }
 
     override fun onServiceConnected() {
         instance = this
@@ -74,7 +64,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         )
         // 悬浮层的 snapshotFlow 靠它收到状态变化：这个服务可能比任何界面都先起来
         SnapshotNotifier.ensureStarted()
-        ScreenLock.attach(this, ScreenLock.OWNER_ACCESSIBILITY, lockListener)
+        ScreenLock.attach(this, ScreenLock.OWNER_ACCESSIBILITY)
         if (ZetaRuntime.ifCreated() == null && SwipedAway.lastExit(this)) {
             DiagLog.info(DiagTopic.App, "上次是从最近任务划掉的：先不启动中枢，等打开界面或有任务时再启动")
             Notifier.clearProgress(this)
@@ -86,7 +76,6 @@ class ZetaAccessibilityService : AccessibilityService() {
 
     private fun attachOverlays() {
         OverlayHost.attach(this)
-        EdgeGlowHost.attach(this)
         ResultCardHost.attach(this)
     }
 
@@ -104,12 +93,11 @@ class ZetaAccessibilityService : AccessibilityService() {
     private fun detachOverlays() {
         if (instance !== this) return
         instance = null
+        systemPromptState.value = false
         main.removeCallbacks(syncMaskTask)
         UiSettleTracker.onDisconnected()
         OverlayHost.detach()
-        EdgeGlowHost.detach()
         ResultCardHost.detach()
-        GestureIndicator.release()
         OverlayDisplays.release()
         ScreenLock.detach(ScreenLock.OWNER_ACCESSIBILITY)
         synchronized(yieldLock) {
@@ -182,6 +170,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         )
 
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            updateSystemPromptOnMain(safeMainDisplay(), eventPkg = null, eventClass = null)
             // 只有胶囊挂着时才用得上键盘的位置
             if (ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null) {
                 trackKeyboard()
@@ -191,25 +180,32 @@ class ZetaAccessibilityService : AccessibilityService() {
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         ScreenLock.onWindowChanged()
         val mainDisplayId = safeMainDisplay()
-        if (
-            (displayId == mainDisplayId || rawDisplayId == Display.INVALID_DISPLAY) &&
-                isSensitiveWindow(pkg, event.className?.toString())
-        ) {
-            GestureIndicator.dismiss()
+        if (displayId == mainDisplayId || rawDisplayId == Display.INVALID_DISPLAY) {
+            val eventClass = event.className?.toString()
+            updateSystemPromptOnMain(mainDisplayId, eventPkg = pkg, eventClass = eventClass)
         }
         AudioFocusGuard.current?.onWindowShown(pkg, rawDisplayId) { mainDisplayId }
     }
 
-    private fun isSensitiveWindow(packageName: String?, className: String?): Boolean {
-        if (ScreenLock.locked.value) return true
-        if (packageName != null && packageName in SENSITIVE_PACKAGES) return true
-        val lower = className?.lowercase() ?: return false
-        return "biometric" in lower ||
-            "grantpermissions" in lower ||
-            "keyguard" in lower ||
-            "securitykeyboard" in lower ||
-            "password" in lower
+    private fun updateSystemPromptOnMain(
+        mainDisplayId: Int,
+        eventPkg: String?,
+        eventClass: String?,
+    ) {
+        val fromEvent =
+            (eventPkg != null && eventPkg in SYSTEM_PROMPTS) ||
+                (eventClass != null && "grantpermissions" in eventClass.lowercase())
+        val active = fromEvent || hasSystemPromptWindow(mainDisplayId)
+        if (systemPromptState.value != active) {
+            systemPromptState.value = active
+        }
     }
+
+    private fun hasSystemPromptWindow(displayId: Int): Boolean =
+        windowsOn(displayId).any { window ->
+            window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                runCatching { window.root?.packageName?.toString() }.getOrNull() in SYSTEM_PROMPTS
+        }
 
     override fun onInterrupt() = Unit
 
@@ -326,7 +322,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         durationMs: Long,
         holdMs: Long = 0,
         pressMs: Long = 0,
-        showIndicator: Boolean = true,
     ): Boolean {
         val duration = durationMs.coerceAtLeast(1)
         val parts = buildList {
@@ -341,9 +336,17 @@ class ZetaAccessibilityService : AccessibilityService() {
             .getOrElse {
                 return false
             }
-        return clearOfCapsule(displayId, path) { onMain ->
-            if (onMain && showIndicator)
-                GestureIndicator.show(this, displayId, path, pressMs + duration)
+        val mainDisplayId = safeMainDisplay()
+        val onMainDisplay = displayId == mainDisplayId
+        val promptBlocking =
+            onMainDisplay && (systemPromptState.value || hasSystemPromptWindow(displayId))
+        if (promptBlocking) {
+            val hadOverlays =
+                ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null
+            systemPromptState.value = true
+            if (hadOverlays) Thread.sleep(100)
+        }
+        return clearOfCapsule(displayId, path) {
             descriptions.indices.all { i ->
                 dispatchAndWait(descriptions[i], parts[i].second).also {
                     // 接着的几段里有一段被系统取消（别的触摸、窗口变化），调用方会改用 input 命令重做
@@ -377,23 +380,20 @@ class ZetaAccessibilityService : AccessibilityService() {
             .getOrElse {
                 return false
             }
-        return clearOfCapsule(displayId, point) { onMain ->
-            if (onMain) GestureIndicator.show(this, displayId, point, total)
-            dispatchAndWait(description, total)
-        }
+        return clearOfCapsule(displayId, point) { dispatchAndWait(description, total) }
     }
 
     private inline fun clearOfCapsule(
         displayId: Int,
         path: Path,
-        block: (onMain: Boolean) -> Boolean,
+        block: () -> Boolean,
     ): Boolean {
         val onMain = displayId == OverlayWindow.mainDisplay(this)
         val clear = onMain && Looper.myLooper() != Looper.getMainLooper() && crossesCapsule(path)
         val wait = if (clear) holdCapsule() else 0L
         try {
             if (wait > 0) Thread.sleep(wait)
-            return block(onMain)
+            return block()
         } finally {
             if (clear) releaseCapsule(RESTORE_AFTER_GESTURE_MS)
         }
@@ -449,47 +449,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         if (!accepted) return false
         done.await(durationMs + 3000, TimeUnit.MILLISECONDS)
         return completed
-    }
-
-    /** 仅当 [displayId] 为主屏时收起手势指示（释放后台虚拟屏时不误关主屏指示）。 */
-    fun dismissIndicatorIfMain(displayId: Int) {
-        if (displayId == safeMainDisplay()) GestureIndicator.dismiss()
-    }
-
-    /**
-     * 只画触摸指示、不注入：控件自己处理了点击（ACTION_CLICK）时用，用户照样看得到代理点了哪里。 只在主屏上画；[durationMs] 和 [gesture] 的一样（点按
-     * 60，长按的时长）。
-     */
-    fun indicateTap(displayId: Int, x: Int, y: Int, durationMs: Long) {
-        if (displayId != safeMainDisplay()) return
-        GestureIndicator.show(
-            this,
-            displayId,
-            Path().apply { moveTo(x.toFloat(), y.toFloat()) },
-            durationMs,
-        )
-    }
-
-    /** 只画节点滚动反向轨迹指示、不注入：`ACTION_SCROLL_*` 节点动作派发瞬间在主屏上绘制手指反向滑动轨迹（U5=A）。 */
-    fun indicateScroll(
-        displayId: Int,
-        x1: Int,
-        y1: Int,
-        x2: Int,
-        y2: Int,
-        durationMs: Long,
-    ) {
-        if (displayId != safeMainDisplay()) return
-        GestureIndicator.show(
-            this,
-            displayId,
-            Path().apply {
-                moveTo(x1.toFloat(), y1.toFloat())
-                lineTo(x2.toFloat(), y2.toFloat())
-            },
-            durationMs,
-            isScrollAction = true,
-        )
     }
 
     private fun crossesCapsule(path: Path): Boolean {
@@ -567,7 +526,7 @@ class ZetaAccessibilityService : AccessibilityService() {
     internal fun capture(displayId: Int): Capture {
         var overlaid = false
         for (attempt in 0 until 3) {
-            if (attempt > 0) Thread.sleep(450)
+            if (attempt > 0) Thread.sleep(250)
             val windows = windowsOn(displayId)
             if (!overlaysShown(displayId, windows)) {
                 if (secureOnTop(displayId)) return Capture(null, secure = true)
@@ -661,28 +620,21 @@ class ZetaAccessibilityService : AccessibilityService() {
         return secure.get()
     }
 
-    /** 整屏截图（截屏发给代理用 root screencap）之前：胶囊让开，边缘光和触摸指示藏起来，[block] 做完再放回来。 在后台线程上调用。 */
+    /** 整屏截图（截屏发给代理用 root screencap）之前：胶囊让开，[block] 做完再放回来。在后台线程上调用。 */
     fun <T> withOverlaysHidden(block: () -> T): T {
         val wait = holdCapsule()
-        EdgeGlowHost.hideForCapture(true)
-        val releaseGesture = GestureIndicator.acquireCaptureHide()
         try {
-            Thread.sleep(maxOf(wait, ASIDE_SETTLE_MS))
+            if (wait > 0) Thread.sleep(maxOf(wait, ASIDE_SETTLE_MS))
             return block()
         } finally {
-            releaseGesture()
-            EdgeGlowHost.hideForCapture(false)
             releaseCapsule(0L)
         }
     }
 
     private fun overlaysShown(displayId: Int, windows: List<AccessibilityWindowInfo>): Boolean {
-        // 触摸穿透的窗口（边缘光、触摸指示）不一定出现在无障碍窗口列表里，所以也问一下它们自己
         if (
             displayId == OverlayWindow.mainDisplay(this) &&
-                (ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null ||
-                    EdgeGlowHost.showing ||
-                    GestureIndicator.showing)
+                ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null
         )
             return true
         return windows.any {
@@ -752,7 +704,13 @@ class ZetaAccessibilityService : AccessibilityService() {
         val bitmaps = ConcurrentHashMap<Int, Bitmap>()
         val failures = ConcurrentHashMap<Int, Int>()
         val open = AtomicBoolean(true)
+        val criticalCount = targets.count { it.critical }
+        val criticalDone = CountDownLatch(criticalCount)
         val done = CountDownLatch(targets.size)
+        fun markDone(target: Target) {
+            if (target.critical) criticalDone.countDown()
+            done.countDown()
+        }
         for (target in targets) {
             runCatching {
                 takeScreenshotOfWindow(
@@ -767,22 +725,25 @@ class ZetaAccessibilityService : AccessibilityService() {
                                 open.get() -> bitmaps[target.id] = bitmap
                                 else -> bitmap.recycle()
                             }
-                            done.countDown()
+                            markDone(target)
                         }
 
                         override fun onFailure(errorCode: Int) {
                             failures[target.id] = errorCode
-                            done.countDown()
+                            markDone(target)
                         }
                     },
                 )
             }
                 .onFailure {
                     failures[target.id] = ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
-                    done.countDown()
+                    markDone(target)
                 }
         }
-        val finished = done.await(3, TimeUnit.SECONDS)
+        // 主应用等关键窗口就绪后仅给非关键系统栏（状态栏/导航栏）150ms 宽限，避免单个系统窗口无回调拖满 3 秒
+        val criticalOk =
+            if (criticalCount > 0) criticalDone.await(1500, TimeUnit.MILLISECONDS) else true
+        val finished = if (criticalOk) done.await(150, TimeUnit.MILLISECONDS) else false
         open.set(false)
         try {
             // 画面的主体不许截屏：不截。别的安全窗口（FLAG_SECURE）在整屏截图里也是黑的，涂黑即可，不算缺
@@ -794,7 +755,8 @@ class ZetaAccessibilityService : AccessibilityService() {
             }
             if (missing.any { it.critical }) {
                 val retry =
-                    !finished ||
+                    !criticalOk ||
+                        !finished ||
                         failures.values.any { it == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT }
                 return Shot(null, retry)
             }
@@ -890,7 +852,11 @@ class ZetaAccessibilityService : AccessibilityService() {
         var instance: ZetaAccessibilityService? = null
             private set
 
-        private val SENSITIVE_PACKAGES = SYSTEM_PROMPTS + "com.miui.securitycenter"
+        private val systemPromptState = MutableStateFlow(false)
+
+        /** 主屏最上层正展示系统授权/安装弹窗（如 GrantPermissionsActivity）：无障碍浮层须立刻撤窗，避免触发 Android 防遮挡吞点击。 */
+        internal val systemPromptOnMain: StateFlow<Boolean>
+            get() = systemPromptState
 
         private val attachWhenRuntimeCreated: (ZetaRuntime) -> Unit = {
             instance?.attachOverlays()

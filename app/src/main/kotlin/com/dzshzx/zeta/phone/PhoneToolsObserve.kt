@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools.Companion.clip
 import com.dzshzx.zeta.phone.PhoneTools.Screen
+import com.dzshzx.zeta.phone.tools.ClipboardTools
 import com.dzshzx.zeta.phone.tools.toolFailure
 import com.dzshzx.zeta.phone.tools.toolText
 import java.io.ByteArrayOutputStream
@@ -70,6 +71,12 @@ internal interface ScreenObserver {
 
     /** 主屏现在锁着。 */
     fun locked(displayId: Int): Boolean = false
+
+    /** 该屏幕上软键盘（输入法）当前是否已弹出。 */
+    fun imeShown(displayId: Int): Boolean = false
+
+    /** 写入剪贴板文字（供 `type_text` 无法直接 `ACTION_SET_TEXT` 的中文/非 ASCII 退路使用）。 */
+    fun writeClipboard(text: String): Boolean = false
 
     /** 查某块屏最前面的应用（返回 null 时由调用方回退 `am stack list`）。 */
     fun foregroundApp(displayId: Int): String? = null
@@ -144,6 +151,11 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
     override fun locked(displayId: Int): Boolean =
         displayId == Display.DEFAULT_DISPLAY &&
             context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    override fun imeShown(displayId: Int): Boolean =
+        ZetaAccessibilityService.instance?.imeShown(displayId) == true
+
+    override fun writeClipboard(text: String): Boolean = ClipboardTools.writeText(context, text)
 
     override fun roots(
         displayId: Int,
@@ -411,7 +423,12 @@ internal fun PhoneTools.observe(
             checkUnchanged = before != null || retryBlankTransition,
         )
     }
-    val effectiveScreenshot = screenshot || observeMode == ObserveMode.HYBRID
+    val effectiveScreenshot =
+        when (observeMode) {
+            ObserveMode.TREE -> false
+            ObserveMode.HYBRID -> true
+            else -> screenshot
+        }
     val seen =
         try {
             describe(

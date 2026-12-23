@@ -14,7 +14,7 @@ annotation class ColdStart
  * 测试之间不杀进程，靠「干净状态」隔离：一次运行里只在第一个测试前冷启动测试版，之后的测试接着用。干净是指：
  * - 没有在跑的假 AGY（上个测试的对话都结束了，它们的托管日志不会再变）；
  * - 设置都改回了（[ZetaPrefs]、[HubPrefs] 没有记着原值）；
- * - Zeta 的悬浮窗口（胶囊、结果卡片、边缘流光、手势指示）都收起了；
+ * - Zeta 的悬浮窗口（胶囊、结果卡片）都收起了；
  * - 主屏以外的屏上没有别的应用的任务（上个测试经手机工具在后台屏幕上开的应用）；
  * - 测试版在主屏前台，停在空的新对话上（有开场白、输入框是空的）。
  *
@@ -26,8 +26,6 @@ object Clean {
         listOf(
             "ZetaCapsule",
             "ZetaResultCard",
-            "ZetaEdgeGlow",
-            "ZetaGestureIndicator",
             "ZetaDragTargets",
         )
 
