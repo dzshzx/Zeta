@@ -13,14 +13,22 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaAlpha
+import com.dzshzx.zeta.ui.components.ZetaElevation
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
-import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.solidCapsuleFill
 import com.dzshzx.zeta.ui.components.solidFloatPanelFill
@@ -30,8 +38,14 @@ import com.dzshzx.zeta.ui.components.solidPanelStroke
 import com.dzshzx.zeta.ui.components.solidSearchCapsuleFill
 import com.dzshzx.zeta.ui.components.solidSecondaryPopupFill
 import com.dzshzx.zeta.ui.components.solidStroke
+import com.dzshzx.zeta.ui.components.specularRimBottom
+import com.dzshzx.zeta.ui.components.specularRimTop
+import com.dzshzx.zeta.ui.components.surfaceSheenBottom
+import com.dzshzx.zeta.ui.components.surfaceSheenTop
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
+import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -47,9 +61,24 @@ object ZetaCorner {
     val Sheet = 32.dp
 }
 
-/** B2 纯实色表面样式表（alpha = 1f + 0.5dp 细描边 + 原生超椭圆；底部面板锁定 `EXP-B2-SHEET` S1 参数）。 */
+/** HyperOS 4.0 轻量半透明陶瓷表面样式表（94%–98% 校准透光 + 定向高光描边 + 轻柔环境影；零实时模糊采样）。 */
 object SolidSurface {
     val StrokeWidth: Dp = ZetaStroke.Hairline
+    val RimWidth: Dp = 0.75.dp
+
+    @Composable
+    fun specularRimBrush(): Brush {
+        val top = MiuixTheme.colorScheme.specularRimTop
+        val bottom = MiuixTheme.colorScheme.specularRimBottom
+        return remember(top, bottom) { Brush.verticalGradient(listOf(top, bottom)) }
+    }
+
+    @Composable
+    fun floatSheenBrush(): Brush {
+        val top = MiuixTheme.colorScheme.surfaceSheenTop
+        val bottom = MiuixTheme.colorScheme.surfaceSheenBottom
+        return remember(top, bottom) { Brush.verticalGradient(listOf(top, bottom)) }
+    }
 
     @Composable
     @ReadOnlyComposable
@@ -101,20 +130,21 @@ fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 @Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
 
 private val CardShadowShape: Shape = RoundedCornerShape(CardDefaults.CornerRadius)
-internal val FloatingCapsuleShadow: Dp = 4.dp
-private val FloatingPanelShadow: Dp = 8.dp
-internal val PopupMenuShadow: Dp = 12.dp
+internal val FloatingCapsuleShadow: Dp = ZetaElevation.Capsule
+private val FloatingPanelShadow: Dp = ZetaElevation.Panel
+internal val PopupMenuShadow: Dp = ZetaElevation.Menu
 
 @Composable
 internal fun Modifier.floatingShadow(shape: Shape, elevation: Dp): Modifier {
     if (elevation <= 0.dp) return this
     val dark = MiuixTheme.colorScheme.isDark
+    if (dark) return this
     return shadow(
         elevation = elevation,
         shape = shape,
         clip = false,
-        ambientColor = Color.Black.copy(alpha = if (dark) 0.36f else 0.10f),
-        spotColor = Color.Black.copy(alpha = if (dark) 0.48f else 0.16f),
+        ambientColor = Color.Black.copy(alpha = 0.06f),
+        spotColor = Color.Black.copy(alpha = 0.10f),
     )
 }
 
@@ -122,11 +152,12 @@ internal fun Modifier.floatingShadow(shape: Shape, elevation: Dp): Modifier {
 private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
     if (elevation <= 0.dp) return this
     val dark = MiuixTheme.colorScheme.isDark
+    if (dark) return this
     return shadow(
         elevation = elevation,
         shape = shape,
-        ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.18f),
-        spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.22f),
+        ambientColor = Color.Black.copy(alpha = 0.08f),
+        spotColor = Color.Black.copy(alpha = 0.14f),
     )
 }
 
@@ -141,7 +172,7 @@ fun nestedBlockCompositeColor(backdrop: Color): Color = nestedBlockColor().compo
 @Composable
 @ReadOnlyComposable
 private fun nestedBlockColor(): Color =
-    MiuixTheme.colorScheme.let { it.onBackground.copy(alpha = if (it.isDark) 0.06f else 0.04f) }
+    MiuixTheme.colorScheme.let { it.onBackground.copy(alpha = ZetaAlpha.subtle(it.isDark)) }
 
 @Composable
 fun Modifier.nestedBlock(): Modifier = squircleSurface(nestedBlockColor(), ZetaCorner.Nested)
@@ -162,14 +193,51 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier =
         .background(floatSurfaceColor())
         .border(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), shape)
 
+private class SquircleOutlineShape(private val cornerRadius: Dp) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val radiusPx = with(density) { cornerRadius.toPx() }
+        val path = Path().apply { addSquircleRect(size.width, size.height, radiusPx) }
+        return Outline.Generic(path)
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is SquircleOutlineShape && other.cornerRadius == cornerRadius
+
+    override fun hashCode(): Int = cornerRadius.hashCode()
+}
+
+private val SheetSquircleShape: Shape = SquircleOutlineShape(ZetaCorner.Sheet)
+
+@Composable
+private fun rememberSquircleShape(cornerRadius: Dp): Shape {
+    if (!LocalSquircleEnabled.current) {
+        return if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
+        else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    }
+    return if (cornerRadius == ZetaCorner.Sheet) SheetSquircleShape
+    else remember(cornerRadius) { SquircleOutlineShape(cornerRadius) }
+}
+
 @Composable
 fun Modifier.solidPanelSurface(
     cornerRadius: Dp,
     fill: Color = SolidSurface.panelFill(),
-    strokeColor: Color = SolidSurface.panelStrokeColor(),
-): Modifier =
-    squircleSurface(fill, cornerRadius)
-        .squircleBorder(SolidSurface.StrokeWidth, strokeColor, cornerRadius)
+    strokeColor: Color = Color.Unspecified,
+): Modifier {
+    val defaultStroke = SolidSurface.panelStrokeColor()
+    val strokeMod =
+        if (strokeColor == Color.Unspecified || strokeColor == defaultStroke) {
+            val rimShape = rememberSquircleShape(cornerRadius)
+            Modifier.border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
+        } else {
+            Modifier.squircleBorder(SolidSurface.StrokeWidth, strokeColor, cornerRadius)
+        }
+    return squircleSurface(fill, cornerRadius).then(strokeMod)
+}
 
 @Composable
 fun Modifier.solidCapsule(
@@ -180,14 +248,20 @@ fun Modifier.solidCapsule(
         clip(CircleShape)
             .background(fallbackFill.takeOrElse { MiuixTheme.colorScheme.tonalFill }, CircleShape)
     } else {
+        val bg =
+            if (fill == Color.Unspecified) {
+                Modifier.background(SolidSurface.floatSheenBrush(), CircleShape)
+            } else {
+                Modifier.background(fill, CircleShape)
+            }
         floatingShadow(CircleShape, FloatingCapsuleShadow)
             .clip(CircleShape)
-            .background(fill.takeOrElse { SolidSurface.capsuleFill() }, CircleShape)
-            .border(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), CircleShape)
+            .then(bg)
+            .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), CircleShape)
     }
 
 val ChatPanelShape: Shape = RoundedCornerShape(ZetaCorner.Sheet)
-val ChatPanelContentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+val ChatPanelContentPadding = PaddingValues(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Md)
 
 @Composable
 internal fun Modifier.floatingSquircleSurface(
@@ -197,10 +271,12 @@ internal fun Modifier.floatingSquircleSurface(
     shadowShape: Shape =
         if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
         else remember(cornerRadius) { RoundedCornerShape(cornerRadius) },
-): Modifier =
-    floatingShadow(shadowShape, elevation)
+): Modifier {
+    val rimShape = rememberSquircleShape(cornerRadius)
+    return floatingShadow(shadowShape, elevation)
         .squircleSurface(fill, cornerRadius)
-        .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
+        .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
+}
 
 @Composable
 fun Modifier.solidFloatSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier {
@@ -208,25 +284,21 @@ fun Modifier.solidFloatSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier {
         return squircleSurface(floatSurfaceColor(), cornerRadius)
             .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
     }
-    return floatingSquircleSurface(
-        fill = SolidSurface.floatPanelFill(),
-        cornerRadius = cornerRadius,
-        elevation = FloatingPanelShadow,
-    )
+    val shadowShape =
+        if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
+        else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val squircleShape = rememberSquircleShape(cornerRadius)
+    return floatingShadow(shadowShape, FloatingPanelShadow)
+        .clip(squircleShape)
+        .background(SolidSurface.floatSheenBrush(), squircleShape)
+        .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), squircleShape)
 }
 
 @Composable
 fun Modifier.chatPanelSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier =
     solidFloatSurface(cornerRadius)
 
-@Composable
-@ReadOnlyComposable
-fun paneBaseColor(): Color =
-    MiuixTheme.colorScheme.let { if (it.isDark) it.surfaceContainer else it.surface }
+/** 侧边抽屉统一采用页面主基底（深色回归 True OLED #000000 纯黑，选中行/卡用 #242424 拉开层次）。 */
+@Composable @ReadOnlyComposable fun paneBaseColor(): Color = MiuixTheme.colorScheme.surface
 
-@Composable
-@ReadOnlyComposable
-fun paneCardColor(): Color =
-    MiuixTheme.colorScheme.let {
-        if (it.isDark) it.fill8.compositeOver(it.surfaceContainer) else it.surfaceContainer
-    }
+@Composable @ReadOnlyComposable fun paneCardColor(): Color = MiuixTheme.colorScheme.surfaceContainer

@@ -1,6 +1,6 @@
 # Android 界面约定
 
-组件实现见 `ui/components/` 与 `ui/components/miuix/`；机械守门清单（禁用 `stringResource`、硬编码色值、`remember(colorScheme)` / 别名、受控控件与孤立多语言键等）以 `scripts/source-rules.sh` 为唯一真源。
+组件实现见 `ui/components/` 与 `ui/components/miuix/`；视觉设计系统与 Stitch Canvas 映射协议见 [docs/design/android-design.md](design/android-design.md)；机械守门清单以 `scripts/source-rules.sh`（确定性禁令）与 `tools/uidlint/` + `scripts/uidlint-budget.txt`（跨行语义槽分包棘轮）为唯一真源。
 
 ## Android 公共控件
 
@@ -25,7 +25,7 @@ FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
 
 - **上游对照**：组件参数以 `gradle/libs.versions.toml` 锁定版本对应的 `compose-miuix-ui/miuix` tag 源码为准（升级评估时再对照 `main`）；缺失组件与绕过上游缺陷的薄适配补在 `ui/components/miuix/`。
 - **表面材质、超椭圆与渲染约束**：
-  - 全应用已移除 `miuix-glass` 依赖与 `ClearGlass` 伪透层，禁绝在流式滚动主列表挂载实时背景录制与模糊采样（禁止 `rememberLayerBackdrop`、`layerBackdrop`、`drawBackdrop`）；常驻栏、菜单、独立模态窗与面板统一采用 **B2 纯实色 + `0.5dp` 细描边**（`SolidSurface`，浮起胶囊/浮岛/弹出菜单辅以轻量硬件阴影拉开层次），顶栏滚动保留 `TopBarBand` 五次平滑渐隐色带与底栏渐变对称，底部面板严格保留 32dp 四角悬空卡片形态并锁定 `EXP-B2-SHEET` S1 对比参数，IME 高度下沉至 Layout 阶段计算。
+  - 全应用已移除 `miuix-glass` 依赖与 `ClearGlass` 伪透层，禁绝在流式滚动主列表挂载实时背景录制与模糊采样（禁止 `rememberLayerBackdrop`、`layerBackdrop`、`drawBackdrop`）；常驻栏、菜单、独立模态窗与面板统一采用 **HyperOS 4.0 轻量半透明实色（`94%–98%` 校准透光）+ `0.75dp` 定向顶部高光描边（`SolidSurface.specularRimBrush()`）+ 轻柔浅色环境影**（深色模式停用黑阴影改靠表面明度阶梯与高光描边拉开层次，二级叠层菜单保持 100% 不透明防双层叠透），顶栏滚动保留 `TopBarBand` 五次平滑渐隐色带与底栏渐变对称，底部面板严格保留 32dp 四角悬空卡片形态并锁定 `EXP-B2-SHEET` S1 对比参数，IME 高度下沉至 Layout 阶段计算；侧边抽屉底色（`paneBaseColor()`）回归 `surface`（深色纯黑 `#000000`）。
   - 圆角调用点已全面收敛为 Miuix 原生 `miuix-squircle`（删除假 `SquircleShape`），但因 `0.9.5-rc06` 开启 `LocalSquircleEnabled = true` 时 `squircleSurface`/`squircleClip`/`Card` 会强制分配 `CompositingStrategy.Offscreen` + `RuntimeShader(DstIn)` 离屏层（实测令流式 `RenderTarget` 暴涨至 `118 MB`、设置页暴涨 `51x–117x`，历史 `60abe47ec` 亦据此关闭），`ZetaTheme.kt` 当前统一设置 `LocalSquircleEnabled provides false` 走硬件零离屏解析圆角，待上游移除离屏层后即可一键翻开；页面骨架（`MiuixPageScaffold`）统一采用带平滑渐隐色带的居中 `PageTopBar`，输入框全面基于 `TextField(state: TextFieldState)`；全屏子页进场静止后经 `ProvidePageOcclusion` 挂起底层绘制（并隔离底层返回分发器），收起态 `PaneDrawer` 不做后台空转测量与绘制；流式 Markdown `RevealModifier` 按整字素走硬件轴对齐 `clipRect` 绘制，不用 `saveLayerAlpha` 或凹多边形 `clipPath`。
 - **配色层级**：成句说明、报错与元信息保持中性色（正文说明/可点图标用 `onSurfaceVariantSummary`，分组小标题/字段名/占位/路径分隔符/输入跳点用 `onBackgroundVariant`）；仅状态图标、圆点、极短状态词及协同成员「正在做什么」进行中摘要使用状态色，整句强调改用 `ListNotice` / `NoticeRow`。
 - **横向溢出与纵向 `overflowFade`**：横向滚动区（代码块、宽表格、块级公式与横向标签栏）禁止在左右边缘叠加渐隐遮罩（避免离屏层与边缘发虚），溢出提示改用轻量统一横向滚动条与非侵入操作条；`Modifier.overflowFade` 仅用于有边界的纵向滚动区，纯实底容器传入 `fadeColor` 改走主画布渐变覆盖、跳过 `saveLayer`。

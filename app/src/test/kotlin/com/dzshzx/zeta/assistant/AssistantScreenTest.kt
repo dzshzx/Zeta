@@ -632,8 +632,8 @@ class AssistantScreenTest {
         compose.onNodeWithText("纯实色底板已就绪。").assertIsDisplayed()
         val sendBounds =
             compose.onNodeWithContentDescription(Strings.assistantSend()).getBoundsInRoot()
-        assertEquals("发送键保持 38dp 紧凑尺寸", 38f, sendBounds.width.value, 0.5f)
-        assertEquals("发送键保持 38dp 紧凑尺寸", 38f, sendBounds.height.value, 0.5f)
+        assertEquals("发送键统一收敛到 36dp（ZetaControlSize.Md）", 36f, sendBounds.width.value, 0.5f)
+        assertEquals("发送键统一收敛到 36dp（ZetaControlSize.Md）", 36f, sendBounds.height.value, 0.5f)
 
         compose.runOnUiThread { draft.clearText() }
         compose.waitForIdle()
@@ -641,7 +641,7 @@ class AssistantScreenTest {
             compose
                 .onNodeWithContentDescription(Strings.composerStartVoiceInput())
                 .getBoundsInRoot()
-        assertEquals("语音键保持 38dp 紧凑尺寸", 38f, talkBounds.width.value, 0.5f)
-        assertEquals("语音键保持 38dp 紧凑尺寸", 38f, talkBounds.height.value, 0.5f)
+        assertEquals("语音键统一收敛到 36dp（ZetaControlSize.Md）", 36f, talkBounds.width.value, 0.5f)
+        assertEquals("语音键统一收敛到 36dp（ZetaControlSize.Md）", 36f, talkBounds.height.value, 0.5f)
     }
 }

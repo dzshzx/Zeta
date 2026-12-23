@@ -54,6 +54,7 @@ import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.HorizontalDivider
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.SyncDialogSystemBarsAppearance
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -66,7 +67,6 @@ import com.dzshzx.zeta.ui.voice.MicButton
 import com.dzshzx.zeta.ui.voice.Talk
 import com.dzshzx.zeta.ui.voice.TalkBar
 import com.dzshzx.zeta.ui.voice.isDictating
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme

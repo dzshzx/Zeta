@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -57,6 +56,7 @@ import com.dzshzx.zeta.ui.components.AgentAvatar
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.disabledOnTonalFill
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -205,7 +205,10 @@ internal fun <T : UserPrompt> PromptCardSheet(
         AnimatedContent(
             targetState = prompt,
             contentKey = { it.requestId },
-            transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(90)) },
+            transitionSpec = {
+                fadeIn(ZetaMotion.effectsTweenFast()) togetherWith
+                    fadeOut(ZetaMotion.effectsTweenFast())
+            },
             label = "prompt-switch",
         ) { target ->
             Column(

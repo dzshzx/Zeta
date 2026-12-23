@@ -46,14 +46,19 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.IndicatorPace
+import com.dzshzx.zeta.ui.components.ZetaControlSize
+import com.dzshzx.zeta.ui.components.ZetaDotSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.sweeping
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -92,19 +97,19 @@ fun rememberWorkInk(): WorkInk {
 }
 
 internal val StepHaloRadius = 9.dp
-internal val StepRailWidth = 1.dp
-private val BulletSize = 5.dp
-private val BulletGap = 8.dp
+internal val StepRailWidth = ZetaStroke.Focus
+private val BulletSize = ZetaDotSize.Md
+private val BulletGap = ZetaSpacing.Sm
 
 /** 步骤一级标题行的图标槽宽（图标居中）和它到文字的距离；合并组子项的小圆点槽宽由 [NestedBulletGutter] 定。 */
-internal val StepGutter = 18.dp
-internal val StepGutterGap = 8.dp
+internal val StepGutter = ZetaIconSize.Lg
+internal val StepGutterGap = ZetaSpacing.Sm
 internal val NestedBulletGutter = BulletSize + BulletGap
 
 /** 时间轴竖线在图标处的上下断口半径：从 [StepHaloRadius] 推导，有光晕时多留一圈空隙。 */
 internal fun stepRailGap(halo: Boolean): Dp = StepHaloRadius + if (halo) 2.5.dp else 1.25.dp
 
-private val StepTextPad = 6.dp
+private val StepTextPad = ZetaSpacing.Xs
 private val StepTitleLine = 18.sp
 
 /** 步骤一级标题行首行文字的高度连同上下留白：图标、竖线断开处都对着它的中线，下面还有小字时不跟着往下挪。 */
@@ -118,8 +123,8 @@ enum class FoldHeaderLevel(
     internal val bodyBottom: Dp,
     internal val chevron: Dp,
 ) {
-    Card(42.dp, 14.dp, 10.dp, 17.dp),
-    Step(30.dp, 0.dp, 8.dp, 13.dp),
+    Card(42.dp, ZetaSpacing.Md, ZetaSpacing.Md, ZetaIconSize.Md),
+    Step(30.dp, 0.dp, ZetaSpacing.Sm, ZetaIconSize.Sm),
 }
 
 /**
@@ -143,7 +148,7 @@ fun FoldBlock(
                 modifier =
                     Modifier.fillMaxWidth()
                         .padding(start = bodyStart, end = level.inset, bottom = level.bodyBottom),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                 content = content,
             )
         }
@@ -209,8 +214,8 @@ fun FoldHeaderRow(
                 StepNodeIcon(icon = icon, tint = tint, halo = halo, pulsing = halo && active)
                 Spacer(Modifier.width(StepGutterGap))
             } else {
-                Icon(icon, null, Modifier.size(15.dp), tint)
-                Spacer(Modifier.width(10.dp))
+                Icon(icon, null, Modifier.size(ZetaIconSize.Md), tint)
+                Spacer(Modifier.width(ZetaSpacing.Sm))
             }
         } else if (bullet) {
             val dotTint =
@@ -225,7 +230,7 @@ fun FoldHeaderRow(
             }
             Spacer(Modifier.width(BulletGap))
         }
-        val small = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp, lineHeight = 15.sp)
+        val small = ZetaType.Caption
         val titleColor =
             when {
                 !step -> ink.title
@@ -248,7 +253,7 @@ fun FoldHeaderRow(
             if (step) {
                 Chevron(
                     expanded = expanded,
-                    modifier = Modifier.padding(start = if (fillTitle) 6.dp else 4.dp, end = 4.dp),
+                    modifier = Modifier.padding(horizontal = ZetaSpacing.Xs),
                     size = level.chevron,
                     tint = ink.chevron,
                 )
@@ -276,7 +281,7 @@ private fun RowScope.StepNodeIcon(
                 drawCircle(tint.copy(alpha = haloAlpha * pulse), radius = StepHaloRadius.toPx())
             }
     val iconModifier =
-        Modifier.size(if (halo) 12.dp else 13.5.dp).let { base ->
+        Modifier.size(if (halo) ZetaIconSize.Xs else ZetaIconSize.Sm).let { base ->
             if (clock == null) base
             else
                 base.graphicsLayer {
@@ -303,7 +308,7 @@ private fun RowScope.FoldHeaderTitle(
     active: Boolean,
     fillTitle: Boolean,
 ) {
-    val style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp, lineHeight = StepTitleLine)
+    val style = MiuixTheme.textStyles.body2.copy(lineHeight = StepTitleLine)
     if (hint.isEmpty()) {
         Text(
             text = title,
@@ -334,27 +339,26 @@ private fun RowScope.FoldHeaderTitle(
 }
 
 /** 卡片末尾折叠切换与跳页底栏共用的内边距与最小高度，避免每次重组重新分配 [PaddingValues]。 */
-internal val WorkCardFooterPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
-internal val WorkCardFooterMinHeight = 40.dp
+internal val WorkCardFooterPadding =
+    PaddingValues(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Sm)
+internal val WorkCardFooterMinHeight = ZetaControlSize.Lg
 
 /** 工作区卡片内各段之间的细分隔线。 */
 @Composable
 internal fun WorkCardDivider() {
-    HorizontalDivider(thickness = 0.5.dp, color = rememberWorkInk().border)
+    HorizontalDivider(color = rememberWorkInk().border)
 }
 
 /** 折叠行或卡片底栏尾部共用的等宽数字计数文本。 */
 @Composable
 internal fun FoldTrailingCount(text: String) {
-    val base = MiuixTheme.textStyles.footnote2
-    val style = remember(base) { base.copy(fontSize = 11.sp, fontFeatureSettings = "tnum") }
     Text(
         text = text,
-        style = style,
+        style = ZetaType.Micro,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+        modifier = Modifier.padding(start = ZetaSpacing.Sm, end = ZetaSpacing.Xs),
     )
 }
 
@@ -362,9 +366,8 @@ internal fun FoldTrailingCount(text: String) {
 @Composable
 internal fun WorkCardFooter(text: String, countLabel: String?, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val base = MiuixTheme.textStyles.footnote1
-    val titleStyle =
-        remember(base) { base.copy(fontSize = 12.sp, fontWeight = ZetaFontWeight.Label) }
+    val base = ZetaType.Caption
+    val titleStyle = remember(base) { base.copy(fontWeight = ZetaFontWeight.Label) }
     Row(
         modifier =
             Modifier.fillMaxWidth()
@@ -387,7 +390,7 @@ internal fun WorkCardFooter(text: String, countLabel: String?, onClick: () -> Un
         Icon(
             imageVector = MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(ZetaIconSize.Md),
             tint = colors.onSurfaceVariantSummary,
         )
     }

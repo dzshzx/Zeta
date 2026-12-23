@@ -222,14 +222,14 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
             compose.onNodeWithText(Strings.chatExpand()).getUnclippedBoundsInRoot().height
         assertTrue("折叠底栏高度应不低于 40dp：actual=$collapsedHeight", collapsedHeight >= 39.dp)
 
+        compose.onNodeWithText(Strings.chatCopyFilePath()).assertDoesNotExist()
         compose.onNodeWithContentDescription(Strings.chatCopyFilePath()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.chatCopyDiffContent()).assertDoesNotExist()
-        compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).performClick()
+        compose.onNodeWithContentDescription(Strings.chatCopyFilePath()).performClick()
         val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-        assertEquals(diffCopyText(diff), copied)
+        assertEquals(diff.path, copied)
         compose.onNodeWithContentDescription(Strings.commonCopied()).assertIsDisplayed()
 
-        // 仅元数据变化且 hunks 内容未变时，已复制勾号不应被重置。
+        // 仅元数据变化且路径未变时，已复制勾号不应被重置。
         compose.runOnUiThread { diffState.value = diff.copy(truncated = true, overwrite = true) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription(Strings.commonCopied()).assertIsDisplayed()

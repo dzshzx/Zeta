@@ -150,7 +150,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 聊天条目与子代理页、数字助理浮窗共享的水平缩进契约：[text] 是正文、气泡与普通提示留白，[card] 是卡片外缘留白。 */
-@Immutable data class ChatItemInsets(val text: Dp = 20.dp, val card: Dp = text)
+@Immutable data class ChatItemInsets(val text: Dp = ZetaSpacing.Lg, val card: Dp = text)
 
 val LocalChatItemInsets = staticCompositionLocalOf { ChatItemInsets() }
 
@@ -852,7 +852,7 @@ fun NoticeRow(
                     )
                     Text(
                         text = item.said(),
-                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp),
                         color = colors.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1755,7 +1755,7 @@ internal fun ToolLocationsSection(locations: List<ToolLocation>, place: StepPlac
                         style =
                             MiuixTheme.textStyles.footnote2.copy(
                                 fontFamily = MonoFont,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                             ),
                         color = colors.onSurfaceVariantSummary,
                         maxLines = 1,

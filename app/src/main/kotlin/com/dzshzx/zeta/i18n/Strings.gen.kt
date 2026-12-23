@@ -225,13 +225,6 @@ object Strings {
     fun chatCopyFilePath(): String = catalog.say("chatCopyFilePath")
 
     /**
-     * 「复制内容」
-     *
-     * 文件改动卡片顶栏复制改动内容的按钮说明。
-     */
-    fun chatCopyDiffContent(): String = catalog.say("chatCopyDiffContent")
-
-    /**
      * 「查看完整 Diff」
      *
      * 文件改动卡片底部蓝字入口：打开整页查看完整改动对比。

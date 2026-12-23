@@ -24,11 +24,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaControlSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.VerticalDivider
 
 /**
  * 编辑页里的一个输入项：分类小标题 [title]、直接放在页面上的输入框、下面的说明 [footer]。
@@ -45,7 +45,7 @@ fun FieldGroup(
     GroupFrame(title, footer, modifier) { FieldStack(field) }
 }
 
-private val FieldSpacing = 12.dp
+private val FieldSpacing = ZetaSpacing.Md
 
 @Composable
 private fun FieldStack(content: @Composable () -> Unit) {
@@ -123,8 +123,8 @@ fun SwitchWithDividerPreference(
         summary = summary,
         endActions = {
             VerticalDivider(
-                Modifier.height(28.dp)
-                    .padding(horizontal = 12.dp)
+                Modifier.height(ZetaControlSize.Compact)
+                    .padding(horizontal = ZetaSpacing.Md)
                     .align(Alignment.CenterVertically),
             )
             Switch(
@@ -208,7 +208,7 @@ fun DropdownField(
             )
         }
     Column(modifier.fillMaxWidth()) {
-        FieldLabel(title, Modifier.padding(bottom = 4.dp))
+        FieldLabel(title, Modifier.padding(bottom = ZetaSpacing.Xs))
         Box(Modifier.fillMaxWidth()) {
             DropdownPill(
                 text = value,

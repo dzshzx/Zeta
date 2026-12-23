@@ -148,14 +148,14 @@ private fun answerTokens(colors: Colors, text: TextStyles): ToneTokens {
                     .heading(20.sp, 28.sp, emphasis, (-0.2).sp)
                     .copy(fontWeight = ZetaFontWeight.Strong),
                 body.heading(18.sp, 26.sp, emphasis, (-0.1).sp),
-                body.heading(16.5.sp, 24.sp, emphasis),
+                body.heading(17.sp, 24.sp, emphasis),
                 body.heading(16.sp, 24.sp, emphasis),
                 body.heading(16.sp, 24.sp, emphasis),
                 body.heading(16.sp, 24.sp, emphasis),
             ),
         table = body.copy(fontSize = 14.sp, lineHeight = 21.sp),
         mathSize = 17.sp,
-        quoteMathSize = 16.25.sp,
+        quoteMathSize = 16.sp,
         gapScale = 1f,
         metrics = AnswerList,
     )
@@ -165,7 +165,7 @@ private fun thinkingTokens(colors: Colors, text: TextStyles): ToneTokens {
     val emphasis = colors.onSurfaceSecondary
     val body =
         text.body2.copy(
-            fontSize = 13.5.sp,
+            fontSize = 14.sp,
             lineHeight = 21.sp,
             letterSpacing = 0.sp,
             color = colors.onSurfaceVariantSummary,
@@ -178,8 +178,8 @@ private fun thinkingTokens(colors: Colors, text: TextStyles): ToneTokens {
         body = body,
         headings = List(6) { body.heading(14.sp, 21.sp, emphasis) },
         table = body.copy(fontSize = 13.sp, lineHeight = 19.sp),
-        mathSize = 14.25.sp,
-        quoteMathSize = 14.25.sp,
+        mathSize = 14.sp,
+        quoteMathSize = 14.sp,
         gapScale = THINKING_GAP_SCALE,
         metrics = ThinkingList,
     )
@@ -218,12 +218,11 @@ private fun buildMarkdownStyle(
             tokens.body.copy(fontWeight = ZetaFontWeight.MarkdownLink, color = secondary),
         codeLabel =
             text.footnote2.copy(
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontWeight = ZetaFontWeight.Label,
                 color = secondary,
             ),
-        alertTitle =
-            text.body2.copy(fontSize = 13.5.sp, fontWeight = ZetaFontWeight.MarkdownHeading),
+        alertTitle = text.body2.copy(fontSize = 14.sp, fontWeight = ZetaFontWeight.MarkdownHeading),
         hairline = colors.fill8,
         divider = colors.dividerLine,
         container = colors.secondaryContainer,

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -34,6 +34,8 @@ import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaControlSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
@@ -589,7 +591,11 @@ internal fun DiffJumpBar(
         scope.launch { listState.animateScrollToItem(row) }
     }
     Row(
-        modifier = modifier.solidFloatSurface().height(44.dp).padding(horizontal = 6.dp),
+        modifier =
+            modifier
+                .solidFloatSurface()
+                .heightIn(min = ZetaControlSize.Touch)
+                .padding(horizontal = ZetaSpacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InPanelSurface {

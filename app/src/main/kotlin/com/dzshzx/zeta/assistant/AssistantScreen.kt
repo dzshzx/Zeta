@@ -80,10 +80,13 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.PredictiveBackHandler
 import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaHandleSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.rememberPredictiveBackProgress
 import com.dzshzx.zeta.ui.components.scaledDelay
@@ -423,8 +426,8 @@ private fun ContentColumn(
     val drag = remember(density, haptics) { IdleDrag(haptics, density) }
     val shape = remember { RoundedCornerShape(ZetaCorner.Sheet, ZetaCorner.Sheet, 0.dp, 0.dp) }
     val colors = MiuixTheme.colorScheme
-    val panelFill = colors.surfaceContainer
-    val panelOutline = colors.outline
+    val panelFill = SolidSurface.panelFill()
+    val panelOutline = SolidSurface.panelStrokeColor()
     val frame =
         remember(panelFill, panelOutline, shape, layers) {
             Modifier.assistantPanelSurface(panelFill, panelOutline, shape, layers.panel)
@@ -603,7 +606,8 @@ private fun Handle(
         remember(sheet) { derivedStateOf { sheet.handoffProgress > HandoffHintProgress } }
     val hint = animateFloatAsState(if (hinting) 1f else 0f, ZetaMotion.effectsFast())
     val hintShown by remember { derivedStateOf { hint.value > 0f } }
-    val width by animateDpAsState(if (ready) 52.dp else 36.dp, ZetaMotion.spatialSnappy())
+    val width by
+        animateDpAsState(if (ready) 52.dp else ZetaHandleSize.Width, ZetaMotion.spatialSnappy())
     val colors = MiuixTheme.colorScheme
     val handleColor = colors.onBackground.copy(alpha = ZetaAlpha.handle(colors.isDark))
     val barColor by
@@ -616,7 +620,7 @@ private fun Handle(
     Column(
         modifier =
             Modifier.fillMaxWidth()
-                .heightIn(min = 38.dp)
+                .heightIn(min = ZetaHandleSize.SlotHeight)
                 .sheetDrag(sheet, null, onRelease)
                 .clickable(
                     interactionSource = null,
@@ -625,17 +629,17 @@ private fun Handle(
                     onClick = onOpen,
                 )
                 .semantics { contentDescription = description }
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Xs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier =
                 Modifier.padding(
-                        top = if (hintShown) 2.dp else 9.dp,
-                        bottom = if (hintShown) 4.dp else 9.dp,
+                        top = if (hintShown) ZetaSpacing.Xxs else ZetaSpacing.Sm,
+                        bottom = if (hintShown) ZetaSpacing.Xs else ZetaSpacing.Sm,
                     )
-                    .size(width = width, height = 4.dp)
+                    .size(width = width, height = ZetaHandleSize.Height)
                     .background(barColor, CircleShape),
         )
         if (hintShown) {

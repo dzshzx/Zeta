@@ -31,12 +31,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberLineHeight
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -191,7 +191,6 @@ internal fun PanelRowDivider(startIndent: Dp, endIndent: Dp) {
     val colors = MiuixTheme.colorScheme
     HorizontalDivider(
         modifier = Modifier.padding(start = startIndent, end = endIndent),
-        thickness = SolidSurface.StrokeWidth,
         color = colors.onSurface.copy(alpha = if (colors.isDark) 0.14f else 0.09f),
     )
 }
@@ -229,13 +228,12 @@ fun DialogSectionTitle(
 ) {
     val titleStyle =
         MiuixTheme.textStyles.body1.copy(
-            fontSize = 16.5.sp,
             lineHeight = 23.sp,
             fontWeight = ZetaFontWeight.DialogTitle,
         )
     Column(
-        modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier.fillMaxWidth().padding(top = ZetaSpacing.Xs, bottom = ZetaSpacing.Xxs),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
     ) {
         RichOptionText(
             title,
@@ -247,7 +245,7 @@ fun DialogSectionTitle(
         if (badge != null || summary != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
             ) {
                 badge?.let { TextTag(it) }
                 summary?.let { SmallNote(it, error = error) }

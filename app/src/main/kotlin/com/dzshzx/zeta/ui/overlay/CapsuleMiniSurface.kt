@@ -37,6 +37,7 @@ import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
+import com.dzshzx.zeta.ui.components.ZetaElevation
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
@@ -264,7 +265,7 @@ internal fun EdgePeekBlade(
                     width = CapsuleLayout.EDGE_PEEK_WIDTH_DP.dp,
                     height = CapsuleLayout.EDGE_PEEK_HEIGHT_DP.dp,
                 )
-                .floatSurface(shape, elevation = 12.dp)
+                .floatSurface(shape, elevation = ZetaElevation.Menu)
                 .drawBehind {
                     val p = pulse.value
                     val accentColor = accent.value

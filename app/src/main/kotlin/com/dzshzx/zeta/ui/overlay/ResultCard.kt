@@ -75,10 +75,14 @@ import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaElevation
+import com.dzshzx.zeta.ui.components.ZetaHandleSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
@@ -311,7 +315,7 @@ private fun ResultPanel(
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
                 .graphicsLayer { translationY = card.offset }
-                .floatSurface(ResultPanelShape, elevation = 16.dp)
+                .floatSurface(ResultPanelShape, elevation = ZetaElevation.Overlay)
                 .semantics {
                     paneTitle =
                         if (failed) Strings.overlayResultFailed()
@@ -386,24 +390,33 @@ private fun ResultButtons(
                 onClick = onOpen,
             )
         }
-    ButtonBar(
-        ButtonBarAction(Strings.commonDone(), onClick = onDone),
-        primaryAction,
-        modifier =
-            Modifier.padding(
-                start = ContentPadding,
-                end = ContentPadding,
-                top = 4.dp,
-                bottom = ContentPadding,
-            ),
-    )
+    InPanelSurface {
+        ButtonBar(
+            ButtonBarAction(Strings.commonDone(), onClick = onDone),
+            primaryAction,
+            modifier =
+                Modifier.padding(
+                    start = ContentPadding,
+                    end = ContentPadding,
+                    top = ZetaSpacing.Xs,
+                    bottom = ContentPadding,
+                ),
+        )
+    }
 }
 
 @Composable
 private fun DragHandle() {
     val color = BottomSheetDefaults.dragHandleColor()
-    Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(width = 45.dp, height = 4.dp).clip(CircleShape).background(color))
+    Box(
+        Modifier.fillMaxWidth().height(ZetaHandleSize.SlotHeight),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(width = ZetaHandleSize.Width, height = ZetaHandleSize.Height)
+                .clip(CircleShape)
+                .background(color),
+        )
     }
 }
 

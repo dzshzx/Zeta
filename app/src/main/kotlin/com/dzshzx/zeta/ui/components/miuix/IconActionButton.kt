@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaControlSize
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.awaitCancellation
@@ -180,14 +182,14 @@ internal fun Modifier.disabledButton(
                 if (busy) contentDescription = label
             }
 
-internal val ComposerActionCircle = 32.dp
+internal val ComposerActionCircle = ZetaControlSize.Md
 
 /** 平图标按钮视觉尺寸档位；紧凑按钮按 [box] 尺寸布局与命中。 */
 enum class IconButtonSize(val box: Dp, val icon: Dp) {
-    Mini(22.dp, 14.dp),
-    Small(30.dp, 16.dp),
-    Medium(36.dp, 20.dp),
-    Large(40.dp, 24.dp);
+    Mini(22.dp, ZetaIconSize.Sm),
+    Small(30.dp, ZetaIconSize.Md),
+    Medium(ZetaControlSize.Md, ZetaIconSize.Xl),
+    Large(ZetaControlSize.Lg, ZetaIconSize.Xxl);
 
     val inset: Dp
         get() = (box - icon) / 2

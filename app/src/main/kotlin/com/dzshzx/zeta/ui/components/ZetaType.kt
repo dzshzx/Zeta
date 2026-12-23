@@ -34,24 +34,22 @@ object ZetaType {
                 lineHeightStyle = EditorialLineHeightStyle,
             )
 
-    /** 卡片内次要正文、建议胶囊与紧凑行（14sp / 20sp）。 */
+    /** 卡片内次要正文、建议胶囊与紧凑行（沿用 Miuix body2 14sp / 20sp）。 */
     val BodyCompact: TextStyle
         @Composable
         @ReadOnlyComposable
         get() =
             MiuixTheme.textStyles.body2.copy(
-                fontSize = 14.sp,
                 lineHeight = 20.sp,
                 lineHeightStyle = EditorialLineHeightStyle,
             )
 
-    /** 说明、副标题与底注（13sp / 18sp）。 */
+    /** 说明、副标题与底注（沿用 Miuix footnote1 13sp / 18sp）。 */
     val Secondary: TextStyle
         @Composable
         @ReadOnlyComposable
         get() =
             MiuixTheme.textStyles.footnote1.copy(
-                fontSize = 13.sp,
                 lineHeight = 18.sp,
                 lineHeightStyle = EditorialLineHeightStyle,
             )
@@ -67,13 +65,12 @@ object ZetaType {
                 fontFeatureSettings = "tnum",
             )
 
-    /** 极小辅助标注如 HunkGap、上拉提示（11sp / 14sp，带等宽数字）。 */
+    /** 极小辅助标注如 HunkGap、上拉提示（沿用 Miuix footnote2 11sp / 14sp，带等宽数字）。 */
     val Micro: TextStyle
         @Composable
         @ReadOnlyComposable
         get() =
             MiuixTheme.textStyles.footnote2.copy(
-                fontSize = 11.sp,
                 lineHeight = 14.sp,
                 fontFeatureSettings = "tnum",
             )

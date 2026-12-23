@@ -31,15 +31,15 @@ import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusDotLabelIndent
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberLineHeight
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ChatStripCorner = ZetaCorner.Surface
-private val ChatStripStart = 14.dp
+private val ChatStripStart = ZetaSpacing.Md
 private val ChatStripEnd = 4.dp
 private val ChatStripLine = 32.dp
 

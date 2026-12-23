@@ -84,6 +84,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.ZetaAlpha
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
@@ -528,7 +529,7 @@ private fun SendKey(state: ComposerState) {
     val description = if (state.busy) Strings.assistantStop() else Strings.assistantSend()
     Box(
         modifier =
-            Modifier.size(38.dp)
+            Modifier.size(ZetaControlSize.Md)
                 .pressScale()
                 .drawBehind { drawCircle(fill) }
                 .clickable(

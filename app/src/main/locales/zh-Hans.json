@@ -162,10 +162,6 @@
   "@chatCopyFilePath": {
     "description": "文件改动卡片、读写文件步骤和对话产物里复制文件路径的按钮或长按菜单项。"
   },
-  "chatCopyDiffContent": "复制内容",
-  "@chatCopyDiffContent": {
-    "description": "文件改动卡片顶栏复制改动内容的按钮说明。"
-  },
   "chatViewFullDiff": "查看完整 Diff",
   "@chatViewFullDiff": {
     "description": "文件改动卡片底部蓝字入口：打开整页查看完整改动对比。"

@@ -27,7 +27,7 @@ private const val TonalDarkAlpha = 36f / 255f
 private const val TonalLightAlpha = 15f / 255f
 
 val Colors.disabledOnTonalFill: Color
-    get() = onBackground.copy(alpha = DisabledTonalAlpha)
+    get() = onBackground.copy(alpha = ZetaAlpha.Disabled)
 
 val Colors.fieldPlaceholder: Color
     get() =
@@ -42,7 +42,6 @@ val Colors.disabledDestructiveText: Color
                 alpha = if (isDark) DisabledDestructiveDarkAlpha else DisabledDestructiveLightAlpha,
             )
 
-private const val DisabledTonalAlpha = 0.40f
 private const val FieldPlaceholderLightAlpha = 0.48f
 private const val FieldPlaceholderDarkAlpha = 0.55f
 private const val DisabledDestructiveDarkAlpha = 0.52f
@@ -111,33 +110,56 @@ val Colors.codeLineHighlightBar: Color
     get() = primary.copy(alpha = if (isDark) 0.85f else 0.75f)
 
 /**
- * B2 纯实色表面色板（全不透明 alpha = 1f + 0.5dp 细描边；零实时模糊与假玻璃阴影）。 底部面板与对话框锁定 EXP-B2-SHEET S1 参数：浅色底 #F2F3F5 +
- * 10% 描边 / 深色底 #1E1E20 + 18% 描边， 内卡 SheetSectionCard 浅色 #FFFFFF /
- * 深色 #28282A，在深浅主题下同时保证暗幕边界与卡片层次清晰分离。
+ * HyperOS 4.0 轻量半透明陶瓷表面色板（94%–98% 校准高透光 + 定向顶部高光描边；零实时模糊采样，守住 120Hz 滚动帧率）。 二级叠层菜单保持 100%
+ * 不透明以防双层叠透；底部面板与对话框锁定浅色霜白 98% (#F2F3F5) / 深色曜石黑 96% (#1C1C1E)， 内卡浅色 95% 白 / 深色 #2C2C2E。
  */
 val Colors.solidCapsuleFill: Color
-    get() = if (isDark) Color(0xFF242426) else Color(0xFFFFFFFF)
+    get() = if (isDark) Color(0xF0242426) else Color(0xF5FFFFFF)
 
 val Colors.solidSearchCapsuleFill: Color
-    get() = if (isDark) Color(0xFF2E2E31) else Color(0xFFF5F6F8)
+    get() = if (isDark) Color(0xF0363638) else Color(0xF5ECEEEF)
 
 val Colors.solidFloatPanelFill: Color
-    get() = if (isDark) Color(0xFF222224) else Color(0xFFFFFFFF)
+    get() = if (isDark) Color(0xF0242426) else Color(0xF5FFFFFF)
 
 val Colors.solidSecondaryPopupFill: Color
     get() = if (isDark) Color(0xFF2C2C2E) else Color(0xFFFFFFFF)
 
 val Colors.solidPanelFill: Color
-    get() = if (isDark) Color(0xFF1E1E20) else Color(0xFFF2F3F5)
+    get() = if (isDark) Color(0xF51C1C1E) else Color(0xFAF2F3F5)
 
 val Colors.solidPanelCardFill: Color
-    get() = if (isDark) Color(0xFF28282A) else Color(0xFFFFFFFF)
+    get() = if (isDark) Color(0xFF2C2C2E) else Color(0xF2FFFFFF)
 
 val Colors.solidStroke: Color
     get() = onSurface.copy(alpha = if (isDark) 0.16f else 0.10f)
 
 val Colors.solidPanelStroke: Color
     get() = onSurface.copy(alpha = if (isDark) 0.18f else 0.10f)
+
+/** 定向顶部高光描边渐变起止色（顶部受光提亮，向下柔和衰减，免实时模糊即具陶瓷厚度）。 */
+val Colors.specularRimTop: Color
+    get() = if (isDark) Color(0x38FFFFFF) else Color(0xD9FFFFFF)
+
+val Colors.specularRimBottom: Color
+    get() = if (isDark) Color(0x0FFFFFFF) else Color(0x14000000)
+
+/** 浮层表面 2%–4% 纵向陶瓷光泽微渐变起止色。 */
+val Colors.surfaceSheenTop: Color
+    get() = if (isDark) Color(0xF22C2C2E) else Color(0xFAFFFFFF)
+
+val Colors.surfaceSheenBottom: Color
+    get() = if (isDark) Color(0xF0242426) else Color(0xF2F7F8FA)
+
+/** 全屏看图、虚拟屏与媒体预览的纯黑遮罩底色及其浅色前景（统一收口裸 Color.Black / Color.White）。 */
+val Colors.mediaScrim: Color
+    get() = Color.Black
+
+val Colors.onMediaScrim: Color
+    get() = Color.White
+
+val Colors.onMediaScrimSecondary: Color
+    get() = Color.White.copy(alpha = 0.78f)
 
 /** 数字助理唤醒边缘流光与语音声波的专属光谱色（集中登记在此，避免业务文件分散硬编码色值）。 */
 internal object AssistantGlowColors {

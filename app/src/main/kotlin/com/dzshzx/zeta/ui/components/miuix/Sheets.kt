@@ -49,8 +49,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -62,16 +64,16 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 
-private val SheetMaxWidth = 640.dp
-private val SheetOutsideMargin = DpSize(CardGroupHorizontalPadding, 0.dp)
-private val SheetInsideMargin = DpSize(CardGroupHorizontalPadding, 0.dp)
-private val SheetFloatingNavGap = BottomBarVerticalPadding
-private val SheetFloatingImeGap = 10.dp
+private val SheetMaxWidth = BottomSheetDefaults.maxWidth
+private val SheetOutsideMargin = DpSize(ZetaSpacing.Md, 0.dp)
+private val SheetInsideMargin = DpSize(ZetaSpacing.Md, 0.dp)
+private val SheetFloatingNavGap = ZetaSpacing.Sm
+private val SheetFloatingImeGap = ZetaSpacing.Sm
 private val SheetTopClearance = 64.dp
-private val SheetTopClearanceIme = 16.dp
+private val SheetTopClearanceIme = ZetaSpacing.Lg
 private val SheetMinMaxHeight = 180.dp
-internal val SheetBlockGap = 12.dp
-private val SheetBottomPadding = CardGroupHorizontalPadding
+internal val SheetBlockGap = ZetaSpacing.Md
+private val SheetBottomPadding = ZetaSpacing.Md
 
 private data class SheetMetricsPx(
     val overlayOutsideBottomPx: Int,
@@ -349,7 +351,7 @@ fun PageBottomSheet(
                 startSlot,
                 endSlot,
                 horizontalPadding = 0.dp,
-                topPadding = 6.dp,
+                topPadding = ZetaSpacing.Xs,
                 minHeight = 0.dp,
                 liveTitle = liveTitle,
             )
@@ -377,8 +379,8 @@ private fun SheetHeaderRow(
     startAction: (@Composable () -> Unit)?,
     endAction: (@Composable () -> Unit)?,
     horizontalPadding: Dp,
-    topPadding: Dp = 16.dp,
-    minHeight: Dp = 40.dp,
+    topPadding: Dp = ZetaSpacing.Lg,
+    minHeight: Dp = ZetaControlSize.Lg,
     liveTitle: Boolean = false,
 ) {
     if (title == null && startAction == null && endAction == null) return
@@ -389,7 +391,7 @@ private fun SheetHeaderRow(
                 start = horizontalPadding,
                 end = horizontalPadding,
                 top = topPadding,
-                bottom = 12.dp,
+                bottom = ZetaSpacing.Md,
             )
             .then(
                 if (minHeight > 0.dp) Modifier.defaultMinSize(minHeight = minHeight) else Modifier,
@@ -401,7 +403,7 @@ private fun SheetHeaderRow(
                 text = it,
                 modifier =
                     Modifier.align(Alignment.Center)
-                        .padding(horizontal = if (hasAction) 48.dp else 0.dp)
+                        .padding(horizontal = if (hasAction) ZetaControlSize.Tall else 0.dp)
                         .semantics {
                             heading()
                             if (liveTitle) liveRegion = LiveRegionMode.Polite

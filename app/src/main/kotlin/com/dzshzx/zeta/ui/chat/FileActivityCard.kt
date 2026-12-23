@@ -37,6 +37,7 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -50,7 +51,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
-import com.dzshzx.zeta.ui.components.monoTextStyle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -518,7 +518,7 @@ internal fun FileActivityBadge(step: ToolStep, modifier: Modifier = Modifier) {
         text = text,
         style =
             MiuixTheme.textStyles.footnote1.copy(
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontFeatureSettings = "tnum",
             ),
         color = rememberWorkInk().muted,
@@ -873,7 +873,7 @@ private fun FileActivityPreviewBody(
     inlineExpanded: Boolean,
     onOpenLink: ((FileLinkTarget) -> Unit)?,
 ) {
-    val style = remember { monoTextStyle(fontSize = 11.5.sp, lineHeight = 16.5.sp) }
+    val style = ZetaType.CodeCompact
     val numberStyle = remember(style) { style.copy(fontFeatureSettings = "tnum") }
     val palette = rememberDiffPalette()
     TextSelectionContainer(Modifier.fillMaxWidth()) {

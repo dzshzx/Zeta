@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
@@ -38,7 +37,11 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaAlpha
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.mediaScrim
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.onMediaScrim
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -170,14 +173,15 @@ private fun BoxScope.LoadedPage(
 
 @Composable
 private fun PageCounter(text: String, modifier: Modifier) {
+    val colors = MiuixTheme.colorScheme
     Text(
         text = text,
-        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.5.sp),
-        color = Color.White,
+        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+        color = colors.onMediaScrim,
         modifier =
             modifier
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .background(colors.mediaScrim.copy(alpha = ZetaAlpha.Backing))
+                .padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Xxs),
     )
 }

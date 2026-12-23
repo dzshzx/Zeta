@@ -48,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.VerticalDivider
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.layout.FoldPosture
 import com.dzshzx.zeta.ui.layout.ZetaWindowLayout
@@ -55,7 +56,6 @@ import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.VerticalDivider
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -168,10 +168,7 @@ private fun PermanentDualPane(
                     )
                 }
             }
-            VerticalDivider(
-                thickness = 0.5.dp,
-                color = MiuixTheme.colorScheme.dividerLine,
-            )
+            VerticalDivider(color = MiuixTheme.colorScheme.dividerLine)
         }
         Box(Modifier.weight(1f).fillMaxHeight()) { content() }
     }

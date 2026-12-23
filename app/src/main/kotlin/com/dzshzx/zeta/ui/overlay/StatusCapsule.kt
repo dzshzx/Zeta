@@ -109,6 +109,7 @@ import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
+import com.dzshzx.zeta.ui.components.ZetaElevation
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -668,7 +669,7 @@ private fun CapsuleCard(
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
-                    .floatSurface(shape, elevation = 12.dp),
+                    .floatSurface(shape, elevation = ZetaElevation.Menu),
         ) {
             if (isMorphingCollapsed) {
                 MorphingCollapsedSurface(

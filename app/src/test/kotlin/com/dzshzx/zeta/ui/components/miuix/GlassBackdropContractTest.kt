@@ -338,8 +338,8 @@ class GlassBackdropContractTest : ComposeUiTest() {
             0.5f,
         )
         assertEquals(
-            "非浮起态 DropdownPill 高度应保持 38dp",
-            38.dp.value,
+            "非浮起态 DropdownPill 高度应统一收敛到 36dp（ZetaControlSize.Md）",
+            36.dp.value,
             plainDropdownHeight.value,
             0.5f,
         )
@@ -555,24 +555,34 @@ class GlassBackdropContractTest : ComposeUiTest() {
             "Miuix 0.9.5-rc06 开启超椭圆会强制 CompositingStrategy.Offscreen 离屏 RT，ZetaTheme 默认关闭以走零离屏硬件解析圆角",
             squircleEnabledInTheme,
         )
-        assertEquals("B2 细描边线宽应锁定为 0.5dp", 0.5.dp, SolidSurface.StrokeWidth)
-        val solidFills =
+        assertEquals("标准发丝线描边线宽应锁定为 0.5dp", 0.5.dp, SolidSurface.StrokeWidth)
+        assertEquals("HyperOS 4.0 定向高光描边线宽应锁定为 0.75dp", 0.75.dp, SolidSurface.RimWidth)
+        val translucentFills =
             listOf(
                 "lightCapsule" to lightCapsule,
                 "lightSearchCapsule" to lightSearchCapsule,
                 "lightFloat" to lightFloat,
                 "lightPanel" to lightPanel,
-                "lightSecondary" to lightSecondary,
                 "sheetCardColor" to sheetCardColor,
                 "darkCapsule" to darkCapsule,
                 "darkSearchCapsule" to darkSearchCapsule,
                 "darkFloat" to darkFloat,
                 "darkPanel" to darkPanel,
+            )
+        for ((name, color) in translucentFills) {
+            assertTrue(
+                "HyperOS 4.0 一级浮层令牌 $name 透明度应落在 94%–98% 校准区间：alpha=${color.alpha}",
+                color.alpha in 0.93f..0.985f,
+            )
+        }
+        val opaqueFills =
+            listOf(
+                "lightSecondary" to lightSecondary,
                 "darkSecondary" to darkSecondary,
                 "darkCardColor" to darkCardColor,
             )
-        for ((name, color) in solidFills) {
-            assertEquals("B2 纯实色令牌 $name 必须满足 alpha == 1f", 1f, color.alpha, 1e-4f)
+        for ((name, color) in opaqueFills) {
+            assertEquals("二级叠层菜单与深色面板内卡 $name 必须保持 100% 不透明防双层叠透", 1f, color.alpha, 1e-4f)
         }
         assertNotEquals("浅色搜索胶囊应与默认纯白胶囊有色阶区分", lightCapsule, lightSearchCapsule)
         assertTrue("深色搜索胶囊应略亮于默认深色胶囊", darkSearchCapsule.red > darkCapsule.red)

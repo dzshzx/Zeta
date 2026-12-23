@@ -81,10 +81,51 @@ ban_code '业务 UI / 助理文件别写死 Color(0x...)、argb(0x...) 或 Color
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaColors.kt' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/StatusTone.kt'
 
-# 全应用采用 B2 纯实色 + 0.5dp 描边，禁绝引入 miuix-glass / miuix-blur / 实时背景录制或已废除的 ClearGlass。
-ban_api '禁止引入 miuix-glass / miuix-blur / 实时背景模糊采样或已废除的 ClearGlass，统一走 B2 纯实色 SolidSurface' \
+# 全应用采用 HyperOS 4.0 轻量半透明实色 + 定向高光描边（零实时模糊），禁绝引入 miuix-glass / miuix-blur / 实时背景录制或已废除的 ClearGlass。
+ban_api '禁止引入 miuix-glass / miuix-blur / 实时背景模糊采样或已废除的 ClearGlass，统一走 SolidSurface（零实时模糊）' \
   '(top\.yukonga\.miuix\.kmp\.(glass|blur)\.|miuix-glass|(^|[^[:alnum:]_])(ClearGlass|rememberLayerBackdrop|layerBackdrop|drawBackdrop)([^[:alnum:]_]|$))' \
   app/src/main/kotlin app/build.gradle.kts gradle/libs.versions.toml
+
+# ── Android UI Design Token 确定性硬禁令（跨行语义槽棘轮另见 tools/uidlint/） ──
+
+ban_code '业务 UI / 助理文件别直接写死 FontWeight.<名>，改用 ui/components/ZetaFonts.kt 的 ZetaFontWeight 语义字重' \
+  '(^|[^[:alnum:]_])FontWeight\.[A-Z]' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui \
+  app/src/main/kotlin/com/dzshzx/zeta/assistant \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaFonts.kt'
+
+ban_code '业务 UI / 助理文件别在圆角接口里写死非零 .dp，改用 ui/components/miuix/Surfaces.kt 的 ZetaCorner 阶梯' \
+  '(RoundedCornerShape|squircleSurface|squircleClip)\([^)]*[1-9][0-9]*(\.[0-9]+)?\.dp' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui \
+  app/src/main/kotlin/com/dzshzx/zeta/assistant \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Surfaces.kt'
+
+ban_api '分割线统一走 ui/components/miuix/Dividers.kt（默认 0.5dp 发丝线），别直接导入 Miuix 原生 HorizontalDivider / VerticalDivider' \
+  'top\.yukonga\.miuix\.kmp\.basic\.(HorizontalDivider|VerticalDivider|\*)([[:space:]]|$|;|\()' \
+  app/src/main/kotlin \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Dividers.kt'
+
+ban_code '业务 UI / 助理文件别写死非零 .shadow(n.dp) 或 elevation = n.dp，改用 ui/components/ZetaSizing.kt 的 ZetaElevation' \
+  '(\.shadow\([[:space:]]*[1-9][0-9]*(\.[0-9]+)?\.dp|elevation[[:space:]]*=[[:space:]]*[1-9][0-9]*(\.[0-9]+)?\.dp)' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui \
+  app/src/main/kotlin/com/dzshzx/zeta/assistant \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Surfaces.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaSizing.kt'
+
+report '业务 UI / 助理文件禁止出现小数 .sp 字号或行高（如 11.5.sp），统一收敛至整数 .sp 或 ZetaType' \
+  "$(search '[0-9]+\.[0-9]+\.sp' app/src/main/kotlin/com/dzshzx/zeta/ui app/src/main/kotlin/com/dzshzx/zeta/assistant | code_lines | grep -vE 'letterSpacing[[:space:]]*=' || true)"
+
+ban_code '业务 UI / 助理文件别直接构造 tween/spring/folmeSpring/CubicBezierEasing，改用 ui/components/ZetaMotion.kt（辉光/波形/滚动条特例除外）' \
+  '(^|[^[:alnum:]_])(tween|spring|folmeSpring|CubicBezierEasing)\(' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui \
+  app/src/main/kotlin/com/dzshzx/zeta/assistant \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaMotion.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/HorizontalScrollbar.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/assistant/WakeGlow.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/overlay/EdgeGlow.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantAnswers.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantInput.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantVoice.kt'
 
 ban_api '业务对话框请走 ConfirmDialog / NoticeDialog / TextInputDialog / PageDialog，别直接裸调 Compose Dialog（全屏媒体、虚拟屏与全屏编辑器除外）' \
   '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.window\.Dialog([^[:alnum:]_]|$))' \

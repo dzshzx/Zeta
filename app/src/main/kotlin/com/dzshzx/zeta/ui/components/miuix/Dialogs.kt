@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.overflowFade
 import kotlin.math.ceil
 import top.yukonga.miuix.kmp.basic.Text
@@ -67,9 +68,9 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val DialogCornerRadius = ZetaCorner.Sheet
-internal val DialogOutsideMargin = DpSize(CardGroupHorizontalPadding, BottomBarVerticalPadding)
+internal val DialogOutsideMargin = DpSize(ZetaSpacing.Md, ZetaSpacing.Sm)
 val DialogContentPadding: Dp = CardRowHorizontalPadding
-private val DialogBlockGap = 12.dp
+private val DialogBlockGap = ZetaSpacing.Md
 private val PanelInsideMargin = DpSize(0.dp, DialogContentPadding)
 
 /** 上游 Miuix PR #534 临时薄垫片（`0.9.5-rc06` 尚未包含）：为 `WindowDialog` 同步系统状态栏/导航栏明暗。 */
@@ -129,7 +130,7 @@ fun PageDialog(
                                 .padding(
                                     start = DialogContentPadding,
                                     end = DialogContentPadding,
-                                    top = 4.dp,
+                                    top = ZetaSpacing.Xs,
                                 )
                                 .semantics { heading() },
                         color = DialogDefaults.titleColor(),
@@ -484,7 +485,7 @@ fun DialogTextField(
     onKeyboardAction: KeyboardActionHandler? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
-        if (title != null) FieldLabel(title, Modifier.padding(bottom = 4.dp))
+        if (title != null) FieldLabel(title, Modifier.padding(bottom = ZetaSpacing.Xs))
         TextField(
             state = state,
             modifier = Modifier.fillMaxWidth(),
@@ -520,7 +521,7 @@ fun DialogTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     Column(modifier.fillMaxWidth()) {
-        if (title != null) FieldLabel(title, Modifier.padding(bottom = 4.dp))
+        if (title != null) FieldLabel(title, Modifier.padding(bottom = ZetaSpacing.Xs))
         TextField(
             value = value,
             onValueChange = onValueChange,

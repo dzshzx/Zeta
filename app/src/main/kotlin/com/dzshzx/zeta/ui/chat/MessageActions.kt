@@ -49,17 +49,16 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.HorizontalDivider
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.markdownToPlainText
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -232,10 +231,7 @@ private fun TurnStatsPopoverContent(
             )
         }
     }
-    HorizontalDivider(
-        modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
-        thickness = SolidSurface.StrokeWidth,
-    )
+    HorizontalDivider(modifier = Modifier.padding(top = 8.dp, bottom = 10.dp))
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val hasStructured =
             turn != null &&
@@ -273,10 +269,7 @@ private fun TurnStatsPopoverContent(
             )
         }
     }
-    HorizontalDivider(
-        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
-        thickness = SolidSurface.StrokeWidth,
-    )
+    HorizontalDivider(modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
     Row(
         modifier =
             Modifier.fillMaxWidth()

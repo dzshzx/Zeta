@@ -64,6 +64,9 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.applyHangingIndent
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
@@ -71,7 +74,6 @@ import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
@@ -90,8 +92,6 @@ import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterPadding
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
-import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
-import com.dzshzx.zeta.ui.components.monoTextStyle
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
@@ -116,7 +116,7 @@ private const val MaxShownLines = 1500
 
 private const val MaxLineChars = 400
 
-private val DiffAccentBarWidth = 2.5.dp
+private val DiffAccentBarWidth = ZetaStroke.AccentBar
 
 internal const val DIFF_GUTTER_TAG = "diff_line_gutter"
 
@@ -385,31 +385,6 @@ internal fun FilePathBar(
 internal val copyPathButtonIcon
     get() = MiuixSymbolIcons.Link
 
-internal val copyDiffContentButtonIcon
-    get() = MiuixSymbolIcons.Copy
-
-@Composable
-private fun DiffCopyContentButton(
-    onCopyContent: () -> String,
-    copyKey: Any?,
-    tint: Color,
-) {
-    val context = LocalContext.current
-    val (copied, markCopied) = rememberCopiedFeedback(copyKey)
-    FlatIconButton(
-        icon = if (copied) MiuixSymbolIcons.Ok else copyDiffContentButtonIcon,
-        contentDescription = if (copied) Strings.commonCopied() else Strings.chatCopyDiffContent(),
-        size = IconButtonSize.Mini,
-        tint = if (copied) MiuixTheme.colorScheme.primary else tint,
-    ) {
-        val text = onCopyContent()
-        if (text.isNotEmpty()) {
-            copyText(context, "diff", text)
-            markCopied()
-        }
-    }
-}
-
 @Composable
 internal fun FileEditStepRow(
     step: ToolStep,
@@ -474,10 +449,10 @@ internal fun FileEditStepRow(
 @Composable
 internal fun ChangeCounts(added: Int, removed: Int, modifier: Modifier = Modifier) {
     val palette = rememberDiffPalette()
-    val style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont, fontSize = 11.5.sp)
+    val style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont, fontSize = 12.sp)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (added > 0 || removed == 0) Text("+$added", style = style, color = palette.added)
-        if (added > 0 && removed > 0) Spacer(Modifier.width(5.dp))
+        if (added > 0 && removed > 0) Spacer(Modifier.width(ZetaSpacing.Xs))
         if (removed > 0) Text("−$removed", style = style, color = palette.removed)
     }
 }
@@ -575,24 +550,6 @@ fun FileChangeCard(
             load = true,
             detailVer = detailVer,
         )
-    val copyKey = resolved.diff.hunks
-    val onCopyContent =
-        remember(resolved.diff) {
-            if (resolved.diff.hunks.any { it.lines.isNotEmpty() }) ({ diffCopyText(resolved.diff) })
-            else null
-        }
-    val copyTrailing: (@Composable () -> Unit)? =
-        remember(onCopyContent, copyKey) {
-            onCopyContent?.let { copy ->
-                {
-                    DiffCopyContentButton(
-                        onCopyContent = copy,
-                        copyKey = copyKey,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
     val diffLabel = kindLabel(resolved.diff)
     Column(
         modifier = modifier.fillMaxWidth().let { if (onPage) it.pageBlock() else it.nestedBlock() },
@@ -601,7 +558,6 @@ fun FileChangeCard(
             path = resolved.diff.path,
             label = diffLabel,
             showDivider = true,
-            trailing = copyTrailing,
         )
         if (resolved.diff.deferred) {
             DeferredDiffNote(loading = resolved.loading)
@@ -620,7 +576,7 @@ fun FileChangeCard(
 private fun DeferredDiffNote(loading: Boolean) {
     SmallNote(
         if (loading) Strings.commonReading() else Strings.chatNoChanges(),
-        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Sm),
     )
 }
 
@@ -852,22 +808,14 @@ internal fun HunkGap(
             }
             Text(
                 text = text,
-                style =
-                    MiuixTheme.textStyles.footnote2.copy(
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
+                style = ZetaType.Micro,
                 color = palette.number,
             )
         }
     }
 }
 
-@Composable
-internal fun rememberDiffTextStyle(): TextStyle = remember {
-    monoTextStyle(fontSize = 11.5.sp, lineHeight = 17.sp)
-}
+@Composable internal fun rememberDiffTextStyle(): TextStyle = ZetaType.CodeCompact
 
 @Composable
 internal fun rememberDiffCharAdvancePx(style: TextStyle): Float {

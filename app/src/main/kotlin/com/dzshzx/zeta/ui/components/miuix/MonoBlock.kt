@@ -18,12 +18,12 @@ import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberWrapLines
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val MonoBlockMaxHeight = 260.dp
@@ -56,7 +56,7 @@ fun MonoBlock(
             containerColor.isSpecified -> nestedBlockCompositeColor(containerColor)
             else -> Color.Unspecified
         }
-    val horizontalPad = if (onPage) 12.dp else 14.dp
+    val horizontalPad = ZetaSpacing.Md
     val textModifier =
         Modifier.overflowFade(vertical, fadeColor)
             .verticalScroll(vertical)
@@ -67,14 +67,14 @@ fun MonoBlock(
             .padding(
                 start = horizontalPad,
                 end = horizontalPad,
-                top = if (onPage) 9.dp else if (title == null) 11.dp else 9.dp,
-                bottom = if (onPage) 10.dp else if (title == null) 11.dp else 10.dp,
+                top = if (!onPage && title == null) ZetaSpacing.Md else ZetaSpacing.Sm,
+                bottom = if (!onPage && title == null) ZetaSpacing.Md else ZetaSpacing.Sm,
             )
     val surface =
         if (onPage) Modifier.pageBlock(outlined = title != null) else Modifier.nestedBlock()
     val textStyle =
         if (onPage) {
-            MiuixTheme.textStyles.footnote2.mono(fontSize = 11.5.sp, lineHeight = 16.sp)
+            MiuixTheme.textStyles.footnote2.mono(fontSize = 12.sp, lineHeight = 16.sp)
         } else {
             MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp)
         }
@@ -86,9 +86,9 @@ fun MonoBlock(
                     Modifier.fillMaxWidth()
                         .padding(
                             start = horizontalPad,
-                            end = if (onPage) 6.dp else 4.dp,
-                            top = if (onPage) 4.dp else 2.dp,
-                            bottom = if (onPage) 4.dp else 0.dp,
+                            end = ZetaSpacing.Xs,
+                            top = if (onPage) ZetaSpacing.Xs else ZetaSpacing.Xxs,
+                            bottom = if (onPage) ZetaSpacing.Xs else 0.dp,
                         ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -101,7 +101,6 @@ fun MonoBlock(
             }
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = horizontalPad),
-                thickness = 0.5.dp,
                 color = rememberWorkInk().border,
             )
         }

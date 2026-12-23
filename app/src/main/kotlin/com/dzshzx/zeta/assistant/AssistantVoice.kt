@@ -56,6 +56,7 @@ import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AssistantGlowColors
 import com.dzshzx.zeta.ui.components.ZetaAlpha
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
@@ -109,7 +110,7 @@ internal fun TalkKey(talk: Talk) {
         }
     Box(
         modifier =
-            Modifier.size(38.dp)
+            Modifier.size(ZetaControlSize.Md)
                 .pressScale()
                 .drawBehind {
                     drawCircle(colors.tonalFill)

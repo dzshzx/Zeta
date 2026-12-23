@@ -133,7 +133,7 @@ internal fun BoardMessageHeader(
                     withStyle(
                         SpanStyle(
                             color = secondary,
-                            fontSize = 12.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = ZetaFontWeight.Body,
                         ),
                     ) {

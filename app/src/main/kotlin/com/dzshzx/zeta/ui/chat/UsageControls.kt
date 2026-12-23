@@ -337,7 +337,7 @@ private fun TurnsSection(usage: UsageView) {
     val detailStyle =
         remember(baseFootnote) {
             baseFootnote.copy(
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 lineHeight = 16.sp,
                 fontFeatureSettings = "tnum",
             )

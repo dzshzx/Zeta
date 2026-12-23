@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -16,15 +15,13 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FileChangeCardTest : ComposeUiTest() {
     @Test
-    fun headerShowsTwoDistinctIconOnlyButtonsSideBySide() {
+    fun headerShowsSingleIconOnlyCopyPathButton() {
         val diff =
             FileDiff(
                 created = false,
@@ -49,45 +46,26 @@ class FileChangeCardTest : ComposeUiTest() {
 
         compose.setContent { ZetaTheme(darkTheme = false) { FileChangeCard(diff = diff) } }
 
-        // 两个按钮均为纯图标且使用不同图标，不出现文字标签，且提供准确无障碍描述
-        assertNotEquals(copyPathButtonIcon, copyDiffContentButtonIcon)
+        // 顶栏仅保留纯图标复制路径按钮，不显示文字标签，不保留复制 Diff 按钮
         compose.onNodeWithText(Strings.chatCopyFilePath()).assertDoesNotExist()
-        compose.onNodeWithText(Strings.chatCopyDiffContent()).assertDoesNotExist()
-
         val pathButton = compose.onNodeWithContentDescription(Strings.chatCopyFilePath())
-        val contentButton = compose.onNodeWithContentDescription(Strings.chatCopyDiffContent())
         pathButton.assertIsDisplayed()
-        contentButton.assertIsDisplayed()
 
-        // 路径图标在左、复制内容图标在右并列排布
-        val pathBounds = pathButton.getUnclippedBoundsInRoot()
-        val contentBounds = contentButton.getUnclippedBoundsInRoot()
-        assertTrue(
-            "复制路径图标应在复制内容图标左侧：path=$pathBounds content=$contentBounds",
-            pathBounds.right <= contentBounds.left,
-        )
-
-        // 先点复制路径：剪贴板写入路径，仅路径按钮切换为已复制态，复制内容按钮保持原描述
+        // 点击复制路径：剪贴板写入路径，按钮切换为已复制态
         pathButton.performClick()
         assertEquals(diff.path, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         compose.onNodeWithContentDescription(Strings.commonCopied()).assertIsDisplayed()
-        compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).assertIsDisplayed()
-
-        // 再点复制内容：剪贴板写入纯改动文本
-        compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).performClick()
-        assertEquals(diffCopyText(diff), clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
 
     @Test
-    fun deferredOrEmptyDiffKeepsCopyPathOnlyAndBlankPathKeepsCopyContentOnly() {
+    fun emptyDiffKeepsCopyPathButton() {
         val emptyDiff = FileDiff(created = false, path = "src/Empty.kt", hunks = emptyList())
         compose.setContent { ZetaTheme(darkTheme = false) { FileChangeCard(diff = emptyDiff) } }
         compose.onNodeWithContentDescription(Strings.chatCopyFilePath()).assertIsDisplayed()
-        compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).assertDoesNotExist()
     }
 
     @Test
-    fun blankPathDiffShowsCopyContentButtonOnly() {
+    fun blankPathDiffHidesCopyPathButton() {
         val namelessDiff =
             FileDiff(
                 created = false,
@@ -97,7 +75,6 @@ class FileChangeCardTest : ComposeUiTest() {
             )
         compose.setContent { ZetaTheme(darkTheme = false) { FileChangeCard(diff = namelessDiff) } }
         compose.onNodeWithContentDescription(Strings.chatCopyFilePath()).assertDoesNotExist()
-        compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).assertIsDisplayed()
     }
 
     @Test

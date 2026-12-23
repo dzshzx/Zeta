@@ -60,10 +60,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider as ComposePopupPositionProvider
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaAlpha
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.PlainTooltip
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider as MiuixPopupPositionProvider
@@ -121,7 +124,8 @@ fun BoxScope.AnchoredCardPopup(
     minWidth: Dp = 248.dp,
     maxWidth: Dp = 316.dp,
     maxHeight: Dp = 416.dp,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    contentPadding: PaddingValues =
+        PaddingValues(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Md),
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
     bottomMarginPx: () -> Int = { 0 },
     content: @Composable ColumnScope.() -> Unit,
@@ -290,7 +294,7 @@ private fun MenuPanel(
                 shadowShape = MenuPopupShape,
             )
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 6.dp),
+            .padding(vertical = ZetaSpacing.Sm),
         content = content,
     )
 }
@@ -405,32 +409,32 @@ private fun MenuRow(
             item.selected && !item.check -> scheme.primary
             else -> scheme.onSurfaceContainer
         }
-    val fg = if (enabled) base else base.copy(alpha = 0.4f)
+    val fg = if (enabled) base else base.copy(alpha = ZetaAlpha.Disabled)
     val sub =
         if (enabled) scheme.onSurfaceVariantSummary
-        else scheme.onSurfaceVariantSummary.copy(alpha = 0.4f)
+        else scheme.onSurfaceVariantSummary.copy(alpha = ZetaAlpha.Disabled)
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = ZetaControlSize.Touch)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics {
                 item.stateDescription?.let { stateDescription = it }
                 selected = item.selected
             }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Md),
     ) {
         when {
             isBack ->
                 Icon(
                     MiuixSymbolIcons.ChevronBackward,
                     null,
-                    Modifier.size(16.dp),
+                    Modifier.size(ZetaIconSize.Md),
                     scheme.onSurfaceVariantSummary,
                 )
-            item.icon != null -> Icon(item.icon, null, Modifier.size(20.dp), fg)
-            iconSlot -> Spacer(Modifier.size(20.dp))
+            item.icon != null -> Icon(item.icon, null, Modifier.size(ZetaIconSize.Xl), fg)
+            iconSlot -> Spacer(Modifier.size(ZetaIconSize.Xl))
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -451,12 +455,13 @@ private fun MenuRow(
                 )
             }
         }
-        if (hasChildren) Icon(MiuixSymbolIcons.ChevronForward, null, Modifier.size(16.dp), sub)
+        if (hasChildren)
+            Icon(MiuixSymbolIcons.ChevronForward, null, Modifier.size(ZetaIconSize.Md), sub)
         else if (item.selected && item.check)
             Icon(
                 MiuixSymbolIcons.Ok,
                 null,
-                Modifier.size(18.dp),
+                Modifier.size(ZetaIconSize.Lg),
                 if (enabled) scheme.primary else fg,
             )
     }
@@ -464,10 +469,7 @@ private fun MenuRow(
 
 @Composable
 private fun MenuDivider() =
-    HorizontalDivider(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        thickness = SolidSurface.StrokeWidth,
-    )
+    HorizontalDivider(Modifier.padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Sm))
 
 @Composable
 private fun WithPopupImeFrame(bottomMarginPx: () -> Int, content: @Composable () -> Unit) {
@@ -530,8 +532,8 @@ private val MenuPopupShape: Shape = RoundedCornerShape(MenuPopupCorner)
 private val MenuMinWidth = 168.dp
 private val MenuMaxWidth = 288.dp
 private val MenuMaxHeight = 600.dp
-private val PopupVerticalMargin = 8.dp
-internal val PopupSafeMargin: Dp = 12.dp
+private val PopupVerticalMargin = ZetaSpacing.Sm
+internal val PopupSafeMargin: Dp = ZetaSpacing.Md
 
 @Composable
 fun TopBarMoreMenu(entries: List<MenuEntry>) {
@@ -620,15 +622,25 @@ fun DropdownPill(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             modifier
-                .heightIn(min = if (elevated) FloatingPillHeight else 38.dp)
+                .heightIn(min = if (elevated) FloatingPillHeight else ZetaControlSize.Md)
                 .widthIn(max = PillMaxWidth)
                 .then(surface)
                 .then(click)
-                .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                .padding(
+                    start = ZetaSpacing.Md,
+                    end = ZetaSpacing.Sm,
+                    top = ZetaSpacing.Xs,
+                    bottom = ZetaSpacing.Xs,
+                ),
     ) {
         if (leadIcon != null) {
-            Icon(leadIcon, null, Modifier.size(15.dp), if (enabled) scheme.primary else disabled)
-            Spacer(Modifier.width(6.dp))
+            Icon(
+                leadIcon,
+                null,
+                Modifier.size(ZetaIconSize.Md),
+                if (enabled) scheme.primary else disabled,
+            )
+            Spacer(Modifier.width(ZetaSpacing.Sm))
         }
         Text(
             text,
@@ -638,11 +650,11 @@ fun DropdownPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(ZetaSpacing.Xs))
         Icon(
             ZetaIcons.ChevronDown,
             null,
-            Modifier.size(14.dp),
+            Modifier.size(ZetaIconSize.Sm),
             if (enabled) scheme.onSurfaceVariantActions else disabled,
         )
     }

@@ -39,7 +39,7 @@ gradle_blind() {
   case $1 in
     scripts/source-rules.sh) ;;
     tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh | tools/ssh-fixture.sh) ;;
-    tools/vd | tools/vdisplay/* | tools/todogate/*) ;;
+    tools/vd | tools/vdisplay/* | tools/todogate/* | tools/uidlint/* | scripts/uidlint-budget.txt) ;;
     *) return 1 ;;
   esac
 }
@@ -219,7 +219,7 @@ check_go_version .
 go_root=$(go env GOROOT)
 staticcheck_goproxy="file://$("$go_root/bin/go" env GOMODCACHE)/cache/download,$("$go_root/bin/go" env GOPROXY)"
 main_mod=$(go list -m)
-main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./tools/todogate/... ./client/... ./hub/... ./windows/...)
+main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./tools/todogate/... ./tools/uidlint/... ./client/... ./hub/... ./windows/...)
 
 go_test_flags=(-short)
 go_race_flags=()
@@ -272,6 +272,7 @@ par_start check_ktlocales
 par_start check_sh_syntax
 par_start check_version_script
 par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/todogate/...
+par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/uidlint/...
 par_wait
 
 check_main_deps() {

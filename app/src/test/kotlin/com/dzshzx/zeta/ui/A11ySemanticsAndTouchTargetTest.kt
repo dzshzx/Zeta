@@ -26,12 +26,14 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -551,9 +553,9 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         val pillsRowHeight = compose.onNodeWithTag("pills-row").getBoundsInRoot().height
         assertTrue("胶囊行视觉布局高应保持紧凑（< 40dp，实际 $pillsRowHeight）", pillsRowHeight < 40.dp)
 
-        // 5. 文件活动卡（打开文件钮）与文件变更卡（Diff 复制钮）均正确暴露无障碍描述
+        // 5. 文件活动卡（打开文件钮 + 路径复制钮）与文件变更卡（路径复制钮）均正确暴露无障碍描述
         compose.onNodeWithContentDescription(Strings.fileActivityOpenFile()).assertExists()
-        compose.onNodeWithContentDescription(Strings.chatCopyDiffContent()).assertExists()
+        compose.onAllNodesWithContentDescription(Strings.chatCopyFilePath()).assertCountEquals(2)
     }
 
     @Test
