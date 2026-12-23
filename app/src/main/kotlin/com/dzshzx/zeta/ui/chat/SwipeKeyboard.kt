@@ -20,18 +20,21 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 
+private const val PullOverscrollConsumeRatio = 0.88f
+private const val BottomFlingConsumeRatio = 0.70f
+
 /**
  * 在聊天列表上用手指调起、收起输入法：列表已到最底端（或内容不满一屏）且输入法未开（`!imeVisible`）时，接着往上拖满 [openPx] 调 [onOpen]；
  * 输入法开着（[imeVisible]）时往下拖满 [closePx] 先经 [onBeforeClose] 通知调用方抑制贴底自动重粘，再调 [onClose] 收起系统键盘。
  *
- * 列表照常滚动，这里只观测、不消费位移也不接管 `WindowInsetsAnimationController`，保留系统原生 120Hz 软键盘入场/退场动画与零延迟跟手滚动。
- * 只算手指拖动（惯性滑动不算），一次拖动最多触发一回，松手或重置后重新计。
+ * 下拉收键盘全程零消费，保留列表零延迟跟手与系统原生 120Hz 退场动画；底端上拉呼键盘时按比例阻尼向上过滚并在触发后吃掉余量与向上惯性，
+ * 避免底部回弹把正文顶出大截空白再弹落。只算手指拖动（惯性滑动不算），一次拖动最多触发一回，松手或重置后重新计。
  */
 @Stable
 class SwipeKeyboard(
     private val openPx: Float,
     private val closePx: Float,
-    private val onOpen: () -> Unit,
+    private val onOpen: () -> Boolean,
     private val onClose: () -> Unit,
     private val onBeforeClose: (() -> Unit)? = null,
 ) : NestedScrollConnection {
@@ -40,10 +43,12 @@ class SwipeKeyboard(
 
     private var travel = 0f
     private var fired = false
+    private var openedInGesture = false
 
     fun reset() {
         travel = 0f
         fired = false
+        openedInGesture = false
     }
 
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -64,29 +69,43 @@ class SwipeKeyboard(
         available: Offset,
         source: NestedScrollSource,
     ): Offset {
-        if (!enabled || source != NestedScrollSource.UserInput || fired || imeVisible) {
+        if (!enabled || source != NestedScrollSource.UserInput || available.y >= 0f) {
             return Offset.Zero
         }
-        travel = if (consumed.y < 0f) 0f else (travel - available.y).coerceAtLeast(0f)
-        if (travel >= openPx) {
-            fired = true
-            onOpen()
+        if (openedInGesture) {
+            // 本次上拉已触发键盘入场：吃掉剩余向上过滚，防止继续拉长底部回弹把正文顶过头再回落。
+            return Offset(0f, available.y)
         }
-        return Offset.Zero
+        if (imeVisible) return Offset.Zero
+        if (!fired) {
+            travel = if (consumed.y < 0f) 0f else (travel - available.y).coerceAtLeast(0f)
+            if (travel >= openPx) {
+                fired = true
+                openedInGesture = onOpen()
+                if (openedInGesture) return Offset(0f, available.y)
+            }
+        }
+        // 未达阈值前吸收 88% 底端向上过滚，只保留极轻阻尼触感，压平键盘呼出时的弹跳跳跃感。
+        return Offset(0f, available.y * PullOverscrollConsumeRatio)
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
+        val consumeOpeningUpFling = openedInGesture && available.y < 0f
         reset()
-        return Velocity.Zero
+        return if (consumeOpeningUpFling) Velocity(0f, available.y) else Velocity.Zero
     }
 
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        val wasOpening = openedInGesture
         reset()
-        return Velocity.Zero
+        if (!enabled || available.y >= 0f) return Velocity.Zero
+        if (wasOpening) return Velocity(0f, available.y)
+        // 惯性撞到底端时缓释 70% 残余冲击速度，减少底部回弹而不影响正常滚动速度。
+        return Velocity(0f, available.y * BottomFlingConsumeRatio)
     }
 }
 
-val OpenDistance = 72.dp
+val OpenDistance = 56.dp
 
 val CloseDistance = 24.dp
 
@@ -111,10 +130,12 @@ fun rememberSwipeKeyboard(
                 openPx = with(density) { OpenDistance.toPx() },
                 closePx = with(density) { CloseDistance.toPx() },
                 onOpen = {
-                    if (field.requestFocus()) {
+                    val focused = field.requestFocus()
+                    if (focused) {
                         latestOnOpened?.invoke()
                         keyboard?.show()
                     }
+                    focused
                 },
                 onClose = {
                     keyboard?.hide()
