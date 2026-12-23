@@ -3,11 +3,15 @@ package com.dzshzx.zeta.ui.markdown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -141,8 +145,30 @@ private class RevealNode(
             } else {
                 0
             }
-        return layout(placeable.width, constraints.constrainHeight(measuredHeight)) {
+        val alignmentLines = if (hidden) hiddenAlignmentLines(placeable) else emptyMap()
+        return layout(
+            width = placeable.width,
+            height = constraints.constrainHeight(measuredHeight),
+            alignmentLines = alignmentLines,
+        ) {
             placeable.place(0, y)
+        }
+    }
+
+    // 未显现块被临时移到远处的 y 只用于选区顺序隔离；显式返回子节点的真实基线，避免 y 被加进
+    // FirstBaseline/LastBaseline，撑爆有序列表 Row.alignByBaseline() 造成百万像素白屏闪跳或越界崩溃。
+    private fun hiddenAlignmentLines(placeable: Placeable): Map<AlignmentLine, Int> {
+        val first = placeable[FirstBaseline]
+        val last = placeable[LastBaseline]
+        val maxY = placeable.height.coerceAtLeast(0)
+        return when {
+            first != AlignmentLine.Unspecified && last != AlignmentLine.Unspecified -> {
+                val safeFirst = first.coerceIn(0, maxY)
+                mapOf(FirstBaseline to safeFirst, LastBaseline to safeFirst)
+            }
+            first != AlignmentLine.Unspecified -> mapOf(FirstBaseline to first.coerceIn(0, maxY))
+            last != AlignmentLine.Unspecified -> mapOf(LastBaseline to last.coerceIn(0, maxY))
+            else -> emptyMap()
         }
     }
 

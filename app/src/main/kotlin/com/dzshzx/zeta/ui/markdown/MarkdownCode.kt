@@ -212,7 +212,8 @@ internal fun CodeBlockView(
                     linePx.coerceAtLeast(12f).toDp()
                 }
             }
-        var textLayout by remember(displayed.code, wrap) { mutableStateOf<TextLayoutResult?>(null) }
+        var textLayout by
+            remember(block.start, wrap, fold.open) { mutableStateOf<TextLayoutResult?>(null) }
         val gutterHeightDp =
             textLayout?.let { with(density) { it.size.height.toDp() } + verticalPad * 2 }
                 ?: (fallbackLineHeightDp * lineCount.coerceAtLeast(1) + verticalPad * 2)
@@ -413,6 +414,7 @@ private fun CodeLineGutter(
                                 strokeWidth = strokePx,
                             )
                             val layout = textLayout ?: return@onDrawBehind
+                            val layoutLength = layout.layoutInput.text.length
                             if (layout.lineCount <= 0 || lineStarts.isEmpty()) return@onDrawBehind
                             val hasClip = drawContext.canvas.nativeCanvas.getClipBounds(clipBounds)
                             val clipTop = if (hasClip) clipBounds.top.toFloat() else 0f
@@ -432,6 +434,10 @@ private fun CodeLineGutter(
                                 val visualLine =
                                     when {
                                         textLength == 0 -> 0
+                                        charOffset > layoutLength ||
+                                            (charOffset == layoutLength &&
+                                                layoutLength < textLength) -> break
+                                        layoutLength == 0 -> 0
                                         charOffset >= textLength -> layout.lineCount - 1
                                         else -> layout.getLineForOffset(charOffset)
                                     }

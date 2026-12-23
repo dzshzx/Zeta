@@ -119,9 +119,17 @@ class RevealProgressTest {
         tracker.attach(target)
         tracker.setText("还没显现", emptyList())
         assertFalse(coordinator.drained.value)
+        assertFalse(coordinator.isStarted(0))
         tracker.detach(target)
         assertEquals(tracker.total.toFloat(), tracker.revealed)
         assertTrue(coordinator.drained.value)
+        assertTrue("离屏回收后已标满进度，列表记号必须同步亮起", coordinator.isStarted(0))
+
+        // 重新挂回且正文未变时，记号保持可见
+        val reattached = Target()
+        tracker.attach(reattached)
+        tracker.setText("还没显现", emptyList())
+        assertTrue("离屏重挂后列表记号仍保持可见", coordinator.isStarted(0))
     }
 
     @Test

@@ -166,6 +166,105 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertTrue("显现后第二列在第一列右侧", r1c2.left > r1c1.left)
     }
 
+    @Test
+    fun unrevealedOrderedListAtHighOffsetDoesNotCrashOrInflateRowHeight() {
+        val coordinator = RevealCoordinator()
+        coordinator.onResume("")
+        coordinator.onDocumentShown("", coordinator.epoch, "")
+        // 偏移 20_000 在旧实现里会把 y 推到 1_000_000 + 20_000 * 1024 = 21_480_000，
+        // 超过 Compose 16_777_215 尺寸上限直接触发 RowMeasurePolicy 崩溃；中等偏移也会把行撑到百万像素导致白屏闪跳。
+        val highOffset = 20_000
+        val list =
+            MarkdownList(
+                start = highOffset,
+                ordered = true,
+                loose = false,
+                items =
+                    listOf(
+                        MarkdownListItem(
+                            start = highOffset,
+                            number = 19,
+                            checked = null,
+                            blocks =
+                                listOf(
+                                    MarkdownParagraph(
+                                        start = highOffset + 4,
+                                        text = AnnotatedString("高偏移有序列表项正文"),
+                                        maths = emptyList(),
+                                    ),
+                                ),
+                        ),
+                    ),
+            )
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                TextSelectionContainer(Modifier.testTag("high-offset-list")) {
+                    ListItemRow(
+                        list = list,
+                        item = list.items.single(),
+                        scope = MarkdownScope(style, coordinator),
+                        modifier = Modifier.testTag("ordered-row"),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val unrevealedHeight =
+            compose.onNodeWithTag("ordered-row").getUnclippedBoundsInRoot().height
+        assertTrue(
+            "未显现的高偏移有序列表项高度应维持单行量级，不能被选区偏移撑大：$unrevealedHeight",
+            unrevealedHeight in 1.dp..120.dp,
+        )
+
+        compose.runOnUiThread { coordinator.catchUp() }
+        compose.waitForIdle()
+        val revealedHeight = compose.onNodeWithTag("ordered-row").getUnclippedBoundsInRoot().height
+        assertEquals("显现前后有序列表项基线与高度应稳定衔接", unrevealedHeight.value, revealedHeight.value, 2f)
+        compose.onNodeWithText("19.").assertExists()
+        compose.onNodeWithText("高偏移有序列表项正文").assertExists()
+    }
+
+    @Test
+    fun streamingCodeBlockAppendKeepsGutterRendered() {
+        var code by mutableStateOf("val line1 = 1\nval line2 = 2")
+        val deviceSettings = DeviceSettingsStore(Settings.of(app)).apply { setWrapLines(true) }
+        compose.setContent {
+            CompositionLocalProvider(LocalDeviceSettings provides deviceSettings) {
+                ZetaTheme(darkTheme = false) {
+                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                    val block =
+                        MarkdownCodeBlock(
+                            start = 100,
+                            language = "kotlin",
+                            code = code,
+                            closed = false,
+                            text = AnnotatedString(code),
+                        )
+                    CodeBlockView(
+                        block = block,
+                        scope = MarkdownScope(style, null),
+                        modifier = Modifier,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val initialGutter =
+            compose.onNodeWithTag(CODE_LINE_GUTTER_TAG).captureToImage().asAndroidBitmap()
+        assertTrue("初始行号槽应已绘制", inkColumns(initialGutter, 0, initialGutter.width) > 0)
+
+        compose.runOnUiThread { code = "$code\nval line3 = 3\nval line4 = 4" }
+        compose.waitForIdle()
+        val appendedGutter =
+            compose.onNodeWithTag(CODE_LINE_GUTTER_TAG).captureToImage().asAndroidBitmap()
+        assertTrue("流式追加代码行后行号槽应持续有墨迹绘制", inkColumns(appendedGutter, 0, appendedGutter.width) > 0)
+        assertTrue(
+            "追加代码行后行号槽高度应单调增长：${appendedGutter.height} vs ${initialGutter.height}",
+            appendedGutter.height > initialGutter.height,
+        )
+    }
+
     private fun inkColumns(bitmap: android.graphics.Bitmap, from: Int, to: Int): Int =
         (from until to).count { x ->
             (0 until bitmap.height).any { y -> AndroidColor.red(bitmap.getPixel(x, y)) < INK_RED }

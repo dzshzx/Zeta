@@ -261,12 +261,14 @@ internal class RevealTracker(val key: Int, private val owner: RevealCoordinator)
 
     fun attach(target: RevealTarget) {
         this.target = target
+        syncStarted()
     }
 
     fun detach(target: RevealTarget) {
         if (this.target !== target) return
         this.target = null
         revealed = total.toFloat()
+        syncStarted()
         owner.refreshDrained()
     }
 
@@ -316,11 +318,15 @@ internal class RevealTracker(val key: Int, private val owner: RevealCoordinator)
         if (revealed < total) owner.onBacklog()
     }
 
-    private fun progressed() {
+    private fun syncStarted() {
         if (!startedMarked && revealed >= 1f) {
             startedMarked = true
             owner.markStarted(key)
         }
+    }
+
+    private fun progressed() {
+        syncStarted()
         target?.onRevealProgress()
     }
 
