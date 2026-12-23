@@ -35,22 +35,34 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
     var swipeEdge by mutableIntStateOf(NavigationEvent.EDGE_NONE)
         private set
 
+    var initialTouchY by mutableFloatStateOf(Float.NaN)
+        private set
+
     var touchDeltaY by mutableFloatStateOf(0f)
         private set
 
-    private var initialTouchY = Float.NaN
     private var settleJob: Job? = null
 
-    fun update(value: Float, edge: Int = swipeEdge, touchY: Float = Float.NaN) {
+    fun update(
+        value: Float,
+        edge: Int = swipeEdge,
+        touchY: Float = Float.NaN,
+        resetAnchor: Boolean = false,
+    ) {
+        val interruptedSettle = settleJob != null
         settleJob?.cancel()
         settleJob = null
         val p = clampProgress(value)
-        if (progress <= 0.001f && p > 0f) {
+        if (resetAnchor || interruptedSettle) {
             initialTouchY = if (touchY.isFinite() && touchY > 0f) touchY else Float.NaN
             touchDeltaY = 0f
         } else if (touchY.isFinite() && touchY > 0f) {
-            if (!initialTouchY.isFinite()) initialTouchY = touchY
-            touchDeltaY = touchY - initialTouchY
+            if (!initialTouchY.isFinite()) {
+                initialTouchY = touchY
+                touchDeltaY = 0f
+            } else {
+                touchDeltaY = touchY - initialTouchY
+            }
         }
         swipeEdge = edge
         progress = p
@@ -69,10 +81,10 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
         settleJob?.cancel()
         val startP = clampProgress(progress)
         val startDy = touchDeltaY
-        initialTouchY = Float.NaN
         if (startP == 0f && startDy == 0f) {
             progress = 0f
             touchDeltaY = 0f
+            initialTouchY = Float.NaN
             settleJob = null
             return
         }
@@ -80,6 +92,7 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
             if (currentMotionScale() <= 0f) {
                 progress = 0f
                 touchDeltaY = 0f
+                initialTouchY = Float.NaN
                 return@launch
             }
             animate(1f, 0f, animationSpec = spec) { factor, _ ->
@@ -89,6 +102,7 @@ internal class PredictiveBackProgressState(private val scope: CoroutineScope) {
             }
             progress = 0f
             touchDeltaY = 0f
+            initialTouchY = Float.NaN
         }
     }
 

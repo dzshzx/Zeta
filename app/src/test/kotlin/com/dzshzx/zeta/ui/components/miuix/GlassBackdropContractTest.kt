@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -633,6 +635,56 @@ class GlassBackdropContractTest : ComposeUiTest() {
             "顶栏圆钮应画出与页面底色区分的纯实色圆形底板：pill=#${Integer.toHexString(pillPixel)} bg=#${Integer.toHexString(bgPixel)}",
             bgPixel,
             pillPixel,
+        )
+    }
+
+    @Test
+    fun anchoredMenuWindowDimHasUniformEdgesWithoutOuterShadowFrame() {
+        val show = mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Scaffold {
+                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                        Box(Modifier.align(Alignment.Center).padding(top = 80.dp)) {
+                            Box(Modifier.size(width = 120.dp, height = 36.dp))
+                            AnchoredMenu(
+                                show = show.value,
+                                entries = listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
+                                onDismiss = { show.value = false },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        show.value = true
+        advanceUi(1000)
+
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val d = compose.density.density
+        // 在远离居中菜单的左上空白背景带采样：外缘（4dp/10dp）与内侧（24dp/36dp）压暗亮度必须一致，
+        // 防止 OverlayListPopup(popupModifier = floatingShadow(...)) 在全屏外缘画出一圈明暗分层的阴影边框。
+        val sampleY = (40.dp.value * d).toInt().coerceIn(0, bitmap.height - 1)
+        val outerX = (4.dp.value * d).toInt().coerceIn(0, bitmap.width - 1)
+        val midEdgeX = (12.dp.value * d).toInt().coerceIn(0, bitmap.width - 1)
+        val innerX = (28.dp.value * d).toInt().coerceIn(0, bitmap.width - 1)
+        val outerR = android.graphics.Color.red(bitmap.getPixel(outerX, sampleY))
+        val midR = android.graphics.Color.red(bitmap.getPixel(midEdgeX, sampleY))
+        val innerR = android.graphics.Color.red(bitmap.getPixel(innerX, sampleY))
+        assertTrue("压暗层应把浅色背景明显压暗：innerR=$innerR", innerR < 220)
+        assertTrue(
+            "弹卡压暗后屏幕左缘不得出现明暗分层：outerR=$outerR midR=$midR innerR=$innerR",
+            kotlin.math.abs(outerR - innerR) <= 2 && kotlin.math.abs(midR - innerR) <= 2,
+        )
+        val topOuterY = (4.dp.value * d).toInt().coerceIn(0, bitmap.height - 1)
+        val topInnerY = (32.dp.value * d).toInt().coerceIn(0, bitmap.height - 1)
+        val topOuterR = android.graphics.Color.red(bitmap.getPixel(innerX, topOuterY))
+        val topInnerR = android.graphics.Color.red(bitmap.getPixel(innerX, topInnerY))
+        assertTrue(
+            "弹卡压暗后屏幕顶缘不得出现明暗分层：topOuterR=$topOuterR topInnerR=$topInnerR",
+            kotlin.math.abs(topOuterR - topInnerR) <= 2,
         )
     }
 }

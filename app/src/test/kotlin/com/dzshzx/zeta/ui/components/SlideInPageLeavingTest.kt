@@ -252,5 +252,62 @@ class SlideInPageLeavingTest {
             rightSwipe.left < leftSwipe.left,
         )
         assertTrue("卡片左缘应保留在屏内：left=${rightSwipe.left}", rightSwipe.left >= 0.dp)
+
+        compose.runOnUiThread { input.backCancelled() }
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitForIdle()
+
+        // 3. 触发手势位置偏置：高位触发（无纵拖）应明显高于低位触发，且四角均留在屏内
+        val rootHeightPx = with(compose.density) { root.bottom.toPx() }
+        compose.runOnUiThread {
+            input.backStarted(
+                NavigationEvent(
+                    swipeEdge = NavigationEvent.EDGE_RIGHT,
+                    progress = 0f,
+                    touchY = rootHeightPx * 0.2f,
+                ),
+            )
+            input.backProgressed(
+                NavigationEvent(
+                    swipeEdge = NavigationEvent.EDGE_RIGHT,
+                    progress = 1f,
+                    touchY = rootHeightPx * 0.2f,
+                ),
+            )
+        }
+        compose.waitForIdle()
+        val topTrigger = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
+
+        compose.runOnUiThread { input.backCancelled() }
+        compose.mainClock.advanceTimeBy(600)
+        compose.waitForIdle()
+
+        compose.runOnUiThread {
+            input.backStarted(
+                NavigationEvent(
+                    swipeEdge = NavigationEvent.EDGE_RIGHT,
+                    progress = 0f,
+                    touchY = rootHeightPx * 0.8f,
+                ),
+            )
+            input.backProgressed(
+                NavigationEvent(
+                    swipeEdge = NavigationEvent.EDGE_RIGHT,
+                    progress = 1f,
+                    touchY = rootHeightPx * 0.8f,
+                ),
+            )
+        }
+        compose.waitForIdle()
+        val bottomTrigger = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
+        assertTrue(
+            "低位触发卡片应明显低于高位触发：topTrigger=${topTrigger.top} bottomTrigger=${bottomTrigger.top}",
+            bottomTrigger.top - topTrigger.top > 20.dp,
+        )
+        assertTrue("高位触发卡片顶缘不得越出屏外：top=${topTrigger.top}", topTrigger.top >= 0.dp)
+        assertTrue(
+            "低位触发卡片底缘不得越出屏外：bottom=${bottomTrigger.bottom} root=${root.bottom}",
+            bottomTrigger.bottom <= root.bottom,
+        )
     }
 }

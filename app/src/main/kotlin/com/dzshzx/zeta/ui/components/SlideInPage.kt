@@ -113,9 +113,10 @@ fun SlideInPage(
         enabled = state.targetState && onBack != null,
         onEvent = { event ->
             pendingReset.cancel()
-            if (!gestureInProgress) latestScrubChange?.invoke(true)
+            val starting = !gestureInProgress
+            if (starting) latestScrubChange?.invoke(true)
             gestureInProgress = true
-            back.update(event.progress, event.swipeEdge, event.touchY)
+            back.update(event.progress, event.swipeEdge, event.touchY, resetAnchor = starting)
         },
         onCancel = {
             gestureInProgress = false
@@ -270,17 +271,26 @@ fun SlideInPage(
                             val insetX = size.width * (1f - scale) / 2f
                             val maxShiftX = (insetX - BackScrubFarEdgeGap.toPx()).coerceAtLeast(0f)
                             translationX = dir * maxShiftX
-                            // 纵向 touchY 阻尼跟手（tanh 软限幅，不顶出屏幕上下缘）
+                            // 纵向同时响应「初始触发高度」与「跟手上下拖动」，直接走满 (insetY - 8dp) 全行程，
+                            // 且因 insetY 本身随 p 线性展开，不再叠乘第二层 p，确保触发偏置与跟手幅度鲜明又不越界。
                             val insetY = size.height * (1f - scale) / 2f
-                            val maxShiftY =
-                                minOf(
-                                    (insetY - BackScrubFarEdgeGap.toPx()).coerceAtLeast(0f),
-                                    BackScrubMaxVerticalShift.toPx(),
-                                )
-                            val dyNorm =
-                                if (size.height > 0f) back.touchDeltaY / (size.height * 0.28f)
-                                else 0f
-                            translationY = maxShiftY * tanh(dyNorm.toDouble()).toFloat() * p
+                            val maxShiftY = (insetY - BackScrubFarEdgeGap.toPx()).coerceAtLeast(0f)
+                            val anchorOffset =
+                                if (back.initialTouchY.isFinite() && size.height > 0f) {
+                                    back.initialTouchY - size.height * 0.5f
+                                } else {
+                                    0f
+                                }
+                            val combinedY =
+                                anchorOffset * BackScrubAnchorWeight +
+                                    back.touchDeltaY * BackScrubDragWeight
+                            val yNorm =
+                                if (size.height > 0f) {
+                                    combinedY / (size.height * BackScrubVerticalRange)
+                                } else {
+                                    0f
+                                }
+                            translationY = maxShiftY * tanh(yNorm.toDouble()).toFloat()
                             val cornerProgress = (p * 4f).coerceAtMost(1f)
                             shape = clipShapeCache.forProgress(cornerProgress, maxCardCorner)
                             clip = true
@@ -357,9 +367,11 @@ private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScop
     }
 }
 
-private const val BackScrubScaleFraction = 0.135f
+private const val BackScrubScaleFraction = 0.16f
 private val BackScrubFarEdgeGap = 8.dp
-private val BackScrubMaxVerticalShift = 28.dp
+private const val BackScrubAnchorWeight = 0.70f
+private const val BackScrubDragWeight = 1.25f
+private const val BackScrubVerticalRange = 0.22f
 private val BackScrubFallbackCorner = 36.dp
 private val BackScrubShadowElevation = 20.dp
 private val PageEdgeShadowWidth = 14.dp

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -120,7 +118,7 @@ fun BoxScope.AnchoredMenu(
         bottomMarginPx = bottomMarginPx,
     )
 
-/** 弹出卡片（经 Miuix `OverlayListPopup` 提供原生背景压暗、锚点展开动画与外层未裁切硬件投影）。 */
+/** 弹出卡片（经 Miuix `OverlayListPopup` 提供原生背景压暗与锚点展开动画；禁把阴影挂到全屏 `popupModifier` 上）。 */
 @Composable
 fun BoxScope.AnchoredCardPopup(
     show: Boolean,
@@ -141,7 +139,6 @@ fun BoxScope.AnchoredCardPopup(
     WithPopupImeFrame(bottomMarginPx) {
         OverlayListPopup(
             show,
-            popupModifier = Modifier.floatingShadow(MenuPopupShape, PopupMenuShadow),
             popupPositionProvider = provider,
             enableWindowDim = true,
             onDismissRequest = onDismiss,
@@ -213,10 +210,11 @@ internal fun BoxScope.anchoredMenu(
         item.onClick?.invoke()
         onDismiss()
     }
+    // 注意：Miuix ListPopupLayout 会把 popupModifier 挂到全屏 fillMaxSize() 宿主上，绝不可传 shadow/floatingShadow，
+    // 否则会在全屏四边画出一圈 46px 透明大盒子阴影造成边缘明暗分层。
     WithPopupImeFrame(bottomMarginPx) {
         OverlayListPopup(
             show = show,
-            popupModifier = Modifier.floatingShadow(MenuPopupShape, PopupMenuShadow),
             popupPositionProvider = provider,
             alignment =
                 if (alignEnd) MiuixPopupPositionProvider.Align.End
@@ -300,7 +298,7 @@ private fun MenuPanel(
             animationSpec = ZetaMotion.effectsFast(),
             label = "menuStackedDim",
         )
-    val dimAlpha = if (MiuixTheme.colorScheme.isDark) 0.35f else 0.14f
+    val dimAlpha = if (MiuixTheme.colorScheme.isDark) 0.35f else 0.18f
     Column(
         Modifier.width(IntrinsicSize.Max)
             .widthIn(min = minWidth, max = MenuMaxWidth)
@@ -377,7 +375,6 @@ private fun MenuGroupRows(
                     )
                     OverlayListPopup(
                         showChild,
-                        popupModifier = Modifier.floatingShadow(MenuPopupShape, PopupMenuShadow),
                         popupPositionProvider = secProvider,
                         alignment = MiuixPopupPositionProvider.Align.End,
                         enableWindowDim = false,
@@ -548,7 +545,6 @@ private class AnchoredMenuPositionProvider(
 }
 
 private val MenuPopupCorner = ZetaCorner.Card
-private val MenuPopupShape: Shape = RoundedCornerShape(MenuPopupCorner)
 private val MenuMinWidth = 168.dp
 private val MenuMaxWidth = 288.dp
 private val MenuMaxHeight = 600.dp

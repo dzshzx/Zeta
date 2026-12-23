@@ -132,7 +132,6 @@ fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 private val CardShadowShape: Shape = RoundedCornerShape(CardDefaults.CornerRadius)
 internal val FloatingCapsuleShadow: Dp = ZetaElevation.Capsule
 private val FloatingPanelShadow: Dp = ZetaElevation.Panel
-internal val PopupMenuShadow: Dp = ZetaElevation.Menu
 
 @Composable
 internal fun Modifier.floatingShadow(shape: Shape, elevation: Dp): Modifier {
