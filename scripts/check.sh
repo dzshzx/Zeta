@@ -255,9 +255,11 @@ run_go_test_tmpdir() {
 # Go 模块的版本只由仓根 go.mod 的 go 行定；之后用这份工具链的绝对路径。
 check_go_version .
 go_root=$(go env GOROOT)
-staticcheck_goproxy="file://$("$go_root/bin/go" env GOMODCACHE)/cache/download,$("$go_root/bin/go" env GOPROXY)"
-main_mod=$(go list -m)
-main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./tools/todogate/... ./tools/uidlint/... ./client/... ./hub/... ./windows/...)
+if [[ -z $skip_go_static ]]; then
+  staticcheck_goproxy="file://$("$go_root/bin/go" env GOMODCACHE)/cache/download,$("$go_root/bin/go" env GOPROXY)"
+  main_mod=$(go list -m)
+  main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./tools/todogate/... ./tools/uidlint/... ./client/... ./hub/... ./windows/...)
+fi
 
 go_test_flags=(-short)
 go_race_flags=()

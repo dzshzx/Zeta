@@ -1647,7 +1647,7 @@ class ZetaHubClient(
         const val PROBE_TIMEOUT_MS = 45_000L + 60_000L
 
         private const val SHUTDOWN_WAIT_MS = 2_000L
-        internal const val DESTROY_WAIT_MS = 1_500L
+        private const val DESTROY_WAIT_MS = 1_500L
 
         /** 起来不到这么久就退出的记一次连续启动失败；运行满这么久归零（见类注释）。 */
         const val STABLE_UPTIME_MS = 30_000L
