@@ -190,34 +190,31 @@ func TestProjectModeLabelByHarness(t *testing.T) {
 }
 
 func TestShowUsageTotals(t *testing.T) {
-	if ShowUsageTotals(usage.Usage{}, 0) {
-		t.Fatal("empty usage with earlier=0 should not show totals")
+	if ShowUsageTotals(usage.Usage{}) {
+		t.Fatal("empty usage should not show totals")
 	}
-	if !ShowUsageTotals(usage.Usage{Total: usage.Tokens{Input: 1}}, 0) {
+	if !ShowUsageTotals(usage.Usage{Total: usage.Tokens{Input: 1}}) {
 		t.Fatal("non-zero total should show totals")
 	}
-	if !ShowUsageTotals(usage.Usage{Turns: []usage.Turn{{}}}, 0) {
+	if !ShowUsageTotals(usage.Usage{Turns: []usage.Turn{{}}}) {
 		t.Fatal("non-empty turns should show totals")
 	}
 	zeroCost := 0.0
-	if !ShowUsageTotals(usage.Usage{TotalCost: &zeroCost}, 0) {
+	if !ShowUsageTotals(usage.Usage{TotalCost: &zeroCost}) {
 		t.Fatal("non-nil total cost should show totals")
 	}
-	if ShowUsageTotals(usage.Usage{}, 1) {
-		t.Fatal("pagination earlier alone with Incomplete=false should not show totals")
-	}
-	if !ShowUsageTotals(usage.Usage{Incomplete: true}, 0) {
+	if !ShowUsageTotals(usage.Usage{Incomplete: true}) {
 		t.Fatal("Incomplete=true should show totals")
 	}
-	if !ShowUsageTotals(usage.Usage{Background: &usage.BackgroundUsage{Tokens: usage.Tokens{Input: 10}}}, 0) {
+	if !ShowUsageTotals(usage.Usage{Background: &usage.BackgroundUsage{Tokens: usage.Tokens{Input: 10}}}) {
 		t.Fatal("non-nil background usage should show totals")
 	}
 	ttft := int64(800)
-	if !ShowUsageTotals(usage.Usage{AvgTTFTMs: &ttft}, 0) {
+	if !ShowUsageTotals(usage.Usage{AvgTTFTMs: &ttft}) {
 		t.Fatal("non-nil AvgTTFTMs should show totals")
 	}
 	tps := 42.0
-	if !ShowUsageTotals(usage.Usage{TokensPerSecond: &tps}, 0) {
+	if !ShowUsageTotals(usage.Usage{TokensPerSecond: &tps}) {
 		t.Fatal("non-nil TokensPerSecond should show totals")
 	}
 }

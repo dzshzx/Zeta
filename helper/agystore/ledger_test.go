@@ -316,7 +316,7 @@ func TestSessionLedgerFullConversationExceedingPageLimit(t *testing.T) {
 	}
 	assertLedgerCostNear(t, "SessionLedger 与 ScanTranscriptUsage 全树总费用必须一分不差", *u.TotalCost, scanCost)
 
-	// 6. 与 ReadTimeline().SessionLedger 结果完全一致
+	// 6. 与 ReadTimeline().SessionLedger / ConversationUsage 结果完全一致
 	tl, err := ReadTimeline(rootPath)
 	if err != nil {
 		t.Fatal(err)
@@ -328,6 +328,18 @@ func TestSessionLedgerFullConversationExceedingPageLimit(t *testing.T) {
 	uTL := assertSnapshotTotalInvariant(t, snapFromTL)
 	if uTL.Total != u.Total || uTL.TotalThoughtTokens != u.TotalThoughtTokens {
 		t.Fatalf("Timeline.SessionLedger 与 ReadSession 不一致：tl=%+v live=%+v", uTL.Total, u.Total)
+	}
+
+	snapConv, histConv := tl.ConversationUsage(agyDir, rootPath)
+	histRef := tl.HistoryUsage(agyDir, rootPath)
+	if snapConv == nil || len(snapConv.Turns) != len(snap.Turns) {
+		t.Fatalf("Timeline.ConversationUsage 轮数不一致：%+v", snapConv)
+	}
+	if histConv.MainTotal != histRef.MainTotal || histConv.MainCacheWrite != histRef.MainCacheWrite || histConv.MainThought != histRef.MainThought || histConv.ChildThought != histRef.ChildThought {
+		t.Fatalf("ConversationUsage 与 HistoryUsage 主/子汇总不一致：got=%+v want=%+v", histConv, histRef)
+	}
+	if len(histConv.ByCall) != len(histRef.ByCall) || len(histConv.ChildModels) != len(histRef.ChildModels) {
+		t.Fatalf("ConversationUsage 与 HistoryUsage 模型映射不一致：got=%+v want=%+v", histConv, histRef)
 	}
 }
 

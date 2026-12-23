@@ -2,6 +2,7 @@ package agystore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"math"
 	"strings"
@@ -32,12 +33,13 @@ type convDBStepTelemetry struct {
 }
 
 type convDBTelemetry struct {
-	dbStat     fsutil.FileStat
-	walStat    fsutil.FileStat
-	steps      map[int]convDBStepTelemetry
-	genMap     map[int64]convDBGenMeta
-	maxGenIdx  int64
-	maxStepIdx int
+	dbStat       fsutil.FileStat
+	walStat      fsutil.FileStat
+	steps        map[int]convDBStepTelemetry
+	skippedSteps map[int]struct{}
+	genMap       map[int64]convDBGenMeta
+	maxGenIdx    int64
+	maxStepIdx   int
 }
 
 func (t *convDBTelemetry) Step(stepIndex int) (convDBStepTelemetry, bool) {
@@ -104,16 +106,11 @@ func (c *SharedCache) readConvDBTelemetry(agyDir, sessionID string) (*convDBTele
 	startGen := c.convDBTelemetryGen[dbPath]
 	c.convDBMu.Unlock()
 
-	var (
-		entry   *convDBTelemetry
-		outcome convDBTelemetryOutcome
-	)
+	var prev *convDBTelemetry
 	if hit != nil && hit.dbStat.Ino != 0 && hit.dbStat.Ino == dbStat.Ino && dbStat.Size >= hit.dbStat.Size {
-		entry, outcome = loadConvDBTelemetryIncrementalSQLite(dbPath, sessionID, hit, dbStat, walStat)
+		prev = hit
 	}
-	if entry == nil && outcome != convDBTelemetryTransientErr {
-		entry, outcome = loadConvDBTelemetryFullSQLite(dbPath, sessionID, dbStat, walStat)
-	}
+	entry, outcome := loadConvDBTelemetrySQLite(dbPath, sessionID, prev, dbStat, walStat)
 	if outcome != convDBTelemetryOK {
 		return nil, outcome != convDBTelemetryTransientErr
 	}
@@ -153,7 +150,7 @@ type convDBGenMeta struct {
 	usage         convDBProtoUsage
 }
 
-func loadConvDBTelemetryFullSQLite(dbPath, sessionID string, dbStat, walStat fsutil.FileStat) (*convDBTelemetry, convDBTelemetryOutcome) {
+func loadConvDBTelemetrySQLite(dbPath, sessionID string, prev *convDBTelemetry, dbStat, walStat fsutil.FileStat) (*convDBTelemetry, convDBTelemetryOutcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), convDBTelemetryQueryTimeout)
 	defer cancel()
 
@@ -163,179 +160,202 @@ func loadConvDBTelemetryFullSQLite(dbPath, sessionID string, dbStat, walStat fsu
 	}
 	defer sqlDB.Close()
 
-	genMap := map[int64]convDBGenMeta{}
-	maxGenIdx := int64(-1)
-	if rows, gerr := sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(data) <= 4194304 THEN data ELSE NULL END FROM gen_metadata`); gerr == nil {
-		for rows.Next() {
-			var idx int64
-			var raw []byte
-			if rows.Scan(&idx, &raw) == nil {
-				if idx > maxGenIdx {
-					maxGenIdx = idx
-				}
-				if len(raw) > 0 {
-					if gm, ok := parseConvDBGenMetadata(raw); ok {
-						genMap[idx] = gm
-					}
-				}
-			}
+	if prev != nil {
+		if entry, outcome := loadConvDBTelemetryIncremental(ctx, sqlDB, sessionID, prev, dbStat, walStat); entry != nil || outcome != convDBTelemetryOK {
+			return entry, outcome
 		}
-		rerr := rows.Err()
-		_ = rows.Close()
-		if rerr != nil {
-			return nil, classifyConvDBTelemetryErr(rerr)
-		}
-	} else if !strings.Contains(strings.ToLower(gerr.Error()), "no such table") {
-		return nil, classifyConvDBTelemetryErr(gerr)
 	}
+	return loadConvDBTelemetryFull(ctx, sqlDB, sessionID, dbStat, walStat)
+}
 
-	rows, err := sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(metadata) <= 4194304 THEN metadata ELSE NULL END FROM steps WHERE step_type IN (15, 23)`)
+func scanConvDBGenMetadata(ctx context.Context, sqlDB *sql.DB, minIdx int64, prev map[int64]convDBGenMeta) (map[int64]convDBGenMeta, int64, convDBTelemetryOutcome) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if minIdx >= 0 {
+		rows, err = sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(data) <= 4194304 THEN data ELSE NULL END FROM gen_metadata WHERE idx > ?`, minIdx)
+	} else {
+		rows, err = sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(data) <= 4194304 THEN data ELSE NULL END FROM gen_metadata`)
+	}
 	if err != nil {
-		return nil, classifyConvDBTelemetryErr(err)
+		if strings.Contains(strings.ToLower(err.Error()), "no such table") {
+			return prev, minIdx, convDBTelemetryOK
+		}
+		return nil, minIdx, classifyConvDBTelemetryErr(err)
 	}
 	defer rows.Close()
 
-	out := make(map[int]convDBStepTelemetry)
-	maxStepIdx := -1
+	genMap := prev
+	copied := prev == nil
+	if genMap == nil {
+		genMap = map[int64]convDBGenMeta{}
+	}
+	maxGenIdx := minIdx
 	for rows.Next() {
 		var idx int64
 		var raw []byte
 		if rows.Scan(&idx, &raw) != nil {
 			continue
 		}
-		if int(idx) > maxStepIdx {
-			maxStepIdx = int(idx)
+		if idx > maxGenIdx {
+			maxGenIdx = idx
 		}
 		if len(raw) == 0 {
 			continue
 		}
-		st, ok := parseConvDBStepMetadata(raw, sessionID, genMap)
+		gm, ok := parseConvDBGenMetadata(raw)
 		if !ok {
 			continue
 		}
-		out[int(idx)] = st
+		if !copied {
+			cp := make(map[int64]convDBGenMeta, len(prev)+4)
+			for k, v := range prev {
+				cp[k] = v
+			}
+			genMap = cp
+			copied = true
+		}
+		genMap[idx] = gm
 	}
 	if err := rows.Err(); err != nil {
-		return nil, classifyConvDBTelemetryErr(err)
+		return nil, maxGenIdx, classifyConvDBTelemetryErr(err)
+	}
+	return genMap, maxGenIdx, convDBTelemetryOK
+}
+
+func scanConvDBSteps(
+	ctx context.Context,
+	sqlDB *sql.DB,
+	sessionID string,
+	fromIdx int,
+	genMap map[int64]convDBGenMeta,
+	out map[int]convDBStepTelemetry,
+	skipped map[int]struct{},
+	maxStepIdx int,
+) (rowCount int, nextMax int, outcome convDBTelemetryOutcome) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if fromIdx >= 0 {
+		rows, err = sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(metadata) <= 4194304 THEN metadata ELSE NULL END FROM steps WHERE step_type IN (15, 23) AND idx >= ?`, fromIdx)
+	} else {
+		rows, err = sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(metadata) <= 4194304 THEN metadata ELSE NULL END FROM steps WHERE step_type IN (15, 23)`)
+	}
+	if err != nil {
+		return 0, maxStepIdx, classifyConvDBTelemetryErr(err)
+	}
+	defer rows.Close()
+
+	nextMax = maxStepIdx
+	for rows.Next() {
+		var idx int64
+		var raw []byte
+		if rows.Scan(&idx, &raw) != nil {
+			continue
+		}
+		rowCount++
+		i := int(idx)
+		if i > nextMax {
+			nextMax = i
+		}
+		if len(raw) == 0 {
+			skipped[i] = struct{}{}
+			delete(out, i)
+			continue
+		}
+		st, ok := parseConvDBStepMetadata(raw, sessionID, genMap)
+		if !ok {
+			skipped[i] = struct{}{}
+			delete(out, i)
+			continue
+		}
+		delete(skipped, i)
+		out[i] = st
+	}
+	if err := rows.Err(); err != nil {
+		return rowCount, nextMax, classifyConvDBTelemetryErr(err)
+	}
+	return rowCount, nextMax, convDBTelemetryOK
+}
+
+func loadConvDBTelemetryFull(ctx context.Context, sqlDB *sql.DB, sessionID string, dbStat, walStat fsutil.FileStat) (*convDBTelemetry, convDBTelemetryOutcome) {
+	genMap, maxGenIdx, outcome := scanConvDBGenMetadata(ctx, sqlDB, -1, nil)
+	if outcome != convDBTelemetryOK {
+		return nil, outcome
+	}
+	out := make(map[int]convDBStepTelemetry)
+	skipped := make(map[int]struct{})
+	_, maxStepIdx, outcome := scanConvDBSteps(ctx, sqlDB, sessionID, -1, genMap, out, skipped, -1)
+	if outcome != convDBTelemetryOK {
+		return nil, outcome
 	}
 	return &convDBTelemetry{
-		dbStat:     dbStat,
-		walStat:    walStat,
-		steps:      out,
-		genMap:     genMap,
-		maxGenIdx:  maxGenIdx,
-		maxStepIdx: maxStepIdx,
+		dbStat:       dbStat,
+		walStat:      walStat,
+		steps:        out,
+		skippedSteps: skipped,
+		genMap:       genMap,
+		maxGenIdx:    maxGenIdx,
+		maxStepIdx:   maxStepIdx,
 	}, convDBTelemetryOK
 }
 
-// loadConvDBTelemetryIncrementalSQLite 在 conv.db 仅追加新步时按主键区间增量读取，避免大库每 2 秒全表解码。
-// 若检测到历史步回退或行数缩减，返回 (nil, convDBTelemetryOK) 由调用方回退到全表扫描。
-func loadConvDBTelemetryIncrementalSQLite(dbPath, sessionID string, prev *convDBTelemetry, dbStat, walStat fsutil.FileStat) (*convDBTelemetry, convDBTelemetryOutcome) {
-	ctx, cancel := context.WithTimeout(context.Background(), convDBTelemetryQueryTimeout)
-	defer cancel()
-
-	sqlDB, err := openConvDBReadOnly(dbPath)
-	if err != nil {
+// loadConvDBTelemetryIncremental 在 conv.db 仅追加新步时按主键区间增量读取，避免大库每 2 秒全表解码。
+// 若检测到历史步被删改或行数回退，返回 (nil, convDBTelemetryOK) 在同一连接上回退全表扫描。
+func loadConvDBTelemetryIncremental(ctx context.Context, sqlDB *sql.DB, sessionID string, prev *convDBTelemetry, dbStat, walStat fsutil.FileStat) (*convDBTelemetry, convDBTelemetryOutcome) {
+	// 重扫尾部少量步（含可能就地由 RUNNING 变为 DONE 的末步），同时避免遗漏并发乱序落盘。
+	fromIdx := max(0, prev.maxStepIdx-4)
+	var totalRows, beforeCount int
+	if err := sqlDB.QueryRowContext(ctx,
+		`SELECT COUNT(*), COALESCE(SUM(CASE WHEN idx < ? THEN 1 ELSE 0 END), 0) FROM steps WHERE step_type IN (15, 23)`,
+		fromIdx,
+	).Scan(&totalRows, &beforeCount); err != nil {
 		return nil, classifyConvDBTelemetryErr(err)
 	}
-	defer sqlDB.Close()
-
-	var totalRows int
-	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM steps WHERE step_type IN (15, 23)`).Scan(&totalRows); err != nil {
-		return nil, classifyConvDBTelemetryErr(err)
-	}
-	if totalRows < len(prev.steps) {
+	if totalRows < len(prev.steps)+len(prev.skippedSteps) {
 		return nil, convDBTelemetryOK
 	}
 
-	genMap := make(map[int64]convDBGenMeta, len(prev.genMap))
-	for k, v := range prev.genMap {
-		genMap[k] = v
-	}
-	maxGenIdx := prev.maxGenIdx
-	if rows, gerr := sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(data) <= 4194304 THEN data ELSE NULL END FROM gen_metadata WHERE idx > ?`, maxGenIdx); gerr == nil {
-		for rows.Next() {
-			var idx int64
-			var raw []byte
-			if rows.Scan(&idx, &raw) == nil {
-				if idx > maxGenIdx {
-					maxGenIdx = idx
-				}
-				if len(raw) > 0 {
-					if gm, ok := parseConvDBGenMetadata(raw); ok {
-						genMap[idx] = gm
-					}
-				}
-			}
-		}
-		rerr := rows.Err()
-		_ = rows.Close()
-		if rerr != nil {
-			return nil, classifyConvDBTelemetryErr(rerr)
-		}
-	} else if !strings.Contains(strings.ToLower(gerr.Error()), "no such table") {
-		return nil, classifyConvDBTelemetryErr(gerr)
-	}
-
-	// 重扫尾部少量步（含可能就地由 RUNNING 变为 DONE 的末步），同时避免遗漏并发乱序落盘。
-	fromIdx := max(0, prev.maxStepIdx-4)
-	rows, err := sqlDB.QueryContext(ctx, `SELECT idx, CASE WHEN LENGTH(metadata) <= 4194304 THEN metadata ELSE NULL END FROM steps WHERE step_type IN (15, 23) AND idx >= ?`, fromIdx)
-	if err != nil {
-		return nil, classifyConvDBTelemetryErr(err)
-	}
-	defer rows.Close()
-
 	out := make(map[int]convDBStepTelemetry, totalRows)
+	prevBefore := 0
 	for k, v := range prev.steps {
 		if k < fromIdx {
 			out[k] = v
-		}
-	}
-	maxStepIdx := prev.maxStepIdx
-	tailRows := 0
-	for rows.Next() {
-		var idx int64
-		var raw []byte
-		if rows.Scan(&idx, &raw) != nil {
-			continue
-		}
-		tailRows++
-		if int(idx) > maxStepIdx {
-			maxStepIdx = int(idx)
-		}
-		if len(raw) == 0 {
-			continue
-		}
-		st, ok := parseConvDBStepMetadata(raw, sessionID, genMap)
-		if !ok {
-			continue
-		}
-		out[int(idx)] = st
-	}
-	if err := rows.Err(); err != nil {
-		return nil, classifyConvDBTelemetryErr(err)
-	}
-	// 若 prev 中早于 fromIdx 的行与数据库实际行不一致（例如旧行被删除或重排），回退全量扫描。
-	var beforeCount int
-	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM steps WHERE step_type IN (15, 23) AND idx < ?`, fromIdx).Scan(&beforeCount); err != nil {
-		return nil, classifyConvDBTelemetryErr(err)
-	}
-	prevBefore := 0
-	for k := range prev.steps {
-		if k < fromIdx {
 			prevBefore++
 		}
 	}
-	if beforeCount != prevBefore || beforeCount+tailRows != totalRows {
+	skipped := make(map[int]struct{}, len(prev.skippedSteps))
+	for k := range prev.skippedSteps {
+		if k < fromIdx {
+			skipped[k] = struct{}{}
+			prevBefore++
+		}
+	}
+	if beforeCount != prevBefore {
+		return nil, convDBTelemetryOK
+	}
+
+	genMap, maxGenIdx, outcome := scanConvDBGenMetadata(ctx, sqlDB, prev.maxGenIdx, prev.genMap)
+	if outcome != convDBTelemetryOK {
+		return nil, outcome
+	}
+	tailRows, maxStepIdx, outcome := scanConvDBSteps(ctx, sqlDB, sessionID, fromIdx, genMap, out, skipped, prev.maxStepIdx)
+	if outcome != convDBTelemetryOK {
+		return nil, outcome
+	}
+	if beforeCount+tailRows != totalRows {
 		return nil, convDBTelemetryOK
 	}
 	return &convDBTelemetry{
-		dbStat:     dbStat,
-		walStat:    walStat,
-		steps:      out,
-		genMap:     genMap,
-		maxGenIdx:  maxGenIdx,
-		maxStepIdx: maxStepIdx,
+		dbStat:       dbStat,
+		walStat:      walStat,
+		steps:        out,
+		skippedSteps: skipped,
+		genMap:       genMap,
+		maxGenIdx:    maxGenIdx,
+		maxStepIdx:   maxStepIdx,
 	}, convDBTelemetryOK
 }
 

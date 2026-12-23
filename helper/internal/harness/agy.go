@@ -494,13 +494,11 @@ func (r agyRecord) ReadTimeline() (*Timeline, error) {
 		FullUsage: func() (*ctxusage.Tracker, SubagentUsages) {
 			tr := ctxusage.New()
 			tr.SetLedgerMode(true)
-			if snap := tl.SessionLedger(r.agyDir, r.path); snap != nil {
+			snap, histUsage := tl.ConversationUsage(r.agyDir, r.path)
+			if snap != nil {
 				tr.SetLedger(*snap)
 			}
-			return tr, SubagentUsages{NewModelSubagents("agy-children", tl.HistoryUsage(r.agyDir, r.path))}
-		},
-		Usages: func(*Env) SubagentUsages {
-			return SubagentUsages{NewModelSubagents("agy-children", tl.HistoryUsage(r.agyDir, r.path))}
+			return tr, SubagentUsages{NewModelSubagents("agy-children", histUsage)}
 		},
 	}, nil
 }

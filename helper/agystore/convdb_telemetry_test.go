@@ -1,6 +1,7 @@
 package agystore
 
 import (
+	"context"
 	"database/sql"
 	"encoding/binary"
 	"math"
@@ -286,5 +287,63 @@ func TestParseProtoTimestampMsBounds(t *testing.T) {
 	}
 	if got := parseProtoTimestampMs(append(protoVarintField(1, 1_700_000_000), protoVarintField(2, 500_000_000)...)); got != 1_700_000_000_500 {
 		t.Fatalf("合法时间戳解析不符: got %d", got)
+	}
+}
+
+func TestConvDBTelemetryIncrementalHandlesSkippedSteps(t *testing.T) {
+	agyDir := t.TempDir()
+	sid := "ffffffff-1111-2222-3333-444444444444"
+	writeTestConvTelemetryDB(t, agyDir, sid,
+		map[int64][]byte{
+			0: protoGenMeta("gemini-4-neon", "Gemini Neon (High)", nil),
+		},
+		map[int64][]byte{
+			1:  protoStepMeta(1_700_000_000_000, 1_700_000_001_000, 1_700_000_005_000, protoUsage(1000, 200, 5000, 50, 150), 0, sid),
+			2:  nil, // 空 metadata 步（如失败/占位步），不应让后续增量查询退化为全表扫描
+			10: protoStepMeta(1_700_000_010_000, 1_700_000_011_000, 1_700_000_015_000, protoUsage(2000, 300, 8000, 80, 220), 0, sid),
+		},
+	)
+
+	cache := NewSharedCache()
+	prev, ok := cache.readConvDBTelemetry(agyDir, sid)
+	if !ok || prev == nil {
+		t.Fatalf("首读失败: (%+v, %v)", prev, ok)
+	}
+	if _, skipped := prev.skippedSteps[2]; !skipped {
+		t.Fatalf("step 2 应被记录到 skippedSteps: %+v", prev.skippedSteps)
+	}
+
+	// 追加新步 step 12（此时 fromIdx=6，空步 step 2 已落在历史区间 idx < 6）。
+	dbPath := convDBPath(agyDir, sid)
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO steps(idx, step_type, status, step_format, metadata) VALUES (?, 15, 3, 0, ?)`,
+		12, protoStepMeta(1_700_000_020_000, 1_700_000_021_000, 1_700_000_025_000, protoUsage(3000, 400, 9000, 100, 300), 0, sid)); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	db.Close()
+
+	// 直接校验增量路径命中（不回退全表扫描）且保留 step 1/10 并合入 step 12。
+	_, dbStat, walStat := statConvDBPair(agyDir, sid)
+	roDB, err := openConvDBReadOnly(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer roDB.Close()
+	inc, outcome := loadConvDBTelemetryIncremental(context.Background(), roDB, sid, prev, dbStat, walStat)
+	if outcome != convDBTelemetryOK || inc == nil {
+		t.Fatalf("含历史空步的增量查询不应回退全表扫描: inc=%+v outcome=%v", inc, outcome)
+	}
+	if st12, ok := inc.Step(12); !ok || st12.InputTokens != 3000 || st12.ThinkingTokens != 100 {
+		t.Fatalf("step 12 未正确增量合入: %+v ok=%v", st12, ok)
+	}
+	if st1, ok := inc.Step(1); !ok || st1.InputTokens != 1000 {
+		t.Fatalf("历史 step 1 丢失: %+v ok=%v", st1, ok)
+	}
+	if _, skipped := inc.skippedSteps[2]; !skipped {
+		t.Fatalf("历史空步 step 2 应在 skippedSteps 中保留: %+v", inc.skippedSteps)
 	}
 }

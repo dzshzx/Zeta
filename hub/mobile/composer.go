@@ -231,13 +231,13 @@ type TurnView struct {
 	CacheDrop     string `json:"cache_drop,omitempty"`
 }
 
-func usageView(u usage.Usage, earlier int, busy bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
+func usageView(u usage.Usage, busy bool, locale string, modelLists ...[]chat.ModelOption) UsageView {
 	f := usage.FormatTokens
 	showCacheRead := u.Total.CacheRead > 0
 	showCacheWrite := u.Total.CacheWrite > 0
 	out := UsageView{Fraction: u.Fraction, Level: cmp.Or(string(u.Level), string(usage.LevelNormal)), Context: comp.FormatContextSummary(u), ContextKnown: u.ContextTokens != nil,
 		ContextEstimated: u.ContextEstimated, Compactions: u.Compactions,
-		AppliedEffort: u.AppliedEffort, ShowTotals: comp.ShowUsageTotals(u, earlier), ShowCacheRead: showCacheRead,
+		AppliedEffort: u.AppliedEffort, ShowTotals: comp.ShowUsageTotals(u), ShowCacheRead: showCacheRead,
 		ShowCacheWrite: showCacheWrite, CacheHitRate: usage.FormatCacheHitRate(u.Total), Input: f(u.Total.Input),
 		CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
 		TotalThoughtTokens: u.TotalThoughtTokens,
@@ -383,7 +383,7 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 		Speed:         chat.BuildSpeedSpec(s, spec.Harness, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions),
 		Mode:          proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes, Permissions: proj.Permissions,
 		AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
-		Usage: usageView(s.Usage, s.Earlier, s.Busy, locale, s.Models, spec.LatestOptions, spec.OlderOptions),
+		Usage: usageView(s.Usage, s.Busy, locale, s.Models, spec.LatestOptions, spec.OlderOptions),
 	}
 	if s.Effort != nil {
 		v.Effort = *s.Effort

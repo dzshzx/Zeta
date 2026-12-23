@@ -135,7 +135,7 @@ func (a *Page) usageDetails(p *chatPane, spec chat.ModelMenuSpec) {
 	if reason := strings.TrimSpace(p.state.StopReason); reason != "" {
 		widget.StatLine(locales.UsageStopReason(), stopReasonLabel(reason))
 	}
-	if comp.ShowUsageTotals(u, p.state.Earlier) {
+	if comp.ShowUsageTotals(u) {
 		ui.Divider()
 		totalsTitle := locales.ComposerTotalsNoTurns()
 		if len(u.Turns) > 0 {
@@ -237,15 +237,7 @@ func usageTurns(turns []usage.Turn, bg *usage.BackgroundUsage, showCacheRead, sh
 	ui.Column().Key("usage-turns").Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		if bg != nil {
 			bgCost := comp.FormatCost(bg.CostUSD, bg.CostEstimated)
-			bgDetail := comp.FormatTokensDetail(i18n.Locale(), bg.Tokens, showCacheRead, showCacheWrite)
-			if bg.ThoughtTokens > 0 {
-				thought := locales.UsageTurnThought(usage.FormatTokens(bg.ThoughtTokens))
-				if bgDetail != "" {
-					bgDetail += " · " + thought
-				} else {
-					bgDetail = thought
-				}
-			}
+			bgDetail := appendThoughtDetail(comp.FormatTokensDetail(i18n.Locale(), bg.Tokens, showCacheRead, showCacheWrite), bg.ThoughtTokens)
 			ui.Column().Key("turn-background").Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				widget.StatLine(locales.UsageBackground(), bgCost)
 				if bgDetail != "" {
@@ -289,15 +281,18 @@ func turnLines(n int, turn usage.Turn, showCacheRead, showCacheWrite bool, model
 		head += " · " + tasks.FormatElapsedIn(i18n.Locale(), *turn.DurationMs)
 	}
 	cost = comp.FormatCost(turn.CostUSD, turn.CostEstimated)
-	detail = comp.FormatTurnDetail(i18n.Locale(), turn, showCacheRead, showCacheWrite)
-	if turn.ThoughtTokens > 0 {
-		thought := locales.UsageTurnThought(usage.FormatTokens(turn.ThoughtTokens))
-		if detail != "" {
-			detail += " · " + thought
-		} else {
-			detail = thought
-		}
-	}
+	detail = appendThoughtDetail(comp.FormatTurnDetail(i18n.Locale(), turn, showCacheRead, showCacheWrite), turn.ThoughtTokens)
 	cacheDrop = comp.FormatTurnCacheDrop(i18n.Locale(), turn.CacheDrop, modelLists...)
 	return head, cost, detail, cacheDrop
+}
+
+func appendThoughtDetail(detail string, thoughtTokens int64) string {
+	if thoughtTokens <= 0 {
+		return detail
+	}
+	thought := locales.UsageTurnThought(usage.FormatTokens(thoughtTokens))
+	if detail == "" {
+		return thought
+	}
+	return detail + " · " + thought
 }

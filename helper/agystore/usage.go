@@ -156,7 +156,7 @@ func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, 
 		dbOK      = true
 	)
 	for _, step := range steps {
-		if step.Type != "PLANNER_RESPONSE" {
+		if step.Type != "PLANNER_RESPONSE" && step.Type != "CHECKPOINT" {
 			continue
 		}
 		if !dbTelDone {
@@ -532,22 +532,10 @@ func extractStepsUsage(agyDir, sid, path string, steps []rawStep, state Transcri
 		switch st.Type {
 		case "USER_INPUT":
 			pending = nil
-		case "PLANNER_RESPONSE":
-			pending.push(sid, st)
-			if !dbTelDone {
-				dbTelDone = true
-				dbTel, dbOK = readConvDBTelemetry(agyDir, sid)
+		case "PLANNER_RESPONSE", "CHECKPOINT":
+			if st.Type == "PLANNER_RESPONSE" {
+				pending.push(sid, st)
 			}
-			if dbStep, ok := dbTel.Step(st.StepIndex); ok {
-				if dbStep.ClonedFromParent {
-					continue
-				}
-				st = mergeConvDBStep(st, dbStep)
-			}
-			if su, ok := stepToUsage(sid, fileKey, st, &state); ok {
-				out = append(out, su)
-			}
-		case "CHECKPOINT":
 			if !dbTelDone {
 				dbTelDone = true
 				dbTel, dbOK = readConvDBTelemetry(agyDir, sid)

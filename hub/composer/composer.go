@@ -445,7 +445,7 @@ func FormatContextSummary(u usage.Usage) string {
 }
 
 // ShowUsageTotals 报告用量弹窗是否需要显示「本对话累计」一节。
-func ShowUsageTotals(u usage.Usage, _ int) bool {
+func ShowUsageTotals(u usage.Usage) bool {
 	return u.Total.Total() > 0 || u.TotalThoughtTokens > 0 || len(u.Turns) > 0 || u.Background != nil || u.TotalCost != nil || u.Incomplete || u.AvgTTFTMs != nil || u.TokensPerSecond != nil
 }
 

@@ -347,6 +347,11 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 		if b.ContextNote {
 			return false
 		}
+		if t.ledgerMode || t.ledger != nil {
+			t.liveTiming = StepTiming{}
+			t.liveTurnStartMs = 0
+			return false
+		}
 		t.externalTiming = true
 		if b.Timing != nil {
 			if st := busStepTiming(*b.Timing); !st.Empty() {
@@ -392,14 +397,6 @@ func (t *Tracker) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, no
 				t.pendingError = true
 			}
 			return settled
-		}
-		if t.ledgerMode || t.ledger != nil {
-			t.liveTiming = StepTiming{}
-			t.liveTurnStartMs = 0
-			if b.IsError {
-				t.pendingError = true
-			}
-			return false
 		}
 		if own.Total() > 0 || thought > 0 {
 			turnModel := cmp.Or(t.model, singleModelKey(models))
@@ -1293,7 +1290,7 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 
 // SetIncomplete 声明当前用量统计是否缺少更早的历史轮次（与消息分页 earlier 解耦）。
 func (t *Tracker) SetIncomplete(on bool) bool {
-	if t.ledger != nil {
+	if t.ledgerMode || t.ledger != nil {
 		on = false
 	}
 	if t.incomplete == on {
@@ -1308,6 +1305,11 @@ func (t *Tracker) SetLedgerMode(on bool) {
 	t.ledgerMode = on
 	if on {
 		t.liveTiming = StepTiming{}
+		t.incomplete = false
+	} else {
+		t.ledger = nil
+		t.ledgerBusy = false
+		t.ledgerSettledBase = 0
 	}
 }
 
@@ -1340,10 +1342,11 @@ func (t *Tracker) ledgerHasInFlight() bool {
 
 // SetLedger 更新磁盘单一真相源投影出的完整会话账本；内容未变时返回 false。
 func (t *Tracker) SetLedger(snap LedgerSnapshot) bool {
-	cloned := cloneLedgerSnapshot(snap)
-	if sameLedgerSnapshot(t.ledger, &cloned) {
+	t.ledgerMode = true
+	if sameLedgerSnapshot(t.ledger, &snap) {
 		return false
 	}
+	cloned := cloneLedgerSnapshot(snap)
 	t.ledger = &cloned
 	t.incomplete = false
 	if t.model == "" && cloned.Model != "" {

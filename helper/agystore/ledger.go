@@ -6,11 +6,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 const ledgerCacheMaxEntries = 1024
+
+var defaultSessionLedgerReader = NewSessionLedgerReaderWithTree(defaultAgentTreeReader)
 
 // SessionLedgerReader 以磁盘 transcript.jsonl + conv.db + 后代子会话为单一真相源，
 // 增量维护 Antigravity 会话的完整各轮与后台协同成员用量账本。并发安全。
@@ -76,9 +79,19 @@ type ledgerChildSummary struct {
 	cost        float64
 	hasCost     bool
 	costPartial bool
+	byModel     map[string][3]int64
 }
 
-func (s *ledgerChildSummary) add(other ledgerChildSummary) {
+func (s *ledgerChildSummary) addCost(usd float64, ok bool) {
+	if !ok {
+		s.costPartial = true
+		return
+	}
+	s.cost += usd
+	s.hasCost = true
+}
+
+func (s *ledgerChildSummary) add(other ledgerChildSummary, includeModels bool) {
 	s.tokens = s.tokens.Add(other.tokens)
 	s.thought += other.thought
 	if other.costPartial {
@@ -87,6 +100,12 @@ func (s *ledgerChildSummary) add(other ledgerChildSummary) {
 	if other.hasCost {
 		s.cost += other.cost
 		s.hasCost = true
+	}
+	if includeModels && len(other.byModel) > 0 {
+		if s.byModel == nil {
+			s.byModel = make(map[string][3]int64, len(other.byModel))
+		}
+		mergeModelTokens(s.byModel, other.byModel)
 	}
 }
 
@@ -106,7 +125,8 @@ func (r *SessionLedgerReader) ReadSession(agyDir, sessionID string) *usage.Ledge
 	if !ok {
 		return nil
 	}
-	return r.buildSnapshot(agyDir, sessionID, mainSteps, invoked)
+	snap, _ := r.buildSnapshot(agyDir, sessionID, mainSteps, invoked, false)
+	return snap
 }
 
 // SessionLedger 复用 ReadTimeline 已读解的父会话步骤生成完整账本快照，避免首次打开二次读盘。
@@ -122,11 +142,35 @@ func (tl *Timeline) SessionLedger(agyDir, parentTranscript string) *usage.Ledger
 		agyDir = parsedDir
 	}
 	if tl.steps == nil {
-		return NewSessionLedgerReaderWithTree(defaultAgentTreeReader).ReadSession(agyDir, sid)
+		return defaultSessionLedgerReader.ReadSession(agyDir, sid)
 	}
 	mainSteps, invoked := extractLedgerMainSteps(agyDir, sid, tl.steps, nil)
-	r := NewSessionLedgerReaderWithTree(defaultAgentTreeReader)
-	return r.buildSnapshot(agyDir, sid, mainSteps, invoked)
+	snap, _ := defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, false)
+	return snap
+}
+
+// ConversationUsage 单次遍历父会话与全部后代子会话，同时生成账本快照与历史子代理按模型汇总，
+// 避免首次打开长会话时分别执行 SessionLedger 与 HistoryUsage 造成双倍子会话树扫描。
+func (tl *Timeline) ConversationUsage(agyDir, parentTranscript string) (*usage.LedgerSnapshot, conv.SessionHistoryUsage) {
+	if tl == nil {
+		return nil, emptyHistoryUsage()
+	}
+	parsedDir, sid, ok := ParseTranscriptPath(parentTranscript)
+	if !ok {
+		return nil, emptyHistoryUsage()
+	}
+	if agyDir == "" {
+		agyDir = parsedDir
+	}
+	if tl.steps == nil {
+		mainSteps, invoked, ok := defaultSessionLedgerReader.readMainStepsIncremental(agyDir, sid)
+		if !ok {
+			return nil, emptyHistoryUsage()
+		}
+		return defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, true)
+	}
+	mainSteps, invoked := extractLedgerMainSteps(agyDir, sid, tl.steps, nil)
+	return defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, true)
 }
 
 func (r *SessionLedgerReader) readMainStepsIncremental(agyDir, sessionID string) ([]ledgerStep, []ledgerInvokedChild, bool) {
@@ -140,8 +184,8 @@ func (r *SessionLedgerReader) readMainStepsIncremental(agyDir, sessionID string)
 	}
 	prev := r.mains[path]
 	if prev != nil && prev.stat == st {
-		steps := append([]ledgerStep(nil), prev.steps...)
-		invoked := append([]ledgerInvokedChild(nil), prev.invoked...)
+		// 缓存切片按不可变快照对待，命中热路径直接返回以免每次 2s 轮询整片拷贝。
+		steps, invoked := prev.steps, prev.invoked
 		r.mu.Unlock()
 		return steps, invoked, true
 	}
@@ -161,9 +205,9 @@ func (r *SessionLedgerReader) readMainStepsIncremental(agyDir, sessionID string)
 		baseTail = prev.tailAnchor
 		baseIno = prev.stat.Ino
 		baseMtimeNs = prev.stat.MtimeNs
-		baseSteps = append([]ledgerStep(nil), prev.steps...)
+		baseSteps = prev.steps
 		basePending = append(callQueue(nil), prev.pendingCalls...)
-		baseInvoked = append([]ledgerInvokedChild(nil), prev.invoked...)
+		baseInvoked = prev.invoked
 	}
 	r.mu.Unlock()
 
@@ -199,8 +243,18 @@ func (r *SessionLedgerReader) readMainStepsIncremental(agyDir, sessionID string)
 	}
 
 	newSteps, newInvoked := extractLedgerMainSteps(agyDir, sessionID, rawSteps, &basePending)
-	allSteps := append(baseSteps, newSteps...)
-	allInvoked := append(baseInvoked, newInvoked...)
+	allSteps := baseSteps
+	if len(newSteps) > 0 {
+		allSteps = make([]ledgerStep, len(baseSteps)+len(newSteps))
+		copy(allSteps, baseSteps)
+		copy(allSteps[len(baseSteps):], newSteps)
+	}
+	allInvoked := baseInvoked
+	if len(newInvoked) > 0 {
+		allInvoked = make([]ledgerInvokedChild, len(baseInvoked)+len(newInvoked))
+		copy(allInvoked, baseInvoked)
+		copy(allInvoked[len(baseInvoked):], newInvoked)
+	}
 
 	if fsutil.StatFile(path) == realStat {
 		r.mu.Lock()
@@ -212,9 +266,9 @@ func (r *SessionLedgerReader) readMainStepsIncremental(agyDir, sessionID string)
 			offset:       nextOffset,
 			headAnchor:   anchors.Head,
 			tailAnchor:   anchors.Tail,
-			steps:        append([]ledgerStep(nil), allSteps...),
-			pendingCalls: append(callQueue(nil), basePending...),
-			invoked:      append([]ledgerInvokedChild(nil), allInvoked...),
+			steps:        allSteps,
+			pendingCalls: basePending,
+			invoked:      allInvoked,
 		}
 		r.mu.Unlock()
 	}
@@ -239,28 +293,18 @@ func extractLedgerMainSteps(agyDir, sid string, rawSteps []rawStep, pendingPtr *
 				kind:        "USER_INPUT",
 				createdAtMs: parseISOMillis(st.CreatedAt),
 			})
-		case "PLANNER_RESPONSE":
-			pending.push(sid, st)
+		case "PLANNER_RESPONSE", "CHECKPOINT":
+			var effort string
+			if st.Type == "PLANNER_RESPONSE" {
+				pending.push(sid, st)
+				effort = st.Effort
+			}
 			out = append(out, ledgerStep{
 				stepIndex:   st.StepIndex,
-				kind:        "PLANNER_RESPONSE",
+				kind:        st.Type,
 				createdAtMs: parseISOMillis(st.CreatedAt),
 				rawModel:    st.Model,
-				effort:      st.Effort,
-				inTok:       st.InputTokens,
-				outTok:      st.OutputTokens,
-				cacheRead:   st.CacheReadTokens,
-				cw5m:        st.CacheWrite5mTokens,
-				cw1h:        st.CacheWrite1hTokens,
-				cwTotal:     st.CacheWriteTokens,
-				thought:     st.ThoughtTokens,
-			})
-		case "CHECKPOINT":
-			out = append(out, ledgerStep{
-				stepIndex:   st.StepIndex,
-				kind:        "CHECKPOINT",
-				createdAtMs: parseISOMillis(st.CreatedAt),
-				rawModel:    st.Model,
+				effort:      effort,
 				inTok:       st.InputTokens,
 				outTok:      st.OutputTokens,
 				cacheRead:   st.CacheReadTokens,
@@ -297,11 +341,7 @@ type ledgerTurnAcc struct {
 	userStepIndex   int
 	userCreatedAtMs int64
 	turnID          string
-	tokens          usage.Tokens
-	thought         int64
-	cost            float64
-	hasCost         bool
-	costPartial     bool
+	ledgerChildSummary
 	timing          usage.StepTiming
 	model           string
 	effort          string
@@ -312,61 +352,98 @@ type ledgerTurnAcc struct {
 	isError         bool
 }
 
-func (a *ledgerTurnAcc) addCost(usd float64, ok bool) {
-	if !ok {
-		a.costPartial = true
-		return
-	}
-	a.cost += usd
-	a.hasCost = true
+// IsDedicatedWorkerModel 判断原始模型名是否属于需独立按自身单价计费的专用执行器模型（*-worker-agy）。
+func IsDedicatedWorkerModel(raw string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(raw)), "-worker-agy")
 }
 
-func (a *ledgerTurnAcc) addChild(child ledgerChildSummary) {
-	a.tokens = a.tokens.Add(child.tokens)
-	a.thought += child.thought
-	if child.costPartial {
-		a.costPartial = true
-	}
-	if child.hasCost {
-		a.cost += child.cost
-		a.hasCost = true
-	}
-}
-
-func agyStepBillingModel(rawModel, resolvedModel string, isWorker bool) string {
-	if isWorker && strings.HasSuffix(strings.ToLower(strings.TrimSpace(rawModel)), "-worker-agy") {
+// StepBillingModel 返回单步计费模型：专用执行器模型（*-worker-agy）保留自身单价，其余使用归因后的主模型。
+func StepBillingModel(rawModel, resolvedModel string, isWorker bool) string {
+	if isWorker && IsDedicatedWorkerModel(rawModel) {
 		return strings.TrimSpace(rawModel)
 	}
 	return resolvedModel
 }
 
-func agyStepCost(billingModel string, inTok, cacheRead, cw5m, cw1h, cwTotal, outTok int64, atMs int64) (float64, bool) {
-	w5m := max(int64(0), cw5m)
-	w1h := max(int64(0), cw1h)
-	if w5m == 0 && w1h == 0 && cwTotal > 0 {
-		w5m = cwTotal
+type normalizedLedgerStep struct {
+	tokens       usage.Tokens
+	thought      int64
+	rawCW5m      int64
+	rawCW1h      int64
+	model        string
+	billingModel string
+	worker       bool
+}
+
+func (n normalizedLedgerStep) nonZero() bool {
+	return n.tokens.Total() > 0 || n.thought > 0
+}
+
+func normalizeLedgerStep(raw rawStep, realModel *string) normalizedLedgerStep {
+	rawCW5m := max(int64(0), raw.CacheWrite5mTokens)
+	rawCW1h := max(int64(0), raw.CacheWrite1hTokens)
+	rawCWTotal := max(int64(0), raw.CacheWriteTokens)
+	if rawCWTotal == 0 && (rawCW5m > 0 || rawCW1h > 0) {
+		rawCWTotal = rawCW5m + rawCW1h
+	}
+	inTok, outTok, cacheRead, cacheWrite := NormalizeUsage(raw.InputTokens, raw.OutputTokens, raw.CacheReadTokens, rawCWTotal, raw.ThoughtTokens)
+	thought := max(int64(0), raw.ThoughtTokens)
+
+	worker := isInternalWorkerModel(raw.Model)
+	model := raw.Model
+	if (worker || !realModelName(model)) && *realModel != "" {
+		model = *realModel
+	}
+	if !worker && realModelName(raw.Model) {
+		*realModel = raw.Model
+	}
+	return normalizedLedgerStep{
+		tokens: usage.Tokens{
+			Input:      inTok,
+			Output:     outTok,
+			CacheRead:  cacheRead,
+			CacheWrite: cacheWrite,
+		},
+		thought:      thought,
+		rawCW5m:      rawCW5m,
+		rawCW1h:      rawCW1h,
+		model:        model,
+		billingModel: StepBillingModel(raw.Model, model, worker),
+		worker:       worker,
+	}
+}
+
+func agyStepCost(ns normalizedLedgerStep, atMs int64) (float64, bool) {
+	w5m := ns.rawCW5m
+	w1h := ns.rawCW1h
+	if w5m == 0 && w1h == 0 && ns.tokens.CacheWrite > 0 {
+		w5m = ns.tokens.CacheWrite
 	}
 	at := time.Time{}
 	if atMs > 0 {
 		at = time.UnixMilli(atMs)
 	}
-	return usage.EstimateSubscriptionCost("agy", billingModel, "standard", usage.TokenCounts{
-		FreshInput:   inTok,
-		CachedInput:  cacheRead,
+	return usage.EstimateSubscriptionCost("agy", ns.billingModel, "standard", usage.TokenCounts{
+		FreshInput:   ns.tokens.Input,
+		CachedInput:  ns.tokens.CacheRead,
 		CacheWrite5m: w5m,
 		CacheWrite1h: w1h,
-		Output:       outTok,
+		Output:       ns.tokens.Output,
 	}, at, false)
 }
 
-func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerStep, invoked []ledgerInvokedChild) *usage.LedgerSnapshot {
+func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerStep, invoked []ledgerInvokedChild, wantHistory bool) (*usage.LedgerSnapshot, conv.SessionHistoryUsage) {
 	dbTel, _ := r.tree.cache.readConvDBTelemetry(agyDir, sid)
 
+	var histUsage conv.SessionHistoryUsage
+	if wantHistory {
+		histUsage = emptyHistoryUsage()
+	}
+
 	zmeta := ReadZetaMeta(agyDir, sid)
-	var realModel, latestModel, curEffort string
+	var realModel, curEffort string
 	if !isInternalWorkerModel(zmeta.Model) && realModelName(zmeta.Model) {
 		realModel = zmeta.Model
-		latestModel = zmeta.Model
 	}
 	curEffort = strings.TrimSpace(zmeta.Effort)
 
@@ -419,31 +496,13 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 			compactions++
 		}
 
-		rawCW5m := max(int64(0), raw.CacheWrite5mTokens)
-		rawCW1h := max(int64(0), raw.CacheWrite1hTokens)
-		rawCWTotal := max(int64(0), raw.CacheWriteTokens)
-		if rawCWTotal == 0 && (rawCW5m > 0 || rawCW1h > 0) {
-			rawCWTotal = rawCW5m + rawCW1h
-		}
-		inTok, outTok, cacheRead, cacheWrite := NormalizeUsage(raw.InputTokens, raw.OutputTokens, raw.CacheReadTokens, rawCWTotal, raw.ThoughtTokens)
-		thought := max(int64(0), raw.ThoughtTokens)
-
-		worker := isInternalWorkerModel(raw.Model)
-		model := raw.Model
-		if (worker || !realModelName(model)) && realModel != "" {
-			model = realModel
-		}
-		if !worker && realModelName(raw.Model) {
-			realModel = raw.Model
-			latestModel = raw.Model
-		}
+		ns := normalizeLedgerStep(raw, &realModel)
 		if raw.Effort != "" {
 			curEffort = raw.Effort
 		}
-		effort := cmp.Or(raw.Effort, variantEffort(model), variantEffort(raw.Model), curEffort)
-		billingModel := agyStepBillingModel(raw.Model, model, worker)
+		effort := cmp.Or(raw.Effort, variantEffort(ns.model), variantEffort(raw.Model), curEffort)
 
-		if cur == nil && (inTok > 0 || outTok > 0 || cacheRead > 0 || cacheWrite > 0 || thought > 0) {
+		if cur == nil && ns.nonZero() {
 			startTurn(ls.stepIndex, ls.createdAtMs, FormatStepID(ls.stepIndex))
 		}
 		if cur == nil {
@@ -469,8 +528,8 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 		}
 
 		if !isCheckpoint {
-			if !worker && realModelName(model) {
-				cur.model = model
+			if !ns.worker && realModelName(ns.model) {
+				cur.model = ns.model
 			}
 			if effort != "" {
 				cur.effort = effort
@@ -479,30 +538,31 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 				if dbStep.TTFTMs > 0 {
 					cur.timing = cur.timing.Add(usage.NewTTFTStep(dbStep.TTFTMs))
 				}
-				if dbStep.DurationMs > 0 && outTok > 0 {
-					cur.timing = cur.timing.Add(usage.NewDecodeStep(dbStep.DurationMs, outTok))
+				if dbStep.DurationMs > 0 && ns.tokens.Output > 0 {
+					cur.timing = cur.timing.Add(usage.NewDecodeStep(dbStep.DurationMs, ns.tokens.Output))
 				}
 			}
 		} else {
 			pendingCompact = true
 		}
 
-		if inTok == 0 && outTok == 0 && cacheRead == 0 && cacheWrite == 0 && thought == 0 {
+		if !ns.nonZero() {
 			return
 		}
-		tok := usage.Tokens{
-			Input:      inTok,
-			Output:     outTok,
-			CacheRead:  cacheRead,
-			CacheWrite: cacheWrite,
-		}
-		cur.tokens = cur.tokens.Add(tok)
-		cur.thought += thought
-		usd, ok := agyStepCost(billingModel, inTok, cacheRead, rawCW5m, rawCW1h, cacheWrite, outTok, stepStartMs)
+		cur.tokens = cur.tokens.Add(ns.tokens)
+		cur.thought += ns.thought
+		usd, ok := agyStepCost(ns, stepStartMs)
 		cur.addCost(usd, ok)
+		if wantHistory {
+			histUsage.MainTotal[0] += ns.tokens.Input
+			histUsage.MainTotal[1] += ns.tokens.Output
+			histUsage.MainTotal[2] += ns.tokens.CacheRead
+			histUsage.MainCacheWrite += ns.tokens.CacheWrite
+			histUsage.MainThought += ns.thought
+		}
 
-		if !isCheckpoint && tok.Total() > 0 {
-			v := tok.Total()
+		if !isCheckpoint && ns.tokens.Total() > 0 {
+			v := ns.tokens.Total()
 			lastContext = &v
 		}
 	}
@@ -540,18 +600,34 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 	// 1. invoke_subagent 调用所在父轮；
 	// 2. .system_generated/subagents/*.json 的 spawnStepIndex 所在父轮；
 	// 3. 跨多轮常驻 /swarm 或其余未绑定后代 → Background。
+	var bgAcc ledgerChildSummary
 	claimed := map[string]bool{sid: true}
 	for _, inv := range invoked {
 		if !IsSessionID(inv.childID) || claimed[inv.childID] {
 			continue
 		}
 		target := findTurnForStep(inv.stepIndex)
-		if target == nil {
+		if target == nil && !wantHistory {
 			continue
 		}
-		summary := r.sumChildTree(agyDir, inv.childID, claimed)
+		summary := r.sumChildTree(agyDir, inv.childID, claimed, wantHistory)
 		if summary.tokens.Total() > 0 || summary.thought > 0 {
-			target.addChild(summary)
+			if target != nil {
+				target.add(summary, false)
+			} else {
+				bgAcc.add(summary, false)
+			}
+		}
+		if wantHistory {
+			if len(summary.byModel) > 0 {
+				if inv.callID != "" {
+					histUsage.ByCall[inv.callID] = summary.byModel
+				} else {
+					mergeModelTokens(histUsage.Unmatched, summary.byModel)
+				}
+				mergeModelTokens(histUsage.ChildModels, summary.byModel)
+			}
+			histUsage.ChildThought += summary.thought
 		}
 	}
 
@@ -566,21 +642,34 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 			if target == nil {
 				continue
 			}
-			summary := r.sumChildTree(agyDir, cid, claimed)
+			summary := r.sumChildTree(agyDir, cid, claimed, wantHistory)
 			if summary.tokens.Total() > 0 || summary.thought > 0 {
-				target.addChild(summary)
+				target.add(summary, false)
+			}
+			if wantHistory {
+				if len(summary.byModel) > 0 {
+					mergeModelTokens(histUsage.Unmatched, summary.byModel)
+					mergeModelTokens(histUsage.ChildModels, summary.byModel)
+				}
+				histUsage.ChildThought += summary.thought
 			}
 		}
 	}
 
-	var bgAcc ledgerChildSummary
 	for _, cid := range r.tree.DiscoverDescendantIDs(agyDir, sid) {
 		if !IsSessionID(cid) || claimed[cid] {
 			continue
 		}
-		summary := r.sumChildTree(agyDir, cid, claimed)
+		summary := r.sumChildTree(agyDir, cid, claimed, wantHistory)
 		if summary.tokens.Total() > 0 || summary.thought > 0 {
-			bgAcc.add(summary)
+			bgAcc.add(summary, false)
+		}
+		if wantHistory {
+			if len(summary.byModel) > 0 {
+				mergeModelTokens(histUsage.Unmatched, summary.byModel)
+				mergeModelTokens(histUsage.ChildModels, summary.byModel)
+			}
+			histUsage.ChildThought += summary.thought
 		}
 	}
 
@@ -609,7 +698,7 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 			DurationMs:      durPtr,
 			CostEstimated:   costPtr != nil,
 			StepTiming:      b.timing,
-			Model:           cmp.Or(b.model, latestModel),
+			Model:           cmp.Or(b.model, realModel),
 			Effort:          b.effort,
 			StartedAtMs:     cmp.Or(b.startedAtMs, b.userCreatedAtMs),
 			EndedAtMs:       b.endedAtMs,
@@ -635,15 +724,15 @@ func (r *SessionLedgerReader) buildSnapshot(agyDir, sid string, steps []ledgerSt
 	}
 
 	return &usage.LedgerSnapshot{
-		Model:         latestModel,
+		Model:         realModel,
 		Turns:         turns,
 		Background:    bg,
 		Compactions:   compactions,
 		ContextTokens: lastContext,
-	}
+	}, histUsage
 }
 
-func (r *SessionLedgerReader) sumChildTree(agyDir, rootID string, claimed map[string]bool) ledgerChildSummary {
+func (r *SessionLedgerReader) sumChildTree(agyDir, rootID string, claimed map[string]bool, wantModels bool) ledgerChildSummary {
 	var total ledgerChildSummary
 	if !IsSessionID(rootID) || claimed[rootID] {
 		return total
@@ -655,7 +744,7 @@ func (r *SessionLedgerReader) sumChildTree(agyDir, rootID string, claimed map[st
 		}
 		claimed[cid] = true
 		if s, ok := r.readChildSummary(agyDir, cid); ok {
-			total.add(s)
+			total.add(s, wantModels)
 		}
 	}
 	return total
@@ -730,55 +819,24 @@ func summarizeChildLedger(cache *SharedCache, agyDir, sid string, steps []rawSte
 			}
 			st = mergeConvDBStep(st, dbStep)
 		}
-		rawCW5m := max(int64(0), st.CacheWrite5mTokens)
-		rawCW1h := max(int64(0), st.CacheWrite1hTokens)
-		rawCWTotal := max(int64(0), st.CacheWriteTokens)
-		if rawCWTotal == 0 && (rawCW5m > 0 || rawCW1h > 0) {
-			rawCWTotal = rawCW5m + rawCW1h
-		}
-		inTok, outTok, cacheRead, cacheWrite := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, rawCWTotal, st.ThoughtTokens)
-		thought := max(int64(0), st.ThoughtTokens)
-		worker := isInternalWorkerModel(st.Model)
-		model := st.Model
-		if (worker || !realModelName(model)) && realModel != "" {
-			model = realModel
-		}
-		if !worker && realModelName(st.Model) {
-			realModel = st.Model
-		}
-		if inTok == 0 && outTok == 0 && cacheRead == 0 && cacheWrite == 0 && thought == 0 {
+		ns := normalizeLedgerStep(st, &realModel)
+		if !ns.nonZero() {
 			continue
 		}
-		out.tokens = out.tokens.Add(usage.Tokens{
-			Input:      inTok,
-			Output:     outTok,
-			CacheRead:  cacheRead,
-			CacheWrite: cacheWrite,
-		})
-		out.thought += thought
+		out.tokens = out.tokens.Add(ns.tokens)
+		out.thought += ns.thought
+		if tok3 := [3]int64{ns.tokens.Input, ns.tokens.Output, ns.tokens.CacheRead}; tok3 != [3]int64{} && realModelName(ns.model) {
+			if out.byModel == nil {
+				out.byModel = map[string][3]int64{}
+			}
+			addModelTokens(out.byModel, ns.model, tok3)
+		}
 		atMs := parseISOMillis(st.CreatedAt)
 		if hasDB && dbStep.CreatedAtMs > 0 {
 			atMs = dbStep.CreatedAtMs
 		}
-		billingModel := agyStepBillingModel(st.Model, model, worker)
-		if usd, ok := agyStepCost(billingModel, inTok, cacheRead, rawCW5m, rawCW1h, cacheWrite, outTok, atMs); ok {
-			out.cost += usd
-			out.hasCost = true
-		} else {
-			out.costPartial = true
-		}
+		usd, ok := agyStepCost(ns, atMs)
+		out.addCost(usd, ok)
 	}
 	return out, dbOK
-}
-
-// ForgetSession 从账本缓存中淘汰指定会话，供删除或重置会话时调用。
-func (r *SessionLedgerReader) ForgetSession(agyDir, sessionID string) {
-	if agyDir == "" || !IsSessionID(sessionID) {
-		return
-	}
-	p := TranscriptPath(agyDir, sessionID)
-	r.mu.Lock()
-	delete(r.mains, p)
-	delete(r.children, p)
-	r.mu.Unlock()
 }

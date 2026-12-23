@@ -357,14 +357,18 @@ private fun TurnsSection(usage: UsageView) {
     }
 }
 
+private fun usageDetailLine(detail: String, thoughtTokens: Long): String {
+    val thoughtPart =
+        thoughtTokens
+            .takeIf { it > 0L }
+            ?.let { "${CoreStrings.exportThinking()} ${formatTokens(it)}" }
+    return listOfNotNull(detail.ifEmpty { null }, thoughtPart).joinToString(" · ")
+}
+
 @Composable
 private fun BackgroundUsageRow(bg: BackgroundUsageView, detailStyle: TextStyle) {
     val colors = MiuixTheme.colorScheme
-    val thoughtPart =
-        bg.thoughtTokens
-            .takeIf { it > 0L }
-            ?.let { "${CoreStrings.exportThinking()} ${formatTokens(it)}" }
-    val detailLine = listOfNotNull(bg.detail.ifEmpty { null }, thoughtPart).joinToString(" · ")
+    val detailLine = usageDetailLine(bg.detail, bg.thoughtTokens)
     Column(modifier = Modifier.fillMaxWidth()) {
         StatLine(Strings.composerBackgroundUsage(), bg.cost.ifEmpty { "—" })
         if (detailLine.isNotEmpty()) {
@@ -460,11 +464,7 @@ internal fun UsageSectionHeader(
 @Composable
 private fun TurnRow(turn: UsageTurnView, detailStyle: TextStyle) {
     val colors = MiuixTheme.colorScheme
-    val thoughtPart =
-        turn.thoughtTokens
-            .takeIf { it > 0L }
-            ?.let { "${CoreStrings.exportThinking()} ${formatTokens(it)}" }
-    val detailLine = listOfNotNull(turn.detail.ifEmpty { null }, thoughtPart).joinToString(" · ")
+    val detailLine = usageDetailLine(turn.detail, turn.thoughtTokens)
     Column(modifier = Modifier.fillMaxWidth()) {
         StatLine(
             turnHeader(turn),

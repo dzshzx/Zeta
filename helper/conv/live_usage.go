@@ -3,7 +3,6 @@ package conv
 import (
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -122,6 +121,16 @@ func (c *Conversation) syncLedgerTurnIDs(turns []usage.Turn) bool {
 	if len(turns) == 0 || len(c.r.Items) == 0 {
 		return false
 	}
+	hasUnbound := false
+	for _, it := range c.r.Items {
+		if isUser(it) && it.TurnID == "" {
+			hasUnbound = true
+			break
+		}
+	}
+	if !hasUnbound {
+		return false
+	}
 	turnIdxByID := make(map[string]int, len(turns))
 	for i, t := range turns {
 		if t.TurnID != "" {
@@ -130,12 +139,10 @@ func (c *Conversation) syncLedgerTurnIDs(turns []usage.Turn) bool {
 	}
 	lastBoundTurnIdx := -1
 	lastBoundItemIdx := -1
-	seenBound := map[string]bool{}
 	for i, it := range c.r.Items {
 		if !isUser(it) || it.TurnID == "" {
 			continue
 		}
-		seenBound[it.TurnID] = true
 		if idx, ok := turnIdxByID[it.TurnID]; ok {
 			if idx > lastBoundTurnIdx {
 				lastBoundTurnIdx = idx
@@ -143,27 +150,22 @@ func (c *Conversation) syncLedgerTurnIDs(turns []usage.Turn) bool {
 			lastBoundItemIdx = i
 		}
 	}
-	var unboundItems []*transcript.Item
-	for i := lastBoundItemIdx + 1; i < len(c.r.Items); i++ {
-		if it := c.r.Items[i]; isUser(it) && it.TurnID == "" {
-			unboundItems = append(unboundItems, it)
+	turnPos := lastBoundTurnIdx + 1
+	changed := false
+	for i := lastBoundItemIdx + 1; i < len(c.r.Items) && turnPos < len(turns); i++ {
+		it := c.r.Items[i]
+		if !isUser(it) || it.TurnID != "" {
+			continue
 		}
-	}
-	if len(unboundItems) == 0 {
-		return false
-	}
-	var pendingTurnIDs []string
-	for i := lastBoundTurnIdx + 1; i < len(turns); i++ {
-		if id := turns[i].TurnID; id != "" && !seenBound[id] {
-			pendingTurnIDs = append(pendingTurnIDs, id)
+		for turnPos < len(turns) && turns[turnPos].TurnID == "" {
+			turnPos++
 		}
+		if turnPos >= len(turns) {
+			break
+		}
+		it.SetTurnID(turns[turnPos].TurnID)
+		turnPos++
+		changed = true
 	}
-	n := min(len(unboundItems), len(pendingTurnIDs))
-	if n == 0 {
-		return false
-	}
-	for i := range n {
-		unboundItems[i].SetTurnID(pendingTurnIDs[i])
-	}
-	return true
+	return changed
 }
