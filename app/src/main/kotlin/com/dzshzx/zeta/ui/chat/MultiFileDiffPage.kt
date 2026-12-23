@@ -26,12 +26,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -186,6 +189,8 @@ internal fun MultiFileDiffPage(
         },
     ) { scope ->
         val colors = MiuixTheme.colorScheme
+        val density = LocalDensity.current
+        var tabStripHeight by remember { mutableStateOf(FileTabStripHeight) }
         Box(Modifier.fillMaxSize()) {
             DiffPageBody(
                 diff = currentDiff,
@@ -193,7 +198,7 @@ internal fun MultiFileDiffPage(
                 wrap = wrap,
                 listState = listState,
                 scope = scope,
-                extraTopPadding = FileTabStripHeight,
+                extraTopPadding = tabStripHeight,
                 expander = expander,
                 rendered = rendered,
             )
@@ -202,12 +207,19 @@ internal fun MultiFileDiffPage(
                     Modifier.align(Alignment.TopStart)
                         .fillMaxWidth()
                         .padding(top = scope.contentPadding.calculateTopPadding())
-                        .background(colors.background),
+                        .background(colors.background)
+                        .onSizeChanged { size ->
+                            val measured = with(density) { size.height.toDp() }
+                            if (measured > 0.dp) tabStripHeight = measured
+                        },
             ) {
                 LazyRow(
                     state = tabRowState,
-                    modifier = Modifier.fillMaxWidth().height(FileTabStripHeight),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = FileTabStripHeight)
+                            .padding(vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

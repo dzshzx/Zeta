@@ -19,7 +19,6 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @Stable
@@ -80,6 +79,7 @@ internal fun rememberPredictiveBackProgress(): PredictiveBackProgressState {
 private class PredictiveBackGestureTracker {
     var inProgress: Boolean = false
     var settled: Boolean = false
+    var generation: Int = 0
 }
 
 /**
@@ -100,19 +100,26 @@ fun PredictiveBackHandler(
     val tracker = remember { PredictiveBackGestureTracker() }
     LaunchedEffect(state) {
         snapshotFlow { state.transitionState }
-            .collectLatest { transition ->
+            .collect { transition ->
                 if (
                     transition is NavigationEventTransitionState.InProgress &&
                         transition.direction == NavigationEventTransitionState.TRANSITIONING_BACK
                 ) {
+                    // 同步 onBackCompleted/onBackCancelled 可能已将 transitionState 切回 Idle，丢弃排队的过期
+                    // InProgress
+                    if (state.transitionState != transition) return@collect
+                    val gen = tracker.generation
                     tracker.inProgress = true
                     tracker.settled = false
                     val event = transition.latestEvent
-                    latestProgress(clampProgress(event.progress), event.swipeEdge)
+                    if (tracker.generation == gen) {
+                        latestProgress(clampProgress(event.progress), event.swipeEdge)
+                    }
                 } else if (tracker.inProgress) {
                     tracker.inProgress = false
                     if (!tracker.settled) {
                         tracker.settled = true
+                        tracker.generation++
                         latestCancel()
                     }
                 }
@@ -122,6 +129,7 @@ fun PredictiveBackHandler(
         if (!enabled && tracker.inProgress && !tracker.settled) {
             tracker.inProgress = false
             tracker.settled = true
+            tracker.generation++
             latestCancel()
         }
     }
@@ -130,6 +138,7 @@ fun PredictiveBackHandler(
         isBackEnabled = enabled,
         onBackCancelled = {
             tracker.inProgress = false
+            tracker.generation++
             if (!tracker.settled) {
                 tracker.settled = true
                 latestCancel()
@@ -138,6 +147,7 @@ fun PredictiveBackHandler(
         onBackCompleted = {
             tracker.inProgress = false
             tracker.settled = true
+            tracker.generation++
             latestBack()
         },
     )

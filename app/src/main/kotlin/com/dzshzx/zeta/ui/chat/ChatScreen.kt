@@ -508,31 +508,38 @@ private fun ConversationBody(
             pendingTurnTopScroll = false
         }
     }
-    val follow =
-        rememberFollowBottom(
-            listState,
-            canAutoResume = {
-                if (pendingTurnTopScroll) return@rememberFollowBottom false
-                val anchor = turnTopAnchorUserId ?: return@rememberFollowBottom true
+    val canAutoResumeAtBottom: () -> Boolean = {
+        if (pendingTurnTopScroll) {
+            false
+        } else {
+            val anchor = turnTopAnchorUserId
+            if (anchor == null) {
+                true
+            } else {
                 val rowsList = conversation.messageRows
                 val leading = if (conversation.earlier != null) 1 else 0
                 val anchorIdx = flattenedIndex.indexOfKey(anchor, rowsList, leading)
-                if (anchorIdx < 0) return@rememberFollowBottom true
-                val spacerIdx =
-                    (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(anchorIdx + 1)
-                computeTurnTopSpacerState(
-                        info = listState.layoutInfo,
-                        anchorKey = anchor,
-                        anchorListIndex = anchorIdx,
-                        spacerListIndex = spacerIdx,
-                    )
-                    .overflowed
-            },
-        )
+                if (anchorIdx < 0) {
+                    true
+                } else {
+                    val spacerIdx =
+                        (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(anchorIdx + 1)
+                    computeTurnTopSpacerState(
+                            info = listState.layoutInfo,
+                            anchorKey = anchor,
+                            anchorListIndex = anchorIdx,
+                            spacerListIndex = spacerIdx,
+                        )
+                        .overflowed
+                }
+            }
+        }
+    }
+    val follow = rememberFollowBottom(listState, canAutoResume = canAutoResumeAtBottom)
     val earlierPaging = rememberEarlierPaging(conversation, listState, onLoad = follow::pause)
     val composerFocus = remember { FocusRequester() }
     val resumeFollowIfAtBottom = {
-        if (!listState.canScrollForward && !pendingTurnTopScroll) follow.resume()
+        if (!listState.canScrollForward && canAutoResumeAtBottom()) follow.resume()
     }
     val swipeKeyboard =
         rememberSwipeKeyboard(
@@ -739,7 +746,7 @@ private fun ConversationBody(
     SavedPromptsDialogs(prompts)
     AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
     val filePreview = LocalFilePreviewHost.current
-    if (filePreview != null && !filePreview.hasOverlayOpen) {
+    if (filePreview != null && !filePreview.hasVisibleOverlay) {
         FilePreviewDialogs(filePreview)
     }
 }
@@ -926,7 +933,7 @@ private fun ConversationMessagesLayer(
     padding: PaddingValues,
     bottomBarHeightPx: () -> Int,
     earlierPaging: NestedScrollConnection,
-    swipeKeyboard: NestedScrollConnection,
+    swipeKeyboard: SwipeKeyboard,
     follow: FollowBottom,
     flattenedIndex: FlattenedChatIndexHolder,
     turnTopAnchorUserId: String? = null,

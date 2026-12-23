@@ -135,7 +135,9 @@ internal class FilePreviewHostState(
     val occludesUnderlying: Boolean
         get() =
             viewingImage != null ||
-                activeOverlays.values.any { it.transition.isSettledVisible && !it.scrubbing }
+                activeOverlays.values.any {
+                    it.isOpen() && it.transition.isSettledVisible && !it.scrubbing
+                }
 
     val hasVisibleOverlay: Boolean
         get() =
@@ -446,7 +448,10 @@ internal fun FilePreviewDialogs(state: FilePreviewHostState) {
 }
 
 @Stable
-internal class PreviewOverlaySlot(val transition: MutableTransitionState<Boolean>) {
+internal class PreviewOverlaySlot(
+    val transition: MutableTransitionState<Boolean>,
+    val isOpen: () -> Boolean,
+) {
     var scrubbing by mutableStateOf(false)
 }
 
@@ -454,15 +459,16 @@ internal class PreviewOverlaySlot(val transition: MutableTransitionState<Boolean
 private fun <T : Any> PreviewSlideInPage(
     host: FilePreviewHostState,
     key: String,
-    value: T?,
+    value: () -> T?,
     onBack: () -> Unit,
     content: @Composable (T) -> Unit,
 ) {
-    val shown = rememberRetained(value)
-    val transition = remember { MutableTransitionState(value != null) }
-    transition.targetState = value != null
-    val slot = remember(transition) { PreviewOverlaySlot(transition) }
-    if (value != null || transition.isVisibleOrTransitioning) {
+    val current = value()
+    val shown = rememberRetained(current)
+    val transition = remember { MutableTransitionState(current != null) }
+    transition.targetState = current != null
+    val slot = remember(transition) { PreviewOverlaySlot(transition) { value() != null } }
+    if (current != null || transition.isVisibleOrTransitioning) {
         DisposableEffect(host, key, slot) {
             host.attachOverlay(key, slot)
             onDispose {
@@ -482,113 +488,115 @@ private fun <T : Any> PreviewSlideInPage(
 
 @Composable
 internal fun FilePreviewOverlays(state: FilePreviewHostState) {
-    CompositionLocalProvider(LocalBackend provides state.backend) {
-        PreviewSlideInPage(
-            host = state,
-            key = "file_activity",
-            value = state.openFileActivity,
-            onBack = { state.openFileActivity = null },
-        ) { target ->
-            androidx.compose.runtime.key(
-                target.step.id,
-                target.step.filePath,
-                target.activity.kind,
-            ) {
-                FileActivityPage(target = target, onBack = { state.openFileActivity = null })
+    androidx.compose.runtime.key(state) {
+        CompositionLocalProvider(LocalBackend provides state.backend) {
+            PreviewSlideInPage(
+                host = state,
+                key = "file_activity",
+                value = { state.openFileActivity },
+                onBack = { state.openFileActivity = null },
+            ) { target ->
+                androidx.compose.runtime.key(
+                    target.step.id,
+                    target.step.filePath,
+                    target.activity.kind,
+                ) {
+                    FileActivityPage(target = target, onBack = { state.openFileActivity = null })
+                }
             }
-        }
-        state.viewingImage?.let { ref ->
-            ImageViewer(listOf(ref), 0) { state.viewingImage = null }
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "document",
-            value = state.openDocument,
-            onBack = { state.openDocument = null },
-        ) { doc ->
-            ArtifactDocumentPage(target = doc, onBack = { state.openDocument = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "html",
-            value = state.openHtml,
-            onBack = { state.openHtml = null },
-        ) { html ->
-            HtmlPreviewPage(target = html, onBack = { state.openHtml = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "pdf",
-            value = state.openPdf,
-            onBack = { state.openPdf = null },
-        ) { pdf ->
-            PdfPreviewPage(target = pdf, onBack = { state.openPdf = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "media",
-            value = state.openMedia,
-            onBack = { state.openMedia = null },
-        ) { media ->
-            MediaPreviewPage(target = media, onBack = { state.openMedia = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "csv",
-            value = state.openCsv,
-            onBack = { state.openCsv = null },
-        ) { csv ->
-            CsvPreviewPage(target = csv, onBack = { state.openCsv = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "archive",
-            value = state.openArchive,
-            onBack = { state.openArchive = null },
-        ) { archive ->
-            ArchivePreviewPage(target = archive, onBack = { state.openArchive = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "diff",
-            value = state.openDiff,
-            onBack = { state.openDiff = null },
-        ) { diff ->
-            DiffPreviewPage(diff = diff, onBack = { state.openDiff = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "multi_diff",
-            value = state.openMultiDiff,
-            onBack = { state.openMultiDiff = null },
-        ) { multi ->
-            androidx.compose.runtime.key(multi) {
-                MultiFileDiffPage(target = multi, onBack = { state.openMultiDiff = null })
+            state.viewingImage?.let { ref ->
+                ImageViewer(listOf(ref), 0) { state.viewingImage = null }
             }
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "terminal",
-            value = state.openTerminal,
-            onBack = { state.openTerminal = null },
-        ) { term ->
-            TerminalFullScreenPage(terminal = term, onBack = { state.openTerminal = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "table",
-            value = state.openTable,
-            onBack = { state.openTable = null },
-        ) { table ->
-            TableFullScreenPage(table = table, onBack = { state.openTable = null })
-        }
-        PreviewSlideInPage(
-            host = state,
-            key = "math",
-            value = state.openMath,
-            onBack = { state.openMath = null },
-        ) { math ->
-            MathFullScreenPage(math = math, onBack = { state.openMath = null })
+            PreviewSlideInPage(
+                host = state,
+                key = "document",
+                value = { state.openDocument },
+                onBack = { state.openDocument = null },
+            ) { doc ->
+                ArtifactDocumentPage(target = doc, onBack = { state.openDocument = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "html",
+                value = { state.openHtml },
+                onBack = { state.openHtml = null },
+            ) { html ->
+                HtmlPreviewPage(target = html, onBack = { state.openHtml = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "pdf",
+                value = { state.openPdf },
+                onBack = { state.openPdf = null },
+            ) { pdf ->
+                PdfPreviewPage(target = pdf, onBack = { state.openPdf = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "media",
+                value = { state.openMedia },
+                onBack = { state.openMedia = null },
+            ) { media ->
+                MediaPreviewPage(target = media, onBack = { state.openMedia = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "csv",
+                value = { state.openCsv },
+                onBack = { state.openCsv = null },
+            ) { csv ->
+                CsvPreviewPage(target = csv, onBack = { state.openCsv = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "archive",
+                value = { state.openArchive },
+                onBack = { state.openArchive = null },
+            ) { archive ->
+                ArchivePreviewPage(target = archive, onBack = { state.openArchive = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "diff",
+                value = { state.openDiff },
+                onBack = { state.openDiff = null },
+            ) { diff ->
+                DiffPreviewPage(diff = diff, onBack = { state.openDiff = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "multi_diff",
+                value = { state.openMultiDiff },
+                onBack = { state.openMultiDiff = null },
+            ) { multi ->
+                androidx.compose.runtime.key(multi) {
+                    MultiFileDiffPage(target = multi, onBack = { state.openMultiDiff = null })
+                }
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "terminal",
+                value = { state.openTerminal },
+                onBack = { state.openTerminal = null },
+            ) { term ->
+                TerminalFullScreenPage(terminal = term, onBack = { state.openTerminal = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "table",
+                value = { state.openTable },
+                onBack = { state.openTable = null },
+            ) { table ->
+                TableFullScreenPage(table = table, onBack = { state.openTable = null })
+            }
+            PreviewSlideInPage(
+                host = state,
+                key = "math",
+                value = { state.openMath },
+                onBack = { state.openMath = null },
+            ) { math ->
+                MathFullScreenPage(math = math, onBack = { state.openMath = null })
+            }
         }
     }
 }

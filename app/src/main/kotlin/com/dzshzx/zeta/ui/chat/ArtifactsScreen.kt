@@ -203,7 +203,7 @@ internal fun ArtifactsPage(
             title = Strings.chatArtifactsTitle(),
             onBack = onBack,
             dialogs = {
-                if (openDocument == null && !filePreview.hasOverlayOpen) {
+                if (openDocument == null && !filePreview.hasVisibleOverlay) {
                     FilePreviewDialogs(filePreview)
                 }
             },

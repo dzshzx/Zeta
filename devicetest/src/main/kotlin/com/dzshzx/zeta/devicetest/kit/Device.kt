@@ -8,6 +8,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import kotlin.concurrent.thread
@@ -156,22 +157,52 @@ fun waitUntil(
     waitFor(what, timeoutMs, pollMs, seen) { if (condition()) Unit else null }
 }
 
-/** 连续两次采样均满足 [accept] 且返回相同的 [key] 时返回最终采样值，用于等待动画或平移动作停稳后再点击或断言。 */
+/** 连续两次采样均返回满足 [accept] 且相等的 [key] 时返回最终采样值；读活体节点遇 [StaleObjectException] 时继续轮询。 */
 fun <T : Any, K : Any> waitSettled(
     what: String,
     timeoutMs: Long,
     pollMs: Long = 200,
     key: (T) -> K,
-    accept: (T) -> Boolean = { true },
+    accept: (K) -> Boolean = { true },
     sample: () -> T?,
 ): T {
     var last: K? = null
     return waitFor(what, timeoutMs, pollMs) {
-        val value = sample()
-        val k = if (value != null && accept(value)) key(value) else null
-        val ready = k != null && k == last
-        last = k
-        if (ready) value else null
+        try {
+            val value = sample()
+            val k = value?.let(key)?.takeIf(accept)
+            val ready = k != null && k == last
+            last = k
+            if (ready) value else null
+        } catch (_: StaleObjectException) {
+            last = null
+            null
+        }
+    }
+}
+
+/** 等节点坐标停稳并点击；若在停稳后点击瞬间节点因重组失效，在超时内自动重查重试。 */
+fun <K : Any> tapSettled(
+    what: String,
+    timeoutMs: Long,
+    pollMs: Long = 200,
+    key: (UiObject2) -> K,
+    accept: (K) -> Boolean = { true },
+    find: () -> UiObject2?,
+) {
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    while (true) {
+        val remaining = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(1L)
+        val obj =
+            waitSettled("$what 坐标停稳", remaining, pollMs, key = key, accept = accept, sample = find)
+        try {
+            obj.tap(what)
+            return
+        } catch (_: StaleObjectException) {
+            if (SystemClock.uptimeMillis() >= deadline) {
+                throw AssertionError("等了 ${timeoutMs / 1000.0} 秒未能点中停稳节点：$what")
+            }
+        }
     }
 }
 

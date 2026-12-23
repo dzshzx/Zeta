@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -26,6 +27,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -162,38 +164,51 @@ fun SlideInPage(
     val surfaceColor = MiuixTheme.colorScheme.surface
     val dark = MiuixTheme.colorScheme.isDark
     val clipShapeCache = remember { CachedScrubCardShape() }
+    val maxScrimAlpha = if (dark) 0.26f else 0.12f
+    AnimatedVisibility(
+        visible = state.targetState && back.progress > 0.001f,
+        enter = EnterTransition.None,
+        exit = fadeOut(ZetaMotion.EffectsFast),
+    ) {
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val p = back.progress
+                val rampIn = (p / 0.12f).coerceIn(0f, 1f)
+                val alpha = maxScrimAlpha * rampIn * (1f - p * 0.85f)
+                if (alpha > 0.001f) drawRect(Color.Black, alpha = alpha)
+            },
+        )
+    }
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = PageExit) {
         var focused by remember { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
         LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus(force = true) }
-        val maxScrimAlpha = if (dark) 0.26f else 0.12f
         val shadowAmbient = Color.Black.copy(alpha = if (dark) 0.45f else 0.14f)
         val shadowSpot = Color.Black.copy(alpha = if (dark) 0.60f else 0.22f)
         Box(
-            Modifier.fillMaxSize().drawWithCache {
-                val shadowW = PageEdgeShadowWidth.toPx()
-                val edgeAlpha = if (dark) 0.28f else 0.10f
-                val edgeShadowBrush =
-                    Brush.horizontalGradient(
-                        0f to Color.Transparent,
-                        0.65f to Color.Black.copy(alpha = edgeAlpha * 0.35f),
-                        1f to Color.Black.copy(alpha = edgeAlpha),
-                        startX = -shadowW,
-                        endX = 0f,
-                    )
-                onDrawBehind {
-                    val p = back.progress
-                    if (p > 0.001f) {
-                        drawRect(Color.Black, alpha = maxScrimAlpha * (1f - p * 0.85f))
-                    } else if (!state.isIdle) {
-                        drawRect(
-                            brush = edgeShadowBrush,
-                            topLeft = Offset(-shadowW, 0f),
-                            size = Size(shadowW, size.height),
+            Modifier.fillMaxSize()
+                .drawWithCache {
+                    val shadowW = PageEdgeShadowWidth.toPx()
+                    val edgeAlpha = if (dark) 0.28f else 0.10f
+                    val edgeShadowBrush =
+                        Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.65f to Color.Black.copy(alpha = edgeAlpha * 0.35f),
+                            1f to Color.Black.copy(alpha = edgeAlpha),
+                            startX = -shadowW,
+                            endX = 0f,
                         )
+                    onDrawBehind {
+                        if (back.progress <= 0.001f && !state.isIdle) {
+                            drawRect(
+                                brush = edgeShadowBrush,
+                                topLeft = Offset(-shadowW, 0f),
+                                size = Size(shadowW, size.height),
+                            )
+                        }
                     }
                 }
-            },
+                .pointerInput(leaving) { if (leaving) swallowAll() },
         ) {
             Box(
                 Modifier.fillMaxSize()
@@ -222,7 +237,6 @@ fun SlideInPage(
                         }
                     }
                     .background(surfaceColor)
-                    .pointerInput(leaving) { if (leaving) swallowAll() }
                     .onFocusChanged { focused = it.hasFocus },
             ) {
                 CompositionLocalProvider(LocalPageLeaving provides leaving, content = content)

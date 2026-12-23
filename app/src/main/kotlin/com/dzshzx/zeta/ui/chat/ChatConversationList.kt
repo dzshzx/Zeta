@@ -229,7 +229,7 @@ internal fun ChatContent(
     padding: PaddingValues,
     bottomBarHeightPx: () -> Int,
     earlierPaging: NestedScrollConnection,
-    swipeKeyboard: NestedScrollConnection,
+    swipeKeyboard: SwipeKeyboard,
     follow: FollowBottom,
     rows: ChatRows,
     indexHolder: FlattenedChatIndexHolder? = null,
@@ -289,7 +289,7 @@ private fun ConversationList(
     listState: LazyListState,
     contentPadding: PaddingValues,
     earlierPaging: NestedScrollConnection,
-    swipeKeyboard: NestedScrollConnection,
+    swipeKeyboard: SwipeKeyboard,
     follow: FollowBottom,
     rows: ChatRows,
     indexHolder: FlattenedChatIndexHolder?,
@@ -510,13 +510,17 @@ private fun ConversationList(
                 scrollsInternally = true,
                 onHasSelectionChange = { hasListSelection = it },
             ) {
+                LaunchedEffect(swipeKeyboard, imeScrollEnabled) {
+                    if (!imeScrollEnabled) swipeKeyboard.reset()
+                }
                 LazyColumn(
                     state = listState,
                     modifier =
                         Modifier.fillMaxSize()
                             .nestedScroll(earlierPaging)
+                            .nestedScroll(swipeKeyboard.pre)
                             .then(if (imeScrollEnabled) Modifier.imeNestedScroll() else Modifier)
-                            .nestedScroll(swipeKeyboard)
+                            .nestedScroll(swipeKeyboard.post)
                             .followBottom(follow, listState),
                     contentPadding = contentPadding,
                 ) {

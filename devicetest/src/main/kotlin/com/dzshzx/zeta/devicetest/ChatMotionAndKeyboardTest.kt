@@ -11,6 +11,7 @@ import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.tap
+import com.dzshzx.zeta.devicetest.kit.tapSettled
 import com.dzshzx.zeta.devicetest.kit.turn
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitSettled
@@ -35,10 +36,7 @@ class ChatMotionAndKeyboardTest {
     private fun sendButton(): BySelector = By.displayId(0).pkg(Zeta.PKG).desc("发送")
 
     private fun waitStableTap(what: String, selector: () -> BySelector) {
-        waitSettled("$what 坐标停稳", UI_MS, key = { it.visibleBounds }) {
-                Device.ui.findObject(selector())
-            }
-            .tap(what)
+        tapSettled(what, UI_MS, key = { it.visibleBounds }) { Device.ui.findObject(selector()) }
     }
 
     private fun activeNavbarOverlay(): String? =
@@ -151,21 +149,24 @@ class ChatMotionAndKeyboardTest {
             previewFile,
             (1..40).joinToString("\n") { "val previewLine$it = $it" }.toByteArray(),
         )
-        playLongReply(previewFile)
-        val log = FakeLog()
-
-        Zeta.send("e2e-back")
-        log.awaitResult(1, TURN_MS)
-        waitUntil("尾部校验行落屏", UI_MS) {
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("尾部校验行"))
-        }
-
-        // 切到手势导航以触发真实系统预测性返回手势，测试结束恢复原导航模式
-        val prevNavbar = activeNavbarOverlay()
-        if (prevNavbar != GESTURAL_NAVBAR) {
-            Device.sh("cmd overlay enable $GESTURAL_NAVBAR")
-        }
+        var prevNavbar: String? = null
+        var changedNavbar = false
         try {
+            playLongReply(previewFile)
+            val log = FakeLog()
+
+            Zeta.send("e2e-back")
+            log.awaitResult(1, TURN_MS)
+            waitUntil("尾部校验行落屏", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("尾部校验行"))
+            }
+
+            // 切到手势导航以触发真实系统预测性返回手势，测试结束互斥恢复原导航模式
+            prevNavbar = activeNavbarOverlay()
+            if (prevNavbar != GESTURAL_NAVBAR) {
+                Device.sh("cmd overlay enable-exclusive --category $GESTURAL_NAVBAR")
+                changedNavbar = true
+            }
             val w = Device.ui.displayWidth
             val h = Device.ui.displayHeight
 
@@ -176,31 +177,36 @@ class ChatMotionAndKeyboardTest {
                     )
                 }
                 .tap("侧栏按钮")
-            val settingsBtn =
-                waitSettled(
-                    "抽屉完全滑出且设置按钮坐标停稳",
-                    UI_MS,
-                    key = { it.visibleBounds.centerX() },
-                    accept = { it.visibleBounds.centerX() > w / 2 },
-                ) {
-                    Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("设置"))
-                }
+            waitSettled(
+                "抽屉完全滑出且设置按钮坐标停稳",
+                UI_MS,
+                key = { it.visibleBounds.centerX() },
+                accept = { it > w / 2 },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("设置"))
+            }
             assertFalse(
                 "抽屉不应再显示冗余的活跃快捷筛选胶囊",
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text(Pattern.compile("^活跃.*"))),
             )
 
             // 2. 进设置 -> 进语音输入子页 -> 右缘手势预测性返回到设置 -> 再右缘预测性返回到抽屉
-            settingsBtn.tap("设置")
-            waitSettled(
-                    "设置页滑入停稳",
-                    UI_MS,
-                    key = { it.visibleBounds.left },
-                    accept = { it.visibleBounds.left < w / 2 },
-                ) {
-                    Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
-                }
-                .tap("语音输入")
+            tapSettled(
+                "设置",
+                UI_MS,
+                key = { it.visibleBounds.centerX() },
+                accept = { it > w / 2 },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("设置"))
+            }
+            tapSettled(
+                "语音输入",
+                UI_MS,
+                key = { it.visibleBounds.left },
+                accept = { it < w / 2 },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
+            }
             waitUntil("进入语音输入子页", UI_MS) {
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("识别服务"))
             }
@@ -210,11 +216,27 @@ class ChatMotionAndKeyboardTest {
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入")) &&
                     !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("识别服务"))
             }
+            waitSettled(
+                "设置页恢复停稳（退场页 BackHandler 卸载）",
+                UI_MS,
+                key = { it.visibleBounds.left },
+                accept = { it < w / 2 },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
+            }
 
             Device.sh("input swipe ${w - 5} ${h / 2} ${(w * 0.58).toInt()} ${h / 2} 550")
             waitUntil("右缘预测性返回从设置回到抽屉且抽屉仍可交互", UI_MS) {
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).desc("设置")) &&
                     !Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("语音输入"))
+            }
+            waitSettled(
+                "抽屉恢复停稳（设置页完全退场）",
+                UI_MS,
+                key = { it.visibleBounds.centerX() },
+                accept = { it > w / 2 },
+            ) {
+                Device.ui.findObject(By.displayId(0).pkg(Zeta.PKG).desc("设置"))
             }
 
             // 关闭抽屉回到聊天页
@@ -253,9 +275,15 @@ class ChatMotionAndKeyboardTest {
                     )
             }
         } finally {
-            if (prevNavbar != null && prevNavbar != GESTURAL_NAVBAR) {
-                Device.run("cmd overlay enable $prevNavbar")
+            if (changedNavbar) {
+                val prev = prevNavbar
+                if (prev != null) {
+                    Device.run("cmd overlay enable-exclusive --category ${Device.q(prev)}")
+                } else {
+                    Device.run("cmd overlay disable $GESTURAL_NAVBAR")
+                }
             }
+            RemoteHost.run("rm -f ${Device.q(previewFile)}")
         }
     }
 

@@ -381,7 +381,7 @@ private fun StageControls(
     }
 }
 
-/** 保持视觉药丸尺寸与水平对齐不变，仅以透明点击盒将交互热区外扩至 ≥48×48dp。 */
+/** 紧凑状态操作胶囊（最小 28dp 高宽，水平紧凑排列）。 */
 @Composable
 private fun StageActionPill(
     text: String,

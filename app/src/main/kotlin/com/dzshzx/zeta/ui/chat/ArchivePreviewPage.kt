@@ -339,7 +339,7 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
                 }
             }
         }
-        if (!entryPreview.hasOverlayOpen) {
+        if (!entryPreview.hasVisibleOverlay) {
             FilePreviewDialogs(entryPreview)
             ConfirmDialog(
                 show = oversizedEntry != null,

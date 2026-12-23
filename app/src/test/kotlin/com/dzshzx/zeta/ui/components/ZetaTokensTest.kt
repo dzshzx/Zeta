@@ -1,7 +1,9 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.computeBottomFadeGeometry
 import com.dzshzx.zeta.ui.overlay.CapsuleLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -79,5 +81,88 @@ class ZetaTokensTest {
             "画中画内角须严格小于外角保持同心圆角",
             CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP < CapsuleLayout.DOCKED_PIP_CORNER_DP,
         )
+    }
+
+    @Test
+    fun expandForBleedClampsNearConstraintPackingLimitsWithoutThrowing() {
+        val coupled =
+            Constraints(minWidth = 8_190, maxWidth = 8_190, minHeight = 65_534, maxHeight = 65_534)
+        val expandedCoupled = coupled.expandForBleed(160, 160)
+        assertTrue(expandedCoupled.maxWidth >= coupled.maxWidth)
+        assertTrue(expandedCoupled.maxHeight <= 65_534)
+
+        val nearMax =
+            Constraints(
+                minWidth = 262_100,
+                maxWidth = 262_142,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity,
+            )
+        val expandedMax = nearMax.expandForBleed(200, 200)
+        assertEquals(262_142, expandedMax.maxWidth)
+        assertEquals(Constraints.Infinity, expandedMax.maxHeight)
+    }
+
+    @Test
+    fun bottomFadeFollowsFloatingIslandAcrossImeAndEdgeCases() {
+        val nav = 72f
+        val span = 144f
+        val islandHeight = 228f
+
+        val closed =
+            computeBottomFadeGeometry(
+                totalHeight = islandHeight + nav,
+                bottomInset = nav,
+                navBottom = nav,
+                fadeSpan = span,
+            )
+        assertEquals(islandHeight - span, closed.gradientTop, 0.01f)
+        assertEquals(islandHeight + nav, closed.gradientBottom, 0.01f)
+
+        // 键盘刚开始抬过导航栏（nav + 20px）与全开（900px）时，渐变带相对浮岛完全不变
+        for (ime in listOf(nav + 20f, 900f)) {
+            val open =
+                computeBottomFadeGeometry(
+                    totalHeight = islandHeight + ime,
+                    bottomInset = ime,
+                    navBottom = nav,
+                    fadeSpan = span,
+                )
+            assertEquals(closed.gradientTop, open.gradientTop, 0.01f)
+            assertEquals(closed.gradientBottom, open.gradientBottom, 0.01f)
+        }
+
+        // 无导航栏设备（nav = 0）时，渐变止于浮岛底缘
+        val noNav =
+            computeBottomFadeGeometry(
+                totalHeight = islandHeight + 600f,
+                bottomInset = 600f,
+                navBottom = 0f,
+                fadeSpan = span,
+            )
+        assertEquals(islandHeight - span, noNav.gradientTop, 0.01f)
+        assertEquals(islandHeight, noNav.gradientBottom, 0.01f)
+
+        // 极端小屏被压扁（bottomInset >= totalHeight）时，渐变归零、全块铺实底色
+        val squished =
+            computeBottomFadeGeometry(
+                totalHeight = 200f,
+                bottomInset = 240f,
+                navBottom = nav,
+                fadeSpan = span,
+            )
+        assertEquals(0f, squished.gradientTop, 0.01f)
+        assertEquals(0f, squished.gradientBottom, 0.01f)
+
+        // 侧栏模式（fadeSpan < 0）：键盘弹起后渐变仍锚定在底栏高度内，不被拉长到键盘底部
+        val paneOpen =
+            computeBottomFadeGeometry(
+                totalHeight = 128f + 900f,
+                bottomInset = 900f,
+                navBottom = nav,
+                fadeSpan = -1f,
+            )
+        assertEquals(0f, paneOpen.gradientTop, 0.01f)
+        assertEquals(128f + nav, paneOpen.gradientBottom, 0.01f)
     }
 }

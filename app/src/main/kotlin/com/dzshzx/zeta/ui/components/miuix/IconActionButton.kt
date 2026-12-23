@@ -182,7 +182,7 @@ internal fun Modifier.disabledButton(
 
 internal val ComposerActionCircle = 32.dp
 
-/** 平图标按钮视觉尺寸档位；仅走 `clickable` + `minimumInteractiveComponentSize` 才会把热区补足至 48dp。 */
+/** 平图标按钮视觉尺寸档位；紧凑按钮按 [box] 尺寸布局与命中。 */
 enum class IconButtonSize(val box: Dp, val icon: Dp) {
     Mini(22.dp, 14.dp),
     Small(30.dp, 16.dp),

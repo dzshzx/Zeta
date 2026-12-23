@@ -10,8 +10,9 @@ import org.junit.Test
  * - 禁止直接调用 Compose 测试规则的 `waitUntil`（不执行主线程排队消息，等待后台线程投回结果时容易偶发超时），统一改用 core 的 `awaitMain()` 或
  *   [ComposeUiTest.awaitUi]。
  * - 禁止在 `ui/` 测试中直接写固定 `Thread.sleep`（仅允许条件轮询等待工具内部的退避休眠）。
- * - 涉及 `fontScale`、像素采样或真实 `Bitmap` 编解码的界面测试必须显式标注 `@GraphicsMode(GraphicsMode.Mode.NATIVE)`，防止在
- *   `LEGACY` 图形模式下文字宽度与像素退化导致假绿。
+ * - 既有依赖 `StaticLayout`、真实 `Bitmap` 编解码或 `fontScale`/`captureToImage` 的底层守门单测须显式标注
+ *   `@GraphicsMode(GraphicsMode.Mode.NATIVE)`，防止在 `LEGACY` 图形模式下度量/位图退化导致假绿（新增交互动效/大字号排版/渐变阴影验收一律进
+ *   `devicetest/`，见 `docs/testing.md`）。
  */
 class UiTestSourcesTest {
     @Test

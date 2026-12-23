@@ -422,7 +422,7 @@ fun SubagentPage(
                     confirmStop = false
                 }
                 val previewHost = LocalFilePreviewHost.current
-                if (previewHost != null && !previewHost.hasOverlayOpen) {
+                if (previewHost != null && !previewHost.hasVisibleOverlay) {
                     FilePreviewDialogs(previewHost)
                 }
             },

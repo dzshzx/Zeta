@@ -66,7 +66,7 @@ class TopBarTouchTest : ComposeUiTest() {
         compose.onRoot().performTouchInput { click(Offset(x, y)) }
         compose.waitForIdle()
 
-        assertNull("标准 SmallTopAppBar 顶栏空白处应吸收点击防止误触底下被遮住的列表项", clicked)
+        assertNull("标准 PageTopBar 顶栏空白处应吸收点击防止误触底下被遮住的列表项", clicked)
         assertEquals(0, backs)
     }
 
@@ -125,7 +125,7 @@ class TopBarTouchTest : ComposeUiTest() {
 
         compose.onRoot().performTouchInput { click(titleBounds.center) }
         compose.waitForIdle()
-        assertNull("标准 SmallTopAppBar 纯文本标题区应吸收点击防止误触底下条目", clicked)
+        assertNull("标准 PageTopBar 纯文本标题区应吸收点击防止误触底下条目", clicked)
     }
 
     @Test

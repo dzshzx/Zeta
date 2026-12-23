@@ -584,11 +584,12 @@ fun DropdownPill(
     elevated: Boolean = LocalInFloatingBar.current,
 ) {
     val scheme = MiuixTheme.colorScheme
-    val disabled = if (elevated) scheme.disabledOnSurface else scheme.disabledOnSecondaryVariant
+    val floating = elevated && !LocalInPanelSurface.current
+    val disabled = if (floating) scheme.disabledOnSurface else scheme.disabledOnSecondaryVariant
     val surface =
         when {
-            elevated && cornerRadius == null -> Modifier.solidCapsule()
-            elevated ->
+            floating && cornerRadius == null -> Modifier.solidCapsule()
+            floating ->
                 Modifier.floatingSquircleSurface(
                     fill = SolidSurface.capsuleFill(),
                     cornerRadius = cornerRadius!!,

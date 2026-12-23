@@ -445,7 +445,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
     }
 
     @Test
-    fun transparentTouchTargetsMeet48dpWhilePreservingVisualSizes() {
+    fun compactControlsKeepDensityAndA11ySemantics() {
         val answer = AnswerItem("a1", "测试回复", streaming = false)
         compose.setContent {
             ZetaTheme {
@@ -527,7 +527,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             readCenterX - copyCenterX in 29.dp..36.dp,
         )
 
-        // 2. MicButton 视觉规格锁定 36dp / 20dp
+        // 2. IconButtonSize.Medium 视觉规格锁定 36dp / 20dp
         assertEquals(36.dp, IconButtonSize.Medium.box)
         assertEquals(20.dp, IconButtonSize.Medium.icon)
 
@@ -603,7 +603,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
     }
 
     @Test
-    fun pr09AndPr10ControlsExposeHeadingsRolesAnd48dpTargets() {
+    fun pr09AndPr10ControlsExposeHeadingsAndRoles() {
         val runtime = Fixtures.readyRuntime(app)
         var screen by mutableStateOf("table")
         val sampleTable =
@@ -724,7 +724,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         }
         compose.waitForIdle()
 
-        // 1. TableFullScreenPage 标题具备 Heading（来自 MiuixPageScaffold SmallTopAppBar）
+        // 1. TableFullScreenPage 标题具备 Heading（来自 MiuixPageScaffold PageTopBar）
         assertTrue(
             "TableFullScreenPage 顶栏应暴露 Heading",
             compose

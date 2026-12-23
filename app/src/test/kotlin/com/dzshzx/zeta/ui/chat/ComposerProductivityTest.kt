@@ -161,7 +161,7 @@ class ComposerProductivityTest : ComposeUiTest() {
         val bounds = expandNode.getBoundsInRoot()
         assertTrue(
             "展开钮尺寸应为紧凑 32dp（实际 ${bounds.width}×${bounds.height}）",
-            bounds.width >= 31.5.dp && bounds.height >= 31.5.dp,
+            bounds.width in 31.5.dp..32.5.dp && bounds.height in 31.5.dp..32.5.dp,
         )
 
         // 点击展开全屏编辑器，修改同一份 TextFieldState 后收起并验证零丢失
