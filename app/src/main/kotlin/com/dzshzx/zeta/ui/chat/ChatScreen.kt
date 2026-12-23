@@ -541,7 +541,9 @@ private fun ConversationBody(
     val earlierPaging = rememberEarlierPaging(conversation, listState, onLoad = follow::pause)
     val composerFocus = remember { FocusRequester() }
     val resumeFollowIfAtBottom = {
-        if (!listState.canScrollForward && canAutoResumeAtBottom()) follow.resume()
+        if (!listState.canScrollForward && canAutoResumeAtBottom()) {
+            follow.resumeForKeyboardOpen()
+        }
     }
     val swipeKeyboard =
         rememberSwipeKeyboard(
@@ -670,12 +672,7 @@ private fun ConversationBody(
         topPadding = padding.calculateTopPadding(),
         bottomInsets = bottomInsets,
         initialBottomBarHeightPx = bottomBarHeightPx,
-        onBottomBarPositioned = {
-            follow.pinIfFollowing(
-                listState = listState,
-                allowDuringKeyboardOpen = swipeKeyboard.openingSequenceActive,
-            )
-        },
+        onBottomBarPositioned = { follow.pinIfFollowing(listState) },
         bottomBar = {
             ConversationBottomOverlay(
                 conversation = conversation,

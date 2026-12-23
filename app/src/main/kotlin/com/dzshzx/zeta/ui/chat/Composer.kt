@@ -58,6 +58,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -659,10 +661,14 @@ private fun ComposerField(
     val backdrop = rememberInlineCodeBackdrop(styled)
     val scroll = rememberScrollState()
     val fieldFocused = remember { mutableStateOf(false) }
+    val imeVisibleRef = remember { BooleanArray(1) }
     val latestOnInputFocused by rememberUpdatedState(onInputFocused)
     var lineCount by remember { mutableIntStateOf(1) }
     val showExpand = onExpandFullScreen != null && state.text.isNotEmpty() && lineCount > 3
-    ClearFocusOnImeHide(isFieldFocused = { fieldFocused.value })
+    ClearFocusOnImeHide(
+        isFieldFocused = { fieldFocused.value },
+        onImeVisibleChange = { imeVisibleRef[0] = it },
+    )
     Box(
         modifier =
             modifier
@@ -694,6 +700,20 @@ private fun ComposerField(
                 modifier =
                     Modifier.fillMaxWidth()
                         .focusRequester(focus)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (
+                                        fieldFocused.value &&
+                                            !imeVisibleRef[0] &&
+                                            event.changes.any { it.pressed && !it.previousPressed }
+                                    ) {
+                                        latestOnInputFocused?.invoke()
+                                    }
+                                }
+                            }
+                        }
                         .onFocusChanged { focusState ->
                             val wasFocused = fieldFocused.value
                             fieldFocused.value = focusState.isFocused
@@ -795,7 +815,10 @@ internal class ImeHideFocusGuard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ClearFocusOnImeHide(isFieldFocused: () -> Boolean) {
+private fun ClearFocusOnImeHide(
+    isFieldFocused: () -> Boolean,
+    onImeVisibleChange: ((Boolean) -> Unit)? = null,
+) {
     val imeVisible = WindowInsets.isImeVisible
     val focusManager = LocalFocusManager.current
     val windowInfo = LocalWindowInfo.current
@@ -812,7 +835,10 @@ private fun ClearFocusOnImeHide(isFieldFocused: () -> Boolean) {
     val currentWindowFocused by rememberUpdatedState(windowInfo.isWindowFocused)
     val currentPageOccluded by rememberUpdatedState(pageOccluded)
     val guard = remember { ImeHideFocusGuard(imeVisible, layoutKey) }
-    SideEffect { guard.onLayoutKeyChanged(layoutKey) }
+    SideEffect {
+        onImeVisibleChange?.invoke(imeVisible)
+        guard.onLayoutKeyChanged(layoutKey)
+    }
     LaunchedEffect(imeVisible) {
         val shouldClear =
             guard.onImeVisibilityChanged(

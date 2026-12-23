@@ -510,12 +510,6 @@ private fun ConversationList(
         }
     }
     val inset = LocalChatItemInsets.current.text
-    val imeDismissArmed =
-        rememberImeDismissScrollArmed(
-            enabled = imeScrollEnabled,
-            listState = listState,
-            swipeKeyboard = swipeKeyboard,
-        )
 
     ProvideMarkdownLinks {
         ProvideSelectionScrollViewport(
@@ -529,6 +523,7 @@ private fun ConversationList(
                 scrollsInternally = true,
                 onHasSelectionChange = { hasListSelection = it },
             ) {
+                SideEffect { swipeKeyboard.enabled = imeScrollEnabled }
                 LaunchedEffect(swipeKeyboard, imeScrollEnabled) {
                     if (!imeScrollEnabled) swipeKeyboard.reset()
                 }
@@ -537,9 +532,7 @@ private fun ConversationList(
                     modifier =
                         Modifier.fillMaxSize()
                             .nestedScroll(earlierPaging)
-                            .nestedScroll(swipeKeyboard.pre)
-                            .then(if (imeDismissArmed) Modifier.safeImeNestedScroll() else Modifier)
-                            .nestedScroll(swipeKeyboard.post)
+                            .nestedScroll(swipeKeyboard)
                             .followBottom(follow, listState),
                     contentPadding = contentPadding,
                 ) {

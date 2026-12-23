@@ -82,8 +82,16 @@ class FollowBottom(
     /** 由 SwipeKeyboard 下拉收键盘触发时置位，防止 IME 缩矮底栏后 watchSettled 误把刚暂停的跟随翻回 true（P1-04）。 */
     private var suppressAutoResumeUntilScroll = false
 
+    /** 呼出键盘期间放行布局期同步贴底：覆盖底端上拉手指尚未离屏/惯性未停期间的逐帧顶高， 并在下一次手指按下、上滑意图或显式 [pause] 时立即解除，绝不与用户主动回看历史对抗。 */
+    private var keyboardOpenPinning = false
+
+    /** 屏蔽当前底端上拉手势滞后到达的异步 [DragInteraction.Start]，避免把刚触发的键盘顶高跟底打回 false。 */
+    private var ignorePendingDragStart = false
+
     internal fun onPointerDown() {
         userTouchActive = true
+        keyboardOpenPinning = false
+        ignorePendingDragStart = false
     }
 
     internal fun onPointerUp() {
@@ -100,21 +108,29 @@ class FollowBottom(
         pause()
     }
 
+    /** 在列表底端呼出键盘（底端上拉或点按输入框）时恢复并锁定键盘升起期的逐帧贴底。 */
+    fun resumeForKeyboardOpen() {
+        suppressAutoResumeUntilScroll = false
+        keyboardOpenPinning = true
+        ignorePendingDragStart = userTouchActive || scrollable.isScrollInProgress
+        following = true
+    }
+
     private var pinning = false
 
     internal fun shouldPinNow(): Boolean = following && active() && !userTouchActive
 
     /**
      * 必须在布局完成后（如 `onGloballyPositioned`，位于 `measureAndLayout` 之外且早于首帧绘制）调用，确保 `dispatchRawDelta`
-     * 触发的 `forceRemeasure` 当场消费 `scrollToBeConsumed` 不留脏值。 [allowDuringKeyboardOpen] 仅在底端上拉已由
-     * `SwipeKeyboard` 接管吞掉 100% 手势位移、键盘正在升起时放行，避免手指尚未离屏期间底栏先盖住尾行、松手才整段瞬移。
+     * 触发的 `forceRemeasure` 当场消费 `scrollToBeConsumed` 不留脏值。
      */
     internal fun pinIfFollowing(
         listState: LazyListState,
         allowDuringKeyboardOpen: Boolean = false,
     ) {
         if (pinning || !following || !active() || !listState.canScrollForward) return
-        if (!allowDuringKeyboardOpen && (userTouchActive || listState.isScrollInProgress)) {
+        val allowDuringTouch = allowDuringKeyboardOpen || keyboardOpenPinning
+        if (!allowDuringTouch && (userTouchActive || listState.isScrollInProgress)) {
             return
         }
         pinning = true
@@ -148,12 +164,16 @@ class FollowBottom(
     }
 
     fun pause() {
+        keyboardOpenPinning = false
+        ignorePendingDragStart = false
         resumeAfterSelection = false
         following = false
     }
 
     fun resume() {
         suppressAutoResumeUntilScroll = false
+        keyboardOpenPinning = false
+        ignorePendingDragStart = false
         following = true
     }
 
@@ -168,10 +188,17 @@ class FollowBottom(
             when (interaction) {
                 is DragInteraction.Start -> {
                     suppressAutoResumeUntilScroll = false
-                    pause()
+                    if (ignorePendingDragStart) {
+                        ignorePendingDragStart = false
+                    } else {
+                        pause()
+                    }
                 }
                 is DragInteraction.Stop,
-                is DragInteraction.Cancel -> if (!scrollable.canScrollForward) resumeIfAllowed()
+                is DragInteraction.Cancel -> {
+                    ignorePendingDragStart = false
+                    if (!scrollable.canScrollForward) resumeIfAllowed()
+                }
             }
         }
     }
@@ -197,29 +224,35 @@ fun Modifier.followBottom(follow: FollowBottom, listState: LazyListState): Modif
             try {
                 awaitPointerEventScope {
                     val slop = viewConfiguration.touchSlop
-                    var totalX = 0f
-                    var totalY = 0f
+                    var wasPressed = false
+                    var downwardX = 0f
+                    var downwardY = 0f
                     var gesturePaused = false
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pressed = event.changes.any { it.pressed }
                         if (pressed) {
-                            follow.onPointerDown()
+                            if (!wasPressed) {
+                                wasPressed = true
+                                follow.onPointerDown()
+                            }
                             if (!gesturePaused) {
                                 val primary = event.changes.firstOrNull { it.pressed }
                                 if (primary != null) {
                                     val delta = primary.position - primary.previousPosition
-                                    totalX += delta.x
-                                    totalY += delta.y
-                                    if (totalY > slop && totalY >= abs(totalX)) {
+                                    val nextY = (downwardY + delta.y).coerceAtLeast(0f)
+                                    downwardX = if (nextY == 0f) 0f else downwardX + delta.x
+                                    downwardY = nextY
+                                    if (downwardY > slop && downwardY >= abs(downwardX)) {
                                         gesturePaused = true
                                         follow.onUserScrollUpIntent()
                                     }
                                 }
                             }
-                        } else {
-                            totalX = 0f
-                            totalY = 0f
+                        } else if (wasPressed) {
+                            wasPressed = false
+                            downwardX = 0f
+                            downwardY = 0f
                             gesturePaused = false
                             follow.onPointerUp()
                         }
