@@ -399,3 +399,241 @@ func TestResolveAgyBinPrefersPath(t *testing.T) {
 		t.Errorf("PATH 里没有时应经登录 shell 找到 ~/.local/bin/agy：got %q want %q", got, localBin)
 	}
 }
+
+func TestBridgeResumeAndForkSyncSettingsDefaultAndRestorePrevModel(t *testing.T) {
+	modelOpts := []any{
+		map[string]any{"value": "gemini-4-neon", "name": "Gemini Neon"},
+		map[string]any{"value": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"},
+	}
+	effortOpts := []any{
+		map[string]any{"value": "low", "name": "Low"},
+		map[string]any{"value": "high", "name": "High"},
+		map[string]any{"value": "xhigh", "name": "Extra"},
+	}
+	acpSessionPayload := func(sid string) map[string]any {
+		return map[string]any{
+			"sessionId": sid,
+			"models": map[string]any{
+				"currentModelId": "gemini-4-neon-high",
+				"availableModels": []any{
+					map[string]any{"modelId": "gemini-4-neon-low", "name": "Gemini Neon (Low)"},
+					map[string]any{"modelId": "gemini-4-neon-high", "name": "Gemini Neon (High)"},
+					map[string]any{"modelId": "gemini-4-neon-xhigh", "name": "Gemini Neon (XHigh)"},
+					map[string]any{"modelId": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"},
+				},
+			},
+			"configOptions": []any{
+				map[string]any{"id": "model", "currentValue": "gemini-4-neon", "options": modelOpts},
+				map[string]any{"id": "thought_level", "currentValue": "high", "options": effortOpts},
+			},
+		}
+	}
+	serveFakeACP := func(h *inProcBridge, openMethod, outSID string, onSet func(configID, value string)) {
+		go func() {
+			curModel := "gemini-4-neon"
+			curEffort := "high"
+			for m := range h.acpInCh {
+				switch m.Method {
+				case openMethod:
+					h.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": acpSessionPayload(outSID)})
+				case "session/set_config_option":
+					var p struct {
+						ConfigID string `json:"configId"`
+						Value    string `json:"value"`
+					}
+					_ = json.Unmarshal(m.Params, &p)
+					if onSet != nil {
+						onSet(p.ConfigID, p.Value)
+					}
+					var cfgOpts []any
+					switch {
+					case p.ConfigID == "model" && p.Value == "gemini-pro-orchestrator-neon":
+						curModel, curEffort = p.Value, ""
+						cfgOpts = []any{map[string]any{"id": "model", "currentValue": curModel, "options": modelOpts}}
+					case p.ConfigID == "model":
+						curModel, curEffort = p.Value, "high"
+						cfgOpts = []any{
+							map[string]any{"id": "model", "currentValue": curModel, "options": modelOpts},
+							map[string]any{"id": "thought_level", "currentValue": curEffort, "options": effortOpts},
+						}
+					case p.ConfigID == "thought_level":
+						curEffort = p.Value
+						cfgOpts = []any{
+							map[string]any{"id": "model", "currentValue": curModel, "options": modelOpts},
+							map[string]any{"id": "thought_level", "currentValue": curEffort, "options": effortOpts},
+						}
+					default:
+						cfgOpts = []any{}
+					}
+					h.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"configOptions": cfgOpts}})
+				case "session/close":
+					h.sendACP(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{}})
+				}
+			}
+		}()
+	}
+	setupHome := func(t *testing.T, sid string, meta *agystore.ZetaMeta) (string, string) {
+		t.Helper()
+		tmp := t.TempDir()
+		t.Setenv("GEMINI_API_KEY", "")
+		agyDir := filepath.Join(tmp, ".gemini/antigravity-cli")
+		if err := os.MkdirAll(filepath.Join(agyDir, "brain", sid), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(agyDir, "settings.json"), []byte(`{"model":"Gemini Neon (XHigh)"}`+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if meta != nil {
+			agystore.WriteZetaMeta(agyDir, sid, *meta)
+		}
+		return tmp, agyDir
+	}
+	getSettings := func(h *inProcBridge, id string) (string, string) {
+		h.sendStdin(busControlReq(id, bridgeproto.ControlGetSettings, nil))
+		ev := h.waitControlReply(id)
+		b, _ := json.Marshal(ev)
+		var msg struct {
+			Payload struct {
+				Result struct {
+					Model  string `json:"model"`
+					Effort string `json:"effort"`
+				} `json:"result"`
+			} `json:"payload"`
+		}
+		_ = json.Unmarshal(b, &msg)
+		return msg.Payload.Result.Model, msg.Payload.Result.Effort
+	}
+
+	t.Run("resume_syncs_default_xhigh_and_heals_meta", func(t *testing.T) {
+		const sid = "11111111-2222-3333-4444-555555555501"
+		tmp, agyDir := setupHome(t, sid, &agystore.ZetaMeta{Model: "gemini-4-neon", Effort: "high"})
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp, Resume: sid}})
+		serveFakeACP(h, "session/resume", sid, nil)
+
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+
+		if m, e := getSettings(h, "gs-1"); m != "gemini-4-neon" || e != "xhigh" {
+			t.Fatalf("resume default = (%q, %q), want (gemini-4-neon, xhigh)", m, e)
+		}
+		if meta := agystore.ReadZetaMeta(agyDir, sid); meta.Model != "gemini-4-neon" || meta.Effort != "xhigh" {
+			t.Fatalf("healed .zeta_meta.json = %+v, want gemini-4-neon/xhigh", meta)
+		}
+		// 显式切 low 再切回默认，应回到 settings.json 的 xhigh 而非 ACP 内置 high。
+		h.sendStdin(busControlReq("af-low", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+			v := "low"
+			r.EffortLevel = &v
+		}))
+		h.waitControlReply("af-low")
+		h.sendStdin(busControlReq("af-reset", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+			r.RawSettings = json.RawMessage(`{"effortLevel":null}`)
+		}))
+		h.waitControlReply("af-reset")
+		if _, e := getSettings(h, "gs-reset"); e != "xhigh" {
+			t.Fatalf("resume reset effort = %q, want xhigh", e)
+		}
+	})
+
+	t.Run("resume_explicit_effort_avoids_spurious_default_and_resets_to_xhigh", func(t *testing.T) {
+		const sid = "11111111-2222-3333-4444-555555555502"
+		tmp, _ := setupHome(t, sid, &agystore.ZetaMeta{Model: "gemini-4-neon", Effort: "xhigh"})
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp, Resume: sid, Effort: "low"}})
+		var thoughtSets []string
+		serveFakeACP(h, "session/resume", sid, func(configID, value string) {
+			if configID == "thought_level" {
+				thoughtSets = append(thoughtSets, value)
+			}
+		})
+
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+
+		if _, e := getSettings(h, "gs-1"); e != "low" {
+			t.Fatalf("resume explicit effort = %q, want low", e)
+		}
+		if len(thoughtSets) != 1 || thoughtSets[0] != "low" {
+			t.Fatalf("thought_level sets on init = %v, want [low]", thoughtSets)
+		}
+		h.sendStdin(busControlReq("af-reset", bridgeproto.ControlApplyFlagSettings, func(r *bridgeproto.ControlRequestBody) {
+			r.RawSettings = json.RawMessage(`{"effortLevel":null}`)
+		}))
+		h.waitControlReply("af-reset")
+		if _, e := getSettings(h, "gs-reset"); e != "xhigh" {
+			t.Fatalf("reset effort after explicit resume = %q, want xhigh", e)
+		}
+	})
+
+	t.Run("resume_restores_prev_non_default_model_and_switching_back_restores_xhigh", func(t *testing.T) {
+		const sid = "11111111-2222-3333-4444-555555555503"
+		tmp, agyDir := setupHome(t, sid, &agystore.ZetaMeta{Model: "gemini-pro-orchestrator-neon"})
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp, Resume: sid}})
+		serveFakeACP(h, "session/resume", sid, nil)
+
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+
+		if m, e := getSettings(h, "gs-orch"); m != "gemini-pro-orchestrator-neon" || e != "" {
+			t.Fatalf("resume non-default = (%q, %q), want (gemini-pro-orchestrator-neon, empty)", m, e)
+		}
+		if meta := agystore.ReadZetaMeta(agyDir, sid); meta.Model != "gemini-pro-orchestrator-neon" || meta.Effort != "" {
+			t.Fatalf(".zeta_meta.json = %+v, want orchestrator with empty effort", meta)
+		}
+		// 界面直接点选 gemini-4-neon（非 "default"）时，无显式覆盖也应恢复 settings.json 的 xhigh。
+		h.sendStdin(busControlReq("sm-neon", bridgeproto.ControlSetModel, func(r *bridgeproto.ControlRequestBody) {
+			r.Model = "gemini-4-neon"
+		}))
+		h.waitControlReply("sm-neon")
+		if m, e := getSettings(h, "gs-neon"); m != "gemini-4-neon" || e != "xhigh" {
+			t.Fatalf("switch back to default base model = (%q, %q), want (gemini-4-neon, xhigh)", m, e)
+		}
+	})
+
+	t.Run("resume_explicit_default_model_overrides_prev_model_and_applies_xhigh", func(t *testing.T) {
+		const sid = "11111111-2222-3333-4444-555555555504"
+		tmp, _ := setupHome(t, sid, &agystore.ZetaMeta{Model: "gemini-pro-orchestrator-neon"})
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp, Resume: sid, Model: "default"}})
+		serveFakeACP(h, "session/resume", sid, nil)
+
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+
+		if m, e := getSettings(h, "gs-def"); m != "gemini-4-neon" || e != "xhigh" {
+			t.Fatalf("resume --model default = (%q, %q), want (gemini-4-neon, xhigh)", m, e)
+		}
+	})
+
+	t.Run("fork_syncs_settings_default_xhigh", func(t *testing.T) {
+		const srcSID = "11111111-2222-3333-4444-555555555505"
+		const forkSID = "11111111-2222-3333-4444-555555555506"
+		tmp, agyDir := setupHome(t, srcSID, &agystore.ZetaMeta{Model: "gemini-4-neon", Effort: "xhigh"})
+		if err := os.MkdirAll(filepath.Join(agyDir, "brain", forkSID), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp, Resume: srcSID, ForkSession: true}})
+		serveFakeACP(h, "session/fork", forkSID, nil)
+
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+
+		if m, e := getSettings(h, "gs-fork"); m != "gemini-4-neon" || e != "xhigh" {
+			t.Fatalf("fork default = (%q, %q), want (gemini-4-neon, xhigh)", m, e)
+		}
+		if meta := agystore.ReadZetaMeta(agyDir, forkSID); meta.Model != "gemini-4-neon" || meta.Effort != "xhigh" {
+			t.Fatalf("fork .zeta_meta.json = %+v, want gemini-4-neon/xhigh", meta)
+		}
+	})
+
+	t.Run("new_session_explicit_same_base_model_applies_default_xhigh", func(t *testing.T) {
+		const sid = "11111111-2222-3333-4444-555555555507"
+		tmp, _ := setupHome(t, sid, nil)
+		h := startInProcBridgeWithOpts(t, "", RunOptions{Options: bridgekit.Options{Home: tmp, Cwd: tmp, Model: "gemini-4-neon"}})
+		serveFakeACP(h, "session/new", sid, nil)
+
+		h.sendStdin(busControlReq("init", bridgeproto.ControlInitialize, nil))
+		h.waitControlReply("init")
+
+		if m, e := getSettings(h, "gs-new"); m != "gemini-4-neon" || e != "xhigh" {
+			t.Fatalf("new --model gemini-4-neon = (%q, %q), want (gemini-4-neon, xhigh)", m, e)
+		}
+	})
+}

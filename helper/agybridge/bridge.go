@@ -155,27 +155,28 @@ type bridge struct {
 	openMu       sync.Mutex
 	openInFlight *sessionOpenCall
 
-	media         toolMedia
-	sessionReady  bool
-	resumed       bool
-	prompted      bool
-	title         string
-	tierName      string
-	currentModel  string
-	defaultModel  string
-	defaultEffort string
-	currentEffort string
-	userMode      string
-	acpMode       string
-	nativeMode    string
-	windowSize    int64
-	contextTokens int64
-	catalog       agystore.ModelCatalog
-	configOptions []bridgeproto.ConfigOption
-	models        []bridgeproto.ModelOption
-	commands      []bridgeproto.SlashCommand
-	commandsReady chan struct{}
-	commandsWait  time.Duration
+	media            toolMedia
+	sessionReady     bool
+	resumed          bool
+	prompted         bool
+	title            string
+	tierName         string
+	currentModel     string
+	defaultModel     string
+	defaultEffort    string
+	currentEffort    string
+	effortOverridden bool
+	userMode         string
+	acpMode          string
+	nativeMode       string
+	windowSize       int64
+	contextTokens    int64
+	catalog          agystore.ModelCatalog
+	configOptions    []bridgeproto.ConfigOption
+	models           []bridgeproto.ModelOption
+	commands         []bridgeproto.SlashCommand
+	commandsReady    chan struct{}
+	commandsWait     time.Duration
 
 	// allowAll 是这个对话的「本对话全部放行」开关：开着时工具确认自动批准（提问类除外），和模式无关。
 	// allowAllLocked：会话开始时设置里的 toolPermission 已是 always-proceed，开关当开着、关不掉。
@@ -429,6 +430,10 @@ func (b *bridge) openSessionOnce() error {
 	cat := buildCatalogFromSession(res)
 	inherited := resume != ""
 	resumed := resume != "" && (!forkSession || res.SessionID == resume)
+	var prevMeta agystore.ZetaMeta
+	if inherited {
+		prevMeta = agystore.ReadZetaMeta(b.agyDir, resume)
+	}
 	mediaBefore := agystore.MediaFiles(b.agyDir, res.SessionID)
 	transcriptBaseline := 0
 	var transcriptStat fsutil.FileStat
@@ -462,15 +467,18 @@ func (b *bridge) openSessionOnce() error {
 		if b.defaultEffort == "" {
 			b.defaultEffort = b.currentEffort
 		}
-		initModel = b.opts.Model
-		initEffort = b.opts.Effort
+		initModel = strings.TrimSpace(b.opts.Model)
+		initEffort = strings.TrimSpace(b.opts.Effort)
+		if initEffort != "" {
+			b.effortOverridden = true
+		}
 		initMode = cmp.Or(b.userMode, settings.mode)
 	}) {
 		return errors.New("agy bridge closed")
 	}
 
-	if !inherited && !relay {
-		b.syncSettingsDefault(initModel, settingsModel)
+	if !relay {
+		b.syncSettingsDefault(inherited, settingsModel, prevMeta.Model, initModel)
 	}
 	b.applyInitialOptions(initModel, initEffort, initMode)
 	var appliedModel, appliedEffort, initTitle string
@@ -554,11 +562,10 @@ func (b *bridge) reportSessionTier(res acpSessionResult) {
 	}
 }
 
-// syncSettingsDefault 在新会话启动时把 ~/.gemini/antigravity-cli/settings.json 的 model 同步到 ACP。
-func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
-	if rawSetting == "" {
-		return
-	}
+// syncSettingsDefault 同步 ~/.gemini/antigravity-cli/settings.json 的默认模型与思考强度到桥接默认态，
+// 并补齐 ACP 的初始模型：agy acp 在 session/new、session/resume 与 session/fork 下均不读 settings.json，
+// 恢复/分支时也不会还原原会话模型与思考强度。
+func (b *bridge) syncSettingsDefault(inherited bool, rawSetting, prevModel, initModel string) {
 	var cat agystore.ModelCatalog
 	var curModel string
 	if !b.RunOnLoop(func() {
@@ -567,32 +574,45 @@ func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 	}) {
 		return
 	}
-	targetBase, targetEffort, known := cat.ResolveSetting(rawSetting)
-	if initModel != "" && initModel != "default" {
+
+	var targetBase, targetEffort string
+	var known bool
+	if rawSetting != "" {
+		targetBase, targetEffort, known = cat.ResolveSetting(rawSetting)
 		if known && targetBase != "" {
 			b.RunOnLoop(func() {
 				b.defaultModel = targetBase
 				b.defaultEffort = targetEffort
 			})
 		}
-		return
 	}
-	if known && targetBase != "" {
-		if targetBase != curModel {
-			b.setConfigOption("model", targetBase)
+
+	switch {
+	case initModel != "" && initModel != "default":
+		// 显式指定模型由 applyInitialOptions 切换；默认强度也在那里按最终模型补齐。
+	case !inherited || initModel == "default":
+		if rawSetting == "" {
+			return
 		}
-		var curEffort string
-		b.RunOnLoop(func() { curEffort = b.currentEffort })
-		if targetEffort != "" && targetEffort != curEffort {
-			b.setConfigOption("thought_level", targetEffort)
+		if known && targetBase != "" {
+			if targetBase != curModel {
+				_ = b.setConfigOption("model", targetBase)
+			}
+			return
 		}
-	} else {
-		b.setConfigOption("model", rawSetting)
+		_ = b.setConfigOption("model", rawSetting)
+		b.RunOnLoop(func() {
+			b.defaultModel = b.currentModel
+			b.defaultEffort = b.currentEffort
+		})
+	default:
+		// 恢复/分支且未显式指定模型：先按 .zeta_meta.json 还原原会话模型（仍在当前目录中时）。
+		if prev := strings.TrimSpace(prevModel); prev != "" && prev != curModel {
+			if _, ok := cat.FindBase(prev); ok {
+				_ = b.setConfigOption("model", prev)
+			}
+		}
 	}
-	b.RunOnLoop(func() {
-		b.defaultModel = b.currentModel
-		b.defaultEffort = b.currentEffort
-	})
 }
 
 type agySettings struct {
@@ -628,23 +648,31 @@ func (b *bridge) readAgySettings() agySettings {
 }
 
 func (b *bridge) applyInitialOptions(model, effort, mode string) {
-	var curModel, curEffort, curMode string
+	var curModel, curEffort, curMode, defModel, defEffort string
 	if !b.RunOnLoop(func() {
 		curModel, curEffort, curMode = b.currentModel, b.currentEffort, b.acpMode
+		defModel, defEffort = b.defaultModel, b.defaultEffort
 	}) {
 		return
 	}
 	if model != "" && model != "default" && model != curModel {
-		b.setConfigOption("model", model)
-		b.RunOnLoop(func() { curEffort = b.currentEffort })
+		_ = b.setConfigOption("model", model)
+		b.RunOnLoop(func() {
+			curModel = b.currentModel
+			curEffort = b.currentEffort
+		})
 	}
-	if effort != "" && effort != curEffort {
-		b.setConfigOption("thought_level", effort)
+	targetEffort := effort
+	if targetEffort == "" && curModel != "" && curModel == defModel && defEffort != "" {
+		targetEffort = defEffort
+	}
+	if targetEffort != "" && targetEffort != curEffort {
+		_ = b.setConfigOption("thought_level", targetEffort)
 	}
 	if acpMode, ok := zetaModeToACP(mode); ok && mode != "" {
 		b.RunOnLoop(func() { b.userMode = mode })
 		if cur, _ := zetaModeToACP(curMode); acpMode != cur {
-			b.setConfigOption("mode", acpMode)
+			_ = b.setConfigOption("mode", acpMode)
 		}
 	}
 }

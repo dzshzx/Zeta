@@ -90,6 +90,9 @@ func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
 		return
 	}
 	b.RunOnLoop(func() {
+		if configID == "thought_level" {
+			b.effortOverridden = strings.TrimSpace(value) != ""
+		}
 		b.emitConfigOptionsUpdatedLocked()
 		b.replyControlSuccess(reqID, bridgeproto.ConfigOptionsUpdatedBody{
 			ConfigOptions: slices.Clone(b.configOptions),
@@ -345,14 +348,17 @@ func (b *bridge) controlSetPermissionModeRPC(reqID, mode, nativeMode string) {
 func (b *bridge) controlSetModel(model string) error {
 	isDefault := model == "" || model == "default"
 	val := model
-	var defEffort string
-	if isDefault {
-		if !b.RunOnLoop(func() {
+	var defModel, defEffort string
+	var effortOverridden bool
+	if !b.RunOnLoop(func() {
+		defModel = b.defaultModel
+		defEffort = b.defaultEffort
+		effortOverridden = b.effortOverridden
+		if isDefault {
 			val = b.defaultModel
-			defEffort = b.defaultEffort
-		}) {
-			return nil
 		}
+	}) {
+		return nil
 	}
 	if val == "" {
 		return nil
@@ -360,7 +366,7 @@ func (b *bridge) controlSetModel(model string) error {
 	if err := b.setConfigOption("model", val); err != nil {
 		return err
 	}
-	if isDefault && defEffort != "" {
+	if defEffort != "" && (isDefault || (!effortOverridden && val == defModel)) {
 		var curEffort string
 		if !b.RunOnLoop(func() { curEffort = b.currentEffort }) {
 			return nil
@@ -434,9 +440,12 @@ func (b *bridge) applyEffortValue(lv string) {
 		return
 	}
 	if lv != "" {
-		_ = b.setConfigOption("thought_level", lv)
+		if err := b.setConfigOption("thought_level", lv); err == nil {
+			b.RunOnLoop(func() { b.effortOverridden = true })
+		}
 		return
 	}
+	b.RunOnLoop(func() { b.effortOverridden = false })
 	b.restoreDefaultEffort()
 }
 
