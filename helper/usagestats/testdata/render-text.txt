@@ -22,11 +22,11 @@
   近期参考总额度 $1301.25（最近 4 个已用 ≥30% 周期的中位数）
   2026-10-22  $     12.50      30 次  入     999  出    1.0K  ████████
   2026-10-23  $     50.00      70 次  入    5.0M  出       2  ██████████████████████████████
-  claude-opus-4-1               standard 入 15      缓存 1.5     出 75      
-  claude-haiku                  fast     入 0.8     缓存 -       出 4       
-  claude-sonnet-4-5             standard 入 3       缓存 3       出 15      
-  claude-haiku-5-5              standard 入 0.1     缓存 0.01    出 0.5     
-    输入超过 100000 tokens               入 0.5     缓存 0.05    出 2.5     
+  claude-opus-4-1               standard  入 15      缓存 1.5     出 75      
+  claude-haiku                  fast      入 0.8     缓存 -       出 4       
+  claude-sonnet-4-5             standard  入 3       缓存 3       出 15      
+  claude-haiku-5-5              standard  入 0.1     缓存 0.01    出 0.5     
+    输入超过 100000 tokens                入 0.5     缓存 0.05    出 2.5     
 
 ━━ codex:codex-a (USD)
   2026-10-22  $      0.00      30 次  入     999  出    1.0K  

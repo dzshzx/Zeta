@@ -157,3 +157,50 @@ type PriceState struct {
 	LastError     *string  `json:"last_error"`
 	RefreshedNow  bool     `json:"refreshed_now"`
 }
+
+func optRate(v float64) *float64 {
+	if v <= 0 {
+		return nil
+	}
+	return floatp(v)
+}
+
+func builtInPriceEntries(tool string, at time.Time) []PriceEntry {
+	rows := usage.BuiltInPrices(tool, at)
+	out := make([]PriceEntry, 0, len(rows))
+	for _, r := range rows {
+		e := PriceEntry{
+			Model:        r.Model,
+			Tier:         r.Tier,
+			Input:        r.Input,
+			CachedInput:  optRate(r.CachedInput),
+			CacheWrite:   optRate(r.CacheWrite5m),
+			CacheWrite1h: optRate(r.CacheWrite1h),
+			Output:       r.Output,
+		}
+		if r.LongThreshold > 0 {
+			e.LongThreshold = intp(r.LongThreshold)
+			e.LongInput = floatp(r.LongInput)
+			e.LongCachedInput = optRate(r.LongCachedInput)
+			e.LongCacheWrite = optRate(r.LongCacheWrite5m)
+			e.LongCacheWrite1h = optRate(r.LongCacheWrite1h)
+			e.LongOutput = floatp(r.LongOutput)
+		}
+		if !r.ValidFrom.IsZero() {
+			e.ValidFrom = strp(r.ValidFrom.UTC().Format(time.RFC3339))
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func builtInPriceState(entries []PriceEntry) *PriceState {
+	seen := make(map[string]struct{}, len(entries))
+	for _, e := range entries {
+		seen[e.Model] = struct{}{}
+	}
+	return &PriceState{
+		URL:    "builtin",
+		Models: int64(len(seen)),
+	}
+}

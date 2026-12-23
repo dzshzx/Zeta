@@ -23,17 +23,14 @@ type Args struct {
 	Command       string
 	Sources       []string
 	Days          int
-	RefreshPrices bool
 	Offline       bool
 	NoSync        bool
-	MaxPriceAge   float64
 	Text          bool
 	ByAgent       bool
 	BySession     bool
 	CodexHome     string
 	AgyHome       string
 	DataDir       string // 数据库 usage.db、读数 rate-limits*.jsonl 与统一账号日志所在目录
-	PricingURL    string
 	Since         string
 	Until         string
 	Splits        []string
@@ -55,17 +52,17 @@ func envPath(name, def string) string {
 	return def
 }
 
-func alignPrices(db *DB, ctx *Context, src Source, _ bool) (bool, error) {
+func alignPrices(db *DB, ctx *Context, src Source) error {
 	unpriced, err := db.QueryRow("SELECT 1 FROM events WHERE source=? AND cost IS NULL LIMIT 1", src.Name())
 	if err != nil {
-		return false, err
+		return err
 	}
 	if unpriced != nil {
 		if err := ctx.RepriceMissing(src); err != nil {
-			return false, err
+			return err
 		}
 	}
-	return false, nil
+	return nil
 }
 
 // addCycles：status/history：周期报告、额度参考与缺价模型警告写进 block。onlyActive 为真时（status）只给进行中的周期
@@ -145,13 +142,14 @@ func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
 		}
 		block.Sync = &stats
 	}
-	if _, err := alignPrices(db, ctx, src, false); err != nil {
+	if err := alignPrices(db, ctx, src); err != nil {
 		return nil, err
 	}
-	block.Prices = &PriceState{}
+	entries := builtInPriceEntries(src.Tool(), evTime(now()))
+	block.Prices = builtInPriceState(entries)
 	switch args.Command {
 	case "prices":
-		block.PricesTable = []PriceEntry{}
+		block.PricesTable = entries
 	case "daily":
 		var err error
 		if block.Daily, err = dailyReport(db, src, max(args.Days, 1)); err != nil {

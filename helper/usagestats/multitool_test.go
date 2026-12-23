@@ -70,7 +70,7 @@ func TestCodexAstraRepriceOnce(t *testing.T) {
 			t.Fatalf("%s 旧金额清理范围错误：%v", tc.key, row)
 		}
 	}
-	if _, err := alignPrices(ctx.DB, ctx, src, false); err != nil {
+	if err := alignPrices(ctx.DB, ctx, src); err != nil {
 		t.Fatal(err)
 	}
 	if err := runRepairs(ctx.DB); err != nil {
@@ -652,16 +652,19 @@ func TestWeeklyReadingsFilter5hWindowAndContinuousStep(t *testing.T) {
 	}
 }
 
-func TestSyncV5RejectsV4AndAlignsCrossMachineAccountIDs(t *testing.T) {
+func TestSyncV6RejectsOlderVersionsAndAlignsCrossMachineAccountIDs(t *testing.T) {
 	a := newTestContext(t)
 	b := newTestContext(t)
 
-	var v4 bytes.Buffer
-	fw := newFrameWriter(&v4)
-	_ = writeJSONLine(fw, map[string]any{"t": "hello", "format": syncFormat, "version": 4, "instance": "old", "vector": map[string]int64{}})
-	_ = fw.end()
-	if _, _, err := readMessage(b, newFrameReader(&v4)); err == nil || !strings.Contains(err.Error(), "同步格式版本 4") {
-		t.Fatalf("应拒绝 syncVersion=4，实际 err=%v", err)
+	for _, oldVer := range []int{4, 5} {
+		var oldMsg bytes.Buffer
+		fw := newFrameWriter(&oldMsg)
+		_ = writeJSONLine(fw, map[string]any{"t": "hello", "format": syncFormat, "version": oldVer, "instance": "old", "vector": map[string]int64{}})
+		_ = fw.end()
+		want := fmt.Sprintf("同步格式版本 %d，本机只认 %d", oldVer, syncVersion)
+		if _, _, err := readMessage(b, newFrameReader(&oldMsg)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("应拒绝 syncVersion=%d，实际 err=%v", oldVer, err)
+		}
 	}
 
 	if err := acctlog.AppendSwitch(a.Args.DataDir, acctlog.SwitchEntry{

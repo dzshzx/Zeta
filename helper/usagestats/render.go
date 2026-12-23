@@ -118,7 +118,7 @@ func renderSource(name string, block *SourceBlock) []string {
 
 // renderPrices：价格表每个 (模型, 档位) 一行；带长上下文价的模型在下面多一行，写明输入超过多少 tokens 时按这行计。
 func renderPrices(table []PriceEntry) []string {
-	const format = "  %-*s%-9s入 %-8g缓存 %-8s出 %-8g"
+	const format = "  %-*s%-10s入 %-8g缓存 %-8s出 %-8g"
 	price := func(p *float64) string {
 		if p == nil {
 			return "-"

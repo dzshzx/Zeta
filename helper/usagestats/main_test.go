@@ -193,13 +193,75 @@ func TestV2SchemaUpgradesInPlaceWithoutDeletingDB(t *testing.T) {
 	}
 }
 
-func TestPricingURLRequiresSingleSource(t *testing.T) {
-	var out, errBuf bytes.Buffer
-	if code := run([]string{"--pricing-url", "file:///x"}, &out, &errBuf); code != 2 {
-		t.Errorf("退出码 = %d，期望 2", code)
+func TestPricesCommandOutputsBuiltInPricing(t *testing.T) {
+	ctx := newTestContext(t)
+	// 空库时 prices 仍默认回退输出 codex:codex-a 与 agy:agy-a 两份内建价目表
+	out := cliRun(t, ctx, "prices", "--offline", "--no-sync")
+	srcs := cliSources(t, out)
+	for _, name := range []string{"agy:agy-a", "codex:codex-a"} {
+		block, ok := srcs[name].(map[string]any)
+		if !ok {
+			t.Fatalf("缺少来源 %s: %v", name, srcs)
+		}
+		state, ok := block["prices"].(map[string]any)
+		if !ok || state["url"] != "builtin" || state["models"].(float64) <= 0 || state["refreshed_now"] != false {
+			t.Fatalf("%s prices 状态不对: %#v", name, block["prices"])
+		}
+		table, ok := block["prices_table"].([]any)
+		if !ok || len(table) == 0 {
+			t.Fatalf("%s prices_table 不应为空: %#v", name, block["prices_table"])
+		}
 	}
-	if !strings.Contains(errBuf.String(), "--pricing-url 需要配合单个 --source") {
-		t.Errorf("stderr 缺少提示: %q", errBuf.String())
+
+	findEntry := func(srcName, model, tier string) map[string]any {
+		t.Helper()
+		table := srcs[srcName].(map[string]any)["prices_table"].([]any)
+		for _, raw := range table {
+			e := raw.(map[string]any)
+			if e["model"] == model && e["tier"] == tier {
+				return e
+			}
+		}
+		t.Fatalf("%s 缺少 (%s, %s) 价目表条目", srcName, model, tier)
+		return nil
+	}
+
+	// agy：包含 Gemini（Carbon 2026-12-01 起按 3x = 12/0.6/60）与 claude_gpt 池模型（含 Haiku 5.5 100K 长上下文）
+	carbon := findEntry("agy:agy-a", "gemini-4-carbon", "standard")
+	if carbon["input"] != 12.0 || carbon["cached_input"] != 0.6 || carbon["output"] != 60.0 || carbon["valid_from"] != "2026-12-01T00:00:00Z" {
+		t.Errorf("agy gemini-4-carbon = %#v", carbon)
+	}
+	haiku := findEntry("agy:agy-a", "claude-haiku-5-5", "standard")
+	if haiku["long_threshold"] != 100000.0 || haiku["long_input"] != 0.5 || haiku["long_output"] != 2.5 {
+		t.Errorf("agy claude-haiku-5-5 长上下文 = %#v", haiku)
+	}
+
+	// codex：订阅等值单价（gpt-6.3-astra 0.55x standard/fast、gpt-6.2-astra 1.5x ultrafast、免写缓存费与长上下文加价）
+	astra63Std := findEntry("codex:codex-a", "gpt-6.3-astra", "standard")
+	if astra63Std["input"] != 4.4 || astra63Std["cached_input"] != 0.22 || astra63Std["output"] != 22.0 ||
+		astra63Std["cache_write"] != nil || astra63Std["long_threshold"] != nil {
+		t.Errorf("codex gpt-6.3-astra standard = %#v", astra63Std)
+	}
+	astra63Fast := findEntry("codex:codex-a", "gpt-6.3-astra", "fast")
+	if astra63Fast["input"] != 8.8 || astra63Fast["cached_input"] != 0.44 || astra63Fast["output"] != 44.0 {
+		t.Errorf("codex gpt-6.3-astra fast = %#v", astra63Fast)
+	}
+	astra62Ultra := findEntry("codex:codex-a", "gpt-6.2-astra", "ultrafast")
+	if astra62Ultra["input"] != 72.0 || astra62Ultra["cached_input"] != 3.6 || astra62Ultra["output"] != 360.0 {
+		t.Errorf("codex gpt-6.2-astra ultrafast = %#v", astra62Ultra)
+	}
+
+	// --text 应打印真实价目行，且 ultrafast 与「入」之间保留空格
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"prices", "--offline", "--no-sync", "--text", "--data-dir", ctx.Args.DataDir,
+		"--codex-home", ctx.Args.CodexHome, "--agy-home", ctx.Args.AgyHome, "--config", ctx.Args.ConfigPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("prices --text 返回 %d: %s", code, stderr.String())
+	}
+	text := stdout.String()
+	for _, want := range []string{"gemini-4-carbon", "claude-haiku-5-5", "输入超过 100000 tokens", "gpt-6.3-astra", "ultrafast 入 "} {
+		if !strings.Contains(text, want) {
+			t.Errorf("prices --text 缺少 %q:\n%s", want, text)
+		}
 	}
 }
 
@@ -219,7 +281,9 @@ func TestParseArgsRejectsBadArguments(t *testing.T) {
 		{[]string{"status", "--after", "x"}, "unrecognized arguments: --after"},
 		{[]string{"export", "--text"}, "export、import、peer 不接受 --text 与 --source"},
 		{[]string{"--days", "x"}, "argument --days: invalid int value: 'x'"},
-		{[]string{"--max-price-age", "x"}, "argument --max-price-age: invalid float value: 'x'"},
+		{[]string{"--refresh-prices"}, "unrecognized arguments: --refresh-prices"},
+		{[]string{"--max-price-age", "7"}, "unrecognized arguments: --max-price-age"},
+		{[]string{"--pricing-url", "https://example.com"}, "unrecognized arguments: --pricing-url"},
 		{[]string{"status", "--since", "2026-09-01"}, "--since、--until、--split 只用于 segments"},
 		{[]string{"segments", "--since", "2026-09-03", "--until", "2026-09-01"}, "--since 须早于 --until"},
 	} {
@@ -236,12 +300,12 @@ func TestParseArgsRejectsBadArguments(t *testing.T) {
 
 func TestParseArgsReadsValues(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	args, code := parseArgs([]string{"daily", "--days", "3", "--max-price-age", "2.5", "--source", "codex:codex-b"}, &stdout, &stderr)
+	args, code := parseArgs([]string{"daily", "--days", "3", "--source", "codex:codex-b"}, &stdout, &stderr)
 	if code != 0 || args == nil {
 		t.Fatalf("退出码 %d，stderr: %s", code, stderr.String())
 	}
-	if args.Command != "daily" || args.Days != 3 || args.MaxPriceAge != 2.5 || !slices.Equal(args.Sources, []string{"codex:codex-b"}) {
-		t.Errorf("args = %+v，期望 daily、3 天、2.5、[codex:codex-b]", args)
+	if args.Command != "daily" || args.Days != 3 || !slices.Equal(args.Sources, []string{"codex:codex-b"}) {
+		t.Errorf("args = %+v，期望 daily、3 天、[codex:codex-b]", args)
 	}
 }
 

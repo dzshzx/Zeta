@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	defaultMaxPriceAgeDays = 7.0
 	// 同一周期的 resets_at 在不同响应里会有 1–2 秒抖动（与写读数的 reading 包同一个容差）
 	resetsJitterSeconds = reading.ResetsJitter
 	// 周期以 7 天窗口为单位；请求与读数都挂在这个限额名上

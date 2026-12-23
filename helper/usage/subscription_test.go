@@ -416,3 +416,53 @@ func TestEstimateCodexCostSplitsSubscriptionAPIAndRelay(t *testing.T) {
 		t.Fatalf("api gpt-6.2-astra ultrafast zero time = %v (ok=%v), want 4.8", got, ok)
 	}
 }
+
+func TestBuiltInPrices(t *testing.T) {
+	if got := BuiltInPrices("unknown", time.Time{}); len(got) != 0 {
+		t.Fatalf("unknown tool prices = %+v, want empty", got)
+	}
+
+	pre := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
+	post := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+
+	find := func(rows []BuiltInPriceRow, model, tier string) (BuiltInPriceRow, bool) {
+		for _, r := range rows {
+			if r.Model == model && r.Tier == tier {
+				return r, true
+			}
+		}
+		return BuiltInPriceRow{}, false
+	}
+
+	agyPre := BuiltInPrices("agy", pre)
+	if r, ok := find(agyPre, "gemini-4-carbon", "standard"); !ok || r.Input != 6.0 || r.CachedInput != 0.3 || r.Output != 30.0 || !r.ValidFrom.IsZero() {
+		t.Fatalf("agy pre-Dec Carbon = %+v (ok=%v)", r, ok)
+	}
+	agyPost := BuiltInPrices("agy", post)
+	if r, ok := find(agyPost, "gemini-4-carbon", "standard"); !ok || r.Input != 12.0 || r.CachedInput != 0.6 || r.Output != 60.0 || !r.ValidFrom.Equal(agyCarbonIncreaseAt) {
+		t.Fatalf("agy post-Dec Carbon = %+v (ok=%v)", r, ok)
+	}
+	if r, ok := find(agyPost, "claude-haiku-5-5", "standard"); !ok || r.LongThreshold != 100_000 || r.LongInput != 0.5 || r.LongOutput != 2.5 || r.CacheWrite5m != 0.125 || r.CacheWrite1h != 0.2 {
+		t.Fatalf("agy claude-haiku-5-5 = %+v (ok=%v)", r, ok)
+	}
+	if _, ok := find(agyPost, "gpt-5.4", "standard"); ok {
+		t.Fatal("agy BuiltInPrices should not include Codex OpenAI models")
+	}
+
+	codexRows := BuiltInPrices("codex", post)
+	if r, ok := find(codexRows, "gpt-6.3-astra", "standard"); !ok || r.Input != 4.4 || r.CachedInput != 0.22 || r.Output != 22.0 || r.CacheWrite5m != 0 || r.LongThreshold != 0 {
+		t.Fatalf("codex gpt-6.3-astra standard = %+v (ok=%v)", r, ok)
+	}
+	if r, ok := find(codexRows, "gpt-6.3-astra", "fast"); !ok || r.Input != 8.8 || r.CachedInput != 0.44 || r.Output != 44.0 {
+		t.Fatalf("codex gpt-6.3-astra fast = %+v (ok=%v)", r, ok)
+	}
+	if _, ok := find(codexRows, "gpt-6.3-astra", "ultrafast"); ok {
+		t.Fatal("gpt-6.3-astra does not support ultrafast")
+	}
+	if r, ok := find(codexRows, "gpt-6.2-astra", "ultrafast"); !ok || r.Input != 72.0 || r.CachedInput != 3.6 || r.Output != 360.0 {
+		t.Fatalf("codex gpt-6.2-astra ultrafast = %+v (ok=%v)", r, ok)
+	}
+	if _, ok := find(codexRows, "gemini-4-neon", "standard"); ok {
+		t.Fatal("codex BuiltInPrices should not include Gemini models")
+	}
+}

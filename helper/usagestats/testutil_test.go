@@ -70,14 +70,13 @@ func newTestContext(t *testing.T) *Context {
 	}
 	t.Cleanup(func() { db.Close() })
 	args := &Args{
-		Command:     "status",
-		Days:        14,
-		MaxPriceAge: defaultMaxPriceAgeDays,
-		Offline:     true,
-		CodexHome:   filepath.Join(dir, "codex"),
-		AgyHome:     filepath.Join(dir, "agy"),
-		ConfigPath:  filepath.Join(dir, "config.json"),
-		DataDir:     dir,
+		Command:    "status",
+		Days:       14,
+		Offline:    true,
+		CodexHome:  filepath.Join(dir, "codex"),
+		AgyHome:    filepath.Join(dir, "agy"),
+		ConfigPath: filepath.Join(dir, "config.json"),
+		DataDir:    dir,
 	}
 	ctx, err := newContext(db, args)
 	if err != nil {

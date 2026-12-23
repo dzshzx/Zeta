@@ -1,7 +1,10 @@
 package usage
 
 import (
+	"maps"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -375,6 +378,110 @@ func inferTool(model string) string {
 	}
 }
 
+// BuiltInPriceRow 描述内建静态价目表里一条 (模型, 档位) 在时刻 at 生效的订阅等值单价（美元/百万 token）。
+// 当工具规则启用长上下文加价且模型存在 LongThreshold 时，Long* 字段填充超阈值单价。
+type BuiltInPriceRow struct {
+	Model            string
+	Tier             string
+	Input            float64
+	CachedInput      float64
+	CacheWrite5m     float64
+	CacheWrite1h     float64
+	Output           float64
+	LongThreshold    int64
+	LongInput        float64
+	LongCachedInput  float64
+	LongCacheWrite5m float64
+	LongCacheWrite1h float64
+	LongOutput       float64
+	ValidFrom        time.Time
+}
+
+func roundRate(v float64) float64 {
+	return math.Round(v*1e6) / 1e6
+}
+
+func lookupVersionedPrice(norm string, at time.Time) (versionedPrice, bool) {
+	versions, ok := lookupBasePriceVersions(norm)
+	if !ok {
+		return versionedPrice{}, false
+	}
+	if at.IsZero() {
+		return versions[len(versions)-1], true
+	}
+	picked := versions[0]
+	for _, v := range versions {
+		if !v.validFrom.After(at) {
+			picked = v
+		}
+	}
+	return picked, true
+}
+
+// BuiltInPrices 返回指定工具（codex / agy）在时刻 at 生效的内建订阅等值价目表，按模型名升序、档位固定顺序排列。
+// agy 同时包含 Gemini 与挂在 claude_gpt 额度池下的 Anthropic 静态价格表；codex 除 standard 外附带模型实际支持的 fast / ultrafast 档。
+func BuiltInPrices(tool string, at time.Time) []BuiltInPriceRow {
+	t := normTool(tool)
+	if t != "codex" && t != "agy" {
+		return nil
+	}
+	models := slices.Sorted(maps.Keys(basePrices))
+	rows := make([]BuiltInPriceRow, 0, len(models))
+	for _, model := range models {
+		inferred := inferTool(model)
+		if t == "codex" && inferred != "codex" {
+			continue
+		}
+		if t == "agy" && inferred != "agy" && inferred != "claude" {
+			continue
+		}
+		vp, ok := lookupVersionedPrice(model, at)
+		if !ok {
+			continue
+		}
+		tiers := []string{"standard"}
+		if t == "codex" {
+			if codexFastFactor(model, false) != 1.0 {
+				tiers = append(tiers, "fast")
+			}
+			if codexUltrafastFactor(model, at, false) != 1.0 {
+				tiers = append(tiers, "ultrafast")
+			}
+		}
+		validFrom := vp.validFrom
+		if t == "agy" && (strings.TrimSuffix(model, "-tiered") == "gemini-4-carbon" || model == "gemini-pro-orchestrator") {
+			if (at.IsZero() || !at.Before(agyCarbonIncreaseAt)) && agyCarbonIncreaseAt.After(validFrom) {
+				validFrom = agyCarbonIncreaseAt
+			}
+		}
+		for _, tier := range tiers {
+			rule := SubscriptionRuleForNormalized(t, model, tier, at)
+			in, cached, w5m, w1h, out := effectiveRates(vp.price, rule, 0)
+			row := BuiltInPriceRow{
+				Model:        model,
+				Tier:         tier,
+				Input:        roundRate(in),
+				CachedInput:  roundRate(cached),
+				CacheWrite5m: roundRate(w5m),
+				CacheWrite1h: roundRate(w1h),
+				Output:       roundRate(out),
+				ValidFrom:    validFrom,
+			}
+			if rule.LongContextPremium && vp.price.LongThreshold > 0 {
+				lin, lcached, lw5m, lw1h, lout := effectiveRates(vp.price, rule, vp.price.LongThreshold+1)
+				row.LongThreshold = vp.price.LongThreshold
+				row.LongInput = roundRate(lin)
+				row.LongCachedInput = roundRate(lcached)
+				row.LongCacheWrite5m = roundRate(lw5m)
+				row.LongCacheWrite1h = roundRate(lw1h)
+				row.LongOutput = roundRate(lout)
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
 // LookupBasePrice 查询模型在时刻 at 生效的官方 API 基础单价；at 为零值时取最新版本。
 func LookupBasePrice(tool, model string, at time.Time) (ModelPrice, bool) {
 	return LookupBasePriceNormalized(NormalizeModel(tool, model), at)
@@ -382,20 +489,11 @@ func LookupBasePrice(tool, model string, at time.Time) (ModelPrice, bool) {
 
 // LookupBasePriceNormalized 按已归一化的模型名查询时刻 at 生效的官方 API 基础单价；at 为零值时取最新版本。
 func LookupBasePriceNormalized(norm string, at time.Time) (ModelPrice, bool) {
-	versions, ok := lookupBasePriceVersions(norm)
+	vp, ok := lookupVersionedPrice(norm, at)
 	if !ok {
 		return ModelPrice{}, false
 	}
-	if at.IsZero() {
-		return versions[len(versions)-1].price, true
-	}
-	picked := versions[0].price
-	for _, v := range versions {
-		if !v.validFrom.After(at) {
-			picked = v.price
-		}
-	}
-	return picked, true
+	return vp.price, true
 }
 
 func priceOf(model string) (ModelPrice, bool) {

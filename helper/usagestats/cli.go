@@ -29,7 +29,7 @@ Codex 与 Antigravity 各账号在限额周期内各模型的 token 用量、按
   status                进行中的周期（默认）
   history               全部周期
   daily                 按日趋势
-  prices                价格表与对齐状态
+  prices                内建订阅等值价格表（美元/百万 token）
   segments              按 --split 切段对比成本结构、上下文、子代理与 effort
   sync [主机…]          经 ssh 与各主机互相同步请求与读数：先拉对端、再推本机，只传上次之后的增量；
                         不给主机时同步配置里的全部对端
@@ -45,10 +45,8 @@ Codex 与 Antigravity 各账号在限额周期内各模型的 token 用量、按
   --source ACCOUNT      只看指定账号，可重复；默认全部已知账号
   --account ACCOUNT     record 记到哪个账号（必填，如 agy:agy-a、codex:codex-a）
   --days DAYS           daily 回看的天数（默认 14）
-  --refresh-prices      立即对齐官方价格
   --offline             不联网，跳过自动跨机同步
   --no-sync             不扫描会话日志，只读数据库
-  --max-price-age DAYS  价格超过该天数自动对齐（默认 ` + strconv.FormatFloat(defaultMaxPriceAgeDays, 'g', -1, 64) + `）
   --text                输出给人看的文本而非 JSON
   --by-agent            status/history 另按角色（主会话 main 或子代理角色）、模型、effort、服务档位分组
   --by-session          status/history 另按会话分组（子代理归入主会话，另列其中子代理的金额），按金额降序，有额度估算时折成额度百分比
@@ -77,7 +75,6 @@ func defaultArgs() *Args {
 	return &Args{
 		Command:       "status",
 		Days:          14,
-		MaxPriceAge:   defaultMaxPriceAgeDays,
 		CodexHome:     envPath("CODEX_HOME", filepath.Join(home, ".codex")),
 		AgyHome:       envPath("AGY_HOME", agystore.Dir(home)),
 		DataDir:       reading.Dir(home),
@@ -96,12 +93,12 @@ func parseArgs(argv []string, stdout, stderr io.Writer) (*Args, int) {
 	}
 	valued := map[string]*string{
 		"--codex-home": &args.CodexHome, "--agy-home": &args.AgyHome,
-		"--data-dir": &args.DataDir, "--pricing-url": &args.PricingURL, "--since": &args.Since, "--until": &args.Until,
+		"--data-dir": &args.DataDir, "--since": &args.Since, "--until": &args.Until,
 		"--remote-command": &args.RemoteCommand, "--config": &args.ConfigPath,
 		"--account": &args.Account,
 	}
 	flags := map[string]*bool{
-		"--refresh-prices": &args.RefreshPrices, "--offline": &args.Offline, "--no-sync": &args.NoSync,
+		"--offline": &args.Offline, "--no-sync": &args.NoSync,
 		"--text": &args.Text, "--by-agent": &args.ByAgent, "--by-session": &args.BySession,
 	}
 	positional := 0
@@ -126,8 +123,7 @@ func parseArgs(argv []string, stdout, stderr io.Writer) (*Args, int) {
 			*b = true
 			continue
 		}
-		if _, ok := valued[name]; !ok && name != "--source" && name != "--days" && name != "--max-price-age" &&
-			name != "--split" {
+		if _, ok := valued[name]; !ok && name != "--source" && name != "--days" && name != "--split" {
 			return fail(fmt.Sprintf("unrecognized arguments: %s", arg))
 		}
 		if !hasValue {
@@ -178,12 +174,6 @@ func setValueOption(args *Args, valued map[string]*string, name, value string) e
 			return fmt.Errorf("argument --days: invalid int value: '%s'", value)
 		}
 		args.Days = n
-	case "--max-price-age":
-		f, err := strconv.ParseFloat(value, 64)
-		if err != nil {
-			return fmt.Errorf("argument --max-price-age: invalid float value: '%s'", value)
-		}
-		args.MaxPriceAge = f
 	default:
 		*valued[name] = value
 	}
@@ -193,9 +183,6 @@ func setValueOption(args *Args, valued map[string]*string, name, value string) e
 func checkOptionCombos(args *Args) error {
 	if args.Account != "" && (args.Command != "record" || !isValidSourceName(args.Account)) {
 		return fmt.Errorf("参数 --account 只用于 record，且须为账号名：%q", args.Account)
-	}
-	if args.PricingURL != "" && len(args.Sources) != 1 {
-		return errors.New("--pricing-url 需要配合单个 --source")
 	}
 	if args.Command == "segments" {
 		bounds, err := segmentBounds(args.Since, args.Until, args.Splits, time.Now())

@@ -1,4 +1,4 @@
-// 多台机器之间同步用量时传的数据：版本向量、syncVersion = 5 消息格式与导出导入，以及 sync 两端各自的一边（编排在 sync.go）。
+// 多台机器之间同步用量时传的数据：版本向量、syncVersion = 6 消息格式与导出导入，以及 sync 两端各自的一边（编排在 sync.go）。
 //
 // 每行（请求或读数）只由它的出处机器产生和修改，所以每个出处就是一条序号单调递增的日志：本机入库的行 origin 为空、
 // 带本机序号 seq（请求与读数共用一个序号空间，请求补全时换新序号）；同步来的行保留出处的库编号与出处内序号。
@@ -7,9 +7,9 @@
 // 第三台机器的行经中间一台照样传过去，同一行不会来回传。
 //
 // 消息：一串帧，每帧是 4 字节大端长度加一段 zstd 压缩的 JSON Lines，长度 0 的帧表示消息结束；没收到结束帧就断开的消息
-// 视为不完整，整份不入库。各行（syncVersion = 5）：
+// 视为不完整，整份不入库。各行（syncVersion = 6，仅接受 codex 与 agy 来源）：
 //
-//	{"t":"hello",…}  首行：格式、版本（5）、库编号、多工具账号映射表 (tool, account, account_id)、版本向量
+//	{"t":"hello",…}  首行：格式、版本（6）、库编号、多工具账号映射表 (tool, account, account_id)、版本向量
 //	["s", 文本]      字符串表的下一项（编号从 0 起）
 //	["e", 工具, 账号, 账号id, 消息id, 时间差ms, 文件, 模型, 档位, 新输入, 读缓存, 5m写缓存, 1h写缓存, 输出, 推理, 自动审批, limit_id, 角色, effort, 出处, 序号差]
 //	["r", 工具, 账号, 账号id, limit_id, 窗口分钟, ts, 已用百分比, 精度步长, 重置时刻, 回落前百分比, 出处, 序号差]
@@ -45,7 +45,7 @@ import (
 
 const (
 	syncFormat  = "agent-usage-sync"
-	syncVersion = 5
+	syncVersion = 6
 	importBatch = 1000
 	frameSize   = 1 << 20 // 每帧压缩前的字节数：收方收完一帧就能开始入库
 )
@@ -630,7 +630,7 @@ func (in *importer) lines(br *bufio.Reader) error {
 	}
 }
 
-// row 处理一个 syncVersion = 5 数组行；类型、列数或列的类型不对时报错。
+// row 处理一个 syncVersion = 6 数组行；类型、列数或列的类型不对时报错。
 func (in *importer) row(cols [][]byte) error {
 	c := columns{cols: cols, strs: in.strs}
 	switch kind := c.text(0); {
