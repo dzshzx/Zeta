@@ -361,6 +361,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                             currentSessionId = whileStarted { conversations.current.sessionId },
                             revealed = revealed,
                             active = paneVisible || revealed,
+                            closing = !paneVisible && revealed,
                             statusOf = sessionList::sessionStatus,
                             onNewChat = {
                                 conversations.startNew()

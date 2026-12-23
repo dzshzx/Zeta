@@ -632,8 +632,8 @@ class AssistantScreenTest {
         compose.onNodeWithText("纯实色底板已就绪。").assertIsDisplayed()
         val sendBounds =
             compose.onNodeWithContentDescription(Strings.assistantSend()).getBoundsInRoot()
-        assertTrue("发送键热区宽度应达到 48dp", sendBounds.width >= 48.dp)
-        assertTrue("发送键热区高度应达到 48dp", sendBounds.height >= 48.dp)
+        assertEquals("发送键保持 38dp 紧凑尺寸", 38f, sendBounds.width.value, 0.5f)
+        assertEquals("发送键保持 38dp 紧凑尺寸", 38f, sendBounds.height.value, 0.5f)
 
         compose.runOnUiThread { draft.clearText() }
         compose.waitForIdle()
@@ -641,7 +641,7 @@ class AssistantScreenTest {
             compose
                 .onNodeWithContentDescription(Strings.composerStartVoiceInput())
                 .getBoundsInRoot()
-        assertTrue("语音键热区宽度应达到 48dp", talkBounds.width >= 48.dp)
-        assertTrue("语音键热区高度应达到 48dp", talkBounds.height >= 48.dp)
+        assertEquals("语音键保持 38dp 紧凑尺寸", 38f, talkBounds.width.value, 0.5f)
+        assertEquals("语音键保持 38dp 紧凑尺寸", 38f, talkBounds.height.value, 0.5f)
     }
 }

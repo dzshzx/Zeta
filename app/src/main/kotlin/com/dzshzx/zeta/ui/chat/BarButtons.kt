@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -15,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription as semanticsStateDescription
@@ -24,15 +27,16 @@ import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.miuix.disabledButton
 import com.dzshzx.zeta.ui.components.miuix.solidCapsule
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 输入栏底栏圆钮：[IconButtonSize.Medium] 档（视觉 36dp 圆、20dp 单色图标位），经 [TransparentTouchTarget] 向外透明扩展交互热区（纵高
- * ≥48dp）而不改变视觉大小与按钮间距。[description] 同时是读屏说明和长按弹出的说明，档位名、百分比都写在这句话里； 图标自己的读屏说明给 null，颜色经
- * LocalContentColor 给。
+ * 输入栏底栏圆钮：[IconButtonSize.Medium] 档（36dp 圆、20dp 单色图标位），视觉与命中盒一致，不额外外扩 48dp 透明留白破坏紧凑布局与锚点对齐。
+ * [description] 同时是读屏说明和长按弹出的说明，档位名、百分比都写在这句话里；图标自己的读屏说明给 null，颜色经 LocalContentColor 给。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BarButton(
     description: String,
@@ -49,46 +53,46 @@ fun BarButton(
     val pressedOverlay = colors.onBackground.copy(alpha = if (colors.isDark) 0.12f else 0.08f)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val expansion = LocalBarButtonTouchExpansion.current
+    val semanticsModifier = Modifier.semantics {
+        contentDescription = description
+        if (stateDescription != null) {
+            semanticsStateDescription = stateDescription
+        }
+    }
     AnchoredTooltip(text = description, modifier = modifier, enabled = enabled) {
-        TransparentTouchTarget(
-            visualSize = IconButtonSize.Medium.box,
-            horizontalExpansion = expansion.horizontal,
-            verticalExpansion = expansion.vertical,
-            hitModifier =
-                Modifier.semantics {
-                        contentDescription = description
-                        if (stateDescription != null) {
-                            semanticsStateDescription = stateDescription
+        Box(
+            modifier =
+                Modifier.size(IconButtonSize.Medium.box)
+                    .solidCapsule()
+                    .drawBehind {
+                        if (pressed && pressedOverlay.alpha > 0f) {
+                            drawCircle(color = pressedOverlay)
                         }
                     }
-                    .touchTargetClickable(
-                        enabled = enabled,
-                        interactionSource = interaction,
-                        onClick = onClick,
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    .then(visualModifier)
+                    .then(semanticsModifier)
+                    .then(
+                        if (enabled) {
+                            Modifier.combinedClickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                                onClick = onClick,
+                            )
+                        } else {
+                            Modifier.disabledButton(active = false)
                         },
                     ),
+            contentAlignment = Alignment.Center,
         ) {
             Box(
-                modifier =
-                    Modifier.size(IconButtonSize.Medium.box)
-                        .solidCapsule()
-                        .drawBehind {
-                            if (pressed && pressedOverlay.alpha > 0f) {
-                                drawCircle(color = pressedOverlay)
-                            }
-                        }
-                        .then(visualModifier),
+                Modifier.size(IconButtonSize.Medium.icon),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier.size(IconButtonSize.Medium.icon),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CompositionLocalProvider(LocalContentColor provides content) { icon() }
-                }
+                CompositionLocalProvider(LocalContentColor provides content) { icon() }
             }
         }
     }

@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val ScrollToEndDelta = 1_000_000f
-private const val ScrollToEndOffset = 1_000_000
+internal const val ScrollToEndOffset = 1_000_000
 
 private data class BottomOverflowSignal(
     val totalItemsCount: Int,
@@ -100,7 +100,30 @@ class FollowBottom(
         pause()
     }
 
+    private var pinning = false
+
     internal fun shouldPinNow(): Boolean = following && active() && !userTouchActive
+
+    /**
+     * 必须在布局完成后（如 `onGloballyPositioned`，位于 `measureAndLayout` 之外且早于首帧绘制）调用，确保 `dispatchRawDelta`
+     * 触发的 `forceRemeasure` 当场消费 `scrollToBeConsumed` 不留脏值。
+     */
+    internal fun pinIfFollowing(listState: LazyListState) {
+        if (
+            pinning ||
+                !shouldPinNow() ||
+                listState.isScrollInProgress ||
+                !listState.canScrollForward
+        ) {
+            return
+        }
+        pinning = true
+        try {
+            listState.pinToEndSync()
+        } finally {
+            pinning = false
+        }
+    }
 
     private var selecting = false
     private var resumeAfterSelection = false
@@ -228,19 +251,9 @@ private class FollowBottomPinNode(
     var follow: FollowBottom,
     var listState: LazyListState,
 ) : Modifier.Node(), GlobalPositionAwareModifierNode {
-    private var pinning = false
-
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        if (pinning || !coordinates.isAttached) return
-        if (!follow.shouldPinNow() || listState.isScrollInProgress || !listState.canScrollForward) {
-            return
-        }
-        pinning = true
-        try {
-            listState.pinToEndSync()
-        } finally {
-            pinning = false
-        }
+        if (!coordinates.isAttached) return
+        follow.pinIfFollowing(listState)
     }
 }
 

@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,10 +89,10 @@ internal fun ChatTopBar(
     onReconnect: (() -> Unit)? = null,
     title: @Composable () -> Unit,
 ) {
-    val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
+    val isContentScrolled = remember(listState) { { listState?.canScrollBackward == true } }
     PageTopBar(
         title = "",
-        isContentScrolled = scrolled,
+        isContentScrolled = isContentScrolled,
         modifier = Modifier.semantics { isTraversalGroup = true },
         centeredTitle = true,
         navigationIcon = {

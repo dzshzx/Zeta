@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,35 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun PageTopBar(
     title: String,
     isContentScrolled: Boolean,
+    modifier: Modifier = Modifier,
+    centeredTitle: Boolean = false,
+    navigationIcon: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+    bottomContent: @Composable () -> Unit = {},
+    band: Brush? = null,
+    titleContent: (@Composable () -> Unit)? = null,
+    subtitle: String = "",
+    absorbEmptyTaps: Boolean = false,
+) {
+    PageTopBar(
+        title = title,
+        isContentScrolled = { isContentScrolled },
+        modifier = modifier,
+        centeredTitle = centeredTitle,
+        navigationIcon = navigationIcon,
+        actions = actions,
+        bottomContent = bottomContent,
+        band = band,
+        titleContent = titleContent,
+        subtitle = subtitle,
+        absorbEmptyTaps = absorbEmptyTaps,
+    )
+}
+
+@Composable
+fun PageTopBar(
+    title: String,
+    isContentScrolled: () -> Boolean,
     modifier: Modifier = Modifier,
     centeredTitle: Boolean = false,
     navigationIcon: @Composable () -> Unit = {},
@@ -228,14 +258,15 @@ private const val TopBarBandSteps = 16
 @Composable
 internal fun TopBarBand(
     surface: Color,
-    visible: Boolean,
+    visible: () -> Boolean,
     band: Brush? = null,
     modifier: Modifier = Modifier,
 ) {
+    val shownNow = visible()
     val bandProgress =
         animateFloatAsState(
-            targetValue = if (visible) 1f else 0f,
-            animationSpec = ZetaMotion.EffectsFast,
+            targetValue = if (shownNow) 1f else 0f,
+            animationSpec = if (band == null && shownNow) snap() else ZetaMotion.EffectsFast,
             label = "pageTopBarBand",
         )
     Box(
@@ -252,7 +283,9 @@ internal fun TopBarBand(
                             fadeHeight = overhangPx + TopBarBandFadeInset.toPx(),
                         )
                 onDrawBehind {
-                    val alpha = bandProgress.value
+                    // 绘制期直读滚动态：默认纯底色渐隐在内容已滚动时同帧全不透明（0 帧延迟），切会话直落底部与快滑顶部绝不穿透状态栏时钟和标题；
+                    // 回到顶部后沿用 EffectsFast 柔和淡出。
+                    val alpha = if (band == null && visible()) 1f else bandProgress.value
                     if (alpha <= 0f) return@onDrawBehind
                     drawRect(brush = resolvedBrush, size = drawSize, alpha = alpha)
                 }

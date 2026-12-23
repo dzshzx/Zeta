@@ -319,13 +319,13 @@ class ComposerProductivityTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.chatNewChat()).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatNewChat()).assertDoesNotExist()
 
-        // 底栏原有按钮与 36dp/20dp 视觉尺寸规格保持不变，仅通过透明热区扩展至 42x48dp
+        // 底栏按钮保持紧凑 36dp/20dp 视觉与命中规格（不再外扩 48dp 透明框）
         assertEquals(36.dp, IconButtonSize.Medium.box)
         assertEquals(20.dp, IconButtonSize.Medium.icon)
         val attachBounds =
             compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
-        assertTrue("底栏透明热区宽应 >= 36dp：$attachBounds", attachBounds.width >= 36.dp)
-        assertTrue("底栏透明热区高应 >= 48dp：$attachBounds", attachBounds.height >= 47.5.dp)
+        assertEquals(36f, attachBounds.width.value, 0.5f)
+        assertEquals(36f, attachBounds.height.value, 0.5f)
     }
 
     private class FakeTalkEngine : SpeechEngine {

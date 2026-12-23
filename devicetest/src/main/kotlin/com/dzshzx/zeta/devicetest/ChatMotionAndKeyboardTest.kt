@@ -136,9 +136,14 @@ class ChatMotionAndKeyboardTest {
             dx <= 8,
         )
 
-        // 在列表区下拉跟手收起键盘，并清空草稿收尾
+        // 在列表区下拉跟手收起键盘，并清空草稿收尾；随后再次在底端上拉确认连续收放不回弹不卡死
         Device.sh("input swipe ${w / 2} ${(h * 0.22).toInt()} ${w / 2} ${(h * 0.56).toInt()} 400")
         waitUntil("列表区下拉后系统键盘收起", 10_000) { !Keyboard.visible() }
+        Device.sh("input swipe ${w / 2} ${(h * 0.65).toInt()} ${w / 2} ${(h * 0.25).toInt()} 380")
+        waitUntil("收起后再次底端上拉键盘应重新弹出并稳定保持", 10_000) { Keyboard.visible() }
+        assertTrue("二次上拉松手后键盘仍应保持开启", Keyboard.shown())
+        Device.sh("input swipe ${w / 2} ${(h * 0.22).toInt()} ${w / 2} ${(h * 0.56).toInt()} 400")
+        waitUntil("二次下拉收起键盘", 10_000) { !Keyboard.visible() }
         Zeta.composer().text = ""
     }
 

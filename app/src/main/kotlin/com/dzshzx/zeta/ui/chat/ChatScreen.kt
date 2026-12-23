@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
@@ -30,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -660,12 +662,15 @@ private fun ConversationBody(
             findBarOpen = find.active,
         ) || flow.overlay != ChatOverlay.None
     val imeScrollEnabled = !paneOpen && !hasPendingSheet
+    val bottomInsets = rememberChatBottomInsets(paneOpen)
     val openUsage = remember(flow) { flow::openUsage }
     val openCompaction = remember(flow) { flow::openCompaction }
     ChatBottomAwareLayout(
         modifier = Modifier.fillMaxSize().findViewport(find),
         topPadding = padding.calculateTopPadding(),
+        bottomInsets = bottomInsets,
         initialBottomBarHeightPx = bottomBarHeightPx,
+        onBottomBarPositioned = { follow.pinIfFollowing(listState) },
         bottomBar = {
             ConversationBottomOverlay(
                 conversation = conversation,
@@ -686,6 +691,7 @@ private fun ConversationBody(
                 onInputFocused = resumeFollowIfAtBottom,
                 onOpenHarnessConfig = onOpenHarnessConfig,
                 backToBottom = backToBottom,
+                bottomInsets = bottomInsets,
                 onUserMessageSent = {
                     if (turnTopReading) {
                         lastTurnTopUserId =
@@ -859,17 +865,34 @@ internal fun ChatBottomAwareLayout(
     modifier: Modifier,
     topPadding: Dp,
     initialBottomBarHeightPx: () -> Int,
+    bottomInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    onBottomBarPositioned: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit,
     content: @Composable (bottomBarHeightPx: () -> Int) -> Unit,
 ) {
-    val initialHeight = remember { Snapshot.withoutReadObservation(initialBottomBarHeightPx) }
-    val retainedBottomHeight = remember { IntArray(1).apply { this[0] = initialHeight } }
-    val publishedBottomHeight = remember { IntArray(1).apply { this[0] = initialHeight } }
-    val bottomHeightState = remember { mutableIntStateOf(initialHeight) }
-    val readBottomHeightPx = remember(bottomHeightState) { { bottomHeightState.intValue } }
+    val density = LocalDensity.current
+    val initialInsetPx =
+        remember(bottomInsets, density) {
+            Snapshot.withoutReadObservation { bottomInsets.getBottom(density) }
+        }
+    val initialChrome = remember {
+        (Snapshot.withoutReadObservation(initialBottomBarHeightPx) - initialInsetPx).coerceAtLeast(
+            0,
+        )
+    }
+    val retainedBottomHeight = remember {
+        IntArray(1).apply { this[0] = initialChrome + initialInsetPx }
+    }
+    val publishedChromeHeight = remember { IntArray(1).apply { this[0] = initialChrome } }
+    val chromeHeightState = remember { mutableIntStateOf(initialChrome) }
+    val latestBottomInsets by rememberUpdatedState(bottomInsets)
+    val readBottomHeightPx =
+        remember(chromeHeightState, density) {
+            { chromeHeightState.intValue + latestBottomInsets.getBottom(density) }
+        }
     val latestTopPadding by rememberUpdatedState(topPadding)
     val measurePolicy =
-        remember(retainedBottomHeight, publishedBottomHeight, bottomHeightState) {
+        remember(retainedBottomHeight, publishedChromeHeight, chromeHeightState) {
             MeasurePolicy { measurables, constraints ->
                 val topClearancePx =
                     (latestTopPadding + BottomBarTopBarGap).roundToPx().coerceAtLeast(0)
@@ -889,9 +912,11 @@ internal fun ChatBottomAwareLayout(
                     } else {
                         retainedBottomHeight[0]
                     }
-                if (publishedBottomHeight[0] != bottomHeight) {
-                    publishedBottomHeight[0] = bottomHeight
-                    bottomHeightState.intValue = bottomHeight
+                val insetPx = latestBottomInsets.getBottom(this).coerceAtLeast(0)
+                val chromeHeight = (bottomHeight - insetPx).coerceAtLeast(0)
+                if (publishedChromeHeight[0] != chromeHeight) {
+                    publishedChromeHeight[0] = chromeHeight
+                    chromeHeightState.intValue = chromeHeight
                 }
                 val width = constraints.maxWidth
                 val height = constraints.maxHeight
@@ -906,13 +931,19 @@ internal fun ChatBottomAwareLayout(
                 }
             }
         }
+    val latestOnBottomBarPositioned by rememberUpdatedState(onBottomBarPositioned)
     Layout(
         modifier = modifier,
         content = {
             Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
                 content(readBottomHeightPx)
             }
-            Box(Modifier.semantics { isTraversalGroup = true }) { bottomBar() }
+            Box(
+                Modifier.semantics { isTraversalGroup = true }
+                    .onGloballyPositioned { latestOnBottomBarPositioned?.invoke() },
+            ) {
+                bottomBar()
+            }
         },
         measurePolicy = measurePolicy,
     )

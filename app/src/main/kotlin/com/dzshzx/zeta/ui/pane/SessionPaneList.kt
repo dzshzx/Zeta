@@ -101,6 +101,7 @@ internal fun PaneListLayer(
     listPadding: PaddingValues,
     selecting: Boolean,
     searching: Boolean,
+    closing: Boolean,
     model: SessionPaneListModel,
     rows: RowContext,
     onCancelDrag: () -> Unit,
@@ -123,6 +124,7 @@ internal fun PaneListLayer(
                         onCancelDrag()
                         onOpenBackgroundTasks()
                     },
+                    frozen = closing,
                     modifier =
                         Modifier.padding(
                             start = PaneHorizontalPadding,

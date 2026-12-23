@@ -999,10 +999,73 @@ internal fun hasBackgroundTasksEntry(
     }
 }
 
+private data class BackgroundTasksEntryModel(
+    val text: String,
+    val dotTone: StatusTone,
+)
+
+private class RetainedBackgroundTasksEntry(
+    var model: BackgroundTasksEntryModel? = null,
+)
+
 @Composable
-fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun BackgroundTasksEntry(
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    frozen: Boolean = false,
+) {
     val sessionList = LocalSessionList.current
     val conversationsStore = LocalConversations.current
+    val retained = remember { RetainedBackgroundTasksEntry() }
+    val model =
+        if (frozen) {
+            retained.model
+        } else {
+            computeBackgroundTasksEntryModel(sessionList, conversationsStore).also {
+                retained.model = it
+            }
+        } ?: return
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .cardSurface(paneCardColor())
+                .clickable(
+                    enabled = !frozen,
+                    role = Role.Button,
+                    onClickLabel = Strings.tasksEntryOpen(),
+                    onClick = onOpen,
+                )
+                .padding(
+                    start = CardRowHorizontalPadding,
+                    end = CardGroupHorizontalPadding,
+                    top = 10.dp,
+                    bottom = 10.dp,
+                ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusDot(model.dotTone)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = Strings.tasksEntry(),
+            style = MiuixTheme.textStyles.body2.copy(fontWeight = ZetaFontWeight.ItemTitle),
+            color = colors.onBackground,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(8.dp))
+        SmallNote(model.text, Modifier.weight(1f), maxLines = 1)
+        RowArrow()
+    }
+}
+
+@Composable
+private fun computeBackgroundTasksEntryModel(
+    sessionList: SessionList,
+    conversationsStore: ConversationStore,
+): BackgroundTasksEntryModel? {
     val counts = sessionList.activeChatCounts
     val hubActiveTotal = counts.total
     val live = conversationsStore.liveConversations
@@ -1013,8 +1076,6 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val swarmBoards = live.count { it.swarm?.hasBoard == true }
     val treeBoards = live.count { it.agentTree?.hasNonSwarm == true }
     val workflows = live.sumOf { it.workflows.size }
-    val text: String
-    val dotTone: StatusTone
     if (hubActiveTotal > 0) {
         val activeCount = counts.answering + counts.background
         val activeChats = sessionList.activeChats
@@ -1027,7 +1088,7 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
             }
         val showLocalRunning = activeCount == 0 && runningTasks > 0
         val showLocalIdle = activeCount == 0 && runningTasks == 0
-        text =
+        val text =
             listOfNotNull(
                     counts.waiting.takeIf { it > 0 }?.let { Strings.todoCenterEntryWaiting(it) },
                     counts.swarmAlerts.takeIf { it > 0 }?.let { Strings.todoCenterEntrySwarm(it) },
@@ -1053,7 +1114,7 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                     counts.unreadDone.takeIf { it > 0 }?.let { Strings.todoCenterEntryUnread(it) },
                 )
                 .joinToString(" · ")
-        dotTone =
+        val dotTone =
             when {
                 counts.unreadFailed > 0 -> StatusTone.Error
                 counts.waiting > 0 || counts.swarmAlerts > 0 -> StatusTone.Warning
@@ -1061,70 +1122,38 @@ fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
                 counts.unreadDone > 0 -> StatusTone.Success
                 else -> StatusTone.Neutral
             }
-    } else {
-        val conversations = conversationsStore.parkedConversations.size
-        if (
-            conversations == 0 &&
-                runningTasks == 0 &&
-                finishedTasks == 0 &&
-                swarmBoards == 0 &&
-                workflows == 0 &&
-                treeBoards == 0
-        ) {
-            return
-        }
-        text =
-            listOfNotNull(
-                    conversations.takeIf { it > 0 }?.let { Strings.tasksEntryConversations(it) },
-                    runningTasks.takeIf { it > 0 }?.let { Strings.tasksEntryRunning(it) },
-                    workflows
-                        .takeIf { it > 0 && runningTasks == 0 }
-                        ?.let { Strings.tasksEntryWorkflow(it) },
-                    treeBoards
-                        .takeIf { it > 0 && runningTasks == 0 }
-                        ?.let { Strings.tasksEntryAgentTree(it) },
-                    swarmBoards
-                        .takeIf { it > 0 && runningTasks == 0 }
-                        ?.let { Strings.tasksEntrySwarm(it) },
-                    finishedTasks
-                        .takeIf { it > 0 && runningTasks == 0 }
-                        ?.let { Strings.tasksEntryFinished(it) },
-                )
-                .joinToString(" · ")
-        dotTone =
-            if (conversations > 0 || runningTasks > 0) StatusTone.Running else StatusTone.Neutral
+        return BackgroundTasksEntryModel(text = text, dotTone = dotTone)
     }
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .cardSurface(paneCardColor())
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = Strings.tasksEntryOpen(),
-                    onClick = onOpen,
-                )
-                .padding(
-                    start = CardRowHorizontalPadding,
-                    end = CardGroupHorizontalPadding,
-                    top = 10.dp,
-                    bottom = 10.dp,
-                ),
-        verticalAlignment = Alignment.CenterVertically,
+    val conversations = conversationsStore.parkedConversations.size
+    if (
+        conversations == 0 &&
+            runningTasks == 0 &&
+            finishedTasks == 0 &&
+            swarmBoards == 0 &&
+            workflows == 0 &&
+            treeBoards == 0
     ) {
-        StatusDot(dotTone)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = Strings.tasksEntry(),
-            style = MiuixTheme.textStyles.body2.copy(fontWeight = ZetaFontWeight.ItemTitle),
-            color = colors.onBackground,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.width(8.dp))
-        SmallNote(text, Modifier.weight(1f), maxLines = 1)
-        RowArrow()
+        return null
     }
+    val text =
+        listOfNotNull(
+                conversations.takeIf { it > 0 }?.let { Strings.tasksEntryConversations(it) },
+                runningTasks.takeIf { it > 0 }?.let { Strings.tasksEntryRunning(it) },
+                workflows
+                    .takeIf { it > 0 && runningTasks == 0 }
+                    ?.let { Strings.tasksEntryWorkflow(it) },
+                treeBoards
+                    .takeIf { it > 0 && runningTasks == 0 }
+                    ?.let { Strings.tasksEntryAgentTree(it) },
+                swarmBoards
+                    .takeIf { it > 0 && runningTasks == 0 }
+                    ?.let { Strings.tasksEntrySwarm(it) },
+                finishedTasks
+                    .takeIf { it > 0 && runningTasks == 0 }
+                    ?.let { Strings.tasksEntryFinished(it) },
+            )
+            .joinToString(" · ")
+    val dotTone =
+        if (conversations > 0 || runningTasks > 0) StatusTone.Running else StatusTone.Neutral
+    return BackgroundTasksEntryModel(text = text, dotTone = dotTone)
 }

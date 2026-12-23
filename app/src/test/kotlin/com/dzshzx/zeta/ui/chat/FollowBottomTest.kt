@@ -3,9 +3,11 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -13,10 +15,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -31,6 +36,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -45,6 +52,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import org.junit.Assert.assertEquals
@@ -274,10 +282,69 @@ class FollowBottomTest : ComposeUiTest() {
         val attach =
             compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
         assertEquals("两者共用底栏 Medium 视觉圆尺寸 36dp", 36.dp, IconButtonSize.Medium.box)
-        assertEquals("回到底部按钮触控热区高度应与底栏圆钮一致（48dp）", attach.height.value, down.height.value, 0.5f)
-        assertTrue("独立回到底部浮钮触控热区宽应 >=48dp，实际=${down.width}", down.width.value >= 47.5f)
-        assertTrue("独立回到底部浮钮触控热区高应 >=48dp，实际=${down.height}", down.height.value >= 47.5f)
-        assertTrue("底栏圆钮水平外扩热区应 >=42dp，实际=${attach.width}", attach.width.value >= 41.5f)
+        assertEquals("回到底部按钮宽度应为 36dp（不再外扩 48dp 透明框）", 36f, down.width.value, 0.5f)
+        assertEquals("回到底部按钮高度应为 36dp（不再外扩 48dp 透明框）", 36f, down.height.value, 0.5f)
+        assertEquals("回到底部按钮与底栏圆钮尺寸一致", attach.height.value, down.height.value, 0.5f)
+        assertEquals("底栏圆钮宽度应为 36dp", 36f, attach.width.value, 0.5f)
+    }
+
+    @Test
+    fun dynamicBottomInsetGrowthPinsSynchronouslyInSameFrame() {
+        lateinit var state: LazyListState
+        lateinit var followBottom: FollowBottom
+        var imeBottomPx by mutableIntStateOf(0)
+        val fakeImeInsets =
+            object : WindowInsets {
+                override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
+
+                override fun getTop(density: Density) = 0
+
+                override fun getRight(density: Density, layoutDirection: LayoutDirection) = 0
+
+                override fun getBottom(density: Density) = imeBottomPx
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val density = LocalDensity.current
+            state = rememberLazyListState()
+            followBottom = rememberFollowBottom(state, following = true)
+            ChatBottomAwareLayout(
+                modifier = Modifier.fillMaxSize(),
+                topPadding = 0.dp,
+                initialBottomBarHeightPx = { 0 },
+                bottomInsets = fakeImeInsets,
+                onBottomBarPositioned = { followBottom.pinIfFollowing(state) },
+                bottomBar = {
+                    Box(
+                        Modifier.fillMaxWidth().windowInsetsPadding(fakeImeInsets).height(80.dp),
+                    )
+                },
+                content = { bottomPx ->
+                    val padding =
+                        remember(density, bottomPx) {
+                            DynamicInsetPadding(density = density, bottomPx = bottomPx)
+                        }
+                    LazyColumn(
+                        state = state,
+                        contentPadding = padding,
+                        modifier = Modifier.fillMaxSize().followBottom(followBottom, state),
+                    ) {
+                        items(30, key = { it }) { Box(Modifier.fillMaxWidth().height(80.dp)) }
+                    }
+                },
+            )
+        }
+        advanceUi(300)
+        assertFalse("初始应贴底", state.canScrollForward)
+
+        // 模拟键盘逐帧升起：ChatBottomAwareLayout 底栏高度与 LazyColumn 底留白同帧读同一 WindowInsets，
+        // 底栏 onGloballyPositioned 在当帧绘制前同步贴底，零滞后且无 pending scroll 异常。
+        for (step in listOf(120, 260, 420, 560)) {
+            compose.runOnUiThread { imeBottomPx = step }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            assertFalse("底栏升至 ${step}px 当帧应已同步跟底（无滞后遮字）", state.canScrollForward)
+        }
     }
 
     @Test

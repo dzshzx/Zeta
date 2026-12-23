@@ -125,6 +125,24 @@ internal class DrawerScaledBottomImeInsets(
 }
 
 @Composable
+internal fun rememberChatBottomInsets(paneOpen: Boolean): WindowInsets {
+    val baseBottomInsets = barSafeInsets().only(WindowInsetsSides.Bottom)
+    val imeBottomInsets = barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
+    val sidePaneProgress = LocalSidePaneProgress.current
+    val drawerProgress: () -> Float =
+        remember(sidePaneProgress, paneOpen) {
+            sidePaneProgress ?: { if (paneOpen) 1f else 0f }
+        }
+    return remember(baseBottomInsets, imeBottomInsets, drawerProgress) {
+        DrawerScaledBottomImeInsets(
+            base = baseBottomInsets,
+            withIme = imeBottomInsets,
+            drawerProgress = drawerProgress,
+        )
+    }
+}
+
+@Composable
 internal fun ConversationBottomOverlay(
     conversation: Conversation,
     hasItems: Boolean,
@@ -142,6 +160,7 @@ internal fun ConversationBottomOverlay(
     onInputFocused: (() -> Unit)? = null,
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)?,
     backToBottom: BackToBottomOverlayState,
+    bottomInsets: WindowInsets = rememberChatBottomInsets(paneOpen),
     pagesOpen: Boolean = false,
     hasFullScreenPreview: Boolean = false,
     onUserMessageSent: (() -> Unit)? = null,
@@ -235,21 +254,6 @@ internal fun ConversationBottomOverlay(
             if (shortcuts.escapeChatAction === escapeChat) shortcuts.escapeChatAction = null
         }
     }
-    val baseBottomInsets = barSafeInsets().only(WindowInsetsSides.Bottom)
-    val imeBottomInsets = barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
-    val sidePaneProgress = LocalSidePaneProgress.current
-    val drawerProgress: () -> Float =
-        remember(sidePaneProgress, paneOpen) {
-            sidePaneProgress ?: { if (paneOpen) 1f else 0f }
-        }
-    val bottomInsets =
-        remember(baseBottomInsets, imeBottomInsets, drawerProgress) {
-            DrawerScaledBottomImeInsets(
-                base = baseBottomInsets,
-                withIme = imeBottomInsets,
-                drawerProgress = drawerProgress,
-            )
-        }
     Box(
         modifier =
             Modifier.fillMaxWidth()

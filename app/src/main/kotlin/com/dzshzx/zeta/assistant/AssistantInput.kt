@@ -420,7 +420,7 @@ private fun InputBar(state: ComposerState, keyboardUp: Boolean) {
                 .assistantSolidSurface { lerp(idleFill, focusedFill, fill) }
                 .pointerInput(Unit) { detectTapGestures {} }
                 .heightIn(min = 50.dp)
-                .padding(start = 18.dp, end = 1.dp),
+                .padding(start = 18.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DraftField(state, Modifier.weight(1f).onFocusChanged { focused = it.isFocused })
@@ -445,7 +445,7 @@ private fun DraftField(state: ComposerState, modifier: Modifier) {
             modifier
                 .focusRequester(state.focus)
                 .semantics { contentDescription = description }
-                .padding(end = ZetaSpacing.Xs, top = 9.dp, bottom = 9.dp),
+                .padding(end = ZetaSpacing.Sm, top = 9.dp, bottom = 9.dp),
         decorator = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (state.draft.text.isEmpty()) {
@@ -528,7 +528,9 @@ private fun SendKey(state: ComposerState) {
     val description = if (state.busy) Strings.assistantStop() else Strings.assistantSend()
     Box(
         modifier =
-            Modifier.size(48.dp)
+            Modifier.size(38.dp)
+                .pressScale()
+                .drawBehind { drawCircle(fill) }
                 .clickable(
                     interactionSource = null,
                     indication = null,
@@ -541,22 +543,17 @@ private fun SendKey(state: ComposerState) {
                 .semantics(mergeDescendants = true) { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier.size(38.dp).pressScale().drawBehind { drawCircle(fill) },
-            contentAlignment = Alignment.Center,
-        ) {
-            AnimatedContent(
-                targetState = state.busy,
-                transitionSpec = {
-                    (scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.72f) +
-                        fadeIn(ZetaMotion.EffectsFast)) togetherWith
-                        (scaleOut(ZetaMotion.SpatialSnappy, targetScale = 0.72f) +
-                            fadeOut(ZetaMotion.EffectsFast))
-                },
-                label = "keyIcon",
-            ) { busy ->
-                if (busy) StopSquare { ink.value } else SendArrowIcon { ink.value }
-            }
+        AnimatedContent(
+            targetState = state.busy,
+            transitionSpec = {
+                (scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.72f) +
+                    fadeIn(ZetaMotion.EffectsFast)) togetherWith
+                    (scaleOut(ZetaMotion.SpatialSnappy, targetScale = 0.72f) +
+                        fadeOut(ZetaMotion.EffectsFast))
+            },
+            label = "keyIcon",
+        ) { busy ->
+            if (busy) StopSquare { ink.value } else SendArrowIcon { ink.value }
         }
     }
 }

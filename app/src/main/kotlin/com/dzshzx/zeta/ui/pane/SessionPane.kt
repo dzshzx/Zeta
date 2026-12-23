@@ -78,6 +78,7 @@ fun SessionPane(
     backHandlerEnabled: Boolean = true,
     modifier: Modifier = Modifier,
     active: Boolean = revealed,
+    closing: Boolean = false,
 ) {
     var everActive by rememberSaveable { mutableStateOf(active) }
     if (active) everActive = true
@@ -90,6 +91,7 @@ fun SessionPane(
         sessions = sessions,
         currentSessionId = currentSessionId,
         revealed = revealed,
+        closing = closing,
         statusOf = statusOf,
         onNewChat = onNewChat,
         onOpen = onOpen,
@@ -109,6 +111,7 @@ private fun SessionPaneBody(
     sessions: List<SessionSummary>,
     currentSessionId: String?,
     revealed: Boolean,
+    closing: Boolean,
     statusOf: (String) -> SessionStatus?,
     onNewChat: () -> Unit,
     onOpen: (SessionSummary) -> Unit,
@@ -293,6 +296,7 @@ private fun SessionPaneBody(
                 listPadding = listPadding,
                 selecting = flow.selecting,
                 searching = searching,
+                closing = closing,
                 model = listModel,
                 rows = rows,
                 onCancelDrag = cancelDrag,

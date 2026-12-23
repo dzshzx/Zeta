@@ -255,7 +255,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
             )
         val stopBounds =
             compose.onNodeWithContentDescription(Strings.composerStop()).getBoundsInRoot()
-        assertTrue("底栏停止键热区高度应 >= 48dp：${stopBounds.height}", stopBounds.height >= 47.5.dp)
+        assertEquals("底栏停止键应保持 36dp 紧凑尺寸", 36f, stopBounds.height.value, 0.5f)
         for (desc in barDescriptions) {
             val bounds = compose.onNodeWithContentDescription(desc).getBoundsInRoot()
             assertEquals("$desc 宽度应与停止键一致", stopBounds.width.value, bounds.width.value, 0.5f)

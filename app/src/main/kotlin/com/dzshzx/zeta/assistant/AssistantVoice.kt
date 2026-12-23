@@ -92,7 +92,7 @@ private val Sky = AssistantGlowColors.Sky
 private val Violet = AssistantGlowColors.Violet
 private val Rose = AssistantGlowColors.Rose
 
-/** 输入栏尾部的麦克风键：轻点听写，按住说话。按住时变成主色实心圆，光晕跟着音量；外层 48dp 透明热区，内层保持 38dp 视觉尺寸。 */
+/** 输入栏尾部的麦克风键：轻点听写，按住说话。按住时变成主色实心圆，光晕跟着音量。 */
 @Composable
 internal fun TalkKey(talk: Talk) {
     val state by talk.state.collectAsStateWithLifecycle()
@@ -109,37 +109,33 @@ internal fun TalkKey(talk: Talk) {
         }
     Box(
         modifier =
-            Modifier.size(48.dp)
+            Modifier.size(38.dp)
+                .pressScale()
+                .drawBehind {
+                    drawCircle(colors.tonalFill)
+                    drawHeld(fill, grow.value, level.value)
+                }
                 .micSemantics(talk, state, enabled = true)
                 .talkGesture(talk, LocalHapticFeedback.current),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier =
-                Modifier.size(38.dp).pressScale().drawBehind {
-                    drawCircle(colors.tonalFill)
-                    drawHeld(fill, grow.value, level.value)
+        Icon(
+            imageVector =
+                when (face) {
+                    MicFace.Cancelling -> MiuixSymbolIcons.Close1
+                    MicFace.Drafting -> MiuixSymbolIcons.Edit
+                    else -> MiuixSymbolIcons.Mic
                 },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector =
-                    when (face) {
-                        MicFace.Cancelling -> MiuixSymbolIcons.Close1
-                        MicFace.Drafting -> MiuixSymbolIcons.Edit
-                        else -> MiuixSymbolIcons.Mic
-                    },
-                contentDescription = null,
-                tint =
-                    when {
-                        face == MicFace.Drafting -> colors.onSecondaryContainer
-                        held -> colors.onPrimary
-                        face == MicFace.Finishing -> colors.fieldPlaceholder
-                        else -> colors.onBackground
-                    },
-                modifier = Modifier.size(19.dp),
-            )
-        }
+            contentDescription = null,
+            tint =
+                when {
+                    face == MicFace.Drafting -> colors.onSecondaryContainer
+                    held -> colors.onPrimary
+                    face == MicFace.Finishing -> colors.fieldPlaceholder
+                    else -> colors.onBackground
+                },
+            modifier = Modifier.size(19.dp),
+        )
     }
 }
 

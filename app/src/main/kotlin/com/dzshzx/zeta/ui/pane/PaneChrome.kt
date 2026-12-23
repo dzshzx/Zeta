@@ -84,7 +84,7 @@ internal fun BoxScope.PaneTopOverlay(
     ) {
         TopBarBand(
             surface = surface,
-            visible = isScrolled(),
+            visible = isScrolled,
             modifier = Modifier.matchParentSize(),
         )
         FloatingBarHost {

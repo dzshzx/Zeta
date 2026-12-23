@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -496,7 +497,28 @@ private fun ConversationList(
     val leading = if (earlier != null) 1 else 0
     val plan = buildFlattenedChatPlan(shown, leading, virtualizedById)
     indexHolder?.current = plan.index
+    val initialBottomAnchored = remember(conversation, listState) { booleanArrayOf(false) }
+    val tailCount = plan.index.totalItems + (if (waiting) 1 else 0)
+    // 历史会话首次挂载时在首帧排版前同步锚到末项底端，避免先闪 1 帧顶部（「读取更早记录」）再跳底。
+    SideEffect {
+        if (!initialBottomAnchored[0] && tailCount > 0) {
+            initialBottomAnchored[0] = true
+            if (
+                follow.following &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+            ) {
+                listState.requestScrollToItem(tailCount - 1, ScrollToEndOffset)
+            }
+        }
+    }
     val inset = LocalChatItemInsets.current.text
+    val imeDismissArmed =
+        rememberImeDismissScrollArmed(
+            enabled = imeScrollEnabled,
+            listState = listState,
+            swipeKeyboard = swipeKeyboard,
+        )
 
     ProvideMarkdownLinks {
         ProvideSelectionScrollViewport(
@@ -519,7 +541,7 @@ private fun ConversationList(
                         Modifier.fillMaxSize()
                             .nestedScroll(earlierPaging)
                             .nestedScroll(swipeKeyboard.pre)
-                            .then(if (imeScrollEnabled) Modifier.imeNestedScroll() else Modifier)
+                            .then(if (imeDismissArmed) Modifier.imeNestedScroll() else Modifier)
                             .nestedScroll(swipeKeyboard.post)
                             .followBottom(follow, listState),
                     contentPadding = contentPadding,

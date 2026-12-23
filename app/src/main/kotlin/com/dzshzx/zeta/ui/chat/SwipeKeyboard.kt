@@ -2,14 +2,21 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -26,8 +33,8 @@ import androidx.compose.ui.unit.dp
  *   `FollowBottom` 误重粘（不消费位移，把完整下拉交给 `imeNestedScroll` 跟手收键盘）；刚上拉呼出键盘时在 `onPreScroll`/ `onPreFling`
  *   吞掉残留位移与惯性，并立即清零 [openingGesture] 交棒给 [suppressPostFling] 防止协程取消卡死滚动。
  * - [post] 先于 `imeNestedScroll` 收到 `onPostScroll`/`onPostFling`：列表已到底端且 `!imeVisible` 时消费底端向上过滚并在拖满
- *   [openPx] 时调 [onOpen]（仅成功获焦才置 [openingGesture]），同时吞掉收尾向上惯性以免 `imeNestedScroll`
- *   抢开未聚焦键盘或把刚弹出的键盘甩回关闭。
+ *   [openPx] 时调 [onOpen]（仅成功获焦才置 [openingGesture] 与 [openingSequenceActive]），同时吞掉收尾向上惯性以免
+ *   `imeNestedScroll` 抢开未聚焦键盘或把刚弹出的键盘甩回关闭。
  */
 @Stable
 class SwipeKeyboard(
@@ -36,6 +43,10 @@ class SwipeKeyboard(
     private val onBeforeClose: (() -> Unit)? = null,
 ) {
     var imeVisible = false
+
+    /** 本次上拉已触发键盘打开，直到惯性收尾或外部重置期间禁止挂载 `Modifier.imeNestedScroll()` 抢占入场动画。 */
+    var openingSequenceActive by mutableStateOf(false)
+        private set
 
     private var travel = 0f
     private var openAttempted = false
@@ -49,6 +60,13 @@ class SwipeKeyboard(
         openingGesture = false
         suppressPostFling = false
         downwardWithIme = false
+        openingSequenceActive = false
+    }
+
+    internal fun clearOpeningSequenceIfIdle() {
+        if (!openingGesture && !suppressPostFling) {
+            openingSequenceActive = false
+        }
     }
 
     val pre: NestedScrollConnection =
@@ -60,6 +78,7 @@ class SwipeKeyboard(
                     // 本次上拉已呼出键盘：在 imeNestedScroll 之前吞掉手势结束前的残留位移，避免抢走半升起的键盘动画。
                     return Offset(0f, available.y)
                 }
+                openingSequenceActive = false
                 if (!imeVisible) return Offset.Zero
                 if (available.y > 0f) {
                     if (!downwardWithIme) {
@@ -102,7 +121,10 @@ class SwipeKeyboard(
                     travel = if (consumed.y < 0f) 0f else (travel - available.y).coerceAtLeast(0f)
                     if (travel >= openPx) {
                         openAttempted = true
-                        if (onOpen()) openingGesture = true
+                        if (onOpen()) {
+                            openingGesture = true
+                            openingSequenceActive = true
+                        }
                     }
                 }
                 // 键盘未开或本次上拉刚呼出键盘时消费底端向上过滚，防止外层 imeNestedScroll 接管窗口动画导致未聚焦或把键盘拽回关闭。
@@ -116,6 +138,78 @@ class SwipeKeyboard(
                 return if (suppressImeFling) Velocity(0f, available.y) else Velocity.Zero
             }
         }
+}
+
+/**
+ * 仅在键盘已稳态展开时挂载 `Modifier.imeNestedScroll()` 供下拉跟手收起，并在整个下拉收键盘过程中保持挂载直至键盘完全回落； 键盘关闭或正在弹起动画期间绝不挂载
+ * `imeNestedScroll()`，防止其 `onPostFling(Velocity.Zero)` 无条件调用 `controlWindowInsetsAnimation(IME)`
+ * 劫持原生键盘入场动画导致回弹、空白插槽或入场动画瞬跳消失。
+ */
+internal class ImeDismissScrollGate(initiallyArmed: Boolean = false) {
+    var armed: Boolean = initiallyArmed
+        private set
+
+    fun update(
+        enabled: Boolean,
+        imeVisible: Boolean,
+        imeBottomPx: Int,
+        imeTargetBottomPx: Int,
+        isScrollInProgress: Boolean,
+        openingSequenceActive: Boolean,
+    ): Boolean {
+        if (!enabled || openingSequenceActive) {
+            armed = false
+            return false
+        }
+        if (armed) {
+            if (!imeVisible && imeBottomPx <= 0 && !isScrollInProgress) {
+                armed = false
+            }
+        } else {
+            val settledOpen =
+                imeVisible &&
+                    imeBottomPx > 0 &&
+                    (imeTargetBottomPx <= 0 || imeBottomPx == imeTargetBottomPx)
+            if (settledOpen && !isScrollInProgress) {
+                armed = true
+            }
+        }
+        return armed
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun rememberImeDismissScrollArmed(
+    enabled: Boolean,
+    listState: LazyListState,
+    swipeKeyboard: SwipeKeyboard,
+): Boolean {
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
+    val gate = remember(listState, swipeKeyboard) { ImeDismissScrollGate() }
+    var armed by remember(listState, swipeKeyboard) { mutableStateOf(false) }
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestImeVisible = imeVisible()
+    val imeVisibleState = rememberUpdatedState(latestImeVisible)
+    LaunchedEffect(gate, listState, swipeKeyboard, density, imeInsets, imeTargetInsets) {
+        snapshotFlow {
+            if (!listState.isScrollInProgress) {
+                swipeKeyboard.clearOpeningSequenceIfIdle()
+            }
+            gate.update(
+                enabled = latestEnabled,
+                imeVisible = imeVisibleState.value,
+                imeBottomPx = imeInsets.getBottom(density),
+                imeTargetBottomPx = imeTargetInsets.getBottom(density),
+                isScrollInProgress = listState.isScrollInProgress,
+                openingSequenceActive = swipeKeyboard.openingSequenceActive,
+            )
+        }
+            .collect { next -> armed = next }
+    }
+    return armed && enabled && !swipeKeyboard.openingSequenceActive
 }
 
 val OpenDistance = 72.dp

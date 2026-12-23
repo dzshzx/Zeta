@@ -44,7 +44,7 @@ import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -258,7 +258,7 @@ internal fun BoxScope.BackToBottomOverlay(
         modifier =
             Modifier.fillMaxSize()
                 .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Horizontal))
-                .padding(end = CardGroupHorizontalPadding, bottom = BottomBarVerticalPadding),
+                .padding(end = CardGroupHorizontalPadding, bottom = ZetaSpacing.Xs),
         content = {
             BackToBottomButton(
                 visible = usable && state.visible,
@@ -340,8 +340,8 @@ internal fun BackToBottomButton(
                     modifier =
                         Modifier.align(Alignment.TopEnd)
                             .offset(
-                                x = if (badgeText.isEmpty()) (-1).dp else 0.dp,
-                                y = if (badgeText.isEmpty()) 1.dp else 0.dp,
+                                x = if (badgeText.isEmpty()) 0.dp else ZetaSpacing.Xxs,
+                                y = if (badgeText.isEmpty()) 0.dp else -ZetaSpacing.Xxs,
                             )
                             .then(
                                 if (badgeText.isEmpty()) Modifier.size(10.dp)
