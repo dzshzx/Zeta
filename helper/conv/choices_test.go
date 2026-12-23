@@ -242,3 +242,107 @@ func TestRestoreModelSkippedWhenUserAlreadyPickedModel(t *testing.T) {
 		t.Fatalf("历史回包晚到时不应覆写 reported_model 为 old-model，实际 %v", got)
 	}
 }
+
+func TestRestoreChoicesAllowedOnUnstartedForkAndBlockedAfterSend(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s-parent"))
+	h.feed(c, l, answerLines("a1", "答一")...)
+	h.feed(c, l, resultOK)
+	h.settle(c)
+
+	b := h.forkFrom(h.item(1, "answer", "答一")["id"])
+	h.settle(b)
+	keyB, _ := h.clientState(1, "b")["key"].(string)
+	h.m.Gone(1)
+
+	// 未发首轮消息的分支（虽已有父条目和提示）重连必须允许恢复 choices。
+	h.call(2, "conv.open", map[string]any{
+		"conv": "b2", "key": keyB, "cwd": "/w",
+		"choices": map[string]any{"model": "opus", "effort": "low", "mode": "plan"},
+	})
+	h.settle(b)
+	if h.clientState(2, "b2")["model"] != "opus" || h.clientState(2, "b2")["effort"] != "low" {
+		t.Fatalf("未发首轮分支重连应恢复 model/effort：%v", h.clientState(2, "b2"))
+	}
+	if mode, _ := h.clientState(2, "b2")["mode"].(map[string]any); mode["user"] != "plan" {
+		t.Fatalf("未发首轮分支重连应恢复 mode：%v", mode)
+	}
+
+	// 一旦分支发出首轮消息，重连 choices 不得再覆盖。
+	h.call(2, "conv.send", map[string]any{"conv": "b2", "text": "分支首问"})
+	h.settle(b)
+	h.call(3, "conv.open", map[string]any{
+		"conv": "b3", "key": keyB, "cwd": "/w",
+		"choices": map[string]any{"model": "sonnet", "effort": "high"},
+	})
+	h.settle(b)
+	if h.clientState(3, "b3")["model"] != "opus" || h.clientState(3, "b3")["effort"] != "low" {
+		t.Fatalf("分支发消息后 choices 不应覆盖状态：%v", h.clientState(3, "b3"))
+	}
+}
+
+func TestSetConfigOptionStaleReplyAndResetEffortFlag(t *testing.T) {
+	h := newHarness(t)
+	h.m.deps.Harnesses = map[string]*Harness{
+		"agy": {
+			CachedModels: func() json.RawMessage {
+				return json.RawMessage(`[
+					{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},
+					{"value":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}
+				]`)
+			},
+		},
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s-stale"))
+	h.feed(c, l, resultOK)
+	h.settle(c)
+
+	// 1) 发出 set_config_option("model", orchestrator)，在回包前用户改选 gemini-4-neon，晚到回包不得覆写新选择或清空 effort。
+	done1 := make(chan error, 1)
+	go func() {
+		_, err := h.m.Request(1, "conv.set_config_option", raw(map[string]any{
+			"conv": "a", "config_id": "model", "value": "gemini-pro-orchestrator-neon",
+		}))
+		done1 <- err
+	}()
+	waitFor(t, "stale set_config_option", func() bool { return len(l.lines("control_request/set_config_option")) == 1 })
+	_, reqID1 := lastRequest(t, l, "set_config_option")
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
+	h.respond(c, l, reqID1, `{"current_model":"gemini-pro-orchestrator-neon"}`, "")
+	if err := <-done1; err != nil {
+		t.Fatalf("set_config_option 1 err=%v", err)
+	}
+	h.settle(c)
+	if h.state(1, "model") != "gemini-4-neon" || h.state(1, "effort") != "xhigh" {
+		t.Fatalf("陈旧 set_config_option 回包不应覆写更新的 model/effort：model=%v effort=%v", h.state(1, "model"), h.state(1, "effort"))
+	}
+
+	// 2) 非陈旧 set_config_option 切到不可调模型时，清空 effort 后必须同步发 apply_flag_settings(effort_level:"") 解除进程 effortOverridden。
+	beforeFlag := len(l.lines("control_request/apply_flag_settings"))
+	done2 := make(chan error, 1)
+	go func() {
+		_, err := h.m.Request(1, "conv.set_config_option", raw(map[string]any{
+			"conv": "a", "config_id": "model", "value": "gemini-pro-orchestrator-neon",
+		}))
+		done2 <- err
+	}()
+	waitFor(t, "fresh set_config_option", func() bool { return len(l.lines("control_request/set_config_option")) == 2 })
+	_, reqID2 := lastRequest(t, l, "set_config_option")
+	h.respond(c, l, reqID2, `{"current_model":"gemini-pro-orchestrator-neon"}`, "")
+	if err := <-done2; err != nil {
+		t.Fatalf("set_config_option 2 err=%v", err)
+	}
+	h.settle(c)
+	flags := l.lines("control_request/apply_flag_settings")
+	if len(flags) <= beforeFlag {
+		t.Fatalf("set_config_option 清空不兼容 effort 后应下发 apply_flag_settings，before=%d after=%d", beforeFlag, len(flags))
+	}
+}

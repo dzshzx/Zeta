@@ -256,7 +256,8 @@ func (c *Core) setHarnessDefaults(p setDefaultsParams) (deviceDefaults, error) {
 			return
 		}
 		cache.wrote(d)
-		c.hub.SyncDefaults(p.Backend, h, r, d)
+		modelCleared := p.DefaultsPatch.Model != nil && strings.TrimSpace(*p.DefaultsPatch.Model) == ""
+		c.hub.SyncDefaults(p.Backend, h, r, d, modelCleared)
 		cs, _ := c.hub.CoreSettings(p.Backend)
 		out = c.projectDefaults(p.Backend, h, d, cs)
 	})

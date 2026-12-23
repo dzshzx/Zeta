@@ -329,3 +329,22 @@ func TestTokenUsageCarriesBillingIdentity(t *testing.T) {
 		}
 	})
 }
+
+func TestSpeedWantedMatchesOverrideWithoutAnyTiers(t *testing.T) {
+	s := speedState{
+		config:    "priority",
+		thread:    "priority",
+		inherited: true,
+		tiers:     map[string][]string{"relay-a": nil},
+	}
+	if got := s.override("unlisted-relay"); got != "" {
+		t.Fatalf("无速度档清单 override = %q, want empty", got)
+	}
+	if got := s.wanted("unlisted-relay"); got != "default" {
+		t.Fatalf("无速度档清单 wanted = %q, want default", got)
+	}
+	s.chosen = "priority"
+	if got := s.wanted("unlisted-relay"); got != "priority" {
+		t.Fatalf("显式选择时 wanted = %q, want priority", got)
+	}
+}

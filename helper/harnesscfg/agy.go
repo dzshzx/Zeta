@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,40 +122,44 @@ func (st *Store) setAgyDefaultModel(ctx context.Context, baseID string) (Default
 func (st *Store) setAgyDefaultEffort(ctx context.Context, level string) (Defaults, error) {
 	level = strings.TrimSpace(level)
 	st = st.prepareAgyCatalog(ctx, false)
-	return st.editDefaults(ctx, func(s *object) error {
-		raw := nonBlank(s, "model")
-		if raw == "" {
-			if level == "" {
-				return nil
+	edit := func() (Defaults, error) {
+		return st.editDefaults(ctx, func(s *object) error {
+			raw := nonBlank(s, "model")
+			if raw == "" {
+				if level == "" {
+					return nil
+				}
+				return locales.Err("errAgyConfigUnsupported")
 			}
-			return locales.Err("errAgyConfigUnsupported")
-		}
-		cat := st.agyCatalog(ctx)
-		baseID, _, known := cat.ResolveSetting(raw)
-		if !known || baseID == "" {
-			if level == "" {
-				return nil
+			if st.agyCat == nil {
+				return errNeedAgyCatalog
 			}
-			return locales.Err("errAgyConfigUnsupported")
-		}
-		if level == "" {
-			label, _, ok := cat.SettingLabel(baseID, "")
+			cat := *st.agyCat
+			baseID, _, known := cat.ResolveSetting(raw)
+			if !known || baseID == "" {
+				if level == "" {
+					return nil
+				}
+				return locales.Err("errAgyConfigUnsupported")
+			}
+			if level != "" && !cat.SupportsEffortLevel(baseID, level) {
+				return locales.Err("errAgyConfigUnsupported")
+			}
+			label, _, ok := cat.SettingLabel(baseID, level)
 			if !ok {
 				return locales.Err("errAgyConfigUnsupported")
 			}
 			s.set("model", label)
 			return nil
-		}
-		if !cat.SupportsEffortLevel(baseID, level) {
-			return locales.Err("errAgyConfigUnsupported")
-		}
-		label, _, ok := cat.SettingLabel(baseID, level)
-		if !ok {
-			return locales.Err("errAgyConfigUnsupported")
-		}
-		s.set("model", label)
-		return nil
-	})
+		})
+	}
+	d, err := edit()
+	if !errors.Is(err, errNeedAgyCatalog) {
+		return d, err
+	}
+	// 并发写入刚补上 model 键：释放文件锁后在锁外预热目录，再重入一次。
+	st = st.prepareAgyCatalog(ctx, true)
+	return edit()
 }
 
 // AgyDefaultModeFromSettings 从 ~/.gemini/antigravity-cli/settings.json 的 JSON 解析默认模式：只看 agentMode，

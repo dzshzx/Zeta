@@ -98,9 +98,10 @@ type modelFeed struct {
 
 // DeviceModels 是设备页上单个工具的配置页用着的模型来源，零值是还没交过。
 type DeviceModels struct {
-	models *hub.ModelSource // 配置页显示的模型来源
-	probed *hub.ModelSource // 本次打开首页已经向该工具要过清单的来源
-	fed    *modelFeed       // 上次交给配置页的模型来源
+	models         *hub.ModelSource // 配置页显示的模型来源
+	probed         *hub.ModelSource // 本次打开首页已经向该工具要过清单的来源
+	fed            *modelFeed       // 上次交给配置页的模型来源
+	pendingRefresh bool             // 来源已切换但尚未就绪，待新来源就绪后若未由 SetModelChoices 刷新则补刷一次默认值
 }
 
 // SyncDeviceModels 把设备 x 上工具 tool 的模型来源（连接是 remote）交给设备页的配置页 cfg，ts 是这个工具交过的。
@@ -113,7 +114,7 @@ func (a *Page) SyncDeviceModels(cfg *harnesscfg.Page, x sshlink.Host, tool strin
 	}
 	s := a.hub.ModelSourceFor(x.ID, parsed, remote, ts.models == nil)
 	if ts.models != nil && ts.models != s {
-		cfg.RefreshDefaults()
+		ts.pendingRefresh = true
 	}
 	ts.models = s
 	available := s.Available()
@@ -125,10 +126,16 @@ func (a *Page) SyncDeviceModels(cfg *harnesscfg.Page, x sshlink.Host, tool strin
 			ts.probed = s
 		}
 	}
-	a.feedDeviceModels(cfg, s, available, ts, x.ID)
+	refreshed := a.feedDeviceModels(cfg, s, available, ts, x.ID)
+	if refreshed {
+		ts.pendingRefresh = false
+	} else if available && ts.pendingRefresh {
+		ts.pendingRefresh = false
+		cfg.RefreshDefaults()
+	}
 }
 
-func (a *Page) feedDeviceModels(cfg *harnesscfg.Page, s *hub.ModelSource, available bool, ts *DeviceModels, backend string) {
+func (a *Page) feedDeviceModels(cfg *harnesscfg.Page, s *hub.ModelSource, available bool, ts *DeviceModels, backend string) bool {
 	feed := modelFeed{source: s, available: available}
 	// 工具描述和模型清单独立到达。中枢换一份描述时也要重新计算子代理选项。
 	if descs := a.hub.Harnesses(backend); len(descs) > 0 {
@@ -138,16 +145,16 @@ func (a *Page) feedDeviceModels(cfg *harnesscfg.Page, s *hub.ModelSource, availa
 		feed.gen, feed.pending, feed.probe = s.Gen(), s.Pending(), s.Probing()
 	}
 	if ts.fed != nil && *ts.fed == feed {
-		return
+		return false
 	}
 	ts.fed = &feed
 	switch {
 	case !available:
-		cfg.SetModelChoices(nil, harnesscfg.ModelSourceUnknown, feed.pending)
+		return cfg.SetModelChoices(nil, harnesscfg.ModelSourceUnknown, feed.pending)
 	case s.Catalog().Relay != "":
-		cfg.SetModelChoices(s.BuildChoices(), harnesscfg.ModelSourceRelay, feed.probe)
+		return cfg.SetModelChoices(s.BuildChoices(), harnesscfg.ModelSourceRelay, feed.probe)
 	default:
-		cfg.SetModelChoices(s.BuildChoices(), harnesscfg.ModelSourceHarness, feed.probe)
+		return cfg.SetModelChoices(s.BuildChoices(), harnesscfg.ModelSourceHarness, feed.probe)
 	}
 }
 
@@ -185,14 +192,6 @@ func makeConfigOptionsRef(opts []chat.ConfigOption) configOptionsRef {
 		return configOptionsRef{}
 	}
 	return configOptionsRef{head: &opts[0], count: len(opts)}
-}
-
-func findConfigOption(opts []chat.ConfigOption, category, id string) *chat.ConfigOption {
-	return chat.FindConfigOption(opts, category, id)
-}
-
-func applyConfigOptionModels(spec *chat.ModelMenuSpec, opts []chat.ConfigOption) {
-	chat.ApplyConfigOptionModels(spec, opts)
 }
 
 // modelChoices 缓存当前设备和工具的模型菜单。对话状态中的模型切片只读，同一份清单复用同一菜单。
@@ -239,7 +238,7 @@ func (a *Page) modelChoices(p *chatPane) *modelMenuCache {
 			cacheKey.sourceGen = s.Gen()
 			spec = s.BuildMenu(tool, p.state)
 		}
-		applyConfigOptionModels(&spec, p.state.ConfigOptions)
+		chat.ApplyConfigOptionModels(&spec, p.state.ConfigOptions)
 		p.modelMenu = &modelMenuCache{key: cacheKey, spec: spec}
 	}
 	return p.modelMenu
@@ -307,7 +306,7 @@ func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 	spec := m.EffortMenu(p.state)
 	speed := chat.BuildSpeedSpec(p.state, m.Harness, m.FallbackModel, m.LatestOptions, m.OlderOptions)
 	dynamicChoices := chat.ApplyConfigOptionEffort(&spec, p.state.ConfigOptions)
-	if !spec.Visible && len(dynamicChoices) == 0 && len(speed.Choices) == 0 {
+	if !spec.Visible && len(speed.Choices) == 0 {
 		return
 	}
 	label := locales.HarnesscfgAgentEffort()
@@ -329,9 +328,6 @@ func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 		label = locales.ComposerEffortSpeed(label, speed.ActiveName())
 	}
 	steps := len(spec.Levels)
-	if steps == 0 {
-		steps = len(dynamicChoices)
-	}
 	icon := effortModeIcon(spec.Active)
 	if speed.Active == sessionproto.SpeedUltrafast {
 		icon = widget.Gauge(spec.ActiveIndex, steps, 2)
@@ -357,13 +353,13 @@ func (a *Page) effortMenu(p *chatPane, m chat.ModelMenuSpec) {
 				pick(widget.Gauge(i+1, len(spec.Levels), 0), harnesscfg.EffortLabel(v), v)
 			}
 		}
-		if (len(spec.Levels) > 0 || len(dynamicChoices) > 0) && len(spec.Modes) > 0 {
+		if len(spec.Levels) > 0 && len(spec.Modes) > 0 {
 			m.Separator()
 		}
 		for _, mode := range spec.Modes {
 			pick(effortModeIcon(mode.Value), mode.Name, mode.Value)
 		}
-		if len(speed.Choices) > 0 && len(spec.Levels)+len(dynamicChoices)+len(spec.Modes) > 0 {
+		if len(speed.Choices) > 0 && len(spec.Levels)+len(spec.Modes) > 0 {
 			m.Separator()
 		}
 		for _, o := range speed.Choices {

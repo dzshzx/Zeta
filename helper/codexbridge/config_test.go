@@ -657,6 +657,23 @@ func TestResetEffortOnResumedAndUnsupportedConfig(t *testing.T) {
 		if got := turns()[0]["effort"]; got != "low" {
 			t.Fatalf("恢复默认后下一轮 turn/start effort = %v，应为 low", got)
 		}
+		// 第 1 轮后 rememberEffort 会复位 effortReset，第 2 轮不得回弹回续接线程旧强度 high。
+		var gs2 bridgeproto.SettingsResult
+		h.decodeControlResult(h.controlReq(bridgeproto.ControlRequestBody{
+			RequestID: "gs-after-turn1",
+			Action:    bridgeproto.ControlGetSettings,
+		}), &gs2)
+		if gs2.Effort != "low" {
+			t.Fatalf("第 1 轮后 get_settings.effort 回弹为 %q，应保持 low", gs2.Effort)
+		}
+		h.sendUserText("u-turn2", "second")
+		h.waitBus(func(ev busEvent) bool {
+			_, ok := ev.Body.(bridgeproto.TurnResultBody)
+			return ok && len(turns()) == 2
+		})
+		if got := turns()[1]["effort"]; got != nil && got != "low" {
+			t.Fatalf("第 2 轮 turn/start effort 回弹为 %v，不应回退到 high", got)
+		}
 	})
 
 	t.Run("续接原强度 high，配置未设且模型默认 medium", func(t *testing.T) {

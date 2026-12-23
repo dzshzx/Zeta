@@ -62,17 +62,24 @@ func (h Handler) RequestContext(ctx context.Context, c *core.Client, r core.Requ
 	if c != nil {
 		lang = c.Lang()
 	}
-	res, err := Handle(ctx, h.Store.In(lang), r.Method, r.Raw)
-	if err == nil && h.OnDefaultsChanged != nil && strings.HasPrefix(r.Method, "config.defaults.set") {
-		var hdr struct {
-			Harness string `json:"harness"`
-		}
-		if len(r.Raw) > 0 {
-			_ = json.Unmarshal(r.Raw, &hdr)
-		}
-		h.OnDefaultsChanged(strings.TrimSpace(hdr.Harness))
+	res, harness, err := handleWithHarness(ctx, h.Store.In(lang), r.Method, r.Raw)
+	if err == nil && h.OnDefaultsChanged != nil && isConvDefaultMethod(r.Method) {
+		h.OnDefaultsChanged(harness)
 	}
 	return res, err
+}
+
+func isConvDefaultMethod(method string) bool {
+	switch method {
+	case "config.defaults.setPermissionMode",
+		"config.defaults.setPermissionField",
+		"config.defaults.setToolPermission",
+		"config.defaults.setSpeed",
+		"config.agy.settings.update":
+		return true
+	default:
+		return false
+	}
 }
 
 func (Handler) Gone(*core.Client) {}
@@ -86,26 +93,34 @@ func isHostWideConfigMethod(method string) bool {
 // Handle 处理一个 config.* 请求。
 // 除跨引擎全局接口（config.phone_mcp.*、config.peer_mcp.*）外，其余 config.* 必须显式携带合法 harness，缺失或未知直接报错。
 func Handle(ctx context.Context, s *harnesscfg.Store, method string, params json.RawMessage) (any, error) {
+	res, _, err := handleWithHarness(ctx, s, method, params)
+	return res, err
+}
+
+func handleWithHarness(ctx context.Context, s *harnesscfg.Store, method string, params json.RawMessage) (any, string, error) {
 	f, ok := configMethods[method]
 	if !ok {
-		return nil, errors.New("unknown method: " + method)
+		return nil, "", errors.New("unknown method: " + method)
 	}
+	var harness string
 	if !isHostWideConfigMethod(method) {
 		var hdr struct {
 			Harness string `json:"harness"`
 		}
 		if len(params) > 0 {
 			if err := json.Unmarshal(params, &hdr); err != nil {
-				return nil, errConfigParams
+				return nil, "", errConfigParams
 			}
 		}
 		sub, err := s.ForHarness(hdr.Harness)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		s = sub
+		harness = sub.Harness().Name()
 	}
-	return f(ctx, s, params)
+	res, err := f(ctx, s, params)
+	return res, harness, err
 }
 
 var configMethods = map[string]func(context.Context, *harnesscfg.Store, json.RawMessage) (any, error){

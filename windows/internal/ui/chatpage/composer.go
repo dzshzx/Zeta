@@ -3,7 +3,6 @@ package chatpage
 import (
 	"cmp"
 	"context"
-	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -250,25 +249,8 @@ func (a *Page) sendWith(text string, clear func()) (sent bool) {
 // 有逐项权限（permission_fields）的每项一组，选了只管这个对话，再点一次取消，没选的照设置。
 func (a *Page) modeMenu(p *chatPane, showName bool) {
 	info := a.harness(p)
-	modeOpt := findConfigOption(p.state.ConfigOptions, "mode", "mode")
-	current := p.state.Mode.Effective()
-	if current == "" && modeOpt != nil {
-		current = modeOpt.CurrentValue
-	}
-	native := strings.TrimSpace(p.state.Mode.Native)
-	label := comp.ModeLabelForInfo(info, current)
-	if _, known := info.PermissionModeOption(current); !known && current != "" {
-		if modeOpt != nil {
-			for _, ch := range modeOpt.Options {
-				if ch.Value == current || (native != "" && ch.Value == native) {
-					label = cmp.Or(ch.Name, ch.Value)
-					break
-				}
-			}
-		} else if native != "" {
-			label = native
-		}
-	}
+	resolved := comp.ResolveMode(info, p.state)
+	current, label, native := resolved.Effective, resolved.Label, resolved.Native
 	allowAll := p.state.AllowAll
 	icon := modeIcon(info.PermissionModeRisk(current), allowAll)
 	allowAllGroup := info.Caps.AllowAll
@@ -302,31 +284,23 @@ func (a *Page) modeMenu(p *chatPane, showName bool) {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &modeVal) })
 			}))
 		}
-		if modeOpt != nil && len(modeOpt.Options) > 0 {
-			var extra []chat.ConfigOptionChoice
-			for _, ch := range modeOpt.Options {
-				if !slices.ContainsFunc(staticModes, func(o sessionproto.HarnessOption) bool { return o.Value == ch.Value }) {
-					extra = append(extra, ch)
-				}
+		if len(resolved.Extra) > 0 {
+			if len(staticModes) > 0 {
+				m.Separator()
 			}
-			if len(extra) > 0 {
-				if len(staticModes) > 0 {
-					m.Separator()
+			lastGroup := ""
+			for _, ch := range resolved.Extra {
+				if ch.Group != "" && ch.Group != lastGroup {
+					m.Heading(ch.Group)
+					lastGroup = ch.Group
 				}
-				lastGroup := ""
-				for _, ch := range extra {
-					if ch.Group != "" && ch.Group != lastGroup {
-						m.Heading(ch.Group)
-						lastGroup = ch.Group
-					}
-					val := ch.Value
-					on := val == current || (native != "" && val == native)
-					it := m.Choice(cmp.Or(ch.Name, val), on).OnClick(viewstate.Action(func() {
-						a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &val) })
-					}))
-					if ch.Description != "" {
-						it.Tooltip(ch.Description)
-					}
+				val := ch.Value
+				on := val == current || (native != "" && val == native)
+				it := m.Choice(cmp.Or(ch.Name, val), on).OnClick(viewstate.Action(func() {
+					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &val) })
+				}))
+				if ch.Description != "" {
+					it.Tooltip(ch.Description)
 				}
 			}
 		}

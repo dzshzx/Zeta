@@ -36,19 +36,20 @@ func EditSettings(home string, edit func(raw []byte, exists bool) ([]byte, error
 	return fsutil.EditFile(SettingsLockPath(home), SettingsPath(home), edit)
 }
 
-// EnsureReadOnlySettings 在 ~/.gemini/antigravity-cli/<cliDirName>/settings.json 准备隔离只读配置（toolPermission=ask，
-// 仅保留模型与中转字段，绝不继承全局 always-proceed）；读主配置时与 EditSettings 共用同一文件锁。
+// EnsureReadOnlySettings 在 ~/.gemini/antigravity-cli/<cliDirName>/settings.json 准备隔离只读配置（toolPermission=ask、
+// agentMode="" 固定为 default，仅保留模型与中转字段，绝不继承全局 always-proceed 或宽松模式）；读主配置时与 EditSettings 共用同一文件锁。
 func EnsureReadOnlySettings(home, cliDirName string) error {
 	return filelock.WithFileLock(SettingsLockPath(home), func() error {
 		origPath := SettingsPath(home)
 		roPath := filepath.Join(Dir(home), cliDirName, "settings.json")
 		cfg := map[string]any{
 			"toolPermission": "ask",
+			"agentMode":      "",
 		}
 		if raw, err := os.ReadFile(origPath); err == nil {
 			var orig map[string]any
 			if json.Unmarshal(raw, &orig) == nil {
-				for _, k := range []string{"model", "agentMode", "modelProvider", "geminiApiKey", "baseUrl"} {
+				for _, k := range []string{"model", "modelProvider", "geminiApiKey", "baseUrl"} {
 					if v, ok := orig[k]; ok {
 						cfg[k] = v
 					}

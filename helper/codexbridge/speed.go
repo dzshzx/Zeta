@@ -39,8 +39,12 @@ func (s *speedState) openThread(reported string, fresh bool) {
 	}
 }
 
-// wanted 是当前模型实际使用的速度档。清单里没有的模型保留首选档位，由 Codex 判断。
+// wanted 是当前模型实际使用的速度档。无速度档清单且未显式选择时返回标准档（与 override 不发 serviceTier 一致）；
+// 有速度档清单但当前模型不在清单里时保留首选档位，由 Codex 判断。
 func (s speedState) wanted(model string) string {
+	if s.chosen == "" && !s.hasAnyTier() {
+		return sessionproto.SpeedStandard
+	}
 	want := normOrRawSpeed(cmp.Or(s.chosen, s.thread, sessionproto.SpeedStandard))
 	tiers, listed := s.tiers[model]
 	if listed && slices.Contains(sessionproto.KnownSpeedTiers, want) {

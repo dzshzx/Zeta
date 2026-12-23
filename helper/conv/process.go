@@ -329,15 +329,13 @@ func (c *Conversation) initialized(r bridgeproto.ControlResponseBody) {
 		if body.CurrentModel != "" {
 			c.reportedModel = body.CurrentModel
 		}
-		if body.CurrentEffort != "" {
-			c.usage.SetAppliedEffort(body.CurrentEffort)
-		}
+		c.syncAppliedEffort(body.CurrentModel, body.CurrentEffort, body.ConfigOptions)
 		c.applyModeState(body.Mode, true)
 		if slices.Contains(body.Capabilities, "step_inject_non_cancellable_v1") {
 			c.stepInjectNonCancellable = true
 		}
 		if body.ServiceTier != "" && c.def().Caps().Speed {
-			c.speed.known, c.speed.pending = shownSpeed(body.ServiceTier), false
+			c.speed.setKnown(shownSpeed(body.ServiceTier))
 		}
 	}
 	c.inited = true

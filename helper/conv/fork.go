@@ -25,6 +25,7 @@ type forkState struct {
 	cutIn     *process // 已经在这个进程里分叉过；换了进程要重新标记
 	model     string   // 分支未显式指定模型时沿用原会话的模型（Codex 与 Antigravity 均不自动恢复）
 	effort    string   // 分支未显式指定思考强度时沿用原会话的思考强度
+	baseItems int      // 分支创建时预填充的条目数（用于区分未发首轮消息的分支与已开跑分支）
 }
 
 func (c *Conversation) forkMessageID() string {
@@ -147,6 +148,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 		messageID: plan.forkMessageID,
 		model:     plan.shownModel,
 		effort:    plan.appliedEffort,
+		baseItems: len(c.r.Items),
 	}
 	// 接着原会话的记录：选默认模型时要明说 default（见 chooseModel）
 	c.openedSession = plan.source

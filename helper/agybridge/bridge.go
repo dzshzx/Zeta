@@ -707,16 +707,15 @@ func (b *bridge) defaultEffortForModelLocked(model string) string {
 }
 
 func (b *bridge) applyInitialOptions(model, effort, mode string) {
-	var curModel, curEffort, curMode string
+	var curModel, curEffort string
 	if !b.RunOnLoop(func() {
-		curModel, curEffort, curMode = b.currentModel, b.currentEffort, b.acpMode
+		curModel, curEffort = b.currentModel, b.currentEffort
 	}) {
 		return
 	}
 	if model != "" && model != "default" && model != curModel {
 		_ = b.setConfigOption("model", model)
 		b.RunOnLoop(func() {
-			curModel = b.currentModel
 			curEffort = b.currentEffort
 		})
 	}
@@ -727,18 +726,30 @@ func (b *bridge) applyInitialOptions(model, effort, mode string) {
 			b.RunOnLoop(func() { b.effortOverridden = true })
 		}
 	} else {
-		var target string
-		if !b.RunOnLoop(func() { target = b.defaultEffortForModelLocked(curModel) }) {
+		_ = b.restoreDefaultEffort()
+		if b.Closing.Load() {
 			return
 		}
-		if target != "" && target != curEffort {
-			_ = b.setConfigOption("thought_level", target)
-		}
 	}
-	if acpMode, ok := zetaModeToACP(mode); ok && mode != "" {
-		b.RunOnLoop(func() { b.userMode = mode })
-		if cur, _ := zetaModeToACP(curMode); acpMode != cur {
-			_ = b.setConfigOption("mode", acpMode)
+	if mode != "" {
+		var acpMode, curACP, canon string
+		var ok bool
+		if !b.RunOnLoop(func() {
+			acpMode, ok = b.resolveModeForACP(mode, "")
+			if ok {
+				canon = bridgeproto.ACPModeToCanonical(acpMode)
+				curACP, _ = b.resolveModeForACP(b.acpMode, "")
+				if acpMode == curACP {
+					b.userMode = canon
+				}
+			}
+		}) {
+			return
+		}
+		if ok && acpMode != curACP {
+			if err := b.setConfigOption("mode", acpMode); err == nil {
+				b.RunOnLoop(func() { b.userMode = canon })
+			}
 		}
 	}
 }

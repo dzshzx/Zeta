@@ -139,13 +139,7 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 	case bridgeproto.PlanUpdateBody:
 		c.handlePlanUpdate(b)
 	case bridgeproto.UsageUpdateBody:
-		if b.ServiceTier != "" && c.def().Caps().Speed && !c.turnRerouted {
-			next := shownSpeed(b.ServiceTier)
-			if next != c.speed.known || c.speed.pending {
-				c.speed.known, c.speed.pending, c.speed.inherited = next, false, false
-				c.changed()
-			}
-		}
+		// UsageUpdateBody.ServiceTier 为单轮计价档位（含按模型降档或 model/rerouted 改道），不覆写会话级速度档。
 	case bridgeproto.TurnResultBody:
 		if b.LocalCommand == "effort" {
 			c.querySettings(p)
@@ -208,9 +202,7 @@ func (c *Conversation) handleSessionInit(b bridgeproto.SessionInitBody, lf host.
 	if b.Model != "" {
 		c.reportedModel = b.Model
 	}
-	if b.Effort != "" {
-		c.usage.SetAppliedEffort(b.Effort)
-	}
+	c.syncAppliedEffort(b.Model, b.Effort, b.ConfigOptions)
 	if b.ConfigOptions != nil {
 		c.configOptions = slices.Clone(b.ConfigOptions)
 	}
@@ -230,7 +222,7 @@ func (c *Conversation) handleSessionInit(b bridgeproto.SessionInitBody, lf host.
 		c.stepInjectNonCancellable = slices.Contains(b.Capabilities, "step_inject_non_cancellable_v1")
 	}
 	if b.ServiceTier != "" && c.def().Caps().Speed {
-		c.speed.known, c.speed.pending = shownSpeed(b.ServiceTier), false
+		c.speed.setKnown(shownSpeed(b.ServiceTier))
 	}
 	c.inited = true
 	if lf.StartsTurn(c.onlyContextNotes(lf.UserMessageUUIDs)) {
@@ -255,6 +247,15 @@ func configOptionsOmitEffort(opts []bridgeproto.ConfigOption) bool {
 	return sawModel && !sawThought
 }
 
+func (c *Conversation) syncAppliedEffort(model, effort string, opts []bridgeproto.ConfigOption) {
+	switch {
+	case effort != "":
+		c.usage.SetAppliedEffort(effort)
+	case configOptionsOmitEffort(opts) || (model != "" && sessionproto.IsOrchestratorModel(model)):
+		c.usage.ClearAppliedEffort()
+	}
+}
+
 func (c *Conversation) handleConfigOptionsUpdated(b bridgeproto.ConfigOptionsUpdatedBody) {
 	if b.ConfigOptions != nil {
 		c.configOptions = slices.Clone(b.ConfigOptions)
@@ -265,12 +266,7 @@ func (c *Conversation) handleConfigOptionsUpdated(b bridgeproto.ConfigOptionsUpd
 	if b.CurrentModel != "" {
 		c.reportedModel = b.CurrentModel
 	}
-	switch {
-	case b.CurrentEffort != "":
-		c.usage.SetAppliedEffort(b.CurrentEffort)
-	case configOptionsOmitEffort(b.ConfigOptions) || (b.CurrentModel != "" && sessionproto.IsOrchestratorModel(b.CurrentModel)):
-		c.usage.ClearAppliedEffort()
-	}
+	c.syncAppliedEffort(b.CurrentModel, b.CurrentEffort, b.ConfigOptions)
 	if b.Models != nil {
 		c.models = busModelsToJSON(b.Models)
 	}
@@ -424,7 +420,6 @@ func (c *Conversation) handleNotice(b bridgeproto.NoticeBody) bool {
 		c.r.AddNoticeMsg(sessionWritesLostNotice(b), true)
 		return true
 	case "model_fallback":
-		c.turnRerouted = true
 		if b.FallbackModel != "" {
 			c.reportedModel = b.FallbackModel
 		}
@@ -733,12 +728,6 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 		return false
 	}
 	c.lastStopReason = b.StopReason
-	if c.turnRerouted {
-		c.turnRerouted = false
-		if c.proc != nil {
-			c.querySettings(c.proc)
-		}
-	}
 	c.usage.FinishLiveTurn()
 	if m := c.pendingStart(); m != nil {
 		if m.phase == behindTurn {
@@ -889,7 +878,6 @@ type turnMsg struct {
 
 func (c *Conversation) startTurn() {
 	c.turnActive = true
-	c.turnRerouted = false
 	c.turnStartedAt = c.deps.now()
 	c.lastStopReason = ""
 	c.delegatedLastErr = ""

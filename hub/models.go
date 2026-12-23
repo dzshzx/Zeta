@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,22 +60,23 @@ type ModelHarness struct {
 // 同一来源到期重查时原地更新；换了连接或账号设置（ModelRevision）时换新对象，旧请求只能写回旧对象。
 // 所有读写均在 Hub 主线程进行，后台请求通过 Hub 注入的 run/post 调度。
 type ModelSource struct {
-	hub         *Hub
-	backend     string
-	remote      *Remote
-	tool        string
-	revision    uint64
-	key         string
-	ready       bool
-	pending     bool
-	catalog     coreapi.ModelCatalog
-	catalogOpts []chat.ModelOption
-	harness     *ModelHarness
-	probing     bool
-	readAt      time.Time
-	gen         uint64
-	rereadFor   map[string]bool
-	rereading   bool
+	hub           *Hub
+	backend       string
+	remote        *Remote
+	tool          string
+	revision      uint64
+	key           string
+	ready         bool
+	pending       bool
+	catalog       coreapi.ModelCatalog
+	catalogOpts   []chat.ModelOption
+	harness       *ModelHarness
+	probing       bool
+	readAt        time.Time
+	gen           uint64
+	rereadFor     map[string]bool
+	rereading     bool
+	rereadPending bool // 目录请求在途期间清空了默认模型，待本次回包后立即补读一次最新目录
 
 	catalogDone chan struct{}
 	probeDone   chan struct{}
@@ -183,8 +185,8 @@ func (h *Hub) ForgetModels(backend string) {
 }
 
 // SyncDefaults 在配置页保存设备默认项后，同步更新对应当前来源缓存的默认模型与默认思考强度并递增版本号；
-// 默认模型被清空回工具内置默认时同时触发重读目录，以回填工具真实的内置默认模型。仅在主线程调用。
-func (h *Hub) SyncDefaults(backend, tool string, r *Remote, d coreapi.Defaults) {
+// 仅当默认模型被显式清空回工具内置默认（modelCleared=true）时触发重读目录，以回填工具真实的内置默认模型。仅在主线程调用。
+func (h *Hub) SyncDefaults(backend, tool string, r *Remote, d coreapi.Defaults, modelCleared bool) {
 	s := h.CachedModelSource(backend, tool)
 	if !s.Current(r) {
 		return
@@ -198,12 +200,18 @@ func (h *Hub) SyncDefaults(backend, tool string, r *Remote, d coreapi.Defaults) 
 			efforts[v.Model] = v.Level
 		}
 	}
-	if s.catalog.Relay == "" && d.Model != "" && d.Effort != "" && len(efforts) == 0 && !chat.HarnessInfo(s.tool).Caps.EffortStandalone {
-		efforts = map[string]string{d.Model: d.Effort}
+	effectiveModel := d.Model
+	if !modelCleared {
+		effectiveModel = cmp.Or(d.Model, s.catalog.Model)
 	}
-	nextModel := d.Model
-	if nextModel == "" && s.catalog.Relay == "" && len(s.catalog.Models) > 0 && chat.CatalogIsList(s.tool) {
-		nextModel = s.catalog.Models[0].ID
+	if s.catalog.Relay == "" && effectiveModel != "" && d.Effort != "" && len(efforts) == 0 && !h.Harness(s.backend, s.tool).Caps.EffortStandalone {
+		efforts = map[string]string{effectiveModel: d.Effort}
+	}
+	nextModel := s.catalog.Model
+	if d.Model != "" {
+		nextModel = d.Model
+	} else if modelCleared && s.catalog.Relay != "" {
+		nextModel = ""
 	}
 	changed := s.catalog.Model != nextModel || s.catalog.Effort != d.Effort || !maps.Equal(s.catalog.ModelEfforts, efforts)
 	if changed {
@@ -213,8 +221,12 @@ func (h *Hub) SyncDefaults(backend, tool string, r *Remote, d coreapi.Defaults) 
 		s.gen++
 		h.revs.Models++
 	}
-	if d.Model == "" && !s.pending {
-		h.readModelCatalog(s)
+	if modelCleared {
+		if s.pending {
+			s.rereadPending = true
+		} else {
+			h.readModelCatalog(s)
+		}
 	}
 }
 
@@ -233,6 +245,12 @@ func (h *Hub) readModelCatalog(s *ModelSource) {
 				s.catalogDone = nil
 			}
 			close(done)
+			if s.rereadPending {
+				s.rereadPending = false
+				if s.Current(s.remote) {
+					h.readModelCatalog(s)
+				}
+			}
 		})
 	})
 }

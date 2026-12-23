@@ -39,9 +39,11 @@ internal fun FollowDropdownPreference(
     onChange: (String?) -> Unit,
 ) {
     val lang = UiLanguage.current
+    val unknownLabel =
+        value?.takeIf { v -> choices.none { it.first.equals(v, ignoreCase) } }?.let(unknown)
     val options =
-        remember(choices, value, followLabel, ignoreCase, lang) {
-            followOptions(followLabel, choices, value, unknown, ignoreCase)
+        remember(choices, value, followLabel, unknownLabel, lang) {
+            followOptions(followLabel, choices, value, unknownLabel)
         }
     DropdownPreference(
         title = title,
@@ -58,16 +60,11 @@ private fun followOptions(
     followLabel: String?,
     choices: List<Pair<String, String>>,
     value: String?,
-    unknown: (String) -> String,
-    ignoreCase: Boolean,
+    unknownLabel: String?,
 ): List<Pair<String?, String>> =
     listOfNotNull<Pair<String?, String>>(followLabel?.let { null to it }) +
         choices +
-        listOfNotNull(
-            value
-                ?.takeIf { v -> choices.none { it.first.equals(v, ignoreCase) } }
-                ?.let { it to unknown(it) },
-        )
+        listOfNotNull(if (value != null && unknownLabel != null) value to unknownLabel else null)
 
 private data class GroupedModelChoices(
     val orchestrators: List<Pair<String, String>>,
@@ -98,18 +95,18 @@ private fun groupHubModelChoices(models: List<HubModelChoice>): GroupedModelChoi
 internal fun ModelDropdownPreference(
     title: String,
     choices: HubModelChoices,
-    harness: String,
+    desc: HarnessDesc,
     value: String?,
     followLabel: String,
     summary: String? = null,
     enabled: Boolean = true,
-    desc: HarnessDesc = Harnesses.desc(harness),
     onChange: (String?) -> Unit,
 ) {
+    val lang = UiLanguage.current
     val grouped = remember(choices.models) { groupHubModelChoices(choices.models) }
     val known = remember(grouped) { grouped.orchestrators + grouped.latest + grouped.older }
     val latestWithUnknown =
-        remember(grouped.latest, known, value, desc) {
+        remember(grouped.latest, known, value, desc, lang) {
             val extra =
                 value
                     ?.takeIf { v -> known.none { it.first == v } }
@@ -118,7 +115,7 @@ internal fun ModelDropdownPreference(
         }
     val currentOnChange by rememberUpdatedState(onChange)
     val shownValue =
-        remember(choices.models, value, followLabel, desc) {
+        remember(choices.models, value, followLabel, desc, lang) {
             if (value == null) followLabel
             else
                 choices.models.firstOrNull { it.value == value }?.label
@@ -175,7 +172,6 @@ internal fun ModelPreference(
     ModelDropdownPreference(
         title = Strings.settingsFollowModel(),
         choices = choices,
-        harness = harness,
         desc = deviceSettings.harnessDescription(backend, harness),
         value = model,
         followLabel = harnessFollowLabel(harness),

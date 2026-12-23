@@ -255,6 +255,11 @@ func TestConfigOptionsFallbackForModelsAndEffort(t *testing.T) {
 	if !spec.CanOpen || spec.Chosen != "dyn-model-a" || spec.ChosenName != "Dynamic A" || len(spec.Latest) != 2 {
 		t.Fatalf("ApplyConfigOptionModels = %+v", spec)
 	}
+	workingSpec := BuildModelMenu(ModelMenuInput{Tool: sessionproto.HarnessAgy, Ready: true, AccountWorking: true})
+	ApplyConfigOptionModels(&workingSpec, opts)
+	if workingSpec.Available || workingSpec.CanOpen {
+		t.Fatalf("切号期间 ApplyConfigOptionModels 不应强行开启模型菜单：%+v", workingSpec)
+	}
 	var eff EffortSpec
 	dyn := ApplyConfigOptionEffort(&eff, opts)
 	if !eff.Visible || eff.Active != "high" || eff.ActiveIndex != 2 || !slices.Equal(eff.Levels, []string{"low", "high"}) || len(dyn) != 2 {

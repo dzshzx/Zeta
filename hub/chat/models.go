@@ -682,6 +682,7 @@ type ModelMenuInput struct {
 // ModelMenuSpec 的 Chosen 是界面选中的实际模型，不写回会话覆盖值。
 type ModelMenuSpec struct {
 	fromRelay       bool
+	accountWorking  bool
 	Available       bool
 	Harness         bool
 	CanOpen         bool
@@ -702,9 +703,10 @@ type ModelMenuSpec struct {
 // BuildModelMenu 统一计算输入栏模型菜单的可用性、默认/当前模型展示与分组条目。
 func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 	spec := ModelMenuSpec{
-		fromRelay: in.Catalog.Relay != "",
-		Latest:    []MenuChoice{},
-		Older:     []MenuChoice{},
+		fromRelay:      in.Catalog.Relay != "",
+		accountWorking: in.AccountWorking,
+		Latest:         []MenuChoice{},
+		Older:          []MenuChoice{},
 	}
 	own := in.HarnessModels
 	if len(in.State.Models) > 0 && in.Catalog.Relay == "" {
@@ -879,10 +881,13 @@ func FindConfigOption(opts []ConfigOption, category, id string) *ConfigOption {
 	return nil
 }
 
-// ApplyConfigOptionModels 在常规模型清单未就绪（spec.CanOpen 为假）时，用 ACP 动态下发的 model configOption 兜底填充菜单。
+// ApplyConfigOptionModels 在常规模型清单未就绪（spec.CanOpen 为假）且未处于切号中时，用 ACP 动态下发的 model configOption 兜底填充菜单。
 func ApplyConfigOptionModels(spec *ModelMenuSpec, opts []ConfigOption) {
+	if spec.accountWorking || spec.CanOpen {
+		return
+	}
 	opt := FindConfigOption(opts, "model", "model")
-	if opt == nil || len(opt.Options) == 0 || spec.CanOpen {
+	if opt == nil || len(opt.Options) == 0 {
 		return
 	}
 	choices := make([]MenuChoice, 0, len(opt.Options))

@@ -75,9 +75,7 @@ func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
 		return
 	}
 	if err := b.ensureSession(); err != nil {
-		if !b.Closing.Load() {
-			b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
-		}
+		b.failControlRPC(reqID, err)
 		return
 	}
 	var err error
@@ -91,25 +89,7 @@ func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
 			b.RunOnLoop(func() { b.effortOverridden = false })
 		}
 	case configID == "mode":
-		var acp string
-		var ok bool
-		if !b.RunOnLoop(func() {
-			canon := bridgeproto.ACPModeToCanonical(value)
-			acp, ok = b.resolveModeForACP(canon, "")
-			if !ok {
-				acp, ok = b.resolveModeForACP(value, "")
-			}
-		}) {
-			return
-		}
-		if !ok {
-			b.RunOnLoop(func() { b.replyControlError(reqID, "unknown permission mode: "+value) })
-			return
-		}
-		err = b.setConfigOption("mode", acp)
-		if err == nil {
-			modeChanged = bridgeproto.ACPModeToCanonical(acp)
-		}
+		modeChanged, err = b.controlSetMode(bridgeproto.ACPModeToCanonical(value), "", value)
 	default:
 		err = b.setConfigOption(configID, value)
 		if err == nil && configID == "thought_level" {
@@ -117,9 +97,7 @@ func (b *bridge) controlSetConfigOptionRPC(reqID, configID, value string) {
 		}
 	}
 	if err != nil {
-		if !b.Closing.Load() {
-			b.RunOnLoop(func() { b.replyControlError(reqID, err.Error()) })
-		}
+		b.failControlRPC(reqID, err)
 		return
 	}
 	if b.Closing.Load() {
@@ -360,30 +338,37 @@ func (b *bridge) controlSetPermissionModeRPC(reqID, mode, nativeMode string) {
 		b.failControlRPC(reqID, err)
 		return
 	}
+	canon, err := b.controlSetMode(mode, nativeMode, mode)
+	if err != nil {
+		b.failControlRPC(reqID, err)
+		return
+	}
+	if b.Closing.Load() || canon == "" {
+		return
+	}
+	b.RunOnLoop(func() {
+		b.userMode = canon
+		b.emitModeStatus()
+		b.emitConfigOptionsUpdatedLocked()
+		b.replyControlSuccess(reqID, nil)
+	})
+}
+
+func (b *bridge) controlSetMode(mode, nativeMode, rawLabel string) (string, error) {
 	var acp string
 	var ok bool
 	if !b.RunOnLoop(func() {
 		acp, ok = b.resolveModeForACP(mode, nativeMode)
 	}) {
-		return
+		return "", nil
 	}
 	if !ok {
-		b.RunOnLoop(func() { b.replyControlError(reqID, "unknown permission mode: "+mode) })
-		return
+		return "", errors.New("unknown permission mode: " + rawLabel)
 	}
 	if err := b.setConfigOption("mode", acp); err != nil {
-		b.failControlRPC(reqID, err)
-		return
+		return "", err
 	}
-	if b.Closing.Load() {
-		return
-	}
-	b.RunOnLoop(func() {
-		b.userMode = bridgeproto.ACPModeToCanonical(acp)
-		b.emitModeStatus()
-		b.emitConfigOptionsUpdatedLocked()
-		b.replyControlSuccess(reqID, nil)
-	})
+	return bridgeproto.ACPModeToCanonical(acp), nil
 }
 
 func (b *bridge) controlSetModel(model string) error {
@@ -411,18 +396,8 @@ func (b *bridge) controlSetModel(model string) error {
 		effortOverridden = false
 	}
 	if !effortOverridden {
-		var curEffort, target string
-		if !b.RunOnLoop(func() {
-			curEffort = b.currentEffort
-			target = b.defaultEffortForModelLocked(b.currentModel)
-		}) {
-			return nil
-		}
-		if target != "" && curEffort != target {
-			if err := b.setConfigOption("thought_level", target); err != nil {
-				return err
-			}
-		}
+		// 模型切换已提交且无法原子回滚，默认思考强度同步按尽力而为处理，避免上层误回滚已提交的模型变更。
+		_ = b.restoreDefaultEffort()
 	}
 	return nil
 }

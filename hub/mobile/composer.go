@@ -348,11 +348,14 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 	effort := spec.EffortMenu(s)
 	chat.ApplyConfigOptionEffort(&effort, s.ConfigOptions)
 
+	harness := cmp.Or(s.Harness, ch.Harness())
+	info := c.hub.Harness(ch.Backend, harness)
 	proj := comp.Project(comp.ProjectionInput{
 		HasConv:       true,
 		EmptySession:  ch.Session.ID == "",
 		ConvCanSwitch: convCanSwitch,
-		Harness:       ch.Harness(),
+		Harness:       harness,
+		Info:          &info,
 		State:         s,
 	})
 	v := &Composer{

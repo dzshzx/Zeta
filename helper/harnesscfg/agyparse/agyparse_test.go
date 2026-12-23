@@ -104,7 +104,7 @@ func TestEnsureReadOnlySettingsFiltersFieldsAndForcesAsk(t *testing.T) {
 	home := t.TempDir()
 	writeFile(t, SettingsPath(home), `{
 		"toolPermission": "always-proceed",
-		"agentMode": "plan",
+		"agentMode": "auto",
 		"model": "Gemini 4 Neon (High)",
 		"modelProvider": "custom",
 		"baseUrl": "https://example.invalid",
@@ -126,7 +126,10 @@ func TestEnsureReadOnlySettingsFiltersFieldsAndForcesAsk(t *testing.T) {
 	if got["toolPermission"] != "ask" {
 		t.Fatalf("toolPermission = %v, want ask", got["toolPermission"])
 	}
-	if got["model"] != "Gemini 4 Neon (High)" || got["agentMode"] != "plan" || got["modelProvider"] != "custom" || got["baseUrl"] != "https://example.invalid" {
+	if agentMode, ok := got["agentMode"]; !ok || agentMode != "" {
+		t.Fatalf("agentMode 应显式固定为空串（default），避免继承全局宽松模式：%v (ok=%v)", agentMode, ok)
+	}
+	if got["model"] != "Gemini 4 Neon (High)" || got["modelProvider"] != "custom" || got["baseUrl"] != "https://example.invalid" {
 		t.Fatalf("missing preserved fields: %+v", got)
 	}
 	if _, leaked := got["trustedWorkspaces"]; leaked {

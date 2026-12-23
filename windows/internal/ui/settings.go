@@ -385,8 +385,8 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 			Settings:     r.Settings,
 			WrapLines:    a.hub.Settings().WrapLines,
 			SetWrapLines: a.setWrapLines,
-			OnDefaults: func(d coreapi.Defaults) {
-				a.hub.SyncDefaults(x.ID, tool, r, d)
+			OnDefaults: func(d coreapi.Defaults, modelCleared bool) {
+				a.hub.SyncDefaults(x.ID, tool, r, d, modelCleared)
 			},
 			OnCLIChanged: func() {
 				a.hub.ForgetModels(x.ID)

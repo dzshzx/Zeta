@@ -35,8 +35,8 @@ type Options struct {
 	Settings hub.CoreSettingsBinding
 	// OpenZip 让用户选一个 Skill 的 ZIP，返回文件名和内容；取消时 name 为空。nil 时用系统的文件对话框。
 	OpenZip      func() (name string, data []byte, err error)
-	OnDefaults   func(coreapi.Defaults) // 成功保存新对话默认设置后通知聊天菜单；可以为 nil
-	OnCLIChanged func()                 // 安装或更新 CLI 成功后通知外层清掉旧模型目录缓存；可以为 nil
+	OnDefaults   func(d coreapi.Defaults, modelCleared bool) // 成功保存新对话默认设置后通知聊天菜单；可以为 nil
+	OnCLIChanged func()                                      // 安装或更新 CLI 成功后通知外层清掉旧模型目录缓存；可以为 nil
 	// Describe 是这台设备上工具 name 的描述（hub.Hub 的 Harness，叫法是源语言），每次用时调，那台的核心换了描述也跟着变
 	Describe func(name string) sessionproto.HarnessInfo
 	// WrapLines / SetWrapLines：全局控制文档预览代码块与纯文本编辑框的自动折行开关；未提供时回退默认开启。
@@ -57,16 +57,21 @@ const (
 )
 
 // SetModelChoices 换上默认模型下拉的选项（Older 的收进「更多模型」）、模型来源和是否还在读清单，同时刷新双模型编排与子代理可选模型。
-// 若模型来源在已知状态之间切换（官方↔中转），同步重读生效默认值以与 Android 端保持一致。
-func (p *Page) SetModelChoices(models []Model, src ModelSourceKind, pending bool) {
-	prevSrc := p.modelSource
+// 若模型来源在已知状态之间切换（官方↔中转，即使途经 ModelSourceUnknown），同步重读生效默认值并返回 true，便于调用方避免重复触发 RefreshDefaults。
+func (p *Page) SetModelChoices(models []Model, src ModelSourceKind, pending bool) bool {
+	prevKnown := p.lastKnownSource
 	p.models, p.modelSource, p.modelsPending = models, src, pending
+	if src != ModelSourceUnknown {
+		p.lastKnownSource = src
+	}
 	p.modelsGen++
 	p.orchModels = cfg.OrchestratorModels(models)
 	p.agentModels = cfg.AgentModels(p.harness(), models)
-	if prevSrc != ModelSourceUnknown && src != ModelSourceUnknown && prevSrc != src && p.opts.Core != nil {
+	if prevKnown != ModelSourceUnknown && src != ModelSourceUnknown && prevKnown != src && p.opts.Core != nil {
 		p.RefreshDefaults()
+		return true
 	}
+	return false
 }
 
 func (p *Page) modelSourceName() string {
@@ -177,19 +182,20 @@ type Page struct {
 	stack        []stackEntry // 点进去的子页，最后一个在显示
 	wrapFallback bool
 
-	defaults      *coreapi.Defaults
-	defaultsErr   error
-	defaultsSlot  *async.Slot
-	coreSettings  *sessionproto.CoreSettings
-	models        []Model                 // 默认模型下拉的选项（SetModelChoices）
-	modelsGen     uint64                  // models 每次更新递增，用于默认思考强度投影缓存命中判定
-	orchModels    []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
-	agentModels   []cfg.AgentModel        // 子代理可选的具体模型及强度
-	effortCache   effortConfigCache       // 默认思考强度投影按输入缓存，避免即时模式每帧重算
-	modelSource   ModelSourceKind         // 模型从哪来
-	modelsPending bool                    // 还在读设备的模型清单
-	working       bool                    // 正在改新对话默认
-	cli           cliState
+	defaults        *coreapi.Defaults
+	defaultsErr     error
+	defaultsSlot    *async.Slot
+	coreSettings    *sessionproto.CoreSettings
+	models          []Model                 // 默认模型下拉的选项（SetModelChoices）
+	modelsGen       uint64                  // models 每次更新递增，用于默认思考强度投影缓存命中判定
+	orchModels      []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
+	agentModels     []cfg.AgentModel        // 子代理可选的具体模型及强度
+	effortCache     effortConfigCache       // 默认思考强度投影按输入缓存，避免即时模式每帧重算
+	modelSource     ModelSourceKind         // 模型从哪来
+	lastKnownSource ModelSourceKind         // 最近一次非 Unknown 的模型来源，避免途经 Unknown 中间态时漏刷默认值
+	modelsPending   bool                    // 还在读设备的模型清单
+	working         bool                    // 正在改新对话默认
+	cli             cliState
 
 	notice *notice
 

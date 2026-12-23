@@ -85,7 +85,6 @@ internal fun DefaultModelPreference(
     ModelDropdownPreference(
         title = Strings.settingsDefaultsModel(),
         choices = choices,
-        harness = harness,
         desc = desc,
         value = defaults?.model?.takeIf { it != Conversation.DEFAULT_MODEL },
         followLabel = defaultModelFollowLabel(choices, harness),

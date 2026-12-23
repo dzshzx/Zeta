@@ -162,9 +162,13 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 				p.failed(locales.HarnesscfgChangeFailed, err)
 				return
 			}
+			prevModel := ""
+			if p.defaults != nil {
+				prevModel = p.defaults.Model
+			}
 			p.defaults = &d
 			if p.opts.OnDefaults != nil {
-				p.opts.OnDefaults(d)
+				p.opts.OnDefaults(d, prevModel != "" && d.Model == "")
 			}
 		}
 	})

@@ -832,9 +832,15 @@ func TestSetModelChoicesSourceSwitchRefreshesDefaults(t *testing.T) {
 	f.see("Gemini 4 Neon")
 
 	f.serve.Write(t, ".gemini/antigravity-cli/settings.json", `{"model":"relay-model"}`)
-	f.page.SetModelChoices([]Model{
+	// 即使途经 ModelSourceUnknown（如切号过渡态），切到新已知来源时仍必须重读默认值。
+	if f.page.SetModelChoices(nil, ModelSourceUnknown, true) {
+		t.Fatal("切到 Unknown 中间态不应触发 RefreshDefaults")
+	}
+	if !f.page.SetModelChoices([]Model{
 		{Value: "relay-model", Label: "Relay Model", ID: "relay-model"},
-	}, ModelSourceRelay, false)
+	}, ModelSourceRelay, false) {
+		t.Fatal("途经 Unknown 从 Harness 切到 Relay 应触发 RefreshDefaults")
+	}
 	f.see("Relay Model")
 }
 

@@ -242,7 +242,7 @@ func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f.newChat(t)
 	f.see(t, "Relay A")
 
-	f.hub.SyncDefaults(f.id, sessionproto.HarnessAgy, f.hub.Remote(f.id), coreapi.Defaults{Model: "relay-b"})
+	f.hub.SyncDefaults(f.id, sessionproto.HarnessAgy, f.hub.Remote(f.id), coreapi.Defaults{Model: "relay-b"}, false)
 	tester.Refresh(f.tt)
 	f.see(t, "Relay B")
 }
@@ -407,7 +407,7 @@ func TestApplyConfigOptionModelsOverridesDefaultIcon(t *testing.T) {
 			Name:  "Gemini 3 Pro",
 		}},
 	}}
-	applyConfigOptionModels(&spec, opts)
+	chat.ApplyConfigOptionModels(&spec, opts)
 	wantKey := chat.ModelIconKey("gemini-3-pro")
 	if spec.IconKey != wantKey || spec.IconSymbol != chat.ModelIconSymbol(wantKey) {
 		t.Fatalf("IconKey=%q IconSymbol=%q, want %q/%q", spec.IconKey, spec.IconSymbol, wantKey, chat.ModelIconSymbol(wantKey))

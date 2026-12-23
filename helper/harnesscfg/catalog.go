@@ -3,7 +3,6 @@ package harnesscfg
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -178,8 +177,11 @@ func (st *Store) ModelCatalog(ctx context.Context) (ModelCatalog, error) {
 	if out.Relay == "" && st.spec.defaults.localModelCatalog != nil {
 		return st.spec.defaults.localModelCatalog(ctx, st), nil
 	}
+	if out.Relay != "" && st.spec.defaults.skipRelayModelFallback {
+		return out, nil
+	}
 	d, _ := st.localDefaults(ctx)
-	if out.Model == "" && (out.Relay == "" || !strings.ContainsAny(d.Model, " \t")) {
+	if out.Model == "" {
 		out.Model = d.Model
 	}
 	out.Effort = d.Effort

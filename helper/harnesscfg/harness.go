@@ -23,15 +23,16 @@ type harnessPaths struct {
 }
 
 type harnessDefaults struct {
-	read              func(ctx context.Context, st *Store, settings *object) Defaults
-	prepare           func(ctx context.Context, st *Store) *Store // 拿账号锁之前先取好慢的数据
-	prepareModel      func(ctx context.Context, st *Store) *Store // 同上，setModel 要用的
-	setModel          func(ctx context.Context, st *Store, model string) (Defaults, error)
-	applyMode         func(settings *object, mode string) error // 逐项设权限的工具没有，改用 applyPermission
-	applyPermission   func(settings *object, key, value string)
-	setEffort         func(ctx context.Context, st *Store, model, level string) (Defaults, error)
-	setWindow         func(context.Context, *Store, int64) (Defaults, error)
-	localModelCatalog func(ctx context.Context, st *Store) ModelCatalog
+	read                   func(ctx context.Context, st *Store, settings *object) Defaults
+	prepare                func(ctx context.Context, st *Store) *Store // 拿账号锁之前先取好慢的数据
+	prepareModel           func(ctx context.Context, st *Store) *Store // 同上，setModel 要用的
+	setModel               func(ctx context.Context, st *Store, model string) (Defaults, error)
+	applyMode              func(settings *object, mode string) error // 逐项设权限的工具没有，改用 applyPermission
+	applyPermission        func(settings *object, key, value string)
+	setEffort              func(ctx context.Context, st *Store, model, level string) (Defaults, error)
+	setWindow              func(context.Context, *Store, int64) (Defaults, error)
+	localModelCatalog      func(ctx context.Context, st *Store) ModelCatalog
+	skipRelayModelFallback bool // 中转未设默认模型时不回退到本地 settings.json 的原生展示名/变体标识
 }
 
 type harnessMCP struct {
@@ -107,7 +108,8 @@ var (
 			setEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
 				return st.setAgyDefaultEffort(ctx, level)
 			},
-			localModelCatalog: func(ctx context.Context, st *Store) ModelCatalog { return st.agyModelCatalog(ctx) },
+			localModelCatalog:      func(ctx context.Context, st *Store) ModelCatalog { return st.agyModelCatalog(ctx) },
+			skipRelayModelFallback: true,
 		},
 		mcp: harnessMCP{
 			scan:   (*Store).scanAgyMcp,
