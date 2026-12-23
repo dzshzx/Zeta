@@ -137,12 +137,12 @@ val Colors.solidStroke: Color
 val Colors.solidPanelStroke: Color
     get() = onSurface.copy(alpha = if (isDark) 0.18f else 0.10f)
 
-/** 定向顶部高光描边渐变起止色（顶部受光提亮，向下柔和衰减，免实时模糊即具陶瓷厚度）。 */
+/** 定向描边渐变起止色：深色用顶部受光白高光（22% → 6%）在 OLED 黑底拉开陶瓷边；浅色用克制冷灰细边（8% → 15%）防白边融进 #F7F7F7 底色。 */
 val Colors.specularRimTop: Color
-    get() = if (isDark) Color(0x38FFFFFF) else Color(0xD9FFFFFF)
+    get() = if (isDark) Color(0x38FFFFFF) else Color(0x14000000)
 
 val Colors.specularRimBottom: Color
-    get() = if (isDark) Color(0x0FFFFFFF) else Color(0x14000000)
+    get() = if (isDark) Color(0x0FFFFFFF) else Color(0x26000000)
 
 /** 浮层表面 2%–4% 纵向陶瓷光泽微渐变起止色。 */
 val Colors.surfaceSheenTop: Color

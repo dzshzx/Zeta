@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,7 +67,9 @@ import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
@@ -115,7 +120,7 @@ fun BoxScope.AnchoredMenu(
         bottomMarginPx = bottomMarginPx,
     )
 
-/** B2 纯实色弹出卡片。 */
+/** 弹出卡片（经 Miuix `OverlayListPopup` 提供原生背景压暗、锚点展开动画与外层未裁切硬件投影）。 */
 @Composable
 fun BoxScope.AnchoredCardPopup(
     show: Boolean,
@@ -136,20 +141,18 @@ fun BoxScope.AnchoredCardPopup(
     WithPopupImeFrame(bottomMarginPx) {
         OverlayListPopup(
             show,
+            popupModifier = Modifier.floatingShadow(MenuPopupShape, PopupMenuShadow),
             popupPositionProvider = provider,
-            enableWindowDim = false,
+            enableWindowDim = true,
             onDismissRequest = onDismiss,
             maxHeight = maxHeight,
             minWidth = minWidth,
         ) {
+            val rimShape = rememberSquircleShape(MenuPopupCorner)
             Column(
                 Modifier.widthIn(minWidth, maxWidth)
-                    .floatingSquircleSurface(
-                        fill = SolidSurface.floatPanelFill(),
-                        cornerRadius = MenuPopupCorner,
-                        elevation = PopupMenuShadow,
-                        shadowShape = MenuPopupShape,
-                    )
+                    .squircleSurface(SolidSurface.secondaryPopupFill(), MenuPopupCorner)
+                    .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
                     .padding(contentPadding),
                 horizontalAlignment = horizontalAlignment,
             ) {
@@ -213,11 +216,12 @@ internal fun BoxScope.anchoredMenu(
     WithPopupImeFrame(bottomMarginPx) {
         OverlayListPopup(
             show = show,
+            popupModifier = Modifier.floatingShadow(MenuPopupShape, PopupMenuShadow),
             popupPositionProvider = provider,
             alignment =
                 if (alignEnd) MiuixPopupPositionProvider.Align.End
                 else MiuixPopupPositionProvider.Align.Start,
-            enableWindowDim = false,
+            enableWindowDim = true,
             onDismissRequest = onDismiss,
             onDismissFinished = {
                 openChild = null
@@ -226,7 +230,12 @@ internal fun BoxScope.anchoredMenu(
             maxHeight = maxHeight,
             minWidth = minWidth,
         ) {
-            MenuPanel(SolidSurface.floatPanelFill(), minWidth, maxHeight) {
+            MenuPanel(
+                fill = SolidSurface.secondaryPopupFill(),
+                minWidth = minWidth,
+                maxHeight = maxHeight,
+                dimmed = openChild != null,
+            ) {
                 MenuGroupRows(
                     groups,
                     allowChildren = true,
@@ -281,18 +290,28 @@ private fun MenuPanel(
     fill: Color,
     minWidth: Dp = MenuMinWidth,
     maxHeight: Dp = MenuMaxHeight,
+    dimmed: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val rimShape = rememberSquircleShape(MenuPopupCorner)
+    val dimFraction by
+        animateFloatAsState(
+            targetValue = if (dimmed) 1f else 0f,
+            animationSpec = ZetaMotion.effectsFast(),
+            label = "menuStackedDim",
+        )
+    val dimAlpha = if (MiuixTheme.colorScheme.isDark) 0.35f else 0.14f
     Column(
         Modifier.width(IntrinsicSize.Max)
             .widthIn(min = minWidth, max = MenuMaxWidth)
             .heightIn(max = maxHeight)
-            .floatingSquircleSurface(
-                fill = fill,
-                cornerRadius = MenuPopupCorner,
-                elevation = PopupMenuShadow,
-                shadowShape = MenuPopupShape,
-            )
+            .squircleSurface(fill, MenuPopupCorner)
+            .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), rimShape)
+            .drawWithContent {
+                drawContent()
+                val alpha = dimAlpha * dimFraction.coerceIn(0f, 1f)
+                if (alpha > 0f) drawRect(Color.Black.copy(alpha = alpha))
+            }
             .verticalScroll(rememberScrollState())
             .padding(vertical = ZetaSpacing.Sm),
         content = content,
@@ -358,6 +377,7 @@ private fun MenuGroupRows(
                     )
                     OverlayListPopup(
                         showChild,
+                        popupModifier = Modifier.floatingShadow(MenuPopupShape, PopupMenuShadow),
                         popupPositionProvider = secProvider,
                         alignment = MiuixPopupPositionProvider.Align.End,
                         enableWindowDim = false,

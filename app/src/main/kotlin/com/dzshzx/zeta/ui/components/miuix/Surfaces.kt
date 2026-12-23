@@ -143,8 +143,8 @@ internal fun Modifier.floatingShadow(shape: Shape, elevation: Dp): Modifier {
         elevation = elevation,
         shape = shape,
         clip = false,
-        ambientColor = Color.Black.copy(alpha = 0.06f),
-        spotColor = Color.Black.copy(alpha = 0.10f),
+        ambientColor = Color.Black.copy(alpha = 0.12f),
+        spotColor = Color.Black.copy(alpha = 0.20f),
     )
 }
 
@@ -156,8 +156,8 @@ private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
     return shadow(
         elevation = elevation,
         shape = shape,
-        ambientColor = Color.Black.copy(alpha = 0.08f),
-        spotColor = Color.Black.copy(alpha = 0.14f),
+        ambientColor = Color.Black.copy(alpha = 0.16f),
+        spotColor = Color.Black.copy(alpha = 0.22f),
     )
 }
 
@@ -213,7 +213,7 @@ private class SquircleOutlineShape(private val cornerRadius: Dp) : Shape {
 private val SheetSquircleShape: Shape = SquircleOutlineShape(ZetaCorner.Sheet)
 
 @Composable
-private fun rememberSquircleShape(cornerRadius: Dp): Shape {
+internal fun rememberSquircleShape(cornerRadius: Dp): Shape {
     if (!LocalSquircleEnabled.current) {
         return if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
         else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }

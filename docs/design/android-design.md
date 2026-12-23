@@ -29,9 +29,9 @@ Native Xiaomi HyperOS / Miuix primary blue (`#3482FF` Light / `#277AF7` Dark via
   - Dark Outer Sheet: `rgba(28, 28, 30, 0.96)` (`#F51C1C1E`) with inner section cards `#2C2C2E` (`100%` opaque elevated card)
 - **Secondary Stacked Popups & Nested Menus** (`solidSecondaryPopupFill`):
   - Light: `#FFFFFF` (`100%`) · Dark: `#2C2C2E` (`100%`)
-- **Directional Specular Rim (`0.75dp` `specularRimTop` → `specularRimBottom`)**:
-  - Light: `linear-gradient(180deg, rgba(255,255,255,0.85) 0%, rgba(0,0,0,0.08) 100%)`
-  - Dark: `linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.06) 100%)`
+- **Directional Rim (`0.75dp` `specularRimTop` → `specularRimBottom`)**:
+  - Light: `linear-gradient(180deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.15) 100%)` (crisp hairline visible all around `#F7F7F7`, never invisible white)
+  - Dark: `linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.06) 100%)` (top-lit catchlight against True OLED `#000000`)
 - **Subtle Ceramic Surface Sheen (`surfaceSheenTop` → `surfaceSheenBottom`)**:
   - Light: `linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(247,248,250,0.95) 100%)`
   - Dark: `linear-gradient(180deg, rgba(44,44,46,0.95) 0%, rgba(36,36,38,0.94) 100%)`
@@ -226,7 +226,7 @@ spacing:
 
 Depth is expressed through **high-opacity ceramic translucency + `0.75dp` top-lit specular rims + softened Light-only ambient hardware shadows** (`ZetaElevation`: `0 / 4 / 8 / 12 / 16dp`):
 
-- **Light Mode Shadows**: `floatingShadow` uses subtle `6%` ambient / `10%` spot black (`surfaceShadow` `8%` / `14%`) so floating capsules, composer islands, menus, and `ResultCard` lift crisply off `#F7F7F7` without grey halos.
+- **Light Mode Shadows & Popup Dimming**: `floatingShadow` uses crisp `12%` ambient / `20%` spot black (`surfaceShadow` `16%` / `22%`) so floating capsules, composer islands, menus, and `ResultCard` lift clearly off `#F7F7F7`; `OverlayListPopup` menus and card popups keep `enableWindowDim = true`, mount `floatingShadow` on `popupModifier` (outside `popupClipReveal`), and use opaque `#FFFFFF` / `#2C2C2E` fills so anchor text never ghosts through.
 - **Dark Mode Shadows**: Hardware black drop shadows are disabled (`return this` in `isDark`) because black shadows on `#000000` OLED are invisible or muddy; separation comes strictly from surface-container luminance steps (`#000000` → `#1C1C1E` → `#242426` → `#2C2C2E`) plus the `0.75dp` top-lit specular rim (`rgba(255,255,255,0.22)` → `0.06`).
 - **Domain-Specific Guardrails**:
   - **`FileChangeCard`**: Header retains **only** the single icon-only Copy Path button (`CopyIconButton`); full-diff copy stays in `MultiFileDiffPage` overflow menu. Diff lines keep fixed line-number gutter, `2dp` accent bars, and horizontal scroll without right-edge fade mask.
