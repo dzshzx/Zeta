@@ -11,6 +11,7 @@ import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -1324,5 +1325,175 @@ class PhoneToolsFastGuiTest {
         assertFalse(toolTextOf(tapOtherApp), toolIsError(tapOtherApp))
         assertEquals("前台应用切换后必须退出粘性 fast_vision 恢复树观测", 1, observer.snapshotCalls)
         assertEquals(1, ((tapOtherApp["result"] as JsonObject)["content"] as JsonArray).size)
+    }
+
+    @Test
+    fun stickyFastVisionGuardsAppChangeNullFrontTurnEndBatchAndErrors() {
+        val mainInjector =
+            object : DisplayInputInjector {
+                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
+
+                override fun injectSwipe(
+                    displayId: Int,
+                    x1: Int,
+                    y1: Int,
+                    x2: Int,
+                    y2: Int,
+                    durationMs: Long,
+                    pressMs: Long,
+                    holdMs: Long,
+                ) = true
+
+                override fun injectKey(displayId: Int, keyCode: Int) = true
+            }
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1220, 2656),
+                foregroundByDisplay = mutableMapOf(0 to "com.example.sheet"),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("内容", 500, 500)) },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone = testPhoneTools(observer = observer, mainInput = mainInjector)
+
+        // 1. Pure-coordinate run_steps stays in sticky fast_vision within the same app
+        phone.handle(
+            mcpToolCall(
+                "screen",
+                buildJsonObject {
+                    put("display", "main")
+                    put("observe_mode", "fast_vision")
+                },
+            ),
+        )
+        val batch =
+            phone.handle(
+                mcpToolCall(
+                    "run_steps",
+                    buildJsonObject {
+                        put("step_delay_ms", 0)
+                        putJsonArray("steps") {
+                            addJsonObject {
+                                put("op", "tap")
+                                put("x", 200)
+                                put("y", 400)
+                            }
+                            addJsonObject {
+                                put("op", "scroll")
+                                put("direction", "down")
+                            }
+                        }
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(batch), toolIsError(batch))
+        assertEquals("同应用纯坐标 run_steps 应保持粘滞 fast_vision 零树扫", 0, observer.snapshotCalls)
+        assertEquals(0, observer.rootsCalls)
+        assertEquals(2, ((batch["result"] as JsonObject)["content"] as JsonArray).size)
+
+        // 2. scroll after app change must NOT take blind fast-vision fast lane (no split-brain)
+        observer.foregroundByDisplay[0] = "com.example.browser"
+        val crossScroll =
+            phone.handle(mcpToolCall("scroll", buildJsonObject { put("direction", "down") }))
+        assertEquals("跨应用 scroll 不得再走快视盲滑快车道，必须走普通滚动路径", 1, observer.rootsCalls)
+        assertFalse("跨应用 scroll 退出快车道后必须清除粘滞 fast_vision", phone.lastVisionModeActive)
+        assertEquals(1, ((crossScroll["result"] as JsonObject)["content"] as JsonArray).size)
+
+        // 3. currentFront == null must fail-closed (exit sticky fast_vision)
+        observer.foregroundByDisplay[0] = "com.example.sheet"
+        phone.handle(
+            mcpToolCall("screen", buildJsonObject { put("observe_mode", "fast_vision") }),
+        )
+        observer.foregroundByDisplay.remove(0)
+        val nullFrontTap =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 200)
+                        put("y", 400)
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(nullFrontTap), toolIsError(nullFrontTap))
+        assertEquals("前台包名为空时必须 fail-closed 退出粘滞 fast_vision", 1, observer.snapshotCalls)
+
+        // 4. Non-pure-coord error exit (missing node) clears sticky fast_vision
+        observer.foregroundByDisplay[0] = "com.example.sheet"
+        phone.handle(
+            mcpToolCall("screen", buildJsonObject { put("observe_mode", "fast_vision") }),
+        )
+        val missingNode = phone.handle(mcpToolCall("tap", buildJsonObject { put("node", 21) }))
+        assertTrue(toolIsError(missingNode))
+        assertFalse("非纯坐标动作报错退出后必须清除粘滞 fast_vision", phone.lastVisionModeActive)
+
+        // 5. onTurnEnded() and cancelWaiting() clear sticky fast_vision
+        phone.handle(
+            mcpToolCall("screen", buildJsonObject { put("observe_mode", "fast_vision") }),
+        )
+        assertTrue(phone.lastVisionModeActive)
+        phone.onTurnEnded()
+        assertFalse("onTurnEnded 必须清除粘滞 fast_vision", phone.lastVisionModeActive)
+
+        phone.handle(
+            mcpToolCall("screen", buildJsonObject { put("observe_mode", "fast_vision") }),
+        )
+        assertTrue(phone.lastVisionModeActive)
+        phone.cancelWaiting("stopped")
+        assertFalse("cancelWaiting 必须清除粘滞 fast_vision", phone.lastVisionModeActive)
+
+        // 6. observe_mode="none" clears sticky fast_vision and stale lastVisionGrid
+        phone.handle(
+            mcpToolCall("screen", buildJsonObject { put("observe_mode", "fast_vision") }),
+        )
+        assertTrue(phone.lastVisionModeActive)
+        phone.handle(
+            mcpToolCall(
+                "tap",
+                buildJsonObject {
+                    put("x", 200)
+                    put("y", 400)
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        assertFalse("observe_mode=none 必须清除粘滞 fast_vision", phone.lastVisionModeActive)
+        assertNull("observe_mode=none 必须清空过期 lastVisionGrid", phone.lastVisionGrid)
+
+        // 7. run_steps rejects non-final release_gui instead of waking screen & swallowing errors
+        val badBatch =
+            phone.handle(
+                mcpToolCall(
+                    "run_steps",
+                    buildJsonObject {
+                        putJsonArray("steps") {
+                            addJsonObject { put("op", "release_gui") }
+                            addJsonObject {
+                                put("op", "tap")
+                                put("x", 100)
+                                put("y", 200)
+                            }
+                        }
+                    },
+                ),
+            )
+        assertTrue("非末步 release_gui 必须被拒绝", toolIsError(badBatch))
+    }
+
+    @Test
+    fun isVisionBlankIgnoresTopStatusBarAndBottomGesturePill() {
+        // 8x16 = 128 luma grid: all black interior (rows 1..14) with bright top status bar (row 0)
+        // and bright white bottom navigation gesture pill (row 15) must still be detected as blank!
+        val blackWithBars = ByteArray(128) { 0 }
+        for (c in 0 until 8) {
+            blackWithBars[c] = 180.toByte() // row 0 (top status bar)
+            blackWithBars[15 * 8 + c] = 255.toByte() // row 15 (bottom gesture bar)
+        }
+        assertTrue("带顶栏/底部白条的全黑画面必须判定为黑屏", isVisionBlank(blackWithBars))
+
+        // Real UI content in the interior (rows 1..14) must NOT be treated as blank
+        val realContent = blackWithBars.copyOf()
+        realContent[5 * 8 + 3] = 200.toByte()
+        realContent[6 * 8 + 4] = 190.toByte()
+        assertFalse("主体区域含正常像素内容不应误判黑屏", isVisionBlank(realContent))
     }
 }

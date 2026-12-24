@@ -410,6 +410,8 @@ internal fun PhoneTools.observe(
         return it
     }
     if (observeMode == ObserveMode.NONE) {
+        lastVisionGrid = null
+        clearStickyFastVision()
         val summary = (woke + notes).ifEmpty { listOf("OK") }.joinToString("\n")
         return toolText(summary)
     }
@@ -702,16 +704,22 @@ internal fun isVisionUnchanged(prev: ByteArray, curr: ByteArray): Boolean {
 
 internal fun isVisionBlank(grid: ByteArray): Boolean {
     if (grid.isEmpty()) return false
+    // sampleLumaGrid 为 8×16（128 字节）：跳过顶行（r=0 状态栏）与底行（r=15 白色手势导航条），
+    // 避免防截屏黑帧被顶栏/底条白像素干扰而漏判。
+    val start = if (grid.size == 128) 8 else 0
+    val end = if (grid.size == 128) 120 else grid.size
+    val count = end - start
+    if (count <= 0) return false
     var sum = 0
     var minV = 255
     var maxV = 0
-    for (b in grid) {
-        val v = b.toInt() and 0xFF
+    for (i in start until end) {
+        val v = grid[i].toInt() and 0xFF
         sum += v
         if (v < minV) minV = v
         if (v > maxV) maxV = v
     }
-    val mean = sum.toDouble() / grid.size
+    val mean = sum.toDouble() / count
     return mean < 12.0 && (maxV - minV) <= 4
 }
 

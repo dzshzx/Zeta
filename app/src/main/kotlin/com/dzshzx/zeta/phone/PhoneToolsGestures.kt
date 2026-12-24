@@ -55,27 +55,20 @@ internal fun PhoneTools.act(
                 )
             return JsonObject(seen + ("isError" to JsonPrimitive(true)))
         }
-    if (error != null) return toolFailure(error)
+    if (error != null) {
+        if (!isStickyFastVisionActive(pinned.displayId, a, stickyVisionEligible)) {
+            clearStickyFastVision()
+        }
+        return toolFailure(error)
+    }
     if (settleToken != null) {
         fastSettleAfterAction(pinned, frameBefore, settleToken, settleMs)
     }
-    val explicitMode = parseObserveMode(a)
-    val currentFront =
-        UiSettleTracker.foregroundPackage(pinned.displayId)?.substringBefore('/')
-            ?: observer.foregroundApp(pinned.displayId)?.substringBefore('/')
-    val sameApp =
-        lastVisionPackage == null || currentFront == null || lastVisionPackage == currentFront
     val mode =
-        if (
-            explicitMode == ObserveMode.AUTO &&
-                a.bool("screenshot") != true &&
-                stickyVisionEligible &&
-                lastVisionModeActive &&
-                sameApp
-        ) {
+        if (isStickyFastVisionActive(pinned.displayId, a, stickyVisionEligible)) {
             ObserveMode.FAST_VISION
         } else {
-            explicitMode
+            parseObserveMode(a)
         }
     return observe(
         screenshot = a.bool("screenshot") == true,
@@ -87,6 +80,27 @@ internal fun PhoneTools.act(
         retryBlankTransition = visible && !before.isNullOrEmpty(),
         checkVisionUnchanged = checkVisionUnchanged,
     )
+}
+
+internal fun PhoneTools.isStickyFastVisionActive(
+    targetDisplayId: Int,
+    a: JsonObject,
+    eligible: Boolean,
+): Boolean {
+    if (
+        !eligible ||
+            !lastVisionModeActive ||
+            parseObserveMode(a) != ObserveMode.AUTO ||
+            a.bool("screenshot") == true
+    ) {
+        return false
+    }
+    val lastPkg = lastVisionPackage ?: return false
+    val currentFront =
+        UiSettleTracker.foregroundPackage(targetDisplayId)?.substringBefore('/')
+            ?: observer.foregroundApp(targetDisplayId)?.substringBefore('/')
+            ?: return false
+    return lastPkg == currentFront
 }
 
 internal fun PhoneTools.fastSettleAfterAction(

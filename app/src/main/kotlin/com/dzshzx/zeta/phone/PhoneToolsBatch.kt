@@ -28,12 +28,26 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     val steps = rawSteps.mapIndexed { idx, el ->
         (el as? JsonObject) ?: return toolFailure("steps[$idx] 必须是对象")
     }
+    for (idx in 0 until steps.lastIndex) {
+        if (resolveStepOp(steps[idx]) == "release_gui") {
+            return toolFailure("release_gui 只能放在 steps 的最后一步（steps[$idx] 后仍有操作）")
+        }
+    }
 
     val stepDelayMs = (a.int("step_delay_ms") ?: DEFAULT_STEP_DELAY_MS).coerceIn(0, 1000).toLong()
     val abortOnWindowChange = a.bool("abort_on_window_change") == true
     val defaultCoordSpace = a.str("coordinate_space")?.trim()?.takeIf { it.isNotEmpty() }
     val mode = parseObserveMode(a)
     val imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull()
+    val allStepsStickyEligible =
+        steps.isNotEmpty() &&
+            steps.all { step ->
+                val op = resolveStepOp(step)
+                op == "wait" ||
+                    (op in setOf("tap", "long_press", "swipe", "scroll") &&
+                        isPureCoordinateAction(step))
+            }
+    val stickyFastBatch = isStickyFastVisionActive(display, a, allStepsStickyEligible)
     val notes = ArrayList<String>()
 
     var executed = 0
@@ -135,7 +149,10 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
                             screen,
                             effectiveStep,
                             stepNotes,
-                            fastVisionOverride = (mode == ObserveMode.FAST_VISION),
+                            fastVisionOverride =
+                                mode == ObserveMode.FAST_VISION ||
+                                    (stickyFastBatch &&
+                                        isStickyFastVisionActive(pinned.displayId, a, true)),
                             settleAfterFastVision = false,
                         )
                     "type_text" -> typeText(screen, effectiveStep, stepNotes)
@@ -202,12 +219,22 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
         }
     }
 
+    val finalObserveMode =
+        if (
+            abortReason == null &&
+                stickyFastBatch &&
+                isStickyFastVisionActive(display, a, allStepsStickyEligible)
+        ) {
+            ObserveMode.FAST_VISION
+        } else {
+            mode
+        }
     val seen =
         observe(
             screenshot = a.bool("screenshot") == true,
             maxNodes = 60,
             notes = notes,
-            observeMode = mode,
+            observeMode = finalObserveMode,
             imageMaxEdge = imageMaxEdge,
             retryBlankTransition = lastActionVisible && abortReason == null,
             checkVisionUnchanged = lastActionVisible && abortReason == null,

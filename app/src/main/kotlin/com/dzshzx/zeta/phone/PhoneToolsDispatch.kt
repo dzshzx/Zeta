@@ -88,7 +88,7 @@ private fun PhoneTools.skippedAction(a: JsonObject): JsonObject =
                 ("isError" to JsonPrimitive(true)),
         )
 
-private fun isPureCoordinateAction(a: JsonObject): Boolean =
+internal fun isPureCoordinateAction(a: JsonObject): Boolean =
     a.int("node") == null && ControlSelector.of(a.str("match"), a.str("id")) == null
 
 private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
@@ -113,11 +113,7 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
             act(a, visible = true, stickyVisionEligible = true) { screen, _ -> swipe(screen, a) }
         "scroll" -> {
             val unsetTarget = isPureCoordinateAction(a)
-            val stickyFast =
-                unsetTarget &&
-                    parseObserveMode(a) == ObserveMode.AUTO &&
-                    a.bool("screenshot") != true &&
-                    lastVisionModeActive
+            val stickyFast = isStickyFastVisionActive(display, a, unsetTarget)
             act(a, settleMs = 0, checkVisionUnchanged = true, stickyVisionEligible = unsetTarget) {
                 screen,
                 notes ->

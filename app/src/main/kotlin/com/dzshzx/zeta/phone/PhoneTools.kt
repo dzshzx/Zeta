@@ -491,6 +491,7 @@ internal constructor(
 
     /** 等着的调用不再等，交给模型的原因是 [reason]。 */
     fun cancelWaiting(reason: String) {
+        clearStickyFastVision()
         gate.set(pause = false, control = false, cancel = reason)
         com.dzshzx.zeta.phone.browser.AgentBrowser.cancelWaiting()
     }
@@ -925,8 +926,14 @@ internal constructor(
     /** 界面上的“关闭”。 */
     fun closeAgentDisplayByUser() = slot.releaseAsync()
 
+    internal fun clearStickyFastVision() {
+        lastVisionModeActive = false
+        lastVisionPackage = null
+    }
+
     /** 一轮结束：清掉这一轮的悬浮层状态；过一阵还没再用就让后台屏幕休眠。 */
     override fun onTurnEnded() {
+        clearStickyFastVision()
         resetOverlay()
         slot.onTurnEnded()
     }
