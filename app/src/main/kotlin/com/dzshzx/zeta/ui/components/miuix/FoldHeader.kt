@@ -488,7 +488,7 @@ fun ContentFoldToggle(state: ContentFoldState, contentPadding: PaddingValues) {
     )
 }
 
-/** 带视觉溢出探测的长文本折叠状态原语（用户气泡、协同消息、蜂群长消息、数字助理长提问、长文字卡共用）。 */
+/** 带视觉溢出探测的长文本折叠状态原语（用户气泡、协同消息、蜂群长消息、长文字卡共用）。 */
 @Stable
 class TextOverflowFoldState
 internal constructor(

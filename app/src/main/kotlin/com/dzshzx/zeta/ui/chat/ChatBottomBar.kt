@@ -50,6 +50,8 @@ import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
+import com.dzshzx.zeta.ui.components.FloatingBarPlacement
+import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -63,6 +65,7 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.components.whileStarted
 import java.util.UUID
@@ -428,28 +431,37 @@ private fun ConversationInput(
             )
         },
         prompt = {
-            if (pinnedPrompt != null) {
+            val retainedPrompt = rememberRetained(pinnedPrompt)
+            val retainedQueueCount =
+                rememberRetained(promptsQueue.size.coerceAtLeast(1).takeIf { pinnedPrompt != null })
+                    ?: 1
+            FloatingBarVisibility(
+                visible = pinnedPrompt != null,
+                placement = FloatingBarPlacement.AboveBottom,
+                label = "pending-prompt-bar",
+            ) {
+                val activePrompt = pinnedPrompt ?: retainedPrompt ?: return@FloatingBarVisibility
                 val quickDeny: (() -> Unit)?
                 val quickAllow: (() -> Unit)?
                 when {
-                    pinnedPrompt is PermissionRequest &&
-                        pinnedPrompt.questions.isEmpty() &&
-                        !pinnedPrompt.isPlan &&
-                        pinnedPrompt.options.isEmpty() &&
-                        pinnedPrompt.delegatedTaskId.isEmpty() -> {
+                    activePrompt is PermissionRequest &&
+                        activePrompt.questions.isEmpty() &&
+                        !activePrompt.isPlan &&
+                        activePrompt.options.isEmpty() &&
+                        activePrompt.delegatedTaskId.isEmpty() -> {
                         quickDeny = {
-                            conversation.reply(pinnedPrompt, PermissionReply.Deny(""))
+                            conversation.reply(activePrompt, PermissionReply.Deny(""))
                         }
                         quickAllow = {
-                            conversation.reply(pinnedPrompt, PermissionReply.Allow)
+                            conversation.reply(activePrompt, PermissionReply.Allow)
                         }
                     }
-                    pinnedPrompt is PeerHoldRequest && pinnedPrompt.peerCanDeliver -> {
+                    activePrompt is PeerHoldRequest && activePrompt.peerCanDeliver -> {
                         quickDeny = {
-                            conversation.replyPeerHold(pinnedPrompt, PermissionReply.Deny(""))
+                            conversation.replyPeerHold(activePrompt, PermissionReply.Deny(""))
                         }
                         quickAllow = {
-                            conversation.replyPeerHold(pinnedPrompt, PermissionReply.Allow)
+                            conversation.replyPeerHold(activePrompt, PermissionReply.Allow)
                         }
                     }
                     else -> {
@@ -458,10 +470,10 @@ private fun ConversationInput(
                     }
                 }
                 PendingPromptBar(
-                    prompt = pinnedPrompt,
-                    onExpand = { flow.expandPrompt(pinnedPrompt) },
+                    prompt = activePrompt,
+                    onExpand = { flow.expandPrompt(activePrompt) },
                     queueIndex = 0,
-                    queueCount = promptsQueue.size.coerceAtLeast(1),
+                    queueCount = retainedQueueCount,
                     guardActive = pinnedGuardActive,
                     onQuickDeny = quickDeny,
                     onQuickAllow = quickAllow,

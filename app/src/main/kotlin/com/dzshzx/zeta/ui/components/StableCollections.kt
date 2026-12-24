@@ -27,9 +27,4 @@ fun <K, V> Map<K, V>.toStableMap(): StableMap<K, V> =
         else -> StableMap(if (isEmpty()) emptyMap() else toMap())
     }
 
-fun <T> stableListOf(vararg elements: T): StableList<T> =
-    StableList(if (elements.isEmpty()) emptyList() else elements.asList())
-
 fun <T> emptyStableList(): StableList<T> = StableList(emptyList())
-
-fun <K, V> emptyStableMap(): StableMap<K, V> = StableMap(emptyMap())

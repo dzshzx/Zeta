@@ -1,10 +1,17 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -23,9 +30,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FloatingBarPlacement
+import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.foldEnter
+import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ChatStripDivider
@@ -36,6 +49,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -55,37 +69,44 @@ fun QueueStrip(
     collapseTick: Int = 0,
     onBeforeExpand: (() -> Unit)? = null,
 ) {
-    if (queued.isEmpty()) return
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val multiple = queued.size > 1
-    LaunchedEffect(multiple) { if (!multiple) expanded = false }
-    CollapseOnTick(collapseTick) { expanded = false }
-
-    ChatStrip(
-        modifier = modifier,
-        below = {
-            QueueWaitNote(steering, waitNote)
-            ChatStripList(expanded && multiple, maxHeight = 148.dp) {
-                queued.forEachIndexed { index, message ->
-                    ChatStripDivider()
-                    QueuedRow(index, message, onRecall, onRemove)
-                }
-            }
-        },
+    val shownQueued = rememberRetained(queued.takeIf { it.isNotEmpty() })
+    FloatingBarVisibility(
+        visible = queued.isNotEmpty(),
+        placement = FloatingBarPlacement.AboveBottom,
+        label = "queue-strip",
     ) {
-        QueueStripHeader(
-            count = queued.size,
-            head = queued.first(),
-            steering = steering,
-            expanded = expanded,
-            onToggle = {
-                if (!expanded) onBeforeExpand?.invoke()
-                expanded = !expanded
+        val items = shownQueued ?: return@FloatingBarVisibility
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        val multiple = items.size > 1
+        LaunchedEffect(multiple) { if (!multiple) expanded = false }
+        CollapseOnTick(collapseTick) { expanded = false }
+
+        ChatStrip(
+            modifier = modifier,
+            below = {
+                QueueWaitNote(steering, waitNote)
+                ChatStripList(expanded && multiple, maxHeight = 148.dp) {
+                    items.forEachIndexed { index, message ->
+                        ChatStripDivider()
+                        QueuedRow(index, message, onRecall, onRemove)
+                    }
+                }
             },
-            onSteer = onSteer,
-            onRecall = onRecall,
-            onRemove = onRemove,
-        )
+        ) {
+            QueueStripHeader(
+                count = items.size,
+                head = items.first(),
+                steering = steering,
+                expanded = expanded,
+                onToggle = {
+                    if (!expanded) onBeforeExpand?.invoke()
+                    expanded = !expanded
+                },
+                onSteer = onSteer,
+                onRecall = onRecall,
+                onRemove = onRemove,
+            )
+        }
     }
 }
 
@@ -95,12 +116,22 @@ private fun QueueWaitNote(steering: Boolean, waitNote: () -> String?) {
         remember(steering, waitNote) {
             derivedStateOf { if (steering) null else waitNote()?.takeIf { it.isNotBlank() } }
         }
-    val text = whileStarted { noteState.value } ?: return
-    SmallNote(
-        text,
-        maxLines = 1,
-        modifier = Modifier.padding(start = 14.dp, end = 12.dp, bottom = 6.dp),
-    )
+    val text = whileStarted { noteState.value }
+    val shownText = rememberRetained(text)
+    AnimatedVisibility(
+        visible = text != null,
+        enter = foldEnter(Alignment.Top),
+        exit = foldExit(Alignment.Top),
+        label = "queue-wait-note",
+    ) {
+        shownText?.let {
+            SmallNote(
+                it,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 14.dp, end = ZetaSpacing.Md, bottom = 6.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -115,22 +146,40 @@ private fun RowScope.QueueStripHeader(
     onRemove: (ConvMessage) -> Unit,
 ) {
     QueueTitle(count, steering, expanded, onToggle)
-    if (!expanded) {
-        Spacer(Modifier.width(6.dp))
-        Preview(
-            head,
-            onClick = if (head.canCancel) ({ onRecall(head) }) else null,
-            modifier = Modifier.weight(1f),
-        )
-        Actions(
-            steering = steering,
-            canCancel = head.canCancel,
-            onSteer = onSteer,
-            onRemove = { onRemove(head) },
-        )
-    } else {
-        Spacer(Modifier.weight(1f))
-        if (!steering) ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), onClick = onSteer)
+    AnimatedContent(
+        targetState = expanded,
+        transitionSpec = {
+            (fadeIn(ZetaMotion.EffectsFast) togetherWith fadeOut(ZetaMotion.EffectsFast)).using(
+                SizeTransform(clip = false),
+            )
+        },
+        label = "queue-strip-header",
+        modifier = Modifier.weight(1f),
+    ) { isExpanded ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!isExpanded) {
+                Spacer(Modifier.width(6.dp))
+                Preview(
+                    head,
+                    onClick = if (head.canCancel) ({ onRecall(head) }) else null,
+                    modifier = Modifier.weight(1f),
+                )
+                Actions(
+                    steering = steering,
+                    canCancel = head.canCancel,
+                    onSteer = onSteer,
+                    onRemove = { onRemove(head) },
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+                if (!steering) {
+                    ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), onClick = onSteer)
+                }
+            }
+        }
     }
 }
 

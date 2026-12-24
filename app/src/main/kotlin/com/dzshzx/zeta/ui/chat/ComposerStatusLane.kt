@@ -1,6 +1,11 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -50,6 +54,7 @@ import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
+import com.dzshzx.zeta.ui.components.InlineTrailingVisibility
 import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.StatusDot
@@ -57,8 +62,12 @@ import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkKind
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.fill16
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
@@ -78,9 +87,23 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val LanePillHeight = 36.dp
+private val LanePillHeight = ZetaControlSize.Md
 
 @Immutable private data class CrewSlot(val content: CrewDockContent?)
+
+@Immutable
+private data class TodoBadgeSnapshot(
+    val todos: TodoList,
+    val position: Int,
+    val summary: String,
+)
+
+private enum class StandaloneLaneMode {
+    Todo,
+    AgentDock,
+    AgentRow,
+    Empty,
+}
 
 @Immutable
 internal data class LaneAgentSummary(
@@ -114,22 +137,29 @@ internal fun ComposerStatusLane(
 ) {
     val summary = rememberComposerStatusSummary(conversation)
     val crew = crewDockContent(conversation)
-    val others = follow.following && (summary.agents != null || summary.todos != null)
-    val shownCrew = rememberRetained(CrewSlot(crew).takeIf { crew != null || others })?.content
-    val shownSummary = rememberRetained(summary.takeIf { others }) ?: summary
+    val hasBadges = summary.agents != null || summary.todos != null
+    val standaloneVisible = follow.following && hasBadges
+    val laneVisible = crew != null || standaloneVisible
+    val shownCrew = rememberRetained(CrewSlot(crew).takeIf { laneVisible })?.content
+    val shownSummary = rememberRetained(summary.takeIf { laneVisible && hasBadges }) ?: summary
     FloatingBarVisibility(
-        visible = crew != null || others,
+        visible = laneVisible,
         placement = FloatingBarPlacement.AboveBottom,
         label = "composer-status-lane",
     ) {
-        Row(
+        val openAgents = { flow.openStatusSheet(StatusSheetTab.Agents) }
+        val openTodos = { flow.openStatusSheet(StatusSheetTab.Todos) }
+        AnimatedContent(
+            targetState = shownCrew != null,
+            transitionSpec = {
+                (fadeIn(ZetaMotion.EffectsFast) togetherWith fadeOut(ZetaMotion.EffectsFast)).using(
+                    SizeTransform(clip = false),
+                )
+            },
+            label = "composer-status-lane-mode",
             modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val openAgents = { flow.openStatusSheet(StatusSheetTab.Agents) }
-            val openTodos = { flow.openStatusSheet(StatusSheetTab.Todos) }
-            if (shownCrew != null) {
+        ) { inCrewMode ->
+            if (inCrewMode && shownCrew != null) {
                 val isSwarm = shownCrew.crew != null
                 val firstRunId = shownCrew.runs.firstOrNull()?.id
                 var expanded by
@@ -139,59 +169,145 @@ internal fun ComposerStatusLane(
                 CollapseOnTick(collapsePanelsTick) { expanded = false }
                 val expandState =
                     rememberExpandState(expanded, conversation.key, isSwarm, firstRunId)
-                CrewDock(
-                    content = shownCrew,
-                    expanded = expanded,
-                    onToggle = {
-                        if (!expanded) onBeforeExpandPanel?.invoke()
-                        expanded = !expanded
-                    },
-                    modifier = Modifier.weight(1f),
-                    expandState = expandState,
-                )
-                if (others && expandState.isSettledCollapsed) {
-                    summary.todos?.let { TodoBadge(it, summary, openTodos) }
-                    summary.agents?.let { AgentCountBadge(it, openAgents, DockRowHeight) }
-                }
-                return@Row
-            }
-            shownSummary.todos?.let { todos ->
-                TodoStatusPill(
-                    todos = todos,
-                    position = shownSummary.todoPosition,
-                    summary = shownSummary.todoSummary,
-                    onClick = openTodos,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            shownSummary.agents?.let { agents ->
-                if (shownSummary.todos == null && agents.agentsOnly) {
-                    var expanded by rememberSaveable(conversation.key) { mutableStateOf(false) }
-                    CollapseOnTick(collapsePanelsTick) { expanded = false }
-                    val expandState = rememberExpandState(expanded, conversation.key)
-                    AgentDock(
-                        agents,
-                        expanded,
+                val settledCollapsed = expandState.isSettledCollapsed
+                val activeSummary = if (laneVisible) summary else shownSummary
+                val liveTodoSnapshot =
+                    activeSummary.todos?.let {
+                        TodoBadgeSnapshot(it, activeSummary.todoPosition, activeSummary.todoSummary)
+                    }
+                val retainedTodo = rememberRetained(liveTodoSnapshot)
+                val liveAgents = activeSummary.agents
+                val retainedAgents = rememberRetained(liveAgents)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CrewDock(
+                        content = shownCrew,
+                        expanded = expanded,
                         onToggle = {
                             if (!expanded) onBeforeExpandPanel?.invoke()
                             expanded = !expanded
                         },
-                        onAll = openAgents,
                         modifier = Modifier.weight(1f),
                         expandState = expandState,
-                    ) {
-                        val extra =
-                            extraBackgroundTasks(conversation).filter { it.kind == TaskKind.Agent }
-                        agentRows(conversation.agentTree, extra)
-                    }
-                } else if (shownSummary.todos == null) {
-                    AgentStatusRow(
-                        agents = agents,
-                        onClick = openAgents,
-                        modifier = Modifier.weight(1f),
                     )
-                } else {
-                    AgentCountBadge(agents = agents, onClick = openAgents)
+                    InlineTrailingVisibility(
+                        visible = settledCollapsed && liveTodoSnapshot != null,
+                        scale = true,
+                        label = "crew-todo-badge",
+                    ) {
+                        retainedTodo?.let { snap ->
+                            Box(Modifier.padding(start = ZetaSpacing.Sm)) {
+                                TodoBadge(snap.todos, snap.position, snap.summary, openTodos)
+                            }
+                        }
+                    }
+                    InlineTrailingVisibility(
+                        visible = settledCollapsed && liveAgents != null,
+                        scale = true,
+                        label = "crew-agent-badge",
+                    ) {
+                        retainedAgents?.let { agents ->
+                            Box(Modifier.padding(start = ZetaSpacing.Sm)) {
+                                AgentCountBadge(agents, openAgents, DockRowHeight)
+                            }
+                        }
+                    }
+                }
+            } else {
+                val mode =
+                    when {
+                        shownSummary.todos != null -> StandaloneLaneMode.Todo
+                        shownSummary.agents?.agentsOnly == true -> StandaloneLaneMode.AgentDock
+                        shownSummary.agents != null -> StandaloneLaneMode.AgentRow
+                        else -> StandaloneLaneMode.Empty
+                    }
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = {
+                        (fadeIn(ZetaMotion.EffectsFast) togetherWith
+                                fadeOut(ZetaMotion.EffectsFast))
+                            .using(SizeTransform(clip = false))
+                    },
+                    label = "composer-standalone-lane",
+                    modifier = Modifier.fillMaxWidth(),
+                ) { targetMode ->
+                    when (targetMode) {
+                        StandaloneLaneMode.Todo -> {
+                            val retainedTodos =
+                                rememberRetained(
+                                    shownSummary.todos?.let {
+                                        TodoBadgeSnapshot(
+                                            it,
+                                            shownSummary.todoPosition,
+                                            shownSummary.todoSummary,
+                                        )
+                                    },
+                                )
+                            val retainedAgents = rememberRetained(shownSummary.agents)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                retainedTodos?.let { snap ->
+                                    TodoStatusPill(
+                                        todos = snap.todos,
+                                        position = snap.position,
+                                        summary = snap.summary,
+                                        onClick = openTodos,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                InlineTrailingVisibility(
+                                    visible = shownSummary.agents != null,
+                                    scale = true,
+                                    label = "todo-agent-badge",
+                                ) {
+                                    retainedAgents?.let { agents ->
+                                        Box(Modifier.padding(start = ZetaSpacing.Sm)) {
+                                            AgentCountBadge(agents = agents, onClick = openAgents)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        StandaloneLaneMode.AgentDock -> {
+                            val agents =
+                                rememberRetained(shownSummary.agents) ?: return@AnimatedContent
+                            var expanded by
+                                rememberSaveable(conversation.key) { mutableStateOf(false) }
+                            CollapseOnTick(collapsePanelsTick) { expanded = false }
+                            val expandState = rememberExpandState(expanded, conversation.key)
+                            AgentDock(
+                                summary = agents,
+                                expanded = expanded,
+                                onToggle = {
+                                    if (!expanded) onBeforeExpandPanel?.invoke()
+                                    expanded = !expanded
+                                },
+                                onAll = openAgents,
+                                modifier = Modifier.fillMaxWidth(),
+                                expandState = expandState,
+                            ) {
+                                val extra =
+                                    extraBackgroundTasks(conversation).filter {
+                                        it.kind == TaskKind.Agent
+                                    }
+                                agentRows(conversation.agentTree, extra)
+                            }
+                        }
+                        StandaloneLaneMode.AgentRow -> {
+                            val agents =
+                                rememberRetained(shownSummary.agents) ?: return@AnimatedContent
+                            AgentStatusRow(
+                                agents = agents,
+                                onClick = openAgents,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        StandaloneLaneMode.Empty -> Unit
+                    }
                 }
             }
         }
@@ -314,6 +430,12 @@ internal fun buildBackgroundEntries(
 }
 
 @Composable
+private fun scaledLaneBadgeSize(base: Dp): Dp {
+    val cappedScale = LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
+    return (((base.value * cappedScale) / 4f).toInt() * 4).dp.coerceAtLeast(base)
+}
+
+@Composable
 private fun AgentCountBadge(
     agents: LaneAgentSummary,
     onClick: () -> Unit,
@@ -336,7 +458,7 @@ private fun AgentCountBadge(
         with(density) {
             ((if (shown >= 10) BadgeTwoDigits else BadgeOneDigit) * cappedScale).toSp()
         }
-    val scaledSize = (((size.value * cappedScale) / 4f).toInt() * 4).dp.coerceAtLeast(size)
+    val scaledSize = scaledLaneBadgeSize(size)
     LaneBadge(
         scaledSize,
         agents.label,
@@ -350,11 +472,9 @@ private fun AgentCountBadge(
         Text(
             text = shown.toString(),
             style =
-                MiuixTheme.textStyles.footnote1.copy(
+                ZetaType.Metric.copy(
                     fontSize = digit,
                     lineHeight = digit,
-                    fontWeight = ZetaFontWeight.Metric,
-                    fontFeatureSettings = "tnum",
                     letterSpacing = 0.sp,
                 ),
             color = statusTextColor(agents.tone),
@@ -384,7 +504,7 @@ private fun LaneBadge(
                 Modifier.size(size)
                     .solidCapsule(fallbackFill = cardSurfaceColor())
                     .background(fill, CircleShape)
-                    .border(0.75.dp, border, CircleShape)
+                    .border(ZetaStroke.Rim, border, CircleShape)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
                     .clearAndSetSemantics {
@@ -407,8 +527,13 @@ private fun LaneBadge(
 }
 
 @Composable
-private fun TodoBadge(todos: TodoList, summary: ComposerStatusSummary, onClick: () -> Unit) {
-    val a11y = Strings.chatTodoA11y(todos.done, todos.total, summary.todoSummary)
+private fun TodoBadge(
+    todos: TodoList,
+    position: Int,
+    summary: String,
+    onClick: () -> Unit,
+) {
+    val a11y = Strings.chatTodoA11y(todos.done, todos.total, summary)
     val progressInfo =
         if (!todos.allDone) {
             ProgressBarRangeInfo(
@@ -419,8 +544,8 @@ private fun TodoBadge(todos: TodoList, summary: ComposerStatusSummary, onClick: 
             null
         }
     LaneBadge(
-        size = DockRowHeight,
-        tooltip = "${summary.todoPosition}/${todos.total} ${summary.todoSummary}",
+        size = scaledLaneBadgeSize(DockRowHeight),
+        tooltip = "$position/${todos.total} $summary",
         a11y = a11y,
         clickLabel = Strings.chatTodoExpand(),
         tag = LaneTodoBadgeTag,
@@ -429,14 +554,14 @@ private fun TodoBadge(todos: TodoList, summary: ComposerStatusSummary, onClick: 
         border = MiuixTheme.colorScheme.fill16,
         progressBarRangeInfo = progressInfo,
     ) {
-        TodoProgressRing(summary.todoPosition, todos.total, todos.allDone)
+        TodoProgressRing(position, todos.total, todos.allDone)
     }
 }
 
 internal const val LaneTodoBadgeTag = "lane-todo-badge"
 
 private val BadgeOneDigit = 15.dp
-private val BadgeTwoDigits = 12.5.dp
+private val BadgeTwoDigits = 12.dp
 
 internal const val LaneAgentBadgeTag = "lane-agent-badge"
 
@@ -461,7 +586,7 @@ private fun AgentStatusRow(
                 onClick = onClick,
                 modifier =
                     Modifier.fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xs),
             )
         }
     }
@@ -496,11 +621,7 @@ private fun AgentPillContent(
         StatusDot(tone = agents.tone, breathing = agents.breathing)
         Text(
             text = agents.label,
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontWeight = ZetaFontWeight.Metric,
-                    fontFeatureSettings = "tnum",
-                ),
+            style = ZetaType.Metric,
             color = statusTextColor(agents.tone),
             maxLines = 1,
             softWrap = false,
@@ -564,7 +685,7 @@ private fun TodoStatusPill(
                                 true
                             }
                         }
-                        .padding(start = 11.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TodoProgressRing(
@@ -575,11 +696,7 @@ private fun TodoStatusPill(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "$position/${todos.total}",
-                    style =
-                        MiuixTheme.textStyles.footnote1.copy(
-                            fontWeight = ZetaFontWeight.Metric,
-                            fontFeatureSettings = "tnum",
-                        ),
+                    style = ZetaType.Metric,
                     color =
                         statusTextColor(
                             if (todos.allDone) StatusTone.Success else StatusTone.Running,
@@ -621,7 +738,7 @@ internal fun TodoProgressRing(position: Int, total: Int, allDone: Boolean) {
     CircularProgressIndicator(
         progress = { fraction },
         modifier = Modifier.clearAndSetSemantics {},
-        strokeWidth = 2.2.dp,
+        strokeWidth = ZetaStroke.AccentBar,
         size = StatusMarkSize.Regular.diameter,
     )
 }

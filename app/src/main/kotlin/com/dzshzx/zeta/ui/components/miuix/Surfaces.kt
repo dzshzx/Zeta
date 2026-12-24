@@ -65,7 +65,7 @@ object ZetaCorner {
 /** HyperOS 4.0 轻量半透明陶瓷表面样式表（94%–98% 校准透光 + 定向高光描边 + 轻柔环境影；零实时模糊采样）。 */
 object SolidSurface {
     val StrokeWidth: Dp = ZetaStroke.Hairline
-    val RimWidth: Dp = 0.75.dp
+    val RimWidth: Dp = ZetaStroke.Rim
 
     @Composable
     fun specularRimBrush(): Brush {

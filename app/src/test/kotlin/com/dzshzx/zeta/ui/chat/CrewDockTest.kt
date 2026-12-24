@@ -2,10 +2,12 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -18,6 +20,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.height
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
@@ -42,11 +48,14 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CrewDockTest : ComposeUiTest() {
     private val opened = mutableListOf<String>()
 
@@ -381,5 +390,80 @@ class CrewDockTest : ComposeUiTest() {
         compose.onAllNodesWithText("第二条排队消息").assertCountEquals(0)
         assertEquals(1, crewBeforeExpand)
         assertEquals(1, queueBeforeExpand)
+    }
+
+    @Test
+    fun activeCrewKeepsTodoAndAgentBadgesSteadyWhileScrollingHistory() {
+        show(talk(20)) {
+            it.copy(
+                swarmCrew = CrewSamples.crew,
+                todos =
+                    TodoList(
+                        listOf(
+                            TodoEntry("1", "阶段一", "正在做阶段一", TodoStatus.Completed),
+                            TodoEntry("2", "阶段二", "正在做阶段二", TodoStatus.InProgress),
+                        ),
+                    ),
+                background = BackgroundStatus(active = true, running = 5, rest = 5, total = 10),
+            )
+        }
+        val beforeDock = compose.onNodeWithTag(SwarmDockTag).assertIsDisplayed().getBoundsInRoot()
+        compose.onNodeWithTag(LaneTodoBadgeTag).assertIsDisplayed()
+        compose.onNodeWithTag(LaneAgentBadgeTag).assertIsDisplayed()
+
+        // 向上拖拽离底翻历史：停靠栏与右侧待办/代理圆标均应保持显示且宽度不跳变
+        compose.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput { swipeDown() }
+        compose.waitForIdle()
+
+        val afterDock = compose.onNodeWithTag(SwarmDockTag).assertIsDisplayed().getBoundsInRoot()
+        compose.onNodeWithTag(LaneTodoBadgeTag).assertIsDisplayed()
+        compose.onNodeWithTag(LaneAgentBadgeTag).assertIsDisplayed()
+        val widthDiff =
+            abs(
+                (afterDock.right - afterDock.left).value -
+                    (beforeDock.right - beforeDock.left).value,
+            )
+        assertTrue(
+            "离底翻历史时停靠栏宽度不应因右侧徽章闪隐而跳变：before=$beforeDock after=$afterDock",
+            widthDiff <= 1f,
+        )
+    }
+
+    @Test
+    fun activeCrewBadgesShareAlignedHeightUnderLargeFont() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("大字号齐高", talk(1))
+        runtime.conversations.current.core {
+            it.copy(
+                process = true,
+                swarmCrew = CrewSamples.crew,
+                todos =
+                    TodoList(
+                        listOf(
+                            TodoEntry("1", "阶段一", "正在做阶段一", TodoStatus.InProgress),
+                            TodoEntry("2", "阶段二", "阶段二", TodoStatus.Pending),
+                        ),
+                    ),
+                background = BackgroundStatus(active = true, running = 12, rest = 12, total = 12),
+            )
+        }
+        compose.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(base.density, fontScale = 1.5f),
+            ) {
+                ProvideAppModules(runtime) {
+                    ZetaTheme {
+                        ChatScreen(onOpenPane = {}, onOpenSettings = {})
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val todoBounds =
+            compose.onNodeWithTag(LaneTodoBadgeTag).assertIsDisplayed().getBoundsInRoot()
+        val agentBounds =
+            compose.onNodeWithTag(LaneAgentBadgeTag).assertIsDisplayed().getBoundsInRoot()
+        assertEquals("大字号下待办进度圆标与代理数圆标应保持同高", todoBounds.height, agentBounds.height)
     }
 }

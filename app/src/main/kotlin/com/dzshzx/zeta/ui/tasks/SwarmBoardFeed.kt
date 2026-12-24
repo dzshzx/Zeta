@@ -40,6 +40,7 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -208,7 +209,12 @@ private fun SwarmPostCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val targetBg = if (highlighted) colors.primary.copy(alpha = 0.14f) else cardSurfaceColor()
-    val containerColor by animateColorAsState(targetBg, label = "swarm-post-bg")
+    val containerColor by
+        animateColorAsState(
+            targetValue = targetBg,
+            animationSpec = ZetaMotion.effectsStandard(),
+            label = "swarm-post-bg",
+        )
     val isBrief = msg.kind.equals("brief", ignoreCase = true)
 
     Box(

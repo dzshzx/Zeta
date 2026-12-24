@@ -89,6 +89,8 @@ import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.PausedAsleepFrameAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.currentMotionScale
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -287,7 +289,7 @@ internal fun AgentDisplayStage(
                     .drawWithContent {
                         frame.value?.let { drawFrame(it, Rect(Offset.Zero, size)) }
                         drawContent()
-                        val stroke = (if (held) 1.dp else 0.75.dp).toPx()
+                        val stroke = (if (held) ZetaStroke.Focus else ZetaStroke.Rim).toPx()
                         drawRoundRect(
                             color = if (held) accent.value.copy(alpha = 0.55f) else colors.fill8,
                             topLeft = Offset(stroke / 2f, stroke / 2f),
@@ -542,9 +544,13 @@ internal fun rememberActiveTouchFeed(focus: OverlayFocus): ActiveTouchFeed {
     }
 
     val hasActiveMarks by remember(marks) { derivedStateOf { marks.value.isNotEmpty() } }
-    // 空队列或退后台时零帧循环，仅在 STARTED 且有活跃触点时按帧推进
+    // 空队列、退后台或关闭系统动画时零帧循环，仅在 STARTED 且有活跃触点时按帧推进
     LaunchedEffect(focus, started, hasActiveMarks) {
         if (!started || !hasActiveMarks) return@LaunchedEffect
+        if (currentMotionScale() <= 0f) {
+            marks.value = emptyList()
+            return@LaunchedEffect
+        }
         while (isActive && marks.value.isNotEmpty()) {
             withFrameNanos {
                 val now = SystemClock.uptimeMillis()

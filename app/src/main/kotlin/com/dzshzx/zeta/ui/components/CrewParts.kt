@@ -130,7 +130,7 @@ internal fun SwarmAvatar(
                     .background(avatarFill(member.kind), CircleShape)
                     .then(
                         if (member.kind == SwarmKind.Review) {
-                            Modifier.border(1.5.dp, colors.crewInk, CircleShape)
+                            Modifier.border(ZetaStroke.Emphasis, colors.crewInk, CircleShape)
                         } else {
                             Modifier
                         },

@@ -653,6 +653,51 @@ class StatusCapsuleTest : ComposeUiTest() {
     }
 
     @Test
+    fun supplementSendDispatchesImmediatelyAndClearsInputModeWhenCancelledMidLeave() {
+        Fixtures.readyRuntime(app)
+        val sent = mutableListOf<String>()
+        val focus =
+            object :
+                OverlayFocus by FakeOverlayFocus(
+                    OverlayPhase.RUNNING,
+                    step = "执行中",
+                    thought = "",
+                ) {
+                override fun supplement(text: String) {
+                    sent += text
+                }
+            }
+        val state =
+            CapsuleState().apply {
+                this.focus = focus
+                shown = true
+                expanded = true
+                inputMode = true
+            }
+        var inputModeCleared = false
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun setInputMode(enabled: Boolean) {
+                    state.inputMode = enabled
+                    if (!enabled) inputModeCleared = true
+                }
+            }
+        var mounted by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { ZetaTheme { if (mounted) StatusCapsule(state, controls) } }
+        advanceUi(300)
+        compose.onNode(hasSetTextAction()).performTextInput("别丢这条")
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.overlaySend()).performClick()
+        // 刚点发送后立即卸载（模拟 80ms 键盘收起等待窗口内焦点切换或胶囊退场取消协程）
+        compose.runOnUiThread { mounted = false }
+        advanceUi(200)
+        assertEquals("协程在退场延迟期被取消也不得静默丢弃补充消息", listOf("别丢这条"), sent)
+        assertEquals("协程取消后仍须清空 inputMode 防止残留获焦态", true, inputModeCleared)
+        assertEquals(false, state.inputMode)
+    }
+
+    @Test
     fun supplementInputPreservesDraftOnFocusLossAndClearsOnCancel() {
         Fixtures.readyRuntime(app)
         var focused by mutableStateOf(true)

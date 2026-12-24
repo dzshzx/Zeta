@@ -167,8 +167,11 @@ private fun PermanentDualPane(
                             .shieldedWhen(!visible),
                     )
                 }
+                VerticalDivider(
+                    color = MiuixTheme.colorScheme.dividerLine,
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                )
             }
-            VerticalDivider(color = MiuixTheme.colorScheme.dividerLine)
         }
         Box(Modifier.weight(1f).fillMaxHeight()) { content() }
     }

@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -57,6 +58,7 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.disabledOnTonalFill
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -206,8 +208,9 @@ internal fun <T : UserPrompt> PromptCardSheet(
             targetState = prompt,
             contentKey = { it.requestId },
             transitionSpec = {
-                fadeIn(ZetaMotion.effectsTweenFast()) togetherWith
-                    fadeOut(ZetaMotion.effectsTweenFast())
+                (fadeIn(ZetaMotion.effectsTweenFast()) togetherWith
+                        fadeOut(ZetaMotion.effectsTweenFast()))
+                    .using(SizeTransform(clip = false))
             },
             label = "prompt-switch",
         ) { target ->
@@ -303,33 +306,45 @@ fun PendingPromptBar(
             modifier = Modifier.weight(1f).padding(vertical = 3.dp),
             breathing = true,
         )
-        if (onQuickDeny != null && onQuickAllow != null) {
-            // 严格遵循左拒右允（T-11）：拒绝在左且永远立即可点，允许在右并受切项防误点守卫保护。
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PinnedApprovalActionPill(
-                    label = Strings.composerDeny(),
-                    role = ButtonRole.Normal,
-                    enabled = true,
-                    onClick = onQuickDeny,
+        AnimatedContent(
+            targetState = onQuickDeny != null && onQuickAllow != null,
+            transitionSpec = {
+                (fadeIn(ZetaMotion.EffectsFast) togetherWith fadeOut(ZetaMotion.EffectsFast)).using(
+                    SizeTransform(clip = false),
                 )
-                PinnedApprovalActionPill(
-                    label = Strings.composerAllow(),
-                    role = if (highRisk != null) ButtonRole.Destructive else ButtonRole.Primary,
-                    enabled = !guardActive,
-                    onClick = onQuickAllow,
-                )
+            },
+            label = "pending-prompt-actions",
+        ) { showQuickActions ->
+            if (showQuickActions && onQuickDeny != null && onQuickAllow != null) {
+                // 严格遵循左拒右允（T-11）：拒绝在左且永远立即可点，允许在右并受切项防误点守卫保护。
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PinnedApprovalActionPill(
+                        label = Strings.composerDeny(),
+                        role = ButtonRole.Normal,
+                        enabled = true,
+                        onClick = onQuickDeny,
+                    )
+                    PinnedApprovalActionPill(
+                        label = Strings.composerAllow(),
+                        role = if (highRisk != null) ButtonRole.Destructive else ButtonRole.Primary,
+                        enabled = !guardActive,
+                        onClick = onQuickAllow,
+                    )
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = ZetaIcons.ChevronUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                    )
+                    Spacer(Modifier.width(IconButtonSize.Small.inset))
+                }
             }
-        } else {
-            Icon(
-                imageVector = ZetaIcons.ChevronUp,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-            )
-            Spacer(Modifier.width(IconButtonSize.Small.inset))
         }
     }
 }
@@ -1039,7 +1054,8 @@ private fun QuestionStepChip(
                 .clip(CircleShape)
                 .background(bg, CircleShape)
                 .then(
-                    if (selected) Modifier.border(1.dp, borderColor, CircleShape) else Modifier,
+                    if (selected) Modifier.border(ZetaStroke.Focus, borderColor, CircleShape)
+                    else Modifier,
                 )
                 .semantics { this.selected = selected }
                 .clickable(role = Role.Tab, onClick = onClick)

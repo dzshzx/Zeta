@@ -46,6 +46,7 @@ import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.platformMotionScale
 import com.dzshzx.zeta.ui.components.scaledPlatformDelayMs
 import com.dzshzx.zeta.ui.components.scaledPlatformSafetyTimeoutMs
@@ -376,7 +377,9 @@ object OverlayHost {
     private var materialize: OverlayWindow? = null
     private var materializeFocus: OverlayFocus? = null
     private val materializeTimeout = Runnable { finishMaterialize() }
+    private val finishMaterializeTask = Runnable { finishMaterialize() }
     private val applyLater = Runnable { applyWindow() }
+    private val retireCapsuleTask = Runnable { retireCapsule() }
 
     /** 退场动画的回报不一定有：放大动画已经先让胶囊退过场、或者焦点在同一帧里来了又走时，动画状态没有变化，不会再报一次。窗口的寿命因此由这边定， 到时限还挂着就直接收掉。 */
     private val retireOverdue = Runnable {
@@ -473,7 +476,9 @@ object OverlayHost {
         scope = null
         watch(null)
         main.removeCallbacks(materializeTimeout)
+        main.removeCallbacks(finishMaterializeTask)
         main.removeCallbacks(applyLater)
+        main.removeCallbacks(retireCapsuleTask)
         main.removeCallbacks(autoDock)
         main.removeCallbacks(shrinkFallback)
         materialize?.destroy()
@@ -548,6 +553,7 @@ object OverlayHost {
             clearTransientMotion(cancelAutoDock = true)
             state.shown = false
             state.expanded = false
+            state.inputMode = false
             state.autoDockBlocked = false
             val lockedOut =
                 lockedOutOverride ||
@@ -582,6 +588,7 @@ object OverlayHost {
             pendingSpotOnCollapse = null
             clearTransientMotion()
             state.expanded = false
+            state.inputMode = false
             state.autoDockBlocked = false
             state.homePillWidthDp = 0f
             state.homePillHeightDp = 0f
@@ -1228,7 +1235,8 @@ object OverlayHost {
             }
 
             override fun onExitSettled() {
-                main.post(::retireCapsule)
+                main.removeCallbacks(retireCapsuleTask)
+                main.post(retireCapsuleTask)
             }
 
             override fun setInputMode(enabled: Boolean) {
@@ -1970,7 +1978,10 @@ object OverlayHost {
                     from = stage,
                     endCornerPx = corner,
                     onFull = ::handOff,
-                    onDone = { main.post(::finishMaterialize) },
+                    onDone = {
+                        main.removeCallbacks(finishMaterializeTask)
+                        main.post(finishMaterializeTask)
+                    },
                 )
             }
         materialize = window
@@ -1992,6 +2003,7 @@ object OverlayHost {
 
     private fun cancelMaterialize() {
         main.removeCallbacks(materializeTimeout)
+        main.removeCallbacks(finishMaterializeTask)
         materializeFocus = null
         materialize?.destroy()
         materialize = null
@@ -2055,10 +2067,8 @@ object OverlayHost {
             ?: (28 * window.context.resources.displayMetrics.density).roundToInt()
     }
 
-    private val LandSpringSpec =
-        FloatSpringSpec(dampingRatio = 0.84f, stiffness = 460f, visibilityThreshold = 0.5f)
-    private val ImeSpringSpec =
-        FloatSpringSpec(dampingRatio = 0.92f, stiffness = 1_200f, visibilityThreshold = 0.5f)
+    private val LandSpringSpec = ZetaMotion.WindowLandSpring
+    private val ImeSpringSpec = ZetaMotion.WindowImeSpring
 
     private const val CollapsedHeightDp = 76f
 
@@ -2084,6 +2094,6 @@ object OverlayHost {
     private const val InputHeightDp = 260f
     private const val MaterializeTimeoutMs = 3_000L
 
-    /** 比退场动画（160 毫秒）长得多：动画放慢几倍时也等它放完。 */
+    /** 明显长于退场动画（`ZetaMotion.EffectsFast`），动画放慢几倍时也等它放完。 */
     private const val RetireTimeoutMs = 1_000L
 }

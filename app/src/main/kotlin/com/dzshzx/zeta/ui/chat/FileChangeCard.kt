@@ -525,7 +525,7 @@ internal fun DiffPreviewEmbed(
 
 /**
  * 一处文件改动的红绿对比：行号、增删记号、语法着色 + 词级行内 Diff；长的只露头尾几行（[previewHunks]），点「查看全部」进整页（[DiffPreviewPage]），
- * 没有整页可用的地方（数字助理浮窗）在原位展开。放在时间线步骤详情内，外层标题行已管着收起展开。
+ * 没有整页可用的平铺场景在原位展开。放在时间线步骤详情内，外层标题行已管着收起展开。
  */
 @Composable
 fun FileChangeCard(

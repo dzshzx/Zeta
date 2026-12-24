@@ -483,4 +483,29 @@ class SafeImeNestedScrollTest {
         assertEquals("新拖动的 60px 待应用位移不得被旧 fling 清空", 840, controller.currentBottom)
         assertTrue("旧 fling 不得在 onReady 时抢先 finish 控制器", controller.finishCalls.isEmpty())
     }
+
+    @Test
+    fun disablingMidSettleReturnsZeroVelocityAndDismissNotifiesOnce() = runBlocking {
+        val host = FakeImeAnimationHost(visible = true)
+        var dismissStarts = 0
+        val conn =
+            SafeImeNestedScrollConnection(
+                host = host,
+                density = Density(3f),
+                settleSpec = tween(durationMillis = 120),
+                onDismissStart = { dismissStarts++ },
+            )
+        conn.onPreScroll(Offset(0f, 500f), NestedScrollSource.UserInput)
+        val controller = FakeController(hiddenBottom = 0, shownBottom = 900, initialBottom = 900)
+        host.requests[0].onReady(controller)
+        assertEquals(1, dismissStarts)
+
+        // 触发温和落位（animateTo 分支），中途禁用连接后不得吞掉 fling 速度，且 onDismissStart 仍仅回调一次
+        val fling = async(steppingClock) { conn.onPreFling(Velocity(0f, 100f)) }
+        kotlinx.coroutines.yield()
+        assertEquals("收键盘手势落位阶段不得重复触发 onDismissStart", 1, dismissStarts)
+        conn.enabled = false
+        val consumed = fling.await()
+        assertEquals("连接禁用取消落位后应返回 0 速度而非吞掉 fling", 0f, consumed.y, 0.01f)
+    }
 }

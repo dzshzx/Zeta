@@ -150,7 +150,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 聊天条目与子代理页、数字助理浮窗共享的水平缩进契约：[text] 是正文、气泡与普通提示留白，[card] 是卡片外缘留白。 */
+/** 聊天条目与子代理页共享的水平缩进契约：[text] 是正文、气泡与普通提示留白，[card] 是卡片外缘留白。 */
 @Immutable data class ChatItemInsets(val text: Dp = ZetaSpacing.Lg, val card: Dp = text)
 
 val LocalChatItemInsets = staticCompositionLocalOf { ChatItemInsets() }
@@ -163,7 +163,7 @@ internal val UserBubbleShape =
         bottomStart = ZetaCorner.Surface,
     )
 
-/** 主应用聊天与数字助理共用的用户消息气泡容器：统一 `20dp / 4dp` 气泡轮廓、`userBubble` 纯实色底板与内边距。 */
+/** 聊天与子代理共用的用户消息气泡容器：统一 `20dp / 4dp` 气泡轮廓、`userBubble` 纯实色底板与内边距。 */
 @Composable
 internal fun UserBubbleContainer(
     modifier: Modifier = Modifier,
@@ -833,7 +833,11 @@ fun NoticeRow(
                     modifier =
                         Modifier.clip(CircleShape)
                             .background(baseSurfaceColor(), CircleShape)
-                            .border(0.5.dp, colors.outline.copy(alpha = 0.5f), CircleShape)
+                            .border(
+                                ZetaStroke.Hairline,
+                                colors.outline.copy(alpha = 0.5f),
+                                CircleShape,
+                            )
                             .then(
                                 if (clickable) {
                                     Modifier.clickable(
@@ -1187,7 +1191,7 @@ fun workIcon(running: WorkStep?): ImageVector =
         else -> ZetaIcons.Lightbulb
     }
 
-/** 数字助理浮窗里平铺的一步，展开状态自己记。 */
+/** 无时间轴缩进的平铺步骤行，展开状态自己记。 */
 @Composable
 fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }

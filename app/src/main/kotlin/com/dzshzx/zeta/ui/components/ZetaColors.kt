@@ -157,6 +157,3 @@ val Colors.mediaScrim: Color
 
 val Colors.onMediaScrim: Color
     get() = Color.White
-
-val Colors.onMediaScrimSecondary: Color
-    get() = Color.White.copy(alpha = 0.78f)

@@ -199,7 +199,7 @@ A strict 7-tier `4dp` baseline (`ZetaSpacing`: `2 / 4 / 8 / 12 / 16 / 20 / 24dp`
   - `36dp` (`Md`): Composer tool circles, **Send/Stop button (`ComposerActionCircle = 36dp`)**, `SwarmAvatar`.
   - `44dp` (`Touch`): Top-bar capsules, recessed search bar, `SessionRow` min height, `DiffPreviewPage` jump bar min height.
   - `50dp` (`SheetButton`): Detached sheet `ButtonBar` (`PromptSheet`, `ElicitationSheet`, `ResultCard`).
-- **Stroke Ladder (`ZetaStroke` + `SolidSurface.RimWidth`)**: `0.5dp` (`Hairline` / unified `Dividers.kt`), `0.75dp` (`SolidSurface.RimWidth`), `1dp` (`Focus`), `1.5dp` (`Emphasis`), `2dp` (`AccentBar` for `FileChangeCard` diff bars).
+- **Stroke Ladder (`ZetaStroke`)**: `0.5dp` (`Hairline` / unified `Dividers.kt`), `0.75dp` (`Rim`, aliased by `SolidSurface.RimWidth`), `1dp` (`Focus`), `1.5dp` (`Emphasis`), `2dp` (`AccentBar` for `FileChangeCard` diff bars).
 - **Drag Handle (`ZetaHandleSize`)**: `40dp × 4dp` pill centered inside a `24dp` slot across all bottom sheets and `ResultCard`.
 
 ```yaml
@@ -266,26 +266,31 @@ rounded:
 
 ## Motion & Micro-interaction
 
-All standard UI motion routes through `ui/components/ZetaMotion.kt` (raw `tween` / `spring` / `folmeSpring` / `CubicBezierEasing` calls are banned in feature UI by `scripts/source-rules.sh`, with explicit exemption only for `HorizontalScrollbar`).
+All standard UI motion routes through `ui/components/ZetaMotion.kt` using Miuix `folmeSpring` physical springs (raw `tween` / `spring` / `folmeSpring` / `FloatSpringSpec` / `CubicBezierEasing` calls — including generic forms — and zero-arg `fadeIn()` / `fadeOut()` / `expand*()` / `shrink*()` / `animateColorAsState` without `animationSpec` are banned in feature UI by `scripts/source-rules.sh`, with explicit exemption only for `HorizontalScrollbar`).
+
+- **Spatial springs** (position, size, page/drawer/sheet/inline slot expand-collapse): `SpatialStandard` (`damping = 0.95`, `response = 0.35s`, exit `0.25s`) and `SpatialSnappy` (`damping = 0.90`, `response = 0.26s`).
+- **Effects springs** (opacity, color, scrim — strictly critically damped `damping = 1.0`, zero overshoot): `EffectsStandard` (`response = 0.22s`), `EffectsFast` (`response = 0.14s`), plus `effectsTweenFast` (`140ms`, `FastOutSlowInEasing`) for sequenced crossfades.
+- **Window springs** (`OverlayHost` floating capsule `WindowManager` motion): `WindowLandSpring` (`dampingRatio = 0.84`, `stiffness = 460`) and `WindowImeSpring` (`dampingRatio = 0.92`, `stiffness = 1200`).
 
 ```yaml
 motion:
-  state-change:
-    duration: 120ms
-    delay: 0ms
-    timingFunction: ease-out
-  surface-enter:
-    duration: 240ms
-    delay: 0ms
-    timingFunction: cubic-bezier(0.2, 0, 0, 1)
-  surface-exit:
-    duration: 160ms
-    delay: 0ms
-    timingFunction: cubic-bezier(0.3, 0, 1, 1)
-  drawer-slide:
-    duration: 280ms
-    delay: 0ms
-    timingFunction: cubic-bezier(0.2, 0, 0, 1)
+  effects-fast:
+    damping: 1.0
+    response: 0.14s
+    duration: 140ms
+    timingFunction: fast-out-slow-in
+  effects-standard:
+    damping: 1.0
+    response: 0.22s
+  spatial-snappy:
+    damping: 0.90
+    response: 0.26s
+  spatial-standard:
+    damping: 0.95
+    response: 0.35s
+  spatial-standard-exit:
+    damping: 0.95
+    response: 0.25s
 ```
 
 ## Stitch ↔ Miuix / Zeta Component & Token Dictionary
@@ -301,8 +306,8 @@ motion:
 | Icon sizes (`12..24px`) | `ZetaIconSize.{Xs,Sm,Md,Lg,Xl,Xxl}` | Monitored cross-line inside `Icon(...)` by `tools/uidlint/` |
 | Control heights (`28..50px`) | `ZetaControlSize.{Compact,Sm,Md,Lg,Touch,Tall,SheetButton}` | Composer send & tool buttons use `ZetaControlSize.Md` (`36dp`) |
 | Font weights & integer sizes | `ZetaFontWeight.*` (`ZetaFonts.kt`) + `ZetaType.*` (`ZetaType.kt`) | Raw `FontWeight.*` and fractional `.sp` banned by `source-rules.sh` |
-| Elevation (`4/8/12/16dp`) | `ZetaElevation.{None,Capsule,Panel,Menu,Overlay}` | Light-only hardware shadow; Dark uses luminance + specular rim |
-| Motion specs | `ZetaMotion.*` (`ZetaMotion.kt`) | Raw `tween`/`spring`/`folmeSpring` banned outside `HorizontalScrollbar` |
+| Elevation (`4/8/12/16dp`) | `ZetaElevation.{Capsule,Panel,Menu,Overlay}` | Light-only hardware shadow; Dark uses luminance + specular rim |
+| Motion specs | `ZetaMotion.*` (`ZetaMotion.kt`) | Raw `tween`/`spring`/`folmeSpring`/`FloatSpringSpec` and bare `fadeIn()`/`fadeOut()` banned outside `HorizontalScrollbar` |
 | Icons (`Material Symbols` in HTML) | `MiuixSymbolIcons.*` + `ZetaIcons.*` | Never import Material Icons into Android; keep Zeta's real glyph mapping |
 
 ## Stitch Canvas Workflow & Visual Sign-Off Protocol

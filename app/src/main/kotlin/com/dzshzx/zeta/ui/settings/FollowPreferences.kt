@@ -23,7 +23,7 @@ import com.dzshzx.zeta.ui.components.miuix.SwitchPreference
 
 /**
  * 「跟随」（[followLabel]）加 [choices]（值和显示名）的扁平下拉；null 表示跟随。[followLabel] 为 null 时没有跟随这一项，只能选 [choices]
- * 里的。[value] 不在 [choices] 里时补一项，显示 [unknown] 给的名字。主机页的新对话默认值，以及定时任务、通知触发、 数字助理、Antigravity
+ * 里的。[value] 不在 [choices] 里时补一项，显示 [unknown] 给的名字。主机页的新对话默认值，以及定时任务、通知触发、Antigravity
  * 高级设置里的下拉都用它。[enabled] 为 false 时灰着，[summary] 写为什么。[ignoreCase] 时值和选项不分大小写比（模型别名）。
  */
 @Composable

@@ -66,7 +66,7 @@ val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
 
 /**
  * 统一挂载一次会话渲染所需的三个只读渲染上下文：[LocalBackend]、[LocalImageContext]、[LocalToolDetailContext]。
- * 主对话页、产物页、数字助理浮窗与子代理页均复用此入口，避免任一入口漏挂导致取图或工具详情回落默认值。
+ * 主对话页、产物页与子代理页均复用此入口，避免任一入口漏挂导致取图或工具详情回落默认值。
  */
 @Composable
 fun ProvideConversationRenderContext(

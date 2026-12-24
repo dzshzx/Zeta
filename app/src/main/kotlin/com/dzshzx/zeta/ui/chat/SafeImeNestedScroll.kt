@@ -493,8 +493,7 @@ internal class SafeImeNestedScrollConnection(
             if (!targetShown) {
                 // 确定朝 hidden 落位前立即抑制贴底重粘，防止滞后 DragInteraction.Stop/watchSettled 抢在动画完成前翻回
                 // following。
-                onDismissStart?.invoke()
-                dismissStartNotified = true
+                notifyDismissStartOnce()
             }
             val hitsBoundary =
                 (targetShown && endPosition > shown) || (!targetShown && endPosition < hidden)
@@ -548,6 +547,9 @@ internal class SafeImeNestedScrollConnection(
                 if (animationController == null) {
                     resetGesture()
                 }
+                if (disposed || !enabled) {
+                    return Velocity.Zero
+                }
                 if (targetShown) {
                     // 向展开方向触顶时吸收全部向上速度，严禁把余速甩进底部回弹。
                     return Velocity(0f, available.y)
@@ -593,6 +595,9 @@ internal class SafeImeNestedScrollConnection(
             }
             if (animationController == null) {
                 resetGesture()
+            }
+            if (disposed || !enabled) {
+                return Velocity.Zero
             }
             return Velocity(0f, available.y)
         } finally {

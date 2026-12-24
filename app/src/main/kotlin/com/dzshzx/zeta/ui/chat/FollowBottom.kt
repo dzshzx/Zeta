@@ -43,7 +43,7 @@ private data class BottomOverflowSignal(
 
 /**
  * 贴底跟随：[following] 时内容一长出屏幕就滚到最底端。 用户往上拖就停下；拖完、或者滚动停下时在最底端（而且列表确实滚得动）就恢复。程序跳到别处（接上更早的记录、查找跳转）前调
- * [pause]， 发消息、点「回到底部」时调 [resume]。聊天页、子代理查看页和助理回复区共用。
+ * [pause]， 发消息、点「回到底部」时调 [resume]。聊天页、子代理查看页和终端流输出区共用。
  */
 @Stable
 class FollowBottom(
@@ -96,6 +96,9 @@ class FollowBottom(
 
     internal fun onPointerUp() {
         userTouchActive = false
+        if (!scrollable.isScrollInProgress) {
+            ignorePendingDragStart = false
+        }
     }
 
     internal fun onUserScrollUpIntent() {
@@ -111,6 +114,7 @@ class FollowBottom(
     /** 在列表底端呼出键盘（底端上拉或点按输入框）时恢复并锁定键盘升起期的逐帧贴底。 */
     fun resumeForKeyboardOpen() {
         suppressAutoResumeUntilScroll = false
+        resumeAfterSelection = false
         keyboardOpenPinning = true
         ignorePendingDragStart = userTouchActive || scrollable.isScrollInProgress
         following = true

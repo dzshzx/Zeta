@@ -202,7 +202,7 @@ internal fun cutHunks(hunks: List<DiffHunk>, from: Int, to: Int): List<DiffHunk>
     return out
 }
 
-/** 一步画在哪：数字助理浮窗里的平铺列表、聊天里的时间轴、合并行展开后的一项（图标换成圆点，标题只留文件名）。 */
+/** 一步画在哪：无时间轴缩进的平铺列表、聊天里的时间轴、合并行展开后的一项（图标换成圆点，标题只留文件名）。 */
 internal enum class StepPlace {
     Flat,
     Timeline,

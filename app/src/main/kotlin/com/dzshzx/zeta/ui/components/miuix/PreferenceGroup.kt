@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -42,16 +43,16 @@ private class PreferenceGroupScopeImpl : PreferenceGroupScope {
     }
 }
 
-val CardGroupHorizontalPadding = 12.dp
+val CardGroupHorizontalPadding = ZetaSpacing.Md
 
-val CardRowHorizontalPadding = 16.dp
+val CardRowHorizontalPadding = ZetaSpacing.Lg
 
 /** 分组卡里自绘内容行的内边距。普通设置行由 Miuix 自带边距，无需再加。 */
-val CardRowPadding = PaddingValues(horizontal = CardRowHorizontalPadding, vertical = 12.dp)
+val CardRowPadding = PaddingValues(horizontal = CardRowHorizontalPadding, vertical = ZetaSpacing.Md)
 
-val CardGroupBottomGap = 12.dp
+val CardGroupBottomGap = ZetaSpacing.Md
 
-val CardFooterGap = 8.dp
+val CardFooterGap = ZetaSpacing.Sm
 
 val CardTextInset = CardGroupHorizontalPadding + CardRowHorizontalPadding
 

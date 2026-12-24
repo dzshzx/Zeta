@@ -3,7 +3,10 @@ package com.dzshzx.zeta.ui.chat
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -817,6 +820,12 @@ private fun ComposerField(
         onImeVisibleChange = { imeVisibleRef[0] = it },
         onTypingWithImeChange = onTypingWithImeChange,
     )
+    val fieldEndPadding by
+        animateDpAsState(
+            targetValue = if (showExpand) FieldExpandEndPadding else FieldHorizontalPadding,
+            animationSpec = ZetaMotion.spatialSnappy(Dp.VisibilityThreshold),
+            label = "composer-expand-padding",
+        )
     Box(
         modifier =
             modifier.fillMaxWidth().defaultMinSize(minHeight = if (compactHeight) 26.dp else 32.dp),
@@ -827,7 +836,7 @@ private fun ComposerField(
                 Modifier.fillMaxWidth()
                     .padding(
                         start = FieldHorizontalPadding,
-                        end = if (showExpand) FieldExpandEndPadding else FieldHorizontalPadding,
+                        end = fieldEndPadding,
                         top = if (compactHeight) ZetaSpacing.Xxs else FieldVerticalPadding,
                         bottom = if (compactHeight) 0.dp else FieldVerticalPadding,
                     ),
@@ -888,11 +897,11 @@ private fun ComposerField(
         AnimatedVisibility(
             visible = showExpand,
             enter =
-                fadeIn(ZetaMotion.effectsFast()) +
-                    scaleIn(ZetaMotion.spatialSnappy(), initialScale = 0.8f),
+                fadeIn(ZetaMotion.EffectsFast) +
+                    scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.8f),
             exit =
-                fadeOut(ZetaMotion.effectsFast()) +
-                    scaleOut(ZetaMotion.effectsFast(), targetScale = 0.8f),
+                fadeOut(ZetaMotion.EffectsFast) +
+                    scaleOut(ZetaMotion.EffectsFast, targetScale = 0.8f),
             modifier = Modifier.align(Alignment.TopEnd).padding(end = ZetaSpacing.Xxs),
         ) {
             ExpandEditorButton(onClick = { onExpandFullScreen?.invoke() })
@@ -1018,6 +1027,7 @@ internal fun SendButton(
                         fadeOut(ZetaMotion.EffectsFast) +
                             scaleOut(ZetaMotion.SpatialSnappy, targetScale = 0.72f),
                     )
+                    .using(SizeTransform(clip = false))
             },
             label = "send-stop",
         ) { stop ->

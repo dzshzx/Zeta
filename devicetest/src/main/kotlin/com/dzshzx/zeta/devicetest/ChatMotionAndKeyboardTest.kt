@@ -579,7 +579,11 @@ class ChatMotionAndKeyboardTest {
                         val title =
                             Device.ui.findObject(swarmDockExpandedTitle())
                                 ?: return@readRetrying null
-                        title.parent?.parent?.visibleBounds ?: title.visibleBounds
+                        val header =
+                            generateSequence(title) { it.parent }.firstOrNull { it.isClickable }
+                        header?.parent?.visibleBounds
+                            ?: title.parent?.parent?.visibleBounds
+                            ?: title.visibleBounds
                     }
                     .top
             assertTrue(

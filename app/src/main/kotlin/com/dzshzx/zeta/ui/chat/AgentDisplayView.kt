@@ -1,7 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,10 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +40,7 @@ import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -62,10 +62,16 @@ private val LiveScreenCardShape = RoundedCornerShape(ZetaCorner.Card)
  * 没有这种全屏查看器，窗口照旧用 Compose 的 Dialog。
  */
 @Composable
-internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
+internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () -> Unit) {
     val screen = phone.agentDisplay
-    LaunchedEffect(screen) { if (screen == null) onDismiss() }
-    if (screen == null) return
+    val targetVisible = show && screen != null
+    val transition = remember { MutableTransitionState(false) }
+    transition.targetState = targetVisible
+    LaunchedEffect(show, screen) {
+        if (show && screen == null) onDismiss()
+    }
+    if (!targetVisible && !transition.currentState && transition.isIdle) return
+    val activeScreen = screen ?: return
     DisposableEffect(phone) {
         ZetaRuntime.ifCreated()?.platform?.setViewingVirtualDisplay(phone, true)
         onDispose { ZetaRuntime.ifCreated()?.platform?.setViewingVirtualDisplay(phone, false) }
@@ -78,10 +84,12 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
             DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         ImmersiveWindow()
-        var entered by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { entered = true }
         MiuixTheme(colors = dark) {
-            AnimatedVisibility(visible = entered, enter = fadeIn(ZetaMotion.EffectsStandard)) {
+            AnimatedVisibility(
+                visibleState = transition,
+                enter = fadeIn(ZetaMotion.EffectsStandard),
+                exit = fadeOut(ZetaMotion.EffectsFast),
+            ) {
                 Box(Modifier.fillMaxSize()) {
                     Column(
                         modifier =
@@ -104,14 +112,16 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                             contentAlignment = Alignment.Center,
                         ) {
                             LiveScreen(
-                                screen = screen,
+                                screen = activeScreen,
                                 rate = FrameRate.Live,
                                 keepAwake = true,
                                 modifier =
-                                    Modifier.aspectRatio(screen.width / screen.height.toFloat())
+                                    Modifier.aspectRatio(
+                                            activeScreen.width / activeScreen.height.toFloat(),
+                                        )
                                         .clip(LiveScreenCardShape)
                                         .border(
-                                            0.5.dp,
+                                            ZetaStroke.Hairline,
                                             Color.White.copy(alpha = 0.2f),
                                             LiveScreenCardShape,
                                         ),

@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,11 +34,15 @@ import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.InlineTrailingVisibility
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.foldEnter
+import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
@@ -48,6 +53,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
@@ -138,12 +144,23 @@ internal fun ChatTopBar(
             TopBarMoreMenu(entries)
         },
         bottomContent = {
-            if (offline && onReconnect != null) {
-                OfflineReconnectStrip(
-                    reason = offlineReason,
-                    offlineSinceMs = offlineSinceMs,
-                    onReconnect = onReconnect,
-                )
+            val showOffline = offline && onReconnect != null
+            val retainedReconnect = rememberRetained(onReconnect.takeIf { showOffline })
+            val retainedReason = rememberRetained(offlineReason.takeIf { showOffline }) ?: ""
+            val retainedSince = rememberRetained(offlineSinceMs.takeIf { showOffline }) ?: 0L
+            AnimatedVisibility(
+                visible = showOffline,
+                enter = foldEnter(Alignment.Top),
+                exit = foldExit(Alignment.Top),
+                label = "offline-reconnect-strip",
+            ) {
+                retainedReconnect?.let { reconnect ->
+                    OfflineReconnectStrip(
+                        reason = if (showOffline) offlineReason else retainedReason,
+                        offlineSinceMs = if (showOffline) offlineSinceMs else retainedSince,
+                        onReconnect = reconnect,
+                    )
+                }
             }
         },
         titleContent = title,
@@ -261,9 +278,18 @@ private fun ChatHeader(conversation: Conversation, lane: Boolean) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
             )
-            header.liveActivity?.let { act ->
-                Spacer(Modifier.width(8.dp))
-                LiveTurnSubtitleRow(act)
+            val retainedAct = rememberRetained(header.liveActivity)
+            InlineTrailingVisibility(
+                visible = header.liveActivity != null,
+                expandFrom = Alignment.End,
+                label = "chat-topbar-live-compact",
+            ) {
+                retainedAct?.let { act ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(ZetaSpacing.Sm))
+                        LiveTurnSubtitleRow(act)
+                    }
+                }
             }
         }
         return

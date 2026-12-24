@@ -654,6 +654,7 @@ private fun ConversationBody(
             backToBottom.streaming = false
             backToBottom.unreadCount = 0
             backToBottom.hasPendingApproval = false
+            backToBottom.onClick = {}
         }
     }
     val showEmpty = whileStarted { !conversation.loadingHistory } && !hasItems

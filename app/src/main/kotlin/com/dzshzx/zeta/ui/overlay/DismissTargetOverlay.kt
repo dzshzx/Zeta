@@ -84,7 +84,10 @@ internal class DismissTargetOverlay {
                 lp.height = geometry.overlayHeightPx
                 existing.update()
             }
-            if (!existing.isAttached) existing.show()
+            if (!existing.isAttached && !existing.show()) {
+                existing.destroy()
+                window = null
+            }
             return
         }
         val params = createParams(geometry.overlayWidthPx, geometry.overlayHeightPx)

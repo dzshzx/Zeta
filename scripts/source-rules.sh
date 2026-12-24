@@ -111,11 +111,18 @@ ban_code '业务 UI 文件别写死非零 .shadow(n.dp) 或 elevation = n.dp，�
 report '业务 UI 文件禁止出现小数 .sp 字号或行高（如 11.5.sp），统一收敛至整数 .sp 或 ZetaType' \
   "$(search '[0-9]+\.[0-9]+\.sp' app/src/main/kotlin/com/dzshzx/zeta/ui | code_lines | grep -vE 'letterSpacing[[:space:]]*=' || true)"
 
-ban_code '业务 UI 文件别直接构造 tween/spring/folmeSpring/CubicBezierEasing，改用 ui/components/ZetaMotion.kt（滚动条特例除外）' \
-  '(^|[^[:alnum:]_])(tween|spring|folmeSpring|CubicBezierEasing)\(' \
+ban_code '业务 UI 文件别直接构造 tween/spring/folmeSpring/CubicBezierEasing/FloatSpringSpec/SpringSpec/TweenSpec/keyframes/repeatable（含泛型形式），改用 ui/components/ZetaMotion.kt（滚动条特例除外）' \
+  '(^|[^[:alnum:]_])(tween|spring|folmeSpring|CubicBezierEasing|FloatSpringSpec|SpringSpec|TweenSpec|keyframes|repeatable|infiniteRepeatable)(<[^>]+>)?\(' \
   app/src/main/kotlin/com/dzshzx/zeta/ui \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaMotion.kt' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/HorizontalScrollbar.kt'
+
+ban_code '业务 UI 文件别省略显隐/展开过渡的 animationSpec（裸 fadeIn()/fadeOut()/expand*/shrink*/scale* 会退化为默认 spring），改用 ZetaMotion.* 或 InlineTrailingVisibility / FoldEnter' \
+  '(^|[^[:alnum:]_])(fadeIn|fadeOut|expandHorizontally|shrinkHorizontally|expandVertically|shrinkVertically|scaleIn|scaleOut)\([[:space:]]*\)' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui
+
+report '业务 UI 文件别省略 animateColorAsState 的 animationSpec（会退化为默认欠阻尼 spring），请显式传 ZetaMotion.effectsFast() / effectsStandard()' \
+  "$(search '(^|[^[:alnum:]_])animateColorAsState\([^)\n]*\)' app/src/main/kotlin/com/dzshzx/zeta/ui | code_lines | grep -vE '(animationSpec|ZetaMotion\.)' || true)"
 
 ban_api '业务对话框请走 ConfirmDialog / NoticeDialog / TextInputDialog / PageDialog，别直接裸调 Compose Dialog（全屏媒体、虚拟屏与全屏编辑器除外）' \
   '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.window\.Dialog([^[:alnum:]_]|$))' \

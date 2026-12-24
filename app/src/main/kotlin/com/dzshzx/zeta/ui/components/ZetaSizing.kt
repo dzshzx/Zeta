@@ -30,15 +30,13 @@ object ZetaHandleSize {
     val SlotHeight = 24.dp
 }
 
-/** 状态小圆点两档尺寸。 */
+/** 状态小圆点尺寸。 */
 object ZetaDotSize {
-    val Sm = 4.dp
     val Md = 6.dp
 }
 
 /** HyperOS 4.0 轻量半透明浮层硬件投影高度阶梯（取代散落 `.shadow(n.dp)` 与私有常量）。 */
 object ZetaElevation {
-    val None = 0.dp
     val Capsule = 4.dp
     val Panel = 8.dp
     val Menu = 12.dp

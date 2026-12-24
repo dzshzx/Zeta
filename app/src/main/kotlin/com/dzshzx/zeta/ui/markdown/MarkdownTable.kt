@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
@@ -62,7 +63,7 @@ private val MaxColumn = 260.dp
 private val CellPaddingX = 12.dp
 private val CellPaddingY = 9.dp
 private val TableCorner = ZetaCorner.Nested
-private val Hairline = 0.5.dp
+private val Hairline = ZetaStroke.Hairline
 
 private val CellMathWidth = MaxColumn - CellPaddingX * 2
 

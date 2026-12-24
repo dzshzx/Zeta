@@ -34,6 +34,8 @@ import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.InlineTrailingVisibility
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -42,6 +44,7 @@ import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -297,21 +300,33 @@ private fun ChatFindInputRow(
             label = Strings.chatFindInChat(),
             color = colors.tonalFill,
         )
-        if (find.query.isNotEmpty()) {
-            Text(
-                text = matchCountText(find.index, count, earlierLeft, earlierProblem),
-                style = MiuixTheme.textStyles.footnote1,
-                color =
-                    if (count == 0) colors.onSurfaceVariantActions
-                    else colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier =
-                    Modifier.widthIn(max = 96.dp).padding(start = 8.dp, end = 2.dp).semantics {
-                        liveRegion = LiveRegionMode.Polite
-                    },
+        val countVisible = find.query.isNotEmpty()
+        val shownCountText =
+            rememberRetained(
+                if (countVisible) matchCountText(find.index, count, earlierLeft, earlierProblem)
+                else null,
             )
+        InlineTrailingVisibility(
+            visible = countVisible,
+            expandFrom = Alignment.End,
+            label = "chat-find-count",
+        ) {
+            shownCountText?.let { text ->
+                Text(
+                    text = text,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color =
+                        if (count == 0) colors.onSurfaceVariantActions
+                        else colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier.widthIn(max = 96.dp)
+                            .padding(start = ZetaSpacing.Sm, end = ZetaSpacing.Xxs)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
         }
         BarButton(
             ZetaIcons.ChevronUp,

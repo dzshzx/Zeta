@@ -125,6 +125,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.rememberPredictiveBackProgress
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
@@ -159,12 +160,14 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
         if (clearDraft) supplementText = ""
         focusManager.clearFocus(force = true)
         keyboard?.hide()
+        then()
         scope.launch {
             try {
+                // 等待系统 InputMethodManager IPC 启动收键盘后再恢复 FLAG_NOT_FOCUSABLE（非 Compose
+                // 动效时长，不随动画倍速归零）。
                 delay(80)
-                controls.setInputMode(false)
-                then()
             } finally {
+                controls.setInputMode(false)
                 leavingInput = false
             }
         }
@@ -440,7 +443,7 @@ private fun rememberCapsuleMotion(
     val expansion =
         animateFloatAsState(
             targetValue = if (expanded) 1f else 0f,
-            animationSpec = ZetaMotion.spatialSnappy(),
+            animationSpec = ZetaMotion.SpatialSnappy,
             label = "capsule_expansion",
             finishedListener = { value -> if (value == 0f) onCollapsedSettled() },
         )
@@ -455,7 +458,7 @@ private fun rememberCapsuleMotion(
     val corner =
         animateDpAsState(
             targetValue = if (showStageCorner) StageOuterCorner else CapsuleCorner,
-            animationSpec = ZetaMotion.spatialSnappy(),
+            animationSpec = ZetaMotion.spatialSnappy(Dp.VisibilityThreshold),
             label = "capsule_corner",
         )
     return remember { CapsuleMotion(clearance, expansion, width, corner) }
@@ -467,7 +470,7 @@ private fun rememberCapsuleWidth(target: Dp?): State<Dp> {
     LaunchedEffect(target) {
         if (target == null) return@LaunchedEffect
         if (width.value == 0.dp) width.snapTo(target)
-        else width.animateTo(target, ZetaMotion.spatialSnappy())
+        else width.animateTo(target, ZetaMotion.spatialSnappy(Dp.VisibilityThreshold))
     }
     return width.asState()
 }
@@ -1168,8 +1171,7 @@ private fun ActionRow(
 @Composable
 private fun ColumnScope.ThoughtLine(thought: String) {
     val shown = thought.isNotBlank()
-    var last by remember { mutableStateOf("") }
-    if (shown) last = thought
+    val last = rememberRetained(thought.takeIf { shown }).orEmpty()
     AnimatedVisibility(
         visible = shown,
         enter = FoldEnter,

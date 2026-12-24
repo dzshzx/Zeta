@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.disabledDestructiveText
 import com.dzshzx.zeta.ui.components.disabledOnTonalFill
 import com.dzshzx.zeta.ui.components.isDark
@@ -179,7 +180,7 @@ private fun ButtonLabel(action: ButtonBarAction) {
 
 private const val MinWeightChars = 2
 private const val PaddingWeightChars = 1
-private val PanelButtonMinHeight = 50.dp
+private val PanelButtonMinHeight = ZetaControlSize.SheetButton
 private val PanelButtonInsideMargin = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
 private val PageButtonInsideMargin =
     PaddingValues(horizontal = 8.dp, vertical = ButtonDefaults.InsideMargin.calculateTopPadding())

@@ -11,11 +11,8 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -88,8 +85,12 @@ import com.dzshzx.zeta.ui.app.ZetaWindowRoot
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.FloatingShadowBleed
+import com.dzshzx.zeta.ui.components.InlineTrailingVisibility
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaControlSize
+import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -104,6 +105,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.components.miuix.solidFloatSurface
+import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SearchClearButton
@@ -238,21 +240,30 @@ internal fun BrowserScreen(
                     )
                 }
             }
+            val controlling = AgentBrowser.userControlling
+            val agentAction = AgentBrowser.agentAction
+            val showStatus = !editing && (controlling || agentAction != null)
+            val retainedStatus =
+                rememberRetained((controlling to agentAction).takeIf { showStatus })
             FloatingOverlayVisibility(
-                visible = !editing,
+                visible = showStatus,
                 modifier = Modifier.align(Alignment.BottomCenter),
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter = fadeIn(ZetaMotion.EffectsFast),
+                exit = fadeOut(ZetaMotion.EffectsFast),
                 shadowBleed = PaddingValues(top = FloatingShadowBleed),
                 label = "browser-bottom-overlay",
             ) {
+                val (shownControlling, shownAction) = retainedStatus ?: (controlling to agentAction)
                 StatusPill(
-                    Modifier.windowInsetsPadding(
-                            barSafeWithImeInsets()
-                                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-                        )
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 10.dp),
+                    controlling = shownControlling,
+                    action = shownAction,
+                    modifier =
+                        Modifier.windowInsetsPadding(
+                                barSafeWithImeInsets()
+                                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                            )
+                            .padding(horizontal = ZetaSpacing.Lg)
+                            .padding(bottom = 10.dp),
                 )
             }
             ConfirmDialog(
@@ -364,10 +375,10 @@ internal fun BrowserTopBar(
 
 @Composable
 private fun RowScope.BarSide(visible: Boolean, content: @Composable () -> Unit) {
-    AnimatedVisibility(
+    InlineTrailingVisibility(
         visible = visible,
-        enter = fadeIn() + expandHorizontally(),
-        exit = fadeOut() + shrinkHorizontally(),
+        expandFrom = Alignment.Start,
+        label = "browser-bar-side",
     ) {
         Row { content() }
     }
@@ -426,13 +437,17 @@ private fun AddressPill(
             if (editing) AddressInput(address, onAddressChange, onGo, onCancelEdit)
             else if (host.isNotEmpty()) AddressText(host, colors.onSurface)
         }
-        AnimatedVisibility(
+        InlineTrailingVisibility(
             visible = editing,
-            enter = fadeIn() + expandHorizontally(expandFrom = Alignment.End),
-            exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End),
+            expandFrom = Alignment.End,
+            label = "browser-address-actions",
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (address.text.isNotEmpty()) {
+                InlineTrailingVisibility(
+                    visible = address.text.isNotEmpty(),
+                    expandFrom = Alignment.End,
+                    label = "browser-address-clear",
+                ) {
                     SearchClearButton(
                         onClick = { onAddressChange(TextFieldValue("")) },
                         modifier = Modifier.size(IconButtonSize.Medium.box),
@@ -559,23 +574,25 @@ private fun BrowserPage(modifier: Modifier) {
 }
 
 @Composable
-private fun StatusPill(modifier: Modifier = Modifier) {
+private fun StatusPill(
+    controlling: Boolean,
+    action: String?,
+    modifier: Modifier = Modifier,
+) {
     val colors = MiuixTheme.colorScheme
-    val controlling = AgentBrowser.userControlling
-    val action = AgentBrowser.agentAction
     if (!controlling && action == null) return
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
                 .solidFloatSurface()
-                .padding(start = 16.dp, end = 6.dp)
-                .heightIn(min = 44.dp),
+                .padding(start = ZetaSpacing.Lg, end = 6.dp)
+                .heightIn(min = ZetaControlSize.Touch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InPanelSurface {
             StatusDot(if (controlling) StatusTone.UserControl else StatusTone.Running)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(ZetaSpacing.Sm))
             Text(
                 text =
                     if (controlling) Strings.browserUserControlling()
@@ -584,9 +601,13 @@ private fun StatusPill(modifier: Modifier = Modifier) {
                 color = colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+                modifier = Modifier.weight(1f).padding(vertical = ZetaSpacing.Md),
             )
-            if (controlling) {
+            InlineTrailingVisibility(
+                visible = controlling,
+                expandFrom = Alignment.End,
+                label = "browser-handback-action",
+            ) {
                 ActionPill(
                     text = Strings.browserHandBack(),
                     onClick = { AgentBrowser.handBackByUser() },

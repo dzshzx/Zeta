@@ -1474,6 +1474,82 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         }
     }
 
+    @Test
+    fun focusSwitchAndNullResetInputModeAndWindowFocusableFlag() {
+        callPhone()
+        controls().toggle()
+        settleMotion()
+        controls().setInputMode(true)
+        idle()
+        assertEquals(
+            "进入补充输入后悬浮窗应清除 FLAG_NOT_FOCUSABLE",
+            0,
+            params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        )
+
+        val otherFocus =
+            object : OverlayFocus {
+                override val phase = OverlayPhase.RUNNING
+                override val step = "第二个任务"
+                override val thought = ""
+                override val title = "任务 B"
+                override val inZeta = true
+                override val appName: String? = null
+                override val userControlling = false
+                override val screen = null
+                override val touches = MutableSharedFlow<TouchMark>()
+
+                override fun takeOver() = Unit
+
+                override fun resumeAuto() = Unit
+
+                override fun pause() = Unit
+
+                override fun resume() = Unit
+
+                override fun stop() = Unit
+
+                override fun supplement(text: String) = Unit
+
+                override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
+
+                override fun userSwipe(
+                    startX: Float,
+                    startY: Float,
+                    endX: Float,
+                    endY: Float,
+                    durationMs: Int,
+                ) = Unit
+
+                override fun handoffToMain() = Unit
+
+                override fun openInZeta() = Unit
+            }
+        try {
+            OverlayHost.onFocusForTest(otherFocus)
+            idle()
+            assertTrue(
+                "切换焦点后必须重置 inputMode 并恢复 FLAG_NOT_FOCUSABLE",
+                params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0,
+            )
+
+            controls().toggle()
+            settleMotion()
+            controls().setInputMode(true)
+            idle()
+            OverlayHost.onFocusForTest(null)
+            idle()
+            assertTrue(
+                "焦点置空进入退场后也必须重置 inputMode 并恢复 FLAG_NOT_FOCUSABLE",
+                params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0,
+            )
+        } finally {
+            OverlayHost.onFocusForTest(null)
+            idle()
+            animate()
+        }
+    }
+
     private fun controls() = OverlayHost.controls
 
     private companion object {

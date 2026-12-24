@@ -45,6 +45,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
@@ -237,7 +238,7 @@ internal fun MultiFileDiffPage(
                                 Modifier.heightIn(min = 30.dp)
                                     .clip(CircleShape)
                                     .background(bg, CircleShape)
-                                    .border(0.5.dp, borderColor, CircleShape)
+                                    .border(ZetaStroke.Hairline, borderColor, CircleShape)
                                     .semantics { selected = active }
                                     .clickable(role = Role.Tab) { selectedIndex = index }
                                     .padding(horizontal = 11.dp, vertical = 5.dp),

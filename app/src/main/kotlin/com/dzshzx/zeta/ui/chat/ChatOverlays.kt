@@ -1,6 +1,11 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -51,6 +56,7 @@ import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -167,8 +173,13 @@ internal fun ChatScreenSheets(
         onDismissRequest = { flow.dismissIf<ChatOverlay.StatusSheet>() },
     )
     val phoneTools = conversation.phoneTools
-    if (visible is ChatOverlay.AgentDisplayViewer && phoneTools != null) {
-        AgentDisplayViewer(phoneTools) { flow.dismissIf<ChatOverlay.AgentDisplayViewer>() }
+    if (phoneTools != null) {
+        AgentDisplayViewer(
+            show = visible is ChatOverlay.AgentDisplayViewer,
+            phone = phoneTools,
+        ) {
+            flow.dismissIf<ChatOverlay.AgentDisplayViewer>()
+        }
     }
     ConversationLaunchDialog(
         conversation = conversation,
@@ -350,37 +361,49 @@ internal fun BackToBottomButton(
             ) {
                 Icon(imageVector = ZetaIcons.ArrowDown, contentDescription = null)
             }
-            if (hasPendingApproval || unreadCount > 0) {
-                val badgeBg =
-                    if (hasPendingApproval) statusColor(StatusTone.AwaitingUser) else colors.primary
-                val badgeText =
-                    when {
-                        unreadCount > 99 -> "99+"
-                        unreadCount > 0 -> unreadCount.toString()
-                        else -> ""
-                    }
+            val showBadge = hasPendingApproval || unreadCount > 0
+            val badgeBg =
+                if (hasPendingApproval) statusColor(StatusTone.AwaitingUser) else colors.primary
+            val badgeText =
+                when {
+                    unreadCount > 99 -> "99+"
+                    unreadCount > 0 -> unreadCount.toString()
+                    else -> ""
+                }
+            val retainedBadge = rememberRetained((badgeBg to badgeText).takeIf { showBadge })
+            AnimatedVisibility(
+                visible = showBadge,
+                modifier = Modifier.align(Alignment.TopEnd),
+                enter =
+                    fadeIn(ZetaMotion.EffectsFast) +
+                        scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.72f),
+                exit =
+                    fadeOut(ZetaMotion.EffectsFast) +
+                        scaleOut(ZetaMotion.EffectsFast, targetScale = 0.72f),
+                label = "back-to-bottom-badge",
+            ) {
+                val (shownBg, shownText) = retainedBadge ?: (badgeBg to badgeText)
                 Box(
                     modifier =
-                        Modifier.align(Alignment.TopEnd)
-                            .offset(
-                                x = if (badgeText.isEmpty()) 0.dp else ZetaSpacing.Xxs,
-                                y = if (badgeText.isEmpty()) 0.dp else -ZetaSpacing.Xxs,
+                        Modifier.offset(
+                                x = if (shownText.isEmpty()) 0.dp else ZetaSpacing.Xxs,
+                                y = if (shownText.isEmpty()) 0.dp else -ZetaSpacing.Xxs,
                             )
                             .then(
-                                if (badgeText.isEmpty()) Modifier.size(10.dp)
+                                if (shownText.isEmpty()) Modifier.size(10.dp)
                                 else Modifier.defaultMinSize(minWidth = 18.dp, minHeight = 18.dp),
                             )
                             .clip(CircleShape)
-                            .background(badgeBg, CircleShape)
+                            .background(shownBg, CircleShape)
                             .then(
-                                if (badgeText.isEmpty()) Modifier.clearAndSetSemantics {}
-                                else Modifier.padding(horizontal = 4.dp),
+                                if (shownText.isEmpty()) Modifier.clearAndSetSemantics {}
+                                else Modifier.padding(horizontal = ZetaSpacing.Xs),
                             ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (badgeText.isNotEmpty()) {
+                    if (shownText.isNotEmpty()) {
                         Text(
-                            text = badgeText,
+                            text = shownText,
                             style =
                                 MiuixTheme.textStyles.footnote2.copy(
                                     fontSize = 10.sp,

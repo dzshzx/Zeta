@@ -19,12 +19,13 @@ class ZetaTokensTest {
         assertEquals(16.dp, ZetaSpacing.Lg)
         assertEquals(20.dp, ZetaSpacing.Xl)
         assertEquals(24.dp, ZetaSpacing.Xxl)
-        assertEquals(ZetaSpacing.Lg, ZetaSpacing.ScreenGutter)
 
-        assertTrue(ZetaStroke.Hairline < ZetaStroke.Focus)
+        assertTrue(ZetaStroke.Hairline < ZetaStroke.Rim)
+        assertTrue(ZetaStroke.Rim < ZetaStroke.Focus)
         assertTrue(ZetaStroke.Focus < ZetaStroke.Emphasis)
         assertTrue(ZetaStroke.Emphasis < ZetaStroke.AccentBar)
         assertEquals(0.5.dp, ZetaStroke.Hairline)
+        assertEquals(0.75.dp, ZetaStroke.Rim)
         assertEquals(1.dp, ZetaStroke.Focus)
     }
 
@@ -34,43 +35,22 @@ class ZetaTokensTest {
             listOf(
                 ZetaAlpha.SubtleLight,
                 ZetaAlpha.SubtleDark,
-                ZetaAlpha.WashLight,
-                ZetaAlpha.WashDark,
-                ZetaAlpha.BorderLight,
-                ZetaAlpha.BorderDark,
-                ZetaAlpha.HandleLight,
-                ZetaAlpha.HandleDark,
-                ZetaAlpha.FocusRingLight,
-                ZetaAlpha.FocusRingDark,
                 ZetaAlpha.Disabled,
-                ZetaAlpha.Secondary,
-                ZetaAlpha.ScrimIdleLight,
-                ZetaAlpha.ScrimIdleDark,
-                ZetaAlpha.ScrimPanelLight,
-                ZetaAlpha.ScrimPanelDark,
                 ZetaAlpha.Backing,
             )
         assertTrue(values.all { it in 0f..1f })
-        assertTrue(ZetaAlpha.border(dark = true) > ZetaAlpha.border(dark = false))
-        assertTrue(ZetaAlpha.scrimIdle(dark = true) > ZetaAlpha.scrimIdle(dark = false))
-        assertTrue(ZetaAlpha.scrimPanel(dark = true) > ZetaAlpha.scrimPanel(dark = false))
-        assertTrue(ZetaAlpha.scrimPanel(dark = false) > ZetaAlpha.scrimIdle(dark = false))
+        assertTrue(ZetaAlpha.subtle(dark = true) > ZetaAlpha.subtle(dark = false))
     }
 
     @Test
-    fun motionInvariantsPreventEffectsOvershootAndBoundPressedScale() {
+    fun motionInvariantsPreventEffectsOvershootAndClampFloatingBarHeight() {
         assertTrue("Effects 动效严禁过冲", ZetaMotion.EffectsStandardDamping >= 1f)
         assertTrue("EffectsFast 严禁过冲", ZetaMotion.EffectsFastDamping >= 1f)
-        assertTrue("按下反馈严禁过冲", ZetaMotion.PressDownDamping >= 1f)
         assertTrue(ZetaMotion.SpatialSnappyResponse < ZetaMotion.SpatialStandardResponse)
-        assertTrue(ZetaMotion.SpatialStandardResponse < ZetaMotion.SpatialSlowResponse)
 
-        val small = pressedScale(20f)
-        val medium = pressedScale(48f)
-        val large = pressedScale(200f)
-        assertEquals(0.85f, small, 0.0001f)
-        assertTrue(medium in small..large)
-        assertEquals(0.97f, large, 0.0001f)
+        assertEquals(0, floatingBarLayoutHeight(contentHeight = 120, progress = -0.1f))
+        assertEquals(60, floatingBarLayoutHeight(contentHeight = 120, progress = 0.5f))
+        assertEquals(120, floatingBarLayoutHeight(contentHeight = 120, progress = 1.04f))
     }
 
     @Test

@@ -90,9 +90,9 @@ internal fun buildModelMenuEntries(
 }
 
 internal object ModelGlyph {
-    val Single: Dp = 15.5.dp
+    val Single: Dp = 16.dp
 
-    val Double: Dp = 13.5.dp
+    val Double: Dp = 14.dp
 
     val Orchestrator: Dp = 11.dp
 

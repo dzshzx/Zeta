@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -59,6 +58,7 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
@@ -589,7 +589,7 @@ private fun DocumentCard(
                 else ->
                     Crossfade(
                         targetState = mode,
-                        animationSpec = DocumentModeFadeSpec,
+                        animationSpec = ZetaMotion.EffectsFast,
                         label = "document_mode",
                     ) { current ->
                         DocumentBody(
@@ -762,8 +762,6 @@ private fun DocumentEditor(
         }
     }
 }
-
-private val DocumentModeFadeSpec = tween<Float>(180)
 
 @Composable
 private fun SaveBar(

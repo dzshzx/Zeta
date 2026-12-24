@@ -49,4 +49,33 @@ class FollowBottomStateTest {
             runner.cancel()
         }
     }
+
+    @Test
+    fun pointerUpWithoutDragClearsIgnorePendingDragStart() = runBlocking {
+        val interactions = MutableInteractionSource()
+        val scrollable = ScrollableState { it }
+        val fb =
+            FollowBottom(
+                scrollable = scrollable,
+                interactions = interactions,
+                following = false,
+                followToEnd = {},
+            )
+        val runner = launch { fb.run() }
+        yield()
+        try {
+            // 手指按下后触发 resumeForKeyboardOpen，但本次触碰未跨过 touchSlop（没有发出 DragInteraction.Start）即抬手。
+            fb.onPointerDown()
+            fb.resumeForKeyboardOpen()
+            fb.onPointerUp()
+            yield()
+
+            // 抬手后遗留的 ignorePendingDragStart 必须清零，否则后续真正拖拽的首次 DragInteraction.Start 会被吞掉。
+            interactions.tryEmit(DragInteraction.Start())
+            yield()
+            assertFalse("未发生拖拽即抬手后，下一次拖拽必须照常暂停跟随", fb.following)
+        } finally {
+            runner.cancel()
+        }
+    }
 }

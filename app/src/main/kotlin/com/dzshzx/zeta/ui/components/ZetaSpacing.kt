@@ -2,7 +2,7 @@ package com.dzshzx.zeta.ui.components
 
 import androidx.compose.ui.unit.dp
 
-/** 严格 4dp 基线网格间距表与语义边距槽。 */
+/** 严格 4dp 基线网格间距表。 */
 object ZetaSpacing {
     val Xxs = 2.dp
     val Xs = 4.dp
@@ -11,16 +11,15 @@ object ZetaSpacing {
     val Lg = 16.dp
     val Xl = 20.dp
     val Xxl = 24.dp
-
-    val ScreenGutter = Lg
-    val SectionGap = Md
-    val ControlGap = Sm
 }
 
-/** 描边与分割线四档收敛表（取代零散 0.5..5dp 像素碎片）。 */
+/** 描边与分割线五档收敛表（取代零散 0.5..5dp 像素碎片）。 */
 object ZetaStroke {
     /** 卡片、B2 纯实色浮层细描边与内分割线。 */
     val Hairline = 0.5.dp
+
+    /** 陶瓷浮层与胶囊的 0.75dp 定向高光描边。 */
+    val Rim = 0.75.dp
 
     /** 输入框聚焦环、编辑态与选中描边。 */
     val Focus = 1.dp

@@ -533,7 +533,7 @@ internal fun FileActivityBadge(step: ToolStep, modifier: Modifier = Modifier) {
  * - 短结果（≤10 行/项且未截断）：直接完整展示，无中缝无底栏；
  * - 中短结果（11–40 行/项且未截断）：中缝纯视觉标注省略计数，底栏单一灰字「展开全部 N 行/项」原位展开；
  * - 长结果（>40 行/项或已截断）：中缝纯视觉标注省略计数，底栏单一蓝字「查看完整内容 >」滑入全屏 [FileActivityPage]；
- * - 无整页宿主的数字助理浮窗降级为原位展开（上限 80 行）。
+ * - 无整页宿主的平铺卡片场景降级为原位展开（上限 80 行）。
  */
 @Composable
 internal fun FileActivityCard(
