@@ -98,3 +98,154 @@ func TestJSONRPCMCPClient_ClosedErrWrapsCause(t *testing.T) {
 		t.Fatalf("expected ErrRPCClosed after Close, got %v", err)
 	}
 }
+
+func TestJSONRPCMCPClient_SendsCancelledNotificationOnTimeoutAndCancel(t *testing.T) {
+	cConn, sConn := net.Pipe()
+	client := NewJSONRPCMCPClient(cConn)
+	defer func() {
+		_ = client.Close()
+		_ = sConn.Close()
+	}()
+
+	type cancelEvent struct {
+		requestID int64
+		reason    string
+	}
+	cancelledCh := make(chan cancelEvent, 4)
+	orderCh := make(chan string, 8)
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		sc := bufio.NewScanner(sConn)
+		for sc.Scan() {
+			var msg struct {
+				ID     int64          `json:"id"`
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
+			}
+			if err := json.Unmarshal(sc.Bytes(), &msg); err != nil {
+				continue
+			}
+			if msg.ID == 0 {
+				if msg.Method == "notifications/cancelled" {
+					reqID, _ := msg.Params["requestId"].(float64)
+					reason, _ := msg.Params["reason"].(string)
+					orderCh <- "cancelled"
+					cancelledCh <- cancelEvent{requestID: int64(reqID), reason: reason}
+				}
+				continue
+			}
+			name, _ := msg.Params["name"].(string)
+			orderCh <- name
+			if name == "hang" {
+				continue
+			}
+			resp, _ := json.Marshal(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      msg.ID,
+				"result": map[string]any{
+					"content": []map[string]any{{"type": "text", "text": "released"}},
+				},
+			})
+			_, _ = sConn.Write(append(resp, '\n'))
+		}
+	}()
+
+	// 1. Timeout sends notifications/cancelled BEFORE CallTool returns, so follow-up release_gui arrives after it.
+	tCtx, tCancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	_, err := client.CallTool(tCtx, "hang", nil)
+	tCancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded, got %v", err)
+	}
+	ev := <-cancelledCh
+	if ev.requestID != 1 || ev.reason != "request timed out" {
+		t.Fatalf("unexpected cancel notification on timeout: %+v", ev)
+	}
+
+	res, err := client.CallTool(context.Background(), "release_gui", map[string]any{"close_background": false})
+	if err != nil || len(res.Blocks) == 0 || res.Blocks[0].Text != "released" {
+		t.Fatalf("release_gui after cancelled timeout failed: %+v, err=%v", res, err)
+	}
+	// Verify wire ordering: hang -> cancelled -> release_gui.
+	gotOrder := []string{<-orderCh, <-orderCh, <-orderCh}
+	if gotOrder[0] != "hang" || gotOrder[1] != "cancelled" || gotOrder[2] != "release_gui" {
+		t.Fatalf("expected wire order [hang cancelled release_gui], got %v", gotOrder)
+	}
+
+	// 2. Explicit context cancellation sends notifications/cancelled with "request cancelled".
+	cCtx, cCancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		cCancel()
+	}()
+	_, err = client.CallTool(cCtx, "hang", nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected Canceled, got %v", err)
+	}
+	ev2 := <-cancelledCh
+	if ev2.requestID != 3 || ev2.reason != "request cancelled" {
+		t.Fatalf("unexpected cancel notification on cancel: %+v", ev2)
+	}
+
+	_ = client.Close()
+	_ = sConn.Close()
+	<-srvDone
+}
+
+func TestJSONRPCMCPClient_CancelWriteDoesNotBlockWhenPeerWedged(t *testing.T) {
+	cConn, sConn := net.Pipe()
+	client := NewJSONRPCMCPClient(cConn)
+
+	// Read only the first request, then intentionally stop reading sConn (wedged peer).
+	firstRead := make(chan struct{})
+	go func() {
+		buf := make([]byte, 4096)
+		_, _ = sConn.Read(buf)
+		close(firstRead)
+	}()
+
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	_, err := client.CallTool(ctx, "hang", nil)
+	<-firstRead
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded, got %v", err)
+	}
+	if elapsed > 600*time.Millisecond {
+		t.Fatalf("CallTool blocked too long on wedged peer cancel write: %s", elapsed)
+	}
+	// Close must unblock the background cancel write cleanly with zero goroutine leak.
+	_ = client.Close()
+	_ = sConn.Close()
+}
+
+func TestJSONRPCMCPClient_ConcurrentCancelAndCloseRaceFree(t *testing.T) {
+	for range 20 {
+		cConn, sConn := net.Pipe()
+		client := NewJSONRPCMCPClient(cConn)
+		go func() {
+			buf := make([]byte, 4096)
+			for {
+				if _, err := sConn.Read(buf); err != nil {
+					return
+				}
+			}
+		}()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		callDone := make(chan struct{})
+		go func() {
+			defer close(callDone)
+			_, _ = client.CallTool(ctx, "hang", nil)
+		}()
+		time.Sleep(time.Millisecond)
+		// Race cancel and Close concurrently; -race must report zero WaitGroup/data races.
+		cancel()
+		_ = client.Close()
+		<-callDone
+		_ = sConn.Close()
+	}
+}

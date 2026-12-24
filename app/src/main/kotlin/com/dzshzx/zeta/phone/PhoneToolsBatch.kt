@@ -48,6 +48,7 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
                         isPureCoordinateAction(step))
             }
     val stickyFastBatch = isStickyFastVisionActive(display, a, allStepsStickyEligible)
+    val startReleaseSeq = releaseSeq.get()
     val notes = ArrayList<String>()
 
     var executed = 0
@@ -60,6 +61,7 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     var anchorApp = if (abortOnWindowChange) currentTopPackage() else null
 
     for ((idx, step) in steps.withIndex()) {
+        checkNotCancelled()
         val op = resolveStepOp(step)
         if (op.isEmpty()) {
             abortReason =
@@ -208,9 +210,12 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     if (releasedGui) {
         return toolText(notes.joinToString("\n"))
     }
+    checkNotCancelled()
 
-    val onMainAfterBatch = !onAgentDisplay || touchedGlobalKey
-    main.post { actingOnMain = onMainAfterBatch }
+    if (releaseSeq.get() == startReleaseSeq && !isCurrentRequestCancelled()) {
+        val onMainAfterBatch = !onAgentDisplay || touchedGlobalKey
+        main.post { actingOnMain = onMainAfterBatch }
+    }
 
     if (abortReason != null) {
         notes += "已执行 $executed/${steps.size} 步，$abortReason"

@@ -21,18 +21,24 @@ import com.dzshzx.zeta.phone.tools.CallContext
 import com.dzshzx.zeta.phone.tools.RootShell
 import com.dzshzx.zeta.phone.tools.Shell
 import com.dzshzx.zeta.phone.tools.toolFailure
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.Condition
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -145,6 +151,14 @@ internal constructor(
     /** 按文字或 id 没找到控件：不算动作失败到底，把当前画面一并交回去，省得代理再看一次屏。 */
     internal class Missing(message: String) : Exception(message)
 
+    /** 收到 MCP `notifications/cancelled` 或调用线程被中断时的受控中止异常。 */
+    internal class RequestCancelledException(message: String) : RuntimeException(message)
+
+    private class RequestCancelHandle(val thread: Thread) {
+        val cancelled = AtomicBoolean(false)
+        @Volatile var reason: String? = null
+    }
+
     /**
      * 按编号操作用的控件列表：代理这条回复看到的那一份。 动作之后交回去的新列表，代理要到下一条回复才看得到，先放在 [latest]。同一条回复里一起发出的几个动作都照这一份编号，
      * 不然前一个动作改了界面、编号挪了位，后一个就点错（按 C 之后再点“1”，点到的是“2”）。
@@ -178,7 +192,49 @@ internal constructor(
     @Volatile internal var lastLines: List<String> = emptyList()
 
     /** 屏幕锁：屏幕动作、用户的手势、后台屏幕的建睡醒放互斥（见类的说明）。 */
-    internal val lock = Any()
+    internal val lock = ReentrantLock()
+    internal val lockChanged: Condition = lock.newCondition()
+
+    /** 每次 `release_gui` 递增，防止被抢占释放的前序阻塞调用事后回写 `actingOnMain`/`stickyVision`。 */
+    internal val releaseSeq = AtomicLong(0L)
+
+    /** `release_gui` 等待拿取 [lock] 的有界上限；超时即转无锁抢占释放。单测可调小加速验证。 */
+    internal var releaseLockWaitMs: Long = RELEASE_LOCK_WAIT_MS
+
+    private val activeRequests = ConcurrentHashMap<JsonElement, RequestCancelHandle>()
+    private val currentRequestHandle = ThreadLocal<RequestCancelHandle?>()
+
+    internal fun isCurrentRequestCancelled(): Boolean =
+        currentRequestHandle.get()?.cancelled?.get() == true || Thread.currentThread().isInterrupted
+
+    internal fun checkNotCancelled() {
+        val handle = currentRequestHandle.get()
+        if (handle != null && handle.cancelled.get()) {
+            throw RequestCancelledException(handle.reason ?: "请求已取消")
+        }
+        if (Thread.currentThread().isInterrupted) {
+            throw RequestCancelledException("请求已中断")
+        }
+    }
+
+    /** 响应 MCP `notifications/cancelled`（或外部超时取消）：无锁唤醒静默/条件等待并中断在途工作线程。 */
+    internal fun cancelRequest(requestId: JsonElement, reason: String? = null): Boolean {
+        val handle = activeRequests[requestId] ?: return false
+        handle.reason = reason?.takeIf { it.isNotBlank() } ?: "请求已取消"
+        handle.cancelled.set(true)
+        val curDisplay = display
+        if (curDisplay >= 0) UiSettleTracker.cancel(curDisplay)
+        if (curDisplay != mainDisplay) UiSettleTracker.cancel(mainDisplay)
+        if (lock.tryLock()) {
+            try {
+                lockChanged.signalAll()
+            } finally {
+                lock.unlock()
+            }
+        }
+        handle.thread.interrupt()
+        return true
+    }
 
     /** 暂停、接管的闸门。 */
     internal val gate = ControlGate()
@@ -270,6 +326,7 @@ internal constructor(
     internal fun transitionCanvas(next: CanvasState, invalidateObservations: Boolean) {
         val prev = canvasState.getAndSet(next)
         if (invalidateObservations && prev != next) forget()
+        if (isCurrentRequestCancelled()) return
         when (next) {
             is CanvasState.Background -> main.post { actingOnMain = false }
             is CanvasState.Main -> if (next.explicit) main.post { actingOnMain = true }
@@ -590,7 +647,7 @@ internal constructor(
         durationMs: Long,
         fallback: String,
     ) {
-        synchronized(lock) {
+        lock.withLock {
             if (screenRef !== screen || !screen.alive) return
             if (screen.asleep.value && !screen.wake()) return
             if (
@@ -620,27 +677,65 @@ internal constructor(
     }
 
     /**
-     * 主动释放手机 GUI 占用（`release_gui`）：不进 `ENGAGING`、不走 `act()`、不拿 `MainDisplayGate`。
-     * 默认让后台虚拟屏休眠并归还音频焦点（`closeBackground = true` 时直接关闭后台屏）， 主线程收起胶囊（清
-     * `engagedThisTurn`/`actingOnMain`/`currentCall`，保留 `usedPhoneInTurn`）， 并回调 [onGuiReleased]
-     * 立即取消外部 `BridgeFocus` 30 秒停留、允许超级岛回弹。
+     * 主动释放手机 GUI 占用（`release_gui`）：不进 `ENGAGING`、不走 `act()`、不拿 `MainDisplayGate`。 优先在
+     * [releaseLockWaitMs] 内拿取 [lock] 正常释放；若前序调用阻塞于不可中断的底层 Binder IPC， 超时后立即转无锁抢占释放（递增 [releaseSeq]
+     * 与 [observationEpoch]，经各自叶子锁休眠/释放虚拟屏并撤窗）， 保证外部客户端 `defer release_gui` 在 5s 内可靠收尾。
      */
     internal fun releaseGui(closeBackground: Boolean = false): JsonObject {
-        // 严守 #4 锁序：在获取 PhoneTools.lock 之前先取消 UiSettleTracker 等待，让在途 act() 立即唤醒
+        releaseSeq.incrementAndGet()
+        // 严守 #4 锁序：在尝试获取 PhoneTools.lock 之前先取消 UiSettleTracker 等待，让在途 act() 立即唤醒
         val targetDisplay = display
-        UiSettleTracker.cancel(targetDisplay)
+        if (targetDisplay >= 0) UiSettleTracker.cancel(targetDisplay)
+        if (targetDisplay != mainDisplay) UiSettleTracker.cancel(mainDisplay)
+        clearStickyFastVision()
+        clearExplicitMain()
+        val locked =
+            try {
+                lock.tryLock(releaseLockWaitMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
         val summary =
-            synchronized(lock) {
-                val currentDisplay = display
-                if (currentDisplay != targetDisplay) {
-                    UiSettleTracker.cancel(currentDisplay)
+            if (locked) {
+                try {
+                    val currentDisplay = display
+                    if (currentDisplay >= 0 && currentDisplay != targetDisplay) {
+                        UiSettleTracker.cancel(currentDisplay)
+                    }
+                    val screen = screenRef?.takeIf { it.alive }
+                    clearStickyFastVision()
+                    when {
+                        screen == null -> {
+                            clearExplicitMain()
+                            "已释放屏幕控制并收起悬浮胶囊。"
+                        }
+                        closeBackground -> {
+                            slot.release(DisconnectReason.USER_CLOSED)
+                            transitionCanvas(
+                                CanvasState.Main(explicit = false),
+                                invalidateObservations = true,
+                            )
+                            "已释放屏幕控制、关闭后台虚拟屏并归还音频焦点。"
+                        }
+                        else -> {
+                            screen.sleep()
+                            clearExplicitMain()
+                            "已释放屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
+                        }
+                    }
+                } finally {
+                    lock.unlock()
                 }
-                val screen = screenRef?.takeIf { it.alive }
+            } else {
+                // 前序阻塞线程未能在时限内释放锁：无锁抢占清理并作废其观察世代，避免卡死收尾
+                observationEpoch.incrementAndGet()
                 clearStickyFastVision()
+                val screen = screenRef?.takeIf { it.alive }
                 when {
                     screen == null -> {
                         clearExplicitMain()
-                        "已释放屏幕控制并收起悬浮胶囊。"
+                        "已抢占释放屏幕控制并收起悬浮胶囊。"
                     }
                     closeBackground -> {
                         slot.release(DisconnectReason.USER_CLOSED)
@@ -648,12 +743,12 @@ internal constructor(
                             CanvasState.Main(explicit = false),
                             invalidateObservations = true,
                         )
-                        "已释放屏幕控制、关闭后台虚拟屏并归还音频焦点。"
+                        "已抢占释放屏幕控制、关闭后台虚拟屏并归还音频焦点。"
                     }
                     else -> {
                         screen.sleep()
                         clearExplicitMain()
-                        "已释放屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
+                        "已抢占释放屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
                     }
                 }
             }
@@ -892,26 +987,39 @@ internal constructor(
                     // 从 _meta 或参数里取调用标识与可选轮次标识（兼容 agy/通用 MCP），胶囊对步骤且同轮多调用冻结 seen 快照
                     val toolUseId = extractToolUseId(params)
                     extractReplyId(params)?.let(::onReply)
-                    if (name in ENGAGING) engage()
+                    val cancelHandle = RequestCancelHandle(Thread.currentThread())
+                    activeRequests[id] = cancelHandle
+                    currentRequestHandle.set(cancelHandle)
+                    if (name in ENGAGING && !isCurrentRequestCancelled()) engage()
                     if (callsInFlight.incrementAndGet() == 1) main.post { onChanged() }
                     try {
                         runCatching {
-                            gate.await()?.let { toolFailure(it) }
-                                ?: call(name, arguments, toolUseId, harness)
+                            checkNotCancelled()
+                            (if (name == "release_gui") null else gate.await())?.let {
+                                toolFailure(it)
+                            } ?: call(name, arguments, toolUseId, harness)
                         }
                             .getOrElse { err ->
-                                if (err is DisplayUnavailableException) {
-                                    CanvasRouter.displayUnavailableFailure(
-                                        err.reason,
-                                        err.lostDisplayId,
-                                        err.message,
-                                    )
-                                } else {
-                                    toolFailure(err.message ?: err.javaClass.simpleName)
+                                when (err) {
+                                    is DisplayUnavailableException ->
+                                        CanvasRouter.displayUnavailableFailure(
+                                            err.reason,
+                                            err.lostDisplayId,
+                                            err.message,
+                                        )
+                                    is RequestCancelledException,
+                                    is InterruptedException ->
+                                        toolFailure(
+                                            "手机工具调用已取消：${cancelHandle.reason ?: err.message ?: "客户端取消"}",
+                                        )
+                                    else -> toolFailure(err.message ?: err.javaClass.simpleName)
                                 }
                             }
                             .also { DiagEvents.phoneTool(name, it) }
                     } finally {
+                        currentRequestHandle.remove()
+                        activeRequests.remove(id, cancelHandle)
+                        Thread.interrupted()
                         slot.lastUse = clock()
                         if (callsInFlight.decrementAndGet() == 0) main.post { onChanged() }
                     }
@@ -934,7 +1042,7 @@ internal constructor(
     /** 界面上的“移到主屏”（聊天页的按钮、胶囊上的“全屏”）。代理下次看屏或动手时告诉它。 */
     fun moveToMainByUser() {
         thread(name = "zeta-phone-ui", isDaemon = true) {
-            synchronized(lock) {
+            lock.withLock {
                 val screen = screenRef?.takeIf { it.alive } ?: return@thread
                 val label = agentDisplayApp
                 if (moveTopToMain(screen) == null) {
@@ -1013,6 +1121,7 @@ internal constructor(
         const val OVERLAY_DETACHED = "无障碍悬浮控制已断开，暂停或接管中的手机操作已取消且未执行。请先告知用户当前进度，不要自动重试危险操作"
         private const val USER_TAP_MS = 55L
         private const val USER_LONG_PRESS_MS = 650L
+        private const val RELEASE_LOCK_WAIT_MS = 1_500L
 
         /** 看屏、动手的工具：用过就算这一轮在用手机（胶囊据此显示）。 */
         internal val ENGAGING =

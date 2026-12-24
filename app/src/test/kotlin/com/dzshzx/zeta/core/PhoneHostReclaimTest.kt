@@ -21,6 +21,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -421,7 +422,7 @@ class PhoneHostReclaimTest {
     private fun assertDestroyed(phone: PhoneTools) {
         val error =
             assertThrows(IllegalStateException::class.java) {
-                synchronized(phone.lock) { phone.slot.ensure { null } }
+                phone.lock.withLock { phone.slot.ensure { null } }
             }
         assertEquals("这个会话已经结束", error.message)
     }

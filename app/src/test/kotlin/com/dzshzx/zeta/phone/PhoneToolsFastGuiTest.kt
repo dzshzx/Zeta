@@ -1663,4 +1663,240 @@ class PhoneToolsFastGuiTest {
         assertEquals("旧按钮", phone.listed(0)?.label)
         assertEquals("新按钮", phone.latest.firstOrNull()?.label)
     }
+
+    @Test
+    fun cancelRequestWakesWaitControlGateAndQueuedLockImmediately() {
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1080, 2400),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("内容", 540, 1200)) },
+            )
+        // 1. 取消正在 wait(30000ms) 的请求（走真实 lockChanged.await）
+        val phone =
+            testPhoneTools(
+                observer = observer,
+                clock = System::currentTimeMillis,
+                sleep = PhoneTools.DEFAULT_SLEEP,
+                mainInput = FakeDisplayInputInjector(),
+            )
+        val waitResult = java.util.concurrent.atomic.AtomicReference<JsonObject>()
+        val waitDone = java.util.concurrent.CountDownLatch(1)
+        val waitThread =
+            kotlin.concurrent.thread(isDaemon = true) {
+                waitResult.set(
+                    phone.handle(
+                        mcpToolCall(
+                            "wait",
+                            buildJsonObject { put("duration_ms", 30_000) },
+                            id = 71,
+                        ),
+                    ),
+                )
+                waitDone.countDown()
+            }
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (!phone.cancelRequest(JsonPrimitive(71), "request timed out")) {
+            if (System.currentTimeMillis() > deadline) break
+            Thread.sleep(10)
+        }
+        assertTrue(
+            "取消通知必须在 2s 内唤醒 30s wait",
+            waitDone.await(2, java.util.concurrent.TimeUnit.SECONDS),
+        )
+        waitThread.join(1_000)
+        assertTrue("被取消的 wait 必须返回错误", toolIsError(waitResult.get()))
+        assertTrue(
+            "取消错误文案应说明取消原因：${toolTextOf(waitResult.get())}",
+            toolTextOf(waitResult.get()).contains("request timed out"),
+        )
+
+        // 2. 取消卡在 ControlGate.await() 的请求，且不得私自解除用户的暂停态
+        phone.pauseByUser()
+        assertTrue(phone.paused)
+        val gateResult = java.util.concurrent.atomic.AtomicReference<JsonObject>()
+        val gateDone = java.util.concurrent.CountDownLatch(1)
+        kotlin.concurrent.thread(isDaemon = true) {
+            gateResult.set(
+                phone.handle(
+                    mcpToolCall("screen", buildJsonObject { put("display", "main") }, id = 72),
+                ),
+            )
+            gateDone.countDown()
+        }
+        val gateDeadline = System.currentTimeMillis() + 3_000L
+        while (!phone.cancelRequest(JsonPrimitive(72), "client cancelled")) {
+            if (System.currentTimeMillis() > gateDeadline) break
+            Thread.sleep(10)
+        }
+        assertTrue(
+            "取消通知必须立刻唤醒 ControlGate.await",
+            gateDone.await(2, java.util.concurrent.TimeUnit.SECONDS),
+        )
+        assertTrue(toolIsError(gateResult.get()))
+        assertTrue("单次请求取消不得清除用户暂停状态", phone.paused)
+        // 暂停态下 release_gui 必须绕过 ControlGate 立即完成收尾，不得卡死 30 分钟
+        val releaseWhilePaused =
+            phone.handle(mcpToolCall("release_gui", JsonObject(emptyMap()), id = 74))
+        assertFalse(
+            "暂停态下 release_gui 应直接成功：${toolTextOf(releaseWhilePaused)}",
+            toolIsError(releaseWhilePaused),
+        )
+        phone.resumeByUser()
+
+        // 3. 取消在 PhoneTools.lock 与 MainDisplayGate 上排队的请求
+        val mainGate = MainDisplayGate()
+        phone.mainDisplayGate = mainGate
+        val gateHeld = java.util.concurrent.CountDownLatch(1)
+        val releaseMainGate = java.util.concurrent.CountDownLatch(1)
+        val holder =
+            kotlin.concurrent.thread(isDaemon = true) {
+                mainGate.withDisplay(onAgentDisplay = false) {
+                    gateHeld.countDown()
+                    releaseMainGate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+            }
+        assertTrue(gateHeld.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        val queuedResult = java.util.concurrent.atomic.AtomicReference<JsonObject>()
+        val queuedDone = java.util.concurrent.CountDownLatch(1)
+        kotlin.concurrent.thread(isDaemon = true) {
+            queuedResult.set(
+                phone.handle(
+                    mcpToolCall("screen", buildJsonObject { put("display", "main") }, id = 73),
+                ),
+            )
+            queuedDone.countDown()
+        }
+        val qDeadline = System.currentTimeMillis() + 3_000L
+        while (!phone.cancelRequest(JsonPrimitive(73), "gate timeout")) {
+            if (System.currentTimeMillis() > qDeadline) break
+            Thread.sleep(10)
+        }
+        assertTrue(
+            "取消通知必须立即中断 MainDisplayGate 排队等待",
+            queuedDone.await(2, java.util.concurrent.TimeUnit.SECONDS),
+        )
+        assertTrue(toolIsError(queuedResult.get()))
+        releaseMainGate.countDown()
+        holder.join(2_000)
+    }
+
+    @Test
+    fun releaseGuiPreemptsWedgedBinderHolderWithoutBlockingAndPreventsStaleOverwrite() {
+        val enteredBinder = java.util.concurrent.CountDownLatch(1)
+        val finishBinder = java.util.concurrent.CountDownLatch(1)
+        val bgDisplay = FakeAgentDisplay(displayId = 9)
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1080, 2400),
+                foregroundByDisplay =
+                    mutableMapOf(0 to "com.example.hang", 9 to "com.example.hang"),
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+                snapshotProvider = { _, _, _ ->
+                    // 模拟不可中断的底层 Binder IPC（忽略 Thread.interrupt，一直等到 finishBinder）
+                    enteredBinder.countDown()
+                    val end = System.currentTimeMillis() + 5_000L
+                    while (System.currentTimeMillis() < end) {
+                        try {
+                            if (finishBinder.await(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+                                break
+                        } catch (_: InterruptedException) {}
+                    }
+                    snapOf(Triple("过期按钮", 100, 100))
+                },
+            )
+        val phone =
+            testPhoneTools(
+                observer = observer,
+                createDisplay = { bgDisplay },
+                mainInput = FakeDisplayInputInjector(),
+            )
+        phone.releaseLockWaitMs = 60L
+        // 先绑定后台虚拟屏，模拟存在活跃后台屏与显式主屏状态
+        phone.slot.setDisplayForTest(bgDisplay)
+        phone.lock.lock()
+        try {
+            phone.slot.ensure { null }
+        } finally {
+            phone.lock.unlock()
+        }
+
+        // 启动一个卡在“不可中断 Binder IPC”里的主屏 screen 调用（长期持有 PhoneTools.lock）
+        val zombieDone = java.util.concurrent.CountDownLatch(1)
+        kotlin.concurrent.thread(isDaemon = true) {
+            phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }, id = 81))
+            zombieDone.countDown()
+        }
+        assertTrue(
+            "阻塞调用应已进入模拟 Binder IPC",
+            enteredBinder.await(3, java.util.concurrent.TimeUnit.SECONDS),
+        )
+
+        // 此时不释放 finishBinder，直接调用 release_gui：必须在 releaseLockWaitMs 附近抢占返回，绝不死等锁！
+        val t0 = System.currentTimeMillis()
+        val relReply = phone.handle(mcpToolCall("release_gui", JsonObject(emptyMap()), id = 82))
+        val relElapsed = System.currentTimeMillis() - t0
+        assertFalse(toolTextOf(relReply), toolIsError(relReply))
+        assertTrue("release_gui 应走抢占路径在 1s 内返回，实际 ${relElapsed}ms", relElapsed < 1_000L)
+        assertTrue("抢占释放必须让后台虚拟屏休眠", bgDisplay.sleepCalls >= 1)
+        assertFalse("抢占释放必须清零 actingOnMain", phone.actingOnMain)
+        assertEquals(CanvasState.Main(explicit = false), phone.canvasState.get())
+
+        // 放行阻塞线程，确认其事后退出绝不把 actingOnMain / latest 覆写污染回来
+        finishBinder.countDown()
+        assertTrue(zombieDone.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        assertFalse("过时阻塞调用退出后不得把 actingOnMain 覆写回 true", phone.actingOnMain)
+        assertTrue("过时阻塞调用退出后不得污染 latest 控件快照", phone.latest.isEmpty())
+    }
+
+    @Test
+    fun cancelRequestStopsRunStepsBetweenStepsWithoutExecutingRemainingSteps() {
+        val enteredStep1 = java.util.concurrent.CountDownLatch(1)
+        val mainInjector = FakeDisplayInputInjector()
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1080, 2400),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("按钮", 540, 1200)) },
+            )
+        val phone =
+            testPhoneTools(
+                observer = observer,
+                sleep = { ms ->
+                    enteredStep1.countDown()
+                    Thread.sleep(ms)
+                },
+                mainInput = mainInjector,
+            )
+        val batchReply = java.util.concurrent.atomic.AtomicReference<JsonObject>()
+        val done = java.util.concurrent.CountDownLatch(1)
+        kotlin.concurrent.thread(isDaemon = true) {
+            batchReply.set(
+                phone.handle(
+                    mcpToolCall(
+                        "run_steps",
+                        buildJsonObject {
+                            putJsonArray("steps") {
+                                addJsonObject {
+                                    put("op", "wait")
+                                    put("duration_ms", 3_000)
+                                }
+                                addJsonObject {
+                                    put("op", "tap")
+                                    put("x", 540)
+                                    put("y", 1200)
+                                    put("coordinate_space", "screen")
+                                }
+                            }
+                        },
+                        id = 83,
+                    ),
+                ),
+            )
+            done.countDown()
+        }
+        assertTrue(enteredStep1.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(phone.cancelRequest(JsonPrimitive(83), "batch cancelled"))
+        assertTrue(done.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(toolIsError(batchReply.get()))
+        assertTrue("取消后后续 tap 步骤绝不得继续执行：${mainInjector.taps}", mainInjector.taps.isEmpty())
+    }
 }

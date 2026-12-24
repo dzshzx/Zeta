@@ -492,7 +492,8 @@ internal fun PhoneTools.observe(
         return it
     }
     val image = shot.image ?: return toolText(tree + "\n" + shot.problem)
-    if (shot.width > 0 && shot.height > 0) {
+    checkNotCancelled()
+    if (shot.width > 0 && shot.height > 0 && obsEpoch == observationEpoch.get()) {
         lastImageBounds =
             PhoneTools.ImageBounds(
                 imgWidth = shot.width,
@@ -545,7 +546,9 @@ private fun PhoneTools.observeFastVision(
     checkUnchanged: Boolean,
 ): JsonObject {
     val targetDisplay = requireLiveDisplayId()
+    val startReleaseSeq = releaseSeq.get()
     invalidateTreeObservations()
+    val obsEpoch = observationEpoch.get()
     val front = observer.foregroundApp(targetDisplay)
     val frontPkg = front?.substringBefore('/')
     if (onAgentDisplay && frontPkg != "com.android.systemui") onObservedForeground(frontPkg)
@@ -599,15 +602,18 @@ private fun PhoneTools.observeFastVision(
             shot.grid != null &&
             prevGrid != null &&
             isVisionUnchanged(prevGrid, shot.grid)
-    if (shot.grid != null) lastVisionGrid = shot.grid
-    lastImageBounds =
-        PhoneTools.ImageBounds(
-            imgWidth = shot.width,
-            imgHeight = shot.height,
-            screenWidth = screen.width,
-            screenHeight = screen.height,
-        )
-    stickyVision = PhoneTools.StickyVision(targetDisplay, frontPkg)
+    checkNotCancelled()
+    if (releaseSeq.get() == startReleaseSeq && obsEpoch == observationEpoch.get()) {
+        if (shot.grid != null) lastVisionGrid = shot.grid
+        lastImageBounds =
+            PhoneTools.ImageBounds(
+                imgWidth = shot.width,
+                imgHeight = shot.height,
+                screenWidth = screen.width,
+                screenHeight = screen.height,
+            )
+        stickyVision = PhoneTools.StickyVision(targetDisplay, frontPkg)
+    }
     val header = buildString {
         append(where).append(" image_size=").append(shot.width).append('x').append(shot.height)
         front?.let { append(" app=").append(it) }

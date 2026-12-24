@@ -9,11 +9,13 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 const (
 	maxRPCLineBytes    = 16 << 20
 	mcpProtocolVersion = "2024-11-05"
+	cancelWriteGrace   = 50 * time.Millisecond
 )
 
 // ErrRPCClosed is returned when a JSON-RPC MCP transport closes before delivering a reply.
@@ -23,14 +25,15 @@ var ErrRPCClosed = errors.New("fastgui: MCP JSON-RPC transport closed")
 // (such as Zeta's localabstract phone bridge or phone-mcp stdio pipe) with
 // non-blocking per-call context timeouts via a dedicated reader goroutine.
 type JSONRPCMCPClient struct {
-	rwc     io.ReadWriteCloser
-	writeMu sync.Mutex
-	pendMu  sync.Mutex
-	pending map[int64]chan rpcEnvelope
-	nextID  atomic.Int64
-	done    chan struct{}
-	readErr error
-	closeMu sync.Once
+	rwc      io.ReadWriteCloser
+	writeMu  sync.Mutex
+	pendMu   sync.Mutex
+	pending  map[int64]chan rpcEnvelope
+	nextID   atomic.Int64
+	done     chan struct{}
+	readErr  error
+	closeMu  sync.Once
+	cancelWg sync.WaitGroup
 }
 
 type rpcEnvelope struct {
@@ -56,13 +59,15 @@ func NewJSONRPCMCPClient(rwc io.ReadWriteCloser) *JSONRPCMCPClient {
 	return c
 }
 
-// Close closes the underlying transport and waits for the background reader to exit.
+// Close closes the underlying transport and waits for the background reader and
+// any in-flight cancellation notifications to exit.
 func (c *JSONRPCMCPClient) Close() error {
 	var err error
 	c.closeMu.Do(func() {
 		err = c.rwc.Close()
 	})
 	<-c.done
+	c.cancelWg.Wait()
 	return err
 }
 
@@ -149,6 +154,44 @@ func (c *JSONRPCMCPClient) notify(method string, params any) error {
 	})
 }
 
+func (c *JSONRPCMCPClient) sendCancel(requestID int64, cause error) {
+	c.pendMu.Lock()
+	select {
+	case <-c.done:
+		c.pendMu.Unlock()
+		return
+	default:
+		c.cancelWg.Add(1)
+	}
+	c.pendMu.Unlock()
+
+	reason := "request cancelled"
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
+		reason = "request timed out"
+	case errors.Is(cause, context.Canceled):
+		reason = "request cancelled"
+	case cause != nil:
+		reason = cause.Error()
+	}
+	sent := make(chan struct{})
+	go func() {
+		defer c.cancelWg.Done()
+		defer close(sent)
+		_ = c.notify("notifications/cancelled", map[string]any{
+			"requestId": requestID,
+			"reason":    reason,
+		})
+	}()
+	timer := time.NewTimer(cancelWriteGrace)
+	defer timer.Stop()
+	select {
+	case <-sent:
+	case <-c.done:
+	case <-timer.C:
+	}
+}
+
 func (c *JSONRPCMCPClient) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -199,6 +242,7 @@ func (c *JSONRPCMCPClient) call(ctx context.Context, method string, params any) 
 		return env.Result, nil
 	case <-ctx.Done():
 		cleanup()
+		c.sendCancel(id, ctx.Err())
 		return nil, ctx.Err()
 	case <-c.done:
 		cleanup()

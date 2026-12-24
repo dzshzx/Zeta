@@ -5,7 +5,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,7 +22,7 @@ class AgentDisplayWakeTest {
     private val slept = ArrayList<Long>()
     private val main = ImmediateMainThread()
     private val gate = ControlGate()
-    private val lock = Any()
+    private val lock = ReentrantLock()
     private var busy = false
     private var screenGoneCount = 0
     private var changedCount = 0
@@ -29,7 +31,7 @@ class AgentDisplayWakeTest {
 
     private fun newSlot(
         idleSleepMs: Long = 10_000L,
-        slotLock: Any = lock,
+        slotLock: ReentrantLock = lock,
         slotGate: ControlGate = gate,
         slotBusy: () -> Boolean = { busy },
         beforeCreate: () -> Unit = { beforeCreateAction() },
@@ -120,7 +122,7 @@ class AgentDisplayWakeTest {
         val display = FakeAgentDisplay(displayId = 11)
         createDisplayAction = { display }
         val slot = newSlot(idleSleepMs = 10_000L)
-        synchronized(lock) { slot.ensure { "没了" } }
+        lock.withLock { slot.ensure { "没了" } }
         slot.lastUse = now
 
         slot.onTurnEnded()
@@ -146,9 +148,7 @@ class AgentDisplayWakeTest {
         assertEquals(1, display.sleepCalls)
         assertTrue(display.asleep.value)
 
-        synchronized(lock) {
-            assertSame(display, slot.ensure { "没了" })
-        }
+        lock.withLock { assertSame(display, slot.ensure { "没了" }) }
         assertEquals(1, display.wakeCalls)
         assertFalse(display.asleep.value)
         assertEquals(listOf(AgentDisplaySlot.WOKE_NOTE), slot.takeWokeNote())
@@ -159,7 +159,7 @@ class AgentDisplayWakeTest {
         val display = FakeAgentDisplay(displayId = 12)
         createDisplayAction = { display }
         val slot = newSlot(idleSleepMs = 10_000L)
-        synchronized(lock) { slot.ensure { "没了" } }
+        lock.withLock { slot.ensure { "没了" } }
 
         // 用户点了停止：这一轮先结束，手上的调用 4 秒后才做完
         slot.onTurnEnded()
@@ -182,7 +182,7 @@ class AgentDisplayWakeTest {
         val display = FakeAgentDisplay(displayId = 13)
         createDisplayAction = { display }
         val slot = newSlot(idleSleepMs = 10_000L)
-        synchronized(lock) { slot.ensure { "没了" } }
+        lock.withLock { slot.ensure { "没了" } }
         slot.lastUse = now
 
         slot.onTurnEnded()
@@ -206,11 +206,11 @@ class AgentDisplayWakeTest {
     fun idleCheckStopsOnceTheScreenIsReleased() {
         createDisplayAction = { FakeAgentDisplay(displayId = 14) }
         val slot = newSlot()
-        synchronized(lock) { slot.ensure { "没了" } }
+        lock.withLock { slot.ensure { "没了" } }
         busy = true
         slot.onTurnEnded()
         assertEquals(1, main.delayed.size)
-        synchronized(lock) { slot.release() }
+        lock.withLock { slot.release() }
         main.runAllDelayed()
         assertTrue(main.delayed.isEmpty())
     }
@@ -220,7 +220,7 @@ class AgentDisplayWakeTest {
         val display = FakeAgentDisplay(displayId = 12)
         createDisplayAction = { display }
         val slot = newSlot()
-        synchronized(lock) { slot.ensure { "没了" } }
+        lock.withLock { slot.ensure { "没了" } }
 
         busy = true
         slot.sleepIfIdle()
@@ -238,14 +238,16 @@ class AgentDisplayWakeTest {
     fun overLimitEvictionReleasesOldIdleSlotWithoutBreakingNewSlot() {
         val victimDisplay = FakeAgentDisplay(displayId = 21)
         val freshDisplay = FakeAgentDisplay(displayId = 22)
-        val victimSlot = newSlot(slotLock = Any(), createDisplay = { victimDisplay })
-        synchronized(victimSlot) { victimSlot.ensure { "没了" } }
+        val victimLock = ReentrantLock()
+        val victimSlot = newSlot(slotLock = victimLock, createDisplay = { victimDisplay })
+        victimLock.withLock { victimSlot.ensure { "没了" } }
         victimSlot.lastUse = 1_000L
 
         val victimGone = CountDownLatch(1)
+        val newLock = ReentrantLock()
         val newSlot =
             newSlot(
-                slotLock = Any(),
+                slotLock = newLock,
                 beforeCreate = {
                     val toEvict =
                         ScreenRoom.toFree(
@@ -263,7 +265,7 @@ class AgentDisplayWakeTest {
                 },
                 createDisplay = { freshDisplay },
             )
-        val created = synchronized(newSlot) { newSlot.ensure { "没了" } }
+        val created = newLock.withLock { newSlot.ensure { "没了" } }
         assertTrue(victimGone.await(5, TimeUnit.SECONDS))
         assertSame(freshDisplay, created)
         assertNull("旧闲置槽位已被腾出", victimSlot.current)
@@ -278,7 +280,7 @@ class AgentDisplayWakeTest {
         val display = FakeAgentDisplay(displayId = 31)
         createDisplayAction = { display }
         val slot = newSlot()
-        synchronized(lock) { slot.ensure { "没了" } }
+        lock.withLock { slot.ensure { "没了" } }
         slot.opened(display, "设置")
         gate.set(pause = false, control = true)
         assertEquals("设置", slot.agentDisplayApp)
@@ -299,7 +301,7 @@ class AgentDisplayWakeTest {
         val display = FakeAgentDisplay(displayId = 41)
         createDisplayAction = { display }
         val slot = newSlot()
-        synchronized(lock) { slot.ensure { "没了" } }
+        lock.withLock { slot.ensure { "没了" } }
 
         val detached = CountDownLatch(1)
         slot.detach { detached.countDown() }
@@ -320,7 +322,7 @@ class AgentDisplayWakeTest {
 
         val err =
             assertThrows(IllegalStateException::class.java) {
-                synchronized(lock) { slot.ensure { "没了" } }
+                lock.withLock { slot.ensure { "没了" } }
             }
         assertEquals("这个会话已经结束", err.message)
     }
@@ -345,7 +347,7 @@ class AgentDisplayWakeTest {
         var ensureError: Throwable? = null
         val creator =
             thread(name = "test-slot-create") {
-                synchronized(lock) {
+                lock.withLock {
                     ensureError = runCatching { slot.ensure { "没了" } }.exceptionOrNull()
                 }
             }

@@ -5,14 +5,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.phone.tools.toolFailure
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 等着的时候让出 [lock]（用户在展开画面上的手势要拿它），到点再拿回来。只在持着 [lock] 时调用。 */
-@Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+/** 等着的时候通过 [lockChanged] 释放 [lock]（用户在展开画面上的手势要拿它），到点或收到取消通知立刻醒来。只在持着 [lock] 时调用。 */
 private fun PhoneTools.pause(ms: Long) {
     if (ms <= 0) return
-    if (sleep === PhoneTools.DEFAULT_SLEEP) (lock as java.lang.Object).wait(ms) else sleep(ms)
+    checkNotCancelled()
+    if (sleep === PhoneTools.DEFAULT_SLEEP) {
+        if (lockChanged.await(ms, TimeUnit.MILLISECONDS)) {
+            checkNotCancelled()
+        }
+    } else {
+        sleep(ms)
+    }
+    checkNotCancelled()
 }
 
 /** 干等一会儿，或者等某个控件出现 / 消失、某个应用到最前面，然后交回新画面。等不到算失败（附上画面）。 用户在等的时候暂停、接管或在后台屏幕上动了手，就不再等。 */
@@ -40,6 +48,7 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
     var met = false
     var stopped: String? = null
     while (true) {
+        checkNotCancelled()
         val preloaded = initialRoots.also { initialRoots = null }
         met = waitMet(request, packageName, preloaded)
         val elapsed = clock() - start
@@ -51,6 +60,7 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
             return it
         }
     }
+    checkNotCancelled()
     val seconds = "%.1f".format(java.util.Locale.ROOT, (clock() - start) / 1000.0)
     val summary = waitSummary(request, met, seconds, packageName)
     val observeMode =

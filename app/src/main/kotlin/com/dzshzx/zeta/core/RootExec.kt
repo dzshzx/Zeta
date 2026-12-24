@@ -121,14 +121,27 @@ object RootExec {
         runCatching {
             process.outputStream.use { if (stdin != null) it.write(stdin) }
         }
-        if (!process.exitsWithin(timeoutMs)) {
+        val finished =
+            try {
+                process.exitsWithin(timeoutMs)
+            } catch (e: InterruptedException) {
+                onTimeout(process)
+                Thread.currentThread().interrupt()
+                throw e
+            }
+        if (!finished) {
             onTimeout(process)
             return BytesResult(-1, out.toByteArray(), CommandResult.TIMEOUT)
         }
         // 两路共用一个截止时间：孙进程拿着管道不放时，最多多等 drainMs，而不是两路各等一份
         val drainUntil = System.nanoTime() + drainMs * 1_000_000
-        t1.join(drainMs)
-        t2.join(((drainUntil - System.nanoTime()) / 1_000_000).coerceAtLeast(1))
+        try {
+            t1.join(drainMs)
+            t2.join(((drainUntil - System.nanoTime()) / 1_000_000).coerceAtLeast(1))
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
+        }
         return BytesResult(process.exitValue(), out.toByteArray(), err.toString())
     }
 

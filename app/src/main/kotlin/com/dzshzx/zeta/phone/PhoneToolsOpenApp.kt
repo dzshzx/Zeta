@@ -360,6 +360,7 @@ private fun PhoneTools.launchFallbackToMain(task: RootTask): String? {
 
 private fun PhoneTools.waitMainDisplaySettle(packageName: String) {
     repeat(LAUNCH_SETTLE_POLLS) {
+        checkNotCancelled()
         if (foregroundOnMain() == packageName) return
         val onMain =
             VirtualTaskSelector.selectTasks(rootTasks(), mainDisplay).any {
@@ -377,6 +378,7 @@ internal fun PhoneTools.waitOpenReady(
     frameBefore: Long,
     settleToken: SettleToken,
 ) {
+    checkNotCancelled()
     // 严禁在 am start 后立刻轮询 service.topApp()：冷启阶段目标应用主线程未就绪会触发 Android 5000ms 无障碍 Binder 超时。
     // 纯靠 VirtualScreen 本地 SurfaceFlinger 帧计数等新画面到达并稳态后再碰无障碍：
     // - 第一阶段：等待首个新帧（冷启给足 950ms，热启 50-150ms 即唤醒）；
@@ -389,6 +391,7 @@ internal fun PhoneTools.waitOpenReady(
                 initialWaitMs = 950L,
                 maxWaitMs = 1350L,
             )
+        checkNotCancelled()
         if (sawFirst && screen.frameCount - frameBefore <= 1L) {
             // 只出了 1 帧往往是纯色开屏/过渡帧，再给一个短窗口等真实内容帧到达
             screen.awaitFrameStable(
@@ -397,6 +400,7 @@ internal fun PhoneTools.waitOpenReady(
                 initialWaitMs = 450L,
                 maxWaitMs = 700L,
             )
+            checkNotCancelled()
         }
         return
     }
@@ -408,8 +412,10 @@ internal fun PhoneTools.waitOpenReady(
             windowChangeQuietMs = 240L,
             maxWaitMs = OPEN_SETTLE_MS,
         )
+        checkNotCancelled()
     } else {
         sleep(350L)
+        checkNotCancelled()
     }
 }
 

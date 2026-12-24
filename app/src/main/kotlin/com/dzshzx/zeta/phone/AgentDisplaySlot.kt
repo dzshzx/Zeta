@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.core.ms
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 
 internal interface MainThread {
     /** 对应的线程 [Handler]；单元测试假实现可为 null。 */
@@ -81,7 +83,7 @@ internal fun defaultAgentDisplay(context: Context): AgentDisplay {
  */
 internal class AgentDisplaySlot(
     private val context: Context,
-    private val lock: Any,
+    private val lock: ReentrantLock,
     private val gate: ControlGate,
     /** 要新建后台屏幕之前调用（工具线程上，持着锁）：全应用的后台屏幕有上限，满了由登记处先腾出一块。 */
     private val beforeCreate: () -> Unit,
@@ -351,7 +353,7 @@ internal class AgentDisplaySlot(
     /** 另起线程拿锁释放：界面上的“关闭”，或全应用的后台屏幕满了、登记处挑中这块腾出来。 和 [release] 一样，当前屏幕保持毒化态，模型下次调用时会知道它没了。 */
     fun releaseAsync(reason: DisconnectReason = DisconnectReason.USER_CLOSED) {
         thread(name = "zeta-phone-release", isDaemon = true) {
-            synchronized(lock) { release(reason) }
+            lock.withLock { release(reason) }
         }
     }
 
@@ -368,7 +370,7 @@ internal class AgentDisplaySlot(
         if (!screen.alive || screen.asleep.value || busy()) return
         main.removeCallbacks(idleCheck)
         thread(name = "zeta-phone-screenoff", isDaemon = true) {
-            synchronized(lock) { if (!busy()) current?.sleep() }
+            lock.withLock { if (!busy()) current?.sleep() }
         }
     }
 
@@ -381,7 +383,7 @@ internal class AgentDisplaySlot(
             !idle() -> main.postDelayed(idleCheck, idleSleepMs - idleFor())
             else ->
                 thread(name = "zeta-phone-idle", isDaemon = true) {
-                    synchronized(lock) { if (idle()) current?.sleep() else main.post(idleCheck) }
+                    lock.withLock { if (idle()) current?.sleep() else main.post(idleCheck) }
                 }
         }
     }
@@ -394,7 +396,7 @@ internal class AgentDisplaySlot(
     fun detach(also: () -> Unit) {
         main.removeCallbacks(idleCheck)
         thread(name = "zeta-phone-detach", isDaemon = true) {
-            synchronized(lock) {
+            lock.withLock {
                 if (destroyed) return@thread
                 current?.sleep()
                 also()
@@ -407,7 +409,7 @@ internal class AgentDisplaySlot(
         destroyed = true
         main.removeCallbacks(idleCheck)
         thread(name = "zeta-phone-stop", isDaemon = true) {
-            synchronized(lock) {
+            lock.withLock {
                 release(DisconnectReason.SESSION_DESTROYED)
                 also()
             }

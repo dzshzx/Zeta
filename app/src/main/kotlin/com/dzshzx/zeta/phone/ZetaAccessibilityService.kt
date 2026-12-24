@@ -36,6 +36,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -806,7 +807,7 @@ class ZetaAccessibilityService : AccessibilityService() {
                 return it
             }
             if (attempt == 0 && errCode.get() == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
-                runCatching { Thread.sleep(150) }
+                Thread.sleep(150)
                 continue
             }
             return null
@@ -906,53 +907,53 @@ class ZetaAccessibilityService : AccessibilityService() {
             if (target.critical) criticalDone.countDown()
             done.countDown()
         }
-        for (target in targets) {
-            runCatching {
-                takeScreenshotOfWindow(
-                    target.id,
-                    executor,
-                    object : TakeScreenshotCallback {
-                        override fun onSuccess(result: ScreenshotResult) {
-                            val bitmap = runCatching { softwareCopy(result) }.getOrNull()
-                            if (bitmap == null) {
-                                failures[target.id] = ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
-                            } else {
-                                val accepted =
-                                    synchronized(bitmapLock) {
-                                        if (open) {
-                                            bitmaps[target.id] = bitmap
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                                if (!accepted) bitmap.recycle()
-                            }
-                            markDone(target)
-                        }
-
-                        override fun onFailure(errorCode: Int) {
-                            failures[target.id] = errorCode
-                            markDone(target)
-                        }
-                    },
-                )
-            }
-                .onFailure {
-                    failures[target.id] = ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
-                    markDone(target)
-                }
-        }
-        // 主应用等关键窗口就绪后仅给非关键系统栏（状态栏/导航栏）150ms 宽限，避免单个系统窗口无回调拖满 3 秒
-        val criticalOk =
-            if (criticalCount > 0) criticalDone.await(1500, TimeUnit.MILLISECONDS) else true
-        val finished = if (criticalOk) done.await(150, TimeUnit.MILLISECONDS) else false
-        val captured =
-            synchronized(bitmapLock) {
-                open = false
-                HashMap(bitmaps)
-            }
         try {
+            for (target in targets) {
+                runCatching {
+                    takeScreenshotOfWindow(
+                        target.id,
+                        executor,
+                        object : TakeScreenshotCallback {
+                            override fun onSuccess(result: ScreenshotResult) {
+                                val bitmap = runCatching { softwareCopy(result) }.getOrNull()
+                                if (bitmap == null) {
+                                    failures[target.id] = ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
+                                } else {
+                                    val accepted =
+                                        synchronized(bitmapLock) {
+                                            if (open) {
+                                                bitmaps[target.id] = bitmap
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                    if (!accepted) bitmap.recycle()
+                                }
+                                markDone(target)
+                            }
+
+                            override fun onFailure(errorCode: Int) {
+                                failures[target.id] = errorCode
+                                markDone(target)
+                            }
+                        },
+                    )
+                }
+                    .onFailure {
+                        failures[target.id] = ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
+                        markDone(target)
+                    }
+            }
+            // 主应用等关键窗口就绪后仅给非关键系统栏（状态栏/导航栏）150ms 宽限，避免单个系统窗口无回调拖满 3 秒
+            val criticalOk =
+                if (criticalCount > 0) criticalDone.await(1500, TimeUnit.MILLISECONDS) else true
+            val finished = if (criticalOk) done.await(150, TimeUnit.MILLISECONDS) else false
+            val captured =
+                synchronized(bitmapLock) {
+                    open = false
+                    HashMap(bitmaps)
+                }
             // 画面的主体不许截屏：不截。别的安全窗口（FLAG_SECURE）在整屏截图里也是黑的，涂黑即可，不算缺
             if (failures[topApp.id] == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW)
                 return Shot(null, retry = false, secure = true)
@@ -1027,14 +1028,23 @@ class ZetaAccessibilityService : AccessibilityService() {
 
     private fun displayShot(displayId: Int): Bitmap? {
         val done = CountDownLatch(1)
-        var bitmap: Bitmap? = null
+        val bitmapRef = AtomicReference<Bitmap?>(null)
+        val open = AtomicBoolean(true)
         runCatching {
             takeScreenshot(
                 displayId,
                 executor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
-                        bitmap = runCatching { softwareCopy(result) }.getOrNull()
+                        val bmp = runCatching { softwareCopy(result) }.getOrNull()
+                        if (bmp != null) {
+                            if (open.get()) {
+                                bitmapRef.set(bmp)
+                                if (!open.get()) bitmapRef.getAndSet(null)?.recycle()
+                            } else {
+                                bmp.recycle()
+                            }
+                        }
                         done.countDown()
                     }
 
@@ -1043,8 +1053,15 @@ class ZetaAccessibilityService : AccessibilityService() {
             )
         }
             .onFailure { done.countDown() }
-        done.await(5, TimeUnit.SECONDS)
-        return bitmap
+        try {
+            done.await(5, TimeUnit.SECONDS)
+        } catch (e: InterruptedException) {
+            open.set(false)
+            bitmapRef.getAndSet(null)?.recycle()
+            throw e
+        }
+        open.set(false)
+        return bitmapRef.getAndSet(null)
     }
 
     /** 系统给的是硬件缓冲区：拷成普通位图（才能缩放、编码、往画布上画），缓冲区随即关掉。 */

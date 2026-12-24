@@ -34,23 +34,34 @@ internal fun PhoneTools.call(
         return releaseGui(closeBackground = a.bool("close_background") == true)
     }
     if (name == "screen_record" && a.str("action") != "start") {
+        lock.lockInterruptibly()
         val notes =
-            synchronized(lock) {
+            try {
+                checkNotCancelled()
                 slot.justWoke = false
                 val touched = touchedByUser.getAndSet(false)
                 if (touched) forget()
                 reportCall(toolUseId, name, a)
                 callNotes(name, touched, skip = false)
+            } finally {
+                lock.unlock()
             }
         return withNotes(recorder.stop(a.str("action")), notes)
     }
     ScreenToolPreValidator.validate(name, a)?.let { problem ->
         return toolFailure(problem)
     }
-    return synchronized(lock) { callScreenTool(name, a, toolUseId) }
+    lock.lockInterruptibly()
+    return try {
+        callScreenTool(name, a, toolUseId)
+    } finally {
+        lock.unlock()
+    }
 }
 
 private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: String?): JsonObject {
+    checkNotCancelled()
+    val startReleaseSeq = releaseSeq.get()
     slot.justWoke = false
     val touched = touchedByUser.getAndSet(false)
     if (touched) forget()
@@ -67,7 +78,11 @@ private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: St
                 gate.withDisplay(onAgentDisplay = !targetsMain) { screenTool(name, a) }
             } else screenTool(name, a)
         }
-    if (name == "screen" || name == "open_app" || name == "show_to_user") {
+    if (
+        (name == "screen" || name == "open_app" || name == "show_to_user") &&
+            releaseSeq.get() == startReleaseSeq &&
+            !isCurrentRequestCancelled()
+    ) {
         if (canvasState.get() !is CanvasState.Unbound) {
             val onMainScreen = !onAgentDisplay
             main.post { actingOnMain = onMainScreen }

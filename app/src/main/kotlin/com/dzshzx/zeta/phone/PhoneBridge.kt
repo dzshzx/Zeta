@@ -16,9 +16,11 @@ import java.io.OutputStream
 import java.io.Writer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -93,6 +95,7 @@ internal class PhoneBridge(
                     onCall = { started, callKind ->
                         main.post { calling(key, started, callKind) }
                     },
+                    onCancel = { requestId, reason -> phone.cancelRequest(requestId, reason) },
                 ) { message ->
                     phone.handle(message)
                 }
@@ -149,37 +152,84 @@ internal class PhoneBridge(
             inFlight: AtomicInteger,
             onCall: (started: Boolean) -> Unit = {},
             handle: (JsonObject) -> JsonObject,
-        ) = serveWithKind(input, output, inFlight, { started, _ -> onCall(started) }, handle)
+        ) =
+            serveWithKind(
+                input,
+                output,
+                inFlight,
+                { started, _ -> onCall(started) },
+                handle = handle,
+            )
 
-        /** 同 [serve]，细粒度传递 [PhoneCallKind]（区分 GUI 交互 / `release_gui` / 非 GUI 工具，杜绝纯数据工具抢占浮窗）。 */
+        private class ActiveCall(val id: JsonElement) {
+            val cancelled = AtomicBoolean(false)
+            @Volatile var worker: Thread? = null
+        }
+
+        /**
+         * 同 [serve]，细粒度传递 [PhoneCallKind]（区分 GUI 交互 / `release_gui` / 非 GUI 工具，杜绝纯数据工具抢占浮窗）， 并支持标准
+         * MCP `notifications/cancelled` 请求级取消通知（触发 [onCancel] 并中断对应在途工作线程，忽略已完成或未知
+         * `requestId`；取消后的请求按 MCP 规范不再写回过时响应）。
+         */
         fun serveWithKind(
             input: InputStream,
             output: OutputStream,
             inFlight: AtomicInteger,
             onCall: (started: Boolean, callKind: PhoneCallKind) -> Unit,
+            onCancel: (requestId: JsonElement, reason: String?) -> Unit = { _, _ -> },
             handle: (JsonObject) -> JsonObject,
         ) {
             val writer = output.bufferedWriter(Charsets.UTF_8)
             val workers = mutableListOf<Thread>()
+            val activeCalls = ConcurrentHashMap<JsonElement, ActiveCall>()
             input.bufferedReader(Charsets.UTF_8).use { reader ->
                 for (message in messages(reader)) {
-                    if (message["id"] == null) continue
+                    val id = message["id"]
+                    if (id == null) {
+                        if (message.str("method") == "notifications/cancelled") {
+                            val params = message.obj("params")
+                            val requestId = params?.get("requestId")
+                            if (requestId != null) {
+                                val reason = params.str("reason")
+                                val active = activeCalls[requestId]
+                                if (active != null && active.cancelled.compareAndSet(false, true)) {
+                                    runCatching { onCancel(requestId, reason) }
+                                    active.worker?.interrupt()
+                                }
+                            }
+                        }
+                        continue
+                    }
                     val tool = message.str("method") == "tools/call"
                     val callKind =
                         if (tool) PhoneCallKind.classify(message.obj("params")?.str("name"))
                         else PhoneCallKind.NON_GUI
+                    val active = ActiveCall(id)
+                    activeCalls[id] = active
                     inFlight.incrementAndGet()
                     if (tool) onCall(true, callKind)
                     workers.removeAll { !it.isAlive }
                     workers +=
                         thread(name = "zeta-phone-bridge-call", isDaemon = true) {
-                            val reply = runCatching {
-                                handle(message)
+                            active.worker = Thread.currentThread()
+                            try {
+                                if (active.cancelled.get()) {
+                                    Thread.currentThread().interrupt()
+                                } else {
+                                    val reply = runCatching {
+                                        handle(message)
+                                    }
+                                        .getOrElse { failed(message, it) }
+                                    if (!active.cancelled.get()) {
+                                        write(writer, reply)
+                                    }
+                                }
+                            } finally {
+                                activeCalls.remove(id, active)
+                                Thread.interrupted()
+                                inFlight.decrementAndGet()
+                                if (tool) onCall(false, callKind)
                             }
-                                .getOrElse { failed(message, it) }
-                            inFlight.decrementAndGet()
-                            if (tool) onCall(false, callKind)
-                            write(writer, reply)
                         }
                 }
             }

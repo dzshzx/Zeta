@@ -49,19 +49,24 @@ internal class ControlGate(private val timeoutMs: Long = TimeUnit.MINUTES.toMill
         }
     }
 
-    /** 暂停或接管时在这里等（工具线程上，不持屏幕锁）。返回不该执行的原因，可以执行时返回 null。 */
-    fun await(): String? = lock.withLock {
-        if (!closed) return null
-        Log.i("ZetaPhone", "gate: phone tool call waiting (paused or taken over)")
-        val generation = stopGeneration
-        var left = TimeUnit.MILLISECONDS.toNanos(timeoutMs)
-        while (closed && stopGeneration == generation) {
-            if (left <= 0) {
-                return "用户暂停了手机操作，${TimeUnit.MILLISECONDS.toMinutes(timeoutMs)} 分钟内没有继续，这次操作没有执行。" +
-                    "先别再操作手机，在回复里告诉用户做到哪一步了、还差什么"
+    /** 暂停或接管时在这里等（工具线程上，不持屏幕锁）。支持 `Thread.interrupt()` 响应请求级取消；返回不该执行的原因，可以执行时返回 null。 */
+    fun await(): String? {
+        lock.lockInterruptibly()
+        try {
+            if (!closed) return null
+            Log.i("ZetaPhone", "gate: phone tool call waiting (paused or taken over)")
+            val generation = stopGeneration
+            var left = TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            while (closed && stopGeneration == generation) {
+                if (left <= 0) {
+                    return "用户暂停了手机操作，${TimeUnit.MILLISECONDS.toMinutes(timeoutMs)} 分钟内没有继续，这次操作没有执行。" +
+                        "先别再操作手机，在回复里告诉用户做到哪一步了、还差什么"
+                }
+                left = changed.awaitNanos(left)
             }
-            left = changed.awaitNanos(left)
+            return if (stopGeneration != generation) cancelReason else null
+        } finally {
+            lock.unlock()
         }
-        if (stopGeneration != generation) cancelReason else null
     }
 }

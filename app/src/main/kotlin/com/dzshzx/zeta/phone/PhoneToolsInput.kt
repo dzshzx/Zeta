@@ -43,8 +43,10 @@ internal fun PhoneTools.typeText(
                 if (focused == null) {
                     var waited = 0L
                     while (focused == null && waited < FOCUS_WAIT_MAX_MS) {
+                        checkNotCancelled()
                         val step = minOf(50L, FOCUS_WAIT_MAX_MS - waited)
                         sleep(step)
+                        checkNotCancelled()
                         waited += step
                         roots =
                             observer.roots(
