@@ -24,7 +24,7 @@ import kotlin.system.exitProcess
  *     - `I` 通道（`daemon-inject` 单线程串行）：触摸/连点/滑动/按键/ASCII 输入，保证手势严格保序不交错；
  *     - `R` 通道（`daemon-rpc` 固定 2
  *       线程并发）：`list_tasks`/`start_activity`/`resolve_activity`/`move_task`/
- *       `appops_get`/`appops_set`/`clip_get`/`clip_set`/`statusbar`/`display_size`/`ping`/`shutdown`
+ *       `appops_get`/`appops_set`/`clip_get`/`clip_set`/`statusbar`/`display_size`/`capture_display`/`ping`/`shutdown`
  *       等，绝不被长滑动阻塞。
  * - 响应：`<seq> OK[ <payload>]` 或 `<seq> ERR <code>[ <detail>]`；所有序列化/编码在锁外完成，仅最终 `write + flush` 持单一
  *   `stdoutLock` 原子落管。
@@ -375,6 +375,29 @@ object PrivilegedDaemon {
                             )
                     CommandResultFrame.Ok("${size.first} ${size.second}")
                 }
+                "capture_display" -> {
+                    val displayId = reqInt(args, 0, op)
+                    val maxEdge = reqInt(args, 1, op)
+                    if (maxEdge < 0) {
+                        throw PrivilegedActions.ActionException(
+                            PrivilegedActions.ERR_BAD_ARGS,
+                            "$op bad maxEdge $maxEdge",
+                        )
+                    }
+                    val quality = reqInt(args, 2, op)
+                    val rejectSecure = reqBool01(args, 3, op)
+                    val computeGrid = reqBool01(args, 4, op)
+                    val captured =
+                        actions.captureDisplay(
+                            displayId = displayId,
+                            maxEdge = maxEdge,
+                            quality = quality,
+                            rejectSecure = rejectSecure,
+                            computeGrid = computeGrid,
+                        )
+                    // 缩放、luma 与 JPEG/Base64 均已在 daemon-rpc 线程锁外完成，此处直接回载荷
+                    CommandResultFrame.Ok(formatCaptureDisplayPayload(captured))
+                }
                 else -> CommandResultFrame.Err(PrivilegedActions.ERR_UNSUPPORTED, "unknown op: $op")
             }
     }
@@ -477,6 +500,17 @@ object PrivilegedDaemon {
 
     private fun reqLong(args: List<String>, index: Int, op: String, default: Long): Long =
         args.getOrNull(index)?.toLongOrNull() ?: default
+
+    private fun reqBool01(args: List<String>, index: Int, op: String): Boolean =
+        when (args.getOrNull(index)) {
+            "0" -> false
+            "1" -> true
+            else ->
+                throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_BAD_ARGS,
+                    "$op bad flag arg $index",
+                )
+        }
 
     private fun sanitizeLine(raw: String): String = raw.replace('\r', ' ').replace('\n', ' ').trim()
 

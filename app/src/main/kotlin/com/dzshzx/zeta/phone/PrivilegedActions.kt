@@ -8,6 +8,9 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.hardware.HardwareBuffer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,8 +24,14 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.dzshzx.zeta.core.ReflectMatcher
+import java.io.ByteArrayOutputStream
 import java.lang.reflect.InvocationTargetException
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import java.util.function.ObjIntConsumer
+import kotlin.math.max
 
 /**
  * 特权辅助进程（[PrivilegedDaemon] 与 [VdHelper]）共用的 Android 隐藏系统服务反射与输入注入层。
@@ -37,13 +46,29 @@ import java.util.Base64
  *   `opToDefaultMode`）；
  * - `IClipboard`：后台读与带 `SUPPRESS_CLIPBOARD_OVERLAY` 静默写；
  * - `IStatusBarService`：收起/展开通知栏与控制中心；
+ * - `IWindowManager`：API 35–37 双代自适应 `captureDisplay`（安全层默认 `REDACT`，`rejectSecure` 命中时守护内即刻关缓冲区返回
+ *   `ERR_SECURE`）；
  * - `DisplayManagerGlobal`：按 `displayId` 读逻辑分辨率。
  */
 internal class PrivilegedActions(
     private val uidProvider: () -> Int = Process::myUid,
     private val sleepMs: (Long) -> Unit = Thread::sleep,
     private val uptimeMs: () -> Long = SystemClock::uptimeMillis,
+    private val windowManagerProvider: (() -> Any)? = null,
+    private val displaySizeProvider: ((Int) -> Pair<Int, Int>?)? = null,
+    private val captureHardwareRenderer: CaptureHardwareRenderer = defaultCaptureHardwareRenderer,
 ) {
+    /** 将已校验安全策略的硬件缓冲区转换为软件位图并完成兜底缩放、8×16 亮度采样与 JPEG Base64 编码。 */
+    internal fun interface CaptureHardwareRenderer {
+        fun renderAndEncode(
+            hardwareBuffer: Any,
+            colorSpace: Any?,
+            maxEdge: Int,
+            quality: Int,
+            computeGrid: Boolean,
+        ): CaptureDisplayResult
+    }
+
     /** 带明确分类的动作异常：供 [PrivilegedDaemon] 精确输出可区分的错误码（`PERM`、`NO_UID`、`PRE_DISPATCH` 等）。 */
     class ActionException(val code: String, message: String, cause: Throwable? = null) :
         RuntimeException(message, cause)
@@ -143,6 +168,12 @@ internal class PrivilegedActions(
     private val statusBarService: Any by lazy {
         systemService("statusbar", "com.android.internal.statusbar.IStatusBarService\$Stub")
             ?: throw ActionException(ERR_NO_SERVICE, "IStatusBarService unavailable")
+    }
+
+    private val windowManager: Any by lazy {
+        windowManagerProvider?.invoke()
+            ?: systemService("window", "android.view.IWindowManager\$Stub")
+            ?: throw ActionException(ERR_NO_SERVICE, "IWindowManager unavailable")
     }
 
     private val displayManagerGlobal: Any by lazy {
@@ -445,7 +476,28 @@ internal class PrivilegedActions(
     }
 
     fun displaySize(displayId: Int): Pair<Int, Int>? =
-        displaySizeViaGlobal(displayManagerGlobal, displayId)
+        displaySizeProvider?.invoke(displayId)
+            ?: displaySizeViaGlobal(displayManagerGlobal, displayId)
+
+    fun captureDisplay(
+        displayId: Int,
+        maxEdge: Int,
+        quality: Int,
+        rejectSecure: Boolean,
+        computeGrid: Boolean,
+    ): CaptureDisplayResult {
+        val size = runCatching { displaySize(displayId) }.getOrNull()
+        return captureDisplayViaWms(
+            wms = windowManager,
+            displayId = displayId,
+            maxEdge = maxEdge,
+            quality = quality,
+            rejectSecure = rejectSecure,
+            computeGrid = computeGrid,
+            displaySize = size,
+            hardwareRenderer = captureHardwareRenderer,
+        )
+    }
 
     private fun setActiveDown(value: ActiveDown?) {
         synchronized(activeDownLock) { activeDown = value }
@@ -473,6 +525,72 @@ internal class PrivilegedActions(
         private const val SUPPRESS_CLIPBOARD_OVERLAY =
             "com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY"
         private const val TEXT_KEY_GAP_MS = 2L
+        private const val CAPTURE_TIMEOUT_MS = 3_000L
+        private const val MIN_JPEG_QUALITY = 30
+        private const val MAX_JPEG_QUALITY = 95
+        private val CAPTURE_STATE_PENDING = Any()
+        private val CAPTURE_STATE_CANCELLED = Any()
+
+        private class CaptureCallbackDelivery(val screenshotBuffer: Any?, val status: Int)
+
+        /** 默认硬件缓冲渲染编码器：外层 `finally` 负责关闭 `HardwareBuffer`，此处仅回收中间位图。 */
+        val defaultCaptureHardwareRenderer =
+            CaptureHardwareRenderer { rawHw, rawCs, maxEdge, quality, computeGrid ->
+                val buffer =
+                    rawHw as? HardwareBuffer
+                        ?: throw ActionException(
+                            ERR_RUNTIME,
+                            "unexpected HardwareBuffer type: ${rawHw.javaClass.name}",
+                        )
+                val colorSpace = rawCs as? ColorSpace
+                val wrapped =
+                    Bitmap.wrapHardwareBuffer(buffer, colorSpace)
+                        ?: throw ActionException(
+                            ERR_RUNTIME,
+                            "Bitmap.wrapHardwareBuffer returned null",
+                        )
+                val software =
+                    try {
+                        wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                            ?: throw ActionException(ERR_RUNTIME, "Bitmap.copy returned null")
+                    } finally {
+                        wrapped.recycle()
+                    }
+                val finalBitmap =
+                    if (maxEdge > 0 && max(software.width, software.height) > maxEdge) {
+                        val (scaledW, scaledH) =
+                            computeScaledSize(software.width, software.height, maxEdge)
+                        if (scaledW < software.width || scaledH < software.height) {
+                            try {
+                                Bitmap.createScaledBitmap(software, scaledW, scaledH, true).also {
+                                    if (it !== software) software.recycle()
+                                }
+                            } catch (t: Throwable) {
+                                software.recycle()
+                                throw t
+                            }
+                        } else {
+                            software
+                        }
+                    } else {
+                        software
+                    }
+                try {
+                    val grid = if (computeGrid) VisionLuma.sampleLumaGrid(finalBitmap) else null
+                    val out = ByteArrayOutputStream()
+                    if (!finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
+                        throw ActionException(ERR_RUNTIME, "Bitmap.compress JPEG failed")
+                    }
+                    CaptureDisplayResult(
+                        width = finalBitmap.width,
+                        height = finalBitmap.height,
+                        lumaGrid = grid,
+                        jpegBase64 = Base64.getEncoder().encodeToString(out.toByteArray()),
+                    )
+                } finally {
+                    finalBitmap.recycle()
+                }
+            }
 
         /**
          * 按自身 UID 动态确定隐藏系统接口（`IActivityTaskManager`、`IClipboard` 等）的 `callingPackage`：
@@ -1022,6 +1140,323 @@ internal class PrivilegedActions(
                 }
                 else -> throw ActionException(ERR_BAD_ARGS, "unknown statusbar action: $action")
             }
+        }
+
+        /**
+         * 双代自适应调用 `IWindowManager.captureDisplay(int, CaptureArgs, ScreenCaptureListener)`：
+         * - 动态读取方法 `parameterTypes[1]`（API 35 `ScreenCapture$CaptureArgs` / API 36–37
+         *   `ScreenCaptureInternal$CaptureArgs`）与 `parameterTypes[2]`（`ScreenCaptureListener`）；
+         * - 回调构造器全版本强制绑定 [ObjIntConsumer]（禁用 `BiConsumer`）；
+         * - 安全策略恒取 `false` / `0 (REDACT)`；若 `containsSecureLayers == true &&
+         *   rejectSecure`，在守护进程内立即关闭 `HardwareBuffer` 并抛 [ERR_SECURE]（0 字节像素出进程）。
+         */
+        fun captureDisplayViaWms(
+            wms: Any,
+            displayId: Int,
+            maxEdge: Int,
+            quality: Int,
+            rejectSecure: Boolean,
+            computeGrid: Boolean,
+            displaySize: Pair<Int, Int>?,
+            hardwareRenderer: CaptureHardwareRenderer = defaultCaptureHardwareRenderer,
+            timeoutMs: Long = CAPTURE_TIMEOUT_MS,
+        ): CaptureDisplayResult {
+            val captureMethod =
+                ReflectMatcher.findMethod(
+                    wms.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "captureDisplay",
+                        exactParamTypes = listOf(Int::class.javaPrimitiveType, null, null),
+                    ),
+                )
+                    ?: throw ActionException(
+                        ERR_NO_SERVICE,
+                        "IWindowManager.captureDisplay(int,*,*) not found",
+                    )
+            val captureArgsClass = captureMethod.parameterTypes[1]
+            val listenerClass = captureMethod.parameterTypes[2]
+            val builderClass = findCaptureArgsBuilderClass(captureArgsClass)
+            val builder =
+                try {
+                    builderClass
+                        .getDeclaredConstructor()
+                        .apply { isAccessible = true }
+                        .newInstance()
+                } catch (t: Throwable) {
+                    throw ActionException(
+                        ERR_NO_SERVICE,
+                        "CaptureArgs.Builder ctor failed: ${t.javaClass.simpleName}",
+                        t,
+                    )
+                }
+
+            if (
+                maxEdge > 0 &&
+                    displaySize != null &&
+                    displaySize.first > 0 &&
+                    displaySize.second > 0
+            ) {
+                val scale =
+                    minOf(1f, maxEdge / max(displaySize.first, displaySize.second).toFloat())
+                if (scale < 1f) {
+                    ReflectMatcher.findMethod(
+                            builder.javaClass,
+                            ReflectMatcher.MethodQuery(
+                                name = "setFrameScale",
+                                exactParamTypes = listOf(Float::class.javaPrimitiveType),
+                            ),
+                        )
+                        ?.let { invokeReflect(it, builder, scale) }
+                }
+            }
+
+            // 安全红线第 2 条：全版本安全层与受保护层策略恒为 false / 0 (REDACT)，绝不设 true 或 CAPTURE
+            for (boolSetter in listOf("setCaptureSecureLayers", "setAllowProtected")) {
+                ReflectMatcher.findMethod(
+                        builder.javaClass,
+                        ReflectMatcher.MethodQuery(
+                            name = boolSetter,
+                            exactParamTypes = listOf(Boolean::class.javaPrimitiveType),
+                        ),
+                    )
+                    ?.let { invokeReflect(it, builder, false) }
+            }
+            for (intSetter in listOf("setSecureContentPolicy", "setProtectedContentPolicy")) {
+                ReflectMatcher.findMethod(
+                        builder.javaClass,
+                        ReflectMatcher.MethodQuery(
+                            name = intSetter,
+                            exactParamTypes = listOf(Int::class.javaPrimitiveType),
+                        ),
+                    )
+                    ?.let { invokeReflect(it, builder, 0) }
+            }
+
+            val buildMethod =
+                ReflectMatcher.findMethod(
+                    builder.javaClass,
+                    ReflectMatcher.MethodQuery(name = "build", exactParamTypes = emptyList()),
+                ) ?: throw ActionException(ERR_NO_SERVICE, "CaptureArgs.Builder.build not found")
+            val captureArgs =
+                invokeReflect(buildMethod, builder)
+                    ?: throw ActionException(ERR_RUNTIME, "CaptureArgs.Builder.build returned null")
+
+            // 全版本 ScreenCaptureListener 构造器统一只认 ObjIntConsumer，绝不匹配 BiConsumer
+            val listenerCtor =
+                listenerClass.declaredConstructors.firstOrNull { ctor ->
+                    ctor.parameterCount == 1 && ctor.parameterTypes[0] == ObjIntConsumer::class.java
+                }
+                    ?: throw ActionException(
+                        ERR_NO_SERVICE,
+                        "ScreenCaptureListener(ObjIntConsumer) not found on ${listenerClass.name}",
+                    )
+            listenerCtor.isAccessible = true
+
+            val latch = CountDownLatch(1)
+            val stateRef = AtomicReference<Any?>(CAPTURE_STATE_PENDING)
+            val consumer =
+                ObjIntConsumer<Any?> { screenshotBuffer, status ->
+                    val delivery = CaptureCallbackDelivery(screenshotBuffer, status)
+                    if (stateRef.compareAndSet(CAPTURE_STATE_PENDING, delivery)) {
+                        latch.countDown()
+                    } else {
+                        closeScreenshotBufferQuietly(screenshotBuffer)
+                    }
+                }
+            val listener =
+                try {
+                    listenerCtor.newInstance(consumer)
+                } catch (t: Throwable) {
+                    throw ActionException(
+                        ERR_NO_SERVICE,
+                        "ScreenCaptureListener instantiation failed: ${t.javaClass.simpleName}",
+                        t,
+                    )
+                }
+
+            try {
+                invokeReflect(captureMethod, wms, displayId, captureArgs, listener)
+            } catch (t: Throwable) {
+                val prev = stateRef.getAndSet(CAPTURE_STATE_CANCELLED)
+                if (prev is CaptureCallbackDelivery) {
+                    closeScreenshotBufferQuietly(prev.screenshotBuffer)
+                }
+                throw t
+            }
+
+            val awaited =
+                try {
+                    latch.await(timeoutMs.coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+                } catch (ie: InterruptedException) {
+                    val prev = stateRef.getAndSet(CAPTURE_STATE_CANCELLED)
+                    if (prev is CaptureCallbackDelivery) {
+                        closeScreenshotBufferQuietly(prev.screenshotBuffer)
+                    }
+                    Thread.currentThread().interrupt()
+                    throw ActionException(ERR_RUNTIME, "captureDisplay interrupted", ie)
+                }
+            val state = stateRef.getAndSet(CAPTURE_STATE_CANCELLED)
+            if (!awaited) {
+                if (state is CaptureCallbackDelivery) {
+                    closeScreenshotBufferQuietly(state.screenshotBuffer)
+                }
+                throw ActionException(ERR_RUNTIME, "captureDisplay timed out")
+            }
+            val delivery =
+                state as? CaptureCallbackDelivery
+                    ?: throw ActionException(ERR_RUNTIME, "captureDisplay missing callback")
+            val status = delivery.status
+            val screenshotBuffer =
+                delivery.screenshotBuffer
+                    ?: run {
+                        if (status != 0) {
+                            throw ActionException(
+                                ERR_RUNTIME,
+                                "captureDisplay failed status=$status",
+                            )
+                        }
+                        throw ActionException(ERR_RUNTIME, "captureDisplay returned null buffer")
+                    }
+
+            try {
+                if (status != 0) {
+                    throw ActionException(ERR_RUNTIME, "captureDisplay failed status=$status")
+                }
+                val hwBuffer = extractHardwareBuffer(screenshotBuffer)
+                val containsSecure = checkContainsSecureLayers(screenshotBuffer, rejectSecure)
+                if (containsSecure && rejectSecure) {
+                    throw ActionException(ERR_SECURE, "secure layer present")
+                }
+                val colorSpace = extractColorSpace(screenshotBuffer)
+                return hardwareRenderer.renderAndEncode(
+                    hardwareBuffer = hwBuffer,
+                    colorSpace = colorSpace,
+                    maxEdge = maxEdge,
+                    quality = quality.coerceIn(MIN_JPEG_QUALITY, MAX_JPEG_QUALITY),
+                    computeGrid = computeGrid,
+                )
+            } finally {
+                closeScreenshotBufferQuietly(screenshotBuffer)
+            }
+        }
+
+        private fun findCaptureArgsBuilderClass(captureArgsClass: Class<*>): Class<*> =
+            captureArgsClass.declaredClasses.firstOrNull { it.simpleName == "Builder" }
+                ?: ReflectMatcher.loadClassOrNull(
+                    "${captureArgsClass.name}\$Builder",
+                    captureArgsClass.classLoader,
+                )
+                ?: throw ActionException(
+                    ERR_NO_SERVICE,
+                    "CaptureArgs.Builder not found for ${captureArgsClass.name}",
+                )
+
+        private fun extractHardwareBuffer(screenshotBuffer: Any): Any {
+            val getHw =
+                ReflectMatcher.findMethod(
+                    screenshotBuffer.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "getHardwareBuffer",
+                        exactParamTypes = emptyList(),
+                    ),
+                )
+                    ?: throw ActionException(
+                        ERR_NO_SERVICE,
+                        "ScreenshotHardwareBuffer.getHardwareBuffer not found",
+                    )
+            return invokeReflect(getHw, screenshotBuffer)
+                ?: throw ActionException(
+                    ERR_RUNTIME,
+                    "ScreenshotHardwareBuffer returned null HardwareBuffer",
+                )
+        }
+
+        private fun checkContainsSecureLayers(
+            screenshotBuffer: Any,
+            rejectSecure: Boolean,
+        ): Boolean {
+            val method =
+                ReflectMatcher.findMethod(
+                    screenshotBuffer.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "containsSecureLayers",
+                        returnType = Boolean::class.javaPrimitiveType,
+                        exactParamTypes = emptyList(),
+                    ),
+                )
+            if (method == null) {
+                if (rejectSecure) {
+                    // 安全红线 fail-closed：无法判定安全层且要求拒截时绝不放行像素
+                    throw ActionException(
+                        ERR_NO_SERVICE,
+                        "ScreenshotHardwareBuffer.containsSecureLayers unavailable",
+                    )
+                }
+                return false
+            }
+            return invokeReflect(method, screenshotBuffer) == true
+        }
+
+        private fun extractColorSpace(screenshotBuffer: Any): Any? {
+            val method =
+                ReflectMatcher.findMethod(
+                    screenshotBuffer.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "getColorSpace",
+                        exactParamTypes = emptyList(),
+                    ),
+                ) ?: return null
+            return runCatching { invokeReflect(method, screenshotBuffer) }.getOrNull()
+        }
+
+        private fun closeScreenshotBufferQuietly(screenshotBuffer: Any?) {
+            if (screenshotBuffer == null) return
+            // Android 17 ScreenshotHardwareBuffer 实现 AutoCloseable，单次 close() 同时释放 mHardwareBuffer
+            // 与
+            // mGainmap
+            if (screenshotBuffer is AutoCloseable) {
+                try {
+                    screenshotBuffer.close()
+                } catch (_: Throwable) {}
+                return
+            }
+            // Android 15/16 及 HyperOS 4 非 AutoCloseable：除主缓冲区外，HDR 场景须同步关闭 mGainmap
+            val hw =
+                try {
+                    extractHardwareBuffer(screenshotBuffer)
+                } catch (_: Throwable) {
+                    null
+                }
+            if (hw != null) {
+                closeHardwareBufferQuietly(hw)
+            }
+            val gainmap =
+                try {
+                    ReflectMatcher.findField(
+                            screenshotBuffer.javaClass,
+                            ReflectMatcher.FieldQuery(listOf("mGainmap")),
+                        )
+                        ?.get(screenshotBuffer)
+                } catch (_: Throwable) {
+                    null
+                }
+            if (gainmap != null && gainmap !== hw) {
+                closeHardwareBufferQuietly(gainmap)
+            }
+        }
+
+        private fun closeHardwareBufferQuietly(hwBuffer: Any) {
+            try {
+                if (hwBuffer is AutoCloseable) {
+                    hwBuffer.close()
+                    return
+                }
+                ReflectMatcher.findMethod(
+                        hwBuffer.javaClass,
+                        ReflectMatcher.MethodQuery(name = "close", exactParamTypes = emptyList()),
+                    )
+                    ?.invoke(hwBuffer)
+            } catch (_: Throwable) {}
         }
 
         fun displaySizeViaGlobal(displayManagerGlobal: Any, displayId: Int): Pair<Int, Int>? {
