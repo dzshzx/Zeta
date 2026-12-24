@@ -119,18 +119,30 @@ func (m sessionMetaPayload) isAutoReview() bool {
 
 var subagentRecords sync.Map
 
+func parseSessionMeta(raw []byte) (sessionMetaPayload, bool) {
+	var rl rolloutLine
+	var m sessionMetaPayload
+	if json.Unmarshal(raw, &rl) != nil || rl.Type != "session_meta" || json.Unmarshal(rl.Payload, &m) != nil {
+		return sessionMetaPayload{}, false
+	}
+	return m, true
+}
+
+func readSessionMeta(path string) (sessionMetaPayload, bool) {
+	raw, err := rolloutLineAt(path, 0)
+	if err != nil {
+		return sessionMetaPayload{}, false
+	}
+	return parseSessionMeta(raw)
+}
+
 // IsSubagentRecord 报告记录 path 是不是子代理一类的会话，只读开头一行；读不出来时当作不是。
 func IsSubagentRecord(path string) bool {
 	if v, ok := subagentRecords.Load(path); ok {
 		return v.(bool)
 	}
-	raw, err := rolloutLineAt(path, 0)
-	if err != nil {
-		return false
-	}
-	var rl rolloutLine
-	var m sessionMetaPayload
-	if json.Unmarshal(raw, &rl) != nil || rl.Type != "session_meta" || json.Unmarshal(rl.Payload, &m) != nil {
+	m, ok := readSessionMeta(path)
+	if !ok {
 		return false
 	}
 	sub := m.isSubagent()
@@ -478,12 +490,11 @@ func ReadSessionImage(path, position string) (mediaType, data string, err error)
 	if err1 != nil || err2 != nil || line < 0 || index < 0 {
 		return "", "", fmt.Errorf("bad position: %q", position)
 	}
-	raw, err := rolloutLineAt(path, line)
+	metaLine, raw, err := rolloutLineWithMeta(path, line)
 	if err != nil {
 		return "", "", err
 	}
-	raw = hydrateRolloutLineImages(codexDir, path, raw)
-	images, err := lineImages(raw)
+	images, err := lineImages(codexDir, metaLine, raw)
 	if err != nil {
 		return "", "", err
 	}
@@ -511,17 +522,51 @@ func rolloutLineAt(path string, number int) ([]byte, error) {
 	return rr.nextLine()
 }
 
-func lineImages(raw []byte) ([]codexitem.Image, error) {
-	var rl rolloutLine
+func rolloutLineWithMeta(path string, number int) (metaLine, targetLine []byte, err error) {
+	rr, err := openRollout(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rr.Close()
+	first, err := rr.nextLine()
+	if err != nil {
+		return nil, nil, err
+	}
+	if number == 0 {
+		return first, first, nil
+	}
+	metaLine = bytes.Clone(first)
+	for range number - 1 {
+		if err := rr.skipLine(); err != nil {
+			return nil, nil, fmt.Errorf("no such line: %w", err)
+		}
+	}
+	targetLine, err = rr.nextLine()
+	if err != nil {
+		return nil, nil, fmt.Errorf("no such line: %w", err)
+	}
+	return metaLine, targetLine, nil
+}
+
+func lineImages(codexDir string, metaLine, raw []byte) ([]codexitem.Image, error) {
+	var rl struct {
+		Type    string            `json:"type"`
+		Payload json.RawMessage   `json:"payload"`
+		Images  []rolloutImageRef `json:"images"`
+	}
 	if err := json.Unmarshal(raw, &rl); err != nil {
 		return nil, err
+	}
+	payload := rl.Payload
+	if len(rl.Images) > 0 {
+		payload = hydrateRolloutPayloadImages(codexDir, metaLine, payload, rl.Images)
 	}
 	var p struct {
 		Content json.RawMessage `json:"content"`
 		Output  json.RawMessage `json:"output"`
 		Item    json.RawMessage `json:"item"`
 	}
-	if err := json.Unmarshal(rl.Payload, &p); err != nil {
+	if err := json.Unmarshal(payload, &p); err != nil {
 		return nil, err
 	}
 	if rl.Type == "response_item" {

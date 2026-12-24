@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -227,11 +228,11 @@ func (c *Conversation) isAutoApproveMode() bool {
 	}
 	auto := c.tool().AutoApproves
 	if auto == nil {
-		auto = func(mode string, _ map[string]string) bool {
+		auto = func(mode string, _ map[string]string, _ *bridgeproto.ConfigPermissionsMeta) bool {
 			return harnessdef.IsAutoApproveMode(c.def(), mode)
 		}
 	}
-	return c.modes.process != "" && auto(c.modes.process, c.configPermissions) || auto(c.modes.view().Shown, c.configPermissions)
+	return c.modes.process != "" && auto(c.modes.process, c.configPermissions, c.configPermsMeta) || auto(c.modes.view().Shown, c.configPermissions, c.configPermsMeta)
 }
 
 func isPeerOutgoing(m *outgoing) bool {

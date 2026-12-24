@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -26,8 +27,12 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	auto := Of(harnessdef.Codex).Conversation(&Env{Home: home}, func() {}).AutoApproves
-	if !auto("config", nil) {
+	if !auto("config", nil, nil) {
 		t.Fatal("没有配置时是完全访问，应算自动放行")
+	}
+	// 无 ~/.codex/config.toml 且无中转时，合规模式 on-request + workspace-write 应默认 auto_review 放行（C8(c)）
+	if !auto("approval_policy=on-request,sandbox_mode=workspace-write", nil, nil) {
+		t.Fatal("缺失 config.toml 且无中转时，合规 workspace-write 应默认 auto_review 放行")
 	}
 	// 家目录是完全访问，但项目层报 on-request + user + workspace-write 时应不自动放行
 	projectRestrict := map[string]string{
@@ -35,7 +40,7 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 		harnessdef.CodexKeyReviewer: harnessdef.CodexReviewerUser,
 		harnessdef.CodexKeySandbox:  harnessdef.CodexSandboxWorkspace,
 	}
-	if auto("config", projectRestrict) {
+	if auto("config", projectRestrict, nil) {
 		t.Fatal("家目录为完全访问但项目层为 on-request+user+workspace-write 时不应自动放行")
 	}
 	// Codex 0.180.0：合规 workspace-write + on-request 未显式写 approvals_reviewer 时默认 auto_review；
@@ -50,9 +55,31 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 		"sandbox_mode=danger-full-access": true,
 		"sandbox_mode=read-only":          false,
 	} {
-		if auto(mode, nil) != want {
-			t.Errorf("AutoApproves(%q, nil) = %v, want %v", mode, !want, want)
+		if auto(mode, nil, nil) != want {
+			t.Errorf("AutoApproves(%q, nil, nil) = %v, want %v", mode, !want, want)
 		}
+	}
+	// 项目层显式配置 approvals_reviewer=auto_review 时，即使家目录未显式配置且对话切到 read-only，也不得被家目录误降级（C8(a)）
+	projectExplicitAuto := map[string]string{
+		harnessdef.CodexKeyApproval: harnessdef.CodexApprovalOnRequest,
+		harnessdef.CodexKeyReviewer: harnessdef.CodexReviewerAuto,
+		harnessdef.CodexKeySandbox:  harnessdef.CodexSandboxWorkspace,
+	}
+	if !auto("sandbox_mode=read-only", projectExplicitAuto, &bridgeproto.ConfigPermissionsMeta{ReviewerExplicit: true, AutoReviewEligible: true}) {
+		t.Fatal("项目层显式 auto_review 在切到 read-only 时不应被家目录配置误降级")
+	}
+	// 项目层/生效配置为隐式 user（read-only）且具自动审核资格时，对话改选 workspace-write 应对称升级为 auto_review（C8(b)）
+	projectImplicitReadOnly := map[string]string{
+		harnessdef.CodexKeyApproval: harnessdef.CodexApprovalOnRequest,
+		harnessdef.CodexKeyReviewer: harnessdef.CodexReviewerUser,
+		harnessdef.CodexKeySandbox:  harnessdef.CodexSandboxReadOnly,
+	}
+	if !auto("sandbox_mode=workspace-write", projectImplicitReadOnly, &bridgeproto.ConfigPermissionsMeta{ReviewerExplicit: false, AutoReviewEligible: true}) {
+		t.Fatal("隐式 user 的 read-only 会话改选 workspace-write 时应对称升级为 auto_review")
+	}
+	// 同理，隐式 auto_review 的 workspace-write 切到 read-only 时对称降级为 user
+	if auto("sandbox_mode=read-only", projectExplicitAuto, &bridgeproto.ConfigPermissionsMeta{ReviewerExplicit: false, AutoReviewEligible: true}) {
+		t.Fatal("隐式 auto_review 的 workspace-write 切到 read-only 时应降级为 user")
 	}
 	// 显式写 approvals_reviewer = 'user' 时必须尊重用户配置
 	if err := os.WriteFile(cfg, []byte("approval_policy = 'on-request'\napprovals_reviewer = 'user'\nsandbox_mode = 'workspace-write'\n"), 0600); err != nil {
@@ -64,8 +91,8 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 		"sandbox_mode=danger-full-access": true,
 		"sandbox_mode=read-only":          false,
 	} {
-		if auto(mode, nil) != want {
-			t.Errorf("explicit user AutoApproves(%q, nil) = %v, want %v", mode, !want, want)
+		if auto(mode, nil, nil) != want {
+			t.Errorf("explicit user AutoApproves(%q, nil, nil) = %v, want %v", mode, !want, want)
 		}
 	}
 	// 关闭 guardian_approval 或使用非官方 openai_base_url 时不启用默认 auto_review
@@ -76,7 +103,7 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 		if err := os.WriteFile(cfg, []byte(rawCfg), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if auto("config", nil) {
+		if auto("config", nil, nil) {
 			t.Errorf("AutoApproves(config) should be false for %q", rawCfg)
 		}
 	}
@@ -86,10 +113,10 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 		harnessdef.CodexKeyReviewer: harnessdef.CodexReviewerUser,
 		harnessdef.CodexKeySandbox:  harnessdef.CodexSandboxOff,
 	}
-	if !auto("config", projectOpen) {
+	if !auto("config", projectOpen, nil) {
 		t.Fatal("家目录受限但项目层为 danger-full-access 时应自动放行")
 	}
-	if auto("sandbox_mode=read-only", projectOpen) {
+	if auto("sandbox_mode=read-only", projectOpen, nil) {
 		t.Fatal("对话里另选 read-only 应覆盖项目层并阻止自动放行")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
@@ -66,29 +67,37 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	cfgPath := codexDir + "/config.toml"
 	agentTree := e.codexAgentTree()
 	defaultSpeed := &SettingCache[string]{Path: cfgPath, Parse: harnesscfg.CodexDefaultSpeedFromConfig}
-	permissions := &SettingCache[harnesscfg.CodexConfigPermissions]{Path: cfgPath, Parse: harnesscfg.ParseCodexConfigPermissions}
+	permissions := &SettingCache[harnesscfg.CodexConfigPermissions]{
+		Path:    cfgPath,
+		Parse:   harnesscfg.ParseCodexConfigPermissions,
+		Missing: harnesscfg.DefaultCodexConfigPermissions,
+	}
 	return &conv.Harness{
 		DefaultMode:  func() string { return harnessdef.CodexModeConfig },
 		DefaultSpeed: defaultSpeed.Get,
-		AutoApproves: func(mode string, configPerms map[string]string) bool {
-			cfgPerm := permissions.Get()
+		AutoApproves: func(mode string, configPerms map[string]string, meta *bridgeproto.ConfigPermissionsMeta) bool {
 			fields := maps.Clone(harnessdef.CodexPermissionDefaults)
 			picks, _ := h.Info().PermissionPicks(mode)
 			if len(configPerms) > 0 {
 				maps.Copy(fields, configPerms)
 				maps.Copy(fields, picks)
-				if !cfgPerm.ExplicitReviewer && picks[harnessdef.CodexKeyReviewer] == "" &&
-					configPerms[harnessdef.CodexKeySandbox] == harnessdef.CodexSandboxWorkspace &&
-					fields[harnessdef.CodexKeySandbox] != harnessdef.CodexSandboxWorkspace &&
-					fields[harnessdef.CodexKeyReviewer] == harnessdef.CodexReviewerAuto {
-					fields[harnessdef.CodexKeyReviewer] = harnessdef.CodexReviewerUser
+				if meta != nil && !meta.ReviewerExplicit && picks[harnessdef.CodexKeyReviewer] == "" {
+					fields[harnessdef.CodexKeyReviewer] = harnessdef.CodexDefaultReviewer(
+						fields[harnessdef.CodexKeyApproval],
+						fields[harnessdef.CodexKeySandbox],
+						meta.AutoReviewEligible,
+					)
 				}
 			} else {
+				cfgPerm := permissions.Get()
 				maps.Copy(fields, cfgPerm.Fields)
 				maps.Copy(fields, picks)
 				if !cfgPerm.ExplicitReviewer && picks[harnessdef.CodexKeyReviewer] == "" {
-					eligible := cfgPerm.AutoReviewEligible && codex.CurrentRelay(e.Tilde()) == ""
-					fields[harnessdef.CodexKeyReviewer] = harnessdef.CodexDefaultReviewer(fields[harnessdef.CodexKeyApproval], fields[harnessdef.CodexKeySandbox], eligible)
+					rev := harnessdef.CodexDefaultReviewer(fields[harnessdef.CodexKeyApproval], fields[harnessdef.CodexKeySandbox], cfgPerm.AutoReviewEligible)
+					if rev == harnessdef.CodexReviewerAuto && codex.CurrentRelay(e.Tilde()) != "" {
+						rev = harnessdef.CodexReviewerUser
+					}
+					fields[harnessdef.CodexKeyReviewer] = rev
 				}
 			}
 			return harnessdef.CodexAutoApproves(fields)
@@ -170,9 +179,6 @@ func (codexHarness) FindSubagent(e *Env, toolUse, hint string, sessions []string
 
 func planCodexLogs(ctx *storage.Ctx) *storage.Plan {
 	logRoot := fsutil.JoinPath(ctx.Paths.Home, ".codex/log")
-	if fsutil.IsLink(logRoot) {
-		return storage.NewPlan(ctx)
-	}
 	roots := []string{logRoot}
 	if tuiDir, ok := fsutil.SafeChild(logRoot, "tui", true); ok {
 		roots = append(roots, tuiDir)

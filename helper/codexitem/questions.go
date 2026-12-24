@@ -47,10 +47,22 @@ const (
 	replyClose = "</send_user_message_question_reply>"
 )
 
-func marshalInertSigilString(s string) string {
-	b, _ := json.Marshal(s)
-	r := strings.NewReplacer("$", `\u0024`, "@", `\u0040`)
-	return r.Replace(string(b))
+var inertSigilReplacer = strings.NewReplacer("$", `\u0024`, "@", `\u0040`)
+
+type inertSigilString string
+
+func (s inertSigilString) MarshalJSON() ([]byte, error) {
+	b, err := json.Marshal(string(s))
+	if err != nil {
+		return nil, err
+	}
+	return []byte(inertSigilReplacer.Replace(string(b))), nil
+}
+
+type encodedQuestionReply struct {
+	ID       inertSigilString `json:"questionItemId"`
+	Question inertSigilString `json:"question"`
+	Answer   string           `json:"answer"`
 }
 
 func EncodeReplies(replies []QuestionReply) string {
@@ -58,25 +70,16 @@ func EncodeReplies(replies []QuestionReply) string {
 		body, _ := json.Marshal(replies)
 		return replyOpen + "\n" + string(body) + "\n" + replyClose
 	}
-	var sb strings.Builder
-	sb.WriteString(replyOpen)
-	sb.WriteString("\n[")
+	encoded := make([]encodedQuestionReply, len(replies))
 	for i, rep := range replies {
-		if i > 0 {
-			sb.WriteByte(',')
+		encoded[i] = encodedQuestionReply{
+			ID:       inertSigilString(rep.ID),
+			Question: inertSigilString(rep.Question),
+			Answer:   rep.Answer,
 		}
-		ans, _ := json.Marshal(rep.Answer)
-		sb.WriteString(`{"questionItemId":`)
-		sb.WriteString(marshalInertSigilString(rep.ID))
-		sb.WriteString(`,"question":`)
-		sb.WriteString(marshalInertSigilString(rep.Question))
-		sb.WriteString(`,"answer":`)
-		sb.Write(ans)
-		sb.WriteByte('}')
 	}
-	sb.WriteString("]\n")
-	sb.WriteString(replyClose)
-	return sb.String()
+	body, _ := json.Marshal(encoded)
+	return replyOpen + "\n" + string(body) + "\n" + replyClose
 }
 
 // ParseQuestionReply 只认完整的回答，引用片段仍按普通消息处理。

@@ -303,6 +303,7 @@ func (c *Conversation) applyModeState(ms bridgeproto.ModeState, atStart bool) {
 	}
 	if ms.ConfigPermissions != nil {
 		c.configPermissions = ms.ConfigPermissions
+		c.configPermsMeta = ms.ConfigPermissionsMeta
 	}
 }
 

@@ -231,7 +231,7 @@ func (e *Env) DebugLogSources() []sysops.DebugLogSource {
 	for _, d := range harnessdef.All {
 		dirs, suffix := Of(d).DebugLogs(e)
 		for _, dir := range dirs {
-			out = append(out, sysops.DebugLogSource{Harness: d.Name(), Dir: dir, Suffix: suffix})
+			out = append(out, sysops.DebugLogSource{Harness: d.Name(), Root: e.Home, Dir: dir, Suffix: suffix})
 		}
 	}
 	return out

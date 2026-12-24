@@ -13,7 +13,7 @@ import (
 // ThreadEvent 同时识别普通 rollout 和按条目分页的记录，进度文字不代表回答结束。
 func ThreadEvent(line []byte) sessionproto.ThreadEvent {
 	var rl rolloutLine
-	if !fsutil.HasAny(line, `"user_message"`, `"UserMessage"`, `"userMessage"`, `"task_complete"`, `"user"`) || json.Unmarshal(line, &rl) != nil {
+	if !fsutil.HasAny(line, `"user_message"`, `"UserMessage"`, `"userMessage"`, `"FunctionCallOutput"`, `"functionCallOutput"`, `"task_complete"`, `"user"`) || json.Unmarshal(line, &rl) != nil {
 		return sessionproto.ThreadEvent{}
 	}
 	at := parseTimestampMillis(rl.Timestamp)
@@ -45,9 +45,13 @@ func ThreadEvent(line []byte) sessionproto.ThreadEvent {
 			text = ev.Message
 			image = len(ev.Images)+len(ev.LocalImages) > 0
 		case "item_completed":
-			it, _, ok := parseItemEvent(rl.Payload)
-			if ok && it.Type == "userMessage" && len(it.Replies) == 0 {
-				text, image = it.Text, it.HasUserImage
+			if it, _, ok := parseItemEvent(rl.Payload); ok {
+				switch {
+				case it.Type == "userMessage" && len(it.Replies) == 0:
+					text, image = it.Text, it.HasUserImage
+				case it.Type == "functionCallOutput":
+					text = it.DeliveredPromptText()
+				}
 			}
 		}
 	}

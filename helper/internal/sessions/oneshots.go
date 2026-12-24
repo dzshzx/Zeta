@@ -205,10 +205,11 @@ func diagFilesMethod(_ context.Context, e *harness.Env, _ OneShotParams) (any, e
 }
 
 func diagTailMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, error) {
-	if !sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), p.Path) {
+	root, ok := sysops.DiagReadableRoot(e.Hosts, e.DiagCache(), e.DebugLogSources(), p.Path)
+	if !ok {
 		return nil, ErrBadRequest
 	}
-	return sysops.ReadDiagTail(p.Path, p.Redact)
+	return sysops.ReadDiagTailInRoot(root, p.Path, p.Redact)
 }
 
 // CmdSessionStartWithStderr 是终端 CLI 的 SessionStart hook 子命令（可指定 stderr 输出目标）：

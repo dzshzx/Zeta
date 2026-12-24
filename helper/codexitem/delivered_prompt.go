@@ -4,14 +4,6 @@ import "strings"
 
 var xmlEntityUnescaper = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&")
 
-// DeliveredPromptPreview 返回委派或定时任务开篇提示的摘要正文；中途插话（isSteer）或普通 toolResult 返回空串。
-func (it Item) DeliveredPromptPreview() string {
-	if it.IsSteer {
-		return ""
-	}
-	return it.DeliveredPromptText()
-}
-
 // DeliveredPromptText 从 Codex 0.180.0 的 functionCallOutput 委派或定时任务条目中提取可展示的提示正文，
 // 普通 toolResult 或无法识别的定时任务原文一律返回空串，避免泄露自动化内存路径与运行元数据。
 func (it Item) DeliveredPromptText() string {

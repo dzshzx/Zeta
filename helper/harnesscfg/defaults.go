@@ -99,6 +99,7 @@ func (st *Store) withRelaySnapshot(ctx context.Context, ops RelayOps, fn func(*S
 	}
 	scoped := *st
 	scoped.relayModel = model
+	scoped.relayOn = strings.TrimSpace(model) != "" || (ops.Active != nil && ops.Active())
 	d, err := fn(&scoped)
 	if err != nil {
 		return Defaults{}, err
@@ -162,7 +163,10 @@ func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, e
 	if ops.WithModelLock != nil {
 		return st.Defaults(ctx)
 	}
-	d := st.spec.defaults.read(ctx, st, s)
+	scoped := *st
+	scoped.relayModel = model
+	scoped.relayOn = true
+	d := scoped.spec.defaults.read(ctx, &scoped, s)
 	if model != "" {
 		d.Model = model
 	}

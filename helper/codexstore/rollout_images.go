@@ -1,7 +1,6 @@
 package codexstore
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -39,8 +38,7 @@ func rolloutImageDBPath(codexDir string) (string, bool) {
 		return "", false
 	}
 	dir := filepath.Join(codexDir, rolloutImagesDirName)
-	dirInfo, err := os.Lstat(dir)
-	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
+	if !fsutil.IsRealDir(dir) {
 		return "", false
 	}
 	dbPath := filepath.Join(dir, rolloutImagesDBName)
@@ -101,19 +99,18 @@ func validRolloutImagePrefix(prefix string) bool {
 	return true
 }
 
-func readRolloutImageOwner(path string) (threadID, sessionID string, ok bool) {
-	raw, err := rolloutLineAt(path, 0)
-	if err != nil {
-		return "", "", false
-	}
-	var rl rolloutLine
-	var m sessionMetaPayload
-	if json.Unmarshal(raw, &rl) != nil || rl.Type != "session_meta" || json.Unmarshal(rl.Payload, &m) != nil {
-		return "", "", false
-	}
+func ownerFromSessionMeta(m sessionMetaPayload) (threadID, sessionID string, ok bool) {
 	threadID = strings.TrimSpace(m.ID)
 	sessionID = cmp.Or(strings.TrimSpace(m.SessionID), threadID)
 	return threadID, sessionID, threadID != "" && sessionID != ""
+}
+
+func readRolloutImageOwner(path string) (threadID, sessionID string, ok bool) {
+	m, ok := readSessionMeta(path)
+	if !ok {
+		return "", "", false
+	}
+	return ownerFromSessionMeta(m)
 }
 
 func openRolloutImageDBReadOnly(dbPath string) (*sql.DB, error) {
@@ -141,24 +138,77 @@ WHERE thread_id = ? AND session_id = ? AND digest = ?`
 	return data, true
 }
 
-// hydrateRolloutLineImages 还原 Codex 0.180.0 rollout 行顶层 images 信封引用的外置图片；
-// 仅重写当前值为官方不可用占位图的目标槽位，缺失或未授权时以空数据清空占位，不返回假图并保持同层图片序号对齐。
-func hydrateRolloutLineImages(codexDir, rolloutPath string, raw []byte) []byte {
-	if !bytes.Contains(raw, []byte(`"images"`)) {
-		return raw
+type jsonSlot struct {
+	m map[string]any
+	k string
+	a []any
+	i int
+}
+
+func (s jsonSlot) set(v string) {
+	if s.m != nil {
+		s.m[s.k] = v
+	} else {
+		s.a[s.i] = v
 	}
-	var env struct {
-		Images []rolloutImageRef `json:"images"`
+}
+
+type pendingImageHydration struct {
+	ref  rolloutImageRef
+	slot jsonSlot
+}
+
+// hydrateRolloutPayloadImages 还原 Codex 0.180.0 rollout 行顶层 images 信封引用的外置图片；
+// 先确认存在命中官方占位图的合法槽位，再按需解析归属并查 SQLite，缺失或未授权时以空数据清空占位以保持同层图片序号对齐。
+func hydrateRolloutPayloadImages(codexDir string, metaLine []byte, payload json.RawMessage, refs []rolloutImageRef) json.RawMessage {
+	type validRef struct {
+		ref     rolloutImageRef
+		subPtr  string
+		wantVal string
 	}
-	if json.Unmarshal(raw, &env) != nil || len(env.Images) == 0 {
-		return raw
+	var valid []validRef
+	for _, ref := range refs {
+		subPtr, ok := strings.CutPrefix(ref.Pointer, "/payload")
+		if !ok || !strings.HasPrefix(subPtr, "/") ||
+			!validRolloutImageDigest(ref.Digest) ||
+			!validRolloutImagePrefix(ref.Prefix) {
+			continue
+		}
+		want := codexUnavailableDataURL
+		if ref.Prefix == "" {
+			want = codexUnavailableBase64
+		}
+		valid = append(valid, validRef{ref: ref, subPtr: subPtr, wantVal: want})
 	}
-	var doc any
-	if json.Unmarshal(raw, &doc) != nil {
-		return raw
+	if len(valid) == 0 {
+		return payload
 	}
 
-	threadID, sessionID, hasOwner := readRolloutImageOwner(rolloutPath)
+	var doc any
+	if json.Unmarshal(payload, &doc) != nil {
+		return payload
+	}
+
+	seenPtr := make(map[string]struct{}, len(valid))
+	var pending []pendingImageHydration
+	for _, vr := range valid {
+		if _, dup := seenPtr[vr.subPtr]; dup {
+			continue
+		}
+		if slot, ok := lookupJSONPointerPlaceholder(doc, vr.subPtr, vr.wantVal); ok {
+			seenPtr[vr.subPtr] = struct{}{}
+			pending = append(pending, pendingImageHydration{ref: vr.ref, slot: slot})
+		}
+	}
+	if len(pending) == 0 {
+		return payload
+	}
+
+	var threadID, sessionID string
+	var hasOwner bool
+	if m, ok := parseSessionMeta(metaLine); ok {
+		threadID, sessionID, hasOwner = ownerFromSessionMeta(m)
+	}
 	var db *sql.DB
 	if hasOwner {
 		if dbPath, ok := rolloutImageDBPath(codexDir); ok {
@@ -171,108 +221,97 @@ func hydrateRolloutLineImages(codexDir, rolloutPath string, raw []byte) []byte {
 
 	ctx, cancel := context.WithTimeout(context.Background(), rolloutImageSQLTimeout)
 	defer cancel()
-	cache := map[string][]byte{}
-	changed := false
+	cache := make(map[string]string, len(pending))
 
-	for _, ref := range env.Images {
-		if !strings.HasPrefix(ref.Pointer, "/payload/") ||
-			!validRolloutImageDigest(ref.Digest) ||
-			!validRolloutImagePrefix(ref.Prefix) {
-			continue
-		}
-		wantPlaceholder := codexUnavailableDataURL
-		if ref.Prefix == "" {
-			wantPlaceholder = codexUnavailableBase64
-		}
-		var blob []byte
-		found := false
+	for _, item := range pending {
+		replacement := item.ref.Prefix
 		if hasOwner && db != nil {
-			if cached, ok := cache[ref.Digest]; ok {
-				blob, found = cached, len(cached) > 0
-			} else {
-				blob, found = loadRolloutImageBlob(ctx, db, threadID, sessionID, ref.Digest)
-				cache[ref.Digest] = blob
+			b64, cached := cache[item.ref.Digest]
+			if !cached {
+				if blob, found := loadRolloutImageBlob(ctx, db, threadID, sessionID, item.ref.Digest); found {
+					b64 = base64.StdEncoding.EncodeToString(blob)
+				}
+				cache[item.ref.Digest] = b64
+			}
+			if b64 != "" {
+				replacement = item.ref.Prefix + b64
 			}
 		}
-		replacement := ref.Prefix
-		if found {
-			replacement = ref.Prefix + base64.StdEncoding.EncodeToString(blob)
-		}
-		if replaceJSONPointerPlaceholder(doc, ref.Pointer, wantPlaceholder, replacement) {
-			changed = true
-		}
+		item.slot.set(replacement)
 	}
-	if !changed {
-		return raw
-	}
+
 	out, err := json.Marshal(doc)
 	if err != nil {
-		return raw
+		return payload
 	}
 	return out
 }
 
-func replaceJSONPointerPlaceholder(doc any, pointer, wantCurrent, replacement string) bool {
+func lookupJSONPointerPlaceholder(doc any, pointer, wantCurrent string) (jsonSlot, bool) {
 	if !strings.HasPrefix(pointer, "/") {
-		return false
+		return jsonSlot{}, false
 	}
 	tokens := strings.Split(pointer[1:], "/")
-	if len(tokens) == 0 {
-		return false
-	}
-	for i := range tokens {
-		tokens[i] = strings.ReplaceAll(strings.ReplaceAll(tokens[i], "~1", "/"), "~0", "~")
-	}
 	cur := doc
-	for _, tok := range tokens[:len(tokens)-1] {
+	for i, rawTok := range tokens {
+		tok := strings.ReplaceAll(strings.ReplaceAll(rawTok, "~1", "/"), "~0", "~")
+		last := i == len(tokens)-1
 		switch node := cur.(type) {
 		case map[string]any:
-			next, ok := node[tok]
+			val, ok := node[tok]
 			if !ok {
-				return false
+				return jsonSlot{}, false
 			}
-			cur = next
+			if last {
+				s, ok := val.(string)
+				if !ok || s != wantCurrent {
+					return jsonSlot{}, false
+				}
+				return jsonSlot{m: node, k: tok}, true
+			}
+			cur = val
 		case []any:
-			idx, err := strconv.Atoi(tok)
-			if err != nil || idx < 0 || idx >= len(node) {
-				return false
+			idx, ok := parseJSONPointerIndex(tok, len(node))
+			if !ok {
+				return jsonSlot{}, false
+			}
+			if last {
+				s, ok := node[idx].(string)
+				if !ok || s != wantCurrent {
+					return jsonSlot{}, false
+				}
+				return jsonSlot{a: node, i: idx}, true
 			}
 			cur = node[idx]
 		default:
-			return false
+			return jsonSlot{}, false
 		}
 	}
-	last := tokens[len(tokens)-1]
-	switch node := cur.(type) {
-	case map[string]any:
-		s, ok := node[last].(string)
-		if !ok || s != wantCurrent {
-			return false
-		}
-		node[last] = replacement
-		return true
-	case []any:
-		idx, err := strconv.Atoi(last)
-		if err != nil || idx < 0 || idx >= len(node) {
-			return false
-		}
-		s, ok := node[idx].(string)
-		if !ok || s != wantCurrent {
-			return false
-		}
-		node[idx] = replacement
-		return true
-	default:
-		return false
-	}
+	return jsonSlot{}, false
 }
 
-func deleteRolloutImageOwners(codexDir, id string, extraSessionIDs []string) {
-	dbPath, ok := rolloutImageDBPath(codexDir)
-	if !ok {
+// parseJSONPointerIndex 严格按 RFC 6901 §4 解析数组下标，拒绝前导零与正负号（如 "00"、"01"、"+0"、"-0"）。
+func parseJSONPointerIndex(tok string, length int) (int, bool) {
+	if tok == "" || (len(tok) > 1 && tok[0] == '0') {
+		return 0, false
+	}
+	for i := 0; i < len(tok); i++ {
+		if tok[i] < '0' || tok[i] > '9' {
+			return 0, false
+		}
+	}
+	idx, err := strconv.Atoi(tok)
+	if err != nil || idx < 0 || idx >= length {
+		return 0, false
+	}
+	return idx, true
+}
+
+func deleteRolloutImageOwners(dbPath string, threadIDs []string) {
+	if len(threadIDs) == 0 {
 		return
 	}
-	dsn := fsutil.SQLiteFileURI(dbPath, "_pragma=busy_timeout(200)&_pragma=foreign_keys(1)")
+	dsn := fsutil.SQLiteFileURI(dbPath, "mode=rw&_pragma=busy_timeout(1500)&_pragma=foreign_keys(1)")
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return
@@ -283,10 +322,9 @@ func deleteRolloutImageOwners(codexDir, id string, extraSessionIDs []string) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), rolloutImageSQLTimeout)
 	defer cancel()
-	_, _ = db.ExecContext(ctx, `DELETE FROM image_owners WHERE thread_id = ? OR session_id = ?`, id, id)
-	for _, sid := range extraSessionIDs {
-		if sid != "" && sid != id {
-			_, _ = db.ExecContext(ctx, `DELETE FROM image_owners WHERE session_id = ?`, sid)
+	for _, tid := range threadIDs {
+		if tid != "" {
+			_, _ = db.ExecContext(ctx, `DELETE FROM image_owners WHERE thread_id = ?`, tid)
 		}
 	}
 }

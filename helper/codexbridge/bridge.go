@@ -112,6 +112,7 @@ type bridge struct {
 	userMode                  string
 	perms                     atomic.Pointer[permissions]
 	threadReviewer            atomic.Value // string：服务端 thread/start|resume|fork 返回的生效 approvalsReviewer
+	implicitAutoReviewAllowed atomic.Bool
 	implicitAutoReviewBlocked atomic.Bool
 	autoAccept                atomic.Bool
 	readOnly                  atomic.Bool
@@ -408,17 +409,15 @@ func (b *bridge) ensureThread() error {
 	}
 	resolvedReviewer := harnessdef.NormalizeCodexReviewer(res.ApprovalsReviewer)
 	b.threadReviewer.Store(resolvedReviewer)
+	if resolvedReviewer == harnessdef.CodexReviewerAuto {
+		b.implicitAutoReviewAllowed.Store(true)
+	}
 	var updatedFields map[string]string
-	if !openPerms.reviewerExplicit && openPerms.reviewer == harnessdef.CodexReviewerAuto && resolvedReviewer != harnessdef.CodexReviewerAuto {
-		// 服务端受管策略（requirements.toml）或旧版 Codex 未放行默认 auto_review：锁定回落 user 并同步对外状态。
-		b.implicitAutoReviewBlocked.Store(true)
-		if cur := b.perms.Load(); cur != nil {
-			cp := *cur
-			cp.reviewer = harnessdef.CodexReviewerUser
-			cp.autoReviewEligible = false
-			b.perms.Store(&cp)
-			updatedFields = cp.fields()
-		}
+	var updatedMeta *bridgeproto.ConfigPermissionsMeta
+	if method != "thread/resume" && !openPerms.reviewerExplicit && openPerms.reviewer == harnessdef.CodexReviewerAuto && resolvedReviewer != harnessdef.CodexReviewerAuto {
+		// 新建/分叉线程时服务端受管策略（requirements.toml）或旧版 Codex 未放行默认 auto_review：
+		// 锁定回落 user 并同步对外状态；thread/resume 沿用历史持久化 user 时不得误锁。
+		updatedFields, updatedMeta = b.blockImplicitAutoReview()
 	}
 	var initTitle string
 	b.RunOnLoop(func() {
@@ -428,7 +427,7 @@ func (b *bridge) ensureThread() error {
 		}
 		b.speed.openThread(res.ServiceTier, resume == "" || (fork && res.ServiceTier == ""))
 		if updatedFields != nil && !b.Closing.Load() {
-			b.emitConfigPermissionsStatus(updatedFields)
+			b.emitConfigPermissionsStatus(updatedFields, updatedMeta)
 		}
 	})
 	if (resume == "" || fork && res.Thread.ID != resume) && initTitle != "" {
@@ -1039,23 +1038,72 @@ func (c turnChoices) params() map[string]any {
 	return p
 }
 
-func (b *bridge) turnParams(c turnChoices) map[string]any {
+func (b *bridge) blockImplicitAutoReview() (map[string]string, *bridgeproto.ConfigPermissionsMeta) {
+	b.implicitAutoReviewBlocked.Store(true)
+	b.implicitAutoReviewAllowed.Store(false)
+	cur := b.perms.Load()
+	if cur == nil {
+		return nil, nil
+	}
+	cp := *cur
+	cp.autoReviewEligible = false
+	if !cp.reviewerExplicit {
+		cp.reviewer = harnessdef.CodexReviewerUser
+	}
+	b.perms.Store(&cp)
+	return cp.fields(), cp.meta()
+}
+
+func (b *bridge) onImplicitAutoReviewRejected() {
+	fields, meta := b.blockImplicitAutoReview()
+	if fields != nil {
+		b.PostToLoop(func() {
+			if !b.Closing.Load() && b.SessionID() != "" {
+				b.emitConfigPermissionsStatus(fields, meta)
+			}
+		})
+	}
+}
+
+func (b *bridge) rememberReviewer(sid, reviewer string) {
+	if sid != "" && sid == b.SessionID() && reviewer != "" {
+		b.threadReviewer.Store(reviewer)
+	}
+}
+
+func (b *bridge) turnParams(c turnChoices) (params map[string]any, sentReviewer string, implicitAuto bool) {
 	p := c.params()
 	perms := b.readPermissions(c.mode)
 	threadRev, _ := b.threadReviewer.Load().(string)
 	perms.fill(p, "sandboxPolicy", perms.sandboxPolicy(b.workspaceRoots()), threadRev == harnessdef.CodexReviewerAuto)
-	if sent, ok := p["approvalsReviewer"].(string); ok && sent != "" {
-		b.threadReviewer.Store(sent)
-	}
-	return p
+	sentReviewer, _ = p["approvalsReviewer"].(string)
+	implicitAuto = !perms.reviewerExplicit && sentReviewer == harnessdef.CodexReviewerAuto
+	return p, sentReviewer, implicitAuto
 }
 
 func (b *bridge) callWithSettings(c turnChoices, method string, params map[string]any, onReply func(json.RawMessage, error)) {
-	if _, err := b.rpc.Call("thread/settings/update", b.turnParams(c)); err != nil {
+	tp, sentReviewer, implicitAuto := b.turnParams(c)
+	_, err := b.rpc.Call("thread/settings/update", tp)
+	if err != nil && implicitAuto && !b.implicitAutoReviewAllowed.Load() {
+		retryParams := maps.Clone(tp)
+		retryParams["approvalsReviewer"] = harnessdef.CodexReviewerUser
+		if _, retryErr := b.rpc.Call("thread/settings/update", retryParams); retryErr == nil {
+			err = nil
+			sentReviewer = harnessdef.CodexReviewerUser
+			b.onImplicitAutoReviewRejected()
+		}
+	}
+	if err != nil {
 		onReply(nil, err)
 		return
 	}
-	b.RunOnLoop(func() { b.rememberEffort(c) })
+	if sentReviewer == harnessdef.CodexReviewerAuto {
+		b.implicitAutoReviewAllowed.Store(true)
+	}
+	b.RunOnLoop(func() {
+		b.rememberEffort(c)
+		b.rememberReviewer(c.sid, sentReviewer)
+	})
 	_, _ = b.rpc.CallOrdered(method, params, onReply)
 }
 
@@ -1159,14 +1207,42 @@ func (b *bridge) runPromptTurn(t *turnState) {
 			onReply(nil, err)
 			return
 		}
-		params := b.turnParams(c)
+		params, sentReviewer, implicitAuto := b.turnParams(c)
 		params["input"] = inputs
-		_, _ = b.rpc.CallOrdered("turn/start", params, func(raw json.RawMessage, err error) {
+		allowFallback := implicitAuto && !b.implicitAutoReviewAllowed.Load()
+		var delivered atomic.Bool
+		raw, err := b.rpc.CallOrdered("turn/start", params, func(raw json.RawMessage, err error) {
+			if err != nil && allowFallback {
+				return
+			}
+			delivered.Store(true)
 			if err == nil {
-				b.PostToLoop(func() { b.rememberEffort(c) })
+				if sentReviewer == harnessdef.CodexReviewerAuto {
+					b.implicitAutoReviewAllowed.Store(true)
+				}
+				b.PostToLoop(func() {
+					b.rememberEffort(c)
+					b.rememberReviewer(c.sid, sentReviewer)
+				})
 			}
 			onReply(raw, err)
 		})
+		if err != nil && allowFallback && !delivered.Load() {
+			retryParams := maps.Clone(params)
+			retryParams["approvalsReviewer"] = harnessdef.CodexReviewerUser
+			_, _ = b.rpc.CallOrdered("turn/start", retryParams, func(retryRaw json.RawMessage, retryErr error) {
+				if retryErr == nil {
+					b.onImplicitAutoReviewRejected()
+					b.PostToLoop(func() {
+						b.rememberEffort(c)
+						b.rememberReviewer(c.sid, harnessdef.CodexReviewerUser)
+					})
+					onReply(retryRaw, nil)
+					return
+				}
+				onReply(raw, err)
+			})
+		}
 	})
 }
 
@@ -1274,6 +1350,7 @@ func (b *bridge) runClearTurn(t *turnState) {
 		b.SetSessionID("")
 		b.configRead = false
 		b.threadReviewer.Store("")
+		b.implicitAutoReviewAllowed.Store(false)
 		b.implicitAutoReviewBlocked.Store(false)
 		if !b.modelOverridden {
 			b.currentModel = ""
@@ -1434,6 +1511,7 @@ func (b *bridge) currentModeState() bridgeproto.ModeState {
 	}
 	if p := b.perms.Load(); p != nil {
 		ms.ConfigPermissions = p.fields()
+		ms.ConfigPermissionsMeta = p.meta()
 	}
 	return ms
 }
@@ -1461,9 +1539,10 @@ func (b *bridge) emitModeStatus() {
 	})
 }
 
-func (b *bridge) emitConfigPermissionsStatus(fields map[string]string) {
+func (b *bridge) emitConfigPermissionsStatus(fields map[string]string, meta *bridgeproto.ConfigPermissionsMeta) {
 	ms := b.currentModeState()
 	ms.ConfigPermissions = fields
+	ms.ConfigPermissionsMeta = meta
 	b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{
 		Mode: &ms,
 	})

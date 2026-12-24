@@ -279,9 +279,9 @@ func TestCodexPermissions(t *testing.T) {
 		{"从不询问又开着沙箱", "never", "auto_review", "workspace-write", "", [3]string{"never", "auto_review", "workspace-write"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := CodexPermissions(tc.approval, tc.reviewer, tc.sandbox, tc.profile)
+			got := CodexPermissionsWithDefault(tc.approval, tc.reviewer, tc.sandbox, tc.profile, false)
 			if got[CodexKeyApproval] != tc.want[0] || got[CodexKeyReviewer] != tc.want[1] || got[CodexKeySandbox] != tc.want[2] {
-				t.Fatalf("CodexPermissions = %v，应为 %v", got, tc.want)
+				t.Fatalf("CodexPermissionsWithDefault = %v，应为 %v", got, tc.want)
 			}
 			if CodexAutoApproves(got) != tc.auto {
 				t.Fatalf("CodexAutoApproves(%v) = %v", got, !tc.auto)

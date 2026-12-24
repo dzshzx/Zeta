@@ -249,3 +249,116 @@ func TestSummarizeTimelineAndSearchDeliveredPrompts(t *testing.T) {
 		t.Fatalf("SearchTranscript = (%q, %q, %v)", role, snippet, found)
 	}
 }
+
+func TestDeleteSubagentPreservesParentSharedSessionImages(t *testing.T) {
+	codexDir := filepath.Join(t.TempDir(), ".codex")
+	parentID := testSID1
+	childID := testSID2
+	dParent := strings.Repeat("3", 64)
+	dChild := strings.Repeat("4", 64)
+
+	db := createRolloutImagesDB(t, codexDir)
+	insertRolloutImage(t, db, parentID, parentID, dParent, []byte("parent-img"))
+	insertRolloutImage(t, db, childID, parentID, dChild, []byte("child-img"))
+	db.Close()
+
+	childPath := filepath.Join(codexDir, "sessions", "2026", "12", "23", "rollout-2026-12-23T01-00-00-"+childID+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(childPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(childPath, []byte(`{"ordinal":0,"timestamp":"2026-12-23T01:00:00Z","type":"session_meta","payload":{"id":"`+childID+`","session_id":"`+parentID+`"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if had, err := Delete(codexDir, childID); err != nil || !had {
+		t.Fatalf("Delete(child) = (%v, %v)", had, err)
+	}
+
+	checkDB, err := sql.Open("sqlite", filepath.Join(codexDir, "rollout-images", "images_1.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkDB.Close()
+
+	var cnt int
+	if err := checkDB.QueryRow(`SELECT COUNT(*) FROM images WHERE digest = ?`, dChild).Scan(&cnt); err != nil || cnt != 0 {
+		t.Fatalf("child exclusive image should be deleted: count=%d err=%v", cnt, err)
+	}
+	if err := checkDB.QueryRow(`SELECT COUNT(*) FROM images WHERE digest = ?`, dParent).Scan(&cnt); err != nil || cnt != 1 {
+		t.Fatalf("parent image sharing session_id must NOT be deleted: count=%d err=%v", cnt, err)
+	}
+
+	// 反过来删除父线程时也不得误删共享同一 session_id 的存活子线程图片。
+	insertRolloutImage(t, checkDB, childID, parentID, dChild, []byte("child-img-2"))
+	parentPath := filepath.Join(codexDir, "sessions", "2026", "12", "23", "rollout-2026-12-23T01-00-01-"+parentID+".jsonl")
+	if err := os.WriteFile(parentPath, []byte(`{"ordinal":0,"timestamp":"2026-12-23T01:00:01Z","type":"session_meta","payload":{"id":"`+parentID+`","session_id":"`+parentID+`"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if had, err := Delete(codexDir, parentID); err != nil || !had {
+		t.Fatalf("Delete(parent) = (%v, %v)", had, err)
+	}
+	if err := checkDB.QueryRow(`SELECT COUNT(*) FROM images WHERE digest = ?`, dParent).Scan(&cnt); err != nil || cnt != 0 {
+		t.Fatalf("parent image should be deleted: count=%d err=%v", cnt, err)
+	}
+	if err := checkDB.QueryRow(`SELECT COUNT(*) FROM images WHERE digest = ?`, dChild).Scan(&cnt); err != nil || cnt != 1 {
+		t.Fatalf("live child image sharing parent session_id must remain: count=%d err=%v", cnt, err)
+	}
+}
+
+func TestRolloutImagePointerRejectsNonCanonicalArrayIndices(t *testing.T) {
+	codexDir := filepath.Join(t.TempDir(), ".codex")
+	sid := testSID1
+	dValid := strings.Repeat("a", 64)
+	dMissing := strings.Repeat("b", 64)
+	rawImg := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 7, 7, 7, 7}
+
+	db := createRolloutImagesDB(t, codexDir)
+	insertRolloutImage(t, db, sid, sid, dValid, rawImg)
+	db.Close()
+
+	path := filepath.Join(codexDir, "sessions", "2026", "12", "23", "rollout-2026-12-23T01-00-00-"+sid+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{
+		`{"ordinal":0,"timestamp":"2026-12-23T01:00:00Z","type":"session_meta","payload":{"id":"` + sid + `","session_id":"` + sid + `"}}`,
+		// 后续非规范指针 /00 与 /+0 不得绕过 seenPtr 覆盖已水合的 0 号图片
+		`{"ordinal":1,"timestamp":"2026-12-23T01:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"` + testUnavailableDataURL + `"}]},"images":[{"pointer":"/payload/content/0/image_url","digest":"` + dValid + `","prefix":"data:image/png;base64,"},{"pointer":"/payload/content/00/image_url","digest":"` + dMissing + `","prefix":"data:image/png;base64,"},{"pointer":"/payload/content/+0/image_url","digest":"` + dMissing + `","prefix":"data:image/png;base64,"}]}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mt, data, err := ReadSessionImage(path, "1.0")
+	if err != nil || mt != "image/png" || data != base64.StdEncoding.EncodeToString(rawImg) {
+		t.Fatalf("non-canonical alias corrupted hydrated image: (%q, %q, %v)", mt, data, err)
+	}
+}
+
+func TestDeleteRolloutImageOwnersDoesNotCreateMissingDB(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "rollout-images")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	missingDB := filepath.Join(dir, "images_1.sqlite")
+	deleteRolloutImageOwners(missingDB, []string{testSID1})
+	if _, err := os.Stat(missingDB); !os.IsNotExist(err) {
+		t.Fatalf("deleteRolloutImageOwners 不得在库文件已缺失时新建空库: err=%v", err)
+	}
+}
+
+func TestThreadEventRecognizesDeliveredPrompts(t *testing.T) {
+	cronOut := "Automation: Daily\\nAutomation ID: a1\\nAutomation memory: /mem.md\\nLast run: 2026-12-22\\n\\n检查定时任务"
+	autoLine := []byte(`{"ordinal":1,"timestamp":"2026-12-23T02:00:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"FunctionCallOutput","id":"f1","name":"automation_run","namespace":"agent","kind":"automation","output":"` + cronOut + `"}}}`)
+	if ev := ThreadEvent(autoLine); !ev.User || ev.At == 0 {
+		t.Fatalf("automation FunctionCallOutput 应触发 UserEvent: %+v", ev)
+	}
+	delegLine := []byte(`{"ordinal":2,"timestamp":"2026-12-23T02:00:03Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"functionCallOutput","id":"f2","name":"create_thread","namespace":"codex_app","kind":"delegation","output":"<codex_delegation><source_thread_id>t0</source_thread_id><input>查日志</input></codex_delegation>"}}}`)
+	if ev := ThreadEvent(delegLine); !ev.User || ev.At == 0 {
+		t.Fatalf("delegation functionCallOutput 应触发 UserEvent: %+v", ev)
+	}
+	toolLine := []byte(`{"ordinal":3,"timestamp":"2026-12-23T02:00:04Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"FunctionCallOutput","id":"f3","name":"create_thread","namespace":"codex_app","kind":"toolResult","output":"ignored"}}}`)
+	if ev := ThreadEvent(toolLine); ev.User || ev.At != 0 {
+		t.Fatalf("普通 toolResult 不得触发 ThreadEvent: %+v", ev)
+	}
+}

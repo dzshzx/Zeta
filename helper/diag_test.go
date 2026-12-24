@@ -285,4 +285,33 @@ func TestDiagDebugLogsIncludeCodexRotatingTuiSubdir(t *testing.T) {
 	if _, err := diagTailCall(e2, sessions.OneShotParams{Path: filepath.Join(e2.Home, ".codex", "log", "tui", "leak.log")}); err == nil {
 		t.Fatal("符号链接 tui 目录下的日志不得可读")
 	}
+
+	// 父目录 ~/.codex/log 为指向外部目录的符号链接且外部存在真实 tui 子目录时，也不得列出或读取
+	e3 := diagHome(t)
+	outsideParent := t.TempDir()
+	outsideTui := filepath.Join(outsideParent, "tui")
+	if err := os.MkdirAll(outsideTui, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outsideTui, "parent-leak.log"), []byte("parent-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(e3.Home, ".codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideParent, filepath.Join(e3.Home, ".codex", "log")); err != nil {
+		t.Fatal(err)
+	}
+	v3, err := diagFilesCall(e3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range v3.Files {
+		if strings.Contains(f.Path, "parent-leak.log") {
+			t.Fatalf("父目录 ~/.codex/log 为符号链接时不得列出其下 tui 日志: %+v", f)
+		}
+	}
+	if _, err := diagTailCall(e3, sessions.OneShotParams{Path: filepath.Join(e3.Home, ".codex", "log", "tui", "parent-leak.log")}); err == nil {
+		t.Fatal("父目录 ~/.codex/log 为符号链接时不得读取其下 tui 日志")
+	}
 }

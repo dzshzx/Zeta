@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // OpenAI Codex CLI（codex）的配置目录与映射：
@@ -41,16 +43,16 @@ func readPositiveInt64(s *object, key string) int64 {
 	return 0
 }
 
-func codexDefaultsOf(s *object, entries []codexCachedModel, relay string) Defaults {
-	w := codexWindow(s, entries, relay)
+func codexDefaultsOf(s *object, entries []codexCachedModel, relayModel string, relayActive bool) Defaults {
+	w := codexWindow(s, entries, relayModel)
 	d := Defaults{
 		AutoCompactChoices:         codexCompactChoices(w.effective),
-		Model:                      cmp.Or(relay, nonBlank(s, "model")),
+		Model:                      cmp.Or(relayModel, nonBlank(s, "model")),
 		Effort:                     nonBlank(s, "model_reasoning_effort"),
 		CompactWindow:              w.configured,
 		CompactWindowMin:           w.minimum,
 		PermissionMode:             harnessdef.CodexModeConfig,
-		PermissionFields:           codexPermissionFields(s, relay),
+		PermissionFields:           codexPermissionFields(s, codexAutoReviewEligible(s, relayActive)),
 		AutoCompactTokenLimit:      readPositiveInt64(s, codexLimitKey),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
 		Speed:                      codexSpeedOf(s),
@@ -83,14 +85,22 @@ type CodexConfigPermissions struct {
 	AutoReviewEligible bool
 }
 
-func codexAutoReviewEligible(s *object, relay string) bool {
-	if strings.TrimSpace(relay) != "" {
+// DefaultCodexConfigPermissions 返回 ~/.codex/config.toml 不存在时的默认权限与资格（默认官方端点允许按合规条件推导出 auto_review）。
+func DefaultCodexConfigPermissions() CodexConfigPermissions {
+	return CodexConfigPermissions{
+		Fields:             maps.Clone(harnessdef.CodexPermissionDefaults),
+		AutoReviewEligible: true,
+	}
+}
+
+func codexAutoReviewEligible(s *object, relayActive bool) bool {
+	if relayActive {
 		return false
 	}
 	if s == nil {
 		return true
 	}
-	if provider := nonBlank(s, "model_provider"); provider != "" && !strings.EqualFold(provider, "openai") {
+	if !usage.IsOfficialOpenAIProvider(nonBlank(s, "model_provider")) {
 		return false
 	}
 	baseURL := nonBlank(s, "openai_base_url")
@@ -113,9 +123,9 @@ func codexAutoReviewEligible(s *object, relay string) bool {
 }
 
 // codexPermissionFields 是审批策略、审批方和沙箱现在生效的值。不认识的值原样给出，界面照原文显示，选一个就写回能用的。
-func codexPermissionFields(s *object, relay string) map[string]string {
+func codexPermissionFields(s *object, eligible bool) map[string]string {
 	return harnessdef.CodexPermissionsWithDefault(s.vals[harnessdef.CodexKeyApproval], nonBlank(s, harnessdef.CodexKeyReviewer),
-		nonBlank(s, harnessdef.CodexKeySandbox), nonBlank(s, harnessdef.CodexKeyProfile), codexAutoReviewEligible(s, relay))
+		nonBlank(s, harnessdef.CodexKeySandbox), nonBlank(s, harnessdef.CodexKeyProfile), eligible)
 }
 
 // ParseCodexConfigPermissions 从 ~/.codex/config.toml 原文解析生效三项权限、是否显式指定审批方与自动审核资格。
@@ -124,17 +134,12 @@ func ParseCodexConfigPermissions(data []byte) CodexConfigPermissions {
 	if err != nil {
 		return CodexConfigPermissions{}
 	}
-	eligible := codexAutoReviewEligible(o, "")
+	eligible := codexAutoReviewEligible(o, false)
 	return CodexConfigPermissions{
-		Fields:             codexPermissionFields(o, ""),
+		Fields:             codexPermissionFields(o, eligible),
 		ExplicitReviewer:   nonBlank(o, harnessdef.CodexKeyReviewer) != "",
 		AutoReviewEligible: eligible,
 	}
-}
-
-// CodexPermissionsFromConfig 从 ~/.codex/config.toml 原文读现在生效的三项权限；文件无效时返回 nil。
-func CodexPermissionsFromConfig(data []byte) map[string]string {
-	return ParseCodexConfigPermissions(data).Fields
 }
 
 // setCodexPermission 写一项权限。配置里另选了权限档时跟着沙箱改，它优先于 sandbox_mode，不改就不生效。

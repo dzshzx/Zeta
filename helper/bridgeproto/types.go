@@ -62,13 +62,20 @@ type ConfigOption struct {
 	Options      []ConfigOptionChoice `json:"options,omitempty"`
 }
 
+// ConfigPermissionsMeta 补充桥接上报 ConfigPermissions 的隐式默认推导元数据（仅 helper 内部使用）。
+type ConfigPermissionsMeta struct {
+	ReviewerExplicit   bool `json:"reviewer_explicit,omitempty"`
+	AutoReviewEligible bool `json:"auto_review_eligible,omitempty"`
+}
+
 // ModeState 完整记录当前会话的权限模式状态，无损保留原生模式名与规范模式名。
 type ModeState struct {
-	Native            string            `json:"native,omitempty"`
-	Canonical         string            `json:"canonical,omitempty"`
-	AllowAll          bool              `json:"allow_all,omitempty"`
-	AllowAllLocked    bool              `json:"allow_all_locked,omitempty"`
-	ConfigPermissions map[string]string `json:"config_permissions,omitempty"`
+	Native                string                 `json:"native,omitempty"`
+	Canonical             string                 `json:"canonical,omitempty"`
+	AllowAll              bool                   `json:"allow_all,omitempty"`
+	AllowAllLocked        bool                   `json:"allow_all_locked,omitempty"`
+	ConfigPermissions     map[string]string      `json:"config_permissions,omitempty"`
+	ConfigPermissionsMeta *ConfigPermissionsMeta `json:"config_permissions_meta,omitempty"`
 }
 
 // ModelOption 表示会话可用的模型描述（供 AGY 与 Codex 共用）。

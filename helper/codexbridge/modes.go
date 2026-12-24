@@ -10,12 +10,13 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// permissions 是 config.toml 里生效的审批策略、审批方和沙箱（harnessdef.CodexPermissions）。
+// permissions 是 config.toml 里生效的审批策略、审批方和沙箱（harnessdef.CodexPermissionsWithDefault）。
 type permissions struct {
 	approval           any // 通常是字符串，也可能是按类别细分的对象，原样传
 	reviewer           string
@@ -75,6 +76,13 @@ func (p permissions) fields() map[string]string {
 		harnessdef.CodexKeyApproval: p.approvalField(),
 		harnessdef.CodexKeyReviewer: p.reviewer,
 		harnessdef.CodexKeySandbox:  p.sandboxField(),
+	}
+}
+
+func (p permissions) meta() *bridgeproto.ConfigPermissionsMeta {
+	return &bridgeproto.ConfigPermissionsMeta{
+		ReviewerExplicit:   p.reviewerExplicit,
+		AutoReviewEligible: p.autoReviewEligible,
 	}
 }
 
@@ -161,11 +169,11 @@ func (b *bridge) configPermissions() permissions {
 		}
 	}
 	prev := b.perms.Swap(&p)
-	if prev == nil || !p.sameFields(*prev) {
-		nextFields := p.fields()
+	if prev == nil || !p.sameFields(*prev) || p.reviewerExplicit != prev.reviewerExplicit || p.autoReviewEligible != prev.autoReviewEligible {
+		nextFields, nextMeta := p.fields(), p.meta()
 		b.RunOnLoop(func() {
 			if !b.Closing.Load() && b.SessionID() != "" {
-				b.emitConfigPermissionsStatus(nextFields)
+				b.emitConfigPermissionsStatus(nextFields, nextMeta)
 			}
 		})
 	}

@@ -282,4 +282,152 @@ func TestWorkspaceWriteDefaultsToAutoReviewWhenEligible(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("failed turn/start does not commit threadReviewer prematurely", func(t *testing.T) {
+		h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}}, map[string]any{
+			"approval_policy": "on-request",
+			"sandbox_mode":    "workspace-write",
+		})
+		h.srv.on("thread/start", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{
+				"model":             "gpt-6.3-astra",
+				"approvalsReviewer": "auto_review",
+				"thread":            map[string]any{"id": "thr-1"},
+			})
+		})
+		resp := h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init", Action: bridgeproto.ControlInitialize})
+		var initRes bridgeproto.InitializeResult
+		h.decodeControlResult(resp, &initRes)
+		if initRes.Mode.ConfigPermissionsMeta == nil || initRes.Mode.ConfigPermissionsMeta.ReviewerExplicit || !initRes.Mode.ConfigPermissionsMeta.AutoReviewEligible {
+			t.Fatalf("ConfigPermissionsMeta = %+v, want explicit=false eligible=true", initRes.Mode.ConfigPermissionsMeta)
+		}
+
+		// 第 1 轮切到 read-only 成功，服务端与 threadReviewer 均变为 user
+		turnCalls := make(chan sentTurn, 4)
+		attempt := 0
+		h.srv.on("turn/start", func(id, params json.RawMessage) {
+			var p sentTurn
+			_ = json.Unmarshal(params, &p)
+			turnCalls <- p
+			attempt++
+			if attempt == 2 {
+				// 第 2 轮切回 workspace-write 时模拟瞬时 RPC 失败
+				h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32000, "message": "temporary error"}})
+				return
+			}
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn", "status": "completed"}})
+		})
+
+		h.setMode("sandbox_mode=read-only")
+		h.sendUserText("u1", "step1")
+		if got := <-turnCalls; got.ApprovalsReviewer != "user" {
+			t.Fatalf("read-only turn approvalsReviewer = %q, want user", got.ApprovalsReviewer)
+		}
+
+		// 第 2 轮切回 config 失败，不得提前把 threadReviewer 写成 auto_review
+		h.setMode("config")
+		h.sendUserText("u2", "step2")
+		if got := <-turnCalls; got.ApprovalsReviewer != "auto_review" {
+			t.Fatalf("failed retry-eligible turn approvalsReviewer = %q, want auto_review", got.ApprovalsReviewer)
+		}
+
+		// 第 3 轮再以 config 发送时仍须显式下发 auto_review
+		h.sendUserText("u3", "step3")
+		if got := <-turnCalls; got.ApprovalsReviewer != "auto_review" {
+			t.Fatalf("turn after failed switch must still send auto_review, got %q", got.ApprovalsReviewer)
+		}
+	})
+
+	t.Run("thread/resume persisted user does not lock implicit auto_review", func(t *testing.T) {
+		h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Resume: "thr-old"}}, map[string]any{
+			"approval_policy": "on-request",
+			"sandbox_mode":    "workspace-write",
+		})
+		h.srv.on("thread/resume", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{
+				"model":             "gpt-6.3-astra",
+				"approvalsReviewer": "user",
+				"thread":            map[string]any{"id": "thr-old"},
+			})
+		})
+		turn := h.turns()
+		resp := h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init", Action: bridgeproto.ControlInitialize})
+		var initRes bridgeproto.InitializeResult
+		h.decodeControlResult(resp, &initRes)
+		if initRes.Mode.ConfigPermissions["approvals_reviewer"] != "auto_review" {
+			t.Fatalf("thread/resume 沿用历史 user 不得锁死 ConfigPermissions: %v", initRes.Mode.ConfigPermissions)
+		}
+		if got := turn(); got.ApprovalsReviewer != "auto_review" {
+			t.Fatalf("resume 后下一轮应显式升级为 auto_review, got %q", got.ApprovalsReviewer)
+		}
+	})
+
+	t.Run("unprobed read-only start falls back to user when switch to workspace-write is rejected", func(t *testing.T) {
+		h := newConfiguredHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "sandbox_mode=read-only"}}, map[string]any{
+			"approval_policy": "on-request",
+			"sandbox_mode":    "workspace-write",
+		})
+		h.srv.on("thread/start", func(id, _ json.RawMessage) {
+			h.srv.reply(id, map[string]any{
+				"model":             "gpt-6.3-astra",
+				"approvalsReviewer": "user",
+				"thread":            map[string]any{"id": "thr-ro"},
+			})
+		})
+		var sentReviewers []string
+		doneCh := make(chan struct{}, 1)
+		h.srv.on("turn/start", func(id, params json.RawMessage) {
+			var p sentTurn
+			_ = json.Unmarshal(params, &p)
+			sentReviewers = append(sentReviewers, p.ApprovalsReviewer)
+			if p.ApprovalsReviewer == "auto_review" {
+				// 模拟受管策略（requirements.toml）或旧版服务端拒绝 auto_review
+				h.srv.send(map[string]any{"id": id, "error": map[string]any{"code": -32602, "message": "approvalsReviewer auto_review disallowed"}})
+				return
+			}
+			h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-ok", "status": "completed"}})
+			select {
+			case doneCh <- struct{}{}:
+			default:
+			}
+		})
+
+		_ = h.controlReq(bridgeproto.ControlRequestBody{RequestID: "init", Action: bridgeproto.ControlInitialize})
+		h.setMode("config")
+		h.sendUserText("u-switch", "hi")
+		<-doneCh
+		if !slices.Equal(sentReviewers, []string{"auto_review", "user"}) {
+			t.Fatalf("expected auto_review rejected then retried with user, got %v", sentReviewers)
+		}
+		if !h.b.implicitAutoReviewBlocked.Load() {
+			t.Fatal("降级重试成功后应锁定 implicitAutoReviewBlocked")
+		}
+	})
+}
+
+func TestLiveFunctionCallOutputDeliveredPrompt(t *testing.T) {
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
+	events := h.runTurn(func() {
+		// 正常委派条目应实时发出 UserReplayBody（IsReplay=false）
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"functionCallOutput","id":"f-del","name":"send_message_to_thread","namespace":"codex_app","kind":"delegation","isSteer":true,"output":"<codex_delegation><source_thread_id>t0</source_thread_id><input>检查线上告警</input></codex_delegation>"}}`)
+		// 普通 toolResult 必须忽略
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"functionCallOutput","id":"f-tool","name":"create_thread","namespace":"codex_app","kind":"toolResult","output":"ignored"}}`)
+		// reviewMode 期间的 functionCallOutput 须与历史回放一致抑制
+		h.notifyRaw("item/started", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"enteredReviewMode","id":"rev-1","review":"review diff"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"functionCallOutput","id":"f-in-rev","name":"send_message_to_thread","namespace":"codex_app","kind":"delegation","output":"审查中不展示"}}`)
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"exitedReviewMode","id":"rev-2","review":"done"}}`)
+		// 退出 reviewMode 后恢复展示
+		h.notifyRaw("item/completed", `{"threadId":"thr-1","turnId":"t-1","item":{"type":"functionCallOutput","id":"f-after","name":"send_message_to_thread","namespace":"codex_app","kind":"delegation","output":"退出审查后展示"}}`)
+		h.notifyRaw("turn/completed", turnDone)
+	})
+
+	var got []bridgeproto.UserReplayBody
+	for _, ev := range events {
+		if b, ok := ev.Body.(bridgeproto.UserReplayBody); ok {
+			got = append(got, b)
+		}
+	}
+	if len(got) != 2 || got[0].Content != "检查线上告警" || got[0].IsReplay || got[1].Content != "退出审查后展示" || got[1].IsReplay {
+		t.Fatalf("live functionCallOutput UserReplayBody = %+v, want 2 non-replay items", got)
+	}
 }

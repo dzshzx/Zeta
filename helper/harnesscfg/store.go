@@ -66,6 +66,7 @@ const defaultTimeout = time.Minute
 // Store 是家目录 home 下的 Antigravity（agy）或 Codex 配置。
 type Store struct {
 	relayModel string // 仅 withEffectiveModel 的请求副本持有本次读取的中转模型。
+	relayOn    bool   // 仅 withEffectiveModel 的请求副本持有本次读取的中转启用态（即使默认模型留空）。
 	home       string
 	lang       string                 // 结果里 Zeta 自己写的说明（工具权限页的工具说明、MCP 遮蔽与批量摘要）用这个语言，见 In
 	spec       *harnessSpec           // specs 里的一份

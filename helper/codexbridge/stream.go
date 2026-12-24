@@ -50,7 +50,6 @@ type trackedTool struct {
 	callSent     bool
 	inputSent    bool
 	done         bool
-	hasProgress  bool
 	lastProgress string
 	outputBuf    strings.Builder
 	totalBytes   int64
@@ -65,6 +64,7 @@ type turnStream struct {
 	streamedItems map[string]bool
 	tools         map[string]*trackedTool
 	timing        usage.StepTimer
+	inReview      bool
 }
 
 func (ts *turnStream) hasRunningTool() bool {
@@ -375,10 +375,9 @@ func (b *bridge) onMCPToolProgress(raw json.RawMessage) {
 		return
 	}
 	msg := strings.TrimSpace(p.Message)
-	if msg == "" || (tr.hasProgress && msg == tr.lastProgress) {
+	if msg == "" || msg == tr.lastProgress {
 		return
 	}
-	tr.hasProgress = true
 	tr.lastProgress = msg
 	b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
 		ToolCallID: p.ItemID,
@@ -395,7 +394,7 @@ func (b *bridge) clearPendingProgressLocked(ts *turnStream, turnStatus string) {
 	}
 	var ids []string
 	for id, tr := range ts.tools {
-		if tr != nil && !tr.done && tr.hasProgress {
+		if tr != nil && !tr.done && tr.lastProgress != "" {
 			ids = append(ids, id)
 		}
 	}
@@ -416,7 +415,6 @@ func (b *bridge) clearPendingProgressLocked(ts *turnStream, turnStatus string) {
 	for _, id := range ids {
 		tr := ts.tools[id]
 		tr.done = true
-		tr.hasProgress = false
 		tr.lastProgress = ""
 		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolResultBody{
 			ToolCallID: id,
@@ -478,6 +476,13 @@ func (b *bridge) onItemStarted(raw json.RawMessage) {
 		ts.timing.LockEnd(b.Now().UnixMilli())
 		ts.timing.ClearRequestStart()
 		b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusCompacting})
+	case "enteredReviewMode":
+		ts.inReview = true
+		for _, s := range it.Steps() {
+			b.startStep(ts, s)
+		}
+	case "exitedReviewMode":
+		ts.inReview = false
 	default:
 		for _, s := range it.Steps() {
 			tr := b.startStep(ts, s)
@@ -546,6 +551,24 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 		ts.CloseOpenBlock()
 	case "userMessage":
 		b.remoteAnswer(ts, it)
+	case "enteredReviewMode":
+		ts.inReview = true
+		for _, s := range it.Steps() {
+			b.finishStep(ts, it, s)
+		}
+	case "exitedReviewMode":
+		ts.inReview = false
+	case "functionCallOutput":
+		if prompt := it.DeliveredPromptText(); prompt != "" && !ts.inReview {
+			ts.CloseOpenBlock()
+			ts.AdvanceMsg()
+			b.emitBus(bridgeproto.Header{CommandUUID: it.ID}, bridgeproto.UserReplayBody{
+				Content: prompt,
+			})
+			if !ts.hasRunningTool() {
+				ts.timing.MarkRequestStart(b.Now().UnixMilli())
+			}
+		}
 	case "contextCompaction":
 		b.emitBus(bridgeproto.Header{}, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusIdle})
 		b.compactBoundary(raw, it.ID)
@@ -602,7 +625,6 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 		return
 	}
 	tr.done = true
-	tr.hasProgress = false
 	tr.lastProgress = ""
 	agentID := ""
 	switch {

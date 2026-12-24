@@ -58,7 +58,7 @@ func PlanLogDir(ctx *Ctx, root string) *Plan {
 func PlanLogDirs(ctx *Ctx, roots ...string) *Plan {
 	p := NewPlan(ctx)
 	for _, root := range roots {
-		if root == "" || fsutil.IsLink(root) {
+		if root == "" || !fsutil.IsRealDir(root) {
 			continue
 		}
 		for _, name := range fsutil.Children(root) {

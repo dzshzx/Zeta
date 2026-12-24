@@ -260,10 +260,18 @@ func Delete(codexDir, id string) (bool, error) {
 	if len(files) == 0 {
 		return false, nil
 	}
-	var extraSessionIDs []string
-	for _, p := range files {
-		if _, sessID, ok := readRolloutImageOwner(p); ok && sessID != id {
-			extraSessionIDs = append(extraSessionIDs, sessID)
+	dbPath, hasImageDB := rolloutImageDBPath(codexDir)
+	var threadIDs []string
+	if hasImageDB {
+		threadIDs = []string{id}
+		seen := map[string]struct{}{id: {}}
+		for _, p := range files {
+			if tid, _, ok := readRolloutImageOwner(p); ok {
+				if _, dup := seen[tid]; !dup {
+					seen[tid] = struct{}{}
+					threadIDs = append(threadIDs, tid)
+				}
+			}
 		}
 	}
 	had := false
@@ -277,8 +285,8 @@ func Delete(codexDir, id string) (bool, error) {
 		}
 		had = true
 	}
-	if had {
-		deleteRolloutImageOwners(codexDir, id, extraSessionIDs)
+	if had && hasImageDB {
+		deleteRolloutImageOwners(dbPath, threadIDs)
 	}
 	return had, nil
 }

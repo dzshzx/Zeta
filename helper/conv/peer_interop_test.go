@@ -103,7 +103,7 @@ func TestDeliverPeerQueueForOpenHoldAndLoopGuard(t *testing.T) {
 
 	// 工具自己说得清现在的设置放不放行时照它的：同一个模式不再算自动放行，就不扣留
 	if got, _ := c.Call(func() (any, error) {
-		toolOf(&c.deps, sessionproto.HarnessAgy).AutoApproves = func(string, map[string]string) bool { return false }
+		toolOf(&c.deps, sessionproto.HarnessAgy).AutoApproves = func(string, map[string]string, *bridgeproto.ConfigPermissionsMeta) bool { return false }
 		return c.isAutoApproveMode(), nil
 	}); got != false {
 		t.Fatal("应照 AutoApproves 判断自动放行")
@@ -328,7 +328,7 @@ func TestCodexProjectConfigPermissionsOverrideHomeAutoApprove(t *testing.T) {
 			Harnesses: map[string]*Harness{
 				sessionproto.HarnessCodex: {
 					DefaultMode: func() string { return harnessdef.CodexModeConfig },
-					AutoApproves: func(mode string, configPerms map[string]string) bool {
+					AutoApproves: func(mode string, configPerms map[string]string, _ *bridgeproto.ConfigPermissionsMeta) bool {
 						fields := maps.Clone(harnessdef.CodexPermissionDefaults)
 						if len(configPerms) > 0 {
 							maps.Copy(fields, configPerms)

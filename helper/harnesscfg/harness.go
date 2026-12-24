@@ -162,7 +162,7 @@ var (
 		},
 		defaults: harnessDefaults{
 			read: func(_ context.Context, st *Store, s *object) Defaults {
-				return codexDefaultsOf(s, codexModelEntries(st.Home()), st.relayModel)
+				return codexDefaultsOf(s, codexModelEntries(st.Home()), st.relayModel, st.relayOn || st.relayActive())
 			},
 			setModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
 				return st.setCodexDefaultModel(ctx, model)

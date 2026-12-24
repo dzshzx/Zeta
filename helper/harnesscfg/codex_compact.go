@@ -103,7 +103,7 @@ func (st *Store) editCodexCompact(edit func(*object, []codexCachedModel) error) 
 	if err != nil {
 		return Defaults{}, err
 	}
-	return codexDefaultsOf(s, entries, st.relayModel), nil
+	return codexDefaultsOf(s, entries, st.relayModel, st.relayOn || st.relayActive()), nil
 }
 
 func setCodexLimit(s *object, window int64, percent int) bool {

@@ -466,8 +466,9 @@ func launchWithRelayEnv(args []string, env, relayEnv map[string]string) ([]strin
 
 // SettingCache 按文件大小和修改时刻缓存 Parse 从设置文件 Path 读出的默认值；文件读不到时是零值。
 type SettingCache[T any] struct {
-	Path  string
-	Parse func([]byte) T
+	Path    string
+	Parse   func([]byte) T
+	Missing func() T // 文件不存在（os.ErrNotExist）时的兜底值；未设或其它读取错误返回零值
 
 	mu    sync.Mutex
 	read  bool
@@ -483,6 +484,9 @@ func (c *SettingCache[T]) Get() T {
 	fi, err := os.Stat(c.Path)
 	if err != nil {
 		c.read = false
+		if os.IsNotExist(err) && c.Missing != nil {
+			return c.Missing()
+		}
 		return unset
 	}
 	if c.read && fi.Size() == c.size && fi.ModTime().Equal(c.mod) {
@@ -491,6 +495,9 @@ func (c *SettingCache[T]) Get() T {
 	data, err := os.ReadFile(c.Path)
 	if err != nil {
 		c.read = false
+		if os.IsNotExist(err) && c.Missing != nil {
+			return c.Missing()
+		}
 		return unset
 	}
 	c.read, c.size, c.mod, c.value = true, fi.Size(), fi.ModTime(), c.Parse(data)

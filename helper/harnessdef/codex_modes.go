@@ -61,14 +61,8 @@ func CodexDefaultReviewer(approval, sandbox string, autoReviewEligible bool) str
 	return CodexReviewerUser
 }
 
-// CodexPermissions 是 config.toml 里这几项合起来生效的三项权限，没设的照 CodexPermissionDefaults。权限档优先于 sandbox：
-// 内置的换成对应的沙箱，用户自己定义的给出档名。
-func CodexPermissions(approval any, reviewer, sandbox, profile string) map[string]string {
-	return CodexPermissionsWithDefault(approval, reviewer, sandbox, profile, false)
-}
-
-// CodexPermissionsWithDefault 同 CodexPermissions，在未显式写 approvals_reviewer 时按 autoReviewEligible
-// 套用 Codex 0.180.0 的合规 workspace-write 默认 auto_review 规则。
+// CodexPermissionsWithDefault 返回 config.toml 生效的三项权限，未设项照 CodexPermissionDefaults；
+// 权限档优先于 sandbox（内置档转为对应沙箱，自定义档保留档名）；未显式指定 approvals_reviewer 时按 autoReviewEligible 套用默认规则。
 func CodexPermissionsWithDefault(approval any, reviewer, sandbox, profile string, autoReviewEligible bool) map[string]string {
 	fields := maps.Clone(CodexPermissionDefaults)
 	set := func(key, value string) { fields[key] = cmp.Or(strings.TrimSpace(value), fields[key]) }

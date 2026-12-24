@@ -220,12 +220,7 @@ func Parse(raw json.RawMessage) (it Item, ok bool) {
 		it.Namespace = get[string](f, "namespace")
 		it.Kind = camel(get[string](f, "kind"))
 		it.IsSteer = get[bool](f, "isSteer")
-		if rawOut := f.raw("output"); rawOut != nil {
-			var s string
-			if json.Unmarshal(rawOut, &s) == nil {
-				it.Output = s
-			}
-		}
+		it.Output = get[string](f, "output")
 	case "agentMessage", "plan":
 		if it.Type == "agentMessage" && get[string](f, "delivery") == "async" {
 			it.Questions = asyncQuestions(it.ID, f)

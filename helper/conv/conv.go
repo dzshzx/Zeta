@@ -143,6 +143,7 @@ type Conversation struct {
 	sandbox            bool
 	modes              modes
 	configPermissions  map[string]string
+	configPermsMeta    *bridgeproto.ConfigPermissionsMeta
 	allow              allowAll
 	rawCommands        json.RawMessage
 	commands           json.RawMessage

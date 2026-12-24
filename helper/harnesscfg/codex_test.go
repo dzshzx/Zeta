@@ -1165,4 +1165,25 @@ func TestCodexWorkspaceWriteDefaultAutoReview(t *testing.T) {
 			}
 		})
 	}
+
+	// 启用中转但默认模型留空时，仍须按非官方端点回落 user，不可误报 auto_review。
+	t.Run("active_relay_without_default_model", func(t *testing.T) {
+		home := t.TempDir()
+		write(t, codexSettingsPath(home), "approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\n")
+		st := NewWithOptions(home, Options{
+			Relay: func(harnessdef.Harness, string) RelayOps {
+				return RelayOps{
+					Active:       func() bool { return true },
+					DefaultModel: func(context.Context) (string, error) { return "", nil },
+				}
+			},
+		})
+		d, err := mustHarness(st, "codex").Defaults(ctx)
+		if err != nil {
+			t.Fatalf("Defaults: %v", err)
+		}
+		if got := d.PermissionFields["approvals_reviewer"]; got != "user" {
+			t.Fatalf("active relay with empty default model: approvals_reviewer = %q, want user (all=%v)", got, d.PermissionFields)
+		}
+	})
 }

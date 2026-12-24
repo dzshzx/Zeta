@@ -12,10 +12,10 @@ func TestFunctionCallOutputDeliveredPrompt(t *testing.T) {
 	unknownAuto := "Automation memory: /secret/mem.md\nUnrecognized body"
 
 	cases := []struct {
-		name        string
-		raw         map[string]any
-		wantText    string
-		wantPreview string
+		name     string
+		raw      map[string]any
+		wantText string
+		wantStr  bool
 	}{
 		{
 			name: "automation cron with explicit kind",
@@ -23,8 +23,7 @@ func TestFunctionCallOutputDeliveredPrompt(t *testing.T) {
 				"type": "functionCallOutput", "id": "f1", "name": "automation_run",
 				"namespace": "agent", "kind": "automation", "output": cronBody,
 			},
-			wantText:    "Check open PRs and summarize.",
-			wantPreview: "Check open PRs and summarize.",
+			wantText: "Check open PRs and summarize.",
 		},
 		{
 			name: "automation heartbeat legacy without kind",
@@ -32,8 +31,7 @@ func TestFunctionCallOutputDeliveredPrompt(t *testing.T) {
 				"type": "FunctionCallOutput", "id": "f2", "name": "automation_update",
 				"namespace": "codex_app", "output": heartbeatBody,
 			},
-			wantText:    "Run nightly checks.",
-			wantPreview: "Run nightly checks.",
+			wantText: "Run nightly checks.",
 		},
 		{
 			name: "automation unrecognized format stays hidden",
@@ -41,8 +39,7 @@ func TestFunctionCallOutputDeliveredPrompt(t *testing.T) {
 				"type": "functionCallOutput", "id": "f3", "name": "automation_run",
 				"namespace": "agent", "kind": "automation", "output": unknownAuto,
 			},
-			wantText:    "",
-			wantPreview: "",
+			wantText: "",
 		},
 		{
 			name: "delegation envelope decodes entities",
@@ -50,17 +47,16 @@ func TestFunctionCallOutputDeliveredPrompt(t *testing.T) {
 				"type": "functionCallOutput", "id": "f4", "name": "create_thread",
 				"namespace": "codex_app", "kind": "delegation", "output": delegationBody,
 			},
-			wantText:    "Inspect a < b & c > d",
-			wantPreview: "Inspect a < b & c > d",
+			wantText: "Inspect a < b & c > d",
 		},
 		{
-			name: "delegation steer shown in timeline but not opening preview",
+			name: "delegation steer preserves IsSteer flag",
 			raw: map[string]any{
 				"type": "functionCallOutput", "id": "f5", "name": "send_message_to_thread",
 				"namespace": "codex_app", "kind": "delegation", "isSteer": true, "output": "Follow up now",
 			},
-			wantText:    "Follow up now",
-			wantPreview: "",
+			wantText: "Follow up now",
+			wantStr:  true,
 		},
 		{
 			name: "plain toolResult ignored",
@@ -68,8 +64,7 @@ func TestFunctionCallOutputDeliveredPrompt(t *testing.T) {
 				"type": "functionCallOutput", "id": "f6", "name": "create_thread",
 				"namespace": "codex_app", "kind": "toolResult", "output": delegationBody,
 			},
-			wantText:    "",
-			wantPreview: "",
+			wantText: "",
 		},
 	}
 
@@ -86,8 +81,8 @@ func TestFunctionCallOutputDeliveredPrompt(t *testing.T) {
 			if got := it.DeliveredPromptText(); got != tc.wantText {
 				t.Fatalf("DeliveredPromptText() = %q, want %q", got, tc.wantText)
 			}
-			if got := it.DeliveredPromptPreview(); got != tc.wantPreview {
-				t.Fatalf("DeliveredPromptPreview() = %q, want %q", got, tc.wantPreview)
+			if it.IsSteer != tc.wantStr {
+				t.Fatalf("IsSteer = %v, want %v", it.IsSteer, tc.wantStr)
 			}
 		})
 	}
