@@ -62,11 +62,12 @@ import com.dzshzx.zeta.ui.settings.harnessBadge
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+internal fun shouldShowHostSwitcher(conversation: Conversation, usable: Boolean): Boolean =
+    usable && conversation.notStarted && !conversation.loadingHistory
+
 @Composable
 internal fun ChatTopBarTitle(conversation: Conversation, usable: Boolean, lane: Boolean) {
-    val showSwitcher = whileStarted {
-        usable && !conversation.hasItems && !conversation.loadingHistory
-    }
+    val showSwitcher = whileStarted { shouldShowHostSwitcher(conversation, usable) }
     if (showSwitcher) {
         HostSwitcher()
     } else {

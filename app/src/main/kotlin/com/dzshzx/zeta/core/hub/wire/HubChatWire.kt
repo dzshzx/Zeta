@@ -27,6 +27,7 @@ internal data class ChatWire(
     val cwd: String = "",
     val opening: Boolean = false,
     val parked: Boolean = false,
+    val off: Boolean = false,
     val problem: String = "",
     @SerialName("link_problem") val linkProblem: String = "",
     val connected: Boolean = false,

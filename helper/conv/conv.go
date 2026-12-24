@@ -685,7 +685,19 @@ func (c *Conversation) pushClientDelta(
 		c.applySyncStateFields(client, name, opts, cur, nowState, hint, false, now)
 		return
 	}
-	if delta := stateDeltaFrom(cur.lastState, nowState); len(delta) > 0 {
+	delta := stateDeltaFrom(cur.lastState, nowState)
+	var itemDelta *itemsMsg
+	if !cur.needFullItems {
+		itemDelta = cur.published.delta(c.r.Items)
+	}
+	if _, hasLoading := delta["loading_history"]; hasLoading && !c.loadingHistory && !cur.needFullItems && itemDelta == nil {
+		epoch, digest, prevDigest, _ := c.syncState(opts, 0, itemsFor(opts, c.r.Items))
+		delta["items_sync"] = raw("unchanged")
+		delta["items_epoch"] = raw(epoch)
+		delta["items_digest"] = raw(digest)
+		delta["items_prev_digest"] = raw(prevDigest)
+	}
+	if len(delta) > 0 {
 		cur.lastState = nowState
 		c.sendStateToClient(client, name, delta, opts)
 	}
@@ -701,24 +713,23 @@ func (c *Conversation) pushClientDelta(
 		c.send(client, msg)
 		cur.published.update(c.r.Items, 0, 0)
 		cur.needFullItems = false
-	} else {
+	} else if itemDelta != nil {
 		if c.cursorFenceStale(client, cur) {
 			return
 		}
-		if d := cur.published.delta(c.r.Items); d != nil {
-			if d.StepPatch != nil {
-				d = stepPatchFor(opts, d)
-			} else if d.Append == nil {
-				d = itemsMsgFor(opts, d)
-			}
-			d.Type, d.Conv, d.Slot, d.Fence = "conv.items", name, cur.slot, cur.fence
-			c.attachSyncCursor(opts, d)
-			if c.cursorFenceStale(client, cur) {
-				cur.needFullItems = true
-				return
-			}
-			c.send(client, d)
+		d := itemDelta
+		if d.StepPatch != nil {
+			d = stepPatchFor(opts, d)
+		} else if d.Append == nil {
+			d = itemsMsgFor(opts, d)
 		}
+		d.Type, d.Conv, d.Slot, d.Fence = "conv.items", name, cur.slot, cur.fence
+		c.attachSyncCursor(opts, d)
+		if c.cursorFenceStale(client, cur) {
+			cur.needFullItems = true
+			return
+		}
+		c.send(client, d)
 	}
 	c.finishClientPush(cur, opts, now)
 }

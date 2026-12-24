@@ -657,7 +657,7 @@ private fun ConversationBody(
             backToBottom.onClick = {}
         }
     }
-    val showEmpty = whileStarted { !conversation.loadingHistory } && !hasItems
+    val showEmpty = whileStarted { shouldShowNewChatEmptyState(conversation) } && !hasItems
     val pending = whileStarted { conversation.pending }
     val hasPendingSheet =
         flow.isPromptSheetVisible(
@@ -954,6 +954,9 @@ internal fun ChatBottomAwareLayout(
         measurePolicy = measurePolicy,
     )
 }
+
+internal fun shouldShowNewChatEmptyState(conversation: Conversation): Boolean =
+    conversation.notStarted && !conversation.loadingHistory
 
 @Composable
 private fun ConversationMessagesLayer(

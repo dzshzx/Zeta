@@ -42,9 +42,9 @@ class TextfieldCursorTest {
         waitUntil("输入法弹出来", 10_000) { Keyboard.visible() }
         clear.tap("清除")
         waitUntil("清除后框里是空的", 10_000) { fieldText().isNullOrEmpty() }
-        Keyboard.key("9").tap("键盘上的 9")
+        Keyboard.tapKey("9")
         waitUntil("框里出现 9", 10_000) { fieldText() == "9" }
-        Keyboard.key("5").tap("键盘上的 5")
+        Keyboard.tapKey("5")
         val typed = waitFor("框里出现两个字", 10_000) { fieldText()?.takeIf { it.length == 2 } }
         assertEquals("光标没跟到末尾：输入 9、5 得到的不是 95", "95", typed)
 

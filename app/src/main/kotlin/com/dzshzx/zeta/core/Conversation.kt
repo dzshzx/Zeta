@@ -89,6 +89,7 @@ class Conversation(
             initialTitle = title,
             initialHarness = Harnesses.resolveOrDefault(harness),
             knownSession = sessionId,
+            isFork = fork != null,
             openPhase = initialPhase,
         )
 
@@ -213,7 +214,9 @@ class Conversation(
         get() =
             !hasItems &&
                 (slots.loadingHistoryCore ||
-                    (slots.openingSession && !slots.everOpened && snapshot.initialSession != null))
+                    (slots.openingSession &&
+                        !slots.everOpened &&
+                        (snapshot.initialSession != null || fork != null)))
 
     /** 会话记录里还没载入的更早事件数；全载入了（或是新对话）为 null。往上翻时用 [loadEarlier] 一页页接到前面。 */
     val earlier: Int?
@@ -242,9 +245,9 @@ class Conversation(
     val active: Boolean
         get() = busy || pending != null || backgroundTasks > 0
 
-    /** 还没开始的新对话：没有会话号、没有内容、没在跑。 */
+    /** 还没开始的新对话：没有会话号、不是分支对话、没有内容、没在跑。 */
     val notStarted: Boolean
-        get() = sessionId == null && !hasItems && !active
+        get() = sessionId == null && fork == null && !hasItems && !active
 
     /** 这个对话用的命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String
@@ -256,7 +259,7 @@ class Conversation(
             !slots.released &&
                 !hasItems &&
                 if (slots.everOpened) slots.canSwitchHarness
-                else sessionId == null && !isProcessAlive && !active
+                else sessionId == null && fork == null && !isProcessAlive && !active
 
     /** 可以改新对话启动项：连上中枢前按尚未开始的空白新对话判定，连上后以中枢 `composer.can_edit_launch` 与本地无条目共同约束。 */
     val canEditLaunch: Boolean
@@ -264,7 +267,7 @@ class Conversation(
             !slots.released &&
                 !hasItems &&
                 if (slots.everOpened) slots.canEditLaunch
-                else sessionId == null && !isProcessAlive && !active
+                else sessionId == null && fork == null && !isProcessAlive && !active
 
     /** 打开、登记这个对话用的标识：会话号，新对话还没有会话号时用 [key]。 */
     val openKey: String

@@ -504,4 +504,39 @@ func TestSyncDeferredLoadingHistoryNoBlanking(t *testing.T) {
 			t.Fatalf("期望 at=2 remove=0 增量，实际 %v", m)
 		}
 	})
+
+	t.Run("cold_vacuum_history_without_hint_emits_items_sync_unchanged_on_finish", func(t *testing.T) {
+		h := newHarness(t)
+		h.history = HistoryResult{Events: nil}
+		h.historyHold = make(chan struct{})
+
+		h.call(1, "conv.open", map[string]any{"conv": "empty", "session": "s-empty", "file": "/empty.jsonl", "cwd": "/w"})
+		c := h.conv(1, "empty")
+		if h.state(1, "loading_history") != true {
+			close(h.historyHold)
+			t.Fatalf("加载中初始状态应为 loading_history=true，实际 %v", h.client(1).state)
+		}
+		initialItemsCount := len(syncMsgsOfType(h.client(1), "conv.items"))
+
+		close(h.historyHold)
+		waitFor(t, "真空历史载完", func() bool {
+			v, _ := c.Call(func() (any, error) { return !c.loadingHistory, nil })
+			return v == true
+		})
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			if h.state(1, "loading_history") == false {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		h.settle(c)
+
+		if len(syncMsgsOfType(h.client(1), "conv.items")) != initialItemsCount {
+			t.Fatalf("0 条目真空历史载完不应再发多余 conv.items，实际 %d (初始 %d)", len(syncMsgsOfType(h.client(1), "conv.items")), initialItemsCount)
+		}
+		if h.state(1, "loading_history") != false || h.state(1, "items_sync") != "unchanged" || h.state(1, "items_epoch") == "" {
+			t.Fatalf("无 hint 的 0 条目真空历史载完必须补发 items_sync=unchanged 以解除中枢等待并释放槽位：state=%v", h.client(1).state)
+		}
+	})
 }

@@ -63,7 +63,7 @@ class UpgradeTest {
     private fun upgrade(oldApk: String, before: String, current: String) {
         moveDataAway()
         val mark = UUID.randomUUID().toString()
-        Device.sh("run-as ${Zeta.PKG} sh -c 'echo $mark > $MARK_FILE'")
+        Zeta.putFile("${Zeta.DATA}/$MARK_FILE", "$mark\n".toByteArray())
         val owner = Device.sh("stat -c %u:%g ${Zeta.DATA}/$MARK_FILE").trim()
 
         install(oldApk)
@@ -104,8 +104,11 @@ class UpgradeTest {
         val d = Zeta.DATA
         Zeta.whileStopped(
             """
+            set -e
             rm -rf $BACKUP && mkdir -p $BACKUP/files
-            for p in $PARTS; do [ -e $d/${'$'}p ] && mv $d/${'$'}p $BACKUP/${'$'}p; done
+            for p in $PARTS; do
+              if [ -e $d/${'$'}p ]; then mv $d/${'$'}p $BACKUP/${'$'}p; fi
+            done
             """
                 .trimIndent(),
         )
@@ -115,7 +118,15 @@ class UpgradeTest {
         if (!Device.run("[ -d $BACKUP ]").ok) return
         val d = Zeta.DATA
         Zeta.whileStopped(
-            "for p in $PARTS; do rm -rf $d/${'$'}p; [ -e $BACKUP/${'$'}p ] && mv $BACKUP/${'$'}p $d/${'$'}p; done; rm -rf $BACKUP",
+            """
+            set -e
+            for p in $PARTS; do
+              rm -rf $d/${'$'}p
+              if [ -e $BACKUP/${'$'}p ]; then mv $BACKUP/${'$'}p $d/${'$'}p; fi
+            done
+            rm -rf $BACKUP
+            """
+                .trimIndent(),
         )
     }
 

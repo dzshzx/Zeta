@@ -181,6 +181,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	}
 
 	if x.Off {
+		offErr := errors.New(h.Unavailable(req.backend))
 		if req.foreground {
 			e := &convEntry{
 				id:      convID,
@@ -188,11 +189,12 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 				session: sess,
 				key:     req.key,
 				status:  convFailed,
+				problem: offErr,
 			}
 			h.convs.add(e)
 			h.setForeground(convID)
 		}
-		notify(nil, "", errors.New(h.Unavailable(req.backend)))
+		notify(nil, "", offErr)
 		if req.foreground {
 			return convID
 		}

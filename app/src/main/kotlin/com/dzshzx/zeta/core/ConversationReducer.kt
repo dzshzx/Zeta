@@ -29,6 +29,7 @@ internal data class ConversationSnapshot(
     val initialTitle: String,
     val initialHarness: String,
     val knownSession: String? = initialSession,
+    val isFork: Boolean = false,
     val view: ConvView = ConvView(),
     val openPhase: ConversationOpenPhase = ConversationOpenPhase.Idle,
     val everOpened: Boolean = false,
@@ -299,13 +300,17 @@ internal object ConversationReducer {
     ): ConversationSnapshot {
         val chat = event.chat
         val parkedBlank = isParkedUnstartedBlank(cur, chat, mergedState)
-        val nextPhase = resolveOpenPhase(cur, chat, mergedState, parkedBlank)
+        val nextPhase = resolveOpenPhase(cur, chat, mergedState, nextView, parkedBlank)
+        val hasOpenResolution =
+            nextView.connected ||
+                nextView.items.isNotEmpty() ||
+                !chat.problem.isNullOrBlank() ||
+                chat.off ||
+                chat.parked ||
+                (!cur.isFork && cur.initialSession == null && chat.convId.isNotEmpty())
         val everOpened =
             if (parkedBlank) false
-            else
-                cur.everOpened ||
-                    nextView.connected ||
-                    (!chat.opening && (chat.connected || chat.convId.isNotEmpty()))
+            else cur.everOpened || nextView.connected || (!chat.opening && hasOpenResolution)
         val sending =
             if (chat.parked || mergedState.busy || (chat.connected && !chat.opening)) false
             else cur.sending
@@ -342,11 +347,24 @@ internal object ConversationReducer {
         cur: ConversationSnapshot,
         chat: HubChatState,
         mergedState: ConvState,
+        nextView: ConvView,
         parkedBlank: Boolean,
     ): ConversationOpenPhase {
         if (parkedBlank) return ConversationOpenPhase.Idle
-        if (!chat.opening) return ConversationOpenPhase.Attached
-        return if (cur.initialSession != null || mergedState.session != null) {
+        val hasTargetSession =
+            cur.isFork || cur.initialSession != null || mergedState.session != null
+        val waitingInitialSessionConnect =
+            hasTargetSession &&
+                !cur.everOpened &&
+                !nextView.connected &&
+                nextView.items.isEmpty() &&
+                chat.problem.isNullOrBlank() &&
+                !chat.off &&
+                !chat.parked
+        if (!chat.opening && !waitingInitialSessionConnect) {
+            return ConversationOpenPhase.Attached
+        }
+        return if (hasTargetSession) {
             ConversationOpenPhase.OpeningSession
         } else {
             ConversationOpenPhase.OpeningBlank

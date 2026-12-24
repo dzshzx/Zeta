@@ -118,4 +118,6 @@ zeta_install_apk() {
     fi
     return 1
   fi
+  # 已有 Baseline Profile / 运行画像时覆盖安装后顺带触发 speed-profile AOT 编译，避免重装后退回 verify 解释态。
+  zeta_adb_root_shell "$device" "$serial" "cmd package compile -m speed-profile $(zeta_sh_quote "$pkg") >/dev/null 2>&1 || true" </dev/null || true
 }

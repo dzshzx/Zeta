@@ -9,6 +9,7 @@ import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.turn
+import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
@@ -55,8 +56,14 @@ class RemoteNetworkChangeTest {
         }
     }
 
-    /** 开一次飞行模式，等测试版自己收到默认网络断开的回调，再关掉：系统在恢复时报 onAvailable，Zeta 据此断开重连。 */
+    /**
+     * 开一次飞行模式，等测试版自己收到默认网络断开的回调，再关掉：系统在恢复时报 onAvailable，Zeta 据此断开重连。 若开关前默认网络是已校验的 Wi-Fi，关飞行模式后必须等
+     * Wi-Fi 也重新校验并切回默认网络（且 Zeta 处理完这次切换）再继续， 防止蜂窝网先恢复、Wi-Fi 晚几秒校验完再触发一次 `102 → 103`
+     * 断连冲掉本轮或下一个测试的在途连接。
+     */
     private fun toggleAirplaneMode() {
+        val hadWifi = validatedWifiDefaultNetId() != null
+        var resumeSince = 0L
         try {
             val since = System.currentTimeMillis()
             Device.sh("cmd connectivity airplane-mode enable")
@@ -64,8 +71,36 @@ class RemoteNetworkChangeTest {
                 lostSince(since)
             }
         } finally {
+            resumeSince = System.currentTimeMillis()
             Device.sh("cmd connectivity airplane-mode disable")
+            if (hadWifi) {
+                val wifiNetId =
+                    waitFor("飞行模式关闭后默认 Wi-Fi 重新校验就绪", 20_000) {
+                        validatedWifiDefaultNetId()
+                    }
+                waitUntil("测试版完成默认 Wi-Fi（$wifiNetId）恢复重连回调", 15_000) {
+                    reconnectedToNetSince(resumeSince, wifiNetId)
+                }
+            }
         }
+    }
+
+    private fun validatedWifiDefaultNetId(): String? {
+        val dump =
+            Device.run(
+                    "dumpsys connectivity | grep -E 'Active default network:|NetworkAgentInfo\\{network\\{' || true",
+                )
+                .out
+        val activeId =
+            Regex("""Active default network:\s*(\d+)""").find(dump)?.groupValues?.get(1)
+                ?: return null
+        val matched =
+            dump.lineSequence().any { line ->
+                "NetworkAgentInfo{network{$activeId}" in line &&
+                    "Transports: WIFI" in line &&
+                    "VALIDATED" in line
+            }
+        return activeId.takeIf { matched }
     }
 
     private fun lostSince(since: Long): Boolean =
@@ -73,4 +108,23 @@ class RemoteNetworkChangeTest {
             val e = runCatching { JSONObject(line) }.getOrNull()
             e != null && e.optLong("t") >= since && e.optString("m").startsWith("默认网络断开")
         }
+
+    private fun reconnectedToNetSince(since: Long, netId: String): Boolean {
+        val parsed =
+            Zeta.events(100).lines().mapNotNull { line ->
+                runCatching { JSONObject(line) }.getOrNull()
+            }
+        val switchAt =
+            parsed
+                .filter { e ->
+                    e.optLong("t") >= since &&
+                        e.optString("m").let {
+                            it.startsWith("默认网络恢复或切换（") && "→ $netId，" in it
+                        }
+                }
+                .maxOfOrNull { it.optLong("t") } ?: return false
+        return parsed.any { e ->
+            e.optLong("t") >= switchAt && e.optString("m").startsWith("已通知中枢断开旧连接并触发重连")
+        }
+    }
 }

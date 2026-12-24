@@ -267,20 +267,28 @@ private fun paneCornerShadowColors(edgeColors: IntArray): IntArray =
         edgeColors[4],
     )
 
-private class CachedCornerShadowShader(
+internal class CachedCornerShadowShader<T>(
     private val cornerColors: IntArray,
     private val spreadPx: Float,
+    private val createShader: (outerRadius: Float, colors: IntArray, stops: FloatArray) -> T,
 ) {
-    private var lastKey: Int = -1
-    private var cached: RadialGradient? = null
+    private val table =
+        object : LinkedHashMap<Int, T>(MaxBuckets * 2, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, T>?): Boolean =
+                size > MaxBuckets
+        }
 
-    fun forRadius(radiusPx: Float): RadialGradient {
-        val key = (radiusPx * 2f).roundToInt().coerceAtLeast(1)
-        val existing = cached
-        if (existing != null && key == lastKey) return existing
-        lastKey = key
-        val outerRadius = (radiusPx + spreadPx).coerceAtLeast(1f)
-        val innerStop = (radiusPx / outerRadius).coerceIn(0f, 0.99f)
+    fun forRadius(radiusPx: Float): T {
+        val clamped = radiusPx.coerceAtLeast(0.5f)
+        // 按 4px 步进量化圆角阴影渐变半径并做多槽缓存：阴影已叠加强扩散柔化，4px 步进视觉无差别，
+        // 同时让抽屉开关全程（0..96px 约 24 个分桶）首次扫过后实现 100% 命中、零 JNI RadialGradient 重建。
+        val key = (clamped / BucketStepPx).roundToInt().coerceAtLeast(1)
+        table[key]?.let {
+            return it
+        }
+        val quantizedRadius = key * BucketStepPx
+        val outerRadius = (quantizedRadius + spreadPx).coerceAtLeast(1f)
+        val innerStop = (quantizedRadius / outerRadius).coerceIn(0f, 0.99f)
         val span = 1f - innerStop
         val stops =
             floatArrayOf(
@@ -291,8 +299,22 @@ private class CachedCornerShadowShader(
                 innerStop + span * PaneShadowStops[3],
                 1f,
             )
-        return RadialGradient(0f, 0f, outerRadius, cornerColors, stops, Shader.TileMode.CLAMP)
-            .also { cached = it }
+        val shader = createShader(outerRadius, cornerColors, stops)
+        table[key] = shader
+        return shader
+    }
+
+    companion object {
+        private const val BucketStepPx = 4f
+        private const val MaxBuckets = 32
+
+        fun radial(
+            cornerColors: IntArray,
+            spreadPx: Float,
+        ): CachedCornerShadowShader<RadialGradient> =
+            CachedCornerShadowShader(cornerColors, spreadPx) { outerRadius, colors, stops ->
+                RadialGradient(0f, 0f, outerRadius, colors, stops, Shader.TileMode.CLAMP)
+            }
     }
 }
 
@@ -337,7 +359,7 @@ private fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifie
                 shader =
                     LinearGradient(0f, 0f, 1f, 0f, colors, PaneShadowStops, Shader.TileMode.CLAMP)
             }
-        val cornerCache = CachedCornerShadowShader(paneCornerShadowColors(colors), spread)
+        val cornerCache = CachedCornerShadowShader.radial(paneCornerShadowColors(colors), spread)
         val cornerPaint =
             AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                 style = AndroidPaint.Style.FILL

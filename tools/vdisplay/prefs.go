@@ -256,14 +256,21 @@ func (v *vd) writePrefs(text string) {
 	v.androidIn(fmt.Sprintf("am force-stop %[1]s; cat > %[2]s; am force-stop %[1]s", v.pkg, v.prefsFile()), []byte(text))
 }
 
-// writeHubPrefs 写回测试版的中枢设置文件：文件已存在时原地写以保留所有者与 SELinux 标签；
-// 尚不存在时以 run-as 创建 files/hub/zeta.json，确保所有者与应用一致。
-func (v *vd) writeHubPrefs(data []byte) {
-	cmd := fmt.Sprintf(
-		`am force-stop %[1]s; if [ -f %[2]s ]; then cat > %[2]s; else run-as %[1]s sh -c 'mkdir -p files/hub && cat > files/hub/zeta.json'; fi; am force-stop %[1]s`,
-		v.pkg, v.hubPrefsFile(),
+// hubPrefsWriteCmd 生成写回测试版中枢设置文件的 root shell 命令：
+// 文件已存在时原地覆写以保留所有者与 SELinux 标签；尚不存在时用 Android Toybox 原生支持的
+// stat -c %C + chcon -R 按应用数据目录恢复所有者与 SELinux MCS 上下文（不依赖 run-as，且保留主体退出码不被末尾 force-stop 吞掉）。
+func hubPrefsWriteCmd(pkg, path string) string {
+	dataDir := "/data/user/0/" + pkg
+	qPkg, qPath, qData := shQuote(pkg), shQuote(path), shQuote(dataDir)
+	qFiles, qHubDir := shQuote(dataDir+"/files"), shQuote(dataDir+"/files/hub")
+	return fmt.Sprintf(
+		`am force-stop %[1]s; if [ -f %[2]s ]; then cat > %[2]s; rc=$?; else (set -e; u=$(stat -c %%u:%%g %[3]s); ctx=$(stat -c %%C %[3]s); mkdir -p %[5]s; cat > %[2]s; chown -R "$u" %[4]s; chcon -R "$ctx" %[4]s); rc=$?; fi; am force-stop %[1]s; exit $rc`,
+		qPkg, qPath, qData, qFiles, qHubDir,
 	)
-	v.androidIn(cmd, data)
+}
+
+func (v *vd) writeHubPrefs(data []byte) {
+	v.androidIn(hubPrefsWriteCmd(v.pkg, v.hubPrefsFile()), data)
 }
 
 func (v *vd) prefsSet(assignments []string) {

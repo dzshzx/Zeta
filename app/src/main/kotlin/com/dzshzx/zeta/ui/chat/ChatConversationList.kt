@@ -263,6 +263,65 @@ internal fun ChatContent(
     }
 }
 
+internal inline fun collectPendingStaticVirtualize(
+    shown: List<ChatItem>,
+    activeStreamingIds: Set<String>,
+    isAlreadyCached: (id: String, text: String) -> Boolean,
+): List<Pair<String, String>> {
+    val out = ArrayList<Pair<String, String>>()
+    for (i in shown.lastIndex downTo 0) {
+        val item = shown[i]
+        if (item.id in activeStreamingIds) continue
+        val text =
+            when (item) {
+                is AnswerItem -> item.displayText.takeIf { !item.streaming }
+                is ThoughtItem -> item.displayText.takeIf { !item.streaming }
+                else -> null
+            } ?: continue
+        if (!looksLikeMultiBlockMarkdown(text)) continue
+        if (isAlreadyCached(item.id, text)) continue
+        out += item.id to text
+    }
+    return out
+}
+
+internal fun shouldReanchorTailBeforeLayout(
+    initialAnchored: Boolean,
+    tailCount: Int,
+    sameHeadItem: Boolean,
+    prevParsedStaticVersion: Int,
+    parsedStaticVersion: Int,
+    prevVirtualizedBlocks: Int,
+    virtualizedBlocks: Int,
+    followFollowing: Boolean,
+    shouldPinNow: Boolean,
+    isInitialAtZero: Boolean,
+    isScrollInProgress: Boolean,
+    findActive: Boolean,
+    earlierLoading: Boolean,
+    hasSelection: Boolean,
+    hasTurnTopAnchor: Boolean,
+): Boolean {
+    if (tailCount <= 0 || findActive || hasTurnTopAnchor) return false
+    if (!initialAnchored) {
+        return followFollowing && isInitialAtZero
+    }
+    return sameHeadItem &&
+        parsedStaticVersion > prevParsedStaticVersion &&
+        virtualizedBlocks > prevVirtualizedBlocks &&
+        shouldPinNow &&
+        !isScrollInProgress &&
+        !earlierLoading &&
+        !hasSelection
+}
+
+private class BottomAnchorTracker {
+    var initialAnchored: Boolean = false
+    var lastFirstItemId: String? = null
+    var lastParsedStaticVersion: Int = 0
+    var lastVirtualizedBlocks: Int = 0
+}
+
 private fun looksLikeMultiBlockMarkdown(text: String): Boolean {
     if (text.length < 120) return false
     var breaks = 0
@@ -376,33 +435,47 @@ private fun ConversationList(
     }
 
     // 异步解析静态多块回答（仅对疑似 >= 4 块且未命中静态缓存的条目后台解析），不阻塞首帧组合。
+    // 从列表尾部（首屏可见底端）倒序排向头部，首批优先提交末尾 2 条使首屏一帧定型，其余离屏条目按 ~24ms/6 条合并提交，
+    // 消除逐条 parsedStaticVersion++ 引发的重复重排与无障碍语义树全量扫描。
     val pendingStaticVirtualize =
         remember(shown, answerStyle.inline, activeStreamingIds) {
-            shown.mapNotNull { item ->
-                if (item.id in activeStreamingIds) return@mapNotNull null
-                val text =
-                    when (item) {
-                        is AnswerItem -> item.displayText.takeIf { !item.streaming }
-                        is ThoughtItem -> item.displayText.takeIf { !item.streaming }
-                        else -> null
-                    } ?: return@mapNotNull null
-                if (!looksLikeMultiBlockMarkdown(text)) return@mapNotNull null
-                if (staticMarkdownDocumentCache.get(text, answerStyle.inline) != null) {
-                    return@mapNotNull null
-                }
-                if (parsedStaticDocs[item.id]?.first == text) return@mapNotNull null
-                item.id to text
+            collectPendingStaticVirtualize(shown, activeStreamingIds) { id, text ->
+                staticMarkdownDocumentCache.get(text, answerStyle.inline) != null ||
+                    parsedStaticDocs[id]?.first == text
             }
         }
     if (pendingStaticVirtualize.isNotEmpty()) {
         LaunchedEffect(pendingStaticVirtualize, answerStyle.inline) {
-            for ((id, text) in pendingStaticVirtualize) {
-                val doc =
-                    withContext(Dispatchers.Default) {
-                        parseStaticDocument(text, answerStyle.inline)
+            var pendingPublish = 0
+            var batchStartNs = System.nanoTime()
+            val firstTailFlushIndex = minOf(1, pendingStaticVirtualize.lastIndex)
+            try {
+                for ((index, entry) in pendingStaticVirtualize.withIndex()) {
+                    val (id, text) = entry
+                    val doc =
+                        staticMarkdownDocumentCache.get(text, answerStyle.inline)
+                            ?: withContext(Dispatchers.Default) {
+                                parseStaticDocument(text, answerStyle.inline)
+                            }
+                    parsedStaticDocs[id] = text to doc
+                    pendingPublish++
+                    val isLast = index == pendingStaticVirtualize.lastIndex
+                    val elapsedMs = (System.nanoTime() - batchStartNs) / 1_000_000L
+                    if (
+                        isLast ||
+                            index == firstTailFlushIndex ||
+                            pendingPublish >= 6 ||
+                            elapsedMs >= 24L
+                    ) {
+                        parsedStaticVersion++
+                        pendingPublish = 0
+                        batchStartNs = System.nanoTime()
                     }
-                parsedStaticDocs[id] = text to doc
-                parsedStaticVersion++
+                }
+            } finally {
+                if (pendingPublish > 0) {
+                    parsedStaticVersion++
+                }
             }
         }
     }
@@ -492,21 +565,50 @@ private fun ConversationList(
             merged
         }
     val leading = if (earlier != null) 1 else 0
-    val plan = buildFlattenedChatPlan(shown, leading, virtualizedById)
+    val plan =
+        remember(shown, leading, virtualizedById) {
+            buildFlattenedChatPlan(shown, leading, virtualizedById)
+        }
+    val totalVirtualizedBlocks =
+        remember(plan.virtualizedById) { plan.virtualizedById.values.sumOf { it.entries.size } }
     indexHolder?.current = plan.index
-    val initialBottomAnchored = remember(conversation, listState) { booleanArrayOf(false) }
+    val anchorTracker = remember(conversation, listState) { BottomAnchorTracker() }
     val tailCount = plan.index.totalItems + (if (waiting) 1 else 0)
-    // 历史会话首次挂载时在首帧排版前同步锚到末项底端，避免先闪 1 帧顶部（「读取更早记录」）再跳底。
+    // 历史会话首次挂载及静态 Markdown 块级裂变扩展时，在排版前同步锚到最新末项底端，
+    // 避免末条消息从 answerId 裂变为 answerId:b:* 后丢失锚点先露一帧对话中段再被拽回底部；
+    // 同时统计合并后的总虚拟化块数并结合 parsedStaticVersion，避免流式结束 handoff 切入静态时误触发多余重测。
     SideEffect {
-        if (!initialBottomAnchored[0] && tailCount > 0) {
-            initialBottomAnchored[0] = true
-            if (
-                follow.following &&
+        val wasAnchored = anchorTracker.initialAnchored
+        val firstId = shown.firstOrNull()?.id
+        val sameHeadItem = anchorTracker.lastFirstItemId == firstId
+        val shouldAnchor =
+            shouldReanchorTailBeforeLayout(
+                initialAnchored = wasAnchored,
+                tailCount = tailCount,
+                sameHeadItem = sameHeadItem,
+                prevParsedStaticVersion = anchorTracker.lastParsedStaticVersion,
+                parsedStaticVersion = parsedStaticVersion,
+                prevVirtualizedBlocks = anchorTracker.lastVirtualizedBlocks,
+                virtualizedBlocks = totalVirtualizedBlocks,
+                followFollowing = follow.following,
+                shouldPinNow = follow.shouldPinNow(),
+                isInitialAtZero =
                     listState.firstVisibleItemIndex == 0 &&
-                    listState.firstVisibleItemScrollOffset == 0
-            ) {
-                listState.requestScrollToItem(tailCount - 1, ScrollToEndOffset)
-            }
+                        listState.firstVisibleItemScrollOffset == 0,
+                isScrollInProgress = listState.isScrollInProgress,
+                findActive = rows.find.active,
+                earlierLoading = earlierState == EarlierState.Loading,
+                hasSelection = hasListSelection,
+                hasTurnTopAnchor = turnTopAnchorUserId != null,
+            )
+        if (!wasAnchored && tailCount > 0) {
+            anchorTracker.initialAnchored = true
+        }
+        anchorTracker.lastFirstItemId = firstId
+        anchorTracker.lastParsedStaticVersion = parsedStaticVersion
+        anchorTracker.lastVirtualizedBlocks = totalVirtualizedBlocks
+        if (shouldAnchor) {
+            listState.requestScrollToItem(tailCount - 1, ScrollToEndOffset)
         }
     }
     val inset = LocalChatItemInsets.current.text

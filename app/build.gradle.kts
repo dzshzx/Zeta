@@ -90,16 +90,15 @@ android {
             )
         }
         // debug 就是测试版：包名加 .dev，和正式版并存在手机上，开发测试只装它（tools/install.sh 装的就是它）；
-        // 检查和单元测试也用它，装机的和测过的是同一份构建。不经 R8，图标在 src/debug/res 里换掉，名字用 resValue 给。
-        // 环境变量 ZETA_R8=1 时改照正式版那样经 R8、不可调试（可调试的包 R8 会少做优化，就不像正式版了），用来在测试版上
-        // 验 R8 去掉代码以后还能不能跑（什么时候跑见 AGENTS.md「构建、检查与测试」的「正式版与 R8」）
+        // 检查和单元测试也用它，装机的和测过的是同一份构建。默认同正式版开启 R8 裁剪优化并关闭 debuggable，
+        // 保证测试版与正式版在混淆、内联与 ART 编译路径上完全一致；仅在显式设 ZETA_DEBUGGABLE=1 时保留可调试未裁剪构建供挂载调试器。
         debug {
             applicationIdSuffix = ".dev"
             resValue("string", "app_name", "Zeta 测试")
             buildConfigField("String", "APP_NAME", "\"Zeta 测试\"")
             resValue("string", "capture_tile", "截屏给 Zeta 测试")
             buildConfigField("boolean", "TEST_BUILD", "true")
-            if (providers.environmentVariable("ZETA_R8").isPresent) {
+            if (providers.environmentVariable("ZETA_DEBUGGABLE").orNull != "1") {
                 isDebuggable = false
                 isMinifyEnabled = true
                 isShrinkResources = true

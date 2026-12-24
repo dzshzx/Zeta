@@ -36,28 +36,50 @@ object Zeta {
      * （通知监听重新绑定），拉起来的进程要是先读了旧数据，之后自己保存时会把这次改的冲掉。返回时测试版是停着的。
      */
     fun whileStopped(script: String): String =
-        Device.sh("am force-stop $PKG\n$script\nam force-stop $PKG")
+        Device.sh(
+            "am force-stop $PKG\n(\n$script\n)\nrc=\$?\nam force-stop $PKG\nexit \$rc",
+        )
 
     /**
-     * 测试版停着时把它的数据文件 [path]（[DATA] 下）写成 [data]，[data] 为 null 时删掉。文件已在时原地写，保住所有者与 SELinux 标签； 还没有时经
-     * run-as 以应用的身份建（连同目录）。返回时测试版是停着的。
+     * 测试版停着时把它的数据文件 [path]（[DATA] 下）写成 [data]，[data] 为 null 时删掉。文件已在时原地写，保住所有者与 SELinux 标签；
+     * 还没有时按数据目录的所有者与 SELinux MCS 上下文创建（不依赖 `run-as`，兼容默认关闭 debuggable 的 R8 测试包）。返回时测试版是停着的。
      */
     fun putFile(path: String, data: ByteArray?) {
         require(path.startsWith("$DATA/")) { "不是测试版的数据文件：$path" }
+        val rel = path.removePrefix("$DATA/")
+        require(rel.isNotEmpty() && !rel.startsWith("/")) { "无效相对路径：$path" }
+        val qPath = Device.q(path)
         if (data == null) {
-            whileStopped("rm -f $path")
+            whileStopped("rm -f $qPath")
             return
         }
         val tmp = "/data/local/tmp/zeta-devicetest-put"
-        val rel = path.removePrefix("$DATA/")
+        val qTmp = Device.q(tmp)
+        val qData = Device.q(DATA)
+        val topRel = rel.substringBefore('/')
+        val qTopTarget = Device.q("$DATA/$topRel")
+        val qParentDir = Device.q(if ('/' in rel) "$DATA/${rel.substringBeforeLast('/')}" else DATA)
         Device.writeFile(tmp, data)
-        whileStopped(
-            """
-            if [ -f $path ]; then cat $tmp > $path; else run-as $PKG sh -c 'mkdir -p ${rel.substringBeforeLast('/')} && cat > $rel' < $tmp; fi
-            rm -f $tmp
-            """
-                .trimIndent(),
-        )
+        try {
+            whileStopped(
+                """
+                set -e
+                if [ -f $qPath ]; then
+                  cat $qTmp > $qPath
+                else
+                  u=$(stat -c %u:%g $qData)
+                  ctx=$(stat -c %C $qData)
+                  mkdir -p $qParentDir
+                  cat $qTmp > $qPath
+                  chown -R "${'$'}u" $qTopTarget
+                  chcon -R "${'$'}ctx" $qTopTarget
+                fi
+                """
+                    .trimIndent(),
+            )
+        } finally {
+            Device.run("rm -f $qTmp")
+        }
     }
 
     /**
@@ -107,7 +129,10 @@ object Zeta {
     fun composer(timeoutMs: Long = 20_000): UiObject2 =
         waitFor("测试版的输入框", timeoutMs) { Device.ui.findObject(inputBox()) }
 
-    private fun sendKey(): UiObject2? = Device.ui.findObject(By.pkg(PKG).desc("发送"))
+    private fun sendKey(): UiObject2? =
+        Device.ui.findObject(By.pkg(PKG).desc("发送"))?.takeIf { node ->
+            generateSequence(node) { it.parent }.take(3).any { it.isClickable && it.isEnabled }
+        }
 
     /**
      * 在聊天页的输入框里填 [text]，等框里正是这些字再点发送，输入框清空了才算发出。填一次、点一次：冷启动后中枢晚到的草稿只在输入框还空着时回填
@@ -117,7 +142,7 @@ object Zeta {
     fun send(text: String) {
         composer().text = text
         waitUntil("输入框里是「$text」", 5_000) { Device.ui.hasObject(inputBox().text(text)) }
-        waitFor("发送键", 5_000) { sendKey() }.tap("发送")
+        waitFor("发送键就绪可点", 15_000) { sendKey() }.tap("发送")
         waitUntil("输入框清空（发出去了）", 10_000) { !Device.ui.hasObject(inputBox().text(text)) }
     }
 

@@ -223,3 +223,27 @@ func TestConversationOpenedWithSlotAndDetachSlot(t *testing.T) {
 		t.Fatal("无槽位 reopen 后应清除 OpenedWithSlot")
 	}
 }
+
+func TestVacuumHistoryItemsSyncUnchangedClearsOpenedWithSlot(t *testing.T) {
+	client := NewClient(nil, nil)
+	c := newConversation(client, "c-empty", Spec{Session: "s-empty", Slot: "fg"}, "fg", 1)
+	client.convs[c.name] = c
+	if !client.Handle(line(`{"type":"conv.state","conv":"c-empty","full":true,"session":"s-empty","loading_history":true}`)) {
+		t.Fatal("初始状态推送未识别")
+	}
+	if !client.Handle(line(`{"type":"conv.items","conv":"c-empty","full":true,"at":0,"remove":0,"items":[]}`)) {
+		t.Fatal("初始空条目推送未识别")
+	}
+	if !c.OpenedWithSlot() {
+		t.Fatal("加载历史期间空 conv.items 不应提前清除 openedWithSlot")
+	}
+	if !client.Handle(line(`{"type":"conv.state","conv":"c-empty","loading_history":false,"items_sync":"unchanged","items_epoch":"e0","items_digest":""}`)) {
+		t.Fatal("真空历史完成推送未识别")
+	}
+	if c.ReadSince(0, 0, false).State.LoadingHistory || c.State().LoadingHistory {
+		t.Fatal("真空历史完成后 LoadingHistory 必须为 false")
+	}
+	if c.OpenedWithSlot() {
+		t.Fatal("items_sync=unchanged 且 !loading_history 时必须清除 openedWithSlot")
+	}
+}

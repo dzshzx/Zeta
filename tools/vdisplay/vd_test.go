@@ -348,3 +348,24 @@ func TestMainCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestHubPrefsWriteCmdAvoidsRunAsForNonDebuggableR8Builds(t *testing.T) {
+	cmd := hubPrefsWriteCmd("com.dzshzx.zeta.dev", "/data/user/0/com.dzshzx.zeta.dev/files/hub/zeta.json")
+	for _, banned := range []string{"run-as", "--reference", "|| true"} {
+		if strings.Contains(cmd, banned) {
+			t.Fatalf("命令不得包含 %q：%s", banned, cmd)
+		}
+	}
+	for _, want := range []string{
+		"stat -c %u:%g /data/user/0/com.dzshzx.zeta.dev",
+		"stat -c %C /data/user/0/com.dzshzx.zeta.dev",
+		"mkdir -p /data/user/0/com.dzshzx.zeta.dev/files/hub",
+		"chown -R",
+		"chcon -R",
+		"exit $rc",
+	} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("缺少权限/SELinux/退出码保持片段 %q：%s", want, cmd)
+		}
+	}
+}

@@ -125,6 +125,7 @@ internal data class HubChatState(
     val itemChanges: List<ItemsChange>,
     val omittedFields: Set<ChatOmittedField> = emptySet(),
     val parked: Boolean = false,
+    val off: Boolean = false,
     /** 这份没带后台状态：正在重新打开的对话只有一份轻的，界面上的后台任务照上一份留着。 */
     val backgroundMissing: Boolean = false,
 ) {
@@ -317,6 +318,7 @@ internal object HubChatDecoder {
             itemChanges = toItemChanges(wire.items, wire.key),
             omittedFields = if (isDelta) detectOmittedFields(wire) else emptySet(),
             parked = wire.parked,
+            off = wire.off,
             backgroundMissing = wire.background == null,
         )
     }

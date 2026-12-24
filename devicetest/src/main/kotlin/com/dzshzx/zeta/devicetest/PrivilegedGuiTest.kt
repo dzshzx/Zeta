@@ -215,6 +215,15 @@ class PrivilegedGuiTest {
     }
 
     private fun verifyBackgroundFlagSecureCaptured() {
+        // 先结束主屏前台的探针应用，避免触发 open_app「正开在主屏前台，不把它挪走」的用户前台保护分支
+        Device.run("am force-stop $PROBE")
+        waitUntil(
+            "后台虚拟屏测试前探针应用已退出主屏",
+            10_000,
+            seen = { "所在屏 ${Zeta.displaysWith("$PROBE/")}" },
+        ) {
+            Zeta.displaysWith("$PROBE/").isEmpty()
+        }
         val openBgSecure =
             BridgeClient.talk(
                 BG_KEY,

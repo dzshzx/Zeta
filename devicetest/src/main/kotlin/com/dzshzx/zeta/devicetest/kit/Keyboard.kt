@@ -20,7 +20,34 @@ object Keyboard {
     fun shown(): Boolean = Device.sh("dumpsys input_method").contains("mInputShown=true")
 
     fun key(label: String) =
-        waitFor("键盘上的 $label", 10_000) {
+        waitSettled(
+            "键盘上的 $label",
+            10_000,
+            key = { it.visibleBounds },
+            accept = {
+                it.width() > 0 &&
+                    it.height() > 0 &&
+                    it.top >= 0 &&
+                    it.bottom <= Device.ui.displayHeight
+            },
+        ) {
+            Device.ui.findObject(By.pkg(pkg).desc(label))
+                ?: Device.ui.findObject(By.pkg(pkg).text(label))
+        }
+
+    /** 等按键进入屏内且上滑动画坐标停稳后再点按，避免软键盘弹出动画途中点到屏外旧坐标。 */
+    fun tapKey(label: String) =
+        tapSettled(
+            "键盘上的 $label",
+            10_000,
+            key = { it.visibleBounds },
+            accept = {
+                it.width() > 0 &&
+                    it.height() > 0 &&
+                    it.top >= 0 &&
+                    it.bottom <= Device.ui.displayHeight
+            },
+        ) {
             Device.ui.findObject(By.pkg(pkg).desc(label))
                 ?: Device.ui.findObject(By.pkg(pkg).text(label))
         }
