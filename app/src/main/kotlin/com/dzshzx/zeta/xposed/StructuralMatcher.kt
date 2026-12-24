@@ -1,17 +1,14 @@
 package com.dzshzx.zeta.xposed
 
+import com.dzshzx.zeta.core.ReflectMatcher
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 
 /**
- * 面向 AOSP / HyperOS system_server 内部类的结构化反射匹配器（纯 JVM 可测，不绑定具体 Android 版本或 ROM 私有类名后缀）。
- *
- * 匹配原则：
- * - 方法按「候选名称 + 返回类型 + 参数前缀/精确参数 + 可选附加谓词」查找，容忍 ROM 在尾部追加参数（如 HyperOS 4 扩展参数）；
- * - 字段按「首选名列表 + 类型匹配」查找，允许回退到同类型唯一字段；
- * - 统一提供线程局部重入守卫 [ReentrancyGuard] 与 libxposed API 102 `Invoker.Type.ORIGIN` 封装 [OriginCaller]。
+ * 面向 AOSP / HyperOS `system_server` 内部类的结构化反射匹配薄委托： 底层匹配实现已抽离至 [ReflectMatcher] 供应用侧与特权守护进程共用，本处保留
+ * [ReentrancyGuard] 与 libxposed API 102 `Invoker.Type.ORIGIN` 封装 [OriginCaller]。
  */
 internal object StructuralMatcher {
     data class MethodQuery(
@@ -40,6 +37,17 @@ internal object StructuralMatcher {
             maxParams = maxParams,
             predicate = predicate,
         )
+
+        internal fun toReflect(): ReflectMatcher.MethodQuery =
+            ReflectMatcher.MethodQuery(
+                names = names,
+                returnType = returnType,
+                exactParamTypes = exactParamTypes,
+                paramTypePrefix = paramTypePrefix,
+                minParams = minParams,
+                maxParams = maxParams,
+                predicate = predicate,
+            )
     }
 
     data class FieldQuery(
@@ -47,103 +55,27 @@ internal object StructuralMatcher {
         val fieldType: Class<*>? = null,
         val assignable: Boolean = true,
         val allowTypeOnlyFallback: Boolean = false,
-    )
-
-    fun loadClassOrNull(className: String, loader: ClassLoader?): Class<*>? = runCatching {
-        Class.forName(className, false, loader)
+    ) {
+        internal fun toReflect(): ReflectMatcher.FieldQuery =
+            ReflectMatcher.FieldQuery(
+                preferredNames = preferredNames,
+                fieldType = fieldType,
+                assignable = assignable,
+                allowTypeOnlyFallback = allowTypeOnlyFallback,
+            )
     }
-        .getOrNull()
+
+    fun loadClassOrNull(className: String, loader: ClassLoader?): Class<*>? =
+        ReflectMatcher.loadClassOrNull(className, loader)
 
     fun findMethod(type: Class<*>, query: MethodQuery): Method? =
-        findMethods(type, query).firstOrNull()
+        ReflectMatcher.findMethod(type, query.toReflect())
 
-    fun findMethods(type: Class<*>, query: MethodQuery): List<Method> {
-        val matches = ArrayList<Method>()
-        val seen = HashSet<String>()
-        var current: Class<*>? = type
-        while (current != null && current != Any::class.java) {
-            for (method in current.declaredMethods) {
-                if (!matchesMethod(method, query)) continue
-                val key =
-                    method.name +
-                        method.parameterTypes.joinToString(",", "(", ")") { it.name } +
-                        ":" +
-                        method.returnType.name
-                if (seen.add(key)) {
-                    method.isAccessible = true
-                    matches += method
-                }
-            }
-            current = current.superclass
-        }
-        val nameOrder = query.names.toList()
-        return matches.sortedWith(
-            compareBy<Method>(
-                { idx -> nameOrder.indexOf(idx.name).let { if (it < 0) Int.MAX_VALUE else it } },
-                { it.parameterCount },
-            ),
-        )
-    }
+    fun findMethods(type: Class<*>, query: MethodQuery): List<Method> =
+        ReflectMatcher.findMethods(type, query.toReflect())
 
-    fun findField(type: Class<*>, query: FieldQuery): Field? {
-        val all = collectFields(type)
-        for (preferred in query.preferredNames) {
-            val found = all.firstOrNull { it.name == preferred && matchesFieldType(it, query) }
-            if (found != null) {
-                found.isAccessible = true
-                return found
-            }
-        }
-        if (query.allowTypeOnlyFallback && query.fieldType != null) {
-            val byType = all.filter { matchesFieldType(it, query) }
-            if (byType.size == 1) {
-                byType[0].isAccessible = true
-                return byType[0]
-            }
-        }
-        return null
-    }
-
-    private fun collectFields(type: Class<*>): List<Field> {
-        val out = ArrayList<Field>()
-        var current: Class<*>? = type
-        while (current != null && current != Any::class.java) {
-            out.addAll(current.declaredFields)
-            current = current.superclass
-        }
-        return out
-    }
-
-    private fun matchesFieldType(field: Field, query: FieldQuery): Boolean {
-        val expected = query.fieldType ?: return true
-        return if (query.assignable) expected.isAssignableFrom(field.type)
-        else field.type == expected
-    }
-
-    private fun matchesMethod(method: Method, query: MethodQuery): Boolean {
-        if (query.names.isNotEmpty() && method.name !in query.names) return false
-        if (query.returnType != null && method.returnType != query.returnType) return false
-        val params = method.parameterTypes
-        if (params.size < query.minParams || params.size > query.maxParams) return false
-        val exact = query.exactParamTypes
-        if (exact != null) {
-            if (params.size != exact.size) return false
-            for (i in exact.indices) {
-                val want = exact[i] ?: continue
-                if (!matchesParam(params[i], want)) return false
-            }
-        } else if (query.paramTypePrefix.isNotEmpty()) {
-            if (params.size < query.paramTypePrefix.size) return false
-            for (i in query.paramTypePrefix.indices) {
-                val want = query.paramTypePrefix[i] ?: continue
-                if (!matchesParam(params[i], want)) return false
-            }
-        }
-        return query.predicate(method)
-    }
-
-    private fun matchesParam(actual: Class<*>, expected: Class<*>): Boolean =
-        actual == expected || expected.isAssignableFrom(actual)
+    fun findField(type: Class<*>, query: FieldQuery): Field? =
+        ReflectMatcher.findField(type, query.toReflect())
 }
 
 /**

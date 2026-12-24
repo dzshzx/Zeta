@@ -351,7 +351,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         return false
     }
 
-    /** 若某块屏上的单点/路径落在主屏后台胶囊区域或正有系统授权弹窗，临时撤除/让开浮层再执行外部输入注入（如 [MainInputDaemon]）。 */
+    /** 若某块屏上的单点/路径落在主屏后台胶囊区域或正有系统授权弹窗，临时撤除/让开浮层再执行外部输入注入（如 [PrivilegedDaemonClient]）。 */
     internal inline fun <T> clearCapsuleForRegion(
         displayId: Int,
         x1: Int,

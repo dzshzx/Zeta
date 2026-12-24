@@ -1,0 +1,933 @@
+package com.dzshzx.zeta.phone
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import com.dzshzx.zeta.core.RootExec
+import com.dzshzx.zeta.core.exitsWithin
+import com.dzshzx.zeta.phone.tools.appProcess
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.Base64
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
+
+/**
+ * 常驻特权输入注入的三态结果：
+ * - [INJECTED]：守护进程确认已注入完成；
+ * - [UNAVAILABLE]：守护进程未就绪/无 Root/写管道失败或在事件派发前明确拒绝，调用方可安全回退无障碍或 `input`；
+ * - [UNCERTAIN]：命令已 `flush()` 进入守护进程但后续超时、EOF 或线程被中断，事件可能已送达 InputDispatcher，禁止调用方回退重发非幂等手势。
+ */
+enum class InjectOutcome {
+    INJECTED,
+    UNAVAILABLE,
+    UNCERTAIN,
+}
+
+/** 判定 `VdHelper` 返回的 `VD_ERR:` 错误属于派发前明确失败（可回退）还是派发后结果不确定（禁重发）。 */
+internal fun classifyDaemonError(reply: String): InjectOutcome {
+    val detail = reply.removePrefix(VdHelper.ERROR)
+    if (detail.startsWith("${PrivilegedActions.ERR_RUNTIME}:")) return InjectOutcome.UNCERTAIN
+    val safeToFallback =
+        detail.contains("bad ") ||
+            detail.contains("no display") ||
+            detail.contains("no InputManager") ||
+            detail.contains("inject down failed") ||
+            detail.contains("inject swipe down failed") ||
+            detail.contains("PRE_DISPATCH") ||
+            detail.contains("BAD_ARGS") ||
+            detail.contains("PERM") ||
+            detail.contains("NO_SERVICE") ||
+            detail.contains("NO_DISPLAY") ||
+            detail.contains("UNSUPPORTED") ||
+            detail == "released"
+    return if (safeToFallback) InjectOutcome.UNAVAILABLE else InjectOutcome.UNCERTAIN
+}
+
+/** 跨屏幕常驻特权输入注入接口：真机走 [PrivilegedDaemonClient]，单测可注入假实现或 [NoopInputInjector]。 */
+internal interface DisplayInputInjector {
+    fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long = 25L): InjectOutcome
+
+    fun injectMultiTap(
+        displayId: Int,
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long = MultiTap.GAP_MS,
+        tapMs: Long = MultiTap.TAP_MS,
+    ): InjectOutcome = InjectOutcome.UNAVAILABLE
+
+    fun injectSwipe(
+        displayId: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long = 220L,
+        pressMs: Long = 0L,
+        holdMs: Long = 0L,
+    ): InjectOutcome
+
+    fun injectKey(displayId: Int, keyCode: Int): InjectOutcome
+
+    fun injectTextAscii(displayId: Int, text: String): InjectOutcome = InjectOutcome.UNAVAILABLE
+}
+
+internal object NoopInputInjector : DisplayInputInjector {
+    override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): InjectOutcome =
+        InjectOutcome.UNAVAILABLE
+
+    override fun injectSwipe(
+        displayId: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+        pressMs: Long,
+        holdMs: Long,
+    ): InjectOutcome = InjectOutcome.UNAVAILABLE
+
+    override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome = InjectOutcome.UNAVAILABLE
+}
+
+/** 受控特权守护进程句柄：隔离 Root `Process` 与后续 Shizuku `IRemoteProcess`，并支持纯 JVM 管道单测。 */
+internal interface ManagedDaemonProcess {
+    val inputStream: InputStream
+    val outputStream: OutputStream
+    val isAlive: Boolean
+
+    fun exitsWithin(timeoutMs: Long): Boolean
+
+    fun forceKill()
+}
+
+internal enum class DaemonRole {
+    PRIMARY,
+    CLIPBOARD,
+}
+
+internal fun interface DaemonLauncher {
+    fun launch(role: DaemonRole): ManagedDaemonProcess?
+
+    fun sharesPrimaryForClipboard(): Boolean = false
+}
+
+/** 守护进程单次 RPC 的结构化结果。 */
+internal sealed interface RpcResult {
+    data class Ok(val payload: String) : RpcResult
+
+    data class Err(val code: String, val detail: String) : RpcResult
+
+    data object Unavailable : RpcResult
+
+    data object Uncertain : RpcResult
+}
+
+/**
+ * 进程级懒加载的双通道特权守护客户端：
+ * - **Root 模式**：主常驻守护（[DaemonRole.PRIMARY]）以 `uid=1000` 启动（免疫 HyperOS `adbinput` 限制）；剪贴板读写按需懒起
+ *   `uid=2000` 伴生守护（[DaemonRole.CLIPBOARD]，空闲 5 分钟自动发 `shutdown` 退出）。
+ * - **Shizuku（`uid=2000`）单实例模式**：若主守护启动回报 `uid=2000`，剪贴板直接复用主守护不另起第二进程。
+ * - **seq 多路复用**：写锁仅覆盖 `write + flush`，读线程零拷贝 `indexOf(' ')` 切头并施加 4MB 单行硬上限，允许 `I` 通道长滑动与 `R` 通道高速
+ *   RPC 并发互不阻塞。
+ * - **幂等/非幂等边界**：幂等读操作在 EOF 时自动重启重试一次；非幂等操作（输入注入、`start_activity` 等）在 `flush()` 后遇
+ *   EOF/超时/中断直接回收进程并返回 [RpcResult.Uncertain] / [InjectOutcome.UNCERTAIN]，绝不重发；启动失败或连续闪退触发 60s 负缓存。
+ */
+internal class PrivilegedDaemonClient(
+    private val launcher: DaemonLauncher,
+    private val clockMs: () -> Long = SystemClock::uptimeMillis,
+    private val clipboardIdleTimeoutMs: Long = CLIPBOARD_IDLE_TIMEOUT_MS,
+    private val readyTimeoutMs: Long = READY_TIMEOUT_MS,
+    private val maxLineBytes: Int = MAX_LINE_BYTES,
+) : DisplayInputInjector {
+    private val primarySlot =
+        DaemonSlot(
+            name = "primary",
+            role = DaemonRole.PRIMARY,
+            idleTimeoutMs = 0L,
+        )
+    private val clipboardSlot =
+        DaemonSlot(
+            name = "clipboard",
+            role = DaemonRole.CLIPBOARD,
+            idleTimeoutMs = clipboardIdleTimeoutMs,
+        )
+
+    private val idleScheduler: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "zeta-daemon-idle").apply { isDaemon = true }
+        }
+
+    /** 当前活跃主守护 PID（供后续 Step 5 LSPosed 浮层排除校验）；未启动为 null。 */
+    val activePrimaryPid: Int?
+        get() = primarySlot.activePid()
+
+    /** 当前活跃主守护 UID；未启动为 null。 */
+    val activePrimaryUid: Int?
+        get() = primarySlot.activeUid()
+
+    override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): InjectOutcome {
+        val dur = durationMs.coerceIn(5L, 5_000L)
+        return toInjectOutcome(
+            primarySlot.call(
+                lane = PrivilegedDaemon.LANE_INJECT,
+                command = "tap $displayId $x $y $dur",
+                timeoutMs = maxOf(BASE_TIMEOUT_MS, dur + 1_500L),
+                idempotent = false,
+            ),
+        )
+    }
+
+    override fun injectMultiTap(
+        displayId: Int,
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long,
+        tapMs: Long,
+    ): InjectOutcome {
+        val c = count.coerceIn(1, 10)
+        val g = gapMs.coerceIn(10L, 500L)
+        val t = tapMs.coerceIn(5L, 500L)
+        val estMs = c * t + (c - 1) * g
+        return toInjectOutcome(
+            primarySlot.call(
+                lane = PrivilegedDaemon.LANE_INJECT,
+                command = "multi_tap $displayId $x $y $c $g $t",
+                timeoutMs = maxOf(BASE_TIMEOUT_MS, estMs + 1_500L),
+                idempotent = false,
+            ),
+        )
+    }
+
+    override fun injectSwipe(
+        displayId: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+        pressMs: Long,
+        holdMs: Long,
+    ): InjectOutcome {
+        val dur = durationMs.coerceIn(30L, 5_000L)
+        val press = pressMs.coerceIn(0L, 5_000L)
+        val hold = holdMs.coerceIn(0L, 5_000L)
+        return toInjectOutcome(
+            primarySlot.call(
+                lane = PrivilegedDaemon.LANE_INJECT,
+                command = "swipe $displayId $x1 $y1 $x2 $y2 $dur $press $hold",
+                timeoutMs = maxOf(BASE_TIMEOUT_MS, dur + press + hold + 1_500L),
+                idempotent = false,
+            ),
+        )
+    }
+
+    override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome =
+        toInjectOutcome(
+            primarySlot.call(
+                lane = PrivilegedDaemon.LANE_INJECT,
+                command = "key $displayId $keyCode",
+                timeoutMs = BASE_TIMEOUT_MS,
+                idempotent = false,
+            ),
+        )
+
+    override fun injectTextAscii(displayId: Int, text: String): InjectOutcome {
+        if (text.isEmpty() || text.any { it.code < 32 || it.code > 126 }) {
+            return InjectOutcome.UNAVAILABLE
+        }
+        val b64 = PrivilegedDaemon.encodeB64(text)
+        return toInjectOutcome(
+            primarySlot.call(
+                lane = PrivilegedDaemon.LANE_INJECT,
+                command = "text_ascii $displayId $b64",
+                timeoutMs = maxOf(BASE_TIMEOUT_MS, text.length * 15L + 1_500L),
+                idempotent = false,
+            ),
+        )
+    }
+
+    fun ping(): Boolean =
+        primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "ping",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = true,
+        ) is RpcResult.Ok
+
+    fun listTasks(): List<RootTask>? {
+        val res =
+            primarySlot.call(
+                lane = PrivilegedDaemon.LANE_RPC,
+                command = "list_tasks",
+                timeoutMs = BASE_TIMEOUT_MS,
+                idempotent = true,
+            )
+        return (res as? RpcResult.Ok)?.let { ok ->
+            runCatching { PrivilegedActions.decodeTasksTsv(ok.payload) }.getOrNull()
+        }
+    }
+
+    fun moveTask(taskId: Int, targetDisplayId: Int): RpcResult =
+        primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "move_task $taskId $targetDisplayId",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = false,
+        )
+
+    fun startActivity(
+        displayId: Int,
+        userId: Int,
+        flags: Int,
+        noAnim: Boolean,
+        action: String?,
+        category: String?,
+        uri: String?,
+        pkg: String?,
+        component: String?,
+    ): RpcResult {
+        val cmd = buildString {
+            append("start_activity ")
+            append(displayId)
+            append(' ')
+            append(userId)
+            append(' ')
+            append(flags)
+            append(' ')
+            append(if (noAnim) 1 else 0)
+            append(' ')
+            append(PrivilegedDaemon.encodeB64Opt(action))
+            append(' ')
+            append(PrivilegedDaemon.encodeB64Opt(category))
+            append(' ')
+            append(PrivilegedDaemon.encodeB64Opt(uri))
+            append(' ')
+            append(PrivilegedDaemon.encodeB64Opt(pkg))
+            append(' ')
+            append(PrivilegedDaemon.encodeB64Opt(component))
+        }
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = cmd,
+            timeoutMs = START_ACTIVITY_TIMEOUT_MS,
+            idempotent = false,
+        )
+    }
+
+    fun resolveActivity(userId: Int, action: String?, uri: String?, pkg: String?): RpcResult {
+        val cmd =
+            "resolve_activity $userId ${PrivilegedDaemon.encodeB64Opt(action)} " +
+                "${PrivilegedDaemon.encodeB64Opt(uri)} ${PrivilegedDaemon.encodeB64Opt(pkg)}"
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = cmd,
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = true,
+        )
+    }
+
+    fun appOpsGet(userId: Int, packageName: String, opCode: Int): RpcResult {
+        if (!isValidSingleToken(packageName)) {
+            return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "invalid packageName")
+        }
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "appops_get $userId $packageName $opCode",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = true,
+        )
+    }
+
+    fun appOpsSet(userId: Int, packageName: String, opCode: Int, mode: String): RpcResult {
+        if (!isValidSingleToken(packageName) || !isValidSingleToken(mode)) {
+            return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "invalid appops_set args")
+        }
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "appops_set $userId $packageName $opCode $mode",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = true,
+        )
+    }
+
+    fun clipboardGet(): RpcResult =
+        slotForClipboard()
+            .call(
+                lane = PrivilegedDaemon.LANE_RPC,
+                command = "clip_get",
+                timeoutMs = BASE_TIMEOUT_MS,
+                idempotent = true,
+            )
+
+    fun clipboardSet(text: String?): RpcResult {
+        val arg = PrivilegedDaemon.encodeB64Opt(text)
+        return slotForClipboard()
+            .call(
+                lane = PrivilegedDaemon.LANE_RPC,
+                command = "clip_set $arg",
+                timeoutMs = BASE_TIMEOUT_MS,
+                idempotent = true,
+            )
+    }
+
+    fun statusBar(action: String): RpcResult {
+        if (!isValidSingleToken(action)) {
+            return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "invalid statusbar action")
+        }
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "statusbar $action",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = true,
+        )
+    }
+
+    fun displaySize(displayId: Int): Pair<Int, Int>? {
+        val res =
+            primarySlot.call(
+                lane = PrivilegedDaemon.LANE_RPC,
+                command = "display_size $displayId",
+                timeoutMs = BASE_TIMEOUT_MS,
+                idempotent = true,
+            ) as? RpcResult.Ok ?: return null
+        val sp = res.payload.indexOf(' ')
+        if (sp <= 0) return null
+        val w = res.payload.substring(0, sp).toIntOrNull() ?: return null
+        val h = res.payload.substring(sp + 1).trim().toIntOrNull() ?: return null
+        return if (w > 0 && h > 0) w to h else null
+    }
+
+    /** 供自定义 RPC 扩展与协议单元测试直调指定通道。 */
+    internal fun callRaw(
+        lane: String,
+        command: String,
+        timeoutMs: Long = BASE_TIMEOUT_MS,
+        idempotent: Boolean = lane == PrivilegedDaemon.LANE_RPC,
+        role: DaemonRole = DaemonRole.PRIMARY,
+    ): RpcResult {
+        val slot = if (role == DaemonRole.CLIPBOARD) slotForClipboard() else primarySlot
+        return slot.call(lane, command, timeoutMs, idempotent)
+    }
+
+    /** 主动关闭全部守护实例（测试清理或后端切换时调用）。 */
+    fun shutdownAll() {
+        primarySlot.shutdown()
+        clipboardSlot.shutdown()
+    }
+
+    private fun slotForClipboard(): DaemonSlot =
+        // 若启动器声明单实例复用（如无 Root Shizuku）或主守护已处于 uid=2000，直接复用主守护不另起伴生守护
+        if (
+            launcher.sharesPrimaryForClipboard() ||
+                primarySlot.activeUid() == PrivilegedActions.SHELL_UID
+        ) {
+            primarySlot
+        } else {
+            clipboardSlot
+        }
+
+    private fun isValidSingleToken(value: String): Boolean =
+        value.isNotEmpty() && value.none { it.isWhitespace() }
+
+    private sealed interface WireReply {
+        data class Ok(val payload: String) : WireReply
+
+        data class Err(val code: String, val detail: String) : WireReply
+
+        data object Eof : WireReply
+    }
+
+    private class DaemonSession(
+        val process: ManagedDaemonProcess,
+        val pid: Int,
+        val uid: Int,
+        val pending: ConcurrentHashMap<Long, CompletableFuture<WireReply>>,
+        val closed: AtomicBoolean,
+    ) {
+        val writeLock = Any()
+    }
+
+    private inner class DaemonSlot(
+        private val name: String,
+        private val role: DaemonRole,
+        private val idleTimeoutMs: Long,
+    ) {
+        private val stateLock = Any()
+        @Volatile private var session: DaemonSession? = null
+        private val seqGen = AtomicLong(0L)
+        private var failedAtMs = 0L
+        private var crashesWithoutSuccess = 0
+        private var idleTask: ScheduledFuture<*>? = null
+
+        fun activePid(): Int? = session?.takeIf { !it.closed.get() && it.process.isAlive }?.pid
+
+        fun activeUid(): Int? = session?.takeIf { !it.closed.get() && it.process.isAlive }?.uid
+
+        fun call(lane: String, command: String, timeoutMs: Long, idempotent: Boolean): RpcResult {
+            if ('\n' in command || '\r' in command) {
+                return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "command contains line break")
+            }
+            for (attempt in 0 until 2) {
+                val active = ensureSession() ?: return RpcResult.Unavailable
+                val seq = seqGen.incrementAndGet()
+                val future = CompletableFuture<WireReply>()
+                active.pending[seq] = future
+                val frameBytes = "$seq $lane $command\n".toByteArray(Charsets.UTF_8)
+                var wrote = false
+                var preClosed = false
+                synchronized(active.writeLock) {
+                    if (active.closed.get() || !active.process.isAlive) {
+                        preClosed = true
+                    } else {
+                        wrote =
+                            runCatching {
+                                active.process.outputStream.write(frameBytes)
+                                active.process.outputStream.flush()
+                            }
+                                .isSuccess
+                    }
+                }
+                if (preClosed || !wrote) {
+                    active.pending.remove(seq)
+                    teardownIfCurrent(active, sendShutdown = false)
+                    if (attempt == 0) continue
+                    return RpcResult.Unavailable
+                }
+                touchIdleTimer(active)
+                val wire: WireReply =
+                    try {
+                        future.get(timeoutMs, TimeUnit.MILLISECONDS) ?: WireReply.Eof
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        active.pending.remove(seq)
+                        if (lane == PrivilegedDaemon.LANE_INJECT) {
+                            teardownIfCurrent(active, sendShutdown = false)
+                        }
+                        Thread.currentThread().interrupt()
+                        return if (idempotent) RpcResult.Unavailable else RpcResult.Uncertain
+                    } catch (_: TimeoutException) {
+                        active.pending.remove(seq)
+                        Log.w(TAG, "[$name] '$command' timed out after ${timeoutMs}ms")
+                        teardownIfCurrent(active, sendShutdown = false)
+                        return if (idempotent) RpcResult.Unavailable else RpcResult.Uncertain
+                    } catch (_: Throwable) {
+                        active.pending.remove(seq)
+                        teardownIfCurrent(active, sendShutdown = false)
+                        return if (idempotent) RpcResult.Unavailable else RpcResult.Uncertain
+                    }
+                when (wire) {
+                    is WireReply.Ok -> {
+                        synchronized(stateLock) { crashesWithoutSuccess = 0 }
+                        touchIdleTimer(active)
+                        return RpcResult.Ok(wire.payload)
+                    }
+                    is WireReply.Err -> {
+                        synchronized(stateLock) { crashesWithoutSuccess = 0 }
+                        touchIdleTimer(active)
+                        return RpcResult.Err(wire.code, wire.detail)
+                    }
+                    WireReply.Eof -> {
+                        val hitNegCache =
+                            synchronized(stateLock) {
+                                teardownLockedIfCurrent(active, sendShutdown = false)
+                                crashesWithoutSuccess++
+                                if (crashesWithoutSuccess >= CRASH_NEG_CACHE_THRESHOLD) {
+                                    failedAtMs = clockMs()
+                                    true
+                                } else false
+                            }
+                        if (idempotent && attempt == 0 && !hitNegCache) continue
+                        return if (idempotent) RpcResult.Unavailable else RpcResult.Uncertain
+                    }
+                }
+            }
+            return RpcResult.Unavailable
+        }
+
+        fun shutdown() {
+            synchronized(stateLock) {
+                idleTask?.cancel(false)
+                idleTask = null
+                session?.let { teardownLockedIfCurrent(it, sendShutdown = true) }
+            }
+        }
+
+        private fun touchIdleTimer(active: DaemonSession) {
+            if (idleTimeoutMs <= 0L) return
+            synchronized(stateLock) {
+                if (session !== active) return
+                idleTask?.cancel(false)
+                idleTask =
+                    runCatching {
+                        idleScheduler.schedule(
+                            { teardownIfCurrent(active, sendShutdown = true) },
+                            idleTimeoutMs,
+                            TimeUnit.MILLISECONDS,
+                        )
+                    }
+                        .getOrNull()
+            }
+        }
+
+        private fun ensureSession(): DaemonSession? {
+            session
+                ?.takeIf { !it.closed.get() && it.process.isAlive }
+                ?.let {
+                    return it
+                }
+            val created =
+                synchronized(stateLock) {
+                    session
+                        ?.takeIf { !it.closed.get() && it.process.isAlive }
+                        ?.let {
+                            return it
+                        }
+                    session?.let { teardownLockedIfCurrent(it, sendShutdown = false) }
+                    val now = clockMs()
+                    if (failedAtMs != 0L && now - failedAtMs < NEGATIVE_CACHE_MS) return null
+
+                    val proc = runCatching {
+                        launcher.launch(role)
+                    }
+                        .onFailure { err ->
+                            Log.w(TAG, "[$name] failed to launch daemon: ${err.message}")
+                        }
+                        .getOrNull()
+                    if (proc == null) {
+                        failedAtMs = now
+                        return null
+                    }
+
+                    val pending = ConcurrentHashMap<Long, CompletableFuture<WireReply>>()
+                    val closed = AtomicBoolean(false)
+                    val readyLatch = CountDownLatch(1)
+                    val readyPid = AtomicInteger(-1)
+                    val readyUid = AtomicInteger(-1)
+                    val readyOk = AtomicBoolean(false)
+
+                    thread(name = "zeta-daemon-read-$name", isDaemon = true) {
+                        val bis = BufferedInputStream(proc.inputStream, 32 * 1024)
+                        try {
+                            while (true) {
+                                val line = readBoundedLine(bis, maxLineBytes) ?: break
+                                if (line.isEmpty()) continue
+                                if (!readyOk.get()) {
+                                    if (line.startsWith(PrivilegedDaemon.READY_PREFIX)) {
+                                        val rest =
+                                            line.substring(PrivilegedDaemon.READY_PREFIX.length)
+                                        val sp = rest.indexOf(' ')
+                                        if (sp > 0) {
+                                            readyPid.set(rest.substring(0, sp).toIntOrNull() ?: -1)
+                                            readyUid.set(
+                                                rest.substring(sp + 1).trim().toIntOrNull() ?: -1,
+                                            )
+                                        }
+                                        readyOk.set(true)
+                                        readyLatch.countDown()
+                                        continue
+                                    }
+                                    if (line.startsWith(PrivilegedDaemon.ERR_PREFIX)) {
+                                        Log.w(TAG, "[$name] daemon startup error: $line")
+                                        readyLatch.countDown()
+                                        break
+                                    }
+                                    continue
+                                }
+                                dispatchResponseLine(line, pending)
+                            }
+                        } catch (_: LineTooLongException) {
+                            Log.w(
+                                TAG,
+                                "[$name] daemon line exceeded ${maxLineBytes}B limit; tearing down",
+                            )
+                        } catch (_: Throwable) {
+                            // EOF / pipe closed
+                        } finally {
+                            closed.set(true)
+                            try {
+                                bis.close()
+                            } catch (_: Throwable) {}
+                            readyLatch.countDown()
+                            val keys = pending.keys().toList()
+                            for (k in keys) {
+                                pending.remove(k)?.complete(WireReply.Eof)
+                            }
+                        }
+                    }
+
+                    val signaled =
+                        try {
+                            readyLatch.await(readyTimeoutMs, TimeUnit.MILLISECONDS)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            false
+                        }
+                    if (!signaled || !readyOk.get() || closed.get() || !proc.isAlive) {
+                        Log.w(
+                            TAG,
+                            "[$name] daemon not ready (signaled=$signaled ok=${readyOk.get()} alive=${proc.isAlive} closed=${closed.get()})",
+                        )
+                        proc.forceKill()
+                        failedAtMs = clockMs()
+                        return null
+                    }
+                    failedAtMs = 0L
+                    val pid = readyPid.get()
+                    val uid = readyUid.get()
+                    val fresh = DaemonSession(proc, pid, uid, pending, closed)
+                    session = fresh
+                    Log.i(TAG, "[$name] daemon ready pid=$pid uid=$uid")
+                    fresh
+                }
+            if (role == DaemonRole.PRIMARY && created.uid == PrivilegedActions.SHELL_UID) {
+                clipboardSlot.shutdown()
+            }
+            return created
+        }
+
+        private fun teardownIfCurrent(target: DaemonSession, sendShutdown: Boolean) {
+            synchronized(stateLock) { teardownLockedIfCurrent(target, sendShutdown) }
+        }
+
+        private fun teardownLockedIfCurrent(target: DaemonSession, sendShutdown: Boolean) {
+            if (session !== target) return
+            session = null
+            idleTask?.cancel(false)
+            idleTask = null
+            target.closed.set(true)
+            synchronized(target.writeLock) {
+                if (sendShutdown) {
+                    try {
+                        target.process.outputStream.write(
+                            "0 ${PrivilegedDaemon.LANE_RPC} shutdown\n".toByteArray(Charsets.UTF_8),
+                        )
+                        target.process.outputStream.flush()
+                    } catch (_: Throwable) {}
+                }
+                try {
+                    target.process.outputStream.close()
+                } catch (_: Throwable) {}
+            }
+            val keys = target.pending.keys().toList()
+            for (k in keys) {
+                target.pending.remove(k)?.complete(WireReply.Eof)
+            }
+            val exited =
+                if (Thread.currentThread().isInterrupted) {
+                    false
+                } else {
+                    try {
+                        target.process.exitsWithin(1_000L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        false
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+            if (!exited) {
+                try {
+                    target.process.forceKill()
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private class LineTooLongException : RuntimeException()
+
+    companion object {
+        private const val TAG = "ZetaPrivDaemon"
+        private const val DAEMON_CLASS = "com.dzshzx.zeta.phone.PrivilegedDaemon"
+        private const val READY_TIMEOUT_MS = 10_000L
+        private const val BASE_TIMEOUT_MS = 2_000L
+        private const val START_ACTIVITY_TIMEOUT_MS = 3_500L
+        private const val NEGATIVE_CACHE_MS = 60_000L
+        private const val CLIPBOARD_IDLE_TIMEOUT_MS = 5 * 60 * 1_000L
+        private const val SERVER_IDLE_GRACE_MS = 30_000L
+        private const val CRASH_NEG_CACHE_THRESHOLD = 2
+        const val MAX_LINE_BYTES = 4 * 1024 * 1024
+
+        @Volatile private var singleton: PrivilegedDaemonClient? = null
+
+        fun forContext(context: Context): PrivilegedDaemonClient {
+            singleton?.let {
+                return it
+            }
+            val appCtx = context.applicationContext ?: context
+            return synchronized(this) {
+                singleton
+                    ?: PrivilegedDaemonClient(
+                            launcher = RootDaemonLauncher { appCtx.applicationInfo.sourceDir },
+                        )
+                        .also { singleton = it }
+            }
+        }
+
+        internal fun toInjectOutcome(res: RpcResult): InjectOutcome =
+            when (res) {
+                is RpcResult.Ok -> InjectOutcome.INJECTED
+                RpcResult.Unavailable -> InjectOutcome.UNAVAILABLE
+                RpcResult.Uncertain -> InjectOutcome.UNCERTAIN
+                is RpcResult.Err ->
+                    when (res.code) {
+                        PrivilegedActions.ERR_PERM,
+                        PrivilegedActions.ERR_BAD_ARGS,
+                        PrivilegedActions.ERR_NO_DISPLAY,
+                        PrivilegedActions.ERR_NO_SERVICE,
+                        PrivilegedActions.ERR_PRE_DISPATCH,
+                        PrivilegedActions.ERR_UNSUPPORTED -> InjectOutcome.UNAVAILABLE
+                        else -> InjectOutcome.UNCERTAIN
+                    }
+            }
+
+        /**
+         * 零拷贝头部切分：仅用 `indexOf(' ')` 提取 `<seq>`、`OK|ERR`（及错误码），尾部载荷（如 400KB Base64）直接 `substring`
+         * 透传，避免 `split(' ')` 复制整行。
+         */
+        private fun dispatchResponseLine(
+            line: String,
+            pending: ConcurrentHashMap<Long, CompletableFuture<WireReply>>,
+        ) {
+            val sp1 = line.indexOf(' ')
+            if (sp1 <= 0) return
+            val seq = line.substring(0, sp1).toLongOrNull() ?: return
+            val future = pending.remove(seq) ?: return
+            val sp2 = line.indexOf(' ', sp1 + 1)
+            val status = if (sp2 < 0) line.substring(sp1 + 1) else line.substring(sp1 + 1, sp2)
+            val rest = if (sp2 < 0) "" else line.substring(sp2 + 1)
+            when (status) {
+                "OK" -> future.complete(WireReply.Ok(rest))
+                "ERR" -> {
+                    val sp3 = rest.indexOf(' ')
+                    val code = if (sp3 < 0) rest else rest.substring(0, sp3)
+                    val detail = if (sp3 < 0) "" else rest.substring(sp3 + 1)
+                    future.complete(WireReply.Err(code, detail))
+                }
+                else ->
+                    future.complete(WireReply.Err(PrivilegedActions.ERR_RUNTIME, line.take(200)))
+            }
+        }
+
+        /** 有界单行读取器：在累计字节超过 [maxBytes] 时立即中止，杜绝损坏流触发 OOM。 */
+        internal fun readBoundedLine(input: BufferedInputStream, maxBytes: Int): String? {
+            val buf = ByteArrayOutputStream(256)
+            var sawAny = false
+            while (true) {
+                val b = input.read()
+                if (b == -1) {
+                    return if (!sawAny) null else buf.toString(Charsets.UTF_8.name())
+                }
+                sawAny = true
+                if (b == '\n'.code) {
+                    val raw = buf.toByteArray()
+                    val len =
+                        if (raw.isNotEmpty() && raw[raw.size - 1] == '\r'.code.toByte()) {
+                            raw.size - 1
+                        } else {
+                            raw.size
+                        }
+                    return String(raw, 0, len, Charsets.UTF_8)
+                }
+                if (buf.size() >= maxBytes) throw LineTooLongException()
+                buf.write(b)
+            }
+        }
+
+        internal fun parseClipboardOk(payload: String): PrivilegedActions.ClipboardReadResult? =
+            when {
+                payload == "EMPTY" -> PrivilegedActions.ClipboardReadResult.Empty
+                payload.startsWith("TEXT ") -> runCatching {
+                        val text =
+                            String(
+                                Base64.getDecoder().decode(payload.substring(5)),
+                                Charsets.UTF_8,
+                            )
+                        PrivilegedActions.ClipboardReadResult.Text(text)
+                    }
+                        .getOrNull()
+                payload.startsWith("OTHER ") -> runCatching {
+                        val desc =
+                            String(
+                                Base64.getDecoder().decode(payload.substring(6)),
+                                Charsets.UTF_8,
+                            )
+                        PrivilegedActions.ClipboardReadResult.Other(desc)
+                    }
+                        .getOrNull()
+                else -> null
+            }
+
+        internal fun parseAppOpsOk(payload: String): PrivilegedActions.AppOpsModesResult? {
+            val sp1 = payload.indexOf(' ')
+            if (sp1 <= 0) return null
+            val sp2 = payload.indexOf(' ', sp1 + 1)
+            if (sp2 <= sp1 + 1) return null
+            val pkg = payload.substring(0, sp1).takeUnless { it == "-" }
+            val uid = payload.substring(sp1 + 1, sp2).takeUnless { it == "-" }
+            val def = payload.substring(sp2 + 1).trim().takeUnless { it == "-" || it.isEmpty() }
+            return PrivilegedActions.AppOpsModesResult(pkg, uid, def)
+        }
+    }
+
+    private class RootDaemonLauncher(private val apkPath: () -> String) : DaemonLauncher {
+        override fun launch(role: DaemonRole): ManagedDaemonProcess? {
+            val path = runCatching(apkPath).getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+            val targetUid =
+                if (role == DaemonRole.CLIPBOARD) PrivilegedActions.SHELL_UID
+                else PrivilegedActions.SYSTEM_UID
+            val args =
+                if (role == DaemonRole.CLIPBOARD) {
+                    listOf(
+                        "${PrivilegedDaemon.ARG_UID_PREFIX}$targetUid",
+                        "${PrivilegedDaemon.ARG_IDLE_TIMEOUT_PREFIX}${CLIPBOARD_IDLE_TIMEOUT_MS + SERVER_IDLE_GRACE_MS}",
+                    )
+                } else {
+                    listOf("${PrivilegedDaemon.ARG_UID_PREFIX}$targetUid")
+                }
+            val script =
+                appProcess(
+                    apk = path,
+                    mainClass = DAEMON_CLASS,
+                    args = args,
+                    uid = targetUid,
+                    discardStderr = true,
+                )
+            val proc = RootExec.start(script, mergeStderr = false)
+            return RootManagedProcess(proc)
+        }
+    }
+
+    private class RootManagedProcess(private val proc: Process) : ManagedDaemonProcess {
+        override val inputStream: InputStream
+            get() = proc.inputStream
+
+        override val outputStream: OutputStream
+            get() = proc.outputStream
+
+        override val isAlive: Boolean
+            get() = proc.isAlive
+
+        override fun exitsWithin(timeoutMs: Long): Boolean = proc.exitsWithin(timeoutMs)
+
+        override fun forceKill() {
+            RootExec.kill(proc)
+        }
+    }
+}

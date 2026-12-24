@@ -89,7 +89,7 @@ internal constructor(
     internal val sleep: (Long) -> Unit = DEFAULT_SLEEP,
     internal val main: MainThread = MainThread.android(),
     internal val observer: ScreenObserver = AndroidScreenObserver(context),
-    internal val mainInput: DisplayInputInjector = MainInputDaemon.forContext(context),
+    internal val mainInput: DisplayInputInjector = PrivilegedDaemonClient.forContext(context),
     createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
     audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     recordDelivery: RecordDelivery = RecordDelivery.Local,

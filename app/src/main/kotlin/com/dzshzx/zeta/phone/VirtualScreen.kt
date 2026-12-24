@@ -73,6 +73,15 @@ interface AgentDisplay {
     /** 通过常驻 system 辅助进程直接注入点击（~2ms）；不支持时返回 [InjectOutcome.UNAVAILABLE] 走回落路径。 */
     fun injectTap(x: Int, y: Int, durationMs: Long = 30L): InjectOutcome = InjectOutcome.UNAVAILABLE
 
+    /** 通过常驻 system 辅助进程直接注入连点；不支持时返回 [InjectOutcome.UNAVAILABLE] 走回落路径。 */
+    fun injectMultiTap(
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long = MultiTap.GAP_MS,
+        tapMs: Long = MultiTap.TAP_MS,
+    ): InjectOutcome = InjectOutcome.UNAVAILABLE
+
     /** 通过常驻 system 辅助进程直接注入滑动（支持起点按住 [pressMs] 与终点停顿消惯性 [holdMs]）。 */
     fun injectSwipe(
         x1: Int,
@@ -86,6 +95,9 @@ interface AgentDisplay {
 
     /** 通过常驻 system 辅助进程直接注入按键。 */
     fun injectKey(keyCode: Int): InjectOutcome = InjectOutcome.UNAVAILABLE
+
+    /** 通过常驻 system 辅助进程直接注入可见 ASCII 文本；不支持时返回 [InjectOutcome.UNAVAILABLE] 走回落路径。 */
+    fun injectTextAscii(text: String): InjectOutcome = InjectOutcome.UNAVAILABLE
 
     /** 底层 Surface 已收到的累计帧计数（用于事件驱动等待新帧，取代盲睡）。 */
     val frameCount: Long
@@ -558,6 +570,21 @@ internal constructor(
         commandOutcome("tap $x $y $durationMs", maxOf(WAKE_TIMEOUT_MS, durationMs + 1_500L))
     }
 
+    override fun injectMultiTap(
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long,
+        tapMs: Long,
+    ): InjectOutcome = commandLock.withLock {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        val c = count.coerceIn(1, 10)
+        val g = gapMs.coerceIn(10L, 500L)
+        val t = tapMs.coerceIn(5L, 500L)
+        val estMs = c * t + (c - 1) * g
+        commandOutcome("multi_tap $x $y $c $g $t", maxOf(WAKE_TIMEOUT_MS, estMs + 1_500L))
+    }
+
     override fun injectSwipe(
         x1: Int,
         y1: Int,
@@ -575,6 +602,15 @@ internal constructor(
     override fun injectKey(keyCode: Int): InjectOutcome = commandLock.withLock {
         if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
         commandOutcome("key $keyCode")
+    }
+
+    override fun injectTextAscii(text: String): InjectOutcome = commandLock.withLock {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        if (text.isEmpty() || text.any { it.code < 32 || it.code > 126 }) {
+            return InjectOutcome.UNAVAILABLE
+        }
+        val b64 = PrivilegedDaemon.encodeB64(text)
+        commandOutcome("text_ascii $b64", maxOf(WAKE_TIMEOUT_MS, text.length * 15L + 1_500L))
     }
 
     override fun awaitFrameStable(

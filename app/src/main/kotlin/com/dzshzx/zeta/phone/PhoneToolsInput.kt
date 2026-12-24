@@ -196,7 +196,7 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
         val action = globalAction(name)
         if (action != null && service.performGlobalAction(action)) return null
     }
-    // 后台虚拟屏与主屏均优先经 VdHelper/MainInputDaemon 常驻通道注入按键（~2ms），避免冷起 su -c input
+    // 后台虚拟屏与主屏均优先经 VdHelper/PrivilegedDaemonClient 常驻通道注入按键（~2ms），避免冷起 su -c input
     val code = keyCodeFor(name)
     if (code != null) {
         when (injectKeyFast(targetDisplay, code)) {

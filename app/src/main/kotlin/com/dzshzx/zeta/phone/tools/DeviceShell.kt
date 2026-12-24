@@ -47,15 +47,18 @@ internal fun appProcess(
     mainClass: String,
     args: List<String> = emptyList(),
     uid: Int? = null,
+    discardStderr: Boolean = false,
 ): String {
     require(args.size <= 7) { "位置参数最多到 \$9" }
     val launch =
         if (uid == null) "exec app_process"
         else "exec \"\$1\" nsenter -t 1 -m -S $uid -G $uid -- app_process"
+    val stderrRedirect = if (discardStderr) " 2>/dev/null" else ""
     val script =
         systemEnv("\"\$1\" tr") +
             "CLASSPATH=\"\$2\" $launch /system/bin $mainClass" +
-            args.indices.joinToString("") { " \"\$${it + 3}\"" }
+            args.indices.joinToString("") { " \"\$${it + 3}\"" } +
+            stderrRedirect
     return RootExec.busyboxScript(script, apk, *args.toTypedArray())
 }
 

@@ -67,6 +67,21 @@ internal class FakeAgentDisplay(
         return outcome
     }
 
+    override fun injectMultiTap(
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long,
+        tapMs: Long,
+    ): InjectOutcome {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        val outcome = resolveInjectOutcome()
+        if (outcome == InjectOutcome.INJECTED) {
+            injectedEvents += "multi_tap:$x,$y,$count,$gapMs,$tapMs"
+        }
+        return outcome
+    }
+
     override fun injectSwipe(
         x1: Int,
         y1: Int,
@@ -88,6 +103,13 @@ internal class FakeAgentDisplay(
         if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
         val outcome = resolveInjectOutcome()
         if (outcome == InjectOutcome.INJECTED) injectedEvents += "key:$keyCode"
+        return outcome
+    }
+
+    override fun injectTextAscii(text: String): InjectOutcome {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        val outcome = resolveInjectOutcome()
+        if (outcome == InjectOutcome.INJECTED) injectedEvents += "text_ascii:$text"
         return outcome
     }
 
@@ -195,6 +217,23 @@ internal class FakeDisplayInputInjector(
         keys += keyCode
         displayKeys += "$displayId:$keyCode"
         onKey(displayId, keyCode)
+        return resolveOutcome()
+    }
+
+    override fun injectMultiTap(
+        displayId: Int,
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long,
+        tapMs: Long,
+    ): InjectOutcome {
+        events += "multi_tap:$displayId:$x,$y:$count:$gapMs:$tapMs"
+        return resolveOutcome()
+    }
+
+    override fun injectTextAscii(displayId: Int, text: String): InjectOutcome {
+        events += "text_ascii:$displayId:$text"
         return resolveOutcome()
     }
 }

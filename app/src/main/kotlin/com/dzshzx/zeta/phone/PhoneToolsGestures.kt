@@ -314,7 +314,8 @@ private fun PhoneTools.touchAt(
             InjectOutcome.UNAVAILABLE -> Unit
         }
     } else {
-        // 主屏优先走常驻 MainInputDaemon 原生 SOURCE_TOUCHSCREEN 注入（~2ms，绕过 Compose 模态弹窗免疫 dispatchGesture）
+        // 主屏优先走常驻 PrivilegedDaemonClient 原生 SOURCE_TOUCHSCREEN 注入（~2ms，绕过 Compose 模态弹窗免疫
+        // dispatchGesture）
         when (injectOnMain(targetDisplay, x, y) { mainInput.injectTap(targetDisplay, x, y, dur) }) {
             InjectOutcome.INJECTED -> return null
             InjectOutcome.UNCERTAIN -> return "点击超时或守护中断（事件可能已送达，未自动重发以防误点），请检查界面状态"
