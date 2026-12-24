@@ -278,7 +278,7 @@ object ResultCardHost {
 
     private const val WINDOW_SIDE_DP = 12f
 
-    const val WINDOW_TITLE = "ZetaResultCard"
+    const val WINDOW_TITLE = OverlayCaptureRegistry.TITLE_RESULT_CARD
 }
 
 internal data class ResultCardWindowMetrics(

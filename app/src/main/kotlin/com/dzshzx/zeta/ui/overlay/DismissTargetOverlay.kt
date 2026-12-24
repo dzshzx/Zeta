@@ -117,7 +117,7 @@ internal class DismissTargetOverlay {
     }
 
     companion object {
-        const val WINDOW_TITLE = "ZetaDragTargets"
+        const val WINDOW_TITLE = OverlayCaptureRegistry.TITLE_DRAG_TARGETS
         const val WINDOW_FLAGS =
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or

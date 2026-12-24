@@ -43,7 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
  */
 internal class OverlayWindow(
     service: AccessibilityService,
-    displayId: Int,
+    val displayId: Int,
     val params: WindowManager.LayoutParams,
     fillMaxSize: Boolean = true,
     content: @Composable () -> Unit,
@@ -59,9 +59,34 @@ internal class OverlayWindow(
     val context: Context = OverlayDisplays.context(service, displayId) ?: service
 
     private val available = displayId == 0 || context !== service
+    private val isMainDisplay = displayId == mainDisplay(service)
     private val windowManager = context.getSystemService(WindowManager::class.java)
-    private var attached = false
+    @Volatile private var attached = false
     private val uriHandler = OverlayUriHandler(context)
+    private val captureHandle =
+        object : CaptureOverlayHandle {
+            override val title: String
+                get() = params.title?.toString().orEmpty()
+
+            override val displayId: Int
+                get() = this@OverlayWindow.displayId
+
+            override val isMainDisplay: Boolean
+                get() = this@OverlayWindow.isMainDisplay
+
+            override val isAttached: Boolean
+                get() = this@OverlayWindow.attached
+
+            override var windowAlpha: Float
+                get() = params.alpha
+                set(value) {
+                    params.alpha = value
+                }
+
+            override fun applyWindowAlpha() {
+                update()
+            }
+        }
 
     val view: ComposeView =
         ComposeView(context).apply {
@@ -92,11 +117,24 @@ internal class OverlayWindow(
     fun show(): Boolean {
         if (isAttached) return true
         if (!available) return false
-        runCatching { windowManager.addView(view, params) }
-            .onSuccess {
+        OverlayCaptureRegistry.prepareShow(captureHandle)
+        var registered = false
+        try {
+            windowManager.addView(view, params)
+            if (view.parent != null) {
                 attached = true
                 lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+                registered = true
+                OverlayCaptureRegistry.registerPreparedShow(captureHandle)
             }
+        } catch (_: Exception) {
+            // addView 失败返回 false，由 finally 撤销 prepareShow 预置的 alpha=0f
+        } finally {
+            if (!registered) {
+                attached = false
+                OverlayCaptureRegistry.cancelPreparedShow(captureHandle)
+            }
+        }
         return isAttached
     }
 
@@ -107,6 +145,7 @@ internal class OverlayWindow(
     fun hide() {
         if (!attached) return
         attached = false
+        OverlayCaptureRegistry.unregister(captureHandle)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         runCatching { windowManager.removeViewImmediate(view) }
             .onFailure { DiagLog.warn(DiagTopic.Phone, "移除悬浮窗口 ${params.title} 失败：$it") }

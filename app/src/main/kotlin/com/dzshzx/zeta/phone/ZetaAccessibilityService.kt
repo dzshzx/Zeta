@@ -27,6 +27,7 @@ import com.dzshzx.zeta.core.SwipedAway
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.ui.overlay.OverlayCaptureRegistry
 import com.dzshzx.zeta.ui.overlay.OverlayDisplays
 import com.dzshzx.zeta.ui.overlay.OverlayHost
 import com.dzshzx.zeta.ui.overlay.OverlayWindow
@@ -61,6 +62,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         Thread(runnable, "zeta-prompt-check").apply { isDaemon = true }
     }
     private val promptCheckSeq = AtomicLong(0L)
+    private val keyboardCheckSeq = AtomicLong(0L)
     private val syncMaskTask = Runnable { applyEventMask(active = UiSettleTracker.isMaskExpanded) }
 
     override fun onServiceConnected() {
@@ -108,6 +110,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         if (instance !== this) return
         instance = null
         promptCheckSeq.incrementAndGet()
+        keyboardCheckSeq.incrementAndGet()
         setSystemPromptOnMain(false)
         secureCache.clear()
         main.removeCallbacks(syncMaskTask)
@@ -187,10 +190,16 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
 
         val updatesForeground =
-            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                val winId = event.windowId
-                val wins = if (winId >= 0) windowsOn(displayId) else null
-                isForegroundWindowEvent(event, wins)
+            if (
+                shouldQueryWindowsForForeground(
+                    eventType = type,
+                    windowId = event.windowId,
+                    packageName = pkg,
+                    className = event.className?.toString(),
+                    currentForegroundPackage = UiSettleTracker.foregroundPackage(displayId),
+                )
+            ) {
+                isForegroundWindowEvent(event, windowsOn(displayId))
             } else {
                 false
             }
@@ -205,16 +214,25 @@ class ZetaAccessibilityService : AccessibilityService() {
             secureCache.remove(displayId)
             val mainDisplayId = safeMainDisplay()
             val overlay = ZetaRuntime.ifCreated()?.platform?.overlayState?.value
-            val needsMainWindows =
-                overlay?.capsuleBounds != null ||
-                    systemPromptState.value ||
-                    overlay?.resultCardVisible == true
-            if (needsMainWindows) {
-                updateSystemPromptOnMain(mainDisplayId, eventPkg = null, eventClass = null)
-                // 只有胶囊挂着时才用得上键盘的位置
-                if (overlay?.capsuleBounds != null) {
-                    trackKeyboard(mainDisplayId, windowsOn(mainDisplayId))
-                }
+            val capsuleVisible = overlay?.capsuleBounds != null
+            val needPromptCheck =
+                systemPromptState.value ||
+                    capsuleVisible ||
+                    overlay?.resultCardVisible == true ||
+                    OverlayCaptureRegistry.hasMountedMainOverlays()
+            if (
+                shouldHandleMainWindowsChanged(
+                    eventDisplayId = displayId,
+                    rawDisplayId = rawDisplayId,
+                    mainDisplayId = mainDisplayId,
+                    needsMainWindows = needPromptCheck,
+                )
+            ) {
+                scheduleMainWindowsRefresh(
+                    mainDisplayId = mainDisplayId,
+                    checkPrompt = needPromptCheck,
+                    trackKeyboard = capsuleVisible,
+                )
             }
             return
         }
@@ -233,6 +251,32 @@ class ZetaAccessibilityService : AccessibilityService() {
         AudioFocusGuard.current?.onWindowShown(pkg, rawDisplayId) { mainDisplayId }
     }
 
+    private fun scheduleMainWindowsRefresh(
+        mainDisplayId: Int,
+        checkPrompt: Boolean,
+        trackKeyboard: Boolean,
+    ) {
+        val pSeq = if (checkPrompt) promptCheckSeq.incrementAndGet() else -1L
+        val kSeq = if (trackKeyboard) keyboardCheckSeq.incrementAndGet() else -1L
+        try {
+            promptCheckExecutor.execute {
+                if (instance !== this) return@execute
+                val promptCurrent = checkPrompt && promptCheckSeq.get() == pSeq
+                val keyboardCurrent = trackKeyboard && keyboardCheckSeq.get() == kSeq
+                if (!promptCurrent && !keyboardCurrent) return@execute
+                val windows = windowsOn(mainDisplayId)
+                if (promptCurrent && instance === this && promptCheckSeq.get() == pSeq) {
+                    setSystemPromptOnMain(hasSystemPromptWindow(mainDisplayId, windows))
+                }
+                if (keyboardCurrent && instance === this && keyboardCheckSeq.get() == kSeq) {
+                    trackKeyboard(mainDisplayId, windows)
+                }
+            }
+        } catch (_: Throwable) {
+            // 服务销毁中 executor 已关闭，忽略
+        }
+    }
+
     private fun updateSystemPromptOnMain(
         mainDisplayId: Int,
         eventPkg: String?,
@@ -248,7 +292,8 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
         // 空闲且主屏无任何无障碍浮层时，绝不在回调链触发跨进程 window.root IPC
         val hasMainOverlay =
-            ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.anyMainOverlayVisible == true
+            ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.anyMainOverlayVisible == true ||
+                OverlayCaptureRegistry.hasMountedMainOverlays()
         if (!systemPromptState.value && !hasMainOverlay) return
         runCatching {
             promptCheckExecutor.execute {
@@ -331,15 +376,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         event: AccessibilityEvent,
         windows: List<AccessibilityWindowInfo>?,
     ): Boolean {
-        val cls = event.className?.toString().orEmpty()
-        if (
-            "InputMethod" in cls ||
-                "SoftInputWindow" in cls ||
-                "Toast" in cls ||
-                "VolumeDialog" in cls
-        ) {
-            return false
-        }
+        if (isNonForegroundWindowClass(event.className?.toString())) return false
         val winId = event.windowId
         if (winId >= 0 && windows != null) {
             val win = windows.firstOrNull { it.id == winId }
@@ -382,7 +419,8 @@ class ZetaAccessibilityService : AccessibilityService() {
         display: Int = OverlayWindow.mainDisplay(this),
         windows: List<AccessibilityWindowInfo>? = null,
     ) {
-        val height = displaySize(display)?.y ?: return
+        if (windows == null) keyboardCheckSeq.incrementAndGet()
+        val height = runCatching { displaySize(display)?.y }.getOrNull() ?: return
         val top =
             (windows ?: windowsOn(display))
                 .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
@@ -533,7 +571,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         if (promptBlocking) {
             val hadOverlays =
                 ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.anyMainOverlayVisible ==
-                    true
+                    true || OverlayCaptureRegistry.hasMountedMainOverlays()
             setSystemPromptOnMain(true)
             if (hadOverlays) Thread.sleep(100)
         }
@@ -692,9 +730,16 @@ class ZetaAccessibilityService : AccessibilityService() {
             if (attempt > 0) Thread.sleep(250)
             val windows = windowsOn(displayId)
             if (!overlaysShown(displayId, windows)) {
-                if (secureOnTop(displayId, windows)) return Capture(null, secure = true)
-                displayShot(displayId)?.let {
-                    return Capture(it)
+                if (secureOnTopCached(displayId, windows)) return Capture(null, secure = true)
+                when (val shot = displayShot(displayId)) {
+                    is DisplayShotAttempt.Ok -> return Capture(shot.value)
+                    is DisplayShotAttempt.Failed -> {
+                        Log.w(
+                            "ZetaPhone",
+                            "display $displayId: takeScreenshot failed errorCode=${shot.errorCode} timedOut=${shot.timedOut}",
+                        )
+                        if (!shouldRetryDisplayShot(shot)) return Capture(null)
+                    }
                 }
                 continue
             }
@@ -704,14 +749,15 @@ class ZetaAccessibilityService : AccessibilityService() {
             if (!shot.retry) break
         }
         if (!overlaid) return Capture(null)
-        // 兜底：胶囊让开、边缘光和触摸指示先藏起来，整屏截完再放回来。胶囊会闪一下，但代理不会看到它
-        return withOverlaysHidden {
+        // 兜底：浮层置 alpha=0f 并等待 2 个 VSYNC 后整屏直截，finally 必还原 alpha=1f
+        return withOverlaysHidden(displayId) {
             Capture(
-                displayShot(displayId)
-                    ?: run {
-                        Thread.sleep(450)
-                        displayShot(displayId)
-                    },
+                displayShotWithRetry(
+                    maxAttempts = 2,
+                    retryDelayMs = DISPLAY_SHOT_RETRY_MS,
+                    sleep = { ms -> Thread.sleep(ms) },
+                    attemptShot = { displayShot(displayId) },
+                ),
             )
         }
     }
@@ -814,18 +860,14 @@ class ZetaAccessibilityService : AccessibilityService() {
         return null
     }
 
-    /** 整屏截图（截屏发给代理用 root screencap）之前：胶囊让开，[block] 做完再放回来。在后台线程上调用。 */
-    fun <T> withOverlaysHidden(block: () -> T): T {
-        val wait = holdCapsule()
-        try {
-            if (wait > 0) Thread.sleep(maxOf(wait, ASIDE_SETTLE_MS))
-            return block()
-        } finally {
-            releaseCapsule(0L)
-        }
-    }
+    /** 整屏截图之前：若目标屏有已挂载浮层，置 `alpha = 0f` 并等待 2 个 VSYNC；[block] 结束后必还原 `alpha = 1f`。在后台线程上调用。 */
+    fun <T> withOverlaysHidden(block: () -> T): T = withOverlaysHidden(safeMainDisplay(), block)
+
+    internal fun <T> withOverlaysHidden(displayId: Int, block: () -> T): T =
+        OverlayCaptureRegistry.withOverlaysHiddenForCapture(displayId = displayId, block = block)
 
     private fun overlaysShown(displayId: Int, windows: List<AccessibilityWindowInfo>): Boolean {
+        if (OverlayCaptureRegistry.hasMountedOverlays(displayId)) return true
         if (
             displayId == OverlayWindow.mainDisplay(this) &&
                 ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null
@@ -1025,11 +1067,12 @@ class ZetaAccessibilityService : AccessibilityService() {
         return size.takeIf { it.x > 0 && it.y > 0 }
     }
 
-    private fun displayShot(displayId: Int): Bitmap? {
+    private fun displayShot(displayId: Int): DisplayShotAttempt<Bitmap> {
         val done = CountDownLatch(1)
         val bitmapLock = Any()
         var open = true
         var bitmap: Bitmap? = null
+        val failureRef = AtomicReference<DisplayShotAttempt.Failed?>(null)
         fun takeAndClose(): Bitmap? =
             synchronized(bitmapLock) {
                 open = false
@@ -1053,22 +1096,43 @@ class ZetaAccessibilityService : AccessibilityService() {
                                     }
                                 }
                             if (!accepted) bmp.recycle()
+                        } else {
+                            failureRef.compareAndSet(
+                                null,
+                                DisplayShotAttempt.Failed(ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR),
+                            )
                         }
                         done.countDown()
                     }
 
-                    override fun onFailure(errorCode: Int) = done.countDown()
+                    override fun onFailure(errorCode: Int) {
+                        failureRef.compareAndSet(null, DisplayShotAttempt.Failed(errorCode))
+                        done.countDown()
+                    }
                 },
             )
         }
-            .onFailure { done.countDown() }
-        try {
-            done.await(5, TimeUnit.SECONDS)
-        } catch (e: InterruptedException) {
-            takeAndClose()?.recycle()
-            throw e
-        }
-        return takeAndClose()
+            .onFailure {
+                failureRef.compareAndSet(
+                    null,
+                    DisplayShotAttempt.Failed(ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR),
+                )
+                done.countDown()
+            }
+        val completed =
+            try {
+                done.await(5, TimeUnit.SECONDS)
+            } catch (e: InterruptedException) {
+                takeAndClose()?.recycle()
+                throw e
+            }
+        val bmp = takeAndClose()
+        if (bmp != null) return DisplayShotAttempt.Ok(bmp)
+        return failureRef.get()
+            ?: DisplayShotAttempt.Failed(
+                errorCode = null,
+                timedOut = !completed,
+            )
     }
 
     /** 系统给的是硬件缓冲区：拷成普通位图（才能缩放、编码、往画布上画），缓冲区随即关掉。 */
@@ -1104,10 +1168,74 @@ class ZetaAccessibilityService : AccessibilityService() {
 
         private const val RESTORE_AFTER_GESTURE_MS = 900L
 
-        private const val ASIDE_SETTLE_MS = 120L
-
         private const val SECURE_CACHE_TTL_MS = 400L
 
         private const val SECURE_CACHE_MAX_ENTRIES = 8
     }
 }
+
+internal const val DISPLAY_SHOT_RETRY_MS = 450L
+
+/** 整屏无障碍截屏单次结果：保留系统 `TakeScreenshotCallback.onFailure(errorCode)` 精确错误码。 */
+internal sealed interface DisplayShotAttempt<out T> {
+    data class Ok<T>(val value: T) : DisplayShotAttempt<T>
+
+    data class Failed(val errorCode: Int?, val timedOut: Boolean = false) :
+        DisplayShotAttempt<Nothing>
+}
+
+/** 仅当系统报间隔过短限流错误时才短等重试；其余错误码/超时一律立即中止盲睡重试。 */
+internal fun shouldRetryDisplayShot(result: DisplayShotAttempt<*>): Boolean =
+    result is DisplayShotAttempt.Failed &&
+        result.errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
+
+internal inline fun <T> displayShotWithRetry(
+    maxAttempts: Int = 2,
+    retryDelayMs: Long = DISPLAY_SHOT_RETRY_MS,
+    sleep: (Long) -> Unit,
+    attemptShot: () -> DisplayShotAttempt<T>,
+): T? {
+    for (attempt in 0 until maxAttempts) {
+        when (val result = attemptShot()) {
+            is DisplayShotAttempt.Ok -> return result.value
+            is DisplayShotAttempt.Failed -> {
+                if (attempt + 1 >= maxAttempts || !shouldRetryDisplayShot(result)) {
+                    return null
+                }
+                sleep(retryDelayMs)
+            }
+        }
+    }
+    return null
+}
+
+private fun isNonForegroundWindowClass(className: String?): Boolean {
+    val cls = className.orEmpty()
+    return "InputMethod" in cls ||
+        "SoftInputWindow" in cls ||
+        "Toast" in cls ||
+        "VolumeDialog" in cls
+}
+
+/** 主线程 `TYPE_WINDOW_STATE_CHANGED` 减频判定：同包切窗、无窗口 ID 或已知非应用窗口跳过 `windowsOn()` 同步 IPC。 */
+internal fun shouldQueryWindowsForForeground(
+    eventType: Int,
+    windowId: Int,
+    packageName: String?,
+    className: String?,
+    currentForegroundPackage: String?,
+): Boolean {
+    if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return false
+    if (windowId < 0 || packageName.isNullOrEmpty()) return false
+    if (packageName == currentForegroundPackage) return false
+    return !isNonForegroundWindowClass(className)
+}
+
+/** 仅当主屏确有浮层/弹窗需求且事件落在主屏（或未知屏）时才触发主屏窗口刷新。 */
+internal fun shouldHandleMainWindowsChanged(
+    eventDisplayId: Int,
+    rawDisplayId: Int,
+    mainDisplayId: Int,
+    needsMainWindows: Boolean,
+): Boolean =
+    needsMainWindows && (eventDisplayId == mainDisplayId || rawDisplayId == Display.INVALID_DISPLAY)

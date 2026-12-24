@@ -641,7 +641,7 @@ object OverlayHost {
                 fitInsetsTypes = 0
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                title = "ZetaCapsule"
+                title = OverlayCaptureRegistry.TITLE_CAPSULE
             }
 
     private fun createCapsule() {
@@ -1960,6 +1960,7 @@ object OverlayHost {
                     fitInsetsTypes = 0
                     layoutInDisplayCutoutMode =
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    title = OverlayCaptureRegistry.TITLE_MATERIALIZE
                 }
         val window =
             OverlayWindow(service, displayId, params) {
