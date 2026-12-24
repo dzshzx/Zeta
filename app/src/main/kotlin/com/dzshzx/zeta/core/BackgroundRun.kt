@@ -9,15 +9,12 @@ interface Unattended {
 }
 
 /**
- * 后台运行一个对话的请求（定时任务、通知触发、数字助理共用）： 经 [ConversationStore.runInBackground] 统一完成停放、挂接无人值守标记、按需订阅实时内容、
- * 刷新保活活动状态与发起后台发送。
+ * 后台运行一个对话的请求（定时任务、通知触发共用）：经 [ConversationStore.runInBackground] 统一完成停放、挂接无人值守标记、 刷新保活活动状态与发起后台发送。
  */
 data class BackgroundRunRequest(
     val conversation: Conversation,
     val spec: HubBackgroundSendSpec,
     val unattended: Unattended? = null,
-    val watchLive: Boolean = false,
-    val recordErrorNotice: Boolean = true,
 )
 
 /** 后台运行对话的事件观察者（全部在主线程回调），覆盖发送完成、轮次结束、活动状态收敛、确认请求变化与会话号变化。 */

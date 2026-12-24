@@ -8,6 +8,9 @@ class ZetaWindows(
     override fun toString() = "悬浮层 $overlays，界面窗口 $activities 个"
 
     companion object {
+        val FORBIDDEN_OVERLAYS = setOf("ZetaEdgeGlow", "ZetaGestureIndicator")
+        val MAIN_NOISE_OVERLAYS = FORBIDDEN_OVERLAYS + "ZetaCapsule"
+
         fun now(): ZetaWindows =
             parse(Device.sh("dumpsys window windows | grep -E 'Window\\{' || true").lines())
 

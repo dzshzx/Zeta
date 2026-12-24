@@ -119,6 +119,12 @@ internal class AgentDisplaySlot(
     internal val displayOnUi: AgentDisplay?
         get() = uiDisplay
 
+    /** 供纯逻辑测试注入轻量 [AgentDisplay] 替身，免去创建真实 [VirtualScreen] 的线程与 ImageReader。 */
+    internal fun setDisplayForTest(display: AgentDisplay?) {
+        uiDisplay = display
+        agentDisplayAsleep = display?.asleep?.value == true
+    }
+
     /** 后台屏幕是否处于休眠态（Compose 响应式状态，只在主线程上改，供 TurnAlerts `derivedStateOf` 实时响应）。 */
     var agentDisplayAsleep by mutableStateOf(false)
         internal set

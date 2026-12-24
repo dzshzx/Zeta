@@ -53,13 +53,13 @@ class BridgeCapsuleTest {
                 BridgeClient.call(4, "wait", "duration_ms" to 1_500),
             )
         waitUntil("主屏 wait 已连上", 10_000) { mainWait.answered() }
-        var mainSeen = ZetaWindows.now()
+        var mainSeen: ZetaWindows? = null
         val mainQuiet =
             !within("检查主屏操作期间是否出现任何干扰浮窗", 1_000) {
                 ZetaWindows.now()
                     .also { mainSeen = it }
                     .overlays
-                    .intersect(ALL_MAIN_NOISE)
+                    .intersect(ZetaWindows.MAIN_NOISE_OVERLAYS)
                     .isNotEmpty()
             }
         val mainWaited = mainWait.await()
@@ -89,19 +89,26 @@ class BridgeCapsuleTest {
         var seen: ZetaWindows? = null
         val shown =
             within("后台屏操作时主屏挂出胶囊", WAIT_MS - 1_000L) {
-                ZetaWindows.now().also { seen = it }.overlays.contains("ZetaCapsule") &&
-                    SystemClock.uptimeMillis() >= bgLingerEnds
+                SystemClock.uptimeMillis() >= bgLingerEnds &&
+                    ZetaWindows.now().also { seen = it }.overlays.contains("ZetaCapsule")
             }
         val stillWaiting = bgWait.running
         val waited = bgWait.await()
         assertTrue("后台屏操作时的窗口：$seen，应有胶囊", shown)
-        assertTrue("后台屏操作期间不得再出现边缘流光：$seen", "ZetaEdgeGlow" !in (seen?.overlays ?: emptySet()))
+        assertTrue(
+            "后台屏操作期间不得出现边缘流光或手势波纹：$seen",
+            (seen?.overlays ?: emptySet()).intersect(ZetaWindows.FORBIDDEN_OVERLAYS).isEmpty(),
+        )
         assertTrue("后台屏等待结束前没看到胶囊（前一次停留过后）", stillWaiting)
         assertTrue("后台屏等待没做完：$waited", waited.ok(6))
 
         val gone =
             within("调用结束、停留过后胶囊收起", LINGER_MS + 10_000L) {
-                ZetaWindows.now().also { seen = it }.overlays.intersect(ALL_MAIN_NOISE).isEmpty()
+                ZetaWindows.now()
+                    .also { seen = it }
+                    .overlays
+                    .intersect(ZetaWindows.MAIN_NOISE_OVERLAYS)
+                    .isEmpty()
             }
         assertTrue("调用结束 ${LINGER_MS / 1000 + 10} 秒后还有：$seen", gone)
     }
@@ -110,7 +117,5 @@ class BridgeCapsuleTest {
         const val LINGER_MS = 2_000
 
         const val WAIT_MS = 6_000
-
-        val ALL_MAIN_NOISE = setOf("ZetaCapsule", "ZetaEdgeGlow", "ZetaGestureIndicator")
     }
 }

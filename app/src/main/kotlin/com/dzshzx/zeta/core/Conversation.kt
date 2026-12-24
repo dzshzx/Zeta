@@ -33,7 +33,6 @@ import com.dzshzx.zeta.core.conv.WorkflowPage
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.conv.singleChangeFrom
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
-import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubChatState
 import com.dzshzx.zeta.core.hub.HubConversationOps
 import com.dzshzx.zeta.i18n.Strings
@@ -732,11 +731,10 @@ class Conversation(
     /** 后台发送请求完成后清除发送中标记，必要时补记错误提示；返回忙闲状态是否变化（[notify] 为 true 时立即广播）。 */
     internal fun finishBackgroundSend(
         error: String?,
-        recordErrorNotice: Boolean,
         notify: Boolean = true,
     ): Boolean {
         val notice =
-            if (error != null && recordErrorNotice) {
+            if (error != null) {
                 NoticeItem(
                     "local-" + UUID.randomUUID(),
                     Strings.coreConvNotSent(error),
@@ -757,32 +755,6 @@ class Conversation(
         val notice =
             NoticeItem("local-" + UUID.randomUUID(), Strings.coreConvNotSent(reason), error = true)
         reduceAndPublish(ConversationEvent.BackgroundSendRejected(notice))
-    }
-
-    /**
-     * 不经聊天页开这个新对话并发出第一条（数字助理与测试共用），中枢的聊天窗不换：[model]、[effort] 随打开的请求一起带上（null 时跟随工具自己的设置）， [hint]
-     * 追加进系统提示。统一走 [ConversationStore.runInBackground]。
-     */
-    fun startOutsideChat(
-        text: String,
-        attachments: List<Attachment>,
-        model: String?,
-        effort: String?,
-        hint: String,
-    ) {
-        val spec =
-            HubBackgroundSendSpec(
-                backend = backend,
-                cwd = cwd,
-                harness = harness,
-                model = model.orEmpty(),
-                effort = effort.orEmpty(),
-                hint = hint,
-                text = text,
-                images =
-                    attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) },
-            )
-        store.runInBackground(BackgroundRunRequest(conversation = this, spec = spec))
     }
 
     /** 回应一次工具确认、计划审批或提问。 */

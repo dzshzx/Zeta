@@ -327,7 +327,7 @@ class ZetaHubClient(
             }
     }
 
-    /** 通知中枢界面是否在后台、是否有后台观察者（悬浮胶囊/数字助理面板）、屏幕是否息屏静默及是否处于锁屏宽限期。 */
+    /** 通知中枢界面是否在后台、是否有后台观察者（悬浮胶囊）、屏幕是否息屏静默及是否处于锁屏宽限期。 */
     override fun setAway(away: Boolean, watching: Boolean, silent: Boolean?, grace: Boolean?) {
         call(
             "away",
@@ -1668,7 +1668,7 @@ class ZetaHubClient(
                 Build.SUPPORTED_ABIS.firstOrNull() == "x86_64" && it.isFile
             } ?: File(nativeLibraryDir, LIBRARY)
 
-        /** 结束应用进程（自己给自己发 SIGKILL）；系统因为绑着无障碍服务与数字助理会把应用重新拉起。 */
+        /** 结束应用进程（自己给自己发 SIGKILL）；系统因为绑着无障碍服务会把应用重新拉起。 */
         fun endAppProcess() {
             android.os.Process.killProcess(android.os.Process.myPid())
         }

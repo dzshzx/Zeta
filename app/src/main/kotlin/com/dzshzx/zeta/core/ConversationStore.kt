@@ -399,7 +399,7 @@ internal constructor(
         if (conversation !== current) parked.remove(conversation)
     }
 
-    /** 统一的后台对话运行入口（定时任务、通知触发、数字助理共用）。在主线程调用。 */
+    /** 统一的后台对话运行入口（定时任务、通知触发共用）。在主线程调用。 */
     fun runInBackground(
         request: BackgroundRunRequest,
         observer: BackgroundRunObserver? = null,
@@ -408,22 +408,20 @@ internal constructor(
         val bridge = convOps
         if (bridge == null) {
             val reason = deviceSettings.unavailableReason(request.spec.backend)
-            if (request.recordErrorNotice) conversation.recordBackgroundSendError(reason)
+            conversation.recordBackgroundSendError(reason)
             onActivityChanged()
             observer?.onSendDone(null, reason)
             return null
         }
         val adopt = conversation !== current && conversation !in parked
         if (request.unattended != null) conversation.unattended = request.unattended
-        if (request.watchLive) conversation.watchLive(true)
         if (adopt) park(conversation)
         val handle =
             observer?.let { addBackgroundObserver(conversation, it) } ?: BackgroundRunHandle {}
         conversation.beginBackgroundSend()
         onActivityChanged()
         bridge.openBackgroundAndSend(conversation, request.spec) { convId, error ->
-            val busyChanged =
-                conversation.finishBackgroundSend(error, request.recordErrorNotice, notify = false)
+            val busyChanged = conversation.finishBackgroundSend(error, notify = false)
             if (error != null) cleanupFailedBackgroundRun(request, adopt)
             if (observer != null && isBackgroundObserverActive(conversation, observer)) {
                 observer.onSendDone(convId, error)
@@ -438,7 +436,6 @@ internal constructor(
         val conversation = request.conversation
         if (!adopt || conversation === current || conversation.active) return
         parked.remove(conversation)
-        if (request.watchLive) conversation.watchLive(false)
         if (request.unattended != null && conversation.unattended === request.unattended) {
             conversation.unattended = null
         }

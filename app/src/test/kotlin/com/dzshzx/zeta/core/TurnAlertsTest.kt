@@ -2,10 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import android.app.Notification
-import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.media.ImageReader
-import android.os.HandlerThread
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
@@ -13,11 +10,11 @@ import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.phone.FakeAgentDisplay
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.newFakeScreen
 import java.time.Duration
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -67,15 +64,8 @@ class TurnAlertsTest {
 
     private fun attachFakeDisplay(phone: PhoneTools) {
         if (phone.agentDisplayAlive) return
-        val worker = HandlerThread("alerts-fake-vd").apply { start() }
-        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
-        phone.slot.agentDisplay = newFakeScreen(reader, worker)
-        phone.slot.agentDisplayAsleep = false
-        cleanups += {
-            phone.slot.agentDisplay = null
-            reader.close()
-            worker.quitSafely()
-        }
+        phone.slot.setDisplayForTest(FakeAgentDisplay())
+        cleanups += { phone.slot.setDisplayForTest(null) }
     }
 
     private fun newRuntime(
@@ -562,7 +552,7 @@ class TurnAlertsTest {
             preserveNewerState = true,
         )
         assertTrue("下一条已经在发", chat.busy)
-        chat.finishBackgroundSend(null, recordErrorNotice = false, notify = false)
+        chat.finishBackgroundSend(null, notify = false)
         assertFalse(chat.busy)
         assertNull("发完、busy 还没到：不回头显示上一轮的“已完成”", rt.platform.alerts.overlayFocus)
     }
@@ -841,15 +831,7 @@ class TurnAlertsTest {
     @Test
     fun foregroundSameSessionOverlayReactsToVirtualDisplaySleepWakeAndInAppViewer() {
         val (rt, _) = newRuntime()
-        val worker = android.os.HandlerThread("alerts-reactive-vd").apply { start() }
-        val reader =
-            android.media.ImageReader.newInstance(
-                320,
-                640,
-                android.graphics.PixelFormat.RGBA_8888,
-                2,
-            )
-        val screen = com.dzshzx.zeta.ui.newFakeScreen(reader, worker)
+        val fakeDisplay = FakeAgentDisplay()
         try {
             val chat = rt.conversations.current
             rt.conversations.foreground = true
@@ -860,8 +842,7 @@ class TurnAlertsTest {
             assertNull("前台同会话无后台虚拟屏应隐藏胶囊", rt.platform.alerts.overlayFocus)
 
             // 挂载活跃唤醒态后台虚拟屏：立即恢复胶囊焦点
-            chat.phone.slot.agentDisplay = screen
-            chat.phone.slot.agentDisplayAsleep = false
+            chat.phone.slot.setDisplayForTest(fakeDisplay)
             assertEquals("前台同会话有唤醒虚拟屏时应显示胶囊", chat.overlay, rt.platform.alerts.overlayFocus)
 
             // 虚拟屏休眠：Compose SnapshotState 驱动 derivedStateOf 立即隐藏胶囊
@@ -880,9 +861,7 @@ class TurnAlertsTest {
             rt.platform.setViewingVirtualDisplay(chat.phone, false)
             assertEquals("关闭全屏查看器后应恢复胶囊", chat.overlay, rt.platform.alerts.overlayFocus)
         } finally {
-            rt.conversations.current.phone.slot.agentDisplay = null
-            reader.close()
-            worker.quitSafely()
+            rt.conversations.current.phone.slot.setDisplayForTest(null)
         }
     }
 

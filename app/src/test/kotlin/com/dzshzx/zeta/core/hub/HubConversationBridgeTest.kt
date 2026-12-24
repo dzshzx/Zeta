@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.BackgroundRunRequest
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.FocusCoordinator
@@ -1148,12 +1149,20 @@ class HubConversationBridgeTest {
                 harness = Harnesses.AGY,
             )
         other.watchLive(true)
-        other.startOutsideChat(
-            "问一句",
-            emptyList(),
-            model = null,
-            effort = "high",
-            hint = "assistant",
+        conversations.runInBackground(
+            BackgroundRunRequest(
+                conversation = other,
+                spec =
+                    HubBackgroundSendSpec(
+                        backend = other.backend,
+                        cwd = other.cwd,
+                        harness = other.harness,
+                        model = "",
+                        effort = "high",
+                        hint = "assistant",
+                        text = "问一句",
+                    ),
+            ),
         )
         conversations.park(other)
         awaitMain(20_000L) {

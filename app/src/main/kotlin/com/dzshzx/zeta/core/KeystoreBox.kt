@@ -9,7 +9,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** 加密后落盘的小块数据：导入的 SSH 私钥、语音识别的密钥。单元测试换成不加密的实现。 */
+/** 加密后落盘的小块数据：导入的 SSH 私钥。单元测试换成不加密的实现。 */
 interface SecretBox {
     fun seal(plain: ByteArray): ByteArray
 

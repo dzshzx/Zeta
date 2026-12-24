@@ -51,7 +51,7 @@ class OverlaysColdTest {
             ),
         )
         // 界面窗口都没了才算数（force-stop 后窗口还要挂一会儿 EXITING）。
-        var windows = ZetaWindows.now()
+        var windows: ZetaWindows? = null
         val noUi =
             within("force-stop 后没有 Zeta 的界面窗口", 10_000) {
                 ZetaWindows.now().also { windows = it }.activities == 0
@@ -94,9 +94,9 @@ class OverlaysColdTest {
         fun look(): Boolean {
             val now = ZetaWindows.now()
             activities = maxOf(activities, now.activities)
-            forbidden += now.overlays.intersect(FORBIDDEN)
+            forbidden += now.overlays.intersect(ZetaWindows.FORBIDDEN_OVERLAYS)
             if (!mainReleased) {
-                mainNoise += now.overlays.intersect(MAIN_NOISE)
+                mainNoise += now.overlays.intersect(ZetaWindows.MAIN_NOISE_OVERLAYS)
                 if (0 in Zeta.displaysWith("$SETTINGS_APP/")) {
                     mainReleased = true
                     FakeAgy.mark("main")
@@ -125,8 +125,6 @@ class OverlaysColdTest {
     private companion object {
         const val ID = "ztocold"
         val OVERLAYS = setOf("ZetaCapsule", "ZetaResultCard")
-        val FORBIDDEN = setOf("ZetaEdgeGlow", "ZetaGestureIndicator")
-        val MAIN_NOISE = setOf("ZetaCapsule", "ZetaEdgeGlow", "ZetaGestureIndicator")
         val TASKS: JSONArray =
             JSONArray()
                 .put(

@@ -1218,7 +1218,7 @@ internal constructor(
             activeDetailWatchers[conversation].isNullOrEmpty()
     }
 
-    /** 报告 [conversation] 当前是否正在被悬浮/助理实时观看或处于活跃详情页订阅中。 */
+    /** 报告 [conversation] 当前是否正在被悬浮窗实时观看或处于活跃详情页订阅中。 */
     fun isConversationWatched(conversation: Conversation): Boolean =
         synchronized(mapLock) {
             (watchLiveCounts[conversation] ?: 0) > 0 ||

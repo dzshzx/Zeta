@@ -17,9 +17,6 @@ internal abstract class PhoneFocus(val phone: PhoneTools) : OverlayFocus {
     override val appName: String?
         get() = phone.agentDisplayApp
 
-    override val actingOnMain: Boolean
-        get() = phone.actingOnMain
-
     override val userControlling: Boolean
         get() = phone.userControlling
 

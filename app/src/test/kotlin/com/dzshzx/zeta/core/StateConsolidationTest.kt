@@ -1,10 +1,7 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
-import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.media.ImageReader
-import android.os.HandlerThread
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
@@ -21,8 +18,8 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleRunner
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.phone.FakeAgentDisplay
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.newFakeScreen
 import java.time.LocalTime
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -115,11 +112,8 @@ class StateConsolidationTest {
 
         val platform = runtime.platform
         val chat = runtime.conversations.current
-        val worker = HandlerThread("state-consolidation-vd").apply { start() }
-        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
         try {
-            chat.phone.slot.agentDisplay = newFakeScreen(reader, worker)
-            chat.phone.slot.agentDisplayAsleep = false
+            chat.phone.slot.setDisplayForTest(FakeAgentDisplay())
             chat.core { it.copy(busy = true, title = "胶囊焦点联动") }
             chat.phone.engage()
             shadowOf(Looper.getMainLooper()).idle()
@@ -176,9 +170,7 @@ class StateConsolidationTest {
             assertNull(platform.overlayState.value.capsuleBounds)
             assertFalse(platform.overlayState.value.capsuleDocked)
         } finally {
-            chat.phone.slot.agentDisplay = null
-            reader.close()
-            worker.quitSafely()
+            chat.phone.slot.setDisplayForTest(null)
         }
         assertFalse(platform.overlayState.value.capsuleVisible)
         assertEquals("清空胶囊窗口不应误清 IME 位置", 1200, platform.overlayState.value.imeTopPx)

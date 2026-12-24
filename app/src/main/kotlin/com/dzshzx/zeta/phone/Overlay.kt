@@ -73,8 +73,6 @@ interface OverlayFocus {
     val screen: VirtualScreen?
     /** 后台屏幕上当前应用的名字。 */
     val appName: String?
-    /** 这一轮最近一次手机操作是在主屏上（主屏边缘流光据此显示）。 */
-    val actingOnMain: Boolean
     /** 用户正在展开画面上手动接管（代理的手机操作先等着）。和 [phase] 是 [OverlayPhase.CONTROLLING] 一回事。 */
     val userControlling: Boolean
     /** 代理和用户的每次触摸。 */

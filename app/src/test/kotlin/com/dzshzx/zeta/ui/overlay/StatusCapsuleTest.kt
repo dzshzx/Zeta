@@ -1029,7 +1029,6 @@ private class FakeOverlayFocus(
     override val inZeta: Boolean = true,
     override val appName: String? = "相册",
 ) : OverlayFocus {
-    override val actingOnMain = false
     override val userControlling = phase == OverlayPhase.CONTROLLING
     override val touches: SharedFlow<TouchMark> = MutableSharedFlow()
 

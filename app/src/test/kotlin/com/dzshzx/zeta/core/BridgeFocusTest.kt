@@ -1,19 +1,16 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
-import android.graphics.PixelFormat
-import android.media.ImageReader
-import android.os.HandlerThread
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.phone.FakeAgentDisplay
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.Fixtures
-import com.dzshzx.zeta.ui.newFakeScreen
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -44,16 +41,8 @@ class BridgeFocusTest {
     }
 
     private fun attachFakeDisplay(phone: PhoneTools) {
-        val worker = HandlerThread("bridge-focus-vd").apply { start() }
-        val reader = ImageReader.newInstance(320, 640, PixelFormat.RGBA_8888, 2)
-        val screen = newFakeScreen(reader, worker)
-        phone.slot.agentDisplay = screen
-        phone.slot.agentDisplayAsleep = false
-        cleanups += {
-            phone.slot.agentDisplay = null
-            reader.close()
-            worker.quitSafely()
-        }
+        phone.slot.setDisplayForTest(FakeAgentDisplay())
+        cleanups += { phone.slot.setDisplayForTest(null) }
     }
 
     private fun newRuntime(): ZetaRuntime {
