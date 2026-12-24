@@ -165,7 +165,7 @@ class IntakeSink(
         when {
             type?.startsWith("image/", ignoreCase = true) == true || AttachedPaths.isImage(name) ->
                 launch { upload.inline = withContext(Dispatchers.IO) { file.loadImage() } }
-            type?.startsWith("video/", ignoreCase = true) == true || AttachedPaths.isVideo(name) ->
+            upload.isVideo ->
                 launch {
                     upload.videoPreview = withContext(Dispatchers.IO) { file.loadVideoThumbnail() }
                 }

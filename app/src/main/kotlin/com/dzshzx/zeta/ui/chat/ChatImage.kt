@@ -150,13 +150,14 @@ fun ChatThumbnail(
 ) {
     val loaded = rememberChatImage(ref, cropPx = with(LocalDensity.current) { size.roundToPx() })
     var viewing by remember { mutableStateOf(false) }
+    val bitmap = loaded?.bitmap
     Thumbnail(
-        image = loaded?.bitmap,
+        image = bitmap,
         contentDescription = Strings.chatImage(),
         size = size,
         modifier = modifier,
-        failed = loaded != null && loaded.bitmap == null,
-        onClick = { viewing = true },
+        failed = loaded != null && bitmap == null,
+        onClick = if (bitmap != null) ({ viewing = true }) else null,
         onRemove = onRemove,
     )
     if (viewing) ImageViewer(listOf(ref), 0) { viewing = false }

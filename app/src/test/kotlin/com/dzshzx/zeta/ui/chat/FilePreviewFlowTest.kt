@@ -24,8 +24,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.ApkOpenBlockedException
+import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
+import com.dzshzx.zeta.core.PreviewFileCache
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
@@ -472,7 +476,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
     }
 
     @Test
-    fun resolveMediaPlaybackSourcePrefersLocalFileAndContentUriWithoutRemoteDownload() {
+    fun resolveMediaPlaybackSourcePrefersLocalFileAndContentUriAndFallsBackOnMissingUri() {
         withTestDir("media-source") { dir ->
             val video = java.io.File(dir, "sample.mp4").apply { writeBytes(ByteArray(16)) }
             val fileState =
@@ -493,27 +497,98 @@ class FilePreviewFlowTest : ComposeUiTest() {
                 fileState,
             )
 
-            val contentUri =
-                Uri.parse(
-                    "content://media/picker/0/com.android.providers.media.photopicker/media/42",
+            val sharedDir = PreviewFileCache.cacheDir(app).apply { mkdirs() }
+            val sharedVideo =
+                java.io.File(sharedDir, "picked-preview.mp4").apply { writeBytes(ByteArray(24)) }
+            try {
+                val contentUri =
+                    androidx.core.content.FileProvider.getUriForFile(
+                        app,
+                        AppVariant.current.authority("images"),
+                        sharedVideo,
+                    )
+                val contentState =
+                    resolveMediaPlaybackSource(
+                        context = app,
+                        hub = null,
+                        target =
+                            MediaPreviewTarget(
+                                title = "picked-preview.mp4",
+                                backend = Fixtures.workstation.id,
+                                path = "",
+                                isVideo = true,
+                                localUri = contentUri,
+                            ),
+                    )
+                assertEquals(
+                    PreviewState.Ready(MediaPlaybackSource.LocalUri(contentUri)),
+                    contentState,
                 )
-            val contentState =
+            } finally {
+                sharedVideo.delete()
+            }
+
+            val missingFile = java.io.File(dir, "missing.mp4")
+            val missingNoFallback =
                 resolveMediaPlaybackSource(
                     context = app,
                     hub = null,
                     target =
                         MediaPreviewTarget(
-                            title = "picked.mp4",
+                            title = "missing.mp4",
                             backend = Fixtures.workstation.id,
                             path = "",
                             isVideo = true,
-                            localUri = contentUri,
+                            localUri = Uri.fromFile(missingFile),
+                        ),
+                )
+            assertTrue(missingNoFallback is PreviewState.Failed)
+
+            val missingWithFallback =
+                resolveMediaPlaybackSource(
+                    context = app,
+                    hub = null,
+                    target =
+                        MediaPreviewTarget(
+                            title = "missing.mp4",
+                            backend = Fixtures.workstation.id,
+                            path = "",
+                            isVideo = true,
+                            localFile = video,
+                            localUri = Uri.fromFile(missingFile),
                         ),
                 )
             assertEquals(
-                PreviewState.Ready(MediaPlaybackSource.LocalUri(contentUri)),
-                contentState,
+                PreviewState.Ready(MediaPlaybackSource.LocalFile(video)),
+                missingWithFallback,
             )
+
+            val unreadableContent =
+                Uri.parse(
+                    "content://media/picker/0/com.android.providers.media.photopicker/media/42",
+                )
+            val unreadableState =
+                resolveMediaPlaybackSource(
+                    context = app,
+                    hub = null,
+                    target =
+                        MediaPreviewTarget(
+                            title = "gone.mp4",
+                            backend = Fixtures.workstation.id,
+                            path = "",
+                            isVideo = true,
+                            localUri = unreadableContent,
+                        ),
+                )
+            assertTrue(unreadableState is PreviewState.Failed)
+
+            val apkUri = Uri.parse("content://example.provider/files/installer.apk")
+            val apkResult = FileExport.openUriWithOtherApp(app, apkUri, mime = null, fileName = "")
+            assertTrue(apkResult.exceptionOrNull() is ApkOpenBlockedException)
+
+            val missingFileOpen =
+                FileExport.openUriWithOtherApp(app, Uri.fromFile(missingFile), "video/mp4")
+            assertTrue(missingFileOpen.isFailure)
         }
     }
 }

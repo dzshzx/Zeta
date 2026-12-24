@@ -91,6 +91,8 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.StableList
+import com.dzshzx.zeta.ui.components.ZetaControlSize
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.emptyStableList
@@ -672,7 +674,7 @@ private fun UploadVideoThumbnail(
 ) {
     val filePreview = LocalFilePreviewHost.current
     val focusManager = LocalFocusManager.current
-    val localUri = file.local?.localUri()?.let(Uri::parse)
+    val localUri = remember(file.local) { file.local?.localUri()?.let(Uri::parse) }
     val remotePath = file.path?.let(AttachedPaths::path)
     val canPreview = filePreview != null && (localUri != null || !remotePath.isNullOrBlank())
     val modifier = Modifier.alpha(if (file.uploading) 0.5f else 1f)
@@ -714,16 +716,17 @@ private fun UploadVideoThumbnail(
 @Composable
 private fun VideoPlayBadge(compact: Boolean) {
     val colors = MiuixTheme.colorScheme
-    val badgeSize = if (compact) 16.dp else 28.dp
-    val iconSize = if (compact) 10.dp else 14.dp
     Box(
-        modifier = Modifier.size(badgeSize).clip(CircleShape).background(colors.windowDimming),
+        modifier =
+            Modifier.size(if (compact) ZetaIconSize.Lg else ZetaControlSize.Compact)
+                .clip(CircleShape)
+                .background(colors.windowDimming),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = MiuixSymbolIcons.Play,
             contentDescription = null,
-            modifier = Modifier.size(iconSize),
+            modifier = Modifier.size(if (compact) ZetaIconSize.Xs else ZetaIconSize.Sm),
             tint = colors.onPrimary,
         )
     }

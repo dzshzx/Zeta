@@ -461,6 +461,7 @@ private val KNOWN_FILE_EXTS =
         "m4v",
         "mkv",
         "ogv",
+        "3gp",
         "zip",
         "tar",
         "gz",

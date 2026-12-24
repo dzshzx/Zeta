@@ -38,6 +38,7 @@ func TestClassifyFile(t *testing.T) {
 		{"audio m4a", "voice.m4a", []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'M', '4', 'A', ' '}, ArtifactAudio, "audio/mp4"},
 		{"video mp4", "demo.mp4", []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, ArtifactVideo, "video/mp4"},
 		{"video webm", "demo.webm", []byte{0x1a, 0x45, 0xdf, 0xa3, 0x00}, ArtifactVideo, "video/webm"},
+		{"video 3gp", "phone.3gp", []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', '3', 'g', 'p', '4'}, ArtifactVideo, "video/3gpp"},
 		{"zip archive", "bundle.zip", []byte{'P', 'K', 3, 4, 0, 0, 0xff}, ArtifactArchive, "application/zip"},
 		{"targz archive", "src.tar.gz", []byte{0x1f, 0x8b, 0x08, 0x00, 0x00}, ArtifactArchive, "application/gzip"},
 		{"tgz archive", "src.tgz", []byte{0x1f, 0x8b, 0x08, 0x00, 0x00}, ArtifactArchive, "application/gzip"},

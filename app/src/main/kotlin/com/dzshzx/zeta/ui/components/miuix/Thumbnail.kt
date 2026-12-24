@@ -43,14 +43,13 @@ fun Thumbnail(
     overlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
-    val interactive = onClick != null && (image != null || overlay != null)
     Box(modifier) {
         Box(
             modifier =
                 Modifier.size(size)
                     .squircleSurface(colors.tonalFill, ThumbnailCorner)
                     .then(
-                        if (interactive) {
+                        if (onClick != null) {
                             Modifier.clickable(
                                 role = Role.Button,
                                 onClickLabel = onClickLabel,
@@ -61,7 +60,7 @@ fun Thumbnail(
                         },
                     )
                     .then(
-                        if (image == null && overlay != null) {
+                        if (image == null && !failed && onClick != null) {
                             Modifier.semantics { this.contentDescription = contentDescription }
                         } else {
                             Modifier

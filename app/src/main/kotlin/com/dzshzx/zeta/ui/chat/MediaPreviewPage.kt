@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -61,7 +62,14 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
 import java.io.File
+import java.io.FileNotFoundException
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -92,12 +100,39 @@ internal fun resolveMediaPlaybackSource(
     hub: HubBridge?,
     target: MediaPreviewTarget,
 ): PreviewState<MediaPlaybackSource> {
+    val hasFallback = target.localFile != null || target.path.isNotBlank()
     target.localUri?.let { uri ->
-        if (uri.scheme == "file") {
-            val file = uri.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
-            if (file != null) return PreviewState.Ready(MediaPlaybackSource.LocalFile(file))
+        when {
+            uri.scheme.equals("file", ignoreCase = true) -> {
+                val file = uri.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
+                if (file != null) return PreviewState.Ready(MediaPlaybackSource.LocalFile(file))
+                if (!hasFallback) {
+                    return previewLoadFailed(
+                        FileNotFoundException("file missing: ${uri.path.orEmpty()}"),
+                    )
+                }
+            }
+            uri.scheme.equals("content", ignoreCase = true) -> {
+                val readable =
+                    try {
+                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ==
+                            true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                if (readable) return PreviewState.Ready(MediaPlaybackSource.LocalUri(uri))
+                if (!hasFallback) {
+                    return previewLoadFailed(FileNotFoundException("content unreadable: $uri"))
+                }
+            }
+            else -> {
+                if (!hasFallback) {
+                    return previewLoadFailed(
+                        IllegalArgumentException("unsupported media uri: $uri"),
+                    )
+                }
+            }
         }
-        return PreviewState.Ready(MediaPlaybackSource.LocalUri(uri))
     }
     return openPreviewFile(
         context = context,
@@ -250,6 +285,20 @@ private fun NativeMediaPlayerView(
         playing = false
     }
 
+    fun attachSurface(mp: MediaPlayer, surface: Surface, ready: Boolean) {
+        try {
+            mp.setSurface(surface)
+            if (isVideo && ready && !playing && durationMs > 0L) {
+                val targetMs =
+                    positionState.longValue
+                        .coerceIn(1L, durationMs)
+                        .coerceAtMost(Int.MAX_VALUE.toLong())
+                        .toInt()
+                mp.seekTo(targetMs)
+            }
+        } catch (_: RuntimeException) {}
+    }
+
     val audioManager = remember { context.getSystemService(AudioManager::class.java) }
     val audioFocus =
         remember(attributes) {
@@ -290,36 +339,60 @@ private fun NativeMediaPlayerView(
     // 没有通知可以停，退到后台或锁屏就暂停
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pause() }
 
-    DisposableEffect(source) {
-        val mp = MediaPlayer()
+    LaunchedEffect(source) {
+        var mp: MediaPlayer? = null
         var disposed = false
-        runCatching {
-            mp.setAudioAttributes(attributes)
-            when (source) {
-                is MediaPlaybackSource.LocalFile -> mp.setDataSource(source.file.absolutePath)
-                is MediaPlaybackSource.LocalUri -> mp.setDataSource(context, source.uri)
+        val openedAfd = AtomicReference<AssetFileDescriptor?>(null)
+        try {
+            if (source is MediaPlaybackSource.LocalUri) {
+                withContext(Dispatchers.IO) {
+                    val afd =
+                        context.contentResolver.openAssetFileDescriptor(source.uri, "r")
+                            ?: error("unreadable media uri: ${source.uri}")
+                    openedAfd.set(afd)
+                    if (!isActive) {
+                        openedAfd.getAndSet(null)?.close()
+                        throw CancellationException()
+                    }
+                }
             }
-            mp.setOnPreparedListener { readyPlayer ->
+            val created = MediaPlayer()
+            mp = created
+            created.setAudioAttributes(attributes)
+            when (source) {
+                is MediaPlaybackSource.LocalFile -> created.setDataSource(source.file.absolutePath)
+                is MediaPlaybackSource.LocalUri -> {
+                    val afd =
+                        openedAfd.getAndSet(null) ?: error("unreadable media uri: ${source.uri}")
+                    afd.use { fd ->
+                        if (fd.declaredLength < 0L) {
+                            created.setDataSource(fd.fileDescriptor)
+                        } else {
+                            created.setDataSource(
+                                fd.fileDescriptor,
+                                fd.startOffset,
+                                fd.declaredLength,
+                            )
+                        }
+                    }
+                }
+            }
+            created.setOnPreparedListener { readyPlayer ->
                 if (disposed) return@setOnPreparedListener
                 prepared = true
                 durationMs = readyPlayer.duration.toLong().coerceAtLeast(0L)
                 updateRatio(readyPlayer.videoWidth, readyPlayer.videoHeight)
-                surfaceRef?.let { surface ->
-                    try {
-                        readyPlayer.setSurface(surface)
-                        if (isVideo && !playing) readyPlayer.seekTo(1)
-                    } catch (_: Throwable) {}
-                }
+                surfaceRef?.let { surface -> attachSurface(readyPlayer, surface, ready = true) }
             }
-            mp.setOnVideoSizeChangedListener { _, width, height ->
+            created.setOnVideoSizeChangedListener { _, width, height ->
                 if (!disposed) updateRatio(width, height)
             }
-            mp.setOnCompletionListener {
+            created.setOnCompletionListener {
                 if (disposed) return@setOnCompletionListener
                 playing = false
                 positionState.longValue = durationMs
             }
-            mp.setOnErrorListener { failedPlayer, _, _ ->
+            created.setOnErrorListener { failedPlayer, _, _ ->
                 if (!disposed) {
                     playbackFailed = true
                     playing = false
@@ -330,21 +403,31 @@ private fun NativeMediaPlayerView(
                 runCatching { failedPlayer.release() }
                 true
             }
-            mp.prepareAsync()
-            player = mp
-        }
-            .onFailure {
-                playbackFailed = true
-                runCatching { mp.release() }
-            }
-        onDispose {
+            created.prepareAsync()
+            player = created
+            awaitCancellation()
+        } catch (err: CancellationException) {
+            throw err
+        } catch (_: Throwable) {
+            playbackFailed = true
+        } finally {
             disposed = true
-            player = null
-            runCatching { mp.setSurface(null) }
-            runCatching {
-                if (mp.isPlaying) mp.stop()
+            try {
+                openedAfd.getAndSet(null)?.close()
+            } catch (_: Throwable) {}
+            val active = mp
+            if (active != null) {
+                if (player === active) player = null
+                try {
+                    active.setSurface(null)
+                } catch (_: RuntimeException) {}
+                try {
+                    if (active.isPlaying) active.stop()
+                } catch (_: RuntimeException) {}
+                try {
+                    active.release()
+                } catch (_: RuntimeException) {}
             }
-            runCatching { mp.release() }
         }
     }
 
@@ -408,16 +491,7 @@ private fun NativeMediaPlayerView(
                                             val s = Surface(st)
                                             surfaceRef = s
                                             player?.let { mp ->
-                                                try {
-                                                    mp.setSurface(s)
-                                                    if (isVideo && prepared && !playing) {
-                                                        mp.seekTo(
-                                                            positionState.longValue
-                                                                .toInt()
-                                                                .coerceAtLeast(1),
-                                                        )
-                                                    }
-                                                } catch (_: Throwable) {}
+                                                attachSurface(mp, s, ready = prepared)
                                             }
                                         }
 

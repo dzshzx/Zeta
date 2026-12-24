@@ -39,6 +39,7 @@ var videoMimeByExt = map[string]string{
 	".m4v":  "video/x-m4v",
 	".mkv":  "video/x-matroska",
 	".ogv":  "video/ogg",
+	".3gp":  "video/3gpp",
 }
 
 // 常见交付物与 HTML 伴随静态资源的 MIME 映射。

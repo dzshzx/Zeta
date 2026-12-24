@@ -42,7 +42,12 @@ fun Attachments.loadVideoThumbnail(context: Context, uri: Uri): ImageBitmap? = r
                 MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                 Attachments.PREVIEW_EDGE,
                 Attachments.PREVIEW_EDGE,
-            ) ?: retriever.frameAtTime
+            )
+                ?: retriever.frameAtTime?.let { raw ->
+                    val scaled = Images.scaleWithin(raw, Attachments.PREVIEW_EDGE)
+                    if (scaled !== raw) raw.recycle()
+                    scaled
+                }
         frame?.asImageBitmap()
     }
 }

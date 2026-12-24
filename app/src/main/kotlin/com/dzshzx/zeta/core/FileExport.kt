@@ -154,22 +154,7 @@ object FileExport {
         val resolvedMime = normalizeMimeType(mime, file.name)
         if (isApk(file.name, resolvedMime)) throw ApkOpenBlockedException()
         val uri = FileProvider.getUriForFile(context, AppVariant.current.authority("images"), file)
-        val view =
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, resolvedMime)
-                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        val chooser =
-            Intent.createChooser(view, chooserTitle).apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        try {
-            context.startActivity(chooser)
-        } catch (err: ActivityNotFoundException) {
-            throw NoAppToOpenException(err)
-        }
+        launchViewChooser(context, uri, resolvedMime, file.name, chooserTitle)
     }
 
     fun openUriWithOtherApp(
@@ -178,18 +163,56 @@ object FileExport {
         mime: String?,
         fileName: String = "",
         chooserTitle: String = fileName,
-    ): Result<Unit> = runCatching {
-        val resolvedMime = normalizeMimeType(mime, fileName)
-        if (isApk(fileName, resolvedMime)) throw ApkOpenBlockedException()
+    ): Result<Unit> {
+        if (uri.scheme.equals("file", ignoreCase = true)) {
+            val path =
+                uri.path?.takeIf { it.isNotBlank() }
+                    ?: return Result.failure(IllegalArgumentException("empty file uri path"))
+            val file = File(path)
+            return openWithOtherApp(
+                context,
+                file,
+                mime,
+                chooserTitle = chooserTitle.ifBlank { file.name },
+            )
+        }
+        return runCatching {
+            val providerMime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            val uriSegment = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+            if (isApk(fileName, mime) || isApk(uriSegment, providerMime)) {
+                throw ApkOpenBlockedException()
+            }
+            val effectiveMime =
+                mime?.substringBefore(';')?.trim()?.takeIf {
+                    it.isNotEmpty() && !it.equals("application/octet-stream", ignoreCase = true)
+                } ?: providerMime
+            val fallbackName = fileName.ifBlank { uriSegment }
+            val resolvedMime = normalizeMimeType(effectiveMime, fallbackName)
+            if (isApk(fileName, resolvedMime) || isApk(uriSegment, resolvedMime)) {
+                throw ApkOpenBlockedException()
+            }
+            val label = fallbackName.ifBlank { "file" }
+            launchViewChooser(
+                context,
+                uri,
+                resolvedMime,
+                label,
+                chooserTitle.ifBlank { label },
+            )
+        }
+    }
+
+    private fun launchViewChooser(
+        context: Context,
+        uri: Uri,
+        resolvedMime: String,
+        clipLabel: String,
+        chooserTitle: String,
+    ) {
         val view =
             Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, resolvedMime)
-                clipData =
-                    ClipData.newUri(
-                        context.contentResolver,
-                        fileName.ifBlank { "file" },
-                        uri,
-                    )
+                clipData = ClipData.newUri(context.contentResolver, clipLabel, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         val chooser =
