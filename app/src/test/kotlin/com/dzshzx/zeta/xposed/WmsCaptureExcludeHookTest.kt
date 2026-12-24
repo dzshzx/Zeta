@@ -1753,6 +1753,55 @@ class WmsCaptureExcludeHookTest {
             assertTrue(scOps.createdClones.all { it.releaseCount == 1 })
         }
 
+        // 1b. SHELL_UID (2000) + mIsCastMode=false: when getCaptureArgs merge throws OR breaker
+        //     already tripped concurrently, layerArgsObserved must stay false so intercept
+        //     releases clones once (zero native SurfaceControl leak)
+        run {
+            wms.mIsCastMode = false
+            val scOps = FakeSurfaceControlOps()
+            val scope = ActiveCaptureExclusionScope()
+            val breaker = HookCircuitBreaker("WmsCaptureExclude", maxConsecutiveErrors = 3)
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 4832 },
+                    callingUidProvider = { WmsExcludeConfig.SHELL_UID },
+                    registeredPidProvider = { 4832 },
+                    procStatusReader = { statusForUid(2000) },
+                    myPidProvider = { 3995 },
+                    allowUnreadableProc = true,
+                    exclusionScope = scope,
+                    getCaptureArgsHooked = true,
+                    isCastModeProvider = { castField.getBoolean(it) },
+                )
+
+            repeat(3) { idx ->
+                interceptor.intercept(
+                    wms = wms,
+                    rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                    proceedOriginal = { fail("unexpected pass-through before trip #$idx") },
+                    proceedModified = {
+                        // Simulate HyperOS wiping mExcludeLayers and merger throwing -> WMS does
+                        // NOT release clones, so intercept must release them once
+                        assertFalse(scope.handleGetCaptureArgsResult(Any(), merger, breaker))
+                    },
+                )
+            }
+            assertTrue(
+                "SHELL_UID 3 consecutive merge failures must trip breaker",
+                breaker.isTripped,
+            )
+            assertEquals(3, scOps.createdClones.size)
+            assertTrue(
+                "SHELL_UID merge failure must release every clone exactly once (zero leak)",
+                scOps.createdClones.all { it.releaseCount == 1 },
+            )
+        }
+
         // 2. mIsCastMode flipping false -> true DURING uid=2000 capture must still release clones
         run {
             wms.mIsCastMode = false

@@ -330,8 +330,8 @@ internal class ActiveCaptureExclusionScope {
     ): Boolean {
         val state = currentState.get() ?: return false
         if (layerCaptureArgs == null) return false
-        state.layerArgsObserved = true
         val reapplied = merger.ensureExcluded(layerCaptureArgs, state.clones)
+        state.layerArgsObserved = true
         if (reapplied) state.reappliedOnLayerArgs = true
         return reapplied
     }
@@ -342,7 +342,6 @@ internal class ActiveCaptureExclusionScope {
         breaker: HookCircuitBreaker,
     ): Boolean {
         val state = currentState.get() ?: return false
-        if (layerCaptureArgs != null) state.layerArgsObserved = true
         if (breaker.isTripped) return false
         return try {
             onGetCaptureArgsReturned(layerCaptureArgs, merger)

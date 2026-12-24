@@ -688,4 +688,211 @@ class PhoneToolsTargetAndInputTest {
         )
         assertTrue(secretExtras.getBoolean(PrivilegedActions.EXTRA_IS_SENSITIVE, false))
     }
+
+    @Test
+    fun passwordPasteInterruptClearsClipboardWithCleanInterruptFlagAndDeviceLockedBlocksBackgroundAndFailuresKeepSecretMark() {
+        // 1. 生产 sleep（Thread.sleep）遇 Thread.interrupt() 抛 InterruptedException 时仍清空剪贴板，且清空期间中断位已暂清
+        val interruptedDuringSleepClearStates = mutableListOf<Boolean>()
+        val sleepIntObserver =
+            FakeScreenObserver(
+                imeOpen = true,
+                passwordTyping = true,
+                clipboardWriteResult = true,
+                rootsProvider = { _, _, _ -> emptyList() },
+                onWriteClipboard = { text, _ ->
+                    if (text.isEmpty()) {
+                        interruptedDuringSleepClearStates += Thread.currentThread().isInterrupted
+                    }
+                },
+            )
+        val interruptingKeyInjector =
+            object : DisplayInputInjector by NoopInputInjector {
+                override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome {
+                    // 模拟刚派发完 KEYCODE_PASTE 后请求被取消（触发即将执行的 Thread.sleep 抛 InterruptedException）
+                    Thread.currentThread().interrupt()
+                    return InjectOutcome.INJECTED
+                }
+            }
+        val sleepIntPhone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                observer = sleepIntObserver,
+                mainInput = interruptingKeyInjector,
+                sleep = { ms -> Thread.sleep(ms) },
+            )
+        val sleepIntReply =
+            try {
+                sleepIntPhone.handle(
+                    mcpToolCall(
+                        "type_text",
+                        buildJsonObject {
+                            put("text", "中断密码123")
+                            put("observe_mode", "none")
+                        },
+                    ),
+                )
+            } finally {
+                Thread.interrupted()
+            }
+        assertTrue("Thread.sleep 中断后应报取消/异常错误", toolIsError(sleepIntReply))
+        assertEquals(
+            "Thread.sleep 抛 InterruptedException 时仍必须清空密码剪贴板",
+            listOf("中断密码123" to true, "" to false),
+            sleepIntObserver.clipboardWriteRecords.toList(),
+        )
+        assertEquals(
+            "清空剪贴板期间当前线程中断位应已暂清，避免 PrivilegedDaemonClient/RootExec 自杀式失败",
+            listOf(false),
+            interruptedDuringSleepClearStates,
+        )
+
+        // 2. sendKeyEvent 期间中断（pasted=false 且线程中断位保持 true）时仍须暂清中断位完成清空并恢复中断位
+        val interruptedDuringUncertainClearStates = mutableListOf<Boolean>()
+        val uncertainIntObserver =
+            FakeScreenObserver(
+                imeOpen = true,
+                passwordTyping = true,
+                clipboardWriteResult = true,
+                rootsProvider = { _, _, _ -> emptyList() },
+                onWriteClipboard = { text, _ ->
+                    if (text.isEmpty()) {
+                        interruptedDuringUncertainClearStates +=
+                            Thread.currentThread().isInterrupted
+                    }
+                },
+            )
+        val uncertainKeyInjector =
+            object : DisplayInputInjector by NoopInputInjector {
+                override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome {
+                    Thread.currentThread().interrupt()
+                    return InjectOutcome.UNCERTAIN
+                }
+            }
+        val uncertainPhone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                observer = uncertainIntObserver,
+                mainInput = uncertainKeyInjector,
+            )
+        var interruptedRestored = false
+        val uncertainErr =
+            try {
+                uncertainPhone.typeText(
+                    PhoneTools.Screen(1080, 2400),
+                    buildJsonObject { put("text", "不确定密码456") },
+                    mutableListOf(),
+                )
+            } finally {
+                interruptedRestored = Thread.interrupted()
+            }
+        assertTrue("密码框粘贴失败应返回错误", uncertainErr != null)
+        assertTrue(
+            "密码框粘贴失败返回也必须携带 SECRET_TYPED_MARK：$uncertainErr",
+            SECRET_TYPED_MARK in uncertainErr.orEmpty(),
+        )
+        assertEquals(
+            listOf("不确定密码456" to true, "" to false),
+            uncertainIntObserver.clipboardWriteRecords.toList(),
+        )
+        assertEquals(listOf(false), interruptedDuringUncertainClearStates)
+        assertTrue("清空剪贴板后必须恢复线程中断位", interruptedRestored)
+
+        // 3. 凭证锁屏（deviceLocked=true）期间后台虚拟屏粘贴回退也应提前报错，不写剪贴板也不派发粘贴键
+        val bgDisplay = FakeAgentDisplay(displayId = 9).apply { injectResult = true }
+        val bgLockedObserver =
+            FakeScreenObserver(
+                mainLocked = false,
+                deviceLockedState = true,
+                imeOpen = true,
+                passwordTyping = false,
+                clipboardWriteResult = true,
+                rootsProvider = { _, _, _ -> emptyList() },
+            )
+        val bgPhone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                observer = bgLockedObserver,
+                createDisplay = { bgDisplay },
+            )
+        bgPhone.handle(mcpToolCall("screen", buildJsonObject { put("display", "background") }))
+        val bgLockedPaste =
+            bgPhone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "后台锁屏中文")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(bgLockedPaste))
+        assertTrue(
+            "凭证锁屏时后台虚拟屏粘贴也应报错：${toolTextOf(bgLockedPaste)}",
+            toolTextOf(bgLockedPaste).contains("锁着屏"),
+        )
+        assertTrue(bgLockedObserver.clipboardWrites.isEmpty())
+        assertTrue(bgDisplay.injectedEvents.isEmpty())
+
+        // 4. 密码框填完但 submit=true 按回车失败时，错误返回仍须保留 SECRET_TYPED_MARK
+        val submitFailNode =
+            FakeNode(
+                resId = "com.example:id/secret_input",
+                cls = "android.widget.EditText",
+                clickableFlag = true,
+                editableFlag = true,
+                passwordFlag = true,
+                onSetText = { true },
+            )
+        val submitFailObserver =
+            FakeScreenObserver(
+                imeOpen = true,
+                passwordTyping = true,
+                rootsProvider = { _, _, _ -> listOf(submitFailNode) },
+                snapshotProvider = { _, _, _ ->
+                    ScreenSnapshot(
+                        found =
+                            listOf(
+                                PhoneTools.Seen(
+                                    submitFailNode,
+                                    540,
+                                    500,
+                                    "口令",
+                                    password = true,
+                                ),
+                            ),
+                        lines = listOf("[0] EditText 密码框 可输入"),
+                        imeShown = true,
+                    )
+                },
+            )
+        val submitFailInjector =
+            object : DisplayInputInjector by NoopInputInjector {
+                override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome =
+                    InjectOutcome.UNCERTAIN
+            }
+        val submitFailPhone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                observer = submitFailObserver,
+                mainInput = submitFailInjector,
+            )
+        submitFailPhone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
+        val submitFailReply =
+            submitFailPhone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("node", 0)
+                        put("text", "Pass789")
+                        put("submit", true)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(submitFailReply))
+        assertTrue(
+            "密码框 submit 回车失败也必须附带 SECRET_TYPED_MARK：${toolTextOf(submitFailReply)}",
+            SECRET_TYPED_MARK in toolTextOf(submitFailReply),
+        )
+    }
 }

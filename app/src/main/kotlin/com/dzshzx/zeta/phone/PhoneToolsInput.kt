@@ -72,16 +72,24 @@ internal fun PhoneTools.typeText(
     requireLiveDisplayId()
     val typingPasswordNow =
         node?.isPassword == true || (node == null && observer.typingPassword(targetDisplay))
+    fun failType(msg: String): String =
+        if (value.isNotEmpty() && typingPasswordNow && SECRET_TYPED_MARK !in msg) {
+            "$msg\n$SECRET_TYPED_MARK"
+        } else {
+            msg
+        }
     val done = node != null && setText(node, value, append = a.bool("append") == true, notes)
     if (!done) {
-        if (noFocusWithService) return "没有找到输入框：先点一下要输入的地方，或者用 node、match、id 指明输入框"
+        if (noFocusWithService) {
+            return failType("没有找到输入框：先点一下要输入的地方，或者用 node、match、id 指明输入框")
+        }
         if (inputTextProblem(value) == null) {
             inputText(value)?.let {
-                return it
+                return failType(it)
             }
         } else if (value.isNotEmpty()) {
             pasteTextFallback(value, notes, sensitive = typingPasswordNow)?.let {
-                return it
+                return failType(it)
             }
         } else {
             return inputTextProblem(value)
@@ -98,7 +106,11 @@ internal fun PhoneTools.typeText(
                         )
                     }
                     .getOrDefault(false)
-        if (!entered) return sendKeyEvent(submitDisplay, KEYCODE_ENTER)
+        if (!entered) {
+            sendKeyEvent(submitDisplay, KEYCODE_ENTER)?.let {
+                return failType(it)
+            }
+        }
     }
     return null
 }
@@ -183,7 +195,8 @@ private fun PhoneTools.inputText(value: String): String? {
 
 /**
  * 非 ASCII 文字（如中文）在 Compose/WebView/自定义输入框无障碍不可写时的退路：写剪贴板后派发 KEYCODE_PASTE（279）。 密码框回退时打上
- * `EXTRA_IS_SENSITIVE` 并在粘贴后短暂等待即清空剪贴板，避免明文密码残留在剪贴板与输入法历史中； 锁屏主屏上系统禁止应用读剪贴板，提前报错避免静默粘贴 0 字符却回报成功。
+ * `EXTRA_IS_SENSITIVE` 并在粘贴后短暂等待即清空剪贴板，避免明文密码残留在剪贴板与输入法历史中；
+ * 设备锁屏时系统禁止所有屏幕（含后台虚拟屏）的应用读取剪贴板，提前报错避免静默粘贴 0 字符却回报成功。
  */
 private fun PhoneTools.pasteTextFallback(
     value: String,
@@ -191,7 +204,7 @@ private fun PhoneTools.pasteTextFallback(
     sensitive: Boolean = false,
 ): String? {
     val pasteDisplay = requireLiveDisplayId()
-    if (!onAgentDisplay && observer.locked(pasteDisplay)) {
+    if (observer.deviceLocked() || (!onAgentDisplay && observer.locked(pasteDisplay))) {
         return "手机锁着屏时系统禁止应用读取剪贴板，无法通过粘贴输入文字"
     }
     if (!observer.writeClipboard(value, sensitive = sensitive)) {
@@ -203,15 +216,17 @@ private fun PhoneTools.pasteTextFallback(
             sendKeyEvent(pasteDisplay, KEYCODE_PASTE).also { pasted = it == null }
         } finally {
             if (sensitive) {
-                if (pasted) {
+                try {
+                    if (pasted) sleep(PASSWORD_CLIPBOARD_CLEAR_DELAY_MS)
+                } finally {
+                    // 取消请求时线程中断位可能已置位，须暂清后再清空剪贴板并恢复中断位，防止清空本身因 InterruptedException 失败
+                    val wasInterrupted = Thread.interrupted()
                     try {
-                        sleep(PASSWORD_CLIPBOARD_CLEAR_DELAY_MS)
-                    } catch (e: PhoneTools.RequestCancelledException) {
-                        runCatching { observer.writeClipboard("", sensitive = false) }
-                        throw e
+                        observer.writeClipboard("", sensitive = false)
+                    } catch (_: Throwable) {} finally {
+                        if (wasInterrupted) Thread.currentThread().interrupt()
                     }
                 }
-                runCatching { observer.writeClipboard("", sensitive = false) }
             }
         }
     if (pasteErr != null) return pasteErr

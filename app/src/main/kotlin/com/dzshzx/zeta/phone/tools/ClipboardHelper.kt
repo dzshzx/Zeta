@@ -63,7 +63,7 @@ object ClipboardHelper {
                     }
                     println(DONE)
                 }
-                else -> fail("usage: get | set")
+                else -> fail("usage: get | set | set-sensitive")
             }
             System.out.flush()
             exitProcess(0)

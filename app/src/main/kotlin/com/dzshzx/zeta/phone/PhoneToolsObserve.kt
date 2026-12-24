@@ -73,6 +73,9 @@ internal interface ScreenObserver {
     /** 主屏现在锁着。 */
     fun locked(displayId: Int): Boolean = false
 
+    /** 设备处于凭证锁屏状态（`KeyguardManager.isDeviceLocked`，此时系统禁止所有屏幕读取剪贴板）。 */
+    fun deviceLocked(): Boolean = false
+
     /** 该屏幕上软键盘（输入法）当前是否已弹出。 */
     fun imeShown(displayId: Int): Boolean = false
 
@@ -190,6 +193,9 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
     override fun locked(displayId: Int): Boolean =
         displayId == Display.DEFAULT_DISPLAY &&
             context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    override fun deviceLocked(): Boolean =
+        context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
     override fun imeShown(displayId: Int): Boolean =
         ZetaAccessibilityService.instance?.imeShown(displayId) == true
