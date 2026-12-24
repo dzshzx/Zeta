@@ -32,9 +32,47 @@ class ChatMotionAndKeyboardTest {
 
     private fun backToBottom(): BySelector = By.displayId(0).pkg(Zeta.PKG).desc("回到底部")
 
+    private fun attachButton(): BySelector = By.displayId(0).pkg(Zeta.PKG).desc("添加附件")
+
     private fun expandEditor(): BySelector = By.displayId(0).pkg(Zeta.PKG).desc("全屏编辑")
 
     private fun sendButton(): BySelector = By.displayId(0).pkg(Zeta.PKG).desc("发送")
+
+    private fun swarmDockCollapsed(): BySelector =
+        By.displayId(0).pkg(Zeta.PKG).descContains(SWARM_TITLE)
+
+    private fun swarmDockExpandedTitle(): BySelector =
+        By.displayId(0).pkg(Zeta.PKG).text(SWARM_TITLE)
+
+    private fun swarmOpenBoard(): BySelector = By.displayId(0).pkg(Zeta.PKG).text("打开消息板与分工")
+
+    private fun swarmMemberAlpha(): BySelector = By.displayId(0).pkg(Zeta.PKG).textContains("alpha")
+
+    private fun swarmMemberBeta(): BySelector = By.displayId(0).pkg(Zeta.PKG).textContains("beta")
+
+    private fun writeSwarmFixture(sessionId: String): String {
+        val brainDir = "${RemoteHost.home}/.gemini/antigravity-cli/brain/$sessionId"
+        val swarmDir = "$brainDir/.system_generated/swarm"
+        RemoteHost.writeFile(
+            "$swarmDir/swarm.json",
+            """{"version":1,"backend":"local","swarm_id":"sw-e2e-layout"}""".toByteArray(),
+        )
+        val membersJson =
+            """
+            {
+              "title": "$SWARM_TITLE",
+              "members": {
+                "coordinator": {"conversation_id": "$sessionId", "role": "coordinator", "wake_mode": "mentions"},
+                "alpha": {"conversation_id": "b7bf66b7-9073-48c4-9f85-40ebeb98eb3f", "role": "worker", "wake_mode": "working"},
+                "beta": {"conversation_id": "053cc6a0-0011-482d-8186-067e768c00e8", "role": "worker", "wake_mode": "working"},
+                "gamma": {"conversation_id": "2c8d3e41-5521-4a90-8b2c-91a3f4e81234", "role": "worker", "wake_mode": "mentions"}
+              }
+            }
+            """
+                .trimIndent()
+        RemoteHost.writeFile("$swarmDir/members.json", membersJson.toByteArray())
+        return brainDir
+    }
 
     private fun waitStableTap(what: String, selector: () -> BySelector) {
         tapSettled(what, UI_MS, key = { it.visibleBounds }) { Device.ui.findObject(selector()) }
@@ -466,8 +504,201 @@ class ChatMotionAndKeyboardTest {
         }
     }
 
+    @Test
+    fun swarmDockKeyboardAutoCollapseAlignAndManualExpand() {
+        val longBody = buildString {
+            appendLine("蜂群与底栏布局端到端回归：验证停靠栏展开、键盘自动收起、多行输入对齐与反向收键盘展开。")
+            for (i in 1..10) {
+                appendLine()
+                appendLine("### 回归核对段 $i")
+                appendLine("保持真实软键盘、停靠栏、回到底部按钮与多行输入框在紧凑有界视口下互不叠压且操作完整。")
+            }
+            appendLine()
+            appendLine("蜂群回归尾行：就绪。")
+        }
+            .trim()
+        FakeAgy.play(
+            turn(
+                "蜂群底栏布局回归",
+                Step.text("蜂群初始化中。\n", chunk = 40, delayMs = 4),
+                Step.wait("swarm-ready"),
+                Step.tool(
+                    name = "swarm",
+                    title = "swarm",
+                    kind = "other",
+                    rawInput = mapOf("action" to "status"),
+                    outputText = """{"status":"ok"}""",
+                ),
+                Step.text(longBody, chunk = 120, delayMs = 4),
+            ),
+        )
+        val log = FakeLog()
+        val w = Device.ui.displayWidth
+        val h = Device.ui.displayHeight
+        val density = Device.instrumentation.targetContext.resources.displayMetrics.density
+        var brainDir: String? = null
+        try {
+            Zeta.send("e2e-swarm-dock")
+            val initFrame = log.awaitLine("session_init", TURN_MS)
+            val sessionId =
+                initFrame.optString("session_id").ifEmpty {
+                    initFrame.optJSONObject("payload")?.optString("session_id").orEmpty()
+                }
+            assertTrue(
+                "假 AGY 的 session_init 应包含有效 session_id（实际：$initFrame）",
+                sessionId.isNotBlank(),
+            )
+            brainDir = writeSwarmFixture(sessionId)
+            FakeAgy.mark("swarm-ready")
+            log.awaitResult(1, TURN_MS)
+            waitUntil("蜂群回归尾行落屏", UI_MS) {
+                Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("蜂群回归尾行"))
+            }
+
+            // 1. 展开活跃蜂群停靠栏，核对成员行与底部入口可见
+            waitFor("活跃蜂群停靠栏折叠态出现", UI_MS) {
+                    Device.ui.findObject(swarmDockCollapsed())
+                }
+                .tap("展开蜂群停靠栏")
+            waitUntil("蜂群停靠栏展开后成员行与底部入口可见", UI_MS) {
+                Device.ui.hasObject(swarmDockExpandedTitle()) &&
+                    Device.ui.hasObject(swarmMemberAlpha()) &&
+                    Device.ui.hasObject(swarmMemberBeta()) &&
+                    Device.ui.hasObject(swarmOpenBoard())
+            }
+            waitSettled("展开态停靠栏底部入口停稳", UI_MS, key = { it.visibleBounds.top }) {
+                Device.ui.findObject(swarmOpenBoard())
+            }
+
+            // 2. 在展开态停靠栏下滚离底部，核对回底按钮 ↓ 底边不叠压停靠栏顶边
+            Device.sh(
+                "input swipe ${w / 2} ${(h * 0.18).toInt()} ${w / 2} ${(h * 0.48).toInt()} 300",
+            )
+            val expandedBackObj =
+                waitSettled("展开态滚离底部后回底按钮停稳", UI_MS, key = { it.visibleBounds.bottom }) {
+                    Device.ui.findObject(backToBottom())
+                }
+            val expandedBackVisualBottom =
+                expandedBackObj.parent?.visibleBounds?.bottom
+                    ?: expandedBackObj.visibleBounds.bottom
+            val expandedDockTitle =
+                waitFor("展开态停靠栏标题行", UI_MS) { Device.ui.findObject(swarmDockExpandedTitle()) }
+            val expandedDockPanelTop =
+                expandedDockTitle.parent?.parent?.visibleBounds?.top
+                    ?: expandedDockTitle.visibleBounds.top
+            assertTrue(
+                "回底按钮底边 (visual=$expandedBackVisualBottom, touch=${expandedBackObj.visibleBounds.bottom}) 不应叠压展开态停靠栏顶边 ($expandedDockPanelTop)",
+                expandedBackVisualBottom <= expandedDockPanelTop &&
+                    expandedBackObj.visibleBounds.bottom <= expandedDockPanelTop,
+            )
+
+            // 3. 聚焦输入框呼出真实软键盘：停靠栏自动收起为单行（成员行与底部入口消失）
+            Zeta.composer().tap("聚焦输入框呼出软键盘")
+            waitUntil("聚焦输入框后系统软键盘弹出", 10_000) { Keyboard.visible() }
+            assertTrue("软键盘应保持开启", Keyboard.shown())
+            waitUntil("键盘开启后蜂群停靠栏自动收起为单行", UI_MS) {
+                !Device.ui.hasObject(swarmOpenBoard()) &&
+                    !Device.ui.hasObject(swarmMemberAlpha()) &&
+                    Device.ui.hasObject(swarmDockCollapsed())
+            }
+
+            // 4. 连续输入 6 行文本触发全屏展开钮 ⤢，硬断言底栏发送键、水平中轴对齐与零重叠
+            Device.sh(
+                "input text '111111' && input keyevent 66 && input text '222222' && input keyevent 66 && input text '333333' && input keyevent 66 && input text '444444' && input keyevent 66 && input text '555555' && input keyevent 66 && input text '666666'",
+            )
+            val expandBounds =
+                waitSettled("多行输入后全屏编辑钮 ⤢ 停稳", UI_MS, key = { it.visibleBounds }) {
+                        Device.ui.findObject(expandEditor())
+                    }
+                    .visibleBounds
+            val sendObj = waitFor("底栏发送键 ↑", UI_MS) { Device.ui.findObject(sendButton()) }
+            val sendBounds =
+                sendObj.parent
+                    ?.parent
+                    ?.children
+                    ?.firstOrNull { it.className == "android.widget.Button" }
+                    ?.visibleBounds ?: sendObj.parent?.visibleBounds ?: sendObj.visibleBounds
+            val attachObj = waitFor("底栏添加附件键 +", UI_MS) { Device.ui.findObject(attachButton()) }
+            val attachBounds = attachObj.parent?.visibleBounds ?: attachObj.visibleBounds
+            val collapsedDockObj =
+                waitFor("单行蜂群停靠栏", UI_MS) { Device.ui.findObject(swarmDockCollapsed()) }
+            val collapsedDockBounds =
+                collapsedDockObj.parent?.visibleBounds ?: collapsedDockObj.visibleBounds
+
+            val minSendHeightPx = (30f * density).toInt()
+            assertTrue(
+                "发送键 ↑ 高度 (${sendBounds.height()}px) 应 >= 30dp (${minSendHeightPx}px) 且位于屏幕内 ($sendBounds)",
+                sendBounds.height() >= minSendHeightPx &&
+                    sendBounds.top >= 0 &&
+                    sendBounds.bottom <= h,
+            )
+            val heightDiff = abs(sendBounds.height() - attachBounds.height())
+            assertTrue(
+                "发送键 ↑ 高度 (${sendBounds.height()}px) 应与添加附件键 + (${attachBounds.height()}px) 等高（实际差 ${heightDiff}px）",
+                heightDiff <= 2,
+            )
+            val dx = abs(expandBounds.centerX() - sendBounds.centerX())
+            assertTrue(
+                "全屏编辑钮 ⤢ (cx=${expandBounds.centerX()}) 应与发送键 ↑ (cx=${sendBounds.centerX()}) 水平中轴对齐（实际差 ${dx}px）",
+                dx <= 8,
+            )
+            Device.ui.findObject(backToBottom())?.let { backBtn ->
+                val kbBackVisualBottom =
+                    backBtn.parent?.visibleBounds?.bottom ?: backBtn.visibleBounds.bottom
+                assertTrue(
+                    "键盘多行态下回底按钮底边 (visual=$kbBackVisualBottom) 不应叠压停靠栏顶边 (${collapsedDockBounds.top})",
+                    kbBackVisualBottom <= collapsedDockBounds.top,
+                )
+            }
+            assertTrue(
+                "单行停靠栏底边 (${collapsedDockBounds.bottom}) 不应叠压输入框全屏编辑钮顶边 (${expandBounds.top})",
+                collapsedDockBounds.bottom <= expandBounds.top,
+            )
+
+            // 5. 键盘开启期间主动点击停靠栏展开：真实软键盘自动收起，停靠栏完整展开显示
+            assertTrue("点击停靠栏展开前软键盘仍应可见", Keyboard.visible())
+            waitFor("键盘开启期点击单行蜂群停靠栏", UI_MS) {
+                    Device.ui.findObject(swarmDockCollapsed())
+                }
+                .tap("键盘开启期展开蜂群停靠栏")
+            waitUntil("点击展开停靠栏后软键盘自动收起", 10_000) { !Keyboard.visible() }
+            assertFalse("点击展开停靠栏后软键盘应真实收起", Keyboard.shown())
+            waitUntil("停靠栏完整展开显示成员行与底部入口", UI_MS) {
+                Device.ui.hasObject(swarmDockExpandedTitle()) &&
+                    Device.ui.hasObject(swarmMemberAlpha()) &&
+                    Device.ui.hasObject(swarmMemberBeta()) &&
+                    Device.ui.hasObject(swarmOpenBoard())
+            }
+            val finalSendObj =
+                waitFor("停靠栏展开后底栏发送键 ↑ 仍完整", UI_MS) { Device.ui.findObject(sendButton()) }
+            val finalSendBounds =
+                finalSendObj.parent
+                    ?.parent
+                    ?.children
+                    ?.firstOrNull { it.className == "android.widget.Button" }
+                    ?.visibleBounds
+                    ?: finalSendObj.parent?.visibleBounds
+                    ?: finalSendObj.visibleBounds
+            assertTrue(
+                "停靠栏展开后发送键高度 (${finalSendBounds.height()}px) 不应缩水",
+                finalSendBounds.height() >= minSendHeightPx && finalSendBounds.bottom <= h,
+            )
+
+            // 清空草稿收尾
+            Zeta.composer().text = ""
+        } finally {
+            FakeAgy.mark("swarm-ready")
+            if (Keyboard.visible()) {
+                Device.back()
+                within("收尾关闭软键盘", 5_000) { !Keyboard.visible() }
+            }
+            brainDir?.let { dir -> RemoteHost.run("rm -rf ${Device.q(dir)}") }
+        }
+    }
+
     private companion object {
         const val GESTURAL_NAVBAR = "com.android.internal.systemui.navbar.gestural"
+        const val SWARM_TITLE = "底栏布局协同验证"
         const val TURN_MS = 20_000L
         const val UI_MS = 10_000L
     }

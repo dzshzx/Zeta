@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -16,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,8 +27,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -52,6 +54,7 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSidePaneProgress
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.FloatingBarHost
@@ -61,7 +64,6 @@ import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
 import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.components.whileStarted
-import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -382,287 +384,370 @@ private fun ConversationInput(
             activeRequestId = pinnedPrompt?.requestId,
             resetKey = conversation,
         )
+    val statusSummary = rememberComposerStatusSummary(conversation)
     val hasLiveCrew = whileStarted {
         conversation.workflows.any { it.running } || conversation.swarmCrew?.live == true
     }
+    val hasHeaderContent =
+        hasLiveCrew ||
+            (follow.following && (statusSummary.agents != null || statusSummary.todos != null))
+    val queued = whileStarted { conversation.queued }
+    val steering = whileStarted { conversation.steering }
+    val hasAttachments by
+        remember(attachments, uploads) {
+            derivedStateOf { attachments.isNotEmpty() || uploads.isNotEmpty() }
+        }
+    val focusManager = LocalFocusManager.current
+    var collapsePanelsTick by remember { mutableIntStateOf(0) }
+    var wasTypingWithIme by remember { mutableStateOf(false) }
+    val onTypingWithImeChange: (Boolean) -> Unit = remember {
+        { typing ->
+            if (typing && !wasTypingWithIme) {
+                collapsePanelsTick++
+            }
+            wasTypingWithIme = typing
+        }
+    }
+    val onBeforeExpandPanel: () -> Unit = remember(focusManager) { { focusManager.clearFocus() } }
     BottomBarColumn(
-        keepHeaderInAnchor = hasLiveCrew || pinnedPrompt != null,
+        keepHeaderInAnchor = hasLiveCrew,
+        hasHeaderContent = hasHeaderContent,
+        hasQueueContent = queued.isNotEmpty(),
+        hasAttachments = hasAttachments,
         resetStickyHeader = follow.following,
         bottomInsetPx = { bottomInsets.getBottom(this) },
         onHeights = onBarHeights,
         modifier = modifier,
         header = {
-            Column(Modifier.fillMaxWidth()) {
-                if (pinnedPrompt != null) {
-                    val quickDeny: (() -> Unit)?
-                    val quickAllow: (() -> Unit)?
-                    when {
-                        pinnedPrompt is PermissionRequest &&
-                            pinnedPrompt.questions.isEmpty() &&
-                            !pinnedPrompt.isPlan &&
-                            pinnedPrompt.options.isEmpty() &&
-                            pinnedPrompt.delegatedTaskId.isEmpty() -> {
-                            quickDeny = {
-                                conversation.reply(pinnedPrompt, PermissionReply.Deny(""))
-                            }
-                            quickAllow = {
-                                conversation.reply(pinnedPrompt, PermissionReply.Allow)
-                            }
+            ComposerStatusLane(
+                conversation = conversation,
+                follow = follow,
+                flow = flow,
+                collapsePanelsTick = collapsePanelsTick,
+                onBeforeExpandPanel = onBeforeExpandPanel,
+                modifier = Modifier.padding(bottom = BottomBarStripGap),
+            )
+        },
+        prompt = {
+            if (pinnedPrompt != null) {
+                val quickDeny: (() -> Unit)?
+                val quickAllow: (() -> Unit)?
+                when {
+                    pinnedPrompt is PermissionRequest &&
+                        pinnedPrompt.questions.isEmpty() &&
+                        !pinnedPrompt.isPlan &&
+                        pinnedPrompt.options.isEmpty() &&
+                        pinnedPrompt.delegatedTaskId.isEmpty() -> {
+                        quickDeny = {
+                            conversation.reply(pinnedPrompt, PermissionReply.Deny(""))
                         }
-                        pinnedPrompt is PeerHoldRequest && pinnedPrompt.peerCanDeliver -> {
-                            quickDeny = {
-                                conversation.replyPeerHold(pinnedPrompt, PermissionReply.Deny(""))
-                            }
-                            quickAllow = {
-                                conversation.replyPeerHold(pinnedPrompt, PermissionReply.Allow)
-                            }
-                        }
-                        else -> {
-                            quickDeny = null
-                            quickAllow = null
+                        quickAllow = {
+                            conversation.reply(pinnedPrompt, PermissionReply.Allow)
                         }
                     }
-                    PendingPromptBar(
-                        prompt = pinnedPrompt,
-                        onExpand = { flow.expandPrompt(pinnedPrompt) },
-                        queueIndex = 0,
-                        queueCount = promptsQueue.size.coerceAtLeast(1),
-                        guardActive = pinnedGuardActive,
-                        onQuickDeny = quickDeny,
-                        onQuickAllow = quickAllow,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
+                    pinnedPrompt is PeerHoldRequest && pinnedPrompt.peerCanDeliver -> {
+                        quickDeny = {
+                            conversation.replyPeerHold(pinnedPrompt, PermissionReply.Deny(""))
+                        }
+                        quickAllow = {
+                            conversation.replyPeerHold(pinnedPrompt, PermissionReply.Allow)
+                        }
+                    }
+                    else -> {
+                        quickDeny = null
+                        quickAllow = null
+                    }
                 }
-                ComposerStatusLane(
-                    conversation = conversation,
-                    follow = follow,
-                    flow = flow,
-                    modifier = Modifier.padding(bottom = 6.dp),
+                PendingPromptBar(
+                    prompt = pinnedPrompt,
+                    onExpand = { flow.expandPrompt(pinnedPrompt) },
+                    queueIndex = 0,
+                    queueCount = promptsQueue.size.coerceAtLeast(1),
+                    guardActive = pinnedGuardActive,
+                    onQuickDeny = quickDeny,
+                    onQuickAllow = quickAllow,
+                    modifier = Modifier.padding(bottom = BottomBarStripGap),
                 )
             }
         },
-        body = {
-            Column(
-                modifier =
-                    Modifier.windowInsetsPadding(bottomInsets)
-                        .padding(bottom = BottomBarVerticalPadding),
-            ) {
-                val queued = whileStarted { conversation.queued }
-                val steering = whileStarted { conversation.steering }
-                QueueStrip(
-                    queued = queued,
-                    steering = steering,
-                    waitNote = { conversation.turnActivity?.queueNote },
-                    onSteer = conversation::steerNow,
-                    onRecall = { conversation.cancelQueued(it.uuid, recall = true) },
-                    onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
-                    modifier = Modifier.padding(bottom = 6.dp),
+        queue = {
+            QueueStrip(
+                queued = queued,
+                steering = steering,
+                waitNote = { conversation.turnActivity?.queueNote },
+                onSteer = conversation::steerNow,
+                onRecall = { conversation.cancelQueued(it.uuid, recall = true) },
+                onRemove = { conversation.cancelQueued(it.uuid, recall = false) },
+                collapseTick = collapsePanelsTick,
+                onBeforeExpand = onBeforeExpandPanel,
+                modifier = Modifier.padding(bottom = BottomBarStripGap),
+            )
+        },
+        composer = {
+            val openConfig = onOpenHarnessConfig
+            val slashController =
+                rememberHubSlash(
+                    conversation = conversation,
+                    input = input,
+                    allowSettings = openConfig != null,
+                    bridge = bridge,
                 )
-                val openConfig = onOpenHarnessConfig
-                val slashController =
-                    rememberHubSlash(
-                        conversation = conversation,
-                        input = input,
-                        allowSettings = openConfig != null,
-                        bridge = bridge,
-                    )
-                val mentionController =
-                    rememberFileMention(
-                        conversation = conversation,
-                        input = input,
-                        bridge = bridge,
-                        slashActive = slashController.state.suggestions.isNotEmpty(),
-                    )
-                val busy = whileStarted { conversation.busy }
-                val loadingHistory = whileStarted { conversation.loadingHistory }
-                val harness = whileStarted { conversation.harness }
-                val shortcuts = LocalChatShortcutHost.current
-                val currentLoading by rememberUpdatedState(loadingHistory)
-                val currentReadOnlyOffline by rememberUpdatedState(readOnlyOffline)
-                val currentOpenConfig by rememberUpdatedState(openConfig)
-                val currentFullScreen by rememberUpdatedState(fullScreenEditorOpen)
-                val currentOnUserMessageSent by rememberUpdatedState(onUserMessageSent)
-                val currentOnUserMessageSendCancelled by
-                    rememberUpdatedState(
-                        onUserMessageSendCancelled,
-                    )
-                val currentPaneOpen by rememberUpdatedState(paneOpen)
-                val currentPagesOpen by rememberUpdatedState(pagesOpen)
-                val currentHasFullScreenPreview by rememberUpdatedState(hasFullScreenPreview)
-                DisposableEffect(
-                    shortcuts,
-                    conversation,
-                    draft,
-                    follow,
-                    bridge,
-                    scope,
-                    slashSend,
-                    flow,
-                ) {
-                    if (shortcuts == null) return@DisposableEffect onDispose {}
-                    val sendHandler: () -> Boolean = {
-                        val promptSheetOpen =
-                            flow.isPromptSheetVisible(
-                                pending = conversation.pending,
-                                paneOpen = currentPaneOpen,
-                                pagesOpen = currentPagesOpen,
-                                hasFullScreenPreview = currentHasFullScreenPreview,
-                                findBarOpen = false,
-                            )
-                        if (
-                            flow.overlay != ChatOverlay.None ||
-                                currentFullScreen ||
-                                currentReadOnlyOffline ||
-                                promptSheetOpen
-                        ) {
+            val mentionController =
+                rememberFileMention(
+                    conversation = conversation,
+                    input = input,
+                    bridge = bridge,
+                    slashActive = slashController.state.suggestions.isNotEmpty(),
+                )
+            val busy = whileStarted { conversation.busy }
+            val loadingHistory = whileStarted { conversation.loadingHistory }
+            val harness = whileStarted { conversation.harness }
+            val shortcuts = LocalChatShortcutHost.current
+            val currentLoading by rememberUpdatedState(loadingHistory)
+            val currentReadOnlyOffline by rememberUpdatedState(readOnlyOffline)
+            val currentOpenConfig by rememberUpdatedState(openConfig)
+            val currentFullScreen by rememberUpdatedState(fullScreenEditorOpen)
+            val currentOnUserMessageSent by rememberUpdatedState(onUserMessageSent)
+            val currentOnUserMessageSendCancelled by
+                rememberUpdatedState(
+                    onUserMessageSendCancelled,
+                )
+            val currentPaneOpen by rememberUpdatedState(paneOpen)
+            val currentPagesOpen by rememberUpdatedState(pagesOpen)
+            val currentHasFullScreenPreview by rememberUpdatedState(hasFullScreenPreview)
+            DisposableEffect(
+                shortcuts,
+                conversation,
+                draft,
+                follow,
+                bridge,
+                scope,
+                slashSend,
+                flow,
+            ) {
+                if (shortcuts == null) return@DisposableEffect onDispose {}
+                val sendHandler: () -> Boolean = {
+                    val promptSheetOpen =
+                        flow.isPromptSheetVisible(
+                            pending = conversation.pending,
+                            paneOpen = currentPaneOpen,
+                            pagesOpen = currentPagesOpen,
+                            hasFullScreenPreview = currentHasFullScreenPreview,
+                            findBarOpen = false,
+                        )
+                    if (
+                        flow.overlay != ChatOverlay.None ||
+                            currentFullScreen ||
+                            currentReadOnlyOffline ||
+                            promptSheetOpen
+                    ) {
+                        false
+                    } else {
+                        val canSendNow =
+                            !currentLoading &&
+                                uploads.none { it.uploading } &&
+                                (input.text.isNotBlank() ||
+                                    attachments.isNotEmpty() ||
+                                    uploads.any { it.path != null })
+                        if (!canSendNow) {
                             false
                         } else {
-                            val canSendNow =
-                                !currentLoading &&
-                                    uploads.none { it.uploading } &&
-                                    (input.text.isNotBlank() ||
-                                        attachments.isNotEmpty() ||
-                                        uploads.any { it.path != null })
-                            if (!canSendNow) {
-                                false
-                            } else {
-                                sendDraft(
-                                    text = input.text.toString(),
-                                    conversations = conversations,
-                                    drafts = drafts,
-                                    conversation = conversation,
-                                    draft = draft,
-                                    follow = follow,
-                                    openConfig = currentOpenConfig,
-                                    bridge = bridge,
-                                    scope = scope,
-                                    slashSend = slashSend,
-                                    flow = flow,
-                                    onDispatched = currentOnUserMessageSent,
-                                    onSendCancelled = currentOnUserMessageSendCancelled,
-                                )
-                                true
-                            }
+                            sendDraft(
+                                text = input.text.toString(),
+                                conversations = conversations,
+                                drafts = drafts,
+                                conversation = conversation,
+                                draft = draft,
+                                follow = follow,
+                                openConfig = currentOpenConfig,
+                                bridge = bridge,
+                                scope = scope,
+                                slashSend = slashSend,
+                                flow = flow,
+                                onDispatched = currentOnUserMessageSent,
+                                onSendCancelled = currentOnUserMessageSendCancelled,
+                            )
+                            true
                         }
                     }
-                    shortcuts.sendAction = sendHandler
-                    onDispose {
-                        if (shortcuts.sendAction === sendHandler) shortcuts.sendAction = null
-                    }
                 }
-                val stableAttachments by
-                    remember(attachments) { derivedStateOf { attachments.toStableList() } }
-                val stableUploads by remember(uploads) { derivedStateOf { uploads.toStableList() } }
-                Composer(
-                    state = input,
-                    busy = busy,
-                    enabled = !loadingHistory,
-                    sendEnabled = !loadingHistory && !readOnlyOffline,
-                    offlineHint = if (readOnlyOffline) Strings.chatOfflineReadOnlyHint() else null,
-                    attachments = stableAttachments,
-                    files = stableUploads,
-                    modifier = Modifier.weight(1f, fill = false),
-                    slash = slashController.state,
-                    onPickSlash = slashController.onPick,
-                    mention = mentionController.state,
-                    onPickMention = mentionController.onPick,
-                    fullScreenOpen = fullScreenEditorOpen,
-                    onFullScreenOpenChange = onFullScreenEditorOpenChange,
-                    onPickImages = onPickImages,
-                    onTakePhoto = onTakePhoto,
-                    onPickFiles = onPickFiles,
-                    onEnterPath = pathAttach::openPath,
-                    onOpenPrompts = prompts::open,
-                    onRemoveAttachment = { attachments.remove(it) },
-                    onRemoveFile = onRemoveFile,
-                    onSend = { text ->
-                        sendDraft(
-                            text = text,
-                            conversations = conversations,
-                            drafts = drafts,
-                            conversation = conversation,
-                            draft = draft,
-                            follow = follow,
-                            openConfig = openConfig,
-                            bridge = bridge,
-                            scope = scope,
-                            slashSend = slashSend,
-                            flow = flow,
-                            onDispatched = onUserMessageSent,
-                            onSendCancelled = onUserMessageSendCancelled,
-                        )
-                    },
-                    clearOnSend = false,
-                    onStop = conversation::interrupt,
-                    harness = harness,
-                    tools = {
-                        LivePermissionModeChip(conversation)
-                        ModelButton(conversation)
-                        LiveEffortChip(conversation)
-                        LiveUsageButton(conversation, onClick = flow::openUsage)
-                    },
-                    focus = composerFocus,
-                    onInputFocused = onInputFocused,
-                )
+                shortcuts.sendAction = sendHandler
+                onDispose {
+                    if (shortcuts.sendAction === sendHandler) shortcuts.sendAction = null
+                }
             }
+            val stableAttachments by
+                remember(attachments) { derivedStateOf { attachments.toStableList() } }
+            val stableUploads by remember(uploads) { derivedStateOf { uploads.toStableList() } }
+            Composer(
+                state = input,
+                busy = busy,
+                enabled = !loadingHistory,
+                sendEnabled = !loadingHistory && !readOnlyOffline,
+                offlineHint = if (readOnlyOffline) Strings.chatOfflineReadOnlyHint() else null,
+                attachments = stableAttachments,
+                files = stableUploads,
+                slash = slashController.state,
+                onPickSlash = slashController.onPick,
+                mention = mentionController.state,
+                onPickMention = mentionController.onPick,
+                fullScreenOpen = fullScreenEditorOpen,
+                onFullScreenOpenChange = onFullScreenEditorOpenChange,
+                onPickImages = onPickImages,
+                onTakePhoto = onTakePhoto,
+                onPickFiles = onPickFiles,
+                onEnterPath = pathAttach::openPath,
+                onOpenPrompts = prompts::open,
+                onRemoveAttachment = { attachments.remove(it) },
+                onRemoveFile = onRemoveFile,
+                onSend = { text ->
+                    sendDraft(
+                        text = text,
+                        conversations = conversations,
+                        drafts = drafts,
+                        conversation = conversation,
+                        draft = draft,
+                        follow = follow,
+                        openConfig = openConfig,
+                        bridge = bridge,
+                        scope = scope,
+                        slashSend = slashSend,
+                        flow = flow,
+                        onDispatched = onUserMessageSent,
+                        onSendCancelled = onUserMessageSendCancelled,
+                    )
+                },
+                clearOnSend = false,
+                onStop = conversation::interrupt,
+                harness = harness,
+                tools = {
+                    LivePermissionModeChip(conversation)
+                    ModelButton(conversation)
+                    LiveEffortChip(conversation)
+                    LiveUsageButton(conversation, onClick = flow::openUsage)
+                },
+                focus = composerFocus,
+                onInputFocused = onInputFocused,
+                onTypingWithImeChange = onTypingWithImeChange,
+            )
         },
     )
 }
 
 /**
- * 底部输入区两段测量布局：在摆放阶段同步上报含上方状态条的总高（供列表底留白）与回底按钮锚点高，避免固有尺寸查询写入试探值。
+ * 底部输入区四槽优先级测量布局（`header` / `prompt` / `queue` / `composer`）：在摆放阶段同步上报含上方状态条的总高（供列表底留白）与回底按钮锚点高，
+ * 避免固有尺寸查询写入试探值。
+ * - 有界高度下先扣除底部安全区/IME（[bottomInsetPx]）与 [BottomBarVerticalPadding] 得到真实可视净高，再按 `prompt` →
+ *   `composer` （常态 wrap-content 绝不多占；仅在扣除 P0 保底高后仍有余量时预留单行状态与单行排队高）→ `queue` → `header` 依次分配原生
+ *   [Constraints.maxHeight]；无界约束全路径透传 [Constraints.Infinity]。
  * - 普通步骤/代理胶囊（[keepHeaderInAnchor] 为 false）不计入锚点高，上滑收起时回底按钮原地浮现不下坠；
  * - 常驻停靠栏（工作流 / 蜂群，[keepHeaderInAnchor] 为 true）计入锚点高；在离底状态下任务结束并播放退场动画期间， 保持粘性计入直到状态条高度归零（或
  *   [resetStickyHeader] 回到贴底态），防止回底按钮首帧瞬移叠压在退场停靠栏上。
  */
-private val MinComposerBodyReserve = 120.dp
-private val CompactMinComposerBodyReserve = 56.dp
+private val BottomBarStripGap = 6.dp
+private val HeaderSingleRowReserve = DockRowHeight + BottomBarStripGap
+private val QueueSingleRowReserve = 38.dp + BottomBarStripGap
+private val MinComposerFloor = 96.dp
+private val MinComposerWithAttachmentsFloor = 134.dp
 
 @Composable
 internal fun BottomBarColumn(
     keepHeaderInAnchor: Boolean,
     onHeights: (totalPx: Int, anchorPx: Int) -> Unit,
     modifier: Modifier = Modifier,
+    hasHeaderContent: Boolean = false,
+    hasQueueContent: Boolean = false,
+    hasAttachments: Boolean = false,
     resetStickyHeader: Boolean = false,
     bottomInsetPx: MeasureScope.() -> Int = { 0 },
     header: @Composable () -> Unit,
-    body: @Composable () -> Unit,
+    prompt: @Composable () -> Unit,
+    queue: @Composable () -> Unit,
+    composer: @Composable () -> Unit,
 ) {
     val latestKeep by rememberUpdatedState(keepHeaderInAnchor)
+    val latestHasHeader by rememberUpdatedState(hasHeaderContent)
+    val latestHasQueue by rememberUpdatedState(hasQueueContent)
+    val latestHasAttachments by rememberUpdatedState(hasAttachments)
     val latestReset by rememberUpdatedState(resetStickyHeader)
     val latestOnHeights by rememberUpdatedState(onHeights)
     val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
-    val compactReserve = rememberWindowLayout().isLandscapeCompact
-    val latestReserveDp by
-        rememberUpdatedState(
-            if (compactReserve) CompactMinComposerBodyReserve else MinComposerBodyReserve,
-        )
     val tracker = remember { BottomBarHeightTracker() }
     val measurePolicy = remember {
         MeasurePolicy { measurables, constraints ->
-            val topPad = 4.dp.roundToPx()
+            val topPad = ZetaSpacing.Xs.roundToPx()
+            val bottomPad = BottomBarVerticalPadding.roundToPx()
+            val insetPx = latestBottomInsetPx().coerceAtLeast(0)
             val bounded = constraints.hasBoundedHeight
             val maxTotal = constraints.maxHeight
-            val headerMaxHeight =
-                if (bounded) {
-                    val insetPx = latestBottomInsetPx().coerceAtLeast(0)
-                    val reservePx = latestReserveDp.roundToPx()
-                    (maxTotal - topPad - insetPx - reservePx).coerceAtLeast(0)
-                } else {
-                    Constraints.Infinity
-                }
-            val headerPlaceable =
-                measurables[0].measure(constraints.copy(minHeight = 0, maxHeight = headerMaxHeight))
-            val bodyMaxHeight =
-                if (bounded) {
-                    (maxTotal - topPad - headerPlaceable.height).coerceAtLeast(0)
-                } else {
-                    Constraints.Infinity
-                }
-            val bodyPlaceable =
-                measurables[1].measure(constraints.copy(minHeight = 0, maxHeight = bodyMaxHeight))
-            val width = maxOf(headerPlaceable.width, bodyPlaceable.width)
-            val rawTotal = topPad + headerPlaceable.height + bodyPlaceable.height
+            val promptPlaceable: Placeable
+            val composerPlaceable: Placeable
+            val queuePlaceable: Placeable
+            val headerPlaceable: Placeable
+            if (bounded) {
+                val availablePx = (maxTotal - topPad - insetPx - bottomPad).coerceAtLeast(0)
+                promptPlaceable =
+                    measurables[1].measure(constraints.copy(minHeight = 0, maxHeight = availablePx))
+                val rem1 = (availablePx - promptPlaceable.height).coerceAtLeast(0)
+                val minComposerFloorPx =
+                    (if (latestHasAttachments) MinComposerWithAttachmentsFloor
+                        else MinComposerFloor)
+                        .roundToPx()
+                val headerSingleRowPx = HeaderSingleRowReserve.roundToPx()
+                val headerReservePx =
+                    if (latestHasHeader && rem1 >= minComposerFloorPx + headerSingleRowPx) {
+                        headerSingleRowPx
+                    } else {
+                        0
+                    }
+                val queueSingleRowPx = QueueSingleRowReserve.roundToPx()
+                val queueReservePx =
+                    if (
+                        latestHasQueue &&
+                            rem1 - headerReservePx >= minComposerFloorPx + queueSingleRowPx
+                    ) {
+                        queueSingleRowPx
+                    } else {
+                        0
+                    }
+                val composerMaxHeight = (rem1 - headerReservePx - queueReservePx).coerceAtLeast(0)
+                composerPlaceable =
+                    measurables[3].measure(
+                        constraints.copy(minHeight = 0, maxHeight = composerMaxHeight),
+                    )
+                val queueMaxHeight =
+                    (rem1 - headerReservePx - composerPlaceable.height).coerceAtLeast(0)
+                queuePlaceable =
+                    measurables[2].measure(
+                        constraints.copy(minHeight = 0, maxHeight = queueMaxHeight),
+                    )
+                val headerMaxHeight =
+                    (rem1 - composerPlaceable.height - queuePlaceable.height).coerceAtLeast(0)
+                headerPlaceable =
+                    measurables[0].measure(
+                        constraints.copy(minHeight = 0, maxHeight = headerMaxHeight),
+                    )
+            } else {
+                val unbounded = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+                headerPlaceable = measurables[0].measure(unbounded)
+                promptPlaceable = measurables[1].measure(unbounded)
+                queuePlaceable = measurables[2].measure(unbounded)
+                composerPlaceable = measurables[3].measure(unbounded)
+            }
+            val width =
+                maxOf(
+                    headerPlaceable.width,
+                    promptPlaceable.width,
+                    queuePlaceable.width,
+                    composerPlaceable.width,
+                )
+            val bodyHeight =
+                promptPlaceable.height +
+                    queuePlaceable.height +
+                    composerPlaceable.height +
+                    bottomPad +
+                    insetPx
+            val rawTotal = topPad + headerPlaceable.height + bodyHeight
             val totalHeight = if (bounded) rawTotal.coerceAtMost(maxTotal) else rawTotal
             layout(width, totalHeight) {
                 val rawAnchor =
@@ -672,13 +757,19 @@ internal fun BottomBarColumn(
                             keep = latestKeep,
                             resetSticky = latestReset,
                         ) +
-                        bodyPlaceable.height
+                        bodyHeight
                 val anchorHeight = rawAnchor.coerceAtMost(totalHeight)
                 if (tracker.shouldReport(totalHeight, anchorHeight)) {
                     latestOnHeights(totalHeight, anchorHeight)
                 }
-                headerPlaceable.placeRelative(0, topPad)
-                bodyPlaceable.placeRelative(0, topPad + headerPlaceable.height)
+                var y = topPad
+                headerPlaceable.placeRelative(0, y)
+                y += headerPlaceable.height
+                promptPlaceable.placeRelative(0, y)
+                y += promptPlaceable.height
+                queuePlaceable.placeRelative(0, y)
+                y += queuePlaceable.height
+                composerPlaceable.placeRelative(0, y)
             }
         }
     }
@@ -686,10 +777,58 @@ internal fun BottomBarColumn(
         modifier = modifier,
         content = {
             Box { header() }
-            Box { body() }
+            Box { prompt() }
+            Box { queue() }
+            Box { composer() }
         },
         measurePolicy = measurePolicy,
     )
+}
+
+/**
+ * 底部优先的两槽纵向布局：先按 `minHeight = 0` 测 [bottom] 保障底栏/操作区永不被裁，再把剩余高度（有界）或 [Constraints.Infinity]（无界）透传给
+ * [top]，避免无界容器内 `Column` 的 `Modifier.weight(1f, fill = false)` 塌陷为 `0px`。
+ */
+@Composable
+internal fun BottomAnchoredColumn(
+    modifier: Modifier = Modifier,
+    top: @Composable () -> Unit,
+    bottom: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box { top() }
+            Box { bottom() }
+        },
+        measurePolicy = BottomAnchoredColumnMeasurePolicy,
+    )
+}
+
+private val BottomAnchoredColumnMeasurePolicy = MeasurePolicy { measurables, constraints ->
+    val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+    val bottomPlaceable = measurables[1].measure(childConstraints)
+    val topMaxHeight =
+        if (constraints.hasBoundedHeight) {
+            (constraints.maxHeight - bottomPlaceable.height).coerceAtLeast(0)
+        } else {
+            Constraints.Infinity
+        }
+    val topPlaceable = measurables[0].measure(childConstraints.copy(maxHeight = topMaxHeight))
+    val width =
+        maxOf(topPlaceable.width, bottomPlaceable.width)
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
+    val rawHeight = topPlaceable.height + bottomPlaceable.height
+    val height =
+        if (constraints.hasBoundedHeight) {
+            rawHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+        } else {
+            rawHeight.coerceAtLeast(constraints.minHeight)
+        }
+    layout(width, height) {
+        topPlaceable.placeRelative(0, 0)
+        bottomPlaceable.placeRelative(0, topPlaceable.height)
+    }
 }
 
 private class BottomBarHeightTracker {

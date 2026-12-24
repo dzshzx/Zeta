@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.os.SystemClock
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
@@ -491,7 +490,7 @@ internal fun rememberFileMention(
 }
 
 @Composable
-internal fun ColumnScope.FileMentionSuggestions(
+internal fun FileMentionSuggestions(
     suggestions: List<MentionFileEntry>,
     onPick: (MentionFileEntry) -> Unit,
     modifier: Modifier = Modifier,

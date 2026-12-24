@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,8 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,6 +108,8 @@ internal fun ComposerStatusLane(
     follow: FollowBottom,
     flow: ChatFlowState,
     modifier: Modifier = Modifier,
+    collapsePanelsTick: Int = 0,
+    onBeforeExpandPanel: (() -> Unit)? = null,
 ) {
     val summary = rememberComposerStatusSummary(conversation)
     val crew = crewDockContent(conversation)
@@ -123,9 +129,36 @@ internal fun ComposerStatusLane(
             val openAgents = { flow.openStatusSheet(StatusSheetTab.Agents) }
             val openTodos = { flow.openStatusSheet(StatusSheetTab.Todos) }
             if (shownCrew != null) {
-                var expanded by rememberSaveable { mutableStateOf(false) }
-                CrewDock(shownCrew, expanded, { expanded = !expanded }, Modifier.weight(1f))
-                if (others && !expanded) {
+                val isSwarm = shownCrew.crew != null
+                val firstRunId = shownCrew.runs.firstOrNull()?.id
+                var expanded by
+                    rememberSaveable(conversation.key, isSwarm, firstRunId) {
+                        mutableStateOf(false)
+                    }
+                var lastCollapseTick by remember { mutableIntStateOf(collapsePanelsTick) }
+                LaunchedEffect(collapsePanelsTick) {
+                    if (collapsePanelsTick != lastCollapseTick) {
+                        lastCollapseTick = collapsePanelsTick
+                        expanded = false
+                    }
+                }
+                val expandState =
+                    remember(conversation.key, isSwarm, firstRunId) {
+                        MutableTransitionState(expanded)
+                    }
+                expandState.targetState = expanded
+                val settledCollapsed = !expandState.targetState && !expandState.currentState
+                CrewDock(
+                    content = shownCrew,
+                    expanded = expanded,
+                    onToggle = {
+                        if (!expanded) onBeforeExpandPanel?.invoke()
+                        expanded = !expanded
+                    },
+                    modifier = Modifier.weight(1f),
+                    expandState = expandState,
+                )
+                if (others && settledCollapsed) {
                     summary.todos?.let { TodoBadge(it, summary, openTodos) }
                     summary.agents?.let { AgentCountBadge(it, openAgents, DockRowHeight) }
                 }
@@ -143,10 +176,20 @@ internal fun ComposerStatusLane(
             shownSummary.agents?.let { agents ->
                 if (shownSummary.todos == null && agents.agentsOnly) {
                     var expanded by rememberSaveable(conversation.key) { mutableStateOf(false) }
+                    var lastCollapseTick by remember { mutableIntStateOf(collapsePanelsTick) }
+                    LaunchedEffect(collapsePanelsTick) {
+                        if (collapsePanelsTick != lastCollapseTick) {
+                            lastCollapseTick = collapsePanelsTick
+                            expanded = false
+                        }
+                    }
                     AgentDock(
                         agents,
                         expanded,
-                        onToggle = { expanded = !expanded },
+                        onToggle = {
+                            if (!expanded) onBeforeExpandPanel?.invoke()
+                            expanded = !expanded
+                        },
                         onAll = openAgents,
                         modifier = Modifier.weight(1f),
                     ) {

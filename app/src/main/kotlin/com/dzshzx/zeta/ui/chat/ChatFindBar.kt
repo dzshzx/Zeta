@@ -343,6 +343,8 @@ private fun ChatFindHintText(earlierLeft: Int, earlierProblem: String?) {
             else Strings.chatFindHint(),
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
     )
 }

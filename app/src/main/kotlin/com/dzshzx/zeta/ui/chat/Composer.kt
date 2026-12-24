@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -16,20 +15,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
@@ -42,8 +34,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,7 +42,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -66,10 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -81,8 +67,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileImage
@@ -99,9 +83,9 @@ import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
-import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.emptyStableList
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
@@ -130,9 +114,6 @@ import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
@@ -190,12 +171,16 @@ fun Composer(
     tools: @Composable () -> Unit = {},
     focus: FocusRequester = remember { FocusRequester() },
     onInputFocused: (() -> Unit)? = null,
+    onTypingWithImeChange: ((Boolean) -> Unit)? = null,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     clearOnSend: Boolean = true,
     sendEnabled: Boolean = enabled,
     offlineHint: String? = null,
 ) {
     val colors = MiuixTheme.colorScheme
+    val landscapeCompact = rememberWindowLayout().isLandscapeCompact
+    var tightBoundedHeight by remember { mutableStateOf(false) }
+    val compactHeight = landscapeCompact || tightBoundedHeight
     var localFullScreen by remember { mutableStateOf(false) }
     val isFullScreen = fullScreenOpen ?: localFullScreen
     val setFullScreen: (Boolean) -> Unit = { open ->
@@ -209,85 +194,124 @@ fun Composer(
             lineHeight = 22.sp,
             lineHeightStyle = EditorialLineHeightStyle,
         )
-    Box(modifier = modifier.fillMaxWidth()) {
-        Box(modifier = Modifier.matchParentSize().chatPanelSurface())
-        Column(modifier = Modifier.fillMaxWidth().padding(ChatPanelContentPadding)) {
-            InPanelSurface {
-                if (!isFullScreen) {
-                    when {
-                        slash.suggestions.isNotEmpty() -> {
-                            SlashSuggestions(
-                                suggestions = slash.suggestions.toStableList(),
-                                trigger = slash.trigger,
-                                onPick = onPickSlash,
-                            )
-                        }
-                        mention.suggestions.isNotEmpty() -> {
-                            FileMentionSuggestions(
-                                suggestions = mention.suggestions,
-                                onPick = onPickMention,
-                            )
-                        }
+    Box(
+        modifier =
+            modifier.fillMaxWidth().layout { measurable, constraints ->
+                val nextTight =
+                    constraints.hasBoundedHeight &&
+                        constraints.maxHeight < CompactComposerHeightThreshold.roundToPx()
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    if (tightBoundedHeight != nextTight) {
+                        tightBoundedHeight = nextTight
                     }
-                    if (attachments.isNotEmpty() || files.isNotEmpty()) {
-                        ComposerAttachments(
-                            attachments,
-                            files,
-                            onRemoveAttachment,
-                            onRemoveFile,
-                        )
-                    }
+                    placeable.placeRelative(0, 0)
                 }
-                ComposerField(
-                    state = state,
-                    busy = busy,
-                    enabled = enabled,
-                    textStyle = textStyle,
-                    markdown = markdown,
-                    focus = focus,
-                    onInputFocused = onInputFocused,
-                    harness = harness,
-                    offlineHint = offlineHint,
-                    onExpandFullScreen =
-                        if (enableFullScreenEditor) {
-                            { setFullScreen(true) }
-                        } else {
-                            null
+            },
+    ) {
+        Box(modifier = Modifier.matchParentSize().chatPanelSurface())
+        InPanelSurface {
+            val hasSuggestions =
+                !isFullScreen &&
+                    (slash.suggestions.isNotEmpty() || mention.suggestions.isNotEmpty())
+            val lang = UiLanguage.current
+            val attachEntries =
+                remember(
+                    onTakePhoto,
+                    onPickImages,
+                    onPickFiles,
+                    onEnterPath,
+                    onOpenPrompts,
+                    lang,
+                ) {
+                    attachmentMenuEntries(
+                            onTakePhoto = onTakePhoto,
+                            onPickImages = onPickImages,
+                            onPickFiles = onPickFiles,
+                            onEnterPath = onEnterPath,
+                            onOpenPrompts = onOpenPrompts,
+                        )
+                        .toStableList()
+                }
+            BottomAnchoredColumn(
+                modifier = Modifier.fillMaxWidth().padding(ChatPanelContentPadding),
+                top = {
+                    BottomAnchoredColumn(
+                        modifier = Modifier.fillMaxWidth(),
+                        top = {
+                            if (hasSuggestions) {
+                                when {
+                                    slash.suggestions.isNotEmpty() -> {
+                                        SlashSuggestions(
+                                            suggestions = slash.suggestions.toStableList(),
+                                            trigger = slash.trigger,
+                                            onPick = onPickSlash,
+                                        )
+                                    }
+                                    mention.suggestions.isNotEmpty() -> {
+                                        FileMentionSuggestions(
+                                            suggestions = mention.suggestions,
+                                            onPick = onPickMention,
+                                        )
+                                    }
+                                }
+                            }
                         },
-                )
-                val lang = UiLanguage.current
-                val attachEntries =
-                    remember(
-                        onTakePhoto,
-                        onPickImages,
-                        onPickFiles,
-                        onEnterPath,
-                        onOpenPrompts,
-                        lang,
-                    ) {
-                        attachmentMenuEntries(
-                                onTakePhoto = onTakePhoto,
-                                onPickImages = onPickImages,
-                                onPickFiles = onPickFiles,
-                                onEnterPath = onEnterPath,
-                                onOpenPrompts = onOpenPrompts,
-                            )
-                            .toStableList()
-                    }
-                ComposerActionRow(
-                    state = state,
-                    busy = busy,
-                    enabled = enabled,
-                    sendEnabled = sendEnabled,
-                    attachments = attachments,
-                    files = files,
-                    attachEntries = attachEntries,
-                    tools = tools,
-                    clearOnSend = clearOnSend,
-                    onSend = onSend,
-                    onStop = onStop,
-                )
-            }
+                        bottom = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (
+                                    !isFullScreen &&
+                                        (attachments.isNotEmpty() || files.isNotEmpty())
+                                ) {
+                                    ComposerAttachments(
+                                        attachments = attachments,
+                                        files = files,
+                                        onRemoveAttachment = onRemoveAttachment,
+                                        onRemoveFile = onRemoveFile,
+                                        compact = compactHeight,
+                                    )
+                                }
+                                ComposerField(
+                                    state = state,
+                                    busy = busy,
+                                    enabled = enabled,
+                                    textStyle = textStyle,
+                                    markdown = markdown,
+                                    focus = focus,
+                                    onInputFocused = onInputFocused,
+                                    onTypingWithImeChange = onTypingWithImeChange,
+                                    harness = harness,
+                                    offlineHint = offlineHint,
+                                    landscapeCompact = landscapeCompact,
+                                    compactHeight = compactHeight,
+                                    compactSuggestions = hasSuggestions,
+                                    onExpandFullScreen =
+                                        if (enableFullScreenEditor) {
+                                            { setFullScreen(true) }
+                                        } else {
+                                            null
+                                        },
+                                )
+                            }
+                        },
+                    )
+                },
+                bottom = {
+                    ComposerActionRow(
+                        state = state,
+                        busy = busy,
+                        enabled = enabled,
+                        sendEnabled = sendEnabled,
+                        attachments = attachments,
+                        files = files,
+                        attachEntries = attachEntries,
+                        tools = tools,
+                        clearOnSend = clearOnSend,
+                        onSend = onSend,
+                        onStop = onStop,
+                    )
+                },
+            )
         }
     }
     if (enableFullScreenEditor) {
@@ -428,36 +452,45 @@ internal fun hasSomethingToSend(
         files.none { it.uploading } &&
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
 
-private val MinSuggestionsHeight = 32.dp
+private val CompactComposerHeightThreshold = 200.dp
+private val SuggestionsMaxHeight = 232.dp
+private val SuggestionsHorizontalPadding = 6.dp
 
 @Composable
-internal fun ColumnScope.ComposerSuggestionsShell(
+internal fun ComposerSuggestionsShell(
     modifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    BoxWithConstraints(modifier = modifier.fillMaxWidth().weight(1f, fill = false)) {
-        if (maxHeight < MinSuggestionsHeight) return@BoxWithConstraints
-        Column(Modifier.fillMaxWidth()) {
+    BottomAnchoredColumn(
+        modifier = modifier.fillMaxWidth(),
+        top = {
             PickerList(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(max = 232.dp)
-                        .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
+                        .heightIn(max = SuggestionsMaxHeight)
+                        .padding(
+                            start = SuggestionsHorizontalPadding,
+                            end = SuggestionsHorizontalPadding,
+                            bottom = ZetaSpacing.Xs,
+                        ),
                 content = content,
             )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 6.dp),
-                color = colors.dividerLine,
-            )
-            Spacer(Modifier.height(4.dp))
-        }
-    }
+        },
+        bottom = {
+            Column(Modifier.fillMaxWidth()) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = SuggestionsHorizontalPadding),
+                    color = colors.dividerLine,
+                )
+                Spacer(Modifier.height(ZetaSpacing.Xs))
+            }
+        },
+    )
 }
 
 @Composable
-internal fun ColumnScope.SlashSuggestions(
+internal fun SlashSuggestions(
     suggestions: StableList<SlashCommand>,
     trigger: Char,
     onPick: (String) -> Unit,
@@ -497,20 +530,31 @@ private fun SlashSuggestionRow(
     )
 }
 
+private val AttachmentsBottomPadding = 6.dp
+private val CompactAttachmentThumbnailSize = 32.dp
+
 @Composable
 internal fun ComposerAttachments(
     attachments: StableList<Attachment>,
     files: StableList<FileUpload>,
     onRemoveAttachment: (Attachment) -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
+    compact: Boolean = false,
 ) {
     val scroll = rememberScrollState()
+    val thumbnailSize = if (compact) CompactAttachmentThumbnailSize else AttachmentThumbnailSize
+    val bottomPadding = if (compact) ZetaSpacing.Xs else AttachmentsBottomPadding
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .horizontalScrollOnOverflow(scroll)
-                .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(
+                    start = ZetaSpacing.Xs,
+                    end = ZetaSpacing.Xs,
+                    top = ZetaSpacing.Xxs,
+                    bottom = bottomPadding,
+                ),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         files.forEach { file ->
@@ -518,7 +562,7 @@ internal fun ComposerAttachments(
                 !file.failed &&
                     (file.inline != null || file.path?.let(AttachedPaths::isImage) == true)
             ) {
-                UploadThumbnail(file) { onRemoveFile(file) }
+                UploadThumbnail(file, size = thumbnailSize) { onRemoveFile(file) }
                 return@forEach
             }
             FileChip(
@@ -538,8 +582,9 @@ internal fun ComposerAttachments(
         }
         attachments.forEach { attachment ->
             AttachmentThumbnail(
-                attachment,
-                Strings.composerImageAttachment(),
+                attachment = attachment,
+                description = Strings.composerImageAttachment(),
+                size = thumbnailSize,
                 onRemove = { onRemoveAttachment(attachment) },
             )
         }
@@ -554,16 +599,28 @@ private fun uploadLabel(file: FileUpload): String =
     }
 
 @Composable
-private fun UploadThumbnail(file: FileUpload, onRemove: () -> Unit) {
+private fun UploadThumbnail(
+    file: FileUpload,
+    size: Dp = AttachmentThumbnailSize,
+    onRemove: () -> Unit,
+) {
     val inline = file.inline
     val path = file.path
     val modifier = Modifier.alpha(if (file.uploading) 0.5f else 1f)
     when {
-        inline != null -> AttachmentThumbnail(inline, file.name, onRemove, modifier, file.local)
+        inline != null ->
+            AttachmentThumbnail(
+                attachment = inline,
+                description = file.name,
+                size = size,
+                onRemove = onRemove,
+                modifier = modifier,
+                local = file.local,
+            )
         path != null ->
             ChatThumbnail(
                 FileImage(AttachedPaths.path(path)),
-                size = AttachmentThumbnailSize,
+                size = size,
                 modifier = modifier,
                 onRemove = onRemove,
             )
@@ -578,6 +635,7 @@ private fun AttachmentThumbnail(
     description: String,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    size: Dp = AttachmentThumbnailSize,
     local: PickedFile? = null,
 ) {
     var viewing by remember { mutableStateOf<ImageRef?>(null) }
@@ -585,7 +643,7 @@ private fun AttachmentThumbnail(
     Thumbnail(
         image = attachment.preview,
         contentDescription = description,
-        size = AttachmentThumbnailSize,
+        size = size,
         modifier = modifier,
         onClick = { scope.launch { viewing = draftImageRef(attachment, local) } },
         onRemove = onRemove,
@@ -614,6 +672,10 @@ private suspend fun draftImageRef(attachment: Attachment, local: PickedFile?): I
     else InlineImage("draft:" + attachment.id, attachment.base64)
 }
 
+private val FieldHorizontalPadding = 6.dp
+private val FieldExpandEndPadding = 40.dp
+private val FieldVerticalPadding = 5.dp
+
 @Composable
 private fun ComposerField(
     state: TextFieldState,
@@ -623,13 +685,16 @@ private fun ComposerField(
     markdown: ComposerMarkdownStyle,
     focus: FocusRequester,
     onInputFocused: (() -> Unit)? = null,
+    onTypingWithImeChange: ((Boolean) -> Unit)? = null,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     offlineHint: String? = null,
+    landscapeCompact: Boolean = false,
+    compactHeight: Boolean = landscapeCompact,
+    compactSuggestions: Boolean = false,
     onExpandFullScreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val landscapeCompact = rememberWindowLayout().isLandscapeCompact
     val tool = com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
     val hint =
         offlineHint ?: if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
@@ -642,25 +707,31 @@ private fun ComposerField(
     val latestOnInputFocused by rememberUpdatedState(onInputFocused)
     var lineCount by remember { mutableIntStateOf(1) }
     val showExpand = onExpandFullScreen != null && state.text.isNotEmpty() && lineCount > 3
+    val maxHeightInLines =
+        when {
+            compactHeight && compactSuggestions -> 1
+            compactHeight -> 2
+            compactSuggestions -> 3
+            else -> 6
+        }
     ClearFocusOnImeHide(
         isFieldFocused = { fieldFocused.value },
         onImeVisibleChange = { imeVisibleRef[0] = it },
+        onTypingWithImeChange = onTypingWithImeChange,
     )
     Box(
         modifier =
-            modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = if (landscapeCompact) 26.dp else 32.dp),
+            modifier.fillMaxWidth().defaultMinSize(minHeight = if (compactHeight) 26.dp else 32.dp),
         contentAlignment = Alignment.TopStart,
     ) {
         Box(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(
-                        start = 6.dp,
-                        end = if (showExpand) 40.dp else 6.dp,
-                        top = if (landscapeCompact) 2.dp else 5.dp,
-                        bottom = if (landscapeCompact) 0.dp else 5.dp,
+                        start = FieldHorizontalPadding,
+                        end = if (showExpand) FieldExpandEndPadding else FieldHorizontalPadding,
+                        top = if (compactHeight) ZetaSpacing.Xxs else FieldVerticalPadding,
+                        bottom = if (compactHeight) 0.dp else FieldVerticalPadding,
                     ),
             contentAlignment = Alignment.TopStart,
         ) {
@@ -712,7 +783,7 @@ private fun ComposerField(
                 lineLimits =
                     TextFieldLineLimits.MultiLine(
                         minHeightInLines = 1,
-                        maxHeightInLines = if (landscapeCompact) 2 else 6,
+                        maxHeightInLines = maxHeightInLines,
                     ),
             )
         }
@@ -724,137 +795,10 @@ private fun ComposerField(
             exit =
                 fadeOut(ZetaMotion.effectsFast()) +
                     scaleOut(ZetaMotion.effectsFast(), targetScale = 0.8f),
-            modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp),
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = ZetaSpacing.Xxs),
         ) {
             ExpandEditorButton(onClick = { onExpandFullScreen?.invoke() })
         }
-    }
-}
-
-internal data class ImeFocusLayoutKey(
-    val orientation: Int,
-    val screenWidthDp: Int,
-    val screenHeightDp: Int,
-)
-
-internal const val RotationImeHideGraceMs = 800L
-
-/**
- * 输入法收起自动清焦点守卫： 仅在窗口获焦、生命周期处于 RESUMED、页面未被遮挡且非转屏/分屏瞬时重排期间， 用户主动把可见键盘收起时才清空输入框焦点；转屏、权限弹窗或瞬时浮窗失焦引起的
- * IME 隐藏均保留光标态（P2-05）。
- */
-internal class ImeHideFocusGuard(
-    initialImeVisible: Boolean,
-    initialLayoutKey: ImeFocusLayoutKey,
-    private val clockMs: () -> Long = SystemClock::uptimeMillis,
-    private val graceMs: Long = RotationImeHideGraceMs,
-) {
-    var wasImeVisible: Boolean = initialImeVisible
-        private set
-
-    private var lastLayoutKey: ImeFocusLayoutKey = initialLayoutKey
-    private var suppressHideUntilMs: Long = 0L
-
-    fun onLayoutKeyChanged(layoutKey: ImeFocusLayoutKey) {
-        if (layoutKey == lastLayoutKey) return
-        lastLayoutKey = layoutKey
-        if (wasImeVisible) {
-            suppressHideUntilMs = clockMs() + graceMs
-        }
-    }
-
-    fun onImeVisibilityChanged(
-        imeVisible: Boolean,
-        fieldFocused: Boolean,
-        windowFocused: Boolean,
-        lifecycleResumed: Boolean,
-        pageOccluded: Boolean,
-    ): Boolean {
-        val hiding = wasImeVisible && !imeVisible
-        wasImeVisible = imeVisible
-        if (imeVisible) {
-            suppressHideUntilMs = 0L
-            return false
-        }
-        if (!hiding) return false
-        val now = clockMs()
-        if (suppressHideUntilMs > 0L) {
-            val suppressed = now <= suppressHideUntilMs
-            suppressHideUntilMs = 0L
-            if (suppressed) return false
-        }
-        return fieldFocused && windowFocused && lifecycleResumed && !pageOccluded
-    }
-}
-
-private const val ImeHideFocusDebounceMs = 64L
-
-internal fun isImeEffectivelyVisible(
-    imeVisible: Boolean,
-    imeBottomPx: Int,
-    imeTargetBottomPx: Int,
-): Boolean = imeVisible || imeBottomPx > 0 || imeTargetBottomPx > 0
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ClearFocusOnImeHide(
-    isFieldFocused: () -> Boolean,
-    onImeVisibleChange: ((Boolean) -> Unit)? = null,
-) {
-    val imeVisible = WindowInsets.isImeVisible
-    val imeInsets = WindowInsets.ime
-    val imeTargetInsets = WindowInsets.imeAnimationTarget
-    val density = LocalDensity.current
-    val focusManager = LocalFocusManager.current
-    val windowInfo = LocalWindowInfo.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val pageOccluded = LocalPageOccluded.current
-    val config = LocalConfiguration.current
-    val layoutKey =
-        ImeFocusLayoutKey(
-            orientation = config.orientation,
-            screenWidthDp = config.screenWidthDp,
-            screenHeightDp = config.screenHeightDp,
-        )
-    val currentImeVisible = rememberUpdatedState(imeVisible)
-    val currentFocused by rememberUpdatedState(isFieldFocused)
-    val currentWindowFocused by rememberUpdatedState(windowInfo.isWindowFocused)
-    val currentPageOccluded by rememberUpdatedState(pageOccluded)
-    val currentFocusManager by rememberUpdatedState(focusManager)
-    val currentLifecycleOwner by rememberUpdatedState(lifecycleOwner)
-    val currentOnImeVisibleChange by rememberUpdatedState(onImeVisibleChange)
-    val guard = remember { ImeHideFocusGuard(imeVisible, layoutKey) }
-    SideEffect { guard.onLayoutKeyChanged(layoutKey) }
-    LaunchedEffect(guard, imeInsets, imeTargetInsets, density) {
-        snapshotFlow {
-            isImeEffectivelyVisible(
-                imeVisible = currentImeVisible.value,
-                imeBottomPx = imeInsets.getBottom(density),
-                imeTargetBottomPx = imeTargetInsets.getBottom(density),
-            )
-        }
-            .distinctUntilChanged()
-            .collectLatest { effectivelyVisible ->
-                currentOnImeVisibleChange?.invoke(effectivelyVisible)
-                if (!effectivelyVisible) {
-                    // 吸收交互控盘 onEnd 偶发的 1~2 帧 isImeVisible=false 瞬态脉冲，防止推回展开后误清焦点反手 hide(ime())。
-                    delay(ImeHideFocusDebounceMs)
-                }
-                val shouldClear =
-                    guard.onImeVisibilityChanged(
-                        imeVisible = effectivelyVisible,
-                        fieldFocused = currentFocused(),
-                        windowFocused = currentWindowFocused,
-                        lifecycleResumed =
-                            currentLifecycleOwner.lifecycle.currentState.isAtLeast(
-                                Lifecycle.State.RESUMED,
-                            ),
-                        pageOccluded = currentPageOccluded,
-                    )
-                if (shouldClear) {
-                    currentFocusManager.clearFocus()
-                }
-            }
     }
 }
 

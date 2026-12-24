@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +11,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,9 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,7 +48,6 @@ import com.dzshzx.zeta.core.conv.WorkflowPhase
 import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentAvatar
-import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.SwarmAvatar
 import com.dzshzx.zeta.ui.components.SwarmMemberName
@@ -59,6 +55,9 @@ import com.dzshzx.zeta.ui.components.SwarmMemberNow
 import com.dzshzx.zeta.ui.components.WorkflowBar
 import com.dzshzx.zeta.ui.components.WorkflowMarkIcon
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.foldEnter
+import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
@@ -68,7 +67,6 @@ import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
-import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -116,7 +114,10 @@ internal fun AgentDock(
     rows: () -> List<SheetRow>,
 ) {
     val pages = LocalCrewPages.current
-    val showActivity = !expanded && summary.activity.isNotBlank()
+    val expandState = remember { MutableTransitionState(expanded) }
+    expandState.targetState = expanded
+    val settledCollapsed = !expandState.targetState && !expandState.currentState
+    val showActivity = settledCollapsed && summary.activity.isNotBlank()
     val description =
         Strings.chatLaneAgentsA11y(
             if (showActivity) "${summary.label} ${summary.activity}" else summary.label,
@@ -140,7 +141,7 @@ internal fun AgentDock(
                 modifier = if (showActivity) Modifier else Modifier.weight(1f),
             )
             if (showActivity) {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(ZetaSpacing.Sm))
                 Text(
                     summary.activity,
                     style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
@@ -151,61 +152,71 @@ internal fun AgentDock(
                 )
             }
         }
-        if (expanded) {
+        AnimatedVisibility(
+            visibleState = expandState,
+            enter = foldEnter(Alignment.Top),
+            exit = foldExit(Alignment.Top),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             val all = whileStarted(rows)
             val active = all.filter { it.agent?.active == true }
             // 本轮的最后一个代理做完后，主会话可能仍在收尾。
             val shown = active.ifEmpty { all.take(summary.count) }
-            DockBody {
-                shown.forEach { row ->
-                    val agent = requireNotNull(row.agent)
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = DockRowHeight)
-                            .clickable(role = Role.Button) {
-                                when (val target = row.target) {
-                                    is SheetTarget.Subagent -> pages.openSubagent(target.id)
-                                    is SheetTarget.Task -> pages.openTask(target.id)
-                                    else -> onAll()
+            BottomAnchoredColumn(
+                modifier = Modifier.fillMaxWidth(),
+                top = {
+                    DockBody {
+                        shown.forEach { row ->
+                            val agent = requireNotNull(row.agent)
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = DockRowHeight)
+                                    .clickable(role = Role.Button) {
+                                        when (val target = row.target) {
+                                            is SheetTarget.Subagent -> pages.openSubagent(target.id)
+                                            is SheetTarget.Task -> pages.openTask(target.id)
+                                            else -> onAll()
+                                        }
+                                    }
+                                    .padding(horizontal = DockPadding, vertical = ZetaSpacing.Xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AgentAvatar(agent.id, DockIconSize)
+                                Spacer(Modifier.width(DockGap))
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        DockTitle(row.title, Modifier.weight(1f, fill = false))
+                                        Spacer(Modifier.width(ZetaSpacing.Sm))
+                                        Text(
+                                            row.fullStatus.ifBlank {
+                                                if (agent.active) Strings.chatWorking()
+                                                else Strings.tasksStateEnded()
+                                            },
+                                            style = dockTextStyle(),
+                                            color =
+                                                if (row.statusTone == StatusTone.Error)
+                                                    statusTextColor(row.statusTone)
+                                                else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (row.detail.isNotBlank()) {
+                                        Text(
+                                            row.detail,
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
-                            }
-                            .padding(horizontal = DockPadding, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AgentAvatar(agent.id, DockIconSize)
-                        Spacer(Modifier.width(DockGap))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                DockTitle(row.title, Modifier.weight(1f, fill = false))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    row.fullStatus.ifBlank {
-                                        if (agent.active) Strings.chatWorking()
-                                        else Strings.tasksStateEnded()
-                                    },
-                                    style = dockTextStyle(),
-                                    color =
-                                        if (row.statusTone == StatusTone.Error)
-                                            statusTextColor(row.statusTone)
-                                        else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (row.detail.isNotBlank()) {
-                                Text(
-                                    row.detail,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                     }
-                }
-            }
-            DockFooter(Strings.chatStatusTabAgents(all.size), onAll)
+                },
+                bottom = { DockFooter(Strings.chatStatusTabAgents(all.size), onAll) },
+            )
         }
     }
 }
@@ -216,13 +227,31 @@ internal fun CrewDock(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    expandState: MutableTransitionState<Boolean>? = null,
 ) {
     val pages = LocalCrewPages.current
+    val resolvedExpandState = expandState ?: remember { MutableTransitionState(expanded) }
+    resolvedExpandState.targetState = expanded
     val crew = content.crew
     if (crew != null) {
-        SwarmDock(crew, expanded, onToggle, pages.openSwarm, pages.openSubagent, modifier)
+        SwarmDock(
+            crew = crew,
+            expanded = expanded,
+            expandState = resolvedExpandState,
+            onToggle = onToggle,
+            onOpen = pages.openSwarm,
+            onOpenMember = pages.openSubagent,
+            modifier = modifier,
+        )
     } else {
-        WorkflowDock(content.runs, expanded, onToggle, pages.openWorkflow, modifier)
+        WorkflowDock(
+            runs = content.runs,
+            expanded = expanded,
+            expandState = resolvedExpandState,
+            onToggle = onToggle,
+            onOpen = pages.openWorkflow,
+            modifier = modifier,
+        )
     }
 }
 
@@ -236,43 +265,25 @@ private fun DockPanel(
         Box(Modifier.matchParentSize().chatPanelSurface())
         InPanelSurface {
             Column(
-                Modifier.fillMaxWidth().clip(ChatPanelShape).animateContentSize(FoldResize),
+                Modifier.fillMaxWidth().clip(ChatPanelShape),
                 content = content,
             )
         }
     }
 }
 
-@Composable
-private fun Modifier.dockContentMaxHeight(): Modifier {
-    val windowInfo = LocalWindowInfo.current
-    val imeInsets = WindowInsets.ime
-    return layout { measurable, constraints ->
-        val windowHeight = windowInfo.containerSize.height
-        val imeBottom = imeInsets.getBottom(this)
-        val maxHeight =
-            ((windowHeight - imeBottom) * 0.42f).roundToInt().coerceAtLeast(96.dp.roundToPx())
-        val clampedMax = minOf(constraints.maxHeight, maxHeight)
-        val placeable =
-            measurable.measure(
-                constraints.copy(
-                    minHeight = constraints.minHeight.coerceAtMost(clampedMax),
-                    maxHeight = clampedMax,
-                ),
-            )
-        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
-    }
-}
+private val DockBodyMaxHeight = 220.dp
+private val DockBodyBottomPadding = 6.dp
 
 @Composable
-private fun ColumnScope.DockBody(content: @Composable () -> Unit) {
+private fun DockBody(content: @Composable () -> Unit) {
     val scroll = rememberScrollState()
     Column(
-        Modifier.weight(1f, fill = false)
-            .dockContentMaxHeight()
+        Modifier.fillMaxWidth()
+            .heightIn(max = DockBodyMaxHeight)
             .overflowFade(scroll)
             .verticalScroll(scroll)
-            .padding(bottom = 6.dp),
+            .padding(bottom = DockBodyBottomPadding),
     ) {
         content()
     }
@@ -328,22 +339,26 @@ private fun RowScope.DockTitle(text: String, modifier: Modifier = Modifier.weigh
 
 @Composable
 private fun DockFooter(text: String, onClick: () -> Unit) {
-    DockDivider()
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = DockPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            style = dockTextStyle(),
-            color = MiuixTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f),
-        )
-        RowArrow()
+    Column(Modifier.fillMaxWidth()) {
+        DockDivider()
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = DockPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                style = dockTextStyle(),
+                color = MiuixTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            RowArrow()
+        }
     }
 }
 
@@ -357,34 +372,57 @@ private fun dockTextStyle(): TextStyle =
 private fun WorkflowDock(
     runs: List<WorkflowRun>,
     expanded: Boolean,
+    expandState: MutableTransitionState<Boolean>,
     onToggle: () -> Unit,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val single = runs.singleOrNull()
+    val settledCollapsed = !expandState.targetState && !expandState.currentState
     DockPanel(modifier, WorkflowDockTag) {
-        if (!expanded) {
+        if (settledCollapsed) {
             WorkflowDockLine(runs, onToggle)
-            return@DockPanel
-        }
-        DockHeader(ZetaIcons.Workflow, expanded = true, description = "", onToggle = onToggle) {
-            DockTitle(
-                single?.title ?: Strings.workflowDockMany(runs.size),
-                Modifier.weight(1f).semantics { heading() },
-            )
-        }
-        DockBody {
-            if (single != null) {
-                WorkflowPhaseRows(single.phases)
-            } else {
-                runs.forEachIndexed { index, run ->
-                    if (index > 0) DockDivider()
-                    WorkflowRunRow(run, onClick = { onOpen(run.id) })
-                    WorkflowPhaseRows(run.phases)
-                }
+        } else {
+            DockHeader(
+                icon = ZetaIcons.Workflow,
+                expanded = expanded,
+                description = "",
+                onToggle = onToggle,
+            ) {
+                DockTitle(
+                    single?.title ?: Strings.workflowDockMany(runs.size),
+                    Modifier.weight(1f).semantics { heading() },
+                )
             }
         }
-        if (single != null) DockFooter(Strings.workflowOpenPage(), onClick = { onOpen(single.id) })
+        AnimatedVisibility(
+            visibleState = expandState,
+            enter = foldEnter(Alignment.Top),
+            exit = foldExit(Alignment.Top),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            BottomAnchoredColumn(
+                modifier = Modifier.fillMaxWidth(),
+                top = {
+                    DockBody {
+                        if (single != null) {
+                            WorkflowPhaseRows(single.phases)
+                        } else {
+                            runs.forEachIndexed { index, run ->
+                                if (index > 0) DockDivider()
+                                WorkflowRunRow(run, onClick = { onOpen(run.id) })
+                                WorkflowPhaseRows(run.phases)
+                            }
+                        }
+                    }
+                },
+                bottom = {
+                    if (single != null) {
+                        DockFooter(Strings.workflowOpenPage(), onClick = { onOpen(single.id) })
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -501,13 +539,15 @@ private fun rememberWidest(texts: List<String>, style: TextStyle): Dp {
 private fun SwarmDock(
     crew: SwarmCrew,
     expanded: Boolean,
+    expandState: MutableTransitionState<Boolean>,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
     onOpenMember: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val settledCollapsed = !expandState.targetState && !expandState.currentState
     DockPanel(modifier, SwarmDockTag) {
-        if (!expanded) {
+        if (settledCollapsed) {
             DockHeader(
                 icon = ZetaIcons.SwarmTeam,
                 expanded = false,
@@ -516,15 +556,32 @@ private fun SwarmDock(
             ) {
                 AvatarRow(crew.members, Modifier.weight(1f))
             }
-            return@DockPanel
+        } else {
+            DockHeader(
+                icon = ZetaIcons.SwarmTeam,
+                expanded = expanded,
+                description = "",
+                onToggle = onToggle,
+            ) {
+                DockTitle(crew.title, Modifier.weight(1f).semantics { heading() })
+            }
         }
-        DockHeader(ZetaIcons.SwarmTeam, expanded = true, description = "", onToggle = onToggle) {
-            DockTitle(crew.title, Modifier.weight(1f).semantics { heading() })
+        AnimatedVisibility(
+            visibleState = expandState,
+            enter = foldEnter(Alignment.Top),
+            exit = foldExit(Alignment.Top),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            BottomAnchoredColumn(
+                modifier = Modifier.fillMaxWidth(),
+                top = {
+                    DockBody {
+                        crew.members.forEach { DockMemberRow(it, onOpenMember) }
+                    }
+                },
+                bottom = { DockFooter(Strings.swarmOpenBoard(), onClick = onOpen) },
+            )
         }
-        DockBody {
-            crew.members.forEach { DockMemberRow(it, onOpenMember) }
-        }
-        DockFooter(Strings.swarmOpenBoard(), onClick = onOpen)
     }
 }
 

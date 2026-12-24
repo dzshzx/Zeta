@@ -223,11 +223,13 @@ internal fun ComposerFullScreenEditor(
                             suggestions = slash.suggestions.toStableList(),
                             trigger = slash.trigger,
                             onPick = onPickSlash,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     mention.suggestions.isNotEmpty() ->
                         FileMentionSuggestions(
                             suggestions = mention.suggestions,
                             onPick = onPickMention,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                 }
                 if (attachments.isNotEmpty() || files.isNotEmpty()) {

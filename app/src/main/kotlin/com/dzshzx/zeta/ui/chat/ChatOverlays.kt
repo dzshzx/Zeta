@@ -15,13 +15,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
@@ -50,6 +57,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
@@ -254,14 +262,29 @@ internal fun BoxScope.BackToBottomOverlay(
     state: BackToBottomOverlayState,
     topClearance: Dp = 0.dp,
 ) {
+    val density = LocalDensity.current
+    var containerHeightPx by remember { mutableIntStateOf(Int.MAX_VALUE) }
+    val buttonHeightPx = with(density) { IconButtonSize.Medium.box.roundToPx() }
+    val minYPx = with(density) { topClearance.roundToPx().coerceAtLeast(0) }
+    val hasRoom by
+        remember(usable, state, buttonHeightPx, minYPx) {
+            derivedStateOf {
+                if (!usable || !state.visible) {
+                    true
+                } else {
+                    containerHeightPx - buttonHeightPx - state.anchorBottomBarHeightPx >= minYPx
+                }
+            }
+        }
     Layout(
         modifier =
             Modifier.fillMaxSize()
                 .windowInsetsPadding(barSafeInsets().only(WindowInsetsSides.Horizontal))
-                .padding(end = CardGroupHorizontalPadding, bottom = ZetaSpacing.Xs),
+                .padding(end = CardGroupHorizontalPadding, bottom = ZetaSpacing.Xs)
+                .onSizeChanged { containerHeightPx = it.height },
         content = {
             BackToBottomButton(
-                visible = usable && state.visible,
+                visible = usable && state.visible && hasRoom,
                 onClick = state.onClick,
                 streaming = state.streaming,
                 unreadCount = state.unreadCount,

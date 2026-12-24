@@ -131,6 +131,14 @@ ban_api '开关设置行改用无障碍合标封装 com.dzshzx.zeta.ui.component
 ban_code '别用 remember(colorScheme) 或局部别名 remember(colors/scheme)（换主题就地修改同一对象会缓存旧色），按具体颜色值做键' \
   'remember\(([^)]*[^[:alnum:]_])?(colorScheme|colors|scheme)([[:space:]]*[,)]|$)' app/src/main/kotlin
 
+# 聊天底栏的 IME 安全区与焦点守卫统一收口于 ChatBottomBar / ImeFocusGuard / ComposerFullScreenEditor，避免子面板私自叠扣键盘或分散读 IME。
+ban_code 'ui/chat 下禁止私自调用 WindowInsets.ime / isImeVisible / imePadding / barSafeWithImeInsets，请沿 ChatBottomAwareLayout 下传的 Constraints 布局（仅 ChatBottomBar / ImeFocusGuard / ComposerFullScreenEditor 豁免）' \
+  '(WindowInsets\.(ime|isImeVisible)|imePadding\(|barSafeWithImeInsets)' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui/chat \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ChatBottomBar.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ImeFocusGuard.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ComposerFullScreenEditor.kt'
+
 # 仅允许非小米 Android 16+ 适配层（core/LiveUpdateAdapter.kt，经 NotificationTrackPolicy 隔离 HyperOS）调用；HyperOS 前台通知栏调用它会空白并覆盖 miui.focus.* 参数。
 ban_code '除 core/LiveUpdateAdapter.kt（经 NotificationTrackPolicy 隔离非 HyperOS）外，别调 setRequestPromotedOngoing（HyperOS 前台通知栏会空白并覆盖 miui.focus.* 参数）' \
   'setRequestPromotedOngoing' app/src/main/kotlin \
