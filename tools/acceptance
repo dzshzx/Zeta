@@ -128,6 +128,9 @@ rules=(
   "$P/phone/*|$phone"
   "$P/core/PhoneHost.kt|$phone bridge-capsule"
   "$P/core/hub/HubPhoneBridge.kt|$phone remote-host"
+  "$P/core/shizuku/*|$phone"
+  "app/src/main/aidl/*|$phone"
+  "app/src/main/java/*|$phone"
   # 输入栏、菜单、输入框与交互动效
   "$P/core/CameraPhotos.kt|$composer"
   "$P/ui/components/miuix/Menus.kt|$composer"
@@ -260,7 +263,7 @@ check_rules() {
       # shellcheck disable=SC2053  # 右边就是要当模式用
       [[ $f == ${manual_rules[i]%%|*} ]] && mused[$i]=1
     done
-  done < <(git ls-files)
+  done < <(git ls-files --cached --others --exclude-standard)
   for i in "${!rules[@]}"; do
     [[ -n ${used[$i]:-} ]] && continue
     echo "tools/acceptance：规则「${rules[i]%%|*}」对不上仓里任何文件，改掉或删掉这一条" >&2

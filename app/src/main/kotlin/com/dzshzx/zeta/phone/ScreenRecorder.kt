@@ -12,7 +12,9 @@ import android.os.SystemClock
 import android.view.Surface
 import com.dzshzx.zeta.core.AndroidCache
 import com.dzshzx.zeta.core.FileLimits
+import com.dzshzx.zeta.core.PrivilegedProcessLauncher
 import com.dzshzx.zeta.core.RootExec
+import com.dzshzx.zeta.core.ShizukuState
 import com.dzshzx.zeta.core.hub.HubComposerOps
 import com.dzshzx.zeta.phone.tools.RootShell
 import com.dzshzx.zeta.phone.tools.Shell
@@ -63,6 +65,40 @@ internal sealed interface RecordDelivery {
  * Zeta 自己录：登记看实时画面（[VirtualScreen.watch]，期间不休眠），每来一帧画到 H.264 编码器的输入 Surface 上，
  * 画面不变时编码器自己重复上一帧，MediaMuxer 写成 mp4；主屏用 screenrecord，SIGINT 停下，mp4 才写得完整。
  */
+internal enum class MainRecordPrivilege {
+    /** 已具备 Root（`uid=0`）权限，可运行系统 `screenrecord` 并 `chown` 归属应用缓存目录。 */
+    ROOT,
+
+    /** 仅具备 Shizuku 非 Root（如 `uid=2000` Shell）权限，无法 `chown` 归属应用缓存目录。 */
+    SHIZUKU_NON_ROOT,
+
+    /** 既无 Root 也无 Shizuku 提权后端。 */
+    NONE,
+}
+
+internal fun resolveMainRecordPrivilege(
+    backend: PrivilegedProcessLauncher.Backend,
+    uid: Int?,
+): MainRecordPrivilege =
+    when (backend) {
+        PrivilegedProcessLauncher.Backend.ROOT -> MainRecordPrivilege.ROOT
+        PrivilegedProcessLauncher.Backend.SHIZUKU ->
+            if (uid == ShizukuState.ROOT_UID) MainRecordPrivilege.ROOT
+            else MainRecordPrivilege.SHIZUKU_NON_ROOT
+        PrivilegedProcessLauncher.Backend.NONE -> MainRecordPrivilege.NONE
+    }
+
+private fun queryMainRecordPrivilege(context: Context? = null): MainRecordPrivilege {
+    val backend = PrivilegedProcessLauncher.activeBackend(context)
+    val uid =
+        if (backend == PrivilegedProcessLauncher.Backend.SHIZUKU) {
+            PrivilegedProcessLauncher.activeUid(context)
+        } else {
+            null
+        }
+    return resolveMainRecordPrivilege(backend, uid)
+}
+
 internal class ScreenRecorder
 internal constructor(
     private val stagingRoot: File,
@@ -71,8 +107,11 @@ internal constructor(
     private val appUid: Int = Process.myUid(),
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val localRetentionMs: Long = ScreenRecording.LOCAL_RETENTION_MS,
+    private val mainRecordPrivilege: () -> MainRecordPrivilege = { queryMainRecordPrivilege() },
     private val createRecording: (RecordTarget, RecordStaging, Int, Shell, Int) -> Recording =
-        ::defaultCreateRecording,
+        { target, staging, seconds, shell, uid ->
+            defaultCreateRecording(target, staging, seconds, shell, uid, mainRecordPrivilege)
+        },
 ) {
     constructor(
         context: Context,
@@ -82,6 +121,7 @@ internal constructor(
         stagingRoot = File(context.cacheDir, ScreenRecording.STAGING_DIR_NAME),
         delivery = delivery,
         sh = sh,
+        mainRecordPrivilege = { queryMainRecordPrivilege(context.applicationContext) },
     )
 
     private val stateLock = Any()
@@ -294,6 +334,11 @@ internal object ScreenRecording {
         return "[ -s $f ] && chown $ownerUid:$ownerUid $f && chmod 600 $f && stat -c %s $f"
     }
 
+    internal fun isPermissionDenied(stderr: String): Boolean {
+        val lower = stderr.lowercase(Locale.ROOT)
+        return "operation not permitted" in lower || "permission denied" in lower
+    }
+
     /** 进程启动时清一次过期的录屏：只在录屏时清的话，最后那几段会一直留着。 */
     fun cleanupExpiredAsync(context: Context) {
         val root = File(context.cacheDir, STAGING_DIR_NAME)
@@ -354,10 +399,12 @@ private fun defaultCreateRecording(
     seconds: Int,
     sh: Shell,
     appUid: Int,
+    mainRecordPrivilege: () -> MainRecordPrivilege,
 ): Recording =
     when (target) {
         is RecordTarget.Background -> FrameRecording.start(target.screen, staging, seconds)
-        is RecordTarget.Main -> RootRecording.start(sh, target.displayId, staging, seconds, appUid)
+        is RecordTarget.Main ->
+            RootRecording.start(sh, target.displayId, staging, seconds, appUid, mainRecordPrivilege)
     }
 
 private class RootRecording(
@@ -372,12 +419,17 @@ private class RootRecording(
         val ms = minOf(SystemClock.elapsedRealtime() - startedAt, limitMs)
         val result =
             sh.run(ScreenRecording.finalizeRootFileCommand(staging.file.path, appUid), 30_000)
+        val stderr = result.stderr.trim()
         val bytes =
             result.stdout.trim().lines().lastOrNull()?.trim()?.toLongOrNull()?.takeIf {
                 result.exitCode == 0 && it > 0L
             }
                 ?: throw ToolError(
-                    "录屏没有留下视频文件（${result.stderr.trim().take(200).ifEmpty { "文件是空的" }}）",
+                    if (ScreenRecording.isPermissionDenied(stderr)) {
+                        "主屏录屏归属应用目录（chown）需要 Root 权限，当前权限不足（${stderr.take(200)}）"
+                    } else {
+                        "录屏没有留下视频文件（${stderr.take(200).ifEmpty { "文件是空的" }}）"
+                    },
                 )
         runCatching { staging.log.delete() }
         return FinishedRecording(staging, bytes, ms, byLimit)
@@ -395,9 +447,23 @@ private class RootRecording(
             staging: RecordStaging,
             seconds: Int,
             appUid: Int,
+            mainRecordPrivilege: () -> MainRecordPrivilege,
         ): RootRecording {
             if (displayId != 0)
                 throw ToolError("主屏现在指到了 display $displayId（调试用的设置），系统的 screenrecord 只录得了真正的屏幕")
+            when (mainRecordPrivilege()) {
+                MainRecordPrivilege.ROOT -> Unit
+                MainRecordPrivilege.SHIZUKU_NON_ROOT ->
+                    throw ToolError(
+                        "主屏录屏需要 Root 权限（将系统 screenrecord 产物归属回应用目录需要 chown）；" +
+                            "当前仅启用了 Shizuku（Shell 权限），不支持主屏录屏。请改用截图查看主屏，或在已授予 Root 权限的设备上录屏。",
+                    )
+                MainRecordPrivilege.NONE ->
+                    throw ToolError(
+                        "主屏录屏需要 Root 权限（系统 screenrecord 与 chown 归属应用目录均依赖 Root）；" +
+                            "当前未授予 Root 权限，不支持主屏录屏。请先授予 Root 权限，或改用截图查看主屏。",
+                    )
+            }
             if (!staging.dir.mkdirs() && !staging.dir.isDirectory) {
                 throw ToolError("建不了录屏暂存目录：${staging.dir.path}")
             }

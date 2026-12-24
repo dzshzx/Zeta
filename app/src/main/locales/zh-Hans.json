@@ -5682,7 +5682,7 @@
   "@phoneAccessibilityOffTitle": {
     "description": "通知标题：Zeta 的无障碍服务被关掉，没能自动加回。"
   },
-  "phoneAccessibilityOffNoRootText": "Zeta 没有 root 权限，无法自动开启。点此前往权限健康页处理",
+  "phoneAccessibilityOffNoRootText": "Zeta 没有 Root 或已授权的 Shizuku，无法自动开启。点此前往权限健康页处理",
   "@phoneAccessibilityOffNoRootText": {
     "description": "通知正文，接 phoneAccessibilityOffTitle；点开到设置的「权限健康」页。"
   },
@@ -5854,6 +5854,10 @@
   "@settingsPermGrantFooter": {
     "description": "权限健康页「一键授予」一组下面的说明。"
   },
+  "settingsPermGrantFooterShizuku": "通过已授权的 Shizuku 直接修改部分系统设置（无障碍、后台运行、通知、通知历史、精确闹钟、健康数据）；其余项点击前往系统设置页。",
+  "@settingsPermGrantFooterShizuku": {
+    "description": "权限健康页在无 Root、经 Shizuku 一键授予时的分组底部说明。"
+  },
   "settingsPermGrantAll": "一键授予",
   "@settingsPermGrantAll": {
     "description": "权限健康页的按钮：经 root 把能补的权限一次补上。"
@@ -5862,9 +5866,9 @@
   "@settingsPermWorking": {
     "description": "权限健康页一项右边的状态：正在经 root 修这一项。"
   },
-  "settingsPermNeedsRoot": "需要 root 权限",
+  "settingsPermNeedsRoot": "需要 Root 或已授权的 Shizuku",
   "@settingsPermNeedsRoot": {
-    "description": "「一键授予」下面的说明：没有 root，用不了。"
+    "description": "「一键授予」下面的说明：既没有 Root 也没有已授权的 Shizuku，用不了。"
   },
   "settingsPermCheckingRoot": "正在检查 root 权限",
   "@settingsPermCheckingRoot": {
@@ -6043,6 +6047,75 @@
   "settingsPermBgStartBlocked": "无法从胶囊点击对话标题返回 Zeta",
   "@settingsPermBgStartBlocked": {
     "description": "后台弹出界面一项的说明（未允许、没有 root 时）。"
+  },
+  "settingsPermShizukuGroup": "Shizuku（无 Root 提权）",
+  "@settingsPermShizukuGroup": {
+    "description": "权限健康页 Shizuku 分组标题（仅无 Root 时展示）。"
+  },
+  "settingsPermShizukuFooter": "未授予 Root 时，可通过 Shizuku 启用高速主屏操作、截屏及部分权限一键授予；有 Root 时始终优先使用 Root。",
+  "@settingsPermShizukuFooter": {
+    "description": "权限健康页 Shizuku 分组底部说明。"
+  },
+  "settingsPermShizukuTitle": "Shizuku 服务",
+  "@settingsPermShizukuTitle": {
+    "description": "权限健康页 Shizuku 服务状态行标题。"
+  },
+  "settingsPermShizukuNotInstalled": "未安装",
+  "@settingsPermShizukuNotInstalled": {
+    "description": "Shizuku 状态值：未安装 Shizuku 应用。"
+  },
+  "settingsPermShizukuNotInstalledSummary": "安装并启动 Shizuku 后，可在无 Root 设备上提权操作主屏",
+  "@settingsPermShizukuNotInstalledSummary": {
+    "description": "Shizuku 服务行说明（未安装时）。"
+  },
+  "settingsPermShizukuStopped": "未运行",
+  "@settingsPermShizukuStopped": {
+    "description": "Shizuku 状态值：已安装但服务未启动。"
+  },
+  "settingsPermShizukuStoppedSummary": "请在 Shizuku 应用中启动服务，点击打开 Shizuku 或刷新状态",
+  "@settingsPermShizukuStoppedSummary": {
+    "description": "Shizuku 服务行说明（服务未运行时）。"
+  },
+  "settingsPermShizukuUnauthorizedSummary": "服务已运行，但尚未授予 Zeta 使用权限",
+  "@settingsPermShizukuUnauthorizedSummary": {
+    "description": "Shizuku 服务行说明（运行中但未授权时）。"
+  },
+  "settingsPermShizukuAuthorize": "一键授权 Shizuku",
+  "@settingsPermShizukuAuthorize": {
+    "description": "权限健康页 Shizuku 一键授权按钮标题。"
+  },
+  "settingsPermShizukuAuthorizeSummary": "向 Shizuku 发起授权弹窗，允许 Zeta 在无 Root 时调用提权能力",
+  "@settingsPermShizukuAuthorizeSummary": {
+    "description": "权限健康页 Shizuku 一键授权按钮说明。"
+  },
+  "settingsPermShizukuReadyValue": "已就绪（UID {uid}）",
+  "@settingsPermShizukuReadyValue": {
+    "description": "权限健康页 Shizuku 服务行状态值（已授权并就绪时）。",
+    "placeholders": {
+      "uid": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPermShizukuReadyShellSummary": "以 Shell（UID 2000）运行，支持高速主屏操作与部分权限一键授予",
+  "@settingsPermShizukuReadyShellSummary": {
+    "description": "Shizuku 服务行说明（以 Shell UID 2000 就绪时）。"
+  },
+  "settingsPermShizukuReadyRootSummary": "以 Root（UID 0）运行，支持高速主屏操作与权限一键授予",
+  "@settingsPermShizukuReadyRootSummary": {
+    "description": "Shizuku 服务行说明（以 Root UID 0 就绪时）。"
+  },
+  "settingsPermHyperOsAdbInputTitle": "USB 调试（安全设置）",
+  "@settingsPermHyperOsAdbInputTitle": {
+    "description": "HyperOS + Shizuku(UID 2000) 下提示检查 persist.security.adbinput 的行标题。"
+  },
+  "settingsPermHyperOsAdbInputSummary": "HyperOS 下 Shizuku（UID 2000）模拟点击需开启「开发者选项 → USB 调试（安全设置）」，点击前往检查",
+  "@settingsPermHyperOsAdbInputSummary": {
+    "description": "HyperOS + Shizuku(UID 2000) 下 persist.security.adbinput 关闭时的说明。"
+  },
+  "settingsPermHyperOsAdbInputOff": "未开启",
+  "@settingsPermHyperOsAdbInputOff": {
+    "description": "HyperOS USB 调试（安全设置）状态值：未开启。"
   },
   "settingsPhoneFooter": "「让 Zeta 操作手机」对之后的新对话生效，每次操作仍按权限模式征求你的确认。需要你亲自操作（付款、验证码、登录）时，Zeta 会将应用移至主屏。",
   "@settingsPhoneFooter": {
@@ -7830,6 +7903,36 @@
   "diagEnvRootDenied": "未授权",
   "@diagEnvRootDenied": {
     "description": "诊断页「环境」里 Root 一行的值：没有 root 授权。"
+  },
+  "diagEnvShizukuUnauthorizedVersion": "未授权（v{version}）",
+  "@diagEnvShizukuUnauthorizedVersion": {
+    "description": "诊断页「环境」里 Shizuku 一行的值：运行中带版本号但未授权。",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "diagEnvShizukuReadyVersion": "已就绪 · v{version} · UID {uid}",
+  "@diagEnvShizukuReadyVersion": {
+    "description": "诊断页「环境」里 Shizuku 一行的值：已就绪并包含服务端版本与 UID。",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "uid": {
+        "type": "String"
+      }
+    }
+  },
+  "diagEnvShizukuReady": "已就绪 · UID {uid}",
+  "@diagEnvShizukuReady": {
+    "description": "诊断页「环境」里 Shizuku 一行的值：已就绪并包含 UID。",
+    "placeholders": {
+      "uid": {
+        "type": "String"
+      }
+    }
   },
   "diagEnvA11yGuard": "无障碍守护",
   "@diagEnvA11yGuard": {
@@ -10556,6 +10659,10 @@
   "thirdPartyMermaidNote": "离线渲染对话与文档中的 Mermaid 图表",
   "@thirdPartyMermaidNote": {
     "description": "设置「开源许可」页中内置 Mermaid.js 资源的用途说明。"
+  },
+  "thirdPartyShizukuApiNote": "Shizuku 客户端 AIDL 接口定义与 BinderContainer，用于无 root 时经 Shizuku 服务端执行特权命令，未修改。",
+  "@thirdPartyShizukuApiNote": {
+    "description": "设置「开源许可」页中内置 Shizuku-API AIDL 与 BinderContainer 的用途说明。"
   },
   "markdownInteractiveEmbed": "交互图表",
   "@markdownInteractiveEmbed": {

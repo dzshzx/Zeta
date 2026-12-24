@@ -7239,7 +7239,7 @@ object Strings {
     fun phoneAccessibilityOffTitle(): String = catalog.say("phoneAccessibilityOffTitle")
 
     /**
-     * 「Zeta 没有 root 权限，无法自动开启。点此前往权限健康页处理」
+     * 「Zeta 没有 Root 或已授权的 Shizuku，无法自动开启。点此前往权限健康页处理」
      *
      * 通知正文，接 phoneAccessibilityOffTitle；点开到设置的「权限健康」页。
      */
@@ -7540,6 +7540,13 @@ object Strings {
     fun settingsPermGrantFooter(): String = catalog.say("settingsPermGrantFooter")
 
     /**
+     * 「通过已授权的 Shizuku 直接修改部分系统设置（无障碍、后台运行、通知、通知历史、精确闹钟、健康数据）；其余项点击前往系统设置页。」
+     *
+     * 权限健康页在无 Root、经 Shizuku 一键授予时的分组底部说明。
+     */
+    fun settingsPermGrantFooterShizuku(): String = catalog.say("settingsPermGrantFooterShizuku")
+
+    /**
      * 「一键授予」
      *
      * 权限健康页的按钮：经 root 把能补的权限一次补上。
@@ -7554,9 +7561,9 @@ object Strings {
     fun settingsPermWorking(): String = catalog.say("settingsPermWorking")
 
     /**
-     * 「需要 root 权限」
+     * 「需要 Root 或已授权的 Shizuku」
      *
-     * 「一键授予」下面的说明：没有 root，用不了。
+     * 「一键授予」下面的说明：既没有 Root 也没有已授权的 Shizuku，用不了。
      */
     fun settingsPermNeedsRoot(): String = catalog.say("settingsPermNeedsRoot")
 
@@ -7853,6 +7860,118 @@ object Strings {
      * 后台弹出界面一项的说明（未允许、没有 root 时）。
      */
     fun settingsPermBgStartBlocked(): String = catalog.say("settingsPermBgStartBlocked")
+
+    /**
+     * 「Shizuku（无 Root 提权）」
+     *
+     * 权限健康页 Shizuku 分组标题（仅无 Root 时展示）。
+     */
+    fun settingsPermShizukuGroup(): String = catalog.say("settingsPermShizukuGroup")
+
+    /**
+     * 「未授予 Root 时，可通过 Shizuku 启用高速主屏操作、截屏及部分权限一键授予；有 Root 时始终优先使用 Root。」
+     *
+     * 权限健康页 Shizuku 分组底部说明。
+     */
+    fun settingsPermShizukuFooter(): String = catalog.say("settingsPermShizukuFooter")
+
+    /**
+     * 「Shizuku 服务」
+     *
+     * 权限健康页 Shizuku 服务状态行标题。
+     */
+    fun settingsPermShizukuTitle(): String = catalog.say("settingsPermShizukuTitle")
+
+    /**
+     * 「未安装」
+     *
+     * Shizuku 状态值：未安装 Shizuku 应用。
+     */
+    fun settingsPermShizukuNotInstalled(): String = catalog.say("settingsPermShizukuNotInstalled")
+
+    /**
+     * 「安装并启动 Shizuku 后，可在无 Root 设备上提权操作主屏」
+     *
+     * Shizuku 服务行说明（未安装时）。
+     */
+    fun settingsPermShizukuNotInstalledSummary(): String = catalog.say("settingsPermShizukuNotInstalledSummary")
+
+    /**
+     * 「未运行」
+     *
+     * Shizuku 状态值：已安装但服务未启动。
+     */
+    fun settingsPermShizukuStopped(): String = catalog.say("settingsPermShizukuStopped")
+
+    /**
+     * 「请在 Shizuku 应用中启动服务，点击打开 Shizuku 或刷新状态」
+     *
+     * Shizuku 服务行说明（服务未运行时）。
+     */
+    fun settingsPermShizukuStoppedSummary(): String = catalog.say("settingsPermShizukuStoppedSummary")
+
+    /**
+     * 「服务已运行，但尚未授予 Zeta 使用权限」
+     *
+     * Shizuku 服务行说明（运行中但未授权时）。
+     */
+    fun settingsPermShizukuUnauthorizedSummary(): String = catalog.say("settingsPermShizukuUnauthorizedSummary")
+
+    /**
+     * 「一键授权 Shizuku」
+     *
+     * 权限健康页 Shizuku 一键授权按钮标题。
+     */
+    fun settingsPermShizukuAuthorize(): String = catalog.say("settingsPermShizukuAuthorize")
+
+    /**
+     * 「向 Shizuku 发起授权弹窗，允许 Zeta 在无 Root 时调用提权能力」
+     *
+     * 权限健康页 Shizuku 一键授权按钮说明。
+     */
+    fun settingsPermShizukuAuthorizeSummary(): String = catalog.say("settingsPermShizukuAuthorizeSummary")
+
+    /**
+     * 「已就绪（UID {uid}）」
+     *
+     * 权限健康页 Shizuku 服务行状态值（已授权并就绪时）。
+     */
+    fun settingsPermShizukuReadyValue(uid: String): String = catalog.say("settingsPermShizukuReadyValue", mapOf("uid" to uid))
+
+    /**
+     * 「以 Shell（UID 2000）运行，支持高速主屏操作与部分权限一键授予」
+     *
+     * Shizuku 服务行说明（以 Shell UID 2000 就绪时）。
+     */
+    fun settingsPermShizukuReadyShellSummary(): String = catalog.say("settingsPermShizukuReadyShellSummary")
+
+    /**
+     * 「以 Root（UID 0）运行，支持高速主屏操作与权限一键授予」
+     *
+     * Shizuku 服务行说明（以 Root UID 0 就绪时）。
+     */
+    fun settingsPermShizukuReadyRootSummary(): String = catalog.say("settingsPermShizukuReadyRootSummary")
+
+    /**
+     * 「USB 调试（安全设置）」
+     *
+     * HyperOS + Shizuku(UID 2000) 下提示检查 persist.security.adbinput 的行标题。
+     */
+    fun settingsPermHyperOsAdbInputTitle(): String = catalog.say("settingsPermHyperOsAdbInputTitle")
+
+    /**
+     * 「HyperOS 下 Shizuku（UID 2000）模拟点击需开启「开发者选项 → USB 调试（安全设置）」，点击前往检查」
+     *
+     * HyperOS + Shizuku(UID 2000) 下 persist.security.adbinput 关闭时的说明。
+     */
+    fun settingsPermHyperOsAdbInputSummary(): String = catalog.say("settingsPermHyperOsAdbInputSummary")
+
+    /**
+     * 「未开启」
+     *
+     * HyperOS USB 调试（安全设置）状态值：未开启。
+     */
+    fun settingsPermHyperOsAdbInputOff(): String = catalog.say("settingsPermHyperOsAdbInputOff")
 
     /**
      * 「「让 Zeta 操作手机」对之后的新对话生效，每次操作仍按权限模式征求你的确认。需要你亲自操作（付款、验证码、登录）时，Zeta 会将应用移至主屏。」
@@ -10247,6 +10366,27 @@ object Strings {
      * 诊断页「环境」里 Root 一行的值：没有 root 授权。
      */
     fun diagEnvRootDenied(): String = catalog.say("diagEnvRootDenied")
+
+    /**
+     * 「未授权（v{version}）」
+     *
+     * 诊断页「环境」里 Shizuku 一行的值：运行中带版本号但未授权。
+     */
+    fun diagEnvShizukuUnauthorizedVersion(version: String): String = catalog.say("diagEnvShizukuUnauthorizedVersion", mapOf("version" to version))
+
+    /**
+     * 「已就绪 · v{version} · UID {uid}」
+     *
+     * 诊断页「环境」里 Shizuku 一行的值：已就绪并包含服务端版本与 UID。
+     */
+    fun diagEnvShizukuReadyVersion(version: String, uid: String): String = catalog.say("diagEnvShizukuReadyVersion", mapOf("version" to version, "uid" to uid))
+
+    /**
+     * 「已就绪 · UID {uid}」
+     *
+     * 诊断页「环境」里 Shizuku 一行的值：已就绪并包含 UID。
+     */
+    fun diagEnvShizukuReady(uid: String): String = catalog.say("diagEnvShizukuReady", mapOf("uid" to uid))
 
     /**
      * 「无障碍守护」
@@ -14258,6 +14398,13 @@ object Strings {
      * 设置「开源许可」页中内置 Mermaid.js 资源的用途说明。
      */
     fun thirdPartyMermaidNote(): String = catalog.say("thirdPartyMermaidNote")
+
+    /**
+     * 「Shizuku 客户端 AIDL 接口定义与 BinderContainer，用于无 root 时经 Shizuku 服务端执行特权命令，未修改。」
+     *
+     * 设置「开源许可」页中内置 Shizuku-API AIDL 与 BinderContainer 的用途说明。
+     */
+    fun thirdPartyShizukuApiNote(): String = catalog.say("thirdPartyShizukuApiNote")
 
     /**
      * 「交互图表」

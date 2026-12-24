@@ -120,6 +120,7 @@ android {
         buildConfig = true
         resValues = true
         compose = true
+        aidl = true
     }
 
     androidResources {

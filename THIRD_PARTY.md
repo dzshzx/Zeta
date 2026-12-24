@@ -69,6 +69,24 @@ RaTeX 0.1.16 排版公式所用的字体，随其 AAR 打包进 assets/fonts/（
 
 - `app/src/main/assets/mermaid/mermaid.min.js`
 
+### Shizuku-API
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| 13.1.6 | MIT | https://github.com/RikkaApps/Shizuku-API |
+
+Shizuku 客户端 AIDL 接口定义与 BinderContainer，用于无 root 时经 Shizuku 服务端执行特权命令，未修改。
+
+    Copyright (c) 2021 RikkaW
+
+文件：
+
+- `app/src/main/aidl/moe/shizuku/server/IRemoteProcess.aidl`
+- `app/src/main/aidl/moe/shizuku/server/IShizukuApplication.aidl`
+- `app/src/main/aidl/moe/shizuku/server/IShizukuService.aidl`
+- `app/src/main/aidl/moe/shizuku/server/IShizukuServiceConnection.aidl`
+- `app/src/main/java/moe/shizuku/api/BinderContainer.java`
+
 ### RaTeX 原生库里的 Rust 代码
 
 | 版本 | 许可证 | 上游 |

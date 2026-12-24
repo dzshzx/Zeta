@@ -27,3 +27,7 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class com.dzshzx.zeta.** implements kotlinx.serialization.KSerializer { *; }
+
+# Shizuku 官方 AIDL 接口与 Parcelable 容器（moe.shizuku.* 独立包名，供跨进程反序列化与 Binder 调用）
+-keep class moe.shizuku.api.BinderContainer { *; }
+-keep class moe.shizuku.server.** { *; }

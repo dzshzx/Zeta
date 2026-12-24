@@ -369,6 +369,22 @@ internal object ThirdParty {
                     files = listOf("app/src/main/assets/mermaid/mermaid.min.js"),
                 ),
                 Component(
+                    name = "Shizuku-API",
+                    version = "13.1.6",
+                    license = "MIT",
+                    url = "https://github.com/RikkaApps/Shizuku-API",
+                    copyright = listOf("Copyright (c) 2021 RikkaW"),
+                    note = Strings.thirdPartyShizukuApiNote(),
+                    files =
+                        listOf(
+                            "app/src/main/aidl/moe/shizuku/server/IRemoteProcess.aidl",
+                            "app/src/main/aidl/moe/shizuku/server/IShizukuApplication.aidl",
+                            "app/src/main/aidl/moe/shizuku/server/IShizukuService.aidl",
+                            "app/src/main/aidl/moe/shizuku/server/IShizukuServiceConnection.aidl",
+                            "app/src/main/java/moe/shizuku/api/BinderContainer.java",
+                        ),
+                ),
+                Component(
                     name = Strings.thirdPartyRatexRust(),
                     version = Strings.thirdPartyWithRatex(RATEX_VERSION),
                     license = "Apache-2.0 AND MIT AND Unicode-3.0",

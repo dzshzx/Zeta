@@ -2,18 +2,18 @@ package com.dzshzx.zeta.core
 
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Bundle
-import android.os.IBinder
+import com.dzshzx.zeta.core.shizuku.ShizukuBinderSnapshot
+import com.dzshzx.zeta.core.shizuku.ShizukuBridge
 
-/** 可选 Shizuku 服务状态（纯只读探测，绝不强依赖 Shizuku SDK，无 Shizuku 时零开销）。 */
+/** 可选 Shizuku 服务状态（经官方 AIDL 桥接探测，无 Shizuku 时零开销）。 */
 sealed interface ShizukuState {
     /** 未安装 Shizuku 管理器。 */
     data object NotInstalled : ShizukuState
 
-    /** 已安装但 Shizuku 服务未运行（binder 不可达）。 */
+    /** 已安装但 Shizuku 服务未运行（binder 不可达或尚未握手）。 */
     data object Stopped : ShizukuState
 
-    /** 服务运行中但本应用尚未获授 `API_V23` 权限。 */
+    /** 服务运行中但本应用尚未获授 Shizuku 权限。 */
     data class Unauthorized(val version: Int = 0) : ShizukuState
 
     /** 服务运行中且本应用已授权（[uid] 为 0 表示 root 模式，2000 表示 ADB shell 模式）。 */
@@ -32,13 +32,15 @@ enum class PrivilegedBackend {
     NONE,
 }
 
-/** 可选 Shizuku 运行时探测器（零第三方运行时依赖，纯标准 Android ContentProvider + PackageManager 只读探测）。 */
+/**
+ * 可选 Shizuku 运行时探测器： 不再直调受 `INTERACT_ACROSS_USERS_FULL` 保护的 `moe.shizuku.privileged.api.shizuku`，
+ * 统一经 [ShizukuBridge] 发送 `REQUEST_BINDER` 显式广播并读取 `oneway bindApplication` 异步握手状态。
+ */
 object ShizukuProbe {
-    const val MANAGER_PACKAGE = "moe.shizuku.privileged.api"
+    const val MANAGER_PACKAGE = ShizukuBridge.MANAGER_PACKAGE
     const val PROVIDER_AUTHORITY = "moe.shizuku.privileged.api.shizuku"
-    const val PERMISSION_API_V23 = "moe.shizuku.manager.permission.API_V23"
-    private const val METHOD_GET_BINDER = "getBinder"
-    private const val EXTRA_BINDER = "moe.shizuku.privileged.api.intent.extra.BINDER"
+    const val PERMISSION_API_V23 = ShizukuBridge.PERMISSION_API_V23
+    const val DEFAULT_PROBE_WAIT_MS = ShizukuBridge.DEFAULT_REQUEST_BINDER_TIMEOUT_MS
 
     /** 合并 root 与 Shizuku 探测结果，裁决当前可用提权后端。 */
     fun resolveBackend(hasRoot: Boolean?, shizuku: ShizukuState): PrivilegedBackend =
@@ -63,37 +65,54 @@ object ShizukuProbe {
             else -> ShizukuState.Ready(version = version, uid = serverUid)
         }
 
-    /** 只读探测本机 Shizuku 状态；任何权限或系统异常均安全降级为 [ShizukuState.NotInstalled] 或 [ShizukuState.Stopped]。 */
-    fun probe(context: Context): ShizukuState {
-        val installed = runCatching {
-            context.packageManager.getPackageInfo(
-                MANAGER_PACKAGE,
-                PackageManager.PackageInfoFlags.of(0L),
-            )
-            true
-        }
-            .getOrDefault(false)
-        if (!installed) return ShizukuState.NotInstalled
-
-        val binderAlive = probeBinderAlive(context)
-        if (!binderAlive) return ShizukuState.Stopped
-
-        val granted = runCatching {
-            context.checkSelfPermission(PERMISSION_API_V23) == PackageManager.PERMISSION_GRANTED
-        }
-            .getOrDefault(false)
-        return classify(
-            installed = true,
-            binderAlive = true,
-            permissionGranted = granted,
+    /** 将 [ShizukuBinderSnapshot] 映射为 [ShizukuState]（纯函数）。 */
+    fun fromSnapshot(installed: Boolean, snapshot: ShizukuBinderSnapshot): ShizukuState =
+        classify(
+            installed = installed,
+            binderAlive = snapshot.binderAlive && snapshot.attached,
+            permissionGranted = snapshot.permissionGranted,
+            version = snapshot.serverVersion.coerceAtLeast(0),
+            serverUid = if (snapshot.serverUid >= 0) snapshot.serverUid else ShizukuState.SHELL_UID,
         )
+
+    /** 本机是否安装了 Shizuku 管理器（`moe.shizuku.privileged.api`）。 */
+    fun isManagerInstalled(context: Context): Boolean = runCatching {
+        context.packageManager.getPackageInfo(
+            MANAGER_PACKAGE,
+            PackageManager.PackageInfoFlags.of(0L),
+        )
+        true
     }
+        .getOrDefault(false)
 
     /**
-     * 未链接 Shizuku SDK 的进程反序列化 `moe.shizuku.api.BinderContainer` 时，Android 会抛出
-     * `BadParcelableException` / `ClassNotFoundException`；因为 ShizukuProvider 仅在服务存活且 `pingBinder()`
-     * 成功时才写入 `BinderContainer`（停服时返回 `null`），捕获该类名错误即可在不引入 SDK 的前提下确认服务存活。
+     * 探测本机 Shizuku 状态：
+     * - 未安装 Shizuku 管理器时零广播、直接返回 [ShizukuState.NotInstalled]；
+     * - 已安装时经 [ShizukuBridge.requestBinder] 唤醒并等待异步 `bindApplication`，再按真实握手态分类；
+     * - 任何系统或 IPC 异常均安全降级为 [ShizukuState.NotInstalled] 或 [ShizukuState.Stopped]。
      */
+    fun probe(context: Context, waitTimeoutMs: Long = DEFAULT_PROBE_WAIT_MS): ShizukuState {
+        if (!isManagerInstalled(context)) return ShizukuState.NotInstalled
+        val attached = runCatching {
+            ShizukuBridge.requestBinder(context, waitTimeoutMs)
+        }
+            .getOrDefault(false)
+        if (!attached) {
+            val cached = ShizukuBridge.snapshot()
+            if (!cached.binderAlive || !cached.attached) return ShizukuState.Stopped
+        }
+        // 未授权时经 checkSelfPermission 刷新一次，感知用户在 Shizuku 管理器里刚授予的权限
+        ShizukuBridge.isPermissionGranted()
+        return fromSnapshot(installed = true, snapshot = ShizukuBridge.snapshot())
+    }
+
+    /** 读取内存中已缓存的 Shizuku 状态（不发广播、不阻塞，适合主线程快照读取）。 */
+    fun cachedState(context: Context): ShizukuState {
+        if (!isManagerInstalled(context)) return ShizukuState.NotInstalled
+        return fromSnapshot(installed = true, snapshot = ShizukuBridge.snapshot())
+    }
+
+    /** 保留给既有兼容单测的异常判定辅助函数。 */
     internal fun isBinderContainerParcelError(error: Throwable): Boolean {
         var cur: Throwable? = error
         while (cur != null) {
@@ -103,37 +122,4 @@ object ShizukuProbe {
         }
         return false
     }
-
-    private fun probeBinderAlive(context: Context): Boolean = runCatching {
-        val client =
-            context.contentResolver.acquireUnstableContentProviderClient(PROVIDER_AUTHORITY)
-                ?: return@runCatching false
-        try {
-            val reply = client.call(METHOD_GET_BINDER, null, Bundle()) ?: return@runCatching false
-            val direct = runCatching { reply.getBinder(EXTRA_BINDER) }
-            val rawBinder = direct.getOrNull()
-            if (rawBinder != null) return@runCatching rawBinder.pingBinder()
-            direct.exceptionOrNull()?.let { err ->
-                if (isBinderContainerParcelError(err)) return@runCatching true
-            }
-            @Suppress("DEPRECATION")
-            val containerResult = runCatching {
-                reply.getParcelable<android.os.Parcelable>(EXTRA_BINDER)
-            }
-            containerResult.exceptionOrNull()?.let { err ->
-                if (isBinderContainerParcelError(err)) return@runCatching true
-            }
-            val container = containerResult.getOrNull()
-            val binder = container?.let { obj ->
-                runCatching {
-                    obj.javaClass.getField("binder").get(obj) as? IBinder
-                }
-                    .getOrNull()
-            }
-            binder?.pingBinder() == true
-        } finally {
-            runCatching { client.close() }
-        }
-    }
-        .getOrDefault(false)
 }

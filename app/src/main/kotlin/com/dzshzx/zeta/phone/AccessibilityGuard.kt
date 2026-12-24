@@ -8,8 +8,9 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Settings
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.Notifier
-import com.dzshzx.zeta.core.RootExec
+import com.dzshzx.zeta.core.PrivilegedProcessLauncher
 import com.dzshzx.zeta.core.Settings as ZetaSettings
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -257,13 +258,14 @@ object AccessibilityGuard {
             is AppendResult.Added -> {
                 restores += now
                 failed = false
-                DiagLog.info(DiagTopic.Accessibility, "已通过 root 把无障碍服务加回启用列表" + result.note())
+                val via = backendLabel(result.backend)
+                DiagLog.info(DiagTopic.Accessibility, "已通过 $via 把无障碍服务加回启用列表" + result.note())
                 cancelNotice(context)
             }
             AppendResult.Present -> lastListed = true
             AppendResult.NoRoot ->
                 failOnce {
-                    DiagLog.warn(DiagTopic.Accessibility, "没有 root，没法自动加回无障碍服务，已发通知")
+                    DiagLog.warn(DiagTopic.Accessibility, "没有 root 或已授权的 Shizuku，没法自动加回无障碍服务，已发通知")
                     notice(
                         context,
                         Strings.phoneAccessibilityOffTitle(),
@@ -290,8 +292,11 @@ object AccessibilityGuard {
 
     /** 追加的结果。 */
     sealed interface AppendResult {
-        /** 加进去了；[retries] 是因为列表被别人改过而重读的次数。 */
-        data class Added(val retries: Int) : AppendResult {
+        /** 加进去了；[retries] 是因为列表被别人改过而重读的次数，[backend] 是实际执行提权写入的后端。 */
+        data class Added(
+            val retries: Int,
+            val backend: PrivilegedProcessLauncher.Backend = PrivilegedProcessLauncher.Backend.ROOT,
+        ) : AppendResult {
             fun note(): String = if (retries > 0) "（期间列表被别处改过，重读了 $retries 次）" else ""
         }
 
@@ -302,7 +307,7 @@ object AccessibilityGuard {
         data class Failed(val reason: String) : AppendResult
     }
 
-    /** 用 root 把 Zeta 的无障碍服务加进系统的启用列表（[append]），等它连上。返回是否连上了。在后台线程调用。 */
+    /** 用特权后端（Root 优先，无 Root 时走已授权 Shizuku）把 Zeta 的无障碍服务加进系统的启用列表（[append]），等它连上。返回是否连上了。在后台线程调用。 */
     fun enable(context: Context, why: String = "要用手机工具"): Boolean {
         if (connected) return true
         append(context, why)
@@ -314,51 +319,96 @@ object AccessibilityGuard {
     }
 
     /**
-     * 经 root 把本包的服务追加到启用列表末尾，并打开总开关 `accessibility_enabled`。
+     * 经特权后端（Root 优先，无 Root 时走 Shizuku `Ready`）把本包的服务追加到启用列表末尾，并打开总开关 `accessibility_enabled`。
      * 比较后写入：脚本里先读当前值，和这边算新值时依据的不一样（中间被别人改过）就不写、把新值报回来， 这边按新值重算再试。写完再读一遍，核对别的服务都还在。在后台线程调用。
      */
     fun append(context: Context, why: String? = null): AppendResult =
         synchronized(lock) {
-            var expected = AccessibilityList.normalize(read(context))
-            var retries = 0
-            repeat(ATTEMPTS) {
-                if (AccessibilityList.contains(expected, SERVICE)) return alreadyListed(context)
-                val next = AccessibilityList.withAdded(expected, SERVICE)
-                val result = runCatching {
-                    RootExec.run(
-                        RootExec.busyboxScript(COMPARE_AND_SET, expected, next, "1"),
-                        10_000,
-                    )
-                }
-                    .getOrNull()
-                val out = result?.stdout.orEmpty().trim()
-                when {
-                    out == "ok" -> return written(context, expected, why, retries)
-                    out.startsWith(CHANGED) -> {
-                        expected = AccessibilityList.normalize(out.removePrefix(CHANGED))
-                        retries++
+            val backend = PrivilegedProcessLauncher.activeBackend(context)
+            appendWith(
+                service = SERVICE,
+                readCurrent = { read(context) },
+                runCompareAndSet = { expected, next ->
+                    if (backend == PrivilegedProcessLauncher.Backend.NONE) {
+                        backend to null
+                    } else {
+                        val result = runCatching {
+                            PrivilegedProcessLauncher.runPositionalScript(
+                                COMPARE_AND_SET,
+                                expected,
+                                next,
+                                "1",
+                                timeoutMs = 10_000L,
+                                context = context,
+                            )
+                        }
+                            .getOrNull()
+                        backend to result
                     }
-                    result == null || result.exitCode != 0 && !RootExec.hasRoot() ->
-                        return AppendResult.NoRoot
-                    else ->
-                        return AppendResult.Failed(
-                            (result.stderr.ifBlank { out }).trim().take(300).ifEmpty {
-                                "退出码 ${result.exitCode}"
-                            },
-                        )
-                }
-            }
-            AppendResult.Failed("列表一直在被别处改动，试了 $ATTEMPTS 次没写进去")
+                },
+                onAlreadyListed = { alreadyListed(context) },
+                onWritten = { expected, retries, usedBackend ->
+                    written(context, expected, why, retries, usedBackend)
+                },
+            )
         }
+
+    internal fun appendWith(
+        service: String,
+        readCurrent: () -> String?,
+        runCompareAndSet:
+            (expected: String, next: String) -> Pair<
+                    PrivilegedProcessLauncher.Backend,
+                    CommandResult?,
+                >,
+        onAlreadyListed: () -> AppendResult,
+        onWritten:
+            (
+                expected: String,
+                retries: Int,
+                backend: PrivilegedProcessLauncher.Backend,
+            ) -> AppendResult,
+    ): AppendResult {
+        var expected = AccessibilityList.normalize(readCurrent())
+        var retries = 0
+        repeat(ATTEMPTS) {
+            if (AccessibilityList.contains(expected, service)) return onAlreadyListed()
+            val next = AccessibilityList.withAdded(expected, service)
+            val (backend, result) = runCompareAndSet(expected, next)
+            if (backend == PrivilegedProcessLauncher.Backend.NONE) {
+                return AppendResult.NoRoot
+            }
+            val out = result?.stdout.orEmpty().trim()
+            when {
+                out == "ok" -> return onWritten(expected, retries, backend)
+                out.startsWith(CHANGED) -> {
+                    expected = AccessibilityList.normalize(out.removePrefix(CHANGED))
+                    retries++
+                }
+                result == null -> return AppendResult.Failed("执行提权脚本失败")
+                result.exitCode != 0 &&
+                    result.stderr == PrivilegedProcessLauncher.NO_BACKEND_ERROR ->
+                    return AppendResult.NoRoot
+                else ->
+                    return AppendResult.Failed(
+                        (result.stderr.ifBlank { out }).trim().take(300).ifEmpty {
+                            "退出码 ${result.exitCode}"
+                        },
+                    )
+            }
+        }
+        return AppendResult.Failed("列表一直在被别处改动，试了 $ATTEMPTS 次没写进去")
+    }
 
     /** 列表里已经有本包的服务：总开关也要开着，系统才会去绑定。持着 [lock] 调用。 */
     private fun alreadyListed(context: Context): AppendResult {
-        runCatching {
-            RootExec.run(
-                RootExec.busyboxScript("settings put secure accessibility_enabled 1"),
-                10_000,
+        try {
+            PrivilegedProcessLauncher.runPositionalScript(
+                ENABLE_MASTER_SCRIPT,
+                timeoutMs = 10_000L,
+                context = context,
             )
-        }
+        } catch (_: Throwable) {}
         setArmed(context, true)
         return AppendResult.Present
     }
@@ -368,6 +418,7 @@ object AccessibilityGuard {
         expected: String,
         why: String?,
         retries: Int,
+        backend: PrivilegedProcessLauncher.Backend,
     ): AppendResult {
         setArmed(context, true)
         val after = read(context)
@@ -375,13 +426,19 @@ object AccessibilityGuard {
         if (lost.isNotEmpty()) {
             DiagLog.error(DiagTopic.Accessibility, "写入后别的无障碍服务不见了：${lost.joinToString()}")
         }
-        if (why != null) DiagLog.info(DiagTopic.Accessibility, "已通过 root 打开无障碍服务（$why）")
+        if (why != null) {
+            DiagLog.info(
+                DiagTopic.Accessibility,
+                "已通过 ${backendLabel(backend)} 打开无障碍服务（$why）",
+            )
+        }
         lastListed = true
-        return AppendResult.Added(retries)
+        return AppendResult.Added(retries, backend)
     }
 
     /**
-     * 经 root 把本包的服务从启用列表里拿掉（Zeta 里的“关闭无障碍服务”，或者重新绑定前先拿掉）。 之后不再守护，直到它下次被打开。别的服务原样保留，同样比较后写入。在后台线程调用。
+     * 经特权后端（Root 优先，无 Root 时走 Shizuku `Ready`）把本包的服务从启用列表里拿掉（Zeta 里的“关闭无障碍服务”，或者重新绑定前先拿掉）。
+     * 之后不再守护，直到它下次被打开。别的服务原样保留，同样比较后写入。在后台线程调用。
      */
     fun remove(context: Context?, why: String, disarmHook: Boolean = true) =
         synchronized(lock) {
@@ -390,50 +447,75 @@ object AccessibilityGuard {
             lastListed = false
             // 若用户曾显式启用 LSPosed 无障碍守护，手动关闭时通过 Secure 键解除武装；自愈重绑时保留武装态
             if (disarmHook) {
-                runCatching {
-                    RootExec.run(
-                        RootExec.busyboxScript(
-                            "settings put secure \"\$2\" 0 >/dev/null 2>&1 || true",
-                            hookSecureKey(),
-                        ),
-                        5_000,
+                try {
+                    PrivilegedProcessLauncher.runPositionalScript(
+                        DISARM_HOOK_SCRIPT,
+                        hookSecureKey(),
+                        timeoutMs = 5_000L,
+                        context = target,
                     )
-                }
+                } catch (_: Throwable) {}
             }
-            var expected = AccessibilityList.normalize(target?.let(::read))
-            repeat(ATTEMPTS) {
-                if (!AccessibilityList.contains(expected, SERVICE)) return@synchronized
-                val next = AccessibilityList.withRemoved(expected, SERVICE)
-                val result = runCatching {
-                    RootExec.run(
-                        RootExec.busyboxScript(COMPARE_AND_SET, expected, next, "0"),
-                        10_000,
-                    )
-                }
-                    .getOrNull()
-                val out = result?.stdout.orEmpty().trim()
-                when {
-                    out == "ok" -> {
-                        DiagLog.info(DiagTopic.Accessibility, "Zeta 关掉了自己的无障碍服务（$why）")
-                        return@synchronized
-                    }
-                    out.startsWith(CHANGED) ->
-                        expected = AccessibilityList.normalize(out.removePrefix(CHANGED))
-                    else -> {
-                        DiagLog.warn(DiagTopic.Accessibility, "关掉无障碍服务没有成功（$why）")
-                        return@synchronized
-                    }
-                }
+            val removed =
+                removeWith(
+                    service = SERVICE,
+                    readCurrent = { target?.let(::read) },
+                    runCompareAndSet = { expected, next ->
+                        runCatching {
+                            PrivilegedProcessLauncher.runPositionalScript(
+                                COMPARE_AND_SET,
+                                expected,
+                                next,
+                                "0",
+                                timeoutMs = 10_000L,
+                                context = target,
+                            )
+                        }
+                            .getOrNull()
+                    },
+                )
+            if (removed == true) {
+                DiagLog.info(DiagTopic.Accessibility, "Zeta 关掉了自己的无障碍服务（$why）")
+            } else if (removed == false) {
+                DiagLog.warn(DiagTopic.Accessibility, "关掉无障碍服务没有成功（$why）")
             }
         }
 
+    /** 返回 `true` 表示写入成功、`false` 表示尝试移除失败、`null` 表示本就不在列表中无需写入。 */
+    internal fun removeWith(
+        service: String,
+        readCurrent: () -> String?,
+        runCompareAndSet: (expected: String, next: String) -> CommandResult?,
+    ): Boolean? {
+        var expected = AccessibilityList.normalize(readCurrent())
+        repeat(ATTEMPTS) {
+            if (!AccessibilityList.contains(expected, service)) return null
+            val next = AccessibilityList.withRemoved(expected, service)
+            val result = runCompareAndSet(expected, next)
+            val out = result?.stdout.orEmpty().trim()
+            when {
+                out == "ok" -> return true
+                out.startsWith(CHANGED) ->
+                    expected = AccessibilityList.normalize(out.removePrefix(CHANGED))
+                else -> return false
+            }
+        }
+        return false
+    }
+
+    private fun backendLabel(backend: PrivilegedProcessLauncher.Backend): String =
+        if (backend == PrivilegedProcessLauncher.Backend.SHIZUKU) "Shizuku" else "root"
+
     private const val CHANGED = "changed:"
+
+    internal const val ENABLE_MASTER_SCRIPT = "settings put secure accessibility_enabled 1"
+    internal const val DISARM_HOOK_SCRIPT = "settings put secure \"\$2\" 0 >/dev/null 2>&1 || true"
 
     /**
      * $2 算新值时依据的旧值，$3 新值，$4 为 1 时同时打开总开关。读到的和 $2 不一样就不写，报 `changed:<当前值>`。
      * 新值为空时删掉这一项（和系统设置里关光所有服务一样）。
      */
-    private const val COMPARE_AND_SET =
+    internal const val COMPARE_AND_SET =
         "cur=\$(settings get secure enabled_accessibility_services); [ \"\$cur\" = null ] && cur=; " +
             "if [ \"\$cur\" != \"\$2\" ]; then printf 'changed:%s' \"\$cur\"; exit 3; fi; " +
             "if [ -n \"\$3\" ]; then settings put secure enabled_accessibility_services \"\$3\" || exit 4; " +

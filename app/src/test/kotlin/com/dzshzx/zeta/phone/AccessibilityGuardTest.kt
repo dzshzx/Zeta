@@ -1,6 +1,9 @@
 package com.dzshzx.zeta.phone
 
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.CommandResult
+import com.dzshzx.zeta.core.PrivilegedProcessLauncher
+import com.dzshzx.zeta.core.ShizukuState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -107,5 +110,109 @@ class AccessibilityGuardTest {
             GuardAction.Restore,
             decide(recent = three.take(2) + (now - window)),
         )
+    }
+
+    @Test
+    fun appendAndRemoveViaShizukuPreservePositionalArgsAndOtherServices() {
+        try {
+            val captured = ArrayList<List<String>>()
+            var currentOnDevice = others
+            PrivilegedProcessLauncher.configureForTest(
+                hasRoot = { false },
+                shizukuReady = { true },
+                shizukuUid = { ShizukuState.SHELL_UID },
+                onShizukuRun = { cmd, _, _ ->
+                    captured += cmd.toList()
+                    // 验证 Blocker-6：Shizuku 固定以 "" 占住 $1，业务参数位于 $2/$3/$4（argv[5..7]）
+                    assertEquals(PrivilegedProcessLauncher.SHIZUKU_SHELL_BIN, cmd[0])
+                    assertEquals("-c", cmd[1])
+                    assertEquals(AccessibilityGuard.COMPARE_AND_SET, cmd[2])
+                    assertEquals(PrivilegedProcessLauncher.SHIZUKU_ARGV0, cmd[3])
+                    assertEquals("", cmd[4])
+                    val expected = cmd[5]
+                    val next = cmd[6]
+                    if (currentOnDevice != expected) {
+                        CommandResult(3, "changed:$currentOnDevice", "")
+                    } else {
+                        currentOnDevice = next
+                        CommandResult(0, "ok\n", "")
+                    }
+                },
+            )
+
+            // 模拟读与写之间被第三方新增了另一无障碍服务，确认重试且零丢项
+            val thirdParty = "com.third.party/.HelperService"
+            currentOnDevice = "$others:$thirdParty"
+            val added =
+                AccessibilityGuard.appendWith(
+                    service = dev,
+                    readCurrent = { others },
+                    runCompareAndSet = { expected, next ->
+                        val backend = PrivilegedProcessLauncher.activeBackend()
+                        backend to
+                            PrivilegedProcessLauncher.runPositionalScript(
+                                AccessibilityGuard.COMPARE_AND_SET,
+                                expected,
+                                next,
+                                "1",
+                            )
+                    },
+                    onAlreadyListed = { AccessibilityGuard.AppendResult.Present },
+                    onWritten = { _, retries, backend ->
+                        AccessibilityGuard.AppendResult.Added(retries, backend)
+                    },
+                )
+
+            assertEquals(
+                AccessibilityGuard.AppendResult.Added(
+                    retries = 1,
+                    backend = PrivilegedProcessLauncher.Backend.SHIZUKU,
+                ),
+                added,
+            )
+            assertEquals("$others:$thirdParty:$dev", currentOnDevice)
+            assertTrue(AccessibilityList.lost("$others:$thirdParty", currentOnDevice).isEmpty())
+            assertEquals("1", captured.last()[7])
+
+            // 通过 Shizuku 移除本包服务时 $4="0" 且他项原样保留
+            val removed =
+                AccessibilityGuard.removeWith(
+                    service = dev,
+                    readCurrent = { currentOnDevice },
+                    runCompareAndSet = { expected, next ->
+                        PrivilegedProcessLauncher.runPositionalScript(
+                            AccessibilityGuard.COMPARE_AND_SET,
+                            expected,
+                            next,
+                            "0",
+                        )
+                    },
+                )
+            assertEquals(true, removed)
+            assertEquals("$others:$thirdParty", currentOnDevice)
+            assertEquals("0", captured.last()[7])
+        } finally {
+            PrivilegedProcessLauncher.resetForTest()
+        }
+    }
+
+    @Test
+    fun appendReturnsNoRootWhenNoPrivilegedBackendAvailable() {
+        var calls = 0
+        val result =
+            AccessibilityGuard.appendWith(
+                service = dev,
+                readCurrent = { others },
+                runCompareAndSet = { _, _ ->
+                    calls++
+                    PrivilegedProcessLauncher.Backend.NONE to null
+                },
+                onAlreadyListed = { AccessibilityGuard.AppendResult.Present },
+                onWritten = { _, retries, backend ->
+                    AccessibilityGuard.AppendResult.Added(retries, backend)
+                },
+            )
+        assertEquals(AccessibilityGuard.AppendResult.NoRoot, result)
+        assertEquals(1, calls)
     }
 }

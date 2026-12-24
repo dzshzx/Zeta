@@ -6,6 +6,8 @@ import android.os.Build
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.ShizukuProbe
+import com.dzshzx.zeta.core.ShizukuState
 import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.diag.DiagLine
 import com.dzshzx.zeta.core.diag.DiagnosticsCore
@@ -19,6 +21,7 @@ internal object Diagnostics {
     fun environment(
         context: Context,
         hasRoot: Boolean?,
+        shizuku: ShizukuState = ShizukuProbe.cachedState(context),
     ): List<DiagLine> =
         listOf(
             DiagLine(
@@ -51,6 +54,7 @@ internal object Diagnostics {
                     true -> Strings.settingsPermGranted()
                 },
             ),
+            DiagLine("Shizuku", shizukuStatusValue(shizuku)),
             DiagLine(
                 Strings.diagEnvA11yGuard(),
                 (if (AccessibilityGuard.autoRestore(context)) Strings.diagEnvA11yAutoOn()
@@ -60,6 +64,27 @@ internal object Diagnostics {
                     else Strings.diagEnvA11yUnarmed(),
             ),
         )
+
+    internal fun shizukuStatusValue(state: ShizukuState): String =
+        when (state) {
+            ShizukuState.NotInstalled -> Strings.settingsPermShizukuNotInstalled()
+            ShizukuState.Stopped -> Strings.settingsPermShizukuStopped()
+            is ShizukuState.Unauthorized ->
+                if (state.version > 0) {
+                    Strings.diagEnvShizukuUnauthorizedVersion(state.version.toString())
+                } else {
+                    Strings.diagEnvRootDenied()
+                }
+            is ShizukuState.Ready ->
+                if (state.version > 0) {
+                    Strings.diagEnvShizukuReadyVersion(
+                        state.version.toString(),
+                        state.uid.toString(),
+                    )
+                } else {
+                    Strings.diagEnvShizukuReady(state.uid.toString())
+                }
+        }
 
     suspend fun export(
         context: Context,
@@ -84,7 +109,7 @@ internal object Diagnostics {
             uri = uri,
             backend = backend,
             knownFiles = knownFiles,
-            envLines = { environment(context, hasRoot) },
+            envLines = { environment(context, hasRoot, ShizukuProbe.probe(context)) },
             permLines = { snapshot ->
                 PermissionHealth.items(snapshot, settings, hasRoot, schedules, notifyRules).map {
                     DiagLine(it.title, it.value)

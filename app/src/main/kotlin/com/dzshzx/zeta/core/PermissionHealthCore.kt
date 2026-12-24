@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
@@ -14,7 +15,9 @@ import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.notify.ZetaNotificationListener
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
 import com.dzshzx.zeta.core.schedule.ScheduleStore
+import com.dzshzx.zeta.core.shizuku.ShizukuBridge
 import com.dzshzx.zeta.phone.AccessibilityGuard
+import com.dzshzx.zeta.phone.PhoneDeviceProfile
 import com.dzshzx.zeta.phone.tools.HealthReader
 import com.dzshzx.zeta.phone.tools.HealthSummary
 import com.dzshzx.zeta.phone.tools.PersonalTools
@@ -62,8 +65,12 @@ data class PermissionSnapshot(
     val notificationListener: Boolean = false,
     /** 健康连接的读权限都给了；这台手机没有健康连接时是 null（不列这一项）。 */
     val health: Boolean? = null,
-    /** 可选 Shizuku 服务状态（无 Root 时的降级只读探测，不影响核心 10 项权限列表）。 */
+    /** 可选 Shizuku 服务状态（无 Root 时的降级探测，不影响核心 10 项权限列表）。 */
     val shizuku: ShizukuState = ShizukuState.NotInstalled,
+    /** 当前设备是否为小米 HyperOS / MIUI（仅包含 Shizuku 探测时填入）。 */
+    val isHyperOsOrMiui: Boolean = false,
+    /** HyperOS `persist.security.adbinput` 状态（true=开启，false=关闭，null=未检测或未设置）。 */
+    val hyperOsAdbInput: Boolean? = null,
 )
 
 /** 权限评估所需的非系统快照输入（便于纯 JVM 单元测试）。 */
@@ -141,8 +148,23 @@ data class PermissionCheck(
     val detail: PermissionDetail,
 )
 
-/** 单项权限经 root 修复时执行的脚本与位置参数（`$2`, `$3`, …）。 */
+/** 单项权限经提权修复时执行的脚本与位置参数（`$2`, `$3`, …）。 */
 data class RootFixSpec(val script: String, val args: List<String>)
+
+/** 权限健康页发起 Shizuku 一键授权的编排结果。 */
+enum class ShizukuAuthorizeOutcome {
+    /** 已成功向 Shizuku 服务端发出授权弹窗请求。 */
+    REQUESTED,
+
+    /** 本应用已获 Shizuku 授权，无需重复弹窗。 */
+    ALREADY_GRANTED,
+
+    /**
+     * 服务端未唤醒、曾被持久拒绝（`shouldShowRequestPermissionRationale == true`，服务端将静默短路不弹窗）或发起失败，需打开 Shizuku
+     * 管理器手动开启。
+     */
+    OPEN_MANAGER,
+}
 
 /**
  * 权限检查与经 root 修复的核心编排。
@@ -153,7 +175,28 @@ object PermissionHealthCore {
     /** HyperOS / MIUI 自启动的 appop。没有它时开机广播和闹钟都拉不起没在运行的 Zeta。 */
     const val MIUI_AUTO_START = 10008
 
-    fun snapshot(context: Context, includeShizuku: Boolean = false): PermissionSnapshot {
+    /** 权限健康页向 Shizuku 发起授权请求的默认请求码。 */
+    const val SHIZUKU_PERMISSION_REQUEST_CODE = 1001
+
+    /** HyperOS / MIUI 控制 `uid=2000` Shell 注入触控的系统属性键（「USB 调试（安全设置）」）。 */
+    const val PROP_MIUI_ADB_INPUT = "persist.security.adbinput"
+
+    /** Shizuku `Ready` 下开放一键修复的 6 项权限（Root 始终优先并支持全部 9 项）。 */
+    val SHIZUKU_FIXABLE_PERMISSIONS: Set<PermissionId> =
+        setOf(
+            PermissionId.Accessibility,
+            PermissionId.Battery,
+            PermissionId.Notifications,
+            PermissionId.NotificationHistory,
+            PermissionId.ExactAlarm,
+            PermissionId.Health,
+        )
+
+    fun snapshot(
+        context: Context,
+        includeShizuku: Boolean = false,
+        activeShizukuProbe: Boolean = true,
+    ): PermissionSnapshot {
         val packageName = context.packageName
         val power = context.getSystemService(PowerManager::class.java)
         val activity = context.getSystemService(ActivityManager::class.java)
@@ -181,6 +224,33 @@ object PermissionHealthCore {
                     ?.name
                     ?.toString()
             }
+        val shizukuState =
+            resolveSnapshotShizukuState(
+                includeShizuku = includeShizuku,
+                activeShizukuProbe = activeShizukuProbe,
+                probe = { ShizukuProbe.probe(context) },
+                cached = { ShizukuProbe.cachedState(context) },
+            )
+        val hyperOs =
+            if (includeShizuku) {
+                NotificationTrackPolicy.isHyperOsOrMiui(
+                    manufacturer = Build.MANUFACTURER,
+                    brand = Build.BRAND,
+                    systemProperty = PhoneDeviceProfile::systemProp,
+                )
+            } else {
+                false
+            }
+        val adbInput =
+            if (
+                hyperOs &&
+                    shizukuState is ShizukuState.Ready &&
+                    shizukuState.uid == ShizukuState.SHELL_UID
+            ) {
+                readHyperOsAdbInput()
+            } else {
+                null
+            }
         return PermissionSnapshot(
             accessibilityListed = listed,
             accessibilityConnected = AccessibilityGuard.connected,
@@ -198,14 +268,113 @@ object PermissionHealthCore {
                 if (HealthReader.available(context))
                     HealthReader.granted(context).containsAll(HealthSummary.PERMISSIONS)
                 else null,
-            shizuku =
-                if (includeShizuku) ShizukuProbe.probe(context) else ShizukuState.NotInstalled,
+            shizuku = shizukuState,
+            isHyperOsOrMiui = hyperOs,
+            hyperOsAdbInput = adbInput,
         )
     }
 
     /** 结合 root 与可选 Shizuku 状态返回当前可用的提权执行后端（Root 始终优先）。 */
     fun privilegedBackend(hasRoot: Boolean?, snapshot: PermissionSnapshot?): PrivilegedBackend =
         ShizukuProbe.resolveBackend(hasRoot, snapshot?.shizuku ?: ShizukuState.NotInstalled)
+
+    /** 裁决 [id] 在当前提权后端（Root 优先，无 Root 时降级至 Shizuku `Ready`）下是否开放一键修复。 */
+    fun canAutoFix(id: PermissionId, hasRoot: Boolean?, shizuku: ShizukuState): Boolean =
+        when (ShizukuProbe.resolveBackend(hasRoot, shizuku)) {
+            PrivilegedBackend.ROOT -> id != PermissionId.Root
+            PrivilegedBackend.SHIZUKU -> id in SHIZUKU_FIXABLE_PERMISSIONS
+            PrivilegedBackend.NONE -> false
+        }
+
+    /** 解析 `persist.security.adbinput` 属性值：`"1"`/`"true"` 为开启，`"0"`/`"false"` 为关闭，其余空值为未知（null）。 */
+    fun parseAdbInputProp(raw: String?): Boolean? =
+        when (raw?.trim()?.lowercase()) {
+            "1",
+            "true" -> true
+            "0",
+            "false" -> false
+            else -> null
+        }
+
+    /**
+     * 判断是否应展示 HyperOS 「USB 调试（安全设置）」提示： 仅在无 Root、小米 HyperOS / MIUI 且 Shizuku 以 `uid=2000`（Shell
+     * 模式）就绪且 `persist.security.adbinput` 未开启时返回 `true`。
+     */
+    fun needsHyperOsAdbInputHint(
+        hasRoot: Boolean?,
+        shizuku: ShizukuState,
+        isHyperOsOrMiui: Boolean,
+        adbInputEnabled: Boolean?,
+    ): Boolean {
+        if (hasRoot == true || !isHyperOsOrMiui) return false
+        if (shizuku !is ShizukuState.Ready || shizuku.uid != ShizukuState.SHELL_UID) return false
+        return adbInputEnabled != true
+    }
+
+    fun needsHyperOsAdbInputHint(hasRoot: Boolean?, snapshot: PermissionSnapshot?): Boolean {
+        if (snapshot == null) return false
+        return needsHyperOsAdbInputHint(
+            hasRoot = hasRoot,
+            shizuku = snapshot.shizuku,
+            isHyperOsOrMiui = snapshot.isHyperOsOrMiui,
+            adbInputEnabled = snapshot.hyperOsAdbInput,
+        )
+    }
+
+    internal fun readHyperOsAdbInput(
+        readProp: (String) -> String? = PhoneDeviceProfile::systemProp,
+        readShizukuProp: (String) -> String? = { key -> ShizukuBridge.getSystemProperty(key, "") },
+    ): Boolean? {
+        parseAdbInputProp(readProp(PROP_MIUI_ADB_INPUT))?.let {
+            return it
+        }
+        return parseAdbInputProp(readShizukuProp(PROP_MIUI_ADB_INPUT))
+    }
+
+    internal fun resolveSnapshotShizukuState(
+        includeShizuku: Boolean,
+        activeShizukuProbe: Boolean,
+        probe: () -> ShizukuState,
+        cached: () -> ShizukuState,
+    ): ShizukuState = if (includeShizuku && activeShizukuProbe) probe() else cached()
+
+    /**
+     * 编排 Shizuku 一键授权请求（后台线程调用）：
+     * 1. 先经 `requestBinder` 唤醒握手，失败时返回 [ShizukuAuthorizeOutcome.OPEN_MANAGER]；
+     * 2. 若 `isPermissionGranted()` 已授权，返回 [ShizukuAuthorizeOutcome.ALREADY_GRANTED]；
+     * 3. 若 `shouldShowRequestPermissionRationale()` 为 `true`（服务端持久化拒绝，再调 `requestPermission`
+     *    会静默短路不弹窗），返回 [ShizukuAuthorizeOutcome.OPEN_MANAGER]；
+     * 4. 否则调用 `requestPermission(requestCode)`，成功返回 [ShizukuAuthorizeOutcome.REQUESTED]，失败返回
+     *    [ShizukuAuthorizeOutcome.OPEN_MANAGER]。
+     */
+    fun requestShizukuPermission(
+        context: Context,
+        requestCode: Int = SHIZUKU_PERMISSION_REQUEST_CODE,
+    ): ShizukuAuthorizeOutcome =
+        requestShizukuPermissionWith(
+            requestCode = requestCode,
+            requestBinder = { ShizukuBridge.requestBinder(context.applicationContext) },
+            isPermissionGranted = ShizukuBridge::isPermissionGranted,
+            shouldShowRationale = ShizukuBridge::shouldShowRequestPermissionRationale,
+            requestPermission = ShizukuBridge::requestPermission,
+        )
+
+    internal fun requestShizukuPermissionWith(
+        requestCode: Int = SHIZUKU_PERMISSION_REQUEST_CODE,
+        requestBinder: () -> Boolean,
+        isPermissionGranted: () -> Boolean,
+        shouldShowRationale: () -> Boolean,
+        requestPermission: (Int) -> Boolean,
+    ): ShizukuAuthorizeOutcome {
+        if (!requestBinder()) return ShizukuAuthorizeOutcome.OPEN_MANAGER
+        if (isPermissionGranted()) return ShizukuAuthorizeOutcome.ALREADY_GRANTED
+        if (shouldShowRationale()) return ShizukuAuthorizeOutcome.OPEN_MANAGER
+        return if (requestPermission(requestCode)) {
+            ShizukuAuthorizeOutcome.REQUESTED
+        } else {
+            ShizukuAuthorizeOutcome.OPEN_MANAGER
+        }
+    }
 
     /** 读小米系统自己的那项 appop（隐藏接口，经反射）；别的系统上这一项不存在，返回 null。 */
     private fun miuiAutoStart(context: Context): Boolean? = runCatching {
@@ -257,16 +426,17 @@ object PermissionHealthCore {
                     PermissionCheck(it, PermissionStatus.Checking, false, PermissionDetail.Checking)
                 }
         }
+        val shizuku = snapshot.shizuku
         return listOfNotNull(
             evalRoot(root),
-            evalAccessibility(snapshot, input.phoneTools, root),
-            evalBattery(snapshot, root),
+            evalAccessibility(snapshot, input.phoneTools, root, shizuku),
+            evalBattery(snapshot, root, shizuku),
             evalBackgroundStart(snapshot, root),
-            evalNotifications(snapshot, root),
-            evalNotificationHistory(snapshot, root),
-            evalHealth(snapshot, root),
+            evalNotifications(snapshot, root, shizuku),
+            evalNotificationHistory(snapshot, root, shizuku),
+            evalHealth(snapshot, root, shizuku),
         ) +
-            evalSchedules(snapshot, input.hasEnabledSchedules, root) +
+            evalSchedules(snapshot, input.hasEnabledSchedules, root, shizuku) +
             evalNotificationListener(snapshot, input.hasEnabledNotifyRules, root)
     }
 
@@ -299,8 +469,10 @@ object PermissionHealthCore {
         snapshot: PermissionSnapshot,
         phoneTools: Boolean,
         root: Boolean?,
-    ): PermissionCheck =
-        when {
+        shizuku: ShizukuState,
+    ): PermissionCheck {
+        val fixable = canAutoFix(PermissionId.Accessibility, root, shizuku)
+        return when {
             snapshot.accessibilityConnected ->
                 PermissionCheck(
                     PermissionId.Accessibility,
@@ -319,10 +491,10 @@ object PermissionHealthCore {
                 PermissionCheck(
                     PermissionId.Accessibility,
                     PermissionStatus.Attention,
-                    root == true,
+                    fixable,
                     PermissionDetail.AccessibilityReconnect,
                 )
-            root == true ->
+            fixable ->
                 PermissionCheck(
                     PermissionId.Accessibility,
                     PermissionStatus.Idle,
@@ -337,21 +509,27 @@ object PermissionHealthCore {
                     PermissionDetail.AccessibilityNoRoot,
                 )
         }
+    }
 
-    private fun evalBattery(snapshot: PermissionSnapshot, root: Boolean?): PermissionCheck =
-        when {
+    private fun evalBattery(
+        snapshot: PermissionSnapshot,
+        root: Boolean?,
+        shizuku: ShizukuState,
+    ): PermissionCheck {
+        val fixable = canAutoFix(PermissionId.Battery, root, shizuku)
+        return when {
             !snapshot.ignoringBatteryOptimizations ->
                 PermissionCheck(
                     PermissionId.Battery,
                     PermissionStatus.Missing,
-                    root == true,
+                    fixable,
                     PermissionDetail.BatteryNotAllowed,
                 )
             snapshot.backgroundRestricted ->
                 PermissionCheck(
                     PermissionId.Battery,
                     PermissionStatus.Attention,
-                    root == true,
+                    fixable,
                     PermissionDetail.BatteryRestricted,
                 )
             else ->
@@ -362,6 +540,7 @@ object PermissionHealthCore {
                     PermissionDetail.BatteryReady,
                 )
         }
+    }
 
     private fun evalBackgroundStart(
         snapshot: PermissionSnapshot,
@@ -386,13 +565,17 @@ object PermissionHealthCore {
                 )
         }
 
-    private fun evalNotifications(snapshot: PermissionSnapshot, root: Boolean?): PermissionCheck =
+    private fun evalNotifications(
+        snapshot: PermissionSnapshot,
+        root: Boolean?,
+        shizuku: ShizukuState,
+    ): PermissionCheck =
         when {
             !snapshot.notificationsGranted ->
                 PermissionCheck(
                     PermissionId.Notifications,
                     PermissionStatus.Missing,
-                    root == true,
+                    canAutoFix(PermissionId.Notifications, root, shizuku),
                     PermissionDetail.NotificationsNotAllowed,
                 )
             snapshot.blockedChannels.isNotEmpty() ->
@@ -414,6 +597,7 @@ object PermissionHealthCore {
     private fun evalNotificationHistory(
         snapshot: PermissionSnapshot,
         root: Boolean?,
+        shizuku: ShizukuState,
     ): PermissionCheck =
         when {
             snapshot.notificationHistory == true ->
@@ -427,12 +611,16 @@ object PermissionHealthCore {
                 PermissionCheck(
                     PermissionId.NotificationHistory,
                     PermissionStatus.Idle,
-                    root == true,
+                    canAutoFix(PermissionId.NotificationHistory, root, shizuku),
                     PermissionDetail.NotificationHistoryOff,
                 )
         }
 
-    private fun evalHealth(snapshot: PermissionSnapshot, root: Boolean?): PermissionCheck? =
+    private fun evalHealth(
+        snapshot: PermissionSnapshot,
+        root: Boolean?,
+        shizuku: ShizukuState,
+    ): PermissionCheck? =
         when (snapshot.health) {
             null -> null
             true ->
@@ -446,7 +634,7 @@ object PermissionHealthCore {
                 PermissionCheck(
                     PermissionId.Health,
                     PermissionStatus.Idle,
-                    root == true,
+                    canAutoFix(PermissionId.Health, root, shizuku),
                     PermissionDetail.HealthNotGranted,
                 )
         }
@@ -455,6 +643,7 @@ object PermissionHealthCore {
         snapshot: PermissionSnapshot,
         needed: Boolean,
         root: Boolean?,
+        shizuku: ShizukuState,
     ): List<PermissionCheck> {
         val missing = if (needed) PermissionStatus.Missing else PermissionStatus.Idle
         val exact =
@@ -469,7 +658,7 @@ object PermissionHealthCore {
                 PermissionCheck(
                     PermissionId.ExactAlarm,
                     missing,
-                    root == true,
+                    canAutoFix(PermissionId.ExactAlarm, root, shizuku),
                     PermissionDetail.ExactAlarmNotAllowed,
                 )
             }
@@ -574,12 +763,40 @@ object PermissionHealthCore {
             PermissionId.Root -> null
         }
 
-    /** 经 root 修好 [id]（在后台线程调用）。只改 Zeta 自己的条目；返回执行后它是否好了。 */
-    fun fixWithRoot(context: Context, id: PermissionId): Boolean {
+    /** 经特权后端（Root 优先，无 Root 时走 Shizuku `Ready`）修好 [id]（在后台线程调用）。只改 Zeta 自己的条目；返回执行后它是否好了。 */
+    fun fixWithRoot(context: Context, id: PermissionId): Boolean = fixWithPrivileged(context, id)
+
+    /** 经统一提权执行层修好 [id]（Root 支持全部 9 项，Shizuku `Ready` 支持 [SHIZUKU_FIXABLE_PERMISSIONS]）。 */
+    fun fixWithPrivileged(context: Context, id: PermissionId): Boolean {
         val app = context.applicationContext
-        val spec = fixScript(id, app.packageName, RootExec.androidUser.toString()) ?: return false
-        runScript(spec)
+        runFixScript(id, app.packageName, RootExec.androidUser.toString(), app) ?: return false
         return verifyAfterFix(app, id)
+    }
+
+    internal fun runFixScript(
+        id: PermissionId,
+        packageName: String,
+        userId: String,
+        context: Context? = null,
+    ): CommandResult? {
+        val backend = PrivilegedProcessLauncher.activeBackend(context)
+        if (backend == PrivilegedProcessLauncher.Backend.NONE) return null
+        if (
+            backend == PrivilegedProcessLauncher.Backend.SHIZUKU &&
+                id !in SHIZUKU_FIXABLE_PERMISSIONS
+        ) {
+            return null
+        }
+        val spec = fixScript(id, packageName, userId) ?: return null
+        return runCatching {
+            PrivilegedProcessLauncher.runPositionalScript(
+                spec.script,
+                *spec.args.toTypedArray(),
+                timeoutMs = 15_000L,
+                context = context,
+            )
+        }
+            .getOrNull()
     }
 
     private fun verifyAfterFix(app: Context, id: PermissionId): Boolean =
@@ -595,7 +812,20 @@ object PermissionHealthCore {
                 snapshot(app).let { it.ignoringBatteryOptimizations && !it.backgroundRestricted }
             PermissionId.BackgroundStart -> BackgroundStart.allowed(app) == true
             PermissionId.Notifications -> snapshot(app).notificationsGranted
-            PermissionId.NotificationHistory -> PersonalTools.notificationHistoryEnabledOrRoot(app)
+            PermissionId.NotificationHistory ->
+                PersonalTools.notificationHistoryEnabled(app)
+                    ?: (runCatching {
+                            PrivilegedProcessLauncher.runPositionalScript(
+                                    "settings get --user \"\$3\" secure \"\$2\"",
+                                    PersonalTools.NOTIFICATION_HISTORY_KEY,
+                                    RootExec.androidUser.toString(),
+                                    timeoutMs = 10_000L,
+                                    context = app,
+                                )
+                                .stdout
+                                .trim() == "1"
+                        }
+                        .getOrDefault(false))
             PermissionId.ExactAlarm ->
                 ScheduleAlarms.exact(app).also {
                     if (it) ScheduleAlarms.sync(app, ScheduleStore.forContext(app).load(app))
@@ -605,10 +835,4 @@ object PermissionHealthCore {
             PermissionId.Health -> HealthReader.granted(app).containsAll(HealthSummary.PERMISSIONS)
             PermissionId.Root -> false
         }
-
-    private fun runScript(spec: RootFixSpec) {
-        runCatching {
-            RootExec.run(RootExec.busyboxScript(spec.script, *spec.args.toTypedArray()), 15_000)
-        }
-    }
 }

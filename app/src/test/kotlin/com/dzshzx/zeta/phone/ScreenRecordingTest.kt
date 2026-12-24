@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.phone
 
 import com.dzshzx.zeta.core.CommandResult
+import com.dzshzx.zeta.core.PrivilegedProcessLauncher
+import com.dzshzx.zeta.core.ShizukuState
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.hub.HubComposerOps
@@ -372,5 +374,81 @@ class ScreenRecordingTest {
         assertEquals("1 KB", ScreenRecording.size(10))
         assertEquals("850 KB", ScreenRecording.size(850_000))
         assertEquals("2.5 MB", ScreenRecording.size(2_500_000))
+    }
+
+    @Test
+    fun mainScreenRecordingRejectsShizukuNonRootAndNoPrivilegeWithoutRunningShell() {
+        val shellCalls = AtomicInteger(0)
+        val countingShell = Shell { _, _ ->
+            shellCalls.incrementAndGet()
+            CommandResult(1, "", "should not run")
+        }
+
+        val shizukuRootDir = File(tempDir.file, "shizuku-non-root")
+        val shizukuRecorder =
+            ScreenRecorder(
+                stagingRoot = shizukuRootDir,
+                sh = countingShell,
+                appUid = 10001,
+                mainRecordPrivilege = { MainRecordPrivilege.SHIZUKU_NON_ROOT },
+            )
+        val shizukuRes = shizukuRecorder.start(RecordTarget.Main(0), 15)
+        assertEquals(true, shizukuRes.bool("isError"))
+        val shizukuMsg = textOf(shizukuRes)
+        assertTrue(shizukuMsg, "Shizuku" in shizukuMsg)
+        assertTrue(shizukuMsg, "Root" in shizukuMsg)
+        assertTrue(shizukuMsg, "chown" in shizukuMsg)
+        assertEquals("仅 Shizuku 非 Root 时不应执行任何 shell 命令", 0, shellCalls.get())
+        assertFalse("失败前不应残留暂存目录", shizukuRootDir.exists())
+
+        val noPrivRootDir = File(tempDir.file, "no-privilege")
+        val noPrivRecorder =
+            ScreenRecorder(
+                stagingRoot = noPrivRootDir,
+                sh = countingShell,
+                appUid = 10001,
+                mainRecordPrivilege = { MainRecordPrivilege.NONE },
+            )
+        val noPrivRes = noPrivRecorder.start(RecordTarget.Main(0), 15)
+        assertEquals(true, noPrivRes.bool("isError"))
+        val noPrivMsg = textOf(noPrivRes)
+        assertTrue(noPrivMsg, "Root" in noPrivMsg)
+        assertTrue(noPrivMsg, "chown" in noPrivMsg)
+        assertEquals("无特权后端时不应执行任何 shell 命令", 0, shellCalls.get())
+        assertFalse("失败前不应残留暂存目录", noPrivRootDir.exists())
+    }
+
+    @Test
+    fun resolveMainRecordPrivilegeAndPermissionDeniedDetection() {
+        assertEquals(
+            MainRecordPrivilege.ROOT,
+            resolveMainRecordPrivilege(PrivilegedProcessLauncher.Backend.ROOT, 0),
+        )
+        assertEquals(
+            MainRecordPrivilege.ROOT,
+            resolveMainRecordPrivilege(
+                PrivilegedProcessLauncher.Backend.SHIZUKU,
+                ShizukuState.ROOT_UID,
+            ),
+        )
+        assertEquals(
+            MainRecordPrivilege.SHIZUKU_NON_ROOT,
+            resolveMainRecordPrivilege(
+                PrivilegedProcessLauncher.Backend.SHIZUKU,
+                ShizukuState.SHELL_UID,
+            ),
+        )
+        assertEquals(
+            MainRecordPrivilege.SHIZUKU_NON_ROOT,
+            resolveMainRecordPrivilege(PrivilegedProcessLauncher.Backend.SHIZUKU, null),
+        )
+        assertEquals(
+            MainRecordPrivilege.NONE,
+            resolveMainRecordPrivilege(PrivilegedProcessLauncher.Backend.NONE, null),
+        )
+
+        assertTrue(ScreenRecording.isPermissionDenied("chown: Operation not permitted"))
+        assertTrue(ScreenRecording.isPermissionDenied("Permission denied"))
+        assertFalse(ScreenRecording.isPermissionDenied("No space left on device"))
     }
 }

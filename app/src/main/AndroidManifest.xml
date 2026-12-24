@@ -24,6 +24,8 @@
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
     <!-- 应用内更新没有 root 时交给系统安装（PackageInstaller 会话，用户确认）；有 root 时经 pm install，用不到它 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Shizuku 可选提权后端（无 root 时经官方 AIDL 与 Shizuku 服务端通信，授权由 Shizuku 服务端维护） -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <!-- 按名字找应用、打开应用：只需要能看到有桌面图标的那些 -->
     <queries>
@@ -54,6 +56,10 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Zeta">
+        <!-- 声明支持 Shizuku v11+/v13 客户端协议，使 Shizuku 管理器应用列表识别本应用 -->
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
         <!-- 旋转屏幕、切深浅色时不重建：界面由 Compose 跟着配置重画，开着的对话框、输入框和滚动位置都留着 -->
         <activity
             android:name=".ui.MainActivity"
@@ -133,6 +139,14 @@
             android:exported="true"
             android:grantUriPermissions="false"
             android:permission="android.permission.MANAGE_ACCESSIBILITY" />
+        <!-- 接收 Shizuku 服务端反向 sendBinder 传入的 Binder；仅限持有 INTERACT_ACROSS_USERS_FULL 的 shell/root 与本应用调用 -->
+        <provider
+            android:name=".core.shizuku.ZetaShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <!-- 看大图时分享、附件菜单的拍照：把缓存里的那张图按次授权给接收的应用读、给相机写（authority 和 AppVariant.authority("images") 一致） -->
         <provider
             android:name="androidx.core.content.FileProvider"
