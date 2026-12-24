@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.xposed
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.hardware.display.VirtualDisplayConfig
 import android.os.IBinder
@@ -8,9 +9,11 @@ import android.os.SystemClock
 import android.view.Display
 import android.view.Surface
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.WmsExcludeConfig
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Field
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -107,12 +110,14 @@ internal class ManagedDisplayRegistry(val managedName: String) {
 }
 
 /**
- * 虚拟屏四项系统增强的纯裁决策略（纯 JVM 单测覆盖，无 Android 运行时依赖）：
+ * 虚拟屏五项系统增强的纯裁决策略（纯 JVM 单测覆盖，无 Android 运行时依赖）：
  * 1. FocusIsolation：独立焦点且禁止抢占主屏焦点；
  * 2. ImeBlock：始终强制 `DISPLAY_IME_POLICY_HIDE(2)`，阻断输入法窗口回落主屏；
  * 3. ScreenOffVisibility：仅对「Surface 仍挂载（活跃态）」的本包虚拟屏保持息屏保活与亮屏可见； Zeta 主动 `VdHelper.sleep` 摘除 Surface
  *    后自动恢复系统正常休眠省电；
- * 4. SmoothHandoff：任务栈从本包虚拟屏迁回主屏后主动唤醒焦点顶层 Activity。
+ * 4. SmoothHandoff：任务栈从本包虚拟屏迁回主屏后主动唤醒焦点顶层 Activity；
+ * 5. VirtualDisplayNoAnim：托管虚拟屏跨 Activity 跳转去动画，仅在 `ActivityStarter.computeLaunchingTaskFlags` 后置按
+ *    4 级优先级判定目标屏并注入 `FLAG_ACTIVITY_NO_ANIMATION` 与 `mNoAnimation = true`。
  */
 internal object VirtualDisplayPolicy {
     const val IME_POLICY_HIDE = 2
@@ -197,6 +202,32 @@ internal object VirtualDisplayPolicy {
         targetDisplayId: Int,
         mainDisplayId: Int = Display.DEFAULT_DISPLAY,
     ): Boolean = sourceIsManaged && targetDisplayId == mainDisplayId
+
+    /**
+     * 按严格优先级解析 `ActivityStarter` 启动目标屏 ID： `mOptions?.launchDisplayId` →
+     * `mPreferredTaskDisplayArea?.displayId` → `mSourceRecord?.displayId` → `mInTask?.displayId`。
+     * 任一级给出有效屏 ID（`>= Display.DEFAULT_DISPLAY`，含主屏 0）即停止回落， 防止「虚拟屏内显式向主屏发起启动」误回落至源虚拟屏。
+     */
+    fun resolveLaunchTargetDisplayId(
+        optionsLaunchDisplayId: Int,
+        preferredTdaDisplayId: Int,
+        sourceRecordDisplayId: Int,
+        inTaskDisplayId: Int,
+    ): Int =
+        when {
+            optionsLaunchDisplayId >= Display.DEFAULT_DISPLAY -> optionsLaunchDisplayId
+            preferredTdaDisplayId >= Display.DEFAULT_DISPLAY -> preferredTdaDisplayId
+            sourceRecordDisplayId >= Display.DEFAULT_DISPLAY -> sourceRecordDisplayId
+            inTaskDisplayId >= Display.DEFAULT_DISPLAY -> inTaskDisplayId
+            else -> Display.INVALID_DISPLAY
+        }
+
+    /** 仅当去动画热开关开启且目标屏命中本包托管虚拟屏注册表时才注入无动画标志；主屏与第三方虚拟屏恒返回 false。 */
+    fun shouldSuppressLaunchAnimation(
+        targetDisplayId: Int,
+        registry: ManagedDisplayRegistry,
+        noAnimEnabled: Boolean,
+    ): Boolean = noAnimEnabled && registry.isManaged(targetDisplayId)
 }
 
 /** 子系统结构化签名探测结果（用于 HyperOS 4 / Android 17 dry-run 自检与诊断日志）。 */
@@ -219,6 +250,7 @@ internal object VirtualDisplaySignature {
     const val IMMS_CLASS = "com.android.server.inputmethod.InputMethodManagerService"
     const val ATMS_CLASS = "com.android.server.wm.ActivityTaskManagerService"
     const val RWC_CLASS = "com.android.server.wm.RootWindowContainer"
+    const val ACTIVITY_STARTER_CLASS = "com.android.server.wm.ActivityStarter"
 
     fun contextFieldQuery(): StructuralMatcher.FieldQuery =
         StructuralMatcher.FieldQuery(
@@ -387,6 +419,84 @@ internal object VirtualDisplaySignature {
             assignable = true,
         )
 
+    fun computeLaunchingTaskFlagsQuery(): StructuralMatcher.MethodQuery =
+        StructuralMatcher.MethodQuery(
+            names = setOf("computeLaunchingTaskFlags"),
+            returnType = Void.TYPE,
+            minParams = 0,
+            maxParams = 3,
+        )
+
+    fun launchFlagsFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mLaunchFlags"),
+            fieldType = Int::class.javaPrimitiveType,
+            assignable = false,
+        )
+
+    fun noAnimationFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mNoAnimation"),
+            fieldType = Boolean::class.javaPrimitiveType,
+            assignable = false,
+        )
+
+    fun optionsFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mOptions"),
+            fieldType = Any::class.java,
+            assignable = true,
+        )
+
+    fun preferredTaskDisplayAreaFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mPreferredTaskDisplayArea"),
+            fieldType = Any::class.java,
+            assignable = true,
+        )
+
+    fun sourceRecordFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mSourceRecord"),
+            fieldType = Any::class.java,
+            assignable = true,
+        )
+
+    fun inTaskFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mInTask"),
+            fieldType = Any::class.java,
+            assignable = true,
+        )
+
+    fun optionsLaunchDisplayIdMethodQuery(): StructuralMatcher.MethodQuery =
+        StructuralMatcher.MethodQuery(
+            names = setOf("getLaunchDisplayId"),
+            returnType = Int::class.javaPrimitiveType,
+            exactParamTypes = emptyList(),
+        )
+
+    fun optionsLaunchDisplayIdFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mLaunchDisplayId"),
+            fieldType = Int::class.javaPrimitiveType,
+            assignable = false,
+        )
+
+    fun getDisplayIdMethodQuery(): StructuralMatcher.MethodQuery =
+        StructuralMatcher.MethodQuery(
+            names = setOf("getDisplayId"),
+            returnType = Int::class.javaPrimitiveType,
+            exactParamTypes = emptyList(),
+        )
+
+    fun displayContentFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mDisplayContent"),
+            fieldType = Any::class.java,
+            assignable = true,
+        )
+
     /** 在不挂任何 Hook 的前提下探测全部子系统签名，供安装前校验与诊断日志输出。 */
     fun probe(loader: ClassLoader?): List<SubsystemProbe> {
         val dms = StructuralMatcher.loadClassOrNull(DMS_CLASS, loader)
@@ -397,6 +507,7 @@ internal object VirtualDisplaySignature {
         val imms = StructuralMatcher.loadClassOrNull(IMMS_CLASS, loader)
         val atms = StructuralMatcher.loadClassOrNull(ATMS_CLASS, loader)
         val rwc = StructuralMatcher.loadClassOrNull(RWC_CLASS, loader)
+        val starter = StructuralMatcher.loadClassOrNull(ACTIVITY_STARTER_CLASS, loader)
         val vdcClass =
             StructuralMatcher.loadClassOrNull(
                 "android.hardware.display.VirtualDisplayConfig",
@@ -424,6 +535,24 @@ internal object VirtualDisplaySignature {
         val atmsMove =
             atms?.let { StructuralMatcher.findMethods(it, moveRootTaskToDisplayQuery()) }.orEmpty()
         val rwcResume = rwc?.let { StructuralMatcher.findMethod(it, resumeFocusedTasksQuery()) }
+
+        val starterCompute =
+            starter
+                ?.let { StructuralMatcher.findMethods(it, computeLaunchingTaskFlagsQuery()) }
+                .orEmpty()
+        val starterLaunchFlags = starter?.let {
+            StructuralMatcher.findField(it, launchFlagsFieldQuery())
+        }
+        val starterNoAnim = starter?.let {
+            StructuralMatcher.findField(it, noAnimationFieldQuery())
+        }
+        val starterHasDisplaySrc =
+            starter != null &&
+                (StructuralMatcher.findField(starter, optionsFieldQuery()) != null ||
+                    StructuralMatcher.findField(starter, preferredTaskDisplayAreaFieldQuery()) !=
+                        null ||
+                    StructuralMatcher.findField(starter, sourceRecordFieldQuery()) != null ||
+                    StructuralMatcher.findField(starter, inTaskFieldQuery()) != null)
 
         return listOf(
             SubsystemProbe(
@@ -453,17 +582,320 @@ internal object VirtualDisplaySignature {
                 atmsMove.isNotEmpty() && rwcResume != null,
                 "move=${atmsMove.size}, resume=${rwcResume != null}",
             ),
+            SubsystemProbe(
+                "VirtualDisplayNoAnim",
+                starterCompute.isNotEmpty() &&
+                    starterLaunchFlags != null &&
+                    starterNoAnim != null &&
+                    starterHasDisplaySrc,
+                "compute=${starterCompute.size}, launchFlags=${starterLaunchFlags != null}, noAnim=${starterNoAnim != null}, displaySrc=$starterHasDisplaySrc",
+            ),
         )
+    }
+}
+
+/**
+ * 面向 `ActivityStarter.computeLaunchingTaskFlags()` 后置回调的托管虚拟屏去动画子模块（纯 JVM 可测）：
+ * - 严禁 Hook `Transition.collect` / `collectExistenceChange`（`!isCollecting()` 时 `setNoAnimation` 必抛
+ *   `IllegalStateException`）；
+ * - 仅当目标屏命中本包 [ManagedDisplayRegistry] 且 `vd_no_anim_enabled` 热开关开启时， 设置 `mLaunchFlags |=
+ *   Intent.FLAG_ACTIVITY_NO_ANIMATION` 与 `mNoAnimation = true`；
+ * - 主屏与非托管屏零触碰，兼容 AOSP Android 15–17 与 HyperOS 4 继承/扩展签名。
+ */
+internal class VirtualDisplayNoAnim
+private constructor(
+    val computeMethods: List<Method>,
+    private val launchFlagsField: Field,
+    private val noAnimationField: Field,
+    private val optionsField: Field?,
+    private val preferredTdaField: Field?,
+    private val sourceRecordField: Field?,
+    private val inTaskField: Field?,
+    private val optionsAccessor: CachedDisplayIdAccessor?,
+    private val preferredTdaAccessor: CachedDisplayIdAccessor?,
+    private val sourceRecordAccessor: CachedDisplayIdAccessor?,
+    private val inTaskAccessor: CachedDisplayIdAccessor?,
+) {
+    /**
+     * 按优先级解析目标屏 ID：`mOptions?.launchDisplayId` → `mPreferredTaskDisplayArea?.displayId` →
+     * `mSourceRecord?.displayId` → `mInTask?.displayId`。任一级返回有效屏 ID（含主屏 0）即短路返回。
+     */
+    fun resolveTargetDisplayId(starter: Any): Int {
+        val fromOptions = readDisplayIdFromField(starter, optionsField, optionsAccessor)
+        if (fromOptions >= Display.DEFAULT_DISPLAY) return fromOptions
+
+        val fromTda = readDisplayIdFromField(starter, preferredTdaField, preferredTdaAccessor)
+        if (fromTda >= Display.DEFAULT_DISPLAY) return fromTda
+
+        val fromSource = readDisplayIdFromField(starter, sourceRecordField, sourceRecordAccessor)
+        if (fromSource >= Display.DEFAULT_DISPLAY) return fromSource
+
+        val fromInTask = readDisplayIdFromField(starter, inTaskField, inTaskAccessor)
+        if (fromInTask >= Display.DEFAULT_DISPLAY) return fromInTask
+
+        return Display.INVALID_DISPLAY
+    }
+
+    /** `computeLaunchingTaskFlags()` 后置处理入口： 返回 `true` 表示命中托管虚拟屏并写入了无动画标志；其余情况零修改并返回 `false`。 */
+    fun onAfterComputeLaunchingTaskFlags(
+        starter: Any?,
+        registry: ManagedDisplayRegistry,
+        hookEnabled: Boolean,
+        noAnimEnabled: Boolean,
+        breaker: HookCircuitBreaker,
+    ): Boolean {
+        if (
+            starter == null ||
+                !hookEnabled ||
+                !noAnimEnabled ||
+                breaker.isTripped ||
+                registry.isEmpty()
+        ) {
+            return false
+        }
+        return breaker.runGuarded(fallback = { false }) {
+            val targetDisplayId = resolveTargetDisplayId(starter)
+            if (
+                !VirtualDisplayPolicy.shouldSuppressLaunchAnimation(
+                    targetDisplayId = targetDisplayId,
+                    registry = registry,
+                    noAnimEnabled = noAnimEnabled,
+                )
+            ) {
+                return@runGuarded false
+            }
+            val currentFlags = launchFlagsField.getInt(starter)
+            launchFlagsField.setInt(starter, currentFlags or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            noAnimationField.setBoolean(starter, true)
+            true
+        }
+    }
+
+    private fun readDisplayIdFromField(
+        starter: Any,
+        field: Field?,
+        accessor: CachedDisplayIdAccessor?,
+    ): Int {
+        if (field == null || accessor == null) return Display.INVALID_DISPLAY
+        val value = field.get(starter) ?: return Display.INVALID_DISPLAY
+        return accessor.read(value)
+    }
+
+    companion object {
+        const val SUBSYSTEM = "VirtualDisplayNoAnim"
+
+        fun reflectiveCaller(method: Method): OriginCaller = OriginCaller { receiver, args ->
+            try {
+                method.invoke(receiver, *args)
+            } catch (e: InvocationTargetException) {
+                throw e.targetException ?: e
+            }
+        }
+
+        fun bind(
+            starterClass: Class<*>,
+            methodCaller: (Method) -> OriginCaller = ::reflectiveCaller,
+        ): VirtualDisplayNoAnim? {
+            val computeMethods =
+                StructuralMatcher.findMethods(
+                    starterClass,
+                    VirtualDisplaySignature.computeLaunchingTaskFlagsQuery(),
+                )
+            val launchFlagsField =
+                StructuralMatcher.findField(
+                    starterClass,
+                    VirtualDisplaySignature.launchFlagsFieldQuery(),
+                )
+            val noAnimationField =
+                StructuralMatcher.findField(
+                    starterClass,
+                    VirtualDisplaySignature.noAnimationFieldQuery(),
+                )
+            if (computeMethods.isEmpty() || launchFlagsField == null || noAnimationField == null) {
+                return null
+            }
+
+            val optionsField =
+                StructuralMatcher.findField(
+                    starterClass,
+                    VirtualDisplaySignature.optionsFieldQuery(),
+                )
+            val preferredTdaField =
+                StructuralMatcher.findField(
+                    starterClass,
+                    VirtualDisplaySignature.preferredTaskDisplayAreaFieldQuery(),
+                )
+            val sourceRecordField =
+                StructuralMatcher.findField(
+                    starterClass,
+                    VirtualDisplaySignature.sourceRecordFieldQuery(),
+                )
+            val inTaskField =
+                StructuralMatcher.findField(
+                    starterClass,
+                    VirtualDisplaySignature.inTaskFieldQuery(),
+                )
+            if (
+                optionsField == null &&
+                    preferredTdaField == null &&
+                    sourceRecordField == null &&
+                    inTaskField == null
+            ) {
+                return null
+            }
+
+            return VirtualDisplayNoAnim(
+                computeMethods = computeMethods,
+                launchFlagsField = launchFlagsField,
+                noAnimationField = noAnimationField,
+                optionsField = optionsField,
+                preferredTdaField = preferredTdaField,
+                sourceRecordField = sourceRecordField,
+                inTaskField = inTaskField,
+                optionsAccessor =
+                    optionsField?.let {
+                        CachedDisplayIdAccessor(
+                            declaredType = it.type,
+                            isOptions = true,
+                            methodCaller = methodCaller,
+                        )
+                    },
+                preferredTdaAccessor =
+                    preferredTdaField?.let {
+                        CachedDisplayIdAccessor(
+                            declaredType = it.type,
+                            isOptions = false,
+                            methodCaller = methodCaller,
+                        )
+                    },
+                sourceRecordAccessor =
+                    sourceRecordField?.let {
+                        CachedDisplayIdAccessor(
+                            declaredType = it.type,
+                            isOptions = false,
+                            methodCaller = methodCaller,
+                        )
+                    },
+                inTaskAccessor =
+                    inTaskField?.let {
+                        CachedDisplayIdAccessor(
+                            declaredType = it.type,
+                            isOptions = false,
+                            methodCaller = methodCaller,
+                        )
+                    },
+            )
+        }
+    }
+}
+
+/** 缓存的 displayId 读取器：绑定期优先按声明类型解析方法/字段，声明类型为 `Object` 或缺失时按运行时类型惰性缓存。 */
+internal class CachedDisplayIdAccessor(
+    private val declaredType: Class<*>,
+    private val isOptions: Boolean,
+    private val methodCaller: (Method) -> OriginCaller,
+    private val allowDisplayContentFallback: Boolean = true,
+) {
+    private sealed interface Strategy {
+        fun read(target: Any): Int
+
+        data object Missing : Strategy {
+            override fun read(target: Any): Int = Display.INVALID_DISPLAY
+        }
+
+        class ByMethod(private val caller: OriginCaller) : Strategy {
+            override fun read(target: Any): Int {
+                val result =
+                    try {
+                        caller.invoke(target)
+                    } catch (e: InvocationTargetException) {
+                        throw e.targetException ?: e
+                    }
+                return (result as? Int) ?: Display.INVALID_DISPLAY
+            }
+        }
+
+        class ByIntField(private val field: Field) : Strategy {
+            override fun read(target: Any): Int = field.getInt(target)
+        }
+
+        class ByDisplayContentField(
+            private val dcField: Field,
+            private val nested: CachedDisplayIdAccessor,
+        ) : Strategy {
+            override fun read(target: Any): Int {
+                val dc = dcField.get(target) ?: return Display.INVALID_DISPLAY
+                return nested.read(dc)
+            }
+        }
+    }
+
+    private val declaredStrategy: Strategy = resolveStrategy(declaredType)
+    private val runtimeCache = ConcurrentHashMap<Class<*>, Strategy>()
+
+    fun read(target: Any): Int {
+        if (declaredStrategy !== Strategy.Missing) return declaredStrategy.read(target)
+        val runtimeType = target.javaClass
+        if (runtimeType == declaredType) return Display.INVALID_DISPLAY
+        val strategy = runtimeCache.computeIfAbsent(runtimeType) { resolveStrategy(it) }
+        return strategy.read(target)
+    }
+
+    private fun resolveStrategy(type: Class<*>): Strategy {
+        if (type == Any::class.java) return Strategy.Missing
+        if (isOptions) {
+            StructuralMatcher.findMethod(
+                    type,
+                    VirtualDisplaySignature.optionsLaunchDisplayIdMethodQuery(),
+                )
+                ?.let {
+                    return Strategy.ByMethod(methodCaller(it))
+                }
+            StructuralMatcher.findField(
+                    type,
+                    VirtualDisplaySignature.optionsLaunchDisplayIdFieldQuery(),
+                )
+                ?.let {
+                    return Strategy.ByIntField(it)
+                }
+            return Strategy.Missing
+        }
+        StructuralMatcher.findMethod(type, VirtualDisplaySignature.getDisplayIdMethodQuery())?.let {
+            return Strategy.ByMethod(methodCaller(it))
+        }
+        StructuralMatcher.findField(type, VirtualDisplaySignature.displayIdFieldQuery())?.let {
+            return Strategy.ByIntField(it)
+        }
+        if (allowDisplayContentFallback) {
+            StructuralMatcher.findField(type, VirtualDisplaySignature.displayContentFieldQuery())
+                ?.let { dcField ->
+                    if (dcField.type != type) {
+                        return Strategy.ByDisplayContentField(
+                            dcField = dcField,
+                            nested =
+                                CachedDisplayIdAccessor(
+                                    declaredType = dcField.type,
+                                    isOptions = false,
+                                    methodCaller = methodCaller,
+                                    allowDisplayContentFallback = false,
+                                ),
+                        )
+                    }
+                }
+        }
+        return Strategy.Missing
     }
 }
 
 /** 虚拟屏增强模块的配置键定义（RemotePreferences 组 `zeta_xposed`）。 */
 internal object VirtualDisplayHookConfig {
-    const val PREFS_GROUP = "zeta_xposed"
+    const val PREFS_GROUP = WmsExcludeConfig.PREFS_GROUP
     const val KEY_ENABLED = "vd_hook_enabled"
     const val KEY_SCREEN_OFF_KEEP_ALIVE = "vd_screen_off_keep_alive"
+    const val KEY_NO_ANIM_ENABLED = WmsExcludeConfig.KEY_VD_NO_ANIM_ENABLED
     const val DEFAULT_ENABLED = true
     const val DEFAULT_SCREEN_OFF_KEEP_ALIVE = true
+    const val DEFAULT_NO_ANIM_ENABLED = WmsExcludeConfig.DEFAULT_VD_NO_ANIM_ENABLED
 }
 
 /**
@@ -477,6 +909,7 @@ internal object VirtualDisplayHook {
     private val enabled = AtomicBoolean(VirtualDisplayHookConfig.DEFAULT_ENABLED)
     private val screenOffKeepAlive =
         AtomicBoolean(VirtualDisplayHookConfig.DEFAULT_SCREEN_OFF_KEEP_ALIVE)
+    private val noAnimEnabled = AtomicBoolean(VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED)
     private val reentrancy = ReentrancyGuard()
     private val allBreakers = ArrayList<HookCircuitBreaker>()
     @Volatile private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
@@ -499,6 +932,12 @@ internal object VirtualDisplayHook {
                     VirtualDisplayHookConfig.KEY_SCREEN_OFF_KEEP_ALIVE,
                     VirtualDisplayHookConfig.DEFAULT_SCREEN_OFF_KEEP_ALIVE,
                 ) ?: VirtualDisplayHookConfig.DEFAULT_SCREEN_OFF_KEEP_ALIVE,
+            )
+            noAnimEnabled.set(
+                prefs?.getBoolean(
+                    VirtualDisplayHookConfig.KEY_NO_ANIM_ENABLED,
+                    VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED,
+                ) ?: VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED,
             )
 
             val registry = ManagedDisplayRegistry(variant.virtualDisplayName)
@@ -541,6 +980,8 @@ internal object VirtualDisplayHook {
             val imeBreaker = HookCircuitBreaker("ImeBlock", onTripped = onTripped)
             val screenOffBreaker = HookCircuitBreaker("ScreenOffVisibility", onTripped = onTripped)
             val handoffBreaker = HookCircuitBreaker("SmoothHandoff", onTripped = onTripped)
+            val noAnimBreaker =
+                HookCircuitBreaker(VirtualDisplayNoAnim.SUBSYSTEM, onTripped = onTripped)
 
             val installedSubs = ArrayList<String>()
             installedSubs += "DisplayTracking"
@@ -559,6 +1000,19 @@ internal object VirtualDisplayHook {
             if (installSmoothHandoff(module, loader, variant, registry, handoffBreaker)) {
                 synchronized(allBreakers) { allBreakers += handoffBreaker }
                 installedSubs += "SmoothHandoff"
+            }
+            if (
+                installVirtualDisplayNoAnim(
+                    module,
+                    loader,
+                    variant,
+                    registry,
+                    noAnimBreaker,
+                    log,
+                )
+            ) {
+                synchronized(allBreakers) { allBreakers += noAnimBreaker }
+                installedSubs += VirtualDisplayNoAnim.SUBSYSTEM
             }
             log.info("装上了(${variant.virtualDisplayName})：${installedSubs.joinToString(", ")}")
         } catch (t: Throwable) {
@@ -589,6 +1043,11 @@ internal object VirtualDisplayHook {
                     screenOffKeepAlive.set(
                         sp.getBoolean(key, VirtualDisplayHookConfig.DEFAULT_SCREEN_OFF_KEEP_ALIVE),
                     )
+                }
+                VirtualDisplayHookConfig.KEY_NO_ANIM_ENABLED -> {
+                    val next = sp.getBoolean(key, VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED)
+                    noAnimEnabled.set(next)
+                    log.info("热切换虚拟屏去动画：enabled=$next")
                 }
             }
         }
@@ -1180,6 +1639,54 @@ internal object VirtualDisplayHook {
             )
         }
         return true
+    }
+
+    private fun installVirtualDisplayNoAnim(
+        module: XposedModule,
+        loader: ClassLoader,
+        variant: AppVariant,
+        registry: ManagedDisplayRegistry,
+        breaker: HookCircuitBreaker,
+        log: ModuleLog,
+    ): Boolean {
+        val starterClass =
+            StructuralMatcher.loadClassOrNull(
+                VirtualDisplaySignature.ACTIVITY_STARTER_CLASS,
+                loader,
+            ) ?: return false
+        val noAnim =
+            VirtualDisplayNoAnim.bind(starterClass) { method ->
+                runCatching { originCaller(module, method) }
+                    .getOrElse { VirtualDisplayNoAnim.reflectiveCaller(method) }
+            } ?: return false
+        return try {
+            for ((idx, method) in noAnim.computeMethods.withIndex()) {
+                breaker.register(
+                    module
+                        .hook(method)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .setId("${variant.packageName}.vd.noanim.flags-$idx")
+                        .intercept { chain ->
+                            val result = chain.proceed()
+                            noAnim.onAfterComputeLaunchingTaskFlags(
+                                starter = chain.getThisObject(),
+                                registry = registry,
+                                hookEnabled = enabled.get(),
+                                noAnimEnabled = noAnimEnabled.get(),
+                                breaker = breaker,
+                            )
+                            result
+                        },
+                )
+            }
+            true
+        } catch (t: Throwable) {
+            breaker.unhookAll()
+            log.info(
+                "跳过 ${VirtualDisplayNoAnim.SUBSYSTEM}：安装异常不影响既有子系统（${t.javaClass.simpleName}: ${t.message}）",
+            )
+            false
+        }
     }
 
     private fun extractBinderToken(callback: Any?): Any? {
