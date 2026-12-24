@@ -526,7 +526,7 @@ class PhoneToolsTargetAndInputTest {
         phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
         phone.onReply("m1")
 
-        // 1. 密码框 ACTION_SET_TEXT 失败且含非 ASCII：禁止写系统剪贴板
+        // 1. 密码框 ACTION_SET_TEXT 失败且含非 ASCII：允许走剪贴板粘贴回退并仍附带 SECRET_TYPED_MARK
         val nonAsciiPwd =
             phone.handle(
                 mcpToolCall(
@@ -538,8 +538,11 @@ class PhoneToolsTargetAndInputTest {
                     },
                 ),
             )
-        assertTrue("密码框禁止经剪贴板粘贴输入", toolIsError(nonAsciiPwd))
-        assertTrue("绝不能把密码写入剪贴板：${observer.clipboardWrites}", observer.clipboardWrites.isEmpty())
+        assertFalse(toolTextOf(nonAsciiPwd), toolIsError(nonAsciiPwd))
+        assertTrue(
+            "密码框粘贴回退后仍应输出 SECRET_TYPED_MARK：${toolTextOf(nonAsciiPwd)}",
+            SECRET_TYPED_MARK in toolTextOf(nonAsciiPwd),
+        )
 
         // 2. 无节点盲输退路且 typingPassword=true：ASCII 输入应附带 SECRET_TYPED_MARK
         val blindObserver =

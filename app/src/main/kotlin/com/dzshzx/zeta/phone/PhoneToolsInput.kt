@@ -19,7 +19,6 @@ internal fun PhoneTools.typeText(
 ): String? {
     val value = a.str("text") ?: return "缺少 text"
     val targetDisplay = requireLiveDisplayId()
-    if (!onAgentDisplay && observer.locked(targetDisplay)) return "手机锁着屏，不往锁屏上输入：请用户自己解锁"
     val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
     var noFocusWithService = false
     val node =
@@ -81,9 +80,6 @@ internal fun PhoneTools.typeText(
                 return it
             }
         } else if (value.isNotEmpty()) {
-            if (typingPasswordNow) {
-                return "密码框不接受直接填入，且禁止将密码写入系统剪贴板：请用 show_to_user 让用户自行输入"
-            }
             pasteTextFallback(value, notes)?.let {
                 return it
             }

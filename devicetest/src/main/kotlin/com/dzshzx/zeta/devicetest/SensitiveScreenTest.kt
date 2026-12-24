@@ -14,15 +14,14 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * 敏感画面不截图：不许截屏的窗口（FLAG_SECURE）和焦点在密码框里时，系统真的让手机工具认得出来，screen 要截图时只回一句原因；
- * 往密码框里输入以后结果里标明是密码框，也不把填的字读回来。 拿探针应用的 SecretActivity 在后台屏幕上试，假 AGY 经 Zeta 真调手机工具。 几种情形怎么判断、怎么说由
- * PhoneToolsOrchestrationTest 覆盖，记录里抹掉填的字由 helper/transcript/secret_test.go 覆盖。
+ * 安全窗口与密码框画面放开截图：FLAG_SECURE 窗口（zeta-probe://secure）与焦点在密码框（zeta-probe://password）均允许直接截屏；
+ * 往密码框输入后结果仍标记 SECRET_TYPED_MARK（供聊天记录遮罩显示），且不把密码原文读回控件文本。
  */
 class SensitiveScreenTest {
     @get:Rule val zeta = ZetaRule()
 
     @Test
-    fun secureWindowAndPasswordAreNotCaptured() {
+    fun secureWindowAndPasswordAllowCaptureAndMaskTypedText() {
         val apk = Device.instrumentation.context.assets.open("probe.apk").use { it.readBytes() }
         Device.writeFile(PROBE_APK, apk)
         try {
@@ -44,10 +43,11 @@ class SensitiveScreenTest {
             Zeta.send("sensitive-screen")
             val results = ToolResults()
             expect(results.await(2, TOOL_MS), "probe secure page")
-            expect(results.await(3, TOOL_MS), "这个界面不许截屏（安全窗口），没有截图")
+            val secureShot = results.await(3, TOOL_MS)
+            expect(secureShot, "image_size=")
             expect(results.await(6, TOOL_MS), "填的是密码框，内容不显示")
             val password = results.await(7, TOOL_MS)
-            expect(password, "正在输入密码，没有截图")
+            expect(password, "image_size=")
             assertFalse("密码框里的字读回来了：${password.text.take(400)}", TYPED in password.text)
         } finally {
             Device.run("rm -f $PROBE_APK; pm uninstall $PROBE")

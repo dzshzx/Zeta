@@ -655,7 +655,7 @@ class PhoneToolsFastGuiTest {
     }
 
     @Test
-    fun fastVisionBlocksPasswordCaptureOnBackgroundDisplayEvenWhenImeIsHidden() {
+    fun fastVisionAllowsPasswordCaptureOnBackgroundDisplayEvenWhenImeIsHidden() {
         val display = FakeAgentDisplay(displayId = 7)
         val observer =
             FakeScreenObserver(
@@ -678,11 +678,8 @@ class PhoneToolsFastGuiTest {
             )
         assertFalse(toolTextOf(reply), toolIsError(reply))
         val content = (reply["result"] as JsonObject)["content"] as JsonArray
-        assertEquals("后台屏无 IME 但聚焦密码框时 fast_vision 严禁泄露截图", 1, content.size)
-        assertTrue(
-            "应返回 CaptureGuard 密码提示：${toolTextOf(reply)}",
-            toolTextOf(reply).contains("密码"),
-        )
+        assertEquals("密码框不再拦截图，fast_vision 应正常返回图像", 2, content.size)
+        assertEquals("ZmFrZS1qcGVn", (content[1] as JsonObject)["data"]?.toString()?.trim('"'))
     }
 
     @Test
@@ -1505,10 +1502,19 @@ class PhoneToolsFastGuiTest {
             FakeScreenObserver(
                 mainSize = PhoneTools.Screen(1080, 2400),
                 foregroundByDisplay = mutableMapOf(0 to "com.example.bank"),
-                passwordTyping = true,
-                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+                fakeScreenshotBase64 = null,
             )
-        val phone = testPhoneTools(observer = observer, mainInput = FakeDisplayInputInjector())
+        val phone =
+            testPhoneTools(
+                observer = observer,
+                mainInput = FakeDisplayInputInjector(),
+                privileged =
+                    FakePrivilegedRpc(
+                        captureDisplayHandler = { _, _, _, _, _ ->
+                            CaptureDisplayOutcome.Unavailable
+                        },
+                    ),
+            )
 
         val blocked =
             phone.handle(

@@ -37,7 +37,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
@@ -112,7 +111,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         promptCheckSeq.incrementAndGet()
         keyboardCheckSeq.incrementAndGet()
         setSystemPromptOnMain(false)
-        secureCache.clear()
         main.removeCallbacks(syncMaskTask)
         UiSettleTracker.onDisconnected()
         OverlayHost.detach()
@@ -216,7 +214,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
 
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            secureCache.remove(displayId)
             val mainDisplayId = safeMainDisplay()
             val overlay = ZetaRuntime.ifCreated()?.platform?.overlayState?.value
             val capsuleVisible = overlay?.capsuleBounds != null
@@ -242,7 +239,6 @@ class ZetaAccessibilityService : AccessibilityService() {
             return
         }
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        secureCache.remove(displayId)
         ScreenLock.onWindowChanged()
         val mainDisplayId = safeMainDisplay()
         if (displayId == mainDisplayId || rawDisplayId == Display.INVALID_DISPLAY) {
@@ -801,12 +797,12 @@ class ZetaAccessibilityService : AccessibilityService() {
         }
 
     /** 截屏的结果：图，或者因为最上面是安全窗口（应用不许截屏）而没有图。 */
-    internal class Capture(val bitmap: Bitmap?, val secure: Boolean = false)
+    internal class Capture(val bitmap: Bitmap?)
 
     fun screenshot(displayId: Int): Bitmap? = capture(displayId).bitmap
 
     /**
-     * 截一张屏，不含 Zeta 自己的悬浮层（胶囊、边缘光、触摸指示），代理看到的只有屏幕上的应用本身。最上面是安全窗口时不截，告诉调用方。
+     * 截一张屏，不含 Zeta 自己的悬浮层（胶囊、边缘光、触摸指示），代理看到的只有屏幕上的应用本身。
      *
      * 屏上有我们的悬浮层时，逐个窗口截（takeScreenshotOfWindow，Android 14 起），跳过自己的浮层再按层级拼起来；
      * 没有时直接整屏截。逐窗口拼不出来时，先请悬浮层都让开再整屏截。 系统限制两次截图的间隔，太快会失败一次，所以失败后稍等再试。
@@ -817,7 +813,6 @@ class ZetaAccessibilityService : AccessibilityService() {
             if (attempt > 0) Thread.sleep(250)
             val windows = windowsOn(displayId)
             if (!overlaysShown(displayId, windows)) {
-                if (secureOnTopCached(displayId, windows)) return Capture(null, secure = true)
                 when (val shot = displayShot(displayId)) {
                     is DisplayShotAttempt.Ok -> return Capture(shot.value)
                     is DisplayShotAttempt.Failed -> {
@@ -832,7 +827,7 @@ class ZetaAccessibilityService : AccessibilityService() {
             }
             overlaid = true
             val shot = compositeShot(displayId, windows)
-            if (shot.bitmap != null || shot.secure) return Capture(shot.bitmap, shot.secure)
+            if (shot.bitmap != null) return Capture(shot.bitmap)
             if (!shot.retry) break
         }
         if (!overlaid) return Capture(null)
@@ -847,104 +842,6 @@ class ZetaAccessibilityService : AccessibilityService() {
                 ),
             )
         }
-    }
-
-    private data class SecureCacheKey(
-        val displayId: Int,
-        val windowId: Int,
-        val layer: Int,
-        val pkg: String?,
-    )
-
-    private data class SecureCacheEntry(
-        val key: SecureCacheKey,
-        val secure: Boolean,
-        val atMs: Long,
-    )
-
-    private val secureCache = java.util.concurrent.ConcurrentHashMap<Int, SecureCacheEntry>()
-
-    /** 短 TTL 顶层窗口安全检查：仅防 400ms 内连续重复探针，窗口事件实时失效，并限制缓存大小避免虚拟屏递增泄漏。 */
-    internal fun secureOnTopCached(
-        displayId: Int,
-        windows: List<AccessibilityWindowInfo> = windowsOn(displayId),
-    ): Boolean {
-        val top =
-            windows
-                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                .maxByOrNull { it.layer } ?: return false
-        val pkg = UiSettleTracker.foregroundPackage(displayId)
-        val key = SecureCacheKey(displayId, top.id, top.layer, pkg)
-        val now = SystemClock.uptimeMillis()
-        val cached = secureCache[displayId]
-        if (cached != null && cached.key == key && now - cached.atMs < SECURE_CACHE_TTL_MS) {
-            return cached.secure
-        }
-        val probed = probeWindowSecure(top.id)
-        if (probed != null) {
-            if (
-                secureCache.size >= SECURE_CACHE_MAX_ENTRIES && !secureCache.containsKey(displayId)
-            ) {
-                secureCache.clear()
-            }
-            secureCache[displayId] = SecureCacheEntry(key, probed, now)
-            return probed
-        }
-        // 限流或超时未拿到确凿结果时不写入负缓存，若同窗曾确认为安全窗口则保守延续 true
-        return cached?.takeIf { it.key == key }?.secure ?: false
-    }
-
-    /** 某块屏最上层的应用窗口不许截屏（FLAG_SECURE）。窗口的标记读不到，截一次看系统给的错误；问不出来当作不是。 */
-    internal fun secureOnTop(
-        displayId: Int,
-        windows: List<AccessibilityWindowInfo> = windowsOn(displayId),
-    ): Boolean {
-        val top =
-            windows
-                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                .maxByOrNull { it.layer } ?: return false
-        return probeWindowSecure(top.id) == true
-    }
-
-    /** 探测单窗是否带 FLAG_SECURE；明确成功/安全错误分别返回 false/true，遇限流短等重试一次，仍超时返回 null。 */
-    private fun probeWindowSecure(windowId: Int): Boolean? {
-        for (attempt in 0 until 2) {
-            val done = CountDownLatch(1)
-            val result = AtomicReference<Boolean?>(null)
-            val errCode = AtomicInteger(0)
-            runCatching {
-                takeScreenshotOfWindow(
-                    windowId,
-                    executor,
-                    object : TakeScreenshotCallback {
-                        override fun onSuccess(resultShot: ScreenshotResult) {
-                            resultShot.hardwareBuffer.close()
-                            result.set(false)
-                            done.countDown()
-                        }
-
-                        override fun onFailure(errorCode: Int) {
-                            errCode.set(errorCode)
-                            if (errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) {
-                                result.set(true)
-                            }
-                            done.countDown()
-                        }
-                    },
-                )
-            }
-                .onFailure { done.countDown() }
-            done.await(1, TimeUnit.SECONDS)
-            result.get()?.let {
-                return it
-            }
-            if (attempt == 0 && errCode.get() == ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
-                Thread.sleep(150)
-                continue
-            }
-            return null
-        }
-        return null
     }
 
     /** 整屏截图之前：若目标屏有已挂载浮层，置 `alpha = 0f` 并等待 2 个 VSYNC；[block] 结束后必还原 `alpha = 1f`。在后台线程上调用。 */
@@ -981,7 +878,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         return owner == null || owner == packageName
     }
 
-    private class Shot(val bitmap: Bitmap?, val retry: Boolean, val secure: Boolean = false)
+    private class Shot(val bitmap: Bitmap?, val retry: Boolean)
 
     /** 要截的一个窗口。[frame] 是窗口内容在屏上的位置（根节点的范围），[bounds] 是无障碍报的（触摸）范围。 */
     private class Target(val id: Int, val frame: Rect, val bounds: Rect, val critical: Boolean)
@@ -1093,9 +990,6 @@ class ZetaAccessibilityService : AccessibilityService() {
                     open = false
                     HashMap(bitmaps)
                 }
-            // 画面的主体不许截屏：不截。别的安全窗口（FLAG_SECURE）在整屏截图里也是黑的，涂黑即可，不算缺
-            if (failures[topApp.id] == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW)
-                return Shot(null, retry = false, secure = true)
             val missing = targets.filter {
                 !captured.containsKey(it.id) &&
                     failures[it.id] != ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
@@ -1265,10 +1159,6 @@ class ZetaAccessibilityService : AccessibilityService() {
         private const val YIELD_ANIMATION_MS = 180L
 
         private const val RESTORE_AFTER_GESTURE_MS = 900L
-
-        private const val SECURE_CACHE_TTL_MS = 400L
-
-        private const val SECURE_CACHE_MAX_ENTRIES = 8
     }
 }
 

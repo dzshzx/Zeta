@@ -3,7 +3,6 @@ package com.dzshzx.zeta.phone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -118,26 +117,5 @@ class ControlDigestTest {
             RawControl("EditText", box(0), text = value, hint = "搜索", editable = true)
         assertEquals("输入框里的字不算", identity(field("")), identity(field("abc")))
         assertFalse(identity(RawControl("View", box(0), clickable = true)).findable)
-    }
-
-    @Test
-    fun captureIsRefusedWhereTheUserMustAct() {
-        fun check(
-            background: Boolean,
-            locked: Boolean = false,
-            secure: Boolean = false,
-            password: Boolean = false,
-        ) = CaptureGuard.check(background, locked, secure, password)
-        assertNull(check(background = false))
-        assertEquals(CaptureBlock.Locked, check(background = false, locked = true))
-        assertNull("手机锁着，后台屏幕照常能截", check(background = true, locked = true))
-        assertEquals(CaptureBlock.Secure, check(background = true, secure = true))
-        assertEquals(CaptureBlock.Password, check(background = false, password = true))
-        assertTrue(
-            "show_to_user" in CaptureGuard.explain(CaptureBlock.Secure, onAgentDisplay = true),
-        )
-        assertFalse(
-            "show_to_user" in CaptureGuard.explain(CaptureBlock.Secure, onAgentDisplay = false),
-        )
     }
 }

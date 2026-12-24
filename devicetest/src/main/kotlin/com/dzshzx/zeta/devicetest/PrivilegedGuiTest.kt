@@ -27,9 +27,7 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,7 +37,8 @@ import org.junit.Test
  * 特权层 GUI 加速端到端验证：利用测试包自带的探针应用（assets/probe.apk）经 BridgeClient 与直连守护覆盖三组场景：
  * 1. 主屏 captureDisplay 有效 JPEG 截屏且无干扰浮窗、双击（tap count=2）生效、主守护 uid=1000 登记与直连报文核验、 剪贴板读写触发懒起
  *    uid=2000 伴生守护闭环；
- * 2. 主屏 FLAG_SECURE 安全页在普通截图、fast_vision 与直连 PrivilegedDaemon capture_display 下均 100% 拒截（0 字节泄露）；
+ * 2. 主屏 FLAG_SECURE 安全页在普通截图、fast_vision 与直连 PrivilegedDaemon capture_display(rejectSecure=0)
+ *    下均可直接出有效图像，显式传 rejectSecure=1 时仍返回 ERR SECURE；
  * 3. 后台虚拟屏挂出 ZetaCapsule 时主屏胶囊窗口存活，且外部 adb screencap 相对出现前/收起后两份基准图均清晰包含胶囊像素区域。
  */
 @ColdStart
@@ -59,7 +58,7 @@ class PrivilegedGuiTest {
             Zeta.coldStart()
 
             verifyMainCaptureDoubleTapAndClipboard()
-            verifyMainFlagSecureRefused()
+            verifyMainFlagSecureCaptured()
             verifyExternalScreencapKeepsCapsule()
         } finally {
             Device.run(
@@ -159,7 +158,7 @@ class PrivilegedGuiTest {
         assertTrue("懒起剪贴板守护后主守护 uid=1000（pid=${primary.pid}）应继续存活", primaryStillAlive)
     }
 
-    private fun verifyMainFlagSecureRefused() {
+    private fun verifyMainFlagSecureCaptured() {
         val openSecure =
             BridgeClient.talk(
                 MAIN_KEY,
@@ -190,7 +189,7 @@ class PrivilegedGuiTest {
                 MAIN_KEY,
                 BridgeClient.call(12, "screen", "display" to "main", "screenshot" to true),
             )
-        assertSecureRefused(shotReply, 12, "主屏 screen(screenshot=true)")
+        assertValidJpegScreenshot(shotReply, 12, "主屏安全页 screen(screenshot=true)")
 
         val fastReply =
             BridgeClient.talk(
@@ -202,13 +201,15 @@ class PrivilegedGuiTest {
                     "observe_mode" to "fast_vision",
                 ),
             )
-        assertSecureRefused(fastReply, 13, "主屏 screen(observe_mode=fast_vision)")
+        assertValidJpegScreenshot(fastReply, 13, "主屏安全页 screen(observe_mode=fast_vision)")
 
-        // 直连守护验证 FLAG_SECURE 返回真实 ERR SECURE（0 字节像素出守护进程）
-        val directSecure = directDaemonCaptureDisplay("1 R capture_display 0 1056 80 1 1")
+        // 直连守护验证 rejectSecure=0 可直接截取安全层像素，显式传 rejectSecure=1 时仍返回 ERR SECURE
+        val directAllow = directDaemonCaptureDisplay("1 R capture_display 0 1056 80 0 1")
+        assertDirectCaptureOk(directAllow, "直连守护安全页 capture_display(rejectSecure=0)")
+        val directRefuse = directDaemonCaptureDisplay("1 R capture_display 0 1056 80 1 1")
         assertTrue(
-            "直连守护安全页应返回 1 ERR SECURE，实际：${directSecure.take(300)}",
-            directSecure == "1 ERR SECURE" || directSecure.startsWith("1 ERR SECURE "),
+            "直连守护显式 rejectSecure=1 应返回 1 ERR SECURE，实际：${directRefuse.take(300)}",
+            directRefuse == "1 ERR SECURE" || directRefuse.startsWith("1 ERR SECURE "),
         )
     }
 
@@ -529,30 +530,6 @@ class PrivilegedGuiTest {
         }
     }
 
-    private fun assertSecureRefused(reply: BridgeClient.Replies, id: Int, label: String) {
-        assertTrue("$label 工具调用异常：$reply", reply.ok(id))
-        val result = reply.byId[id]?.optJSONObject("result")
-        assertNotNull("$label 缺少 result：$reply", result)
-        val items = contentArray(reply, id)
-        val leakedItems =
-            (0 until items.length())
-                .map { items.getJSONObject(it) }
-                .filter {
-                    it.optString("type") == "image" ||
-                        it.has("data") ||
-                        it.optString("mimeType").isNotEmpty()
-                }
-        assertTrue("$label 安全页泄露了图片条目：$leakedItems", leakedItems.isEmpty())
-        val raw = result.toString()
-        assertFalse("$label 返回载荷中不应出现 image/jpeg：$raw", "image/jpeg" in raw)
-        assertFalse("$label 返回载荷中不应出现图片类型字段：$raw", "\"type\":\"image\"" in raw)
-        val text = contentText(reply, id)
-        assertTrue(
-            "$label 应返回安全页拒截提示，实际：$text",
-            SECURE_BLOCK_TEXT in text,
-        )
-    }
-
     private fun assertExternalScreencapShowsCapsule(
         baselinePath: String,
         capsulePath: String,
@@ -689,7 +666,6 @@ class PrivilegedGuiTest {
         const val EOF_SENTINEL = "@@ZETA_EOF@@"
         const val MAIN_KEY = "pgui-main"
         const val BG_KEY = "pgui-bg"
-        const val SECURE_BLOCK_TEXT = "这个界面不许截屏（安全窗口），没有截图"
         const val LINGER_MS = 2_000
         const val WAIT_MS = 12_000
         const val TOOL_MS = 30_000L

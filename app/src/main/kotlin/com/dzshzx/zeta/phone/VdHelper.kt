@@ -45,9 +45,11 @@ object VdHelper {
     const val INJECTED = "VD_OK"
     const val NAME = "zeta-background"
 
-    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*；其中 DESTROY_CONTENT_ON_REMOVAL 防止释放时屏上的应用被系统挪到主屏最上面
+    // DisplayManager.VIRTUAL_DISPLAY_FLAG_*；其中 SECURE 允许在后台虚拟屏直接渲染 FLAG_SECURE 窗口，
+    // DESTROY_CONTENT_ON_REMOVAL 防止释放时屏上的应用被系统挪到主屏最上面
     private const val FLAGS =
         (1 shl 0) or // PUBLIC
+            (1 shl 2) or // SECURE
             (1 shl 3) or // OWN_CONTENT_ONLY
             (1 shl 6) or // SUPPORTS_TOUCH
             (1 shl 8) or // DESTROY_CONTENT_ON_REMOVAL

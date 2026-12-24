@@ -565,12 +565,10 @@ internal fun PhoneTools.observe(
     val shot =
         capture(
             screen = screen,
-            typingPassword = seen.typingPassword,
             maxEdge = clampedEdge,
             quality =
                 if (clampedEdge != null && clampedEdge <= FAST_VISION_MAX_EDGE) FAST_JPEG_QUALITY
                 else LEGACY_JPEG_QUALITY,
-            useSecureCache = true,
         )
     lostAgentDisplayUnavailable(woke + notes)?.let {
         return it
@@ -643,14 +641,12 @@ private fun PhoneTools.observeFastVision(
     val front = observer.foregroundApp(targetDisplay)
     val frontPkg = front?.substringBefore('/')
     if (onAgentDisplay && frontPkg != "com.android.systemui") onObservedForeground(frontPkg)
-    val (ime, typingPassword) = observer.imeAndTypingPassword(targetDisplay)
+    val ime = observer.imeShown(targetDisplay)
     val shot =
         capture(
             screen = screen,
-            typingPassword = typingPassword,
             maxEdge = maxEdge,
             quality = FAST_JPEG_QUALITY,
-            useSecureCache = true,
             computeGrid = true,
         )
     lostAgentDisplayUnavailable(notes)?.let {
@@ -658,23 +654,6 @@ private fun PhoneTools.observeFastVision(
     }
     val where = if (onAgentDisplay) "bg($targetDisplay)" else "main"
     val blankSurface = shot.grid != null && isVisionBlank(shot.grid)
-    // 若后台屏在短缓存窗口内同 Activity 动态切入 FLAG_SECURE 返回黑帧，立即无缓存复核 secureOnTop 防止绕过隐私提示
-    if (
-        onAgentDisplay &&
-            shot.image != null &&
-            blankSurface &&
-            ZetaAccessibilityService.instance?.secureOnTop(targetDisplay) == true
-    ) {
-        clearStickyFastVision()
-        lastImageBounds = null
-        val problem = CaptureGuard.explain(CaptureBlock.Secure, onAgentDisplay = true)
-        val header = buildString {
-            append(where)
-            front?.let { append(" app=").append(it) }
-            if (ime) append(" ime=on")
-        }
-        return toolText((notes + header + problem).joinToString("\n"))
-    }
     val image = shot.image
     if (image == null || shot.width <= 0 || shot.height <= 0) {
         clearStickyFastVision()
@@ -750,19 +729,10 @@ private class Captured(
 
 private fun PhoneTools.capture(
     screen: Screen,
-    typingPassword: Boolean,
     maxEdge: Int? = null,
     quality: Int = LEGACY_JPEG_QUALITY,
-    useSecureCache: Boolean = false,
     computeGrid: Boolean = false,
 ): Captured {
-    fun blocked(secure: Boolean) =
-        CaptureGuard.check(onAgentDisplay, observer.locked(display), secure, typingPassword)?.let {
-            Captured(null, CaptureGuard.explain(it, onAgentDisplay))
-        }
-    blocked(secure = false)?.let {
-        return it
-    }
     val targetEdge = maxEdge ?: LEGACY_MAX_EDGE
     val (estW, estH) = computeScaledSize(screen.width, screen.height, targetEdge)
     observer.captureBase64(display, screen)?.let {
@@ -772,10 +742,6 @@ private fun PhoneTools.capture(
     val service = ZetaAccessibilityService.instance
     val raw: Bitmap =
         if (onAgentDisplay) {
-            val secure =
-                if (useSecureCache) service?.secureOnTopCached(display) == true
-                else service?.secureOnTop(display) == true
-            if (secure) return blocked(secure = true)!!
             (screenRef as? VirtualScreen)?.capture() ?: return Captured(null)
         } else {
             val targetDisplay = display
@@ -786,7 +752,7 @@ private fun PhoneTools.capture(
                         displayId = targetDisplay,
                         maxEdge = targetEdge,
                         quality = quality,
-                        rejectSecure = true,
+                        rejectSecure = false,
                         computeGrid = computeGrid,
                     )
                 }
@@ -802,17 +768,15 @@ private fun PhoneTools.capture(
                             height = res.height,
                         )
                     }
-                    CaptureDisplayOutcome.Secure -> return blocked(secure = true)!!
                     CaptureDisplayOutcome.PermDenied ->
                         markRpcPermDenied(PhoneTools.OP_CAPTURE_DISPLAY)
+                    CaptureDisplayOutcome.Secure,
                     CaptureDisplayOutcome.Unavailable -> Unit
                 }
             }
-            // 守护不可用或报 ERR_PERM 时回落无障碍截屏：不拿 root screencap 当退路
+            // 守护不可用或报 ERR_PERM 时回落无障碍截屏
             if (service == null) return Captured(null, "（无障碍服务没有开启，截不了图）")
-            val shot = service.capture(targetDisplay)
-            if (shot.secure) return blocked(secure = true)!!
-            shot.bitmap ?: return Captured(null)
+            service.capture(targetDisplay).bitmap ?: return Captured(null)
         }
     val (scaledW, scaledH) = computeScaledSize(raw.width, raw.height, targetEdge)
     val scaled =

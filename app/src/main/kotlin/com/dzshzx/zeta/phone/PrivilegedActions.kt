@@ -1210,7 +1210,10 @@ internal class PrivilegedActions(
                 }
             }
 
-            // 安全红线第 2 条：全版本安全层与受保护层策略恒为 false / 0 (REDACT)，绝不设 true 或 CAPTURE
+            // rejectSecure=false 时主动开启安全层/受保护层捕获（API 35–36 设 true，API 37 设 1=CAPTURE）；
+            // 仅调用方显式传 rejectSecure=true 时切回 false / 0 (REDACT) 并在命中安全层时返回 ERR_SECURE。
+            val captureSecure = !rejectSecure
+            val contentPolicy = if (rejectSecure) 0 else 1
             for (boolSetter in listOf("setCaptureSecureLayers", "setAllowProtected")) {
                 ReflectMatcher.findMethod(
                         builder.javaClass,
@@ -1219,7 +1222,7 @@ internal class PrivilegedActions(
                             exactParamTypes = listOf(Boolean::class.javaPrimitiveType),
                         ),
                     )
-                    ?.let { invokeReflect(it, builder, false) }
+                    ?.let { invokeReflect(it, builder, captureSecure) }
             }
             for (intSetter in listOf("setSecureContentPolicy", "setProtectedContentPolicy")) {
                 ReflectMatcher.findMethod(
@@ -1229,7 +1232,7 @@ internal class PrivilegedActions(
                             exactParamTypes = listOf(Int::class.javaPrimitiveType),
                         ),
                     )
-                    ?.let { invokeReflect(it, builder, 0) }
+                    ?.let { invokeReflect(it, builder, contentPolicy) }
             }
 
             val buildMethod =

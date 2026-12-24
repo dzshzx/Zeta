@@ -382,19 +382,26 @@ class PhoneToolsOrchestrationTest {
 
         observer.mainLocked = true
         observer.snapshotProvider = { _, _, _ -> blank }
-        val locked = phone.handle(mcpToolCall("screen"))
+        observer.fakeScreenshotBase64 = "TE9DS0VE"
+        val locked =
+            phone.handle(mcpToolCall("screen", buildJsonObject { put("screenshot", true) }))
         assertFalse(toolTextOf(locked), toolIsError(locked))
-        assertTrue(toolTextOf(locked), "手机锁着屏，没有截图" in toolTextOf(locked))
-        assertTrue(
-            "锁着时不往锁屏上输入",
-            toolIsError(
-                phone.handle(mcpToolCall("type_text", buildJsonObject { put("text", "1234") })),
-            ),
+        assertEquals(
+            "锁屏时不再拦截截屏",
+            2,
+            ((locked["result"] as JsonObject)["content"] as JsonArray).size,
+        )
+        assertFalse(
+            "锁屏时不再拦截 type_text",
+            "不往锁屏上输入" in
+                toolTextOf(
+                    phone.handle(mcpToolCall("type_text", buildJsonObject { put("text", "1234") })),
+                ),
         )
     }
 
     @Test
-    fun capturesAreRefusedWhileTypingPasswordsEvenWhenAsked() {
+    fun capturesAreAllowedWhileTypingPasswords() {
         val observer =
             FakeScreenObserver(
                 snapshotProvider = { _, _, _ ->
@@ -404,15 +411,15 @@ class PhoneToolsOrchestrationTest {
                         typingPassword = true,
                     )
                 },
+                fakeScreenshotBase64 = "UFdEX1NIT1Q=",
             )
         val shell = RecordingShell()
         val phone = testPhoneTools(observer = observer, shell = shell)
-        val text =
-            toolTextOf(
-                phone.handle(mcpToolCall("screen", buildJsonObject { put("screenshot", true) })),
-            )
-        assertTrue(text, "正在输入密码，没有截图" in text)
-        assertTrue("不换 root 截：${shell.commands}", shell.commands.none { "screencap" in it })
+        val reply = phone.handle(mcpToolCall("screen", buildJsonObject { put("screenshot", true) }))
+        assertFalse(toolIsError(reply))
+        val content = (reply["result"] as JsonObject)["content"] as JsonArray
+        assertEquals("密码框聚焦时不再拦截截屏", 2, content.size)
+        assertEquals("UFdEX1NIT1Q=", (content[1] as JsonObject).str("data"))
     }
 
     @Test

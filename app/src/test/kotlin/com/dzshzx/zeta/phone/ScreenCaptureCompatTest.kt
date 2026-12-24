@@ -391,7 +391,32 @@ class ScreenCaptureCompatTest {
     }
 
     @Test
-    fun allowSecureForTileContinuesAndStillClosesHardwareBufferOnce() {
+    fun allowSecureSetsCapturePoliciesOnApi35AndApi37AndStillClosesHardwareBufferOnce() {
+        // API 35–36: rejectSecure=false sets setCaptureSecureLayers(true) & setAllowProtected(true)
+        val hw35 = FakeHardwareBuffer()
+        val wms35 =
+            FakeApi35ScreenCapture.FakeWindowManager(
+                bufferProvider = { FakeScreenshotHardwareBuffer(hw35, secureLayers = true) },
+            )
+        val res35 =
+            PrivilegedActions.captureDisplayViaWms(
+                wms = wms35,
+                displayId = 0,
+                maxEdge = 1056,
+                quality = 80,
+                rejectSecure = false,
+                computeGrid = false,
+                displaySize = 1080 to 2400,
+                hardwareRenderer = { _, _, _, _, _ ->
+                    CaptureDisplayResult(475, 1056, null, "MzU=")
+                },
+            )
+        assertEquals(true, wms35.lastArgs!!.captureSecureLayers)
+        assertEquals(true, wms35.lastArgs!!.allowProtected)
+        assertEquals(1, hw35.closeCount.get())
+        assertEquals("MzU=", res35.jpegBase64)
+
+        // API 37: rejectSecure=false sets setSecureContentPolicy(1) & setProtectedContentPolicy(1)
         val hw = FakeHardwareBuffer()
         val encoderCalls = AtomicInteger(0)
         val wms =
@@ -415,6 +440,8 @@ class ScreenCaptureCompatTest {
                     CaptureDisplayResult(705, 1568, null, "VElMRQ==")
                 },
             )
+        assertEquals(1, wms.lastArgs!!.secureContentPolicy)
+        assertEquals(1, wms.lastArgs!!.protectedContentPolicy)
         assertEquals(1, encoderCalls.get())
         assertEquals(1, hw.closeCount.get())
         assertEquals(CaptureDisplayResult(705, 1568, null, "VElMRQ=="), result)

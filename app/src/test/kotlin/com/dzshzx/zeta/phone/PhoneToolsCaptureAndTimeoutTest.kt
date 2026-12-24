@@ -214,7 +214,7 @@ class PhoneToolsCaptureAndTimeoutTest {
             phone.lastImageBounds,
         )
         assertEquals(
-            listOf("hide_enter:0", "shot:0:1056:68:true:true", "hide_exit:0"),
+            listOf("hide_enter:0", "shot:0:1056:68:false:true", "hide_exit:0"),
             events,
         )
     }
@@ -258,16 +258,26 @@ class PhoneToolsCaptureAndTimeoutTest {
             )
         assertFalse(toolIsError(reply))
         assertEquals("WMS 排除生效时应跳过 2-VSYNC 隐身钩子", 0, hideCalls.get())
-        assertEquals(listOf("capture_display:0:1056:80:true:false"), rpc.captureDisplayCalls)
+        assertEquals(listOf("capture_display:0:1056:80:false:false"), rpc.captureDisplayCalls)
         val content = toolResult(reply)["content"] as JsonArray
         assertEquals("ZERO_FLICKER_JPEG", (content[1] as JsonObject).str("data"))
     }
 
     @Test
-    fun mainScreenCaptureSecureBlocksImmediatelyWithoutFallback() {
+    fun mainScreenCaptureRequestsSecureLayersAllowedDirectly() {
         val rpc =
             FakePrivilegedRpc(
-                captureDisplayHandler = { _, _, _, _, _ -> CaptureDisplayOutcome.Secure },
+                captureDisplayHandler = { _, _, _, rejectSecure, _ ->
+                    assertFalse("主屏截屏应传 rejectSecure=false 以直截安全页", rejectSecure)
+                    CaptureDisplayOutcome.Success(
+                        CaptureDisplayResult(
+                            width = 480,
+                            height = 1056,
+                            lumaGrid = null,
+                            jpegBase64 = "SECURE_DIRECT_JPEG",
+                        ),
+                    )
+                },
             )
         val observer = FakeScreenObserver()
         val phone = testPhoneTools(observer = observer, privileged = rpc)
@@ -284,13 +294,8 @@ class PhoneToolsCaptureAndTimeoutTest {
             )
         assertFalse(toolIsError(reply))
         val content = toolResult(reply)["content"] as JsonArray
-        assertEquals("命中 Secure 严禁附带任何图像", 1, content.size)
-        val text = toolTextOf(reply)
-        assertEquals(
-            true,
-            CaptureGuard.explain(CaptureBlock.Secure, onAgentDisplay = false) in text,
-        )
-        assertFalse("命中 Secure 不得回落无障碍截屏提示", "无障碍服务没有开启，截不了图" in text)
+        assertEquals("安全页应直接返回有效图像", 2, content.size)
+        assertEquals("SECURE_DIRECT_JPEG", (content[1] as JsonObject).str("data"))
     }
 
     @Test
@@ -446,19 +451,16 @@ class PhoneToolsCaptureAndTimeoutTest {
         assertEquals(2, (toolResult(hybridReply)["content"] as JsonArray).size)
         assertNull(toolResult(hybridReply).obj("_meta"))
 
-        // 6. 锁屏防线仍拦截 TimedOut 的自动截图
+        // 6. 锁屏期间 TimedOut 同样照常附自动截图（不再拦截锁屏截屏）
         observer.mainLocked = true
         val lockedReply =
             phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
         assertEquals(
-            "锁屏期间即使 TimedOut 也不得截图",
-            1,
+            "锁屏期间 TimedOut 应照常附自动截图",
+            2,
             (toolResult(lockedReply)["content"] as JsonArray).size,
         )
-        assertTrue(
-            CaptureGuard.explain(CaptureBlock.Locked, onAgentDisplay = false) in
-                toolTextOf(lockedReply),
-        )
+        assertEquals(true, toolResult(lockedReply).obj("_meta")?.bool("auto_fallback"))
         observer.mainLocked = false
 
         // 7. ServiceOff 在 AUTO 模式下仍绝不触发 auto_fallback 截图
