@@ -189,6 +189,7 @@ class ZetaAccessibilityService : AccessibilityService() {
             )
         }
 
+        val prevForeground = UiSettleTracker.foregroundPackage(displayId)
         val updatesForeground =
             if (
                 shouldQueryWindowsForForeground(
@@ -196,7 +197,7 @@ class ZetaAccessibilityService : AccessibilityService() {
                     windowId = event.windowId,
                     packageName = pkg,
                     className = event.className?.toString(),
-                    currentForegroundPackage = UiSettleTracker.foregroundPackage(displayId),
+                    currentForegroundPackage = prevForeground,
                 )
             ) {
                 isForegroundWindowEvent(event, windowsOn(displayId))
@@ -209,6 +210,10 @@ class ZetaAccessibilityService : AccessibilityService() {
             packageName = pkg,
             updatesForeground = updatesForeground,
         )
+        val nextForeground = UiSettleTracker.foregroundPackage(displayId)
+        if (nextForeground != null && nextForeground != prevForeground) {
+            A11yReadExecutor.shared.onPackageChanged(displayId)
+        }
 
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             secureCache.remove(displayId)
@@ -266,7 +271,7 @@ class ZetaAccessibilityService : AccessibilityService() {
                 if (!promptCurrent && !keyboardCurrent) return@execute
                 val windows = windowsOn(mainDisplayId)
                 if (promptCurrent && instance === this && promptCheckSeq.get() == pSeq) {
-                    setSystemPromptOnMain(hasSystemPromptWindow(mainDisplayId, windows))
+                    hasSystemPromptWindow(mainDisplayId, windows)?.let(::setSystemPromptOnMain)
                 }
                 if (keyboardCurrent && instance === this && keyboardCheckSeq.get() == kSeq) {
                     trackKeyboard(mainDisplayId, windows)
@@ -298,7 +303,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         runCatching {
             promptCheckExecutor.execute {
                 if (instance !== this || promptCheckSeq.get() != seq) return@execute
-                val active = hasSystemPromptWindow(mainDisplayId)
+                val active = hasSystemPromptWindow(mainDisplayId) ?: return@execute
                 if (instance === this && promptCheckSeq.get() == seq) {
                     setSystemPromptOnMain(active)
                 }
@@ -309,19 +314,85 @@ class ZetaAccessibilityService : AccessibilityService() {
     private fun hasSystemPromptWindow(
         displayId: Int,
         windows: List<AccessibilityWindowInfo>? = null,
-    ): Boolean =
-        (windows ?: windowsOn(displayId)).any { window ->
-            window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                runCatching { window.root?.packageName?.toString() }.getOrNull() in SYSTEM_PROMPTS
-        }
+    ): Boolean? =
+        A11yReadExecutor.shared
+            .execute(displayId) {
+                (windows ?: windowsOn(displayId)).any { window ->
+                    window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                        runCatching { window.root?.packageName?.toString() }.getOrNull() in
+                            SYSTEM_PROMPTS
+                }
+            }
+            .valueOrNull()
 
     override fun onInterrupt() = Unit
+
+    internal data class SnapshotInputs(
+        val appRoots: List<AccessibilityNodeInfo>,
+        val topApp: String?,
+        val imeShown: Boolean,
+    )
+
+    /**
+     * 仅调一次 `windowsOn(displayId)` 同时产出 `appRoots`、`topApp` 与 `imeShown`。 由
+     * [AndroidScreenObserver.snapshotResult] 在 [A11yReadExecutor] 回调内调用，严禁内部再嵌套调用
+     * `A11yReadExecutor.execute(displayId)` 以防单飞自锁。
+     */
+    internal fun readSnapshotInputs(displayId: Int, screen: Box): SnapshotInputs {
+        var windows = windowsOn(displayId)
+        var roots = readRootsFromWindows(windows, withOwnOverlays = false)
+        if (roots.isEmpty() && runCatching { clearCache() }.getOrDefault(false)) {
+            windows = windowsOn(displayId)
+            roots = readRootsFromWindows(windows, withOwnOverlays = false)
+            if (roots.isNotEmpty()) {
+                Log.i("ZetaPhone", "display $displayId: stale window cache cleared")
+            }
+        }
+        val skipped = HashSet<Int>()
+        var imeShown = false
+        var topWindow: AccessibilityWindowInfo? = null
+        for (window in windows) {
+            when (window.type) {
+                AccessibilityWindowInfo.TYPE_INPUT_METHOD -> {
+                    imeShown = true
+                    skipped.add(window.id)
+                }
+                AccessibilityWindowInfo.TYPE_SYSTEM -> {
+                    if (boundsOf(window).height() * 10 <= screen.height) {
+                        skipped.add(window.id)
+                    }
+                }
+                AccessibilityWindowInfo.TYPE_APPLICATION -> {
+                    if (topWindow == null || window.layer > topWindow.layer) {
+                        topWindow = window
+                    }
+                }
+            }
+        }
+        val topApp = topWindow?.let { top ->
+            roots.firstOrNull { it.windowId == top.id }?.packageName?.toString()
+        }
+        return SnapshotInputs(
+            appRoots = roots.filterNot { it.windowId in skipped },
+            topApp = topApp,
+            imeShown = imeShown,
+        )
+    }
 
     /**
      * 某块屏幕上各个窗口的根节点，最上层的在前。Zeta 自己的悬浮层不算在内，[withOwnOverlays] 时也算（测试版给设备脚本读控件用， 见
      * core/diag/UiNodes）。
      */
-    fun roots(displayId: Int, withOwnOverlays: Boolean = false): List<AccessibilityNodeInfo> {
+    fun roots(displayId: Int, withOwnOverlays: Boolean = false): List<AccessibilityNodeInfo> =
+        A11yReadExecutor.shared
+            .execute(displayId) { rootsUnbounded(displayId, withOwnOverlays) }
+            .valueOrNull()
+            .orEmpty()
+
+    private fun rootsUnbounded(
+        displayId: Int,
+        withOwnOverlays: Boolean,
+    ): List<AccessibilityNodeInfo> {
         readRoots(displayId, withOwnOverlays)
             .takeIf { it.isNotEmpty() }
             ?.let {
@@ -348,7 +419,17 @@ class ZetaAccessibilityService : AccessibilityService() {
      */
     internal fun focusedInputIsPassword(
         displayId: Int,
-        windows: List<AccessibilityWindowInfo> = windowsOn(displayId),
+        windows: List<AccessibilityWindowInfo>? = null,
+    ): Boolean =
+        A11yReadExecutor.shared
+            .execute(displayId) {
+                focusedInputIsPasswordUnbounded(displayId, windows ?: windowsOn(displayId))
+            }
+            .valueOrNull() ?: false
+
+    private fun focusedInputIsPasswordUnbounded(
+        displayId: Int,
+        windows: List<AccessibilityWindowInfo>,
     ): Boolean = runCatching {
         val focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null && windows.any { it.id == focused.windowId }) {
@@ -365,11 +446,14 @@ class ZetaAccessibilityService : AccessibilityService() {
         .getOrDefault(false)
 
     /** 复用单次 `windowsOn(displayId)` 同时获取输入法弹出态与密码框焦点态，供 `observeFastVision` 热路径减少 Binder IPC。 */
-    internal fun imeAndPasswordState(displayId: Int): Pair<Boolean, Boolean> {
-        val windows = windowsOn(displayId)
-        val ime = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        return ime to focusedInputIsPassword(displayId, windows)
-    }
+    internal fun imeAndPasswordState(displayId: Int): Pair<Boolean, Boolean> =
+        A11yReadExecutor.shared
+            .execute(displayId) {
+                val windows = windowsOn(displayId)
+                val ime = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                ime to focusedInputIsPasswordUnbounded(displayId, windows)
+            }
+            .valueOrNull() ?: (false to false)
 
     /** 仅允许真正的前台应用窗口更新 `foregroundPackage`，排除输入法、Toast、无障碍浮层及非全屏系统栏/横幅/音量条。 */
     private fun isForegroundWindowEvent(
@@ -406,13 +490,16 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
 
     /** 某块屏幕最上层的应用窗口属于哪个包（状态栏、输入法这些系统窗口不算）。读不到返回 null。 */
-    fun topApp(displayId: Int): String? {
-        val top =
-            windowsOn(displayId)
-                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                .maxByOrNull { it.layer } ?: return null
-        return runCatching { top.root?.packageName?.toString() }.getOrNull()
-    }
+    fun topApp(displayId: Int): String? =
+        A11yReadExecutor.shared
+            .execute(displayId) {
+                val top =
+                    windowsOn(displayId)
+                        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                        .maxByOrNull { it.layer } ?: return@execute null
+                runCatching { top.root?.packageName?.toString() }.getOrNull()
+            }
+            .valueOrNull()
 
     /** 重新看一次主屏上的键盘占到哪（写入 `PlatformCoordinator.overlayState.imeTopPx`）。悬浮键盘不贴着屏幕底，不算占地方。 */
     fun trackKeyboard(
@@ -435,17 +522,11 @@ class ZetaAccessibilityService : AccessibilityService() {
         windowsOn(displayId).any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
 
     /** 列控件时要读的窗口的根节点，最上层的在前：输入法键盘（一键一个控件，会挤掉应用的）和贴着屏幕上下边的系统条（状态栏、导航条）不算。 拉下来的通知栏盖住大半个屏，照样读。 */
-    internal fun appRoots(displayId: Int, screen: Box): List<AccessibilityNodeInfo> {
-        val skipped =
-            windowsOn(displayId)
-                .filter { window ->
-                    window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
-                        window.type == AccessibilityWindowInfo.TYPE_SYSTEM &&
-                            boundsOf(window).height() * 10 <= screen.height
-                }
-                .mapTo(HashSet()) { it.id }
-        return roots(displayId).filterNot { it.windowId in skipped }
-    }
+    internal fun appRoots(displayId: Int, screen: Box): List<AccessibilityNodeInfo> =
+        A11yReadExecutor.shared
+            .execute(displayId) { readSnapshotInputs(displayId, screen).appRoots }
+            .valueOrNull()
+            .orEmpty()
 
     /** ([x], [y]) 这一点上，比窗口 [windowId] 更靠上、会接走触摸的是输入法键盘还是别的应用窗口；Zeta 自己的悬浮层会让开，不算。 */
     internal fun coverOf(displayId: Int, windowId: Int, x: Int, y: Int): Cover? {
@@ -468,8 +549,14 @@ class ZetaAccessibilityService : AccessibilityService() {
 
     private fun boundsOf(window: AccessibilityWindowInfo) = Rect().also(window::getBoundsInScreen)
 
-    private fun readRoots(displayId: Int, withOwnOverlays: Boolean): List<AccessibilityNodeInfo> {
-        return windowsOn(displayId)
+    private fun readRoots(displayId: Int, withOwnOverlays: Boolean): List<AccessibilityNodeInfo> =
+        readRootsFromWindows(windowsOn(displayId), withOwnOverlays)
+
+    private fun readRootsFromWindows(
+        windows: List<AccessibilityWindowInfo>,
+        withOwnOverlays: Boolean,
+    ): List<AccessibilityNodeInfo> {
+        return windows
             // 键盘排在最后：按文字找控件时先在应用里找，别找到键盘的键上
             .sortedWith(
                 compareBy<AccessibilityWindowInfo> {
@@ -567,7 +654,7 @@ class ZetaAccessibilityService : AccessibilityService() {
     /** 主屏存在系统授权/安装弹窗时强制撤除无障碍浮层并短暂等待生效，避免 Android 防遮挡吞掉触摸。 */
     internal fun ensureSystemPromptCleared(displayId: Int) {
         if (displayId != safeMainDisplay() || Looper.myLooper() == Looper.getMainLooper()) return
-        val promptBlocking = systemPromptState.value || hasSystemPromptWindow(displayId)
+        val promptBlocking = systemPromptState.value || hasSystemPromptWindow(displayId) == true
         if (promptBlocking) {
             val hadOverlays =
                 ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.anyMainOverlayVisible ==
@@ -873,10 +960,15 @@ class ZetaAccessibilityService : AccessibilityService() {
                 ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null
         )
             return true
-        return windows.any {
-            it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
-                isOwnOverlay(it, runCatching { it.root }.getOrNull())
+        val overlayWindows = windows.filter {
+            it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
         }
+        if (overlayWindows.isEmpty()) return false
+        return A11yReadExecutor.shared
+            .execute(displayId) {
+                overlayWindows.any { isOwnOverlay(it, runCatching { it.root }.getOrNull()) }
+            }
+            .valueOrNull() ?: false
     }
 
     /** Zeta 自己的无障碍浮层。别的无障碍服务的浮层照样截进去：它们真的挡在屏幕上、会接住触摸，代理得看到。读不到内容的无障碍浮层也当作自己的（它在控件列表里同样是空的）。 */
@@ -907,15 +999,21 @@ class ZetaAccessibilityService : AccessibilityService() {
                 ?: return Shot(null, retry = false)
         val screen = Rect(0, 0, size.x, size.y)
         val kept =
-            windows
-                .mapNotNull { window ->
-                    val root = runCatching { window.root }.getOrNull()
-                    if (isOwnOverlay(window, root)) return@mapNotNull null
-                    val bounds = Rect().also(window::getBoundsInScreen)
-                    if (bounds.isEmpty || !Rect.intersects(bounds, screen)) return@mapNotNull null
-                    window to Pair(root, bounds)
+            A11yReadExecutor.shared
+                .execute(displayId) {
+                    windows
+                        .mapNotNull { window ->
+                            val root = runCatching { window.root }.getOrNull()
+                            if (isOwnOverlay(window, root)) return@mapNotNull null
+                            val bounds = Rect().also(window::getBoundsInScreen)
+                            if (bounds.isEmpty || !Rect.intersects(bounds, screen)) {
+                                return@mapNotNull null
+                            }
+                            window to Pair(root, bounds)
+                        }
+                        .sortedBy { (window, _) -> window.layer }
                 }
-                .sortedBy { (window, _) -> window.layer }
+                .valueOrNull() ?: return Shot(null, retry = false)
         if (kept.isEmpty()) return Shot(null, retry = true)
         // 最上层的应用窗口和焦点 / 活动窗口是画面的主体，截不到就不拼，免得给代理一张缺了主体的图
         val topApp =

@@ -121,28 +121,6 @@ object ScreenCapture {
         }
     }
 
-    /** 解析守护 `capture_display` 响应载荷 `<w> <h> <grid> <jpegB64>`（`RpcResult.Ok.payload`）。 */
-    internal fun parseCaptureDisplayPayload(payload: String): DaemonJpegFrame? {
-        val sp1 = payload.indexOf(' ')
-        if (sp1 <= 0) return null
-        val sp2 = payload.indexOf(' ', sp1 + 1)
-        if (sp2 <= sp1 + 1) return null
-        val sp3 = payload.indexOf(' ', sp2 + 1)
-        if (sp3 <= sp2 + 1) return null
-        val w = payload.substring(0, sp1).toIntOrNull()?.takeIf { it > 0 } ?: return null
-        val h = payload.substring(sp1 + 1, sp2).toIntOrNull()?.takeIf { it > 0 } ?: return null
-        val jpegStart = sp3 + 1
-        if (jpegStart >= payload.length) return null
-        for (i in jpegStart until payload.length) {
-            if (payload[i] <= ' ') return null
-        }
-        return DaemonJpegFrame(
-            width = w,
-            height = h,
-            jpegB64 = payload.substring(jpegStart),
-        )
-    }
-
     /** 磁贴截屏核心编排：先置浮层 `alpha=0f` -> 收起通知栏（350ms 重叠等待）-> 守护直截 -> 失败回落 -> `finally` 还原浮层。 */
     internal fun captureForTile(display: Int, backend: TileCaptureBackend): TileCaptureResult? {
         val hidden = backend.hideOverlays(display)
@@ -260,7 +238,11 @@ object ScreenCapture {
                         )
                 }
                     .getOrNull()
-                return (result as? RpcResult.Ok)?.let { parseCaptureDisplayPayload(it.payload) }
+                return (result as? RpcResult.Ok)?.let { ok ->
+                    parseCaptureDisplayPayload(ok.payload)?.let { frame ->
+                        DaemonJpegFrame(frame.width, frame.height, frame.jpegBase64)
+                    }
+                }
             }
 
             override fun fallbackAccessibilityScreenshot(displayId: Int): Bitmap? =

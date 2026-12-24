@@ -72,8 +72,9 @@ internal class A11yReadExecutor(
         FINISHED,
     }
 
-    private class Flight<T> {
+    private class Flight<T>(val deadlineNs: Long) {
         val done = CountDownLatch(1)
+        val settledOrTimedOut = CountDownLatch(1)
         var phase: FlightPhase = FlightPhase.QUEUED
         var abandoned: Boolean = false
         var timedOut: Boolean = false
@@ -105,27 +106,73 @@ internal class A11yReadExecutor(
             return A11yReadOutcome.Cancelled
         }
 
-        val flight: Flight<T>
-        synchronized(lock) {
-            val now = clockMs()
-            pruneExpiredDisplaysLocked(now)
-            val existing = displays[displayId]
-            if (existing != null) {
-                if (existing.inFlight != null) {
-                    return A11yReadOutcome.SkippedInFlight
+        val callerDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        var claimed: Flight<T>? = null
+        var waitTarget: Flight<*>? = null
+        var waitNs = 0L
+        while (claimed == null) {
+            synchronized(lock) {
+                if (Thread.currentThread().isInterrupted) {
+                    return A11yReadOutcome.Cancelled
                 }
-                val until = existing.cooldownUntilMs
-                if (until != null) {
-                    if (until - now > 0L) {
-                        return A11yReadOutcome.SkippedCooldown
+                val now = clockMs()
+                val nowNs = System.nanoTime()
+                pruneExpiredDisplaysLocked(now)
+                val existing = displays[displayId]
+                val active = existing?.inFlight
+                if (active != null) {
+                    if (active.timedOut) {
+                        return A11yReadOutcome.SkippedInFlight
                     }
-                    existing.cooldownUntilMs = null
+                    val flightRemNs = active.deadlineNs - nowNs
+                    if (flightRemNs <= 0L) {
+                        if (active.abandoned) {
+                            active.timedOut = true
+                            if (cooldownMs > 0L && !active.packageChanged) {
+                                existing.cooldownUntilMs = now + cooldownMs
+                            }
+                            active.settledOrTimedOut.countDown()
+                        }
+                        return A11yReadOutcome.SkippedInFlight
+                    }
+                    val callerRemNs = callerDeadlineNs - nowNs
+                    if (callerRemNs <= 0L) {
+                        return A11yReadOutcome.SkippedInFlight
+                    }
+                    waitTarget = active
+                    waitNs = minOf(callerRemNs, flightRemNs)
+                } else {
+                    if (existing != null) {
+                        val until = existing.cooldownUntilMs
+                        if (until != null) {
+                            if (until - now > 0L) {
+                                return A11yReadOutcome.SkippedCooldown
+                            }
+                            existing.cooldownUntilMs = null
+                        }
+                    }
+                    val remainingNs = callerDeadlineNs - nowNs
+                    if (remainingNs <= 0L) {
+                        return A11yReadOutcome.TimedOut
+                    }
+                    val state = existing ?: DisplayState().also { displays[displayId] = it }
+                    val fresh = Flight<T>(deadlineNs = callerDeadlineNs)
+                    state.inFlight = fresh
+                    claimed = fresh
                 }
             }
-            val state = existing ?: DisplayState().also { displays[displayId] = it }
-            flight = Flight()
-            state.inFlight = flight
+            val toWait = waitTarget
+            if (toWait != null) {
+                waitTarget = null
+                try {
+                    toWait.settledOrTimedOut.await(waitNs, TimeUnit.NANOSECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return A11yReadOutcome.Cancelled
+                }
+            }
         }
+        val flight = claimed
 
         val runnable = Runnable { runFlight(displayId, flight, block) }
         try {
@@ -141,16 +188,22 @@ internal class A11yReadExecutor(
                 }
             }
             flight.done.countDown()
+            flight.settledOrTimedOut.countDown()
             throw t
         }
 
+        val remainingWaitNs = callerDeadlineNs - System.nanoTime()
         val completed =
-            try {
-                flight.done.await(timeoutMs, TimeUnit.MILLISECONDS)
-            } catch (_: InterruptedException) {
-                onCallerInterrupted(displayId, flight, runnable)
-                Thread.currentThread().interrupt()
-                return A11yReadOutcome.Cancelled
+            if (remainingWaitNs <= 0L) {
+                false
+            } else {
+                try {
+                    flight.done.await(remainingWaitNs, TimeUnit.NANOSECONDS)
+                } catch (_: InterruptedException) {
+                    onCallerInterrupted(displayId, flight, runnable)
+                    Thread.currentThread().interrupt()
+                    return A11yReadOutcome.Cancelled
+                }
             }
 
         if (!completed) {
@@ -246,6 +299,7 @@ internal class A11yReadExecutor(
             }
         if (!shouldRun) {
             flight.done.countDown()
+            flight.settledOrTimedOut.countDown()
             return
         }
 
@@ -282,6 +336,7 @@ internal class A11yReadExecutor(
                 }
             }
             flight.done.countDown()
+            flight.settledOrTimedOut.countDown()
         }
     }
 
@@ -312,6 +367,7 @@ internal class A11yReadExecutor(
         if (removeFromQueue) {
             (workerPool as? ThreadPoolExecutor)?.remove(runnable)
         }
+        flight.settledOrTimedOut.countDown()
     }
 
     private fun onCallerInterrupted(displayId: Int, flight: Flight<*>, runnable: Runnable) {
@@ -334,6 +390,7 @@ internal class A11yReadExecutor(
         }
         if (removeFromQueue) {
             (workerPool as? ThreadPoolExecutor)?.remove(runnable)
+            flight.settledOrTimedOut.countDown()
         }
     }
 

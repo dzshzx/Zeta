@@ -544,20 +544,20 @@ class OverlayHideAndTileCaptureTest {
 
     @Test
     fun parseCaptureDisplayPayloadParsesHeaderAndPreservesBase64Tail() {
-        val frame = ScreenCapture.parseCaptureDisplayPayload("1080 2400 - /9j/4AAQSkZJRg==")
-        assertEquals(DaemonJpegFrame(1080, 2400, "/9j/4AAQSkZJRg=="), frame)
+        val frame = parseCaptureDisplayPayload("1080 2400 - /9j/4AAQSkZJRg==")
+        assertEquals(CaptureDisplayResult(1080, 2400, null, "/9j/4AAQSkZJRg=="), frame)
 
-        assertNull(ScreenCapture.parseCaptureDisplayPayload(""))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("1080 2400 -"))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("0 2400 - ABCD"))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("1080 -1 - ABCD"))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("bad 2400 - ABCD"))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("1080 2400 -   "))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("1080 2400 - QUJD EXTRA"))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("1080 2400 - QU\tJD"))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("1080 2400 - QU\nJD"))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("1080 2400 - QU\rJD"))
-        assertNull(ScreenCapture.parseCaptureDisplayPayload("1080 2400 -  QUJD"))
+        assertNull(parseCaptureDisplayPayload(""))
+        assertNull(parseCaptureDisplayPayload("1080 2400 -"))
+        assertNull(parseCaptureDisplayPayload("0 2400 - ABCD"))
+        assertNull(parseCaptureDisplayPayload("1080 -1 - ABCD"))
+        assertNull(parseCaptureDisplayPayload("bad 2400 - ABCD"))
+        assertNull(parseCaptureDisplayPayload("1080 2400 -   "))
+        assertNull(parseCaptureDisplayPayload("1080 2400 - QUJD EXTRA"))
+        assertNull(parseCaptureDisplayPayload("1080 2400 - QU\tJD"))
+        assertNull(parseCaptureDisplayPayload("1080 2400 - QU\nJD"))
+        assertNull(parseCaptureDisplayPayload("1080 2400 - QU\rJD"))
+        assertNull(parseCaptureDisplayPayload("1080 2400 -  QUJD"))
     }
 
     private class RecordingTileBackend(

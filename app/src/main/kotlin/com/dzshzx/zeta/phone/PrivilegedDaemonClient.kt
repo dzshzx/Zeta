@@ -109,6 +109,17 @@ internal object NoopInputInjector : DisplayInputInjector {
     override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome = InjectOutcome.UNAVAILABLE
 }
 
+/** 主屏 `capture_display` 直截结果。 */
+internal sealed interface CaptureDisplayOutcome {
+    data class Success(val result: CaptureDisplayResult) : CaptureDisplayOutcome
+
+    data object Secure : CaptureDisplayOutcome
+
+    data object PermDenied : CaptureDisplayOutcome
+
+    data object Unavailable : CaptureDisplayOutcome
+}
+
 /** 特权守护进程高频 RPC 契约：继承 [DisplayInputInjector]，供 [PhoneTools] 与单测注入假实现或 [NoopPrivilegedRpc]。 */
 internal interface PrivilegedRpc : DisplayInputInjector {
     fun listTasks(): List<RootTask>?
@@ -140,6 +151,16 @@ internal interface PrivilegedRpc : DisplayInputInjector {
     fun displaySizeResult(displayId: Int): RpcResult =
         displaySize(displayId)?.let { RpcResult.Ok("${it.first} ${it.second}") }
             ?: RpcResult.Unavailable
+
+    fun captureDisplay(
+        displayId: Int,
+        maxEdge: Int,
+        quality: Int,
+        rejectSecure: Boolean,
+        computeGrid: Boolean,
+    ): CaptureDisplayOutcome = CaptureDisplayOutcome.Unavailable
+
+    fun isWmsCaptureExcludeActive(context: Context): Boolean = false
 
     fun injectMultiTapResult(
         displayId: Int,
@@ -313,7 +334,7 @@ internal class PrivilegedDaemonClient(
      * Returns true only when the primary daemon is active, its PID has been registered for capture
      * exclusion, the LSPosed module is confirmed active, and `wms_capture_exclude_enabled` is on.
      */
-    fun isWmsCaptureExcludeActive(context: Context): Boolean {
+    override fun isWmsCaptureExcludeActive(context: Context): Boolean {
         val activePid = activePrimaryPid?.takeIf { it > 0 } ?: return false
         val registeredPid = confirmedPrimaryPidProvider?.invoke() ?: lastReportedPrimaryPid.get()
         if (registeredPid != activePid) return false
@@ -580,6 +601,38 @@ internal class PrivilegedDaemonClient(
             timeoutMs = BASE_TIMEOUT_MS,
             idempotent = true,
         )
+
+    override fun captureDisplay(
+        displayId: Int,
+        maxEdge: Int,
+        quality: Int,
+        rejectSecure: Boolean,
+        computeGrid: Boolean,
+    ): CaptureDisplayOutcome {
+        val secureFlag = if (rejectSecure) 1 else 0
+        val gridFlag = if (computeGrid) 1 else 0
+        return when (
+            val res =
+                primarySlot.call(
+                    lane = PrivilegedDaemon.LANE_RPC,
+                    command = "capture_display $displayId $maxEdge $quality $secureFlag $gridFlag",
+                    timeoutMs = ScreenCapture.CAPTURE_DISPLAY_TIMEOUT_MS,
+                    idempotent = true,
+                )
+        ) {
+            is RpcResult.Ok ->
+                parseCaptureDisplayPayload(res.payload)?.let(CaptureDisplayOutcome::Success)
+                    ?: CaptureDisplayOutcome.Unavailable
+            is RpcResult.Err ->
+                when (res.code) {
+                    PrivilegedActions.ERR_SECURE -> CaptureDisplayOutcome.Secure
+                    PrivilegedActions.ERR_PERM -> CaptureDisplayOutcome.PermDenied
+                    else -> CaptureDisplayOutcome.Unavailable
+                }
+            RpcResult.Unavailable,
+            RpcResult.Uncertain -> CaptureDisplayOutcome.Unavailable
+        }
+    }
 
     /** 供自定义 RPC 扩展与协议单元测试直调指定通道。 */
     internal fun callRaw(

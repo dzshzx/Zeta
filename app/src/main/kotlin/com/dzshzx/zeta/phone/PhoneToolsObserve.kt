@@ -13,6 +13,7 @@ import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools.Companion.clip
@@ -55,6 +56,11 @@ internal interface ScreenObserver {
 
     /** 读某块屏当前的无障碍控件快照；无障碍服务没开返回 null。 */
     fun snapshot(displayId: Int, screen: Screen, maxNodes: Int): ScreenSnapshot?
+
+    /** 读某块屏当前的无障碍控件快照（三态：就绪 / 服务未开启 / 超时降级）。 */
+    fun snapshotResult(displayId: Int, screen: Screen, maxNodes: Int): SnapshotResult =
+        snapshot(displayId, screen, maxNodes)?.let(SnapshotResult::Ready)
+            ?: SnapshotResult.ServiceOff
 
     /** 读某块屏当前的无障碍窗口根节点；无障碍服务没开返回 null。 */
     fun roots(
@@ -119,13 +125,43 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
         else null
     }
 
-    override fun snapshot(displayId: Int, screen: Screen, maxNodes: Int): ScreenSnapshot? {
-        val service = service(enableIfOff = true) ?: return null
+    override fun snapshot(displayId: Int, screen: Screen, maxNodes: Int): ScreenSnapshot? =
+        (snapshotResult(displayId, screen, maxNodes) as? SnapshotResult.Ready)?.snapshot
+
+    override fun snapshotResult(displayId: Int, screen: Screen, maxNodes: Int): SnapshotResult {
+        val service = service(enableIfOff = true) ?: return SnapshotResult.ServiceOff
+        val result =
+            A11yReadExecutor.shared.readSnapshot(
+                displayId = displayId,
+                serviceAvailable = true,
+                imeShownOnTimeout = {
+                    displayId == Display.DEFAULT_DISPLAY &&
+                        ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.imeTopPx != null
+                },
+                topPkgOnTimeout = { UiSettleTracker.foregroundPackage(displayId) },
+            ) {
+                readSnapshotWith(service, displayId, screen, maxNodes)
+            }
+        if (Thread.currentThread().isInterrupted) {
+            throw PhoneTools.RequestCancelledException(
+                PhoneBridge.currentCancelReason() ?: "请求已中断",
+            )
+        }
+        return result
+    }
+
+    private fun readSnapshotWith(
+        service: ZetaAccessibilityService,
+        displayId: Int,
+        screen: Screen,
+        maxNodes: Int,
+    ): ScreenSnapshot {
         // 读最新的：缓存里的位置可能停在页面切换动画的半路上
         service.dropCache()
         val whole = Box(0, 0, screen.width, screen.height)
+        val inputs = service.readSnapshotInputs(displayId, whole)
         val reader = ControlReader()
-        val roots = service.appRoots(displayId, whole).mapNotNull { reader.read(it) }
+        val roots = inputs.appRoots.mapNotNull { reader.read(it) }
         val digest = ControlDigest.of(roots, whole, maxNodes)
         return ScreenSnapshot(
             found = digest.entries.map { seen(it, whole) },
@@ -133,8 +169,8 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
             truncated = digest.truncated || reader.cut,
             packageName =
                 digest.entries.firstNotNullOfOrNull { it.control.node?.packageName }?.toString(),
-            topApp = service.topApp(displayId),
-            imeShown = service.imeShown(displayId),
+            topApp = inputs.topApp,
+            imeShown = inputs.imeShown,
             typingPassword = roots.any { it.typingPassword() },
         )
     }
@@ -287,6 +323,8 @@ private class Described(
     val typingPassword: Boolean,
     /** 读得到控件。读不到时说不准屏上是不是密码页，不主动截图。 */
     val readable: Boolean,
+    /** 无障碍读树超时/单飞/冷却：在 `auto` 模式下强制降级视觉截图。 */
+    val timedOut: Boolean = false,
 )
 
 private fun PhoneTools.describe(
@@ -299,33 +337,60 @@ private fun PhoneTools.describe(
     singleRetry: Boolean = true,
 ): Described {
     val targetDisplay = requireLiveDisplayId()
-    var snap = observer.snapshot(targetDisplay, screen, maxNodes)
-    if (retryBlank && snap?.blank == true) {
+    var result = observer.snapshotResult(targetDisplay, screen, maxNodes)
+    checkNotCancelled()
+    if (retryBlank && result is SnapshotResult.Ready && result.snapshot.blank) {
         if (singleRetry) {
             sleep(retryBudgetMs)
-            snap = observer.snapshot(requireLiveDisplayId(), screen, maxNodes)
+            result = observer.snapshotResult(requireLiveDisplayId(), screen, maxNodes)
+            checkNotCancelled()
         } else {
             // 切页过渡期窗口先切换、控件树滞后几十到几百毫秒到达；按短片轮询等待首份有效控件，避免返回空壳迫使模型白花一整轮 screen()
             var waited = 0L
-            while (snap?.blank == true && waited < retryBudgetMs) {
+            while (
+                result is SnapshotResult.Ready && result.snapshot.blank && waited < retryBudgetMs
+            ) {
                 val step = minOf(75L, retryBudgetMs - waited)
                 sleep(step)
                 waited += step
-                snap = observer.snapshot(requireLiveDisplayId(), screen, maxNodes)
+                result = observer.snapshotResult(requireLiveDisplayId(), screen, maxNodes)
+                checkNotCancelled()
             }
         }
     }
-    if (snap == null) {
-        forget()
-        val off = "无障碍服务没有开启，读不到控件列表（只能靠截图和坐标操作）。请用户到 Zeta 的 设置 → 手机操作 里开启。"
-        return Described(
-            stateLine(screen) + "\n" + off,
-            emptyList(),
-            false,
-            false,
-            readable = false,
-        )
-    }
+    val snap =
+        when (result) {
+            is SnapshotResult.Ready -> result.snapshot
+            SnapshotResult.ServiceOff -> {
+                forget()
+                val off = "无障碍服务没有开启，读不到控件列表（只能靠截图和坐标操作）。请用户到 Zeta 的 设置 → 手机操作 里开启。"
+                return Described(
+                    stateLine(screen) + "\n" + off,
+                    emptyList(),
+                    false,
+                    false,
+                    readable = false,
+                )
+            }
+            is SnapshotResult.TimedOut -> {
+                forget()
+                val text = buildString {
+                    append(stateLine(screen))
+                    result.topPkg?.let { append("；前台应用 ").append(it) }
+                    if (result.imeShown) append("；输入法键盘开着（键盘的键没有列出来，收起用 press_key back）")
+                    append('\n')
+                    append("（无障碍读取超时，已跳过控件树并改用视觉降级）")
+                }
+                return Described(
+                    text = text,
+                    lines = emptyList(),
+                    blank = true,
+                    typingPassword = false,
+                    readable = false,
+                    timedOut = true,
+                )
+            }
+        }
     // 复核虚拟屏未在读屏期间断连，再按观察世代写入 latest，杜绝旧观察污染下一条回复
     requireLiveDisplayId()
     recordLatestObservation(snap.found, obsEpoch)
@@ -491,9 +556,10 @@ internal fun PhoneTools.observe(
     val autoFallback =
         observeMode == ObserveMode.AUTO &&
             !effectiveScreenshot &&
-            (allowAutoScreenshotFallback || retryBlankTransition) &&
-            seen.blank &&
-            seen.readable
+            (seen.timedOut ||
+                ((allowAutoScreenshotFallback || retryBlankTransition) &&
+                    seen.blank &&
+                    seen.readable))
     if (!effectiveScreenshot && !autoFallback) return toolText(tree)
     val clampedEdge = imageMaxEdge?.coerceIn(320, 1568)
     val shot =
@@ -528,7 +594,12 @@ internal fun PhoneTools.observe(
         else ""
     val text = buildString {
         append(tree)
-        if (!effectiveScreenshot) append("\n（auto_fallback：未读到有效控件，已自动附上截图）")
+        if (!effectiveScreenshot) {
+            append(
+                if (seen.timedOut) "\n（auto_fallback：无障碍读取超时，已自动附上截图）"
+                else "\n（auto_fallback：未读到有效控件，已自动附上截图）",
+            )
+        }
         if (imgNote.isNotEmpty()) append('\n').append(imgNote)
     }
     return buildJsonObject {
@@ -707,9 +778,39 @@ private fun PhoneTools.capture(
             if (secure) return blocked(secure = true)!!
             (screenRef as? VirtualScreen)?.capture() ?: return Captured(null)
         } else {
-            // 主屏只经无障碍截：root 的截屏分不出是不是密码页、安全窗口，不拿它当退路
+            val targetDisplay = display
+            if (!isRpcPermDenied(PhoneTools.OP_CAPTURE_DISPLAY)) {
+                val skipOverlayHide = privileged.isWmsCaptureExcludeActive(context)
+                val doShot = {
+                    privileged.captureDisplay(
+                        displayId = targetDisplay,
+                        maxEdge = targetEdge,
+                        quality = quality,
+                        rejectSecure = true,
+                        computeGrid = computeGrid,
+                    )
+                }
+                val outcome =
+                    if (skipOverlayHide) doShot() else hideOverlaysForCapture(targetDisplay, doShot)
+                when (outcome) {
+                    is CaptureDisplayOutcome.Success -> {
+                        val res = outcome.result
+                        return Captured(
+                            image = res.jpegBase64,
+                            grid = res.lumaGrid,
+                            width = res.width,
+                            height = res.height,
+                        )
+                    }
+                    CaptureDisplayOutcome.Secure -> return blocked(secure = true)!!
+                    CaptureDisplayOutcome.PermDenied ->
+                        markRpcPermDenied(PhoneTools.OP_CAPTURE_DISPLAY)
+                    CaptureDisplayOutcome.Unavailable -> Unit
+                }
+            }
+            // 守护不可用或报 ERR_PERM 时回落无障碍截屏：不拿 root screencap 当退路
             if (service == null) return Captured(null, "（无障碍服务没有开启，截不了图）")
-            val shot = service.capture(display)
+            val shot = service.capture(targetDisplay)
             if (shot.secure) return blocked(secure = true)!!
             shot.bitmap ?: return Captured(null)
         }
@@ -720,7 +821,7 @@ private fun PhoneTools.capture(
                 if (it !== raw) raw.recycle()
             }
         } else raw
-    val grid = if (computeGrid) sampleLumaGrid(scaled) else null
+    val grid = if (computeGrid) VisionLuma.sampleLumaGrid(scaled) else null
     val finalW = scaled.width
     val finalH = scaled.height
     val out = ByteArrayOutputStream()
@@ -737,27 +838,6 @@ private fun PhoneTools.capture(
     )
 }
 
-private fun sampleLumaGrid(bitmap: Bitmap): ByteArray {
-    val cols = 8
-    val rows = 16
-    val out = ByteArray(cols * rows)
-    val w = bitmap.width
-    val h = bitmap.height
-    var idx = 0
-    for (r in 0 until rows) {
-        val y = ((r + 0.5f) * h / rows).toInt().coerceIn(0, h - 1)
-        for (c in 0 until cols) {
-            val x = ((c + 0.5f) * w / cols).toInt().coerceIn(0, w - 1)
-            val px = bitmap.getPixel(x, y)
-            val luma =
-                (((px shr 16) and 0xFF) * 77 + ((px shr 8) and 0xFF) * 150 + (px and 0xFF) * 29) shr
-                    8
-            out[idx++] = luma.toByte()
-        }
-    }
-    return out
-}
-
 internal fun isVisionUnchanged(prev: ByteArray, curr: ByteArray): Boolean {
     if (prev.size != curr.size || prev.isEmpty()) return false
     var diffSum = 0
@@ -772,7 +852,7 @@ internal fun isVisionUnchanged(prev: ByteArray, curr: ByteArray): Boolean {
 
 internal fun isVisionBlank(grid: ByteArray): Boolean {
     if (grid.isEmpty()) return false
-    // sampleLumaGrid 为 8×16（128 字节）：跳过顶行（r=0 状态栏）与底行（r=15 白色手势导航条），
+    // VisionLuma.sampleLumaGrid 为 8×16（128 字节）：跳过顶行（r=0 状态栏）与底行（r=15 白色手势导航条），
     // 避免防截屏黑帧被顶栏/底条白像素干扰而漏判。
     val start = if (grid.size == 128) 8 else 0
     val end = if (grid.size == 128) 120 else grid.size
@@ -792,7 +872,7 @@ internal fun isVisionBlank(grid: ByteArray): Boolean {
 }
 
 private const val BLANK_RETRY_MS = 400L
-private const val TRANSITION_BLANK_RETRY_MS = 600L
+private const val TRANSITION_BLANK_RETRY_MS = 450L
 private const val FAST_VISION_MAX_EDGE = 1056
 private const val LEGACY_MAX_EDGE = 1056
 private const val FAST_JPEG_QUALITY = 68

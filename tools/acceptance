@@ -42,7 +42,7 @@ remote='local-chat remote-host remote-direct remote-network-change helper-instal
 process='local-chat hub-exit blank-chat-hub-late release-when-unwatched mode-reattach overlays-cold'
 stored='local-chat upgrade'
 overlay='bridge-capsule capsule-live overlays-cold result-card'
-phone='local-chat phone-bridge phone-gate phone-tool-gaps sensitive-screen'
+phone='local-chat phone-bridge phone-gate phone-tool-gaps sensitive-screen privileged-gui'
 composer='local-chat composer-camera ime-menu textfield-cursor chat-motion-and-keyboard'
 rules=(
   # 进了仓但影响不到测试版和仪器测试的：其余的说明文件、检查脚本、单元测试代码
@@ -97,7 +97,7 @@ rules=(
   "$P/core/BackgroundStart.kt|$process"
   "$P/core/schedule/*|$process"
   "$P/ZetaApp.kt|$process"
-  "$P/phone/ZetaAccessibilityService.kt|$process $overlay"
+  "$P/phone/ZetaAccessibilityService.kt|$process $overlay privileged-gui"
   # 资源脚本
   "app/src/main/assets/*|$process"
   # 存在设备上的数据：设置、置顶、排序、草稿、常用指令
@@ -123,12 +123,14 @@ rules=(
   "$P/core/TurnAlerts.kt|local-chat capsule-live"
   # 手机工具与外部入口
   "$P/phone/AccessibilityGuard.kt|$phone overlays-cold"
-  "$P/phone/tools/*|local-chat phone-tool-gaps sensitive-screen"
+  "$P/phone/tools/*|local-chat phone-tool-gaps sensitive-screen privileged-gui"
   "$P/phone/browser/*|$phone browser-release browser-use"
   "$P/phone/*|$phone"
   "$P/core/PhoneHost.kt|$phone bridge-capsule"
+  "$P/core/PrivilegedProcessLauncher.kt|$phone"
   "$P/core/hub/HubPhoneBridge.kt|$phone remote-host"
   "$P/core/shizuku/*|$phone"
+  "$P/xposed/*|$phone"
   "app/src/main/aidl/*|$phone"
   "app/src/main/java/*|$phone"
   # 输入栏、菜单、输入框与交互动效

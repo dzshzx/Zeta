@@ -611,4 +611,194 @@ class A11yReadExecutorTest {
             pool.shutdownNow()
         }
     }
+
+    @Test
+    fun concurrentHealthyReadsSerializeOnSingleWorkerWithoutSkippedInFlight() {
+        val executor = A11yReadExecutor(defaultTimeoutMs = 700L)
+        val firstEntered = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val firstFinished = AtomicBoolean(false)
+        val activeWorkers = AtomicInteger(0)
+        val maxConcurrentWorkers = AtomicInteger(0)
+        val secondSawFirstFinished = AtomicBoolean(false)
+        val firstOutcome = AtomicReference<A11yReadOutcome<String>?>(null)
+        val secondOutcome = AtomicReference<A11yReadOutcome<String>?>(null)
+
+        val t1 =
+            thread(name = "healthy-caller-1", isDaemon = true) {
+                firstOutcome.set(
+                    executor.execute(displayId = 0) {
+                        val cur = activeWorkers.incrementAndGet()
+                        maxConcurrentWorkers.accumulateAndGet(cur, ::maxOf)
+                        try {
+                            firstEntered.countDown()
+                            releaseFirst.await(500, TimeUnit.MILLISECONDS)
+                            "first-ok"
+                        } finally {
+                            firstFinished.set(true)
+                            activeWorkers.decrementAndGet()
+                        }
+                    },
+                )
+            }
+        assertTrue(firstEntered.await(500, TimeUnit.MILLISECONDS))
+
+        val t2 =
+            thread(name = "healthy-caller-2", isDaemon = true) {
+                secondOutcome.set(
+                    executor.execute(displayId = 0) {
+                        val cur = activeWorkers.incrementAndGet()
+                        maxConcurrentWorkers.accumulateAndGet(cur, ::maxOf)
+                        try {
+                            secondSawFirstFinished.set(firstFinished.get())
+                            "second-ok"
+                        } finally {
+                            activeWorkers.decrementAndGet()
+                        }
+                    },
+                )
+            }
+        Thread.sleep(25)
+        releaseFirst.countDown()
+        t1.join(1_000)
+        t2.join(1_000)
+        assertFalse(t1.isAlive)
+        assertFalse(t2.isAlive)
+
+        assertEquals(A11yReadOutcome.Success("first-ok"), firstOutcome.get())
+        assertEquals(A11yReadOutcome.Success("second-ok"), secondOutcome.get())
+        assertTrue("后继健康读必须在前序结束后才进入执行", secondSawFirstFinished.get())
+        assertEquals("同屏并发健康短读同时最多占 1 条工作线程", 1, maxConcurrentWorkers.get())
+    }
+
+    @Test
+    fun concurrentStuckReadsBothBoundAround700msOnSingleWorkerAndSpareOtherDisplay() {
+        val executor = A11yReadExecutor(defaultTimeoutMs = 700L)
+        val firstEntered = CountDownLatch(1)
+        val releaseBlock = CountDownLatch(1)
+        val threadsUsed = Collections.synchronizedSet(HashSet<Thread>())
+        val firstOutcome = AtomicReference<A11yReadOutcome<String>?>(null)
+        val secondOutcome = AtomicReference<A11yReadOutcome<String>?>(null)
+        val firstElapsedMs = AtomicLong(0L)
+        val secondElapsedMs = AtomicLong(0L)
+        val secondInvoked = AtomicBoolean(false)
+
+        try {
+            val t1 =
+                thread(name = "stuck-caller-1", isDaemon = true) {
+                    val start = System.nanoTime()
+                    firstOutcome.set(
+                        executor.execute(displayId = 0) {
+                            threadsUsed += Thread.currentThread()
+                            firstEntered.countDown()
+                            releaseBlock.await(5, TimeUnit.SECONDS)
+                            "hung-1"
+                        },
+                    )
+                    firstElapsedMs.set(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+                }
+            assertTrue(firstEntered.await(500, TimeUnit.MILLISECONDS))
+
+            val t2 =
+                thread(name = "stuck-caller-2", isDaemon = true) {
+                    val start = System.nanoTime()
+                    secondOutcome.set(
+                        executor.execute(displayId = 0) {
+                            secondInvoked.set(true)
+                            threadsUsed += Thread.currentThread()
+                            "hung-2"
+                        },
+                    )
+                    secondElapsedMs.set(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+                }
+
+            // 另一健康屏幕并发读取不受卡死屏影响
+            val otherStart = System.nanoTime()
+            val otherResult = executor.execute(displayId = 2) { "other-ok" }
+            val otherElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - otherStart)
+            assertEquals(A11yReadOutcome.Success("other-ok"), otherResult)
+            assertTrue("他屏应低延迟完成，实际 ${otherElapsedMs}ms", otherElapsedMs < 100L)
+
+            t1.join(2_000)
+            t2.join(2_000)
+            assertFalse(t1.isAlive)
+            assertFalse(t2.isAlive)
+            assertEquals(A11yReadOutcome.TimedOut, firstOutcome.get())
+            assertEquals(A11yReadOutcome.SkippedInFlight, secondOutcome.get())
+            assertFalse("前序卡死超时后不得向同屏派发第 2 条任务", secondInvoked.get())
+            assertEquals("卡死屏最多仅占 1 条工作线程", 1, threadsUsed.size)
+            assertTrue(
+                "调用 1 应在 ~700ms 超时，实际 ${firstElapsedMs.get()}ms",
+                firstElapsedMs.get() in 600L..1_400L,
+            )
+            assertTrue(
+                "调用 2 应在 ~700ms 随前序超时唤醒快败，实际 ${secondElapsedMs.get()}ms",
+                secondElapsedMs.get() in 550L..1_400L,
+            )
+        } finally {
+            releaseBlock.countDown()
+            assertTrue(executor.awaitInFlightForTest(0, 2_000L))
+        }
+    }
+
+    @Test
+    fun abandonedHealthyFlightLetsNextCallerProceedAndAbandonedStuckFlightTimesOut() {
+        val nowMs = AtomicLong(1_000L)
+        val executor =
+            A11yReadExecutor(
+                clockMs = { nowMs.get() },
+                defaultTimeoutMs = 120L,
+                cooldownMs = A11yReadExecutor.COOLDOWN_MS,
+            )
+        // 1) 前序调用被中断但后台健康任务 25ms 后结束：后继调用等待后正常拿到 Success
+        val enteredHealthy = CountDownLatch(1)
+        val releaseHealthy = CountDownLatch(1)
+        val caller1 =
+            thread(name = "abandoned-healthy", isDaemon = true) {
+                executor.execute(displayId = 0) {
+                    enteredHealthy.countDown()
+                    releaseHealthy.await(500, TimeUnit.MILLISECONDS)
+                    "old"
+                }
+            }
+        assertTrue(enteredHealthy.await(500, TimeUnit.MILLISECONDS))
+        caller1.interrupt()
+        caller1.join(500)
+        val releaseThread =
+            thread(name = "release-healthy", isDaemon = true) {
+                Thread.sleep(25)
+                releaseHealthy.countDown()
+            }
+        assertEquals(
+            A11yReadOutcome.Success("next-ok"),
+            executor.execute(displayId = 0) { "next-ok" },
+        )
+        releaseThread.join(500)
+
+        // 2) 前序调用被中断但后台卡死超过 deadlineNs：后继调用到期补标 timedOut + 冷却并返回 SkippedInFlight
+        val enteredStuck = CountDownLatch(1)
+        val releaseStuck = CountDownLatch(1)
+        try {
+            val caller2 =
+                thread(name = "abandoned-stuck", isDaemon = true) {
+                    executor.execute(displayId = 1) {
+                        enteredStuck.countDown()
+                        releaseStuck.await(5, TimeUnit.SECONDS)
+                        "stuck"
+                    }
+                }
+            assertTrue(enteredStuck.await(500, TimeUnit.MILLISECONDS))
+            caller2.interrupt()
+            caller2.join(500)
+
+            assertEquals(
+                A11yReadOutcome.SkippedInFlight,
+                executor.execute(displayId = 1) { "must-not-run" },
+            )
+            assertTrue("补标超时后应写入冷却窗口", executor.remainingCooldownMs(1) > 0L)
+        } finally {
+            releaseStuck.countDown()
+            assertTrue(executor.awaitInFlightForTest(1, 2_000L))
+        }
+    }
 }

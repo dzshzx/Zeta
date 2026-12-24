@@ -250,6 +250,18 @@ internal class FakePrivilegedRpc(
     },
     var statusBarHandler: (action: String) -> RpcResult = { RpcResult.Ok("") },
     var displaySizeHandler: (displayId: Int) -> RpcResult = { RpcResult.Ok("1080 2400") },
+    var captureDisplayHandler:
+        (
+            displayId: Int,
+            maxEdge: Int,
+            quality: Int,
+            rejectSecure: Boolean,
+            computeGrid: Boolean,
+        ) -> CaptureDisplayOutcome =
+        { _, _, _, _, _ ->
+            CaptureDisplayOutcome.Unavailable
+        },
+    var wmsCaptureExcludeActive: Boolean = false,
     var multiTapHandler:
         (displayId: Int, x: Int, y: Int, count: Int, gapMs: Long, tapMs: Long) -> RpcResult =
         { _, _, _, _, _, _ ->
@@ -284,6 +296,7 @@ internal class FakePrivilegedRpc(
     val moveCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
     val statusBarCalls = CopyOnWriteArrayList<String>()
     val displaySizeCalls = CopyOnWriteArrayList<Int>()
+    val captureDisplayCalls = CopyOnWriteArrayList<String>()
     val listTaskCalls = java.util.concurrent.atomic.AtomicInteger(0)
     val multiTapCalls = CopyOnWriteArrayList<String>()
     val textAsciiCalls = CopyOnWriteArrayList<String>()
@@ -425,6 +438,21 @@ internal class FakePrivilegedRpc(
         displaySizeCalls += displayId
         return displaySizeHandler(displayId)
     }
+
+    override fun captureDisplay(
+        displayId: Int,
+        maxEdge: Int,
+        quality: Int,
+        rejectSecure: Boolean,
+        computeGrid: Boolean,
+    ): CaptureDisplayOutcome {
+        val entry = "capture_display:$displayId:$maxEdge:$quality:$rejectSecure:$computeGrid"
+        events += entry
+        captureDisplayCalls += entry
+        return captureDisplayHandler(displayId, maxEdge, quality, rejectSecure, computeGrid)
+    }
+
+    override fun isWmsCaptureExcludeActive(context: Context): Boolean = wmsCaptureExcludeActive
 }
 
 internal class RecordingShell(
@@ -556,6 +584,7 @@ internal class FakeScreenObserver(
     var snapshotProvider: (Int, PhoneTools.Screen, Int) -> ScreenSnapshot? = { _, _, _ ->
         ScreenSnapshot(emptyList(), emptyList())
     },
+    var snapshotResultProvider: ((Int, PhoneTools.Screen, Int) -> SnapshotResult)? = null,
     var rootsProvider: (Int, Boolean, Boolean) -> List<AccessibilityNodeInfo>? = { _, _, _ ->
         null
     },
@@ -605,6 +634,17 @@ internal class FakeScreenObserver(
     ): ScreenSnapshot? {
         snapshotCalls++
         return snapshotProvider(displayId, screen, maxNodes)
+    }
+
+    override fun snapshotResult(
+        displayId: Int,
+        screen: PhoneTools.Screen,
+        maxNodes: Int,
+    ): SnapshotResult {
+        val override =
+            snapshotResultProvider ?: return super.snapshotResult(displayId, screen, maxNodes)
+        snapshotCalls++
+        return override(displayId, screen, maxNodes)
     }
 
     override fun roots(
@@ -760,6 +800,10 @@ internal fun testPhoneTools(
     observer: ScreenObserver = FakeScreenObserver(),
     mainInput: DisplayInputInjector = NoopInputInjector,
     privileged: PrivilegedRpc? = null,
+    hideOverlaysForCapture: (Int, () -> CaptureDisplayOutcome) -> CaptureDisplayOutcome =
+        { _, block ->
+            block()
+        },
     beforeCreate: (PhoneTools) -> Unit = {},
     onScreenGone: () -> Unit = {},
     isBusy: (PhoneTools) -> Boolean = { false },
@@ -786,6 +830,7 @@ internal fun testPhoneTools(
         observer = observer,
         mainInput = effectiveMainInput,
         privileged = effectivePrivileged,
+        hideOverlaysForCapture = hideOverlaysForCapture,
         createDisplay = createDisplay,
         audioProvider = { audio },
     )

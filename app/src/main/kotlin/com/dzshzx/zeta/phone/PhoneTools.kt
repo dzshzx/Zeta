@@ -21,6 +21,7 @@ import com.dzshzx.zeta.phone.tools.CallContext
 import com.dzshzx.zeta.phone.tools.PrivilegedShell
 import com.dzshzx.zeta.phone.tools.Shell
 import com.dzshzx.zeta.phone.tools.toolFailure
+import com.dzshzx.zeta.ui.overlay.OverlayCaptureRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -91,6 +92,11 @@ internal constructor(
     internal val observer: ScreenObserver = AndroidScreenObserver(context),
     internal val mainInput: DisplayInputInjector = PrivilegedDaemonClient.forContext(context),
     internal val privileged: PrivilegedRpc = mainInput as? PrivilegedRpc ?: NoopPrivilegedRpc,
+    internal val hideOverlaysForCapture:
+        (Int, () -> CaptureDisplayOutcome) -> CaptureDisplayOutcome =
+        { displayId, block ->
+            OverlayCaptureRegistry.withOverlaysHiddenForCapture(displayId, block)
+        },
     createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
     audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     recordDelivery: RecordDelivery = RecordDelivery.Local,
@@ -1321,6 +1327,7 @@ internal constructor(
         internal const val OP_RESOLVE_ACTIVITY = "resolve_activity"
         internal const val OP_STATUSBAR = "statusbar"
         internal const val OP_DISPLAY_SIZE = "display_size"
+        internal const val OP_CAPTURE_DISPLAY = "capture_display"
         internal const val OP_TEXT_ASCII = "text_ascii"
         internal const val OP_MULTI_TAP = "multi_tap"
 
