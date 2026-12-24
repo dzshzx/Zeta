@@ -158,10 +158,17 @@ class IntakeSink(
                 fresh = true,
                 local = file,
                 rawName = name,
+                mimeType = type,
+                sizeBytes = size,
             )
         draft.uploads.add(upload)
-        if (type?.startsWith("image/") == true || AttachedPaths.isImage(name)) {
-            launch { upload.inline = withContext(Dispatchers.IO) { file.loadImage() } }
+        when {
+            type?.startsWith("image/", ignoreCase = true) == true || AttachedPaths.isImage(name) ->
+                launch { upload.inline = withContext(Dispatchers.IO) { file.loadImage() } }
+            type?.startsWith("video/", ignoreCase = true) == true || AttachedPaths.isVideo(name) ->
+                launch {
+                    upload.videoPreview = withContext(Dispatchers.IO) { file.loadVideoThumbnail() }
+                }
         }
         launch { copyUpload(composer, file, name, upload) }
     }

@@ -31,7 +31,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 
 internal class AttachmentPickers(
-    val pickImages: () -> Unit,
+    val pickMedia: () -> Unit,
     val takePhoto: () -> Unit,
     val pickFiles: () -> Unit,
 )
@@ -39,7 +39,7 @@ internal class AttachmentPickers(
 @Composable
 internal fun rememberAttachmentPickers(onPicked: (List<PickedFile>) -> Unit): AttachmentPickers {
     val context = LocalContext.current.applicationContext
-    val images =
+    val media =
         rememberLauncherForActivityResult(
             ActivityResultContracts.PickMultipleVisualMedia(FileLimits.MAX_FILES),
         ) { uris ->
@@ -62,11 +62,11 @@ internal fun rememberAttachmentPickers(onPicked: (List<PickedFile>) -> Unit): At
                 CameraPhotos.discard(context, target)
             }
         }
-    return remember(images, files, camera) {
+    return remember(media, files, camera) {
         AttachmentPickers(
-            pickImages = {
-                images.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            pickMedia = {
+                media.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
                 )
             },
             takePhoto = {

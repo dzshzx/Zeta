@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Ai
-import top.yukonga.miuix.kmp.icon.symbol.Camera1
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Clear
@@ -54,6 +53,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.icon.symbol.Sidebar
 import top.yukonga.miuix.kmp.icon.symbol.Stopwatch
+import top.yukonga.miuix.kmp.icon.symbol.TakePhoto
 import top.yukonga.miuix.kmp.icon.symbol.Tasks
 import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Translate
@@ -74,7 +74,6 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 object MiuixSymbolIcons {
     val Add by symbol { MiuixIcons.Symbol.Add }
     val Ai by symbol { MiuixIcons.Symbol.Ai }
-    val Camera1 by symbol { MiuixIcons.Symbol.Camera1 }
     val ChevronBackward by symbol { MiuixIcons.Symbol.ChevronBackward }
     val ChevronForward by symbol { MiuixIcons.Symbol.ChevronForward }
     val Clear by symbol { MiuixIcons.Symbol.Clear }
@@ -124,6 +123,7 @@ object MiuixSymbolIcons {
     val Show by symbol { MiuixIcons.Symbol.Show }
     val Sidebar by symbol { MiuixIcons.Symbol.Sidebar }
     val Stopwatch by symbol { MiuixIcons.Symbol.Stopwatch }
+    val TakePhoto by symbol { MiuixIcons.Symbol.TakePhoto }
     val Tasks by symbol { MiuixIcons.Symbol.Tasks }
     val Theme by symbol { MiuixIcons.Symbol.Theme }
     val Translate by symbol { MiuixIcons.Symbol.Translate }

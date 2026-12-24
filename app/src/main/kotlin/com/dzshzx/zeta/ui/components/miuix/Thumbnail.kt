@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -12,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
@@ -23,8 +26,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val ThumbnailCorner = ZetaCorner.Nested
 
 /**
- * 固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图）：[ThumbnailCorner] 的超椭圆，底下垫一层正文色的淡底（[tonalFill]）。[image] 为 null
- * 时只有淡底（还在取），[failed] 时淡底中间放一个「图片坏了」的图标。[onClick] 一般是看大图；[onRemove] 不为空时右上角有移除键。
+ * 固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图与视频）：[ThumbnailCorner] 的超椭圆，底下垫一层正文色的淡底（[tonalFill]）。[image] 为
+ * null 时只有淡底（还在取），[failed] 时淡底中间放一个「图片坏了」的图标。[onClick] 一般是看大图或播放预览；[onRemove] 不为空时右上角有移除键；[overlay]
+ * 可叠加播放角标等元素。
  */
 @Composable
 fun Thumbnail(
@@ -34,12 +38,35 @@ fun Thumbnail(
     modifier: Modifier = Modifier,
     failed: Boolean = false,
     onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     onRemove: (() -> Unit)? = null,
+    overlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
+    val interactive = onClick != null && (image != null || overlay != null)
     Box(modifier) {
         Box(
-            modifier = Modifier.size(size).squircleSurface(colors.tonalFill, ThumbnailCorner),
+            modifier =
+                Modifier.size(size)
+                    .squircleSurface(colors.tonalFill, ThumbnailCorner)
+                    .then(
+                        if (interactive) {
+                            Modifier.clickable(
+                                role = Role.Button,
+                                onClickLabel = onClickLabel,
+                                onClick = onClick,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .then(
+                        if (image == null && overlay != null) {
+                            Modifier.semantics { this.contentDescription = contentDescription }
+                        } else {
+                            Modifier
+                        },
+                    ),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -48,13 +75,7 @@ fun Thumbnail(
                         bitmap = image,
                         contentDescription = contentDescription,
                         contentScale = ContentScale.Crop,
-                        modifier =
-                            Modifier.fillMaxSize()
-                                .then(
-                                    if (onClick != null)
-                                        Modifier.clickable(role = Role.Button, onClick = onClick)
-                                    else Modifier,
-                                ),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 failed ->
                     Icon(
@@ -64,6 +85,7 @@ fun Thumbnail(
                         tint = colors.onBackgroundVariant,
                     )
             }
+            overlay?.invoke(this)
         }
         if (onRemove != null) {
             FlatIconButton(

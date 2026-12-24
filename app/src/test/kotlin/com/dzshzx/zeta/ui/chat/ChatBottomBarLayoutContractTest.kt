@@ -584,7 +584,7 @@ class ChatBottomBarLayoutContractTest : ComposeUiTest() {
             enabled = true,
             attachments = if (attachments.isEmpty()) emptyStableList() else StableList(attachments),
             files = emptyStableList(),
-            onPickImages = {},
+            onPickMedia = {},
             onTakePhoto = {},
             onPickFiles = {},
             onEnterPath = {},

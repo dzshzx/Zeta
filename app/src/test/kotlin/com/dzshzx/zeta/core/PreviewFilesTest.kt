@@ -178,8 +178,32 @@ class PreviewFilesTest {
         )
         assertEquals("text/javascript", FileExport.normalizeMimeType(null, "app.js"))
         assertEquals("text/css", FileExport.normalizeMimeType(null, "style.css"))
+        assertEquals("video/3gpp", FileExport.normalizeMimeType(null, "clip.3gp"))
         assertEquals("report_v1.xlsx", FileExport.safeDownloadName("/tmp/dir/report_v1.xlsx"))
         assertEquals("download", FileExport.safeDownloadName(".."))
         assertNotNull(FileExport.safeDownloadName("a/b/c\u0001.bin"))
+    }
+
+    @Test
+    fun attachedPathsAndFileUploadRecognizeVideosByExtensionOrMime() {
+        for (path in
+            listOf(
+                "/tmp/clip.mp4",
+                "/tmp/CLIP.MOV",
+                "@/srv/demo.webm",
+                "/tmp/movie.mkv",
+                "/tmp/sample.m4v",
+                "/tmp/video.ogv",
+                "/tmp/phone.3gp",
+            )) {
+            assertTrue("应识别为视频：$path", AttachedPaths.isVideo(path))
+        }
+        for (path in
+            listOf("/tmp/photo.png", "/tmp/note.txt", "/tmp/song.mp3", "@/tmp/clip.mp4/")) {
+            assertTrue("不应识别为视频：$path", !AttachedPaths.isVideo(path))
+        }
+        assertTrue(FileUpload("v1", "100001", mimeType = "video/mp4").isVideo)
+        assertTrue(FileUpload("v2", "clip.mp4", rawName = "clip.mp4").isVideo)
+        assertTrue(!FileUpload("f1", "report.pdf", mimeType = "application/pdf").isVideo)
     }
 }

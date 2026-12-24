@@ -59,6 +59,7 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.NoticeItem
@@ -425,6 +426,7 @@ private fun OwnUserContent(
     onExpandText: (() -> Unit)?,
     collapsedLines: Int,
 ) {
+    val filePreview = LocalFilePreviewHost.current
     val hasText = item.text.isNotEmpty()
     Column(horizontalAlignment = Alignment.End) {
         if (item.images.isNotEmpty()) {
@@ -432,9 +434,18 @@ private fun OwnUserContent(
         }
         files.forEachIndexed { index, path ->
             val bottom = if (!hasText && index == files.lastIndex) 0.dp else 6.dp
+            val isFolder = AttachedPaths.isFolder(path)
+            val canPreviewVideo = !isFolder && AttachedPaths.isVideo(path) && filePreview != null
             FileChip(
                 name = AttachedPaths.label(path),
-                folder = AttachedPaths.isFolder(path),
+                folder = isFolder,
+                onClick =
+                    if (canPreviewVideo) {
+                        { filePreview.openFileLink(FileLinkTarget(AttachedPaths.path(path))) }
+                    } else {
+                        null
+                    },
+                onClickLabel = if (canPreviewVideo) Strings.filePreviewPlay() else null,
                 modifier = Modifier.padding(bottom = bottom),
             )
         }

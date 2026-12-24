@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
@@ -44,6 +46,7 @@ import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -417,6 +420,100 @@ class FilePreviewFlowTest : ComposeUiTest() {
             awaitNodes(hasText("BetaRow"))
             compose.onNodeWithText("First Markdown Doc").assertDoesNotExist()
             compose.onNodeWithText("AlphaRow").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun sentVideoFileChipOpensMediaPreviewViaFilePreviewHost() {
+        val transport = InMemoryHubTransport().also(transports::add)
+        transport.onCall("files.stat") { params ->
+            buildJsonObject {
+                put("path", params["path"]?.jsonPrimitive?.content.orEmpty())
+                put("name", "sent-clip.mp4")
+                put("dir", false)
+                put("size", 1024L)
+                put("mtime", 100L)
+                put("kind", ArtifactKind.VIDEO)
+                put("mime", "video/mp4")
+            }
+        }
+        val bridge = HubBridge { transport }.also(bridges::add)
+        bridge.bindClient(transport)
+        assertTrue(bridge.start())
+
+        lateinit var host: FilePreviewHostState
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalHubBridge provides bridge) {
+                    host = rememberFilePreviewHost(Fixtures.workstation.id)
+                    CompositionLocalProvider(LocalFilePreviewHost provides host) {
+                        Scaffold {
+                            Box(Modifier.fillMaxSize().padding(top = 60.dp)) {
+                                UserBubble(
+                                    item =
+                                        UserItem(
+                                            id = "u-video",
+                                            text = "看下这个视频",
+                                            files = listOf("/srv/uploads/sent-clip.mp4"),
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        advanceUi(300)
+        compose.onNodeWithText("sent-clip.mp4").assertIsDisplayed().performClick()
+        awaitUi { host.openMedia != null }
+        assertEquals(true, host.openMedia?.isVideo)
+        assertEquals("/srv/uploads/sent-clip.mp4", host.openMedia?.path)
+    }
+
+    @Test
+    fun resolveMediaPlaybackSourcePrefersLocalFileAndContentUriWithoutRemoteDownload() {
+        withTestDir("media-source") { dir ->
+            val video = java.io.File(dir, "sample.mp4").apply { writeBytes(ByteArray(16)) }
+            val fileState =
+                resolveMediaPlaybackSource(
+                    context = app,
+                    hub = null,
+                    target =
+                        MediaPreviewTarget(
+                            title = "sample.mp4",
+                            backend = Fixtures.workstation.id,
+                            path = "",
+                            isVideo = true,
+                            localUri = Uri.fromFile(video),
+                        ),
+                )
+            assertEquals(
+                PreviewState.Ready(MediaPlaybackSource.LocalFile(video)),
+                fileState,
+            )
+
+            val contentUri =
+                Uri.parse(
+                    "content://media/picker/0/com.android.providers.media.photopicker/media/42",
+                )
+            val contentState =
+                resolveMediaPlaybackSource(
+                    context = app,
+                    hub = null,
+                    target =
+                        MediaPreviewTarget(
+                            title = "picked.mp4",
+                            backend = Fixtures.workstation.id,
+                            path = "",
+                            isVideo = true,
+                            localUri = contentUri,
+                        ),
+                )
+            assertEquals(
+                PreviewState.Ready(MediaPlaybackSource.LocalUri(contentUri)),
+                contentState,
+            )
         }
     }
 }

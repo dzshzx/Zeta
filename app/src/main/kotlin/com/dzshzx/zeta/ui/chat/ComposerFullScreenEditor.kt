@@ -233,7 +233,13 @@ internal fun ComposerFullScreenEditor(
                         )
                 }
                 if (attachments.isNotEmpty() || files.isNotEmpty()) {
-                    ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
+                    ComposerAttachments(
+                        attachments = attachments,
+                        files = files,
+                        onRemoveAttachment = onRemoveAttachment,
+                        onRemoveFile = onRemoveFile,
+                        onBeforeOpenPreview = onDismiss,
+                    )
                 }
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp),

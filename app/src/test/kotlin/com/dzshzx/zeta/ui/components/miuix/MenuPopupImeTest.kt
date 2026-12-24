@@ -76,6 +76,6 @@ class MenuPopupImeTest : ComposeUiTest() {
     private companion object {
         val KEYBOARD = 360.dp
 
-        val ROWS = listOf("图片", "拍照", "文件", "文件夹", "输入路径", "常用指令")
+        val ROWS = listOf("媒体", "拍照", "文件", "文件夹", "输入路径", "常用指令")
     }
 }

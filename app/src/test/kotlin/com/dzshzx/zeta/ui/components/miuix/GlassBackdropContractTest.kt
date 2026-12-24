@@ -485,7 +485,7 @@ class GlassBackdropContractTest : ComposeUiTest() {
             enabled = true,
             attachments = emptyStableList(),
             files = emptyStableList(),
-            onPickImages = {},
+            onPickMedia = {},
             onTakePhoto = {},
             onPickFiles = {},
             onEnterPath = {},

@@ -27,7 +27,7 @@ class ImeMenuTest {
     private fun plus(): BySelector = By.pkg(Zeta.PKG).desc("添加附件")
 
     private fun menuItem(): BySelector =
-        By.pkg(Zeta.PKG).text(Pattern.compile("^(图片|文件|文件夹|输入路径|常用指令)$"))
+        By.pkg(Zeta.PKG).text(Pattern.compile("^(媒体|文件|文件夹|输入路径|常用指令)$"))
 
     private fun plusY(): Int? = Device.ui.findObject(plus())?.visibleBounds?.centerY()
 

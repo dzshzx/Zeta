@@ -27,6 +27,13 @@ object AttachedPaths {
     fun isImage(entry: String): Boolean =
         !isFolder(entry) && path(entry).substringAfterLast('.', "").lowercase() in ImageSuffixes
 
+    /** 视频文件的扩展名：输入栏和消息气泡里按视频附件展示并支持点开播放预览。 */
+    val VideoSuffixes = setOf("mp4", "webm", "mov", "m4v", "mkv", "ogv", "3gp")
+
+    /** 附件是不是视频文件（按扩展名）。发出去的仍是原文件，由代理按需处理。 */
+    fun isVideo(entry: String): Boolean =
+        !isFolder(entry) && path(entry).substringAfterLast('.', "").lowercase() in VideoSuffixes
+
     /** 附件说明对应的 Linux 路径。 */
     fun path(entry: String): String =
         when {

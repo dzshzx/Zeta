@@ -84,6 +84,22 @@ internal constructor(
         }
     }
 
+    fun openLocalUriWithOtherApp(
+        uri: Uri,
+        mime: String?,
+        fileName: String = "",
+        title: String = fileName,
+    ) {
+        FileExport.openUriWithOtherApp(
+                context,
+                uri,
+                mime,
+                fileName = fileName,
+                chooserTitle = title,
+            )
+            .onFailure { err -> showOpenFailureToast(context, err) }
+    }
+
     /** 将远端文件下载至受管临时缓存目录后唤起系统应用选择器打开（`.apk` 禁止直接打开）。 */
     fun openRemoteWithOtherApp(
         backend: String,

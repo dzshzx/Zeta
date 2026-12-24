@@ -129,7 +129,7 @@ internal fun classifyFileClickAction(kind: String, size: Long): FileOpenAction {
 }
 
 private val AudioExtensions = setOf("mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "weba")
-private val VideoExtensions = setOf("mp4", "webm", "mov", "m4v", "mkv", "ogv")
+private val VideoExtensions = setOf("mp4", "webm", "mov", "m4v", "mkv", "ogv", "3gp")
 private val ImageExtensions =
     setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif", "svg", "ico")
 

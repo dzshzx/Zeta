@@ -768,9 +768,9 @@
   "@composerHintIdle": {
     "description": "输入框空着时的占位提示。{tool} 为命令行工具简称。"
   },
-  "composerMenuImages": "图片",
-  "@composerMenuImages": {
-    "description": "附件菜单：选图片。"
+  "composerMenuMedia": "媒体",
+  "@composerMenuMedia": {
+    "description": "附件菜单：从相册选择照片和视频。"
   },
   "composerMenuCamera": "拍照",
   "@composerMenuCamera": {

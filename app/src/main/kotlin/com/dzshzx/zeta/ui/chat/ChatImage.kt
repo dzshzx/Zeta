@@ -224,6 +224,8 @@ fun FileChip(
     modifier: Modifier = Modifier,
     folder: Boolean = false,
     iconName: String = name,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     LabelPill(
@@ -231,6 +233,8 @@ fun FileChip(
         modifier = modifier,
         icon = if (folder) MiuixSymbolIcons.Folder else fileIconFor(iconName),
         overflow = TextOverflow.MiddleEllipsis,
+        onClick = onClick,
+        onClickLabel = onClickLabel,
         trailing = trailing?.let { { it() } },
     )
 }

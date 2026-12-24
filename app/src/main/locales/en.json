@@ -140,7 +140,7 @@
   "composerImageAttachment": "Image attachment",
   "composerHintBusy": "{tool} is working. You can keep sending",
   "composerHintIdle": "Give {tool} a task",
-  "composerMenuImages": "Images",
+  "composerMenuMedia": "Media",
   "composerMenuCamera": "Take photo",
   "composerNoCameraApp": "No app available to take a photo",
   "composerMenuFiles": "Files",

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -57,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileImage
+import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.HarnessOption
@@ -152,7 +155,7 @@ fun Composer(
     enabled: Boolean,
     attachments: StableList<Attachment> = emptyStableList(),
     files: StableList<FileUpload> = emptyStableList(),
-    onPickImages: () -> Unit,
+    onPickMedia: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
     onEnterPath: () -> Unit,
@@ -219,7 +222,7 @@ fun Composer(
             val attachEntries =
                 remember(
                     onTakePhoto,
-                    onPickImages,
+                    onPickMedia,
                     onPickFiles,
                     onEnterPath,
                     onOpenPrompts,
@@ -227,7 +230,7 @@ fun Composer(
                 ) {
                     attachmentMenuEntries(
                             onTakePhoto = onTakePhoto,
-                            onPickImages = onPickImages,
+                            onPickMedia = onPickMedia,
                             onPickFiles = onPickFiles,
                             onEnterPath = onEnterPath,
                             onOpenPrompts = onOpenPrompts,
@@ -559,6 +562,7 @@ internal fun ComposerAttachments(
     onRemoveAttachment: (Attachment) -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
     compact: Boolean = false,
+    onBeforeOpenPreview: (() -> Unit)? = null,
 ) {
     val scroll = rememberScrollState()
     val thumbnailSize = if (compact) CompactAttachmentThumbnailSize else AttachmentThumbnailSize
@@ -582,6 +586,16 @@ internal fun ComposerAttachments(
                     (file.inline != null || file.path?.let(AttachedPaths::isImage) == true)
             ) {
                 UploadThumbnail(file, size = thumbnailSize) { onRemoveFile(file) }
+                return@forEach
+            }
+            if (!file.failed && file.isVideo) {
+                UploadVideoThumbnail(
+                    file = file,
+                    size = thumbnailSize,
+                    onBeforeOpenPreview = onBeforeOpenPreview,
+                ) {
+                    onRemoveFile(file)
+                }
                 return@forEach
             }
             FileChip(
@@ -643,6 +657,72 @@ private fun UploadThumbnail(
                 modifier = modifier,
                 onRemove = onRemove,
             )
+    }
+}
+
+@Composable
+private fun UploadVideoThumbnail(
+    file: FileUpload,
+    size: Dp = AttachmentThumbnailSize,
+    onBeforeOpenPreview: (() -> Unit)? = null,
+    onRemove: () -> Unit,
+) {
+    val filePreview = LocalFilePreviewHost.current
+    val focusManager = LocalFocusManager.current
+    val localUri = file.local?.localUri()?.let(Uri::parse)
+    val remotePath = file.path?.let(AttachedPaths::path)
+    val canPreview = filePreview != null && (localUri != null || !remotePath.isNullOrBlank())
+    val modifier = Modifier.alpha(if (file.uploading) 0.5f else 1f)
+    val openPreview: (() -> Unit)? =
+        if (canPreview) {
+            {
+                focusManager.clearFocus()
+                onBeforeOpenPreview?.invoke()
+                if (localUri != null) {
+                    filePreview.openMedia =
+                        MediaPreviewTarget(
+                            title = file.rawName,
+                            backend = filePreview.backend,
+                            path = remotePath.orEmpty(),
+                            isVideo = true,
+                            size = file.sizeBytes ?: 0L,
+                            mime = file.mimeType.orEmpty(),
+                            localUri = localUri,
+                        )
+                } else if (!remotePath.isNullOrBlank()) {
+                    filePreview.openFileLink(FileLinkTarget(remotePath))
+                }
+            }
+        } else {
+            null
+        }
+    Thumbnail(
+        image = file.videoPreview,
+        contentDescription = file.name,
+        size = size,
+        modifier = modifier,
+        onClick = openPreview,
+        onClickLabel = if (canPreview) Strings.filePreviewPlay() else null,
+        onRemove = onRemove,
+        overlay = { VideoPlayBadge(compact = size < 48.dp) },
+    )
+}
+
+@Composable
+private fun VideoPlayBadge(compact: Boolean) {
+    val colors = MiuixTheme.colorScheme
+    val badgeSize = if (compact) 16.dp else 28.dp
+    val iconSize = if (compact) 10.dp else 14.dp
+    Box(
+        modifier = Modifier.size(badgeSize).clip(CircleShape).background(colors.windowDimming),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = MiuixSymbolIcons.Play,
+            contentDescription = null,
+            modifier = Modifier.size(iconSize),
+            tint = colors.onPrimary,
+        )
     }
 }
 
@@ -822,7 +902,7 @@ private fun ComposerField(
 
 private fun attachmentMenuEntries(
     onTakePhoto: () -> Unit,
-    onPickImages: () -> Unit,
+    onPickMedia: () -> Unit,
     onPickFiles: () -> Unit,
     onEnterPath: () -> Unit,
     onOpenPrompts: () -> Unit,
@@ -832,13 +912,13 @@ private fun attachmentMenuEntries(
             listOf(
                 MenuItem(
                     Strings.composerMenuCamera(),
-                    MiuixSymbolIcons.Camera1,
+                    MiuixSymbolIcons.TakePhoto,
                     onClick = onTakePhoto,
                 ),
                 MenuItem(
-                    Strings.composerMenuImages(),
+                    Strings.composerMenuMedia(),
                     MiuixSymbolIcons.Image,
-                    onClick = onPickImages,
+                    onClick = onPickMedia,
                 ),
                 MenuItem(Strings.composerMenuFiles(), ZetaIcons.Paperclip, onClick = onPickFiles),
                 MenuItem(

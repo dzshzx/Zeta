@@ -988,11 +988,11 @@ object Strings {
     fun composerHintIdle(tool: String): String = catalog.say("composerHintIdle", mapOf("tool" to tool))
 
     /**
-     * 「图片」
+     * 「媒体」
      *
-     * 附件菜单：选图片。
+     * 附件菜单：从相册选择照片和视频。
      */
-    fun composerMenuImages(): String = catalog.say("composerMenuImages")
+    fun composerMenuMedia(): String = catalog.say("composerMenuMedia")
 
     /**
      * 「拍照」

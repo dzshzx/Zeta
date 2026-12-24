@@ -6,9 +6,14 @@ import androidx.activity.ComponentDialog
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -59,8 +64,9 @@ class ComposerPhotosTest : ComposeUiTest() {
         }
     }
 
-    private class Camera : ActivityResultRegistry() {
-        val requests = LinkedBlockingQueue<Pair<Int, Uri>>()
+    private class PickerRegistry : ActivityResultRegistry() {
+        val photoRequests = LinkedBlockingQueue<Pair<Int, Uri>>()
+        val mediaRequests = LinkedBlockingQueue<Pair<Int, PickVisualMediaRequest>>()
 
         override fun <I, O> onLaunch(
             requestCode: Int,
@@ -68,11 +74,15 @@ class ComposerPhotosTest : ComposeUiTest() {
             input: I,
             options: ActivityOptionsCompat?,
         ) {
-            requests.put(requestCode to input as Uri)
+            when (input) {
+                is Uri -> photoRequests.put(requestCode to input)
+                is PickVisualMediaRequest -> mediaRequests.put(requestCode to input)
+                else -> error("unexpected launch input: $input")
+            }
         }
     }
 
-    private val camera = Camera()
+    private val pickers = PickerRegistry()
 
     private fun show(): Pair<ZetaRuntime, UploadRecorder> {
         val recorder = UploadRecorder()
@@ -84,7 +94,7 @@ class ComposerPhotosTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val owner =
             object : ActivityResultRegistryOwner {
-                override val activityResultRegistry: ActivityResultRegistry = camera
+                override val activityResultRegistry: ActivityResultRegistry = pickers
             }
         compose.setContent {
             ProvideAppModules(runtime, LocalActivityResultRegistryOwner provides owner) {
@@ -173,9 +183,9 @@ class ComposerPhotosTest : ComposeUiTest() {
 
         compose.onNodeWithContentDescription(Strings.composerAttach()).performClick()
         compose.tap(Strings.composerMenuCamera())
-        val (cancelled, target) = camera.requests.poll(10, TimeUnit.SECONDS)!!
+        val (cancelled, target) = pickers.photoRequests.poll(10, TimeUnit.SECONDS)!!
         File(photos, target.lastPathSegment!!).writeBytes(ByteArray(0))
-        compose.runOnUiThread { camera.dispatchResult(cancelled, false) }
+        compose.runOnUiThread { pickers.dispatchResult(cancelled, false) }
         compose.waitForIdle()
         assertFalse("取消的照片文件删掉了", File(photos, target.lastPathSegment!!).exists())
         compose.onAllNodesWithContentDescription(Strings.composerRemove()).assertCountEquals(0)
@@ -183,9 +193,9 @@ class ComposerPhotosTest : ComposeUiTest() {
 
         compose.onNodeWithContentDescription(Strings.composerAttach()).performClick()
         compose.tap(Strings.composerMenuCamera())
-        val (shot, photo) = camera.requests.poll(10, TimeUnit.SECONDS)!!
+        val (shot, photo) = pickers.photoRequests.poll(10, TimeUnit.SECONDS)!!
         app.contentResolver.openOutputStream(photo)!!.use { it.write(png()) }
-        compose.runOnUiThread { camera.dispatchResult(shot, true) }
+        compose.runOnUiThread { pickers.dispatchResult(shot, true) }
         awaitMain(10_000) { thumbnails(taken) == 1 }
         val path = recorder.uploaded.poll(10, TimeUnit.SECONDS)!!
         assertEquals(photo.lastPathSegment, path.substringAfterLast('/'))
@@ -194,7 +204,45 @@ class ComposerPhotosTest : ComposeUiTest() {
         assertEquals(0, thumbnails(taken))
     }
 
+    @Test
+    fun mediaMenuPicksImagesAndVideosAndPickedVideoOpensPreviewPage() {
+        val (_, recorder) = show()
+        val videoFile = File(app.filesDir, VIDEO_NAME).apply { writeBytes(ByteArray(32)) }
+        val shown = Regex(Regex.escape(VIDEO_NAME))
+
+        compose.onNodeWithContentDescription(Strings.composerAttach()).performClick()
+        compose.tap(Strings.composerMenuMedia())
+        val (requestCode, request) = pickers.mediaRequests.poll(10, TimeUnit.SECONDS)!!
+        assertEquals(ActivityResultContracts.PickVisualMedia.ImageAndVideo, request.mediaType)
+
+        compose.runOnUiThread {
+            pickers.dispatchResult(requestCode, listOf(Uri.fromFile(videoFile)))
+        }
+        awaitMain(10_000) { thumbnails(shown) == 1 }
+        val path = recorder.uploaded.poll(10, TimeUnit.SECONDS)!!
+        assertEquals(VIDEO_NAME, path.substringAfterLast('/'))
+
+        compose.onNodeWithContentDescription(VIDEO_NAME).performClick()
+        awaitNodes(hasText(VIDEO_NAME))
+        awaitNodes(hasText(Strings.filePreviewVideoBadge(), substring = true))
+        compose
+            .onNodeWithContentDescription(Strings.commonBack())
+            .assertIsDisplayed()
+            .performClick()
+        awaitMain(10_000) {
+            compose
+                .onAllNodes(hasContentDescription(Strings.commonBack()))
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+        assertEquals("返回后视频缩略图还在输入栏", 1, thumbnails(shown))
+
+        removeAndExpect(recorder, path)
+        assertEquals(0, thumbnails(shown))
+    }
+
     private companion object {
         const val NAME = "zeta-composer-view.png"
+        const val VIDEO_NAME = "zeta-composer-clip.mp4"
     }
 }

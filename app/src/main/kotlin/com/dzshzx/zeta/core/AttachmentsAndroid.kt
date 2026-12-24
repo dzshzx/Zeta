@@ -3,9 +3,11 @@ package com.dzshzx.zeta.core
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import java.io.InputStream
@@ -27,6 +29,22 @@ fun Attachments.load(context: Context, uri: Uri): Attachment? = runCatching {
 /** 已经在内存里的一张图（截屏）：缩小、编码成附件。耗时，别在主线程调用。 */
 fun Attachments.fromBitmap(source: Bitmap): Attachment? = runCatching {
     encodeJpeg(Images.scaleWithin(source, Attachments.MAX_EDGE))
+}
+    .getOrNull()
+
+/** 抽取视频一帧并缩放到 [Attachments.PREVIEW_EDGE] 以内供输入栏缩略图使用；读不了返回 null。耗时，别在主线程调用。 */
+fun Attachments.loadVideoThumbnail(context: Context, uri: Uri): ImageBitmap? = runCatching {
+    MediaMetadataRetriever().use { retriever ->
+        retriever.setDataSource(context, uri)
+        val frame =
+            retriever.getScaledFrameAtTime(
+                -1L,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                Attachments.PREVIEW_EDGE,
+                Attachments.PREVIEW_EDGE,
+            ) ?: retriever.frameAtTime
+        frame?.asImageBitmap()
+    }
 }
     .getOrNull()
 
@@ -83,4 +101,8 @@ class UriFile(private val context: Context, val uri: Uri) : PickedFile {
     override fun open(): InputStream? = context.contentResolver.openInputStream(uri)
 
     override fun loadImage(): Attachment? = Attachments.load(context, uri)
+
+    override fun loadVideoThumbnail(): ImageBitmap? = Attachments.loadVideoThumbnail(context, uri)
+
+    override fun localUri(): String = uri.toString()
 }

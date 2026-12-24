@@ -1,13 +1,16 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.content.Context
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.formatBytes
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -73,7 +78,39 @@ data class MediaPreviewTarget(
     val mtime: Long = 0L,
     val mime: String = "",
     val localFile: File? = null,
+    val localUri: Uri? = null,
 )
+
+internal sealed interface MediaPlaybackSource {
+    data class LocalFile(val file: File) : MediaPlaybackSource
+
+    data class LocalUri(val uri: Uri) : MediaPlaybackSource
+}
+
+internal fun resolveMediaPlaybackSource(
+    context: Context,
+    hub: HubBridge?,
+    target: MediaPreviewTarget,
+): PreviewState<MediaPlaybackSource> {
+    target.localUri?.let { uri ->
+        if (uri.scheme == "file") {
+            val file = uri.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
+            if (file != null) return PreviewState.Ready(MediaPlaybackSource.LocalFile(file))
+        }
+        return PreviewState.Ready(MediaPlaybackSource.LocalUri(uri))
+    }
+    return openPreviewFile(
+        context = context,
+        hub = hub,
+        localFile = target.localFile,
+        backend = target.backend,
+        path = target.path,
+        mtime = target.mtime,
+        size = target.size,
+    ) {
+        PreviewState.Ready(MediaPlaybackSource.LocalFile(it))
+    }
+}
 
 @Composable
 internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
@@ -83,17 +120,11 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
 
     val load =
         rememberPreviewLoad(target) {
-            openPreviewFile(
+            resolveMediaPlaybackSource(
                 context = context,
                 hub = hub,
-                localFile = target.localFile,
-                backend = target.backend,
-                path = target.path,
-                mtime = target.mtime,
-                size = target.size,
-            ) {
-                PreviewState.Ready(it)
-            }
+                target = target,
+            )
         }
 
     val pageTitle = target.title.ifBlank { Strings.filePreviewFallbackTitle() }
@@ -106,7 +137,10 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
         }
     val mime =
         remember(target.mime, fileName) { FileExport.normalizeMimeType(target.mime, fileName) }
-    val activeFile = load.ready
+    val activeSource = load.ready
+    val activeFile = (activeSource as? MediaPlaybackSource.LocalFile)?.file?.takeIf { it.isFile }
+    val activeUri = (activeSource as? MediaPlaybackSource.LocalUri)?.uri
+    val openIcon = if (target.isVideo) MiuixSymbolIcons.Video else MiuixSymbolIcons.Music1
     val subtitle =
         listOfNotNull(
                 if (target.isVideo) Strings.filePreviewVideoBadge()
@@ -120,7 +154,7 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
         subtitle = subtitle,
         onBack = onBack,
         actions = {
-            if (activeFile != null && activeFile.isFile) {
+            if (activeFile != null) {
                 IconActionButton(
                     icon = MiuixSymbolIcons.Download,
                     contentDescription = Strings.fileSaveAsAction(),
@@ -129,28 +163,43 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
             }
             FilePreviewMenu {
                 copyPath(target.path)
-                if (activeFile != null && activeFile.isFile) {
+                if (activeFile != null) {
                     export(
-                        openIcon =
-                            if (target.isVideo) MiuixSymbolIcons.Video else MiuixSymbolIcons.Music1,
+                        openIcon = openIcon,
                         onSaveLocal = { exporter?.saveLocalFile(activeFile, fileName, mime) },
                         onOpenOther = {
                             exporter?.openLocalWithOtherApp(activeFile, mime, pageTitle)
                         },
                         onShare = { exporter?.shareLocalFile(activeFile, mime, pageTitle) },
                     )
+                } else if (activeUri != null) {
+                    action(Strings.fileOpenWithOtherApp(), openIcon) {
+                        exporter?.openLocalUriWithOtherApp(activeUri, mime, fileName, pageTitle)
+                    }
                 }
             }
         },
     ) { scope ->
         // 换文件或重试都先回到载入中、播放器离开组合，里面的状态不必带键
-        PreviewLoadBody(load, scope.contentPadding) { file ->
+        PreviewLoadBody(load, scope.contentPadding) { source ->
             NativeMediaPlayerView(
-                file = file,
+                source = source,
                 title = pageTitle,
                 isVideo = target.isVideo,
                 modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
-                onOpenOther = { exporter?.openLocalWithOtherApp(file, mime, pageTitle) },
+                onOpenOther = {
+                    when (source) {
+                        is MediaPlaybackSource.LocalFile ->
+                            exporter?.openLocalWithOtherApp(source.file, mime, pageTitle)
+                        is MediaPlaybackSource.LocalUri ->
+                            exporter?.openLocalUriWithOtherApp(
+                                source.uri,
+                                mime,
+                                fileName,
+                                pageTitle,
+                            )
+                    }
+                },
                 onRetry = load.retry,
             )
         }
@@ -159,7 +208,7 @@ internal fun MediaPreviewPage(target: MediaPreviewTarget, onBack: () -> Unit) {
 
 @Composable
 private fun NativeMediaPlayerView(
-    file: File,
+    source: MediaPlaybackSource,
     title: String,
     isVideo: Boolean,
     modifier: Modifier,
@@ -215,22 +264,52 @@ private fun NativeMediaPlayerView(
                 }
                 .build()
         }
-    DisposableEffect(audioFocus) { onDispose { audioManager.abandonAudioFocusRequest(audioFocus) } }
+
+    fun togglePlay() {
+        val mp = player ?: return
+        if (!prepared) return
+        runCatching {
+            if (mp.isPlaying) {
+                pause()
+            } else {
+                if (durationMs > 0L && positionState.longValue >= durationMs - 200L) {
+                    mp.seekTo(0)
+                    positionState.longValue = 0L
+                }
+                audioManager?.requestAudioFocus(audioFocus)
+                mp.start()
+                playing = true
+            }
+        }
+            .onFailure { playbackFailed = true }
+    }
+
+    DisposableEffect(audioFocus) {
+        onDispose { audioManager?.abandonAudioFocusRequest(audioFocus) }
+    }
     // 没有通知可以停，退到后台或锁屏就暂停
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pause() }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(source) {
         val mp = MediaPlayer()
         var disposed = false
         runCatching {
             mp.setAudioAttributes(attributes)
-            mp.setDataSource(file.absolutePath)
+            when (source) {
+                is MediaPlaybackSource.LocalFile -> mp.setDataSource(source.file.absolutePath)
+                is MediaPlaybackSource.LocalUri -> mp.setDataSource(context, source.uri)
+            }
             mp.setOnPreparedListener { readyPlayer ->
                 if (disposed) return@setOnPreparedListener
                 prepared = true
                 durationMs = readyPlayer.duration.toLong().coerceAtLeast(0L)
                 updateRatio(readyPlayer.videoWidth, readyPlayer.videoHeight)
-                surfaceRef?.let { runCatching { readyPlayer.setSurface(it) } }
+                surfaceRef?.let { surface ->
+                    try {
+                        readyPlayer.setSurface(surface)
+                        if (isVideo && !playing) readyPlayer.seekTo(1)
+                    } catch (_: Throwable) {}
+                }
             }
             mp.setOnVideoSizeChangedListener { _, width, height ->
                 if (!disposed) updateRatio(width, height)
@@ -303,7 +382,15 @@ private fun NativeMediaPlayerView(
                     modifier =
                         Modifier.aspectRatio(videoRatio)
                             .squircleClip(ZetaCorner.Card)
-                            .background(colors.tonalFill),
+                            .background(colors.tonalFill)
+                            .clickable(
+                                enabled = prepared,
+                                role = Role.Button,
+                                onClickLabel =
+                                    if (playing) Strings.filePreviewPause()
+                                    else Strings.filePreviewPlay(),
+                                onClick = ::togglePlay,
+                            ),
                     contentAlignment = Alignment.Center,
                 ) {
                     AndroidView(
@@ -321,7 +408,16 @@ private fun NativeMediaPlayerView(
                                             val s = Surface(st)
                                             surfaceRef = s
                                             player?.let { mp ->
-                                                runCatching { mp.setSurface(s) }
+                                                try {
+                                                    mp.setSurface(s)
+                                                    if (isVideo && prepared && !playing) {
+                                                        mp.seekTo(
+                                                            positionState.longValue
+                                                                .toInt()
+                                                                .coerceAtLeast(1),
+                                                        )
+                                                    }
+                                                } catch (_: Throwable) {}
                                             }
                                         }
 
@@ -408,26 +504,7 @@ private fun NativeMediaPlayerView(
                     backgroundColor = colors.primary,
                     tint = colors.onPrimary,
                     enabled = prepared,
-                    onClick = {
-                        val mp = player ?: return@IconActionButton
-                        if (!prepared) return@IconActionButton
-                        runCatching {
-                            if (mp.isPlaying) {
-                                pause()
-                            } else {
-                                if (
-                                    durationMs > 0L && positionState.longValue >= durationMs - 200L
-                                ) {
-                                    mp.seekTo(0)
-                                    positionState.longValue = 0L
-                                }
-                                audioManager.requestAudioFocus(audioFocus)
-                                mp.start()
-                                playing = true
-                            }
-                        }
-                            .onFailure { playbackFailed = true }
-                    },
+                    onClick = ::togglePlay,
                 )
                 Text(
                     text = formatMediaTime(durationMs),

@@ -71,6 +71,7 @@ object FileExport {
             "mov" -> "video/quicktime"
             "mkv" -> "video/x-matroska"
             "ogv" -> "video/ogg"
+            "3gp" -> "video/3gpp"
             "zip" -> "application/zip"
             "tar" -> "application/x-tar"
             "gz",
@@ -157,6 +158,38 @@ object FileExport {
             Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, resolvedMime)
                 clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        val chooser =
+            Intent.createChooser(view, chooserTitle).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        try {
+            context.startActivity(chooser)
+        } catch (err: ActivityNotFoundException) {
+            throw NoAppToOpenException(err)
+        }
+    }
+
+    fun openUriWithOtherApp(
+        context: Context,
+        uri: Uri,
+        mime: String?,
+        fileName: String = "",
+        chooserTitle: String = fileName,
+    ): Result<Unit> = runCatching {
+        val resolvedMime = normalizeMimeType(mime, fileName)
+        if (isApk(fileName, resolvedMime)) throw ApkOpenBlockedException()
+        val view =
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, resolvedMime)
+                clipData =
+                    ClipData.newUri(
+                        context.contentResolver,
+                        fileName.ifBlank { "file" },
+                        uri,
+                    )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         val chooser =

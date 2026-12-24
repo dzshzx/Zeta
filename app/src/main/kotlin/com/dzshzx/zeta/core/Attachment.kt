@@ -61,18 +61,28 @@ class FileUpload(
     val name: String,
     /** 这次复制进主机的文件是这份草稿自己传的、还没随消息发出去：从输入栏移除时经中枢把主机上那份删掉。放回的、草稿里恢复的可能是发过的消息里的，不删。 */
     val fresh: Boolean = false,
-    /** 这份草稿自己选的、分享来的本机文件：输入栏点开看大图时读它（原图，不经主机）。放回的、草稿里恢复的没有。 */
+    /** 这份草稿自己选的、分享来的本机文件：输入栏点开看大图或播放视频时读它（不经主机）。放回的、草稿里恢复的没有。 */
     val local: PickedFile? = null,
-    /** 未拼接大小后缀的原始文件名，供按扩展名选图标使用。 */
+    /** 未拼接大小后缀的原始文件名，供按扩展名选图标与预览标题使用。 */
     val rawName: String = name,
+    /** 选择或分享时解析出的 MIME 类型（扩展名缺失时仍可识别图片/视频）。 */
+    val mimeType: String? = null,
+    /** 文件字节数（未知时为 null），供视频预览页展示大小。 */
+    val sizeBytes: Long? = null,
 ) {
     /** 用户从输入栏移除了它（IntakeSink.remove）；还在复制的，复制完由复制的那边删掉主机上那份。 */
     var removed = false
     var path by mutableStateOf<String?>(null)
     var inline by mutableStateOf<Attachment?>(null)
+    var videoPreview by mutableStateOf<ImageBitmap?>(null)
     var failed by mutableStateOf(false)
     val uploading: Boolean
         get() = path == null && !failed
+
+    val isVideo: Boolean
+        get() =
+            mimeType?.startsWith("video/", ignoreCase = true) == true ||
+                AttachedPaths.isVideo(path ?: rawName)
 }
 
 object Uploads {
@@ -96,6 +106,12 @@ interface PickedFile {
 
     /** 读成一张缩小、编码好的图片附件；不是图片、读不了是 null。 */
     fun loadImage(): Attachment?
+
+    /** 截取视频首帧缩略图；不是视频、解不了是 null。 */
+    fun loadVideoThumbnail(): ImageBitmap? = null
+
+    /** 本机 `content://` 或 `file://` 地址；无本机地址时为 null。 */
+    fun localUri(): String? = null
 }
 
 /** 文件名里不能有的字符换掉，限长；空了用 "file"。 */
