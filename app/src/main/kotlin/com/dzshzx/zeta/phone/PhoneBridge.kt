@@ -161,7 +161,7 @@ internal class PhoneBridge(
                 handle = handle,
             )
 
-        private class ActiveCall(val id: JsonElement) {
+        private class ActiveCall {
             val cancelled = AtomicBoolean(false)
             @Volatile var worker: Thread? = null
         }
@@ -204,7 +204,7 @@ internal class PhoneBridge(
                     val callKind =
                         if (tool) PhoneCallKind.classify(message.obj("params")?.str("name"))
                         else PhoneCallKind.NON_GUI
-                    val active = ActiveCall(id)
+                    val active = ActiveCall()
                     activeCalls[id] = active
                     inFlight.incrementAndGet()
                     if (tool) onCall(true, callKind)

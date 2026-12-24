@@ -212,10 +212,10 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     }
     checkNotCancelled()
 
-    if (releaseSeq.get() == startReleaseSeq && !isCurrentRequestCancelled()) {
-        val onMainAfterBatch = !onAgentDisplay || touchedGlobalKey
-        main.post { actingOnMain = onMainAfterBatch }
-    }
+    postActingOnMain(
+        onMain = !onAgentDisplay || touchedGlobalKey,
+        expectedReleaseSeq = startReleaseSeq,
+    )
 
     if (abortReason != null) {
         notes += "已执行 $executed/${steps.size} 步，$abortReason"

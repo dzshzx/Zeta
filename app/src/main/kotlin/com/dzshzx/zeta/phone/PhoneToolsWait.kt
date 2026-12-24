@@ -14,9 +14,7 @@ private fun PhoneTools.pause(ms: Long) {
     if (ms <= 0) return
     checkNotCancelled()
     if (sleep === PhoneTools.DEFAULT_SLEEP) {
-        if (lockChanged.await(ms, TimeUnit.MILLISECONDS)) {
-            checkNotCancelled()
-        }
+        lockChanged.await(ms, TimeUnit.MILLISECONDS)
     } else {
         sleep(ms)
     }

@@ -217,14 +217,19 @@ internal constructor(
         }
     }
 
+    private fun cancelSettleDisplays(): Int {
+        val curDisplay = display
+        if (curDisplay >= 0) UiSettleTracker.cancel(curDisplay)
+        if (curDisplay != mainDisplay) UiSettleTracker.cancel(mainDisplay)
+        return curDisplay
+    }
+
     /** 响应 MCP `notifications/cancelled`（或外部超时取消）：无锁唤醒静默/条件等待并中断在途工作线程。 */
     internal fun cancelRequest(requestId: JsonElement, reason: String? = null): Boolean {
         val handle = activeRequests[requestId] ?: return false
         handle.reason = reason?.takeIf { it.isNotBlank() } ?: "请求已取消"
         handle.cancelled.set(true)
-        val curDisplay = display
-        if (curDisplay >= 0) UiSettleTracker.cancel(curDisplay)
-        if (curDisplay != mainDisplay) UiSettleTracker.cancel(mainDisplay)
+        cancelSettleDisplays()
         if (lock.tryLock()) {
             try {
                 lockChanged.signalAll()
@@ -323,13 +328,26 @@ internal constructor(
 
     internal fun nextDisplayGeneration(): Long = displayGeneration.incrementAndGet()
 
+    /** 向主线程投递 `actingOnMain` 更新，并在入队前与主线程执行前双重校验 `releaseSeq` 与取消标志，防止过时调用覆写 `releaseGui`。 */
+    internal fun postActingOnMain(
+        onMain: Boolean,
+        expectedReleaseSeq: Long = releaseSeq.get(),
+    ) {
+        val cancelFlag = currentRequestHandle.get()?.cancelled
+        if (releaseSeq.get() != expectedReleaseSeq || isCurrentRequestCancelled()) return
+        main.post {
+            if (releaseSeq.get() == expectedReleaseSeq && cancelFlag?.get() != true) {
+                actingOnMain = onMain
+            }
+        }
+    }
+
     internal fun transitionCanvas(next: CanvasState, invalidateObservations: Boolean) {
         val prev = canvasState.getAndSet(next)
         if (invalidateObservations && prev != next) forget()
-        if (isCurrentRequestCancelled()) return
         when (next) {
-            is CanvasState.Background -> main.post { actingOnMain = false }
-            is CanvasState.Main -> if (next.explicit) main.post { actingOnMain = true }
+            is CanvasState.Background -> postActingOnMain(onMain = false)
+            is CanvasState.Main -> if (next.explicit) postActingOnMain(onMain = true)
             else -> Unit
         }
     }
@@ -684,9 +702,7 @@ internal constructor(
     internal fun releaseGui(closeBackground: Boolean = false): JsonObject {
         releaseSeq.incrementAndGet()
         // 严守 #4 锁序：在尝试获取 PhoneTools.lock 之前先取消 UiSettleTracker 等待，让在途 act() 立即唤醒
-        val targetDisplay = display
-        if (targetDisplay >= 0) UiSettleTracker.cancel(targetDisplay)
-        if (targetDisplay != mainDisplay) UiSettleTracker.cancel(mainDisplay)
+        val targetDisplay = cancelSettleDisplays()
         clearStickyFastVision()
         clearExplicitMain()
         val locked =
@@ -697,45 +713,23 @@ internal constructor(
                 false
             }
         val summary =
-            if (locked) {
-                try {
+            try {
+                if (locked) {
                     val currentDisplay = display
                     if (currentDisplay >= 0 && currentDisplay != targetDisplay) {
                         UiSettleTracker.cancel(currentDisplay)
                     }
-                    val screen = screenRef?.takeIf { it.alive }
-                    clearStickyFastVision()
-                    when {
-                        screen == null -> {
-                            clearExplicitMain()
-                            "已释放屏幕控制并收起悬浮胶囊。"
-                        }
-                        closeBackground -> {
-                            slot.release(DisconnectReason.USER_CLOSED)
-                            transitionCanvas(
-                                CanvasState.Main(explicit = false),
-                                invalidateObservations = true,
-                            )
-                            "已释放屏幕控制、关闭后台虚拟屏并归还音频焦点。"
-                        }
-                        else -> {
-                            screen.sleep()
-                            clearExplicitMain()
-                            "已释放屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
-                        }
-                    }
-                } finally {
-                    lock.unlock()
+                } else {
+                    // 前序阻塞线程未能在时限内释放锁：无锁抢占清理并作废其观察世代，避免卡死收尾
+                    observationEpoch.incrementAndGet()
                 }
-            } else {
-                // 前序阻塞线程未能在时限内释放锁：无锁抢占清理并作废其观察世代，避免卡死收尾
-                observationEpoch.incrementAndGet()
                 clearStickyFastVision()
+                val action = if (locked) "已释放" else "已抢占释放"
                 val screen = screenRef?.takeIf { it.alive }
                 when {
                     screen == null -> {
                         clearExplicitMain()
-                        "已抢占释放屏幕控制并收起悬浮胶囊。"
+                        "${action}屏幕控制并收起悬浮胶囊。"
                     }
                     closeBackground -> {
                         slot.release(DisconnectReason.USER_CLOSED)
@@ -743,14 +737,16 @@ internal constructor(
                             CanvasState.Main(explicit = false),
                             invalidateObservations = true,
                         )
-                        "已抢占释放屏幕控制、关闭后台虚拟屏并归还音频焦点。"
+                        "${action}屏幕控制、关闭后台虚拟屏并归还音频焦点。"
                     }
                     else -> {
                         screen.sleep()
                         clearExplicitMain()
-                        "已抢占释放屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
+                        "${action}屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
                     }
                 }
+            } finally {
+                if (locked) lock.unlock()
             }
         onMainAsync {
             engagedThisTurn = false

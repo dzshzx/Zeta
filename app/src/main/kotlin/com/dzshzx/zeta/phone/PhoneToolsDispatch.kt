@@ -80,13 +80,9 @@ private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: St
         }
     if (
         (name == "screen" || name == "open_app" || name == "show_to_user") &&
-            releaseSeq.get() == startReleaseSeq &&
-            !isCurrentRequestCancelled()
+            canvasState.get() !is CanvasState.Unbound
     ) {
-        if (canvasState.get() !is CanvasState.Unbound) {
-            val onMainScreen = !onAgentDisplay
-            main.post { actingOnMain = onMainScreen }
-        }
+        postActingOnMain(onMain = !onAgentDisplay, expectedReleaseSeq = startReleaseSeq)
     }
     return withNotes(result, notes)
 }

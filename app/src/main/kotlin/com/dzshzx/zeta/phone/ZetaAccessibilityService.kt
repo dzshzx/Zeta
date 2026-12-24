@@ -36,7 +36,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -1028,8 +1027,14 @@ class ZetaAccessibilityService : AccessibilityService() {
 
     private fun displayShot(displayId: Int): Bitmap? {
         val done = CountDownLatch(1)
-        val bitmapRef = AtomicReference<Bitmap?>(null)
-        val open = AtomicBoolean(true)
+        val bitmapLock = Any()
+        var open = true
+        var bitmap: Bitmap? = null
+        fun takeAndClose(): Bitmap? =
+            synchronized(bitmapLock) {
+                open = false
+                bitmap.also { bitmap = null }
+            }
         runCatching {
             takeScreenshot(
                 displayId,
@@ -1038,12 +1043,16 @@ class ZetaAccessibilityService : AccessibilityService() {
                     override fun onSuccess(result: ScreenshotResult) {
                         val bmp = runCatching { softwareCopy(result) }.getOrNull()
                         if (bmp != null) {
-                            if (open.get()) {
-                                bitmapRef.set(bmp)
-                                if (!open.get()) bitmapRef.getAndSet(null)?.recycle()
-                            } else {
-                                bmp.recycle()
-                            }
+                            val accepted =
+                                synchronized(bitmapLock) {
+                                    if (open) {
+                                        bitmap = bmp
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                            if (!accepted) bmp.recycle()
                         }
                         done.countDown()
                     }
@@ -1056,12 +1065,10 @@ class ZetaAccessibilityService : AccessibilityService() {
         try {
             done.await(5, TimeUnit.SECONDS)
         } catch (e: InterruptedException) {
-            open.set(false)
-            bitmapRef.getAndSet(null)?.recycle()
+            takeAndClose()?.recycle()
             throw e
         }
-        open.set(false)
-        return bitmapRef.getAndSet(null)
+        return takeAndClose()
     }
 
     /** 系统给的是硬件缓冲区：拷成普通位图（才能缩放、编码、往画布上画），缓冲区随即关掉。 */
