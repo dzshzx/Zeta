@@ -89,37 +89,39 @@ type bridge struct {
 	skills         []codexSkill
 	skillByName    map[string]codexSkill
 
-	title            string
-	currentModel     string
-	modelOverridden  bool
-	defaultModel     string
-	listDefaultModel string
-	threadModel      string
-	threadEffort     string
-	efforts          map[string]modelEffort
-	defaultEffort    string
-	configEffort     string
-	sentEffort       string
-	currentEffort    string
-	effortOverridden bool
-	effortReset      bool
-	speed            speedState
-	billing          string
-	localAttrOnce    sync.Once
-	localAttrAcctID  string
-	localAttrTarget  bool
-	localRelay       string
-	userMode         string
-	perms            atomic.Pointer[permissions]
-	autoAccept       atomic.Bool
-	readOnly         atomic.Bool
-	configRead       bool
-	models           []bridgeproto.ModelOption
-	windowSize       int64
-	contextTokens    int64
-	lastTotalOut     int64
-	lastTurnID       string
-	deniedTools      []string
+	title                     string
+	currentModel              string
+	modelOverridden           bool
+	defaultModel              string
+	listDefaultModel          string
+	threadModel               string
+	threadEffort              string
+	efforts                   map[string]modelEffort
+	defaultEffort             string
+	configEffort              string
+	sentEffort                string
+	currentEffort             string
+	effortOverridden          bool
+	effortReset               bool
+	speed                     speedState
+	billing                   string
+	localAttrOnce             sync.Once
+	localAttrAcctID           string
+	localAttrTarget           bool
+	localRelay                string
+	userMode                  string
+	perms                     atomic.Pointer[permissions]
+	threadReviewer            atomic.Value // string：服务端 thread/start|resume|fork 返回的生效 approvalsReviewer
+	implicitAutoReviewBlocked atomic.Bool
+	autoAccept                atomic.Bool
+	readOnly                  atomic.Bool
+	configRead                bool
+	models                    []bridgeproto.ModelOption
+	windowSize                int64
+	contextTokens             int64
+	lastTotalOut              int64
+	lastTurnID                string
+	deniedTools               []string
 
 	ids         bridgekit.IDSource
 	prompts     bridgekit.PromptStore[pendingPrompt]
@@ -385,22 +387,38 @@ func (b *bridge) ensureThread() error {
 		return errors.New("codex bridge closed")
 	}
 
-	method, params := b.threadOpenRequest(resume, fork, model, b.readPermissions(mode))
+	openPerms := b.readPermissions(mode)
+	method, params := b.threadOpenRequest(resume, fork, model, openPerms)
 	resRaw, err := b.rpc.Call(method, params)
 	if err != nil {
 		return err
 	}
 	var res struct {
-		Model           string `json:"model"`
-		ReasoningEffort string `json:"reasoningEffort"`
-		ServiceTier     string `json:"serviceTier"`
-		Thread          struct {
+		Model             string `json:"model"`
+		ReasoningEffort   string `json:"reasoningEffort"`
+		ServiceTier       string `json:"serviceTier"`
+		ApprovalsReviewer string `json:"approvalsReviewer"`
+		Thread            struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
 		} `json:"thread"`
 	}
 	if json.Unmarshal(resRaw, &res) != nil || res.Thread.ID == "" {
 		return errors.New("codex app-server returned empty thread.id")
+	}
+	resolvedReviewer := harnessdef.NormalizeCodexReviewer(res.ApprovalsReviewer)
+	b.threadReviewer.Store(resolvedReviewer)
+	var updatedFields map[string]string
+	if !openPerms.reviewerExplicit && openPerms.reviewer == harnessdef.CodexReviewerAuto && resolvedReviewer != harnessdef.CodexReviewerAuto {
+		// 服务端受管策略（requirements.toml）或旧版 Codex 未放行默认 auto_review：锁定回落 user 并同步对外状态。
+		b.implicitAutoReviewBlocked.Store(true)
+		if cur := b.perms.Load(); cur != nil {
+			cp := *cur
+			cp.reviewer = harnessdef.CodexReviewerUser
+			cp.autoReviewEligible = false
+			b.perms.Store(&cp)
+			updatedFields = cp.fields()
+		}
 	}
 	var initTitle string
 	b.RunOnLoop(func() {
@@ -409,6 +427,9 @@ func (b *bridge) ensureThread() error {
 			b.updateThreadName(res.Thread.Name)
 		}
 		b.speed.openThread(res.ServiceTier, resume == "" || (fork && res.ServiceTier == ""))
+		if updatedFields != nil && !b.Closing.Load() {
+			b.emitConfigPermissionsStatus(updatedFields)
+		}
 	})
 	if (resume == "" || fork && res.Thread.ID != resume) && initTitle != "" {
 		_, _ = b.rpc.Call("thread/name/set", map[string]any{"threadId": res.Thread.ID, "name": initTitle})
@@ -420,7 +441,7 @@ func (b *bridge) threadOpenRequest(resume string, fork bool, model string, perms
 	params := map[string]any{
 		"cwd": b.opts.Cwd,
 	}
-	perms.fill(params, "sandbox", perms.sandbox)
+	perms.fill(params, "sandbox", perms.sandbox, true)
 	if roots := b.workspaceRoots(); roots != nil {
 		params["runtimeWorkspaceRoots"] = roots
 	}
@@ -1021,7 +1042,11 @@ func (c turnChoices) params() map[string]any {
 func (b *bridge) turnParams(c turnChoices) map[string]any {
 	p := c.params()
 	perms := b.readPermissions(c.mode)
-	perms.fill(p, "sandboxPolicy", perms.sandboxPolicy(b.workspaceRoots()))
+	threadRev, _ := b.threadReviewer.Load().(string)
+	perms.fill(p, "sandboxPolicy", perms.sandboxPolicy(b.workspaceRoots()), threadRev == harnessdef.CodexReviewerAuto)
+	if sent, ok := p["approvalsReviewer"].(string); ok && sent != "" {
+		b.threadReviewer.Store(sent)
+	}
 	return p
 }
 
@@ -1156,6 +1181,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 		if status == "completed" {
 			b.promoteRunningCommandsLocked(t.stream, t.turnID)
 		}
+		b.clearPendingProgressLocked(t.stream, status)
 		t.stream.CloseOpenBlock()
 		if b.curStream == t.stream {
 			b.curStream = nil
@@ -1247,6 +1273,8 @@ func (b *bridge) runClearTurn(t *turnState) {
 		b.cancelTitleGenLocked()
 		b.SetSessionID("")
 		b.configRead = false
+		b.threadReviewer.Store("")
+		b.implicitAutoReviewBlocked.Store(false)
 		if !b.modelOverridden {
 			b.currentModel = ""
 		}

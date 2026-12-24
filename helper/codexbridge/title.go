@@ -221,7 +221,7 @@ func (b *bridge) generateTitleOnEphemeralThread(ctx context.Context, cwd, model,
 }
 
 func (b *bridge) readDisabledMCPServers(cwd string) (map[string]any, error) {
-	raw, err := b.rpc.Call("config/read", map[string]any{"cwd": cwd, "includeLayers": false})
+	raw, err := b.rpc.Call("config/read", map[string]any{"cwd": cwd, "includeLayers": false, "excludeOrigins": true})
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +254,6 @@ func titleThreadConfig(disabledMCP map[string]any) map[string]any {
 		"features.context_management":                   false,
 		"features.current_time_reminder":                false,
 		"features.deferred_executor":                    false,
-		"features.enable_fanout":                        false,
 		"features.goals":                                false,
 		"features.hooks":                                false,
 		"features.image_generation":                     false,

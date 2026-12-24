@@ -17,11 +17,13 @@ import (
 
 // permissions 是 config.toml 里生效的审批策略、审批方和沙箱（harnessdef.CodexPermissions）。
 type permissions struct {
-	approval  any // 通常是字符串，也可能是按类别细分的对象，原样传
-	reviewer  string
-	sandbox   string
-	profile   string // 用户自己定义的权限档，有它时不看 sandbox
-	workspace workspaceWrite
+	approval           any // 通常是字符串，也可能是按类别细分的对象，原样传
+	reviewer           string
+	reviewerExplicit   bool // 配置或对话模式显式指定了 approvals_reviewer
+	autoReviewEligible bool // 满足 Codex 0.180.0 合规 workspace-write 默认 auto_review 条件
+	sandbox            string
+	profile            string // 用户自己定义的权限档，有它时不看 sandbox
+	workspace          workspaceWrite
 }
 
 type workspaceWrite struct {
@@ -38,9 +40,14 @@ func (b *bridge) readPermissions(mode string) permissions {
 	if v := picks[harnessdef.CodexKeyApproval]; v != "" {
 		p.approval = v
 	}
-	p.reviewer = cmp.Or(picks[harnessdef.CodexKeyReviewer], p.reviewer)
 	if v := picks[harnessdef.CodexKeySandbox]; v != "" {
 		p.sandbox, p.profile = v, ""
+	}
+	if v := harnessdef.NormalizeCodexReviewer(picks[harnessdef.CodexKeyReviewer]); v != "" {
+		p.reviewer = v
+		p.reviewerExplicit = true
+	} else if !p.reviewerExplicit {
+		p.reviewer = harnessdef.CodexDefaultReviewer(p.approvalField(), p.sandboxField(), p.autoReviewEligible)
 	}
 	b.readOnly.Store(p.sandbox == harnessdef.CodexSandboxReadOnly)
 	b.autoAccept.Store(!b.readOnly.Load() && (p.approval == harnessdef.CodexApprovalNever || p.sandbox == harnessdef.CodexSandboxOff))
@@ -73,7 +80,7 @@ func (p permissions) fields() map[string]string {
 
 // readConfig 经 config/read 把 Codex 在会话目录下生效的配置（含项目层）解进 res，读不到时另记一行日志。
 func (b *bridge) readConfig(res any) error {
-	params := map[string]any{}
+	params := map[string]any{"excludeOrigins": true}
 	if b.opts.Cwd != "" {
 		params["cwd"] = b.opts.Cwd
 	}
@@ -87,31 +94,61 @@ func (b *bridge) readConfig(res any) error {
 	return err
 }
 
+func (b *bridge) autoReviewEligible(modelProvider, cfgBaseURL, providerBaseURL string, guardianApproval *bool) bool {
+	if b.implicitAutoReviewBlocked.Load() {
+		return false
+	}
+	if guardianApproval != nil && !*guardianApproval {
+		return false
+	}
+	if !usage.IsOfficialOpenAIProvider(modelProvider) {
+		return false
+	}
+	baseURL := cmp.Or(strings.TrimSpace(os.Getenv("OPENAI_BASE_URL")), strings.TrimSpace(cfgBaseURL), strings.TrimSpace(providerBaseURL))
+	return sessionproto.IsOfficialOpenAIBaseURL(baseURL)
+}
+
 // configPermissions 在打开会话和每次开轮前读一次，设置里改了下一轮就生效。读不到时沿用上次读到的；
 // 从没读到过就按需询问、问用户，不悄悄放宽。
 func (b *bridge) configPermissions() permissions {
 	var res struct {
 		Config struct {
-			Approval  any            `json:"approval_policy"`
-			Reviewer  string         `json:"approvals_reviewer"`
-			Sandbox   string         `json:"sandbox_mode"`
-			Profile   string         `json:"default_permissions"`
-			Workspace workspaceWrite `json:"sandbox_workspace_write"`
+			Approval       any            `json:"approval_policy"`
+			Reviewer       string         `json:"approvals_reviewer"`
+			Sandbox        string         `json:"sandbox_mode"`
+			Profile        string         `json:"default_permissions"`
+			Workspace      workspaceWrite `json:"sandbox_workspace_write"`
+			ModelProvider  string         `json:"model_provider"`
+			OpenAIBaseURL  string         `json:"openai_base_url"`
+			ModelProviders map[string]struct {
+				BaseURL string `json:"base_url"`
+			} `json:"model_providers"`
+			Features struct {
+				GuardianApproval *bool `json:"guardian_approval"`
+			} `json:"features"`
 		} `json:"config"`
 	}
 	if err := b.readConfig(&res); err != nil {
 		if last := b.perms.Load(); last != nil {
 			return *last
 		}
-		return permissions{approval: harnessdef.CodexApprovalOnRequest, reviewer: harnessdef.CodexReviewerUser, sandbox: harnessdef.CodexSandboxWorkspace}
+		return permissions{
+			approval:         harnessdef.CodexApprovalOnRequest,
+			reviewer:         harnessdef.CodexReviewerUser,
+			reviewerExplicit: true,
+			sandbox:          harnessdef.CodexSandboxWorkspace,
+		}
 	}
 	c := res.Config
-	fields := harnessdef.CodexPermissions(c.Approval, c.Reviewer, c.Sandbox, c.Profile)
+	eligible := b.autoReviewEligible(c.ModelProvider, c.OpenAIBaseURL, c.ModelProviders["openai"].BaseURL, c.Features.GuardianApproval)
+	fields := harnessdef.CodexPermissionsWithDefault(c.Approval, c.Reviewer, c.Sandbox, c.Profile, eligible)
 	p := permissions{
-		approval:  fields[harnessdef.CodexKeyApproval],
-		reviewer:  fields[harnessdef.CodexKeyReviewer],
-		sandbox:   fields[harnessdef.CodexKeySandbox],
-		workspace: c.Workspace,
+		approval:           fields[harnessdef.CodexKeyApproval],
+		reviewer:           fields[harnessdef.CodexKeyReviewer],
+		reviewerExplicit:   strings.TrimSpace(c.Reviewer) != "",
+		autoReviewEligible: eligible,
+		sandbox:            fields[harnessdef.CodexKeySandbox],
+		workspace:          c.Workspace,
 	}
 	if p.approval == harnessdef.CodexApprovalCustom {
 		p.approval = c.Approval
@@ -136,9 +173,13 @@ func (b *bridge) configPermissions() permissions {
 }
 
 // fill 把三项权限填进请求 params。沙箱在各请求里的字段和写法不同，由 key、sandbox 给；用户自己定义的权限档改传档名，两样不能一起传。
-func (p permissions) fill(params map[string]any, key string, sandbox any) {
+// omitImplicitAutoReview 为真且未显式指定审批方、默认落到 auto_review 时省略 approvalsReviewer，
+// 交由 Codex 结合受管策略（requirements.toml）与服务端版本自行解析。
+func (p permissions) fill(params map[string]any, key string, sandbox any, omitImplicitAutoReview bool) {
 	params["approvalPolicy"] = p.approval
-	params["approvalsReviewer"] = p.reviewer
+	if !(omitImplicitAutoReview && !p.reviewerExplicit && p.reviewer == harnessdef.CodexReviewerAuto) {
+		params["approvalsReviewer"] = p.reviewer
+	}
 	if p.profile != "" {
 		params["permissions"] = p.profile
 		return

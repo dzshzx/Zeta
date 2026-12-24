@@ -1135,3 +1135,34 @@ func TestCodexRelayRollbackAndSmallWindow(t *testing.T) {
 		t.Fatalf("中转失败后未恢复原配置 %v", err)
 	}
 }
+
+func TestCodexWorkspaceWriteDefaultAutoReview(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name         string
+		toml         string
+		wantReviewer string
+	}{
+		{"eligible_workspace_write", "approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\n", "auto_review"},
+		{"eligible_builtin_workspace_profile", "approval_policy = 'on-request'\ndefault_permissions = ':workspace'\n", "auto_review"},
+		{"explicit_user", "approval_policy = 'on-request'\napprovals_reviewer = 'user'\nsandbox_mode = 'workspace-write'\n", "user"},
+		{"guardian_disabled", "approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\n[features]\nguardian_approval = false\n", "user"},
+		{"custom_provider", "approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\nmodel_provider = 'azure'\n", "user"},
+		{"custom_base_url", "approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\nopenai_base_url = 'https://relay.example.com/v1'\n", "user"},
+		{"provider_openai_base_url", "approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\n[model_providers.openai]\nbase_url = 'https://relay.example.com/v1'\n", "user"},
+		{"read_only_stays_user", "approval_policy = 'on-request'\nsandbox_mode = 'read-only'\n", "user"},
+		{"never_stays_user", "approval_policy = 'never'\nsandbox_mode = 'workspace-write'\n", "user"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			write(t, codexSettingsPath(home), tc.toml)
+			d, err := mustHarness(New(home), "codex").Defaults(ctx)
+			if err != nil {
+				t.Fatalf("Defaults: %v", err)
+			}
+			if got := d.PermissionFields["approvals_reviewer"]; got != tc.wantReviewer {
+				t.Fatalf("approvals_reviewer = %q, want %q (all=%v)", got, tc.wantReviewer, d.PermissionFields)
+			}
+		})
+	}
+}

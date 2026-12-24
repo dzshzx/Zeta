@@ -254,11 +254,17 @@ func Rename(codexDir, id, title string) error {
 	return nil
 }
 
-// Delete 删除 codexDir 下会话 id 对应的所有 rollout 记录文件。
+// Delete 删除 codexDir 下会话 id 对应的所有 rollout 记录文件，并回收 rollout-images 归属行。
 func Delete(codexDir, id string) (bool, error) {
 	files := RecordsNamed(codexDir, id)
 	if len(files) == 0 {
 		return false, nil
+	}
+	var extraSessionIDs []string
+	for _, p := range files {
+		if _, sessID, ok := readRolloutImageOwner(p); ok && sessID != id {
+			extraSessionIDs = append(extraSessionIDs, sessID)
+		}
 	}
 	had := false
 	for _, p := range files {
@@ -270,6 +276,9 @@ func Delete(codexDir, id string) (bool, error) {
 			return had, err
 		}
 		had = true
+	}
+	if had {
+		deleteRolloutImageOwners(codexDir, id, extraSessionIDs)
 	}
 	return had, nil
 }

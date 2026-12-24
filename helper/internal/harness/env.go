@@ -227,10 +227,12 @@ func (e *Env) DiagCache() string { return filepath.Dir(e.Hosts) }
 
 // DebugLogSources 返回所有已注册工具在主机上的调试日志目录配置。
 func (e *Env) DebugLogSources() []sysops.DebugLogSource {
-	out := make([]sysops.DebugLogSource, 0, len(harnessdef.All))
+	out := make([]sysops.DebugLogSource, 0, len(harnessdef.All)+1)
 	for _, d := range harnessdef.All {
-		dir, suffix := Of(d).DebugLogs(e)
-		out = append(out, sysops.DebugLogSource{Harness: d.Name(), Dir: dir, Suffix: suffix})
+		dirs, suffix := Of(d).DebugLogs(e)
+		for _, dir := range dirs {
+			out = append(out, sysops.DebugLogSource{Harness: d.Name(), Dir: dir, Suffix: suffix})
+		}
 	}
 	return out
 }

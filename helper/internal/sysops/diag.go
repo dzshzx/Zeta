@@ -102,7 +102,15 @@ func runningTitle(dir string) string {
 	return strings.TrimSpace(t)
 }
 
+func isRealDir(dir string) bool {
+	st, err := os.Lstat(dir)
+	return err == nil && st.IsDir() && st.Mode()&os.ModeSymlink == 0
+}
+
 func newestFiles(kind, dir, suffix string, limit int) []DiagFile {
+	if !isRealDir(dir) {
+		return nil
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -178,6 +186,9 @@ func ReadDiagTail(path string, doRedact bool) (DiagTailReply, error) {
 }
 
 func tailFile(path string, n int64) (text string, size int64, truncated bool, err error) {
+	if !isRealDir(filepath.Dir(path)) {
+		return "", 0, false, errors.New("日志目录不是普通目录")
+	}
 	st, err := os.Lstat(path)
 	if err != nil {
 		return "", 0, false, err

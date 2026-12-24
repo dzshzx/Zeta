@@ -154,7 +154,7 @@ func mayAffectSummary(raw []byte) bool {
 		return bytes.Contains(raw, []byte(`"message"`))
 	}
 	if bytes.Contains(raw, []byte(`"event_msg"`)) {
-		return fsutil.HasAny(raw, `"user_message"`, `"task_started"`, `"UserMessage"`, `ReviewMode"`, `"agent_message"`, `"task_complete"`)
+		return fsutil.HasAny(raw, `"user_message"`, `"task_started"`, `"UserMessage"`, `"FunctionCallOutput"`, `"functionCallOutput"`, `ReviewMode"`, `"agent_message"`, `"task_complete"`)
 	}
 	return false
 }
@@ -250,7 +250,7 @@ func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
 			return
 		}
 		if item, _, ok := parseItemEvent(raw); ok {
-			if role, text := a.review.message(item); role == "user" && len(item.Replies) == 0 {
+			if role, text := a.review.message(item); role == "user" && len(item.Replies) == 0 && !item.IsSteer {
 				if text == "" && item.HasUserImage {
 					text = locales.M("previewImage").String()
 				}

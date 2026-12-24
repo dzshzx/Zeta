@@ -43,9 +43,33 @@ var CodexSandboxProfiles = map[string]string{
 	CodexSandboxOff:       ":danger-full-access",
 }
 
+// NormalizeCodexReviewer 归一化审批方写法（把 Codex 仍认的旧名 guardian_subagent 转为 auto_review）。
+func NormalizeCodexReviewer(reviewer string) string {
+	reviewer = strings.TrimSpace(reviewer)
+	if reviewer == "guardian_subagent" {
+		return CodexReviewerAuto
+	}
+	return reviewer
+}
+
+// CodexDefaultReviewer 依据 Codex 0.180.0 规则判断未显式指定 approvals_reviewer 时的默认审批方：
+// 合规 workspace-write 会话（非 never 审批策略 + workspace-write 沙箱 + 满足自动审批资格）默认走 auto_review，其余回落 user。
+func CodexDefaultReviewer(approval, sandbox string, autoReviewEligible bool) string {
+	if autoReviewEligible && approval != CodexApprovalNever && sandbox == CodexSandboxWorkspace {
+		return CodexReviewerAuto
+	}
+	return CodexReviewerUser
+}
+
 // CodexPermissions 是 config.toml 里这几项合起来生效的三项权限，没设的照 CodexPermissionDefaults。权限档优先于 sandbox：
 // 内置的换成对应的沙箱，用户自己定义的给出档名。
 func CodexPermissions(approval any, reviewer, sandbox, profile string) map[string]string {
+	return CodexPermissionsWithDefault(approval, reviewer, sandbox, profile, false)
+}
+
+// CodexPermissionsWithDefault 同 CodexPermissions，在未显式写 approvals_reviewer 时按 autoReviewEligible
+// 套用 Codex 0.180.0 的合规 workspace-write 默认 auto_review 规则。
+func CodexPermissionsWithDefault(approval any, reviewer, sandbox, profile string, autoReviewEligible bool) map[string]string {
 	fields := maps.Clone(CodexPermissionDefaults)
 	set := func(key, value string) { fields[key] = cmp.Or(strings.TrimSpace(value), fields[key]) }
 	switch v := approval.(type) {
@@ -55,16 +79,17 @@ func CodexPermissions(approval any, reviewer, sandbox, profile string) map[strin
 	default:
 		fields[CodexKeyApproval] = CodexApprovalCustom
 	}
-	if reviewer == "guardian_subagent" { // Codex 仍认的旧名
-		reviewer = CodexReviewerAuto
-	}
-	set(CodexKeyReviewer, reviewer)
 	set(CodexKeySandbox, sandbox)
 	set(CodexKeySandbox, profile)
 	for name, builtin := range CodexSandboxProfiles {
 		if fields[CodexKeySandbox] == builtin {
 			fields[CodexKeySandbox] = name
 		}
+	}
+	if r := NormalizeCodexReviewer(reviewer); r != "" {
+		fields[CodexKeyReviewer] = r
+	} else {
+		fields[CodexKeyReviewer] = CodexDefaultReviewer(fields[CodexKeyApproval], fields[CodexKeySandbox], autoReviewEligible)
 	}
 	return fields
 }

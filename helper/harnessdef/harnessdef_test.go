@@ -290,6 +290,37 @@ func TestCodexPermissions(t *testing.T) {
 	}
 }
 
+func TestCodexPermissionsWithDefaultAutoReview(t *testing.T) {
+	granular := map[string]any{"granular": map[string]any{"rules": true}}
+	for _, tc := range []struct {
+		name                       string
+		approval                   any
+		reviewer, sandbox, profile string
+		eligible                   bool
+		wantReviewer               string
+		wantAuto                   bool
+	}{
+		{"合规 workspace-write 默认 auto_review", "on-request", "", "workspace-write", "", true, "auto_review", true},
+		{"合规内置 :workspace 默认 auto_review", "on-request", "", "danger-full-access", ":workspace", true, "auto_review", true},
+		{"合规 granular + workspace-write 默认 auto_review", granular, "", "workspace-write", "", true, "auto_review", true},
+		{"显式 user 不被默认覆盖", "on-request", "user", "workspace-write", "", true, "user", false},
+		{"无资格时回落 user", "on-request", "", "workspace-write", "", false, "user", false},
+		{"read-only 不默认 auto_review", "on-request", "", "read-only", "", true, "user", false},
+		{"never 不默认 auto_review", "never", "", "workspace-write", "", true, "user", false},
+		{"自定义命名权限档不默认 auto_review", "on-request", "", "workspace-write", "mine", true, "user", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := CodexPermissionsWithDefault(tc.approval, tc.reviewer, tc.sandbox, tc.profile, tc.eligible)
+			if got[CodexKeyReviewer] != tc.wantReviewer {
+				t.Fatalf("reviewer = %q, want %q (all=%v)", got[CodexKeyReviewer], tc.wantReviewer, got)
+			}
+			if CodexAutoApproves(got) != tc.wantAuto {
+				t.Fatalf("CodexAutoApproves(%v) = %v, want %v", got, !tc.wantAuto, tc.wantAuto)
+			}
+		})
+	}
+}
+
 func TestInfosSortedByTitle(t *testing.T) {
 	var titles, names []string
 	for _, info := range Infos() {

@@ -686,6 +686,7 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 
 func TestLiveCodexAppServerHandshake(t *testing.T) {
 	codexBin := harness.RequireLiveCLI(t, "codex", "ZETA_CODEX_VERSION")
+	t.Setenv("OPENAI_BASE_URL", "")
 	tmpHome := t.TempDir()
 	client, err := startAppServer(codexBin, tmpHome, tmpHome, io.Discard, nil, nil)
 	if err != nil {
@@ -697,7 +698,10 @@ func TestLiveCodexAppServerHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("live codex initialize failed: %v", err)
 	}
-	if !strings.Contains(string(initRaw), "userAgent") {
+	var initRes struct {
+		UserAgent string `json:"userAgent"`
+	}
+	if json.Unmarshal(initRaw, &initRes) != nil || initRes.UserAgent == "" {
 		t.Fatalf("unexpected live initialize response: %s", string(initRaw))
 	}
 
@@ -709,6 +713,95 @@ func TestLiveCodexAppServerHandshake(t *testing.T) {
 	models, defModel := page.models, page.defModel
 	if len(models) == 0 || defModel == "" {
 		t.Fatalf("expected non-empty live model list, got %d (default=%q)", len(models), defModel)
+	}
+
+	// 验证 Codex 0.180.0 config/read 支持 excludeOrigins=true 并返回空 origins。
+	cfgRaw, err := client.Call("config/read", map[string]any{"cwd": tmpHome, "excludeOrigins": true})
+	if err != nil {
+		t.Fatalf("live codex config/read failed: %v", err)
+	}
+	var cfgRes struct {
+		Config  map[string]any `json:"config"`
+		Origins map[string]any `json:"origins"`
+	}
+	if err := json.Unmarshal(cfgRaw, &cfgRes); err != nil || cfgRes.Config == nil {
+		t.Fatalf("unexpected config/read response: %s", string(cfgRaw))
+	}
+	if len(cfgRes.Origins) != 0 {
+		t.Fatalf("expected empty origins with excludeOrigins=true, got %d entries", len(cfgRes.Origins))
+	}
+
+	// 验证标题生成临时线程配置在真实 Codex 上零报错可启动与退订。
+	titleStartRaw, err := client.Call("thread/start", map[string]any{
+		"cwd":                   tmpHome,
+		"approvalPolicy":        "never",
+		"sandbox":               "read-only",
+		"ephemeral":             true,
+		"threadSource":          "thread_title",
+		"developerInstructions": "",
+		"config":                titleThreadConfig(nil),
+	})
+	if err != nil {
+		t.Fatalf("live codex title thread/start failed: %v", err)
+	}
+	var titleStart struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	if json.Unmarshal(titleStartRaw, &titleStart) != nil || titleStart.Thread.ID == "" {
+		t.Fatalf("unexpected title thread/start response: %s", string(titleStartRaw))
+	}
+	if _, err := client.Call("thread/unsubscribe", map[string]any{"threadId": titleStart.Thread.ID}); err != nil {
+		t.Fatalf("live codex title thread/unsubscribe failed: %v", err)
+	}
+
+	// 验证 Codex 0.180.0 合规 workspace-write 未显式指定 approvalsReviewer 时默认 auto_review，显式传 user 时尊重 user。
+	autoStartRaw, err := client.Call("thread/start", map[string]any{
+		"cwd":            tmpHome,
+		"approvalPolicy": "on-request",
+		"sandbox":        "workspace-write",
+		"ephemeral":      true,
+	})
+	if err != nil {
+		t.Fatalf("live codex workspace-write thread/start failed: %v", err)
+	}
+	var autoStart struct {
+		ApprovalsReviewer string `json:"approvalsReviewer"`
+		Thread            struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	if json.Unmarshal(autoStartRaw, &autoStart) != nil || autoStart.Thread.ID == "" {
+		t.Fatalf("unexpected workspace-write thread/start response: %s", string(autoStartRaw))
+	}
+	_, _ = client.Call("thread/unsubscribe", map[string]any{"threadId": autoStart.Thread.ID})
+	if autoStart.ApprovalsReviewer != "auto_review" {
+		t.Fatalf("expected Codex 0.180.0 default approvalsReviewer=auto_review for eligible workspace-write, got %q (ua=%q)", autoStart.ApprovalsReviewer, initRes.UserAgent)
+	}
+
+	explicitStartRaw, err := client.Call("thread/start", map[string]any{
+		"cwd":               tmpHome,
+		"approvalPolicy":    "on-request",
+		"approvalsReviewer": "user",
+		"sandbox":           "workspace-write",
+		"ephemeral":         true,
+	})
+	if err != nil {
+		t.Fatalf("live codex explicit user thread/start failed: %v", err)
+	}
+	var explicitStart struct {
+		ApprovalsReviewer string `json:"approvalsReviewer"`
+		Thread            struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	if json.Unmarshal(explicitStartRaw, &explicitStart) != nil || explicitStart.Thread.ID == "" {
+		t.Fatalf("unexpected explicit user thread/start response: %s", string(explicitStartRaw))
+	}
+	_, _ = client.Call("thread/unsubscribe", map[string]any{"threadId": explicitStart.Thread.ID})
+	if explicitStart.ApprovalsReviewer != "user" {
+		t.Fatalf("expected explicit approvalsReviewer=user to be preserved, got %q", explicitStart.ApprovalsReviewer)
 	}
 }
 

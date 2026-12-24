@@ -9,10 +9,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/storage"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/klauspost/compress/zstd"
 )
@@ -36,7 +38,24 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 	if auto("config", projectRestrict) {
 		t.Fatal("家目录为完全访问但项目层为 on-request+user+workspace-write 时不应自动放行")
 	}
+	// Codex 0.180.0：合规 workspace-write + on-request 未显式写 approvals_reviewer 时默认 auto_review；
+	// 显式选择 user、切到 read-only、禁用 guardian_approval 或改用非官方端点时均回落 user。
 	if err := os.WriteFile(cfg, []byte("approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for mode, want := range map[string]bool{
+		"config":                          true,
+		"approvals_reviewer=user":         false,
+		"approvals_reviewer=auto_review":  true,
+		"sandbox_mode=danger-full-access": true,
+		"sandbox_mode=read-only":          false,
+	} {
+		if auto(mode, nil) != want {
+			t.Errorf("AutoApproves(%q, nil) = %v, want %v", mode, !want, want)
+		}
+	}
+	// 显式写 approvals_reviewer = 'user' 时必须尊重用户配置
+	if err := os.WriteFile(cfg, []byte("approval_policy = 'on-request'\napprovals_reviewer = 'user'\nsandbox_mode = 'workspace-write'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for mode, want := range map[string]bool{
@@ -46,7 +65,19 @@ func TestCodexAutoApprovesFollowsConfig(t *testing.T) {
 		"sandbox_mode=read-only":          false,
 	} {
 		if auto(mode, nil) != want {
-			t.Errorf("AutoApproves(%q, nil) = %v", mode, !want)
+			t.Errorf("explicit user AutoApproves(%q, nil) = %v, want %v", mode, !want, want)
+		}
+	}
+	// 关闭 guardian_approval 或使用非官方 openai_base_url 时不启用默认 auto_review
+	for _, rawCfg := range []string{
+		"approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\n[features]\nguardian_approval = false\n",
+		"approval_policy = 'on-request'\nsandbox_mode = 'workspace-write'\nopenai_base_url = 'https://relay.example.com/v1'\n",
+	} {
+		if err := os.WriteFile(cfg, []byte(rawCfg), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if auto("config", nil) {
+			t.Errorf("AutoApproves(config) should be false for %q", rawCfg)
 		}
 	}
 	// 家目录受限，但项目层报 danger-full-access 时应自动放行
@@ -527,5 +558,57 @@ func TestExportTimelineBlocksKeepsEmptyErrorExitCode(t *testing.T) {
 	}
 	if got := results["c-zero-err"]["content"]; got != "" {
 		t.Fatalf("退出码 0 不应写入退出码：%+v", results["c-zero-err"])
+	}
+}
+
+func TestCodexLogsStoragePlanCoversRotatingTuiSubdir(t *testing.T) {
+	home := t.TempDir()
+	logRoot := filepath.Join(home, ".codex", "log")
+	tuiDir := filepath.Join(logRoot, "tui")
+	if err := os.MkdirAll(tuiDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().Add(-2 * time.Hour)
+	legacyLog := filepath.Join(logRoot, "legacy.log")
+	tuiOld := filepath.Join(tuiDir, "019c8e12-aaaa-7000-8000-000000000001.1.log")
+	tuiFresh := filepath.Join(tuiDir, "019c8e12-aaaa-7000-8000-000000000002.1.log")
+	for _, p := range []string{legacyLog, tuiOld, tuiFresh} {
+		if err := os.WriteFile(p, []byte("log-bytes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(legacyLog, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(tuiOld, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+
+	e := NewEnvAt(home, "zeta")
+	providers := []storage.Provider{Of(harnessdef.Codex)}
+	rep := storage.Scan(e.StorageHostPaths(), providers, nil)
+	var codexKind *storage.Kind
+	for i := range rep.Kinds {
+		if rep.Kinds[i].Key == "codex-logs" {
+			codexKind = &rep.Kinds[i]
+			break
+		}
+	}
+	if codexKind == nil || codexKind.Files != 3 || codexKind.Items != 2 {
+		t.Fatalf("codex-logs scan = %+v, want Files=3 Items=2", codexKind)
+	}
+
+	cleaned := storage.Clean(e.StorageHostPaths(), providers, "codex-logs", nil)
+	if cleaned.Removed != 2 || cleaned.Failed != 0 {
+		t.Fatalf("codex-logs clean = %+v, want Removed=2 Failed=0", cleaned)
+	}
+	if _, err := os.Stat(legacyLog); !os.IsNotExist(err) {
+		t.Fatalf("legacy.log should be removed, err=%v", err)
+	}
+	if _, err := os.Stat(tuiOld); !os.IsNotExist(err) {
+		t.Fatalf("old tui rotating log should be removed, err=%v", err)
+	}
+	if _, err := os.Stat(tuiFresh); err != nil {
+		t.Fatalf("fresh tui rotating log should be preserved, err=%v", err)
 	}
 }

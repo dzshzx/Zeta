@@ -47,9 +47,36 @@ const (
 	replyClose = "</send_user_message_question_reply>"
 )
 
+func marshalInertSigilString(s string) string {
+	b, _ := json.Marshal(s)
+	r := strings.NewReplacer("$", `\u0024`, "@", `\u0040`)
+	return r.Replace(string(b))
+}
+
 func EncodeReplies(replies []QuestionReply) string {
-	body, _ := json.Marshal(replies)
-	return replyOpen + "\n" + string(body) + "\n" + replyClose
+	if len(replies) == 0 {
+		body, _ := json.Marshal(replies)
+		return replyOpen + "\n" + string(body) + "\n" + replyClose
+	}
+	var sb strings.Builder
+	sb.WriteString(replyOpen)
+	sb.WriteString("\n[")
+	for i, rep := range replies {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		ans, _ := json.Marshal(rep.Answer)
+		sb.WriteString(`{"questionItemId":`)
+		sb.WriteString(marshalInertSigilString(rep.ID))
+		sb.WriteString(`,"question":`)
+		sb.WriteString(marshalInertSigilString(rep.Question))
+		sb.WriteString(`,"answer":`)
+		sb.Write(ans)
+		sb.WriteByte('}')
+	}
+	sb.WriteString("]\n")
+	sb.WriteString(replyClose)
+	return sb.String()
 }
 
 // ParseQuestionReply 只认完整的回答，引用片段仍按普通消息处理。

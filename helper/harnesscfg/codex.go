@@ -50,7 +50,7 @@ func codexDefaultsOf(s *object, entries []codexCachedModel, relay string) Defaul
 		CompactWindow:              w.configured,
 		CompactWindowMin:           w.minimum,
 		PermissionMode:             harnessdef.CodexModeConfig,
-		PermissionFields:           codexPermissionFields(s),
+		PermissionFields:           codexPermissionFields(s, relay),
 		AutoCompactTokenLimit:      readPositiveInt64(s, codexLimitKey),
 		AutoCompactTokenLimitScope: nonBlank(s, "model_auto_compact_token_limit_scope"),
 		Speed:                      codexSpeedOf(s),
@@ -75,19 +75,66 @@ func CodexDefaultSpeedFromConfig(data []byte) string {
 	return codexSpeedOf(o)
 }
 
+// CodexConfigPermissions 保存 ~/.codex/config.toml 解析后的权限字段及默认自动审核资格，
+// 供对话层在覆盖单次沙箱/审批策略时准确重算隐式 approvals_reviewer。
+type CodexConfigPermissions struct {
+	Fields             map[string]string
+	ExplicitReviewer   bool
+	AutoReviewEligible bool
+}
+
+func codexAutoReviewEligible(s *object, relay string) bool {
+	if strings.TrimSpace(relay) != "" {
+		return false
+	}
+	if s == nil {
+		return true
+	}
+	if provider := nonBlank(s, "model_provider"); provider != "" && !strings.EqualFold(provider, "openai") {
+		return false
+	}
+	baseURL := nonBlank(s, "openai_base_url")
+	if baseURL == "" {
+		if providers := s.obj("model_providers"); providers != nil {
+			if openai := providers.obj("openai"); openai != nil {
+				baseURL = nonBlank(openai, "base_url")
+			}
+		}
+	}
+	if !sessionproto.IsOfficialOpenAIBaseURL(baseURL) {
+		return false
+	}
+	if features := s.obj("features"); features != nil {
+		if v, ok := features.vals["guardian_approval"].(bool); ok && !v {
+			return false
+		}
+	}
+	return true
+}
+
 // codexPermissionFields 是审批策略、审批方和沙箱现在生效的值。不认识的值原样给出，界面照原文显示，选一个就写回能用的。
-func codexPermissionFields(s *object) map[string]string {
-	return harnessdef.CodexPermissions(s.vals[harnessdef.CodexKeyApproval], nonBlank(s, harnessdef.CodexKeyReviewer),
-		nonBlank(s, harnessdef.CodexKeySandbox), nonBlank(s, harnessdef.CodexKeyProfile))
+func codexPermissionFields(s *object, relay string) map[string]string {
+	return harnessdef.CodexPermissionsWithDefault(s.vals[harnessdef.CodexKeyApproval], nonBlank(s, harnessdef.CodexKeyReviewer),
+		nonBlank(s, harnessdef.CodexKeySandbox), nonBlank(s, harnessdef.CodexKeyProfile), codexAutoReviewEligible(s, relay))
+}
+
+// ParseCodexConfigPermissions 从 ~/.codex/config.toml 原文解析生效三项权限、是否显式指定审批方与自动审核资格。
+func ParseCodexConfigPermissions(data []byte) CodexConfigPermissions {
+	o, err := parseTOMLObject(data)
+	if err != nil {
+		return CodexConfigPermissions{}
+	}
+	eligible := codexAutoReviewEligible(o, "")
+	return CodexConfigPermissions{
+		Fields:             codexPermissionFields(o, ""),
+		ExplicitReviewer:   nonBlank(o, harnessdef.CodexKeyReviewer) != "",
+		AutoReviewEligible: eligible,
+	}
 }
 
 // CodexPermissionsFromConfig 从 ~/.codex/config.toml 原文读现在生效的三项权限；文件无效时返回 nil。
 func CodexPermissionsFromConfig(data []byte) map[string]string {
-	o, err := parseTOMLObject(data)
-	if err != nil {
-		return nil
-	}
-	return codexPermissionFields(o)
+	return ParseCodexConfigPermissions(data).Fields
 }
 
 // setCodexPermission 写一项权限。配置里另选了权限档时跟着沙箱改，它优先于 sandbox_mode，不改就不生效。

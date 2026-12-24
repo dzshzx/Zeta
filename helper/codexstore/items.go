@@ -165,6 +165,10 @@ func (b *timelineBuilder) consumeItemCompleted(ts int64, raw json.RawMessage) {
 		if role != "" {
 			b.addUserMessage(ts, text, images)
 		}
+	case "functionCallOutput":
+		if role != "" {
+			b.addUserMessage(ts, text, nil)
+		}
 	case "agentMessage", "plan":
 		b.addAssistantMessage(ts, text)
 	case "reasoning":
@@ -207,6 +211,12 @@ func (r *reviewState) message(it codexitem.Item) (role, text string) {
 		if !r.on {
 			return "user", it.Text
 		}
+	case "functionCallOutput":
+		if !r.on {
+			if prompt := it.DeliveredPromptText(); prompt != "" {
+				return "user", prompt
+			}
+		}
 	case "agentMessage", "plan":
 		return "assistant", it.Text
 	}
@@ -224,7 +234,7 @@ func (r *reviewState) read(payload json.RawMessage) (role, text string) {
 	return "", ""
 }
 
-var messageMarkers = []string{`"task_started"`, `"UserMessage"`, `"AgentMessage"`, `"Plan"`, `ReviewMode"`}
+var messageMarkers = []string{`"task_started"`, `"UserMessage"`, `"FunctionCallOutput"`, `"functionCallOutput"`, `"AgentMessage"`, `"Plan"`, `ReviewMode"`}
 
 func (b *timelineBuilder) addSteps(started, done int64, it codexitem.Item) {
 	steps := it.Steps()
@@ -453,13 +463,14 @@ func dropEncrypted(in map[string]any) map[string]any {
 
 // ReadSessionImage 取回记录 path 里的一张图；position 是 imageBlock 给的「[会话 ID:]行号.序号」。
 func ReadSessionImage(path, position string) (mediaType, data string, err error) {
+	codexDir, _, _ := ParseTranscriptPath(path)
 	if id, rest, ok := strings.Cut(position, ":"); ok {
-		codexDir, _, _ := ParseTranscriptPath(path)
 		files := RecordsNamed(codexDir, id)
 		if len(files) == 0 {
 			return "", "", errors.New("no such session")
 		}
 		path, position = files[0], rest
+		codexDir, _, _ = ParseTranscriptPath(path)
 	}
 	lineText, indexText, _ := strings.Cut(position, ".")
 	line, err1 := strconv.Atoi(lineText)
@@ -471,6 +482,7 @@ func ReadSessionImage(path, position string) (mediaType, data string, err error)
 	if err != nil {
 		return "", "", err
 	}
+	raw = hydrateRolloutLineImages(codexDir, path, raw)
 	images, err := lineImages(raw)
 	if err != nil {
 		return "", "", err

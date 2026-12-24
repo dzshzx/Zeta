@@ -106,6 +106,7 @@ func TestDiagReadableOnlyThoseThreePlaces(t *testing.T) {
 	for _, p := range []string{
 		"/home/u/.gemini/antigravity-cli/log/x.log",
 		"/home/u/.codex/log/x.log",
+		"/home/u/.codex/log/tui/x.log",
 		"/home/u/.cache/zeta/stderr/x.log",
 		"/home/u/.cache/zeta/hosts/abc/err.log",
 	} {
@@ -118,6 +119,7 @@ func TestDiagReadableOnlyThoseThreePlaces(t *testing.T) {
 		"relative/x.log",
 		"/home/u/.gemini/antigravity-cli/log/",
 		"/home/u/.gemini/antigravity-cli/log/sub/x.log",
+		"/home/u/.codex/log/tui/sub/x.log",
 		"/home/u/.gemini/antigravity-cli/log/../settings.json",
 		"/home/u/.gemini/antigravity-cli/log/./x.log",
 		"/home/u/.gemini/antigravity-cli//log/x.log",
@@ -226,5 +228,61 @@ func TestDiagDebugLogsCarryTheirHarness(t *testing.T) {
 	}
 	if got[e.Agy+"/log/one.log"] != "agy" || got[e.Home+"/.codex/log/run.log"] != "codex" {
 		t.Fatalf("调试日志的工具：%v", got)
+	}
+}
+
+func TestDiagDebugLogsIncludeCodexRotatingTuiSubdir(t *testing.T) {
+	e := diagHome(t)
+	tuiDir := filepath.Join(e.Home, ".codex", "log", "tui")
+	if err := os.MkdirAll(tuiDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tuiLog := filepath.Join(tuiDir, "019c8e12-aaaa-7000-8000-000000000001.1.log")
+	if err := os.WriteFile(tuiLog, []byte("codex tui rotating log"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := diagFilesCall(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range v.Files {
+		if f.Path == tuiLog && f.Kind == sysops.DiagDebug && f.Harness == "codex" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("未列出 Codex 0.180.0 轮转 TUI 日志 %s: %+v", tuiLog, v.Files)
+	}
+	tail, err := diagTailCall(e, sessions.OneShotParams{Path: tuiLog})
+	if err != nil || tail.Text != "codex tui rotating log" {
+		t.Fatalf("diagTailCall(%s) = (%+v, %v)", tuiLog, tail, err)
+	}
+
+	// 符号链接 tui 目录不得被读取或列出
+	e2 := diagHome(t)
+	outside := t.TempDir()
+	secretLog := filepath.Join(outside, "leak.log")
+	if err := os.WriteFile(secretLog, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(e2.Home, ".codex", "log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(e2.Home, ".codex", "log", "tui")); err != nil {
+		t.Fatal(err)
+	}
+	v2, err := diagFilesCall(e2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range v2.Files {
+		if strings.Contains(f.Path, "leak.log") {
+			t.Fatalf("符号链接 tui 目录下的日志不得被列出: %+v", f)
+		}
+	}
+	if _, err := diagTailCall(e2, sessions.OneShotParams{Path: filepath.Join(e2.Home, ".codex", "log", "tui", "leak.log")}); err == nil {
+		t.Fatal("符号链接 tui 目录下的日志不得可读")
 	}
 }

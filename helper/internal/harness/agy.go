@@ -127,7 +127,7 @@ func agyCachedModelsJSON(home string) json.RawMessage {
 	return raw
 }
 
-func (agyHarness) DebugLogs(e *Env) (string, string) { return e.Agy + "/log", ".log" }
+func (agyHarness) DebugLogs(e *Env) ([]string, string) { return []string{e.Agy + "/log"}, ".log" }
 
 var agyCLI = sysops.CLITool{
 	Script:           harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` "$@"`,

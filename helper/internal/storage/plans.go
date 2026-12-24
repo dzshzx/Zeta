@@ -51,19 +51,29 @@ func PlanZetaHosts(ctx *Ctx) *Plan {
 
 // PlanLogDir 扫描 root 下扩展名为 .log 的普通旧日志文件（跳过符号链接）。
 func PlanLogDir(ctx *Ctx, root string) *Plan {
+	return PlanLogDirs(ctx, root)
+}
+
+// PlanLogDirs 扫描多个非符号链接日志目录下扩展名为 .log 的普通旧日志文件（跳过符号链接）。
+func PlanLogDirs(ctx *Ctx, roots ...string) *Plan {
 	p := NewPlan(ctx)
-	for _, name := range fsutil.Children(root) {
-		if !strings.HasSuffix(name, ".log") {
+	for _, root := range roots {
+		if root == "" || fsutil.IsLink(root) {
 			continue
 		}
-		path := fsutil.JoinPath(root, name)
-		fi, err := os.Lstat(path)
-		if err != nil || !fi.Mode().IsRegular() {
-			continue
-		}
-		u := p.Count(path)
-		if ctx.Now-u.Newest >= FreshSeconds {
-			p.Add(root, name, false, u.Bytes, "")
+		for _, name := range fsutil.Children(root) {
+			if !strings.HasSuffix(name, ".log") {
+				continue
+			}
+			path := fsutil.JoinPath(root, name)
+			fi, err := os.Lstat(path)
+			if err != nil || !fi.Mode().IsRegular() {
+				continue
+			}
+			u := p.Count(path)
+			if ctx.Now-u.Newest >= FreshSeconds {
+				p.Add(root, name, false, u.Bytes, "")
+			}
 		}
 	}
 	return p

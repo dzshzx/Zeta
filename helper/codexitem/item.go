@@ -59,8 +59,9 @@ type Item struct {
 	ReceiverThreadIDs []string
 	AgentsStates      map[string]AgentState
 
-	// subAgentActivity
+	// subAgentActivity、functionCallOutput
 	Kind          string
+	IsSteer       bool
 	AgentPath     string
 	AgentThreadID string
 	Model         string
@@ -214,6 +215,17 @@ func Parse(raw json.RawMessage) (it Item, ok bool) {
 	switch it.Type {
 	case "userMessage":
 		it.parseUserMessage(f)
+	case "functionCallOutput":
+		it.Tool = get[string](f, "name")
+		it.Namespace = get[string](f, "namespace")
+		it.Kind = camel(get[string](f, "kind"))
+		it.IsSteer = get[bool](f, "isSteer")
+		if rawOut := f.raw("output"); rawOut != nil {
+			var s string
+			if json.Unmarshal(rawOut, &s) == nil {
+				it.Output = s
+			}
+		}
 	case "agentMessage", "plan":
 		if it.Type == "agentMessage" && get[string](f, "delivery") == "async" {
 			it.Questions = asyncQuestions(it.ID, f)

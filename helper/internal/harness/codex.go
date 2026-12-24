@@ -66,19 +66,31 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	cfgPath := codexDir + "/config.toml"
 	agentTree := e.codexAgentTree()
 	defaultSpeed := &SettingCache[string]{Path: cfgPath, Parse: harnesscfg.CodexDefaultSpeedFromConfig}
-	permissions := &SettingCache[map[string]string]{Path: cfgPath, Parse: harnesscfg.CodexPermissionsFromConfig}
+	permissions := &SettingCache[harnesscfg.CodexConfigPermissions]{Path: cfgPath, Parse: harnesscfg.ParseCodexConfigPermissions}
 	return &conv.Harness{
 		DefaultMode:  func() string { return harnessdef.CodexModeConfig },
 		DefaultSpeed: defaultSpeed.Get,
 		AutoApproves: func(mode string, configPerms map[string]string) bool {
+			cfgPerm := permissions.Get()
 			fields := maps.Clone(harnessdef.CodexPermissionDefaults)
+			picks, _ := h.Info().PermissionPicks(mode)
 			if len(configPerms) > 0 {
 				maps.Copy(fields, configPerms)
+				maps.Copy(fields, picks)
+				if !cfgPerm.ExplicitReviewer && picks[harnessdef.CodexKeyReviewer] == "" &&
+					configPerms[harnessdef.CodexKeySandbox] == harnessdef.CodexSandboxWorkspace &&
+					fields[harnessdef.CodexKeySandbox] != harnessdef.CodexSandboxWorkspace &&
+					fields[harnessdef.CodexKeyReviewer] == harnessdef.CodexReviewerAuto {
+					fields[harnessdef.CodexKeyReviewer] = harnessdef.CodexReviewerUser
+				}
 			} else {
-				maps.Copy(fields, permissions.Get())
+				maps.Copy(fields, cfgPerm.Fields)
+				maps.Copy(fields, picks)
+				if !cfgPerm.ExplicitReviewer && picks[harnessdef.CodexKeyReviewer] == "" {
+					eligible := cfgPerm.AutoReviewEligible && codex.CurrentRelay(e.Tilde()) == ""
+					fields[harnessdef.CodexKeyReviewer] = harnessdef.CodexDefaultReviewer(fields[harnessdef.CodexKeyApproval], fields[harnessdef.CodexKeySandbox], eligible)
+				}
 			}
-			picks, _ := h.Info().PermissionPicks(mode)
-			maps.Copy(fields, picks)
 			return harnessdef.CodexAutoApproves(fields)
 		},
 		CachedModels: func() json.RawMessage {
@@ -114,8 +126,9 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	}
 }
 
-func (codexHarness) DebugLogs(e *Env) (string, string) {
-	return codexstore.Dir(e.Home) + "/log", ".log"
+func (codexHarness) DebugLogs(e *Env) ([]string, string) {
+	root := codexstore.Dir(e.Home) + "/log"
+	return []string{root, root + "/tui"}, ".log"
 }
 
 var codexCLI = sysops.CLITool{
@@ -156,7 +169,15 @@ func (codexHarness) FindSubagent(e *Env, toolUse, hint string, sessions []string
 }
 
 func planCodexLogs(ctx *storage.Ctx) *storage.Plan {
-	return storage.PlanLogDir(ctx, fsutil.JoinPath(ctx.Paths.Home, ".codex/log"))
+	logRoot := fsutil.JoinPath(ctx.Paths.Home, ".codex/log")
+	if fsutil.IsLink(logRoot) {
+		return storage.NewPlan(ctx)
+	}
+	roots := []string{logRoot}
+	if tuiDir, ok := fsutil.SafeChild(logRoot, "tui", true); ok {
+		roots = append(roots, tuiDir)
+	}
+	return storage.PlanLogDirs(ctx, roots...)
 }
 
 func (codexHarness) StoragePlans() []storage.PlanDef {

@@ -2,6 +2,7 @@ package codexitem
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -15,5 +16,29 @@ func TestAsyncQuestionWire(t *testing.T) {
 		if len(ParseQuestionReply(s)) != 0 {
 			t.Fatal(s)
 		}
+	}
+}
+
+func TestEncodeRepliesEscapesQuestionSigils(t *testing.T) {
+	replies := []QuestionReply{{
+		ID:       `["request_user_input_async","$call@1",0]`,
+		Question: "是否使用 $skill-name 并检查 @README.md？",
+		Answer:   "用 $my-skill 看 @main.go",
+	}}
+	wire := EncodeReplies(replies)
+	// question 和 questionItemId 中的 $/@ 必须转义为 \u0024/\u0040，防止 Codex 核心把模型题干当成引用解析。
+	if strings.Contains(wire, "$skill-name") || strings.Contains(wire, "@README.md") || strings.Contains(wire, "$call@1") {
+		t.Fatalf("question/questionItemId 中的 $/@ 未转义：%s", wire)
+	}
+	if !strings.Contains(wire, `\u0024skill-name`) || !strings.Contains(wire, `\u0040README.md`) {
+		t.Fatalf("缺少 \\u0024/\\u0040 转义：%s", wire)
+	}
+	// answer 中的 $/@ 保持原样，允许用户显式引用技能或文件。
+	if !strings.Contains(wire, `"answer":"用 $my-skill 看 @main.go"`) {
+		t.Fatalf("answer 中的 $/@ 不应被转义：%s", wire)
+	}
+	// 解码必须无损还原。
+	if got := ParseQuestionReply(wire); !slices.Equal(got, replies) {
+		t.Fatalf("round-trip mismatch: got=%+v want=%+v", got, replies)
 	}
 }

@@ -44,14 +44,16 @@ type bgTask struct {
 const maxTaskOutputBytes = tasks.MaxOutputBytes
 
 type trackedTool struct {
-	name       string
-	isCommand  bool
-	command    string
-	callSent   bool
-	inputSent  bool
-	done       bool
-	outputBuf  strings.Builder
-	totalBytes int64
+	name         string
+	isCommand    bool
+	command      string
+	callSent     bool
+	inputSent    bool
+	done         bool
+	hasProgress  bool
+	lastProgress string
+	outputBuf    strings.Builder
+	totalBytes   int64
 }
 
 func (tr *trackedTool) tailOutput(maxBytes int) (text string, total int64, truncated bool) {
@@ -116,6 +118,8 @@ func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
 		b.onReasoningPartAdded(params)
 	case "item/commandExecution/outputDelta", "item/fileChange/outputDelta":
 		b.onToolOutputDelta(params)
+	case "item/mcpToolCall/progress":
+		b.onMCPToolProgress(params)
 	case "item/started":
 		b.onItemStarted(params)
 	case "item/completed":
@@ -351,6 +355,78 @@ func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
 	}
 }
 
+// onMCPToolProgress 处理 Codex 0.180.0 MCP 长任务进度通知（item/mcpToolCall/progress），
+// 就地刷新该步骤的进行中状态，不混入命令终端缓冲，也不重复下发相同文案。
+func (b *bridge) onMCPToolProgress(raw json.RawMessage) {
+	var p struct {
+		TurnID  string `json:"turnId"`
+		ItemID  string `json:"itemId"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &p) != nil || p.ItemID == "" {
+		return
+	}
+	ts := b.streamFor(p.TurnID)
+	if ts == nil {
+		return
+	}
+	tr := ts.tools[p.ItemID]
+	if tr == nil || tr.done {
+		return
+	}
+	msg := strings.TrimSpace(p.Message)
+	if msg == "" || (tr.hasProgress && msg == tr.lastProgress) {
+		return
+	}
+	tr.hasProgress = true
+	tr.lastProgress = msg
+	b.emitBus(bridgeproto.Header{}, bridgeproto.ToolUpdateBody{
+		ToolCallID: p.ItemID,
+		Name:       tr.name,
+		Status:     bridgeproto.ToolInProgress,
+		Content:    []bridgeproto.ToolContentBlock{{Type: "text", Text: msg}},
+	})
+}
+
+// clearPendingProgressLocked 在轮次结束前清理仍停留瞬时 MCP 进度的未完成步骤（如被打断未发 item/completed）。
+func (b *bridge) clearPendingProgressLocked(ts *turnStream, turnStatus string) {
+	if ts == nil || len(ts.tools) == 0 {
+		return
+	}
+	var ids []string
+	for id, tr := range ts.tools {
+		if tr != nil && !tr.done && tr.hasProgress {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	slices.Sort(ids)
+	status := bridgeproto.ToolCompleted
+	isErr := false
+	switch turnStatus {
+	case "interrupted":
+		status = bridgeproto.ToolCancelled
+		isErr = true
+	case "failed":
+		status = bridgeproto.ToolFailed
+		isErr = true
+	}
+	for _, id := range ids {
+		tr := ts.tools[id]
+		tr.done = true
+		tr.hasProgress = false
+		tr.lastProgress = ""
+		b.emitBus(bridgeproto.Header{}, bridgeproto.ToolResultBody{
+			ToolCallID: id,
+			Name:       tr.name,
+			Status:     status,
+			IsError:    isErr,
+		})
+	}
+}
+
 func popNextSteerLocked(t *turnState) *queuedSteer {
 	for len(t.pendingSteers) > 0 {
 		st := t.pendingSteers[0]
@@ -526,6 +602,8 @@ func (b *bridge) finishStep(ts *turnStream, it codexitem.Item, s codexitem.Step)
 		return
 	}
 	tr.done = true
+	tr.hasProgress = false
+	tr.lastProgress = ""
 	agentID := ""
 	switch {
 	case it.Type == "collabAgentToolCall" && !s.IsErr:

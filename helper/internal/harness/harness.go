@@ -48,7 +48,7 @@ type Harness interface {
 	Launch(e *Env, args []string, env map[string]string) ([]string, map[string]string)
 	RelayOps(home string) harnesscfg.RelayOps
 	Conversation(e *Env, quotaChanged func()) *conv.Harness
-	DebugLogs(e *Env) (dir, suffix string)
+	DebugLogs(e *Env) (dirs []string, suffix string)
 	CLI() *sysops.CLITool
 	SessionStart(input fsutil.Obj) (SessionStartInfo, bool)
 	FindSubagent(e *Env, toolUse, hint string, sessions []string) (SubagentFound, bool, error)
