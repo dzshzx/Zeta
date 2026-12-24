@@ -167,6 +167,10 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
 
     override fun writeClipboard(text: String): Boolean = ClipboardTools.writeText(context, text)
 
+    override fun foregroundApp(displayId: Int): String? =
+        UiSettleTracker.foregroundPackage(displayId)
+            ?: ZetaAccessibilityService.instance?.topApp(displayId)
+
     override fun roots(
         displayId: Int,
         dropCache: Boolean,
@@ -489,8 +493,13 @@ internal fun PhoneTools.observe(
     }
     val image = shot.image ?: return toolText(tree + "\n" + shot.problem)
     if (shot.width > 0 && shot.height > 0) {
-        lastImageSize = shot.width to shot.height
-        lastImageScreenSize = screen.width to screen.height
+        lastImageBounds =
+            PhoneTools.ImageBounds(
+                imgWidth = shot.width,
+                imgHeight = shot.height,
+                screenWidth = screen.width,
+                screenHeight = screen.height,
+            )
     }
     val imgNote =
         if (shot.width > 0 && shot.height > 0)
@@ -537,10 +546,9 @@ private fun PhoneTools.observeFastVision(
 ): JsonObject {
     val targetDisplay = requireLiveDisplayId()
     invalidateTreeObservations()
-    val front =
-        UiSettleTracker.foregroundPackage(targetDisplay) ?: observer.foregroundApp(targetDisplay)
-    if (onAgentDisplay) onObservedForeground(front?.substringBefore('/'))
-    stickyVision = PhoneTools.StickyVision(targetDisplay, front?.substringBefore('/'))
+    val front = observer.foregroundApp(targetDisplay)
+    val frontPkg = front?.substringBefore('/')
+    if (onAgentDisplay && frontPkg != "com.android.systemui") onObservedForeground(frontPkg)
     val (ime, typingPassword) = observer.imeAndTypingPassword(targetDisplay)
     val shot =
         capture(
@@ -554,18 +562,52 @@ private fun PhoneTools.observeFastVision(
     lostAgentDisplayUnavailable(notes)?.let {
         return it
     }
+    val where = if (onAgentDisplay) "bg($targetDisplay)" else "main"
     val blankSurface = shot.grid != null && isVisionBlank(shot.grid)
+    // 若后台屏在短缓存窗口内同 Activity 动态切入 FLAG_SECURE 返回黑帧，立即无缓存复核 secureOnTop 防止绕过隐私提示
+    if (
+        onAgentDisplay &&
+            shot.image != null &&
+            blankSurface &&
+            ZetaAccessibilityService.instance?.secureOnTop(targetDisplay) == true
+    ) {
+        clearStickyFastVision()
+        lastImageBounds = null
+        val problem = CaptureGuard.explain(CaptureBlock.Secure, onAgentDisplay = true)
+        val header = buildString {
+            append(where)
+            front?.let { append(" app=").append(it) }
+            if (ime) append(" ime=on")
+        }
+        return toolText((notes + header + problem).joinToString("\n"))
+    }
+    val image = shot.image
+    if (image == null || shot.width <= 0 || shot.height <= 0) {
+        clearStickyFastVision()
+        lastImageBounds = null
+        val header = buildString {
+            append(where)
+            front?.let { append(" app=").append(it) }
+            if (ime) append(" ime=on")
+        }
+        val text = (notes + header).joinToString("\n")
+        return toolText(text + "\n" + shot.problem)
+    }
+    val prevGrid = lastVisionGrid
     val unchanged =
         checkUnchanged &&
             shot.grid != null &&
-            lastVisionGrid != null &&
-            isVisionUnchanged(lastVisionGrid!!, shot.grid)
+            prevGrid != null &&
+            isVisionUnchanged(prevGrid, shot.grid)
     if (shot.grid != null) lastVisionGrid = shot.grid
-    if (shot.width > 0 && shot.height > 0) {
-        lastImageSize = shot.width to shot.height
-        lastImageScreenSize = screen.width to screen.height
-    }
-    val where = if (onAgentDisplay) "bg($targetDisplay)" else "main"
+    lastImageBounds =
+        PhoneTools.ImageBounds(
+            imgWidth = shot.width,
+            imgHeight = shot.height,
+            screenWidth = screen.width,
+            screenHeight = screen.height,
+        )
+    stickyVision = PhoneTools.StickyVision(targetDisplay, frontPkg)
     val header = buildString {
         append(where).append(" image_size=").append(shot.width).append('x').append(shot.height)
         front?.let { append(" app=").append(it) }
@@ -579,7 +621,6 @@ private fun PhoneTools.observeFastVision(
             .append(']')
     }
     val text = (notes + header).joinToString("\n")
-    val image = shot.image ?: return toolText(text + "\n" + shot.problem)
     return buildJsonObject {
         putJsonArray("content") {
             add(

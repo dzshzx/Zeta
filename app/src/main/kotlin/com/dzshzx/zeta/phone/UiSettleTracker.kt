@@ -71,6 +71,7 @@ internal class UiSettleEngine(
     private val scrollActiveCount = AtomicInteger(0)
 
     @Volatile private var attachedFlag = false
+    @Volatile private var lifecycleManaged = false
     @Volatile private var selfPackage: String? = null
 
     private var disconnectSeq = 0L
@@ -113,6 +114,7 @@ internal class UiSettleEngine(
             applyMaskCallback = applyMask
             scheduleIdleCallback = scheduleIdle
             cancelIdleCallback = cancelIdle
+            lifecycleManaged = true
             attachedFlag = true
             expanded = false
             lastActiveAt = 0L
@@ -225,11 +227,18 @@ internal class UiSettleEngine(
         packageName: String?,
         nowUptimeMs: Long = clock(),
         isImeWindow: Boolean = false,
+        updatesForeground: Boolean = !isImeWindow,
     ): Boolean {
-        val own = selfPackage
-        if (own != null && packageName == own) return false
         val isWindowState = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         synchronized(lock) {
+            if (lifecycleManaged && !attachedFlag) return false
+            val own = selfPackage
+            if (own != null && packageName == own) {
+                if (isWindowState && updatesForeground) {
+                    displays.getOrPut(displayId) { DisplayState() }.foregroundPackage = own
+                }
+                return false
+            }
             val state = displays.getOrPut(displayId) { DisplayState() }
             if (
                 packageName == SYSTEM_UI_PACKAGE &&
@@ -238,7 +247,7 @@ internal class UiSettleEngine(
             ) {
                 return false
             }
-            if (isWindowState && !isImeWindow && !packageName.isNullOrEmpty()) {
+            if (isWindowState && updatesForeground && !packageName.isNullOrEmpty()) {
                 state.foregroundPackage = packageName
             }
             if (!isWindowState && nowUptimeMs - state.lastRecordedAt < THROTTLE_MS) {
@@ -472,7 +481,15 @@ internal object UiSettleTracker {
         eventType: Int,
         packageName: String?,
         isImeWindow: Boolean = false,
-    ): Boolean = engine.onEvent(displayId, eventType, packageName, isImeWindow = isImeWindow)
+        updatesForeground: Boolean = !isImeWindow,
+    ): Boolean =
+        engine.onEvent(
+            displayId,
+            eventType,
+            packageName,
+            isImeWindow = isImeWindow,
+            updatesForeground = updatesForeground,
+        )
 
     fun onScrollEvent(
         displayId: Int,

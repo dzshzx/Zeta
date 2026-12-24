@@ -51,14 +51,20 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
             return it
         }
     }
-    val seconds = "%.1f".format((clock() - start) / 1000.0)
+    val seconds = "%.1f".format(java.util.Locale.ROOT, (clock() - start) / 1000.0)
     val summary = waitSummary(request, met, seconds, packageName)
+    val observeMode =
+        if (isStickyFastVisionActive(display, a, request is WaitRequest.Time)) {
+            ObserveMode.FAST_VISION
+        } else {
+            parseObserveMode(a)
+        }
     val seen =
         observe(
             screenshot = a.bool("screenshot") == true,
             maxNodes = 60,
             notes = listOfNotNull(summary, stopped),
-            observeMode = parseObserveMode(a),
+            observeMode = observeMode,
             imageMaxEdge = parseOptionalImageMaxEdge(a),
         )
     return if (met || request is WaitRequest.Time) seen

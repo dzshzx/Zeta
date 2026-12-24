@@ -24,7 +24,6 @@ type windowEntry struct {
 	sig     string
 	tool    string
 	imgHash string
-	changed bool
 }
 
 // LoopGuard detects ANR dialogs, repeated black/blank frames, identical image stalls,
@@ -62,17 +61,36 @@ func IsANRDialogText(text string) bool {
 	return false
 }
 
+func normalizeObserveMode(v any) string {
+	s, ok := v.(string)
+	if !ok {
+		return "auto"
+	}
+	norm := strings.ToLower(strings.TrimSpace(s))
+	switch norm {
+	case "":
+		return "auto"
+	case "vision":
+		return "fast_vision"
+	default:
+		return norm
+	}
+}
+
 func actionSignature(tool string, args map[string]any) string {
-	if len(args) == 0 {
+	if len(args) == 0 && tool != "screen" {
 		return tool + ":{}"
 	}
 	// Strip ephemeral/non-semantic parameters so signatures remain comparable.
-	cleaned := make(map[string]any, len(args))
+	cleaned := make(map[string]any, len(args)+1)
 	for k, v := range args {
-		if k == "image_max_edge" || k == "observe_mode" {
+		if k == "image_max_edge" || (k == "observe_mode" && tool != "screen") {
 			continue
 		}
 		cleaned[k] = v
+	}
+	if tool == "screen" {
+		cleaned["observe_mode"] = normalizeObserveMode(cleaned["observe_mode"])
 	}
 	b, err := json.Marshal(cleaned)
 	if err != nil {
@@ -81,8 +99,25 @@ func actionSignature(tool string, args map[string]any) string {
 	return tool + ":" + string(b)
 }
 
+func stripTransientUnchangedHints(text string) string {
+	const inlineUnchanged = "[画面未变化：可能已滑到底或未点中目标]"
+	const lineUnchangedPrefix = "动作做了，但界面看上去没有变化："
+	lines := strings.Split(text, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), lineUnchangedPrefix) {
+			continue
+		}
+		if strings.Contains(line, inlineUnchanged) {
+			line = strings.ReplaceAll(line, inlineUnchanged, "")
+		}
+		kept = append(kept, strings.TrimRight(line, " \t\r"))
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
+}
+
 func obsTextHash(text string) string {
-	sum := sha1.Sum([]byte(strings.TrimSpace(text)))
+	sum := sha1.Sum([]byte(stripTransientUnchangedHints(text)))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -105,11 +140,16 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 	obsH := obsTextHash(ev.ObsText)
 	obsChanged := g.lastObsHash != "" && obsH != g.lastObsHash
 
-	// App switch clears black-screen streak cleanly.
-	if ev.ToolName == "open_app" || ev.ToolName == "show_to_user" {
+	// App switch clears black-screen streak and history window cleanly, while preserving
+	// lastActionSig/sameActionCnt so repeating the exact same open_app still trips GuardRepeatAction.
+	if !ev.IsError && (ev.ToolName == "open_app" || ev.ToolName == "show_to_user") {
 		g.blackImgStreak = 0
 		g.sameImgStreak = 0
 		g.lastImgHash = ""
+		clear(g.window)
+		g.window = g.window[:0]
+		g.lastObsHash = ""
+		obsChanged = false
 	}
 
 	var imgHash string
@@ -121,15 +161,17 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		if b, h, err := inspectImage(ev.ImageBytes); err == nil {
 			isBlack = b
 			imgHash = h
-		}
-		if isBlack {
-			g.blackImgStreak++
-		} else {
-			g.blackImgStreak = 0
+			if isBlack {
+				g.blackImgStreak++
+			} else {
+				g.blackImgStreak = 0
+			}
 		}
 		if imgHash != "" {
 			if prevImgHash != "" && imgHash != prevImgHash {
 				obsChanged = true
+			} else if prevImgHash != "" && imgHash == prevImgHash {
+				obsChanged = false
 			}
 			if imgHash == prevImgHash {
 				g.sameImgStreak++
@@ -142,7 +184,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		// Text-only turn:
 		// 1) NEVER reset blackImgStreak here (so alternating fast_vision + tree cannot hide black frames!).
 		// 2) Reset sameImgStreak when a valid changing tree is observed (prevents stale image-streak false spam!).
-		if ev.HasValidTree && obsChanged {
+		if !ev.IsError && ev.HasValidTree && obsChanged {
 			g.sameImgStreak = 0
 			g.lastImgHash = ""
 		}
@@ -160,7 +202,6 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		sig:     sig,
 		tool:    ev.ToolName,
 		imgHash: imgHash,
-		changed: obsChanged,
 	})
 	if len(g.window) > guardWindowSize {
 		n := copy(g.window, g.window[len(g.window)-guardWindowSize:])

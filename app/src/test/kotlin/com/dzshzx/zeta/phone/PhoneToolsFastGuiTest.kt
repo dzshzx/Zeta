@@ -8,6 +8,7 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1381,5 +1382,285 @@ class PhoneToolsFastGuiTest {
         realContent[5 * 8 + 3] = 200.toByte()
         realContent[6 * 8 + 4] = 190.toByte()
         assertFalse("主体区域含正常像素内容不应误判黑屏", isVisionBlank(realContent))
+    }
+
+    @Test
+    fun uncertainDaemonOutcomeNeverFallsBackToDuplicateShellInput() {
+        val shell = RecordingShell()
+        val uncertainInjector = FakeDisplayInputInjector(outcome = InjectOutcome.UNCERTAIN)
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1080, 2400),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("提交", 540, 1200)) },
+            )
+        val phone =
+            testPhoneTools(shell = shell, observer = observer, mainInput = uncertainInjector)
+
+        val tapReply =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 540)
+                        put("y", 1200)
+                        put("coordinate_space", "screen")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue("UNCERTAIN 必须报错中止而非静默成功", toolIsError(tapReply))
+        assertTrue(
+            "UNCERTAIN 严禁回退 su input tap 造成双点：${shell.commands}",
+            shell.commands.none { "input " in it },
+        )
+
+        val swipeReply =
+            phone.handle(
+                mcpToolCall(
+                    "swipe",
+                    buildJsonObject {
+                        put("x1", 500)
+                        put("y1", 1600)
+                        put("x2", 500)
+                        put("y2", 600)
+                        put("coordinate_space", "screen")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(swipeReply))
+        assertTrue(
+            "UNCERTAIN 严禁回退 su input swipe：${shell.commands}",
+            shell.commands.none { "input " in it },
+        )
+
+        val keyReply =
+            phone.handle(
+                mcpToolCall(
+                    "press_key",
+                    buildJsonObject {
+                        put("key", "enter")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(keyReply))
+        assertTrue(
+            "UNCERTAIN 严禁回退 su input keyevent：${shell.commands}",
+            shell.commands.none { "input " in it },
+        )
+    }
+
+    @Test
+    fun runStepsPreservesStepNotesIncludingSecretMarkAndReleaseGuiActingOnMain() {
+        val shell = RecordingShell()
+        val observer =
+            FakeScreenObserver(
+                imeOpen = true,
+                passwordTyping = true,
+                rootsProvider = { _, _, _ -> emptyList() },
+                snapshotProvider = { _, _, _ ->
+                    ScreenSnapshot(emptyList(), emptyList(), imeShown = true, typingPassword = true)
+                },
+            )
+        val phone =
+            testPhoneTools(
+                shell = shell,
+                observer = observer,
+                mainInput = FakeDisplayInputInjector(),
+            )
+        phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
+        assertTrue("主屏 screen 后 actingOnMain 应为 true", phone.actingOnMain)
+
+        val batch =
+            phone.handle(
+                mcpToolCall(
+                    "run_steps",
+                    buildJsonObject {
+                        put("step_delay_ms", 0)
+                        putJsonArray("steps") {
+                            addJsonObject {
+                                put("op", "type_text")
+                                put("text", "Secret99")
+                            }
+                            addJsonObject { put("op", "release_gui") }
+                        }
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(batch), toolIsError(batch))
+        assertTrue(
+            "run_steps 必须透传子步骤 SECRET_TYPED_MARK：${toolTextOf(batch)}",
+            toolTextOf(batch).contains(SECRET_TYPED_MARK),
+        )
+        assertFalse(
+            "run_steps 末尾执行 release_gui 后 actingOnMain 必须保持 false，不得被 callScreenTool 覆写",
+            phone.actingOnMain,
+        )
+    }
+
+    @Test
+    fun failedFastVisionCaptureClearsStickyStateAndOmitsZeroSizeHeader() {
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1080, 2400),
+                foregroundByDisplay = mutableMapOf(0 to "com.example.bank"),
+                passwordTyping = true,
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone = testPhoneTools(observer = observer, mainInput = FakeDisplayInputInjector())
+
+        val blocked =
+            phone.handle(
+                mcpToolCall(
+                    "screen",
+                    buildJsonObject {
+                        put("display", "main")
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        val text = toolTextOf(blocked)
+        assertFalse("无图截屏失败时不得写入 stickyVision", phone.lastVisionModeActive)
+        assertNull("无图截屏失败时不得残留 lastImageBounds", phone.lastImageBounds)
+        assertFalse("无图时不得输出畸形的 image_size=0x0 头：$text", text.contains("image_size=0x0"))
+        assertFalse("无图时不得输出 0..0x0..0 坐标契约：$text", text.contains("0..0x0..0"))
+    }
+
+    @Test
+    fun explicitMainResetsOnTurnEndDetachAndCancelWaitingSoAutoOpenResumesBackground() {
+        val shell = FakePhone()
+        val created = ArrayList<FakeAgentDisplay>()
+        val galleryApp =
+            InstalledApps.Launcher(
+                label = "相册",
+                packageName = "com.example.gallery",
+                activity = ".GalleryActivity",
+            )
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1080, 2400),
+                apps = listOf(settingsApp, galleryApp),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("内容", 540, 500)) },
+            )
+        val phone =
+            testPhoneTools(
+                shell = shell,
+                observer = observer,
+                createDisplay = {
+                    FakeAgentDisplay(displayId = 10 + created.size).also { created += it }
+                },
+                mainInput = FakeDisplayInputInjector(),
+            )
+
+        // 显式切到主屏后结束本轮（未调 release_gui）
+        phone.handle(
+            mcpToolCall(
+                "open_app",
+                buildJsonObject {
+                    put("app", "设置")
+                    put("display", "main")
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        assertEquals(CanvasState.Main(explicit = true), phone.canvasState.get())
+        assertTrue(created.isEmpty())
+
+        // onTurnEnded 必须清除 explicit=true，使下一轮 auto open_app 回到后台虚拟屏
+        phone.onTurnEnded()
+        assertEquals(CanvasState.Main(explicit = false), phone.canvasState.get())
+        val bgOpen =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "相册")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(bgOpen), toolIsError(bgOpen))
+        assertEquals("新一轮默认 open_app 必须恢复在后台虚拟屏打开", 1, created.size)
+        assertTrue(phone.onAgentDisplay)
+
+        // 再次显式切主屏后由 detach / cancelWaiting 均可复位
+        phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
+        assertEquals(CanvasState.Main(explicit = true), phone.canvasState.get())
+        phone.detach()
+        assertEquals(CanvasState.Main(explicit = false), phone.canvasState.get())
+
+        phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
+        assertEquals(CanvasState.Main(explicit = true), phone.canvasState.get())
+        phone.cancelWaiting("stopped")
+        assertEquals(CanvasState.Main(explicit = false), phone.canvasState.get())
+    }
+
+    @Test
+    fun standaloneTimeWaitInheritsStickyFastVisionInSameApp() {
+        var now = 1_000L
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1080, 2400),
+                foregroundByDisplay = mutableMapOf(0 to "com.example.canvas"),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("内容", 500, 500)) },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone =
+            testPhoneTools(
+                observer = observer,
+                clock = { now },
+                sleep = { now += it },
+                mainInput = FakeDisplayInputInjector(),
+            )
+
+        phone.handle(
+            mcpToolCall(
+                "screen",
+                buildJsonObject {
+                    put("display", "main")
+                    put("observe_mode", "fast_vision")
+                },
+            ),
+        )
+        assertTrue(phone.lastVisionModeActive)
+
+        val waited = phone.handle(mcpToolCall("wait", buildJsonObject { put("duration_ms", 500) }))
+        assertFalse(toolTextOf(waited), toolIsError(waited))
+        assertEquals("粘滞 fast_vision 下纯时长 wait 应继承视觉路径零树扫", 0, observer.snapshotCalls)
+        assertEquals(2, ((waited["result"] as JsonObject)["content"] as JsonArray).size)
+        assertTrue("纯时长 wait 后应继续保持粘滞 fast_vision", phone.lastVisionModeActive)
+    }
+
+    @Test
+    fun mcpToolsCallMetaReplyIdFreezesSeenSnapshot() {
+        var screenPass = 0
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1080, 2400),
+                snapshotProvider = { _, _, _ ->
+                    screenPass++
+                    if (screenPass == 1) snapOf(Triple("旧按钮", 100, 100))
+                    else snapOf(Triple("新按钮", 800, 800))
+                },
+            )
+        val phone = testPhoneTools(observer = observer, mainInput = FakeDisplayInputInjector())
+        phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
+
+        // 通过 _meta.replyId 触发 onReply 冻结 seen 快照
+        val req = buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", 99)
+            put("method", "tools/call")
+            putJsonObject("params") {
+                put("name", "screen")
+                putJsonObject("arguments") { put("display", "main") }
+                putJsonObject("_meta") { put("replyId", "turn-42") }
+            }
+        }
+        phone.handle(req)
+        // seen 已在本次调用前冻结为第一屏（旧按钮），即使本次 screen 改写了 latest（新按钮），listed(0) 仍指旧快照
+        assertEquals("旧按钮", phone.listed(0)?.label)
+        assertEquals("新按钮", phone.latest.firstOrNull()?.label)
     }
 }

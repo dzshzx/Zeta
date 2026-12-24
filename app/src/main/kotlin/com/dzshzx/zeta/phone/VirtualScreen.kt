@@ -59,10 +59,10 @@ interface AgentDisplay {
     /** 通过辅助进程的 system 身份（IActivityTaskManager）把任务栈移到目标屏幕；不支持时返回 false。 */
     fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean = false
 
-    /** 通过常驻 system 辅助进程直接注入点击（~2ms）；不支持时返回 false 走回落路径。 */
-    fun injectTap(x: Int, y: Int, durationMs: Long = 30L): Boolean = false
+    /** 通过常驻 system 辅助进程直接注入点击（~2ms）；不支持时返回 [InjectOutcome.UNAVAILABLE] 走回落路径。 */
+    fun injectTap(x: Int, y: Int, durationMs: Long = 30L): InjectOutcome = InjectOutcome.UNAVAILABLE
 
-    /** 通过常驻 system 辅助进程直接注入滑动（支持起点按住 [pressMs] 与终点停顿消惯性 [holdMs]）；不支持时返回 false 走回落路径。 */
+    /** 通过常驻 system 辅助进程直接注入滑动（支持起点按住 [pressMs] 与终点停顿消惯性 [holdMs]）。 */
     fun injectSwipe(
         x1: Int,
         y1: Int,
@@ -71,10 +71,10 @@ interface AgentDisplay {
         durationMs: Long = 220L,
         pressMs: Long = 0L,
         holdMs: Long = 0L,
-    ): Boolean = false
+    ): InjectOutcome = InjectOutcome.UNAVAILABLE
 
-    /** 通过常驻 system 辅助进程直接注入按键；不支持时返回 false 走回落路径。 */
-    fun injectKey(keyCode: Int): Boolean = false
+    /** 通过常驻 system 辅助进程直接注入按键。 */
+    fun injectKey(keyCode: Int): InjectOutcome = InjectOutcome.UNAVAILABLE
 
     /** 底层 Surface 已收到的累计帧计数（用于事件驱动等待新帧，取代盲睡）。 */
     val frameCount: Long
@@ -529,10 +529,10 @@ internal constructor(
             command("move $taskId $targetDisplayId") == VdHelper.MOVED
         }
 
-    override fun injectTap(x: Int, y: Int, durationMs: Long): Boolean =
+    override fun injectTap(x: Int, y: Int, durationMs: Long): InjectOutcome =
         synchronized(commandLock) {
-            if (!alive || _asleep.value) return false
-            command("tap $x $y $durationMs") == VdHelper.INJECTED
+            if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+            commandOutcome("tap $x $y $durationMs", maxOf(WAKE_TIMEOUT_MS, durationMs + 1_500L))
         }
 
     override fun injectSwipe(
@@ -543,18 +543,17 @@ internal constructor(
         durationMs: Long,
         pressMs: Long,
         holdMs: Long,
-    ): Boolean =
+    ): InjectOutcome =
         synchronized(commandLock) {
-            if (!alive || _asleep.value) return false
+            if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
             val timeout = maxOf(WAKE_TIMEOUT_MS, durationMs + pressMs + holdMs + 1_500L)
-            command("swipe $x1 $y1 $x2 $y2 $durationMs $pressMs $holdMs", timeout) ==
-                VdHelper.INJECTED
+            commandOutcome("swipe $x1 $y1 $x2 $y2 $durationMs $pressMs $holdMs", timeout)
         }
 
-    override fun injectKey(keyCode: Int): Boolean =
+    override fun injectKey(keyCode: Int): InjectOutcome =
         synchronized(commandLock) {
-            if (!alive || _asleep.value) return false
-            command("key $keyCode") == VdHelper.INJECTED
+            if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+            commandOutcome("key $keyCode")
         }
 
     override fun awaitFrameStable(
@@ -627,7 +626,37 @@ internal constructor(
             process.outputStream.flush()
         }
             .isSuccess
-        return if (sent) replies.poll(timeoutMs, TimeUnit.MILLISECONDS) else null
+        if (!sent) return null
+        return try {
+            replies.poll(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
+        }
+    }
+
+    private fun commandOutcome(name: String, timeoutMs: Long = WAKE_TIMEOUT_MS): InjectOutcome {
+        if (!alive) return InjectOutcome.UNAVAILABLE
+        replies.clear()
+        val sent = runCatching {
+            process.outputStream.write("$name\n".toByteArray())
+            process.outputStream.flush()
+        }
+            .isSuccess
+        if (!sent) return InjectOutcome.UNAVAILABLE
+        val reply =
+            try {
+                replies.poll(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return InjectOutcome.UNCERTAIN
+            }
+        return when {
+            reply == VdHelper.INJECTED -> InjectOutcome.INJECTED
+            reply == null -> InjectOutcome.UNCERTAIN
+            reply.startsWith(VdHelper.ERROR) -> classifyDaemonError(reply)
+            else -> InjectOutcome.UNCERTAIN
+        }
     }
 
     private fun onReply(line: String) {

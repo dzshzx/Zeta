@@ -139,3 +139,31 @@ func TestImageContentHash_IgnoresTopBarAndBottomPillChanges(t *testing.T) {
 		t.Fatalf("expected different interior hash when content changed: h1=%q h3=%q", h1, h3)
 	}
 }
+
+func TestDecodeSafeCrop_RejectsOversizedDimensions(t *testing.T) {
+	// Minimal PNG signature + IHDR with width=20000, height=20000 (image.DecodeConfig reads IHDR only).
+	var buf bytes.Buffer
+	buf.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	// IHDR length = 13
+	buf.Write([]byte{0, 0, 0, 13, 'I', 'H', 'D', 'R'})
+	// Width = 20000 (0x00004E20), Height = 20000 (0x00004E20), bitDepth=8, colorType=2, comp=0, filter=0, interlace=0
+	buf.Write([]byte{0, 0, 0x4e, 0x20, 0, 0, 0x4e, 0x20, 8, 2, 0, 0, 0})
+	// Dummy CRC
+	buf.Write([]byte{0, 0, 0, 0})
+	if _, _, err := decodeSafeCrop(buf.Bytes()); err == nil {
+		t.Fatalf("expected oversized PNG dimensions to be rejected by DecodeConfig guard")
+	}
+}
+
+func TestSampleLumaAt_NRGBAPremultipliesAlpha(t *testing.T) {
+	nrgba := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	rgba := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	// White pixel at ~25% alpha (64/255): premultiplied RGB should be ~64, not 255.
+	nrgba.SetNRGBA(0, 0, color.NRGBA{R: 255, G: 255, B: 255, A: 64})
+	rgba.SetRGBA(0, 0, color.RGBA{R: 64, G: 64, B: 64, A: 64})
+	got := sampleLumaAt(nrgba, 0, 0)
+	want := sampleLumaAt(rgba, 0, 0)
+	if got != want {
+		t.Fatalf("NRGBA premultiplied luma = %d, want %d", got, want)
+	}
+}

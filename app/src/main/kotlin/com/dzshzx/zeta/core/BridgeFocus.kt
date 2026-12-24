@@ -44,12 +44,12 @@ internal class BridgeFocus(
 
     private val endLinger = Runnable { if (calls == 0) lingering = false }
 
-    /** 胶囊要不要显示它：仅在持有存活后台虚拟屏且当前未在主屏操作时显示。 */
+    /** 胶囊要不要显示它：暂停/接管态始终可见以保证有恢复入口；其余仅在持有存活后台虚拟屏且当前未在主屏操作时显示。 */
     val shown: Boolean
         get() =
-            (calls > 0 || lingering || phone.paused || phone.userControlling) &&
-                phone.agentDisplayAlive &&
-                !phone.actingOnMain
+            phone.paused ||
+                phone.userControlling ||
+                ((calls > 0 || lingering) && phone.agentDisplayAlive && !phone.actingOnMain)
 
     /**
      * 一个工具调用开始了。在主线程上调用。 仅 [PhoneCallKind.GUI_ENGAGING] 与 [PhoneCallKind.RELEASE_GUI] 参与胶囊状态驱动； 非

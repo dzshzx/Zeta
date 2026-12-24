@@ -54,12 +54,17 @@ internal class FakeAgentDisplay(
         private set
 
     var injectResult: Boolean = false
+    var injectOutcome: InjectOutcome? = null
     val injectedEvents = CopyOnWriteArrayList<String>()
 
-    override fun injectTap(x: Int, y: Int, durationMs: Long): Boolean {
-        if (!injectResult || !alive || _asleep.value) return false
-        injectedEvents += "tap:$x,$y,$durationMs"
-        return true
+    private fun resolveInjectOutcome(): InjectOutcome =
+        injectOutcome ?: if (injectResult) InjectOutcome.INJECTED else InjectOutcome.UNAVAILABLE
+
+    override fun injectTap(x: Int, y: Int, durationMs: Long): InjectOutcome {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        val outcome = resolveInjectOutcome()
+        if (outcome == InjectOutcome.INJECTED) injectedEvents += "tap:$x,$y,$durationMs"
+        return outcome
     }
 
     override fun injectSwipe(
@@ -70,16 +75,20 @@ internal class FakeAgentDisplay(
         durationMs: Long,
         pressMs: Long,
         holdMs: Long,
-    ): Boolean {
-        if (!injectResult || !alive || _asleep.value) return false
-        injectedEvents += "swipe:$x1,$y1,$x2,$y2,$durationMs,$pressMs,$holdMs"
-        return true
+    ): InjectOutcome {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        val outcome = resolveInjectOutcome()
+        if (outcome == InjectOutcome.INJECTED) {
+            injectedEvents += "swipe:$x1,$y1,$x2,$y2,$durationMs,$pressMs,$holdMs"
+        }
+        return outcome
     }
 
-    override fun injectKey(keyCode: Int): Boolean {
-        if (!injectResult || !alive || _asleep.value) return false
-        injectedEvents += "key:$keyCode"
-        return true
+    override fun injectKey(keyCode: Int): InjectOutcome {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        val outcome = resolveInjectOutcome()
+        if (outcome == InjectOutcome.INJECTED) injectedEvents += "key:$keyCode"
+        return outcome
     }
 
     override fun wake(): Boolean {
@@ -148,6 +157,7 @@ internal class ImmediateMainThread : MainThread {
 
 internal class FakeDisplayInputInjector(
     var result: Boolean = true,
+    var outcome: InjectOutcome? = null,
     private val onKey: (displayId: Int, keyCode: Int) -> Unit = { _, _ -> },
 ) : DisplayInputInjector {
     val events = CopyOnWriteArrayList<String>()
@@ -156,10 +166,13 @@ internal class FakeDisplayInputInjector(
     val keys = CopyOnWriteArrayList<Int>()
     val displayKeys = CopyOnWriteArrayList<String>()
 
-    override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): Boolean {
+    private fun resolveOutcome(): InjectOutcome =
+        outcome ?: if (result) InjectOutcome.INJECTED else InjectOutcome.UNAVAILABLE
+
+    override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): InjectOutcome {
         events += "tap:$displayId:$x,$y:$durationMs"
         taps += x to y
-        return result
+        return resolveOutcome()
     }
 
     override fun injectSwipe(
@@ -171,18 +184,18 @@ internal class FakeDisplayInputInjector(
         durationMs: Long,
         pressMs: Long,
         holdMs: Long,
-    ): Boolean {
+    ): InjectOutcome {
         events += "swipe:$displayId:$x1,$y1->$x2,$y2:$durationMs:$pressMs:$holdMs"
         swipes += "$displayId:$x1,$y1->$x2,$y2:$durationMs:$holdMs"
-        return result
+        return resolveOutcome()
     }
 
-    override fun injectKey(displayId: Int, keyCode: Int): Boolean {
+    override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome {
         events += "key:$displayId:$keyCode"
         keys += keyCode
         displayKeys += "$displayId:$keyCode"
         onKey(displayId, keyCode)
-        return result
+        return resolveOutcome()
     }
 }
 

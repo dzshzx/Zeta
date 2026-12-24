@@ -68,6 +68,8 @@ internal fun PhoneTools.typeText(
             }
         }
     requireLiveDisplayId()
+    val typingPasswordNow =
+        node?.isPassword == true || (node == null && observer.typingPassword(targetDisplay))
     val done = node != null && setText(node, value, append = a.bool("append") == true, notes)
     if (!done) {
         if (noFocusWithService) return "没有找到输入框：先点一下要输入的地方，或者用 node、match、id 指明输入框"
@@ -76,6 +78,9 @@ internal fun PhoneTools.typeText(
                 return it
             }
         } else if (value.isNotEmpty()) {
+            if (typingPasswordNow) {
+                return "密码框不接受直接填入，且禁止将密码写入系统剪贴板：请用 show_to_user 让用户自行输入"
+            }
             pasteTextFallback(value, notes)?.let {
                 return it
             }
@@ -83,7 +88,7 @@ internal fun PhoneTools.typeText(
             return inputTextProblem(value)
         }
     }
-    if (value.isNotEmpty() && node?.isPassword == true) notes += SECRET_TYPED_MARK
+    if (value.isNotEmpty() && typingPasswordNow) notes += SECRET_TYPED_MARK
     if (a.bool("submit") == true) {
         val submitDisplay = requireLiveDisplayId()
         val entered =
@@ -153,7 +158,7 @@ private fun PhoneTools.inputText(value: String): String? =
 /** 非 ASCII 文字（如中文）在 Compose/WebView/自定义输入框无障碍不可写时的退路：写剪贴板后派发 KEYCODE_PASTE（279）。 */
 private fun PhoneTools.pasteTextFallback(value: String, notes: MutableList<String>): String? {
     if (!observer.writeClipboard(value)) {
-        return inputTextProblem(value) ?: "写入剪贴板失败，无法粘贴输入文字"
+        return "写入剪贴板失败，无法粘贴输入文字"
     }
     val pasteDisplay = requireLiveDisplayId()
     sendKeyEvent(pasteDisplay, KEYCODE_PASTE)?.let {
@@ -191,18 +196,27 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
     }
     // 后台虚拟屏与主屏均优先经 VdHelper/MainInputDaemon 常驻通道注入按键（~2ms），避免冷起 su -c input
     val code = keyCodeFor(name)
-    if (code != null && injectKeyFast(targetDisplay, code)) return null
+    if (code != null) {
+        when (injectKeyFast(targetDisplay, code)) {
+            InjectOutcome.INJECTED -> return null
+            InjectOutcome.UNCERTAIN -> return "按键 $key 注入超时或守护中断（可能已生效，未自动重发），请检查界面状态"
+            InjectOutcome.UNAVAILABLE -> Unit
+        }
+    }
     val command = keyCommand(requireLiveDisplayId(), name) ?: return "不认识的按键：$key"
     return rootError(command)
 }
 
-private fun PhoneTools.injectKeyFast(displayId: Int, keyCode: Int): Boolean =
-    if (onAgentDisplay) screenRef?.injectKey(keyCode) == true
+private fun PhoneTools.injectKeyFast(displayId: Int, keyCode: Int): InjectOutcome =
+    if (onAgentDisplay) screenRef?.injectKey(keyCode) ?: InjectOutcome.UNAVAILABLE
     else mainInput.injectKey(displayId, keyCode)
 
 private fun PhoneTools.sendKeyEvent(displayId: Int, keyCode: Int): String? =
-    if (injectKeyFast(displayId, keyCode)) null
-    else rootError("input -d $displayId keyevent $keyCode")
+    when (injectKeyFast(displayId, keyCode)) {
+        InjectOutcome.INJECTED -> null
+        InjectOutcome.UNCERTAIN -> "按键($keyCode)注入超时或守护中断（可能已生效，未自动重发），请检查界面状态"
+        InjectOutcome.UNAVAILABLE -> rootError("input -d $displayId keyevent $keyCode")
+    }
 
 private fun PhoneTools.paste(notes: MutableList<String>): String? {
     val targetDisplay = requireLiveDisplayId()
@@ -274,20 +288,24 @@ private fun singleEditable(roots: List<AccessibilityNodeInfo>?): AccessibilityNo
     while (stack.isNotEmpty() && visited < 250) {
         val node = stack.removeFirst()
         visited++
-        if (node.isEditable && node.isVisibleToUser) {
+        val editableVisible = runCatching {
+            node.isEditable && node.isVisibleToUser
+        }
+            .getOrDefault(false)
+        if (editableVisible) {
             if (found != null) return null
             found = node
         }
-        val count = node.childCount
+        val count = runCatching { node.childCount }.getOrDefault(0)
         for (i in 0 until count) {
-            node.getChild(i)?.let(stack::addLast)
+            runCatching { node.getChild(i) }.getOrNull()?.let(stack::addLast)
         }
     }
     return found
 }
 
 private const val FOCUS_WAIT_MAX_MS = 800L
-private const val IME_FALLBACK_GRACE_MS = 200L
+private const val IME_FALLBACK_GRACE_MS = 450L
 private const val COMPOSE_RECOMPOSE_RETRY_MS = 50L
 private const val KEYCODE_ENTER = 66
 private const val KEYCODE_PASTE = 279

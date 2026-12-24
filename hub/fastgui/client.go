@@ -3,6 +3,8 @@ package fastgui
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -37,10 +40,12 @@ type ClientConfig struct {
 	ReasoningEffort string
 	MaxTokens       int
 	RequestTimeout  time.Duration
-	MaxRetries      int
-	RetryBackoff    time.Duration
-	ExtraBody       map[string]any
-	HTTPClient      *http.Client
+	// MaxRetries controls retry attempts for transient errors.
+	// Zero defaults to defaultMaxRetries (2); negative explicitly disables retries.
+	MaxRetries   int
+	RetryBackoff time.Duration
+	ExtraBody    map[string]any
+	HTTPClient   *http.Client
 }
 
 // ChatRequest holds a single chat-completions request payload.
@@ -94,8 +99,10 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		reqTimeout = DefaultRequestTimeout
 	}
 	maxRetries := cfg.MaxRetries
-	if maxRetries <= 0 {
+	if maxRetries == 0 {
 		maxRetries = defaultMaxRetries
+	} else if maxRetries < 0 {
+		maxRetries = 0
 	}
 	retryBackoff := cfg.RetryBackoff
 	if retryBackoff <= 0 {
@@ -228,10 +235,13 @@ func (c *Client) chatOnce(ctx context.Context, payload []byte) (ChatResponse, bo
 		if ctx.Err() != nil {
 			return ChatResponse{}, false, ctx.Err()
 		}
-		return ChatResponse{}, true, c.sanitizeError(err)
+		return ChatResponse{}, isRetryableTransportErr(err, reqCtx), c.sanitizeError(err)
 	}
+	shouldDrain := false
 	defer func() {
-		_, _ = io.CopyN(io.Discard, httpResp.Body, maxDrainBytes)
+		if shouldDrain {
+			_, _ = io.CopyN(io.Discard, httpResp.Body, maxDrainBytes)
+		}
 		_ = httpResp.Body.Close()
 	}()
 
@@ -240,17 +250,15 @@ func (c *Client) chatOnce(ctx context.Context, payload []byte) (ChatResponse, bo
 		if ctx.Err() != nil {
 			return ChatResponse{}, false, ctx.Err()
 		}
-		return ChatResponse{}, true, c.sanitizeError(readErr)
+		return ChatResponse{}, isRetryableTransportErr(readErr, reqCtx), c.sanitizeError(readErr)
 	}
 	if len(raw) > maxResponseBodyBytes {
 		return ChatResponse{}, false, errors.New("fastgui: model response exceeded 16 MiB limit")
 	}
+	shouldDrain = true
 
 	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
-		snippet := c.redact(strings.TrimSpace(string(raw)))
-		if len(snippet) > 400 {
-			snippet = snippet[:400] + "..."
-		}
+		snippet := truncateUTF8(c.redact(strings.TrimSpace(string(raw))), 400)
 		apiErr := &APIStatusError{StatusCode: httpResp.StatusCode, Body: snippet}
 		return ChatResponse{}, isRetryableStatus(httpResp.StatusCode), apiErr
 	}
@@ -311,11 +319,67 @@ func isRetryableStatus(code int) bool {
 	}
 }
 
+func isRetryableTransportErr(err error, reqCtx context.Context) bool {
+	if err == nil || reqCtx.Err() != nil {
+		return false
+	}
+	var tlsCertErr *tls.CertificateVerificationError
+	if errors.As(err, &tlsCertErr) {
+		return false
+	}
+	var unkAuthErr x509.UnknownAuthorityError
+	if errors.As(err, &unkAuthErr) {
+		return false
+	}
+	var certInvErr x509.CertificateInvalidError
+	if errors.As(err, &certInvErr) {
+		return false
+	}
+	var hostErr x509.HostnameError
+	if errors.As(err, &hostErr) {
+		return false
+	}
+	if strings.Contains(err.Error(), "unsupported protocol scheme") {
+		return false
+	}
+	return true
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
+}
+
 func (c *Client) redact(s string) string {
 	if c.apiKey == "" {
 		return s
 	}
 	return strings.ReplaceAll(s, c.apiKey, "[REDACTED]")
+}
+
+type sanitizedError struct {
+	msg        string
+	isTimeout  bool
+	isCanceled bool
+}
+
+func (e *sanitizedError) Error() string { return e.msg }
+func (e *sanitizedError) Timeout() bool { return e.isTimeout }
+func (e *sanitizedError) Is(target error) bool {
+	switch target {
+	case context.DeadlineExceeded:
+		return e.isTimeout
+	case context.Canceled:
+		return e.isCanceled
+	default:
+		return false
+	}
 }
 
 func (c *Client) sanitizeError(err error) error {
@@ -326,5 +390,12 @@ func (c *Client) sanitizeError(err error) error {
 	if !strings.Contains(msg, c.apiKey) {
 		return err
 	}
-	return errors.New(strings.ReplaceAll(msg, c.apiKey, "[REDACTED]"))
+	var netErr net.Error
+	isTimeout := errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
+	isCanceled := errors.Is(err, context.Canceled)
+	return &sanitizedError{
+		msg:        strings.ReplaceAll(msg, c.apiKey, "[REDACTED]"),
+		isTimeout:  isTimeout,
+		isCanceled: isCanceled,
+	}
 }

@@ -84,6 +84,14 @@ internal constructor(
         _overlayState.update { it.copy(gestureYielded = yielded) }
     }
 
+    fun setSystemPromptOnMain(active: Boolean) {
+        _overlayState.update { it.copy(systemPromptOnMain = active) }
+    }
+
+    fun setResultCardVisible(visible: Boolean) {
+        _overlayState.update { it.copy(resultCardVisible = visible) }
+    }
+
     /** 上报应用内全屏虚拟屏查看器（`AgentDisplayViewer`）的显隐状态，自动抑制悬浮胶囊叠层与重复采帧。 */
     fun setViewingVirtualDisplay(phone: PhoneTools, viewing: Boolean) {
         alerts.setViewingVirtualDisplay(phone, viewing)

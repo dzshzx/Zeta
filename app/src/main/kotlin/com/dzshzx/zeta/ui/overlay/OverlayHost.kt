@@ -405,13 +405,15 @@ object OverlayHost {
                     combine(
                             snapshotFlow { alerts.overlayFocus },
                             ScreenLock.locked,
-                            ZetaAccessibilityService.systemPromptOnMain,
+                            currentPlatform.overlayState
+                                .map { it.systemPromptOnMain }
+                                .distinctUntilChanged(),
                         ) { focus, _, systemPrompt ->
-                            focus.takeUnless {
+                            val lockedOut =
                                 systemPrompt || ScreenLock.hides(OverlayWindow.mainDisplay(service))
-                            }
+                            focus.takeUnless { lockedOut } to lockedOut
                         }
-                        .collect(::onFocus)
+                        .collect { (focus, lockedOut) -> onFocus(focus, lockedOut) }
                 }
                 launch {
                     snapshotFlow { runtime.conversations.foreground }.collect(::onForegroundChanged)
@@ -529,7 +531,7 @@ object OverlayHost {
         }
     }
 
-    private fun onFocus(next: OverlayFocus?) {
+    private fun onFocus(next: OverlayFocus?, lockedOutOverride: Boolean = false) {
         watch((next as? ConversationFocus)?.conversation)
         if (next == null) {
             if (state.shown) retiredMidMaterialize = state.materializing
@@ -548,7 +550,9 @@ object OverlayHost {
             state.expanded = false
             state.autoDockBlocked = false
             val lockedOut =
-                ScreenLock.hides(service) || ZetaAccessibilityService.systemPromptOnMain.value
+                lockedOutOverride ||
+                    ScreenLock.hides(service) ||
+                    platform?.overlayState?.value?.systemPromptOnMain == true
             if (lockedOut) cancelMaterialize()
             if (capsule?.isAttached != true || lockedOut) {
                 retireCapsule()

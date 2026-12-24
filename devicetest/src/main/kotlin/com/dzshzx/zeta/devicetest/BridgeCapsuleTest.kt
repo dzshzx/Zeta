@@ -30,11 +30,13 @@ class BridgeCapsuleTest {
         shortenTimers(TestTimer.BridgeLinger to LINGER_MS)
         Zeta.coldStart()
 
-        // 1. 主屏操作：严禁出现任何悬浮胶囊、边缘流光或手势波纹
-        val swipe =
-            BridgeClient.talk(
+        // 1. 主屏操作：严禁出现任何悬浮胶囊、边缘流光或手势波纹（覆盖手势执行中与等待期）
+        val mainScreen =
+            BridgeClient.talk("workstation", BridgeClient.call(2, "screen", "display" to "main"))
+        assertTrue("主屏看屏没成功：$mainScreen", mainScreen.ok(2))
+        val mainSwipe =
+            BridgeClient.start(
                 "workstation",
-                BridgeClient.call(2, "screen", "display" to "main"),
                 BridgeClient.call(
                     3,
                     "swipe",
@@ -43,30 +45,62 @@ class BridgeCapsuleTest {
                     "x2" to 360,
                     "y2" to 1000,
                     "coordinate_space" to "screen",
-                    "duration_ms" to 300,
+                    "duration_ms" to 1_500,
                 ),
             )
-        assertTrue("在主屏上滑动没成功：$swipe", swipe.ok(3))
+        var mainSeen: ZetaWindows? = null
+        val mainSwipeQuiet: Boolean
+        var swipeReply: BridgeClient.Replies? = null
+        try {
+            waitUntil("主屏 swipe 已连上", 10_000) { mainSwipe.answered() }
+            mainSwipeQuiet =
+                !within("检查主屏手势执行期间是否出现任何干扰浮窗", 1_200) {
+                    ZetaWindows.now()
+                        .also { mainSeen = it }
+                        .overlays
+                        .intersect(ZetaWindows.MAIN_NOISE_OVERLAYS)
+                        .isNotEmpty()
+                }
+            swipeReply = mainSwipe.await()
+        } finally {
+            if (swipeReply == null) {
+                try {
+                    mainSwipe.await()
+                } catch (_: Throwable) {}
+            }
+        }
+        assertTrue("主屏手势执行期间不得出现任何干扰浮窗：$mainSeen", mainSwipeQuiet)
+        assertTrue("在主屏上滑动没成功：$swipeReply", swipeReply.ok(3))
+
         val mainWait =
             BridgeClient.start(
                 "workstation",
                 BridgeClient.call(4, "wait", "duration_ms" to 1_500),
             )
-        waitUntil("主屏 wait 已连上", 10_000) { mainWait.answered() }
-        var mainSeen: ZetaWindows? = null
-        val mainQuiet =
-            !within("检查主屏操作期间是否出现任何干扰浮窗", 1_000) {
-                ZetaWindows.now()
-                    .also { mainSeen = it }
-                    .overlays
-                    .intersect(ZetaWindows.MAIN_NOISE_OVERLAYS)
-                    .isNotEmpty()
+        val mainQuiet: Boolean
+        var mainWaited: BridgeClient.Replies? = null
+        try {
+            waitUntil("主屏 wait 已连上", 10_000) { mainWait.answered() }
+            mainQuiet =
+                !within("检查主屏等待期间是否出现任何干扰浮窗", 1_000) {
+                    ZetaWindows.now()
+                        .also { mainSeen = it }
+                        .overlays
+                        .intersect(ZetaWindows.MAIN_NOISE_OVERLAYS)
+                        .isNotEmpty()
+                }
+            mainWaited = mainWait.await()
+        } finally {
+            if (mainWaited == null) {
+                try {
+                    mainWait.await()
+                } catch (_: Throwable) {}
             }
-        val mainWaited = mainWait.await()
+        }
         assertTrue("主屏操作期间不得出现任何干扰浮窗：$mainSeen", mainQuiet)
         assertTrue("主屏上的等待没做完：$mainWaited", mainWaited.ok(4))
 
-        // 2. 后台虚拟屏操作：主屏应挂出胶囊（且无边缘流光），停留结束后收起
+        // 2. 后台虚拟屏操作：主屏应挂出胶囊（且全程无边缘流光或手势波纹），停留结束后收起
         val bgOpen =
             BridgeClient.talk(
                 "workstation",
@@ -85,19 +119,33 @@ class BridgeCapsuleTest {
                 "workstation",
                 BridgeClient.call(6, "wait", "duration_ms" to WAIT_MS),
             )
-        waitUntil("后台屏 wait 已连上", 10_000) { bgWait.answered() }
         var seen: ZetaWindows? = null
-        val shown =
-            within("后台屏操作时主屏挂出胶囊", WAIT_MS - 1_000L) {
-                SystemClock.uptimeMillis() >= bgLingerEnds &&
-                    ZetaWindows.now().also { seen = it }.overlays.contains("ZetaCapsule")
+        val observedOverlays = LinkedHashSet<String>()
+        val shown: Boolean
+        val stillWaiting: Boolean
+        var waited: BridgeClient.Replies? = null
+        try {
+            waitUntil("后台屏 wait 已连上", 10_000) { bgWait.answered() }
+            shown =
+                within("后台屏操作时主屏挂出胶囊", WAIT_MS - 1_000L) {
+                    val now = ZetaWindows.now().also { seen = it }
+                    observedOverlays += now.overlays
+                    SystemClock.uptimeMillis() >= bgLingerEnds &&
+                        now.overlays.contains("ZetaCapsule")
+                }
+            stillWaiting = bgWait.running
+            waited = bgWait.await()
+        } finally {
+            if (waited == null) {
+                try {
+                    bgWait.await()
+                } catch (_: Throwable) {}
             }
-        val stillWaiting = bgWait.running
-        val waited = bgWait.await()
+        }
         assertTrue("后台屏操作时的窗口：$seen，应有胶囊", shown)
         assertTrue(
-            "后台屏操作期间不得出现边缘流光或手势波纹：$seen",
-            (seen?.overlays ?: emptySet()).intersect(ZetaWindows.FORBIDDEN_OVERLAYS).isEmpty(),
+            "后台屏操作期间不得出现边缘流光或手势波纹：$observedOverlays",
+            observedOverlays.intersect(ZetaWindows.FORBIDDEN_OVERLAYS).isEmpty(),
         )
         assertTrue("后台屏等待结束前没看到胶囊（前一次停留过后）", stillWaiting)
         assertTrue("后台屏等待没做完：$waited", waited.ok(6))

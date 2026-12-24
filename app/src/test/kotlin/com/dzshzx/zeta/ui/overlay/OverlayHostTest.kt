@@ -71,8 +71,9 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
     fun tearDown() {
         OverlayHost.detach()
         client.phone.slot.agentDisplay = null
-        clientDisplayReader.close()
         clientDisplayWorker.quitSafely()
+        clientDisplayWorker.join(1_000)
+        clientDisplayReader.close()
     }
 
     private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))

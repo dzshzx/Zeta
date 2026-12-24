@@ -330,10 +330,11 @@ internal class AgentDisplaySlot(
                 audio.unregisterVirtualDisplay(cur.displayId)
                 cur
             }
-        screen.close()
-        audio.screenGone(screen.displayId)
+        // 先毒化画布并立即通知主线程撤除 uiDisplay，避免阻塞等待 screen.close()（最长 2s）期间胶囊滞留
         onDisconnected(screen, reason)
         cleared(screen)
+        screen.close()
+        audio.screenGone(screen.displayId)
     }
 
     private fun cleared(screen: AgentDisplay) = main.post {

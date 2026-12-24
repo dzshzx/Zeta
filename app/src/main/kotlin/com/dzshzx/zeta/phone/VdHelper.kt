@@ -83,7 +83,9 @@ object VdHelper {
     )
 
     // 记录未抬起的触摸，异常中断或管道 EOF 时自动补发 ACTION_CANCEL 防止主屏死锁在“按住态”
-    @Volatile private var activeDown: ActiveDown? = null
+    private val activeDownLock = Any()
+    private var activeDown: ActiveDown? = null
+    @Volatile private var stopping = false
 
     // prepareMainLooper、setuid 在应用里不该用，但这里正是在应用之外以 root 运行
     @Suppress("DEPRECATION")
@@ -158,6 +160,27 @@ object VdHelper {
     }
 
     private fun runCommandLoop(main: Handler?) {
+        val tasks = java.util.concurrent.LinkedBlockingQueue<() -> Unit>()
+        val worker =
+            thread(name = "vd-inject", isDaemon = true) {
+                while (!stopping) {
+                    val task =
+                        try {
+                            tasks.take()
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    if (stopping) break
+                    try {
+                        task()
+                    } catch (_: InterruptedException) {
+                        break
+                    } finally {
+                        if (stopping) cancelActiveDown()
+                    }
+                }
+                cancelActiveDown()
+            }
         try {
             val input = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
             while (true) {
@@ -195,14 +218,16 @@ object VdHelper {
                         val duration =
                             (parts.getOrNull(off + 2)?.toLongOrNull() ?: if (explicit) 25L else 30L)
                                 .coerceIn(5L, 5000L)
-                        replyAction(INJECTED) {
-                            val targetDisplay =
-                                if (explicit) parts.getOrNull(1)?.toIntOrNull()
-                                else display?.display?.displayId ?: fail("no display")
-                            if (targetDisplay == null || x == null || y == null) {
-                                fail("bad ${parts[0]} args: $trimmed")
+                        tasks.offer {
+                            replyAction(INJECTED) {
+                                val targetDisplay =
+                                    if (explicit) parts.getOrNull(1)?.toIntOrNull()
+                                    else display?.display?.displayId ?: fail("no display")
+                                if (targetDisplay == null || x == null || y == null) {
+                                    fail("bad ${parts[0]} args: $trimmed")
+                                }
+                                injectTap(targetDisplay, x, y, duration)
                             }
-                            injectTap(targetDisplay, x, y, duration)
                         }
                     }
                     trimmed.startsWith("swipe_d ") || trimmed.startsWith("swipe ") -> {
@@ -219,20 +244,31 @@ object VdHelper {
                             (parts.getOrNull(off + 5)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
                         val holdMs =
                             (parts.getOrNull(off + 6)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
-                        replyAction(INJECTED) {
-                            val targetDisplay =
-                                if (explicit) parts.getOrNull(1)?.toIntOrNull()
-                                else display?.display?.displayId ?: fail("no display")
-                            if (
-                                targetDisplay == null ||
-                                    x1 == null ||
-                                    y1 == null ||
-                                    x2 == null ||
-                                    y2 == null
-                            ) {
-                                fail("bad ${parts[0]} args: $trimmed")
+                        tasks.offer {
+                            replyAction(INJECTED) {
+                                val targetDisplay =
+                                    if (explicit) parts.getOrNull(1)?.toIntOrNull()
+                                    else display?.display?.displayId ?: fail("no display")
+                                if (
+                                    targetDisplay == null ||
+                                        x1 == null ||
+                                        y1 == null ||
+                                        x2 == null ||
+                                        y2 == null
+                                ) {
+                                    fail("bad ${parts[0]} args: $trimmed")
+                                }
+                                injectSwipe(
+                                    targetDisplay,
+                                    x1,
+                                    y1,
+                                    x2,
+                                    y2,
+                                    duration,
+                                    pressMs,
+                                    holdMs,
+                                )
                             }
-                            injectSwipe(targetDisplay, x1, y1, x2, y2, duration, pressMs, holdMs)
                         }
                     }
                     trimmed.startsWith("key_d ") || trimmed.startsWith("key ") -> {
@@ -240,26 +276,43 @@ object VdHelper {
                         val explicit = parts[0] == "key_d"
                         val off = if (explicit) 2 else 1
                         val code = parts.getOrNull(off)?.toIntOrNull()
-                        replyAction(INJECTED) {
-                            val targetDisplay =
-                                if (explicit) parts.getOrNull(1)?.toIntOrNull()
-                                else display?.display?.displayId ?: fail("no display")
-                            if (targetDisplay == null || code == null) {
-                                fail("bad ${parts[0]} args: $trimmed")
+                        tasks.offer {
+                            replyAction(INJECTED) {
+                                val targetDisplay =
+                                    if (explicit) parts.getOrNull(1)?.toIntOrNull()
+                                    else display?.display?.displayId ?: fail("no display")
+                                if (targetDisplay == null || code == null) {
+                                    fail("bad ${parts[0]} args: $trimmed")
+                                }
+                                injectKey(targetDisplay, code)
                             }
-                            injectKey(targetDisplay, code)
                         }
                     }
                 }
             }
         } catch (_: Throwable) {
             // 管道断开按释放处理
+        } finally {
+            stopping = true
+            worker.interrupt()
+            runCatching { worker.join(500L) }
+            cancelActiveDown()
         }
     }
 
+    private fun setActiveDown(value: ActiveDown?) {
+        synchronized(activeDownLock) { activeDown = value }
+    }
+
+    private fun hasActiveDown(): Boolean = synchronized(activeDownLock) { activeDown != null }
+
     private fun cancelActiveDown() {
-        val held = activeDown ?: return
-        activeDown = null
+        val held =
+            synchronized(activeDownLock) {
+                val cur = activeDown ?: return
+                activeDown = null
+                cur
+            }
         val now = SystemClock.uptimeMillis()
         val cancel =
             MotionEvent.obtain(held.downTime, now, MotionEvent.ACTION_CANCEL, held.x, held.y, 0)
@@ -321,7 +374,7 @@ object VdHelper {
             }
         try {
             if (!injectEvent(displayId, down)) fail("inject down failed")
-            activeDown = ActiveDown(displayId, downTime, x, y)
+            setActiveDown(ActiveDown(displayId, downTime, x, y))
         } finally {
             down.recycle()
         }
@@ -334,12 +387,12 @@ object VdHelper {
                 }
             try {
                 if (!injectEvent(displayId, up)) fail("inject up failed")
-                activeDown = null
+                setActiveDown(null)
             } finally {
                 up.recycle()
             }
         } finally {
-            if (activeDown != null) cancelActiveDown()
+            if (hasActiveDown()) cancelActiveDown()
         }
     }
 
@@ -360,7 +413,7 @@ object VdHelper {
             }
         try {
             if (!injectEvent(displayId, down)) fail("inject swipe down failed")
-            activeDown = ActiveDown(displayId, downTime, x1, y1)
+            setActiveDown(ActiveDown(displayId, downTime, x1, y1))
         } finally {
             down.recycle()
         }
@@ -382,7 +435,7 @@ object VdHelper {
                     }
                 try {
                     injectEvent(displayId, move)
-                    activeDown = ActiveDown(displayId, downTime, cx, cy)
+                    setActiveDown(ActiveDown(displayId, downTime, cx, cy))
                 } finally {
                     move.recycle()
                 }
@@ -395,12 +448,12 @@ object VdHelper {
                 }
             try {
                 if (!injectEvent(displayId, up)) fail("inject swipe up failed")
-                activeDown = null
+                setActiveDown(null)
             } finally {
                 up.recycle()
             }
         } finally {
-            if (activeDown != null) cancelActiveDown()
+            if (hasActiveDown()) cancelActiveDown()
         }
     }
 

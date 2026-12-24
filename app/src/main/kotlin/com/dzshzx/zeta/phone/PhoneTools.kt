@@ -156,9 +156,15 @@ internal constructor(
 
     internal data class StickyVision(val displayId: Int, val packageName: String?)
 
+    internal data class ImageBounds(
+        val imgWidth: Int,
+        val imgHeight: Int,
+        val screenWidth: Int,
+        val screenHeight: Int,
+    )
+
     @Volatile internal var lastVisionGrid: ByteArray? = null
-    @Volatile internal var lastImageSize: Pair<Int, Int>? = null
-    @Volatile internal var lastImageScreenSize: Pair<Int, Int>? = null
+    @Volatile internal var lastImageBounds: ImageBounds? = null
     @Volatile internal var stickyVision: StickyVision? = null
     internal val lastVisionModeActive: Boolean
         get() = stickyVision != null
@@ -264,6 +270,20 @@ internal constructor(
     internal fun transitionCanvas(next: CanvasState, invalidateObservations: Boolean) {
         val prev = canvasState.getAndSet(next)
         if (invalidateObservations && prev != next) forget()
+        when (next) {
+            is CanvasState.Background -> main.post { actingOnMain = false }
+            is CanvasState.Main -> if (next.explicit) main.post { actingOnMain = true }
+            else -> Unit
+        }
+    }
+
+    /** 将显式切主屏状态降回默认非显式主屏，避免未调 `release_gui` 结束的轮次永久劫持后续后台 `open_app`。 */
+    internal fun clearExplicitMain() {
+        while (true) {
+            val cur = canvasState.get()
+            if (cur != CanvasState.Main(explicit = true)) return
+            if (canvasState.compareAndSet(cur, CanvasState.Main(explicit = false))) return
+        }
     }
 
     internal fun markBackgroundDisconnected(
@@ -496,6 +516,7 @@ internal constructor(
     /** 等着的调用不再等，交给模型的原因是 [reason]。 */
     fun cancelWaiting(reason: String) {
         clearStickyFastVision()
+        clearExplicitMain()
         gate.set(pause = false, control = false, cancel = reason)
         com.dzshzx.zeta.phone.browser.AgentBrowser.cancelWaiting()
     }
@@ -618,12 +639,7 @@ internal constructor(
                 clearStickyFastVision()
                 when {
                     screen == null -> {
-                        if (canvasState.get() == CanvasState.Main(explicit = true)) {
-                            transitionCanvas(
-                                CanvasState.Main(explicit = false),
-                                invalidateObservations = false,
-                            )
-                        }
+                        clearExplicitMain()
                         "已释放屏幕控制并收起悬浮胶囊。"
                     }
                     closeBackground -> {
@@ -636,12 +652,7 @@ internal constructor(
                     }
                     else -> {
                         screen.sleep()
-                        if (canvasState.get() == CanvasState.Main(explicit = true)) {
-                            transitionCanvas(
-                                CanvasState.Main(explicit = false),
-                                invalidateObservations = false,
-                            )
-                        }
+                        clearExplicitMain()
                         "已释放屏幕控制，后台虚拟屏已休眠并归还音频焦点（应用保留，下次调用时可唤醒）。"
                     }
                 }
@@ -683,7 +694,7 @@ internal constructor(
         return true
     }
 
-    /** 切入纯视觉模式时作废旧树编号，保留 [lastVisionGrid] 与 [lastImageSize] 以维持画面无变化检测和坐标映射。 */
+    /** 切入纯视觉模式时作废旧树编号，保留 [lastVisionGrid] 与 [lastImageBounds] 以维持画面无变化检测和坐标映射。 */
     @Synchronized
     internal fun invalidateTreeObservations() {
         observationEpoch.incrementAndGet()
@@ -699,8 +710,7 @@ internal constructor(
         latest = emptyList()
         lastLines = emptyList()
         lastVisionGrid = null
-        lastImageSize = null
-        lastImageScreenSize = null
+        lastImageBounds = null
         clearStickyFastVision()
     }
 
@@ -716,14 +726,15 @@ internal constructor(
         }
         return when (space) {
             CoordinateSpace.IMAGE_PX -> {
-                val img =
-                    lastImageSize?.takeIf {
-                        lastImageScreenSize == (screen.width to screen.height)
+                val bounds =
+                    lastImageBounds?.takeIf {
+                        it.screenWidth == screen.width && it.screenHeight == screen.height
                     }
                         ?: return Checked.bad(
                             "尚未在当前屏幕方向截过图，使用 image_px 坐标前请先调用 screen(observe_mode=\"fast_vision\")，或改用 node/match/id 或 coordinate_space=\"normalized\"",
                         )
-                val (imgW, imgH) = img
+                val imgW = bounds.imgWidth
+                val imgH = bounds.imgHeight
                 if (x >= imgW || y >= imgH) {
                     return Checked.bad(
                         "image_px 坐标 ($x,$y) 超出当前截图尺寸 ${imgW}×${imgH}（允许 0..${imgW - 1} × 0..${imgH - 1}），请勿混用物理分辨率或错误缩放尺寸",
@@ -764,6 +775,18 @@ internal constructor(
                 "scroll",
                 "type_text" -> !onAgentDisplay
                 "press_key" -> !onAgentDisplay || a.str("key")?.lowercase() in GLOBAL_KEYS
+                "open_app",
+                "screen",
+                "show_to_user" -> targetsMainDisplay(canvasState.get(), name, a)
+                "run_steps" -> {
+                    val steps = a["steps"] as? JsonArray
+                    val onlyRelease =
+                        steps != null &&
+                            steps.size == 1 &&
+                            (steps.firstOrNull() as? JsonObject)?.let(::resolveStepOp) ==
+                                "release_gui"
+                    if (onlyRelease) null else targetsMainDisplay(canvasState.get(), name, a)
+                }
                 else -> null
             }
         main.post {
@@ -866,8 +889,9 @@ internal constructor(
                         accessibilityChecked = true
                         AccessibilityGuard.checkSoon("对话调用手机工具")
                     }
-                    // 从 _meta 或参数里取调用标识（兼容 agy/通用 MCP），胶囊据此把描述对到聊天里正在跑的那一步
+                    // 从 _meta 或参数里取调用标识与可选轮次标识（兼容 agy/通用 MCP），胶囊对步骤且同轮多调用冻结 seen 快照
                     val toolUseId = extractToolUseId(params)
+                    extractReplyId(params)?.let(::onReply)
                     if (name in ENGAGING) engage()
                     if (callsInFlight.incrementAndGet() == 1) main.post { onChanged() }
                     try {
@@ -932,15 +956,17 @@ internal constructor(
         stickyVision = null
     }
 
-    /** 一轮结束：清掉这一轮的悬浮层状态；过一阵还没再用就让后台屏幕休眠。 */
+    /** 一轮结束：清掉这一轮的悬浮层状态与显式切主屏标记；过一阵还没再用就让后台屏幕休眠。 */
     override fun onTurnEnded() {
         clearStickyFastVision()
+        clearExplicitMain()
         resetOverlay()
         slot.onTurnEnded()
     }
 
     /** 对话的进程结束了：后台屏幕和上面的应用留着，只让它睡下，用 --resume 接着的会话还在原来那块屏上；一直没人接着，由登记处到点收掉。 控件编号跟着上一个进程作废。 */
     override fun detach() {
+        clearExplicitMain()
         slot.detach { forget() }
         resetOverlay()
     }
@@ -1042,6 +1068,20 @@ internal fun extractToolUseId(params: JsonObject?): String? {
             meta?.str("toolUseId"),
             params?.str("toolCallId"),
             params?.str("toolUseId"),
+        )
+    return candidates.firstOrNull { !it.isNullOrBlank() }
+}
+
+/** 从 MCP `tools/call` 参数中提取可选轮次/消息标识，供外部桥接冻结同轮 `seen` 控件快照。 */
+internal fun extractReplyId(params: JsonObject?): String? {
+    val meta = params?.obj("_meta")
+    val candidates =
+        listOf(
+            meta?.str("antigravity/replyId"),
+            meta?.str("agy/replyId"),
+            meta?.str("replyId"),
+            meta?.str("messageId"),
+            params?.str("replyId"),
         )
     return candidates.firstOrNull { !it.isNullOrBlank() }
 }

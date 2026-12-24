@@ -890,6 +890,14 @@ class TurnAlertsTest {
             chat.phone.actingOnMain = true
             assertNull("actingOnMain=true 时必须抑制主屏胶囊", rt.platform.alerts.overlayFocus)
 
+            // 暂停态即使 actingOnMain=true 或后台虚拟屏消失也必须保留胶囊入口防 gate.await() 死锁
+            chat.phone.pauseByUser()
+            assertSame("暂停态叠 actingOnMain 时胶囊必须可见", chat.overlay, rt.platform.alerts.overlayFocus)
+            chat.phone.slot.setDisplayForTest(null)
+            assertSame("暂停态后台屏消失后胶囊必须可见", chat.overlay, rt.platform.alerts.overlayFocus)
+            chat.phone.resumeByUser()
+            assertNull("恢复后无后台屏再次隐藏胶囊", rt.platform.alerts.overlayFocus)
+
             chat.applyHubTurnEnding("已完成")
             chat.applyHubTurnFinished(stopped = false, text = "已完成", answer = "今日销量 2 台")
             assertNotNull("主屏操作结束后仍保留 ResultCard", rt.platform.alerts.resultCard)

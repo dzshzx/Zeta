@@ -25,7 +25,7 @@ internal object Notifier {
     const val CHANNEL_SERVICE = "service"
     const val CHANNEL_ALERT = "alert"
 
-    private val RETIRED_CHANNELS = listOf("waiting", "island_waiting", "status")
+    private val RETIRED_CHANNELS = listOf("waiting", "island_waiting", "status", "read_aloud")
 
     /** 有新版本（core/update/AppUpdates.kt）：同一个版本只发一次。 */
     const val CHANNEL_UPDATE = "update"

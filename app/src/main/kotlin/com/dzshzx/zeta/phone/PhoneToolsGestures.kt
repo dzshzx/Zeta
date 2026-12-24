@@ -93,10 +93,7 @@ internal fun PhoneTools.isStickyFastVisionActive(
     val sticky = stickyVision ?: return false
     if (sticky.displayId != targetDisplayId) return false
     val lastPkg = sticky.packageName ?: return false
-    val currentFront =
-        UiSettleTracker.foregroundPackage(targetDisplayId)?.substringBefore('/')
-            ?: observer.foregroundApp(targetDisplayId)?.substringBefore('/')
-            ?: return false
+    val currentFront = observer.foregroundApp(targetDisplayId)?.substringBefore('/') ?: return false
     return lastPkg == currentFront
 }
 
@@ -310,21 +307,29 @@ private fun PhoneTools.touchAt(
     val targetDisplay = requireLiveDisplayId()
     val dur = longPressMs ?: 25L
     // 后台虚拟屏走 VdHelper 常驻 system 通道直接 injectInputEvent（~2ms）
-    if (onAgentDisplay && screenRef?.injectTap(x, y, dur) == true) {
-        return null
-    }
-    // 主屏优先走常驻 MainInputDaemon 原生 SOURCE_TOUCHSCREEN 注入（~2ms，绕过 Compose 模态弹窗免疫 dispatchGesture）
-    if (
-        !onAgentDisplay &&
-            injectOnMain(targetDisplay, x, y) { mainInput.injectTap(targetDisplay, x, y, dur) }
-    ) {
-        return null
+    if (onAgentDisplay) {
+        when (screenRef?.injectTap(x, y, dur) ?: InjectOutcome.UNAVAILABLE) {
+            InjectOutcome.INJECTED -> return null
+            InjectOutcome.UNCERTAIN -> return "点击超时或守护中断（事件可能已送达，未自动重发以防误点），请检查界面状态"
+            InjectOutcome.UNAVAILABLE -> Unit
+        }
+    } else {
+        // 主屏优先走常驻 MainInputDaemon 原生 SOURCE_TOUCHSCREEN 注入（~2ms，绕过 Compose 模态弹窗免疫 dispatchGesture）
+        when (injectOnMain(targetDisplay, x, y) { mainInput.injectTap(targetDisplay, x, y, dur) }) {
+            InjectOutcome.INJECTED -> return null
+            InjectOutcome.UNCERTAIN -> return "点击超时或守护中断（事件可能已送达，未自动重发以防误点），请检查界面状态"
+            InjectOutcome.UNAVAILABLE -> Unit
+        }
     }
     val service = ZetaAccessibilityService.instance
     if (service != null) {
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        if (service.gesture(targetDisplay, path, longPressMs ?: 60)) return null
-        return "点击未完成（目标窗口无响应或手势被系统取消），请检查界面状态"
+        when (service.gestureOutcome(targetDisplay, path, longPressMs ?: 60)) {
+            ZetaAccessibilityService.GestureOutcome.COMPLETED -> return null
+            ZetaAccessibilityService.GestureOutcome.CANCELLED ->
+                return "点击未完成（目标窗口无响应或手势被系统取消），请检查界面状态"
+            ZetaAccessibilityService.GestureOutcome.REJECTED_NOT_DISPATCHED -> Unit
+        }
     }
     val liveDisplay = requireLiveDisplayId()
     val command =
@@ -369,15 +374,33 @@ internal fun PhoneTools.drag(
     )
     val targetDisplay = requireLiveDisplayId()
     if (onAgentDisplay) {
-        if (screenRef?.injectSwipe(sx1, sy1, sx2, sy2, durationMs, pressMs, holdMs) == true) {
-            return null
+        when (
+            screenRef?.injectSwipe(sx1, sy1, sx2, sy2, durationMs, pressMs, holdMs)
+                ?: InjectOutcome.UNAVAILABLE
+        ) {
+            InjectOutcome.INJECTED -> return null
+            InjectOutcome.UNCERTAIN -> return "滑动超时或守护中断（事件可能已送达，未自动重发），请检查界面状态"
+            InjectOutcome.UNAVAILABLE -> Unit
         }
-    } else if (
-        injectOnMain(targetDisplay, sx1, sy1, sx2, sy2) {
-            mainInput.injectSwipe(targetDisplay, sx1, sy1, sx2, sy2, durationMs, pressMs, holdMs)
+    } else {
+        when (
+            injectOnMain(targetDisplay, sx1, sy1, sx2, sy2) {
+                mainInput.injectSwipe(
+                    targetDisplay,
+                    sx1,
+                    sy1,
+                    sx2,
+                    sy2,
+                    durationMs,
+                    pressMs,
+                    holdMs,
+                )
+            }
+        ) {
+            InjectOutcome.INJECTED -> return null
+            InjectOutcome.UNCERTAIN -> return "滑动超时或守护中断（事件可能已送达，未自动重发），请检查界面状态"
+            InjectOutcome.UNAVAILABLE -> Unit
         }
-    ) {
-        return null
     }
     val service = ZetaAccessibilityService.instance
     if (service != null) {
@@ -386,22 +409,26 @@ internal fun PhoneTools.drag(
                 moveTo(sx1.toFloat(), sy1.toFloat())
                 lineTo(sx2.toFloat(), sy2.toFloat())
             }
-        if (service.gesture(targetDisplay, path, durationMs, holdMs, pressMs)) return null
-        return "滑动未完成（目标窗口无响应或手势被系统取消），请检查界面状态"
+        when (service.gestureOutcome(targetDisplay, path, durationMs, holdMs, pressMs)) {
+            ZetaAccessibilityService.GestureOutcome.COMPLETED -> return null
+            ZetaAccessibilityService.GestureOutcome.CANCELLED ->
+                return "滑动未完成（目标窗口无响应或手势被系统取消），请检查界面状态"
+            ZetaAccessibilityService.GestureOutcome.REJECTED_NOT_DISPATCHED -> Unit
+        }
     }
     val liveDisplay = requireLiveDisplayId()
     if (pressMs > 0) return rootError(DragCommand.motionEvents(liveDisplay, stroke, pressMs))
     return rootError("input -d $liveDisplay swipe $sx1 $sy1 $sx2 $sy2 $durationMs")
 }
 
-private inline fun injectOnMain(
+private inline fun <T> injectOnMain(
     displayId: Int,
     x1: Int,
     y1: Int,
     x2: Int = x1,
     y2: Int = y1,
-    block: () -> Boolean,
-): Boolean {
+    block: () -> T,
+): T {
     val svc = ZetaAccessibilityService.instance
     return if (svc != null) svc.clearCapsuleForRegion(displayId, x1, y1, x2, y2, block) else block()
 }

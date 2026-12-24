@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
@@ -283,6 +284,29 @@ class BridgeFocusTest {
         rt.platform.phoneHost.onLocalBridgeCall("workstation", started = false)
         assertSame("新一轮普通调用结束后仍正常停留", client, rt.platform.alerts.overlayFocus)
         idle(BridgeFocus.LINGER_MS + 1_000)
+        assertNull(rt.platform.alerts.overlayFocus)
+    }
+
+    @Test
+    fun pausedOrControllingStaysVisibleEvenWhenDisplayDiesOrActingOnMain() {
+        val rt = newRuntime()
+        val client = rt.client("workstation")
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = true)
+        client.pause()
+        rt.platform.phoneHost.onLocalBridgeCall("workstation", started = false)
+
+        // 后台虚拟屏失联或被淘汰关闭：胶囊仍须保持可见以提供恢复/停止入口，避免 gate.await() 永久死锁
+        client.phone.slot.setDisplayForTest(null)
+        assertTrue("暂停态失屏后 BridgeFocus.shown 必须保持 true", client.shown)
+        assertSame("暂停态失屏后胶囊焦点必须保持可见", client, rt.platform.alerts.overlayFocus)
+
+        // 主屏动作标记在暂停后落地：同样不得隐藏胶囊
+        client.phone.actingOnMain = true
+        assertTrue("暂停态叠 actingOnMain 时 BridgeFocus.shown 必须保持 true", client.shown)
+        assertSame("暂停态叠 actingOnMain 时胶囊焦点必须保持可见", client, rt.platform.alerts.overlayFocus)
+
+        client.resume()
+        assertFalse("解除暂停且无后台屏时立即隐藏", client.shown)
         assertNull(rt.platform.alerts.overlayFocus)
     }
 }

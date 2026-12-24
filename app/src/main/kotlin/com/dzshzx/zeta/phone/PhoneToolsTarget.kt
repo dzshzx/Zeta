@@ -23,17 +23,20 @@ internal fun PhoneTools.target(
     var isAlive = refreshed && node.isVisibleToUser
     var dismissedIme = false
     // 软键盘遮挡底部控件时 node.refresh() 为 true 但 isVisibleToUser 变为 false：
-    // 先核对 observer.cover 排除上层业务弹窗（绝不盲按 back 误关弹窗），再收起键盘并重新刷新核对，且不重复二次全树扫描
+    // 严格核对 observer.cover：被弹窗盖住直接拒单，仅确认被键盘挡住（Cover.Keyboard）且收起成功时才等待并重刷
     if (refreshed && !node.isVisibleToUser && observer.imeShown(targetDisplay)) {
-        if (
-            observer.cover(targetDisplay, node.windowId, item.centerX, item.centerY) == Cover.Window
-        ) {
-            throw Missing("这个控件被上面弹出来的窗口盖住了，这次没有执行：先处理弹窗（不相干的就关掉），再继续")
+        when (observer.cover(targetDisplay, node.windowId, item.centerX, item.centerY)) {
+            Cover.Window -> throw Missing("这个控件被上面弹出来的窗口盖住了，这次没有执行：先处理弹窗（不相干的就关掉），再继续")
+            Cover.Keyboard -> {
+                if (pressKey("back", notes) == null) {
+                    sleep(KEYBOARD_GONE_MS)
+                    dismissedIme = true
+                    isAlive =
+                        runCatching { node.refresh() }.getOrDefault(false) && node.isVisibleToUser
+                }
+            }
+            null -> Unit
         }
-        pressKey("back", notes)
-        sleep(KEYBOARD_GONE_MS)
-        dismissedIme = true
-        isAlive = runCatching { node.refresh() }.getOrDefault(false) && node.isVisibleToUser
     }
     val now = if (isAlive) ControlReader(IDENTITY_NODES).read(node) else null
     if (now != null && ControlIdentity.of(now, node.windowId, whole) == wanted) {

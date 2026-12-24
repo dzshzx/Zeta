@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.ScreenLock
 import com.dzshzx.zeta.core.TurnAlerts
 import com.dzshzx.zeta.core.TurnResult
@@ -30,6 +31,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 
@@ -52,6 +56,7 @@ object ResultCardHost {
     private val main = Handler(Looper.getMainLooper())
     private val state = ResultCardState()
     private var service: AccessibilityService? = null
+    private var platform: PlatformCoordinator? = null
     private var alerts: TurnAlerts? = null
     private var scope: CoroutineScope? = null
     private var window: OverlayWindow? = null
@@ -59,26 +64,40 @@ object ResultCardHost {
     fun attach(service: AccessibilityService) {
         detach()
         this.service = service
-        val alerts = ZetaRuntime.get(service.application).platform.alerts
+        val currentPlatform = ZetaRuntime.get(service.application).platform
+        this.platform = currentPlatform
+        val alerts = currentPlatform.alerts
         this.alerts = alerts
         scope =
             MainScope().apply {
                 launch {
-                    ScreenLock.locked.collectLatest {
-                        val locked = ScreenLock.hides(service)
-                        snapshotFlow {
-                            alerts.resultCard?.let { card ->
-                                card to alerts.keepsResultCard(card, locked)
-                            }
+                    combine(
+                            ScreenLock.locked,
+                            currentPlatform.overlayState
+                                .map { it.systemPromptOnMain }
+                                .distinctUntilChanged(),
+                        ) { _, systemPrompt ->
+                            systemPrompt
                         }
-                            .collect { entry ->
-                                when {
-                                    entry == null -> hide(immediate = locked)
-                                    !entry.second -> alerts.dismissResultCard(entry.first)
-                                    else -> show(entry.first)
+                        .collectLatest { systemPrompt ->
+                            val locked = ScreenLock.hides(service)
+                            if (systemPrompt) {
+                                hide(immediate = true)
+                                return@collectLatest
+                            }
+                            snapshotFlow {
+                                alerts.resultCard?.let { card ->
+                                    card to alerts.keepsResultCard(card, locked)
                                 }
                             }
-                    }
+                                .collect { entry ->
+                                    when {
+                                        entry == null -> hide(immediate = locked)
+                                        !entry.second -> alerts.dismissResultCard(entry.first)
+                                        else -> show(entry.first)
+                                    }
+                                }
+                        }
                 }
             }
     }
@@ -89,6 +108,7 @@ object ResultCardHost {
         removeWindow()
         alerts?.let { current -> current.resultCard?.let(current::dismissResultCard) }
         alerts = null
+        platform = null
         state.card = null
         state.shown = false
         service = null
@@ -142,12 +162,15 @@ object ResultCardHost {
             state.card?.let { card -> alerts?.dismissResultCard(card) }
             state.card = null
             state.shown = false
+        } else {
+            platform?.setResultCardVisible(true)
         }
     }
 
     private fun removeWindow() {
         window?.destroy()
         window = null
+        platform?.setResultCardVisible(false)
     }
 
     private fun measure(window: OverlayWindow) {

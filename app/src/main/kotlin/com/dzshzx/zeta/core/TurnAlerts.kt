@@ -142,6 +142,7 @@ internal constructor(
             val hasAny = phone?.agentDisplayAlive == true
             val hasAwake = hasAny && !phone!!.agentDisplayAsleep
             val viewingInApp = phone != null && viewingDisplayOwner === phone
+            val held = phone?.paused == true || phone?.userControlling == true
             return CapsulePresentationPolicy.resolve(
                 zetaForeground = conversations.foreground,
                 watchingOwner = conversations.isWatching(c),
@@ -149,6 +150,7 @@ internal constructor(
                 hasAwakeVirtualDisplay = hasAwake,
                 viewingVirtualDisplayInApp = viewingInApp,
                 actingOnMain = phone?.actingOnMain == true,
+                held = held,
             ) != CapsuleVisibility.HIDDEN
         }
         val items =

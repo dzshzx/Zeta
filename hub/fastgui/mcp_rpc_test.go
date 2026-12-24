@@ -81,3 +81,20 @@ func TestJSONRPCMCPClient_InitializeListCallAndTimeout(t *testing.T) {
 	_ = sConn.Close()
 	<-srvDone
 }
+
+func TestJSONRPCMCPClient_ClosedErrWrapsCause(t *testing.T) {
+	cConn, sConn := net.Pipe()
+	client := NewJSONRPCMCPClient(cConn)
+	_ = sConn.Close()
+	_ = client.Close()
+
+	cause := errors.New("broken pipe")
+	wrapped := client.closedErr(cause)
+	if !errors.Is(wrapped, ErrRPCClosed) || !errors.Is(wrapped, cause) {
+		t.Fatalf("closedErr must wrap both ErrRPCClosed and cause, got %v", wrapped)
+	}
+	_, err := client.CallTool(context.Background(), "screen", nil)
+	if !errors.Is(err, ErrRPCClosed) {
+		t.Fatalf("expected ErrRPCClosed after Close, got %v", err)
+	}
+}

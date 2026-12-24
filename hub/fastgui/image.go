@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	_ "image/jpeg"
@@ -17,6 +18,9 @@ const (
 	cropYMaxFrac = 0.93
 	cropXMinFrac = 0.04
 	cropXMaxFrac = 0.96
+
+	maxImageDimension = 16384
+	maxImagePixels    = 32_000_000
 )
 
 func safeCropBounds(b image.Rectangle) (x0, y0, x1, y1 int) {
@@ -54,7 +58,12 @@ func sampleLumaAt(img image.Image, x, y int) uint8 {
 	case *image.RGBA:
 		return pixLuma(v.Pix, v.PixOffset(x, y))
 	case *image.NRGBA:
-		return pixLuma(v.Pix, v.PixOffset(x, y))
+		off := v.PixOffset(x, y)
+		a := uint32(v.Pix[off+3])
+		r := (uint32(v.Pix[off])*a + 127) / 255
+		g := (uint32(v.Pix[off+1])*a + 127) / 255
+		b := (uint32(v.Pix[off+2])*a + 127) / 255
+		return uint8((r*77 + g*150 + b*29) >> 8)
 	default:
 		r16, g16, b16, _ := img.At(x, y).RGBA()
 		yVal, _, _ := color.RGBToYCbCr(uint8(r16>>8), uint8(g16>>8), uint8(b16>>8))
@@ -65,6 +74,15 @@ func sampleLumaAt(img image.Image, x, y int) uint8 {
 func decodeSafeCrop(raw []byte) (image.Image, image.Rectangle, error) {
 	if len(raw) == 0 {
 		return nil, image.Rectangle{}, errors.New("fastgui: empty image data")
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, image.Rectangle{}, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 ||
+		cfg.Width > maxImageDimension || cfg.Height > maxImageDimension ||
+		int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		return nil, image.Rectangle{}, fmt.Errorf("fastgui: image dimensions %dx%d exceed safety limits", cfg.Width, cfg.Height)
 	}
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {

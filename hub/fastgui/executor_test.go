@@ -231,6 +231,12 @@ func TestExecutor_MultiTurnOrderingMalformedArgsSynthesisAndCleanup(t *testing.T
 	if len(recorded) != 2 || recorded[0].name != "screen" || recorded[1].name != "release_gui" {
 		t.Fatalf("recorded MCP calls = %+v, want [screen release_gui]", recorded)
 	}
+	if recorded[0].args["observe_mode"] != "fast_vision" || recorded[0].args["image_max_edge"] != 1056 {
+		t.Fatalf("unexpected screen args: %+v", recorded[0].args)
+	}
+	if len(recorded[1].args) != 0 {
+		t.Fatalf("unexpected release_gui args: %+v", recorded[1].args)
+	}
 
 	// Verify turn 2 request message ordering: assistant -> tool(call_1) -> tool(call_2) -> user(image + budget note)!
 	mu.Lock()
@@ -385,8 +391,8 @@ func TestExecutor_P1EdgeGuards_NullArgsLengthEmptyArgsReEngageAndActionAlias(t *
 			map[string]any{"action": "wait", "duration_ms": 3000},
 			map[string]any{"action": "wait", "duration_ms": 3000},
 		},
-	}, 30*time.Second, 90*time.Second); got != 33*time.Second {
-		t.Fatalf("run_steps action=WAIT timeout = %v, want 33s", got)
+	}, 30*time.Second, 90*time.Second); got != 30*time.Second {
+		t.Fatalf("run_steps action=WAIT timeout = %v, want 30s", got)
 	}
 
 	// 4. Empty arguments with finish_reason="length" must NOT call MCP; and re-engaging GUI after release_gui
@@ -437,5 +443,308 @@ func TestExecutor_P1EdgeGuards_NullArgsLengthEmptyArgsReEngageAndActionAlias(t *
 	}
 	if res.ReleasedGUI {
 		t.Fatalf("res.ReleasedGUI must be false after re-engaging GUI and failing defer release")
+	}
+}
+
+func TestExecutor_RuntimeAllowlistBlocksDisallowedTool(t *testing.T) {
+	turn := 0
+	var seenToolMsg string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn++
+		var body struct {
+			Messages []Message `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if turn == 2 {
+			seenToolMsg = body.Messages[len(body.Messages)-1].Content
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if turn == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+				{"id":"c1","type":"function","function":{"name":"shell","arguments":"{\"cmd\":\"id\"}"}}
+			]}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`))
+	}))
+	defer srv.Close()
+
+	caller := &fakeMCPCaller{
+		tools: sampleAllTools(),
+		handler: func(ctx context.Context, name string, args map[string]any) (ToolResult, error) {
+			t.Errorf("disallowed tool %q must NOT invoke MCPCaller.CallTool", name)
+			return ToolResult{}, nil
+		},
+	}
+	client, _ := NewClient(ClientConfig{BaseURL: srv.URL, APIKey: "k", Model: "m"})
+	exec := NewExecutor(client, caller, Config{MaxTurns: 3})
+	res, err := exec.Run(context.Background(), "try shell")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.ToolErrors != 1 {
+		t.Fatalf("ToolErrors = %d, want 1", res.ToolErrors)
+	}
+	if !strings.Contains(seenToolMsg, `tool "shell" is not allowed`) {
+		t.Fatalf("unexpected tool rejection message: %q", seenToolMsg)
+	}
+	if len(res.Steps) == 0 || !res.Steps[0].IsError || res.Steps[0].ToolName != "shell" {
+		t.Fatalf("expected error step for blocked shell tool, got %+v", res.Steps)
+	}
+}
+
+func TestExecutor_SameTurnMultipleGUIMutationsBlockedExceptRelease(t *testing.T) {
+	turn := 0
+	var secondToolMsg string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn++
+		var body struct {
+			Messages []Message `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if turn == 2 {
+			for _, m := range body.Messages {
+				if m.ToolCallID == "c2" {
+					secondToolMsg = m.Content
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if turn == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+				{"id":"c1","type":"function","function":{"name":"tap","arguments":"{\"node\":1}"}},
+				{"id":"c2","type":"function","function":{"name":"tap","arguments":"{\"node\":2}"}},
+				{"id":"c3","type":"function","function":{"name":"release_gui","arguments":"{}"}}
+			]}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+
+	caller := &fakeMCPCaller{tools: sampleAllTools()}
+	client, _ := NewClient(ClientConfig{BaseURL: srv.URL, APIKey: "k", Model: "m"})
+	exec := NewExecutor(client, caller, Config{MaxTurns: 3})
+	res, err := exec.Run(context.Background(), "multi gui")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	recorded := caller.recordedCalls()
+	if len(recorded) != 2 || recorded[0].name != "tap" || recorded[1].name != "release_gui" {
+		t.Fatalf("recorded = %+v, want [tap release_gui]", recorded)
+	}
+	if !res.ReleasedGUI {
+		t.Fatalf("expected release_gui to still succeed in same turn")
+	}
+	if !strings.Contains(secondToolMsg, "前序工具调用已更新屏幕画面") {
+		t.Fatalf("expected stale-snapshot warning, got %q", secondToolMsg)
+	}
+	if len(res.Steps) < 2 || !res.Steps[1].IsError {
+		t.Fatalf("expected blocked 2nd tap step to have IsError=true: %+v", res.Steps)
+	}
+}
+
+func TestExecutor_LooksLikeControlTreeStrictAndIsErrorGated(t *testing.T) {
+	if looksLikeControlTree("steps[0] failed: missing node\nsteps[1] skipped") {
+		t.Fatalf("steps[0]/steps[1] error text must not match control tree")
+	}
+	if !looksLikeControlTree("header\n  [0] TextView Hello") {
+		t.Fatalf("indented [0] line should match control tree")
+	}
+	if !looksLikeControlTree("[1]") {
+		t.Fatalf("exact [1] line should match control tree")
+	}
+}
+
+func TestExecutor_AppendUserTextAndEmptyLengthEmitsStep(t *testing.T) {
+	msgs := []Message{{Role: RoleUser, Content: "first"}}
+	appendUserText(&msgs, "second")
+	if len(msgs) != 1 || msgs[0].Content != "first\n\nsecond" {
+		t.Fatalf("expected merged user content, got %+v", msgs)
+	}
+	msgs = []Message{{Role: RoleUser, Parts: []ContentPart{{Type: "text", Text: "img"}}}}
+	appendUserText(&msgs, "synth")
+	if len(msgs) != 1 || len(msgs[0].Parts) != 2 || msgs[0].Parts[1].Text != "synth" {
+		t.Fatalf("expected merged user parts, got %+v", msgs)
+	}
+
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body struct {
+			Messages []Message `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for i := 1; i < len(body.Messages); i++ {
+			if body.Messages[i].Role == RoleUser && body.Messages[i-1].Role == RoleUser {
+				t.Errorf("consecutive role:user messages at %d and %d", i-1, i)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if calls == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":""}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+
+	caller := &fakeMCPCaller{tools: sampleAllTools()}
+	client, _ := NewClient(ClientConfig{BaseURL: srv.URL, APIKey: "k", Model: "m"})
+	exec := NewExecutor(client, caller, Config{MaxTurns: 3})
+	res, err := exec.Run(context.Background(), "task")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(res.Steps) != 2 {
+		t.Fatalf("expected 2 emitted steps (including length recovery), got %d", len(res.Steps))
+	}
+}
+
+func TestExecutor_SynthesisTurnTracksStepAndHandlesError(t *testing.T) {
+	turn := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn++
+		if turn == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+				{"id":"c1","type":"function","function":{"name":"release_gui","arguments":"{}"}}
+			]}}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte("bad request"))
+	}))
+	defer srv.Close()
+
+	caller := &fakeMCPCaller{tools: sampleAllTools()}
+	client, _ := NewClient(ClientConfig{BaseURL: srv.URL, APIKey: "k", Model: "m", MaxRetries: -1})
+	exec := NewExecutor(client, caller, Config{MaxTurns: 1})
+	res, err := exec.Run(context.Background(), "task")
+	if err == nil {
+		t.Fatalf("expected synthesis error when no fallback reply exists")
+	}
+	if res.Turns != 2 {
+		t.Fatalf("Turns = %d, want 2", res.Turns)
+	}
+	if len(res.Steps) != 2 || !res.Steps[1].IsError || res.Steps[1].Turn != 2 {
+		t.Fatalf("expected error StepEvent for synthesis turn, got %+v", res.Steps)
+	}
+}
+
+func TestExecutor_DeferStopsActiveScreenRecordBeforeRelease(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	turn := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		turn++
+		w.Header().Set("Content-Type", "application/json")
+		if turn == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+				{"id":"c1","type":"function","function":{"name":"screen_record","arguments":"{\"action\":\"start\"}"}}
+			]}}]}`))
+			return
+		}
+		cancel()
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"never"}}]}`))
+	}))
+	defer srv.Close()
+
+	caller := &fakeMCPCaller{tools: sampleAllTools()}
+	client, _ := NewClient(ClientConfig{BaseURL: srv.URL, APIKey: "k", Model: "m"})
+	exec := NewExecutor(client, caller, Config{MaxTurns: 4, AllowAllTools: true})
+	res, err := exec.Run(ctx, "record")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	recorded := caller.recordedCalls()
+	if len(recorded) != 3 {
+		t.Fatalf("recorded = %+v, want [screen_record(start), screen_record(stop), release_gui]", recorded)
+	}
+	if recorded[1].name != "screen_record" || recorded[1].args["action"] != "stop" {
+		t.Fatalf("expected screen_record stop before release_gui, got %+v", recorded[1])
+	}
+	if recorded[2].name != "release_gui" || !res.ReleasedGUI {
+		t.Fatalf("expected release_gui after stop, got %+v released=%v", recorded[2], res.ReleasedGUI)
+	}
+}
+
+func TestParseToolArgs_PreservesInt64AndRejectsTrailingData(t *testing.T) {
+	args, err := parseToolArgs(`{"id":9007199254740993}`)
+	if err != nil {
+		t.Fatalf("parseToolArgs: %v", err)
+	}
+	num, ok := args["id"].(json.Number)
+	if !ok || num.String() != "9007199254740993" {
+		t.Fatalf("expected json.Number(9007199254740993), got %T %v", args["id"], args["id"])
+	}
+	if _, err := parseToolArgs(`{"a":1}{"b":2}`); err == nil {
+		t.Fatalf("expected trailing JSON data to fail")
+	}
+}
+
+func TestComputeToolTimeoutAndAsIntAndDeepCopy(t *testing.T) {
+	if v, ok := asInt(json.Number("1056")); !ok || v != 1056 {
+		t.Fatalf("asInt json.Number = (%d, %v), want (1056, true)", v, ok)
+	}
+	if v, ok := asInt(int32(42)); !ok || v != 42 {
+		t.Fatalf("asInt int32 = (%d, %v), want (42, true)", v, ok)
+	}
+	if _, ok := asInt(1e20); ok {
+		t.Fatalf("asInt(1e20) should be rejected")
+	}
+	if _, ok := asInt(json.Number("1e20")); ok {
+		t.Fatalf("asInt(json.Number(1e20)) should be rejected")
+	}
+	// Overflow-safe wait clamping
+	if got := ComputeToolTimeout("wait", map[string]any{"duration_ms": float64(1e20)}, 30*time.Second, 90*time.Second); got != 90*time.Second {
+		t.Fatalf("wait(1e20) = %v, want 90s", got)
+	}
+	if got := ComputeToolTimeout("wait", map[string]any{"duration_ms": json.Number("9223372036854775807")}, 30*time.Second, 90*time.Second); got != 90*time.Second {
+		t.Fatalf("wait(maxInt64) = %v, want 90s", got)
+	}
+	if got := ComputeToolTimeout("wait", map[string]any{"duration_ms": 50000}, 5*time.Second, 8*time.Second); got != 5*time.Second {
+		t.Fatalf("wait with maxTimeout<=10s = %v, want baseTimeout 5s", got)
+	}
+	// run_steps full budget: open_app(2000)+inter(350) + swipe(dur=400,hold=500,land=300)+inter(350) + long_press(1200)+inter(100) + wait(1000) + settle(550) + base(10000) = 16750ms
+	got := ComputeToolTimeout("run_steps", map[string]any{
+		"step_delay_ms": 100,
+		"steps": []any{
+			map[string]any{"op": "open_app"},
+			map[string]any{"op": "swipe", "duration_ms": 400, "hold_ms": 500},
+			map[string]any{"op": "long_press", "duration_ms": 1200},
+			map[string]any{"op": "wait", "duration_ms": 1000},
+		},
+	}, 10*time.Second, 90*time.Second)
+	// wait: inter after open_app uses stepDelayMs(100) not 350!
+	// 2000 + 100 + (400+500+300) + 350 + 1200 + 100 + 1000 + 550 + 10000 = 16500ms
+	if got != 16500*time.Millisecond {
+		t.Fatalf("run_steps budget = %v, want 16.5s", got)
+	}
+
+	// deepCopyValue isolates arbitrary map/slice types.
+	orig := map[string]any{
+		"labels": map[string]string{"a": "1"},
+		"nums":   []int{1, 2, 3},
+	}
+	cp := deepCopyValue(orig).(map[string]any)
+	cp["labels"].(map[string]string)["a"] = "changed"
+	cp["nums"].([]int)[0] = 99
+	if orig["labels"].(map[string]string)["a"] != "1" || orig["nums"].([]int)[0] != 1 {
+		t.Fatalf("deepCopyValue leaked shared mutable reference: orig=%+v cp=%+v", orig, cp)
+	}
+
+	// Message.UnmarshalJSON null idempotence & atomic write.
+	msg := Message{Role: RoleAssistant, Content: "keep"}
+	if err := json.Unmarshal([]byte("null"), &msg); err != nil {
+		t.Fatalf("Unmarshal null: %v", err)
+	}
+	if msg.Role != RoleAssistant || msg.Content != "keep" {
+		t.Fatalf("null Unmarshal mutated Message: %+v", msg)
+	}
+	if err := json.Unmarshal([]byte(`{"role":"user","content":123}`), &msg); err == nil {
+		t.Fatalf("expected error on numeric content")
+	}
+	if msg.Role != RoleAssistant || msg.Content != "keep" {
+		t.Fatalf("failed Unmarshal partially overwrote Message: %+v", msg)
 	}
 }

@@ -118,8 +118,16 @@ data class OverlayRuntimeState(
     val imeTopPx: Int? = null,
     /** 为主屏手势让路：为 true 时胶囊上移淡出、不接收触摸。 */
     val gestureYielded: Boolean = false,
+    /** 主屏最上层正展示系统授权/安装弹窗：无障碍浮层（胶囊与结果卡片）须立刻撤窗，避免触发系统防遮挡吞点击。 */
+    val systemPromptOnMain: Boolean = false,
+    /** 底部结果卡片窗口当前是否挂载在主屏上。 */
+    val resultCardVisible: Boolean = false,
 ) {
     /** 胶囊正文当前可见（非停靠、非退场）：抑制对应对话的超级岛与完成通知。 */
     val capsuleVisible: Boolean
         get() = capsuleBounds != null && !capsuleDocked
+
+    /** 主屏当前是否有任意无障碍浮层挂载（供事件回调快路径判断是否需要核查系统弹窗）。 */
+    val anyMainOverlayVisible: Boolean
+        get() = capsuleBounds != null || resultCardVisible
 }

@@ -52,6 +52,7 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
 
     var executed = 0
     var releasedGui = false
+    var touchedGlobalKey = false
     var abortReason: String? = null
     var lastFrameBefore = screenRef?.frameCount ?: 0L
     var lastSettleToken: SettleToken? = null
@@ -156,12 +157,20 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
                             settleAfterFastVision = false,
                         )
                     "type_text" -> typeText(screen, effectiveStep, stepNotes)
-                    "press_key" -> pressKey(effectiveStep.str("key").orEmpty(), stepNotes)
+                    "press_key" -> {
+                        val key = effectiveStep.str("key").orEmpty()
+                        if (key.lowercase() in PhoneTools.GLOBAL_KEYS) touchedGlobalKey = true
+                        pressKey(key, stepNotes)
+                    }
                     else -> "steps[$idx] 不支持的 op：$op"
                 }
             } catch (missing: Missing) {
                 missing.message ?: "未找到目标控件"
             }
+
+        if (stepNotes.isNotEmpty()) {
+            notes += stepNotes
+        }
 
         if (err != null) {
             abortReason = "steps[$idx]($op) 中止：$err"
@@ -199,6 +208,9 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     if (releasedGui) {
         return toolText(notes.joinToString("\n"))
     }
+
+    val onMainAfterBatch = !onAgentDisplay || touchedGlobalKey
+    main.post { actingOnMain = onMainAfterBatch }
 
     if (abortReason != null) {
         notes += "已执行 $executed/${steps.size} 步，$abortReason"
@@ -281,9 +293,7 @@ private fun normalizeOpenStep(step: JsonObject): JsonObject {
 }
 
 private fun PhoneTools.currentTopPackage(): String? =
-    UiSettleTracker.foregroundPackage(display)?.substringBefore('/')
-        ?: observer.foregroundApp(display)?.substringBefore('/')
-        ?: ZetaAccessibilityService.instance?.topApp(display)?.substringBefore('/')
+    observer.foregroundApp(display)?.substringBefore('/')
 
 private fun extractFirstText(obj: JsonObject): String {
     val arr = obj["content"] as? JsonArray ?: return ""

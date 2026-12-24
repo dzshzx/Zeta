@@ -26,6 +26,7 @@ import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -621,5 +622,16 @@ class LiveNotificationTest {
         } finally {
             runtime.host.shutdown()
         }
+    }
+
+    @Test
+    fun ensureChannelsDeletesRetiredReadAloudChannel() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel("read_aloud", "朗读", NotificationManager.IMPORTANCE_LOW),
+        )
+        assertNotNull(manager.getNotificationChannel("read_aloud"))
+        Notifier.ensureChannels(app)
+        assertNull("升级后必须删除已退役的 read_aloud 通知渠道", manager.getNotificationChannel("read_aloud"))
     }
 }

@@ -29,6 +29,7 @@ class PhoneToolsTargetAndInputTest {
         var visible: Boolean = true,
         var clickableFlag: Boolean = true,
         var editableFlag: Boolean = false,
+        var passwordFlag: Boolean = false,
         var nodeText: CharSequence? = "保存",
         var nodeHint: CharSequence? = null,
         var clickReturns: Boolean = true,
@@ -61,7 +62,7 @@ class PhoneToolsTargetAndInputTest {
 
         override fun isEnabled(): Boolean = true
 
-        override fun isPassword(): Boolean = false
+        override fun isPassword(): Boolean = passwordFlag
 
         override fun getText(): CharSequence? = nodeText
 
@@ -115,6 +116,7 @@ class PhoneToolsTargetAndInputTest {
         val observer =
             FakeScreenObserver(
                 imeOpen = true,
+                coverProvider = { _, _, _, _ -> Cover.Keyboard },
                 snapshotProvider = { _, _, _ ->
                     ScreenSnapshot(
                         found =
@@ -423,6 +425,185 @@ class PhoneToolsTargetAndInputTest {
         assertFalse(
             "第 2 次 refresh 脱树后不得拿 50ms 前旧值误报：${toolTextOf(typeReply)}",
             toolTextOf(typeReply).contains("和要填的不一样"),
+        )
+    }
+
+    @Test
+    fun targetDoesNotPressBackWhenNotCoveredByKeyboardOrWhenBackFails() {
+        val node = FakeNode(visible = false)
+        val whole = Box(0, 0, 1080, 2400)
+        val raw =
+            RawControl(
+                kind = "Button",
+                bounds = Box(400, 300, 680, 420),
+                text = "提交",
+                viewId = "com.example:id/submit_btn",
+                clickable = true,
+                node = node,
+            )
+        val identity = ControlIdentity.of(raw, windowId = 10, screen = whole)
+        val mainInjector = FakeDisplayInputInjector()
+        val observer =
+            FakeScreenObserver(
+                imeOpen = true,
+                coverProvider = { _, _, _, _ -> null },
+                snapshotProvider = { _, _, _ ->
+                    ScreenSnapshot(
+                        found =
+                            listOf(
+                                PhoneTools.Seen(
+                                    node = node,
+                                    centerX = 540,
+                                    centerY = 360,
+                                    label = "提交",
+                                    password = false,
+                                    identity = identity,
+                                ),
+                            ),
+                        lines = listOf("[0] Button \"提交\" id=submit_btn 可点"),
+                        imeShown = true,
+                    )
+                },
+            )
+        val phone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                observer = observer,
+                mainInput = mainInjector,
+            )
+        phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
+        phone.onReply("m1")
+
+        val reply =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("node", 0)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(reply))
+        assertTrue(
+            "cover==null（如滚出视口）时绝不得盲按 back：${mainInjector.keys}",
+            mainInjector.keys.isEmpty(),
+        )
+    }
+
+    @Test
+    fun typeTextBlocksClipboardPasteForPasswordAndEmitsSecretMarkOnBlindPasswordInput() {
+        val pwdNode =
+            FakeNode(
+                resId = "com.example:id/pwd",
+                cls = "android.widget.EditText",
+                clickableFlag = true,
+                editableFlag = true,
+                passwordFlag = true,
+                onSetText = { false },
+            )
+        val observer =
+            FakeScreenObserver(
+                imeOpen = true,
+                passwordTyping = true,
+                clipboardWriteResult = true,
+                rootsProvider = { _, _, _ -> listOf(pwdNode) },
+                snapshotProvider = { _, _, _ ->
+                    ScreenSnapshot(
+                        found = listOf(PhoneTools.Seen(pwdNode, 540, 500, "密码", password = true)),
+                        lines = listOf("[0] EditText 密码框 可输入"),
+                        imeShown = true,
+                        typingPassword = true,
+                    )
+                },
+            )
+        val phone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                observer = observer,
+                mainInput = FakeDisplayInputInjector(),
+            )
+        phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
+        phone.onReply("m1")
+
+        // 1. 密码框 ACTION_SET_TEXT 失败且含非 ASCII：禁止写系统剪贴板
+        val nonAsciiPwd =
+            phone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("node", 0)
+                        put("text", "密口令123")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue("密码框禁止经剪贴板粘贴输入", toolIsError(nonAsciiPwd))
+        assertTrue("绝不能把密码写入剪贴板：${observer.clipboardWrites}", observer.clipboardWrites.isEmpty())
+
+        // 2. 无节点盲输退路且 typingPassword=true：ASCII 输入应附带 SECRET_TYPED_MARK
+        val blindObserver =
+            FakeScreenObserver(
+                imeOpen = true,
+                passwordTyping = true,
+                clipboardWriteResult = true,
+                rootsProvider = { _, _, _ -> emptyList() },
+                snapshotProvider = { _, _, _ ->
+                    ScreenSnapshot(emptyList(), emptyList(), imeShown = true, typingPassword = true)
+                },
+            )
+        val blindShell = RecordingShell()
+        val blindPhone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                shell = blindShell,
+                observer = blindObserver,
+                mainInput = FakeDisplayInputInjector(),
+            )
+        val asciiBlind =
+            blindPhone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "Sec123")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(asciiBlind), toolIsError(asciiBlind))
+        assertTrue(
+            "无节点密码框盲输也必须输出 SECRET_TYPED_MARK：${toolTextOf(asciiBlind)}",
+            toolTextOf(asciiBlind).contains(SECRET_TYPED_MARK),
+        )
+
+        // 3. 普通非密码输入框剪贴板写入失败时应直接报告剪贴板失败而非误报仅支持英文
+        val failClipObserver =
+            FakeScreenObserver(
+                imeOpen = true,
+                passwordTyping = false,
+                clipboardWriteResult = false,
+                rootsProvider = { _, _, _ -> emptyList() },
+            )
+        val failClipPhone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                observer = failClipObserver,
+                mainInput = FakeDisplayInputInjector(),
+            )
+        val clipFail =
+            failClipPhone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "中文搜索")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(clipFail))
+        assertTrue(
+            "剪贴板写入失败应直报真实原因：${toolTextOf(clipFail)}",
+            toolTextOf(clipFail).contains("写入剪贴板失败"),
         )
     }
 }

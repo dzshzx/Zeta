@@ -3,6 +3,7 @@
 package fastgui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -159,6 +160,9 @@ func (m Message) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON decodes either string or array forms of OpenAI's "content" field.
 func (m *Message) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil
+	}
 	var wire struct {
 		Role             string          `json:"role"`
 		Content          json.RawMessage `json:"content"`
@@ -169,19 +173,27 @@ func (m *Message) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
+	var content string
+	var parts []ContentPart
+	trimmed := bytes.TrimSpace(wire.Content)
+	if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+		if trimmed[0] == '[' {
+			if err := json.Unmarshal(trimmed, &parts); err != nil {
+				return err
+			}
+		} else {
+			if err := json.Unmarshal(trimmed, &content); err != nil {
+				return err
+			}
+		}
+	}
 	m.Role = wire.Role
 	m.ReasoningContent = wire.ReasoningContent
 	m.ToolCalls = wire.ToolCalls
 	m.ToolCallID = wire.ToolCallID
-	m.Content = ""
-	m.Parts = nil
-	if len(wire.Content) == 0 || string(wire.Content) == "null" {
-		return nil
-	}
-	if wire.Content[0] == '[' {
-		return json.Unmarshal(wire.Content, &m.Parts)
-	}
-	return json.Unmarshal(wire.Content, &m.Content)
+	m.Content = content
+	m.Parts = parts
+	return nil
 }
 
 // TokenUsage aggregates prompt, cached, completion, and reasoning token counts.

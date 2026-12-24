@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -426,5 +427,50 @@ class UiSettleTrackerTest {
             engine.foregroundPackage(0),
         )
         assertTrue(token.eventSeq < engine.beginAction(0).eventSeq)
+    }
+
+    @Test
+    fun selfPackageUpdatesForegroundWithoutBumpingSeqAndDisconnectedRejectsLateEvents() {
+        val engine = UiSettleEngine(clock = { 1_000L })
+        FakeScheduler().connect(engine, selfPkg = "com.dzshzx.zeta.dev")
+
+        engine.onEvent(0, AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, "com.example.shop", 1_100L)
+        assertEquals("com.example.shop", engine.foregroundPackage(0))
+
+        // Toast / 浮层等非应用窗口（updatesForeground = false）不得污染 foregroundPackage
+        engine.onEvent(
+            displayId = 0,
+            eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            packageName = "com.android.systemui",
+            nowUptimeMs = 1_150L,
+            updatesForeground = false,
+        )
+        assertEquals("com.example.shop", engine.foregroundPackage(0))
+
+        // 切回 Zeta 自身前台窗口：不计入静默期 seq（返回 false），但必须更新 foregroundPackage 防止滞留旧包名
+        val beforeSeq = engine.beginAction(0).eventSeq
+        val selfAccepted =
+            engine.onEvent(
+                displayId = 0,
+                eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                packageName = "com.dzshzx.zeta.dev",
+                nowUptimeMs = 1_200L,
+                updatesForeground = true,
+            )
+        assertFalse(selfAccepted)
+        assertEquals(beforeSeq, engine.beginAction(0).eventSeq)
+        assertEquals("com.dzshzx.zeta.dev", engine.foregroundPackage(0))
+
+        // 服务断开后迟到的事件不得重新写入脏缓存
+        engine.onDisconnected()
+        assertFalse(
+            engine.onEvent(
+                0,
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                "com.example.stale",
+                1_300L,
+            ),
+        )
+        assertNull(engine.foregroundPackage(0))
     }
 }

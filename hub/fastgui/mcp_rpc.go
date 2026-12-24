@@ -136,7 +136,7 @@ func (c *JSONRPCMCPClient) writeMessage(msg map[string]any) error {
 
 func (c *JSONRPCMCPClient) closedErr(err error) error {
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrRPCClosed, err)
+		return fmt.Errorf("%w: %w", ErrRPCClosed, err)
 	}
 	return ErrRPCClosed
 }
@@ -180,7 +180,12 @@ func (c *JSONRPCMCPClient) call(ctx context.Context, method string, params any) 
 		"params":  params,
 	}); err != nil {
 		cleanup()
-		return nil, err
+		select {
+		case <-c.done:
+			return nil, c.closedErr(err)
+		default:
+			return nil, err
+		}
 	}
 
 	select {

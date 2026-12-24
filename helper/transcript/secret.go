@@ -23,11 +23,51 @@ func (s *Step) hideTypedSecret() bool {
 	if !ok && s.PhoneTool != "" {
 		tool, ok = s.PhoneTool, true
 	}
-	if !ok || tool != "type_text" && tool != BrowserTool {
+	if !ok || tool != "type_text" && tool != BrowserTool && tool != "run_steps" {
 		return false
 	}
 	in := parseInputObject(s.Input)
 	args, _ := phoneToolArgs(in)
+	if tool == "run_steps" {
+		rawSteps, ok := args["steps"].([]any)
+		if !ok || len(rawSteps) == 0 {
+			return false
+		}
+		hasMark := strings.Contains(s.Result, secretTypedMark)
+		changed := false
+		for _, item := range rawSteps {
+			step, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			op := strings.ToLower(strings.TrimSpace(strOf(step, "op")))
+			if op == "" {
+				op = strings.ToLower(strings.TrimSpace(strOf(step, "action")))
+			}
+			if op != "type_text" {
+				continue
+			}
+			text := strOf(step, "text")
+			if text == "" || text == secretMask {
+				continue
+			}
+			named := secretField.MatchString(strOf(step, "match")) || secretField.MatchString(strOf(step, "id"))
+			if !named && !hasMark {
+				continue
+			}
+			step["text"] = secretMask
+			changed = true
+		}
+		if !changed {
+			return false
+		}
+		out, err := json.Marshal(in)
+		if err != nil {
+			return false
+		}
+		s.Input = out
+		return true
+	}
 	text := strOf(args, "text")
 	if text == "" || text == secretMask || tool == BrowserTool && strOf(args, "action") != "type" {
 		return false
