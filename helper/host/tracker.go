@@ -321,6 +321,20 @@ func isTrackedTaskTool(name string) bool {
 	return ok && tool.TracksTask()
 }
 
+func matchPromptToolID(agentID, toolUseID, resultID string) bool {
+	if toolUseID == "" || resultID == "" {
+		return false
+	}
+	if toolUseID == resultID {
+		return true
+	}
+	if agentID == "" {
+		return false
+	}
+	prefix := agentID + ":"
+	return strings.TrimPrefix(toolUseID, prefix) == strings.TrimPrefix(resultID, prefix)
+}
+
 func (t *Tracker) observeUserResults(agentID string, ids []string) {
 	type finishedMCPCall struct {
 		agentID string
@@ -337,7 +351,9 @@ func (t *Tracker) observeUserResults(agentID string, ids []string) {
 	}
 	t.dropWaiting(func(w waitingItem) bool {
 		if w.subtype != "elicitation" {
-			return slices.Contains(ids, w.toolUseID)
+			return w.agentID == agentID && slices.ContainsFunc(ids, func(id string) bool {
+				return matchPromptToolID(agentID, w.toolUseID, id)
+			})
 		}
 		if len(finishedMCP) == 0 {
 			return false

@@ -138,15 +138,31 @@ func (c *Conversation) syncDelegatedPrompts() {
 	c.mgr.syncChildPromptsToParent(c, c.delegatedTaskID, round, gen, c.delegatedParentSession, slices.Clone(c.prompts))
 }
 
+func matchPromptToolID(agentID, toolUseID, resultID string) bool {
+	if toolUseID == "" || resultID == "" {
+		return false
+	}
+	if toolUseID == resultID {
+		return true
+	}
+	if agentID == "" {
+		return false
+	}
+	prefix := agentID + ":"
+	return strings.TrimPrefix(toolUseID, prefix) == strings.TrimPrefix(resultID, prefix)
+}
+
 // dropAnsweredPrompts：别的客户端（或别的版本的核心）答了的确认。CLI 不通知没答的这边，这边看到那次工具调用有了结果
-// （同意后跑完、拒绝后的说明）就把确认收起。子代理发起的确认，结果在子代理那一行里，所以子代理的行也要看。
-func (c *Conversation) dropAnsweredPrompts(toolResultIDs []string) {
+// （同意后跑完、拒绝后的说明）就把确认收起。子代理发起的确认，结果在子代理那一行里，所以按所属作用域隔离收起。
+func (c *Conversation) dropAnsweredPrompts(parentAgentID string, toolResultIDs []string) {
 	if len(toolResultIDs) == 0 {
 		return
 	}
 	n := len(c.prompts)
 	c.prompts = slices.DeleteFunc(c.prompts, func(p *prompt.Prompt) bool {
-		return p.Kind == prompt.KindPermission && slices.Contains(toolResultIDs, p.ToolUseID)
+		return p.Kind == prompt.KindPermission && p.AgentID == parentAgentID && slices.ContainsFunc(toolResultIDs, func(id string) bool {
+			return matchPromptToolID(parentAgentID, p.ToolUseID, id)
+		})
 	})
 	if len(c.prompts) != n {
 		c.afterPromptsDropped()

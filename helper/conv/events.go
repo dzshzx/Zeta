@@ -119,7 +119,7 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 		}
 		return c.r.ApplyBusFrameForSession(f, b, now, c.file)
 	case bridgeproto.ToolResultBody:
-		c.dropAnsweredPrompts(lf.ToolResultIDs)
+		c.dropAnsweredPrompts(lf.ParentToolUseID, lf.ToolResultIDs)
 		if fromSubagent {
 			return false
 		}
@@ -310,7 +310,7 @@ func (c *Conversation) handleStatusUpdate(b bridgeproto.StatusUpdateBody, lf hos
 }
 
 func (c *Conversation) handleUserReplay(b bridgeproto.UserReplayBody, lf host.LifecycleFrame, fromSubagent bool) bool {
-	c.dropAnsweredPrompts(lf.ToolResultIDs)
+	c.dropAnsweredPrompts(lf.ParentToolUseID, lf.ToolResultIDs)
 	if fromSubagent {
 		return false
 	}

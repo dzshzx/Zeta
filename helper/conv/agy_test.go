@@ -587,3 +587,56 @@ func TestAgyModelSupportedEffortsVariantAndOrchestratorAndConversationResetUsage
 		t.Fatalf("conversation_reset 后 get_settings 请求数 = %d，want %d", gsAfter, gsBefore+1)
 	}
 }
+
+func TestAgyDropAnsweredPromptsScopedByAgentID(t *testing.T) {
+	const childID = "11111111-2222-3333-4444-555555555555"
+	h := newAgyHarness(t, nil)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	c := h.conv(1, "a")
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "go"})
+	l := h.link(0)
+	h.feed(c, l, initLine("aaaaaaaa-1111-2222-3333-444444444444"))
+
+	// 主会话与子会话同时挂起同名裸 ToolCallID 的待确认请求。
+	h.feed(c, l, busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-main",
+		ToolCallID: "bare-call-1",
+		ToolName:   "run_command",
+		Input:      json.RawMessage(`{"CommandLine":"echo main"}`),
+	}))
+	h.feed(c, l, busOut("agy", bridgeproto.PermissionRequestBody{
+		RequestID:  "req-child",
+		ToolCallID: "bare-call-1",
+		ToolName:   "ask_question",
+		AgentID:    childID,
+		Input:      json.RawMessage(`{"questions":[]}`),
+	}))
+	if len(c.prompts) != 2 {
+		t.Fatalf("初始 prompts = %d, want 2", len(c.prompts))
+	}
+
+	// 主会话工具完成（ParentAgentID == ""），只应清掉 req-main，保留子会话 req-child。
+	h.feed(c, l, busOut("agy", bridgeproto.ToolResultBody{
+		ToolCallID: "bare-call-1",
+		Content:    []bridgeproto.ToolContentBlock{{Type: "text", Text: "main ok"}},
+	}))
+	if len(c.prompts) != 1 || c.prompts[0].RequestID != "req-child" {
+		t.Fatalf("主会话 tool_result 不得误清子会话同名待确认项：%#v", c.prompts)
+	}
+
+	// 子会话工具完成（ParentAgentID == childID），应精确清掉 req-child。
+	childResult, err := bridgeproto.EncodeFrame(
+		bridgeproto.Header{Harness: bridgeproto.HarnessAgy, Direction: bridgeproto.DirOut, ParentAgentID: childID},
+		bridgeproto.ToolResultBody{
+			ToolCallID: childID + ":bare-call-1",
+			Content:    []bridgeproto.ToolContentBlock{{Type: "text", Text: "child ok"}},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.feed(c, l, string(childResult))
+	if len(c.prompts) != 0 {
+		t.Fatalf("子会话 tool_result 应清掉子会话待确认项，剩余 %#v", c.prompts)
+	}
+}
