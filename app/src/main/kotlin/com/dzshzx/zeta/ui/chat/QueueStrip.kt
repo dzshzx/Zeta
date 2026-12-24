@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,15 +57,9 @@ fun QueueStrip(
 ) {
     if (queued.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var lastCollapseTick by remember { mutableIntStateOf(collapseTick) }
     val multiple = queued.size > 1
     LaunchedEffect(multiple) { if (!multiple) expanded = false }
-    LaunchedEffect(collapseTick) {
-        if (collapseTick != lastCollapseTick) {
-            lastCollapseTick = collapseTick
-            expanded = false
-        }
-    }
+    CollapseOnTick(collapseTick) { expanded = false }
 
     ChatStrip(
         modifier = modifier,

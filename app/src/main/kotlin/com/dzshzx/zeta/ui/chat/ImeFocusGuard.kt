@@ -167,11 +167,8 @@ internal fun ClearFocusOnImeHide(
             .distinctUntilChanged()
             .collect { typingWithIme -> currentOnTypingWithImeChange?.invoke(typingWithIme) }
     }
-    DisposableEffect(hasTypingObserver) {
-        onDispose {
-            if (hasTypingObserver) {
-                currentOnTypingWithImeChange?.invoke(false)
-            }
-        }
+    DisposableEffect(onTypingWithImeChange) {
+        val observer = onTypingWithImeChange
+        onDispose { observer?.invoke(false) }
     }
 }

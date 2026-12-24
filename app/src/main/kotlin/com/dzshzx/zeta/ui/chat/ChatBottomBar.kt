@@ -57,6 +57,7 @@ import com.dzshzx.zeta.ui.components.LocalSidePaneProgress
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
+import com.dzshzx.zeta.ui.components.miuix.ChatStripMinHeight
 import com.dzshzx.zeta.ui.components.miuix.FloatingBarHost
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
@@ -384,13 +385,11 @@ private fun ConversationInput(
             activeRequestId = pinnedPrompt?.requestId,
             resetKey = conversation,
         )
-    val statusSummary = rememberComposerStatusSummary(conversation)
     val hasLiveCrew = whileStarted {
         conversation.workflows.any { it.running } || conversation.swarmCrew?.live == true
     }
-    val hasHeaderContent =
-        hasLiveCrew ||
-            (follow.following && (statusSummary.agents != null || statusSummary.todos != null))
+    val hasLaneStatus = rememberHasComposerStatusLaneContent(conversation)
+    val hasHeaderContent = hasLiveCrew || (follow.following && hasLaneStatus)
     val queued = whileStarted { conversation.queued }
     val steering = whileStarted { conversation.steering }
     val hasAttachments by
@@ -399,13 +398,13 @@ private fun ConversationInput(
         }
     val focusManager = LocalFocusManager.current
     var collapsePanelsTick by remember { mutableIntStateOf(0) }
-    var wasTypingWithIme by remember { mutableStateOf(false) }
+    val wasTypingWithIme = remember { BooleanArray(1) }
     val onTypingWithImeChange: (Boolean) -> Unit = remember {
         { typing ->
-            if (typing && !wasTypingWithIme) {
+            if (typing && !wasTypingWithIme[0]) {
                 collapsePanelsTick++
             }
-            wasTypingWithIme = typing
+            wasTypingWithIme[0] = typing
         }
     }
     val onBeforeExpandPanel: () -> Unit = remember(focusManager) { { focusManager.clearFocus() } }
@@ -645,8 +644,6 @@ private fun ConversationInput(
  *   [resetStickyHeader] 回到贴底态），防止回底按钮首帧瞬移叠压在退场停靠栏上。
  */
 private val BottomBarStripGap = 6.dp
-private val HeaderSingleRowReserve = DockRowHeight + BottomBarStripGap
-private val QueueSingleRowReserve = 38.dp + BottomBarStripGap
 private val MinComposerFloor = 96.dp
 private val MinComposerWithAttachmentsFloor = 134.dp
 
@@ -693,30 +690,32 @@ internal fun BottomBarColumn(
                     (if (latestHasAttachments) MinComposerWithAttachmentsFloor
                         else MinComposerFloor)
                         .roundToPx()
-                val headerSingleRowPx = HeaderSingleRowReserve.roundToPx()
-                val headerReservePx =
-                    if (latestHasHeader && rem1 >= minComposerFloorPx + headerSingleRowPx) {
-                        headerSingleRowPx
-                    } else {
-                        0
-                    }
-                val queueSingleRowPx = QueueSingleRowReserve.roundToPx()
+                val cappedFontScale = fontScale.coerceIn(1f, 1.35f)
+                val queueSingleRowPx =
+                    (ChatStripMinHeight * cappedFontScale + BottomBarStripGap).roundToPx()
                 val queueReservePx =
-                    if (
-                        latestHasQueue &&
-                            rem1 - headerReservePx >= minComposerFloorPx + queueSingleRowPx
-                    ) {
+                    if (latestHasQueue && rem1 >= minComposerFloorPx + queueSingleRowPx) {
                         queueSingleRowPx
                     } else {
                         0
                     }
-                val composerMaxHeight = (rem1 - headerReservePx - queueReservePx).coerceAtLeast(0)
+                val headerSingleRowPx =
+                    (DockRowHeight * cappedFontScale + BottomBarStripGap).roundToPx()
+                val headerReservePx =
+                    if (
+                        latestHasHeader &&
+                            rem1 - queueReservePx >= minComposerFloorPx + headerSingleRowPx
+                    ) {
+                        headerSingleRowPx
+                    } else {
+                        0
+                    }
+                val composerMaxHeight = (rem1 - queueReservePx - headerReservePx).coerceAtLeast(0)
                 composerPlaceable =
                     measurables[3].measure(
                         constraints.copy(minHeight = 0, maxHeight = composerMaxHeight),
                     )
-                val queueMaxHeight =
-                    (rem1 - headerReservePx - composerPlaceable.height).coerceAtLeast(0)
+                val queueMaxHeight = (rem1 - composerPlaceable.height).coerceAtLeast(0)
                 queuePlaceable =
                     measurables[2].measure(
                         constraints.copy(minHeight = 0, maxHeight = queueMaxHeight),

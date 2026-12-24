@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,10 +17,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -135,19 +136,9 @@ internal fun ComposerStatusLane(
                     rememberSaveable(conversation.key, isSwarm, firstRunId) {
                         mutableStateOf(false)
                     }
-                var lastCollapseTick by remember { mutableIntStateOf(collapsePanelsTick) }
-                LaunchedEffect(collapsePanelsTick) {
-                    if (collapsePanelsTick != lastCollapseTick) {
-                        lastCollapseTick = collapsePanelsTick
-                        expanded = false
-                    }
-                }
+                CollapseOnTick(collapsePanelsTick) { expanded = false }
                 val expandState =
-                    remember(conversation.key, isSwarm, firstRunId) {
-                        MutableTransitionState(expanded)
-                    }
-                expandState.targetState = expanded
-                val settledCollapsed = !expandState.targetState && !expandState.currentState
+                    rememberExpandState(expanded, conversation.key, isSwarm, firstRunId)
                 CrewDock(
                     content = shownCrew,
                     expanded = expanded,
@@ -158,7 +149,7 @@ internal fun ComposerStatusLane(
                     modifier = Modifier.weight(1f),
                     expandState = expandState,
                 )
-                if (others && settledCollapsed) {
+                if (others && expandState.isSettledCollapsed) {
                     summary.todos?.let { TodoBadge(it, summary, openTodos) }
                     summary.agents?.let { AgentCountBadge(it, openAgents, DockRowHeight) }
                 }
@@ -176,13 +167,8 @@ internal fun ComposerStatusLane(
             shownSummary.agents?.let { agents ->
                 if (shownSummary.todos == null && agents.agentsOnly) {
                     var expanded by rememberSaveable(conversation.key) { mutableStateOf(false) }
-                    var lastCollapseTick by remember { mutableIntStateOf(collapsePanelsTick) }
-                    LaunchedEffect(collapsePanelsTick) {
-                        if (collapsePanelsTick != lastCollapseTick) {
-                            lastCollapseTick = collapsePanelsTick
-                            expanded = false
-                        }
-                    }
+                    CollapseOnTick(collapsePanelsTick) { expanded = false }
+                    val expandState = rememberExpandState(expanded, conversation.key)
                     AgentDock(
                         agents,
                         expanded,
@@ -192,6 +178,7 @@ internal fun ComposerStatusLane(
                         },
                         onAll = openAgents,
                         modifier = Modifier.weight(1f),
+                        expandState = expandState,
                     ) {
                         val extra =
                             extraBackgroundTasks(conversation).filter { it.kind == TaskKind.Agent }
@@ -209,6 +196,36 @@ internal fun ComposerStatusLane(
             }
         }
     }
+}
+
+@Composable
+internal fun CollapseOnTick(tick: Int, onCollapse: () -> Unit) {
+    val latestOnCollapse by rememberUpdatedState(onCollapse)
+    var lastTick by remember { mutableIntStateOf(tick) }
+    LaunchedEffect(tick) {
+        if (tick != lastTick) {
+            lastTick = tick
+            latestOnCollapse()
+        }
+    }
+}
+
+@Composable
+internal fun rememberHasComposerStatusLaneContent(conversation: Conversation): Boolean {
+    val alerts = LocalPlatform.current.alerts
+    val hasContent =
+        remember(conversation, alerts) {
+            derivedStateOf {
+                val bg = conversation.background
+                val hasActiveAgents = bg.active && bg.rest > 0
+                val hasScreen =
+                    alerts.overlayFocus !== conversation.overlay &&
+                        conversation.phoneTools?.agentDisplay != null
+                val hasTodos = conversation.todos?.allDone == false
+                hasActiveAgents || hasScreen || hasTodos
+            }
+        }
+    return whileStarted { hasContent.value }
 }
 
 @Composable

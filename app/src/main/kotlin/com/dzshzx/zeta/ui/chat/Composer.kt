@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -282,7 +283,6 @@ fun Composer(
                                     onTypingWithImeChange = onTypingWithImeChange,
                                     harness = harness,
                                     offlineHint = offlineHint,
-                                    landscapeCompact = landscapeCompact,
                                     compactHeight = compactHeight,
                                     compactSuggestions = hasSuggestions,
                                     onExpandFullScreen =
@@ -453,8 +453,21 @@ internal fun hasSomethingToSend(
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
 
 private val CompactComposerHeightThreshold = 200.dp
+private val MinSuggestionsHeight = 32.dp
 private val SuggestionsMaxHeight = 232.dp
 private val SuggestionsHorizontalPadding = 6.dp
+
+private val SuggestionsMinHeightMeasurePolicy = MeasurePolicy { measurables, constraints ->
+    if (constraints.hasBoundedHeight && constraints.maxHeight < MinSuggestionsHeight.roundToPx()) {
+        return@MeasurePolicy layout(0, 0) {}
+    }
+    val placeable = measurables.firstOrNull()?.measure(constraints)
+    if (placeable == null) {
+        layout(0, 0) {}
+    } else {
+        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+}
 
 @Composable
 internal fun ComposerSuggestionsShell(
@@ -462,29 +475,35 @@ internal fun ComposerSuggestionsShell(
     content: LazyListScope.() -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    BottomAnchoredColumn(
+    Layout(
         modifier = modifier.fillMaxWidth(),
-        top = {
-            PickerList(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .heightIn(max = SuggestionsMaxHeight)
-                        .padding(
-                            start = SuggestionsHorizontalPadding,
-                            end = SuggestionsHorizontalPadding,
-                            bottom = ZetaSpacing.Xs,
-                        ),
-                content = content,
+        measurePolicy = SuggestionsMinHeightMeasurePolicy,
+        content = {
+            BottomAnchoredColumn(
+                modifier = Modifier.fillMaxWidth(),
+                top = {
+                    PickerList(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = SuggestionsMaxHeight)
+                                .padding(
+                                    start = SuggestionsHorizontalPadding,
+                                    end = SuggestionsHorizontalPadding,
+                                    bottom = ZetaSpacing.Xs,
+                                ),
+                        content = content,
+                    )
+                },
+                bottom = {
+                    Column(Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = SuggestionsHorizontalPadding),
+                            color = colors.dividerLine,
+                        )
+                        Spacer(Modifier.height(ZetaSpacing.Xs))
+                    }
+                },
             )
-        },
-        bottom = {
-            Column(Modifier.fillMaxWidth()) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = SuggestionsHorizontalPadding),
-                    color = colors.dividerLine,
-                )
-                Spacer(Modifier.height(ZetaSpacing.Xs))
-            }
         },
     )
 }
@@ -688,8 +707,7 @@ private fun ComposerField(
     onTypingWithImeChange: ((Boolean) -> Unit)? = null,
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     offlineHint: String? = null,
-    landscapeCompact: Boolean = false,
-    compactHeight: Boolean = landscapeCompact,
+    compactHeight: Boolean = false,
     compactSuggestions: Boolean = false,
     onExpandFullScreen: (() -> Unit)? = null,
     modifier: Modifier = Modifier,

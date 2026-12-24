@@ -1,5 +1,11 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -14,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
@@ -24,6 +31,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.BackgroundStatus
+import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.CrewGroup
 import com.dzshzx.zeta.core.core
@@ -37,6 +45,7 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.Scaffold
 
 class CrewDockTest : ComposeUiTest() {
     private val opened = mutableListOf<String>()
@@ -223,5 +232,154 @@ class CrewDockTest : ComposeUiTest() {
         val dock = compose.onNodeWithTag(SwarmDockTag).getBoundsInRoot()
         assertTrue("${dock.bottom - dock.top}", (dock.bottom - dock.top).value < 817 * 0.6f)
         compose.onNodeWithText(Strings.swarmOpenBoard()).assertIsDisplayed()
+    }
+
+    @Test
+    fun crewDockSaveKeyIsolatesAcrossRunsAndConversations() {
+        val runtime = Fixtures.readyRuntime(app)
+        lateinit var convA: Conversation
+        lateinit var convB: Conversation
+        compose.runOnUiThread {
+            convA =
+                Conversation(
+                    runtime.conversations,
+                    Fixtures.workstation.defaultCwd,
+                    "conv-a",
+                    "会话 A",
+                    backend = Fixtures.workstation.id,
+                )
+            convB =
+                Conversation(
+                    runtime.conversations,
+                    Fixtures.workstation.defaultCwd,
+                    "conv-b",
+                    "会话 B",
+                    backend = Fixtures.workstation.id,
+                )
+            convA.core { it.copy(process = true, workflows = listOf(CrewSamples.run)) }
+            convB.core { it.copy(process = true, swarmCrew = CrewSamples.crew) }
+            runtime.conversations.park(convA)
+            runtime.conversations.park(convB)
+            runtime.conversations.openConversation("conv-a")
+        }
+
+        var activeConversation by mutableStateOf(convA)
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    val listState = rememberLazyListState()
+                    val follow = rememberFollowBottom(listState, following = true)
+                    ComposerStatusLane(
+                        conversation = activeConversation,
+                        follow = follow,
+                        flow = ChatFlowState(),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // 展开会话 A 第一轮工作流 wf-1
+        compose.onNodeWithTag(WorkflowDockTag).performClick()
+        advanceUi(400)
+        compose.onNodeWithText("4/4").assertIsDisplayed()
+
+        // 同会话 wf-1 结束并启动新工作流 wf-2：不得沿用旧展开态
+        compose.runOnUiThread {
+            convA.core {
+                it.copy(
+                    workflows =
+                        listOf(
+                            CrewSamples.finished,
+                            CrewSamples.run.copy(id = "wf-2", title = "第二轮工作流"),
+                        ),
+                )
+            }
+        }
+        advanceUi(400)
+        compose.onNodeWithTag(WorkflowDockTag).assertIsDisplayed()
+        compose.onAllNodesWithText("4/4").assertCountEquals(0)
+
+        // 展开 wf-2 后结束并开启蜂群：不得误展开蜂群
+        compose.onNodeWithTag(WorkflowDockTag).performClick()
+        advanceUi(400)
+        compose.onNodeWithText("4/4").assertIsDisplayed()
+        compose.runOnUiThread {
+            convA.core { it.copy(workflows = emptyList(), swarmCrew = CrewSamples.crew) }
+        }
+        advanceUi(400)
+        compose.onNodeWithTag(SwarmDockTag).assertIsDisplayed()
+        compose.onAllNodesWithText("hub-delta").assertCountEquals(0)
+
+        // 展开会话 A 蜂群后切到会话 B：会话 B 蜂群不得串台自动展开
+        compose.onNodeWithTag(SwarmDockTag).performClick()
+        advanceUi(400)
+        compose.onNodeWithText("hub-delta").assertIsDisplayed()
+        compose.runOnIdle { activeConversation = convB }
+        advanceUi(400)
+        compose.onNodeWithTag(SwarmDockTag).assertIsDisplayed()
+        compose.onAllNodesWithText("hub-delta").assertCountEquals(0)
+    }
+
+    @Test
+    fun queueStripAndCrewDockCollapseOnTickAndInvokeBeforeExpand() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.conversations.current.core {
+            it.copy(process = true, swarmCrew = CrewSamples.crew)
+        }
+        var collapseTick by mutableIntStateOf(0)
+        var queueBeforeExpand = 0
+        var crewBeforeExpand = 0
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    Scaffold {
+                        val listState = rememberLazyListState()
+                        val follow = rememberFollowBottom(listState, following = true)
+                        Column {
+                            ComposerStatusLane(
+                                conversation = runtime.conversations.current,
+                                follow = follow,
+                                flow = ChatFlowState(),
+                                collapsePanelsTick = collapseTick,
+                                onBeforeExpandPanel = { crewBeforeExpand++ },
+                            )
+                            QueueStrip(
+                                queued =
+                                    listOf(
+                                        ConvMessage("q1", "第一条排队消息", canCancel = true),
+                                        ConvMessage("q2", "第二条排队消息", canCancel = true),
+                                    ),
+                                steering = false,
+                                onSteer = {},
+                                onRecall = {},
+                                onRemove = {},
+                                collapseTick = collapseTick,
+                                onBeforeExpand = { queueBeforeExpand++ },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // 展开蜂群停靠栏与排队条，均应触发各自的 onBeforeExpand 回调
+        compose.onNodeWithTag(SwarmDockTag).performClick()
+        compose.onNodeWithText(Strings.chatQueuedCount(2)).performClick()
+        advanceUi(400)
+        assertEquals(1, crewBeforeExpand)
+        assertEquals(1, queueBeforeExpand)
+        compose.onNodeWithText("hub-delta").assertIsDisplayed()
+        compose.onNodeWithText("第二条排队消息").assertIsDisplayed()
+
+        // 递增 collapseTick，两者均应自动收起为单行，且不再重复触发 onBeforeExpand
+        compose.runOnIdle { collapseTick++ }
+        advanceUi(400)
+        compose.onAllNodesWithText("hub-delta").assertCountEquals(0)
+        compose.onAllNodesWithText("第二条排队消息").assertCountEquals(0)
+        assertEquals(1, crewBeforeExpand)
+        assertEquals(1, queueBeforeExpand)
     }
 }

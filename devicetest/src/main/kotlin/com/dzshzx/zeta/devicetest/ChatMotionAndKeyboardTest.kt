@@ -1,7 +1,10 @@
 package com.dzshzx.zeta.devicetest
 
+import android.graphics.Rect
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiObject2
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.FakeLog
@@ -50,8 +53,8 @@ class ChatMotionAndKeyboardTest {
 
     private fun swarmMemberBeta(): BySelector = By.displayId(0).pkg(Zeta.PKG).textContains("beta")
 
-    private fun writeSwarmFixture(sessionId: String): String {
-        val brainDir = "${RemoteHost.home}/.gemini/antigravity-cli/brain/$sessionId"
+    private fun writeSwarmFixture(sessionId: String, brainDir: String) {
+        require(sessionId.matches(Regex("[A-Za-z0-9._-]+"))) { "非法 sessionId: $sessionId" }
         val swarmDir = "$brainDir/.system_generated/swarm"
         RemoteHost.writeFile(
             "$swarmDir/swarm.json",
@@ -71,7 +74,6 @@ class ChatMotionAndKeyboardTest {
             """
                 .trimIndent()
         RemoteHost.writeFile("$swarmDir/members.json", membersJson.toByteArray())
-        return brainDir
     }
 
     private fun waitStableTap(what: String, selector: () -> BySelector) {
@@ -548,7 +550,8 @@ class ChatMotionAndKeyboardTest {
                 "假 AGY 的 session_init 应包含有效 session_id（实际：$initFrame）",
                 sessionId.isNotBlank(),
             )
-            brainDir = writeSwarmFixture(sessionId)
+            brainDir = "${RemoteHost.home}/.gemini/antigravity-cli/brain/$sessionId"
+            writeSwarmFixture(sessionId, brainDir)
             FakeAgy.mark("swarm-ready")
             log.awaitResult(1, TURN_MS)
             waitUntil("蜂群回归尾行落屏", UI_MS) {
@@ -560,12 +563,7 @@ class ChatMotionAndKeyboardTest {
                     Device.ui.findObject(swarmDockCollapsed())
                 }
                 .tap("展开蜂群停靠栏")
-            waitUntil("蜂群停靠栏展开后成员行与底部入口可见", UI_MS) {
-                Device.ui.hasObject(swarmDockExpandedTitle()) &&
-                    Device.ui.hasObject(swarmMemberAlpha()) &&
-                    Device.ui.hasObject(swarmMemberBeta()) &&
-                    Device.ui.hasObject(swarmOpenBoard())
-            }
+            waitSwarmDockExpanded("蜂群停靠栏展开后成员行与底部入口可见")
             waitSettled("展开态停靠栏底部入口停稳", UI_MS, key = { it.visibleBounds.top }) {
                 Device.ui.findObject(swarmOpenBoard())
             }
@@ -574,22 +572,20 @@ class ChatMotionAndKeyboardTest {
             Device.sh(
                 "input swipe ${w / 2} ${(h * 0.18).toInt()} ${w / 2} ${(h * 0.48).toInt()} 300",
             )
-            val expandedBackObj =
-                waitSettled("展开态滚离底部后回底按钮停稳", UI_MS, key = { it.visibleBounds.bottom }) {
-                    Device.ui.findObject(backToBottom())
-                }
-            val expandedBackVisualBottom =
-                expandedBackObj.parent?.visibleBounds?.bottom
-                    ?: expandedBackObj.visibleBounds.bottom
-            val expandedDockTitle =
-                waitFor("展开态停靠栏标题行", UI_MS) { Device.ui.findObject(swarmDockExpandedTitle()) }
+            val (expandedBackVisualBottom, expandedBackTouchBottom) =
+                readBackToBottomPair("展开态滚离底部后回底按钮停稳")
             val expandedDockPanelTop =
-                expandedDockTitle.parent?.parent?.visibleBounds?.top
-                    ?: expandedDockTitle.visibleBounds.top
+                readRetrying("展开态停靠栏标题行") {
+                        val title =
+                            Device.ui.findObject(swarmDockExpandedTitle())
+                                ?: return@readRetrying null
+                        title.parent?.parent?.visibleBounds ?: title.visibleBounds
+                    }
+                    .top
             assertTrue(
-                "回底按钮底边 (visual=$expandedBackVisualBottom, touch=${expandedBackObj.visibleBounds.bottom}) 不应叠压展开态停靠栏顶边 ($expandedDockPanelTop)",
+                "回底按钮底边 (visual=$expandedBackVisualBottom, touch=$expandedBackTouchBottom) 不应叠压展开态停靠栏顶边 ($expandedDockPanelTop)",
                 expandedBackVisualBottom <= expandedDockPanelTop &&
-                    expandedBackObj.visibleBounds.bottom <= expandedDockPanelTop,
+                    expandedBackTouchBottom <= expandedDockPanelTop,
             )
 
             // 3. 聚焦输入框呼出真实软键盘：停靠栏自动收起为单行（成员行与底部入口消失）
@@ -611,19 +607,14 @@ class ChatMotionAndKeyboardTest {
                         Device.ui.findObject(expandEditor())
                     }
                     .visibleBounds
-            val sendObj = waitFor("底栏发送键 ↑", UI_MS) { Device.ui.findObject(sendButton()) }
-            val sendBounds =
-                sendObj.parent
-                    ?.parent
-                    ?.children
-                    ?.firstOrNull { it.className == "android.widget.Button" }
-                    ?.visibleBounds ?: sendObj.parent?.visibleBounds ?: sendObj.visibleBounds
-            val attachObj = waitFor("底栏添加附件键 +", UI_MS) { Device.ui.findObject(attachButton()) }
-            val attachBounds = attachObj.parent?.visibleBounds ?: attachObj.visibleBounds
-            val collapsedDockObj =
-                waitFor("单行蜂群停靠栏", UI_MS) { Device.ui.findObject(swarmDockCollapsed()) }
-            val collapsedDockBounds =
-                collapsedDockObj.parent?.visibleBounds ?: collapsedDockObj.visibleBounds
+            val sendBounds = sendButtonBounds("底栏发送键 ↑")
+            val attachBounds = attachButtonBounds("底栏添加附件键 +")
+            val (collapsedDockVisualBounds, collapsedDockTouchBounds) =
+                readRetrying("单行蜂群停靠栏") {
+                    val obj = Device.ui.findObject(swarmDockCollapsed()) ?: return@readRetrying null
+                    val visual = obj.visibleBounds
+                    visual to (obj.parent?.visibleBounds ?: visual)
+                }
 
             val minSendHeightPx = (30f * density).toInt()
             assertTrue(
@@ -638,21 +629,21 @@ class ChatMotionAndKeyboardTest {
                 heightDiff <= 2,
             )
             val dx = abs(expandBounds.centerX() - sendBounds.centerX())
+            val maxAlignDxPx = (3f * density).toInt().coerceAtLeast(6)
             assertTrue(
-                "全屏编辑钮 ⤢ (cx=${expandBounds.centerX()}) 应与发送键 ↑ (cx=${sendBounds.centerX()}) 水平中轴对齐（实际差 ${dx}px）",
-                dx <= 8,
+                "全屏编辑钮 ⤢ (cx=${expandBounds.centerX()}) 应与发送键 ↑ (cx=${sendBounds.centerX()}) 水平中轴对齐（实际差 ${dx}px，上限 ${maxAlignDxPx}px）",
+                dx <= maxAlignDxPx,
             )
-            Device.ui.findObject(backToBottom())?.let { backBtn ->
-                val kbBackVisualBottom =
-                    backBtn.parent?.visibleBounds?.bottom ?: backBtn.visibleBounds.bottom
+            readOptionalBackToBottomPair()?.let { (kbBackVisualBottom, kbBackTouchBottom) ->
                 assertTrue(
-                    "键盘多行态下回底按钮底边 (visual=$kbBackVisualBottom) 不应叠压停靠栏顶边 (${collapsedDockBounds.top})",
-                    kbBackVisualBottom <= collapsedDockBounds.top,
+                    "键盘多行态下回底按钮 (visual=$kbBackVisualBottom, touch=$kbBackTouchBottom) 不应叠压停靠栏 (visualTop=${collapsedDockVisualBounds.top}, touchTop=${collapsedDockTouchBounds.top})",
+                    kbBackVisualBottom <= collapsedDockTouchBounds.top &&
+                        kbBackTouchBottom <= collapsedDockVisualBounds.top,
                 )
             }
             assertTrue(
-                "单行停靠栏底边 (${collapsedDockBounds.bottom}) 不应叠压输入框全屏编辑钮顶边 (${expandBounds.top})",
-                collapsedDockBounds.bottom <= expandBounds.top,
+                "单行停靠栏底边 (${collapsedDockTouchBounds.bottom}) 不应叠压输入框全屏编辑钮顶边 (${expandBounds.top})",
+                collapsedDockTouchBounds.bottom <= expandBounds.top,
             )
 
             // 5. 键盘开启期间主动点击停靠栏展开：真实软键盘自动收起，停靠栏完整展开显示
@@ -663,22 +654,8 @@ class ChatMotionAndKeyboardTest {
                 .tap("键盘开启期展开蜂群停靠栏")
             waitUntil("点击展开停靠栏后软键盘自动收起", 10_000) { !Keyboard.visible() }
             assertFalse("点击展开停靠栏后软键盘应真实收起", Keyboard.shown())
-            waitUntil("停靠栏完整展开显示成员行与底部入口", UI_MS) {
-                Device.ui.hasObject(swarmDockExpandedTitle()) &&
-                    Device.ui.hasObject(swarmMemberAlpha()) &&
-                    Device.ui.hasObject(swarmMemberBeta()) &&
-                    Device.ui.hasObject(swarmOpenBoard())
-            }
-            val finalSendObj =
-                waitFor("停靠栏展开后底栏发送键 ↑ 仍完整", UI_MS) { Device.ui.findObject(sendButton()) }
-            val finalSendBounds =
-                finalSendObj.parent
-                    ?.parent
-                    ?.children
-                    ?.firstOrNull { it.className == "android.widget.Button" }
-                    ?.visibleBounds
-                    ?: finalSendObj.parent?.visibleBounds
-                    ?: finalSendObj.visibleBounds
+            waitSwarmDockExpanded("停靠栏完整展开显示成员行与底部入口")
+            val finalSendBounds = sendButtonBounds("停靠栏展开后底栏发送键 ↑ 仍完整")
             assertTrue(
                 "停靠栏展开后发送键高度 (${finalSendBounds.height()}px) 不应缩水",
                 finalSendBounds.height() >= minSendHeightPx && finalSendBounds.bottom <= h,
@@ -687,14 +664,102 @@ class ChatMotionAndKeyboardTest {
             // 清空草稿收尾
             Zeta.composer().text = ""
         } finally {
-            FakeAgy.mark("swarm-ready")
-            if (Keyboard.visible()) {
-                Device.back()
-                within("收尾关闭软键盘", 5_000) { !Keyboard.visible() }
+            ignoreError { FakeAgy.mark("swarm-ready") }
+            ignoreError {
+                if (Keyboard.visible()) {
+                    Device.back()
+                    within("收尾关闭软键盘", 5_000) { !Keyboard.visible() }
+                }
             }
-            brainDir?.let { dir -> RemoteHost.run("rm -rf ${Device.q(dir)}") }
+            brainDir?.let { dir -> ignoreError { RemoteHost.run("rm -rf ${Device.q(dir)}") } }
         }
     }
+
+    private inline fun ignoreError(block: () -> Unit) {
+        try {
+            block()
+        } catch (_: Throwable) {}
+    }
+
+    private fun waitSwarmDockExpanded(what: String) {
+        waitUntil(what, UI_MS) {
+            Device.ui.hasObject(swarmDockExpandedTitle()) &&
+                Device.ui.hasObject(swarmMemberAlpha()) &&
+                Device.ui.hasObject(swarmMemberBeta()) &&
+                Device.ui.hasObject(swarmOpenBoard())
+        }
+    }
+
+    private fun clickableAncestor(obj: UiObject2): UiObject2? {
+        var cur: UiObject2? = obj
+        while (cur != null && !cur.isClickable) {
+            cur = cur.parent
+        }
+        return cur
+    }
+
+    private fun <T> readRetrying(what: String, query: () -> T?): T =
+        waitFor(what, UI_MS) {
+            try {
+                query()
+            } catch (_: StaleObjectException) {
+                null
+            }
+        }
+
+    private fun readBackToBottomPair(what: String): Pair<Int, Int> {
+        val settled =
+            waitSettled(what, UI_MS, key = { it.visibleBounds.bottom }) {
+                Device.ui.findObject(backToBottom())
+            }
+        val settledTouch = settled.visibleBounds.bottom
+        return try {
+            val visual = settled.parent?.visibleBounds?.bottom ?: settledTouch
+            visual to settledTouch
+        } catch (_: StaleObjectException) {
+            readRetrying(what) {
+                val fresh = Device.ui.findObject(backToBottom()) ?: return@readRetrying null
+                val touch = fresh.visibleBounds.bottom
+                (fresh.parent?.visibleBounds?.bottom ?: touch) to touch
+            }
+        }
+    }
+
+    private fun readOptionalBackToBottomPair(): Pair<Int, Int>? {
+        repeat(3) {
+            try {
+                val btn = Device.ui.findObject(backToBottom()) ?: return null
+                val touch = btn.visibleBounds.bottom
+                val visual = btn.parent?.visibleBounds?.bottom ?: touch
+                return visual to touch
+            } catch (_: StaleObjectException) {}
+        }
+        return null
+    }
+
+    private fun attachButtonBounds(what: String): Rect =
+        readRetrying(what) {
+            val obj = Device.ui.findObject(attachButton()) ?: return@readRetrying null
+            val objBounds = obj.visibleBounds
+            val visualBounds = obj.parent?.visibleBounds
+            if (visualBounds != null && objBounds.contains(visualBounds)) {
+                visualBounds
+            } else {
+                objBounds
+            }
+        }
+
+    private fun sendButtonBounds(what: String): Rect =
+        readRetrying(what) {
+            val sendObj = Device.ui.findObject(sendButton()) ?: return@readRetrying null
+            val host = clickableAncestor(sendObj) ?: return@readRetrying null
+            val iconBounds = sendObj.visibleBounds
+            val visualButton =
+                host.children.firstOrNull {
+                    it.className == "android.widget.Button" && it.visibleBounds.contains(iconBounds)
+                }
+            (visualButton ?: host).visibleBounds
+        }
 
     private companion object {
         const val GESTURAL_NAVBAR = "com.android.internal.systemui.navbar.gestural"

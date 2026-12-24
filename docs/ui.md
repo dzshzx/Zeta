@@ -34,7 +34,7 @@ FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
 - **工具步骤的合并规则两端共用**：改 `hub/chat/items/timeline.go` 的合并、标题、用时或头尾预览规则时，同步改 `ui/chat/WorkTimeline.kt` 并更新共用用例 `hub/chat/items/testdata/timeline.json`。相邻同类步骤（含运行中、失败与实时输出）并成一行，仅带图与子代理保持独立；看着的一步并进合并行时保持展开。Android 工作组折叠态只留单行摘要，不挂折叠思考预览或 Diff 卡片，合并组展开也不截断。
 - **步骤标题行的尺寸与层级以 `FoldHeader.kt` 为单一真源**：图标槽、首行高度、嵌套圆点槽与竖线断口统一在 `ui/components/miuix/FoldHeader.kt` 定义，`WorkSummaryRow` 直接复用 `FoldHeaderRow`，图标对齐首行标题；已完成步骤保持柔灰退后，运行态提亮并带呼吸光晕与统一扫光，失败原因小字保持柔灰不整句染红。页面底色上的块用 `pageBlock`，卡片里的用 `nestedBlock`；流式思考尾部渐隐（`ThinkingTail`）按已知底色走主画布渐变覆盖、跳过 `saveLayer`。
 - **三种多代理各有样子**：普通子代理按会话 ID 固定彩色头像，聊天条展开后就能打开对话，完整列表分进行中（含等待）和已结束两组，工作流是状态图标加进度条，协同队伍是带身份图标的头像（`ui/components/CrewParts.kt`）。进展只在输入框上方更新，翻历史、接着聊天都不收起；聊天里只留一行记录。
-- **输入框上方的状态只占一行**（`ComposerStatusLane`）：工作流或协同队伍占主位，待办和其余代理（`background.rest`）缩成右侧的圆形标记，不往上叠第二条胶囊；主位点开后只剩它自己。单独展示的子代理点开后在输入框上方展开，底部进入完整列表。底栏纵向预算由 `ChatBottomAwareLayout` 统一扣除安全区与键盘后沿 `Constraints` 下传；输入获焦弹起键盘时展开态面板自动收为单行，严禁在任何紧缩态静默隐藏已挂附件或待审批入口。
+- **输入框上方的状态只占一行**（`ComposerStatusLane`）：工作流或协同队伍占主位，待办和其余代理（`background.rest`）缩成右侧的圆形标记，不往上叠第二条胶囊；主位点开后只剩它自己。单独展示的子代理点开后在输入框上方展开，底部进入完整列表。底栏纵向预算由 `ChatBottomAwareLayout` 扣除顶栏净空、由 `ChatBottomBar` 统一扣除安全区与键盘后沿 `Constraints` 下传；输入获焦弹起键盘时展开态面板自动收为单行，严禁在任何紧缩态静默隐藏已挂附件或待审批入口。
 
 ## 双引擎范围与能力对齐
 

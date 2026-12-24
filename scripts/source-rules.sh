@@ -132,8 +132,8 @@ ban_code '别用 remember(colorScheme) 或局部别名 remember(colors/scheme)�
   'remember\(([^)]*[^[:alnum:]_])?(colorScheme|colors|scheme)([[:space:]]*[,)]|$)' app/src/main/kotlin
 
 # 聊天底栏的 IME 安全区与焦点守卫统一收口于 ChatBottomBar / ImeFocusGuard / ComposerFullScreenEditor，避免子面板私自叠扣键盘或分散读 IME。
-ban_code 'ui/chat 下禁止私自调用 WindowInsets.ime / isImeVisible / imePadding / barSafeWithImeInsets，请沿 ChatBottomAwareLayout 下传的 Constraints 布局（仅 ChatBottomBar / ImeFocusGuard / ComposerFullScreenEditor 豁免）' \
-  '(WindowInsets\.(ime|isImeVisible)|imePadding\(|barSafeWithImeInsets)' \
+ban_api 'ui/chat 下禁止私自读取/导入 Compose IME 或 safeDrawing inset（含 barSafeWithImeInsets），请由 ChatBottomAwareLayout 扣顶栏、ChatBottomBar 统一扣安全区与键盘后沿 Constraints 下传（仅 ChatBottomBar / ImeFocusGuard / ComposerFullScreenEditor 豁免）' \
+  '(androidx\.compose\.foundation\.layout\.(ime|imeAnimationTarget|isImeVisible|imePadding|safeDrawing)([^[:alnum:]_]|$)|WindowInsets(\.Companion)?\.(ime|imeAnimationTarget|isImeVisible|safeDrawing)([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(imePadding|barSafeWithImeInsets)\()' \
   app/src/main/kotlin/com/dzshzx/zeta/ui/chat \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ChatBottomBar.kt' \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ImeFocusGuard.kt' \

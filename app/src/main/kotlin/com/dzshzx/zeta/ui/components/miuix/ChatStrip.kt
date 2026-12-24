@@ -42,6 +42,7 @@ private val ChatStripCorner = ZetaCorner.Surface
 private val ChatStripStart = ZetaSpacing.Md
 private val ChatStripEnd = 4.dp
 private val ChatStripLine = 32.dp
+val ChatStripMinHeight: Dp = ChatStripLine + 6.dp
 
 /**
  * 输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕）：一行 [content]，给了 [onClick] 时整行可点。[below] 是这一行下面点开的清单，用
@@ -75,7 +76,7 @@ fun ChatStrip(
                                 else Modifier,
                             )
                             .then(headerModifier)
-                            .heightIn(min = ChatStripLine + 6.dp)
+                            .heightIn(min = ChatStripMinHeight)
                             .padding(
                                 start = ChatStripStart,
                                 end = ChatStripEnd,

@@ -6,11 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,8 +17,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
@@ -47,15 +45,12 @@ class BackToBottomAndEdgeBarTest : ComposeUiTest() {
         val topClearance = 80.dp
         val roomyAnchor = 100.dp
         val crampedAnchor = 290.dp
-        var density: Density? = null
-        var usable by mutableStateOf(true)
 
         compose.setContent {
-            density = LocalDensity.current
             ZetaTheme {
                 Box(Modifier.size(width = 360.dp, height = containerHeight).testTag("host")) {
                     BackToBottomOverlay(
-                        usable = usable,
+                        usable = true,
                         state = state,
                         topClearance = topClearance,
                     )
@@ -63,28 +58,14 @@ class BackToBottomAndEdgeBarTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        val d = checkNotNull(density)
-        val roomyAnchorPx = with(d) { roomyAnchor.roundToPx() }
-        val crampedAnchorPx = with(d) { crampedAnchor.roundToPx() }
+        val roomyAnchorPx = with(compose.density) { roomyAnchor.roundToPx() }
+        val crampedAnchorPx = with(compose.density) { crampedAnchor.roundToPx() }
 
         compose.runOnUiThread { state.anchorBottomBarHeightPx = roomyAnchorPx }
         advanceUi()
 
         val hostBounds = compose.onNodeWithTag("host").getBoundsInRoot()
-        val buttonNode = compose.onNodeWithContentDescription(Strings.chatScrollToBottom())
-        buttonNode.assertExists().assertIsDisplayed()
-        buttonNode.assert(hasStateDescription(Strings.coreStepNeedsApproval()))
-        compose.onNodeWithText("7").assertExists()
-
-        val buttonBounds = buttonNode.getBoundsInRoot()
-        assertTrue(
-            "回底按钮顶缘应不高于顶栏下缘：top=${buttonBounds.top}, min=${hostBounds.top + topClearance}",
-            buttonBounds.top >= hostBounds.top + topClearance - 0.5.dp,
-        )
-        assertTrue(
-            "回底按钮底缘应不压入锚定底栏：bottom=${buttonBounds.bottom}, max=${hostBounds.bottom - roomyAnchor}",
-            buttonBounds.bottom <= hostBounds.bottom - roomyAnchor + 0.5.dp,
-        )
+        assertBackToBottomVisibleInBounds(hostBounds, topClearance, roomyAnchor, "紧缩前")
 
         // 增大底栏锚定高度，使顶栏与底栏间剩余空间不足 36dp
         compose.runOnUiThread { state.anchorBottomBarHeightPx = crampedAnchorPx }
@@ -100,43 +81,15 @@ class BackToBottomAndEdgeBarTest : ComposeUiTest() {
         compose.runOnUiThread { state.anchorBottomBarHeightPx = roomyAnchorPx }
         advanceUi()
 
-        val restoredNode = compose.onNodeWithContentDescription(Strings.chatScrollToBottom())
-        restoredNode.assertExists().assertIsDisplayed()
-        restoredNode.assert(hasStateDescription(Strings.coreStepNeedsApproval()))
-        compose.onNodeWithText("7").assertExists()
-
-        val restoredBounds = restoredNode.getBoundsInRoot()
-        assertTrue(
-            "恢复后按钮顶缘应不高于顶栏下缘：top=${restoredBounds.top}",
-            restoredBounds.top >= hostBounds.top + topClearance - 0.5.dp,
-        )
-        assertTrue(
-            "恢复后按钮底缘应不压入锚定底栏：bottom=${restoredBounds.bottom}",
-            restoredBounds.bottom <= hostBounds.bottom - roomyAnchor + 0.5.dp,
-        )
+        assertBackToBottomVisibleInBounds(hostBounds, topClearance, roomyAnchor, "恢复后")
     }
 
     @Test
     fun externalSessionNoticeKeepsActionButtonVisibleAndClickableWhenCramped() {
-        val runtime = Fixtures.readyRuntime(app)
-        val conversation = runtime.conversations.current
-        val longSummary =
-            (1..12).joinToString("\n") { idx ->
+        val conversation =
+            blockedHandoffConversation(12) { idx ->
                 "第 $idx 行：该会话正在另一台设备上的终端进程中持续占用，请确认那边已空闲后再一键接管到本地继续对话。"
             }
-        conversation.core {
-            it.copy(
-                blocked = true,
-                handoff =
-                    HandoffCard(
-                        title = "对话正在别处运行",
-                        summary = longSummary,
-                        button = "接管对话",
-                        enabled = true,
-                    ),
-            )
-        }
-        assertFalse(conversation.handoff.handing)
 
         compose.setContent {
             ZetaTheme {
@@ -168,25 +121,10 @@ class BackToBottomAndEdgeBarTest : ComposeUiTest() {
 
     @Test
     fun externalSessionNoticeRendersAndClicksInsideUnboundedVerticalScroll() {
-        val runtime = Fixtures.readyRuntime(app)
-        val conversation = runtime.conversations.current
-        val longSummary =
-            (1..20).joinToString("\n") { idx ->
+        val conversation =
+            blockedHandoffConversation(20) { idx ->
                 "第 $idx 行：外层无界垂直滚动容器下说明正文必须受最大高度约束，既不能抛出无限约束异常，也不能把整屏撑爆。"
             }
-        conversation.core {
-            it.copy(
-                blocked = true,
-                handoff =
-                    HandoffCard(
-                        title = "对话正在别处运行",
-                        summary = longSummary,
-                        button = "接管对话",
-                        enabled = true,
-                    ),
-            )
-        }
-        assertFalse(conversation.handoff.handing)
 
         compose.setContent {
             ZetaTheme {
@@ -204,5 +142,50 @@ class BackToBottomAndEdgeBarTest : ComposeUiTest() {
         actionNode.performClick()
         compose.waitForIdle()
         assertTrue("无界滚动容器内点击底部操作按钮后应触发接管", conversation.handoff.handing)
+    }
+
+    private fun assertBackToBottomVisibleInBounds(
+        hostBounds: DpRect,
+        topClearance: Dp,
+        anchor: Dp,
+        phase: String,
+    ) {
+        val buttonNode = compose.onNodeWithContentDescription(Strings.chatScrollToBottom())
+        buttonNode.assertExists().assertIsDisplayed()
+        buttonNode.assert(hasStateDescription(Strings.coreStepNeedsApproval()))
+        compose.onNodeWithText("7").assertExists().assertIsDisplayed()
+
+        val buttonBounds = buttonNode.getBoundsInRoot()
+        assertTrue(
+            "${phase}按钮顶缘应不高于顶栏下缘：top=${buttonBounds.top}, min=${hostBounds.top + topClearance}",
+            buttonBounds.top >= hostBounds.top + topClearance - 0.5.dp,
+        )
+        assertTrue(
+            "${phase}按钮底缘应不压入锚定底栏：bottom=${buttonBounds.bottom}, max=${hostBounds.bottom - anchor}",
+            buttonBounds.bottom <= hostBounds.bottom - anchor + 0.5.dp,
+        )
+    }
+
+    private fun blockedHandoffConversation(
+        lineCount: Int,
+        lineText: (Int) -> String,
+    ): Conversation {
+        val runtime = Fixtures.readyRuntime(app)
+        val conversation = runtime.conversations.current
+        val longSummary = (1..lineCount).joinToString("\n", transform = lineText)
+        conversation.core {
+            it.copy(
+                blocked = true,
+                handoff =
+                    HandoffCard(
+                        title = "对话正在别处运行",
+                        summary = longSummary,
+                        button = "接管对话",
+                        enabled = true,
+                    ),
+            )
+        }
+        assertFalse(conversation.handoff.handing)
+        return conversation
     }
 }

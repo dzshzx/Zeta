@@ -137,6 +137,7 @@ rules=(
   "$P/core/CameraPhotos.kt|$composer"
   "$P/ui/components/miuix/Menus.kt|$composer"
   "$P/ui/components/miuix/TextFields.kt|$composer"
+  "$P/ui/components/miuix/ChatStrip.kt|$composer"
   "$P/ui/components/SlideInPage.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/components/BackHandler.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/components/PaneDrawer.kt|local-chat chat-motion-and-keyboard"

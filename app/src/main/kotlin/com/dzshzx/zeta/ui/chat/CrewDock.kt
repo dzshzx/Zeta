@@ -104,6 +104,52 @@ internal fun crewDockContent(conversation: Conversation): CrewDockContent? {
     return whileStarted { content.value }
 }
 
+internal val MutableTransitionState<Boolean>.isSettledCollapsed: Boolean
+    get() = !targetState && !currentState
+
+@Composable
+internal fun rememberExpandState(
+    expanded: Boolean,
+    vararg keys: Any?,
+): MutableTransitionState<Boolean> =
+    remember(*keys) { MutableTransitionState(expanded) }.also { it.targetState = expanded }
+
+@Composable
+private fun DockFoldBody(
+    expandState: MutableTransitionState<Boolean>,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visibleState = expandState,
+        enter = foldEnter(Alignment.Top),
+        exit = foldExit(Alignment.Top),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun DockFoldSection(
+    body: @Composable () -> Unit,
+    footer: @Composable () -> Unit,
+) {
+    BottomAnchoredColumn(
+        modifier = Modifier.fillMaxWidth(),
+        top = { DockBody(body) },
+        bottom = footer,
+    )
+}
+
+@Composable
+private fun DockFoldBody(
+    expandState: MutableTransitionState<Boolean>,
+    body: @Composable () -> Unit,
+    footer: @Composable () -> Unit,
+) {
+    DockFoldBody(expandState) { DockFoldSection(body = body, footer = footer) }
+}
+
 @Composable
 internal fun AgentDock(
     summary: LaneAgentSummary,
@@ -111,13 +157,12 @@ internal fun AgentDock(
     onToggle: () -> Unit,
     onAll: () -> Unit,
     modifier: Modifier,
+    expandState: MutableTransitionState<Boolean> = rememberExpandState(expanded),
     rows: () -> List<SheetRow>,
 ) {
     val pages = LocalCrewPages.current
-    val expandState = remember { MutableTransitionState(expanded) }
     expandState.targetState = expanded
-    val settledCollapsed = !expandState.targetState && !expandState.currentState
-    val showActivity = settledCollapsed && summary.activity.isNotBlank()
+    val showActivity = expandState.isSettledCollapsed && summary.activity.isNotBlank()
     val description =
         Strings.chatLaneAgentsA11y(
             if (showActivity) "${summary.label} ${summary.activity}" else summary.label,
@@ -152,70 +197,62 @@ internal fun AgentDock(
                 )
             }
         }
-        AnimatedVisibility(
-            visibleState = expandState,
-            enter = foldEnter(Alignment.Top),
-            exit = foldExit(Alignment.Top),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        DockFoldBody(expandState) {
             val all = whileStarted(rows)
             val active = all.filter { it.agent?.active == true }
             // 本轮的最后一个代理做完后，主会话可能仍在收尾。
             val shown = active.ifEmpty { all.take(summary.count) }
-            BottomAnchoredColumn(
-                modifier = Modifier.fillMaxWidth(),
-                top = {
-                    DockBody {
-                        shown.forEach { row ->
-                            val agent = requireNotNull(row.agent)
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .heightIn(min = DockRowHeight)
-                                    .clickable(role = Role.Button) {
-                                        when (val target = row.target) {
-                                            is SheetTarget.Subagent -> pages.openSubagent(target.id)
-                                            is SheetTarget.Task -> pages.openTask(target.id)
-                                            else -> onAll()
-                                        }
+            DockFoldSection(
+                body = {
+                    shown.forEach { row ->
+                        val agent = requireNotNull(row.agent)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = DockRowHeight)
+                                .clickable(role = Role.Button) {
+                                    when (val target = row.target) {
+                                        is SheetTarget.Subagent -> pages.openSubagent(target.id)
+                                        is SheetTarget.Task -> pages.openTask(target.id)
+                                        else -> onAll()
                                     }
-                                    .padding(horizontal = DockPadding, vertical = ZetaSpacing.Xs),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AgentAvatar(agent.id, DockIconSize)
-                                Spacer(Modifier.width(DockGap))
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        DockTitle(row.title, Modifier.weight(1f, fill = false))
-                                        Spacer(Modifier.width(ZetaSpacing.Sm))
-                                        Text(
-                                            row.fullStatus.ifBlank {
-                                                if (agent.active) Strings.chatWorking()
-                                                else Strings.tasksStateEnded()
-                                            },
-                                            style = dockTextStyle(),
-                                            color =
-                                                if (row.statusTone == StatusTone.Error)
-                                                    statusTextColor(row.statusTone)
-                                                else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (row.detail.isNotBlank()) {
-                                        Text(
-                                            row.detail,
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                }
+                                .padding(horizontal = DockPadding, vertical = ZetaSpacing.Xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AgentAvatar(agent.id, DockIconSize)
+                            Spacer(Modifier.width(DockGap))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    DockTitle(row.title, Modifier.weight(1f, fill = false))
+                                    Spacer(Modifier.width(ZetaSpacing.Sm))
+                                    Text(
+                                        row.fullStatus.ifBlank {
+                                            if (agent.active) Strings.chatWorking()
+                                            else Strings.tasksStateEnded()
+                                        },
+                                        style = dockTextStyle(),
+                                        color =
+                                            if (row.statusTone == StatusTone.Error)
+                                                statusTextColor(row.statusTone)
+                                            else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (row.detail.isNotBlank()) {
+                                    Text(
+                                        row.detail,
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
                     }
                 },
-                bottom = { DockFooter(Strings.chatStatusTabAgents(all.size), onAll) },
+                footer = { DockFooter(Strings.chatStatusTabAgents(all.size), onAll) },
             )
         }
     }
@@ -227,17 +264,16 @@ internal fun CrewDock(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    expandState: MutableTransitionState<Boolean>? = null,
+    expandState: MutableTransitionState<Boolean> = rememberExpandState(expanded),
 ) {
     val pages = LocalCrewPages.current
-    val resolvedExpandState = expandState ?: remember { MutableTransitionState(expanded) }
-    resolvedExpandState.targetState = expanded
+    expandState.targetState = expanded
     val crew = content.crew
     if (crew != null) {
         SwarmDock(
             crew = crew,
             expanded = expanded,
-            expandState = resolvedExpandState,
+            expandState = expandState,
             onToggle = onToggle,
             onOpen = pages.openSwarm,
             onOpenMember = pages.openSubagent,
@@ -247,7 +283,7 @@ internal fun CrewDock(
         WorkflowDock(
             runs = content.runs,
             expanded = expanded,
-            expandState = resolvedExpandState,
+            expandState = expandState,
             onToggle = onToggle,
             onOpen = pages.openWorkflow,
             modifier = modifier,
@@ -378,9 +414,8 @@ private fun WorkflowDock(
     modifier: Modifier = Modifier,
 ) {
     val single = runs.singleOrNull()
-    val settledCollapsed = !expandState.targetState && !expandState.currentState
     DockPanel(modifier, WorkflowDockTag) {
-        if (settledCollapsed) {
+        if (expandState.isSettledCollapsed) {
             WorkflowDockLine(runs, onToggle)
         } else {
             DockHeader(
@@ -395,34 +430,25 @@ private fun WorkflowDock(
                 )
             }
         }
-        AnimatedVisibility(
-            visibleState = expandState,
-            enter = foldEnter(Alignment.Top),
-            exit = foldExit(Alignment.Top),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            BottomAnchoredColumn(
-                modifier = Modifier.fillMaxWidth(),
-                top = {
-                    DockBody {
-                        if (single != null) {
-                            WorkflowPhaseRows(single.phases)
-                        } else {
-                            runs.forEachIndexed { index, run ->
-                                if (index > 0) DockDivider()
-                                WorkflowRunRow(run, onClick = { onOpen(run.id) })
-                                WorkflowPhaseRows(run.phases)
-                            }
-                        }
+        DockFoldBody(
+            expandState = expandState,
+            body = {
+                if (single != null) {
+                    WorkflowPhaseRows(single.phases)
+                } else {
+                    runs.forEachIndexed { index, run ->
+                        if (index > 0) DockDivider()
+                        WorkflowRunRow(run, onClick = { onOpen(run.id) })
+                        WorkflowPhaseRows(run.phases)
                     }
-                },
-                bottom = {
-                    if (single != null) {
-                        DockFooter(Strings.workflowOpenPage(), onClick = { onOpen(single.id) })
-                    }
-                },
-            )
-        }
+                }
+            },
+            footer = {
+                if (single != null) {
+                    DockFooter(Strings.workflowOpenPage(), onClick = { onOpen(single.id) })
+                }
+            },
+        )
     }
 }
 
@@ -545,9 +571,8 @@ private fun SwarmDock(
     onOpenMember: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val settledCollapsed = !expandState.targetState && !expandState.currentState
     DockPanel(modifier, SwarmDockTag) {
-        if (settledCollapsed) {
+        if (expandState.isSettledCollapsed) {
             DockHeader(
                 icon = ZetaIcons.SwarmTeam,
                 expanded = false,
@@ -566,22 +591,11 @@ private fun SwarmDock(
                 DockTitle(crew.title, Modifier.weight(1f).semantics { heading() })
             }
         }
-        AnimatedVisibility(
-            visibleState = expandState,
-            enter = foldEnter(Alignment.Top),
-            exit = foldExit(Alignment.Top),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            BottomAnchoredColumn(
-                modifier = Modifier.fillMaxWidth(),
-                top = {
-                    DockBody {
-                        crew.members.forEach { DockMemberRow(it, onOpenMember) }
-                    }
-                },
-                bottom = { DockFooter(Strings.swarmOpenBoard(), onClick = onOpen) },
-            )
-        }
+        DockFoldBody(
+            expandState = expandState,
+            body = { crew.members.forEach { DockMemberRow(it, onOpenMember) } },
+            footer = { DockFooter(Strings.swarmOpenBoard(), onClick = onOpen) },
+        )
     }
 }
 
