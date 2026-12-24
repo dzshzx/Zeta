@@ -49,6 +49,7 @@ var fileIconByExt = map[string]ToolIcon{
 	".avi":  IconVideo,
 	".flv":  IconVideo,
 	".m4v":  IconVideo,
+	".ogv":  IconVideo,
 	".3gp":  IconVideo,
 	".wmv":  IconVideo,
 	".mpg":  IconVideo,

@@ -57,6 +57,8 @@ class ToolLooksTest {
         assertEquals(MiuixSymbolIcons.Delete, ToolLook(icon = "delete").iconVector())
 
         assertEquals(MiuixSymbolIcons.Video, fileIconFor("/tmp/Screenrecorder.mp4"))
+        assertEquals(MiuixSymbolIcons.Video, fileIconFor("/tmp/clip.ogv"))
+        assertEquals(MiuixSymbolIcons.Video, fileIconFor("/tmp/phone.3gp"))
         assertEquals(MiuixSymbolIcons.Music1, fileIconFor("meeting.m4a"))
         assertEquals(MiuixSymbolIcons.GeneratePdf, fileIconFor("manual.pdf"))
         assertEquals(MiuixSymbolIcons.Compress, fileIconFor("release.zip"))

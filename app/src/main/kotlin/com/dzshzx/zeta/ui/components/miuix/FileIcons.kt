@@ -53,7 +53,7 @@ private val FileIconByExt: Map<String, String> = buildMap {
         for (ext in exts.split(' ')) put(ext, kind)
     }
     add("image", ".png .jpg .jpeg .webp .gif .bmp .heic .avif .svg .ico")
-    add("video", ".mp4 .mov .mkv .webm .avi .flv .m4v .3gp .wmv .mpg .mpeg")
+    add("video", ".mp4 .mov .mkv .webm .avi .flv .m4v .ogv .3gp .wmv .mpg .mpeg")
     add("audio", ".mp3 .wav .flac .aac .ogg .m4a .opus .wma .amr .aiff .mid .midi")
     add("pdf", ".pdf")
     add(

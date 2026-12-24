@@ -11,6 +11,8 @@ func TestFileIcon(t *testing.T) {
 		{"icon.svg", IconImage},
 		{"/tmp/Screenrecorder-2026-12-04.mp4", IconVideo},
 		{"clip.MOV", IconVideo},
+		{"clip.ogv", IconVideo},
+		{"phone.3gp", IconVideo},
 		{"meeting.m4a", IconAudio},
 		{"song.FLAC", IconAudio},
 		{"/docs/manual.pdf", IconPdf},

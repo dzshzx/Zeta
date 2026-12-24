@@ -393,14 +393,19 @@ private fun NativeMediaPlayerView(
                 positionState.longValue = durationMs
             }
             created.setOnErrorListener { failedPlayer, _, _ ->
+                if (mp === failedPlayer) mp = null
                 if (!disposed) {
                     playbackFailed = true
                     playing = false
                     prepared = false
                     if (player === failedPlayer) player = null
                 }
-                runCatching { failedPlayer.setSurface(null) }
-                runCatching { failedPlayer.release() }
+                try {
+                    failedPlayer.setSurface(null)
+                } catch (_: RuntimeException) {}
+                try {
+                    failedPlayer.release()
+                } catch (_: RuntimeException) {}
                 true
             }
             created.prepareAsync()

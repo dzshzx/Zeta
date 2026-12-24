@@ -597,6 +597,7 @@ internal fun ComposerAttachments(
                 UploadVideoThumbnail(
                     file = file,
                     size = thumbnailSize,
+                    compact = compact,
                     onBeforeOpenPreview = onBeforeOpenPreview,
                 ) {
                     onRemoveFile(file)
@@ -669,6 +670,7 @@ private fun UploadThumbnail(
 private fun UploadVideoThumbnail(
     file: FileUpload,
     size: Dp = AttachmentThumbnailSize,
+    compact: Boolean = false,
     onBeforeOpenPreview: (() -> Unit)? = null,
     onRemove: () -> Unit,
 ) {
@@ -709,7 +711,7 @@ private fun UploadVideoThumbnail(
         onClick = openPreview,
         onClickLabel = if (canPreview) Strings.filePreviewPlay() else null,
         onRemove = onRemove,
-        overlay = { VideoPlayBadge(compact = size < 48.dp) },
+        overlay = { VideoPlayBadge(compact = compact) },
     )
 }
 

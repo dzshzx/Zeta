@@ -20,6 +20,7 @@ internal fun errorReason(err: Throwable): String =
 object FileExport {
     private const val BUFFER_BYTES = 32 * 1024
     private const val APK_MIME = "application/vnd.android.package-archive"
+    private const val OCTET_STREAM_MIME = "application/octet-stream"
 
     fun isApk(fileName: String, mime: String? = null): Boolean {
         val cleanMime = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
@@ -30,7 +31,7 @@ object FileExport {
 
     fun normalizeMimeType(mime: String?, fileName: String = ""): String {
         val clean = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
-        if (clean.isNotEmpty() && clean != "application/octet-stream") {
+        if (clean.isNotEmpty() && clean != OCTET_STREAM_MIME) {
             return clean
         }
         val ext = fileName.substringAfterLast('.', "").lowercase()
@@ -89,7 +90,7 @@ object FileExport {
                     MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
                 } else {
                     null
-                } ?: clean.ifEmpty { "application/octet-stream" }
+                } ?: clean.ifEmpty { OCTET_STREAM_MIME }
             }
         }
     }
@@ -184,7 +185,7 @@ object FileExport {
             }
             val effectiveMime =
                 mime?.substringBefore(';')?.trim()?.takeIf {
-                    it.isNotEmpty() && !it.equals("application/octet-stream", ignoreCase = true)
+                    it.isNotEmpty() && !it.equals(OCTET_STREAM_MIME, ignoreCase = true)
                 } ?: providerMime
             val fallbackName = fileName.ifBlank { uriSegment }
             val resolvedMime = normalizeMimeType(effectiveMime, fallbackName)

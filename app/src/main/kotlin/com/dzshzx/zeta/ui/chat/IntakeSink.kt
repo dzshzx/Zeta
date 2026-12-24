@@ -49,7 +49,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
- * 输入栏这一头：把送进来的东西（[Intake]）、附件菜单里选的图片和文件、撤回的排队消息放进这个对话的草稿 [draft]。
+ * 输入栏这一头：把送进来的东西（[Intake]）、附件菜单里选的媒体和文件、撤回的排队消息放进这个对话的草稿 [draft]。
  * 文字接在草稿后面；截屏做成图片附件，放不下的当文件；选的、分享来的文件原样复制进对话所在的主机，图片另带一张缩小的内联图。 太大的文件不收，没收的和原因攒在 [problems] 里，由
  * [IntakeProblemsDialog] 告诉用户。
  */
