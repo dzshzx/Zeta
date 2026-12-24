@@ -47,9 +47,9 @@ internal class BridgeFocus(
     /** 胶囊要不要显示它：仅在持有存活后台虚拟屏且当前未在主屏操作时显示。 */
     val shown: Boolean
         get() =
-            phone.agentDisplayAlive &&
-                !phone.actingOnMain &&
-                (calls > 0 || lingering || phone.paused || phone.userControlling)
+            (calls > 0 || lingering || phone.paused || phone.userControlling) &&
+                phone.agentDisplayAlive &&
+                !phone.actingOnMain
 
     /**
      * 一个工具调用开始了。在主线程上调用。 仅 [PhoneCallKind.GUI_ENGAGING] 与 [PhoneCallKind.RELEASE_GUI] 参与胶囊状态驱动； 非

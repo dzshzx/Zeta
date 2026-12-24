@@ -56,8 +56,7 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
             toolFailure(launchErr)
         } else {
             if (screen == null && handler != null) slot.audio.movedToMain(handler)
-            lastVisionModeActive = false
-            lastVisionPackage = null
+            clearStickyFastVision()
             val prevState = canvasState.get()
             if (screen != null) {
                 val switched =
@@ -89,7 +88,7 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
                 maxNodes = 60,
                 notes = notes,
                 observeMode = mode,
-                imageMaxEdge = a.str("image_max_edge")?.toIntOrNull() ?: parseOptionalEdge(a),
+                imageMaxEdge = parseOptionalImageMaxEdge(a),
                 retryBlankTransition = true,
             )
         }
@@ -268,8 +267,7 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
     }
     val screen = screenRef?.takeIf { it.alive } ?: return toolFailure("现在没有后台屏幕，应用本来就开在主屏上")
     val label = agentDisplayApp
-    lastVisionModeActive = false
-    lastVisionPackage = null
+    clearStickyFastVision()
     val error =
         moveTopToMain(screen)
             ?: run {
@@ -305,7 +303,7 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
                     "，接下来在主屏上操作",
             ),
         observeMode = parseObserveMode(a),
-        imageMaxEdge = parseOptionalEdge(a),
+        imageMaxEdge = parseOptionalImageMaxEdge(a),
         retryBlankTransition = true,
     )
 }
@@ -414,9 +412,6 @@ internal fun PhoneTools.waitOpenReady(
         sleep(350L)
     }
 }
-
-private fun parseOptionalEdge(a: JsonObject): Int? =
-    (a["image_max_edge"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
 
 private const val LIST_TASKS = "am stack list"
 private const val OPEN_SETTLE_MS = 1500L

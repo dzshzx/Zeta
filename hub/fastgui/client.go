@@ -199,16 +199,13 @@ func (c *Client) marshalPayload(req ChatRequest) ([]byte, error) {
 	if c.reasoningEffort != "" {
 		body["reasoning_effort"] = c.reasoningEffort
 	}
-	if len(req.Tools) > 0 && req.ToolChoice != "none" {
+	if len(req.Tools) > 0 {
 		body["tools"] = req.Tools
 		if req.ToolChoice != "" {
 			body["tool_choice"] = req.ToolChoice
 		} else {
 			body["tool_choice"] = "auto"
 		}
-	} else if req.ToolChoice == "none" && len(req.Tools) > 0 {
-		body["tools"] = req.Tools
-		body["tool_choice"] = "none"
 	}
 	return json.Marshal(body)
 }

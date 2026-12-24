@@ -58,8 +58,8 @@ interface TurnEvents {
 }
 
 /**
- * 对话在 Zeta 之外怎么让用户知道：顶部状态胶囊显示哪个对话（[overlayFocus]）、一轮结束时的完成提醒和屏幕底部的结果卡片、 回答自动朗读，以及驱动
- * [FocusCoordinator] 将全应用唯一保活/超级岛焦点决策渲染到 [AgentService] 与 [Notifier]。 在主线程上调用。
+ * 对话在 Zeta 之外怎么让用户知道：顶部状态胶囊显示哪个对话（[overlayFocus]）、一轮结束时的完成提醒和屏幕底部的结果卡片，以及驱动 [FocusCoordinator]
+ * 将全应用唯一保活/超级岛焦点决策渲染到 [AgentService] 与 [Notifier]。 在主线程上调用。
  */
 class TurnAlerts
 internal constructor(

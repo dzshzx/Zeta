@@ -186,44 +186,43 @@ object VdHelper {
                             }
                         }
                     }
-                    trimmed.startsWith("tap_d ") -> {
+                    trimmed.startsWith("tap_d ") || trimmed.startsWith("tap ") -> {
                         val parts = trimmed.split(' ')
-                        val targetDisplay = parts.getOrNull(1)?.toIntOrNull()
-                        val x = parts.getOrNull(2)?.toFloatOrNull()
-                        val y = parts.getOrNull(3)?.toFloatOrNull()
+                        val explicit = parts[0] == "tap_d"
+                        val off = if (explicit) 2 else 1
+                        val x = parts.getOrNull(off)?.toFloatOrNull()
+                        val y = parts.getOrNull(off + 1)?.toFloatOrNull()
                         val duration =
-                            (parts.getOrNull(4)?.toLongOrNull() ?: 25L).coerceIn(5L, 5000L)
+                            (parts.getOrNull(off + 2)?.toLongOrNull() ?: if (explicit) 25L else 30L)
+                                .coerceIn(5L, 5000L)
                         replyAction(INJECTED) {
+                            val targetDisplay =
+                                if (explicit) parts.getOrNull(1)?.toIntOrNull()
+                                else display?.display?.displayId ?: fail("no display")
                             if (targetDisplay == null || x == null || y == null) {
-                                fail("bad tap_d args: $trimmed")
+                                fail("bad ${parts[0]} args: $trimmed")
                             }
                             injectTap(targetDisplay, x, y, duration)
                         }
                     }
-                    trimmed.startsWith("tap ") -> {
+                    trimmed.startsWith("swipe_d ") || trimmed.startsWith("swipe ") -> {
                         val parts = trimmed.split(' ')
-                        val x = parts.getOrNull(1)?.toFloatOrNull()
-                        val y = parts.getOrNull(2)?.toFloatOrNull()
+                        val explicit = parts[0] == "swipe_d"
+                        val off = if (explicit) 2 else 1
+                        val x1 = parts.getOrNull(off)?.toFloatOrNull()
+                        val y1 = parts.getOrNull(off + 1)?.toFloatOrNull()
+                        val x2 = parts.getOrNull(off + 2)?.toFloatOrNull()
+                        val y2 = parts.getOrNull(off + 3)?.toFloatOrNull()
                         val duration =
-                            (parts.getOrNull(3)?.toLongOrNull() ?: 30L).coerceIn(5L, 5000L)
+                            (parts.getOrNull(off + 4)?.toLongOrNull() ?: 220L).coerceIn(30L, 5000L)
+                        val pressMs =
+                            (parts.getOrNull(off + 5)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
+                        val holdMs =
+                            (parts.getOrNull(off + 6)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
                         replyAction(INJECTED) {
-                            if (x == null || y == null) fail("bad tap args: $trimmed")
-                            val targetDisplay = display?.display?.displayId ?: fail("no display")
-                            injectTap(targetDisplay, x, y, duration)
-                        }
-                    }
-                    trimmed.startsWith("swipe_d ") -> {
-                        val parts = trimmed.split(' ')
-                        val targetDisplay = parts.getOrNull(1)?.toIntOrNull()
-                        val x1 = parts.getOrNull(2)?.toFloatOrNull()
-                        val y1 = parts.getOrNull(3)?.toFloatOrNull()
-                        val x2 = parts.getOrNull(4)?.toFloatOrNull()
-                        val y2 = parts.getOrNull(5)?.toFloatOrNull()
-                        val duration =
-                            (parts.getOrNull(6)?.toLongOrNull() ?: 220L).coerceIn(30L, 5000L)
-                        val pressMs = (parts.getOrNull(7)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
-                        val holdMs = (parts.getOrNull(8)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
-                        replyAction(INJECTED) {
+                            val targetDisplay =
+                                if (explicit) parts.getOrNull(1)?.toIntOrNull()
+                                else display?.display?.displayId ?: fail("no display")
                             if (
                                 targetDisplay == null ||
                                     x1 == null ||
@@ -231,46 +230,23 @@ object VdHelper {
                                     x2 == null ||
                                     y2 == null
                             ) {
-                                fail("bad swipe_d args: $trimmed")
+                                fail("bad ${parts[0]} args: $trimmed")
                             }
                             injectSwipe(targetDisplay, x1, y1, x2, y2, duration, pressMs, holdMs)
                         }
                     }
-                    trimmed.startsWith("swipe ") -> {
+                    trimmed.startsWith("key_d ") || trimmed.startsWith("key ") -> {
                         val parts = trimmed.split(' ')
-                        val x1 = parts.getOrNull(1)?.toFloatOrNull()
-                        val y1 = parts.getOrNull(2)?.toFloatOrNull()
-                        val x2 = parts.getOrNull(3)?.toFloatOrNull()
-                        val y2 = parts.getOrNull(4)?.toFloatOrNull()
-                        val duration =
-                            (parts.getOrNull(5)?.toLongOrNull() ?: 220L).coerceIn(30L, 5000L)
-                        val pressMs = (parts.getOrNull(6)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
-                        val holdMs = (parts.getOrNull(7)?.toLongOrNull() ?: 0L).coerceIn(0L, 5000L)
+                        val explicit = parts[0] == "key_d"
+                        val off = if (explicit) 2 else 1
+                        val code = parts.getOrNull(off)?.toIntOrNull()
                         replyAction(INJECTED) {
-                            if (x1 == null || y1 == null || x2 == null || y2 == null) {
-                                fail("bad swipe args: $trimmed")
-                            }
-                            val targetDisplay = display?.display?.displayId ?: fail("no display")
-                            injectSwipe(targetDisplay, x1, y1, x2, y2, duration, pressMs, holdMs)
-                        }
-                    }
-                    trimmed.startsWith("key_d ") -> {
-                        val parts = trimmed.split(' ')
-                        val targetDisplay = parts.getOrNull(1)?.toIntOrNull()
-                        val code = parts.getOrNull(2)?.toIntOrNull()
-                        replyAction(INJECTED) {
+                            val targetDisplay =
+                                if (explicit) parts.getOrNull(1)?.toIntOrNull()
+                                else display?.display?.displayId ?: fail("no display")
                             if (targetDisplay == null || code == null) {
-                                fail("bad key_d args: $trimmed")
+                                fail("bad ${parts[0]} args: $trimmed")
                             }
-                            injectKey(targetDisplay, code)
-                        }
-                    }
-                    trimmed.startsWith("key ") -> {
-                        val parts = trimmed.split(' ')
-                        val code = parts.getOrNull(1)?.toIntOrNull()
-                        replyAction(INJECTED) {
-                            if (code == null) fail("bad key args: $trimmed")
-                            val targetDisplay = display?.display?.displayId ?: fail("no display")
                             injectKey(targetDisplay, code)
                         }
                     }
@@ -289,7 +265,7 @@ object VdHelper {
             MotionEvent.obtain(held.downTime, now, MotionEvent.ACTION_CANCEL, held.x, held.y, 0)
                 .apply { source = InputDevice.SOURCE_TOUCHSCREEN }
         try {
-            runCatching { injectEvent(held.displayId, cancel, async = true) }
+            runCatching { injectEvent(held.displayId, cancel) }
         } finally {
             cancel.recycle()
         }
@@ -329,12 +305,12 @@ object VdHelper {
             .getOrNull()
     }
 
-    private fun injectEvent(displayId: Int, event: InputEvent, async: Boolean = false): Boolean {
+    private fun injectEvent(displayId: Int, event: InputEvent): Boolean {
         setDisplayIdMethod?.invoke(event, displayId)
         val (inst, method) = inputManager
-        // MotionEvent 走 mode = 0 (ASYNC) 防目标 App ANR 时同步阻塞 5s 导致超时误判与重复点击；KeyEvent 保持 mode = 1
-        val mode = if (async) 0 else 1
-        return method.invoke(inst, event, mode) == true
+        // MotionEvent 与 KeyEvent 统一走 mode = 0 (INJECT_INPUT_EVENT_MODE_ASYNC) 防目标 App ANR 时同步阻塞 5s
+        // 触发超时误判
+        return method.invoke(inst, event, 0) == true
     }
 
     private fun injectTap(displayId: Int, x: Float, y: Float, durationMs: Long) {
@@ -344,7 +320,7 @@ object VdHelper {
                 source = InputDevice.SOURCE_TOUCHSCREEN
             }
         try {
-            if (!injectEvent(displayId, down, async = true)) fail("inject down failed")
+            if (!injectEvent(displayId, down)) fail("inject down failed")
             activeDown = ActiveDown(displayId, downTime, x, y)
         } finally {
             down.recycle()
@@ -357,7 +333,7 @@ object VdHelper {
                     source = InputDevice.SOURCE_TOUCHSCREEN
                 }
             try {
-                if (!injectEvent(displayId, up, async = true)) fail("inject up failed")
+                if (!injectEvent(displayId, up)) fail("inject up failed")
                 activeDown = null
             } finally {
                 up.recycle()
@@ -383,7 +359,7 @@ object VdHelper {
                 source = InputDevice.SOURCE_TOUCHSCREEN
             }
         try {
-            if (!injectEvent(displayId, down, async = true)) fail("inject swipe down failed")
+            if (!injectEvent(displayId, down)) fail("inject swipe down failed")
             activeDown = ActiveDown(displayId, downTime, x1, y1)
         } finally {
             down.recycle()
@@ -405,7 +381,7 @@ object VdHelper {
                         source = InputDevice.SOURCE_TOUCHSCREEN
                     }
                 try {
-                    injectEvent(displayId, move, async = true)
+                    injectEvent(displayId, move)
                     activeDown = ActiveDown(displayId, downTime, cx, cy)
                 } finally {
                     move.recycle()
@@ -418,7 +394,7 @@ object VdHelper {
                     source = InputDevice.SOURCE_TOUCHSCREEN
                 }
             try {
-                if (!injectEvent(displayId, up, async = true)) fail("inject swipe up failed")
+                if (!injectEvent(displayId, up)) fail("inject swipe up failed")
                 activeDown = null
             } finally {
                 up.recycle()
@@ -444,9 +420,7 @@ object VdHelper {
                 InputDevice.SOURCE_KEYBOARD,
             )
         val up = KeyEvent.changeAction(down, KeyEvent.ACTION_UP)
-        if (
-            !injectEvent(displayId, down, async = true) || !injectEvent(displayId, up, async = true)
-        ) {
+        if (!injectEvent(displayId, down) || !injectEvent(displayId, up)) {
             fail("inject key $keyCode failed")
         }
     }

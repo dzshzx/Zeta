@@ -122,12 +122,8 @@ func (c *JSONRPCMCPClient) CallTool(ctx context.Context, name string, args map[s
 	return out, nil
 }
 
-func (c *JSONRPCMCPClient) notify(method string, params any) error {
-	line, err := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"method":  method,
-		"params":  params,
-	})
+func (c *JSONRPCMCPClient) writeMessage(msg map[string]any) error {
+	line, err := json.Marshal(msg)
 	if err != nil {
 		return err
 	}
@@ -136,6 +132,21 @@ func (c *JSONRPCMCPClient) notify(method string, params any) error {
 	_, wErr := c.rwc.Write(line)
 	c.writeMu.Unlock()
 	return wErr
+}
+
+func (c *JSONRPCMCPClient) closedErr(err error) error {
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrRPCClosed, err)
+	}
+	return ErrRPCClosed
+}
+
+func (c *JSONRPCMCPClient) notify(method string, params any) error {
+	return c.writeMessage(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  method,
+		"params":  params,
+	})
 }
 
 func (c *JSONRPCMCPClient) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -150,10 +161,7 @@ func (c *JSONRPCMCPClient) call(ctx context.Context, method string, params any) 
 	case <-c.done:
 		err := c.readErr
 		c.pendMu.Unlock()
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrRPCClosed, err)
-		}
-		return nil, ErrRPCClosed
+		return nil, c.closedErr(err)
 	default:
 		c.pending[id] = ch
 	}
@@ -165,33 +173,20 @@ func (c *JSONRPCMCPClient) call(ctx context.Context, method string, params any) 
 		c.pendMu.Unlock()
 	}
 
-	line, err := json.Marshal(map[string]any{
+	if err := c.writeMessage(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      id,
 		"method":  method,
 		"params":  params,
-	})
-	if err != nil {
+	}); err != nil {
 		cleanup()
 		return nil, err
-	}
-	line = append(line, '\n')
-
-	c.writeMu.Lock()
-	_, wErr := c.rwc.Write(line)
-	c.writeMu.Unlock()
-	if wErr != nil {
-		cleanup()
-		return nil, wErr
 	}
 
 	select {
 	case env, ok := <-ch:
 		if !ok {
-			if c.readErr != nil {
-				return nil, fmt.Errorf("%w: %v", ErrRPCClosed, c.readErr)
-			}
-			return nil, ErrRPCClosed
+			return nil, c.closedErr(c.readErr)
 		}
 		if env.Error != nil {
 			return nil, fmt.Errorf("fastgui: MCP error %d: %s", env.Error.Code, env.Error.Message)
@@ -202,10 +197,7 @@ func (c *JSONRPCMCPClient) call(ctx context.Context, method string, params any) 
 		return nil, ctx.Err()
 	case <-c.done:
 		cleanup()
-		if c.readErr != nil {
-			return nil, fmt.Errorf("%w: %v", ErrRPCClosed, c.readErr)
-		}
-		return nil, ErrRPCClosed
+		return nil, c.closedErr(c.readErr)
 	}
 }
 

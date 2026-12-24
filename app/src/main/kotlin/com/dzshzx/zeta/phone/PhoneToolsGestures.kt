@@ -51,7 +51,7 @@ internal fun PhoneTools.act(
                     maxNodes = 60,
                     notes = notes + missing.message.orEmpty(),
                     observeMode = parseObserveMode(a),
-                    imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull(),
+                    imageMaxEdge = parseOptionalImageMaxEdge(a),
                 )
             return JsonObject(seen + ("isError" to JsonPrimitive(true)))
         }
@@ -76,7 +76,7 @@ internal fun PhoneTools.act(
         notes = notes,
         before = before,
         observeMode = mode,
-        imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull(),
+        imageMaxEdge = parseOptionalImageMaxEdge(a),
         retryBlankTransition = visible && !before.isNullOrEmpty(),
         checkVisionUnchanged = checkVisionUnchanged,
     )
@@ -87,15 +87,12 @@ internal fun PhoneTools.isStickyFastVisionActive(
     a: JsonObject,
     eligible: Boolean,
 ): Boolean {
-    if (
-        !eligible ||
-            !lastVisionModeActive ||
-            parseObserveMode(a) != ObserveMode.AUTO ||
-            a.bool("screenshot") == true
-    ) {
+    if (!eligible || parseObserveMode(a) != ObserveMode.AUTO || a.bool("screenshot") == true) {
         return false
     }
-    val lastPkg = lastVisionPackage ?: return false
+    val sticky = stickyVision ?: return false
+    if (sticky.displayId != targetDisplayId) return false
+    val lastPkg = sticky.packageName ?: return false
     val currentFront =
         UiSettleTracker.foregroundPackage(targetDisplayId)?.substringBefore('/')
             ?: observer.foregroundApp(targetDisplayId)?.substringBefore('/')
@@ -317,17 +314,11 @@ private fun PhoneTools.touchAt(
         return null
     }
     // 主屏优先走常驻 MainInputDaemon 原生 SOURCE_TOUCHSCREEN 注入（~2ms，绕过 Compose 模态弹窗免疫 dispatchGesture）
-    if (!onAgentDisplay) {
-        val svc = ZetaAccessibilityService.instance
-        val ok =
-            if (svc != null) {
-                svc.clearCapsuleForRegion(targetDisplay, x, y) {
-                    mainInput.injectTap(targetDisplay, x, y, dur)
-                }
-            } else {
-                mainInput.injectTap(targetDisplay, x, y, dur)
-            }
-        if (ok) return null
+    if (
+        !onAgentDisplay &&
+            injectOnMain(targetDisplay, x, y) { mainInput.injectTap(targetDisplay, x, y, dur) }
+    ) {
+        return null
     }
     val service = ZetaAccessibilityService.instance
     if (service != null) {
@@ -381,35 +372,12 @@ internal fun PhoneTools.drag(
         if (screenRef?.injectSwipe(sx1, sy1, sx2, sy2, durationMs, pressMs, holdMs) == true) {
             return null
         }
-    } else {
-        val svc = ZetaAccessibilityService.instance
-        val ok =
-            if (svc != null) {
-                svc.clearCapsuleForRegion(targetDisplay, sx1, sy1, sx2, sy2) {
-                    mainInput.injectSwipe(
-                        targetDisplay,
-                        sx1,
-                        sy1,
-                        sx2,
-                        sy2,
-                        durationMs,
-                        pressMs,
-                        holdMs,
-                    )
-                }
-            } else {
-                mainInput.injectSwipe(
-                    targetDisplay,
-                    sx1,
-                    sy1,
-                    sx2,
-                    sy2,
-                    durationMs,
-                    pressMs,
-                    holdMs,
-                )
-            }
-        if (ok) return null
+    } else if (
+        injectOnMain(targetDisplay, sx1, sy1, sx2, sy2) {
+            mainInput.injectSwipe(targetDisplay, sx1, sy1, sx2, sy2, durationMs, pressMs, holdMs)
+        }
+    ) {
+        return null
     }
     val service = ZetaAccessibilityService.instance
     if (service != null) {
@@ -424,4 +392,16 @@ internal fun PhoneTools.drag(
     val liveDisplay = requireLiveDisplayId()
     if (pressMs > 0) return rootError(DragCommand.motionEvents(liveDisplay, stroke, pressMs))
     return rootError("input -d $liveDisplay swipe $sx1 $sy1 $sx2 $sy2 $durationMs")
+}
+
+private inline fun injectOnMain(
+    displayId: Int,
+    x1: Int,
+    y1: Int,
+    x2: Int = x1,
+    y2: Int = y1,
+    block: () -> Boolean,
+): Boolean {
+    val svc = ZetaAccessibilityService.instance
+    return if (svc != null) svc.clearCapsuleForRegion(displayId, x1, y1, x2, y2, block) else block()
 }

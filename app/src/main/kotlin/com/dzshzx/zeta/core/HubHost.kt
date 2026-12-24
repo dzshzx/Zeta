@@ -294,7 +294,7 @@ internal constructor(
         return transportOverride != null || File(hubDir, "zeta.json").isFile
     }
 
-    /** 主界面或数字助理首次起来：拉取会话与偏好，并在已有可用远程主机时刷新空对话与默认值。 */
+    /** 主界面首次起来：拉取会话与偏好，并在已有可用远程主机时刷新空对话与默认值。 */
     fun onUiStarted() {
         if (directStarted) return
         directStarted = true

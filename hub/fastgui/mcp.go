@@ -1,16 +1,15 @@
 package fastgui
 
 import (
+	"maps"
 	"strings"
 	"time"
 )
 
-// DefaultGUITools is the lean 13-tool GUI-only schema (~8KB) avoiding multi-tool schema bloat.
-var DefaultGUITools = map[string]bool{
+var coreGUITools = map[string]bool{
 	"run_steps":    true,
 	"screen":       true,
 	"open_app":     true,
-	"find_apps":    true,
 	"tap":          true,
 	"long_press":   true,
 	"swipe":        true,
@@ -19,39 +18,24 @@ var DefaultGUITools = map[string]bool{
 	"press_key":    true,
 	"wait":         true,
 	"show_to_user": true,
-	"release_gui":  true,
 }
+
+func extendToolSet(base map[string]bool, extras ...string) map[string]bool {
+	out := maps.Clone(base)
+	for _, name := range extras {
+		out[name] = true
+	}
+	return out
+}
+
+// DefaultGUITools is the lean 13-tool GUI-only schema (~8KB) avoiding multi-tool schema bloat.
+var DefaultGUITools = extendToolSet(coreGUITools, "find_apps", "release_gui")
 
 // GUIEngagingTools are MCP tools that may acquire display/overlay/virtual-screen state
 // requiring a release_gui call before exit.
-var GUIEngagingTools = map[string]bool{
-	"run_steps":     true,
-	"screen":        true,
-	"open_app":      true,
-	"tap":           true,
-	"long_press":    true,
-	"swipe":         true,
-	"scroll":        true,
-	"type_text":     true,
-	"press_key":     true,
-	"wait":          true,
-	"show_to_user":  true,
-	"screen_record": true,
-}
+var GUIEngagingTools = extendToolSet(coreGUITools, "screen_record")
 
-var imageEdgeTools = map[string]bool{
-	"run_steps":    true,
-	"screen":       true,
-	"open_app":     true,
-	"tap":          true,
-	"long_press":   true,
-	"swipe":        true,
-	"scroll":       true,
-	"type_text":    true,
-	"press_key":    true,
-	"wait":         true,
-	"show_to_user": true,
-}
+var imageEdgeTools = coreGUITools
 
 // FilterTools selects tools exposed to the model:
 // - allowAll=true exposes all discovered tools;
@@ -113,7 +97,10 @@ func ToOpenAITools(tools []ToolDef) []OpenAITool {
 // EnforceMaxImageEdge returns a shallow-copied argument map with image_max_edge bounded to maxEdge
 // on visual tools without mutating the caller's map.
 func EnforceMaxImageEdge(toolName string, args map[string]any, maxEdge int) map[string]any {
-	out := deepCopyMap(args)
+	out := make(map[string]any, len(args)+1)
+	for k, v := range args {
+		out[k] = v
+	}
 	if maxEdge <= 0 || !imageEdgeTools[toolName] {
 		return out
 	}

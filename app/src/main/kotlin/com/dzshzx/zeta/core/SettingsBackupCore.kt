@@ -379,33 +379,12 @@ object SettingsBackupCore {
             write = { v -> (v as JsonPrimitive).booleanOrNull },
         )
 
-    private fun optionalSpec(key: String, check: (JsonElement) -> Checked) =
-        BackupKeySpec(
-            key = key,
-            nullable = true,
-            read = { prefs -> (prefs[key] as? String)?.let(::JsonPrimitive) ?: JsonNull },
-            check = { v -> if (v is JsonNull) Checked.Ok(JsonNull) else check(v) },
-            write = { v -> v.text() },
-        )
-
-    private fun modelName(v: JsonElement): Checked {
-        val text = v.text()
-        return if (text != null && ModelPattern.matches(text)) Checked.Ok(JsonPrimitive(text))
-        else Checked.Bad(Strings.settingsBackupBadModel())
-    }
-
     private fun bool(v: JsonElement): Checked {
         val p = v as? JsonPrimitive
         val b =
             p?.takeUnless { it.isString }?.booleanOrNull
                 ?: return Checked.Bad(Strings.settingsBackupBadBool())
         return Checked.Ok(JsonPrimitive(b))
-    }
-
-    private fun choice(v: JsonElement, allowed: Collection<String>): Checked {
-        val text = v.text() ?: return Checked.Bad(Strings.settingsBackupBadText())
-        return if (text in allowed) Checked.Ok(JsonPrimitive(text))
-        else Checked.Bad(Strings.settingsBackupUnknownValue(text.take(40)))
     }
 
     private fun busySendMode(v: JsonElement): Checked {

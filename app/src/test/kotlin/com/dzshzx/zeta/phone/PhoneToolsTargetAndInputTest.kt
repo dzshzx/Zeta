@@ -103,30 +103,15 @@ class PhoneToolsTargetAndInputTest {
                 node = node,
             )
         val identity = ControlIdentity.of(raw, windowId = 10, screen = whole)
-        val keys = ArrayList<Int>()
         val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ) = true
-
-                override fun injectKey(displayId: Int, keyCode: Int): Boolean {
-                    keys += keyCode
+            FakeDisplayInputInjector(
+                onKey = { _, keyCode ->
                     if (keyCode == 4) {
                         node.visible = true
                     }
-                    return true
-                }
-            }
+                },
+            )
+        val keys = mainInjector.keys
         val observer =
             FakeScreenObserver(
                 imeOpen = true,
@@ -190,35 +175,17 @@ class PhoneToolsTargetAndInputTest {
             )
         val identity = ControlIdentity.of(raw, windowId = 10, screen = whole)
         var coverState: Cover? = Cover.Keyboard
-        val taps = ArrayList<Pair<Int, Int>>()
-        val keys = ArrayList<Int>()
         val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): Boolean {
-                    taps += x to y
-                    return true
-                }
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ) = true
-
-                override fun injectKey(displayId: Int, keyCode: Int): Boolean {
-                    keys += keyCode
+            FakeDisplayInputInjector(
+                onKey = { _, keyCode ->
                     if (keyCode == 4) {
                         coverState = null
                         node.bounds = Rect(400, 2200, 680, 2320)
                     }
-                    return true
-                }
-            }
+                },
+            )
+        val taps = mainInjector.taps
+        val keys = mainInjector.keys
         val observer =
             FakeScreenObserver(
                 imeOpen = true,
@@ -358,27 +325,8 @@ class PhoneToolsTargetAndInputTest {
                 node = node,
             )
         val identity = ControlIdentity.of(raw, windowId = 10, screen = whole)
-        val keys = ArrayList<Int>()
-        val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ) = true
-
-                override fun injectKey(displayId: Int, keyCode: Int): Boolean {
-                    keys += keyCode
-                    return true
-                }
-            }
+        val mainInjector = FakeDisplayInputInjector()
+        val keys = mainInjector.keys
         val observer =
             FakeScreenObserver(
                 imeOpen = true,

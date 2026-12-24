@@ -179,7 +179,7 @@ private fun PhoneTools.look(a: JsonObject): JsonObject {
         detail = true,
         allowAutoScreenshotFallback = true,
         observeMode = parseObserveMode(a),
-        imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull(),
+        imageMaxEdge = parseOptionalImageMaxEdge(a),
     )
 }
 
@@ -197,9 +197,8 @@ internal fun targetsMainDisplay(state: CanvasState, name: String, a: JsonObject)
                 val steps = a["steps"] as? kotlinx.serialization.json.JsonArray ?: return false
                 steps.any { el ->
                     val obj = el as? JsonObject ?: return@any false
-                    val op =
-                        obj.str("op")?.trim()?.lowercase() ?: obj.str("action")?.trim()?.lowercase()
-                    op == "open_app" && obj.str("display")?.trim()?.lowercase() == "main"
+                    resolveStepOp(obj) == "open_app" &&
+                        obj.str("display")?.trim()?.lowercase() == "main"
                 }
             }
             else -> false
@@ -222,8 +221,7 @@ internal fun targetsMainDisplay(onAgentDisplay: Boolean, name: String, a: JsonOb
         val steps = a["steps"] as? kotlinx.serialization.json.JsonArray ?: return false
         return steps.any { el ->
             val obj = el as? JsonObject ?: return@any false
-            val op = obj.str("op")?.trim()?.lowercase() ?: obj.str("action")?.trim()?.lowercase()
-            when (op) {
+            when (resolveStepOp(obj)) {
                 "open_app" -> obj.str("display")?.trim()?.lowercase() == "main"
                 "press_key" -> obj.str("key")?.lowercase() in PhoneTools.GLOBAL_KEYS
                 else -> false

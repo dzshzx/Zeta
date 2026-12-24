@@ -164,8 +164,19 @@ class ZetaAccessibilityService : AccessibilityService() {
             )
         }
 
+        var cachedDisplayWindows: List<AccessibilityWindowInfo>? = null
         val isImeWindow =
-            type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isImeEvent(displayId, event)
+            type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                run {
+                    val winId = event.windowId
+                    if (winId >= 0) {
+                        val wins = windowsOn(displayId)
+                        cachedDisplayWindows = wins
+                        isImeEvent(event, wins)
+                    } else {
+                        isImeEvent(event, null)
+                    }
+                }
         UiSettleTracker.onEvent(
             displayId = displayId,
             eventType = type,
@@ -174,10 +185,12 @@ class ZetaAccessibilityService : AccessibilityService() {
         )
 
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            updateSystemPromptOnMain(safeMainDisplay(), eventPkg = null, eventClass = null)
+            val mainDisplayId = safeMainDisplay()
+            val mainWindows = windowsOn(mainDisplayId)
+            updateSystemPromptOnMain(mainDisplayId, eventPkg = null, eventClass = null, mainWindows)
             // 只有胶囊挂着时才用得上键盘的位置
             if (ZetaRuntime.ifCreated()?.platform?.overlayState?.value?.capsuleBounds != null) {
-                trackKeyboard()
+                trackKeyboard(mainDisplayId, mainWindows)
             }
             return
         }
@@ -186,7 +199,13 @@ class ZetaAccessibilityService : AccessibilityService() {
         val mainDisplayId = safeMainDisplay()
         if (displayId == mainDisplayId || rawDisplayId == Display.INVALID_DISPLAY) {
             val eventClass = event.className?.toString()
-            updateSystemPromptOnMain(mainDisplayId, eventPkg = pkg, eventClass = eventClass)
+            val preFetched = if (displayId == mainDisplayId) cachedDisplayWindows else null
+            updateSystemPromptOnMain(
+                mainDisplayId,
+                eventPkg = pkg,
+                eventClass = eventClass,
+                preFetched,
+            )
         }
         AudioFocusGuard.current?.onWindowShown(pkg, rawDisplayId) { mainDisplayId }
     }
@@ -195,18 +214,22 @@ class ZetaAccessibilityService : AccessibilityService() {
         mainDisplayId: Int,
         eventPkg: String?,
         eventClass: String?,
+        windows: List<AccessibilityWindowInfo>? = null,
     ) {
         val fromEvent =
             (eventPkg != null && eventPkg in SYSTEM_PROMPTS) ||
                 (eventClass != null && "grantpermissions" in eventClass.lowercase())
-        val active = fromEvent || hasSystemPromptWindow(mainDisplayId)
+        val active = fromEvent || hasSystemPromptWindow(mainDisplayId, windows)
         if (systemPromptState.value != active) {
             systemPromptState.value = active
         }
     }
 
-    private fun hasSystemPromptWindow(displayId: Int): Boolean =
-        windowsOn(displayId).any { window ->
+    private fun hasSystemPromptWindow(
+        displayId: Int,
+        windows: List<AccessibilityWindowInfo>? = null,
+    ): Boolean =
+        (windows ?: windowsOn(displayId)).any { window ->
             window.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
                 runCatching { window.root?.packageName?.toString() }.getOrNull() in SYSTEM_PROMPTS
         }
@@ -241,8 +264,10 @@ class ZetaAccessibilityService : AccessibilityService() {
      * 轻量检查目标屏聚焦输入框是否为密码框：不依赖软键盘可见态（覆盖后台虚拟屏 `IME_POLICY_HIDE` 与外接键盘）。 主屏直接查系统级输入焦点零 `window.root`
      * IPC；非主屏（后台虚拟屏）若全局焦点停在主屏，则回退查该屏顶层应用窗的输入焦点。
      */
-    internal fun focusedInputIsPassword(displayId: Int): Boolean = runCatching {
-        val windows = windowsOn(displayId)
+    internal fun focusedInputIsPassword(
+        displayId: Int,
+        windows: List<AccessibilityWindowInfo> = windowsOn(displayId),
+    ): Boolean = runCatching {
         val focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null && windows.any { it.id == focused.windowId }) {
             return@runCatching focused.isPassword
@@ -259,10 +284,20 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
         .getOrDefault(false)
 
-    private fun isImeEvent(displayId: Int, event: AccessibilityEvent): Boolean {
+    /** 复用单次 `windowsOn(displayId)` 同时获取输入法弹出态与密码框焦点态，供 `observeFastVision` 热路径减少 Binder IPC。 */
+    internal fun imeAndPasswordState(displayId: Int): Pair<Boolean, Boolean> {
+        val windows = windowsOn(displayId)
+        val ime = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        return ime to focusedInputIsPassword(displayId, windows)
+    }
+
+    private fun isImeEvent(
+        event: AccessibilityEvent,
+        windows: List<AccessibilityWindowInfo>?,
+    ): Boolean {
         val winId = event.windowId
-        if (winId >= 0) {
-            val win = windowsOn(displayId).firstOrNull { it.id == winId }
+        if (winId >= 0 && windows != null) {
+            val win = windows.firstOrNull { it.id == winId }
             if (win != null) return win.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
         }
         val cls = event.className?.toString().orEmpty()
@@ -296,11 +331,13 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
 
     /** 重新看一次主屏上的键盘占到哪（写入 `PlatformCoordinator.overlayState.imeTopPx`）。悬浮键盘不贴着屏幕底，不算占地方。 */
-    fun trackKeyboard() {
-        val display = OverlayWindow.mainDisplay(this)
+    fun trackKeyboard(
+        display: Int = OverlayWindow.mainDisplay(this),
+        windows: List<AccessibilityWindowInfo>? = null,
+    ) {
         val height = displaySize(display)?.y ?: return
         val top =
-            windowsOn(display)
+            (windows ?: windowsOn(display))
                 .filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
                 .map(::boundsOf)
                 .firstOrNull { !it.isEmpty && it.bottom >= height - 2 && it.top > height / 5 }
@@ -582,7 +619,7 @@ class ZetaAccessibilityService : AccessibilityService() {
             if (attempt > 0) Thread.sleep(250)
             val windows = windowsOn(displayId)
             if (!overlaysShown(displayId, windows)) {
-                if (secureOnTopCached(displayId)) return Capture(null, secure = true)
+                if (secureOnTopCached(displayId, windows)) return Capture(null, secure = true)
                 displayShot(displayId)?.let {
                     return Capture(it)
                 }
@@ -622,9 +659,12 @@ class ZetaAccessibilityService : AccessibilityService() {
     private val secureCache = java.util.concurrent.ConcurrentHashMap<Int, SecureCacheEntry>()
 
     /** 带顶层窗口键缓存的安全窗口检查：同一窗口未切换时在短 TTL 内免重复触发同步 takeScreenshotOfWindow，且零 window.root Binder IPC。 */
-    internal fun secureOnTopCached(displayId: Int): Boolean {
+    internal fun secureOnTopCached(
+        displayId: Int,
+        windows: List<AccessibilityWindowInfo> = windowsOn(displayId),
+    ): Boolean {
         val top =
-            windowsOn(displayId)
+            windows
                 .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 .maxByOrNull { it.layer } ?: return false
         val pkg = UiSettleTracker.foregroundPackage(displayId)

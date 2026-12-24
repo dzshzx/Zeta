@@ -97,33 +97,8 @@ class PhoneToolsFastGuiTest {
 
     @Test
     fun mainScreenTapAndSwipePreferMainInputInjectorWithPressAndHoldAndDynamicDisplay() {
-        val injected = ArrayList<String>()
-        val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): Boolean {
-                    injected += "tap:$displayId:$x,$y:$durationMs"
-                    return true
-                }
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ): Boolean {
-                    injected += "swipe:$displayId:$x1,$y1->$x2,$y2:$durationMs:$pressMs:$holdMs"
-                    return true
-                }
-
-                override fun injectKey(displayId: Int, keyCode: Int): Boolean {
-                    injected += "key:$displayId:$keyCode"
-                    return true
-                }
-            }
+        val mainInjector = FakeDisplayInputInjector()
+        val injected = mainInjector.events
         val shell = RecordingShell { CommandResult(0, "", "") }
         val observer =
             FakeScreenObserver(
@@ -784,27 +759,8 @@ class PhoneToolsFastGuiTest {
 
     @Test
     fun mainScreenKeysAndPasteUseMainInputInjectorFastPath() {
-        val injectedKeys = ArrayList<String>()
-        val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ) = true
-
-                override fun injectKey(displayId: Int, keyCode: Int): Boolean {
-                    injectedKeys += "$displayId:$keyCode"
-                    return true
-                }
-            }
+        val mainInjector = FakeDisplayInputInjector()
+        val injectedKeys = mainInjector.displayKeys
         val shell = RecordingShell { CommandResult(0, "", "") }
         val observer =
             FakeScreenObserver(
@@ -1039,27 +995,8 @@ class PhoneToolsFastGuiTest {
 
     @Test
     fun scrollFastVisionSkipsAccessibilityTreeWalkAndInjectsDirectSwipe() {
-        val swipes = ArrayList<String>()
-        val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ): Boolean {
-                    swipes += "$displayId:$x1,$y1->$x2,$y2:$durationMs:$holdMs"
-                    return true
-                }
-
-                override fun injectKey(displayId: Int, keyCode: Int) = true
-            }
+        val mainInjector = FakeDisplayInputInjector()
+        val swipes = mainInjector.swipes
         val observer =
             FakeScreenObserver(
                 mainSize = PhoneTools.Screen(1220, 2656),
@@ -1110,27 +1047,8 @@ class PhoneToolsFastGuiTest {
     @Test
     fun runStepsScrollFastVisionUsesFastLaneAndEmitsVisionUnchanged() {
         val gridA = ByteArray(128) { 90.toByte() }
-        val swipes = ArrayList<String>()
-        val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ): Boolean {
-                    swipes += "$displayId:$x1,$y1->$x2,$y2:$holdMs"
-                    return true
-                }
-
-                override fun injectKey(displayId: Int, keyCode: Int) = true
-            }
+        val mainInjector = FakeDisplayInputInjector()
+        val swipes = mainInjector.swipes
         val observer =
             FakeScreenObserver(
                 mainSize = PhoneTools.Screen(1220, 2656),
@@ -1244,23 +1162,7 @@ class PhoneToolsFastGuiTest {
 
     @Test
     fun coordinateGesturesStayInFastVisionWithinSameAppAndResetOnTreeOrAppChange() {
-        val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ) = true
-
-                override fun injectKey(displayId: Int, keyCode: Int) = true
-            }
+        val mainInjector = FakeDisplayInputInjector()
         var currentPkg = "com.example.sheet"
         val observer =
             FakeScreenObserver(
@@ -1329,23 +1231,7 @@ class PhoneToolsFastGuiTest {
 
     @Test
     fun stickyFastVisionGuardsAppChangeNullFrontTurnEndBatchAndErrors() {
-        val mainInjector =
-            object : DisplayInputInjector {
-                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
-
-                override fun injectSwipe(
-                    displayId: Int,
-                    x1: Int,
-                    y1: Int,
-                    x2: Int,
-                    y2: Int,
-                    durationMs: Long,
-                    pressMs: Long,
-                    holdMs: Long,
-                ) = true
-
-                override fun injectKey(displayId: Int, keyCode: Int) = true
-            }
+        val mainInjector = FakeDisplayInputInjector()
         val observer =
             FakeScreenObserver(
                 mainSize = PhoneTools.Screen(1220, 2656),

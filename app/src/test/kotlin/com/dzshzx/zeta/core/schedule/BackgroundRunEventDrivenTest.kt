@@ -569,7 +569,7 @@ class BackgroundRunEventDrivenTest {
     }
 
     @Test
-    fun notifyTriggersAndAssistantChatShareUnifiedBackgroundRun() {
+    fun notifyTriggersUseUnifiedBackgroundRun() {
         val env = setupEnv()
         val runtime = env.runtime
 

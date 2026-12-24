@@ -49,19 +49,25 @@ internal fun PhoneTools.scroll(
     ) {
         val stroke =
             ScrollPlan.stroke(whole.inset(0.1f, 0.15f), direction, amount) ?: return "可滚动的区域太小，滑不动"
-        val pinned = pinTargetForAction()
-        val frameBefore = pinned.screen?.frameCount ?: 0L
-        val settleToken = UiSettleTracker.beginAction(pinned.displayId)
+        val settleState =
+            if (settleAfterFastVision) {
+                val pinned = pinTargetForAction()
+                Triple(
+                    pinned,
+                    pinned.screen?.frameCount ?: 0L,
+                    UiSettleTracker.beginAction(pinned.displayId),
+                )
+            } else null
         drag(screen, stroke, GestureMotionSpec.DEFAULT_SCROLL_ACTION_MS, holdMs = SCROLL_HOLD_MS)
             ?.let {
                 return it
             }
         // 单步 scroll 在 PhoneToolsDispatch 中 settleMs=0 需显式等落定；run_steps 已有步间/末步等待时不重复 settle
-        if (settleAfterFastVision) {
+        if (settleState != null) {
             fastSettleAfterAction(
-                pinned,
-                frameBefore,
-                settleToken,
+                settleState.first,
+                settleState.second,
+                settleState.third,
                 fallbackMs = 180L,
                 maxWaitMs = 350L,
             )

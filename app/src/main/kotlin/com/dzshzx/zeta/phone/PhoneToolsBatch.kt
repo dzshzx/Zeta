@@ -38,7 +38,7 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     val abortOnWindowChange = a.bool("abort_on_window_change") == true
     val defaultCoordSpace = a.str("coordinate_space")?.trim()?.takeIf { it.isNotEmpty() }
     val mode = parseObserveMode(a)
-    val imageMaxEdge = (a["image_max_edge"] as? JsonPrimitive)?.content?.toIntOrNull()
+    val imageMaxEdge = parseOptionalImageMaxEdge(a)
     val allStepsStickyEligible =
         steps.isNotEmpty() &&
             steps.all { step ->
@@ -248,16 +248,14 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
  */
 private fun withInheritedCoordinateSpace(step: JsonObject, defaultSpace: String?): JsonObject {
     if (defaultSpace == null || step["coordinate_space"] != null) return step
-    if (step.int("node") != null || ControlSelector.of(step.str("match"), step.str("id")) != null) {
-        return step
-    }
+    if (!isPureCoordinateAction(step)) return step
     val hasCoord =
         step["x"] != null || step["y"] != null || step["x1"] != null || step["y1"] != null
     if (!hasCoord) return step
     return JsonObject(step + ("coordinate_space" to JsonPrimitive(defaultSpace)))
 }
 
-private fun resolveStepOp(step: JsonObject): String {
+internal fun resolveStepOp(step: JsonObject): String {
     val explicit = step.str("op")?.trim()?.lowercase()
     if (!explicit.isNullOrEmpty()) return explicit
     val legacy = step.str("action")?.trim()?.lowercase().orEmpty()

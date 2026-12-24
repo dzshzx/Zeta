@@ -153,11 +153,15 @@ internal constructor(
     @Volatile internal var latest: List<Seen> = emptyList()
     @Volatile private var latestEpoch: Long = 0L
     @Volatile private var replyId: String? = null
+
+    internal data class StickyVision(val displayId: Int, val packageName: String?)
+
     @Volatile internal var lastVisionGrid: ByteArray? = null
     @Volatile internal var lastImageSize: Pair<Int, Int>? = null
     @Volatile internal var lastImageScreenSize: Pair<Int, Int>? = null
-    @Volatile internal var lastVisionModeActive: Boolean = false
-    @Volatile internal var lastVisionPackage: String? = null
+    @Volatile internal var stickyVision: StickyVision? = null
+    internal val lastVisionModeActive: Boolean
+        get() = stickyVision != null
 
     /** 画布显式状态机：取代隐式布尔，确保虚拟屏断连后立刻进入毒化墓碑态、永不静默回落主屏。 */
     internal val canvasState = AtomicReference<CanvasState>(CanvasState.Unbound)
@@ -611,8 +615,7 @@ internal constructor(
                     UiSettleTracker.cancel(currentDisplay)
                 }
                 val screen = screenRef?.takeIf { it.alive }
-                lastVisionModeActive = false
-                lastVisionPackage = null
+                clearStickyFastVision()
                 when {
                     screen == null -> {
                         if (canvasState.get() == CanvasState.Main(explicit = true)) {
@@ -698,8 +701,7 @@ internal constructor(
         lastVisionGrid = null
         lastImageSize = null
         lastImageScreenSize = null
-        lastVisionModeActive = false
-        lastVisionPackage = null
+        clearStickyFastVision()
     }
 
     /** 将 [space] 下的坐标 `(x, y)` 安全换算为物理屏幕像素，拦截未截过图或超出当前截图尺寸的 `image_px` 越界点。 */
@@ -927,8 +929,7 @@ internal constructor(
     fun closeAgentDisplayByUser() = slot.releaseAsync()
 
     internal fun clearStickyFastVision() {
-        lastVisionModeActive = false
-        lastVisionPackage = null
+        stickyVision = null
     }
 
     /** 一轮结束：清掉这一轮的悬浮层状态；过一阵还没再用就让后台屏幕休眠。 */

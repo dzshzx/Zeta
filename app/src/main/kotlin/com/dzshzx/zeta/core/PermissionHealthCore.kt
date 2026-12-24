@@ -62,7 +62,7 @@ data class PermissionSnapshot(
     val notificationListener: Boolean = false,
     /** 健康连接的读权限都给了；这台手机没有健康连接时是 null（不列这一项）。 */
     val health: Boolean? = null,
-    /** 可选 Shizuku 服务状态（无 Root 时的降级只读探测，不影响核心 11 项权限列表）。 */
+    /** 可选 Shizuku 服务状态（无 Root 时的降级只读探测，不影响核心 10 项权限列表）。 */
     val shizuku: ShizukuState = ShizukuState.NotInstalled,
 )
 

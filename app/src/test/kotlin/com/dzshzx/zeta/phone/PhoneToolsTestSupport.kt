@@ -146,6 +146,46 @@ internal class ImmediateMainThread : MainThread {
     }
 }
 
+internal class FakeDisplayInputInjector(
+    var result: Boolean = true,
+    private val onKey: (displayId: Int, keyCode: Int) -> Unit = { _, _ -> },
+) : DisplayInputInjector {
+    val events = CopyOnWriteArrayList<String>()
+    val taps = CopyOnWriteArrayList<Pair<Int, Int>>()
+    val swipes = CopyOnWriteArrayList<String>()
+    val keys = CopyOnWriteArrayList<Int>()
+    val displayKeys = CopyOnWriteArrayList<String>()
+
+    override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): Boolean {
+        events += "tap:$displayId:$x,$y:$durationMs"
+        taps += x to y
+        return result
+    }
+
+    override fun injectSwipe(
+        displayId: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+        pressMs: Long,
+        holdMs: Long,
+    ): Boolean {
+        events += "swipe:$displayId:$x1,$y1->$x2,$y2:$durationMs:$pressMs:$holdMs"
+        swipes += "$displayId:$x1,$y1->$x2,$y2:$durationMs:$holdMs"
+        return result
+    }
+
+    override fun injectKey(displayId: Int, keyCode: Int): Boolean {
+        events += "key:$displayId:$keyCode"
+        keys += keyCode
+        displayKeys += "$displayId:$keyCode"
+        onKey(displayId, keyCode)
+        return result
+    }
+}
+
 internal class RecordingShell(
     private val handler: (String) -> CommandResult = { CommandResult(0, "", "") },
 ) : Shell {

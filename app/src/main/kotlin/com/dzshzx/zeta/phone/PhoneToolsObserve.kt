@@ -14,7 +14,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.clipLine
-import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools.Companion.clip
 import com.dzshzx.zeta.phone.PhoneTools.Screen
@@ -96,6 +95,10 @@ internal interface ScreenObserver {
 
     /** 该屏幕上当前是否正在输入密码（`fast_vision` 无全树快照时的隐私防线）。 */
     fun typingPassword(displayId: Int): Boolean = false
+
+    /** 同时查询输入法弹出态与密码框聚焦态；真实实现可复用单次窗口快照以减少 Binder IPC。 */
+    fun imeAndTypingPassword(displayId: Int): Pair<Boolean, Boolean> =
+        imeShown(displayId) to typingPassword(displayId)
 }
 
 internal class AndroidScreenObserver(private val context: Context) : ScreenObserver {
@@ -158,6 +161,9 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
 
     override fun imeShown(displayId: Int): Boolean =
         ZetaAccessibilityService.instance?.imeShown(displayId) == true
+
+    override fun imeAndTypingPassword(displayId: Int): Pair<Boolean, Boolean> =
+        ZetaAccessibilityService.instance?.imeAndPasswordState(displayId) ?: (false to false)
 
     override fun writeClipboard(text: String): Boolean = ClipboardTools.writeText(context, text)
 
@@ -382,11 +388,8 @@ internal enum class ObserveMode(val wire: String) {
 
 internal fun parseObserveMode(a: JsonObject): ObserveMode = ObserveMode.parse(a.str("observe_mode"))
 
-internal fun parseImageMaxEdge(a: JsonObject, fastVision: Boolean): Int =
-    (a.int("image_max_edge") ?: if (fastVision) FAST_VISION_MAX_EDGE else LEGACY_MAX_EDGE).coerceIn(
-        320,
-        1568,
-    )
+internal fun parseOptionalImageMaxEdge(a: JsonObject): Int? =
+    (a["image_max_edge"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
 
 /**
  * 交回当前画面。[screenshot] 为 false 时，仅当 [allowAutoScreenshotFallback] 为 true（主动 `screen`
@@ -430,8 +433,7 @@ internal fun PhoneTools.observe(
     }
     // 非纯视觉观测路径清空旧视觉网格基线与粘性视觉状态，防止跨模式误报画面未变化或误粘连
     lastVisionGrid = null
-    lastVisionModeActive = false
-    lastVisionPackage = null
+    clearStickyFastVision()
     val effectiveScreenshot =
         when (observeMode) {
             ObserveMode.TREE -> false
@@ -535,14 +537,11 @@ private fun PhoneTools.observeFastVision(
 ): JsonObject {
     val targetDisplay = requireLiveDisplayId()
     invalidateTreeObservations()
-    val service = ZetaAccessibilityService.instance
     val front =
         UiSettleTracker.foregroundPackage(targetDisplay) ?: observer.foregroundApp(targetDisplay)
     if (onAgentDisplay) onObservedForeground(front?.substringBefore('/'))
-    lastVisionModeActive = true
-    lastVisionPackage = front?.substringBefore('/')
-    val ime = service?.imeShown(targetDisplay) == true
-    val typingPassword = observer.typingPassword(targetDisplay)
+    stickyVision = PhoneTools.StickyVision(targetDisplay, front?.substringBefore('/'))
+    val (ime, typingPassword) = observer.imeAndTypingPassword(targetDisplay)
     val shot =
         capture(
             screen = screen,

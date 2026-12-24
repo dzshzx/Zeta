@@ -38,6 +38,8 @@ internal fun PhoneTools.typeText(
                 // 刚点完搜索框/输入框（可能跨 Activity 启动，如设置搜索页）时焦点常需 300-600ms 建立：
                 // 按 50ms 切片动态轮询最长 800ms，焦点一出现立刻返回；若是 Compose/WebView/小程序等未暴露无障碍节点的
                 // 输入框且软键盘已弹出（imeShown），满 200ms 确认无障碍无节点后立刻放行退路输入（ASCII 走 input text，中文走剪贴板粘贴）
+                var imeOpen = false
+                var checkedIme = false
                 if (focused == null) {
                     var waited = 0L
                     while (focused == null && waited < FOCUS_WAIT_MAX_MS) {
@@ -51,17 +53,17 @@ internal fun PhoneTools.typeText(
                                 enableIfOff = false,
                             )
                         focused = focusedInput(roots) ?: singleEditable(roots)
-                        if (
-                            focused == null &&
-                                waited >= IME_FALLBACK_GRACE_MS &&
-                                observer.imeShown(requireLiveDisplayId())
-                        ) {
-                            break
+                        if (focused == null && roots != null && waited >= IME_FALLBACK_GRACE_MS) {
+                            imeOpen = observer.imeShown(requireLiveDisplayId())
+                            checkedIme = true
+                            if (imeOpen) break
                         }
                     }
                 }
-                val imeOpen = observer.imeShown(requireLiveDisplayId())
-                noFocusWithService = focused == null && roots != null && !imeOpen
+                noFocusWithService =
+                    focused == null &&
+                        roots != null &&
+                        !(if (checkedIme) imeOpen else observer.imeShown(requireLiveDisplayId()))
                 focused
             }
         }
@@ -92,10 +94,7 @@ internal fun PhoneTools.typeText(
                         )
                     }
                     .getOrDefault(false)
-        if (!entered) {
-            if (injectKeyFast(submitDisplay, KEYCODE_ENTER)) return null
-            return rootError("input -d $submitDisplay keyevent $KEYCODE_ENTER")
-        }
+        if (!entered) return sendKeyEvent(submitDisplay, KEYCODE_ENTER)
     }
     return null
 }
@@ -157,10 +156,8 @@ private fun PhoneTools.pasteTextFallback(value: String, notes: MutableList<Strin
         return inputTextProblem(value) ?: "写入剪贴板失败，无法粘贴输入文字"
     }
     val pasteDisplay = requireLiveDisplayId()
-    if (!injectKeyFast(pasteDisplay, KEYCODE_PASTE)) {
-        rootError("input -d $pasteDisplay keyevent $KEYCODE_PASTE")?.let {
-            return it
-        }
+    sendKeyEvent(pasteDisplay, KEYCODE_PASTE)?.let {
+        return it
     }
     notes += "已通过剪贴板粘贴输入文字"
     return null
@@ -187,20 +184,14 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
             return it
         }
     if (name == "paste") return paste(notes)
-    // 后台虚拟屏优先经 VdHelper 常驻通道注入按键（~2ms），避免每次冷起 su -c input
-    if (onAgentDisplay) {
-        val code = fastKeyCode(name)
-        if (code != null && screenRef?.injectKey(code) == true) return null
-    }
     // 全局动作只作用在主屏上；别的屏幕、或者没有无障碍服务时走常驻按键注入/root 回退
     if (service != null && !onAgentDisplay && targetDisplay == 0) {
         val action = globalAction(name)
         if (action != null && service.performGlobalAction(action)) return null
     }
-    if (!onAgentDisplay) {
-        val code = mainFastKeyCode(name)
-        if (code != null && mainInput.injectKey(targetDisplay, code)) return null
-    }
+    // 后台虚拟屏与主屏均优先经 VdHelper/MainInputDaemon 常驻通道注入按键（~2ms），避免冷起 su -c input
+    val code = keyCodeFor(name)
+    if (code != null && injectKeyFast(targetDisplay, code)) return null
     val command = keyCommand(requireLiveDisplayId(), name) ?: return "不认识的按键：$key"
     return rootError(command)
 }
@@ -208,6 +199,10 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
 private fun PhoneTools.injectKeyFast(displayId: Int, keyCode: Int): Boolean =
     if (onAgentDisplay) screenRef?.injectKey(keyCode) == true
     else mainInput.injectKey(displayId, keyCode)
+
+private fun PhoneTools.sendKeyEvent(displayId: Int, keyCode: Int): String? =
+    if (injectKeyFast(displayId, keyCode)) null
+    else rootError("input -d $displayId keyevent $keyCode")
 
 private fun PhoneTools.paste(notes: MutableList<String>): String? {
     val targetDisplay = requireLiveDisplayId()
@@ -219,11 +214,8 @@ private fun PhoneTools.paste(notes: MutableList<String>): String? {
             runCatching { focused.performAction(AccessibilityNodeInfo.ACTION_PASTE) }
                 .getOrDefault(false)
     if (!pasted) {
-        val pasteDisplay = requireLiveDisplayId()
-        if (!injectKeyFast(pasteDisplay, KEYCODE_PASTE)) {
-            rootError("input -d $pasteDisplay keyevent $KEYCODE_PASTE")?.let {
-                return it
-            }
+        sendKeyEvent(requireLiveDisplayId(), KEYCODE_PASTE)?.let {
+            return it
         }
     }
     // 剪贴板空着、或者锁屏时应用读不到剪贴板，粘贴什么也不发生，也不报错：重新读取核对一下
@@ -255,27 +247,15 @@ internal fun agentDisplayKeyProblem(name: String): String? =
 
 /** press_key 的按键名在第 [display] 块屏上对应的 root 命令，不认识的为 null。 */
 internal fun keyCommand(display: Int, name: String): String? =
-    when (name) {
-        "back" -> "input -d $display keyevent 4"
-        "home" -> "input -d $display keyevent 3"
-        "recents" -> "input -d $display keyevent 187"
-        "enter" -> "input -d $display keyevent 66"
-        "delete" -> "input -d $display keyevent 67"
-        "wake" -> "input keyevent 224"
-        "notifications" -> "cmd statusbar expand-notifications"
-        "quick_settings" -> "cmd statusbar expand-settings"
-        else -> null
-    }
+    keyCodeFor(name)?.let { "input -d $display keyevent $it" }
+        ?: when (name) {
+            "wake" -> "input keyevent 224"
+            "notifications" -> "cmd statusbar expand-notifications"
+            "quick_settings" -> "cmd statusbar expand-settings"
+            else -> null
+        }
 
-private fun fastKeyCode(name: String): Int? =
-    when (name) {
-        "back" -> 4
-        "enter" -> KEYCODE_ENTER
-        "delete" -> 67
-        else -> null
-    }
-
-private fun mainFastKeyCode(name: String): Int? =
+private fun keyCodeFor(name: String): Int? =
     when (name) {
         "back" -> 4
         "home" -> 3

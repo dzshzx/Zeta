@@ -21,7 +21,7 @@ internal fun PhoneTools.target(
     val refreshed = runCatching { node.refresh() }.getOrDefault(false)
     val targetDisplay = requireLiveDisplayId()
     var isAlive = refreshed && node.isVisibleToUser
-    var searchedRoots = false
+    var dismissedIme = false
     // 软键盘遮挡底部控件时 node.refresh() 为 true 但 isVisibleToUser 变为 false：
     // 先核对 observer.cover 排除上层业务弹窗（绝不盲按 back 误关弹窗），再收起键盘并重新刷新核对，且不重复二次全树扫描
     if (refreshed && !node.isVisibleToUser && observer.imeShown(targetDisplay)) {
@@ -32,42 +32,16 @@ internal fun PhoneTools.target(
         }
         pressKey("back", notes)
         sleep(KEYBOARD_GONE_MS)
+        dismissedIme = true
         isAlive = runCatching { node.refresh() }.getOrDefault(false) && node.isVisibleToUser
-        if (isAlive) {
-            val afterIme = ControlReader(IDENTITY_NODES).read(node)
-            if (afterIme != null && ControlIdentity.of(afterIme, node.windowId, whole) == wanted) {
-                notes += "控件被输入法键盘挡着，先收起了键盘"
-                return moved(item, Rect().also(node::getBoundsInScreen))
-            }
-        }
-        if (wanted.findable) {
-            searchedRoots = true
-            val afterImeFound =
-                ScreenControls.identical(
-                    observer
-                        .roots(requireLiveDisplayId(), dropCache = true, enableIfOff = false)
-                        .orEmpty(),
-                    wanted,
-                    whole,
-                )
-            if (afterImeFound != null) {
-                notes += "控件被输入法键盘挡着，先收起了键盘"
-                return moved(
-                    Seen(afterImeFound.node, afterImeFound.bounds),
-                    afterImeFound.bounds,
-                    label = item.label,
-                    identity = wanted,
-                )
-            }
-        }
-        // 已收键盘且未命中，清空 isAlive 避免下方再用过期节点重复读
-        isAlive = false
     }
     val now = if (isAlive) ControlReader(IDENTITY_NODES).read(node) else null
-    if (now != null && ControlIdentity.of(now, node.windowId, whole) == wanted)
+    if (now != null && ControlIdentity.of(now, node.windowId, whole) == wanted) {
+        if (dismissedIme) notes += "控件被输入法键盘挡着，先收起了键盘"
         return moved(item, Rect().also(node::getBoundsInScreen))
+    }
     val again =
-        if (!searchedRoots && wanted.findable)
+        if (wanted.findable)
             ScreenControls.identical(
                 observer
                     .roots(requireLiveDisplayId(), dropCache = true, enableIfOff = false)
@@ -77,7 +51,7 @@ internal fun PhoneTools.target(
             )
         else null
     if (again == null) throw Missing("编号 $index 的控件已经不在了（页面变了，或者列表滚走了），这次没有执行。下面是现在的画面，按新的编号来")
-    notes += "编号 $index 的控件挪了地方，按原来的样子找回来的"
+    notes += if (dismissedIme) "控件被输入法键盘挡着，先收起了键盘" else "编号 $index 的控件挪了地方，按原来的样子找回来的"
     return moved(
         Seen(again.node, again.bounds),
         again.bounds,

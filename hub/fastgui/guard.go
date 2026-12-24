@@ -118,10 +118,8 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 	isANR := IsANRDialogText(ev.ObsText)
 	if hasImg {
 		prevImgHash := g.lastImgHash
-		if b, err := IsBlankOrBlackImage(ev.ImageBytes); err == nil {
+		if b, h, err := inspectImage(ev.ImageBytes); err == nil {
 			isBlack = b
-		}
-		if h, err := ImageContentHash(ev.ImageBytes); err == nil {
 			imgHash = h
 		}
 		if isBlack {
@@ -165,7 +163,9 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		changed: obsChanged,
 	})
 	if len(g.window) > guardWindowSize {
-		g.window = g.window[len(g.window)-guardWindowSize:]
+		n := copy(g.window, g.window[len(g.window)-guardWindowSize:])
+		clear(g.window[n:])
+		g.window = g.window[:n]
 	}
 
 	res := ObserveResult{IsBlack: isBlack, IsANR: isANR}

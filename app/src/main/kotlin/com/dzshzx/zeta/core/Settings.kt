@@ -74,9 +74,6 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
     private fun pref(key: String, default: Float) =
         pref({ getFloat(key, default) }, { putFloat(key, it) })
 
-    private fun optionalString(key: String) =
-        pref({ getString(key, null) }, { if (it == null) remove(key) else putString(key, it) })
-
     private fun stringSet(key: String, commit: Boolean = false) =
         pref({ getStringSet(key, null)?.toSet().orEmpty() }, { putStringSet(key, it) }, commit)
 

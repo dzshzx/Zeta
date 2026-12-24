@@ -61,18 +61,16 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 	}
 
 	guiTouched := false
-	guiReleased := false
 	consecutiveTimeouts := 0
 
 	defer func() {
-		if guiTouched && !guiReleased {
+		if guiTouched && !res.ReleasedGUI {
 			relCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), e.cfg.ReleaseTimeout)
 			defer cancel()
-			if _, relErr := e.caller.CallTool(relCtx, "release_gui", map[string]any{"close_background": false}); relErr == nil {
-				guiReleased = true
+			if relRes, relErr := e.caller.CallTool(relCtx, "release_gui", map[string]any{"close_background": false}); relErr == nil && !relRes.IsError {
+				res.ReleasedGUI = true
 			}
 		}
-		res.ReleasedGUI = guiReleased
 	}()
 
 	pruneCfg := PruneConfig{
@@ -121,7 +119,6 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				continue
 			}
 			res.Reply = trimmed
-			res.ReleasedGUI = guiReleased
 			e.emitStep(&res, StepEvent{Turn: turn, ModelDuration: modelDur})
 			return res, nil
 		}
@@ -179,7 +176,6 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 
 			if GUIEngagingTools[toolName] {
 				guiTouched = true
-				guiReleased = false
 				res.ReleasedGUI = false
 				lastTurnEndedWithRelease = false
 			}
@@ -226,7 +222,6 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				res.ToolErrors++
 			}
 			if !toolRes.IsError && (toolName == "release_gui" || runStepsEndsWithRelease(toolName, patchedArgs)) {
-				guiReleased = true
 				res.ReleasedGUI = true
 				lastTurnEndedWithRelease = true
 			}
@@ -325,7 +320,6 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 	}
 
 	res.HitMaxTurns = true
-	res.ReleasedGUI = guiReleased
 	if lastTurnContent != "" {
 		res.Reply = lastTurnContent
 	}
