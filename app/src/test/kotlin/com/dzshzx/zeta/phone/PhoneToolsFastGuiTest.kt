@@ -1899,4 +1899,287 @@ class PhoneToolsFastGuiTest {
         assertTrue(toolIsError(batchReply.get()))
         assertTrue("取消后后续 tap 步骤绝不得继续执行：${mainInjector.taps}", mainInjector.taps.isEmpty())
     }
+
+    @Test
+    fun releaseGuiPreemptPreventsOrphanScreenAndAbortsWhenCancelledItself() {
+        val enteredCreate = java.util.concurrent.CountDownLatch(1)
+        val allowCreateFinish = java.util.concurrent.CountDownLatch(1)
+        val createdScreenRef = java.util.concurrent.atomic.AtomicReference<FakeAgentDisplay?>()
+        val phone =
+            testPhoneTools(
+                observer =
+                    FakeScreenObserver(
+                        apps = listOf(settingsApp),
+                        mainSize = PhoneTools.Screen(1080, 2400),
+                        snapshotProvider = { _, _, _ -> snapOf(Triple("内容", 540, 1200)) },
+                    ),
+                createDisplay = {
+                    enteredCreate.countDown()
+                    allowCreateFinish.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    FakeAgentDisplay(displayId = 19).also { createdScreenRef.set(it) }
+                },
+                mainInput = FakeDisplayInputInjector(),
+            )
+        phone.releaseLockWaitMs = 50L
+
+        val openDone = java.util.concurrent.CountDownLatch(1)
+        kotlin.concurrent.thread(isDaemon = true) {
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("package", "com.android.settings")
+                        put("display", "background")
+                    },
+                    id = 91,
+                ),
+            )
+            openDone.countDown()
+        }
+        assertTrue(
+            "open_app 应已进入 createDisplay()",
+            enteredCreate.await(3, java.util.concurrent.TimeUnit.SECONDS),
+        )
+
+        // release_gui 超时抢占返回时虚拟屏尚未建完
+        val relReply =
+            phone.handle(
+                mcpToolCall(
+                    "release_gui",
+                    buildJsonObject { put("close_background", true) },
+                    id = 92,
+                ),
+            )
+        assertFalse(toolTextOf(relReply), toolIsError(relReply))
+
+        // 放行慢速 createDisplay()：新屏必须被立即关闭，绝不能注册为孤儿后台屏
+        allowCreateFinish.countDown()
+        assertTrue(openDone.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        val created = createdScreenRef.get()
+        assertNotNull("慢速建屏工厂应返回过屏对象", created)
+        assertEquals("被抢占后建出的后台屏必须立即 close", 1, created!!.closeCalls)
+        assertNull("slot.current 必须保持为空，不得残留孤儿屏", phone.slot.current)
+        assertFalse("agentDisplayAlive 必须为 false", phone.agentDisplayAlive)
+
+        // 验证 release_gui 自身在等待锁期间被取消时，必须中止返回错误而不是误走抢占释放
+        val bg = FakeAgentDisplay(displayId = 20)
+        val phone2 =
+            testPhoneTools(
+                observer = FakeScreenObserver(mainSize = PhoneTools.Screen(1080, 2400)),
+                createDisplay = { bg },
+                mainInput = FakeDisplayInputInjector(),
+            )
+        phone2.releaseLockWaitMs = 5_000L
+        phone2.slot.setDisplayForTest(bg)
+        phone2.lock.lock()
+        try {
+            phone2.slot.ensure { null }
+        } finally {
+            phone2.lock.unlock()
+        }
+        val lockHeld = java.util.concurrent.CountDownLatch(1)
+        val releaseHolder = java.util.concurrent.CountDownLatch(1)
+        val holderThread =
+            kotlin.concurrent.thread(isDaemon = true) {
+                phone2.lock.lock()
+                try {
+                    lockHeld.countDown()
+                    releaseHolder.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                } finally {
+                    phone2.lock.unlock()
+                }
+            }
+        assertTrue(lockHeld.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        val seqBefore = phone2.releaseSeq.get()
+        val cancelRelReply = java.util.concurrent.atomic.AtomicReference<JsonObject>()
+        val cancelRelDone = java.util.concurrent.CountDownLatch(1)
+        kotlin.concurrent.thread(isDaemon = true) {
+            cancelRelReply.set(
+                phone2.handle(
+                    mcpToolCall(
+                        "release_gui",
+                        buildJsonObject { put("close_background", true) },
+                        id = 93,
+                    ),
+                ),
+            )
+            cancelRelDone.countDown()
+        }
+        val dl = System.currentTimeMillis() + 3_000L
+        while (!phone2.cancelRequest(JsonPrimitive(93), "release aborted")) {
+            if (System.currentTimeMillis() > dl) break
+            Thread.sleep(10)
+        }
+        assertTrue(cancelRelDone.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        releaseHolder.countDown()
+        holderThread.join(2_000)
+        assertTrue("被取消的 release_gui 必须返回取消错误", toolIsError(cancelRelReply.get()))
+        assertEquals("被取消的 release_gui 不得推进 releaseSeq", seqBefore, phone2.releaseSeq.get())
+        assertEquals("被取消的 release_gui 不得关闭后台屏", 0, bg.closeCalls)
+        assertEquals("被取消的 release_gui 不得休眠后台屏", 0, bg.sleepCalls)
+    }
+
+    @Test
+    fun releaseGuiPreservesBackgroundScreenWhileUserControlling() {
+        val bg = FakeAgentDisplay(displayId = 21)
+        val phone =
+            testPhoneTools(
+                observer = FakeScreenObserver(mainSize = PhoneTools.Screen(1080, 2400)),
+                createDisplay = { bg },
+                mainInput = FakeDisplayInputInjector(),
+            )
+        phone.slot.setDisplayForTest(bg)
+        phone.lock.lock()
+        try {
+            phone.slot.ensure { null }
+        } finally {
+            phone.lock.unlock()
+        }
+        phone.takeOverByUser()
+        assertTrue(phone.userControlling)
+
+        val closeReply =
+            phone.handle(
+                mcpToolCall(
+                    "release_gui",
+                    buildJsonObject { put("close_background", true) },
+                    id = 94,
+                ),
+            )
+        assertFalse(toolTextOf(closeReply), toolIsError(closeReply))
+        assertTrue(toolTextOf(closeReply).contains("接管"))
+        assertEquals("用户接管期间 release_gui(close_background=true) 不得关闭后台屏", 0, bg.closeCalls)
+        assertEquals("用户接管期间 release_gui 不得休眠后台屏", 0, bg.sleepCalls)
+        assertTrue("用户接管状态必须保持", phone.userControlling)
+
+        val sleepReply = phone.handle(mcpToolCall("release_gui", JsonObject(emptyMap()), id = 95))
+        assertFalse(toolTextOf(sleepReply), toolIsError(sleepReply))
+        assertEquals(0, bg.sleepCalls)
+        phone.resumeByUser()
+    }
+
+    @Test
+    fun preemptedOpenAppCannotOverwriteCanvasOrActingOnMain() {
+        val enteredShell = java.util.concurrent.CountDownLatch(1)
+        val allowShellFinish = java.util.concurrent.CountDownLatch(1)
+        val blockingShell = RecordingShell { cmd ->
+            if (cmd.contains("am start")) {
+                enteredShell.countDown()
+                val end = System.currentTimeMillis() + 5_000L
+                while (System.currentTimeMillis() < end) {
+                    try {
+                        if (allowShellFinish.await(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+                            break
+                    } catch (_: InterruptedException) {}
+                }
+            }
+            CommandResult(0, "", "")
+        }
+        val phone =
+            testPhoneTools(
+                shell = blockingShell,
+                observer =
+                    FakeScreenObserver(
+                        apps = listOf(settingsApp),
+                        mainSize = PhoneTools.Screen(1080, 2400),
+                        snapshotProvider = { _, _, _ -> snapOf(Triple("主页", 540, 1200)) },
+                    ),
+                mainInput = FakeDisplayInputInjector(),
+            )
+        phone.releaseLockWaitMs = 50L
+        val openDone = java.util.concurrent.CountDownLatch(1)
+        kotlin.concurrent.thread(isDaemon = true) {
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("package", "com.android.settings")
+                        put("display", "main")
+                    },
+                    id = 96,
+                ),
+            )
+            openDone.countDown()
+        }
+        assertTrue(enteredShell.await(3, java.util.concurrent.TimeUnit.SECONDS))
+
+        val relReply = phone.handle(mcpToolCall("release_gui", JsonObject(emptyMap()), id = 97))
+        assertFalse(toolTextOf(relReply), toolIsError(relReply))
+        assertFalse(phone.actingOnMain)
+
+        // 放行被抢占的 open_app(display="main")，不得通过 transitionCanvas 把状态写回 explicit=true /
+        // actingOnMain=true
+        allowShellFinish.countDown()
+        assertTrue(openDone.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(CanvasState.Unbound, phone.canvasState.get())
+        assertFalse("被抢占的 open_app 恢复后不得覆写 actingOnMain=true", phone.actingOnMain)
+    }
+
+    @Test
+    fun cancelRequestIsIsolatedPerConnectionScope() {
+        val phone =
+            testPhoneTools(
+                observer = FakeScreenObserver(mainSize = PhoneTools.Screen(1080, 2400)),
+                clock = System::currentTimeMillis,
+                sleep = PhoneTools.DEFAULT_SLEEP,
+                mainInput = FakeDisplayInputInjector(),
+            )
+        val scopeA = Any()
+        val scopeB = Any()
+        val replyA = java.util.concurrent.atomic.AtomicReference<JsonObject>()
+        val replyB = java.util.concurrent.atomic.AtomicReference<JsonObject>()
+        val doneA = java.util.concurrent.CountDownLatch(1)
+        val doneB = java.util.concurrent.CountDownLatch(1)
+
+        // 连接 A 先持锁进入 wait(30_000)，连接 B 携带相同的 JSON-RPC id=1 排队等待
+        kotlin.concurrent.thread(isDaemon = true) {
+            replyA.set(
+                phone.handleScoped(
+                    mcpToolCall("wait", buildJsonObject { put("duration_ms", 30_000) }, id = 1),
+                    cancelScope = scopeA,
+                ),
+            )
+            doneA.countDown()
+        }
+        kotlin.concurrent.thread(isDaemon = true) {
+            replyB.set(
+                phone.handleScoped(
+                    mcpToolCall("wait", buildJsonObject { put("duration_ms", 30_000) }, id = 1),
+                    cancelScope = scopeB,
+                ),
+            )
+            doneB.countDown()
+        }
+
+        // 等两条同号请求都登记后，仅取消 scopeA 的 id=1
+        val dl = System.currentTimeMillis() + 3_000L
+        var cancelledA = false
+        while (!cancelledA && System.currentTimeMillis() < dl) {
+            Thread.sleep(20)
+            // 先探测 scopeB 是否已经注册（不能取消 scopeB），这里先稍等两个线程都进入 handleScoped
+            if (phone.inCall) {
+                cancelledA =
+                    phone.cancelRequest(JsonPrimitive(1), "scopeA cancel", cancelScope = scopeA)
+            }
+        }
+        assertTrue("scopeA 的 id=1 应成功触发取消", cancelledA)
+        assertTrue("scopeA 应在 2s 内退出", doneA.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(toolIsError(replyA.get()))
+        assertTrue(toolTextOf(replyA.get()).contains("scopeA cancel"))
+
+        // scopeB 的同号请求不得被误杀
+        assertFalse(
+            "取消 scopeA 的 id=1 绝不能波及 scopeB 的同号请求",
+            doneB.await(150, java.util.concurrent.TimeUnit.MILLISECONDS),
+        )
+
+        // 最后显式取消 scopeB 清理现场
+        val dlB = System.currentTimeMillis() + 3_000L
+        while (!phone.cancelRequest(JsonPrimitive(1), "scopeB cancel", cancelScope = scopeB)) {
+            if (System.currentTimeMillis() > dlB) break
+            Thread.sleep(10)
+        }
+        assertTrue(doneB.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(toolIsError(replyB.get()))
+    }
 }

@@ -27,7 +27,9 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +57,15 @@ interface AgentDisplay {
     fun wake(): Boolean
 
     fun sleep()
+
+    /**
+     * 尽量非阻塞休眠：若当前无人持命令锁则立即同步休眠并返回 true；否则转交后台守护线程排队休眠并立即返回 false， 供 `release_gui`
+     * 无锁抢占路径避免被前序卡住的输入/切屏命令再次阻塞。
+     */
+    fun sleepIfUncontendedOrAsync(): Boolean {
+        sleep()
+        return true
+    }
 
     /** 通过辅助进程的 system 身份（IActivityTaskManager）把任务栈移到目标屏幕；不支持时返回 false。 */
     fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean = false
@@ -222,7 +233,7 @@ internal constructor(
     /** 与 [hardwareQueue]/[softwarePool] 生命周期严格同步的已发布帧（仅在 [lock] 内读写）。 */
     private var latestPublished: Frame? = null
 
-    private val commandLock = Any()
+    private val commandLock = ReentrantLock()
     private val replies = LinkedBlockingQueue<String>()
     @Volatile private var frameWaiter: CountDownLatch? = null
     private val frameSignal = Object()
@@ -487,7 +498,7 @@ internal constructor(
 
     private fun offMain(block: () -> Unit) {
         thread(name = "zeta-background-power", isDaemon = true) {
-            synchronized(commandLock) { block() }
+            commandLock.withLock { block() }
         }
     }
 
@@ -496,9 +507,22 @@ internal constructor(
      * 任务和页面都留在这块屏上。全屏查看开着时推迟到它关掉。已经在睡、或者屏没了时什么也不做。 要等辅助进程回话，不要在界面线程上调用。
      */
     override fun sleep() {
-        synchronized(commandLock) {
+        commandLock.withLock {
             if (awakeWatchers.get() > 0) sleepWhenUnwatched = true else sleepLocked()
         }
+    }
+
+    override fun sleepIfUncontendedOrAsync(): Boolean {
+        if (commandLock.tryLock()) {
+            try {
+                if (awakeWatchers.get() > 0) sleepWhenUnwatched = true else sleepLocked()
+                return true
+            } finally {
+                commandLock.unlock()
+            }
+        }
+        thread(name = "zeta-vs-preempt-sleep", isDaemon = true) { sleep() }
+        return false
     }
 
     private fun sleepLocked() {
@@ -524,16 +548,15 @@ internal constructor(
     }
 
     override fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean =
-        synchronized(commandLock) {
+        commandLock.withLock {
             if (!alive) return false
             command("move $taskId $targetDisplayId") == VdHelper.MOVED
         }
 
-    override fun injectTap(x: Int, y: Int, durationMs: Long): InjectOutcome =
-        synchronized(commandLock) {
-            if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
-            commandOutcome("tap $x $y $durationMs", maxOf(WAKE_TIMEOUT_MS, durationMs + 1_500L))
-        }
+    override fun injectTap(x: Int, y: Int, durationMs: Long): InjectOutcome = commandLock.withLock {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        commandOutcome("tap $x $y $durationMs", maxOf(WAKE_TIMEOUT_MS, durationMs + 1_500L))
+    }
 
     override fun injectSwipe(
         x1: Int,
@@ -543,18 +566,16 @@ internal constructor(
         durationMs: Long,
         pressMs: Long,
         holdMs: Long,
-    ): InjectOutcome =
-        synchronized(commandLock) {
-            if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
-            val timeout = maxOf(WAKE_TIMEOUT_MS, durationMs + pressMs + holdMs + 1_500L)
-            commandOutcome("swipe $x1 $y1 $x2 $y2 $durationMs $pressMs $holdMs", timeout)
-        }
+    ): InjectOutcome = commandLock.withLock {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        val timeout = maxOf(WAKE_TIMEOUT_MS, durationMs + pressMs + holdMs + 1_500L)
+        commandOutcome("swipe $x1 $y1 $x2 $y2 $durationMs $pressMs $holdMs", timeout)
+    }
 
-    override fun injectKey(keyCode: Int): InjectOutcome =
-        synchronized(commandLock) {
-            if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
-            commandOutcome("key $keyCode")
-        }
+    override fun injectKey(keyCode: Int): InjectOutcome = commandLock.withLock {
+        if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        commandOutcome("key $keyCode")
+    }
 
     override fun awaitFrameStable(
         afterFrameCount: Long,
@@ -587,11 +608,10 @@ internal constructor(
     }
 
     /** 唤醒并等到新的一帧（最多约 [WAKE_TIMEOUT_MS]），好让紧接着的截图是当前画面。本来就醒着时立即返回。 返回是否醒着。不要在界面线程上调用。 */
-    override fun wake(): Boolean =
-        synchronized(commandLock) {
-            sleepWhenUnwatched = false
-            wakeLocked(waitFrame = true)
-        }
+    override fun wake(): Boolean = commandLock.withLock {
+        sleepWhenUnwatched = false
+        wakeLocked(waitFrame = true)
+    }
 
     private fun wakeLocked(waitFrame: Boolean): Boolean {
         if (!alive) return false

@@ -26,7 +26,7 @@ var ErrRPCClosed = errors.New("fastgui: MCP JSON-RPC transport closed")
 // non-blocking per-call context timeouts via a dedicated reader goroutine.
 type JSONRPCMCPClient struct {
 	rwc      io.ReadWriteCloser
-	writeMu  sync.Mutex
+	writeSem chan struct{}
 	pendMu   sync.Mutex
 	pending  map[int64]chan rpcEnvelope
 	nextID   atomic.Int64
@@ -51,9 +51,10 @@ type rpcError struct {
 // Callers must invoke Close when finished to stop the reader goroutine.
 func NewJSONRPCMCPClient(rwc io.ReadWriteCloser) *JSONRPCMCPClient {
 	c := &JSONRPCMCPClient{
-		rwc:     rwc,
-		pending: make(map[int64]chan rpcEnvelope),
-		done:    make(chan struct{}),
+		rwc:      rwc,
+		writeSem: make(chan struct{}, 1),
+		pending:  make(map[int64]chan rpcEnvelope),
+		done:     make(chan struct{}),
 	}
 	go c.readLoop()
 	return c
@@ -90,7 +91,7 @@ func (c *JSONRPCMCPClient) Initialize(ctx context.Context, clientName, clientVer
 	if err != nil {
 		return err
 	}
-	return c.notify("notifications/initialized", map[string]any{})
+	return c.notify(ctx, "notifications/initialized", map[string]any{})
 }
 
 // ListTools queries tools/list over the JSON-RPC transport.
@@ -127,15 +128,28 @@ func (c *JSONRPCMCPClient) CallTool(ctx context.Context, name string, args map[s
 	return out, nil
 }
 
-func (c *JSONRPCMCPClient) writeMessage(msg map[string]any) error {
+func (c *JSONRPCMCPClient) writeMessage(ctx context.Context, msg map[string]any) error {
 	line, err := json.Marshal(msg)
 	if err != nil {
 		return err
 	}
 	line = append(line, '\n')
-	c.writeMu.Lock()
+	select {
+	case c.writeSem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return c.closedErr(c.readErr)
+	}
+	defer func() { <-c.writeSem }()
+
+	if wd, ok := c.rwc.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		if dl, hasDL := ctx.Deadline(); hasDL {
+			_ = wd.SetWriteDeadline(dl)
+			defer func() { _ = wd.SetWriteDeadline(time.Time{}) }()
+		}
+	}
 	_, wErr := c.rwc.Write(line)
-	c.writeMu.Unlock()
 	return wErr
 }
 
@@ -146,8 +160,8 @@ func (c *JSONRPCMCPClient) closedErr(err error) error {
 	return ErrRPCClosed
 }
 
-func (c *JSONRPCMCPClient) notify(method string, params any) error {
-	return c.writeMessage(map[string]any{
+func (c *JSONRPCMCPClient) notify(ctx context.Context, method string, params any) error {
+	return c.writeMessage(ctx, map[string]any{
 		"jsonrpc": "2.0",
 		"method":  method,
 		"params":  params,
@@ -178,7 +192,9 @@ func (c *JSONRPCMCPClient) sendCancel(requestID int64, cause error) {
 	go func() {
 		defer c.cancelWg.Done()
 		defer close(sent)
-		_ = c.notify("notifications/cancelled", map[string]any{
+		cancelCtx, cancel := context.WithTimeout(context.Background(), cancelWriteGrace)
+		defer cancel()
+		_ = c.notify(cancelCtx, "notifications/cancelled", map[string]any{
 			"requestId": requestID,
 			"reason":    reason,
 		})
@@ -216,7 +232,7 @@ func (c *JSONRPCMCPClient) call(ctx context.Context, method string, params any) 
 		c.pendMu.Unlock()
 	}
 
-	if err := c.writeMessage(map[string]any{
+	if err := c.writeMessage(ctx, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      id,
 		"method":  method,

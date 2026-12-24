@@ -48,7 +48,7 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
                         isPureCoordinateAction(step))
             }
     val stickyFastBatch = isStickyFastVisionActive(display, a, allStepsStickyEligible)
-    val startReleaseSeq = releaseSeq.get()
+    val startReleaseSeq = expectedReleaseSeqForCurrentCall()
     val notes = ArrayList<String>()
 
     var executed = 0

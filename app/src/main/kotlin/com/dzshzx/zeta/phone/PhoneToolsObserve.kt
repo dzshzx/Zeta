@@ -467,7 +467,7 @@ internal fun PhoneTools.observe(
         return it
     }
     val same = !before.isNullOrEmpty() && before == seen.lines
-    if (obsEpoch == observationEpoch.get()) lastLines = seen.lines
+    recordLastLines(seen.lines, obsEpoch)
     val head = woke + notes + listOfNotNull(UNCHANGED_NOTE.takeIf { same })
     val tree = (head + seen.text).joinToString("\n")
     val autoFallback =
@@ -493,14 +493,16 @@ internal fun PhoneTools.observe(
     }
     val image = shot.image ?: return toolText(tree + "\n" + shot.problem)
     checkNotCancelled()
-    if (shot.width > 0 && shot.height > 0 && obsEpoch == observationEpoch.get()) {
-        lastImageBounds =
+    if (shot.width > 0 && shot.height > 0) {
+        recordImageBounds(
             PhoneTools.ImageBounds(
                 imgWidth = shot.width,
                 imgHeight = shot.height,
                 screenWidth = screen.width,
                 screenHeight = screen.height,
-            )
+            ),
+            obsEpoch,
+        )
     }
     val imgNote =
         if (shot.width > 0 && shot.height > 0)
@@ -546,7 +548,7 @@ private fun PhoneTools.observeFastVision(
     checkUnchanged: Boolean,
 ): JsonObject {
     val targetDisplay = requireLiveDisplayId()
-    val startReleaseSeq = releaseSeq.get()
+    val startReleaseSeq = expectedReleaseSeqForCurrentCall()
     invalidateTreeObservations()
     val obsEpoch = observationEpoch.get()
     val front = observer.foregroundApp(targetDisplay)
@@ -603,17 +605,19 @@ private fun PhoneTools.observeFastVision(
             prevGrid != null &&
             isVisionUnchanged(prevGrid, shot.grid)
     checkNotCancelled()
-    if (releaseSeq.get() == startReleaseSeq && obsEpoch == observationEpoch.get()) {
-        if (shot.grid != null) lastVisionGrid = shot.grid
-        lastImageBounds =
+    recordFastVisionObservation(
+        grid = shot.grid,
+        bounds =
             PhoneTools.ImageBounds(
                 imgWidth = shot.width,
                 imgHeight = shot.height,
                 screenWidth = screen.width,
                 screenHeight = screen.height,
-            )
-        stickyVision = PhoneTools.StickyVision(targetDisplay, frontPkg)
-    }
+            ),
+        sticky = PhoneTools.StickyVision(targetDisplay, frontPkg),
+        epoch = obsEpoch,
+        expectedReleaseSeq = startReleaseSeq,
+    )
     val header = buildString {
         append(where).append(" image_size=").append(shot.width).append('x').append(shot.height)
         front?.let { append(" app=").append(it) }

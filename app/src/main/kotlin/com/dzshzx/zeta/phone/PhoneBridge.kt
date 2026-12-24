@@ -88,6 +88,7 @@ internal class PhoneBridge(
             clients.incrementAndGet()
             try {
                 val phone = onMain { open(key) { calls.get() > 0 } }
+                val connectionScope = Any()
                 serveWithKind(
                     input,
                     it.outputStream,
@@ -95,9 +96,11 @@ internal class PhoneBridge(
                     onCall = { started, callKind ->
                         main.post { calling(key, started, callKind) }
                     },
-                    onCancel = { requestId, reason -> phone.cancelRequest(requestId, reason) },
+                    onCancel = { requestId, reason ->
+                        phone.cancelRequest(requestId, reason, cancelScope = connectionScope)
+                    },
                 ) { message ->
-                    phone.handle(message)
+                    phone.handleScoped(message, connectionScope)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "客户端 $key：$e")
@@ -163,8 +166,14 @@ internal class PhoneBridge(
 
         private class ActiveCall {
             val cancelled = AtomicBoolean(false)
+            @Volatile var reason: String? = null
             @Volatile var worker: Thread? = null
         }
+
+        private val currentBridgeCall = ThreadLocal<ActiveCall?>()
+
+        /** 当前桥接工作线程若刚收到 `notifications/cancelled`，返回其原始取消原因（弥补进入 `PhoneTools.handle` 前的窄窗口）。 */
+        internal fun currentCancelReason(): String? = currentBridgeCall.get()?.reason
 
         /**
          * 同 [serve]，细粒度传递 [PhoneCallKind]（区分 GUI 交互 / `release_gui` / 非 GUI 工具，杜绝纯数据工具抢占浮窗）， 并支持标准
@@ -193,7 +202,10 @@ internal class PhoneBridge(
                                 val reason = params.str("reason")
                                 val active = activeCalls[requestId]
                                 if (active != null && active.cancelled.compareAndSet(false, true)) {
-                                    runCatching { onCancel(requestId, reason) }
+                                    active.reason = reason?.takeIf { it.isNotBlank() }
+                                    try {
+                                        onCancel(requestId, reason)
+                                    } catch (_: Throwable) {}
                                     active.worker?.interrupt()
                                 }
                             }
@@ -212,6 +224,7 @@ internal class PhoneBridge(
                     workers +=
                         thread(name = "zeta-phone-bridge-call", isDaemon = true) {
                             active.worker = Thread.currentThread()
+                            currentBridgeCall.set(active)
                             try {
                                 if (active.cancelled.get()) {
                                     Thread.currentThread().interrupt()
@@ -225,6 +238,7 @@ internal class PhoneBridge(
                                     }
                                 }
                             } finally {
+                                currentBridgeCall.remove()
                                 activeCalls.remove(id, active)
                                 Thread.interrupted()
                                 inFlight.decrementAndGet()

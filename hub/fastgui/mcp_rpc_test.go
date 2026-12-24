@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -248,4 +251,89 @@ func TestJSONRPCMCPClient_ConcurrentCancelAndCloseRaceFree(t *testing.T) {
 		<-callDone
 		_ = sConn.Close()
 	}
+}
+
+type blockingWriteRWC struct {
+	closed     chan struct{}
+	closeOnce  sync.Once
+	writeCount atomic.Int32
+}
+
+func newBlockingWriteRWC() *blockingWriteRWC {
+	return &blockingWriteRWC{closed: make(chan struct{})}
+}
+
+func (b *blockingWriteRWC) Read(_ []byte) (int, error) {
+	<-b.closed
+	return 0, io.EOF
+}
+
+func (b *blockingWriteRWC) Write(p []byte) (int, error) {
+	// Allow the first call's request frame through, then block on the cancel frame until Close.
+	if b.writeCount.Add(1) == 1 {
+		return len(p), nil
+	}
+	<-b.closed
+	return 0, io.ErrClosedPipe
+}
+
+func (b *blockingWriteRWC) Close() error {
+	b.closeOnce.Do(func() { close(b.closed) })
+	return nil
+}
+
+func TestJSONRPCMCPClient_FollowUpCallHonorsTimeoutWhenCancelWriteWedged(t *testing.T) {
+	// 1. net.Pipe (supports SetWriteDeadline): cancel write aborts at grace and releases writeSem.
+	cConn, sConn := net.Pipe()
+	client := NewJSONRPCMCPClient(cConn)
+	firstRead := make(chan struct{})
+	go func() {
+		buf := make([]byte, 4096)
+		_, _ = sConn.Read(buf)
+		close(firstRead)
+	}()
+
+	hangCtx, hangCancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	_, err := client.CallTool(hangCtx, "hang", nil)
+	hangCancel()
+	<-firstRead
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded on hang, got %v", err)
+	}
+
+	relStart := time.Now()
+	relCtx, relCancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	_, relErr := client.CallTool(relCtx, "release_gui", map[string]any{"close_background": false})
+	relCancel()
+	if relErr == nil {
+		t.Fatal("expected follow-up release_gui on wedged pipe to fail with timeout/deadline")
+	}
+	if elapsed := time.Since(relStart); elapsed > 400*time.Millisecond {
+		t.Fatalf("follow-up release_gui ignored ctx timeout on net.Pipe: %s", elapsed)
+	}
+	_ = client.Close()
+	_ = sConn.Close()
+
+	// 2. Non-deadline io.ReadWriteCloser (e.g., raw stdio pipe): stuck cancel write holds writeSem,
+	//    yet follow-up CallTool(relCtx) still exits promptly on relCtx.Done().
+	raw := newBlockingWriteRWC()
+	client2 := NewJSONRPCMCPClient(raw)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	_, err2 := client2.CallTool(ctx2, "hang", nil)
+	cancel2()
+	if !errors.Is(err2, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded on raw pipe hang, got %v", err2)
+	}
+
+	relStart2 := time.Now()
+	relCtx2, relCancel2 := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	_, relErr2 := client2.CallTool(relCtx2, "release_gui", map[string]any{"close_background": false})
+	relCancel2()
+	if !errors.Is(relErr2, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded for follow-up release_gui on raw pipe, got %v", relErr2)
+	}
+	if elapsed := time.Since(relStart2); elapsed > 400*time.Millisecond {
+		t.Fatalf("follow-up release_gui deadlocked on writeSem: %s", elapsed)
+	}
+	_ = client2.Close()
 }

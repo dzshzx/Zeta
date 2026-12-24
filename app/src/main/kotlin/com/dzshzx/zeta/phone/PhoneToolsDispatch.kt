@@ -61,7 +61,7 @@ internal fun PhoneTools.call(
 
 private fun PhoneTools.callScreenTool(name: String, a: JsonObject, toolUseId: String?): JsonObject {
     checkNotCancelled()
-    val startReleaseSeq = releaseSeq.get()
+    val startReleaseSeq = refreshCurrentStartReleaseSeq()
     slot.justWoke = false
     val touched = touchedByUser.getAndSet(false)
     if (touched) forget()

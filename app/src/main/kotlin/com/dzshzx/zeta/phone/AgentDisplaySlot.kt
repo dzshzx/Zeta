@@ -78,7 +78,8 @@ internal fun defaultAgentDisplay(context: Context): AgentDisplay {
  * 对话的进程结束时也睡下（[detach]），要用时唤醒（[wakeIfAsleep]）；用户在界面上关掉、全应用屏幕太多被腾掉（[releaseAsync]）、
  * 对话没了、太久没人用（[destroy]，由登记处定）或辅助进程意外退出时释放。屏醒着时上面的应用不抢音频焦点（[audio]），睡下就还给它们。
  *
- * 同步照 PhoneTools 的说明：建、睡、醒、释放都持着 PhoneTools 的屏幕锁 [lock]（标着“持锁调用”的由调用方拿锁， 自己起线程的这里拿）；界面看的
+ * 同步照 PhoneTools 的说明：建、睡、醒与常规释放持着 PhoneTools 的屏幕锁 [lock]（标着“持锁调用”的由调用方拿锁， 自己起线程的这里拿；`release_gui`
+ * 抢占超时路径可在不持 [lock] 时直接调用 [release] 与 [markPreemptedRelease]，由 [trackingLock] 保证原子性）；界面看的
  * [agentDisplay]、[agentDisplayApp] 只在主线程上改，工具线程看 [current]。
  */
 internal class AgentDisplaySlot(
@@ -137,7 +138,13 @@ internal class AgentDisplaySlot(
 
     private val currentRef = AtomicReference<AgentDisplay?>(null)
     private val trackingLock = Any()
+    private var releaseEpoch = 0L
     private var displayListener: DisplayManager.DisplayListener? = null
+
+    /** 由 `release_gui` 无锁抢占路径调用：推进释放纪元，拦截正在 `createDisplay()` 中的过期 `ensure()` 注册出孤儿后台屏。 */
+    internal fun markPreemptedRelease() {
+        synchronized(trackingLock) { releaseEpoch++ }
+    }
 
     /** 工具线程看到的后台屏幕（醒着或睡着；释放后是 null）。 */
     var current: AgentDisplay?
@@ -196,6 +203,7 @@ internal class AgentDisplaySlot(
             return existing
         }
         check(!destroyed) { "这个会话已经结束" }
+        val startReleaseEpoch = synchronized(trackingLock) { releaseEpoch }
         beforeCreate()
         audio.restoreLeftovers()
         val created = createDisplay()
@@ -228,7 +236,7 @@ internal class AgentDisplaySlot(
         }
         val registered =
             synchronized(trackingLock) {
-                if (destroyed) return@synchronized false
+                if (destroyed || releaseEpoch != startReleaseEpoch) return@synchronized false
                 current = created
                 registerDisplayListenerLocked(created)
                 registerVirtualTrackingLocked(created)
@@ -236,7 +244,9 @@ internal class AgentDisplaySlot(
             }
         if (!registered) {
             created.close()
-            throw IllegalStateException("这个会话已经结束")
+            throw IllegalStateException(
+                if (destroyed) "这个会话已经结束" else "后台屏幕已被释放请求抢占取消",
+            )
         }
         main.post {
             if (currentRef.get() === created) {
@@ -323,10 +333,14 @@ internal class AgentDisplaySlot(
         cleared(screen)
     }
 
-    /** 释放后台屏幕（屏上的应用随之关闭；持锁调用）。当前屏幕若是它，PhoneTools 保持毒化态，好让模型下次调用时收到 `DISPLAY_UNAVAILABLE`。 */
+    /**
+     * 释放后台屏幕（屏上的应用随之关闭）。常规路径持 [lock] 调用，`release_gui` 抢占超时路径可无 [lock] 调用（内部由 [trackingLock]
+     * 保证单次原子摘除）。当前屏幕若是它，PhoneTools 保持毒化态，好让模型下次调用时收到 `DISPLAY_UNAVAILABLE`。
+     */
     fun release(reason: DisconnectReason = DisconnectReason.USER_CLOSED) {
         val screen =
             synchronized(trackingLock) {
+                releaseEpoch++
                 val cur = currentRef.getAndSet(null) ?: return
                 unregisterDisplayListenerLocked()
                 audio.unregisterVirtualDisplay(cur.displayId)
