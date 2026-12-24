@@ -92,20 +92,31 @@ object WmsExcludeConfig {
 
     /**
      * Authorizes a `WindowManagerService.captureDisplay` caller before excluding Zeta overlays:
-     * 1. `callingPid` must be positive and strictly match this variant's registered `daemonPid`;
-     * 2. `callingUid` must be `SYSTEM_UID (1000)` or `SHELL_UID (2000)`;
-     * 3. `/proc/<callingPid>/status` must confirm the live process UID is trusted and equals
-     *    `callingUid`.
+     * 1. `callingPid` must be positive, strictly match this variant's registered `daemonPid`, and
+     *    never equal `myPid` (in-process `system_server` calls);
+     * 2. `callingUid` (kernel-authenticated by Binder) must be `SYSTEM_UID (1000)` or `SHELL_UID
+     *    (2000)`;
+     * 3. When `/proc/<callingPid>/status` is readable (`procStatusText != null`), it must confirm
+     *    the live process UID is trusted and equals `callingUid`. When unreadable (`procStatusText
+     *    == null`, e.g. Magisk/KernelSU SELinux `/proc` isolation), fallback to the
+     *    kernel-authenticated Binder PID+UID only when `allowUnreadableProc == true && myPid > 0 &&
+     *    callingPid != myPid`.
      */
     fun isAuthorizedCaptureCaller(
         callingPid: Int,
         callingUid: Int,
         registeredPid: Int?,
         procStatusText: String?,
+        myPid: Int = -1,
+        allowUnreadableProc: Boolean = false,
     ): Boolean {
         if (callingPid <= 0 || registeredPid == null || registeredPid <= 0) return false
+        if (myPid > 0 && callingPid == myPid) return false
         if (callingPid != registeredPid) return false
         if (!isTrustedDaemonUid(callingUid)) return false
+        if (procStatusText == null) {
+            return allowUnreadableProc && myPid > 0
+        }
         val procUid = parseProcStatusUid(procStatusText) ?: return false
         return isTrustedDaemonUid(procUid) && procUid == callingUid
     }

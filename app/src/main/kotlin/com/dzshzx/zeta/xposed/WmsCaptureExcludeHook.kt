@@ -6,6 +6,7 @@ import android.database.ContentObserver
 import android.graphics.Rect
 import android.os.Binder
 import android.os.Handler
+import android.os.Process
 import android.provider.Settings
 import android.view.SurfaceControl
 import android.view.WindowManager
@@ -101,10 +102,14 @@ internal class ReflectionSurfaceControlOps(
 }
 
 /**
- * Structural signatures for `WindowManagerService.captureDisplay` across Android 15
- * (`ScreenCapture$CaptureArgs`) and Android 16-17 (`ScreenCaptureInternal$CaptureArgs`).
+ * Structural signatures for `WindowManagerService.captureDisplay` and its nested
+ * `WindowManagerService.getCaptureArgs` across Android 15 (`ScreenCapture$CaptureArgs`) and Android
+ * 16-17 / HyperOS 4 (`ScreenCaptureInternal$CaptureArgs`).
  *
- * Strictly hooks `WindowManagerService.captureDisplay` and NEVER `getCaptureArgs`.
+ * `getCaptureArgs` is ONLY post-processed via a thread-local scope active during our authorized
+ * `captureDisplay` call (to restore cloned exclude handles when OEM ROMs such as HyperOS 4
+ * overwrite `mExcludeLayers` with `SurfaceControl.getCastLayer()`), and NEVER injects live window
+ * handles.
  */
 internal object WmsCaptureExcludeSignature {
     const val WMS_CLASS = "com.android.server.wm.WindowManagerService"
@@ -123,6 +128,29 @@ internal object WmsCaptureExcludeSignature {
                 val argsType = m.parameterTypes[1]
                 !argsType.isPrimitive && argsType.simpleName.contains("CaptureArgs")
             },
+        )
+
+    fun getCaptureArgsQuery(): StructuralMatcher.MethodQuery =
+        StructuralMatcher.MethodQuery(
+            names = setOf("getCaptureArgs"),
+            paramTypePrefix = listOf(Int::class.javaPrimitiveType, null),
+            minParams = 2,
+            maxParams = 4,
+            predicate = { m ->
+                val ret = m.returnType
+                val argsType = m.parameterTypes[1]
+                !ret.isPrimitive &&
+                    ret.simpleName.contains("LayerCaptureArgs") &&
+                    !argsType.isPrimitive &&
+                    argsType.simpleName.contains("CaptureArgs")
+            },
+        )
+
+    fun isCastModeFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mIsCastMode"),
+            fieldType = Boolean::class.javaPrimitiveType,
+            assignable = false,
         )
 
     fun contextFieldQuery(): StructuralMatcher.FieldQuery =
@@ -205,13 +233,105 @@ internal object WmsCaptureExcludeSignature {
         val ws = StructuralMatcher.loadClassOrNull(WINDOW_STATE_CLASS, loader)
         val methods =
             wms?.let { StructuralMatcher.findMethods(it, captureDisplayQuery()) }.orEmpty()
+        val getArgsMethods =
+            wms?.let { StructuralMatcher.findMethods(it, getCaptureArgsQuery()) }.orEmpty()
         val collector = wms?.let { WmsWindowCollector.create(it, ws) }
         val rewriters = methods.count { CaptureArgsRewriter.create(it.parameterTypes[1]) != null }
         val scOps = ReflectionSurfaceControlOps.create(loader)
         val matched = methods.isNotEmpty() && collector != null && rewriters > 0 && scOps != null
         val detail =
-            "captureDisplay=${methods.size}, rewriters=$rewriters, collector=${collector != null}, scCopy=${scOps != null}"
+            "captureDisplay=${methods.size}, getCaptureArgs=${getArgsMethods.size}, rewriters=$rewriters, collector=${collector != null}, scCopy=${scOps != null}"
         return SubsystemProbe("WmsCaptureExclude", matched, detail)
+    }
+}
+
+/**
+ * Merges cloned overlay `SurfaceControl` handles back into a `LayerCaptureArgs` returned by
+ * `WindowManagerService.getCaptureArgs(...)` when an OEM implementation (e.g. HyperOS 4 calling
+ * `builder.setExcludeLayers(SurfaceControl.getCastLayer())`) overwrote
+ * `captureArgs.mExcludeLayers`. On stock AOSP where all cloned handles are already preserved by
+ * identity, this is a zero-write no-op.
+ */
+internal class LayerCaptureArgsMerger
+private constructor(
+    private val excludeLayersField: Field,
+    private val componentType: Class<*>,
+) {
+    fun ensureExcluded(layerCaptureArgs: Any, clones: List<Any>): Boolean {
+        if (clones.isEmpty()) return false
+        val existing = excludeLayersField.get(layerCaptureArgs)
+        val existingList = ArrayList<Any>()
+        if (existing != null) {
+            val len = java.lang.reflect.Array.getLength(existing)
+            for (i in 0 until len) {
+                val item = java.lang.reflect.Array.get(existing, i)
+                if (item != null) existingList += item
+            }
+        }
+        val missing = clones.filter { clone -> existingList.none { it === clone } }
+        if (missing.isEmpty()) return false
+        val merged =
+            java.lang.reflect.Array.newInstance(componentType, existingList.size + missing.size)
+        var idx = 0
+        for (item in existingList) {
+            java.lang.reflect.Array.set(merged, idx++, item)
+        }
+        for (clone in missing) {
+            java.lang.reflect.Array.set(merged, idx++, clone)
+        }
+        excludeLayersField.set(layerCaptureArgs, merged)
+        return true
+    }
+
+    companion object {
+        fun create(layerCaptureArgsClass: Class<*>): LayerCaptureArgsMerger? {
+            val field =
+                StructuralMatcher.findField(
+                    layerCaptureArgsClass,
+                    StructuralMatcher.FieldQuery(preferredNames = listOf("mExcludeLayers")),
+                ) ?: return null
+            val componentType = field.type.componentType ?: return null
+            return LayerCaptureArgsMerger(field, componentType)
+        }
+    }
+}
+
+internal class ActiveCaptureExclusionState(
+    val clones: List<Any>,
+    @Volatile var layerArgsObserved: Boolean = false,
+    @Volatile var reappliedOnLayerArgs: Boolean = false,
+)
+
+/**
+ * Thread-local bridge between `WindowManagerService.captureDisplay` and its synchronous nested
+ * `WindowManagerService.getCaptureArgs` call. Guarantees zero interference with any non-Zeta caller
+ * (such as `adb screencap` or `UiAutomator`).
+ */
+internal class ActiveCaptureExclusionScope {
+    private val currentState = ThreadLocal<ActiveCaptureExclusionState?>()
+
+    fun current(): ActiveCaptureExclusionState? = currentState.get()
+
+    inline fun <T> withActive(state: ActiveCaptureExclusionState, block: () -> T): T {
+        val prev = currentState.get()
+        currentState.set(state)
+        return try {
+            block()
+        } finally {
+            if (prev == null) currentState.remove() else currentState.set(prev)
+        }
+    }
+
+    fun onGetCaptureArgsReturned(
+        layerCaptureArgs: Any?,
+        merger: LayerCaptureArgsMerger,
+    ): Boolean {
+        val state = currentState.get() ?: return false
+        if (layerCaptureArgs == null) return false
+        val reapplied = merger.ensureExcluded(layerCaptureArgs, state.clones)
+        state.layerArgsObserved = true
+        if (reapplied) state.reappliedOnLayerArgs = true
+        return reapplied
     }
 }
 
@@ -493,8 +613,7 @@ private constructor(
             val visitor =
                 Consumer<Any> { window ->
                     if (!isMatchingVisibleOverlay(window, modulePackageName)) return@Consumer
-                    val liveSc = extractSurfaceControl(window) ?: return@Consumer
-                    if (!surfaceOps.isValid(liveSc)) return@Consumer
+                    val liveSc = extractSurfaceControl(window, surfaceOps) ?: return@Consumer
                     if (!seenLive.add(liveSc)) return@Consumer
                     clones += surfaceOps.clone(liveSc, WmsExcludeConfig.CLONE_CALLSITE)
                 }
@@ -555,12 +674,13 @@ private constructor(
         return owningPackageMethod?.let { invokeMethod(it, window) as? String }
     }
 
-    private fun extractSurfaceControl(window: Any): Any? =
-        when {
-            surfaceControlField != null -> surfaceControlField.get(window)
-            getSurfaceControlMethod != null -> invokeMethod(getSurfaceControlMethod, window)
-            else -> null
-        }
+    private fun extractSurfaceControl(window: Any, surfaceOps: SurfaceControlOps): Any? {
+        val fromField = surfaceControlField?.get(window)
+        if (fromField != null && surfaceOps.isValid(fromField)) return fromField
+        val fromMethod = getSurfaceControlMethod?.let { invokeMethod(it, window) }
+        if (fromMethod != null && surfaceOps.isValid(fromMethod)) return fromMethod
+        return null
+    }
 
     companion object {
         fun create(wmsClass: Class<*>, windowStateClass: Class<*>?): WmsWindowCollector? {
@@ -669,14 +789,41 @@ internal class WmsCaptureExcludeInterceptor(
     private val callingUidProvider: () -> Int = { Binder.getCallingUid() },
     private val registeredPidProvider: (wms: Any) -> Int?,
     private val procStatusReader: (pid: Int) -> String? = WmsExcludeConfig::readProcStatus,
+    private val myPidProvider: () -> Int = { -1 },
+    private val allowUnreadableProc: Boolean = false,
+    private val exclusionScope: ActiveCaptureExclusionScope? = null,
+    private val getCaptureArgsHooked: Boolean = false,
+    private val isCastModeProvider: (wms: Any) -> Boolean = { false },
     private val onFirstApplied: (displayId: Int, excludedCount: Int, callingUid: Int) -> Unit =
         { _, _, _ ->
+        },
+    private val onAppliedDetail:
+        (
+            displayId: Int,
+            excludedCount: Int,
+            callingUid: Int,
+            procReadable: Boolean,
+            reappliedOnLayerArgs: Boolean,
+        ) -> Unit =
+        { _, _, _, _, _ ->
+        },
+    private val onSkipped:
+        (
+            reason: String,
+            callingPid: Int,
+            callingUid: Int,
+            registeredPid: Int?,
+            procReadable: Boolean,
+            displayId: Int,
+        ) -> Unit =
+        { _, _, _, _, _, _ ->
         },
 ) {
     private class PreparedCapture(
         val displayId: Int,
         val modifiedArgs: Array<Any?>,
         val clones: List<Any>,
+        val procReadable: Boolean,
     )
 
     fun intercept(
@@ -702,25 +849,47 @@ internal class WmsCaptureExcludeInterceptor(
         if (callingPid <= 0) {
             return proceedOriginal()
         }
+        val displayId = (rawArgs[0] as? Int) ?: return proceedOriginal()
 
         val prepared: PreparedCapture? =
             try {
                 val registeredPid = registeredPidProvider(wms)
                 if (registeredPid == null || callingPid != registeredPid) {
+                    if (registeredPid != null) {
+                        onSkipped(
+                            "pid_mismatch",
+                            callingPid,
+                            callingUid,
+                            registeredPid,
+                            false,
+                            displayId,
+                        )
+                    }
                     return proceedOriginal()
                 }
                 val procStatus = procStatusReader(callingPid)
+                val procReadable = procStatus != null
+                val myPid = myPidProvider()
                 if (
                     !WmsExcludeConfig.isAuthorizedCaptureCaller(
                         callingPid = callingPid,
                         callingUid = callingUid,
                         registeredPid = registeredPid,
                         procStatusText = procStatus,
+                        myPid = myPid,
+                        allowUnreadableProc = allowUnreadableProc,
                     )
                 ) {
+                    onSkipped(
+                        "auth_rejected",
+                        callingPid,
+                        callingUid,
+                        registeredPid,
+                        procReadable,
+                        displayId,
+                    )
                     return proceedOriginal()
                 }
-                val displayId = (rawArgs[0] as? Int) ?: return proceedOriginal()
                 val clones =
                     windowCollector.collectAndCloneMatchingOverlays(
                         wms = wms,
@@ -730,6 +899,14 @@ internal class WmsCaptureExcludeInterceptor(
                     )
                 if (clones.isEmpty()) {
                     breaker.recordSuccess()
+                    onSkipped(
+                        "no_overlays",
+                        callingPid,
+                        callingUid,
+                        registeredPid,
+                        procReadable,
+                        displayId,
+                    )
                     return proceedOriginal()
                 }
                 val rewrittenArgs =
@@ -742,7 +919,12 @@ internal class WmsCaptureExcludeInterceptor(
                 val nextArgs = rawArgs.copyOf()
                 nextArgs[1] = rewrittenArgs
                 breaker.recordSuccess()
-                PreparedCapture(displayId = displayId, modifiedArgs = nextArgs, clones = clones)
+                PreparedCapture(
+                    displayId = displayId,
+                    modifiedArgs = nextArgs,
+                    clones = clones,
+                    procReadable = procReadable,
+                )
             } catch (t: Throwable) {
                 breaker.recordFailure(t)
                 null
@@ -754,20 +936,48 @@ internal class WmsCaptureExcludeInterceptor(
 
         onFirstApplied(prepared.displayId, prepared.clones.size, callingUid)
 
-        return if (callingUid == WmsExcludeConfig.SYSTEM_UID) {
-            try {
+        val state = ActiveCaptureExclusionState(prepared.clones)
+        val wmsSkipsRelease =
+            callingUid == WmsExcludeConfig.SYSTEM_UID ||
+                runCatching { isCastModeProvider(wms) }.getOrDefault(false)
+
+        fun runProceed(): Any? =
+            if (exclusionScope != null) {
+                exclusionScope.withActive(state) {
+                    reentrancy.guard { proceedModified(prepared.modifiedArgs) }
+                }
+            } else {
                 reentrancy.guard { proceedModified(prepared.modifiedArgs) }
-            } finally {
-                releaseAllQuietly(prepared.clones, surfaceOps)
             }
-        } else {
-            try {
-                reentrancy.guard { proceedModified(prepared.modifiedArgs) }
-            } catch (t: Throwable) {
-                releaseAllQuietly(prepared.clones, surfaceOps)
-                throw t
+
+        val result =
+            if (wmsSkipsRelease) {
+                try {
+                    runProceed()
+                } finally {
+                    releaseAllQuietly(prepared.clones, surfaceOps)
+                }
+            } else {
+                try {
+                    val out = runProceed()
+                    if (getCaptureArgsHooked && !state.layerArgsObserved) {
+                        releaseAllQuietly(prepared.clones, surfaceOps)
+                    }
+                    out
+                } catch (t: Throwable) {
+                    releaseAllQuietly(prepared.clones, surfaceOps)
+                    throw t
+                }
             }
-        }
+
+        onAppliedDetail(
+            prepared.displayId,
+            prepared.clones.size,
+            callingUid,
+            prepared.procReadable,
+            state.reappliedOnLayerArgs,
+        )
+        return result
     }
 }
 
@@ -812,6 +1022,7 @@ internal object WmsCaptureExcludeHook {
     private val enabled = AtomicBoolean(WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED)
     private val reentrancy = ReentrancyGuard()
     private val loggedFirstApply = AtomicBoolean(false)
+    private val loggedFirstSkip = AtomicBoolean(false)
     private val observerRegistered = AtomicBoolean(false)
     @Volatile private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     @Volatile private var activeBreaker: HookCircuitBreaker? = null
@@ -972,7 +1183,52 @@ internal object WmsCaptureExcludeHook {
             activeBreaker = createdBreaker
             activeAckSync = syncAckNow
             loggedFirstApply.set(false)
+            loggedFirstSkip.set(false)
             observerRegistered.set(false)
+
+            val exclusionScope = ActiveCaptureExclusionScope()
+            val isCastModeField =
+                StructuralMatcher.findField(
+                    wmsClass,
+                    WmsCaptureExcludeSignature.isCastModeFieldQuery(),
+                )
+            val isCastModeProvider: (Any) -> Boolean = { wms ->
+                if (isCastModeField == null) false
+                else runCatching { isCastModeField.getBoolean(wms) }.getOrDefault(false)
+            }
+
+            // Hook getCaptureArgs(...) strictly as a thread-local OEM preservation post-hook
+            // (e.g. HyperOS 4 overwrites LayerCaptureArgs.mExcludeLayers with getCastLayer()).
+            val getCaptureArgsMethods =
+                StructuralMatcher.findMethods(
+                    wmsClass,
+                    WmsCaptureExcludeSignature.getCaptureArgsQuery(),
+                )
+            val getArgsHookedDescriptions = ArrayList<String>()
+            for (getArgsMethod in getCaptureArgsMethods) {
+                val merger = LayerCaptureArgsMerger.create(getArgsMethod.returnType) ?: continue
+                val getArgsHandle =
+                    module
+                        .hook(getArgsMethod)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .setId(
+                            "${variant.packageName}.wms.capture-exclude.getCaptureArgs.${getArgsMethod.parameterCount}",
+                        )
+                        .intercept { chain ->
+                            val res = chain.proceed()
+                            if (exclusionScope.current() != null && !createdBreaker.isTripped) {
+                                try {
+                                    exclusionScope.onGetCaptureArgsReturned(res, merger)
+                                } catch (t: Throwable) {
+                                    createdBreaker.recordFailure(t)
+                                }
+                            }
+                            res
+                        }
+                createdBreaker.register(getArgsHandle)
+                getArgsHookedDescriptions += getArgsMethod.describe()
+            }
+            val getCaptureArgsHooked = getArgsHookedDescriptions.isNotEmpty()
 
             val ensureAckObserver: (Any?) -> Unit = ensure@{ wms ->
                 if (wms == null) return@ensure
@@ -1024,10 +1280,36 @@ internal object WmsCaptureExcludeHook {
                         reentrancy = reentrancy,
                         enabledProvider = { enabled.get() },
                         registeredPidProvider = registeredPidProvider,
-                        onFirstApplied = { displayId, excludedCount, callingUid ->
+                        myPidProvider = { Process.myPid() },
+                        allowUnreadableProc = true,
+                        exclusionScope = exclusionScope,
+                        getCaptureArgsHooked = getCaptureArgsHooked,
+                        isCastModeProvider = isCastModeProvider,
+                        onAppliedDetail = {
+                            displayId,
+                            excludedCount,
+                            callingUid,
+                            procReadable,
+                            reapplied ->
                             if (loggedFirstApply.compareAndSet(false, true)) {
                                 log.info(
-                                    "首次生效：displayId=$displayId excluded=$excludedCount callingUid=$callingUid args=${rewriter.captureArgsClass.name}",
+                                    "首次生效：displayId=$displayId excluded=$excludedCount callingUid=$callingUid procReadable=$procReadable layerReapplied=$reapplied args=${rewriter.captureArgsClass.name}",
+                                )
+                            }
+                        },
+                        onSkipped = {
+                            reason,
+                            callingPid,
+                            callingUid,
+                            registeredPid,
+                            procReadable,
+                            displayId ->
+                            if (
+                                !loggedFirstApply.get() &&
+                                    loggedFirstSkip.compareAndSet(false, true)
+                            ) {
+                                log.info(
+                                    "首次跳过：reason=$reason callingPid=$callingPid callingUid=$callingUid registeredPid=$registeredPid procReadable=$procReadable displayId=$displayId",
                                 )
                             }
                         },
@@ -1079,7 +1361,13 @@ internal object WmsCaptureExcludeHook {
                         }
                 createdBreaker.register(readyHandle)
             }
-            log.info("装上了(${variant.packageName})：${hookedDescriptions.joinToString("；")}")
+            if (getArgsHookedDescriptions.isNotEmpty()) {
+                log.info(
+                    "装上了(${variant.packageName})：${hookedDescriptions.joinToString("；")}；OEM保活=${getArgsHookedDescriptions.joinToString(",")}",
+                )
+            } else {
+                log.info("装上了(${variant.packageName})：${hookedDescriptions.joinToString("；")}")
+            }
         } catch (t: Throwable) {
             breaker?.unhookAll()
             activeAckSync = null

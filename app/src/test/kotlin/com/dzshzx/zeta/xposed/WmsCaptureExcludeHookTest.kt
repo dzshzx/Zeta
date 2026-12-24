@@ -1345,4 +1345,326 @@ class WmsCaptureExcludeHookTest {
         assertEquals("0", coordinator.syncAckPid())
         assertEquals(listOf("4242", "4242", "0", "4242", "0"), writes)
     }
+
+    // ── HyperOS 4.0 getCaptureArgs OEM overwrite + mIsCastMode + unreadable /proc fallback ──
+
+    @Suppress("unused")
+    private class FakeHyperOsLayerCaptureArgs(
+        @JvmField val mExcludeLayers: Array<FakeSurfaceControl>?,
+    ) {
+        fun release() {
+            mExcludeLayers?.forEach { it.release() }
+        }
+    }
+
+    @Suppress("unused")
+    private class FakeHyperOsWms(
+        @JvmField val mRoot: FakeRootWindowContainer,
+        @JvmField val mGlobalLock: Any = Any(),
+        @JvmField var mIsCastMode: Boolean = false,
+    ) {
+        fun getCaptureArgs(
+            displayId: Int,
+            captureArgs: FakeAndroid17CaptureArgs?,
+        ): FakeHyperOsLayerCaptureArgs = getCaptureArgs(displayId, captureArgs, 0)
+
+        fun getCaptureArgs(
+            displayId: Int,
+            captureArgs: FakeAndroid17CaptureArgs?,
+            miErrorCode: Int,
+        ): FakeHyperOsLayerCaptureArgs = FakeHyperOsLayerCaptureArgs(emptyArray())
+    }
+
+    @Test
+    fun unreadableProcStatusFallsBackOnlyWhenKernelPidAndTrustedUidAreVerifiedAndNotSelf() {
+        assertTrue(
+            "kernel Binder uid=1000 + matching external PID must pass when /proc is unreadable",
+            WmsExcludeConfig.isAuthorizedCaptureCaller(
+                callingPid = 4831,
+                callingUid = 1000,
+                registeredPid = 4831,
+                procStatusText = null,
+                myPid = 3995,
+                allowUnreadableProc = true,
+            ),
+        )
+        assertTrue(
+            "kernel Binder uid=2000 + matching external PID must pass when /proc is unreadable",
+            WmsExcludeConfig.isAuthorizedCaptureCaller(
+                callingPid = 4832,
+                callingUid = 2000,
+                registeredPid = 4832,
+                procStatusText = null,
+                myPid = 3995,
+                allowUnreadableProc = true,
+            ),
+        )
+        assertFalse(
+            "in-process system_server call (callingPid == myPid) must always be rejected",
+            WmsExcludeConfig.isAuthorizedCaptureCaller(
+                callingPid = 3995,
+                callingUid = 1000,
+                registeredPid = 3995,
+                procStatusText = null,
+                myPid = 3995,
+                allowUnreadableProc = true,
+            ),
+        )
+        assertFalse(
+            "readable but empty /proc status must still fail closed",
+            WmsExcludeConfig.isAuthorizedCaptureCaller(
+                callingPid = 4831,
+                callingUid = 1000,
+                registeredPid = 4831,
+                procStatusText = "",
+                myPid = 3995,
+                allowUnreadableProc = true,
+            ),
+        )
+        assertFalse(
+            "readable /proc status with mismatched UID must still fail closed",
+            WmsExcludeConfig.isAuthorizedCaptureCaller(
+                callingPid = 4831,
+                callingUid = 1000,
+                registeredPid = 4831,
+                procStatusText = statusForUid(2000),
+                myPid = 3995,
+                allowUnreadableProc = true,
+            ),
+        )
+        assertFalse(
+            "untrusted app UID must be rejected even when allowUnreadableProc=true",
+            WmsExcludeConfig.isAuthorizedCaptureCaller(
+                callingPid = 4831,
+                callingUid = 10342,
+                registeredPid = 4831,
+                procStatusText = null,
+                myPid = 3995,
+                allowUnreadableProc = true,
+            ),
+        )
+    }
+
+    @Test
+    fun hyperOsGetCaptureArgsOverwriteRestoresClonedOverlaysPreservesCastLayersAndReleasesSymmetrically() {
+        val getMethods =
+            StructuralMatcher.findMethods(
+                FakeHyperOsWms::class.java,
+                WmsCaptureExcludeSignature.getCaptureArgsQuery(),
+            )
+        assertEquals(2, getMethods.size)
+        val merger = LayerCaptureArgsMerger.create(FakeHyperOsLayerCaptureArgs::class.java)
+        assertNotNull(merger)
+        val castField =
+            StructuralMatcher.findField(
+                FakeHyperOsWms::class.java,
+                WmsCaptureExcludeSignature.isCastModeFieldQuery(),
+            )
+        assertNotNull(castField)
+
+        val liveCapsule = FakeSurfaceControl("zeta-capsule")
+        val castLayer = FakeSurfaceControl("miui-cast-layer")
+        val wms =
+            FakeHyperOsWms(
+                mRoot =
+                    FakeRootWindowContainer(
+                        mapOf(
+                            0 to
+                                FakeDisplayContent(
+                                    listOf(
+                                        FakeWindowState(
+                                            FakeAttrs(
+                                                WindowManager.LayoutParams
+                                                    .TYPE_ACCESSIBILITY_OVERLAY,
+                                                modulePkg,
+                                            ),
+                                            visible = true,
+                                            surfaceControl = liveCapsule,
+                                        ),
+                                    ),
+                                ),
+                        ),
+                    ),
+            )
+        val collector =
+            WmsWindowCollector.create(FakeHyperOsWms::class.java, FakeWindowState::class.java)!!
+        val rewriter = CaptureArgsRewriter.create(FakeAndroid17CaptureArgs::class.java)!!
+        val scope = ActiveCaptureExclusionScope()
+
+        // Case 1: HyperOS uid=1000 (WMS skips layerCaptureArgs.release(); OEM overwrites
+        // mExcludeLayers)
+        run {
+            val scOps = FakeSurfaceControlOps()
+            val breaker = HookCircuitBreaker("WmsCaptureExclude")
+            var reappliedDetail = false
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 4831 },
+                    callingUidProvider = { WmsExcludeConfig.SYSTEM_UID },
+                    registeredPidProvider = { 4831 },
+                    procStatusReader = { null },
+                    myPidProvider = { 3995 },
+                    allowUnreadableProc = true,
+                    exclusionScope = scope,
+                    getCaptureArgsHooked = true,
+                    isCastModeProvider = { castField!!.getBoolean(it) },
+                    onAppliedDetail = { _, _, _, _, reapplied -> reappliedDetail = reapplied },
+                )
+
+            var finalLayerArgs: FakeHyperOsLayerCaptureArgs? = null
+            interceptor.intercept(
+                wms = wms,
+                rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                proceedOriginal = { fail("expected authorized interception") },
+                proceedModified = {
+                    // Simulate HyperOS WMS.getCaptureArgs wiping captureArgs.mExcludeLayers with
+                    // castLayer
+                    val oemLayerArgs = FakeHyperOsLayerCaptureArgs(arrayOf(castLayer))
+                    assertTrue(scope.onGetCaptureArgsReturned(oemLayerArgs, merger!!))
+                    // Idempotent on second call (e.g. 2-param -> 3-param delegation)
+                    assertFalse(scope.onGetCaptureArgsReturned(oemLayerArgs, merger))
+                    finalLayerArgs = oemLayerArgs
+                    // uid=1000 skips layerArgs.release() in WMS
+                },
+            )
+
+            assertTrue("HyperOS OEM overwrite must be detected & reapplied", reappliedDetail)
+            assertNull("ThreadLocal scope must be cleared after captureDisplay", scope.current())
+            val merged = finalLayerArgs!!.mExcludeLayers!!
+            assertEquals(2, merged.size)
+            assertSame(castLayer, merged[0])
+            assertSame(scOps.createdClones.single(), merged[1])
+            assertEquals(1, scOps.createdClones.single().releaseCount)
+            assertEquals(0, liveCapsule.releaseCount)
+            assertEquals(0, castLayer.releaseCount)
+        }
+
+        // Case 2: HyperOS uid=2000 & mIsCastMode=false (WMS calls layerArgs.release() -> clones
+        // released once by WMS)
+        run {
+            wms.mIsCastMode = false
+            val scOps = FakeSurfaceControlOps()
+            val breaker = HookCircuitBreaker("WmsCaptureExclude")
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 4832 },
+                    callingUidProvider = { WmsExcludeConfig.SHELL_UID },
+                    registeredPidProvider = { 4832 },
+                    procStatusReader = { statusForUid(2000) },
+                    myPidProvider = { 3995 },
+                    allowUnreadableProc = true,
+                    exclusionScope = scope,
+                    getCaptureArgsHooked = true,
+                    isCastModeProvider = { castField!!.getBoolean(it) },
+                )
+
+            interceptor.intercept(
+                wms = wms,
+                rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                proceedOriginal = { fail("expected authorized interception") },
+                proceedModified = {
+                    val oemLayerArgs = FakeHyperOsLayerCaptureArgs(emptyArray())
+                    assertTrue(scope.onGetCaptureArgsReturned(oemLayerArgs, merger!!))
+                    // WMS calls layerArgs.release() when uid != 1000 && !mIsCastMode
+                    oemLayerArgs.release()
+                },
+            )
+            assertEquals(1, scOps.createdClones.single().releaseCount)
+            assertEquals(0, liveCapsule.releaseCount)
+        }
+
+        // Case 3: HyperOS uid=2000 & mIsCastMode=true (HyperOS skips layerArgs.release() -> finally
+        // releases clones once)
+        run {
+            wms.mIsCastMode = true
+            val scOps = FakeSurfaceControlOps()
+            val breaker = HookCircuitBreaker("WmsCaptureExclude")
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 4832 },
+                    callingUidProvider = { WmsExcludeConfig.SHELL_UID },
+                    registeredPidProvider = { 4832 },
+                    procStatusReader = { statusForUid(2000) },
+                    myPidProvider = { 3995 },
+                    allowUnreadableProc = true,
+                    exclusionScope = scope,
+                    getCaptureArgsHooked = true,
+                    isCastModeProvider = { castField!!.getBoolean(it) },
+                )
+
+            interceptor.intercept(
+                wms = wms,
+                rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                proceedOriginal = { fail("expected authorized interception") },
+                proceedModified = {
+                    val oemLayerArgs = FakeHyperOsLayerCaptureArgs(emptyArray())
+                    assertTrue(scope.onGetCaptureArgsReturned(oemLayerArgs, merger!!))
+                    // mIsCastMode == true: HyperOS WMS skips layerArgs.release()
+                },
+            )
+            assertEquals(1, scOps.createdClones.single().releaseCount)
+            assertEquals(0, liveCapsule.releaseCount)
+        }
+
+        // Case 4: Stock AOSP (LayerCaptureArgs already preserves clones) -> reapplied=false, no
+        // duplicate
+        run {
+            wms.mIsCastMode = false
+            val scOps = FakeSurfaceControlOps()
+            val breaker = HookCircuitBreaker("WmsCaptureExclude")
+            var reappliedDetail = true
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 4831 },
+                    callingUidProvider = { WmsExcludeConfig.SYSTEM_UID },
+                    registeredPidProvider = { 4831 },
+                    procStatusReader = { statusForUid(1000) },
+                    myPidProvider = { 3995 },
+                    allowUnreadableProc = true,
+                    exclusionScope = scope,
+                    getCaptureArgsHooked = true,
+                    onAppliedDetail = { _, _, _, _, reapplied -> reappliedDetail = reapplied },
+                )
+
+            interceptor.intercept(
+                wms = wms,
+                rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                proceedOriginal = { fail("expected authorized interception") },
+                proceedModified = { nextArgs ->
+                    val modified = nextArgs[1] as FakeAndroid17CaptureArgs
+                    val aospLayerArgs = FakeHyperOsLayerCaptureArgs(modified.mExcludeLayers)
+                    assertFalse(scope.onGetCaptureArgsReturned(aospLayerArgs, merger!!))
+                    assertEquals(1, aospLayerArgs.mExcludeLayers!!.size)
+                },
+            )
+            assertFalse(reappliedDetail)
+            assertEquals(1, scOps.createdClones.single().releaseCount)
+            assertEquals(0, liveCapsule.releaseCount)
+        }
+
+        // Case 5: Unrelated caller hitting getCaptureArgs -> scope is inactive -> 0 mutations
+        val unrelatedLayerArgs = FakeHyperOsLayerCaptureArgs(emptyArray())
+        assertFalse(scope.onGetCaptureArgsReturned(unrelatedLayerArgs, merger!!))
+        assertEquals(0, unrelatedLayerArgs.mExcludeLayers!!.size)
+    }
 }
