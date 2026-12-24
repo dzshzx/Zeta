@@ -398,3 +398,127 @@ func TestAskQuestionSupersedeIsolatedByAgentScope(t *testing.T) {
 		t.Fatalf("主会话 prompt %q 应仍在等待表中", mainBody.RequestID)
 	}
 }
+
+func TestAskQuestionSupersedeMixedPrefixAndBareChildToolCallID(t *testing.T) {
+	const childSID = "44444444-5555-6666-7777-888888888888"
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.SetSessionID(testQueueSID)
+	b.curStream = b.newTurnStream()
+
+	// 第 1 步 permission 携带 "<childSID>:call-ask-mix"，第 2 步 elicitation 携带 sessionId=childSID + 裸 "call-ask-mix"。
+	b.onPermissionRequest(json.RawMessage(`961`), json.RawMessage(`{
+		"sessionId":"`+testQueueSID+`",
+		"toolCall":{"toolCallId":"`+childSID+`:call-ask-mix","name":"ask_question","title":"PreToolUse check"},
+		"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"}]
+	}`))
+	initial := decodeBusFrames(t, &out)
+	permReqID := initial[0].body.(bridgeproto.PermissionRequestBody).RequestID
+	out.Reset()
+
+	elicitRaw, _ := json.Marshal(map[string]any{
+		"sessionId":       childSID,
+		"toolCallId":      "call-ask-mix",
+		"serverName":      "Antigravity",
+		"message":         "Choose",
+		"mode":            "form",
+		"requestedSchema": askQuestionElicitSchema(),
+	})
+	b.onElicitationRequest(json.RawMessage(`962`), elicitRaw)
+
+	var canceled bool
+	for _, f := range decodeBusFrames(t, &out) {
+		if c, ok := f.body.(bridgeproto.PromptCancelBody); ok && c.RequestID == permReqID {
+			canceled = true
+		}
+	}
+	if !canceled {
+		t.Fatalf("混用前缀/裸 ID 时应按作用域归一并清理旧 prompt %q", permReqID)
+	}
+}
+
+func TestChildBareToolCallIDDoesNotCollideWithMainCurStreamTools(t *testing.T) {
+	const childSID = "55555555-6666-7777-8888-999999999999"
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.SetSessionID(testQueueSID)
+	b.curStream = b.newTurnStream()
+
+	// 主会话登记裸 toolCallId = "bare-call-1"。
+	b.handleACPNotify("session/update", json.RawMessage(`{
+		"sessionId":"`+testQueueSID+`",
+		"update":{"sessionUpdate":"tool_call","toolCallId":"bare-call-1","name":"run_command","status":"in_progress","rawInput":{"CommandLine":"echo main"}}
+	}`))
+	// 子会话经 sessionId 路由同名裸 toolCallId = "bare-call-1"。
+	b.handleACPNotify("session/update", json.RawMessage(`{
+		"sessionId":"`+childSID+`",
+		"update":{"sessionUpdate":"tool_call","toolCallId":"bare-call-1","name":"ask_question","status":"in_progress","rawInput":{"questions":[]}}
+	}`))
+	out.Reset()
+
+	// 子会话发来同名裸 toolCallId 的 permission，不应篡改主会话 curStream.tools["bare-call-1"]。
+	b.onPermissionRequest(json.RawMessage(`971`), json.RawMessage(`{
+		"sessionId":"`+childSID+`",
+		"toolCall":{"toolCallId":"bare-call-1","name":"ask_question","title":"Child ask"},
+		"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"}]
+	}`))
+	if got := b.curStream.tools["bare-call-1"].name; got != "run_command" {
+		t.Fatalf("子会话权限帧污染了主会话工具：name=%q, want run_command", got)
+	}
+	var childPerm bridgeproto.PermissionRequestBody
+	for _, f := range decodeBusFrames(t, &out) {
+		if p, ok := f.body.(bridgeproto.PermissionRequestBody); ok {
+			childPerm = p
+		}
+		if u, ok := f.body.(bridgeproto.ToolUpdateBody); ok && f.frame.ParentAgentID == "" {
+			t.Fatalf("子会话权限帧不应向主会话发出 ToolUpdateBody：%+v", u)
+		}
+	}
+	if childPerm.AgentID != childSID || childPerm.ToolName != "ask_question" {
+		t.Fatalf("子会话权限帧内容异常：%+v", childPerm)
+	}
+
+	// 验证 host.Tracker：主会话完成同名裸 toolCallId 时，不得误删子会话仍在等待的 ask_question。
+	var tr host.Tracker
+	tr.Observe(b.encodeBusFrame(bridgeproto.Header{}, childPerm))
+	tr.Observe(b.encodeBusFrame(bridgeproto.Header{}, bridgeproto.ToolResultBody{
+		ToolCallID: "bare-call-1",
+		Content:    []bridgeproto.ToolContentBlock{{Type: "text", Text: "main done"}},
+	}))
+	if got := len(tr.Snapshot("k", host.Meta{}, 0).Pending); got != 1 {
+		t.Fatalf("主会话同名裸 tool_result 不得清掉子会话待确认项，剩余 %d", got)
+	}
+	// 子会话自己的 tool_result（带 ParentAgentID=childSID）到达后应精确清掉。
+	tr.Observe(b.encodeBusFrame(bridgeproto.Header{ParentAgentID: childSID}, bridgeproto.ToolResultBody{
+		ToolCallID: "bare-call-1",
+		Content:    []bridgeproto.ToolContentBlock{{Type: "text", Text: "child done"}},
+	}))
+	if got := len(tr.Snapshot("k", host.Meta{}, 0).Pending); got != 0 {
+		t.Fatalf("子会话同名 tool_result 应精确清掉子会话待确认项，剩余 %d", got)
+	}
+}
+
+func TestSteeredRefusalStillHandsOffStepInjectToActiveTurn(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.SetSessionID(testQueueSID)
+	ts := b.newTurnStream()
+	b.curStream = ts
+	p1 := &turnState{sid: testQueueSID, stream: ts, steered: true}
+	p2 := &turnState{sid: testQueueSID, stream: ts}
+	b.activeTurn = p2
+	b.pendingStepSteers = []queuedPrompt{{PromptMeta: bridgekit.PromptMeta{UUID: "steer-p2"}, text: "next"}}
+
+	// P1 已被插话接管且以 refusal 结束，并发在途的 P2 仍正常运行时，应完成交接（置位 stepInjectHandedOff / 刷出 started）。
+	b.settlePromptReplyLocked(p1, acpPromptResult{StopReason: bridgeproto.StopReasonRefusal}, nil)
+
+	var sawStarted bool
+	for _, f := range decodeBusFrames(t, &out) {
+		if cl, ok := f.body.(bridgeproto.CommandLifecycleBody); ok && cl.CommandUUID == "steer-p2" && cl.State == bridgeproto.LifecycleStarted {
+			sawStarted = true
+		}
+	}
+	if !sawStarted {
+		t.Fatalf("steered P1 refusal 后应正常向在途 P2 交接并刷出 started，实际：%s", out.String())
+	}
+}

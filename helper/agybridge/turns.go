@@ -358,7 +358,7 @@ func (b *bridge) settlePromptReplyLocked(t *turnState, pr acpPromptResult, err e
 	if t.steered {
 		t.finished = true
 		b.accumulateUsageLocked(pr)
-		if err == nil && pr.StopReason != "cancelled" && pr.StopReason != bridgeproto.StopReasonRefusal && !t.interrupted && (b.activeTurn == nil || !b.activeTurn.interrupted) && len(b.pendingStepSteers) > 0 {
+		if err == nil && pr.StopReason != "cancelled" && !t.interrupted && (b.activeTurn == nil || !b.activeTurn.interrupted) && len(b.pendingStepSteers) > 0 {
 			b.stepInjectHandedOff = true
 			if b.curStream != nil && (!b.curStream.hasRunningTool() || b.curStream.waitingAfterText) {
 				b.flushPendingStepSteersLocked()

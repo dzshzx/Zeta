@@ -234,10 +234,10 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 		}
 		b.onTextOrThoughtChunk(env.Update, "text")
 	case "tool_call", "tool_call_update":
-		if b.preemptedTurn != nil && b.pendingTurn != nil && !isSubagentToolUpdate(env.Update) && b.bufferIfPreempting(params) {
+		if b.preemptedTurn != nil && b.pendingTurn != nil && !b.isSubagentToolUpdate(env.SessionID, env.Update) && b.bufferIfPreempting(params) {
 			return
 		}
-		b.onToolUpdate(env.Update)
+		b.onToolUpdateInSession(env.SessionID, env.Update)
 	case "plan":
 		if b.bufferIfPreempting(params) {
 			return
@@ -338,15 +338,15 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	ts.WriteDelta(kind, u.Content.Text)
 }
 
-func isSubagentToolUpdate(raw json.RawMessage) bool {
+func (b *bridge) isSubagentToolUpdate(sessionID string, raw json.RawMessage) bool {
 	var u struct {
-		ToolCallID string `json:"toolCallId"`
+		ToolCallID string         `json:"toolCallId"`
+		Meta       map[string]any `json:"_meta"`
 	}
-	if json.Unmarshal(raw, &u) != nil || u.ToolCallID == "" {
+	if json.Unmarshal(raw, &u) != nil || strings.TrimSpace(u.ToolCallID) == "" {
 		return false
 	}
-	subID, _ := splitSubagentToolCallID(u.ToolCallID)
-	return subID != ""
+	return b.resolvePromptAgentID(sessionID, strings.TrimSpace(u.ToolCallID), u.Meta) != ""
 }
 
 func normalizeToolStatus(raw string) bridgeproto.ToolStatus {
@@ -371,11 +371,19 @@ func isTerminalToolStatus(s bridgeproto.ToolStatus) bool {
 }
 
 func (b *bridge) onToolUpdate(raw json.RawMessage) {
+	b.onToolUpdateInSession("", raw)
+}
+
+func (b *bridge) onToolUpdateInSession(sessionID string, raw json.RawMessage) {
 	var u acpToolUpdate
-	if json.Unmarshal(raw, &u) != nil || u.ToolCallID == "" {
+	if json.Unmarshal(raw, &u) != nil {
 		return
 	}
-	if subagentID, _ := splitSubagentToolCallID(u.ToolCallID); subagentID != "" {
+	u.ToolCallID = strings.TrimSpace(u.ToolCallID)
+	if u.ToolCallID == "" {
+		return
+	}
+	if subagentID := b.resolvePromptAgentID(sessionID, u.ToolCallID, u.Meta); subagentID != "" {
 		toolName, shouldBump, countTool := b.onSubagentToolUpdate(subagentID, u)
 		if shouldBump {
 			b.bumpAsyncProgressFromTool(subagentID, toolName, u, countTool)

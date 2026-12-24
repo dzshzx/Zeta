@@ -121,10 +121,11 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolN
 	if b.subTools == nil {
 		b.subTools = map[string]*trackedTool{}
 	}
-	tr, exists := b.subTools[u.ToolCallID]
+	key := subToolKey(subagentID, u.ToolCallID)
+	tr, exists := b.subTools[key]
 	if !exists {
 		tr = &trackedTool{status: normalizeToolStatus(u.Status)}
-		b.subTools[u.ToolCallID] = tr
+		b.subTools[key] = tr
 	}
 	dirty := b.absorbToolUpdate(tr, u)
 	status := normalizeToolStatus(u.Status)

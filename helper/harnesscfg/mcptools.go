@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -482,19 +483,28 @@ func isHTTPSDowngrade(from, to *url.URL) bool {
 		strings.EqualFold(from.Scheme, "https") && !strings.EqualFold(to.Scheme, "https")
 }
 
+type mcpRedirectStateCtxKey struct{}
+
+type mcpRedirectState struct {
+	crossOrigin bool
+}
+
 func checkMCPRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
-		return errors.New("stopped after 10 redirects")
+		return locales.Err("cfgMcpBadURL")
 	}
-	if !strings.EqualFold(req.URL.Scheme, "http") && !strings.EqualFold(req.URL.Scheme, "https") {
-		return errors.New("refusing redirect to non-http scheme")
+	if req.URL == nil || !validateMCPHTTPURL(req.URL.String()) {
+		return locales.Err("cfgMcpBadURL")
 	}
 	for _, prev := range via {
 		if isHTTPSDowngrade(prev.URL, req.URL) {
-			return errors.New("refusing redirect downgrade from https to http")
+			return locales.Err("cfgMcpBadURL")
 		}
 	}
-	if len(via) > 0 && !sameMCPOrigin(via[0].URL, req.URL) {
+	if slices.ContainsFunc(via, func(prev *http.Request) bool { return !sameMCPOrigin(prev.URL, req.URL) }) {
+		if st, ok := req.Context().Value(mcpRedirectStateCtxKey{}).(*mcpRedirectState); ok && st != nil {
+			st.crossOrigin = true
+		}
 		for k := range req.Header {
 			if !crossOriginSafeMCPHeaders[http.CanonicalHeaderKey(k)] {
 				req.Header.Del(k)
@@ -510,12 +520,19 @@ var mcpClient = &http.Client{
 }
 
 func (h *mcpHTTP) do(method, target string, body []byte, extra map[string]string) (*http.Response, error) {
+	resp, _, err := h.doTracked(method, target, body, extra)
+	return resp, err
+}
+
+func (h *mcpHTTP) doTracked(method, target string, body []byte, extra map[string]string) (*http.Response, bool, error) {
 	if !validateMCPHTTPURL(target) {
-		return nil, locales.Err("cfgMcpBadURL")
+		return nil, false, locales.Err("cfgMcpBadURL")
 	}
-	req, err := http.NewRequestWithContext(h.ctx, method, target, bytes.NewReader(body))
+	state := &mcpRedirectState{}
+	ctx := context.WithValue(h.ctx, mcpRedirectStateCtxKey{}, state)
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
-		return nil, locales.Err("cfgMcpBadURL")
+		return nil, false, locales.Err("cfgMcpBadURL")
 	}
 	for k, v := range h.headers {
 		if !isDisallowedMCPUserHeader(k, v) {
@@ -527,17 +544,17 @@ func (h *mcpHTTP) do(method, target string, body []byte, extra map[string]string
 	}
 	resp, err := mcpClient.Do(req)
 	if err != nil {
-		return nil, networkError(err)
+		return nil, state.crossOrigin, networkError(err)
 	}
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		return resp, nil
+		return resp, state.crossOrigin, nil
 	case resp.StatusCode == 401 || resp.StatusCode == 403:
 		resp.Body.Close()
-		return nil, locales.Err("cfgMcpUnauthorized", "status", strconv.Itoa(resp.StatusCode))
+		return nil, state.crossOrigin, locales.Err("cfgMcpUnauthorized", "status", strconv.Itoa(resp.StatusCode))
 	}
 	resp.Body.Close()
-	return nil, locales.Err("cfgMcpHTTPStatus", "status", strconv.Itoa(resp.StatusCode))
+	return nil, state.crossOrigin, locales.Err("cfgMcpHTTPStatus", "status", strconv.Itoa(resp.StatusCode))
 }
 
 func networkError(err error) error {
@@ -547,6 +564,9 @@ func networkError(err error) error {
 			return locales.Err("cfgMcpConnectTimeout")
 		}
 		err = ue.Err
+	}
+	if said, ok := errors.AsType[*locales.Error](err); ok {
+		return said
 	}
 	return locales.Err("cfgMcpUnreachable", "detail", urlPattern.ReplaceAllString(err.Error(), "…"))
 }
@@ -560,12 +580,28 @@ func (h *mcpHTTP) post(body []byte, id int) (json.RawMessage, error) {
 	if h.next > 1 || id == 0 {
 		extra["MCP-Protocol-Version"] = mcpProtocol
 	}
-	resp, err := h.do(http.MethodPost, h.url, body, extra)
+	originURL, _ := url.Parse(h.url)
+	resp, crossOrigin, err := h.doTracked(http.MethodPost, h.url, body, extra)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	if s := resp.Header.Get("Mcp-Session-Id"); s != "" {
+	finalURL := originURL
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL
+	}
+	if crossOrigin {
+		// 发生跨源重定向后清空原站点凭据与旧会话；若落在新源（非 A→B→A 回跳）则将后续会话绑定到新源地址，
+		// 避免把新源签发的 Mcp-Session-Id 回漏给原站点或在二次跨源跳上被剥离。
+		h.headers = nil
+		h.session = ""
+		if !sameMCPOrigin(originURL, finalURL) && validateMCPHTTPURL(finalURL.String()) {
+			h.url = finalURL.String()
+			if s := resp.Header.Get("Mcp-Session-Id"); s != "" {
+				h.session = s
+			}
+		}
+	} else if s := resp.Header.Get("Mcp-Session-Id"); s != "" {
 		h.session = s
 	}
 	if id == 0 {
@@ -628,7 +664,11 @@ func (h *mcpHTTP) toolsSSE() ([]McpTool, error) {
 			return nil, locales.Err("cfgMcpNoEndpoint")
 		}
 		if ev.event == "endpoint" {
-			ref, err := url.Parse(strings.TrimSpace(ev.data))
+			rawEndpoint := strings.TrimSpace(ev.data)
+			if rawEndpoint == "" || strings.HasPrefix(rawEndpoint, "#") {
+				return nil, locales.Err("cfgMcpBadEndpoint")
+			}
+			ref, err := url.Parse(rawEndpoint)
 			if err != nil {
 				return nil, locales.Err("cfgMcpBadEndpoint")
 			}

@@ -113,24 +113,24 @@ func fromBridgeLocations(locs []bridgeproto.ToolLocation) []acpToolLocation {
 	return out
 }
 
-func (b *bridge) syncToolFromPermissionLocked(tc acpToolUpdate) acpToolUpdate {
-	if tc.ToolCallID == "" {
+func (b *bridge) syncToolFromPermissionLocked(agentID string, tc acpToolUpdate) acpToolUpdate {
+	lookupID := strings.TrimSpace(tc.ToolCallID)
+	if lookupID == "" {
 		return tc
 	}
-	parentID := ""
+	parentID := agentID
 	var tr *trackedTool
-	if subID, _ := splitSubagentToolCallID(tc.ToolCallID); subID != "" {
-		parentID = subID
-		tr = b.subTools[tc.ToolCallID]
+	if parentID != "" {
+		tr = b.subTools[subToolKey(parentID, lookupID)]
 	} else if b.curStream != nil {
-		tr = b.curStream.tools[tc.ToolCallID]
+		tr = b.curStream.tools[lookupID]
 	}
 	if tr == nil || !tr.callSent || tr.done {
 		return tc
 	}
 	prevName, prevTitle, prevKind, prevMeta := tr.name, tr.title, tr.kind, tr.meta
 	dirty := b.absorbToolUpdate(tr, acpToolUpdate{
-		ToolCallID: tc.ToolCallID,
+		ToolCallID: lookupID,
 		Name:       tc.Name,
 		Title:      tc.Title,
 		Kind:       tc.Kind,
@@ -143,6 +143,7 @@ func (b *bridge) syncToolFromPermissionLocked(tc acpToolUpdate) acpToolUpdate {
 		tr.meta = prevMeta
 	}
 	merged := tc
+	merged.ToolCallID = lookupID
 	if tr.name != "" && tr.name != "tool" {
 		merged.Name = tr.name
 	}
@@ -161,7 +162,7 @@ func (b *bridge) syncToolFromPermissionLocked(tc acpToolUpdate) acpToolUpdate {
 	if !dirty.input && !dirty.locations && tr.title == prevTitle && tr.name == prevName && tr.kind == prevKind && bytes.Equal(tr.meta, prevMeta) {
 		return merged
 	}
-	b.emitToolUpdate(parentID, tc.ToolCallID, tr, cmp.Or(tr.status, bridgeproto.ToolInProgress), dirty.locations)
+	b.emitToolUpdate(parentID, lookupID, tr, cmp.Or(tr.status, bridgeproto.ToolInProgress), dirty.locations)
 	if parentID != "" {
 		b.bumpAsyncProgressFromTool(parentID, tr.name, merged, false)
 	}
@@ -174,7 +175,10 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	p.ToolCall = b.syncToolFromPermissionLocked(p.ToolCall)
+	toolCallID := strings.TrimSpace(p.ToolCall.ToolCallID)
+	p.ToolCall.ToolCallID = toolCallID
+	aid := b.resolvePromptAgentID(p.SessionID, toolCallID, p.ToolCall.Meta, p.Meta)
+	p.ToolCall = b.syncToolFromPermissionLocked(aid, p.ToolCall)
 	if !hasNonEmptyJSONObject(p.ToolCall.RawInput) {
 		if raw := synthesizePathInput(p.ToolCall.Locations); len(raw) > 0 {
 			p.ToolCall.RawInput = raw
@@ -207,8 +211,6 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		}
 	}
 
-	toolCallID := strings.TrimSpace(p.ToolCall.ToolCallID)
-	aid := b.resolvePromptAgentID(p.SessionID, toolCallID, p.ToolCall.Meta, p.Meta)
 	agentLabel := ""
 	if aid != "" {
 		agentLabel = b.resolveSubagentLabel(aid)
@@ -275,14 +277,32 @@ func (b *bridge) resolvePromptAgentID(sessionID, toolCallID string, metas ...map
 	return ""
 }
 
-// supersedePromptsByToolCallID 清理同作用域（agentID + toolCallId）上更早挂起、已被后续问答（agy 1.6.4 ask_question）替代的请求，
+func canonicalPromptToolCallID(agentID, toolCallID string) string {
+	if agentID != "" {
+		if subID, raw := splitSubagentToolCallID(toolCallID); subID == agentID {
+			return raw
+		}
+	}
+	return toolCallID
+}
+
+func subToolKey(subagentID, toolCallID string) string {
+	raw := canonicalPromptToolCallID(subagentID, toolCallID)
+	if subagentID != "" && raw != "" {
+		return subagentID + ":" + raw
+	}
+	return toolCallID
+}
+
+// supersedePromptsByToolCallID 清理同作用域（agentID + 归一 toolCallId）上更早挂起、已被后续问答（agy 1.6.4 ask_question）替代的请求，
 // 仅向宿主机与会话层补发 prompt_cancel，不向 ACP 回写伪造拒绝应答，也不波及其他并发工具或会话。
 func (b *bridge) supersedePromptsByToolCallID(agentID, toolCallID string) {
 	if toolCallID == "" {
 		return
 	}
+	wantID := canonicalPromptToolCallID(agentID, toolCallID)
 	stale := b.prompts.TakeWhere(func(p pendingPrompt) bool {
-		return p.agentID == agentID && p.toolCallID == toolCallID
+		return p.agentID == agentID && canonicalPromptToolCallID(p.agentID, p.toolCallID) == wantID
 	})
 	for _, reg := range stale {
 		b.emitPromptCancel(reg.ReqID, "", reg.Data.agentID)
