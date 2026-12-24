@@ -891,15 +891,26 @@ func (s *Server) execPermissionStep(ctx context.Context, sid string, ps *Permiss
 
 func (s *Server) execElicitationStep(ctx context.Context, sid string, es *ElicitationStep) error {
 	params := map[string]any{
+		"sessionId":  sid,
 		"serverName": cmp.Or(es.ServerName, "Antigravity"),
 		"message":    es.Message,
 		"mode":       cmp.Or(es.Mode, "form"),
+	}
+	callID := es.ToolCallID
+	if es.SubagentID != "" && callID != "" && !strings.HasPrefix(callID, es.SubagentID+":") {
+		callID = es.SubagentID + ":" + callID
+	}
+	if callID != "" {
+		params["toolCallId"] = callID
 	}
 	if es.URL != "" {
 		params["url"] = es.URL
 	}
 	if len(es.RequestedSchema) > 0 {
 		params["requestedSchema"] = es.RequestedSchema
+	}
+	if len(es.Meta) > 0 {
+		params["_meta"] = es.Meta
 	}
 	resp, err := s.callReverse(ctx, "elicitation/create", params)
 	if err != nil {

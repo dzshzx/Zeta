@@ -110,6 +110,11 @@ func TestResolveSettingAndSettingLabelRoundTrip(t *testing.T) {
 		{"claude-opus-5-5-low", "claude-opus-5-5", "low", true},
 		{"gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-neon", "", true},
 		{"gemini-4-neon", "gemini-4-neon", "high", true},
+		// agy 1.6.4：无显示名匹配时按模型/变体 ID 大小写不敏感匹配
+		{"GEMINI-4-NEON-XHIGH", "gemini-4-neon", "xhigh", true},
+		{"Gemini-4-Neon", "gemini-4-neon", "high", true},
+		{"CLAUDE-OPUS-5-5-LOW", "claude-opus-5-5", "low", true},
+		{"GEMINI-PRO-ORCHESTRATOR-NEON", "gemini-pro-orchestrator-neon", "", true},
 		{"Legacy Unknown (High)", "Legacy Unknown (High)", "", false},
 	}
 	for _, tc := range resolveCases {

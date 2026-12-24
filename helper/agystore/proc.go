@@ -119,7 +119,7 @@ func ReadCmdline(pid int) []string {
 	return fsutil.ProcCmdline(pid)
 }
 
-// globalValueFlags 是 agy 子命令前可以出现、且值可能写成下一个参数的全局参数（agy 1.6.0–1.6.2 的 agy --help）。
+// globalValueFlags 是 agy 子命令前可以出现、且值可能写成下一个参数的全局参数（agy 1.6.0–1.6.4 的 agy --help）。
 var globalValueFlags = map[string]bool{
 	"--add-dir": true, "--agent": true, "--conversation": true, "--resume": true, "-r": true, "--effort": true,
 	"--hub-port": true, "--input-format": true, "--json-schema": true, "--log-file": true, "--mode": true,

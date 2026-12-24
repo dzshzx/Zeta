@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnesscfg"
@@ -28,17 +29,21 @@ type acpPermOpt struct {
 }
 
 type acpElicitParams struct {
+	SessionID       string          `json:"sessionId"`
+	ToolCallID      string          `json:"toolCallId"`
 	ServerName      string          `json:"serverName"`
 	Message         string          `json:"message"`
 	Mode            string          `json:"mode"`
 	URL             string          `json:"url"`
 	RequestedSchema json.RawMessage `json:"requestedSchema"`
+	Meta            map[string]any  `json:"_meta"`
 }
 
 type pendingPrompt struct {
 	rpcID           json.RawMessage
 	kind            string
 	agentID         string
+	toolCallID      string
 	options         []acpPermOpt
 	elicitQuestions *elicitQuestionMap
 	origRawInput    json.RawMessage
@@ -246,11 +251,42 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		rpcID:        rpcID,
 		kind:         "permission",
 		agentID:      aid,
+		toolCallID:   p.ToolCall.ToolCallID,
 		options:      p.Options,
 		origRawInput: slices.Clone(p.ToolCall.RawInput),
 		normInput:    slices.Clone(input),
 	})
 	b.emitBus(bridgeproto.Header{}, body)
+}
+
+func (b *bridge) resolveElicitAgentID(p acpElicitParams) string {
+	if aid := metaAgentID(p.Meta); aid != "" {
+		return aid
+	}
+	if aid, _ := splitSubagentToolCallID(p.ToolCallID); aid != "" {
+		return aid
+	}
+	if sid := strings.TrimSpace(p.SessionID); sid != "" {
+		mainSID := b.SessionID()
+		if mainSID != "" && sid != mainSID && agystore.IsSessionID(sid) {
+			return sid
+		}
+	}
+	return ""
+}
+
+// supersedePromptsByToolCallID 清理同 toolCallId 上更早挂起、已被后续问答（agy 1.6.4 ask_question）替代的请求，
+// 仅向宿主机与会话层补发 prompt_cancel，不向 ACP 回写伪造拒绝应答，也不波及其他并发工具。
+func (b *bridge) supersedePromptsByToolCallID(toolCallID string) {
+	if toolCallID == "" {
+		return
+	}
+	stale := b.prompts.TakeWhere(func(p pendingPrompt) bool {
+		return p.toolCallID == toolCallID
+	})
+	for _, reg := range stale {
+		b.emitPromptCancel(reg.ReqID, "", reg.Data.agentID)
+	}
 }
 
 func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -269,19 +305,36 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		return
 	}
 	reqID := b.ids.Next("agy-elicit-")
+	toolCallID := strings.TrimSpace(p.ToolCallID)
+	aid := b.resolveElicitAgentID(p)
+	agentLabel := ""
+	if aid != "" {
+		agentLabel = b.resolveSubagentLabel(aid)
+	}
+	var rawMeta json.RawMessage
+	if len(p.Meta) > 0 {
+		rawMeta, _ = json.Marshal(p.Meta)
+	}
 
 	if askInput, mapped := parseAgyQuestionElicitation(p); mapped != nil {
+		b.supersedePromptsByToolCallID(toolCallID)
 		rawInput, _ := json.Marshal(askInput)
 		body := bridgeproto.PermissionRequestBody{
-			RequestID: reqID,
-			ToolName:  "ask_question",
-			NoClarify: true,
-			Input:     rawInput,
+			RequestID:  reqID,
+			ToolCallID: toolCallID,
+			ToolName:   "ask_question",
+			NoClarify:  true,
+			Input:      rawInput,
+			AgentID:    aid,
+			AgentLabel: agentLabel,
+			Meta:       rawMeta,
 		}
 		wire := b.encodeBusFrame(bridgeproto.Header{}, body)
 		b.prompts.Register(reqID, wire, pendingPrompt{
 			rpcID:           rpcID,
 			kind:            "permission",
+			agentID:         aid,
+			toolCallID:      toolCallID,
 			elicitQuestions: mapped,
 		})
 		b.emitBus(bridgeproto.Header{}, body)
@@ -295,11 +348,16 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		Mode:            p.Mode,
 		URL:             p.URL,
 		RequestedSchema: slices.Clone(p.RequestedSchema),
+		AgentID:         aid,
+		AgentLabel:      agentLabel,
+		Meta:            rawMeta,
 	}
 	wire := b.encodeBusFrame(bridgeproto.Header{}, body)
 	b.prompts.Register(reqID, wire, pendingPrompt{
-		rpcID: rpcID,
-		kind:  "elicitation",
+		rpcID:      rpcID,
+		kind:       "elicitation",
+		agentID:    aid,
+		toolCallID: toolCallID,
 	})
 	b.emitBus(bridgeproto.Header{}, body)
 }

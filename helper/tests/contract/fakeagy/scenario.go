@@ -154,11 +154,14 @@ type PermissionStep struct {
 
 // ElicitationStep 发起一次反向 JSON-RPC elicitation/create 并等待客户端应答。
 type ElicitationStep struct {
+	ToolCallID      string          `json:"toolCallId,omitempty"`
+	SubagentID      string          `json:"subagentId,omitempty"`
 	ServerName      string          `json:"serverName,omitempty"`
 	Message         string          `json:"message"`
 	Mode            string          `json:"mode,omitempty"` // "form" | "url"
 	URL             string          `json:"url,omitempty"`
 	RequestedSchema json.RawMessage `json:"requestedSchema,omitempty"`
+	Meta            map[string]any  `json:"_meta,omitempty"`
 	EchoAsText      bool            `json:"echoAsText,omitempty"` // 是否把收到的应答摘要作为正文流出
 }
 
@@ -711,6 +714,42 @@ func PresetTurn(name string) (Turn, bool) {
 						RequestedSchema: json.RawMessage(
 							`{"type":"object","required":["tag"],"properties":{"tag":{"type":"string","title":"Release Tag"}}}`,
 						),
+						EchoAsText: true,
+					},
+				},
+			},
+			StopReason: "end_turn",
+		}, true
+
+	case "child_ask_question":
+		const childID = "11111111-2222-3333-4444-555555555555"
+		return Turn{
+			Steps: []Step{
+				{
+					Permission: &PermissionStep{
+						SubagentID: childID,
+						ToolCallID: "call-ask-1",
+						Name:       "ask_question",
+						Title:      "Allow ask_question in child session",
+						Kind:       "other",
+						RawInput:   json.RawMessage(`{"questions":[]}`),
+						Options: []ACPPermOption{
+							{OptionID: "allow_once", Name: "Allow once", Kind: "allow_once"},
+							{OptionID: "reject_once", Name: "Reject once", Kind: "reject_once"},
+						},
+					},
+				},
+				{
+					Elicitation: &ElicitationStep{
+						SubagentID: childID,
+						ToolCallID: "call-ask-1",
+						ServerName: "Antigravity",
+						Message:    "Choose target",
+						Mode:       "form",
+						RequestedSchema: json.RawMessage(
+							`{"type":"object","properties":{"q1":{"type":"string","title":"Target env","oneOf":[{"const":"prod","title":"Production"},{"const":"staging","title":"Staging"}]},"q1_other":{"type":"string"}}}`,
+						),
+						Meta:       map[string]any{"source": "ask_question"},
 						EchoAsText: true,
 					},
 				},

@@ -28,6 +28,7 @@ func TestAgyVersionAtLeast(t *testing.T) {
 	}{
 		{"1.6.2", true},
 		{"1.6.3", true},
+		{"1.6.4", true},
 		{"1.7.0", true},
 		{"2.0.0-beta", true},
 		{"agy version 1.6.2", true},

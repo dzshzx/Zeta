@@ -499,3 +499,48 @@ func TestAgyPreToolUseRewriteAndMultiPromptSameCallID(t *testing.T) {
 		t.Fatalf("multi_prompt did not complete tool call: %+v", updates2)
 	}
 }
+
+func TestAgyChildAskQuestionPermissionThenElicitation(t *testing.T) {
+	d := harness.StartFakeAgy(t, fakeagy.Config{Version: "1.6.4"})
+	d.Initialize()
+	sid, _ := d.NewSession(d.Cwd)
+
+	const wantCallID = "11111111-2222-3333-4444-555555555555:call-ask-1"
+	var sawPerm, sawElicit bool
+	res, updates := d.RunTurn(sid, "@scenario:child_ask_question", func(req harness.ACPMessage) {
+		p, _ := harness.ParseObj(string(req.Params))
+		switch req.Method {
+		case "session/request_permission":
+			sawPerm = true
+			if got := harness.Str(harness.Obj(p, "toolCall"), "toolCallId"); got != wantCallID {
+				t.Fatalf("permission toolCallId = %q, want %q", got, wantCallID)
+			}
+			d.Reply(req.ID, map[string]any{
+				"outcome": map[string]any{"outcome": "selected", "optionId": "allow_once"},
+			})
+		case "elicitation/create":
+			sawElicit = true
+			if got := harness.Str(p, "toolCallId"); got != wantCallID {
+				t.Fatalf("elicitation toolCallId = %q, want %q", got, wantCallID)
+			}
+			if got := harness.Str(p, "sessionId"); got != sid {
+				t.Fatalf("elicitation sessionId = %q, want %q", got, sid)
+			}
+			d.Reply(req.ID, map[string]any{
+				"action":  "accept",
+				"content": map[string]any{"q1": "prod"},
+			})
+		default:
+			t.Fatalf("unexpected method %q", req.Method)
+		}
+	})
+	if res.Error != nil || !sawPerm || !sawElicit {
+		t.Fatalf("child_ask_question failed: err=%+v sawPerm=%v sawElicit=%v", res.Error, sawPerm, sawElicit)
+	}
+	if !slices.ContainsFunc(updates, func(u map[string]any) bool {
+		return updateKind(u) == "agent_message_chunk" &&
+			strings.Contains(harness.Str(harness.Obj(harness.Obj(u, "update"), "content"), "text"), `"q1":"prod"`)
+	}) {
+		t.Fatalf("child_ask_question missing echoed answer: %+v", updates)
+	}
+}

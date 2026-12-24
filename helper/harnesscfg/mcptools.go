@@ -395,15 +395,132 @@ type mcpHTTP struct {
 	next    int
 }
 
-var mcpClient = &http.Client{Timeout: 30 * time.Second}
+const maxMCPHeaderValueBytes = 8192
+
+type mcpUserHeaderKeysCtxKey struct{}
+
+var disallowedMCPFramingHeaders = map[string]bool{
+	"host":              true,
+	"content-length":    true,
+	"transfer-encoding": true,
+	"connection":        true,
+	"proxy-connection":  true,
+	"keep-alive":        true,
+	"te":                true,
+	"trailer":           true,
+	"upgrade":           true,
+}
+
+func isValidHTTPHeaderToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if c <= 0x20 || c >= 0x7f {
+			return false
+		}
+		switch c {
+		case '(', ')', '<', '>', '@', ',', ';', ':', '\\', '"', '/', '[', ']', '?', '=', '{', '}':
+			return false
+		}
+	}
+	return true
+}
+
+func isValidHTTPHeaderValue(v string) bool {
+	if len(v) > maxMCPHeaderValueBytes {
+		return false
+	}
+	for i := range len(v) {
+		c := v[i]
+		if c == '\r' || c == '\n' || c == 0 || (c < 0x20 && c != '\t') || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func isDisallowedMCPUserHeader(name, value string) bool {
+	if !isValidHTTPHeaderToken(name) || !isValidHTTPHeaderValue(value) {
+		return true
+	}
+	return disallowedMCPFramingHeaders[strings.ToLower(name)]
+}
+
+func mcpEffectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
+}
+
+func sameMCPOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		mcpEffectivePort(a) == mcpEffectivePort(b)
+}
+
+func checkMCPRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if !strings.EqualFold(req.URL.Scheme, "http") && !strings.EqualFold(req.URL.Scheme, "https") {
+		return errors.New("refusing redirect to non-http scheme")
+	}
+	for _, prev := range via {
+		if strings.EqualFold(prev.URL.Scheme, "https") && strings.EqualFold(req.URL.Scheme, "http") {
+			return errors.New("refusing redirect downgrade from https to http")
+		}
+	}
+	if len(via) > 0 && !sameMCPOrigin(via[0].URL, req.URL) {
+		req.Header.Del("Authorization")
+		req.Header.Del("Proxy-Authorization")
+		req.Header.Del("Cookie")
+		if keys, ok := req.Context().Value(mcpUserHeaderKeysCtxKey{}).([]string); ok {
+			for _, k := range keys {
+				req.Header.Del(k)
+			}
+		}
+	}
+	return nil
+}
+
+var mcpClient = &http.Client{
+	Timeout:       30 * time.Second,
+	CheckRedirect: checkMCPRedirect,
+}
 
 func (h *mcpHTTP) do(method, target string, body []byte, extra map[string]string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(h.ctx, method, target, bytes.NewReader(body))
+	if !validateMCPHTTPURL(target) {
+		return nil, locales.Err("cfgMcpBadURL")
+	}
+	var userKeys []string
+	for k, v := range h.headers {
+		if !isDisallowedMCPUserHeader(k, v) {
+			userKeys = append(userKeys, k)
+		}
+	}
+	ctx := h.ctx
+	if len(userKeys) > 0 {
+		ctx = context.WithValue(ctx, mcpUserHeaderKeysCtxKey{}, userKeys)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, locales.Err("cfgMcpBadURL")
 	}
-	for k, v := range h.headers {
-		req.Header.Set(k, v)
+	for _, k := range userKeys {
+		req.Header.Set(k, h.headers[k])
 	}
 	for k, v := range extra {
 		req.Header.Set(k, v)

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -67,7 +68,6 @@ func (e mcpEntry) typ() string {
 
 var (
 	serverNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-	mcpURLFormPattern = regexp.MustCompile(`^https?://\S+$`)
 	mcpEnvKeyPattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	mcpEnvLinePattern = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
 	secretArg         = regexp.MustCompile(`(?i)(key|token|secret|password|passwd|auth|bearer|credential)`)
@@ -351,6 +351,42 @@ func bearerValue(token string) string {
 	return "Bearer " + t
 }
 
+// validateMCPHTTPURL 按 agy 1.6.4 口径校验规范 http/https MCP 地址：
+// 必须为小写 http:// 或 https://，禁止空白/控制字符、内嵌凭据、空端口、越界端口与非 ASCII 主机名。
+func validateMCPHTTPURL(raw string) bool {
+	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+		return false
+	}
+	for i := range len(raw) {
+		if raw[i] <= 0x20 || raw[i] == 0x7f {
+			return false
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Opaque != "" || u.User != nil || u.Host == "" {
+		return false
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return false
+	}
+	host := u.Hostname()
+	if host == "" {
+		return false
+	}
+	for i := range len(host) {
+		if host[i] <= 0x20 || host[i] >= 0x7f {
+			return false
+		}
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 {
+			return false
+		}
+	}
+	return true
+}
+
 // AddHTTPServer 加一个 HTTP 或 SSE（typ）服务器到用户配置（所有项目可用）。
 func (s *Store) AddHTTPServer(ctx context.Context, name, typ, rawURL, token string) error {
 	name = strings.TrimSpace(name)
@@ -358,7 +394,7 @@ func (s *Store) AddHTTPServer(ctx context.Context, name, typ, rawURL, token stri
 	if !ValidMcpName(name) {
 		return locales.Err("cfgMcpBadName")
 	}
-	if !mcpURLFormPattern.MatchString(rawURL) {
+	if !validateMCPHTTPURL(rawURL) {
 		return locales.Err("cfgMcpURLInvalid")
 	}
 	cfg := newObject()

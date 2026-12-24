@@ -167,27 +167,58 @@ func (c ModelCatalog) FindBase(baseID string) (BaseModel, bool) {
 	return BaseModel{}, false
 }
 
-// ResolveSetting 把 settings.json 的 model 值（原生展示名、旧版变体 ID 或基础模型 ID）解析为 (baseID, effort, known)。
+// ResolveSetting 把 settings.json 的 model/orchestrator 值（原生展示名、变体 ID 或基础模型 ID）
+// 解析为 (baseID, effort, known)：展示名精确匹配优先，未命中时按 ID 精确或大小写不敏感匹配（对齐 agy 1.6.4）。
 func (c ModelCatalog) ResolveSetting(raw string) (baseID, effort string, known bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", "", true
 	}
+	resolveVariant := func(m BaseModel, v ModelVariant) (string, string, bool) {
+		if len(m.SupportedEffortLevels) == 0 {
+			return m.ID, "", true
+		}
+		if lv, ok := strings.CutPrefix(v.ID, m.ID+"-"); ok && slices.Contains(m.SupportedEffortLevels, lv) {
+			return m.ID, lv, true
+		}
+		return m.ID, m.DefaultEffort, true
+	}
+	// 1. 原生展示名精确匹配优先。
 	for _, m := range c.Models {
 		for _, v := range m.Variants {
-			if v.DisplayName == raw || v.ID == raw {
-				if len(m.SupportedEffortLevels) == 0 {
-					return m.ID, "", true
-				}
-				if lv, ok := strings.CutPrefix(v.ID, m.ID+"-"); ok && slices.Contains(m.SupportedEffortLevels, lv) {
-					return m.ID, lv, true
-				}
-				return m.ID, m.DefaultEffort, true
+			if v.DisplayName == raw {
+				return resolveVariant(m, v)
 			}
 		}
 	}
 	for _, m := range c.Models {
-		if m.ID == raw || m.DisplayName == raw {
+		if m.DisplayName == raw {
+			return m.ID, m.DefaultEffort, true
+		}
+	}
+	// 2. 模型/变体 ID 精确匹配优先于大小写折叠匹配。
+	for _, m := range c.Models {
+		for _, v := range m.Variants {
+			if v.ID == raw {
+				return resolveVariant(m, v)
+			}
+		}
+	}
+	for _, m := range c.Models {
+		if m.ID == raw {
+			return m.ID, m.DefaultEffort, true
+		}
+	}
+	// 3. 回退到大小写不敏感的模型/变体 ID 匹配（agy 1.6.4 orchestrator/settings 行为）。
+	for _, m := range c.Models {
+		for _, v := range m.Variants {
+			if strings.EqualFold(v.ID, raw) {
+				return resolveVariant(m, v)
+			}
+		}
+	}
+	for _, m := range c.Models {
+		if strings.EqualFold(m.ID, raw) {
 			return m.ID, m.DefaultEffort, true
 		}
 	}
