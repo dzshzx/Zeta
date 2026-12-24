@@ -15,6 +15,7 @@ open class ZetaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLanguage.install(this)
+        com.dzshzx.zeta.core.PrivilegedProcessLauncher.bindAppContext(this)
         com.dzshzx.zeta.core.PreviewFileCache.cleanOldAsync(this)
         cleanRetiredVoiceCredentialsAsync()
         if (BuildConfig.TEST_BUILD) TestTimers.load(Settings.of(this).stored)

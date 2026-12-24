@@ -9,6 +9,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import com.dzshzx.zeta.core.AppPackage
+import com.dzshzx.zeta.core.PrivilegedProcessLauncher
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import moe.shizuku.api.BinderContainer
@@ -27,7 +28,10 @@ class ZetaShizukuProvider : ContentProvider() {
         check(info.exported) { "android:exported must be true" }
     }
 
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        context?.let(PrivilegedProcessLauncher::bindAppContext)
+        return true
+    }
 
     @SuppressLint("RestrictedApi")
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {

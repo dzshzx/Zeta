@@ -2,14 +2,18 @@ package com.dzshzx.zeta.xposed
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.database.ContentObserver
 import android.graphics.Rect
 import android.os.Binder
+import android.os.Handler
+import android.provider.Settings
 import android.view.SurfaceControl
 import android.view.WindowManager
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.WmsExcludeConfig
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
+import java.lang.ref.WeakReference
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
@@ -125,6 +129,19 @@ internal object WmsCaptureExcludeSignature {
         StructuralMatcher.FieldQuery(
             preferredNames = listOf("mContext"),
             fieldType = Context::class.java,
+        )
+
+    fun handlerFieldQuery(): StructuralMatcher.FieldQuery =
+        StructuralMatcher.FieldQuery(
+            preferredNames = listOf("mH"),
+            fieldType = Handler::class.java,
+        )
+
+    fun systemReadyQuery(): StructuralMatcher.MethodQuery =
+        StructuralMatcher.MethodQuery(
+            names = setOf("systemReady"),
+            returnType = Void.TYPE,
+            exactParamTypes = emptyList(),
         )
 
     fun globalLockFieldQuery(): StructuralMatcher.FieldQuery =
@@ -755,18 +772,52 @@ internal class WmsCaptureExcludeInterceptor(
 }
 
 /**
+ * Pure, unit-testable coordinator for `WmsCaptureExcludeHook`'s `Settings.Secure` PID ACK
+ * handshake. Always compares against the live stored ACK string (never skipping via an in-memory
+ * cache) so client-side resets to `"0"` before publishing a new daemon PID always elicit a fresh
+ * ACK write.
+ */
+internal class WmsExcludeAckCoordinator(
+    private val enabledProvider: () -> Boolean,
+    private val isTrippedProvider: () -> Boolean,
+    private val registeredPidProvider: () -> Int?,
+    private val readAck: () -> String?,
+    private val writeAck: (String) -> Unit,
+) {
+    fun syncAckPid(): String {
+        val target =
+            if (enabledProvider() && !isTrippedProvider()) {
+                (registeredPidProvider() ?: 0).coerceAtLeast(0).toString()
+            } else {
+                "0"
+            }
+        if (readAck()?.trim() == target) return target
+        try {
+            writeAck(target)
+        } catch (_: Throwable) {}
+        return target
+    }
+}
+
+/**
  * `WindowManagerService.captureDisplay` 无状态浮层排除 Hook（libxposed API 102，`system` 作用域）：
  * - 严禁 Hook `getCaptureArgs` 或直接把活体 `w.mSurfaceControl` 塞进 `mExcludeLayers`（Blocker-1）；
  * - 仅对本变体已登记且 `/proc/<pid>/status` 核实 UID 为 `1000/2000` 的特权守护调用生效，绝不干扰 `adb screencap`、
  *   `UiAutomator` 或其他系统/应用截屏方；
- * - 独立 `HookCircuitBreaker`（连续 3 次异常自动熔断解绑并静默回落主进程无浮层截屏路径）。
+ * - 独立 `HookCircuitBreaker`（连续 3 次异常自动熔断解绑并静默回落主进程无浮层截屏路径）；
+ * - 通过 `Settings.Secure` 回执键（[WmsExcludeConfig.daemonPidAckSecureKey]）向本包主进程确认 Hook
+ *   已装好、已启用、未熔断且匹配当前 `daemonPid`，热关闭或熔断时立即回写 `"0"`。
  */
 internal object WmsCaptureExcludeHook {
     private val enabled = AtomicBoolean(WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED)
     private val reentrancy = ReentrancyGuard()
     private val loggedFirstApply = AtomicBoolean(false)
+    private val observerRegistered = AtomicBoolean(false)
     @Volatile private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     @Volatile private var activeBreaker: HookCircuitBreaker? = null
+    @Volatile private var activeAckSync: (() -> Unit)? = null
+    @Volatile private var activeHandlerRef: WeakReference<Handler>? = null
+    @Volatile private var activeContextRef: WeakReference<Context>? = null
 
     internal fun readPidFromPrefs(prefs: SharedPreferences?): Int? {
         if (prefs == null) return null
@@ -861,7 +912,13 @@ internal object WmsCaptureExcludeHook {
                     wmsClass,
                     WmsCaptureExcludeSignature.contextFieldQuery(),
                 )
+            val handlerField =
+                StructuralMatcher.findField(
+                    wmsClass,
+                    WmsCaptureExcludeSignature.handlerFieldQuery(),
+                )
             val secureKey = WmsExcludeConfig.daemonPidSecureKey(variant)
+            val ackSecureKey = WmsExcludeConfig.daemonPidAckSecureKey(variant)
             val registeredPidProvider: (Any) -> Int? = { wms ->
                 resolveRegisteredPid(prefs) {
                     val context = runCatching { contextField?.get(wms) as? Context }.getOrNull()
@@ -870,15 +927,89 @@ internal object WmsCaptureExcludeHook {
                 }
             }
 
-            val createdBreaker =
+            lateinit var createdBreaker: HookCircuitBreaker
+            val syncAckForContext: (Context) -> Unit = { ctx ->
+                val coordinator =
+                    WmsExcludeAckCoordinator(
+                        enabledProvider = { enabled.get() },
+                        isTrippedProvider = { createdBreaker.isTripped },
+                        registeredPidProvider = {
+                            resolveRegisteredPid(prefs) {
+                                withSystemIdentity {
+                                    readSecureString(ctx.contentResolver, secureKey)
+                                }
+                            }
+                        },
+                        readAck = {
+                            withSystemIdentity {
+                                readSecureString(ctx.contentResolver, ackSecureKey)
+                            }
+                        },
+                        writeAck = { value ->
+                            withSystemIdentity {
+                                writeSecureString(ctx.contentResolver, ackSecureKey, value)
+                            }
+                        },
+                    )
+                coordinator.syncAckPid()
+            }
+            val syncAckNow: () -> Unit = {
+                val ctx = activeContextRef?.get()
+                if (ctx != null) {
+                    try {
+                        syncAckForContext(ctx)
+                    } catch (_: Throwable) {}
+                }
+            }
+            createdBreaker =
                 HookCircuitBreaker("WmsCaptureExclude") { sub, err ->
+                    syncAckNow()
                     log.info(
                         "熔断已解绑[$sub]：连续异常触发静默降级至应用层浮层隐藏（${err.javaClass.simpleName}: ${err.message}）",
                     )
                 }
             breaker = createdBreaker
             activeBreaker = createdBreaker
+            activeAckSync = syncAckNow
             loggedFirstApply.set(false)
+            observerRegistered.set(false)
+
+            val ensureAckObserver: (Any?) -> Unit = ensure@{ wms ->
+                if (wms == null) return@ensure
+                val context =
+                    runCatching { contextField?.get(wms) as? Context }.getOrNull() ?: return@ensure
+                activeContextRef = WeakReference(context)
+                val handler = runCatching { handlerField?.get(wms) as? Handler }.getOrNull()
+                if (handler != null) activeHandlerRef = WeakReference(handler)
+                if (!observerRegistered.compareAndSet(false, true)) return@ensure
+                if (handler == null) {
+                    observerRegistered.set(false)
+                    try {
+                        syncAckForContext(context)
+                    } catch (_: Throwable) {}
+                    return@ensure
+                }
+                handler.post {
+                    try {
+                        withSystemIdentity {
+                            syncAckForContext(context)
+                            context.contentResolver.registerContentObserver(
+                                Settings.Secure.getUriFor(secureKey),
+                                false,
+                                object : ContentObserver(handler) {
+                                    override fun onChange(selfChange: Boolean) {
+                                        try {
+                                            withSystemIdentity { syncAckForContext(context) }
+                                        } catch (_: Throwable) {}
+                                    }
+                                },
+                            )
+                        }
+                    } catch (_: Throwable) {
+                        observerRegistered.set(false)
+                    }
+                }
+            }
 
             val hookedDescriptions = ArrayList<String>()
             for (method in captureMethods) {
@@ -909,8 +1040,10 @@ internal object WmsCaptureExcludeHook {
                             "${variant.packageName}.wms.capture-exclude.${method.parameterCount}",
                         )
                         .intercept { chain ->
+                            val wms = chain.getThisObject()
+                            if (!observerRegistered.get()) ensureAckObserver(wms)
                             interceptor.intercept(
-                                wms = chain.getThisObject(),
+                                wms = wms,
                                 rawArgs = chain.getArgs().toTypedArray(),
                                 proceedOriginal = { chain.proceed() },
                                 proceedModified = { nextArgs -> chain.proceed(nextArgs) },
@@ -922,12 +1055,34 @@ internal object WmsCaptureExcludeHook {
 
             if (hookedDescriptions.isEmpty()) {
                 createdBreaker.unhookAll()
+                activeAckSync = null
                 log.info("没装：CaptureArgs 反射构造器不匹配")
                 return
+            }
+            val systemReadyMethod =
+                StructuralMatcher.findMethod(
+                    wmsClass,
+                    WmsCaptureExcludeSignature.systemReadyQuery(),
+                )
+            if (systemReadyMethod != null) {
+                val readyHandle =
+                    module
+                        .hook(systemReadyMethod)
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                        .setId("${variant.packageName}.wms.capture-exclude.systemReady")
+                        .intercept { chain ->
+                            val res = chain.proceed()
+                            try {
+                                ensureAckObserver(chain.getThisObject())
+                            } catch (_: Throwable) {}
+                            res
+                        }
+                createdBreaker.register(readyHandle)
             }
             log.info("装上了(${variant.packageName})：${hookedDescriptions.joinToString("；")}")
         } catch (t: Throwable) {
             breaker?.unhookAll()
+            activeAckSync = null
             log.info("没装：安装异常已回滚（${t.javaClass.simpleName}: ${t.message}）")
         }
     }
@@ -935,16 +1090,30 @@ internal object WmsCaptureExcludeHook {
     private fun attachPrefsListener(prefs: SharedPreferences?, log: ModuleLog) {
         if (prefs == null) return
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
-            if (key == WmsExcludeConfig.KEY_CAPTURE_EXCLUDE_ENABLED) {
-                val next = sp.getBoolean(key, WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED)
-                enabled.set(next)
-                log.info("热切换：wms_capture_exclude_enabled=$next")
+            when (key) {
+                WmsExcludeConfig.KEY_CAPTURE_EXCLUDE_ENABLED -> {
+                    val next = sp.getBoolean(key, WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED)
+                    enabled.set(next)
+                    dispatchAckSync()
+                    log.info("热切换：wms_capture_exclude_enabled=$next")
+                }
+                WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID -> dispatchAckSync()
             }
         }
         prefListener = listener
         try {
             prefs.registerOnSharedPreferenceChangeListener(listener)
         } catch (_: Throwable) {}
+    }
+
+    private fun dispatchAckSync() {
+        val sync = activeAckSync ?: return
+        val handler = activeHandlerRef?.get()
+        if (handler != null) {
+            handler.post(sync)
+        } else {
+            sync()
+        }
     }
 }
 

@@ -4,7 +4,7 @@ import android.content.Context
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.phone.tools.RootShell
+import com.dzshzx.zeta.phone.tools.PrivilegedShell
 import com.dzshzx.zeta.phone.tools.Shell
 import kotlin.concurrent.thread
 
@@ -403,7 +403,7 @@ internal class AudioFocusGuard(
                                 backend =
                                     DaemonFirstAppOpsBackend(
                                         PrivilegedDaemonClient.forContext(context),
-                                        RootShell,
+                                        PrivilegedShell,
                                     ),
                                 store = SettingsStore(Settings.of(context)),
                                 user = RootExec.androidUser,

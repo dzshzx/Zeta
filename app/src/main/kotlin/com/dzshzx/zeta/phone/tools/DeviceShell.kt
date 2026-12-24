@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.phone.tools
 
 import com.dzshzx.zeta.core.CommandResult
+import com.dzshzx.zeta.core.PrivilegedProcessLauncher
 import com.dzshzx.zeta.core.RootExec
 
 internal fun interface Shell {
@@ -11,6 +12,11 @@ internal fun interface Shell {
 internal open class ToolError(message: String) : Exception(message)
 
 internal val RootShell = Shell { command, timeoutMs -> rootShell(command, timeoutMs) }
+
+/** 统一特权 Shell：Root 优先，无 Root 时经已授权 Shizuku 执行（不读 `/proc/<system_server>/environ`）。 */
+internal val PrivilegedShell = Shell { command, timeoutMs ->
+    PrivilegedProcessLauncher.runShell(command, timeoutMs)
+}
 
 /** 执行并返回标准输出；退出码不是 0 时抛 [ToolError]，带上 stderr（或 stdout）开头一段。 */
 internal fun Shell.out(command: String, timeoutMs: Long = 15_000): String {

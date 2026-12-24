@@ -18,7 +18,7 @@ import com.dzshzx.zeta.core.diag.DiagEvents
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.tools.CallContext
-import com.dzshzx.zeta.phone.tools.RootShell
+import com.dzshzx.zeta.phone.tools.PrivilegedShell
 import com.dzshzx.zeta.phone.tools.Shell
 import com.dzshzx.zeta.phone.tools.toolFailure
 import java.util.concurrent.ConcurrentHashMap
@@ -84,7 +84,7 @@ internal constructor(
     private val deviceProfile: () -> PhoneDeviceProfile? = {
         runCatching { PhoneDeviceProfile.read(context) }.getOrNull()
     },
-    internal val shell: Shell = RootShell,
+    internal val shell: Shell = PrivilegedShell,
     internal val clock: () -> Long = System::currentTimeMillis,
     internal val sleep: (Long) -> Unit = DEFAULT_SLEEP,
     internal val main: MainThread = MainThread.android(),
@@ -111,7 +111,7 @@ internal constructor(
         onScreenGone = onScreenGone,
         isBusy = isBusy,
         onChanged = onChanged,
-        shell = RootShell,
+        shell = PrivilegedShell,
     )
 
     /** 这个对话正在跑的无人值守后台运行（定时任务、通知触发），随 Conversation.unattended 一起挂上、摘掉。随每次调用交给工具组（[CallContext]）。 */

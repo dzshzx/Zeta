@@ -3,8 +3,13 @@ package com.dzshzx.zeta.phone
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.PrivilegedProcessLauncher
 import com.dzshzx.zeta.core.RootExec
+import com.dzshzx.zeta.core.WmsExcludeConfig
 import com.dzshzx.zeta.core.exitsWithin
+import com.dzshzx.zeta.core.shizuku.ShizukuBinderSnapshot
+import com.dzshzx.zeta.core.shizuku.ShizukuBridge
 import com.dzshzx.zeta.phone.tools.appProcess
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -22,6 +27,7 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /**
@@ -209,6 +215,9 @@ internal interface ManagedDaemonProcess {
     fun exitsWithin(timeoutMs: Long): Boolean
 
     fun forceKill()
+
+    /** Releases any remaining transport handles (e.g. stderr PFD) after process exit. */
+    fun release() {}
 }
 
 internal enum class DaemonRole {
@@ -249,6 +258,11 @@ internal class PrivilegedDaemonClient(
     private val clipboardIdleTimeoutMs: Long = CLIPBOARD_IDLE_TIMEOUT_MS,
     private val readyTimeoutMs: Long = READY_TIMEOUT_MS,
     private val maxLineBytes: Int = MAX_LINE_BYTES,
+    private val onPrimaryPidChanged: ((Int) -> Unit)? = null,
+    private val wmsModuleActiveProvider: (Context) -> Boolean = { false },
+    private val wmsExcludeEnabledProvider: (Context) -> Boolean = ::defaultWmsExcludeEnabled,
+    private val confirmedPrimaryPidProvider: (() -> Int)? = null,
+    initialShizukuReady: Boolean = false,
 ) : PrivilegedRpc {
     private val primarySlot =
         DaemonSlot(
@@ -267,14 +281,57 @@ internal class PrivilegedDaemonClient(
         Executors.newSingleThreadScheduledExecutor { r ->
             Thread(r, "zeta-daemon-idle").apply { isDaemon = true }
         }
+    private val pidReportLock = Any()
+    private val lastReportedPrimaryPid = AtomicInteger(0)
+    private val lastShizukuReady = AtomicBoolean(initialShizukuReady)
 
-    /** 当前活跃主守护 PID（供后续 Step 5 LSPosed 浮层排除校验）；未启动为 null。 */
+    /** 当前活跃主守护 PID（供 Step 5 LSPosed 浮层排除校验）；未启动为 null。 */
     val activePrimaryPid: Int?
         get() = primarySlot.activePid()
 
     /** 当前活跃主守护 UID；未启动为 null。 */
     val activePrimaryUid: Int?
         get() = primarySlot.activeUid()
+
+    /**
+     * Clears 60s negative caches on both slots so newly granted backends take effect immediately.
+     */
+    fun clearNegativeCache() {
+        primarySlot.clearNegativeCache()
+        clipboardSlot.clearNegativeCache()
+    }
+
+    /** Clears negative caches on the rising edge when Shizuku transitions into ready state. */
+    internal fun onShizukuSnapshot(snapshot: ShizukuBinderSnapshot) {
+        val wasReady = lastShizukuReady.getAndSet(snapshot.isReady)
+        if (!wasReady && snapshot.isReady) {
+            clearNegativeCache()
+        }
+    }
+
+    /**
+     * Returns true only when the primary daemon is active, its PID has been registered for capture
+     * exclusion, the LSPosed module is confirmed active, and `wms_capture_exclude_enabled` is on.
+     */
+    fun isWmsCaptureExcludeActive(context: Context): Boolean {
+        val activePid = activePrimaryPid?.takeIf { it > 0 } ?: return false
+        val registeredPid = confirmedPrimaryPidProvider?.invoke() ?: lastReportedPrimaryPid.get()
+        if (registeredPid != activePid) return false
+        if (!runCatching { wmsModuleActiveProvider(context) }.getOrDefault(false)) return false
+        return runCatching { wmsExcludeEnabledProvider(context) }.getOrDefault(false)
+    }
+
+    private fun syncPrimaryPid() {
+        val callback = onPrimaryPidChanged ?: return
+        val current = primarySlot.activePidOrZero()
+        synchronized(pidReportLock) {
+            if (current == lastReportedPrimaryPid.get()) return
+            lastReportedPrimaryPid.set(current)
+            try {
+                callback(current)
+            } catch (_: Throwable) {}
+        }
+    }
 
     override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): InjectOutcome {
         val dur = durationMs.coerceIn(5L, 5_000L)
@@ -543,14 +600,10 @@ internal class PrivilegedDaemonClient(
     }
 
     private fun slotForClipboard(): DaemonSlot =
-        // 若启动器声明单实例复用（如无 Root Shizuku）或主守护已处于 uid=2000，直接复用主守护不另起伴生守护
-        if (
-            launcher.sharesPrimaryForClipboard() ||
-                primarySlot.activeUid() == PrivilegedActions.SHELL_UID
-        ) {
-            primarySlot
-        } else {
-            clipboardSlot
+        when (primarySlot.activeUid()) {
+            PrivilegedActions.SHELL_UID -> primarySlot
+            PrivilegedActions.SYSTEM_UID -> clipboardSlot
+            else -> if (launcher.sharesPrimaryForClipboard()) primarySlot else clipboardSlot
         }
 
     private fun isValidSingleToken(value: String): Boolean =
@@ -570,6 +623,7 @@ internal class PrivilegedDaemonClient(
         val uid: Int,
         val pending: ConcurrentHashMap<Long, CompletableFuture<WireReply>>,
         val closed: AtomicBoolean,
+        val tearingDown: AtomicBoolean,
     ) {
         val writeLock = Any()
     }
@@ -588,7 +642,16 @@ internal class PrivilegedDaemonClient(
 
         fun activePid(): Int? = session?.takeIf { !it.closed.get() && it.process.isAlive }?.pid
 
+        fun activePidOrZero(): Int = activePid()?.takeIf { it > 0 } ?: 0
+
         fun activeUid(): Int? = session?.takeIf { !it.closed.get() && it.process.isAlive }?.uid
+
+        fun clearNegativeCache() {
+            synchronized(stateLock) {
+                failedAtMs = 0L
+                crashesWithoutSuccess = 0
+            }
+        }
 
         fun call(lane: String, command: String, timeoutMs: Long, idempotent: Boolean): RpcResult {
             if ('\n' in command || '\r' in command) {
@@ -654,15 +717,20 @@ internal class PrivilegedDaemonClient(
                         return RpcResult.Err(wire.code, wire.detail)
                     }
                     WireReply.Eof -> {
+                        var toreDown = false
                         val hitNegCache =
                             synchronized(stateLock) {
-                                teardownLockedIfCurrent(active, sendShutdown = false)
+                                if (session === active) {
+                                    teardownLockedIfCurrent(active, sendShutdown = false)
+                                    toreDown = true
+                                }
                                 crashesWithoutSuccess++
                                 if (crashesWithoutSuccess >= CRASH_NEG_CACHE_THRESHOLD) {
                                     failedAtMs = clockMs()
                                     true
                                 } else false
                             }
+                        if (toreDown && role == DaemonRole.PRIMARY) syncPrimaryPid()
                         if (idempotent && attempt == 0 && !hitNegCache) continue
                         return if (idempotent) RpcResult.Unavailable else RpcResult.Uncertain
                     }
@@ -672,11 +740,16 @@ internal class PrivilegedDaemonClient(
         }
 
         fun shutdown() {
+            var toreDown = false
             synchronized(stateLock) {
                 idleTask?.cancel(false)
                 idleTask = null
-                session?.let { teardownLockedIfCurrent(it, sendShutdown = true) }
+                session?.let {
+                    teardownLockedIfCurrent(it, sendShutdown = true)
+                    toreDown = true
+                }
             }
+            if (toreDown && role == DaemonRole.PRIMARY) syncPrimaryPid()
         }
 
         private fun touchIdleTimer(active: DaemonSession) {
@@ -702,16 +775,19 @@ internal class PrivilegedDaemonClient(
                 ?.let {
                     return it
                 }
+            var toreDownStale = false
             val created =
                 synchronized(stateLock) {
-                    session
-                        ?.takeIf { !it.closed.get() && it.process.isAlive }
-                        ?.let {
-                            return it
-                        }
-                    session?.let { teardownLockedIfCurrent(it, sendShutdown = false) }
+                    val existing = session?.takeIf { !it.closed.get() && it.process.isAlive }
+                    if (existing != null) return existing
+                    session?.let {
+                        teardownLockedIfCurrent(it, sendShutdown = false)
+                        toreDownStale = true
+                    }
                     val now = clockMs()
-                    if (failedAtMs != 0L && now - failedAtMs < NEGATIVE_CACHE_MS) return null
+                    if (failedAtMs != 0L && now - failedAtMs < NEGATIVE_CACHE_MS) {
+                        return@synchronized null
+                    }
 
                     val proc = runCatching {
                         launcher.launch(role)
@@ -722,11 +798,12 @@ internal class PrivilegedDaemonClient(
                         .getOrNull()
                     if (proc == null) {
                         failedAtMs = now
-                        return null
+                        return@synchronized null
                     }
 
                     val pending = ConcurrentHashMap<Long, CompletableFuture<WireReply>>()
                     val closed = AtomicBoolean(false)
+                    val tearingDown = AtomicBoolean(false)
                     val readyLatch = CountDownLatch(1)
                     val readyPid = AtomicInteger(-1)
                     val readyUid = AtomicInteger(-1)
@@ -779,6 +856,23 @@ internal class PrivilegedDaemonClient(
                             for (k in keys) {
                                 pending.remove(k)?.complete(WireReply.Eof)
                             }
+                            if (readyOk.get() && !tearingDown.get()) {
+                                val current = session
+                                if (current != null && current.closed === closed) {
+                                    teardownIfCurrent(current, sendShutdown = false)
+                                } else if (tearingDown.compareAndSet(false, true)) {
+                                    try {
+                                        proc.outputStream.close()
+                                    } catch (_: Throwable) {}
+                                    try {
+                                        proc.forceKill()
+                                    } catch (_: Throwable) {}
+                                    try {
+                                        proc.release()
+                                    } catch (_: Throwable) {}
+                                }
+                            }
+                            if (role == DaemonRole.PRIMARY) syncPrimaryPid()
                         }
                     }
 
@@ -794,26 +888,44 @@ internal class PrivilegedDaemonClient(
                             TAG,
                             "[$name] daemon not ready (signaled=$signaled ok=${readyOk.get()} alive=${proc.isAlive} closed=${closed.get()})",
                         )
-                        proc.forceKill()
+                        if (tearingDown.compareAndSet(false, true)) {
+                            try {
+                                proc.outputStream.close()
+                            } catch (_: Throwable) {}
+                            proc.forceKill()
+                            try {
+                                proc.release()
+                            } catch (_: Throwable) {}
+                        }
                         failedAtMs = clockMs()
-                        return null
+                        return@synchronized null
                     }
                     failedAtMs = 0L
                     val pid = readyPid.get()
                     val uid = readyUid.get()
-                    val fresh = DaemonSession(proc, pid, uid, pending, closed)
+                    val fresh = DaemonSession(proc, pid, uid, pending, closed, tearingDown)
                     session = fresh
                     Log.i(TAG, "[$name] daemon ready pid=$pid uid=$uid")
                     fresh
                 }
-            if (role == DaemonRole.PRIMARY && created.uid == PrivilegedActions.SHELL_UID) {
-                clipboardSlot.shutdown()
+            if (role == DaemonRole.PRIMARY) {
+                if (created != null || toreDownStale) syncPrimaryPid()
+                if (created != null && created.uid == PrivilegedActions.SHELL_UID) {
+                    clipboardSlot.shutdown()
+                }
             }
             return created
         }
 
         private fun teardownIfCurrent(target: DaemonSession, sendShutdown: Boolean) {
-            synchronized(stateLock) { teardownLockedIfCurrent(target, sendShutdown) }
+            var toreDown = false
+            synchronized(stateLock) {
+                if (session === target) {
+                    teardownLockedIfCurrent(target, sendShutdown)
+                    toreDown = true
+                }
+            }
+            if (toreDown && role == DaemonRole.PRIMARY) syncPrimaryPid()
         }
 
         private fun teardownLockedIfCurrent(target: DaemonSession, sendShutdown: Boolean) {
@@ -821,6 +933,7 @@ internal class PrivilegedDaemonClient(
             session = null
             idleTask?.cancel(false)
             idleTask = null
+            target.tearingDown.set(true)
             target.closed.set(true)
             synchronized(target.writeLock) {
                 if (sendShutdown) {
@@ -859,6 +972,9 @@ internal class PrivilegedDaemonClient(
                     Thread.currentThread().interrupt()
                 } catch (_: Throwable) {}
             }
+            try {
+                target.process.release()
+            } catch (_: Throwable) {}
         }
     }
 
@@ -866,29 +982,148 @@ internal class PrivilegedDaemonClient(
 
     companion object {
         private const val TAG = "ZetaPrivDaemon"
-        private const val DAEMON_CLASS = "com.dzshzx.zeta.phone.PrivilegedDaemon"
+        internal const val DAEMON_CLASS = "com.dzshzx.zeta.phone.PrivilegedDaemon"
+        internal const val SET_DAEMON_PID_SCRIPT =
+            "settings put secure \"\$4\" 0 >/dev/null 2>&1 || true; settings put secure \"\$2\" \"\$3\""
+        internal const val GET_ACK_PID_SCRIPT = "settings get secure \"\$2\""
+        private const val ACK_POLL_ATTEMPTS = 5
+        private const val ACK_POLL_STEP_MS = 60L
         private const val READY_TIMEOUT_MS = 10_000L
         private const val BASE_TIMEOUT_MS = 2_000L
         private const val START_ACTIVITY_TIMEOUT_MS = 3_500L
         private const val NEGATIVE_CACHE_MS = 60_000L
-        private const val CLIPBOARD_IDLE_TIMEOUT_MS = 5 * 60 * 1_000L
-        private const val SERVER_IDLE_GRACE_MS = 30_000L
+        internal const val CLIPBOARD_IDLE_TIMEOUT_MS = 5 * 60 * 1_000L
+        internal const val SERVER_IDLE_GRACE_MS = 30_000L
         private const val CRASH_NEG_CACHE_THRESHOLD = 2
         const val MAX_LINE_BYTES = 4 * 1024 * 1024
 
         @Volatile private var singleton: PrivilegedDaemonClient? = null
+
+        private fun defaultWmsExcludeEnabled(context: Context): Boolean =
+            context
+                .getSharedPreferences(WmsExcludeConfig.PREFS_GROUP, Context.MODE_PRIVATE)
+                .getBoolean(
+                    WmsExcludeConfig.KEY_CAPTURE_EXCLUDE_ENABLED,
+                    WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED,
+                )
 
         fun forContext(context: Context): PrivilegedDaemonClient {
             singleton?.let {
                 return it
             }
             val appCtx = context.applicationContext ?: context
+            PrivilegedProcessLauncher.bindAppContext(appCtx)
             return synchronized(this) {
                 singleton
-                    ?: PrivilegedDaemonClient(
-                            launcher = RootDaemonLauncher { appCtx.applicationInfo.sourceDir },
-                        )
-                        .also { singleton = it }
+                    ?: run {
+                        val variant = AppVariant(appCtx.packageName)
+                        val secureKey = WmsExcludeConfig.daemonPidSecureKey(variant)
+                        val ackSecureKey = WmsExcludeConfig.daemonPidAckSecureKey(variant)
+                        val targetPid = AtomicInteger(0)
+                        val confirmedPid = AtomicInteger(0)
+                        val polledAckPid = AtomicInteger(0)
+                        val directAckReadFailed = AtomicBoolean(false)
+                        val clientRef = AtomicReference<PrivilegedDaemonClient?>(null)
+                        val pidSyncExecutor = Executors.newSingleThreadExecutor { r ->
+                            Thread(r, "zeta-daemon-pid-sync").apply { isDaemon = true }
+                        }
+                        val onPidChanged: (Int) -> Unit = { pid ->
+                            val normalized = pid.coerceAtLeast(0)
+                            targetPid.set(normalized)
+                            if (normalized == 0) polledAckPid.set(0)
+                            pidSyncExecutor.execute {
+                                val want = targetPid.get()
+                                if (
+                                    want == confirmedPid.get() &&
+                                        (want == 0 || !directAckReadFailed.get())
+                                ) {
+                                    return@execute
+                                }
+                                polledAckPid.set(0)
+                                val res = runCatching {
+                                    PrivilegedProcessLauncher.runPositionalScript(
+                                        SET_DAEMON_PID_SCRIPT,
+                                        secureKey,
+                                        want.toString(),
+                                        ackSecureKey,
+                                        timeoutMs = 5_000L,
+                                        context = appCtx,
+                                    )
+                                }
+                                    .getOrNull()
+                                if (res?.exitCode == 0) {
+                                    confirmedPid.set(want)
+                                    if (want > 0 && directAckReadFailed.get()) {
+                                        for (attempt in 0 until ACK_POLL_ATTEMPTS) {
+                                            if (targetPid.get() != want) break
+                                            val ackRaw = runCatching {
+                                                PrivilegedProcessLauncher.runPositionalScript(
+                                                        GET_ACK_PID_SCRIPT,
+                                                        ackSecureKey,
+                                                        timeoutMs = 2_000L,
+                                                        context = appCtx,
+                                                    )
+                                                    .stdout
+                                            }
+                                                .getOrNull()
+                                            if (WmsExcludeConfig.parsePidString(ackRaw) == want) {
+                                                polledAckPid.set(want)
+                                                break
+                                            }
+                                            if (attempt + 1 < ACK_POLL_ATTEMPTS) {
+                                                try {
+                                                    Thread.sleep(ACK_POLL_STEP_MS)
+                                                } catch (_: InterruptedException) {
+                                                    Thread.currentThread().interrupt()
+                                                    break
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val wmsModuleActive: (Context) -> Boolean = { ctx ->
+                            val activePid = clientRef.get()?.activePrimaryPid ?: 0
+                            if (activePid <= 0) {
+                                false
+                            } else {
+                                try {
+                                    val raw =
+                                        android.provider.Settings.Secure.getString(
+                                            ctx.contentResolver,
+                                            ackSecureKey,
+                                        )
+                                    directAckReadFailed.set(false)
+                                    WmsExcludeConfig.parsePidString(raw) == activePid
+                                } catch (_: Throwable) {
+                                    directAckReadFailed.set(true)
+                                    polledAckPid.get() == activePid
+                                }
+                            }
+                        }
+                        PrivilegedDaemonClient(
+                                launcher =
+                                    AdaptiveDaemonLauncher(
+                                        apkPath = { appCtx.applicationInfo.sourceDir },
+                                        backendProvider = {
+                                            PrivilegedProcessLauncher.activeBackend(appCtx)
+                                        },
+                                    ),
+                                onPrimaryPidChanged = onPidChanged,
+                                wmsModuleActiveProvider = wmsModuleActive,
+                                confirmedPrimaryPidProvider = { confirmedPid.get() },
+                                initialShizukuReady = ShizukuBridge.snapshot().isReady,
+                            )
+                            .also { client ->
+                                clientRef.set(client)
+                                ShizukuBridge.addStateChangedListener(client::onShizukuSnapshot)
+                                // Close window between reading initialShizukuReady and registering
+                                // the listener so a concurrent false -> true transition is caught.
+                                client.onShizukuSnapshot(ShizukuBridge.snapshot())
+                                singleton = client
+                            }
+                    }
             }
         }
 
@@ -998,31 +1233,99 @@ internal class PrivilegedDaemonClient(
         }
     }
 
-    private class RootDaemonLauncher(private val apkPath: () -> String) : DaemonLauncher {
+    /**
+     * Adaptive launcher picking Root first (`uid=1000` primary + lazy `uid=2000` clipboard), then
+     * Shizuku (`uid=2000` single instance, or `--uid=1000` primary + lazy `uid=2000` clipboard when
+     * Shizuku itself runs as `serverUid == 0`).
+     */
+    internal class AdaptiveDaemonLauncher(
+        private val apkPath: () -> String,
+        private val backendProvider: () -> PrivilegedProcessLauncher.Backend = {
+            PrivilegedProcessLauncher.activeBackend(null)
+        },
+        private val shizukuUidProvider: () -> Int? = {
+            ShizukuBridge.snapshot().takeIf { it.isReady }?.serverUid?.takeIf { it >= 0 }
+        },
+        private val clipboardIdleTimeoutMs: Long = CLIPBOARD_IDLE_TIMEOUT_MS,
+        private val rootLauncher:
+            (apk: String, args: List<String>, uid: Int) -> ManagedDaemonProcess? =
+            { path, args, uid ->
+                val script =
+                    appProcess(
+                        apk = path,
+                        mainClass = DAEMON_CLASS,
+                        args = args,
+                        uid = uid,
+                        discardStderr = true,
+                    )
+                val proc = RootExec.start(script, mergeStderr = false)
+                RootManagedProcess(proc)
+            },
+        private val shizukuLauncher:
+            (apk: String, args: List<String>, uid: Int?) -> ManagedDaemonProcess? =
+            { path, args, uid ->
+                val proc =
+                    PrivilegedProcessLauncher.startShizukuAppProcess(
+                        apkPath = path,
+                        mainClass = DAEMON_CLASS,
+                        args = args,
+                        discardStderr = true,
+                        uid = uid,
+                    )
+                ShizukuManagedProcess(proc)
+            },
+    ) : DaemonLauncher {
+        override fun sharesPrimaryForClipboard(): Boolean =
+            backendProvider() == PrivilegedProcessLauncher.Backend.SHIZUKU &&
+                shizukuUidProvider() != 0
+
         override fun launch(role: DaemonRole): ManagedDaemonProcess? {
             val path = runCatching(apkPath).getOrNull()?.takeIf { it.isNotBlank() } ?: return null
-            val targetUid =
-                if (role == DaemonRole.CLIPBOARD) PrivilegedActions.SHELL_UID
-                else PrivilegedActions.SYSTEM_UID
-            val args =
-                if (role == DaemonRole.CLIPBOARD) {
-                    listOf(
-                        "${PrivilegedDaemon.ARG_UID_PREFIX}$targetUid",
-                        "${PrivilegedDaemon.ARG_IDLE_TIMEOUT_PREFIX}${CLIPBOARD_IDLE_TIMEOUT_MS + SERVER_IDLE_GRACE_MS}",
-                    )
-                } else {
-                    listOf("${PrivilegedDaemon.ARG_UID_PREFIX}$targetUid")
+            val serverIdleMs = clipboardIdleTimeoutMs + SERVER_IDLE_GRACE_MS
+            return when (backendProvider()) {
+                PrivilegedProcessLauncher.Backend.ROOT -> {
+                    val targetUid =
+                        if (role == DaemonRole.CLIPBOARD) PrivilegedActions.SHELL_UID
+                        else PrivilegedActions.SYSTEM_UID
+                    val args =
+                        if (role == DaemonRole.CLIPBOARD) {
+                            listOf(
+                                "${PrivilegedDaemon.ARG_UID_PREFIX}$targetUid",
+                                "${PrivilegedDaemon.ARG_IDLE_TIMEOUT_PREFIX}$serverIdleMs",
+                            )
+                        } else {
+                            listOf("${PrivilegedDaemon.ARG_UID_PREFIX}$targetUid")
+                        }
+                    rootLauncher(path, args, targetUid)
                 }
-            val script =
-                appProcess(
-                    apk = path,
-                    mainClass = DAEMON_CLASS,
-                    args = args,
-                    uid = targetUid,
-                    discardStderr = true,
-                )
-            val proc = RootExec.start(script, mergeStderr = false)
-            return RootManagedProcess(proc)
+                PrivilegedProcessLauncher.Backend.SHIZUKU -> {
+                    val isShizukuRoot = shizukuUidProvider() == 0
+                    val launchUid =
+                        when {
+                            !isShizukuRoot -> null
+                            role == DaemonRole.CLIPBOARD -> PrivilegedActions.SHELL_UID
+                            else -> PrivilegedActions.SYSTEM_UID
+                        }
+                    val args =
+                        when {
+                            role == DaemonRole.CLIPBOARD ->
+                                listOf(
+                                    "${PrivilegedDaemon.ARG_UID_PREFIX}${PrivilegedActions.SHELL_UID}",
+                                    "${PrivilegedDaemon.ARG_IDLE_TIMEOUT_PREFIX}$serverIdleMs",
+                                )
+                            isShizukuRoot ->
+                                listOf(
+                                    "${PrivilegedDaemon.ARG_UID_PREFIX}${PrivilegedActions.SYSTEM_UID}",
+                                )
+                            else ->
+                                listOf(
+                                    "${PrivilegedDaemon.ARG_UID_PREFIX}${PrivilegedActions.SHELL_UID}",
+                                )
+                        }
+                    shizukuLauncher(path, args, launchUid)
+                }
+                PrivilegedProcessLauncher.Backend.NONE -> null
+            }
         }
     }
 
@@ -1040,6 +1343,29 @@ internal class PrivilegedDaemonClient(
 
         override fun forceKill() {
             RootExec.kill(proc)
+        }
+    }
+
+    private class ShizukuManagedProcess(private val proc: Process) : ManagedDaemonProcess {
+        override val inputStream: InputStream
+            get() = proc.inputStream
+
+        override val outputStream: OutputStream
+            get() = proc.outputStream
+
+        override val isAlive: Boolean
+            get() = proc.isAlive
+
+        override fun exitsWithin(timeoutMs: Long): Boolean = proc.exitsWithin(timeoutMs)
+
+        override fun forceKill() {
+            proc.destroy()
+        }
+
+        override fun release() {
+            try {
+                proc.destroy()
+            } catch (_: Throwable) {}
         }
     }
 }

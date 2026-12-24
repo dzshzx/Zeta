@@ -367,6 +367,14 @@ class WmsCaptureExcludeHookTest {
         val dev = AppVariant("com.dzshzx.zeta.dev")
         assertEquals("zeta_daemon_capture_pid_zeta", WmsExcludeConfig.daemonPidSecureKey(release))
         assertEquals("zeta_daemon_capture_pid_zeta-dev", WmsExcludeConfig.daemonPidSecureKey(dev))
+        assertEquals(
+            "zeta_wms_exclude_ack_pid_zeta",
+            WmsExcludeConfig.daemonPidAckSecureKey(release),
+        )
+        assertEquals(
+            "zeta_wms_exclude_ack_pid_zeta-dev",
+            WmsExcludeConfig.daemonPidAckSecureKey(dev),
+        )
         assertEquals("ZetaCaptureExclude", WmsExcludeConfig.captureExcludeTag(release))
         assertEquals("ZetaDevCaptureExclude", WmsExcludeConfig.captureExcludeTag(dev))
 
@@ -1284,5 +1292,57 @@ class WmsCaptureExcludeHookTest {
         assertEquals(0, breaker.consecutiveErrors)
         assertTrue(scOps.createdClones.isEmpty())
         assertEquals(0, overlay.releaseCount)
+    }
+
+    @Test
+    fun ackCoordinatorSyncsLiveAckResetsOnDisableOrTripAndHandlesClientResetToZero() {
+        var enabled = true
+        var tripped = false
+        var registeredPid: Int? = 4242
+        var liveAck: String? = "0"
+        val writes = ArrayList<String>()
+
+        val coordinator =
+            WmsExcludeAckCoordinator(
+                enabledProvider = { enabled },
+                isTrippedProvider = { tripped },
+                registeredPidProvider = { registeredPid },
+                readAck = { liveAck },
+                writeAck = { value ->
+                    writes += value
+                    liveAck = value
+                },
+            )
+
+        // Initial boot sync: 0 -> 4242
+        assertEquals("4242", coordinator.syncAckPid())
+        assertEquals(listOf("4242"), writes)
+
+        // Idempotent when live ACK already matches
+        assertEquals("4242", coordinator.syncAckPid())
+        assertEquals(listOf("4242"), writes)
+
+        // Client resets ACK to "0" before re-publishing the same PID -> must write again
+        liveAck = "0"
+        assertEquals("4242", coordinator.syncAckPid())
+        assertEquals(listOf("4242", "4242"), writes)
+
+        // Toggle off -> clears ACK to "0"
+        enabled = false
+        assertEquals("0", coordinator.syncAckPid())
+        assertEquals("0", liveAck)
+
+        // Re-enable, then circuit breaker trips -> clears ACK to "0"
+        enabled = true
+        assertEquals("4242", coordinator.syncAckPid())
+        tripped = true
+        assertEquals("0", coordinator.syncAckPid())
+        assertEquals("0", liveAck)
+
+        // Untripped with no registered PID -> stays "0"
+        tripped = false
+        registeredPid = null
+        assertEquals("0", coordinator.syncAckPid())
+        assertEquals(listOf("4242", "4242", "0", "4242", "0"), writes)
     }
 }

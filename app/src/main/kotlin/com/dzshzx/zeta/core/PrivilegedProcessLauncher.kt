@@ -27,18 +27,28 @@ object PrivilegedProcessLauncher {
         NONE,
     }
 
+    @Volatile private var appContext: Context? = null
     @Volatile private var hasRootProvider: () -> Boolean = RootExec::hasRoot
     @Volatile
     private var shizukuReadyProvider: (Context?) -> Boolean = { context ->
+        val effectiveCtx = context ?: appContext
         if (ShizukuBridge.snapshot().isReady) {
             true
         } else {
-            if (context != null && ShizukuProbe.isManagerInstalled(context)) {
-                ShizukuBridge.requestBinder(context)
+            if (effectiveCtx != null && ShizukuProbe.isManagerInstalled(effectiveCtx)) {
+                ShizukuBridge.requestBinder(effectiveCtx)
             }
             ShizukuBridge.isPermissionGranted()
         }
     }
+
+    /** 绑定进程级 Application Context，确保冷启后台调用（无显式 Context）也能唤醒已授权 Shizuku。 */
+    fun bindAppContext(context: Context) {
+        appContext = context.applicationContext ?: context
+    }
+
+    internal fun effectiveContext(context: Context?): Context? = context ?: appContext
+
     @Volatile
     private var shizukuUidProvider: () -> Int? = {
         ShizukuBridge.snapshot().serverUid.takeIf { it >= 0 }
@@ -125,6 +135,9 @@ object PrivilegedProcessLauncher {
      * 构造经 Shizuku 拉起本 APK 内 Java 守护进程（`app_process`）的命令行：
      * - 不读 `/proc/<system_server>/environ`，直接继承 Shizuku 环境变量；
      * - `CLASSPATH="$1"` 经位置参数传入，零 shell 拼接注入；
+     * - `uid` 非空时（`Shizuku-Root` `serverUid == 0`），优先在打开 `/dev/binder` 之前通过 BusyBox `nsenter -t 1
+     *   -m -S $uid -G $uid -- app_process` 切换内核 `euid`/`egid`，避免 `Binder.getCallingUid()` 固化为 `0`
+     *   导致 `ClipboardService` 拒访与 `WmsCaptureExcludeHook` 拒认；
      * - `exec app_process ... 2>/dev/null` 原地替换 sh PID 防孤儿进程并避免 stderr 64KB 堵管。
      */
     fun startAppProcessCommandForShizuku(
@@ -132,9 +145,11 @@ object PrivilegedProcessLauncher {
         mainClass: String,
         args: List<String> = emptyList(),
         discardStderr: Boolean = true,
+        uid: Int? = null,
     ): Array<String> {
         require(apkPath.isNotEmpty()) { "apkPath must not be empty" }
         require(VALID_MAIN_CLASS.matches(mainClass)) { "invalid mainClass: $mainClass" }
+        require(uid == null || uid > 0) { "uid must be positive when specified: $uid" }
         val positionalArgs =
             args.indices.joinToString("") { idx ->
                 val index = idx + 2
@@ -142,7 +157,15 @@ object PrivilegedProcessLauncher {
             }
         val stderrRedirect = if (discardStderr) " 2>/dev/null" else ""
         val script =
-            "CLASSPATH=\"\$1\" exec app_process /system/bin $mainClass$positionalArgs$stderrRedirect"
+            if (uid == null) {
+                "CLASSPATH=\"\$1\" exec app_process /system/bin $mainClass$positionalArgs$stderrRedirect"
+            } else {
+                "BB=; for b in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do " +
+                    "[ -x \"\$b\" ] && BB=\$b && break; done; " +
+                    "CLASSPATH=\"\$1\"; export CLASSPATH; " +
+                    "if [ -n \"\$BB\" ]; then exec \"\$BB\" nsenter -t 1 -m -S $uid -G $uid -- app_process /system/bin $mainClass$positionalArgs$stderrRedirect; " +
+                    "else exec app_process /system/bin $mainClass$positionalArgs$stderrRedirect; fi"
+            }
         return arrayOf(
             SHIZUKU_SHELL_BIN,
             "-c",
@@ -159,9 +182,10 @@ object PrivilegedProcessLauncher {
         mainClass: String,
         args: List<String> = emptyList(),
         discardStderr: Boolean = true,
+        uid: Int? = null,
     ): Process =
         ShizukuBridge.startRemoteProcess(
-            startAppProcessCommandForShizuku(apkPath, mainClass, args, discardStderr),
+            startAppProcessCommandForShizuku(apkPath, mainClass, args, discardStderr, uid),
         )
 
     /** 纯 JVM 单测注入入口。 */
@@ -185,13 +209,15 @@ object PrivilegedProcessLauncher {
 
     /** 恢复生产默认实现（单测 `@After` 调用）。 */
     internal fun resetForTest() {
+        appContext = null
         hasRootProvider = RootExec::hasRoot
         shizukuReadyProvider = { context ->
+            val effectiveCtx = context ?: appContext
             if (ShizukuBridge.snapshot().isReady) {
                 true
             } else {
-                if (context != null && ShizukuProbe.isManagerInstalled(context)) {
-                    ShizukuBridge.requestBinder(context)
+                if (effectiveCtx != null && ShizukuProbe.isManagerInstalled(effectiveCtx)) {
+                    ShizukuBridge.requestBinder(effectiveCtx)
                 }
                 ShizukuBridge.isPermissionGranted()
             }

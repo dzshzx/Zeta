@@ -88,6 +88,21 @@ private val getSecureStringForUserMethod: Method? by lazy {
         .getOrNull()
 }
 
+private val putSecureStringForUserMethod: Method? by lazy {
+    runCatching {
+        Settings.Secure::class
+            .java
+            .getMethod(
+                "putStringForUser",
+                ContentResolver::class.java,
+                String::class.java,
+                String::class.java,
+                Int::class.javaPrimitiveType,
+            )
+    }
+        .getOrNull()
+}
+
 /** 当前用户的 secure 设置。system_server 里用隐藏的 getStringForUser（缓存反射句柄），取不到时退回 getString。 */
 internal fun readSecureString(resolver: ContentResolver, key: String): String? {
     val userMethod = getCurrentUserMethod
@@ -100,4 +115,18 @@ internal fun readSecureString(resolver: ContentResolver, key: String): String? {
         if (result.isSuccess) return result.getOrNull()
     }
     return runCatching { Settings.Secure.getString(resolver, key) }.getOrNull()
+}
+
+/** 写入当前用户的 secure 设置（须在 system 身份下调用）。 */
+internal fun writeSecureString(resolver: ContentResolver, key: String, value: String): Boolean {
+    val userMethod = getCurrentUserMethod
+    val putMethod = putSecureStringForUserMethod
+    if (userMethod != null && putMethod != null) {
+        val result = runCatching {
+            val user = userMethod.invoke(null) as Int
+            (putMethod.invoke(null, resolver, key, value, user) as? Boolean) == true
+        }
+        if (result.isSuccess) return result.getOrDefault(false)
+    }
+    return runCatching { Settings.Secure.putString(resolver, key, value) }.getOrDefault(false)
 }

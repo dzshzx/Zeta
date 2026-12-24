@@ -36,6 +36,13 @@ object WmsExcludeConfig {
     fun daemonPidSecureKey(variant: AppVariant): String =
         "zeta_daemon_capture_pid_${variant.linuxName}"
 
+    /**
+     * Per-variant `Settings.Secure` key written by `WmsCaptureExcludeHook` to acknowledge that the
+     * hook is installed, enabled, untripped, and watching the given daemon PID.
+     */
+    fun daemonPidAckSecureKey(variant: AppVariant): String =
+        "zeta_wms_exclude_ack_pid_${variant.linuxName}"
+
     /** Per-variant log tag for `WmsCaptureExcludeHook` (separates release and dev builds). */
     fun captureExcludeTag(variant: AppVariant): String =
         if (variant.isDev) "ZetaDevCaptureExclude" else "ZetaCaptureExclude"

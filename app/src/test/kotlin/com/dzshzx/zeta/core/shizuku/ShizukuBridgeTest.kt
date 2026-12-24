@@ -501,6 +501,37 @@ class ShizukuBridgeTest {
                 mainClass = "com.example.Evil; rm -rf /",
             )
         }
+
+        // Shizuku-Root (serverUid == 0) 传入 uid 时须在打开 /dev/binder 前通过 BusyBox nsenter 切 UID/GID
+        val rootAsSystem =
+            PrivilegedProcessLauncher.startAppProcessCommandForShizuku(
+                apkPath = apk,
+                mainClass = mainClass,
+                args = listOf("--uid=1000"),
+                uid = 1000,
+            )
+        assertEquals("/system/bin/sh", rootAsSystem[0])
+        assertEquals("-c", rootAsSystem[1])
+        assertTrue(
+            "应先导出 CLASSPATH 并使用 nsenter -S 1000 -G 1000 -- app_process",
+            rootAsSystem[2].contains("export CLASSPATH") &&
+                rootAsSystem[2].contains(
+                    """exec "${'$'}BB" nsenter -t 1 -m -S 1000 -G 1000 -- app_process /system/bin $mainClass "${'$'}2" 2>/dev/null""",
+                ) &&
+                rootAsSystem[2].contains(
+                    """else exec app_process /system/bin $mainClass "${'$'}2" 2>/dev/null; fi""",
+                ),
+        )
+        assertEquals(apk, rootAsSystem[4])
+        assertEquals("--uid=1000", rootAsSystem[5])
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PrivilegedProcessLauncher.startAppProcessCommandForShizuku(
+                apkPath = apk,
+                mainClass = mainClass,
+                uid = 0,
+            )
+        }
     }
 
     @Test
