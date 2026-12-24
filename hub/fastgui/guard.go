@@ -1,0 +1,268 @@
+package fastgui
+
+import (
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+)
+
+const guardWindowSize = 6
+
+// TurnObservation feeds one executed tool turn into LoopGuard.
+type TurnObservation struct {
+	Turn         int
+	ToolName     string
+	Args         map[string]any
+	ObsText      string
+	ImageBytes   []byte
+	HasValidTree bool
+	IsError      bool
+}
+
+type windowEntry struct {
+	sig     string
+	tool    string
+	imgHash string
+	changed bool
+}
+
+// LoopGuard detects ANR dialogs, repeated black/blank frames, identical image stalls,
+// consecutive repeated actions, A-B-A-B oscillations, and unproductive wait loops.
+type LoopGuard struct {
+	lastActionSig  string
+	sameActionCnt  int
+	lastObsHash    string
+	lastImgHash    string
+	sameImgStreak  int
+	blackImgStreak int
+	window         []windowEntry
+}
+
+// NewLoopGuard constructs a clean LoopGuard for a single Executor.Run session.
+func NewLoopGuard() *LoopGuard {
+	return &LoopGuard{}
+}
+
+// IsANRDialogText reports whether an accessibility/tool text payload shows an Android ANR dialog.
+func IsANRDialogText(text string) bool {
+	if text == "" {
+		return false
+	}
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "aerr_wait") || strings.Contains(lower, "aerr_close") {
+		return true
+	}
+	if strings.Contains(text, "无响应") && (strings.Contains(text, "等待") || strings.Contains(text, "关闭应用")) {
+		return true
+	}
+	if strings.Contains(lower, "isn't responding") && (strings.Contains(lower, "wait") || strings.Contains(lower, "close app")) {
+		return true
+	}
+	return false
+}
+
+func actionSignature(tool string, args map[string]any) string {
+	if len(args) == 0 {
+		return tool + ":{}"
+	}
+	// Strip ephemeral/non-semantic parameters so signatures remain comparable.
+	cleaned := make(map[string]any, len(args))
+	for k, v := range args {
+		if k == "image_max_edge" || k == "observe_mode" {
+			continue
+		}
+		cleaned[k] = v
+	}
+	b, err := json.Marshal(cleaned)
+	if err != nil {
+		return tool
+	}
+	return tool + ":" + string(b)
+}
+
+func obsTextHash(text string) string {
+	sum := sha1.Sum([]byte(strings.TrimSpace(text)))
+	return hex.EncodeToString(sum[:8])
+}
+
+// ObserveResult carries per-turn Guard findings along with decoded frame/ANR flags.
+type ObserveResult struct {
+	Alert   *GuardAlert
+	IsBlack bool
+	IsANR   bool
+}
+
+// Observe updates LoopGuard state with the latest turn outcome and returns any stuck alert.
+func (g *LoopGuard) Observe(ev TurnObservation) *GuardAlert {
+	return g.ObserveDetail(ev).Alert
+}
+
+// ObserveDetail updates LoopGuard state and returns both the optional alert and black/ANR flags
+// without requiring callers to decode screenshots twice.
+func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
+	sig := actionSignature(ev.ToolName, ev.Args)
+	obsH := obsTextHash(ev.ObsText)
+	obsChanged := g.lastObsHash != "" && obsH != g.lastObsHash
+
+	// App switch clears black-screen streak cleanly.
+	if ev.ToolName == "open_app" || ev.ToolName == "show_to_user" {
+		g.blackImgStreak = 0
+		g.sameImgStreak = 0
+		g.lastImgHash = ""
+	}
+
+	var imgHash string
+	hasImg := len(ev.ImageBytes) > 0
+	isBlack := false
+	isANR := IsANRDialogText(ev.ObsText)
+	if hasImg {
+		prevImgHash := g.lastImgHash
+		if b, err := IsBlankOrBlackImage(ev.ImageBytes); err == nil {
+			isBlack = b
+		}
+		if h, err := ImageContentHash(ev.ImageBytes); err == nil {
+			imgHash = h
+		}
+		if isBlack {
+			g.blackImgStreak++
+		} else {
+			g.blackImgStreak = 0
+		}
+		if imgHash != "" {
+			if prevImgHash != "" && imgHash != prevImgHash {
+				obsChanged = true
+			}
+			if imgHash == prevImgHash {
+				g.sameImgStreak++
+			} else {
+				g.lastImgHash = imgHash
+				g.sameImgStreak = 1
+			}
+		}
+	} else {
+		// Text-only turn:
+		// 1) NEVER reset blackImgStreak here (so alternating fast_vision + tree cannot hide black frames!).
+		// 2) Reset sameImgStreak when a valid changing tree is observed (prevents stale image-streak false spam!).
+		if ev.HasValidTree && obsChanged {
+			g.sameImgStreak = 0
+			g.lastImgHash = ""
+		}
+	}
+
+	if sig == g.lastActionSig {
+		g.sameActionCnt++
+	} else {
+		g.lastActionSig = sig
+		g.sameActionCnt = 1
+	}
+	g.lastObsHash = obsH
+
+	g.window = append(g.window, windowEntry{
+		sig:     sig,
+		tool:    ev.ToolName,
+		imgHash: imgHash,
+		changed: obsChanged,
+	})
+	if len(g.window) > guardWindowSize {
+		g.window = g.window[len(g.window)-guardWindowSize:]
+	}
+
+	res := ObserveResult{IsBlack: isBlack, IsANR: isANR}
+
+	// Priority 1: Android ANR dialog.
+	if isANR {
+		res.Alert = &GuardAlert{
+			Turn:    ev.Turn,
+			Kind:    GuardANRDialog,
+			Message: "[系统防死循环检测] 检测到应用无响应（ANR）系统弹窗：请立即评估关闭/重开或停止盲试，避免持续卡死。",
+		}
+		return res
+	}
+
+	// Priority 2: Repeated black / blank frames (e.g., FLAG_SECURE or render failure).
+	if hasImg && isBlack && g.blackImgStreak >= 2 {
+		res.Alert = &GuardAlert{
+			Turn:    ev.Turn,
+			Kind:    GuardBlackScreen,
+			Message: "[系统防死循环检测] 连续多次截到全黑/空白画面（可能为防截屏保护或渲染异常）：请切换控件树/搜索路径，若控件树也无有效进展请及时释放并如实汇报。",
+		}
+		return res
+	}
+
+	// Priority 3: Identical screenshot repeating on image-bearing turns.
+	if hasImg && g.sameImgStreak >= 3 {
+		res.Alert = &GuardAlert{
+			Turn:    ev.Turn,
+			Kind:    GuardRepeatOrUnchanged,
+			Message: "[系统防死循环检测] 连续多步截图主体画面完全未变：请立即更换操作路径、控件或返回上一级，不要继续重复无效点击或等待。",
+		}
+		return res
+	}
+	if hasImg && imgHash != "" {
+		dupInWindow := 0
+		for _, w := range g.window {
+			if w.imgHash == imgHash {
+				dupInWindow++
+			}
+		}
+		if dupInWindow >= 3 {
+			res.Alert = &GuardAlert{
+				Turn:    ev.Turn,
+				Kind:    GuardRepeatOrUnchanged,
+				Message: "[系统防死循环检测] 最近几步画面反复回到同一截图：请跳出当前路径，改用其他入口或核对是否已到达边界。",
+			}
+			return res
+		}
+	}
+
+	// Priority 4: Excessive wait loop in sliding window.
+	if ev.ToolName == "wait" {
+		waits := 0
+		for _, w := range g.window {
+			if w.tool == "wait" {
+				waits++
+			}
+		}
+		if waits >= 3 {
+			res.Alert = &GuardAlert{
+				Turn:    ev.Turn,
+				Kind:    GuardWaitLoop,
+				Message: "[系统防死循环检测] 最近连续多次 wait 仍无推进：请改用明确交互、返回重试或判定页面异常后收尾。",
+			}
+			return res
+		}
+	}
+
+	// Priority 5: Consecutive identical action (pagination safe; tap with changing obs relaxed to >= 3).
+	isPagination := (ev.ToolName == "scroll" || ev.ToolName == "swipe") && obsChanged
+	if !isPagination {
+		threshold := 2
+		if ev.ToolName == "tap" && obsChanged {
+			threshold = 3
+		}
+		if g.sameActionCnt >= threshold {
+			res.Alert = &GuardAlert{
+				Turn:    ev.Turn,
+				Kind:    GuardRepeatAction,
+				Message: "[系统防死循环检测] 连续多次执行相同动作（" + ev.ToolName + "）：请核对目标是否有效或换一条路径操作。",
+			}
+			return res
+		}
+	}
+
+	// Priority 6: A -> B -> A -> B oscillation in recent 4 turns.
+	if n := len(g.window); n >= 4 {
+		a1, b1, a2, b2 := g.window[n-4], g.window[n-3], g.window[n-2], g.window[n-1]
+		if a1.sig == a2.sig && b1.sig == b2.sig && a1.sig != b1.sig {
+			res.Alert = &GuardAlert{
+				Turn:    ev.Turn,
+				Kind:    GuardOscillation,
+				Message: "[系统防死循环检测] 检测到 A→B→A→B 往返震荡：请停下交替操作，重新检查当前页面状态并换路推进。",
+			}
+			return res
+		}
+	}
+
+	return res
+}
