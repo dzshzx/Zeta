@@ -397,8 +397,6 @@ type mcpHTTP struct {
 
 const maxMCPHeaderValueBytes = 8192
 
-type mcpUserHeaderKeysCtxKey struct{}
-
 var disallowedMCPFramingHeaders = map[string]bool{
 	"host":              true,
 	"content-length":    true,
@@ -409,6 +407,14 @@ var disallowedMCPFramingHeaders = map[string]bool{
 	"te":                true,
 	"trailer":           true,
 	"upgrade":           true,
+}
+
+// crossOriginSafeMCPHeaders 是跨源重定向时允许保留的无凭据协议头白名单（防止自定义头、认证头与 Mcp-Session-Id 跨源泄露）。
+var crossOriginSafeMCPHeaders = map[string]bool{
+	"Accept":               true,
+	"Content-Type":         true,
+	"User-Agent":           true,
+	"Mcp-Protocol-Version": true,
 }
 
 func isValidHTTPHeaderToken(s string) bool {
@@ -434,7 +440,7 @@ func isValidHTTPHeaderValue(v string) bool {
 	}
 	for i := range len(v) {
 		c := v[i]
-		if c == '\r' || c == '\n' || c == 0 || (c < 0x20 && c != '\t') || c == 0x7f {
+		if (c < 0x20 && c != '\t') || c == 0x7f {
 			return false
 		}
 	}
@@ -471,6 +477,11 @@ func sameMCPOrigin(a, b *url.URL) bool {
 		mcpEffectivePort(a) == mcpEffectivePort(b)
 }
 
+func isHTTPSDowngrade(from, to *url.URL) bool {
+	return from != nil && to != nil &&
+		strings.EqualFold(from.Scheme, "https") && !strings.EqualFold(to.Scheme, "https")
+}
+
 func checkMCPRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
@@ -479,16 +490,13 @@ func checkMCPRedirect(req *http.Request, via []*http.Request) error {
 		return errors.New("refusing redirect to non-http scheme")
 	}
 	for _, prev := range via {
-		if strings.EqualFold(prev.URL.Scheme, "https") && strings.EqualFold(req.URL.Scheme, "http") {
+		if isHTTPSDowngrade(prev.URL, req.URL) {
 			return errors.New("refusing redirect downgrade from https to http")
 		}
 	}
 	if len(via) > 0 && !sameMCPOrigin(via[0].URL, req.URL) {
-		req.Header.Del("Authorization")
-		req.Header.Del("Proxy-Authorization")
-		req.Header.Del("Cookie")
-		if keys, ok := req.Context().Value(mcpUserHeaderKeysCtxKey{}).([]string); ok {
-			for _, k := range keys {
+		for k := range req.Header {
+			if !crossOriginSafeMCPHeaders[http.CanonicalHeaderKey(k)] {
 				req.Header.Del(k)
 			}
 		}
@@ -505,22 +513,14 @@ func (h *mcpHTTP) do(method, target string, body []byte, extra map[string]string
 	if !validateMCPHTTPURL(target) {
 		return nil, locales.Err("cfgMcpBadURL")
 	}
-	var userKeys []string
-	for k, v := range h.headers {
-		if !isDisallowedMCPUserHeader(k, v) {
-			userKeys = append(userKeys, k)
-		}
-	}
-	ctx := h.ctx
-	if len(userKeys) > 0 {
-		ctx = context.WithValue(ctx, mcpUserHeaderKeysCtxKey{}, userKeys)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(h.ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, locales.Err("cfgMcpBadURL")
 	}
-	for _, k := range userKeys {
-		req.Header.Set(k, h.headers[k])
+	for k, v := range h.headers {
+		if !isDisallowedMCPUserHeader(k, v) {
+			req.Header.Set(k, v)
+		}
 	}
 	for k, v := range extra {
 		req.Header.Set(k, v)
@@ -612,24 +612,41 @@ func (h *mcpHTTP) toolsSSE() ([]McpTool, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	originURL, _ := url.Parse(h.url)
+	baseURL := originURL
+	if resp.Request != nil && resp.Request.URL != nil {
+		baseURL = resp.Request.URL
+	}
 	events := newSSE(resp.Body)
-	var endpoint string
+	var (
+		endpoint string
+		epURL    *url.URL
+	)
 	for endpoint == "" {
 		ev, ok := events.next()
 		if !ok {
 			return nil, locales.Err("cfgMcpNoEndpoint")
 		}
 		if ev.event == "endpoint" {
-			base, _ := url.Parse(h.url)
 			ref, err := url.Parse(strings.TrimSpace(ev.data))
 			if err != nil {
 				return nil, locales.Err("cfgMcpBadEndpoint")
 			}
-			endpoint = base.ResolveReference(ref).String()
+			epURL = baseURL.ResolveReference(ref)
+			endpoint = epURL.String()
+			if !validateMCPHTTPURL(endpoint) || isHTTPSDowngrade(originURL, epURL) || isHTTPSDowngrade(baseURL, epURL) {
+				return nil, locales.Err("cfgMcpBadEndpoint")
+			}
 		}
 	}
+	postClient := h
+	if !sameMCPOrigin(originURL, epURL) {
+		cp := *h
+		cp.headers = nil
+		postClient = &cp
+	}
 	send := func(body []byte) error {
-		r, err := h.do(http.MethodPost, endpoint, body, map[string]string{"Content-Type": "application/json"})
+		r, err := postClient.do(http.MethodPost, endpoint, body, map[string]string{"Content-Type": "application/json"})
 		if err == nil {
 			r.Body.Close()
 		}

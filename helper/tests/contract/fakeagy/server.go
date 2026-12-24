@@ -738,11 +738,15 @@ func (s *Server) execParallelToolSteps(ctx context.Context, sid string, tools []
 	return nil
 }
 
-func (s *Server) execToolStep(ctx context.Context, sid string, ts *ToolStep) error {
-	callID := cmp.Or(ts.ToolCallID, "call-"+newUUIDv4()[:8])
-	if ts.SubagentID != "" && !strings.Contains(callID, ":") {
-		callID = ts.SubagentID + ":" + callID
+func qualifySubagentCallID(subagentID, callID string) string {
+	if subagentID != "" && callID != "" && !strings.Contains(callID, ":") {
+		return subagentID + ":" + callID
 	}
+	return callID
+}
+
+func (s *Server) execToolStep(ctx context.Context, sid string, ts *ToolStep) error {
+	callID := qualifySubagentCallID(ts.SubagentID, cmp.Or(ts.ToolCallID, "call-"+newUUIDv4()[:8]))
 	start := map[string]any{
 		"sessionUpdate": "tool_call",
 		"toolCallId":    callID,
@@ -822,10 +826,7 @@ func (s *Server) execToolStep(ctx context.Context, sid string, ts *ToolStep) err
 }
 
 func (s *Server) execPermissionStep(ctx context.Context, sid string, ps *PermissionStep) error {
-	callID := cmp.Or(ps.ToolCallID, "call-perm-"+newUUIDv4()[:8])
-	if ps.SubagentID != "" && !strings.Contains(callID, ":") {
-		callID = ps.SubagentID + ":" + callID
-	}
+	callID := qualifySubagentCallID(ps.SubagentID, cmp.Or(ps.ToolCallID, "call-perm-"+newUUIDv4()[:8]))
 	tc := map[string]any{
 		"toolCallId": callID,
 		"name":       ps.Name,
@@ -896,11 +897,7 @@ func (s *Server) execElicitationStep(ctx context.Context, sid string, es *Elicit
 		"message":    es.Message,
 		"mode":       cmp.Or(es.Mode, "form"),
 	}
-	callID := es.ToolCallID
-	if es.SubagentID != "" && callID != "" && !strings.HasPrefix(callID, es.SubagentID+":") {
-		callID = es.SubagentID + ":" + callID
-	}
-	if callID != "" {
+	if callID := qualifySubagentCallID(es.SubagentID, es.ToolCallID); callID != "" {
 		params["toolCallId"] = callID
 	}
 	if es.URL != "" {

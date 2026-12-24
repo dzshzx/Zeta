@@ -207,10 +207,8 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		}
 	}
 
-	aid := metaAgentID(p.ToolCall.Meta)
-	if aid == "" {
-		aid, _ = splitSubagentToolCallID(p.ToolCall.ToolCallID)
-	}
+	toolCallID := strings.TrimSpace(p.ToolCall.ToolCallID)
+	aid := b.resolvePromptAgentID(p.SessionID, toolCallID, p.ToolCall.Meta, p.Meta)
 	agentLabel := ""
 	if aid != "" {
 		agentLabel = b.resolveSubagentLabel(aid)
@@ -234,7 +232,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 
 	body := bridgeproto.PermissionRequestBody{
 		RequestID:      reqID,
-		ToolCallID:     p.ToolCall.ToolCallID,
+		ToolCallID:     toolCallID,
 		ToolName:       toolName,
 		Title:          p.ToolCall.Title,
 		Kind:           p.ToolCall.Kind,
@@ -251,7 +249,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		rpcID:        rpcID,
 		kind:         "permission",
 		agentID:      aid,
-		toolCallID:   p.ToolCall.ToolCallID,
+		toolCallID:   toolCallID,
 		options:      p.Options,
 		origRawInput: slices.Clone(p.ToolCall.RawInput),
 		normInput:    slices.Clone(input),
@@ -259,14 +257,16 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 	b.emitBus(bridgeproto.Header{}, body)
 }
 
-func (b *bridge) resolveElicitAgentID(p acpElicitParams) string {
-	if aid := metaAgentID(p.Meta); aid != "" {
+func (b *bridge) resolvePromptAgentID(sessionID, toolCallID string, metas ...map[string]any) string {
+	for _, meta := range metas {
+		if aid := metaAgentID(meta); aid != "" {
+			return aid
+		}
+	}
+	if aid, _ := splitSubagentToolCallID(toolCallID); aid != "" {
 		return aid
 	}
-	if aid, _ := splitSubagentToolCallID(p.ToolCallID); aid != "" {
-		return aid
-	}
-	if sid := strings.TrimSpace(p.SessionID); sid != "" {
+	if sid := strings.TrimSpace(sessionID); sid != "" {
 		mainSID := b.SessionID()
 		if mainSID != "" && sid != mainSID && agystore.IsSessionID(sid) {
 			return sid
@@ -275,14 +275,14 @@ func (b *bridge) resolveElicitAgentID(p acpElicitParams) string {
 	return ""
 }
 
-// supersedePromptsByToolCallID 清理同 toolCallId 上更早挂起、已被后续问答（agy 1.6.4 ask_question）替代的请求，
-// 仅向宿主机与会话层补发 prompt_cancel，不向 ACP 回写伪造拒绝应答，也不波及其他并发工具。
-func (b *bridge) supersedePromptsByToolCallID(toolCallID string) {
+// supersedePromptsByToolCallID 清理同作用域（agentID + toolCallId）上更早挂起、已被后续问答（agy 1.6.4 ask_question）替代的请求，
+// 仅向宿主机与会话层补发 prompt_cancel，不向 ACP 回写伪造拒绝应答，也不波及其他并发工具或会话。
+func (b *bridge) supersedePromptsByToolCallID(agentID, toolCallID string) {
 	if toolCallID == "" {
 		return
 	}
 	stale := b.prompts.TakeWhere(func(p pendingPrompt) bool {
-		return p.toolCallID == toolCallID
+		return p.agentID == agentID && p.toolCallID == toolCallID
 	})
 	for _, reg := range stale {
 		b.emitPromptCancel(reg.ReqID, "", reg.Data.agentID)
@@ -306,7 +306,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 	}
 	reqID := b.ids.Next("agy-elicit-")
 	toolCallID := strings.TrimSpace(p.ToolCallID)
-	aid := b.resolveElicitAgentID(p)
+	aid := b.resolvePromptAgentID(p.SessionID, toolCallID, p.Meta)
 	agentLabel := ""
 	if aid != "" {
 		agentLabel = b.resolveSubagentLabel(aid)
@@ -317,7 +317,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 	}
 
 	if askInput, mapped := parseAgyQuestionElicitation(p); mapped != nil {
-		b.supersedePromptsByToolCallID(toolCallID)
+		b.supersedePromptsByToolCallID(aid, toolCallID)
 		rawInput, _ := json.Marshal(askInput)
 		body := bridgeproto.PermissionRequestBody{
 			RequestID:  reqID,

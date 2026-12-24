@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,21 +63,7 @@ func TestMCPHTTPFramingHeadersDropped(t *testing.T) {
 	var gotHeaders http.Header
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotHeaders = r.Header.Clone()
-		w.Header().Set("Content-Type", "application/json")
-		var req struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		if req.Method == "initialize" {
-			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}`))
-			return
-		}
-		if req.Method == "tools/list" {
-			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"ping","description":"ok"}]}}`))
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
+		serveMockMCP(w, r, []string{"ping"}, nil)
 	}))
 	defer srv.Close()
 
@@ -137,23 +124,11 @@ func TestMCPHTTPRedirectHardening(t *testing.T) {
 		}
 	})
 
-	t.Run("cross_origin_strips_custom_headers_same_origin_keeps_them", func(t *testing.T) {
+	t.Run("cross_origin_strips_custom_and_session_headers_same_origin_keeps_them", func(t *testing.T) {
 		var crossHeaders http.Header
 		crossSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			crossHeaders = r.Header.Clone()
-			w.Header().Set("Content-Type", "application/json")
-			var req struct {
-				Method string `json:"method"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&req)
-			switch req.Method {
-			case "initialize":
-				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}`))
-			case "tools/list":
-				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}`))
-			default:
-				w.WriteHeader(http.StatusAccepted)
-			}
+			serveMockMCP(w, r, nil, nil)
 		}))
 		defer crossSrv.Close()
 
@@ -166,26 +141,15 @@ func TestMCPHTTPRedirectHardening(t *testing.T) {
 				http.Redirect(w, r, "/final", http.StatusTemporaryRedirect)
 			case "/final":
 				sameHeaders = r.Header.Clone()
-				w.Header().Set("Content-Type", "application/json")
-				var req struct {
-					Method string `json:"method"`
-				}
-				_ = json.NewDecoder(r.Body).Decode(&req)
-				switch req.Method {
-				case "initialize":
-					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}`))
-				case "tools/list":
-					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}`))
-				default:
-					w.WriteHeader(http.StatusAccepted)
-				}
+				serveMockMCP(w, r, nil, nil)
 			}
 		}))
 		defer originSrv.Close()
 
 		hcCross := &mcpHTTP{
-			ctx: context.Background(),
-			url: originSrv.URL + "/to-cross",
+			ctx:     context.Background(),
+			url:     originSrv.URL + "/to-cross",
+			session: "sess-secret",
 			headers: map[string]string{
 				"Authorization": "Bearer secret-tok",
 				"X-Tenant":      "acme",
@@ -194,8 +158,9 @@ func TestMCPHTTPRedirectHardening(t *testing.T) {
 		if _, err := hcCross.tools(); err != nil {
 			t.Fatalf("cross-origin redirect tools: %v", err)
 		}
-		if crossHeaders.Get("Authorization") != "" || crossHeaders.Get("X-Tenant") != "" {
-			t.Fatalf("跨源重定向必须剥离自定义与认证头：auth=%q tenant=%q", crossHeaders.Get("Authorization"), crossHeaders.Get("X-Tenant"))
+		if crossHeaders.Get("Authorization") != "" || crossHeaders.Get("X-Tenant") != "" || crossHeaders.Get("Mcp-Session-Id") != "" {
+			t.Fatalf("跨源重定向必须剥离自定义、认证与会话头：auth=%q tenant=%q sess=%q",
+				crossHeaders.Get("Authorization"), crossHeaders.Get("X-Tenant"), crossHeaders.Get("Mcp-Session-Id"))
 		}
 
 		hcSame := &mcpHTTP{
@@ -211,6 +176,99 @@ func TestMCPHTTPRedirectHardening(t *testing.T) {
 		}
 		if sameHeaders.Get("Authorization") != "Bearer secret-tok" || sameHeaders.Get("X-Tenant") != "acme" {
 			t.Fatalf("同源重定向应保留自定义与认证头：auth=%q tenant=%q", sameHeaders.Get("Authorization"), sameHeaders.Get("X-Tenant"))
+		}
+	})
+}
+
+func TestMCPSSEEndpointDowngradeAndCrossOriginStripping(t *testing.T) {
+	t.Run("https_sse_to_http_endpoint_blocked", func(t *testing.T) {
+		httpTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Errorf("降级 SSE endpoint 不应被访问")
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer httpTarget.Close()
+
+		httpsSSE := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprintf(w, "event: endpoint\ndata: %s/msg\n\n", httpTarget.URL)
+		}))
+		defer httpsSSE.Close()
+
+		orig := mcpClient
+		cli := httpsSSE.Client()
+		cli.CheckRedirect = orig.CheckRedirect
+		mcpClient = cli
+		t.Cleanup(func() { mcpClient = orig })
+
+		hc := &mcpHTTP{ctx: context.Background(), url: httpsSSE.URL + "/sse"}
+		err := error(nil)
+		_, err = hc.toolsSSE()
+		if err == nil {
+			t.Fatal("https SSE 返回 http endpoint 必须被拒绝")
+		}
+		if le, ok := errors.AsType[*locales.Error](err); !ok || le.Code() != "cfgMcpBadEndpoint" {
+			t.Fatalf("期望 cfgMcpBadEndpoint，实际 %v", err)
+		}
+	})
+
+	t.Run("cross_origin_sse_endpoint_strips_user_headers", func(t *testing.T) {
+		msgCh := make(chan string, 4)
+		var postHeaders http.Header
+		crossPost := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			postHeaders = r.Header.Clone()
+			var req struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.Method {
+			case "initialize":
+				msgCh <- fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"%s"}}`, req.ID, mcpProtocol)
+			case "tools/list":
+				msgCh <- fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"sse_ping","description":"ok"}]}}`, req.ID)
+			}
+			w.WriteHeader(http.StatusAccepted)
+		}))
+		defer crossPost.Close()
+
+		sseSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fl, _ := w.(http.Flusher)
+			_, _ = fmt.Fprintf(w, "event: endpoint\ndata: %s/msg\n\n", crossPost.URL)
+			if fl != nil {
+				fl.Flush()
+			}
+			for range 2 {
+				select {
+				case msg := <-msgCh:
+					_, _ = fmt.Fprintf(w, "event: message\ndata: %s\n\n", msg)
+					if fl != nil {
+						fl.Flush()
+					}
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}))
+		defer sseSrv.Close()
+
+		hc := &mcpHTTP{
+			ctx: context.Background(),
+			url: sseSrv.URL + "/sse",
+			headers: map[string]string{
+				"Authorization": "Bearer secret-sse",
+				"X-Tenant":      "acme",
+			},
+		}
+		tools, err := hc.toolsSSE()
+		if err != nil {
+			t.Fatalf("toolsSSE: %v", err)
+		}
+		if len(tools) != 1 || tools[0].Name != "sse_ping" {
+			t.Fatalf("tools = %#v", tools)
+		}
+		if postHeaders.Get("Authorization") != "" || postHeaders.Get("X-Tenant") != "" {
+			t.Fatalf("跨源 SSE endpoint 不得携带用户头：auth=%q tenant=%q", postHeaders.Get("Authorization"), postHeaders.Get("X-Tenant"))
 		}
 	})
 }

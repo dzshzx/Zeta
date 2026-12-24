@@ -335,3 +335,66 @@ func TestRefusalCancelsPendingStepSteers(t *testing.T) {
 		t.Fatalf("refusal 应取消待发 step-steer 并发出 cancelled 生命周期帧，实际：%s", out.String())
 	}
 }
+
+func TestAskQuestionSupersedeIsolatedByAgentScope(t *testing.T) {
+	const childSID = "33333333-4444-5555-6666-777777777777"
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.SetSessionID(testQueueSID)
+	b.curStream = b.newTurnStream()
+
+	// 主会话与子会话同时持有相同裸 toolCallId，子会话通过 sessionId 标识归属。
+	b.onPermissionRequest(json.RawMessage(`951`), json.RawMessage(`{
+		"sessionId":"`+testQueueSID+`",
+		"toolCall":{"toolCallId":"bare-call-1","name":"run_command","title":"Main prompt"},
+		"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"}]
+	}`))
+	b.onPermissionRequest(json.RawMessage(`952`), json.RawMessage(`{
+		"sessionId":"`+childSID+`",
+		"toolCall":{"toolCallId":"bare-call-1","name":"ask_question","title":"Child prompt"},
+		"options":[{"optionId":"opt-allow","name":"Allow","kind":"allow_once"}]
+	}`))
+
+	initial := decodeBusFrames(t, &out)
+	if len(initial) != 2 {
+		t.Fatalf("期望 2 条初始 permission_request，实际 %d", len(initial))
+	}
+	mainBody := initial[0].body.(bridgeproto.PermissionRequestBody)
+	childBody := initial[1].body.(bridgeproto.PermissionRequestBody)
+	if mainBody.AgentID != "" || childBody.AgentID != childSID {
+		t.Fatalf("作用域解析不符：main=%q child=%q", mainBody.AgentID, childBody.AgentID)
+	}
+	out.Reset()
+
+	// 子会话的 ask_question 到达后，只能清理子会话自己的旧 prompt，绝不能清理主会话的同名裸 toolCallId。
+	elicitRaw, _ := json.Marshal(map[string]any{
+		"sessionId":       childSID,
+		"toolCallId":      "bare-call-1",
+		"serverName":      "Antigravity",
+		"message":         "Child question",
+		"mode":            "form",
+		"requestedSchema": askQuestionElicitSchema(),
+	})
+	b.onElicitationRequest(json.RawMessage(`953`), elicitRaw)
+
+	var canceledChild, canceledMain bool
+	for _, f := range decodeBusFrames(t, &out) {
+		if c, ok := f.body.(bridgeproto.PromptCancelBody); ok {
+			if c.RequestID == childBody.RequestID {
+				canceledChild = true
+			}
+			if c.RequestID == mainBody.RequestID {
+				canceledMain = true
+			}
+		}
+	}
+	if !canceledChild {
+		t.Fatalf("未清理同作用域子会话旧 prompt %q", childBody.RequestID)
+	}
+	if canceledMain {
+		t.Fatalf("不得跨作用域误清主会话同名裸 toolCallId 的 prompt %q", mainBody.RequestID)
+	}
+	if _, ok := b.prompts.Take(mainBody.RequestID); !ok {
+		t.Fatalf("主会话 prompt %q 应仍在等待表中", mainBody.RequestID)
+	}
+}

@@ -183,44 +183,30 @@ func (c ModelCatalog) ResolveSetting(raw string) (baseID, effort string, known b
 		}
 		return m.ID, m.DefaultEffort, true
 	}
-	// 1. 原生展示名精确匹配优先。
-	for _, m := range c.Models {
-		for _, v := range m.Variants {
-			if v.DisplayName == raw {
-				return resolveVariant(m, v)
+	matchTier := func(matchVar func(ModelVariant) bool, matchBase func(BaseModel) bool) (string, string, bool) {
+		for _, m := range c.Models {
+			for _, v := range m.Variants {
+				if matchVar(v) {
+					return resolveVariant(m, v)
+				}
 			}
 		}
-	}
-	for _, m := range c.Models {
-		if m.DisplayName == raw {
-			return m.ID, m.DefaultEffort, true
-		}
-	}
-	// 2. 模型/变体 ID 精确匹配优先于大小写折叠匹配。
-	for _, m := range c.Models {
-		for _, v := range m.Variants {
-			if v.ID == raw {
-				return resolveVariant(m, v)
+		for _, m := range c.Models {
+			if matchBase(m) {
+				return m.ID, m.DefaultEffort, true
 			}
 		}
+		return "", "", false
 	}
-	for _, m := range c.Models {
-		if m.ID == raw {
-			return m.ID, m.DefaultEffort, true
-		}
+	// 1. 原生展示名精确匹配优先；2. ID 精确匹配；3. ID 大小写不敏感匹配（agy 1.6.4）。
+	if b, lv, ok := matchTier(func(v ModelVariant) bool { return v.DisplayName == raw }, func(m BaseModel) bool { return m.DisplayName == raw }); ok {
+		return b, lv, true
 	}
-	// 3. 回退到大小写不敏感的模型/变体 ID 匹配（agy 1.6.4 orchestrator/settings 行为）。
-	for _, m := range c.Models {
-		for _, v := range m.Variants {
-			if strings.EqualFold(v.ID, raw) {
-				return resolveVariant(m, v)
-			}
-		}
+	if b, lv, ok := matchTier(func(v ModelVariant) bool { return v.ID == raw }, func(m BaseModel) bool { return m.ID == raw }); ok {
+		return b, lv, true
 	}
-	for _, m := range c.Models {
-		if strings.EqualFold(m.ID, raw) {
-			return m.ID, m.DefaultEffort, true
-		}
+	if b, lv, ok := matchTier(func(v ModelVariant) bool { return strings.EqualFold(v.ID, raw) }, func(m BaseModel) bool { return strings.EqualFold(m.ID, raw) }); ok {
+		return b, lv, true
 	}
 	return raw, "", false
 }

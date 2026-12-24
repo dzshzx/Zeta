@@ -13,43 +13,49 @@ import (
 	"testing"
 )
 
+func serveMockMCP(w http.ResponseWriter, r *http.Request, toolNames []string, hits *atomic.Int32) {
+	if r.Method == http.MethodDelete {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	var req struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	switch req.Method {
+	case "initialize":
+		_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"%s","capabilities":{}}}`, req.ID, mcpProtocol)
+	case "notifications/initialized":
+		w.WriteHeader(http.StatusAccepted)
+	case "tools/list":
+		if hits != nil {
+			hits.Add(1)
+		}
+		tools := make([]map[string]string, len(toolNames))
+		for i, name := range toolNames {
+			tools[i] = map[string]string{"name": name, "description": "desc " + name}
+		}
+		b, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      req.ID,
+			"result":  map[string]any{"tools": tools},
+		})
+		_, _ = w.Write(b)
+	default:
+		http.Error(w, "unknown", http.StatusBadRequest)
+	}
+}
+
 func startFakeMcpHTTPServer(t *testing.T, toolNames []string) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodDelete {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		var req struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		switch req.Method {
-		case "initialize":
-			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"%s","capabilities":{}}}`, req.ID, mcpProtocol)
-		case "notifications/initialized":
-			w.WriteHeader(http.StatusAccepted)
-		case "tools/list":
-			hits.Add(1)
-			tools := make([]map[string]string, len(toolNames))
-			for i, name := range toolNames {
-				tools[i] = map[string]string{"name": name, "description": "desc " + name}
-			}
-			b, _ := json.Marshal(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      req.ID,
-				"result":  map[string]any{"tools": tools},
-			})
-			_, _ = w.Write(b)
-		default:
-			http.Error(w, "unknown", http.StatusBadRequest)
-		}
+		serveMockMCP(w, r, toolNames, &hits)
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &hits
