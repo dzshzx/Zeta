@@ -32,6 +32,7 @@ class SensitiveScreenTest {
                     Step.phone("open_app", "app" to PROBE, "uri" to "zeta-probe://secure"),
                     Step.phone("wait", "match" to "probe secure page", "timeout_ms" to 15_000),
                     Step.phone("screen", "screenshot" to true),
+                    Step.phone("screen", "observe_mode" to "fast_vision"),
                     Step.phone("open_app", "app" to PROBE, "uri" to "zeta-probe://password"),
                     Step.phone("wait", "match" to "probe password", "timeout_ms" to 15_000),
                     Step.phone("type_text", "match" to "probe password", "text" to TYPED),
@@ -45,8 +46,18 @@ class SensitiveScreenTest {
             expect(results.await(2, TOOL_MS), "probe secure page")
             val secureShot = results.await(3, TOOL_MS)
             expect(secureShot, "image_size=")
-            expect(results.await(6, TOOL_MS), "填的是密码框，内容不显示")
-            val password = results.await(7, TOOL_MS)
+            assertFalse(
+                "安全页截图不应为空白/纯黑帧：${secureShot.text.take(400)}",
+                "[blank_surface]" in secureShot.text,
+            )
+            val secureFast = results.await(4, TOOL_MS)
+            expect(secureFast, "image_size=")
+            assertFalse(
+                "安全页 fast_vision 截图不应为空白/纯黑帧：${secureFast.text.take(400)}",
+                "[blank_surface]" in secureFast.text,
+            )
+            expect(results.await(7, TOOL_MS), "填的是密码框，内容不显示")
+            val password = results.await(8, TOOL_MS)
             expect(password, "image_size=")
             assertFalse("密码框里的字读回来了：${password.text.take(400)}", TYPED in password.text)
         } finally {

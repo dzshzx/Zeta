@@ -32,6 +32,9 @@ object ClipboardHelper {
     /** 系统界面的约定：shell 写入的剪贴板带上它就不弹预览。 */
     private const val SUPPRESS_OVERLAY = "com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY"
 
+    /** Android 13+ 敏感剪贴板标记（`ClipDescription.EXTRA_IS_SENSITIVE`）：阻止输入法与系统历史持久缓存明文密码。 */
+    private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
     // setuid 在应用里不该用，但这里正是在应用之外以 root 运行
     @Suppress("DEPRECATION")
     @JvmStatic
@@ -42,14 +45,20 @@ object ClipboardHelper {
             val clipboard = service()
             when (args.firstOrNull()) {
                 "get" -> println(read(clipboard))
-                "set" -> {
+                "set",
+                "set-sensitive" -> {
+                    val sensitive =
+                        args.firstOrNull() == "set-sensitive" || args.contains("--sensitive")
                     val text = System.`in`.readBytes().toString(Charsets.UTF_8)
                     if (text.isEmpty()) {
                         invoke(clipboard, "clearPrimaryClip")
                     } else {
                         val clip = ClipData.newPlainText("Zeta", text)
                         clip.description.extras =
-                            PersistableBundle().apply { putBoolean(SUPPRESS_OVERLAY, true) }
+                            PersistableBundle().apply {
+                                putBoolean(SUPPRESS_OVERLAY, true)
+                                if (sensitive) putBoolean(EXTRA_IS_SENSITIVE, true)
+                            }
                         invoke(clipboard, "setPrimaryClip", clip)
                     }
                     println(DONE)

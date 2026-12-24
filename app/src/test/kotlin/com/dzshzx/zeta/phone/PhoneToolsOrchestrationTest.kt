@@ -404,11 +404,11 @@ class PhoneToolsOrchestrationTest {
     fun capturesAreAllowedWhileTypingPasswords() {
         val observer =
             FakeScreenObserver(
+                passwordTyping = true,
                 snapshotProvider = { _, _, _ ->
                     ScreenSnapshot(
                         emptyList(),
                         listOf("[0] EditText (1,1) 密码"),
-                        typingPassword = true,
                     )
                 },
                 fakeScreenshotBase64 = "UFdEX1NIT1Q=",

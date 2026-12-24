@@ -591,6 +591,7 @@ internal class FakeScreenObserver(
     var mainLocked: Boolean = false,
     var imeOpen: Boolean = false,
     var clipboardWrites: MutableList<String> = CopyOnWriteArrayList(),
+    var clipboardWriteRecords: MutableList<Pair<String, Boolean>> = CopyOnWriteArrayList(),
     var clipboardWriteResult: Boolean = true,
     var fakeScreenshotBase64: String? = null,
     var fakeVisionGridProvider: (() -> ByteArray?)? = null,
@@ -605,8 +606,9 @@ internal class FakeScreenObserver(
 
     override fun imeShown(displayId: Int): Boolean = imeOpen
 
-    override fun writeClipboard(text: String): Boolean {
+    override fun writeClipboard(text: String, sensitive: Boolean): Boolean {
         clipboardWrites += text
+        clipboardWriteRecords += text to sensitive
         return clipboardWriteResult
     }
 

@@ -1667,4 +1667,205 @@ class WmsCaptureExcludeHookTest {
         assertFalse(scope.onGetCaptureArgsReturned(unrelatedLayerArgs, merger!!))
         assertEquals(0, unrelatedLayerArgs.mExcludeLayers!!.size)
     }
+
+    @Test
+    fun getCaptureArgsMergeFailuresTripCircuitBreakerAndCastModeFlipsAndSelfCallsAreHandled() {
+        val liveCapsule = FakeSurfaceControl("zeta-capsule")
+        val wms =
+            FakeHyperOsWms(
+                mRoot =
+                    FakeRootWindowContainer(
+                        mapOf(
+                            0 to
+                                FakeDisplayContent(
+                                    listOf(
+                                        FakeWindowState(
+                                            FakeAttrs(
+                                                WindowManager.LayoutParams
+                                                    .TYPE_ACCESSIBILITY_OVERLAY,
+                                                modulePkg,
+                                            ),
+                                            visible = true,
+                                            surfaceControl = liveCapsule,
+                                        ),
+                                    ),
+                                ),
+                        ),
+                    ),
+            )
+        val collector =
+            WmsWindowCollector.create(FakeHyperOsWms::class.java, FakeWindowState::class.java)!!
+        val rewriter = CaptureArgsRewriter.create(FakeAndroid17CaptureArgs::class.java)!!
+        val merger = LayerCaptureArgsMerger.create(FakeHyperOsLayerCaptureArgs::class.java)!!
+        val castField =
+            StructuralMatcher.findField(
+                FakeHyperOsWms::class.java,
+                WmsCaptureExcludeSignature.isCastModeFieldQuery(),
+            )!!
+
+        // 1. Consecutive getCaptureArgs merge failures must accumulate & trip breaker (not reset by
+        //    captureDisplay's pre-proceed preparation)
+        run {
+            val scOps = FakeSurfaceControlOps()
+            val scope = ActiveCaptureExclusionScope()
+            val unhookedCount = AtomicInteger(0)
+            var trippedSub: String? = null
+            val breaker =
+                HookCircuitBreaker("WmsCaptureExclude", maxConsecutiveErrors = 3) { sub, _ ->
+                    trippedSub = sub
+                }
+            breaker.register { unhookedCount.incrementAndGet() }
+
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 4831 },
+                    callingUidProvider = { WmsExcludeConfig.SYSTEM_UID },
+                    registeredPidProvider = { 4831 },
+                    procStatusReader = { null },
+                    myPidProvider = { 3995 },
+                    allowUnreadableProc = true,
+                    exclusionScope = scope,
+                    getCaptureArgsHooked = true,
+                    isCastModeProvider = { castField.getBoolean(it) },
+                )
+
+            repeat(3) { idx ->
+                interceptor.intercept(
+                    wms = wms,
+                    rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                    proceedOriginal = { fail("unexpected pass-through before trip #$idx") },
+                    proceedModified = {
+                        // Pass an incompatible object so merger.ensureExcluded throws
+                        // IllegalArgumentException
+                        assertFalse(scope.handleGetCaptureArgsResult(Any(), merger, breaker))
+                    },
+                )
+            }
+            assertTrue("3 consecutive getCaptureArgs failures must trip breaker", breaker.isTripped)
+            assertEquals("WmsCaptureExclude", trippedSub)
+            assertEquals(1, unhookedCount.get())
+            assertEquals(3, scOps.createdClones.size)
+            assertTrue(scOps.createdClones.all { it.releaseCount == 1 })
+        }
+
+        // 2. mIsCastMode flipping false -> true DURING uid=2000 capture must still release clones
+        run {
+            wms.mIsCastMode = false
+            val scOps = FakeSurfaceControlOps()
+            val scope = ActiveCaptureExclusionScope()
+            val breaker = HookCircuitBreaker("WmsCaptureExclude")
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 4832 },
+                    callingUidProvider = { WmsExcludeConfig.SHELL_UID },
+                    registeredPidProvider = { 4832 },
+                    procStatusReader = { statusForUid(2000) },
+                    myPidProvider = { 3995 },
+                    allowUnreadableProc = true,
+                    exclusionScope = scope,
+                    getCaptureArgsHooked = true,
+                    isCastModeProvider = { castField.getBoolean(it) },
+                )
+
+            interceptor.intercept(
+                wms = wms,
+                rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                proceedOriginal = { fail("expected authorized interception") },
+                proceedModified = {
+                    val oemLayerArgs = FakeHyperOsLayerCaptureArgs(emptyArray())
+                    assertTrue(scope.handleGetCaptureArgsResult(oemLayerArgs, merger, breaker))
+                    // Simulate HyperOS entering cast mode mid-capture so WMS skips tail release()
+                    wms.mIsCastMode = true
+                },
+            )
+            assertEquals(1, scOps.createdClones.single().releaseCount)
+            assertEquals(0, breaker.consecutiveErrors)
+        }
+
+        // 3. mIsCastMode flipping true -> false DURING uid=2000 capture (WMS calls release()) must
+        //    NOT double-release
+        run {
+            wms.mIsCastMode = true
+            val scOps = FakeSurfaceControlOps()
+            val scope = ActiveCaptureExclusionScope()
+            val breaker = HookCircuitBreaker("WmsCaptureExclude")
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 4832 },
+                    callingUidProvider = { WmsExcludeConfig.SHELL_UID },
+                    registeredPidProvider = { 4832 },
+                    procStatusReader = { statusForUid(2000) },
+                    myPidProvider = { 3995 },
+                    allowUnreadableProc = true,
+                    exclusionScope = scope,
+                    getCaptureArgsHooked = true,
+                    isCastModeProvider = { castField.getBoolean(it) },
+                )
+
+            interceptor.intercept(
+                wms = wms,
+                rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                proceedOriginal = { fail("expected authorized interception") },
+                proceedModified = {
+                    val oemLayerArgs = FakeHyperOsLayerCaptureArgs(emptyArray())
+                    assertTrue(scope.handleGetCaptureArgsResult(oemLayerArgs, merger, breaker))
+                    // Simulate HyperOS exiting cast mode mid-capture so WMS runs tail release()
+                    wms.mIsCastMode = false
+                    oemLayerArgs.release()
+                },
+            )
+            assertEquals(1, scOps.createdClones.single().releaseCount)
+        }
+
+        // 4. system_server self-call (callingPid == myPid) must short-circuit BEFORE
+        //    registeredPidProvider and never emit onSkipped
+        run {
+            val scOps = FakeSurfaceControlOps()
+            val breaker = HookCircuitBreaker("WmsCaptureExclude")
+            var pidLookups = 0
+            var skippedCalls = 0
+            val interceptor =
+                WmsCaptureExcludeInterceptor(
+                    modulePackageName = modulePkg,
+                    rewriter = rewriter,
+                    windowCollector = collector,
+                    surfaceOps = scOps,
+                    breaker = breaker,
+                    callingPidProvider = { 3995 },
+                    callingUidProvider = { WmsExcludeConfig.SYSTEM_UID },
+                    registeredPidProvider = {
+                        pidLookups++
+                        4831
+                    },
+                    myPidProvider = { 3995 },
+                    onSkipped = { _, _, _, _, _, _ -> skippedCalls++ },
+                )
+
+            var origCalls = 0
+            interceptor.intercept(
+                wms = wms,
+                rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
+                proceedOriginal = { origCalls++ },
+                proceedModified = { fail("system_server self-call must pass through untouched") },
+            )
+            assertEquals(1, origCalls)
+            assertEquals(0, pidLookups)
+            assertEquals(0, skippedCalls)
+        }
+    }
 }

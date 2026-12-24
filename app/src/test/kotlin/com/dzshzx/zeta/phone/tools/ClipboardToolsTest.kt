@@ -142,15 +142,17 @@ class ClipboardToolsTest {
         val getCalls = AtomicInteger(0)
         val setCalls = AtomicInteger(0)
         val written = CopyOnWriteArrayList<String>()
+        val writtenSensitive = CopyOnWriteArrayList<Boolean>()
 
         override fun get(): ClipboardBackend.ReadOutcome {
             getCalls.incrementAndGet()
             return getResult
         }
 
-        override fun set(text: String): ClipboardBackend.WriteOutcome {
+        override fun set(text: String, sensitive: Boolean): ClipboardBackend.WriteOutcome {
             setCalls.incrementAndGet()
             written += text
+            writtenSensitive += sensitive
             return setResult
         }
     }
@@ -187,7 +189,7 @@ class ClipboardToolsTest {
     @Test
     fun daemonOnlineHandlesReadEmptyOtherWriteClearAndWriteTextWithoutFallback() {
         val readPayload = AtomicReference("EMPTY")
-        val receivedWrites = CopyOnWriteArrayList<String>()
+        val receivedWrites = CopyOnWriteArrayList<Pair<String, Boolean>>()
         val fallback = CountingFallback()
         withClipboardDaemon(
             handler = { _, op, args ->
@@ -195,9 +197,11 @@ class ClipboardToolsTest {
                     "clip_get" -> PrivilegedDaemon.CommandResultFrame.Ok(readPayload.get())
                     "clip_set" -> {
                         val raw = args.getOrNull(0) ?: "-"
-                        receivedWrites +=
+                        val decoded =
                             if (raw == "-") ""
                             else String(Base64.getDecoder().decode(raw), Charsets.UTF_8)
+                        val sensitive = args.getOrNull(1) == "1"
+                        receivedWrites += decoded to sensitive
                         PrivilegedDaemon.CommandResultFrame.Ok()
                     }
                     else ->
@@ -242,10 +246,19 @@ class ClipboardToolsTest {
             assertFalse(isError(clearRes))
             assertEquals("已清空剪贴板", resultText(clearRes))
 
-            // 6. writeText 便捷入口
+            // 6. writeText 便捷入口（含普通与敏感密码标记）
             assertTrue(ClipboardTools.writeTextWith("中文粘贴", backend))
+            assertTrue(ClipboardTools.writeTextWith("密口令123", backend, sensitive = true))
 
-            assertEquals(listOf("测试写入", "", "中文粘贴"), receivedWrites.toList())
+            assertEquals(
+                listOf(
+                    "测试写入" to false,
+                    "" to false,
+                    "中文粘贴" to false,
+                    "密口令123" to true,
+                ),
+                receivedWrites.toList(),
+            )
             assertEquals(listOf(DaemonRole.CLIPBOARD), roles.toList())
             assertEquals(0, fallback.getCalls.get())
             assertEquals(0, fallback.setCalls.get())
@@ -288,6 +301,7 @@ class ClipboardToolsTest {
                 resultText(ClipboardTools.callWith("ok", backend) { false }),
             )
             assertTrue(ClipboardTools.writeTextWith("paste", backend))
+            assertTrue(ClipboardTools.writeTextWith("pwd-secret", backend, sensitive = true))
 
             helperOut.set("no marker output")
             assertTrue(isError(ClipboardTools.callWith(null, backend) { false }))
@@ -305,6 +319,7 @@ class ClipboardToolsTest {
 
             assertTrue(helperCalls.any { it == ("set" to "ok") })
             assertTrue(helperCalls.any { it == ("set" to "paste") })
+            assertTrue(helperCalls.any { it == ("set-sensitive" to "pwd-secret") })
         } finally {
             unavailable.shutdownAll()
         }
@@ -423,7 +438,8 @@ class ClipboardToolsTest {
             object : ClipboardBackend {
                 override fun get() = ClipboardBackend.ReadOutcome.Text(exactLong)
 
-                override fun set(text: String) = ClipboardBackend.WriteOutcome.Done
+                override fun set(text: String, sensitive: Boolean) =
+                    ClipboardBackend.WriteOutcome.Done
             }
         val exactRes = ClipboardTools.callWith(null, exactBackend) { false }
         assertEquals(exactLong, resultText(exactRes))

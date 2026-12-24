@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.phone
 
+import android.content.ClipData
 import android.content.Context
 import android.graphics.Rect
 import android.os.Bundle
@@ -513,20 +514,20 @@ class PhoneToolsTargetAndInputTest {
                         found = listOf(PhoneTools.Seen(pwdNode, 540, 500, "密码", password = true)),
                         lines = listOf("[0] EditText 密码框 可输入"),
                         imeShown = true,
-                        typingPassword = true,
                     )
                 },
             )
+        val mainInjector = FakeDisplayInputInjector()
         val phone =
             testPhoneTools(
                 context = ApplicationProvider.getApplicationContext<Context>(),
                 observer = observer,
-                mainInput = FakeDisplayInputInjector(),
+                mainInput = mainInjector,
             )
         phone.handle(mcpToolCall("screen", buildJsonObject { put("display", "main") }))
         phone.onReply("m1")
 
-        // 1. 密码框 ACTION_SET_TEXT 失败且含非 ASCII：允许走剪贴板粘贴回退并仍附带 SECRET_TYPED_MARK
+        // 1. 密码框 ACTION_SET_TEXT 失败且含非 ASCII：走敏感剪贴板粘贴回退、附带 SECRET_TYPED_MARK 且粘贴后清空剪贴板
         val nonAsciiPwd =
             phone.handle(
                 mcpToolCall(
@@ -543,6 +544,12 @@ class PhoneToolsTargetAndInputTest {
             "密码框粘贴回退后仍应输出 SECRET_TYPED_MARK：${toolTextOf(nonAsciiPwd)}",
             SECRET_TYPED_MARK in toolTextOf(nonAsciiPwd),
         )
+        assertEquals(
+            "密码粘贴必须先以 sensitive=true 写入、再在粘贴后清空剪贴板",
+            listOf("密口令123" to true, "" to false),
+            observer.clipboardWriteRecords.toList(),
+        )
+        assertTrue("应派发 KEYCODE_PASTE (279)", 279 in mainInjector.keys)
 
         // 2. 无节点盲输退路且 typingPassword=true：ASCII 输入应附带 SECRET_TYPED_MARK
         val blindObserver =
@@ -552,7 +559,7 @@ class PhoneToolsTargetAndInputTest {
                 clipboardWriteResult = true,
                 rootsProvider = { _, _, _ -> emptyList() },
                 snapshotProvider = { _, _, _ ->
-                    ScreenSnapshot(emptyList(), emptyList(), imeShown = true, typingPassword = true)
+                    ScreenSnapshot(emptyList(), emptyList(), imeShown = true)
                 },
             )
         val blindShell = RecordingShell()
@@ -608,5 +615,77 @@ class PhoneToolsTargetAndInputTest {
             "剪贴板写入失败应直报真实原因：${toolTextOf(clipFail)}",
             toolTextOf(clipFail).contains("写入剪贴板失败"),
         )
+
+        // 4. 锁屏主屏上粘贴回退应提前报错，不写剪贴板也不派发 KEYCODE_PASTE
+        val lockedObserver =
+            FakeScreenObserver(
+                mainLocked = true,
+                imeOpen = true,
+                passwordTyping = false,
+                clipboardWriteResult = true,
+                rootsProvider = { _, _, _ -> emptyList() },
+            )
+        val lockedInjector = FakeDisplayInputInjector()
+        val lockedPhone =
+            testPhoneTools(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                observer = lockedObserver,
+                mainInput = lockedInjector,
+            )
+        val lockedPaste =
+            lockedPhone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "中文锁屏粘贴")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(lockedPaste))
+        assertTrue(
+            "锁屏主屏粘贴应明确说明系统禁止读剪贴板：${toolTextOf(lockedPaste)}",
+            toolTextOf(lockedPaste).contains("锁着屏"),
+        )
+        assertTrue(lockedObserver.clipboardWrites.isEmpty())
+        assertTrue(lockedInjector.keys.isEmpty())
+
+        // 5. PrivilegedActions.writeClipboardViaService 仅在 sensitive=true 时打 EXTRA_IS_SENSITIVE
+        var lastClip: ClipData? = null
+        val fakeClipboard =
+            object {
+                @Suppress("unused")
+                fun setPrimaryClip(clip: ClipData?, callingPkg: String?, userId: Int) {
+                    lastClip = clip
+                }
+
+                @Suppress("unused")
+                fun clearPrimaryClip(callingPkg: String?, userId: Int) {
+                    lastClip = null
+                }
+            }
+        PrivilegedActions.writeClipboardViaService(
+            fakeClipboard,
+            PrivilegedActions.SHELL_UID,
+            "normal",
+            sensitive = false,
+        )
+        val normalExtras = lastClip!!.description.extras!!
+        assertTrue(
+            normalExtras.getBoolean("com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY", false),
+        )
+        assertFalse(normalExtras.getBoolean(PrivilegedActions.EXTRA_IS_SENSITIVE, false))
+
+        PrivilegedActions.writeClipboardViaService(
+            fakeClipboard,
+            PrivilegedActions.SHELL_UID,
+            "secret-pwd",
+            sensitive = true,
+        )
+        val secretExtras = lastClip!!.description.extras!!
+        assertTrue(
+            secretExtras.getBoolean("com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY", false),
+        )
+        assertTrue(secretExtras.getBoolean(PrivilegedActions.EXTRA_IS_SENSITIVE, false))
     }
 }

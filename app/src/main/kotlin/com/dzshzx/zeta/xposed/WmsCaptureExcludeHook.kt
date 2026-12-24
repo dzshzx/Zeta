@@ -22,6 +22,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.function.Consumer
 
@@ -300,6 +301,7 @@ internal class ActiveCaptureExclusionState(
     val clones: List<Any>,
     @Volatile var layerArgsObserved: Boolean = false,
     @Volatile var reappliedOnLayerArgs: Boolean = false,
+    @Volatile var mergeFailed: Boolean = false,
 )
 
 /**
@@ -328,10 +330,27 @@ internal class ActiveCaptureExclusionScope {
     ): Boolean {
         val state = currentState.get() ?: return false
         if (layerCaptureArgs == null) return false
-        val reapplied = merger.ensureExcluded(layerCaptureArgs, state.clones)
         state.layerArgsObserved = true
+        val reapplied = merger.ensureExcluded(layerCaptureArgs, state.clones)
         if (reapplied) state.reappliedOnLayerArgs = true
         return reapplied
+    }
+
+    fun handleGetCaptureArgsResult(
+        layerCaptureArgs: Any?,
+        merger: LayerCaptureArgsMerger,
+        breaker: HookCircuitBreaker,
+    ): Boolean {
+        val state = currentState.get() ?: return false
+        if (layerCaptureArgs != null) state.layerArgsObserved = true
+        if (breaker.isTripped) return false
+        return try {
+            onGetCaptureArgsReturned(layerCaptureArgs, merger)
+        } catch (t: Throwable) {
+            state.mergeFailed = true
+            breaker.recordFailure(t)
+            false
+        }
     }
 }
 
@@ -849,6 +868,10 @@ internal class WmsCaptureExcludeInterceptor(
         if (callingPid <= 0) {
             return proceedOriginal()
         }
+        val myPid = myPidProvider()
+        if (myPid > 0 && callingPid == myPid) {
+            return proceedOriginal()
+        }
         val displayId = (rawArgs[0] as? Int) ?: return proceedOriginal()
 
         val prepared: PreparedCapture? =
@@ -869,7 +892,6 @@ internal class WmsCaptureExcludeInterceptor(
                 }
                 val procStatus = procStatusReader(callingPid)
                 val procReadable = procStatus != null
-                val myPid = myPidProvider()
                 if (
                     !WmsExcludeConfig.isAuthorizedCaptureCaller(
                         callingPid = callingPid,
@@ -918,7 +940,6 @@ internal class WmsCaptureExcludeInterceptor(
                     }
                 val nextArgs = rawArgs.copyOf()
                 nextArgs[1] = rewrittenArgs
-                breaker.recordSuccess()
                 PreparedCapture(
                     displayId = displayId,
                     modifiedArgs = nextArgs,
@@ -937,9 +958,7 @@ internal class WmsCaptureExcludeInterceptor(
         onFirstApplied(prepared.displayId, prepared.clones.size, callingUid)
 
         val state = ActiveCaptureExclusionState(prepared.clones)
-        val wmsSkipsRelease =
-            callingUid == WmsExcludeConfig.SYSTEM_UID ||
-                runCatching { isCastModeProvider(wms) }.getOrDefault(false)
+        val systemUidCaller = callingUid == WmsExcludeConfig.SYSTEM_UID
 
         fun runProceed(): Any? =
             if (exclusionScope != null) {
@@ -951,7 +970,7 @@ internal class WmsCaptureExcludeInterceptor(
             }
 
         val result =
-            if (wmsSkipsRelease) {
+            if (systemUidCaller) {
                 try {
                     runProceed()
                 } finally {
@@ -960,7 +979,8 @@ internal class WmsCaptureExcludeInterceptor(
             } else {
                 try {
                     val out = runProceed()
-                    if (getCaptureArgsHooked && !state.layerArgsObserved) {
+                    val castModeAfter = runCatching { isCastModeProvider(wms) }.getOrDefault(false)
+                    if (castModeAfter || (getCaptureArgsHooked && !state.layerArgsObserved)) {
                         releaseAllQuietly(prepared.clones, surfaceOps)
                     }
                     out
@@ -969,6 +989,10 @@ internal class WmsCaptureExcludeInterceptor(
                     throw t
                 }
             }
+
+        if (!state.mergeFailed) {
+            breaker.recordSuccess()
+        }
 
         onAppliedDetail(
             prepared.displayId,
@@ -1011,9 +1035,9 @@ internal class WmsExcludeAckCoordinator(
 
 /**
  * `WindowManagerService.captureDisplay` 无状态浮层排除 Hook（libxposed API 102，`system` 作用域）：
- * - 严禁 Hook `getCaptureArgs` 或直接把活体 `w.mSurfaceControl` 塞进 `mExcludeLayers`（Blocker-1）；
- * - 仅对本变体已登记且 `/proc/<pid>/status` 核实 UID 为 `1000/2000` 的特权守护调用生效，绝不干扰 `adb screencap`、
- *   `UiAutomator` 或其他系统/应用截屏方；
+ * - 严禁直接把活体 `w.mSurfaceControl` 塞进 `mExcludeLayers`（Blocker-1），所有排除层句柄须经副本克隆并遵循对称释放；
+ *   `getCaptureArgs` 仅作为线程局部 OEM 保活后置钩子（如 HyperOS 4 覆写 `mExcludeLayers` 时补回已克隆句柄），绝不干涉非 Zeta 调用方；
+ * - 仅对本变体已登记且核实 UID 为 `1000/2000` 的外部特权守护调用生效，绝不干扰 `adb screencap`、`UiAutomator` 或其他系统/应用截屏方；
  * - 独立 `HookCircuitBreaker`（连续 3 次异常自动熔断解绑并静默回落主进程无浮层截屏路径）；
  * - 通过 `Settings.Secure` 回执键（[WmsExcludeConfig.daemonPidAckSecureKey]）向本包主进程确认 Hook
  *   已装好、已启用、未熔断且匹配当前 `daemonPid`，热关闭或熔断时立即回写 `"0"`。
@@ -1022,7 +1046,7 @@ internal object WmsCaptureExcludeHook {
     private val enabled = AtomicBoolean(WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED)
     private val reentrancy = ReentrancyGuard()
     private val loggedFirstApply = AtomicBoolean(false)
-    private val loggedFirstSkip = AtomicBoolean(false)
+    private val loggedSkipReasons = ConcurrentHashMap.newKeySet<String>()
     private val observerRegistered = AtomicBoolean(false)
     @Volatile private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     @Volatile private var activeBreaker: HookCircuitBreaker? = null
@@ -1183,7 +1207,7 @@ internal object WmsCaptureExcludeHook {
             activeBreaker = createdBreaker
             activeAckSync = syncAckNow
             loggedFirstApply.set(false)
-            loggedFirstSkip.set(false)
+            loggedSkipReasons.clear()
             observerRegistered.set(false)
 
             val exclusionScope = ActiveCaptureExclusionScope()
@@ -1205,24 +1229,19 @@ internal object WmsCaptureExcludeHook {
                     WmsCaptureExcludeSignature.getCaptureArgsQuery(),
                 )
             val getArgsHookedDescriptions = ArrayList<String>()
-            for (getArgsMethod in getCaptureArgsMethods) {
-                val merger = LayerCaptureArgsMerger.create(getArgsMethod.returnType) ?: continue
+            getCaptureArgsMethods.forEachIndexed { idx, getArgsMethod ->
+                val merger =
+                    LayerCaptureArgsMerger.create(getArgsMethod.returnType) ?: return@forEachIndexed
                 val getArgsHandle =
                     module
                         .hook(getArgsMethod)
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .setId(
-                            "${variant.packageName}.wms.capture-exclude.getCaptureArgs.${getArgsMethod.parameterCount}",
+                            "${variant.packageName}.wms.capture-exclude.getCaptureArgs.${getArgsMethod.parameterCount}-$idx",
                         )
                         .intercept { chain ->
                             val res = chain.proceed()
-                            if (exclusionScope.current() != null && !createdBreaker.isTripped) {
-                                try {
-                                    exclusionScope.onGetCaptureArgsReturned(res, merger)
-                                } catch (t: Throwable) {
-                                    createdBreaker.recordFailure(t)
-                                }
-                            }
+                            exclusionScope.handleGetCaptureArgsResult(res, merger, createdBreaker)
                             res
                         }
                 createdBreaker.register(getArgsHandle)
@@ -1268,8 +1287,9 @@ internal object WmsCaptureExcludeHook {
             }
 
             val hookedDescriptions = ArrayList<String>()
-            for (method in captureMethods) {
-                val rewriter = CaptureArgsRewriter.create(method.parameterTypes[1]) ?: continue
+            captureMethods.forEachIndexed { idx, method ->
+                val rewriter =
+                    CaptureArgsRewriter.create(method.parameterTypes[1]) ?: return@forEachIndexed
                 val interceptor =
                     WmsCaptureExcludeInterceptor(
                         modulePackageName = variant.packageName,
@@ -1304,10 +1324,7 @@ internal object WmsCaptureExcludeHook {
                             registeredPid,
                             procReadable,
                             displayId ->
-                            if (
-                                !loggedFirstApply.get() &&
-                                    loggedFirstSkip.compareAndSet(false, true)
-                            ) {
+                            if (!loggedFirstApply.get() && loggedSkipReasons.add(reason)) {
                                 log.info(
                                     "首次跳过：reason=$reason callingPid=$callingPid callingUid=$callingUid registeredPid=$registeredPid procReadable=$procReadable displayId=$displayId",
                                 )
@@ -1319,7 +1336,7 @@ internal object WmsCaptureExcludeHook {
                         .hook(method)
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                         .setId(
-                            "${variant.packageName}.wms.capture-exclude.${method.parameterCount}",
+                            "${variant.packageName}.wms.capture-exclude.${method.parameterCount}-$idx",
                         )
                         .intercept { chain ->
                             val wms = chain.getThisObject()

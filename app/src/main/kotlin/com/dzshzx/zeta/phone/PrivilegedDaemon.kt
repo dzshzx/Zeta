@@ -352,7 +352,18 @@ object PrivilegedDaemon {
                 }
                 "clip_set" -> {
                     val text = decodeB64Opt(args, 0)
-                    actions.clipboardSet(text)
+                    val sensitive =
+                        when (val flag = args.getOrNull(1)) {
+                            null,
+                            "0" -> false
+                            "1" -> true
+                            else ->
+                                throw PrivilegedActions.ActionException(
+                                    PrivilegedActions.ERR_BAD_ARGS,
+                                    "clip_set invalid sensitive flag: $flag",
+                                )
+                        }
+                    actions.clipboardSet(text, sensitive)
                     CommandResultFrame.Ok()
                 }
                 "statusbar" -> {

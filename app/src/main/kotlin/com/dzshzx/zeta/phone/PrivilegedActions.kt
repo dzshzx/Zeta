@@ -46,8 +46,8 @@ import kotlin.math.max
  *   `opToDefaultMode`）；
  * - `IClipboard`：后台读与带 `SUPPRESS_CLIPBOARD_OVERLAY` 静默写；
  * - `IStatusBarService`：收起/展开通知栏与控制中心；
- * - `IWindowManager`：API 35–37 双代自适应 `captureDisplay`（安全层默认 `REDACT`，`rejectSecure` 命中时守护内即刻关缓冲区返回
- *   `ERR_SECURE`）；
+ * - `IWindowManager`：API 35–37 双代自适应 `captureDisplay`（`rejectSecure=false` 时允许捕获 `FLAG_SECURE`
+ *   安全层，DRM 硬件保护层恒 `REDACT`；`rejectSecure=true` 命中安全层时守护内即刻关缓冲区返回 `ERR_SECURE`）；
  * - `DisplayManagerGlobal`：按 `displayId` 读逻辑分辨率。
  */
 internal class PrivilegedActions(
@@ -467,8 +467,8 @@ internal class PrivilegedActions(
     fun clipboardGet(): ClipboardReadResult =
         readClipboardViaService(clipboardService, currentUid())
 
-    fun clipboardSet(text: String?) {
-        writeClipboardViaService(clipboardService, currentUid(), text)
+    fun clipboardSet(text: String?, sensitive: Boolean = false) {
+        writeClipboardViaService(clipboardService, currentUid(), text, sensitive)
     }
 
     fun statusBar(action: String) {
@@ -524,6 +524,7 @@ internal class PrivilegedActions(
 
         private const val SUPPRESS_CLIPBOARD_OVERLAY =
             "com.android.systemui.SUPPRESS_CLIPBOARD_OVERLAY"
+        const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
         private const val TEXT_KEY_GAP_MS = 2L
         private const val CAPTURE_TIMEOUT_MS = 3_000L
         private const val MIN_JPEG_QUALITY = 30
@@ -1067,7 +1068,12 @@ internal class PrivilegedActions(
             return ClipboardReadResult.Other("$what ($mimes)")
         }
 
-        fun writeClipboardViaService(clipboard: Any, uid: Int, text: String?) {
+        fun writeClipboardViaService(
+            clipboard: Any,
+            uid: Int,
+            text: String?,
+            sensitive: Boolean = false,
+        ) {
             val callingPkg = callingPackageForUid(uid)
             if (text.isNullOrEmpty()) {
                 invokeClipboard(clipboard, "clearPrimaryClip", callingPkg, null)
@@ -1075,7 +1081,10 @@ internal class PrivilegedActions(
             }
             val clip = ClipData.newPlainText("Zeta", text)
             clip.description.extras =
-                PersistableBundle().apply { putBoolean(SUPPRESS_CLIPBOARD_OVERLAY, true) }
+                PersistableBundle().apply {
+                    putBoolean(SUPPRESS_CLIPBOARD_OVERLAY, true)
+                    if (sensitive) putBoolean(EXTRA_IS_SENSITIVE, true)
+                }
             invokeClipboard(clipboard, "setPrimaryClip", callingPkg, clip)
         }
 
@@ -1147,8 +1156,9 @@ internal class PrivilegedActions(
          * - 动态读取方法 `parameterTypes[1]`（API 35 `ScreenCapture$CaptureArgs` / API 36–37
          *   `ScreenCaptureInternal$CaptureArgs`）与 `parameterTypes[2]`（`ScreenCaptureListener`）；
          * - 回调构造器全版本强制绑定 [ObjIntConsumer]（禁用 `BiConsumer`）；
-         * - 安全策略恒取 `false` / `0 (REDACT)`；若 `containsSecureLayers == true &&
-         *   rejectSecure`，在守护进程内立即关闭 `HardwareBuffer` 并抛 [ERR_SECURE]（0 字节像素出进程）。
+         * - `rejectSecure=false` 时允许捕获 `FLAG_SECURE` 安全层（`true` / `1=CAPTURE`），DRM 硬件保护层恒取 `false`
+         *   / `0 (REDACT)`；若 `containsSecureLayers == true && rejectSecure`，在守护进程内立即关闭
+         *   `HardwareBuffer` 并抛 [ERR_SECURE]（0 字节像素出进程）。
          */
         fun captureDisplayViaWms(
             wms: Any,
@@ -1210,30 +1220,43 @@ internal class PrivilegedActions(
                 }
             }
 
-            // rejectSecure=false 时主动开启安全层/受保护层捕获（API 35–36 设 true，API 37 设 1=CAPTURE）；
-            // 仅调用方显式传 rejectSecure=true 时切回 false / 0 (REDACT) 并在命中安全层时返回 ERR_SECURE。
+            // rejectSecure=false 时仅开启 FLAG_SECURE 安全层捕获（API 35–36 设 true，API 37 设 1=CAPTURE）；
+            // DRM 硬件保护层（Widevine L1 等）恒保持 false / 0 (REDACT)，避免 SurfaceFlinger 返回
+            // CPU 不可读的 USAGE_PROTECTED_CONTENT 缓冲导致整屏 Bitmap.copy(ARGB_8888) 失败。
             val captureSecure = !rejectSecure
-            val contentPolicy = if (rejectSecure) 0 else 1
-            for (boolSetter in listOf("setCaptureSecureLayers", "setAllowProtected")) {
-                ReflectMatcher.findMethod(
-                        builder.javaClass,
-                        ReflectMatcher.MethodQuery(
-                            name = boolSetter,
-                            exactParamTypes = listOf(Boolean::class.javaPrimitiveType),
-                        ),
-                    )
-                    ?.let { invokeReflect(it, builder, captureSecure) }
-            }
-            for (intSetter in listOf("setSecureContentPolicy", "setProtectedContentPolicy")) {
-                ReflectMatcher.findMethod(
-                        builder.javaClass,
-                        ReflectMatcher.MethodQuery(
-                            name = intSetter,
-                            exactParamTypes = listOf(Int::class.javaPrimitiveType),
-                        ),
-                    )
-                    ?.let { invokeReflect(it, builder, contentPolicy) }
-            }
+            val securePolicy = if (rejectSecure) 0 else 1
+            ReflectMatcher.findMethod(
+                    builder.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "setCaptureSecureLayers",
+                        exactParamTypes = listOf(Boolean::class.javaPrimitiveType),
+                    ),
+                )
+                ?.let { invokeReflect(it, builder, captureSecure) }
+            ReflectMatcher.findMethod(
+                    builder.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "setAllowProtected",
+                        exactParamTypes = listOf(Boolean::class.javaPrimitiveType),
+                    ),
+                )
+                ?.let { invokeReflect(it, builder, false) }
+            ReflectMatcher.findMethod(
+                    builder.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "setSecureContentPolicy",
+                        exactParamTypes = listOf(Int::class.javaPrimitiveType),
+                    ),
+                )
+                ?.let { invokeReflect(it, builder, securePolicy) }
+            ReflectMatcher.findMethod(
+                    builder.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "setProtectedContentPolicy",
+                        exactParamTypes = listOf(Int::class.javaPrimitiveType),
+                    ),
+                )
+                ?.let { invokeReflect(it, builder, 0) }
 
             val buildMethod =
                 ReflectMatcher.findMethod(

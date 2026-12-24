@@ -441,16 +441,6 @@ class ZetaAccessibilityService : AccessibilityService() {
     }
         .getOrDefault(false)
 
-    /** 复用单次 `windowsOn(displayId)` 同时获取输入法弹出态与密码框焦点态，供 `observeFastVision` 热路径减少 Binder IPC。 */
-    internal fun imeAndPasswordState(displayId: Int): Pair<Boolean, Boolean> =
-        A11yReadExecutor.shared
-            .execute(displayId) {
-                val windows = windowsOn(displayId)
-                val ime = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-                ime to focusedInputIsPasswordUnbounded(displayId, windows)
-            }
-            .valueOrNull() ?: (false to false)
-
     /** 仅允许真正的前台应用窗口更新 `foregroundPackage`，排除输入法、Toast、无障碍浮层及非全屏系统栏/横幅/音量条。 */
     private fun isForegroundWindowEvent(
         event: AccessibilityEvent,
@@ -796,7 +786,7 @@ class ZetaAccessibilityService : AccessibilityService() {
             }
         }
 
-    /** 截屏的结果：图，或者因为最上面是安全窗口（应用不许截屏）而没有图。 */
+    /** 截屏的结果：图，或失败时为 null。 */
     internal class Capture(val bitmap: Bitmap?)
 
     fun screenshot(displayId: Int): Bitmap? = capture(displayId).bitmap

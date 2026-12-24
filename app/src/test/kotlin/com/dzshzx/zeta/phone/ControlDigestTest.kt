@@ -78,19 +78,6 @@ class ControlDigestTest {
                 password = true,
             )
         assertEquals(listOf(""), labels(group(field)))
-        assertTrue("已经填了字", group(field).typingPassword())
-        fun empty(focused: Boolean) =
-            group(
-                RawControl(
-                    "EditText",
-                    box(200),
-                    editable = true,
-                    password = true,
-                    focused = focused,
-                ),
-            )
-        assertTrue("光标在里面", empty(focused = true).typingPassword())
-        assertFalse("登录页上空着的密码框不算", empty(focused = false).typingPassword())
     }
 
     @Test

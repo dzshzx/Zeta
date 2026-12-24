@@ -35,7 +35,7 @@ internal interface ClipboardBackend {
 
     fun get(): ReadOutcome
 
-    fun set(text: String): WriteOutcome
+    fun set(text: String, sensitive: Boolean = false): WriteOutcome
 }
 
 /** 经一次性 [ClipboardHelper] 进程读写的兜底后端。 */
@@ -72,8 +72,8 @@ internal class ClipboardHelperBackend(
         }
     }
 
-    override fun set(text: String): ClipboardBackend.WriteOutcome {
-        val out = runner("set", text)
+    override fun set(text: String, sensitive: Boolean): ClipboardBackend.WriteOutcome {
+        val out = runner(if (sensitive && text.isNotEmpty()) "set-sensitive" else "set", text)
         val line =
             lastClipLine(out)
                 ?: return ClipboardBackend.WriteOutcome.Error(
@@ -136,26 +136,26 @@ internal class DaemonFirstClipboardBackend(
         }
     }
 
-    override fun set(text: String): ClipboardBackend.WriteOutcome {
-        if (permDegraded) return fallback.set(text)
-        return when (val res = daemon.clipboardSet(text)) {
+    override fun set(text: String, sensitive: Boolean): ClipboardBackend.WriteOutcome {
+        if (permDegraded) return fallback.set(text, sensitive)
+        return when (val res = daemon.clipboardSet(text, sensitive)) {
             is RpcResult.Ok -> ClipboardBackend.WriteOutcome.Done
             is RpcResult.Err ->
                 when (res.code) {
                     PrivilegedActions.ERR_PERM -> {
                         permDegraded = true
-                        fallback.set(text)
+                        fallback.set(text, sensitive)
                     }
                     PrivilegedActions.ERR_NO_SERVICE,
                     PrivilegedActions.ERR_RUNTIME,
-                    PrivilegedActions.ERR_UNSUPPORTED -> fallback.set(text)
+                    PrivilegedActions.ERR_UNSUPPORTED -> fallback.set(text, sensitive)
                     else ->
                         ClipboardBackend.WriteOutcome.Error(
                             "读写剪贴板失败：${formatRpcError(res.code, res.detail)}",
                         )
                 }
             RpcResult.Unavailable,
-            RpcResult.Uncertain -> fallback.set(text)
+            RpcResult.Uncertain -> fallback.set(text, sensitive)
         }
     }
 
@@ -239,12 +239,19 @@ internal object ClipboardTools : PhoneToolGroup {
         }
 
     /** 供 `type_text` 在无障碍无法直接写入中文（如 Compose/WebView/自定义框）时写入剪贴板并配合粘贴键输入。 */
-    internal fun writeText(context: Context, text: String): Boolean =
-        writeTextWith(text, backendFor(context))
+    internal fun writeText(
+        context: Context,
+        text: String,
+        sensitive: Boolean = false,
+    ): Boolean = writeTextWith(text, backendFor(context), sensitive)
 
-    internal fun writeTextWith(text: String, backend: ClipboardBackend): Boolean {
+    internal fun writeTextWith(
+        text: String,
+        backend: ClipboardBackend,
+        sensitive: Boolean = false,
+    ): Boolean {
         if (text.length > MAX_WRITE) return false
-        return backend.set(text) is ClipboardBackend.WriteOutcome.Done
+        return backend.set(text, sensitive) is ClipboardBackend.WriteOutcome.Done
     }
 
     @Volatile private var cachedBackend: ClipboardBackend? = null

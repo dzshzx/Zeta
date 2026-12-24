@@ -36,8 +36,6 @@ internal class ScreenSnapshot(
     val packageName: String? = null,
     val topApp: String? = null,
     val imeShown: Boolean = false,
-    /** 正在输入密码（见 [typingPassword]）。 */
-    val typingPassword: Boolean = false,
 ) {
     /** 读不出有用的东西：一行都没有，或者只有一两个没有字的壳（游戏、视频、自绘的界面）。 */
     val blank: Boolean
@@ -78,8 +76,11 @@ internal interface ScreenObserver {
     /** 该屏幕上软键盘（输入法）当前是否已弹出。 */
     fun imeShown(displayId: Int): Boolean = false
 
-    /** 写入剪贴板文字（供 `type_text` 无法直接 `ACTION_SET_TEXT` 的中文/非 ASCII 退路使用）。 */
-    fun writeClipboard(text: String): Boolean = false
+    /**
+     * 写入剪贴板文字（供 `type_text` 无法直接 `ACTION_SET_TEXT` 的中文/非 ASCII 退路使用；`sensitive` 为 true 时附带
+     * `EXTRA_IS_SENSITIVE`）。
+     */
+    fun writeClipboard(text: String, sensitive: Boolean = false): Boolean = false
 
     /** 查某块屏最前面的应用（返回 null 时由调用方回退 `am stack list`）。 */
     fun foregroundApp(displayId: Int): String? = null
@@ -99,12 +100,8 @@ internal interface ScreenObserver {
     /** 测试可覆写的 8×16 视觉亮度网格（配合 [captureBase64] 验证画面变化检测）。 */
     fun captureVisionGrid(displayId: Int, screen: Screen): ByteArray? = null
 
-    /** 该屏幕上当前是否正在输入密码（`fast_vision` 无全树快照时的隐私防线）。 */
+    /** 该屏幕上当前焦点的输入框是否为密码框（供 `type_text` 盲输退路打上 `SECRET_TYPED_MARK` 与敏感剪贴板清理）。 */
     fun typingPassword(displayId: Int): Boolean = false
-
-    /** 同时查询输入法弹出态与密码框聚焦态；真实实现可复用单次窗口快照以减少 Binder IPC。 */
-    fun imeAndTypingPassword(displayId: Int): Pair<Boolean, Boolean> =
-        imeShown(displayId) to typingPassword(displayId)
 }
 
 internal class AndroidScreenObserver(private val context: Context) : ScreenObserver {
@@ -171,7 +168,6 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
                 digest.entries.firstNotNullOfOrNull { it.control.node?.packageName }?.toString(),
             topApp = inputs.topApp,
             imeShown = inputs.imeShown,
-            typingPassword = roots.any { it.typingPassword() },
         )
     }
 
@@ -198,10 +194,8 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
     override fun imeShown(displayId: Int): Boolean =
         ZetaAccessibilityService.instance?.imeShown(displayId) == true
 
-    override fun imeAndTypingPassword(displayId: Int): Pair<Boolean, Boolean> =
-        ZetaAccessibilityService.instance?.imeAndPasswordState(displayId) ?: (false to false)
-
-    override fun writeClipboard(text: String): Boolean = ClipboardTools.writeText(context, text)
+    override fun writeClipboard(text: String, sensitive: Boolean): Boolean =
+        ClipboardTools.writeText(context, text, sensitive)
 
     override fun foregroundApp(displayId: Int): String? =
         UiSettleTracker.foregroundPackage(displayId)
@@ -315,13 +309,12 @@ private fun PhoneTools.topActivity(): String? {
         ?.let(SystemOutput::shortComponent)
 }
 
-/** 读一次屏：给代理的文字，加上要不要补截图、能不能截要看的几样。 */
+/** 读一次屏：给代理的文字，加上要不要补截图的几样标志。 */
 private class Described(
     val text: String,
     val lines: List<String>,
     val blank: Boolean,
-    val typingPassword: Boolean,
-    /** 读得到控件。读不到时说不准屏上是不是密码页，不主动截图。 */
+    /** 读得到控件。 */
     val readable: Boolean,
     /** 无障碍读树超时/单飞/冷却：在 `auto` 模式下强制降级视觉截图。 */
     val timedOut: Boolean = false,
@@ -368,7 +361,6 @@ private fun PhoneTools.describe(
                     stateLine(screen) + "\n" + off,
                     emptyList(),
                     false,
-                    false,
                     readable = false,
                 )
             }
@@ -385,7 +377,6 @@ private fun PhoneTools.describe(
                     text = text,
                     lines = emptyList(),
                     blank = true,
-                    typingPassword = false,
                     readable = false,
                     timedOut = true,
                 )
@@ -413,7 +404,7 @@ private fun PhoneTools.describe(
         if (snap.truncated)
             append("\n…控件太多，只列了前 ").append(snap.lines.size).append(" 个（可以调大 max_nodes，或滚动后再看）")
     }
-    return Described(text, snap.lines, snap.blank, snap.typingPassword, readable = true)
+    return Described(text, snap.lines, snap.blank, readable = true)
 }
 
 /** 弹出来要用户拿主意的系统应用：授权、安装、安全中心。 */
@@ -480,8 +471,7 @@ internal fun parseOptionalImageMaxEdge(a: JsonObject): Int? =
 
 /**
  * 交回当前画面。[screenshot] 为 false 时，仅当 [allowAutoScreenshotFallback] 为 true（主动 `screen`
- * 调用）且控件树为空壳时自动补一张截图， 并附带 `auto_fallback` 提示与 `_meta` 标记；锁着屏、禁止截屏、正在输密码时哪种都不截（[CaptureGuard]）。
- * [before] 是动手之前那一份列表，动完还一模一样就提醒一句。
+ * 调用）且控件树为空壳时自动补一张截图，并附带 `auto_fallback` 提示与 `_meta` 标记。 [before] 是动手之前那一份列表，动完还一模一样就提醒一句。
  */
 internal fun PhoneTools.observe(
     screenshot: Boolean,

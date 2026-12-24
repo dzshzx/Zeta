@@ -392,7 +392,8 @@ class ScreenCaptureCompatTest {
 
     @Test
     fun allowSecureSetsCapturePoliciesOnApi35AndApi37AndStillClosesHardwareBufferOnce() {
-        // API 35–36: rejectSecure=false sets setCaptureSecureLayers(true) & setAllowProtected(true)
+        // API 35–36: rejectSecure=false sets setCaptureSecureLayers(true) while keeping
+        // setAllowProtected(false) so Widevine L1 DRM buffers stay redacted and CPU-readable
         val hw35 = FakeHardwareBuffer()
         val wms35 =
             FakeApi35ScreenCapture.FakeWindowManager(
@@ -412,11 +413,12 @@ class ScreenCaptureCompatTest {
                 },
             )
         assertEquals(true, wms35.lastArgs!!.captureSecureLayers)
-        assertEquals(true, wms35.lastArgs!!.allowProtected)
+        assertEquals(false, wms35.lastArgs!!.allowProtected)
         assertEquals(1, hw35.closeCount.get())
         assertEquals("MzU=", res35.jpegBase64)
 
-        // API 37: rejectSecure=false sets setSecureContentPolicy(1) & setProtectedContentPolicy(1)
+        // API 37: rejectSecure=false sets setSecureContentPolicy(1) while keeping
+        // setProtectedContentPolicy(0) (REDACT)
         val hw = FakeHardwareBuffer()
         val encoderCalls = AtomicInteger(0)
         val wms =
@@ -441,7 +443,7 @@ class ScreenCaptureCompatTest {
                 },
             )
         assertEquals(1, wms.lastArgs!!.secureContentPolicy)
-        assertEquals(1, wms.lastArgs!!.protectedContentPolicy)
+        assertEquals(0, wms.lastArgs!!.protectedContentPolicy)
         assertEquals(1, encoderCalls.get())
         assertEquals(1, hw.closeCount.get())
         assertEquals(CaptureDisplayResult(705, 1568, null, "VElMRQ=="), result)

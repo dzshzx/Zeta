@@ -562,12 +562,13 @@ internal class PrivilegedDaemonClient(
                 idempotent = true,
             )
 
-    fun clipboardSet(text: String?): RpcResult {
+    fun clipboardSet(text: String?, sensitive: Boolean = false): RpcResult {
         val arg = PrivilegedDaemon.encodeB64Opt(text)
+        val command = if (sensitive) "clip_set $arg 1" else "clip_set $arg"
         return slotForClipboard()
             .call(
                 lane = PrivilegedDaemon.LANE_RPC,
-                command = "clip_set $arg",
+                command = command,
                 timeoutMs = BASE_TIMEOUT_MS,
                 idempotent = true,
             )

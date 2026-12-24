@@ -1457,7 +1457,7 @@ class PhoneToolsFastGuiTest {
                 passwordTyping = true,
                 rootsProvider = { _, _, _ -> emptyList() },
                 snapshotProvider = { _, _, _ ->
-                    ScreenSnapshot(emptyList(), emptyList(), imeShown = true, typingPassword = true)
+                    ScreenSnapshot(emptyList(), emptyList(), imeShown = true)
                 },
             )
         val phone =

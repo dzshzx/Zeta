@@ -80,7 +80,7 @@ internal fun PhoneTools.typeText(
                 return it
             }
         } else if (value.isNotEmpty()) {
-            pasteTextFallback(value, notes)?.let {
+            pasteTextFallback(value, notes, sensitive = typingPasswordNow)?.let {
                 return it
             }
         } else {
@@ -181,15 +181,40 @@ private fun PhoneTools.inputText(value: String): String? {
     }
 }
 
-/** 非 ASCII 文字（如中文）在 Compose/WebView/自定义输入框无障碍不可写时的退路：写剪贴板后派发 KEYCODE_PASTE（279）。 */
-private fun PhoneTools.pasteTextFallback(value: String, notes: MutableList<String>): String? {
-    if (!observer.writeClipboard(value)) {
+/**
+ * 非 ASCII 文字（如中文）在 Compose/WebView/自定义输入框无障碍不可写时的退路：写剪贴板后派发 KEYCODE_PASTE（279）。 密码框回退时打上
+ * `EXTRA_IS_SENSITIVE` 并在粘贴后短暂等待即清空剪贴板，避免明文密码残留在剪贴板与输入法历史中； 锁屏主屏上系统禁止应用读剪贴板，提前报错避免静默粘贴 0 字符却回报成功。
+ */
+private fun PhoneTools.pasteTextFallback(
+    value: String,
+    notes: MutableList<String>,
+    sensitive: Boolean = false,
+): String? {
+    val pasteDisplay = requireLiveDisplayId()
+    if (!onAgentDisplay && observer.locked(pasteDisplay)) {
+        return "手机锁着屏时系统禁止应用读取剪贴板，无法通过粘贴输入文字"
+    }
+    if (!observer.writeClipboard(value, sensitive = sensitive)) {
         return "写入剪贴板失败，无法粘贴输入文字"
     }
-    val pasteDisplay = requireLiveDisplayId()
-    sendKeyEvent(pasteDisplay, KEYCODE_PASTE)?.let {
-        return it
-    }
+    var pasted = false
+    val pasteErr =
+        try {
+            sendKeyEvent(pasteDisplay, KEYCODE_PASTE).also { pasted = it == null }
+        } finally {
+            if (sensitive) {
+                if (pasted) {
+                    try {
+                        sleep(PASSWORD_CLIPBOARD_CLEAR_DELAY_MS)
+                    } catch (e: PhoneTools.RequestCancelledException) {
+                        runCatching { observer.writeClipboard("", sensitive = false) }
+                        throw e
+                    }
+                }
+                runCatching { observer.writeClipboard("", sensitive = false) }
+            }
+        }
+    if (pasteErr != null) return pasteErr
     notes += "已通过剪贴板粘贴输入文字"
     return null
 }
@@ -365,6 +390,7 @@ private fun singleEditable(roots: List<AccessibilityNodeInfo>?): AccessibilityNo
 private const val FOCUS_WAIT_MAX_MS = 800L
 private const val IME_FALLBACK_GRACE_MS = 450L
 private const val COMPOSE_RECOMPOSE_RETRY_MS = 50L
+private const val PASSWORD_CLIPBOARD_CLEAR_DELAY_MS = 150L
 private const val KEYCODE_ENTER = 66
 private const val KEYCODE_WAKEUP = 224
 private const val KEYCODE_PASTE = 279

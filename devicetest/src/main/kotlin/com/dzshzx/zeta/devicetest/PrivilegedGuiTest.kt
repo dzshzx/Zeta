@@ -37,8 +37,8 @@ import org.junit.Test
  * 特权层 GUI 加速端到端验证：利用测试包自带的探针应用（assets/probe.apk）经 BridgeClient 与直连守护覆盖三组场景：
  * 1. 主屏 captureDisplay 有效 JPEG 截屏且无干扰浮窗、双击（tap count=2）生效、主守护 uid=1000 登记与直连报文核验、 剪贴板读写触发懒起
  *    uid=2000 伴生守护闭环；
- * 2. 主屏 FLAG_SECURE 安全页在普通截图、fast_vision 与直连 PrivilegedDaemon capture_display(rejectSecure=0)
- *    下均可直接出有效图像，显式传 rejectSecure=1 时仍返回 ERR SECURE；
+ * 2. 主屏与后台虚拟屏 FLAG_SECURE 安全页在普通截图、fast_vision 与直连 PrivilegedDaemon capture_display(rejectSecure=0)
+ *    下均可直接出非纯黑有效图像，显式传 rejectSecure=1 时仍返回 ERR SECURE；
  * 3. 后台虚拟屏挂出 ZetaCapsule 时主屏胶囊窗口存活，且外部 adb screencap 相对出现前/收起后两份基准图均清晰包含胶囊像素区域。
  */
 @ColdStart
@@ -59,6 +59,7 @@ class PrivilegedGuiTest {
 
             verifyMainCaptureDoubleTapAndClipboard()
             verifyMainFlagSecureCaptured()
+            verifyBackgroundFlagSecureCaptured()
             verifyExternalScreencapKeepsCapsule()
         } finally {
             Device.run(
@@ -211,6 +212,59 @@ class PrivilegedGuiTest {
             "直连守护显式 rejectSecure=1 应返回 1 ERR SECURE，实际：${directRefuse.take(300)}",
             directRefuse == "1 ERR SECURE" || directRefuse.startsWith("1 ERR SECURE "),
         )
+    }
+
+    private fun verifyBackgroundFlagSecureCaptured() {
+        val openBgSecure =
+            BridgeClient.talk(
+                BG_KEY,
+                BridgeClient.call(
+                    14,
+                    "open_app",
+                    "app" to PROBE,
+                    "uri" to "zeta-probe://secure",
+                    "display" to "background",
+                ),
+            )
+        assertTrue("后台虚拟屏打开 zeta-probe://secure 失败：$openBgSecure", openBgSecure.ok(14))
+
+        val ready =
+            BridgeClient.talk(
+                BG_KEY,
+                BridgeClient.call(
+                    15,
+                    "wait",
+                    "match" to "probe secure page",
+                    "timeout_ms" to 15_000,
+                ),
+            )
+        expectText(ready, 15, "probe secure page", "后台虚拟屏等待安全页就绪")
+
+        val shotReply =
+            BridgeClient.talk(
+                BG_KEY,
+                BridgeClient.call(16, "screen", "display" to "background", "screenshot" to true),
+            )
+        assertValidJpegScreenshot(shotReply, 16, "后台虚拟屏安全页 screen(screenshot=true)")
+
+        val fastReply =
+            BridgeClient.talk(
+                BG_KEY,
+                BridgeClient.call(
+                    17,
+                    "screen",
+                    "display" to "background",
+                    "observe_mode" to "fast_vision",
+                ),
+            )
+        assertValidJpegScreenshot(fastReply, 17, "后台虚拟屏安全页 screen(observe_mode=fast_vision)")
+
+        val released =
+            BridgeClient.talk(
+                BG_KEY,
+                BridgeClient.call(18, "release_gui", "close_background" to true),
+            )
+        assertTrue("释放后台安全页测试屏失败：$released", released.ok(18))
     }
 
     private fun verifyExternalScreencapKeepsCapsule() {

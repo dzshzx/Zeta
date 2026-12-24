@@ -33,7 +33,6 @@ class A11yReadExecutorTest {
             packageName = "com.example.app",
             topApp = "com.example.app",
             imeShown = false,
-            typingPassword = false,
         )
 
     @Test

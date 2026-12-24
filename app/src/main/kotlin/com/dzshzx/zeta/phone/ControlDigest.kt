@@ -215,7 +215,3 @@ internal class ControlReader(private var budget: Int = MAX_NODES) {
         private const val MAX_NODES = 1500
     }
 }
-
-/** 密码正在输入：屏上有密码框，光标在里面或者已经填了字。 */
-internal fun RawControl.typingPassword(): Boolean =
-    (password && (focused || text.isNotEmpty())) || children.any { it.typingPassword() }
