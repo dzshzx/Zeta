@@ -12,9 +12,12 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.hardware.HardwareBuffer
 import android.net.Uri
+import android.os.Binder
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.IInterface
+import android.os.Parcel
 import android.os.PersistableBundle
 import android.os.Process
 import android.os.SystemClock
@@ -85,6 +88,70 @@ internal class PrivilegedActions(
         data class Text(val text: String) : ClipboardReadResult
 
         data class Other(val description: String) : ClipboardReadResult
+    }
+
+    internal interface ReplyParcelHandle {
+        fun dataSize(): Int
+
+        fun setDataPosition(pos: Int)
+
+        fun readException()
+
+        fun recycle()
+    }
+
+    private class RealReplyParcelHandle(val parcel: Parcel) : ReplyParcelHandle {
+        override fun dataSize(): Int = parcel.dataSize()
+
+        override fun setDataPosition(pos: Int) = parcel.setDataPosition(pos)
+
+        override fun readException() = parcel.readException()
+
+        override fun recycle() = parcel.recycle()
+    }
+
+    /**
+     * 继承 `android.os.Binder` 的同步事务转发包装器（绝不用 `java.lang.reflect.Proxy` 实现 `IBinder`， 以满足 Android 13+
+     * `Parcel.obtain(asBinder())` 在 JNI `ibinderForJavaObject` 中的 `Binder`/`BinderProxy` 类型硬校验）。经
+     * `IWindowManager$Stub.asInterface(SyncFlagBinder(remote))` 套壳后，交易号与 `Parcel` 序列化 100% 沿用系统原生
+     * `Stub$Proxy`，仅在 `onTransact` 清除 `FLAG_ONEWAY` 使内核填写 真实 `callingPid`。
+     */
+    internal class SyncFlagBinder(internal val delegate: IBinder) : Binder() {
+        override fun queryLocalInterface(descriptor: String): IInterface? = null
+
+        override fun getInterfaceDescriptor(): String? = runCatching {
+            delegate.interfaceDescriptor
+        }
+            .getOrNull()
+
+        override fun pingBinder(): Boolean = delegate.pingBinder()
+
+        override fun isBinderAlive(): Boolean = delegate.isBinderAlive()
+
+        override fun linkToDeath(recipient: IBinder.DeathRecipient, flags: Int) =
+            delegate.linkToDeath(recipient, flags)
+
+        override fun unlinkToDeath(recipient: IBinder.DeathRecipient, flags: Int): Boolean =
+            delegate.unlinkToDeath(recipient, flags)
+
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            if (data.dataPosition() != data.dataSize()) {
+                data.setDataPosition(data.dataSize())
+            }
+            return transactStrippingOneway(
+                code = code,
+                data = data,
+                reply = reply,
+                flags = flags,
+                obtainReply = {
+                    runCatching { Parcel.obtain() }.getOrNull()?.let(::RealReplyParcelHandle)
+                },
+                forward = { c, d, r, f ->
+                    val targetReply = (r as? RealReplyParcelHandle)?.parcel ?: (r as? Parcel)
+                    delegate.transact(c, d, targetReply, f)
+                },
+            )
+        }
     }
 
     private data class ActiveDown(
@@ -174,6 +241,15 @@ internal class PrivilegedActions(
         windowManagerProvider?.invoke()
             ?: systemService("window", "android.view.IWindowManager\$Stub")
             ?: throw ActionException(ERR_NO_SERVICE, "IWindowManager unavailable")
+    }
+
+    /**
+     * 经 [SyncFlagBinder] 剥离 `FLAG_ONEWAY` 的 `IWindowManager` 同步截屏代理（守护进程生命周期内仅创建一次）。
+     * `IWindowManager.captureDisplay` 在 AIDL 中声明为 `oneway`，内核 Binder 驱动会把 `callingPid` 清零；
+     * 改为同步事务后内核填写真实守护 PID，使 `WmsCaptureExcludeHook` 精确识别本守护且绝不误伤外部截屏方。
+     */
+    private val syncCaptureWindowManager: Any by lazy {
+        wrapWindowManagerForSyncCapture(windowManager)
     }
 
     private val displayManagerGlobal: Any by lazy {
@@ -488,7 +564,7 @@ internal class PrivilegedActions(
     ): CaptureDisplayResult {
         val size = runCatching { displaySize(displayId) }.getOrNull()
         return captureDisplayViaWms(
-            wms = windowManager,
+            wms = syncCaptureWindowManager,
             displayId = displayId,
             maxEdge = maxEdge,
             quality = quality,
@@ -1152,7 +1228,81 @@ internal class PrivilegedActions(
         }
 
         /**
+         * 剥离 `IBinder.FLAG_ONEWAY` 标志并以同步事务转发到真实远端 `IBinder`：
+         * - 调用方已提供非空 `reply` 时直接复用并清除 `FLAG_ONEWAY`；
+         * - 调用方为 `oneway` 代理传 `reply == null` 时分配临时 `syncReply`；若服务端通过
+         *   `Binder.execTransactInternal` 写回异常（或同步 ROM 写 `writeNoException()`，即 `dataSize >=
+         *   4`），重定位至 0 并调 `readException()` 立刻透传异常，最后无条件 `recycle()`。
+         */
+        internal fun <P> transactStrippingOneway(
+            code: Int,
+            data: P,
+            reply: P?,
+            flags: Int,
+            obtainReply: () -> ReplyParcelHandle?,
+            forward: (code: Int, data: P, reply: Any?, syncFlags: Int) -> Boolean,
+        ): Boolean {
+            val syncFlags = flags and IBinder.FLAG_ONEWAY.inv()
+            if (reply != null) {
+                return forward(code, data, reply, syncFlags)
+            }
+            val syncReply = obtainReply() ?: return forward(code, data, null, syncFlags)
+            return try {
+                val ok = forward(code, data, syncReply, syncFlags)
+                if (ok && syncReply.dataSize() >= Int.SIZE_BYTES) {
+                    syncReply.setDataPosition(0)
+                    syncReply.readException()
+                }
+                ok
+            } finally {
+                syncReply.recycle()
+            }
+        }
+
+        /**
+         * 将真实 `IWindowManager` 代理幂等包装为经 [SyncFlagBinder] 发同步事务的代理；非 `IInterface` 假对象、 `asBinder()
+         * == null` 或包装后反射不可用时无感回落原对象。
+         */
+        internal fun wrapWindowManagerForSyncCapture(wms: Any): Any {
+            if (wms !is IInterface) return wms
+            val remote = runCatching { wms.asBinder() }.getOrNull() ?: return wms
+            if (remote is SyncFlagBinder) return wms
+            val stubCandidates =
+                listOfNotNull(
+                    wms.javaClass.enclosingClass,
+                    ReflectMatcher.loadClassOrNull(
+                        "android.view.IWindowManager\$Stub",
+                        wms.javaClass.classLoader,
+                    ),
+                )
+            val asInterface =
+                stubCandidates.firstNotNullOfOrNull { cls ->
+                    ReflectMatcher.findMethod(
+                        cls,
+                        ReflectMatcher.MethodQuery(
+                            name = "asInterface",
+                            exactParamTypes = listOf(IBinder::class.java),
+                        ),
+                    )
+                } ?: return wms
+            val wrapped =
+                runCatching { asInterface.invoke(null, SyncFlagBinder(remote)) }.getOrNull()
+                    ?: return wms
+            val hasCapture =
+                ReflectMatcher.findMethod(
+                    wrapped.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "captureDisplay",
+                        exactParamTypes = listOf(Int::class.javaPrimitiveType, null, null),
+                    ),
+                ) != null
+            return if (hasCapture) wrapped else wms
+        }
+
+        /**
          * 双代自适应调用 `IWindowManager.captureDisplay(int, CaptureArgs, ScreenCaptureListener)`：
+         * - 真实 `IInterface` 代理自动经 [wrapWindowManagerForSyncCapture] 剥离 `FLAG_ONEWAY` 发同步事务， 使内核填入真实
+         *   `callingPid` 供 `WmsCaptureExcludeHook` 精确鉴权；
          * - 动态读取方法 `parameterTypes[1]`（API 35 `ScreenCapture$CaptureArgs` / API 36–37
          *   `ScreenCaptureInternal$CaptureArgs`）与 `parameterTypes[2]`（`ScreenCaptureListener`）；
          * - 回调构造器全版本强制绑定 [ObjIntConsumer]（禁用 `BiConsumer`）；
@@ -1171,9 +1321,10 @@ internal class PrivilegedActions(
             hardwareRenderer: CaptureHardwareRenderer = defaultCaptureHardwareRenderer,
             timeoutMs: Long = CAPTURE_TIMEOUT_MS,
         ): CaptureDisplayResult {
+            val targetWms = wrapWindowManagerForSyncCapture(wms)
             val captureMethod =
                 ReflectMatcher.findMethod(
-                    wms.javaClass,
+                    targetWms.javaClass,
                     ReflectMatcher.MethodQuery(
                         name = "captureDisplay",
                         exactParamTypes = listOf(Int::class.javaPrimitiveType, null, null),
@@ -1301,7 +1452,7 @@ internal class PrivilegedActions(
                 }
 
             try {
-                invokeReflect(captureMethod, wms, displayId, captureArgs, listener)
+                invokeReflect(captureMethod, targetWms, displayId, captureArgs, listener)
             } catch (t: Throwable) {
                 val prev = stateRef.getAndSet(CAPTURE_STATE_CANCELLED)
                 if (prev is CaptureCallbackDelivery) {

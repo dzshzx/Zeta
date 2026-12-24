@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.phone
 
+import android.os.Binder
+import android.os.IBinder
+import android.os.IInterface
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.util.Base64
@@ -1011,6 +1014,218 @@ class ScreenCaptureCompatTest {
         assertEquals(1, hwNormal.closeCount.get())
         assertEquals(1, hwSecureReject.closeCount.get())
         assertEquals(1, hwSecureTile.closeCount.get())
+    }
+
+    private class FakeReplyParcel(
+        private val sizeBytes: Int = 0,
+        private val exceptionOnRead: Throwable? = null,
+    ) : PrivilegedActions.ReplyParcelHandle {
+        var positionSetTo: Int? = null
+        var readExceptionCalls = 0
+        var recycleCalls = 0
+
+        override fun dataSize(): Int = sizeBytes
+
+        override fun setDataPosition(pos: Int) {
+            positionSetTo = pos
+        }
+
+        override fun readException() {
+            readExceptionCalls++
+            exceptionOnRead?.let { throw it }
+        }
+
+        override fun recycle() {
+            recycleCalls++
+        }
+    }
+
+    @Suppress("unused")
+    private class FakeSyncWmsStub {
+        class Proxy(private val remote: IBinder) : IInterface {
+            override fun asBinder(): IBinder = remote
+
+            fun captureDisplay(
+                displayId: Int,
+                args: FakeApi37ScreenCaptureInternal.CaptureArgs,
+                listener: FakeApi37ScreenCaptureInternal.ScreenCaptureListener,
+            ) {
+                throw SecurityException("READ_FRAME_BUFFER denied on sync transact")
+            }
+        }
+
+        companion object {
+            var lastBinderPassed: IBinder? = null
+            var lastQueryLocalResult: IInterface? = null
+            var returnNull = false
+            var throwOnAsInterface = false
+
+            @JvmStatic
+            fun asInterface(binder: IBinder): Any? {
+                lastBinderPassed = binder
+                lastQueryLocalResult = binder.queryLocalInterface("android.view.IWindowManager")
+                if (throwOnAsInterface) throw IllegalStateException("broken stub")
+                if (returnNull) return null
+                return Proxy(binder)
+            }
+        }
+    }
+
+    @Test
+    fun transactStrippingOnewayClearsFlagHandlesEmptyReplyAndRethrowsServerException() {
+        // 1. oneway (flags=1) + null reply + 0-byte normal server reply: strips FLAG_ONEWAY,
+        //    never calls readException(), recycles syncReply once
+        val emptyReply = FakeReplyParcel(sizeBytes = 0)
+        var capturedFlags = -1
+        var capturedReply: Any? = null
+        val okEmpty =
+            PrivilegedActions.transactStrippingOneway(
+                code = 148,
+                data = "payload",
+                reply = null,
+                flags = IBinder.FLAG_ONEWAY or 0x10,
+                obtainReply = { emptyReply },
+                forward = { _, _, r, f ->
+                    capturedFlags = f
+                    capturedReply = r
+                    true
+                },
+            )
+        assertTrue(okEmpty)
+        assertEquals(0x10, capturedFlags)
+        assertTrue(capturedReply === emptyReply)
+        assertEquals(0, emptyReply.readExceptionCalls)
+        assertEquals(1, emptyReply.recycleCalls)
+
+        // 2. Server writes SecurityException (dataSize > 0): resets position to 0, rethrows, and
+        //    still recycles syncReply once
+        val errReply =
+            FakeReplyParcel(
+                sizeBytes = 64,
+                exceptionOnRead = SecurityException("Requires READ_FRAME_BUFFER"),
+            )
+        try {
+            PrivilegedActions.transactStrippingOneway(
+                code = 148,
+                data = "payload",
+                reply = null,
+                flags = IBinder.FLAG_ONEWAY,
+                obtainReply = { errReply },
+                forward = { _, _, _, f ->
+                    assertEquals(0, f)
+                    true
+                },
+            )
+            fail("expected SecurityException from syncReply.readException()")
+        } catch (e: SecurityException) {
+            assertTrue(e.message!!.contains("READ_FRAME_BUFFER"))
+        }
+        assertEquals(0, errReply.positionSetTo)
+        assertEquals(1, errReply.readExceptionCalls)
+        assertEquals(1, errReply.recycleCalls)
+
+        // 3. Modified sync ROM writes 4-byte writeNoException(): reads cleanly and recycles once
+        val noExReply = FakeReplyParcel(sizeBytes = 4, exceptionOnRead = null)
+        assertTrue(
+            PrivilegedActions.transactStrippingOneway(
+                code = 148,
+                data = "payload",
+                reply = null,
+                flags = IBinder.FLAG_ONEWAY,
+                obtainReply = { noExReply },
+                forward = { _, _, _, _ -> true },
+            ),
+        )
+        assertEquals(0, noExReply.positionSetTo)
+        assertEquals(1, noExReply.readExceptionCalls)
+        assertEquals(1, noExReply.recycleCalls)
+
+        // 4. Caller already passed non-null reply: reuses caller reply without allocating/recycling
+        var obtainCalled = 0
+        var forwardedReply: Any? = null
+        assertTrue(
+            PrivilegedActions.transactStrippingOneway(
+                code = 148,
+                data = "payload",
+                reply = "caller-reply",
+                flags = IBinder.FLAG_ONEWAY,
+                obtainReply = {
+                    obtainCalled++
+                    FakeReplyParcel()
+                },
+                forward = { _, _, r, f ->
+                    assertEquals(0, f)
+                    forwardedReply = r
+                    true
+                },
+            ),
+        )
+        assertEquals(0, obtainCalled)
+        assertEquals("caller-reply", forwardedReply)
+    }
+
+    @Test
+    fun wrapWindowManagerForSyncCaptureWrapsIdempotentlyFallsBackSafelyAndMapsSyncPermError() {
+        FakeSyncWmsStub.lastBinderPassed = null
+        FakeSyncWmsStub.lastQueryLocalResult = null
+        FakeSyncWmsStub.returnNull = false
+        FakeSyncWmsStub.throwOnAsInterface = false
+
+        // 1. Non-IInterface fake object passes through untouched
+        val plainFake = FakeApi37ScreenCaptureInternal.FakeWindowManager(bufferProvider = { null })
+        assertTrue(PrivilegedActions.wrapWindowManagerForSyncCapture(plainFake) === plainFake)
+
+        // 2. IInterface with null asBinder() passes through untouched
+        val nullBinderIface =
+            object : IInterface {
+                override fun asBinder(): IBinder? = null
+            }
+        assertTrue(
+            PrivilegedActions.wrapWindowManagerForSyncCapture(nullBinderIface) === nullBinderIface,
+        )
+
+        // 3. Real IInterface Stub$Proxy wraps with SyncFlagBinder (extends Binder,
+        //    queryLocalInterface == null) and is idempotent on second call
+        val rawBinder = Binder()
+        val origProxy = FakeSyncWmsStub.Proxy(rawBinder)
+        val wrapped = PrivilegedActions.wrapWindowManagerForSyncCapture(origProxy)
+        assertTrue(wrapped is FakeSyncWmsStub.Proxy)
+        val syncBinder = (wrapped as FakeSyncWmsStub.Proxy).asBinder()
+        assertTrue("SyncFlagBinder must extend android.os.Binder", syncBinder is Binder)
+        assertTrue(syncBinder is PrivilegedActions.SyncFlagBinder)
+        assertTrue((syncBinder as PrivilegedActions.SyncFlagBinder).delegate === rawBinder)
+        assertNull(FakeSyncWmsStub.lastQueryLocalResult)
+        assertTrue(PrivilegedActions.wrapWindowManagerForSyncCapture(wrapped) === wrapped)
+
+        // 4. Fallback when Stub.asInterface returns null or throws
+        FakeSyncWmsStub.returnNull = true
+        assertTrue(PrivilegedActions.wrapWindowManagerForSyncCapture(origProxy) === origProxy)
+        FakeSyncWmsStub.returnNull = false
+        FakeSyncWmsStub.throwOnAsInterface = true
+        assertTrue(PrivilegedActions.wrapWindowManagerForSyncCapture(origProxy) === origProxy)
+        FakeSyncWmsStub.throwOnAsInterface = false
+
+        // 5. Synchronous SecurityException maps immediately to ERR_PERM (no 3s timeout hang)
+        val startNs = System.nanoTime()
+        val permErr = assertActionException {
+            PrivilegedActions.captureDisplayViaWms(
+                wms = origProxy,
+                displayId = 0,
+                maxEdge = 1056,
+                quality = 80,
+                rejectSecure = false,
+                computeGrid = false,
+                displaySize = 1080 to 2400,
+                hardwareRenderer = { _, _, _, _, _ -> CaptureDisplayResult(1, 1, null, "AA==") },
+                timeoutMs = 3_000L,
+            )
+        }
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs)
+        assertEquals(PrivilegedActions.ERR_PERM, permErr.code)
+        assertTrue(
+            "sync SecurityException must fail immediately, took ${elapsedMs}ms",
+            elapsedMs < 1_000L,
+        )
     }
 
     private fun assertActionException(block: () -> Unit): PrivilegedActions.ActionException {
