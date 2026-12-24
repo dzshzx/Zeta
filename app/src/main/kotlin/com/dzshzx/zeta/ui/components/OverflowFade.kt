@@ -78,25 +78,57 @@ internal fun calculatePaddedBringIntoViewScroll(
     }
 }
 
-/** 为可滚动弹层与对话框提供带上下边缘净空的 [LocalBringIntoViewSpec]，防止焦点输入框底边被裁切或压进渐隐带。 */
+/**
+ * 按外层纵向滚动视口尺寸 [viewportSizePx] 限定带净空 `BringIntoView` 的生效范围：
+ * 仅当请求所属容器尺寸与绑定滚动视口一致时才施加边缘净空，避免子树内嵌套横向滚动条或内部多行输入框误用外层净空。
+ */
+internal fun calculateScopedPaddedBringIntoViewScroll(
+    fallback: BringIntoViewSpec,
+    viewportSizePx: Int,
+    offset: Float,
+    size: Float,
+    containerSize: Float,
+    topClearancePx: Float,
+    bottomClearancePx: Float,
+): Float {
+    if (viewportSizePx <= 1 || abs(containerSize - viewportSizePx.toFloat()) > 2f) {
+        return fallback.calculateScrollDistance(offset, size, containerSize)
+    }
+    return calculatePaddedBringIntoViewScroll(
+        offset = offset,
+        size = size,
+        containerSize = containerSize,
+        topClearancePx = topClearancePx,
+        bottomClearancePx = bottomClearancePx,
+    )
+}
+
+/**
+ * 为可滚动弹层与对话框的外层纵向 [scrollState] 提供带上下边缘净空的 [LocalBringIntoViewSpec]，防止焦点输入框底边被裁切或压进渐隐带；
+ * 非目标视口尺寸的请求回退至父级 spec，调用方同时应在滚动容器子节点处恢复父级 spec 以彻底隔绝嵌套滚动容器。
+ */
 @Composable
 internal fun ProvideScrollEdgeBringIntoView(
+    scrollState: ScrollState,
     topClearance: Dp = OverflowFadeMaxLength,
     bottomClearance: Dp = PanelBringIntoViewBottomClearance,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
+    val parentSpec = LocalBringIntoViewSpec.current
     val topPx = with(density) { topClearance.toPx() }
     val bottomPx = with(density) { bottomClearance.toPx() }
     val spec =
-        remember(topPx, bottomPx) {
+        remember(scrollState, parentSpec, topPx, bottomPx) {
             object : BringIntoViewSpec {
                 override fun calculateScrollDistance(
                     offset: Float,
                     size: Float,
                     containerSize: Float,
                 ): Float =
-                    calculatePaddedBringIntoViewScroll(
+                    calculateScopedPaddedBringIntoViewScroll(
+                        fallback = parentSpec,
+                        viewportSizePx = scrollState.viewportSize,
                         offset = offset,
                         size = size,
                         containerSize = containerSize,

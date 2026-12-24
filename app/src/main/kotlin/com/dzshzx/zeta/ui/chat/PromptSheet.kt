@@ -2,6 +2,8 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -1130,7 +1132,12 @@ private fun QuestionOptionItem(
         exit = foldExit(Alignment.Top),
         label = "question-option-extras",
     ) {
-        ChosenExtras(question, option.preview, answer)
+        ChosenExtras(
+            question = question,
+            preview = option.preview,
+            answer = answer,
+            bringIntoViewWhen = isExpandedSettled,
+        )
     }
 }
 
@@ -1151,7 +1158,10 @@ private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
         exit = foldExit(Alignment.Top),
         label = "question-other-extras",
     ) {
-        DialogOptionExtras(bottomPadding = ZetaSpacing.Md) {
+        DialogOptionExtras(
+            bottomPadding = ZetaSpacing.Md,
+            bringIntoViewWhen = isExpandedSettled,
+        ) {
             SheetTextField(
                 answer.other,
                 {
@@ -1164,11 +1174,25 @@ private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
     }
 }
 
+private val AnimatedVisibilityScope.isExpandedSettled: Boolean
+    get() =
+        transition.currentState == EnterExitState.Visible &&
+            transition.targetState == EnterExitState.Visible &&
+            !transition.isRunning
+
 @Composable
-private fun ChosenExtras(question: Question, preview: String?, answer: QuestionAnswer) {
+private fun ChosenExtras(
+    question: Question,
+    preview: String?,
+    answer: QuestionAnswer,
+    bringIntoViewWhen: Boolean = true,
+) {
     val showNotes = question.takesNotes && answer.chosen.isNotEmpty()
     if (preview == null && !showNotes) return
-    DialogOptionExtras(bottomPadding = ZetaSpacing.Md) {
+    DialogOptionExtras(
+        bottomPadding = ZetaSpacing.Md,
+        bringIntoViewWhen = bringIntoViewWhen,
+    ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
         ) {

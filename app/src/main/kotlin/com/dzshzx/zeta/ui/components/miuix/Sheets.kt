@@ -4,6 +4,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -454,29 +455,34 @@ private fun SheetBody(
             val endPad = padding.calculateEndPadding(dir)
             val topPad = padding.calculateTopPadding()
             val body: @Composable (Modifier, Dp) -> Unit = { mod, bottomPad ->
-                val renderBody: @Composable () -> Unit = {
-                    val scrollMod =
-                        if (scrollable)
-                            rememberScrollState().let {
-                                Modifier.overflowFade(it).verticalScroll(it)
+                if (scrollable) {
+                    val parentBringSpec = LocalBringIntoViewSpec.current
+                    val scroll = rememberScrollState()
+                    ProvideScrollEdgeBringIntoView(
+                        scrollState = scroll,
+                        topClearance = OverflowFadeMaxLength,
+                        bottomClearance = PanelBringIntoViewBottomClearance,
+                    ) {
+                        Column(
+                            mod.fillMaxWidth()
+                                .overflowFade(scroll)
+                                .verticalScroll(scroll)
+                                .padding(startPad, topPad, endPad, bottomPad),
+                            verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
+                        ) {
+                            CompositionLocalProvider(
+                                LocalBringIntoViewSpec provides parentBringSpec,
+                            ) {
+                                content()
                             }
-                        else Modifier
+                        }
+                    }
+                } else {
                     Column(
-                        mod.fillMaxWidth()
-                            .then(scrollMod)
-                            .padding(startPad, topPad, endPad, bottomPad),
+                        mod.fillMaxWidth().padding(startPad, topPad, endPad, bottomPad),
                         verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
                         content = content,
                     )
-                }
-                if (scrollable) {
-                    ProvideScrollEdgeBringIntoView(
-                        topClearance = OverflowFadeMaxLength,
-                        bottomClearance = PanelBringIntoViewBottomClearance,
-                        content = renderBody,
-                    )
-                } else {
-                    renderBody()
                 }
             }
             if (bottomBar == null) {

@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import android.view.WindowInsetsController
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
@@ -239,6 +241,63 @@ class DialogsTest : ComposeUiTest() {
             "深色主题下应清除浅色系统栏标记",
             0,
             dialogWindow!!.insetsController!!.systemBarsAppearance and mask,
+        )
+    }
+
+    @Test
+    fun pageDialogAndSheetDoNotLeakBringIntoViewSpecIntoNestedScrollChildren() {
+        var dialogInnerSpec: BringIntoViewSpec? = null
+        var sheetInnerSpec: BringIntoViewSpec? = null
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Scaffold {
+                    PageDialog(
+                        show = true,
+                        onDismissRequest = {},
+                        title = "标题",
+                        customContent = {
+                            dialogInnerSpec = LocalBringIntoViewSpec.current
+                            SmallNote("对话框正文")
+                        },
+                    ) {}
+                    PageBottomSheet(
+                        show = true,
+                        onDismissRequest = {},
+                        title = "面板",
+                        scrollable = true,
+                    ) {
+                        sheetInnerSpec = LocalBringIntoViewSpec.current
+                        SmallNote("面板正文")
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val dialogSpec = requireNotNull(dialogInnerSpec)
+        val sheetSpec = requireNotNull(sheetInnerSpec)
+        assertEquals(
+            "PageDialog 子树嵌套滚动容器不应继承外层 16dp/48dp BringIntoView 净空（左/上沿）",
+            0f,
+            dialogSpec.calculateScrollDistance(offset = 10f, size = 20f, containerSize = 80f),
+            0.01f,
+        )
+        assertEquals(
+            "PageDialog 子树嵌套滚动容器不应继承外层 16dp/48dp BringIntoView 净空（右/下沿）",
+            0f,
+            dialogSpec.calculateScrollDistance(offset = 50f, size = 20f, containerSize = 80f),
+            0.01f,
+        )
+        assertEquals(
+            "PageBottomSheet 子树嵌套滚动容器不应继承外层 16dp/48dp BringIntoView 净空（左/上沿）",
+            0f,
+            sheetSpec.calculateScrollDistance(offset = 10f, size = 20f, containerSize = 80f),
+            0.01f,
+        )
+        assertEquals(
+            "PageBottomSheet 子树嵌套滚动容器不应继承外层 16dp/48dp BringIntoView 净空（右/下沿）",
+            0f,
+            sheetSpec.calculateScrollDistance(offset = 50f, size = 20f, containerSize = 80f),
+            0.01f,
         )
     }
 }

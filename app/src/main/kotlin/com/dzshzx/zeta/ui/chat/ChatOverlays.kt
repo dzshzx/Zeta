@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -71,6 +72,7 @@ import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.setup.LoginScreen
@@ -200,7 +202,11 @@ internal fun ChatCompactionOverlay(
     onDismiss: () -> Unit = { flow.dismissIf<ChatOverlay.Compaction>() },
 ) {
     state.targetState = notice != null
-    val shown = rememberRetained(notice?.let { conversation to it })
+    val shown =
+        rememberRetainedWhile(
+            value = notice?.let { conversation to it },
+            keepWhenNull = state.isVisibleOrTransitioning,
+        )
     SlideInPage(state, onBack = onDismiss, onBackScrubChange = onBackScrubChange) {
         shown?.let { (ownerConversation, target) ->
             val currentNotice = whileStarted {

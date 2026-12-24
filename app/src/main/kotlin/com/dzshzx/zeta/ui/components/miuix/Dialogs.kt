@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import android.view.WindowInsetsController
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -146,8 +147,10 @@ fun PageDialog(
                     )
                 }
                 if (summary != null || customContent != null) {
+                    val parentBringSpec = LocalBringIntoViewSpec.current
                     val scroll = rememberScrollState()
                     ProvideScrollEdgeBringIntoView(
+                        scrollState = scroll,
                         topClearance = OverflowFadeMaxLength,
                         bottomClearance = PanelBringIntoViewBottomClearance,
                     ) {
@@ -159,12 +162,16 @@ fun PageDialog(
                                 .padding(bottom = ZetaSpacing.Xs),
                             verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
                         ) {
-                            if (summary != null)
-                                DialogSummaryText(
-                                    summary,
-                                    Modifier.padding(horizontal = DialogContentPadding),
-                                )
-                            if (customContent != null) InPanelSurface(customContent)
+                            CompositionLocalProvider(
+                                LocalBringIntoViewSpec provides parentBringSpec,
+                            ) {
+                                if (summary != null)
+                                    DialogSummaryText(
+                                        summary,
+                                        Modifier.padding(horizontal = DialogContentPadding),
+                                    )
+                                if (customContent != null) InPanelSurface(customContent)
+                            }
                         }
                     }
                 }

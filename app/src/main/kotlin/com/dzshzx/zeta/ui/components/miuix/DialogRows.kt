@@ -65,12 +65,14 @@ private const val MiuixCheckboxScale = 20f / 26f
 internal fun DialogOptionExtras(
     bottomPadding: Dp = ZetaSpacing.Md,
     topPadding: Dp = ZetaSpacing.Sm,
+    bringIntoViewWhen: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val rowPadding = LocalOptionRowPadding.current
     val bringIntoView = remember { BringIntoViewRequester() }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(bringIntoViewWhen) {
+        if (!bringIntoViewWhen) return@LaunchedEffect
         withFrameNanos {}
         bringIntoView.bringIntoView()
     }

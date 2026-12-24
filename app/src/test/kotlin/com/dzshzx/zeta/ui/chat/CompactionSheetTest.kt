@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,16 +13,21 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.dzshzx.zeta.core.Compaction
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.NoticeCode
 import com.dzshzx.zeta.core.NoticeDetailData
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -448,5 +454,72 @@ class CompactionSheetTest : ComposeUiTest() {
             .performScrollToNode(hasText(Strings.compactionSummaryTruncated()))
         compose.waitForIdle()
         compose.onNodeWithText(Strings.compactionSummaryTruncated()).assertIsDisplayed()
+    }
+}
+
+class CompactionOverlayMotionTest : ComposeUiTest(motionScale = 1f) {
+    private fun newStandaloneConversation(
+        store: com.dzshzx.zeta.core.ConversationStore,
+        id: String,
+    ): Conversation = Conversation(store, "/tmp/$id", sessionId = id, title = id)
+
+    @Test
+    fun chatCompactionOverlayRetainsOwnerDuringExitAndReleasesAfterExit() {
+        val runtime = Fixtures.readyRuntime(app)
+        var activeConversation by
+            mutableStateOf(newStandaloneConversation(runtime.conversations, "s-a"))
+        val convARef = WeakReference(activeConversation)
+        val noticeA =
+            NoticeItem(
+                id = "n-a",
+                text = "会话 A 压缩完成",
+                error = false,
+                code = NoticeCode.COMPACTED,
+                compaction = Compaction(trigger = "manual", preTokens = 112_000L),
+            )
+        var activeNotice by mutableStateOf<NoticeItem?>(noticeA)
+        val transition = MutableTransitionState(false)
+        val flow = ChatFlowState()
+
+        compose.setContent {
+            ZetaTheme {
+                ChatCompactionOverlay(
+                    conversation = activeConversation,
+                    notice = activeNotice,
+                    flow = flow,
+                    state = transition,
+                )
+            }
+        }
+        advanceUi(800)
+        compose.onNodeWithText("112K").assertIsDisplayed()
+        assertTrue(transition.currentState)
+
+        // 切到新会话并关闭详情页：退场首帧仍保留旧会话内容，退场收尾后立即释放旧 Conversation 引用
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle {
+            activeConversation = newStandaloneConversation(runtime.conversations, "s-b")
+            activeNotice = null
+        }
+        compose.mainClock.advanceTimeBy(32)
+        assertTrue(transition.isVisibleOrTransitioning)
+        compose.onNodeWithText("112K").assertExists()
+
+        compose.mainClock.autoAdvance = true
+        advanceUi(1_200)
+        assertFalse(transition.isVisibleOrTransitioning)
+
+        var collected = false
+        for (i in 0 until 8) {
+            System.gc()
+            System.runFinalization()
+            if (convARef.get() == null) {
+                collected = true
+                break
+            }
+            advanceUi(50)
+        }
+        assertTrue("退场动画收尾后 ChatCompactionOverlay 不得继续强引用已切走的旧 Conversation", collected)
+        assertNull(convARef.get())
     }
 }

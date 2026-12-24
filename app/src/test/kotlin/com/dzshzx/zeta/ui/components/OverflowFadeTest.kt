@@ -1,9 +1,11 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -140,5 +142,70 @@ class OverflowFadeTest {
             ),
             0.01f,
         )
+    }
+
+    @Test
+    fun scopedBringIntoViewDelegatesWhenViewportDiffersOrUnmeasured() {
+        val fallback =
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float,
+                    size: Float,
+                    containerSize: Float,
+                ): Float = 0f
+            }
+        // 视口尺寸匹配（300px）时应用净空滚动
+        assertEquals(
+            140f,
+            calculateScopedPaddedBringIntoViewScroll(
+                fallback = fallback,
+                viewportSizePx = 300,
+                offset = 230f,
+                size = 66f,
+                containerSize = 300f,
+                topClearancePx = 48f,
+                bottomClearancePx = 144f,
+            ),
+            0.01f,
+        )
+        // 嵌套横向/多行滚动容器尺寸（80px）与外层视口（300px）不同：透传给父级 fallback
+        assertEquals(
+            0f,
+            calculateScopedPaddedBringIntoViewScroll(
+                fallback = fallback,
+                viewportSizePx = 300,
+                offset = 50f,
+                size = 20f,
+                containerSize = 80f,
+                topClearancePx = 48f,
+                bottomClearancePx = 144f,
+            ),
+            0.01f,
+        )
+        // 尚未完成测量（viewportSizePx = 0）时安全回退给父级 fallback
+        assertEquals(
+            0f,
+            calculateScopedPaddedBringIntoViewScroll(
+                fallback = fallback,
+                viewportSizePx = 0,
+                offset = 230f,
+                size = 66f,
+                containerSize = 300f,
+                topClearancePx = 48f,
+                bottomClearancePx = 144f,
+            ),
+            0.01f,
+        )
+    }
+
+    @Test
+    fun retainedWhileHolderKeepsDuringExitAndClearsImmediatelyAfter() {
+        val holder = RetainedWhileHolder<String>()
+        assertNull(holder.update(null, keepWhenNull = false))
+        assertEquals("conv-a", holder.update("conv-a", keepWhenNull = true))
+        assertEquals("conv-a", holder.update(null, keepWhenNull = true))
+        assertNull(holder.update(null, keepWhenNull = false))
+        assertNull(holder.value)
+        assertEquals("conv-b", holder.update("conv-b", keepWhenNull = false))
     }
 }

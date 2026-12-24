@@ -1205,3 +1205,175 @@ class PromptSheetTest : ComposeUiTest() {
         )
     }
 }
+
+class PromptSheetMotionTest : ComposeUiTest(motionScale = 1f) {
+    @Test
+    fun questionOtherInputScrollsFullFieldIntoViewOnFirstClickWithoutFocus() {
+        val question =
+            Question(
+                question = "请选择下一步修复方案？",
+                header = "方案",
+                options =
+                    (1..5).map { idx ->
+                        QuestionOption(
+                            label = "方案 $idx",
+                            description = "第 $idx 个候选方案的详细说明文字，用于撑出纵向滚动视口。",
+                        )
+                    },
+                multiSelect = false,
+            )
+        val request =
+            PermissionRequest(
+                requestId = "q-other-first-click",
+                toolName = "AskUserQuestion",
+                input = buildJsonObject {},
+                questions = listOf(question),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Box(modifier = androidx.compose.ui.Modifier.size(width = 360.dp, height = 340.dp)) {
+                    Scaffold {
+                        PromptSheet(
+                            prompt = request,
+                            onReply = { _, _ -> },
+                            onElicit = { _, _, _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+        advanceUi(600)
+        // 首次点击底部「其他」且不聚焦/不输入：等 foldEnter 展开完成后输入框必须完整滚入安全区
+        compose.onNodeWithText(Strings.composerQuestionOther()).performScrollTo().performClick()
+        advanceUi(1_200)
+        val inputNode = compose.onNode(hasSetTextAction())
+        val node = inputNode.assertIsDisplayed().fetchSemanticsNode()
+        val unclippedHeight = with(compose.density) { node.size.height.toDp() }
+        val fieldBounds = inputNode.getBoundsInRoot()
+        val okBounds =
+            compose.onNodeWithText(Strings.composerOk()).assertIsDisplayed().getBoundsInRoot()
+        assertTrue(
+            "首次点击「其他」未输入时，输入框高度 (${fieldBounds.height}) 不得被滚动视口裁切（完整高 $unclippedHeight，fieldBounds=$fieldBounds，okBounds=$okBounds）",
+            fieldBounds.height >= unclippedHeight - 1.dp,
+        )
+        assertTrue(
+            "首次点击「其他」未输入时，输入框底边 (${fieldBounds.bottom}) 必须完整露出在底部按钮栏 (${okBounds.top}) 与 16dp 渐隐带上方",
+            fieldBounds.bottom <= okBounds.top - 24.dp,
+        )
+    }
+
+    @Test
+    fun questionPreviewOptionScrollsFullPreviewIntoViewWithoutInputFocus() {
+        val previewBody = (1..6).joinToString("\n") { "preview line $it" }
+        val question =
+            Question(
+                question = "请选择带预览的方案？",
+                header = "方案",
+                options =
+                    (1..5).map { idx ->
+                        QuestionOption(
+                            label = "方案 $idx",
+                            description = "第 $idx 个候选方案的详细说明文字，用于撑出纵向滚动视口。",
+                            preview = if (idx == 5) previewBody else null,
+                        )
+                    },
+                multiSelect = false,
+            )
+        val request =
+            PermissionRequest(
+                requestId = "q-preview-tight",
+                toolName = "AskUserQuestion",
+                input = buildJsonObject {},
+                questions = listOf(question),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Box(modifier = androidx.compose.ui.Modifier.size(width = 360.dp, height = 340.dp)) {
+                    Scaffold {
+                        PromptSheet(
+                            prompt = request,
+                            onReply = { _, _ -> },
+                            onElicit = { _, _, _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+        advanceUi(600)
+        compose.onNodeWithText("方案 5").performScrollTo().performClick()
+        advanceUi(1_200)
+        val previewNode = compose.onNodeWithText("preview line 6", substring = true)
+        val node = previewNode.assertIsDisplayed().fetchSemanticsNode()
+        val unclippedHeight = with(compose.density) { node.size.height.toDp() }
+        val previewBounds = previewNode.getBoundsInRoot()
+        val okBounds =
+            compose.onNodeWithText(Strings.composerOk()).assertIsDisplayed().getBoundsInRoot()
+        assertTrue(
+            "选中带预览选项后，预览块高度 (${previewBounds.height}) 不得被滚动视口裁切（完整高 $unclippedHeight，previewBounds=$previewBounds，okBounds=$okBounds）",
+            previewBounds.height >= unclippedHeight - 1.dp,
+        )
+        assertTrue(
+            "选中带预览选项后，预览块底边 (${previewBounds.bottom}) 必须完整露出在底部按钮栏 (${okBounds.top}) 与 16dp 渐隐带上方",
+            previewBounds.bottom <= okBounds.top - 24.dp,
+        )
+    }
+
+    @Test
+    fun questionOtherInputScrollsIntoViewWithoutTypingAndOnMidExitReselect() {
+        val question =
+            Question(
+                question = "请选择下一步修复方案？",
+                header = "方案",
+                options =
+                    (1..5).map { idx ->
+                        QuestionOption(
+                            label = "方案 $idx",
+                            description = "第 $idx 个候选方案的详细说明文字，用于撑出纵向滚动视口。",
+                        )
+                    },
+                multiSelect = false,
+            )
+        val request =
+            PermissionRequest(
+                requestId = "q-other-no-focus",
+                toolName = "AskUserQuestion",
+                input = buildJsonObject {},
+                questions = listOf(question),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Box(modifier = androidx.compose.ui.Modifier.size(width = 360.dp, height = 340.dp)) {
+                    Scaffold {
+                        PromptSheet(
+                            prompt = request,
+                            onReply = { _, _ -> },
+                            onElicit = { _, _, _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+        advanceUi(600)
+        // 展开「其他」后不聚焦不输入，中途切走再立即重新勾选（测试退场中途复选仍能完整滚入视口）
+        compose.onNodeWithText(Strings.composerQuestionOther()).performScrollTo().performClick()
+        advanceUi(80)
+        compose.onNodeWithText("方案 5").performClick()
+        advanceUi(80)
+        compose.onNodeWithText(Strings.composerQuestionOther()).performClick()
+        advanceUi(1_200)
+        val inputNode = compose.onNode(hasSetTextAction())
+        val node = inputNode.assertIsDisplayed().fetchSemanticsNode()
+        val unclippedHeight = with(compose.density) { node.size.height.toDp() }
+        val fieldBounds = inputNode.getBoundsInRoot()
+        val okBounds =
+            compose.onNodeWithText(Strings.composerOk()).assertIsDisplayed().getBoundsInRoot()
+        assertTrue(
+            "展开「其他」（含中途复选、未聚焦输入）时，输入框高度 (${fieldBounds.height}) 不得被裁切（完整高 $unclippedHeight，fieldBounds=$fieldBounds，okBounds=$okBounds）",
+            fieldBounds.height >= unclippedHeight - 1.dp,
+        )
+        assertTrue(
+            "展开「其他」（含中途复选、未聚焦输入）时，输入框底边 (${fieldBounds.bottom}) 必须完整露出在底部按钮栏 (${okBounds.top}) 与 16dp 渐隐带上方",
+            fieldBounds.bottom <= okBounds.top - 24.dp,
+        )
+    }
+}
