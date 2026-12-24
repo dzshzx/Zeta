@@ -426,8 +426,10 @@ internal fun PhoneTools.observe(
             checkUnchanged = checkVisionUnchanged,
         )
     }
-    // 非纯视觉观测路径清空旧视觉网格基线，防止 A(fast_vision)->B(tree)->A(fast_vision) 跨模式误报画面未变化
+    // 非纯视觉观测路径清空旧视觉网格基线与粘性视觉状态，防止跨模式误报画面未变化或误粘连
     lastVisionGrid = null
+    lastVisionModeActive = false
+    lastVisionPackage = null
     val effectiveScreenshot =
         when (observeMode) {
             ObserveMode.TREE -> false
@@ -535,6 +537,8 @@ private fun PhoneTools.observeFastVision(
     val front =
         UiSettleTracker.foregroundPackage(targetDisplay) ?: observer.foregroundApp(targetDisplay)
     if (onAgentDisplay) onObservedForeground(front?.substringBefore('/'))
+    lastVisionModeActive = true
+    lastVisionPackage = front?.substringBefore('/')
     val ime = service?.imeShown(targetDisplay) == true
     val typingPassword = observer.typingPassword(targetDisplay)
     val shot =

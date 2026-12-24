@@ -22,6 +22,8 @@ internal fun PhoneTools.act(
     /** 动完和动手前比一比，一模一样就提醒一句：只给做完一定看得出变化的动作用。 */
     visible: Boolean = false,
     checkVisionUnchanged: Boolean = visible,
+    /** 纯坐标手势（swipe / 坐标 tap / 无目标 scroll）在同应用 fast_vision 流中省略 observe_mode 时自动沿用 fast_vision。 */
+    stickyVisionEligible: Boolean = false,
     action: (Screen, MutableList<String>) -> String?,
 ): JsonObject {
     readyFailure()?.let {
@@ -57,7 +59,24 @@ internal fun PhoneTools.act(
     if (settleToken != null) {
         fastSettleAfterAction(pinned, frameBefore, settleToken, settleMs)
     }
-    val mode = parseObserveMode(a)
+    val explicitMode = parseObserveMode(a)
+    val currentFront =
+        UiSettleTracker.foregroundPackage(pinned.displayId)?.substringBefore('/')
+            ?: observer.foregroundApp(pinned.displayId)?.substringBefore('/')
+    val sameApp =
+        lastVisionPackage == null || currentFront == null || lastVisionPackage == currentFront
+    val mode =
+        if (
+            explicitMode == ObserveMode.AUTO &&
+                a.bool("screenshot") != true &&
+                stickyVisionEligible &&
+                lastVisionModeActive &&
+                sameApp
+        ) {
+            ObserveMode.FAST_VISION
+        } else {
+            explicitMode
+        }
     return observe(
         screenshot = a.bool("screenshot") == true,
         maxNodes = 60,

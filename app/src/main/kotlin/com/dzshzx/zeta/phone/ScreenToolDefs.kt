@@ -26,7 +26,12 @@ import kotlinx.serialization.json.putJsonObject
 internal object ScreenToolDefs {
     private fun JsonObjectBuilder.after(describeEdge: Boolean = false) {
         prop("screenshot", "boolean")
-        enumProp("observe_mode", listOf("auto", "tree", "fast_vision", "hybrid", "none"))
+        enumProp(
+            "observe_mode",
+            listOf("auto", "tree", "fast_vision", "hybrid", "none"),
+            if (describeEdge) "fast_vision skips tree; auto keeps fast_vision on coord gestures."
+            else "",
+        )
         prop(
             "image_max_edge",
             "integer",

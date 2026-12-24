@@ -45,7 +45,7 @@ internal object PhoneToolCatalog {
             "(payment, password, captcha, a login or permission prompt meant for them) or when they want to see the result in that app; after it you are on the main screen. " +
             "Call `release_gui` when you finish UI operations to hide the floating capsule and sleep (or close) the background screen. " +
             "Use `display: main` with `open_app` only when the user wants it done in front of them. " +
-            "Ask for `screenshot: true` only when the list is not enough (images, games, canvas-drawn pages); it costs far more than the list. " +
+            "Use `observe_mode: fast_vision` (compact screenshot) when the control list is not enough (images, games, canvas-drawn pages); prefer `tree` for native UI. " +
             "Many system apps can do things themselves when asked: check `app_tools` before driving a system app's screen. " +
             "`shell` runs a command as root on the phone, not on the computer your Bash tool runs on: " +
             "use it for pm, am, cmd, settings, dumpsys, getprop, logcat and the like. " +

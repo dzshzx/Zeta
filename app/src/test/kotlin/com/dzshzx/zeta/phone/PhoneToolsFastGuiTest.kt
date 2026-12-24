@@ -1240,4 +1240,89 @@ class PhoneToolsFastGuiTest {
             targetsMainDisplay(tomb, "run_steps", recoverBatch),
         )
     }
+
+    @Test
+    fun coordinateGesturesStayInFastVisionWithinSameAppAndResetOnTreeOrAppChange() {
+        val mainInjector =
+            object : DisplayInputInjector {
+                override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long) = true
+
+                override fun injectSwipe(
+                    displayId: Int,
+                    x1: Int,
+                    y1: Int,
+                    x2: Int,
+                    y2: Int,
+                    durationMs: Long,
+                    pressMs: Long,
+                    holdMs: Long,
+                ) = true
+
+                override fun injectKey(displayId: Int, keyCode: Int) = true
+            }
+        var currentPkg = "com.example.sheet"
+        val observer =
+            FakeScreenObserver(
+                mainSize = PhoneTools.Screen(1220, 2656),
+                foregroundByDisplay = mutableMapOf(0 to currentPkg),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("外壳顶栏", 500, 100)) },
+                fakeScreenshotBase64 = "ZmFrZS1qcGVn",
+            )
+        val phone = testPhoneTools(observer = observer, mainInput = mainInjector)
+
+        // 1. Enter fast_vision via screen()
+        val s1 =
+            phone.handle(
+                mcpToolCall(
+                    "screen",
+                    buildJsonObject {
+                        put("display", "main")
+                        put("observe_mode", "fast_vision")
+                    },
+                ),
+            )
+        assertFalse(toolIsError(s1))
+        assertEquals(0, observer.snapshotCalls)
+
+        // 2. Coordinate swipe omitting observe_mode MUST auto-stay in fast_vision (no wasted screen
+        // round-trip!)
+        val sw =
+            phone.handle(
+                mcpToolCall(
+                    "swipe",
+                    buildJsonObject {
+                        put("x1", 400)
+                        put("y1", 500)
+                        put("x2", 100)
+                        put("y2", 500)
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(sw), toolIsError(sw))
+        assertEquals("同应用 fast_vision 流中的坐标 swipe 应自动沿用 fast_vision 零树扫", 0, observer.snapshotCalls)
+        assertEquals(2, ((sw["result"] as JsonObject)["content"] as JsonArray).size)
+
+        // 3. Unset-target scroll omitting observe_mode also takes fast_vision zero-tree fast lane!
+        val sc = phone.handle(mcpToolCall("scroll", buildJsonObject { put("direction", "down") }))
+        assertFalse(toolTextOf(sc), toolIsError(sc))
+        assertEquals(0, observer.rootsCalls)
+        assertEquals(0, observer.snapshotCalls)
+        assertEquals(2, ((sc["result"] as JsonObject)["content"] as JsonArray).size)
+
+        // 4. Foreground app change resets sticky fast_vision back to AUTO tree!
+        observer.foregroundByDisplay[0] = "com.example.other"
+        val tapOtherApp =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 200)
+                        put("y", 400)
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(tapOtherApp), toolIsError(tapOtherApp))
+        assertEquals("前台应用切换后必须退出粘性 fast_vision 恢复树观测", 1, observer.snapshotCalls)
+        assertEquals(1, ((tapOtherApp["result"] as JsonObject)["content"] as JsonArray).size)
+    }
 }

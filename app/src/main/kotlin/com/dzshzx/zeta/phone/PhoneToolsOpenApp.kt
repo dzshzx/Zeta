@@ -56,6 +56,8 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
             toolFailure(launchErr)
         } else {
             if (screen == null && handler != null) slot.audio.movedToMain(handler)
+            lastVisionModeActive = false
+            lastVisionPackage = null
             val prevState = canvasState.get()
             if (screen != null) {
                 val switched =
@@ -266,6 +268,8 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
     }
     val screen = screenRef?.takeIf { it.alive } ?: return toolFailure("现在没有后台屏幕，应用本来就开在主屏上")
     val label = agentDisplayApp
+    lastVisionModeActive = false
+    lastVisionPackage = null
     val error =
         moveTopToMain(screen)
             ?: run {

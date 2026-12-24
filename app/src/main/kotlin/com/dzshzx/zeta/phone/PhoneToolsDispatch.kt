@@ -88,12 +88,20 @@ private fun PhoneTools.skippedAction(a: JsonObject): JsonObject =
                 ("isError" to JsonPrimitive(true)),
         )
 
+private fun isPureCoordinateAction(a: JsonObject): Boolean =
+    a.int("node") == null && ControlSelector.of(a.str("match"), a.str("id")) == null
+
 private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
     when (name) {
         "screen" -> look(a)
-        "tap" -> act(a, visible = true) { screen, notes -> tapTimes(screen, a, notes) }
+        "tap" ->
+            act(a, visible = true, stickyVisionEligible = isPureCoordinateAction(a)) { screen, notes
+                ->
+                tapTimes(screen, a, notes)
+            }
         "long_press" ->
-            act(a, visible = true) { screen, notes ->
+            act(a, visible = true, stickyVisionEligible = isPureCoordinateAction(a)) { screen, notes
+                ->
                 tap(
                     screen,
                     a,
@@ -101,11 +109,21 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
                     notes,
                 )
             }
-        "swipe" -> act(a, visible = true) { screen, _ -> swipe(screen, a) }
-        "scroll" ->
-            act(a, settleMs = 0, checkVisionUnchanged = true) { screen, notes ->
-                scroll(screen, a, notes)
+        "swipe" ->
+            act(a, visible = true, stickyVisionEligible = true) { screen, _ -> swipe(screen, a) }
+        "scroll" -> {
+            val unsetTarget = isPureCoordinateAction(a)
+            val stickyFast =
+                unsetTarget &&
+                    parseObserveMode(a) == ObserveMode.AUTO &&
+                    a.bool("screenshot") != true &&
+                    lastVisionModeActive
+            act(a, settleMs = 0, checkVisionUnchanged = true, stickyVisionEligible = unsetTarget) {
+                screen,
+                notes ->
+                scroll(screen, a, notes, fastVisionOverride = stickyFast)
             }
+        }
         "type_text" -> act(a) { screen, notes -> typeText(screen, a, notes) }
         "press_key" ->
             act(a, visible = true) { _, notes -> pressKey(a.str("key").orEmpty(), notes) }

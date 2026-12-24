@@ -156,6 +156,8 @@ internal constructor(
     @Volatile internal var lastVisionGrid: ByteArray? = null
     @Volatile internal var lastImageSize: Pair<Int, Int>? = null
     @Volatile internal var lastImageScreenSize: Pair<Int, Int>? = null
+    @Volatile internal var lastVisionModeActive: Boolean = false
+    @Volatile internal var lastVisionPackage: String? = null
 
     /** 画布显式状态机：取代隐式布尔，确保虚拟屏断连后立刻进入毒化墓碑态、永不静默回落主屏。 */
     internal val canvasState = AtomicReference<CanvasState>(CanvasState.Unbound)
@@ -608,6 +610,8 @@ internal constructor(
                     UiSettleTracker.cancel(currentDisplay)
                 }
                 val screen = screenRef?.takeIf { it.alive }
+                lastVisionModeActive = false
+                lastVisionPackage = null
                 when {
                     screen == null -> {
                         if (canvasState.get() == CanvasState.Main(explicit = true)) {
@@ -693,6 +697,8 @@ internal constructor(
         lastVisionGrid = null
         lastImageSize = null
         lastImageScreenSize = null
+        lastVisionModeActive = false
+        lastVisionPackage = null
     }
 
     /** 将 [space] 下的坐标 `(x, y)` 安全换算为物理屏幕像素，拦截未截过图或超出当前截图尺寸的 `image_px` 越界点。 */
