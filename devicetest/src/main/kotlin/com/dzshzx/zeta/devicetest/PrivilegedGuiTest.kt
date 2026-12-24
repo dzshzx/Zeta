@@ -213,7 +213,7 @@ class PrivilegedGuiTest {
     }
 
     private fun verifyExternalScreencapKeepsCapsule() {
-        // 先彻底结束探针应用释放 FLAG_SECURE 安全层，再切至静态非安全系统跟踪页让胶囊以顶中 Home 全尺寸稳态呈现
+        // 先彻底结束探针应用释放 FLAG_SECURE 安全层，再切至静态非安全系统跟踪页等待胶囊自动停靠右侧 SideMini 落稳（避开 1.6s autoDock 飞行窗口）
         Device.run("am force-stop $PROBE")
         waitUntil(
             "探针安全页已彻底退出主屏",
@@ -251,11 +251,18 @@ class PrivilegedGuiTest {
                 BridgeClient.call(21, "wait", "duration_ms" to WAIT_MS),
             )
         var waited: BridgeClient.Replies? = null
+        val displayWidth = Device.ui.displayWidth
         val frame: WindowFrame
         val frameAfter: WindowFrame?
         try {
             waitUntil("后台屏 wait 已连上", 10_000) { bgWait.answered() }
-            frame = settledCapsuleFrame("后台屏挂出主屏 ZetaCapsule 并落稳", 10_000)
+            frame =
+                settledCapsuleFrame("后台屏挂出主屏 ZetaCapsule 并自动停靠右侧 SideMini 落稳", 10_000) {
+                    it.centerX > displayWidth * 3 / 4 &&
+                        it.right == displayWidth &&
+                        it.width in 1 until displayWidth / 2 &&
+                        it.height > 0
+                }
             assertTrue("后台屏 wait 结束前应已拿到稳态胶囊坐标", bgWait.running)
             capturePng(AFTER_PNG)
             frameAfter = WindowFrame.of("ZetaCapsule")
@@ -470,13 +477,17 @@ class PrivilegedGuiTest {
         Device.sh("screencap -p > $q && [ -s $q ]")
     }
 
-    private fun settledCapsuleFrame(what: String, timeoutMs: Long): WindowFrame {
+    private fun settledCapsuleFrame(
+        what: String,
+        timeoutMs: Long,
+        condition: (WindowFrame) -> Boolean,
+    ): WindowFrame {
         var last: WindowFrame? = null
         return waitFor(what, timeoutMs, seen = { "胶囊窗口 $last" }) {
             val now = WindowFrame.of("ZetaCapsule")
             val same = now == last
             last = now
-            now?.takeIf { same && it.width > 0 && it.height > 0 }
+            now?.takeIf { same && condition(it) }
         }
     }
 
