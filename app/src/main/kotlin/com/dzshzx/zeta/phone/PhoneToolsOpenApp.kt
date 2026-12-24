@@ -51,7 +51,7 @@ internal fun PhoneTools.openApp(a: JsonObject): JsonObject {
             slot.audio.mute(handler, screen.displayId, ::foregroundOnMain)
         val frameBefore = screen?.frameCount ?: 0L
         val settleToken = UiSettleTracker.beginAction(target)
-        val launchErr = rootError(startCommand(request, opening, target))
+        val launchErr = launchOpenRequest(request, opening, target, noAnim = screen != null).error
         if (launchErr != null) {
             toolFailure(launchErr)
         } else {
@@ -133,13 +133,12 @@ private fun PhoneTools.intentHandler(
     opening: OpeningApp,
 ): Checked<OpenHandler> {
     val appPackage = opening.packageName
-    val resolve =
-        "cmd package resolve-activity --brief --user 0 -a " +
-            RootExec.quote(request.intentAction) +
-            (request.uri?.let { " -d " + RootExec.quote(it) } ?: "") +
-            (appPackage?.let { " -p " + RootExec.quote(it) } ?: "")
+    val resolved = resolveIntentComponent(request, appPackage)
+    resolved.problem?.let {
+        return Checked.bad(it)
+    }
     val component =
-        SystemOutput.resolvedComponent(root(resolve).stdout)
+        resolved.value
             ?: return Checked.bad(
                 "没有应用能打开 " +
                     (request.uri ?: request.action) +
@@ -148,6 +147,47 @@ private fun PhoneTools.intentHandler(
     val handler = component.substringBefore('/').takeUnless { SystemOutput.isChooser(component) }
     val label = if (handler == null) "选择打开方式的界面" else opening.launcher?.label ?: appLabel(handler)
     return Checked.ok(OpenHandler(handler, label))
+}
+
+private fun PhoneTools.resolveIntentComponent(
+    request: OpenRequest,
+    appPackage: String?,
+): Checked<String?> {
+    if (!isRpcPermDenied(PhoneTools.OP_RESOLVE_ACTIVITY)) {
+        when (
+            val res =
+                privileged.resolveActivity(
+                    userId = 0,
+                    action = request.intentAction,
+                    uri = request.uri,
+                    pkg = appPackage,
+                )
+        ) {
+            is RpcResult.Ok -> {
+                val payload = res.payload.trim()
+                return Checked.ok(payload.takeUnless { it.isEmpty() || it == "NONE" })
+            }
+            is RpcResult.Err -> {
+                if (res.code == PrivilegedActions.ERR_PERM) {
+                    markRpcPermDenied(PhoneTools.OP_RESOLVE_ACTIVITY)
+                }
+                if (
+                    res.code != PrivilegedActions.ERR_PERM &&
+                        res.code != PrivilegedActions.ERR_NO_SERVICE
+                ) {
+                    return Checked.bad("解析 intent 失败：${res.detail.ifBlank { res.code }.take(300)}")
+                }
+            }
+            RpcResult.Unavailable -> Unit
+            RpcResult.Uncertain -> return Checked.bad("解析 intent 超时或守护中断，请重试")
+        }
+    }
+    val resolve =
+        "cmd package resolve-activity --brief --user 0 -a " +
+            RootExec.quote(request.intentAction) +
+            (request.uri?.let { " -d " + RootExec.quote(it) } ?: "") +
+            (appPackage?.let { " -p " + RootExec.quote(it) } ?: "")
+    return Checked.ok(SystemOutput.resolvedComponent(root(resolve).stdout))
 }
 
 private fun PhoneTools.backgroundFor(
@@ -207,6 +247,89 @@ private fun PhoneTools.mainScreenReason(handled: OpenHandler): String? {
     }
 }
 
+private class LaunchOutcome(val error: String?, val uncertain: Boolean = false)
+
+private fun PhoneTools.launchOpenRequest(
+    request: OpenRequest,
+    opening: OpeningApp,
+    target: Int,
+    noAnim: Boolean,
+): LaunchOutcome =
+    if (request.isIntent) {
+        startActivityFast(
+            displayId = target,
+            flags = FLAG_ACTIVITY_NEW_TASK,
+            noAnim = noAnim,
+            action = request.intentAction,
+            category = null,
+            uri = request.uri,
+            pkg = opening.packageName,
+            component = null,
+            fallbackCommand = startCommand(request, opening, target),
+        )
+    } else {
+        val launcher = opening.launcher!!
+        startActivityFast(
+            displayId = target,
+            flags = FLAG_ACTIVITY_NEW_TASK_RESET,
+            noAnim = noAnim,
+            action = "android.intent.action.MAIN",
+            category = "android.intent.category.LAUNCHER",
+            uri = null,
+            pkg = null,
+            component = "${launcher.packageName}/${launcher.activity}",
+            fallbackCommand = startCommand(request, opening, target),
+        )
+    }
+
+private fun PhoneTools.startActivityFast(
+    displayId: Int,
+    flags: Int,
+    noAnim: Boolean,
+    action: String?,
+    category: String?,
+    uri: String?,
+    pkg: String?,
+    component: String?,
+    fallbackCommand: String,
+): LaunchOutcome {
+    if (!isRpcPermDenied(PhoneTools.OP_START_ACTIVITY)) {
+        when (
+            val res =
+                privileged.startActivity(
+                    displayId = displayId,
+                    userId = 0,
+                    flags = flags,
+                    noAnim = noAnim,
+                    action = action,
+                    category = category,
+                    uri = uri,
+                    pkg = pkg,
+                    component = component,
+                )
+        ) {
+            is RpcResult.Ok -> return LaunchOutcome(error = null)
+            RpcResult.Uncertain ->
+                return LaunchOutcome(
+                    error = "启动应用超时或守护中断（可能已拉起，未自动重发），请检查界面状态",
+                    uncertain = true,
+                )
+            RpcResult.Unavailable -> Unit
+            is RpcResult.Err ->
+                when (res.code) {
+                    PrivilegedActions.ERR_PERM -> markRpcPermDenied(PhoneTools.OP_START_ACTIVITY)
+                    PrivilegedActions.ERR_NO_SERVICE,
+                    PrivilegedActions.ERR_BAD_ARGS -> Unit
+                    else ->
+                        return LaunchOutcome(
+                            error = "执行失败：${res.detail.ifBlank { res.code }.take(300)}",
+                        )
+                }
+        }
+    }
+    return LaunchOutcome(error = rootError(fallbackCommand))
+}
+
 private fun PhoneTools.startCommand(
     request: OpenRequest,
     opening: OpeningApp,
@@ -234,9 +357,29 @@ private fun PhoneTools.foregroundOnMain(): String? =
     observer.foregroundApp(mainDisplay)
         ?: rootTasks().firstOrNull { it.displayId == mainDisplay && it.visible }?.packageName
 
-/** 系统里的任务栈，最上层的在前（`am stack list`）。 */
+private class PrivilegedTasks(val tasks: List<RootTask>)
+
+private fun PhoneTools.queryTasksFast(): PrivilegedTasks? {
+    if (isRpcPermDenied(PhoneTools.OP_LIST_TASKS)) return null
+    return when (val res = privileged.listTasksResult()) {
+        is RpcResult.Ok ->
+            runCatching { PrivilegedActions.decodeTasksTsv(res.payload) }
+                .getOrNull()
+                ?.let(::PrivilegedTasks)
+        is RpcResult.Err -> {
+            if (res.code == PrivilegedActions.ERR_PERM) {
+                markRpcPermDenied(PhoneTools.OP_LIST_TASKS)
+            }
+            null
+        }
+        RpcResult.Unavailable,
+        RpcResult.Uncertain -> null
+    }
+}
+
+/** 系统里的任务栈，最上层的在前（优先经守护 `list_tasks`，不可用时回落 `am stack list`）。 */
 internal fun PhoneTools.rootTasks(): List<RootTask> =
-    SystemOutput.rootTasks(root(LIST_TASKS).stdout)
+    queryTasksFast()?.tasks ?: SystemOutput.rootTasks(root(LIST_TASKS).stdout)
 
 /**
  * 后台屏幕 [screen] 要醒来：禁掉此刻还在上面的应用的音频焦点。按任务列表现查，睡着期间退出了、被用户拿到主屏上的不会再禁；读不到列表时（root
@@ -309,20 +452,32 @@ internal fun PhoneTools.showToUser(a: JsonObject): JsonObject {
 }
 
 /**
- * 把后台屏幕最上面的真实应用移到主屏（三级移交链路：1. `am display move-stack` -> 2. `VdHelper ATM` -> 3. `launch_fallback`
- * 轮询主屏落定后再释放）；查明屏上没有别的真实应用了就把后台屏幕收掉，没查成就留着。返回问题。
+ * 把后台屏幕最上面的真实应用移到主屏（三级移交链路：1. 守护 `move_task` / `VdHelper ATM` -> 2. `am display move-stack` ->
+ * 3. `launch_fallback` 轮询主屏落定后再释放）；查明屏上没有别的真实应用了就把后台屏幕收掉，没查成就留着。返回问题。
  */
 internal fun PhoneTools.moveTopToMain(screen: AgentDisplay): String? {
     if (screen.asleep.value && !screen.wake() && screen.alive) return "后台屏幕在休眠，没能唤醒"
     val task = VirtualTaskSelector.topTask(rootTasks(), screen.displayId) ?: return "后台屏幕上没有应用"
-    val tier1Error = rootError("am display move-stack ${task.id} $mainDisplay")
-    var movedByFallback = false
-    if (tier1Error != null) {
-        val tier2Ok = runCatching {
-            screen.moveTaskToDisplay(task.id, mainDisplay)
+    var moved = false
+    if (!isRpcPermDenied(PhoneTools.OP_MOVE_TASK)) {
+        when (val res = privileged.moveTask(task.id, mainDisplay)) {
+            is RpcResult.Ok -> moved = true
+            is RpcResult.Err -> {
+                if (res.code == PrivilegedActions.ERR_PERM) {
+                    markRpcPermDenied(PhoneTools.OP_MOVE_TASK)
+                }
+            }
+            RpcResult.Uncertain -> return "将应用移到主屏超时或守护中断（可能已移交，未自动重试），请检查界面状态"
+            RpcResult.Unavailable -> Unit
         }
-            .getOrDefault(false)
-        if (!tier2Ok) {
+    }
+    if (!moved) {
+        moved = runCatching { screen.moveTaskToDisplay(task.id, mainDisplay) }.getOrDefault(false)
+    }
+    var movedByFallback = false
+    if (!moved) {
+        val tier2Error = rootError("am display move-stack ${task.id} $mainDisplay")
+        if (tier2Error != null) {
             val tier3Error = launchFallbackToMain(task)
             if (tier3Error != null) return tier3Error
             movedByFallback = true
@@ -332,13 +487,16 @@ internal fun PhoneTools.moveTopToMain(screen: AgentDisplay): String? {
     if (movedByFallback) {
         task.packageName?.let { waitMainDisplaySettle(it) }
     }
-    val left = root(LIST_TASKS)
+    val remainingTasks =
+        queryTasksFast()?.tasks
+            ?: root(LIST_TASKS)
+                .takeIf { it.exitCode == 0 }
+                ?.let {
+                    SystemOutput.rootTasks(it.stdout)
+                }
     val emptied =
-        left.exitCode == 0 &&
-            !VirtualTaskSelector.hasRemainingTasks(
-                SystemOutput.rootTasks(left.stdout),
-                screen.displayId,
-            )
+        remainingTasks != null &&
+            !VirtualTaskSelector.hasRemainingTasks(remainingTasks, screen.displayId)
     if (emptied) slot.release() else slot.changed()
     return null
 }
@@ -349,13 +507,36 @@ private fun PhoneTools.launchFallbackToMain(task: RootTask): String? {
         val short = SystemOutput.shortComponent(component)
         val cmd =
             "am start --user 0 --display $mainDisplay -n ${RootExec.quote(short)} -f 0x10200000"
-        if (rootError(cmd) == null) return null
+        val res =
+            startActivityFast(
+                displayId = mainDisplay,
+                flags = FLAG_ACTIVITY_NEW_TASK_RESET,
+                noAnim = false,
+                action = null,
+                category = null,
+                uri = null,
+                pkg = null,
+                component = short,
+                fallbackCommand = cmd,
+            )
+        if (res.error == null || res.uncertain) return res.error
     }
     val pkg = task.packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return "无法将应用移到主屏"
     val cmd =
         "am start --user 0 --display $mainDisplay -a android.intent.action.MAIN " +
             "-c android.intent.category.LAUNCHER -p ${RootExec.quote(pkg)} -f 0x10200000"
-    return rootError(cmd)
+    return startActivityFast(
+            displayId = mainDisplay,
+            flags = FLAG_ACTIVITY_NEW_TASK_RESET,
+            noAnim = false,
+            action = "android.intent.action.MAIN",
+            category = "android.intent.category.LAUNCHER",
+            uri = null,
+            pkg = pkg,
+            component = null,
+            fallbackCommand = cmd,
+        )
+        .error
 }
 
 private fun PhoneTools.waitMainDisplaySettle(packageName: String) {
@@ -420,6 +601,8 @@ internal fun PhoneTools.waitOpenReady(
 }
 
 private const val LIST_TASKS = "am stack list"
+private const val FLAG_ACTIVITY_NEW_TASK = 0x10000000
+private const val FLAG_ACTIVITY_NEW_TASK_RESET = 0x10200000
 private const val OPEN_SETTLE_MS = 1500L
 private const val HANDOFF_SETTLE_MS = 800L
 private const val LAUNCH_SETTLE_POLLS = 10

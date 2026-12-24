@@ -37,7 +37,8 @@ internal fun PhoneTools.typeText(
                 var focused = focusedInput(roots)
                 // 刚点完搜索框/输入框（可能跨 Activity 启动，如设置搜索页）时焦点常需 300-600ms 建立：
                 // 按 50ms 切片动态轮询最长 800ms，焦点一出现立刻返回；若是 Compose/WebView/小程序等未暴露无障碍节点的
-                // 输入框且软键盘已弹出（imeShown），满 200ms 确认无障碍无节点后立刻放行退路输入（ASCII 走 input text，中文走剪贴板粘贴）
+                // 输入框且软键盘已弹出（imeShown），满 450ms（IME_FALLBACK_GRACE_MS）确认无障碍无节点后立刻放行退路输入（ASCII 优先走常驻
+                // text_ascii、失败回退 input text，中文走剪贴板粘贴）
                 var imeOpen = false
                 var checkedIme = false
                 if (focused == null) {
@@ -153,9 +154,36 @@ private fun PhoneTools.setText(
     return done
 }
 
-/** 输入框不接受直接填入时的退路：系统的 input text，只认 ASCII。返回问题。 */
-private fun PhoneTools.inputText(value: String): String? =
-    inputTextProblem(value) ?: rootError(inputTextCommand(requireLiveDisplayId(), value))
+/** 输入框不接受直接填入时的退路：ASCII 优先走常驻 `text_ascii`，仅 `UNAVAILABLE` 时回落系统的 `input text`。返回问题。 */
+private fun PhoneTools.inputText(value: String): String? {
+    inputTextProblem(value)?.let {
+        return it
+    }
+    val targetDisplay = requireLiveDisplayId()
+    val outcome =
+        if (onAgentDisplay) {
+            screenRef?.injectTextAscii(value) ?: InjectOutcome.UNAVAILABLE
+        } else if (isRpcPermDenied(PhoneTools.OP_TEXT_ASCII)) {
+            InjectOutcome.UNAVAILABLE
+        } else if (mainInput === privileged) {
+            when (val res = privileged.injectTextAsciiResult(targetDisplay, value)) {
+                is RpcResult.Err -> {
+                    if (res.code == PrivilegedActions.ERR_PERM) {
+                        markRpcPermDenied(PhoneTools.OP_TEXT_ASCII)
+                    }
+                    PrivilegedDaemonClient.toInjectOutcome(res)
+                }
+                else -> PrivilegedDaemonClient.toInjectOutcome(res)
+            }
+        } else {
+            mainInput.injectTextAscii(targetDisplay, value)
+        }
+    return when (outcome) {
+        InjectOutcome.INJECTED -> null
+        InjectOutcome.UNCERTAIN -> "文本输入超时或守护中断（可能已输入，未自动重发），请检查界面状态"
+        InjectOutcome.UNAVAILABLE -> rootError(inputTextCommand(requireLiveDisplayId(), value))
+    }
+}
 
 /** 非 ASCII 文字（如中文）在 Compose/WebView/自定义输入框无障碍不可写时的退路：写剪贴板后派发 KEYCODE_PASTE（279）。 */
 private fun PhoneTools.pasteTextFallback(value: String, notes: MutableList<String>): String? {
@@ -205,8 +233,40 @@ internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): Strin
             InjectOutcome.UNAVAILABLE -> Unit
         }
     }
+    if (name == "wake") {
+        val wakeOutcome =
+            if (onAgentDisplay) mainInput.injectKey(mainDisplay, KEYCODE_WAKEUP)
+            else injectKeyFast(targetDisplay, KEYCODE_WAKEUP)
+        when (wakeOutcome) {
+            InjectOutcome.INJECTED -> return null
+            InjectOutcome.UNCERTAIN -> return "按键 $key 注入超时或守护中断（可能已生效，未自动重发），请检查界面状态"
+            InjectOutcome.UNAVAILABLE -> Unit
+        }
+    }
+    val statusBarAction =
+        when (name) {
+            "notifications" -> "expand_notifications"
+            "quick_settings" -> "expand_settings"
+            else -> null
+        }
+    if (statusBarAction != null && statusBarFast(statusBarAction)) return null
     val command = keyCommand(requireLiveDisplayId(), name) ?: return "不认识的按键：$key"
     return rootError(command)
+}
+
+private fun PhoneTools.statusBarFast(action: String): Boolean {
+    if (isRpcPermDenied(PhoneTools.OP_STATUSBAR)) return false
+    return when (val res = privileged.statusBar(action)) {
+        is RpcResult.Ok -> true
+        is RpcResult.Err -> {
+            if (res.code == PrivilegedActions.ERR_PERM) {
+                markRpcPermDenied(PhoneTools.OP_STATUSBAR)
+            }
+            false
+        }
+        RpcResult.Unavailable,
+        RpcResult.Uncertain -> false
+    }
 }
 
 private fun PhoneTools.injectKeyFast(displayId: Int, keyCode: Int): InjectOutcome =
@@ -310,6 +370,7 @@ private const val FOCUS_WAIT_MAX_MS = 800L
 private const val IME_FALLBACK_GRACE_MS = 450L
 private const val COMPOSE_RECOMPOSE_RETRY_MS = 50L
 private const val KEYCODE_ENTER = 66
+private const val KEYCODE_WAKEUP = 224
 private const val KEYCODE_PASTE = 279
 
 private fun focusedInput(roots: List<AccessibilityNodeInfo>?): AccessibilityNodeInfo? =

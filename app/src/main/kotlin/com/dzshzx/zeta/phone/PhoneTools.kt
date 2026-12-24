@@ -90,6 +90,7 @@ internal constructor(
     internal val main: MainThread = MainThread.android(),
     internal val observer: ScreenObserver = AndroidScreenObserver(context),
     internal val mainInput: DisplayInputInjector = PrivilegedDaemonClient.forContext(context),
+    internal val privileged: PrivilegedRpc = mainInput as? PrivilegedRpc ?: NoopPrivilegedRpc,
     createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
     audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     recordDelivery: RecordDelivery = RecordDelivery.Local,
@@ -205,6 +206,14 @@ internal constructor(
 
     private val activeRequests = ConcurrentHashMap<RequestCancelKey, RequestCancelHandle>()
     private val currentRequestHandle = ThreadLocal<RequestCancelHandle?>()
+    private val permDeniedOps = ConcurrentHashMap.newKeySet<String>()
+
+    /** 单类特权 RPC 在本会话遇到 `ERR PERM` 后记录于此，后续同类调用直接回退原路径避免重复触发安全异常。 */
+    internal fun isRpcPermDenied(op: String): Boolean = op in permDeniedOps
+
+    internal fun markRpcPermDenied(op: String) {
+        permDeniedOps.add(op)
+    }
 
     internal fun expectedReleaseSeqForCurrentCall(): Long =
         currentRequestHandle.get()?.startReleaseSeq ?: releaseSeq.get()
@@ -648,7 +657,9 @@ internal constructor(
                 duration,
                 if (longPress) "input -d ${screen.displayId} swipe $px $py $px $py $duration"
                 else "input -d ${screen.displayId} tap $px $py",
-            )
+            ) {
+                screen.injectTap(px, py, duration)
+            }
         }
     }
 
@@ -686,20 +697,31 @@ internal constructor(
                 },
                 duration,
                 "input -d ${screen.displayId} swipe $x1 $y1 $x2 $y2 $duration",
-            )
+            ) {
+                screen.injectSwipe(x1, y1, x2, y2, duration)
+            }
         }
     }
 
-    /** 用户的手势（[userGestures] 的线程上，按先后一个个做）：拿着 [lock]，不和代理正在做的动作交错。 */
+    /**
+     * 用户的手势（[userGestures] 的线程上，按先后一个个做）：优先走常驻注入通道，仅 `UNAVAILABLE` 时回落无障碍与 `input`（遇 `UNCERTAIN`
+     * 不重发防双点）。
+     */
     private fun dispatchByUser(
         screen: AgentDisplay,
         path: Path,
         durationMs: Long,
         fallback: String,
+        inject: () -> InjectOutcome,
     ) {
         lock.withLock {
             if (screenRef !== screen || !screen.alive) return
             if (screen.asleep.value && !screen.wake()) return
+            when (inject()) {
+                InjectOutcome.INJECTED,
+                InjectOutcome.UNCERTAIN -> return
+                InjectOutcome.UNAVAILABLE -> Unit
+            }
             if (
                 ZetaAccessibilityService.instance?.gesture(screen.displayId, path, durationMs) ==
                     true
@@ -1291,6 +1313,16 @@ internal constructor(
 
         /** 总是作用在主屏上的按键。 */
         internal val GLOBAL_KEYS = setOf("wake", "notifications", "quick_settings")
+
+        /** 可按单会话独立降级的特权 RPC 操作名（与 [PrivilegedDaemon] 协议保持一致）。 */
+        internal const val OP_START_ACTIVITY = "start_activity"
+        internal const val OP_LIST_TASKS = "list_tasks"
+        internal const val OP_MOVE_TASK = "move_task"
+        internal const val OP_RESOLVE_ACTIVITY = "resolve_activity"
+        internal const val OP_STATUSBAR = "statusbar"
+        internal const val OP_DISPLAY_SIZE = "display_size"
+        internal const val OP_TEXT_ASCII = "text_ascii"
+        internal const val OP_MULTI_TAP = "multi_tap"
 
         /** 用户在展开画面上的手势按先后一个个做（全应用同一时间只有一个胶囊）。 */
         private val userGestures by lazy {

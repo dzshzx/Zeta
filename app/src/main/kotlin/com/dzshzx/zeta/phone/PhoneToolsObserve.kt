@@ -206,11 +206,29 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
 
 internal fun PhoneTools.screen(): Screen? {
     if (onAgentDisplay) return screenRef?.takeIf { it.alive }?.let { Screen(it.width, it.height) }
-    observer.displaySize(display)?.let {
+    val targetDisplay = display
+    observer.displaySize(targetDisplay)?.let {
         return it
     }
-    // 别的进程建的虚拟屏应用自己看不到，问系统
-    val out = root("wm size -d $display").stdout
+    if (!isRpcPermDenied(PhoneTools.OP_DISPLAY_SIZE)) {
+        when (val res = privileged.displaySizeResult(targetDisplay)) {
+            is RpcResult.Ok -> {
+                val sp = res.payload.indexOf(' ')
+                val w = if (sp > 0) res.payload.substring(0, sp).toIntOrNull() else null
+                val h = if (sp > 0) res.payload.substring(sp + 1).trim().toIntOrNull() else null
+                if (w != null && h != null && w > 0 && h > 0) return Screen(w, h)
+            }
+            is RpcResult.Err -> {
+                if (res.code == PrivilegedActions.ERR_PERM) {
+                    markRpcPermDenied(PhoneTools.OP_DISPLAY_SIZE)
+                }
+            }
+            RpcResult.Unavailable,
+            RpcResult.Uncertain -> Unit
+        }
+    }
+    // 别的进程建的虚拟屏应用自己看不到，守护不可用时再问系统
+    val out = root("wm size -d $targetDisplay").stdout
     val size = Regex("(\\d+)x(\\d+)").findAll(out).lastOrNull() ?: return null
     return Screen(size.groupValues[1].toInt(), size.groupValues[2].toInt())
 }

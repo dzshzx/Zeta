@@ -238,6 +238,195 @@ internal class FakeDisplayInputInjector(
     }
 }
 
+internal class FakePrivilegedRpc(
+    var injectOutcome: InjectOutcome = InjectOutcome.INJECTED,
+    var listTasksHandler: () -> RpcResult = { RpcResult.Ok("") },
+    var moveTaskHandler: (taskId: Int, targetDisplayId: Int) -> RpcResult = { _, _ ->
+        RpcResult.Ok("")
+    },
+    var startActivityHandler: (StartActivityCall) -> RpcResult = { RpcResult.Ok("0") },
+    var resolveActivityHandler: (ResolveActivityCall) -> RpcResult = {
+        RpcResult.Ok("com.example.browser/.Main")
+    },
+    var statusBarHandler: (action: String) -> RpcResult = { RpcResult.Ok("") },
+    var displaySizeHandler: (displayId: Int) -> RpcResult = { RpcResult.Ok("1080 2400") },
+    var multiTapHandler:
+        (displayId: Int, x: Int, y: Int, count: Int, gapMs: Long, tapMs: Long) -> RpcResult =
+        { _, _, _, _, _, _ ->
+            RpcResult.Ok("")
+        },
+    var textAsciiHandler: (displayId: Int, text: String) -> RpcResult = { _, _ ->
+        RpcResult.Ok("")
+    },
+) : PrivilegedRpc {
+    data class StartActivityCall(
+        val displayId: Int,
+        val userId: Int,
+        val flags: Int,
+        val noAnim: Boolean,
+        val action: String?,
+        val category: String?,
+        val uri: String?,
+        val pkg: String?,
+        val component: String?,
+    )
+
+    data class ResolveActivityCall(
+        val userId: Int,
+        val action: String?,
+        val uri: String?,
+        val pkg: String?,
+    )
+
+    val events = CopyOnWriteArrayList<String>()
+    val startCalls = CopyOnWriteArrayList<StartActivityCall>()
+    val resolveCalls = CopyOnWriteArrayList<ResolveActivityCall>()
+    val moveCalls = CopyOnWriteArrayList<Pair<Int, Int>>()
+    val statusBarCalls = CopyOnWriteArrayList<String>()
+    val displaySizeCalls = CopyOnWriteArrayList<Int>()
+    val listTaskCalls = java.util.concurrent.atomic.AtomicInteger(0)
+    val multiTapCalls = CopyOnWriteArrayList<String>()
+    val textAsciiCalls = CopyOnWriteArrayList<String>()
+
+    override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): InjectOutcome {
+        events += "tap:$displayId:$x,$y:$durationMs"
+        return injectOutcome
+    }
+
+    override fun injectMultiTap(
+        displayId: Int,
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long,
+        tapMs: Long,
+    ): InjectOutcome =
+        PrivilegedDaemonClient.toInjectOutcome(
+            injectMultiTapResult(displayId, x, y, count, gapMs, tapMs),
+        )
+
+    override fun injectMultiTapResult(
+        displayId: Int,
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long,
+        tapMs: Long,
+    ): RpcResult {
+        val entry = "multi_tap:$displayId:$x,$y:$count:$gapMs:$tapMs"
+        events += entry
+        multiTapCalls += entry
+        return multiTapHandler(displayId, x, y, count, gapMs, tapMs)
+    }
+
+    override fun injectSwipe(
+        displayId: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+        pressMs: Long,
+        holdMs: Long,
+    ): InjectOutcome {
+        events += "swipe:$displayId:$x1,$y1->$x2,$y2:$durationMs:$pressMs:$holdMs"
+        return injectOutcome
+    }
+
+    override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome {
+        events += "key:$displayId:$keyCode"
+        return injectOutcome
+    }
+
+    override fun injectTextAscii(displayId: Int, text: String): InjectOutcome =
+        PrivilegedDaemonClient.toInjectOutcome(injectTextAsciiResult(displayId, text))
+
+    override fun injectTextAsciiResult(displayId: Int, text: String): RpcResult {
+        val entry = "text_ascii:$displayId:$text"
+        events += entry
+        textAsciiCalls += entry
+        return textAsciiHandler(displayId, text)
+    }
+
+    override fun listTasks(): List<RootTask>? =
+        (listTasksResult() as? RpcResult.Ok)?.let { ok ->
+            runCatching { PrivilegedActions.decodeTasksTsv(ok.payload) }.getOrNull()
+        }
+
+    override fun listTasksResult(): RpcResult {
+        listTaskCalls.incrementAndGet()
+        events += "list_tasks"
+        return listTasksHandler()
+    }
+
+    override fun moveTask(taskId: Int, targetDisplayId: Int): RpcResult {
+        events += "move_task:$taskId->$targetDisplayId"
+        moveCalls += taskId to targetDisplayId
+        return moveTaskHandler(taskId, targetDisplayId)
+    }
+
+    override fun startActivity(
+        displayId: Int,
+        userId: Int,
+        flags: Int,
+        noAnim: Boolean,
+        action: String?,
+        category: String?,
+        uri: String?,
+        pkg: String?,
+        component: String?,
+    ): RpcResult {
+        val call =
+            StartActivityCall(
+                displayId,
+                userId,
+                flags,
+                noAnim,
+                action,
+                category,
+                uri,
+                pkg,
+                component,
+            )
+        events += "start_activity:$displayId:${component ?: pkg ?: action}"
+        startCalls += call
+        return startActivityHandler(call)
+    }
+
+    override fun resolveActivity(
+        userId: Int,
+        action: String?,
+        uri: String?,
+        pkg: String?,
+    ): RpcResult {
+        val call = ResolveActivityCall(userId, action, uri, pkg)
+        events += "resolve_activity:$userId:${action.orEmpty()}:${uri.orEmpty()}:${pkg.orEmpty()}"
+        resolveCalls += call
+        return resolveActivityHandler(call)
+    }
+
+    override fun statusBar(action: String): RpcResult {
+        events += "statusbar:$action"
+        statusBarCalls += action
+        return statusBarHandler(action)
+    }
+
+    override fun displaySize(displayId: Int): Pair<Int, Int>? {
+        val res = displaySizeResult(displayId) as? RpcResult.Ok ?: return null
+        val sp = res.payload.indexOf(' ')
+        if (sp <= 0) return null
+        val w = res.payload.substring(0, sp).toIntOrNull() ?: return null
+        val h = res.payload.substring(sp + 1).trim().toIntOrNull() ?: return null
+        return if (w > 0 && h > 0) w to h else null
+    }
+
+    override fun displaySizeResult(displayId: Int): RpcResult {
+        events += "display_size:$displayId"
+        displaySizeCalls += displayId
+        return displaySizeHandler(displayId)
+    }
+}
+
 internal class RecordingShell(
     private val handler: (String) -> CommandResult = { CommandResult(0, "", "") },
 ) : Shell {
@@ -378,6 +567,7 @@ internal class FakeScreenObserver(
     var fakeVisionGridProvider: (() -> ByteArray?)? = null,
     var passwordTyping: Boolean = false,
     var coverProvider: (Int, Int, Int, Int) -> Cover? = { _, _, _, _ -> null },
+    var returnNullDisplaySize: Boolean = false,
 ) : ScreenObserver {
     override fun cover(displayId: Int, windowId: Int, x: Int, y: Int): Cover? =
         coverProvider(displayId, windowId, x, y)
@@ -406,7 +596,7 @@ internal class FakeScreenObserver(
         private set
 
     override fun displaySize(displayId: Int): PhoneTools.Screen? =
-        displaySizes[displayId] ?: mainSize
+        displaySizes[displayId] ?: if (returnNullDisplaySize) null else mainSize
 
     override fun snapshot(
         displayId: Int,
@@ -569,14 +759,19 @@ internal fun testPhoneTools(
     main: MainThread = ImmediateMainThread(),
     observer: ScreenObserver = FakeScreenObserver(),
     mainInput: DisplayInputInjector = NoopInputInjector,
+    privileged: PrivilegedRpc? = null,
     beforeCreate: (PhoneTools) -> Unit = {},
     onScreenGone: () -> Unit = {},
     isBusy: (PhoneTools) -> Boolean = { false },
     onChanged: () -> Unit = {},
     createDisplay: () -> AgentDisplay = { FakeAgentDisplay() },
     audio: AudioFocusGuard = AudioFocusGuard(shell, FakeAudioStore(), user = 0),
-): PhoneTools =
-    PhoneTools(
+): PhoneTools {
+    val effectiveMainInput =
+        if (mainInput !== NoopInputInjector) mainInput else privileged ?: NoopInputInjector
+    val effectivePrivileged =
+        privileged ?: (effectiveMainInput as? PrivilegedRpc) ?: NoopPrivilegedRpc
+    return PhoneTools(
         context = context,
         settings = settings,
         backend = backend,
@@ -589,7 +784,9 @@ internal fun testPhoneTools(
         sleep = sleep,
         main = main,
         observer = observer,
-        mainInput = mainInput,
+        mainInput = effectiveMainInput,
+        privileged = effectivePrivileged,
         createDisplay = createDisplay,
         audioProvider = { audio },
     )
+}

@@ -2182,4 +2182,1019 @@ class PhoneToolsFastGuiTest {
         assertTrue(doneB.await(2, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(toolIsError(replyB.get()))
     }
+
+    @Test
+    fun daemonOnlineHotPathsAchieveZeroShellCallsAcrossCoreOperations() {
+        val shell = RecordingShell { CommandResult(0, "", "") }
+        val tasksByCall = java.util.concurrent.atomic.AtomicReference<List<RootTask>>(emptyList())
+        val rpc =
+            FakePrivilegedRpc(
+                listTasksHandler = {
+                    RpcResult.Ok(PrivilegedActions.encodeTasksTsv(tasksByCall.get()))
+                },
+                moveTaskHandler = { taskId, targetDisplayId ->
+                    tasksByCall.set(
+                        tasksByCall.get().map {
+                            if (it.id == taskId) {
+                                RootTask(
+                                    id = it.id,
+                                    displayId = targetDisplayId,
+                                    packageName = it.packageName,
+                                    visible = it.visible,
+                                    topActivity = it.topActivity,
+                                )
+                            } else {
+                                it
+                            }
+                        },
+                    )
+                    RpcResult.Ok("")
+                },
+                resolveActivityHandler = { call ->
+                    if (call.uri == "zeta://none") RpcResult.Ok("NONE")
+                    else RpcResult.Ok("com.android.settings/.Settings")
+                },
+                displaySizeHandler = { RpcResult.Ok("1220 2656") },
+            )
+        val bg = FakeAgentDisplay(displayId = 7).apply { injectResult = true }
+        val userTapLatch = java.util.concurrent.CountDownLatch(1)
+        val userSwipeLatch = java.util.concurrent.CountDownLatch(1)
+        val userDisplay =
+            object : AgentDisplay by bg {
+                override fun injectTap(x: Int, y: Int, durationMs: Long): InjectOutcome {
+                    val out = bg.injectTap(x, y, durationMs)
+                    userTapLatch.countDown()
+                    return out
+                }
+
+                override fun injectSwipe(
+                    x1: Int,
+                    y1: Int,
+                    x2: Int,
+                    y2: Int,
+                    durationMs: Long,
+                    pressMs: Long,
+                    holdMs: Long,
+                ): InjectOutcome {
+                    val out = bg.injectSwipe(x1, y1, x2, y2, durationMs, pressMs, holdMs)
+                    userSwipeLatch.countDown()
+                    return out
+                }
+            }
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                snapshotProvider = { _, _, _ -> snapOf(Triple("设置", 500, 500)) },
+                rootsProvider = { _, _, _ -> emptyList() },
+                imeOpen = true,
+            )
+        val appOpsModes = HashMap<String, String>()
+        val fakeAppOps =
+            object : AppOpsBackend {
+                override fun get(
+                    user: Int,
+                    packageName: String,
+                    opCode: Int,
+                ): AppOpsBackend.GetResult =
+                    AppOpsBackend.GetResult.Ok(
+                        AudioFocusGuard.Modes(
+                            packageMode = appOpsModes[packageName],
+                            uidMode = null,
+                            defaultMode = "foreground",
+                        ),
+                    )
+
+                override fun set(
+                    user: Int,
+                    packageName: String,
+                    opCode: Int,
+                    mode: String,
+                ): Boolean {
+                    appOpsModes[packageName] = mode
+                    return true
+                }
+            }
+        val phone =
+            testPhoneTools(
+                shell = shell,
+                observer = observer,
+                privileged = rpc,
+                createDisplay = { userDisplay },
+                audio = AudioFocusGuard(fakeAppOps, FakeAudioStore(), user = 0),
+            )
+
+        // 1. open_app 普通应用（后台屏自动传 noAnim = true）
+        val openBg =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "设置")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(openBg), toolIsError(openBg))
+        assertEquals(1, rpc.startCalls.size)
+        assertTrue("后台屏启动必须传 noAnim=true", rpc.startCalls[0].noAnim)
+        assertEquals(7, rpc.startCalls[0].displayId)
+        assertEquals("com.android.settings/.Settings", rpc.startCalls[0].component)
+
+        // 2. 后台屏 ASCII 输入、连点
+        val bgType =
+            phone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "Hello Zeta")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(bgType), toolIsError(bgType))
+        assertTrue(bg.injectedEvents.contains("text_ascii:Hello Zeta"))
+
+        val bgMultiTap =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 500)
+                        put("y", 500)
+                        put("coordinate_space", "normalized")
+                        put("count", 2)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(bgMultiTap), toolIsError(bgMultiTap))
+        assertTrue(bg.injectedEvents.any { it.startsWith("multi_tap:") && ",2," in it })
+
+        // 3. userTap / userSwipe 优先走 screen.injectTap / screen.injectSwipe
+        phone.slot.setDisplayForTest(userDisplay)
+        phone.userTap(0.5f, 0.5f, longPress = false)
+        assertTrue(userTapLatch.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        phone.userSwipe(0.2f, 0.8f, 0.8f, 0.2f, 300)
+        assertTrue(userSwipeLatch.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(bg.injectedEvents.any { it.startsWith("tap:") })
+        assertTrue(bg.injectedEvents.any { it.startsWith("swipe:") })
+        phone.resumeByUser()
+
+        // 4. show_to_user / moveTopToMain：Tier 1 moveTask + 末尾 listTasks 查剩余任务并关闭空后台屏
+        tasksByCall.set(
+            listOf(
+                RootTask(
+                    id = 42,
+                    displayId = 7,
+                    packageName = "com.android.settings",
+                    visible = true,
+                    topActivity = "com.android.settings/.Settings",
+                ),
+            ),
+        )
+        val showRes =
+            phone.handle(
+                mcpToolCall("show_to_user", buildJsonObject { put("observe_mode", "none") }),
+            )
+        assertFalse(toolTextOf(showRes), toolIsError(showRes))
+        assertEquals(listOf(42 to 0), rpc.moveCalls)
+        assertEquals("空后台屏确认无剩余任务后应收起", 1, bg.closeCalls)
+
+        // 5. open_app intent（主屏 noAnim=false）以及 OK NONE 不回退 cmd package
+        val openIntent =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("action", "android.intent.action.VIEW")
+                        put("uri", "https://example.com")
+                        put("display", "main")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(openIntent), toolIsError(openIntent))
+        assertEquals(1, rpc.resolveCalls.size)
+        assertEquals(2, rpc.startCalls.size)
+        assertFalse("主屏启动传 noAnim=false", rpc.startCalls[1].noAnim)
+
+        val openNone =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("action", "android.intent.action.VIEW")
+                        put("uri", "zeta://none")
+                        put("display", "main")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue("OK NONE 必须明确返回无应用能打开", toolIsError(openNone))
+        assertTrue(toolTextOf(openNone).contains("没有应用能打开"))
+
+        // 6. screen(detail=true) + display_size 兜底
+        observer.returnNullDisplaySize = true
+        val detailRes =
+            phone.handle(
+                mcpToolCall(
+                    "screen",
+                    buildJsonObject {
+                        put("display", "main")
+                        put("detail", true)
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(detailRes), toolIsError(detailRes))
+        assertTrue(toolTextOf(detailRes).contains("1220×2656"))
+        assertTrue(rpc.displaySizeCalls.contains(0))
+
+        // 7. 主屏 multiTap、ASCII type_text、press_key(wake/notifications/quick_settings)
+        val mainMultiTap =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 500)
+                        put("y", 500)
+                        put("coordinate_space", "normalized")
+                        put("count", 3)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(mainMultiTap), toolIsError(mainMultiTap))
+        assertEquals(1, rpc.multiTapCalls.size)
+
+        val mainType =
+            phone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "Main ASCII")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(mainType), toolIsError(mainType))
+        assertEquals(listOf("text_ascii:0:Main ASCII"), rpc.textAsciiCalls)
+
+        for (k in listOf("wake", "notifications", "quick_settings")) {
+            val res =
+                phone.handle(
+                    mcpToolCall(
+                        "press_key",
+                        buildJsonObject {
+                            put("key", k)
+                            put("observe_mode", "none")
+                        },
+                    ),
+                )
+            assertFalse("$k 不应报错：${toolTextOf(res)}", toolIsError(res))
+        }
+        assertTrue(rpc.events.contains("key:0:224"))
+        assertEquals(listOf("expand_notifications", "expand_settings"), rpc.statusBarCalls)
+
+        assertTrue(
+            "守护在线时全部 GUI 热路径 Shell 调用次数必须恒为 0，实际：${shell.commands}",
+            shell.commands.isEmpty(),
+        )
+    }
+
+    @Test
+    fun errPermDegradesOnlyFailingOpPerSessionWhileHealthyOpsStayOnDaemon() {
+        val shell = RecordingShell { cmd ->
+            when {
+                cmd == "am stack list" ->
+                    CommandResult(
+                        0,
+                        "RootTask id=9 bounds=[0,0][1080,2400] displayId=0 userId=0\n" +
+                            "  taskId=9: com.android.settings/.Settings bounds=[0,0][1080,2400] userId=0 " +
+                            "visible=true topActivity=ComponentInfo{com.android.settings/.Settings}",
+                        "",
+                    )
+                cmd.startsWith("wm size -d ") -> CommandResult(0, "Physical size: 1080x2400", "")
+                cmd.startsWith("cmd package resolve-activity ") ->
+                    CommandResult(0, "priority=0\ncom.android.settings/.Settings", "")
+                else -> CommandResult(0, "", "")
+            }
+        }
+        val rpc =
+            FakePrivilegedRpc(
+                startActivityHandler = { RpcResult.Err(PrivilegedActions.ERR_PERM, "denied") },
+                listTasksHandler = { RpcResult.Err(PrivilegedActions.ERR_PERM, "denied") },
+                moveTaskHandler = { _, _ -> RpcResult.Err(PrivilegedActions.ERR_PERM, "denied") },
+                resolveActivityHandler = { RpcResult.Err(PrivilegedActions.ERR_PERM, "denied") },
+                statusBarHandler = { RpcResult.Err(PrivilegedActions.ERR_PERM, "denied") },
+                displaySizeHandler = { RpcResult.Err(PrivilegedActions.ERR_PERM, "denied") },
+                textAsciiHandler = { _, _ -> RpcResult.Err(PrivilegedActions.ERR_PERM, "denied") },
+                multiTapHandler = { _, _, _, _, _, _ ->
+                    RpcResult.Err(PrivilegedActions.ERR_PERM, "denied")
+                },
+            )
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                rootsProvider = { _, _, _ -> emptyList() },
+                imeOpen = true,
+                returnNullDisplaySize = true,
+            )
+        val phone = testPhoneTools(shell = shell, observer = observer, privileged = rpc)
+
+        // 1. display_size ERR PERM -> 回退 wm size，且第 2 次不再打守护
+        phone.handle(
+            mcpToolCall(
+                "screen",
+                buildJsonObject {
+                    put("display", "main")
+                    put("detail", true)
+                },
+            ),
+        )
+        phone.handle(
+            mcpToolCall(
+                "screen",
+                buildJsonObject {
+                    put("display", "main")
+                    put("detail", true)
+                },
+            ),
+        )
+        assertEquals("display_size 遇 ERR PERM 后本会话仅调用 1 次守护", 1, rpc.displaySizeCalls.size)
+        assertEquals("list_tasks 遇 ERR PERM 后本会话仅调用 1 次守护", 1, rpc.listTaskCalls.get())
+        assertTrue(shell.commands.any { it == "wm size -d 0" })
+        assertTrue(shell.commands.any { it == "am stack list" })
+
+        // 2. resolve_activity & start_activity ERR PERM -> 回退 cmd package / am start，第 2 次不再打守护
+        repeat(2) {
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("action", "android.intent.action.VIEW")
+                        put("uri", "https://example.com")
+                        put("display", "main")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        }
+        assertEquals("resolve_activity 仅调用 1 次守护", 1, rpc.resolveCalls.size)
+        assertEquals("start_activity 仅调用 1 次守护", 1, rpc.startCalls.size)
+        assertTrue(shell.commands.any { it.startsWith("cmd package resolve-activity ") })
+        assertTrue(shell.commands.any { it.startsWith("am start ") })
+
+        // 3. statusbar ERR PERM -> 回退 cmd statusbar，第 2 次不再打守护
+        repeat(2) {
+            phone.handle(
+                mcpToolCall(
+                    "press_key",
+                    buildJsonObject {
+                        put("key", "notifications")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        }
+        assertEquals("statusbar 仅调用 1 次守护", 1, rpc.statusBarCalls.size)
+        assertTrue(shell.commands.any { it == "cmd statusbar expand-notifications" })
+
+        // 4. text_ascii ERR PERM -> 回退 input text，第 2 次不再打守护
+        repeat(2) {
+            phone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "abc")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        }
+        assertEquals("text_ascii 仅调用 1 次守护", 1, rpc.textAsciiCalls.size)
+        assertTrue(shell.commands.any { it.contains("input -d 0 text") })
+
+        // 5. multi_tap ERR PERM -> 标记降级且第 2 次不再打守护（无无障碍服务时返回开启提示）
+        repeat(2) {
+            val mt =
+                phone.handle(
+                    mcpToolCall(
+                        "tap",
+                        buildJsonObject {
+                            put("x", 500)
+                            put("y", 500)
+                            put("coordinate_space", "normalized")
+                            put("count", 2)
+                            put("observe_mode", "none")
+                        },
+                    ),
+                )
+            assertTrue(toolIsError(mt))
+            assertTrue(toolTextOf(mt).contains("无障碍"))
+        }
+        assertEquals("multi_tap 仅调用 1 次守护", 1, rpc.multiTapCalls.size)
+
+        // 6. move_task ERR PERM -> 回退 am display move-stack，第 2 次不再打守护
+        val bg = FakeAgentDisplay(displayId = 8)
+        val moveShell = RecordingShell { cmd ->
+            if (cmd == "am stack list") {
+                CommandResult(
+                    0,
+                    "RootTask id=15 bounds=[0,0][1080,2400] displayId=8 userId=0\n" +
+                        "  taskId=15: com.android.settings/.Settings bounds=[0,0][1080,2400] userId=0 " +
+                        "visible=true topActivity=ComponentInfo{com.android.settings/.Settings}",
+                    "",
+                )
+            } else {
+                CommandResult(0, "", "")
+            }
+        }
+        val movePhone =
+            testPhoneTools(
+                shell = moveShell,
+                observer = observer,
+                privileged = rpc,
+                createDisplay = { bg },
+            )
+        movePhone.slot.setDisplayForTest(bg)
+        movePhone.lock.lock()
+        try {
+            movePhone.slot.ensure { null }
+            assertNull(movePhone.moveTopToMain(bg))
+            assertNull(movePhone.moveTopToMain(bg))
+        } finally {
+            movePhone.lock.unlock()
+        }
+        assertEquals("move_task 遇 ERR PERM 后同会话仅调用 1 次守护", 1, rpc.moveCalls.size)
+        assertTrue(moveShell.commands.any { it == "am display move-stack 15 0" })
+
+        // 7. 其他正常 RPC（如 wake 按键）仍照常走守护不波及；同会话中已降级的 display_size 仍直接回落 wm size
+        shell.commands.clear()
+        val wakeRes =
+            phone.handle(
+                mcpToolCall(
+                    "press_key",
+                    buildJsonObject {
+                        put("key", "wake")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(wakeRes), toolIsError(wakeRes))
+        assertTrue(rpc.events.contains("key:0:224"))
+        assertEquals(
+            "wake 仍走守护零 input 回退，仅已降级的 display_size 直接走 wm size",
+            listOf("wm size -d 0"),
+            shell.commands,
+        )
+        assertEquals("display_size 降级后仍不应再重复打守护", 1, rpc.displaySizeCalls.size)
+    }
+
+    @Test
+    fun uncertainNonIdempotentRpcsNeverFallbackOrRetryAndUnverifiedMoveKeepsScreen() {
+        val shell = RecordingShell { cmd ->
+            if (cmd == "am stack list") CommandResult(1, "", "failed") else CommandResult(0, "", "")
+        }
+        val rpc =
+            FakePrivilegedRpc(
+                startActivityHandler = { RpcResult.Uncertain },
+                multiTapHandler = { _, _, _, _, _, _ -> RpcResult.Uncertain },
+                textAsciiHandler = { _, _ -> RpcResult.Uncertain },
+                moveTaskHandler = { _, _ -> RpcResult.Ok("") },
+                listTasksHandler = { RpcResult.Unavailable },
+            )
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                rootsProvider = { _, _, _ -> emptyList() },
+                imeOpen = true,
+            )
+        val phone = testPhoneTools(shell = shell, observer = observer, privileged = rpc)
+
+        // 1. start_activity UNCERTAIN 绝不回退 am start
+        val openErr =
+            phone.handle(
+                mcpToolCall(
+                    "open_app",
+                    buildJsonObject {
+                        put("app", "设置")
+                        put("display", "main")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(openErr))
+        assertTrue(shell.commands.none { it.startsWith("am start ") })
+
+        // 2. multi_tap UNCERTAIN 绝不回退无障碍或 input
+        val multiTapErr =
+            phone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 500)
+                        put("y", 500)
+                        put("coordinate_space", "normalized")
+                        put("count", 2)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(multiTapErr))
+        assertFalse(toolTextOf(multiTapErr).contains("无障碍"))
+        assertTrue(shell.commands.none { "input " in it })
+
+        // 3. text_ascii UNCERTAIN 绝不回退 input text
+        val typeErr =
+            phone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "no-retry")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(typeErr))
+        assertTrue(shell.commands.none { "input " in it })
+
+        // 4. 后台屏 userTap 遇 UNCERTAIN 绝不回退 root input
+        val userUncertainLatch = java.util.concurrent.CountDownLatch(1)
+        val userShell = RecordingShell()
+        val bg =
+            object : AgentDisplay by FakeAgentDisplay(displayId = 12) {
+                override fun injectTap(x: Int, y: Int, durationMs: Long): InjectOutcome {
+                    userUncertainLatch.countDown()
+                    return InjectOutcome.UNCERTAIN
+                }
+            }
+        val userPhone =
+            testPhoneTools(shell = userShell, observer = observer, createDisplay = { bg })
+        userPhone.slot.setDisplayForTest(bg)
+        userPhone.lock.lock()
+        try {
+            userPhone.slot.ensure { null }
+        } finally {
+            userPhone.lock.unlock()
+        }
+        userShell.commands.clear()
+        userPhone.userTap(0.5f, 0.5f, longPress = false)
+        assertTrue(userUncertainLatch.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        Thread.sleep(50L)
+        assertTrue(
+            "userTap 遇 UNCERTAIN 绝不回退 root input：${userShell.commands}",
+            userShell.commands.none { "input " in it },
+        )
+
+        // 4b. 后台屏 multi_tap / text_ascii 遇 UNCERTAIN 绝不回退无障碍或 input text
+        val bgUncertain =
+            FakeAgentDisplay(displayId = 15).apply { injectOutcome = InjectOutcome.UNCERTAIN }
+        val bgUncertainShell = RecordingShell()
+        val bgUncertainPhone =
+            testPhoneTools(
+                shell = bgUncertainShell,
+                observer = observer,
+                createDisplay = { bgUncertain },
+            )
+        bgUncertainPhone.handle(
+            mcpToolCall(
+                "open_app",
+                buildJsonObject {
+                    put("app", "设置")
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        bgUncertainShell.commands.clear()
+        val bgMultiErr =
+            bgUncertainPhone.handle(
+                mcpToolCall(
+                    "tap",
+                    buildJsonObject {
+                        put("x", 500)
+                        put("y", 500)
+                        put("coordinate_space", "normalized")
+                        put("count", 2)
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(bgMultiErr))
+        assertFalse(toolTextOf(bgMultiErr).contains("无障碍"))
+        val bgTypeErr =
+            bgUncertainPhone.handle(
+                mcpToolCall(
+                    "type_text",
+                    buildJsonObject {
+                        put("text", "bg-no-retry")
+                        put("observe_mode", "none")
+                    },
+                ),
+            )
+        assertTrue(toolIsError(bgTypeErr))
+        assertTrue(bgUncertainShell.commands.none { "input " in it })
+
+        // 5. moveTopToMain 迁移后若守护与 root 均查不到剩余任务，绝不误收后台屏
+        val baseBg = FakeAgentDisplay(displayId = 13)
+        val moveShell = RecordingShell { cmd ->
+            if (cmd == "am stack list") CommandResult(1, "", "failed") else CommandResult(0, "", "")
+        }
+        var moveRpcCalls = 0
+        val moveRpc =
+            FakePrivilegedRpc(
+                listTasksHandler = {
+                    if (moveRpcCalls == 0) {
+                        moveRpcCalls++
+                        RpcResult.Ok(
+                            PrivilegedActions.encodeTasksTsv(
+                                listOf(
+                                    RootTask(
+                                        id = 55,
+                                        displayId = 13,
+                                        packageName = "com.android.settings",
+                                        visible = true,
+                                        topActivity = "com.android.settings/.Settings",
+                                    ),
+                                ),
+                            ),
+                        )
+                    } else {
+                        RpcResult.Unavailable
+                    }
+                },
+                moveTaskHandler = { _, _ -> RpcResult.Ok("") },
+            )
+        val keepPhone =
+            testPhoneTools(
+                shell = moveShell,
+                observer = observer,
+                privileged = moveRpc,
+                createDisplay = { baseBg },
+            )
+        keepPhone.slot.setDisplayForTest(baseBg)
+        keepPhone.lock.lock()
+        try {
+            keepPhone.slot.ensure { null }
+            assertNull(keepPhone.moveTopToMain(baseBg))
+        } finally {
+            keepPhone.lock.unlock()
+        }
+        assertEquals("查不到剩余任务时绝不能误收后台屏", 0, baseBg.closeCalls)
+
+        // 6. launchFallbackToMain 分支 1 返回 UNCERTAIN 时绝不继续尝试分支 2 或 am start
+        val fallbackShell = RecordingShell { CommandResult(1, "", "failed") }
+        val fallbackRpc =
+            FakePrivilegedRpc(
+                startActivityHandler = { RpcResult.Uncertain },
+                moveTaskHandler = { _, _ -> RpcResult.Unavailable },
+                listTasksHandler = {
+                    RpcResult.Ok(
+                        PrivilegedActions.encodeTasksTsv(
+                            listOf(
+                                RootTask(
+                                    id = 66,
+                                    displayId = 14,
+                                    packageName = "com.android.settings",
+                                    visible = true,
+                                    topActivity = "com.android.settings/.Settings",
+                                ),
+                            ),
+                        ),
+                    )
+                },
+            )
+        val fbBg = FakeAgentDisplay(displayId = 14)
+        val fbPhone =
+            testPhoneTools(
+                shell = fallbackShell,
+                observer = observer,
+                privileged = fallbackRpc,
+                createDisplay = { fbBg },
+            )
+        fbPhone.slot.setDisplayForTest(fbBg)
+        fbPhone.lock.lock()
+        try {
+            fbPhone.slot.ensure { null }
+            assertNotNull(fbPhone.moveTopToMain(fbBg))
+        } finally {
+            fbPhone.lock.unlock()
+        }
+        assertEquals("分支 1 返回 UNCERTAIN 后严禁继续触发分支 2", 1, fallbackRpc.startCalls.size)
+        assertTrue(fallbackShell.commands.none { it.startsWith("am start ") })
+
+        // 7. move_task 返回 UNCERTAIN 时立即报错中止，绝不穿透到 screen.moveTaskToDisplay / move-stack /
+        // launchFallbackToMain / release
+        val moveUncertainShell = RecordingShell { CommandResult(0, "", "") }
+        var screenMoveCalls = 0
+        val baseMoveUncertainBg = FakeAgentDisplay(displayId = 16)
+        val moveUncertainBg =
+            object : AgentDisplay by baseMoveUncertainBg {
+                override fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean {
+                    screenMoveCalls++
+                    return true
+                }
+            }
+        val moveUncertainRpc =
+            FakePrivilegedRpc(
+                listTasksHandler = {
+                    RpcResult.Ok(
+                        PrivilegedActions.encodeTasksTsv(
+                            listOf(
+                                RootTask(
+                                    id = 77,
+                                    displayId = 16,
+                                    packageName = "com.android.settings",
+                                    visible = true,
+                                    topActivity = "com.android.settings/.Settings",
+                                ),
+                            ),
+                        ),
+                    )
+                },
+                moveTaskHandler = { _, _ -> RpcResult.Uncertain },
+            )
+        val moveUncertainPhone =
+            testPhoneTools(
+                shell = moveUncertainShell,
+                observer = observer,
+                privileged = moveUncertainRpc,
+                createDisplay = { moveUncertainBg },
+            )
+        moveUncertainPhone.handle(
+            mcpToolCall(
+                "open_app",
+                buildJsonObject {
+                    put("app", "设置")
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        moveUncertainRpc.startCalls.clear()
+        moveUncertainShell.commands.clear()
+        val showUncertainReply =
+            moveUncertainPhone.handle(
+                mcpToolCall("show_to_user", buildJsonObject { put("observe_mode", "none") }),
+            )
+        assertTrue("move_task UNCERTAIN 必须报错中止", toolIsError(showUncertainReply))
+        assertTrue(toolTextOf(showUncertainReply).contains("未自动重试"))
+        assertEquals("严禁穿透调用 screen.moveTaskToDisplay", 0, screenMoveCalls)
+        assertTrue(
+            "严禁穿透调用 am display move-stack",
+            moveUncertainShell.commands.none { it.startsWith("am display move-stack ") },
+        )
+        assertEquals("严禁穿透触发 start_activity", 0, moveUncertainRpc.startCalls.size)
+        assertTrue(
+            "严禁穿透触发 am start",
+            moveUncertainShell.commands.none { it.startsWith("am start ") },
+        )
+        assertEquals("move_task UNCERTAIN 时严禁收起后台屏", 0, baseMoveUncertainBg.closeCalls)
+    }
+
+    @Test
+    fun transientUnavailableAndNoServiceRecoverWithoutPoisoningPermDeniedOps() {
+        var healthy = false
+        var firstErr: RpcResult = RpcResult.Unavailable
+        fun reply(okPayload: String): RpcResult = if (healthy) RpcResult.Ok(okPayload) else firstErr
+        val shell = RecordingShell { cmd ->
+            when {
+                cmd == "am stack list" ->
+                    CommandResult(
+                        0,
+                        "RootTask id=9 bounds=[0,0][1080,2400] displayId=0 userId=0\n" +
+                            "  taskId=9: com.android.settings/.Settings bounds=[0,0][1080,2400] userId=0 " +
+                            "visible=true topActivity=ComponentInfo{com.android.settings/.Settings}\n" +
+                            "RootTask id=21 bounds=[0,0][1080,2400] displayId=18 userId=0\n" +
+                            "  taskId=21: com.android.settings/.Settings bounds=[0,0][1080,2400] userId=0 " +
+                            "visible=true topActivity=ComponentInfo{com.android.settings/.Settings}",
+                        "",
+                    )
+                cmd.startsWith("wm size -d ") -> CommandResult(0, "Physical size: 1080x2400", "")
+                cmd.startsWith("cmd package resolve-activity ") ->
+                    CommandResult(0, "priority=0\ncom.android.settings/.Settings", "")
+                else -> CommandResult(0, "", "")
+            }
+        }
+        val rpc =
+            FakePrivilegedRpc(
+                startActivityHandler = { reply("0") },
+                resolveActivityHandler = { reply("com.android.settings/.Settings") },
+                listTasksHandler = {
+                    if (healthy) {
+                        RpcResult.Ok(
+                            PrivilegedActions.encodeTasksTsv(
+                                listOf(
+                                    RootTask(
+                                        id = 21,
+                                        displayId = 18,
+                                        packageName = "com.android.settings",
+                                        visible = true,
+                                        topActivity = "com.android.settings/.Settings",
+                                    ),
+                                ),
+                            ),
+                        )
+                    } else {
+                        firstErr
+                    }
+                },
+                moveTaskHandler = { _, _ -> reply("") },
+                statusBarHandler = { reply("") },
+                displaySizeHandler = { reply("1220 2656") },
+                textAsciiHandler = { _, _ -> reply("") },
+                multiTapHandler = { _, _, _, _, _, _ -> reply("") },
+            )
+        val observer =
+            FakeScreenObserver(
+                apps = listOf(settingsApp),
+                rootsProvider = { _, _, _ -> emptyList() },
+                imeOpen = true,
+                returnNullDisplaySize = true,
+            )
+        val phone = testPhoneTools(shell = shell, observer = observer, privileged = rpc)
+
+        // 第一轮返回 Unavailable 触发临时回退
+        phone.handle(
+            mcpToolCall(
+                "screen",
+                buildJsonObject {
+                    put("display", "main")
+                    put("detail", true)
+                },
+            ),
+        )
+        phone.handle(
+            mcpToolCall(
+                "open_app",
+                buildJsonObject {
+                    put("action", "android.intent.action.VIEW")
+                    put("uri", "https://example.com")
+                    put("display", "main")
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        phone.handle(
+            mcpToolCall(
+                "press_key",
+                buildJsonObject {
+                    put("key", "notifications")
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        phone.handle(
+            mcpToolCall(
+                "type_text",
+                buildJsonObject {
+                    put("text", "tmp")
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        // 第二轮返回 ERR_NO_SERVICE 仍不得写入 permDeniedOps
+        firstErr = RpcResult.Err(PrivilegedActions.ERR_NO_SERVICE, "service missing")
+        phone.handle(
+            mcpToolCall(
+                "tap",
+                buildJsonObject {
+                    put("x", 500)
+                    put("y", 500)
+                    put("coordinate_space", "normalized")
+                    put("count", 2)
+                    put("observe_mode", "none")
+                },
+            ),
+        )
+        val bg = FakeAgentDisplay(displayId = 18)
+        val movePhone =
+            testPhoneTools(
+                shell = shell,
+                observer = observer,
+                privileged = rpc,
+                createDisplay = { bg },
+            )
+        movePhone.slot.setDisplayForTest(bg)
+        movePhone.lock.lock()
+        try {
+            movePhone.slot.ensure { null }
+            assertNull(movePhone.moveTopToMain(bg))
+        } finally {
+            movePhone.lock.unlock()
+        }
+
+        // 验证所有 op 均未误入 permDeniedOps
+        for (op in
+            listOf(
+                PhoneTools.OP_START_ACTIVITY,
+                PhoneTools.OP_RESOLVE_ACTIVITY,
+                PhoneTools.OP_LIST_TASKS,
+                PhoneTools.OP_MOVE_TASK,
+                PhoneTools.OP_STATUSBAR,
+                PhoneTools.OP_DISPLAY_SIZE,
+                PhoneTools.OP_TEXT_ASCII,
+                PhoneTools.OP_MULTI_TAP,
+            )) {
+            assertFalse("临时故障不得把 $op 写入 permDeniedOps", phone.isRpcPermDenied(op))
+            assertFalse("临时故障不得把 $op 写入 permDeniedOps", movePhone.isRpcPermDenied(op))
+        }
+
+        // 第三轮守护恢复 Ok：所有调用必须重新命中守护、零 Shell 回退
+        healthy = true
+        shell.commands.clear()
+        val dsBefore = rpc.displaySizeCalls.size
+        val ltBefore = rpc.listTaskCalls.get()
+        val resBefore = rpc.resolveCalls.size
+        val stBefore = rpc.startCalls.size
+        val sbBefore = rpc.statusBarCalls.size
+        val taBefore = rpc.textAsciiCalls.size
+        val mtBefore = rpc.multiTapCalls.size
+        val mvBefore = rpc.moveCalls.size
+
+        assertFalse(
+            toolIsError(
+                phone.handle(
+                    mcpToolCall(
+                        "screen",
+                        buildJsonObject {
+                            put("display", "main")
+                            put("detail", true)
+                        },
+                    ),
+                ),
+            ),
+        )
+        assertFalse(
+            toolIsError(
+                phone.handle(
+                    mcpToolCall(
+                        "open_app",
+                        buildJsonObject {
+                            put("action", "android.intent.action.VIEW")
+                            put("uri", "https://example.com")
+                            put("display", "main")
+                            put("observe_mode", "none")
+                        },
+                    ),
+                ),
+            ),
+        )
+        assertFalse(
+            toolIsError(
+                phone.handle(
+                    mcpToolCall(
+                        "press_key",
+                        buildJsonObject {
+                            put("key", "notifications")
+                            put("observe_mode", "none")
+                        },
+                    ),
+                ),
+            ),
+        )
+        assertFalse(
+            toolIsError(
+                phone.handle(
+                    mcpToolCall(
+                        "type_text",
+                        buildJsonObject {
+                            put("text", "ok")
+                            put("observe_mode", "none")
+                        },
+                    ),
+                ),
+            ),
+        )
+        assertFalse(
+            toolIsError(
+                phone.handle(
+                    mcpToolCall(
+                        "tap",
+                        buildJsonObject {
+                            put("x", 500)
+                            put("y", 500)
+                            put("coordinate_space", "normalized")
+                            put("count", 2)
+                            put("observe_mode", "none")
+                        },
+                    ),
+                ),
+            ),
+        )
+        movePhone.lock.lock()
+        try {
+            assertNull(movePhone.moveTopToMain(bg))
+        } finally {
+            movePhone.lock.unlock()
+        }
+
+        assertTrue("恢复后 display_size 应重新命中守护", rpc.displaySizeCalls.size > dsBefore)
+        assertTrue("恢复后 list_tasks 应重新命中守护", rpc.listTaskCalls.get() > ltBefore)
+        assertTrue("恢复后 resolve_activity 应重新命中守护", rpc.resolveCalls.size > resBefore)
+        assertTrue("恢复后 start_activity 应重新命中守护", rpc.startCalls.size > stBefore)
+        assertTrue("恢复后 statusbar 应重新命中守护", rpc.statusBarCalls.size > sbBefore)
+        assertTrue("恢复后 text_ascii 应重新命中守护", rpc.textAsciiCalls.size > taBefore)
+        assertTrue("恢复后 multi_tap 应重新命中守护", rpc.multiTapCalls.size > mtBefore)
+        assertTrue("恢复后 move_task 应重新命中守护", rpc.moveCalls.size > mvBefore)
+        assertTrue("守护恢复后 Shell 调用必须为 0，实际：${shell.commands}", shell.commands.isEmpty())
+    }
 }

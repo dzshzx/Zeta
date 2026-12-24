@@ -6,10 +6,164 @@ import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.PrivilegedActions
+import com.dzshzx.zeta.phone.PrivilegedDaemonClient
+import com.dzshzx.zeta.phone.RpcResult
 import java.util.Base64
 import kotlinx.serialization.json.JsonObject
 
-/** 剪贴板：读，或者换成给定的文字。经 [ClipboardHelper] 以 shell 身份做，Zeta 在后台也读得到。 */
+/**
+ * 剪贴板读写后端抽象：默认经 [DaemonFirstClipboardBackend] 复用懒加载的 `uid=2000` 伴生守护， 失败时优雅回落一次性 [ClipboardHelper]
+ * 进程。
+ */
+internal interface ClipboardBackend {
+    sealed interface ReadOutcome {
+        data object Empty : ReadOutcome
+
+        data class Text(val value: String) : ReadOutcome
+
+        data class Other(val description: String) : ReadOutcome
+
+        data class Error(val message: String) : ReadOutcome
+    }
+
+    sealed interface WriteOutcome {
+        data object Done : WriteOutcome
+
+        data class Error(val message: String) : WriteOutcome
+    }
+
+    fun get(): ReadOutcome
+
+    fun set(text: String): WriteOutcome
+}
+
+/** 经一次性 [ClipboardHelper] 进程读写的兜底后端。 */
+internal class ClipboardHelperBackend(
+    private val runner: (mode: String, stdin: String?) -> String,
+) : ClipboardBackend {
+    override fun get(): ClipboardBackend.ReadOutcome {
+        val out = runner("get", null)
+        val line =
+            lastClipLine(out)
+                ?: return ClipboardBackend.ReadOutcome.Error(
+                    "剪贴板辅助进程没有回应：" + out.trim().takeLast(300).ifBlank { "没有输出" },
+                )
+        return when {
+            line == ClipboardHelper.EMPTY -> ClipboardBackend.ReadOutcome.Empty
+            line.startsWith(ClipboardHelper.OTHER) ->
+                ClipboardBackend.ReadOutcome.Other(line.removePrefix(ClipboardHelper.OTHER))
+            line.startsWith(ClipboardHelper.TEXT) -> {
+                val value = runCatching {
+                    String(
+                        Base64.getDecoder().decode(line.removePrefix(ClipboardHelper.TEXT)),
+                        Charsets.UTF_8,
+                    )
+                }
+                    .getOrElse {
+                        return ClipboardBackend.ReadOutcome.Error("剪贴板内容解不开：${it.message}")
+                    }
+                ClipboardBackend.ReadOutcome.Text(value)
+            }
+            else ->
+                ClipboardBackend.ReadOutcome.Error(
+                    "读写剪贴板失败：" + line.removePrefix(ClipboardHelper.ERROR),
+                )
+        }
+    }
+
+    override fun set(text: String): ClipboardBackend.WriteOutcome {
+        val out = runner("set", text)
+        val line =
+            lastClipLine(out)
+                ?: return ClipboardBackend.WriteOutcome.Error(
+                    "剪贴板辅助进程没有回应：" + out.trim().takeLast(300).ifBlank { "没有输出" },
+                )
+        return if (line == ClipboardHelper.DONE) ClipboardBackend.WriteOutcome.Done
+        else
+            ClipboardBackend.WriteOutcome.Error(
+                "读写剪贴板失败：" + line.removePrefix(ClipboardHelper.ERROR),
+            )
+    }
+
+    private fun lastClipLine(out: String): String? =
+        out.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("CLIP_") }
+}
+
+/**
+ * 守护优先的剪贴板后端：
+ * - 优先走 [PrivilegedDaemonClient.clipboardGet] / [PrivilegedDaemonClient.clipboardSet]（Root 下懒起
+ *   `uid=2000` 伴生守护，Shizuku 单实例模式下复用主守护）；
+ * - 遇 `ERR_PERM` 记录单会话降级标志避免每次重复失败，后续直接走 [fallback]；
+ * - 遇 `Unavailable`、`Uncertain`、`ERR_NO_SERVICE`、`ERR_RUNTIME`、`ERR_UNSUPPORTED` 或无法解析的响应时无缝回落
+ *   [fallback]。
+ */
+internal class DaemonFirstClipboardBackend(
+    private val daemon: PrivilegedDaemonClient,
+    private val fallback: ClipboardBackend,
+) : ClipboardBackend {
+    @Volatile private var permDegraded = false
+
+    override fun get(): ClipboardBackend.ReadOutcome {
+        if (permDegraded) return fallback.get()
+        return when (val res = daemon.clipboardGet()) {
+            is RpcResult.Ok ->
+                when (val parsed = PrivilegedDaemonClient.parseClipboardOk(res.payload)) {
+                    PrivilegedActions.ClipboardReadResult.Empty ->
+                        ClipboardBackend.ReadOutcome.Empty
+                    is PrivilegedActions.ClipboardReadResult.Text ->
+                        ClipboardBackend.ReadOutcome.Text(parsed.text)
+                    is PrivilegedActions.ClipboardReadResult.Other ->
+                        ClipboardBackend.ReadOutcome.Other(parsed.description)
+                    null -> fallback.get()
+                }
+            is RpcResult.Err ->
+                when (res.code) {
+                    PrivilegedActions.ERR_PERM -> {
+                        permDegraded = true
+                        fallback.get()
+                    }
+                    PrivilegedActions.ERR_NO_SERVICE,
+                    PrivilegedActions.ERR_RUNTIME,
+                    PrivilegedActions.ERR_UNSUPPORTED -> fallback.get()
+                    else ->
+                        ClipboardBackend.ReadOutcome.Error(
+                            "读写剪贴板失败：${formatRpcError(res.code, res.detail)}",
+                        )
+                }
+            RpcResult.Unavailable,
+            RpcResult.Uncertain -> fallback.get()
+        }
+    }
+
+    override fun set(text: String): ClipboardBackend.WriteOutcome {
+        if (permDegraded) return fallback.set(text)
+        return when (val res = daemon.clipboardSet(text)) {
+            is RpcResult.Ok -> ClipboardBackend.WriteOutcome.Done
+            is RpcResult.Err ->
+                when (res.code) {
+                    PrivilegedActions.ERR_PERM -> {
+                        permDegraded = true
+                        fallback.set(text)
+                    }
+                    PrivilegedActions.ERR_NO_SERVICE,
+                    PrivilegedActions.ERR_RUNTIME,
+                    PrivilegedActions.ERR_UNSUPPORTED -> fallback.set(text)
+                    else ->
+                        ClipboardBackend.WriteOutcome.Error(
+                            "读写剪贴板失败：${formatRpcError(res.code, res.detail)}",
+                        )
+                }
+            RpcResult.Unavailable,
+            RpcResult.Uncertain -> fallback.set(text)
+        }
+    }
+
+    private fun formatRpcError(code: String, detail: String): String =
+        if (detail.isBlank()) code else "$code $detail"
+}
+
+/** 剪贴板：读，或者换成给定的文字。优先经懒加载的 `uid=2000` 特权守护完成，失败时回落 [ClipboardHelper] 一次性进程。 */
 internal object ClipboardTools : PhoneToolGroup {
     override val tools: List<PhoneTool> =
         listOf(
@@ -31,32 +185,35 @@ internal object ClipboardTools : PhoneToolGroup {
 
     override fun call(call: CallContext, name: String, input: JsonObject): JsonObject {
         val context = call.context
-        val text = input.str("text")
+        return callWith(input.str("text"), backendFor(context)) {
+            context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+        }
+    }
+
+    internal fun callWith(
+        text: String?,
+        backend: ClipboardBackend,
+        isDeviceLocked: () -> Boolean,
+    ): JsonObject {
         if (text != null && text.length > MAX_WRITE) return toolFailure("最多写入 $MAX_WRITE 个字符")
-        val out = run(context, if (text == null) "get" else "set", text)
-        val line =
-            out.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("CLIP_") }
-                ?: return toolFailure("剪贴板辅助进程没有回应：" + out.trim().takeLast(300).ifBlank { "没有输出" })
-        return when {
-            line == ClipboardHelper.DONE ->
-                toolText(if (text!!.isEmpty()) "已清空剪贴板" else "已把 ${text.length} 个字符写入剪贴板")
+        if (text != null) {
+            return when (val res = backend.set(text)) {
+                ClipboardBackend.WriteOutcome.Done ->
+                    toolText(if (text.isEmpty()) "已清空剪贴板" else "已把 ${text.length} 个字符写入剪贴板")
+                is ClipboardBackend.WriteOutcome.Error -> toolFailure(res.message)
+            }
+        }
+        return when (val res = backend.get()) {
             // 锁屏时系统读剪贴板一律返回空
-            line == ClipboardHelper.EMPTY &&
-                context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true ->
-                toolFailure("手机锁着屏，系统不让读剪贴板（读出来总是空的）；解锁以后再读")
-            line == ClipboardHelper.EMPTY -> toolText("剪贴板是空的")
-            line.startsWith(ClipboardHelper.OTHER) ->
-                toolText("剪贴板里不是文字：" + line.removePrefix(ClipboardHelper.OTHER))
-            line.startsWith(ClipboardHelper.TEXT) -> {
-                val value = runCatching {
-                    String(
-                        Base64.getDecoder().decode(line.removePrefix(ClipboardHelper.TEXT)),
-                        Charsets.UTF_8,
-                    )
+            ClipboardBackend.ReadOutcome.Empty ->
+                if (isDeviceLocked()) {
+                    toolFailure("手机锁着屏，系统不让读剪贴板（读出来总是空的）；解锁以后再读")
+                } else {
+                    toolText("剪贴板是空的")
                 }
-                    .getOrElse {
-                        return toolFailure("剪贴板内容解不开：${it.message}")
-                    }
+            is ClipboardBackend.ReadOutcome.Other -> toolText("剪贴板里不是文字：${res.description}")
+            is ClipboardBackend.ReadOutcome.Text -> {
+                val value = res.value
                 if (value.length <= MAX_READ) toolText(value)
                 else
                     toolText(
@@ -64,7 +221,7 @@ internal object ClipboardTools : PhoneToolGroup {
                             "\n…（剪贴板共 ${value.length} 个字符，只给了前 $MAX_READ 个）",
                     )
             }
-            else -> toolFailure("读写剪贴板失败：" + line.removePrefix(ClipboardHelper.ERROR))
+            is ClipboardBackend.ReadOutcome.Error -> toolFailure(res.message)
         }
     }
 
@@ -82,24 +239,44 @@ internal object ClipboardTools : PhoneToolGroup {
         }
 
     /** 供 `type_text` 在无障碍无法直接写入中文（如 Compose/WebView/自定义框）时写入剪贴板并配合粘贴键输入。 */
-    internal fun writeText(context: Context, text: String): Boolean {
+    internal fun writeText(context: Context, text: String): Boolean =
+        writeTextWith(text, backendFor(context))
+
+    internal fun writeTextWith(text: String, backend: ClipboardBackend): Boolean {
         if (text.length > MAX_WRITE) return false
-        val out = run(context, "set", text)
-        return out.lineSequence().map { it.trim() }.lastOrNull { it.startsWith("CLIP_") } ==
-            ClipboardHelper.DONE
+        return backend.set(text) is ClipboardBackend.WriteOutcome.Done
     }
 
-    private fun run(context: Context, mode: String, stdin: String?): String {
-        val result =
-            RootExec.run(
-                appProcess(context.applicationInfo.sourceDir, HELPER, listOf(mode)),
-                15_000,
-                stdin ?: "",
-            )
-        return result.stdout + result.stderr
-    }
+    @Volatile private var cachedBackend: ClipboardBackend? = null
+
+    private fun backendFor(context: Context): ClipboardBackend =
+        cachedBackend
+            ?: synchronized(this) {
+                cachedBackend
+                    ?: run {
+                        val appCtx = context.applicationContext ?: context
+                        DaemonFirstClipboardBackend(
+                                daemon = PrivilegedDaemonClient.forContext(appCtx),
+                                fallback =
+                                    ClipboardHelperBackend { mode, stdin ->
+                                        val result =
+                                            RootExec.run(
+                                                appProcess(
+                                                    appCtx.applicationInfo.sourceDir,
+                                                    HELPER,
+                                                    listOf(mode),
+                                                ),
+                                                15_000,
+                                                stdin ?: "",
+                                            )
+                                        result.stdout + result.stderr
+                                    },
+                            )
+                            .also { cachedBackend = it }
+                    }
+            }
 
     private val HELPER = ClipboardHelper::class.java.name
-    private const val MAX_READ = 20_000
-    private const val MAX_WRITE = 100_000
+    internal const val MAX_READ = 20_000
+    internal const val MAX_WRITE = 100_000
 }

@@ -2,6 +2,18 @@ package com.dzshzx.zeta.phone
 
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.joinThreadsNamed
+import java.io.Closeable
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -362,5 +374,336 @@ class AudioFocusGuardTest {
         joinThreadsNamed("zeta-audio-focus")
 
         assertEquals(listOf(video), seen.toList())
+    }
+
+    private class PipedAppOpsDaemon(
+        handler: PrivilegedDaemon.CommandHandler,
+        private val uid: Int = PrivilegedActions.SYSTEM_UID,
+    ) : ManagedDaemonProcess {
+        private val c2sIn = PipedInputStream(64 * 1024)
+        private val c2sOut = PipedOutputStream(c2sIn)
+        private val s2cIn = PipedInputStream(64 * 1024)
+        private val s2cOut = PipedOutputStream(s2cIn)
+        private val alive = AtomicBoolean(true)
+        private val writerClosed = AtomicBoolean(false)
+        private val exited = CountDownLatch(1)
+        private val writer = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "audio-test-pipe-writer").apply { isDaemon = true }
+        }
+
+        private val serverThread =
+            Thread(
+                    {
+                        try {
+                            PrivilegedDaemon.Server(
+                                    input = c2sIn,
+                                    output = s2cOut,
+                                    handler = handler,
+                                    pid = 4242,
+                                    uid = uid,
+                                )
+                                .run()
+                        } catch (_: Throwable) {} finally {
+                            closeQuietly(s2cOut)
+                            closeQuietly(c2sIn)
+                            alive.set(false)
+                            exited.countDown()
+                        }
+                    },
+                    "audio-test-daemon",
+                )
+                .apply {
+                    isDaemon = true
+                    start()
+                }
+
+        override val inputStream: InputStream = s2cIn
+
+        override val outputStream: OutputStream =
+            object : OutputStream() {
+                override fun write(b: Int) {
+                    write(byteArrayOf(b.toByte()), 0, 1)
+                }
+
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    val copy = b.copyOfRange(off, off + len)
+                    writer
+                        .submit {
+                            if (!writerClosed.get()) {
+                                c2sOut.write(copy)
+                            }
+                        }
+                        .get(2, TimeUnit.SECONDS)
+                }
+
+                override fun flush() {
+                    writer
+                        .submit {
+                            if (!writerClosed.get()) {
+                                c2sOut.flush()
+                            }
+                        }
+                        .get(2, TimeUnit.SECONDS)
+                }
+
+                override fun close() {
+                    if (writerClosed.compareAndSet(false, true)) {
+                        try {
+                            writer.submit { closeQuietly(c2sOut) }.get(2, TimeUnit.SECONDS)
+                        } catch (_: Throwable) {
+                            closeQuietly(c2sOut)
+                        }
+                        writer.shutdownNow()
+                    }
+                }
+            }
+
+        override val isAlive: Boolean
+            get() = alive.get()
+
+        override fun exitsWithin(timeoutMs: Long): Boolean =
+            exited.await(timeoutMs, TimeUnit.MILLISECONDS)
+
+        override fun forceKill() {
+            closeQuietly(outputStream)
+            closeQuietly(c2sIn)
+            closeQuietly(s2cOut)
+            serverThread.interrupt()
+            try {
+                exited.await(1_000L, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+
+        private fun closeQuietly(c: Closeable?) {
+            try {
+                c?.close()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun withDaemon(
+        handler: PrivilegedDaemon.CommandHandler,
+        block: (PrivilegedDaemonClient) -> Unit,
+    ) {
+        val client = PrivilegedDaemonClient(launcher = { PipedAppOpsDaemon(handler) })
+        try {
+            block(client)
+        } finally {
+            client.shutdownAll()
+        }
+    }
+
+    @Test
+    fun daemonOnlineNeverTouchesShellAcrossLifecycleAndPreservesSaveOrder() {
+        val events = CopyOnWriteArrayList<String>()
+        val pkgModes = HashMap<String, String>()
+        val installed = mutableSetOf(music, video)
+        val fallbackShell = FakePhone()
+        val store = FakeAudioStore(log = events)
+        withDaemon(
+            handler = { _, op, args ->
+                when (op) {
+                    "appops_get" -> {
+                        val pkg = args[1]
+                        events += "daemon get $pkg"
+                        if (pkg !in installed) {
+                            PrivilegedDaemon.CommandResultFrame.Err(
+                                PrivilegedActions.ERR_NO_UID,
+                                "No UID for $pkg",
+                            )
+                        } else {
+                            PrivilegedDaemon.CommandResultFrame.Ok(
+                                "${pkgModes[pkg] ?: "-"} - foreground",
+                            )
+                        }
+                    }
+                    "appops_set" -> {
+                        val pkg = args[1]
+                        val mode = args[3]
+                        events += "daemon set $pkg $mode"
+                        pkgModes[pkg] = mode
+                        PrivilegedDaemon.CommandResultFrame.Ok()
+                    }
+                    else ->
+                        PrivilegedDaemon.CommandResultFrame.Err(
+                            PrivilegedActions.ERR_UNSUPPORTED,
+                            op,
+                        )
+                }
+            },
+        ) { daemon ->
+            val guard =
+                AudioFocusGuard(
+                    backend = DaemonFirstAppOpsBackend(daemon, fallbackShell),
+                    store = store,
+                    user = 0,
+                )
+
+            // 1. 新装应用（packageMode=null, uidMode=null, defaultMode=foreground）静音并核对先落盘后改 appops
+            assertTrue(guard.mute(music, display = 7) { "com.miui.home" })
+            assertEquals("ignore", pkgModes[music])
+            assertEquals(setOf("$music=foreground"), store.entries)
+            val saveIdx = events.indexOfFirst { it.startsWith("save ") }
+            val setIdx = events.indexOfFirst { it == "daemon set $music ignore" }
+            assertTrue(events.toString(), saveIdx in 0 until setIdx)
+
+            // 2. movedToMain 还原回 foreground
+            guard.movedToMain(music)
+            assertEquals("foreground", pkgModes[music])
+            assertTrue(store.entries.isEmpty())
+
+            // 3. screenGone 还原
+            assertTrue(guard.mute(video, display = 8) { null })
+            assertEquals("ignore", pkgModes[video])
+            guard.screenGone(8)
+            assertEquals("foreground", pkgModes[video])
+            assertTrue(store.entries.isEmpty())
+
+            // 4. restoreLeftovers 还原
+            pkgModes[music] = "ignore"
+            store.entries = setOf("$music=foreground")
+            val restartGuard =
+                AudioFocusGuard(
+                    backend = DaemonFirstAppOpsBackend(daemon, fallbackShell),
+                    store = store,
+                    user = 0,
+                )
+            restartGuard.restoreLeftovers()
+            assertEquals("foreground", pkgModes[music])
+            assertTrue(store.entries.isEmpty())
+
+            assertTrue(fallbackShell.log.toString(), fallbackShell.log.isEmpty())
+        }
+    }
+
+    @Test
+    fun noUidTriggersForgetWithoutShellFallback() {
+        val fallbackShell = FakePhone()
+        val store = FakeAudioStore(initial = setOf("$music=foreground"))
+        val daemonGets = AtomicInteger(0)
+        withDaemon(
+            handler = { _, op, args ->
+                if (op == "appops_get") {
+                    daemonGets.incrementAndGet()
+                    PrivilegedDaemon.CommandResultFrame.Err(
+                        PrivilegedActions.ERR_NO_UID,
+                        "No UID for ${args[1]}",
+                    )
+                } else {
+                    PrivilegedDaemon.CommandResultFrame.Err(PrivilegedActions.ERR_UNSUPPORTED, op)
+                }
+            },
+        ) { daemon ->
+            val guard =
+                AudioFocusGuard(
+                    backend = DaemonFirstAppOpsBackend(daemon, fallbackShell),
+                    store = store,
+                    user = 0,
+                )
+            guard.restoreLeftovers()
+            assertEquals(1, daemonGets.get())
+            assertTrue(store.entries.isEmpty())
+            assertTrue(fallbackShell.log.isEmpty())
+
+            // mute 遇到 ERR_NO_UID 同样不回落 Shell 且不落盘
+            assertFalse(guard.mute(video, display = 7) { null })
+            assertEquals(2, daemonGets.get())
+            assertTrue(store.entries.isEmpty())
+            assertTrue(fallbackShell.log.isEmpty())
+        }
+    }
+
+    @Test
+    fun errPermDegradesSingleInstanceToShellWithoutRetryingDaemon() {
+        val fallbackShell = FakePhone()
+        val store = FakeAudioStore(log = fallbackShell.log)
+        val daemonCalls = AtomicInteger(0)
+        withDaemon(
+            handler = { _, _, _ ->
+                daemonCalls.incrementAndGet()
+                PrivilegedDaemon.CommandResultFrame.Err(PrivilegedActions.ERR_PERM, "denied")
+            },
+        ) { daemon ->
+            val guard =
+                AudioFocusGuard(
+                    backend = DaemonFirstAppOpsBackend(daemon, fallbackShell),
+                    store = store,
+                    user = 0,
+                )
+            assertTrue(guard.mute(music, display = 7) { null })
+            assertEquals(1, daemonCalls.get())
+            assertEquals("ignore", fallbackShell.mode(music))
+            val saveIdx = fallbackShell.log.indexOfFirst { it.startsWith("save ") }
+            val setIdx = fallbackShell.log.indexOfFirst { it.contains(" set ") }
+            assertTrue(fallbackShell.log.toString(), saveIdx in 0 until setIdx)
+
+            // 后续同类调用（还原、静音其他应用）不再反复打失败 RPC
+            guard.screenGone(7)
+            assertEquals("foreground", fallbackShell.mode(music))
+            assertTrue(guard.mute(video, display = 8) { null })
+            assertEquals("ignore", fallbackShell.mode(video))
+            assertEquals(1, daemonCalls.get())
+        }
+    }
+
+    @Test
+    fun unavailableNoServiceAndBadArgsBehaveSafely() {
+        val fallbackShell = FakePhone()
+        val unavailableClient = PrivilegedDaemonClient(launcher = { null })
+        try {
+            val guard =
+                AudioFocusGuard(
+                    backend = DaemonFirstAppOpsBackend(unavailableClient, fallbackShell),
+                    store = FakeAudioStore(),
+                    user = 0,
+                )
+            assertTrue(guard.mute(music, display = 7) { null })
+            assertEquals("ignore", fallbackShell.mode(music))
+            guard.screenGone(7)
+            assertEquals("foreground", fallbackShell.mode(music))
+        } finally {
+            unavailableClient.shutdownAll()
+        }
+
+        val errCode = AtomicReference(PrivilegedActions.ERR_NO_SERVICE)
+        val serviceShell = FakePhone()
+        withDaemon(
+            handler = { _, op, _ ->
+                val code = errCode.get()
+                if (code != null) {
+                    PrivilegedDaemon.CommandResultFrame.Err(code, "simulated")
+                } else if (op == "appops_get") {
+                    PrivilegedDaemon.CommandResultFrame.Ok("- - foreground")
+                } else {
+                    PrivilegedDaemon.CommandResultFrame.Ok()
+                }
+            },
+        ) { daemon ->
+            val backend = DaemonFirstAppOpsBackend(daemon, serviceShell)
+            assertEquals(
+                AppOpsBackend.GetResult.Ok::class,
+                backend.get(0, music, PrivilegedActions.OP_TAKE_AUDIO_FOCUS)::class,
+            )
+            assertTrue(serviceShell.log.size == 1)
+
+            // ERR_NO_SERVICE 不触发永久权限降级，守护恢复后重新走守护
+            errCode.set(null)
+            assertEquals(
+                AppOpsBackend.GetResult.Ok::class,
+                backend.get(0, music, PrivilegedActions.OP_TAKE_AUDIO_FOCUS)::class,
+            )
+            assertEquals(1, serviceShell.log.size)
+
+            // ERR_BAD_ARGS 不回落 Shell
+            errCode.set(PrivilegedActions.ERR_BAD_ARGS)
+            assertEquals(
+                AppOpsBackend.GetResult.TransientError,
+                backend.get(0, music, PrivilegedActions.OP_TAKE_AUDIO_FOCUS),
+            )
+            assertFalse(backend.set(0, music, PrivilegedActions.OP_TAKE_AUDIO_FOCUS, "ignore"))
+            assertEquals(1, serviceShell.log.size)
+        }
     }
 }

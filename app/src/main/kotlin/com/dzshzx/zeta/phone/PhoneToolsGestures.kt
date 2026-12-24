@@ -252,7 +252,10 @@ internal fun PhoneTools.tapTimes(
     else multiTap(screen, a, count, notes)
 }
 
-/** 在目标上快速连点 [count] 下：要真的触摸才认得出双击，所以控件也按它的中心点，不让它自己处理点击； input 命令一下要几百毫秒，凑不成双击， 只用无障碍手势。返回问题。 */
+/**
+ * 在目标上快速连点 [count] 下：要真的触摸才认得出双击，所以控件也按它的中心点，不让它自己处理点击；优先走常驻 `multi_tap` 注入，仅 `UNAVAILABLE`
+ * 时回落无障碍手势。返回问题。
+ */
 private fun PhoneTools.multiTap(
     screen: Screen,
     a: JsonObject,
@@ -285,6 +288,33 @@ private fun PhoneTools.multiTap(
         }
     val targetDisplay = requireLiveDisplayId()
     mark(screen, x, y)
+    val outcome =
+        if (onAgentDisplay) {
+            screenRef?.injectMultiTap(x, y, count) ?: InjectOutcome.UNAVAILABLE
+        } else if (isRpcPermDenied(PhoneTools.OP_MULTI_TAP)) {
+            InjectOutcome.UNAVAILABLE
+        } else {
+            injectOnMain(targetDisplay, x, y) {
+                if (mainInput === privileged) {
+                    when (val res = privileged.injectMultiTapResult(targetDisplay, x, y, count)) {
+                        is RpcResult.Err -> {
+                            if (res.code == PrivilegedActions.ERR_PERM) {
+                                markRpcPermDenied(PhoneTools.OP_MULTI_TAP)
+                            }
+                            PrivilegedDaemonClient.toInjectOutcome(res)
+                        }
+                        else -> PrivilegedDaemonClient.toInjectOutcome(res)
+                    }
+                } else {
+                    mainInput.injectMultiTap(targetDisplay, x, y, count)
+                }
+            }
+        }
+    when (outcome) {
+        InjectOutcome.INJECTED -> return null
+        InjectOutcome.UNCERTAIN -> return "连点超时或守护中断（事件可能已送达，未自动重发以防误点），请检查界面状态"
+        InjectOutcome.UNAVAILABLE -> Unit
+    }
     val service = service() ?: return "连点要用无障碍服务，它没有开启"
     val done = service.taps(targetDisplay, x, y, MultiTap.starts(count), MultiTap.TAP_MS)
     return if (done) null else "连点没有做成（手势被系统取消了）"

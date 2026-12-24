@@ -103,6 +103,103 @@ internal object NoopInputInjector : DisplayInputInjector {
     override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome = InjectOutcome.UNAVAILABLE
 }
 
+/** 特权守护进程高频 RPC 契约：继承 [DisplayInputInjector]，供 [PhoneTools] 与单测注入假实现或 [NoopPrivilegedRpc]。 */
+internal interface PrivilegedRpc : DisplayInputInjector {
+    fun listTasks(): List<RootTask>?
+
+    fun listTasksResult(): RpcResult =
+        listTasks()?.let { RpcResult.Ok(PrivilegedActions.encodeTasksTsv(it)) }
+            ?: RpcResult.Unavailable
+
+    fun moveTask(taskId: Int, targetDisplayId: Int): RpcResult
+
+    fun startActivity(
+        displayId: Int,
+        userId: Int,
+        flags: Int,
+        noAnim: Boolean,
+        action: String?,
+        category: String?,
+        uri: String?,
+        pkg: String?,
+        component: String?,
+    ): RpcResult
+
+    fun resolveActivity(userId: Int, action: String?, uri: String?, pkg: String?): RpcResult
+
+    fun statusBar(action: String): RpcResult
+
+    fun displaySize(displayId: Int): Pair<Int, Int>?
+
+    fun displaySizeResult(displayId: Int): RpcResult =
+        displaySize(displayId)?.let { RpcResult.Ok("${it.first} ${it.second}") }
+            ?: RpcResult.Unavailable
+
+    fun injectMultiTapResult(
+        displayId: Int,
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long = MultiTap.GAP_MS,
+        tapMs: Long = MultiTap.TAP_MS,
+    ): RpcResult = outcomeToRpcResult(injectMultiTap(displayId, x, y, count, gapMs, tapMs))
+
+    fun injectTextAsciiResult(displayId: Int, text: String): RpcResult =
+        outcomeToRpcResult(injectTextAscii(displayId, text))
+}
+
+internal object NoopPrivilegedRpc : PrivilegedRpc {
+    override fun injectTap(displayId: Int, x: Int, y: Int, durationMs: Long): InjectOutcome =
+        InjectOutcome.UNAVAILABLE
+
+    override fun injectSwipe(
+        displayId: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+        durationMs: Long,
+        pressMs: Long,
+        holdMs: Long,
+    ): InjectOutcome = InjectOutcome.UNAVAILABLE
+
+    override fun injectKey(displayId: Int, keyCode: Int): InjectOutcome = InjectOutcome.UNAVAILABLE
+
+    override fun listTasks(): List<RootTask>? = null
+
+    override fun moveTask(taskId: Int, targetDisplayId: Int): RpcResult = RpcResult.Unavailable
+
+    override fun startActivity(
+        displayId: Int,
+        userId: Int,
+        flags: Int,
+        noAnim: Boolean,
+        action: String?,
+        category: String?,
+        uri: String?,
+        pkg: String?,
+        component: String?,
+    ): RpcResult = RpcResult.Unavailable
+
+    override fun resolveActivity(
+        userId: Int,
+        action: String?,
+        uri: String?,
+        pkg: String?,
+    ): RpcResult = RpcResult.Unavailable
+
+    override fun statusBar(action: String): RpcResult = RpcResult.Unavailable
+
+    override fun displaySize(displayId: Int): Pair<Int, Int>? = null
+}
+
+private fun outcomeToRpcResult(outcome: InjectOutcome): RpcResult =
+    when (outcome) {
+        InjectOutcome.INJECTED -> RpcResult.Ok("")
+        InjectOutcome.UNAVAILABLE -> RpcResult.Unavailable
+        InjectOutcome.UNCERTAIN -> RpcResult.Uncertain
+    }
+
 /** 受控特权守护进程句柄：隔离 Root `Process` 与后续 Shizuku `IRemoteProcess`，并支持纯 JVM 管道单测。 */
 internal interface ManagedDaemonProcess {
     val inputStream: InputStream
@@ -152,7 +249,7 @@ internal class PrivilegedDaemonClient(
     private val clipboardIdleTimeoutMs: Long = CLIPBOARD_IDLE_TIMEOUT_MS,
     private val readyTimeoutMs: Long = READY_TIMEOUT_MS,
     private val maxLineBytes: Int = MAX_LINE_BYTES,
-) : DisplayInputInjector {
+) : PrivilegedRpc {
     private val primarySlot =
         DaemonSlot(
             name = "primary",
@@ -198,18 +295,25 @@ internal class PrivilegedDaemonClient(
         count: Int,
         gapMs: Long,
         tapMs: Long,
-    ): InjectOutcome {
+    ): InjectOutcome = toInjectOutcome(injectMultiTapResult(displayId, x, y, count, gapMs, tapMs))
+
+    override fun injectMultiTapResult(
+        displayId: Int,
+        x: Int,
+        y: Int,
+        count: Int,
+        gapMs: Long,
+        tapMs: Long,
+    ): RpcResult {
         val c = count.coerceIn(1, 10)
         val g = gapMs.coerceIn(10L, 500L)
         val t = tapMs.coerceIn(5L, 500L)
         val estMs = c * t + (c - 1) * g
-        return toInjectOutcome(
-            primarySlot.call(
-                lane = PrivilegedDaemon.LANE_INJECT,
-                command = "multi_tap $displayId $x $y $c $g $t",
-                timeoutMs = maxOf(BASE_TIMEOUT_MS, estMs + 1_500L),
-                idempotent = false,
-            ),
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_INJECT,
+            command = "multi_tap $displayId $x $y $c $g $t",
+            timeoutMs = maxOf(BASE_TIMEOUT_MS, estMs + 1_500L),
+            idempotent = false,
         )
     }
 
@@ -246,18 +350,19 @@ internal class PrivilegedDaemonClient(
             ),
         )
 
-    override fun injectTextAscii(displayId: Int, text: String): InjectOutcome {
+    override fun injectTextAscii(displayId: Int, text: String): InjectOutcome =
+        toInjectOutcome(injectTextAsciiResult(displayId, text))
+
+    override fun injectTextAsciiResult(displayId: Int, text: String): RpcResult {
         if (text.isEmpty() || text.any { it.code < 32 || it.code > 126 }) {
-            return InjectOutcome.UNAVAILABLE
+            return RpcResult.Unavailable
         }
         val b64 = PrivilegedDaemon.encodeB64(text)
-        return toInjectOutcome(
-            primarySlot.call(
-                lane = PrivilegedDaemon.LANE_INJECT,
-                command = "text_ascii $displayId $b64",
-                timeoutMs = maxOf(BASE_TIMEOUT_MS, text.length * 15L + 1_500L),
-                idempotent = false,
-            ),
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_INJECT,
+            command = "text_ascii $displayId $b64",
+            timeoutMs = maxOf(BASE_TIMEOUT_MS, text.length * 15L + 1_500L),
+            idempotent = false,
         )
     }
 
@@ -269,20 +374,20 @@ internal class PrivilegedDaemonClient(
             idempotent = true,
         ) is RpcResult.Ok
 
-    fun listTasks(): List<RootTask>? {
-        val res =
-            primarySlot.call(
-                lane = PrivilegedDaemon.LANE_RPC,
-                command = "list_tasks",
-                timeoutMs = BASE_TIMEOUT_MS,
-                idempotent = true,
-            )
-        return (res as? RpcResult.Ok)?.let { ok ->
+    override fun listTasks(): List<RootTask>? =
+        (listTasksResult() as? RpcResult.Ok)?.let { ok ->
             runCatching { PrivilegedActions.decodeTasksTsv(ok.payload) }.getOrNull()
         }
-    }
 
-    fun moveTask(taskId: Int, targetDisplayId: Int): RpcResult =
+    override fun listTasksResult(): RpcResult =
+        primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "list_tasks",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = true,
+        )
+
+    override fun moveTask(taskId: Int, targetDisplayId: Int): RpcResult =
         primarySlot.call(
             lane = PrivilegedDaemon.LANE_RPC,
             command = "move_task $taskId $targetDisplayId",
@@ -290,7 +395,7 @@ internal class PrivilegedDaemonClient(
             idempotent = false,
         )
 
-    fun startActivity(
+    override fun startActivity(
         displayId: Int,
         userId: Int,
         flags: Int,
@@ -329,7 +434,12 @@ internal class PrivilegedDaemonClient(
         )
     }
 
-    fun resolveActivity(userId: Int, action: String?, uri: String?, pkg: String?): RpcResult {
+    override fun resolveActivity(
+        userId: Int,
+        action: String?,
+        uri: String?,
+        pkg: String?,
+    ): RpcResult {
         val cmd =
             "resolve_activity $userId ${PrivilegedDaemon.encodeB64Opt(action)} " +
                 "${PrivilegedDaemon.encodeB64Opt(uri)} ${PrivilegedDaemon.encodeB64Opt(pkg)}"
@@ -385,7 +495,7 @@ internal class PrivilegedDaemonClient(
             )
     }
 
-    fun statusBar(action: String): RpcResult {
+    override fun statusBar(action: String): RpcResult {
         if (!isValidSingleToken(action)) {
             return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "invalid statusbar action")
         }
@@ -397,20 +507,22 @@ internal class PrivilegedDaemonClient(
         )
     }
 
-    fun displaySize(displayId: Int): Pair<Int, Int>? {
-        val res =
-            primarySlot.call(
-                lane = PrivilegedDaemon.LANE_RPC,
-                command = "display_size $displayId",
-                timeoutMs = BASE_TIMEOUT_MS,
-                idempotent = true,
-            ) as? RpcResult.Ok ?: return null
+    override fun displaySize(displayId: Int): Pair<Int, Int>? {
+        val res = displaySizeResult(displayId) as? RpcResult.Ok ?: return null
         val sp = res.payload.indexOf(' ')
         if (sp <= 0) return null
         val w = res.payload.substring(0, sp).toIntOrNull() ?: return null
         val h = res.payload.substring(sp + 1).trim().toIntOrNull() ?: return null
         return if (w > 0 && h > 0) w to h else null
     }
+
+    override fun displaySizeResult(displayId: Int): RpcResult =
+        primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "display_size $displayId",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = true,
+        )
 
     /** 供自定义 RPC 扩展与协议单元测试直调指定通道。 */
     internal fun callRaw(

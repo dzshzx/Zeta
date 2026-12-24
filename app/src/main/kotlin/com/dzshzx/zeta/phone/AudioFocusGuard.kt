@@ -9,6 +9,116 @@ import com.dzshzx.zeta.phone.tools.Shell
 import kotlin.concurrent.thread
 
 /**
+ * AppOps 读写后端抽象：默认走 [DaemonFirstAppOpsBackend]（优先常驻特权守护，遇权限/服务/通道故障时无缝回落 [ShellAppOpsBackend]）；
+ * 纯单测可直接注入假实现或 [ShellAppOpsBackend]。
+ */
+internal interface AppOpsBackend {
+    sealed interface GetResult {
+        data class Ok(val modes: AudioFocusGuard.Modes) : GetResult
+
+        data object NoUid : GetResult
+
+        data object TransientError : GetResult
+    }
+
+    fun get(user: Int, packageName: String, opCode: Int): GetResult
+
+    fun set(user: Int, packageName: String, opCode: Int, mode: String): Boolean
+}
+
+/** 通过 `cmd appops` Shell 命令读写的回退后端。 */
+internal class ShellAppOpsBackend(private val shell: Shell) : AppOpsBackend {
+    override fun get(user: Int, packageName: String, opCode: Int): AppOpsBackend.GetResult =
+        AudioFocusGuard.parseGetResult(exec("get", user, packageName, opCode, null))
+
+    override fun set(user: Int, packageName: String, opCode: Int, mode: String): Boolean =
+        exec("set", user, packageName, opCode, mode).exitCode == 0
+
+    private fun exec(
+        verb: String,
+        user: Int,
+        packageName: String,
+        opCode: Int,
+        mode: String?,
+    ): CommandResult = runCatching {
+        val opName =
+            if (opCode == PrivilegedActions.OP_TAKE_AUDIO_FOCUS) AudioFocusGuard.OP
+            else opCode.toString()
+        shell.run(
+            "cmd appops $verb --user $user ${RootExec.quote(packageName)} $opName" +
+                (mode?.let { " $it" } ?: ""),
+            AudioFocusGuard.ROOT_TIMEOUT_MS,
+        )
+    }
+        .getOrElse { CommandResult(-1, "", it.toString()) }
+}
+
+/**
+ * 守护优先的 AppOps 后端：
+ * - `ERR_NO_UID` 直接映射 [AppOpsBackend.GetResult.NoUid]（触发 `FORGET`，不回落 Shell）；
+ * - `ERR_PERM` 记录单实例权限降级标志并无缝回落 [ShellAppOpsBackend]，后续同类调用不再重复打失败 RPC；
+ * - `Unavailable`、`Uncertain`、`ERR_NO_SERVICE` 等临时/服务异常无缝回落 [ShellAppOpsBackend]。
+ */
+internal class DaemonFirstAppOpsBackend(
+    private val daemon: PrivilegedDaemonClient,
+    fallbackShell: Shell,
+) : AppOpsBackend {
+    private val fallback = ShellAppOpsBackend(fallbackShell)
+    @Volatile private var permDegraded = false
+
+    override fun get(user: Int, packageName: String, opCode: Int): AppOpsBackend.GetResult {
+        if (permDegraded) return fallback.get(user, packageName, opCode)
+        return when (val res = daemon.appOpsGet(user, packageName, opCode)) {
+            is RpcResult.Ok -> {
+                val parsed = PrivilegedDaemonClient.parseAppOpsOk(res.payload)
+                if (parsed != null) {
+                    AppOpsBackend.GetResult.Ok(
+                        AudioFocusGuard.Modes(
+                            packageMode = parsed.packageMode,
+                            uidMode = parsed.uidMode,
+                            defaultMode = parsed.defaultMode,
+                        ),
+                    )
+                } else {
+                    fallback.get(user, packageName, opCode)
+                }
+            }
+            is RpcResult.Err ->
+                when (res.code) {
+                    PrivilegedActions.ERR_NO_UID -> AppOpsBackend.GetResult.NoUid
+                    PrivilegedActions.ERR_BAD_ARGS -> AppOpsBackend.GetResult.TransientError
+                    PrivilegedActions.ERR_PERM -> {
+                        permDegraded = true
+                        fallback.get(user, packageName, opCode)
+                    }
+                    else -> fallback.get(user, packageName, opCode)
+                }
+            RpcResult.Unavailable,
+            RpcResult.Uncertain -> fallback.get(user, packageName, opCode)
+        }
+    }
+
+    override fun set(user: Int, packageName: String, opCode: Int, mode: String): Boolean {
+        if (permDegraded) return fallback.set(user, packageName, opCode, mode)
+        return when (val res = daemon.appOpsSet(user, packageName, opCode, mode)) {
+            is RpcResult.Ok -> true
+            is RpcResult.Err ->
+                when (res.code) {
+                    PrivilegedActions.ERR_NO_UID,
+                    PrivilegedActions.ERR_BAD_ARGS -> false
+                    PrivilegedActions.ERR_PERM -> {
+                        permDegraded = true
+                        fallback.set(user, packageName, opCode, mode)
+                    }
+                    else -> fallback.set(user, packageName, opCode, mode)
+                }
+            RpcResult.Unavailable,
+            RpcResult.Uncertain -> fallback.set(user, packageName, opCode, mode)
+        }
+    }
+}
+
+/**
  * 后台屏幕上的应用不抢音频焦点：应用在醒着的后台屏幕上时，用 appops 把它的 TAKE_AUDIO_FOCUS 设成 ignore，
  * 它在那边放声音也拿不到焦点，用户在主屏上听的东西不会被停掉。离开后台屏幕时改回原来的模式： 到了主屏上（show_to_user、open_app
  * 开到主屏、用户自己在主屏上打开它），或者它所在的后台屏幕都睡下或关了；屏再醒来时，还在上面的应用重新禁（[mute]）。
@@ -19,13 +129,19 @@ import kotlin.concurrent.thread
  *   Zeta 的进程再启动才补得上。
  * - 改回之前先看它还是不是 ignore：期间被别人改过、或者应用重装过，就不覆盖，只丢掉记录。
  *
- * 每个进程一份（[of]）。要跑 root 命令，不要在界面线程上调用（[onWindowShown] 除外，它自己另起线程）。
+ * 每个进程一份（[of]）。要调特权守护或 root 命令，不要在界面线程上调用（[onWindowShown] 除外，它自己另起线程）。
  */
 internal class AudioFocusGuard(
-    private val shell: Shell,
+    private val backend: AppOpsBackend,
     private val store: Store,
     private val user: Int,
 ) {
+    constructor(
+        shell: Shell,
+        store: Store,
+        user: Int,
+    ) : this(backend = ShellAppOpsBackend(shell), store = store, user = user)
+
     /** 记录存在哪：一项一个“包名=原来的模式”。写完要已写入磁盘：记录是为了 Zeta 被杀以后还原用的。 */
     interface Store {
         fun load(): Set<String>
@@ -104,13 +220,18 @@ internal class AudioFocusGuard(
         val records = records()
         if (packageName !in records) {
             if (mainForeground() == packageName) return MuteOutcome.SKIPPED_MAIN_FOREGROUND
+            val getResult = backend.get(user, packageName, PrivilegedActions.OP_TAKE_AUDIO_FOCUS)
             val modes =
-                parse(appops("get", packageName).stdout) ?: return MuteOutcome.TRANSIENT_FAILURE
+                when (getResult) {
+                    is AppOpsBackend.GetResult.Ok -> getResult.modes
+                    AppOpsBackend.GetResult.NoUid -> return MuteOutcome.SKIPPED_POLICY
+                    AppOpsBackend.GetResult.TransientError -> return MuteOutcome.TRANSIENT_FAILURE
+                }
             val original = originalMode(modes) ?: return MuteOutcome.SKIPPED_POLICY
             // 先记下再改：改完马上被杀，下次启动也知道要改回什么
             records[packageName] = original
             save(records)
-            if (appops("set", packageName, IGNORE).exitCode != 0) {
+            if (!backend.set(user, packageName, PrivilegedActions.OP_TAKE_AUDIO_FOCUS, IGNORE)) {
                 // 没改成也可能其实改了：按留下的记录处理，还是 ignore 就改回去
                 restoreLocked(packageName)
                 return MuteOutcome.TRANSIENT_FAILURE
@@ -237,24 +358,21 @@ internal class AudioFocusGuard(
     private fun restoreLocked(packageName: String) {
         val records = records()
         val original = records[packageName] ?: return
-        when (restoreAction(appops("get", packageName))) {
-            Restore.WRITE -> if (appops("set", packageName, original).exitCode != 0) return
+        when (
+            restoreAction(backend.get(user, packageName, PrivilegedActions.OP_TAKE_AUDIO_FOCUS))
+        ) {
+            Restore.WRITE ->
+                if (
+                    !backend.set(user, packageName, PrivilegedActions.OP_TAKE_AUDIO_FOCUS, original)
+                ) {
+                    return
+                }
             Restore.LATER -> return
             Restore.FORGET -> Unit
         }
         records.remove(packageName)
         save(records)
     }
-
-    private fun appops(verb: String, packageName: String, mode: String? = null): CommandResult =
-        runCatching {
-            shell.run(
-                "cmd appops $verb --user $user ${RootExec.quote(packageName)} $OP" +
-                    (mode?.let { " $it" } ?: ""),
-                ROOT_TIMEOUT_MS,
-            )
-        }
-        .getOrElse { CommandResult(-1, "", it.toString()) }
 
     companion object {
         const val OP = "TAKE_AUDIO_FOCUS"
@@ -265,7 +383,7 @@ internal class AudioFocusGuard(
 
         private const val FALLBACK = "allow"
 
-        private const val ROOT_TIMEOUT_MS = 10_000L
+        internal const val ROOT_TIMEOUT_MS = 10_000L
 
         private val OP_LINE = Regex("^$OP: (\\w+)")
         private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
@@ -282,7 +400,11 @@ internal class AudioFocusGuard(
                 ?: synchronized(this) {
                     shared
                         ?: AudioFocusGuard(
-                                shell = RootShell,
+                                backend =
+                                    DaemonFirstAppOpsBackend(
+                                        PrivilegedDaemonClient.forContext(context),
+                                        RootShell,
+                                    ),
                                 store = SettingsStore(Settings.of(context)),
                                 user = RootExec.androidUser,
                             )
@@ -330,16 +452,29 @@ internal class AudioFocusGuard(
             return current.takeIf { it in USUAL }
         }
 
-        /** 改回之前读到 [current]（`appops get` 的结果）时怎么做。 */
-        fun restoreAction(current: CommandResult): Restore {
-            val modes = parse(current.stdout)
+        /** 把 `cmd appops get` 的结果转成结构化 [AppOpsBackend.GetResult]。 */
+        internal fun parseGetResult(result: CommandResult): AppOpsBackend.GetResult {
+            val modes = parse(result.stdout)
             return when {
-                modes != null -> if (modes.packageMode == IGNORE) Restore.WRITE else Restore.FORGET
+                modes != null -> AppOpsBackend.GetResult.Ok(modes)
                 // 应用卸载了：它的 appops 也跟着没了
-                "No UID for" in current.stderr || "No UID for" in current.stdout -> Restore.FORGET
-                else -> Restore.LATER
+                "No UID for" in result.stderr || "No UID for" in result.stdout ->
+                    AppOpsBackend.GetResult.NoUid
+                else -> AppOpsBackend.GetResult.TransientError
             }
         }
+
+        /** 改回之前读到 [current]（后端结构化结果）时怎么做。 */
+        fun restoreAction(current: AppOpsBackend.GetResult): Restore =
+            when (current) {
+                is AppOpsBackend.GetResult.Ok ->
+                    if (current.modes.packageMode == IGNORE) Restore.WRITE else Restore.FORGET
+                AppOpsBackend.GetResult.NoUid -> Restore.FORGET
+                AppOpsBackend.GetResult.TransientError -> Restore.LATER
+            }
+
+        /** 改回之前读到 [current]（`appops get` 的结果）时怎么做。 */
+        fun restoreAction(current: CommandResult): Restore = restoreAction(parseGetResult(current))
 
         /** 设置里的记录读成“包名 → 原来的模式”。包名不对的丢掉；写不回去的模式按 [FALLBACK] 还原。 */
         fun decode(entries: Set<String>): Map<String, String> =
