@@ -823,23 +823,42 @@ func TestNewPageInitialModelSourceUnknown(t *testing.T) {
 }
 
 func TestSetModelChoicesSourceSwitchRefreshesDefaults(t *testing.T) {
-	f := newFixture(t, Options{Harness: sessionproto.HarnessAgy})
-	f.serve.Write(t, ".gemini/antigravity-cli/settings.json", `{"model":"Gemini 4 Neon"}`)
-	f.page.SetModelChoices([]Model{
+	f := newMemFixture(t, Options{Harness: sessionproto.HarnessAgy})
+	currentModel := "gemini-4-neon"
+	reads := 0
+	f.script(func(method string, _ map[string]any) (any, bool, error) {
+		if method == "config.defaults.read" {
+			reads++
+			return coreapi.Defaults{Model: currentModel}, true, nil
+		}
+		return nil, false, nil
+	})
+	if f.page.SetModelChoices([]Model{
 		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "gemini-4-neon"},
-	}, ModelSourceHarness, false)
+	}, ModelSourceHarness, false) {
+		t.Fatal("首次设置已知模型来源不应触发 RefreshDefaults")
+	}
 	f.page.Load()
+	if reads != 1 {
+		t.Fatalf("首次 Load 应读取一次 defaults，实际 %d 次", reads)
+	}
 	f.see("Gemini 4 Neon")
 
-	f.serve.Write(t, ".gemini/antigravity-cli/settings.json", `{"model":"relay-model"}`)
+	currentModel = "relay-model"
 	// 即使途经 ModelSourceUnknown（如切号过渡态），切到新已知来源时仍必须重读默认值。
 	if f.page.SetModelChoices(nil, ModelSourceUnknown, true) {
 		t.Fatal("切到 Unknown 中间态不应触发 RefreshDefaults")
+	}
+	if reads != 1 {
+		t.Fatalf("切到 Unknown 中间态不应重读 defaults，实际 %d 次", reads)
 	}
 	if !f.page.SetModelChoices([]Model{
 		{Value: "relay-model", Label: "Relay Model", ID: "relay-model"},
 	}, ModelSourceRelay, false) {
 		t.Fatal("途经 Unknown 从 Harness 切到 Relay 应触发 RefreshDefaults")
+	}
+	if reads != 2 {
+		t.Fatalf("来源切换后应重读 defaults，实际 %d 次", reads)
 	}
 	f.see("Relay Model")
 }
