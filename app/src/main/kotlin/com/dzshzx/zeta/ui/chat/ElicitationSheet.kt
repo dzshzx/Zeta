@@ -16,10 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -136,10 +136,13 @@ private fun ElicitInput(
         ElicitField.Kind.Single,
         ElicitField.Kind.Multi -> {
             val multi = field.kind == ElicitField.Kind.Multi
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                 ) {
                     FieldLabel(title)
                     if (multi) TextTag(Strings.composerQuestionMultiHint())
@@ -149,7 +152,10 @@ private fun ElicitInput(
             }
         }
         else ->
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
+            ) {
                 DialogTextField(
                     value = value.firstOrNull().orEmpty(),
                     onValueChange = { onChange(listOf(it)) },

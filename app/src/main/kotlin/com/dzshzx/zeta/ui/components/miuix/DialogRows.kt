@@ -12,10 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,13 +34,15 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberLineHeight
+import com.dzshzx.zeta.ui.components.tintFill
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -50,18 +57,33 @@ enum class DialogOptionKind {
 val LocalOptionRowPadding = staticCompositionLocalOf { DialogContentPadding }
 
 private val DialogOptionVerticalPadding = 14.dp
-private val IndicatorSize = 20.dp
-private val IndicatorGap = 12.dp
+private val IndicatorSize = ZetaIconSize.Xl
+private val IndicatorGap = ZetaSpacing.Md
 private const val MiuixCheckboxScale = 20f / 26f
 
 @Composable
-internal fun DialogOptionExtras(bottomPadding: Dp = 10.dp, content: @Composable () -> Unit) {
+internal fun DialogOptionExtras(
+    bottomPadding: Dp = ZetaSpacing.Md,
+    topPadding: Dp = ZetaSpacing.Sm,
+    content: @Composable () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val rowPadding = LocalOptionRowPadding.current
+    val bringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        bringIntoView.bringIntoView()
+    }
     Box(
         Modifier.fillMaxWidth()
-            .background(colors.primary.copy(alpha = if (colors.isDark) 0.14f else 0.06f))
-            .padding(start = rowPadding, end = rowPadding, bottom = bottomPadding),
+            .bringIntoViewRequester(bringIntoView)
+            .background(colors.tintFill(colors.primary, if (colors.isDark) 0.14f else 0.06f))
+            .padding(
+                start = rowPadding,
+                end = rowPadding,
+                top = topPadding,
+                bottom = bottomPadding,
+            ),
     ) {
         content()
     }
@@ -102,7 +124,7 @@ fun DialogOptionRow(
         }
         val colors = MiuixTheme.colorScheme
         val hasDetail = !summary.isNullOrBlank() || !annotatedSummary.isNullOrEmpty()
-        val baseTitle = MiuixTheme.textStyles.body2.copy(fontSize = 15.sp, lineHeight = 22.sp)
+        val baseTitle = ZetaType.Body
         val titleStyle =
             baseTitle.copy(
                 fontWeight =
@@ -139,7 +161,7 @@ fun DialogOptionRow(
                         Icon(
                             MiuixSymbolIcons.Ok,
                             null,
-                            Modifier.size(18.dp),
+                            Modifier.size(ZetaIconSize.Lg),
                             if (enabled) colors.primary else colors.disabledOnSurface,
                         )
                     }
@@ -158,12 +180,12 @@ fun DialogOptionRow(
                 }
             }
             Spacer(Modifier.width(IndicatorGap))
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs)) {
                 if (badge != null) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                     ) {
                         Box(Modifier.weight(1f, fill = false)) {
                             RichOptionText(title, annotatedTitle, titleStyle, titleColor)
@@ -177,7 +199,9 @@ fun DialogOptionRow(
                     RichOptionText(
                         summary.orEmpty(),
                         annotatedSummary,
-                        MiuixTheme.textStyles.footnote1.copy(lineHeight = 20.sp),
+                        MiuixTheme.textStyles.footnote1.copy(
+                            lineHeight = MiuixTheme.textStyles.body2.lineHeight,
+                        ),
                         if (enabled) colors.onSurfaceVariantSummary else colors.disabledOnSurface,
                     )
                 }
@@ -228,7 +252,7 @@ fun DialogSectionTitle(
 ) {
     val titleStyle =
         MiuixTheme.textStyles.body1.copy(
-            lineHeight = 23.sp,
+            lineHeight = ZetaType.Body.lineHeight,
             fontWeight = ZetaFontWeight.DialogTitle,
         )
     Column(

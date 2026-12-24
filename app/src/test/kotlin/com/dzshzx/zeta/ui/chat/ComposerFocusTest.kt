@@ -15,19 +15,25 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.core.graphics.Insets
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.emptyStableList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ComposerFocusTest : ComposeUiTest() {
@@ -257,6 +263,22 @@ class ComposerFocusTest : ComposeUiTest() {
         compose.waitForIdle()
         dispatchIme(visible = false)
         compose.onNode(hasSetTextAction()).assertIsFocused()
+    }
+
+    @Test
+    fun defaultComposerFieldIsTouchHeightAndTopEdgeTapFocusesInput() {
+        showComposer()
+
+        val field = compose.onNode(hasSetTextAction())
+        val bounds = field.getBoundsInRoot()
+        assertTrue(
+            "默认输入区热区高度应 >= ZetaControlSize.Touch (44dp)，实际 ${bounds.height}",
+            bounds.height >= ZetaControlSize.Touch,
+        )
+        // 点在输入框最顶缘内侧（过去落入 padding 死区），必须直接命中 BasicTextField 获焦
+        field.performTouchInput { click(androidx.compose.ui.geometry.Offset(centerX, 2f)) }
+        compose.waitForIdle()
+        field.assertIsFocused()
     }
 
     private companion object {

@@ -278,7 +278,7 @@ internal fun ConversationBottomOverlay(
                     }
                     .windowInsetsPadding(bottomInsets)
                     .then(horizontalModifier)
-                    .padding(top = 4.dp, bottom = BottomBarVerticalPadding)
+                    .padding(top = ZetaSpacing.Xs, bottom = BottomBarVerticalPadding)
             when {
                 find.active -> {
                     val earlierLeft = whileStarted { conversation.skippedHistory }

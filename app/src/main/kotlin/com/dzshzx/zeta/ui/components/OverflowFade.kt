@@ -1,11 +1,14 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -26,13 +29,84 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import kotlin.math.abs
 import kotlin.math.min
 
 internal const val MaxOffscreenTilePx = 4096f
+internal val OverflowFadeMaxLength: Dp = ZetaSpacing.Lg
+internal val PanelBringIntoViewBottomClearance: Dp = ZetaControlSize.Tall
 
 private val LayerPaint = Paint()
+
+/**
+ * 为带边缘渐隐和输入框外框留白的纵向滚动容器计算 `BringIntoView` 滚距：
+ * - 请求矩形（例如 `BasicTextField` 内部光标行）贴近视口上下沿时，额外预留 [topClearancePx] 与 [bottomClearancePx]，
+ *   确保外层输入框圆角描边、底部内边距与容器留白完整露出并避开 `overflowFade` 渐隐带；
+ * - 视口较矮放不下全部留白时按剩余空间等比收窄，目标高于视口时按最小滚距对齐，绝不把目标推出视口。
+ */
+internal fun calculatePaddedBringIntoViewScroll(
+    offset: Float,
+    size: Float,
+    containerSize: Float,
+    topClearancePx: Float,
+    bottomClearancePx: Float,
+): Float {
+    if (containerSize <= 0f) return 0f
+    val safeSize = size.coerceAtLeast(0f)
+    val extraRoom = (containerSize - safeSize).coerceAtLeast(0f)
+    val desiredTop = topClearancePx.coerceAtLeast(0f)
+    val desiredBottom = bottomClearancePx.coerceAtLeast(0f)
+    val totalDesired = desiredTop + desiredBottom
+    val (topPad, bottomPad) =
+        if (totalDesired <= extraRoom || totalDesired <= 0f) {
+            desiredTop to desiredBottom
+        } else {
+            val scale = extraRoom / totalDesired
+            (desiredTop * scale) to (desiredBottom * scale)
+        }
+    val visibleStart = topPad
+    val visibleEnd = containerSize - bottomPad
+    val leading = offset - visibleStart
+    val trailing = offset + safeSize - visibleEnd
+    return when {
+        leading >= 0f && trailing <= 0f -> 0f
+        leading < 0f && trailing > 0f -> 0f
+        abs(leading) < abs(trailing) -> leading
+        else -> trailing
+    }
+}
+
+/** 为可滚动弹层与对话框提供带上下边缘净空的 [LocalBringIntoViewSpec]，防止焦点输入框底边被裁切或压进渐隐带。 */
+@Composable
+internal fun ProvideScrollEdgeBringIntoView(
+    topClearance: Dp = OverflowFadeMaxLength,
+    bottomClearance: Dp = PanelBringIntoViewBottomClearance,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val topPx = with(density) { topClearance.toPx() }
+    val bottomPx = with(density) { bottomClearance.toPx() }
+    val spec =
+        remember(topPx, bottomPx) {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float,
+                    size: Float,
+                    containerSize: Float,
+                ): Float =
+                    calculatePaddedBringIntoViewScroll(
+                        offset = offset,
+                        size = size,
+                        containerSize = containerSize,
+                        topClearancePx = topPx,
+                        bottomClearancePx = bottomPx,
+                    )
+            }
+        }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
 
 internal enum class HorizontalDragDecision {
     Undecided,
@@ -167,7 +241,7 @@ private fun ContentDrawScope.drawOverflowFade(
         drawContent()
         return
     }
-    val maxFade = min(16.dp.toPx(), extent * 0.12f)
+    val maxFade = min(OverflowFadeMaxLength.toPx(), extent * 0.12f)
     val startFade = min(scrollState.value.toFloat(), maxFade)
     val endFade = min((maxScroll - scrollState.value).toFloat(), maxFade)
     drawVerticalEdgeFade(startFade, endFade, fadeColor, clip, solidBrushes, maskBrushes)
@@ -186,7 +260,7 @@ private fun ContentDrawScope.drawOverflowFade(
         drawContent()
         return
     }
-    val maxFade = min(16.dp.toPx(), extent * 0.12f)
+    val maxFade = min(OverflowFadeMaxLength.toPx(), extent * 0.12f)
     val backwardFade =
         when {
             !listState.canScrollBackward -> 0f

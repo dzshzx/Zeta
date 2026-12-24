@@ -57,6 +57,9 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.OverflowFadeMaxLength
+import com.dzshzx.zeta.ui.components.PanelBringIntoViewBottomClearance
+import com.dzshzx.zeta.ui.components.ProvideScrollEdgeBringIntoView
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -88,7 +91,7 @@ internal fun SyncDialogSystemBarsAppearance() {
     }
 }
 
-/** B2 纯实色对话框（基于 Miuix `OverlayDialog` + [solidPanelSurface] 32dp 原生超椭圆 + 0.5dp 细描边）。 */
+/** 轻量半透明陶瓷对话框（基于 Miuix `OverlayDialog` + [solidPanelSurface] 32dp 原生超椭圆 + `0.75dp` 定向高光描边）。 */
 @Composable
 fun PageDialog(
     show: Boolean,
@@ -144,19 +147,25 @@ fun PageDialog(
                 }
                 if (summary != null || customContent != null) {
                     val scroll = rememberScrollState()
-                    Column(
-                        Modifier.weight(1f, fill = false)
-                            .fillMaxWidth()
-                            .overflowFade(scroll)
-                            .verticalScroll(scroll),
-                        verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
+                    ProvideScrollEdgeBringIntoView(
+                        topClearance = OverflowFadeMaxLength,
+                        bottomClearance = PanelBringIntoViewBottomClearance,
                     ) {
-                        if (summary != null)
-                            DialogSummaryText(
-                                summary,
-                                Modifier.padding(horizontal = DialogContentPadding),
-                            )
-                        if (customContent != null) InPanelSurface(customContent)
+                        Column(
+                            Modifier.weight(1f, fill = false)
+                                .fillMaxWidth()
+                                .overflowFade(scroll)
+                                .verticalScroll(scroll)
+                                .padding(bottom = ZetaSpacing.Xs),
+                            verticalArrangement = Arrangement.spacedBy(DialogBlockGap),
+                        ) {
+                            if (summary != null)
+                                DialogSummaryText(
+                                    summary,
+                                    Modifier.padding(horizontal = DialogContentPadding),
+                                )
+                            if (customContent != null) InPanelSurface(customContent)
+                        }
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding)) {

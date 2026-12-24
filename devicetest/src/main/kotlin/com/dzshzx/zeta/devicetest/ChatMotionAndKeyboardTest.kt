@@ -456,6 +456,17 @@ class ChatMotionAndKeyboardTest {
             waitUntil("切到空白新对话", UI_MS) {
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("开始新对话"))
             }
+            // 空白新对话页（EmptyState）同样支持底端上拉呼出与下拉跟手收起软键盘
+            waitUntil("空白页上拉前键盘收起", 5_000) { !Keyboard.visible() }
+            Device.sh(
+                "input swipe ${w / 2} ${(h * 0.65).toInt()} ${w / 2} ${(h * 0.25).toInt()} 380",
+            )
+            waitUntil("空白新对话页底端上拉呼出软键盘", 10_000) { Keyboard.visible() }
+            assertTrue("空白页上拉松手后键盘应保持开启", Keyboard.shown())
+            Device.sh(
+                "input swipe ${w / 2} ${(h * 0.22).toInt()} ${w / 2} ${(h * 0.56).toInt()} 400",
+            )
+            waitUntil("空白新对话页下拉跟手收起软键盘", 10_000) { !Keyboard.visible() }
             Zeta.send("conv-two")
             waitUntil("后台对话乙开始输出", TURN_MS) {
                 Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).textContains("后台对话乙运行中"))

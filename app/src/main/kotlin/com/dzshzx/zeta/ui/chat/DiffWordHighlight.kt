@@ -288,14 +288,6 @@ internal fun computeInlineWordDiff(
     return matchTokenizedLines(oldTok, newTok, minSimilarity, computeRanges = true)?.ranges
 }
 
-internal fun lineSimilarity(a: String, b: String): Float {
-    if (a.isEmpty() || b.isEmpty()) return 0f
-    if (a == b) return 1f
-    val ta = prepareTokenizedLine(a) ?: return 0f
-    val tb = prepareTokenizedLine(b) ?: return 0f
-    return matchTokenizedLines(ta, tb, minSimilarity = 0f, computeRanges = false)?.similarity ?: 0f
-}
-
 private fun tokenizeWords(line: String): List<WordToken> {
     val out = ArrayList<WordToken>()
     val n = line.length

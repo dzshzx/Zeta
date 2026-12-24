@@ -4,12 +4,14 @@ import android.os.Looper
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.height
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
@@ -34,6 +36,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -42,6 +45,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
@@ -598,7 +602,13 @@ class SubagentScreenTest : ComposeUiTest() {
                     .isNotEmpty()
         }
 
-        compose.onNode(hasSetTextAction()).performTextInput("优先补充边界单测")
+        val field = compose.onNode(hasSetTextAction())
+        val fieldBounds = field.getBoundsInRoot()
+        assertTrue(
+            "子代理追问输入框热区高度应 >= ZetaControlSize.Touch (44dp)，实际 ${fieldBounds.height}",
+            fieldBounds.height >= ZetaControlSize.Touch,
+        )
+        field.performTextInput("优先补充边界单测")
         compose.waitForIdle()
         compose.onNodeWithContentDescription(Strings.composerSend()).performClick()
         val sendCall = transport.awaitCall("subagent.send")

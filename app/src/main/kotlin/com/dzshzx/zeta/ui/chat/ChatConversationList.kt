@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -228,16 +231,21 @@ internal fun ChatContent(
     padding: PaddingValues,
     bottomBarHeightPx: () -> Int,
     earlierPaging: NestedScrollConnection,
-    swipeKeyboard: SwipeKeyboard,
     follow: FollowBottom,
     rows: ChatRows,
     indexHolder: FlattenedChatIndexHolder? = null,
     turnTopAnchorUserId: String? = null,
-    imeScrollEnabled: Boolean = true,
 ) {
     if (whileStarted { conversation.loadingHistory }) {
         val loadingPadding = rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
-        LoadingPlaceholder(Modifier.padding(loadingPadding), fill = true)
+        LoadingPlaceholder(
+            Modifier.scrollable(
+                    state = rememberScrollableState { 0f },
+                    orientation = Orientation.Vertical,
+                )
+                .padding(loadingPadding),
+            fill = true,
+        )
     } else {
         val listPadding =
             rememberBottomBarPadding(
@@ -253,12 +261,10 @@ internal fun ChatContent(
             listState = listState,
             contentPadding = listPadding,
             earlierPaging = earlierPaging,
-            swipeKeyboard = swipeKeyboard,
             follow = follow,
             rows = rows,
             indexHolder = indexHolder,
             turnTopAnchorUserId = turnTopAnchorUserId,
-            imeScrollEnabled = imeScrollEnabled,
         )
     }
 }
@@ -346,12 +352,10 @@ private fun ConversationList(
     listState: LazyListState,
     contentPadding: PaddingValues,
     earlierPaging: NestedScrollConnection,
-    swipeKeyboard: SwipeKeyboard,
     follow: FollowBottom,
     rows: ChatRows,
     indexHolder: FlattenedChatIndexHolder?,
     turnTopAnchorUserId: String? = null,
-    imeScrollEnabled: Boolean = true,
 ) {
     val idleReached = rememberIdleReached(conversation)
     val activityProminentState =
@@ -625,13 +629,11 @@ private fun ConversationList(
                 scrollsInternally = true,
                 onHasSelectionChange = { hasListSelection = it },
             ) {
-                SideEffect { swipeKeyboard.enabled = imeScrollEnabled }
                 LazyColumn(
                     state = listState,
                     modifier =
                         Modifier.fillMaxSize()
                             .nestedScroll(earlierPaging)
-                            .swipeKeyboard(swipeKeyboard)
                             .followBottom(follow, listState),
                     contentPadding = contentPadding,
                 ) {

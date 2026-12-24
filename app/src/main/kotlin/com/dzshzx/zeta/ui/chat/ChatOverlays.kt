@@ -58,6 +58,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -199,17 +200,17 @@ internal fun ChatCompactionOverlay(
     onDismiss: () -> Unit = { flow.dismissIf<ChatOverlay.Compaction>() },
 ) {
     state.targetState = notice != null
-    val shown = rememberRetained(notice)
+    val shown = rememberRetained(notice?.let { conversation to it })
     SlideInPage(state, onBack = onDismiss, onBackScrubChange = onBackScrubChange) {
-        shown?.let { target ->
+        shown?.let { (ownerConversation, target) ->
             val currentNotice = whileStarted {
-                conversation.messageRows.firstOrNull { row ->
+                ownerConversation.messageRows.firstOrNull { row ->
                     row is NoticeItem && row.id == target.id
                 } as? NoticeItem ?: target
             }
             CompactionPage(
                 notice = currentNotice,
-                conversation = conversation,
+                conversation = ownerConversation,
                 onBack = onDismiss,
             )
         }
@@ -336,7 +337,7 @@ internal fun BackToBottomButton(
             Modifier.drawWithContent {
                 drawContent()
                 val alpha = pingPong(clock.value, halfMs = 850, from = 0.22f, to = 0.82f)
-                val strokeWidth = 1.75.dp.toPx()
+                val strokeWidth = ZetaStroke.Emphasis.toPx()
                 drawCircle(
                     color = ringColor.copy(alpha = alpha),
                     radius = (size.minDimension - strokeWidth) / 2f,

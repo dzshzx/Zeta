@@ -49,6 +49,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.OverflowFadeMaxLength
+import com.dzshzx.zeta.ui.components.PanelBringIntoViewBottomClearance
+import com.dzshzx.zeta.ui.components.ProvideScrollEdgeBringIntoView
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
@@ -175,8 +178,8 @@ private fun Modifier.sheetFrameLayout(
 }
 
 /**
- * 悬浮四角 32dp 圆角 B2 纯实色底部面板（严格保留 T-04 = B 悬空卡片轮廓，锁定 `EXP-B2-SHEET` S1 纯实色参数； IME 高度在 Layout
- * 阶段读取并缓存退场帧尺寸；`showDragHandle = false` 走 `OverlayDialog` 规避上游 Bug #3 拖拽条覆写）。
+ * 悬浮四角 32dp 圆角轻量半透明陶瓷底部面板（[SolidSurface.panelFill] + `0.75dp` 定向高光描边；IME 高度在 Layout 阶段读取并缓存退场帧尺寸；
+ * `showDragHandle = false` 直接托管到 `MiuixPopupUtils.DialogLayout` 规避上游拖拽条覆写与全屏读屏重复朗读）。
  */
 @Composable
 fun PageBottomSheet(
@@ -450,25 +453,45 @@ private fun SheetBody(
             val startPad = padding.calculateStartPadding(dir)
             val endPad = padding.calculateEndPadding(dir)
             val topPad = padding.calculateTopPadding()
-            val scrollMod =
-                if (scrollable)
-                    rememberScrollState().let { Modifier.overflowFade(it).verticalScroll(it) }
-                else Modifier
             val body: @Composable (Modifier, Dp) -> Unit = { mod, bottomPad ->
-                Column(
-                    mod.fillMaxWidth().then(scrollMod).padding(startPad, topPad, endPad, bottomPad),
-                    verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
-                    content = content,
-                )
+                val renderBody: @Composable () -> Unit = {
+                    val scrollMod =
+                        if (scrollable)
+                            rememberScrollState().let {
+                                Modifier.overflowFade(it).verticalScroll(it)
+                            }
+                        else Modifier
+                    Column(
+                        mod.fillMaxWidth()
+                            .then(scrollMod)
+                            .padding(startPad, topPad, endPad, bottomPad),
+                        verticalArrangement = Arrangement.spacedBy(SheetBlockGap),
+                        content = content,
+                    )
+                }
+                if (scrollable) {
+                    ProvideScrollEdgeBringIntoView(
+                        topClearance = OverflowFadeMaxLength,
+                        bottomClearance = PanelBringIntoViewBottomClearance,
+                        content = renderBody,
+                    )
+                } else {
+                    renderBody()
+                }
             }
             if (bottomBar == null) {
                 body(Modifier, maxOf(padding.calculateBottomPadding(), SheetBottomPadding))
             } else {
                 Column(Modifier.fillMaxWidth()) {
-                    body(Modifier.weight(1f, fill = false), 0.dp)
+                    body(Modifier.weight(1f, fill = false), ZetaSpacing.Xs)
                     Box(
                         Modifier.fillMaxWidth()
-                            .padding(startPad, SheetBlockGap, endPad, SheetBottomPadding),
+                            .padding(
+                                startPad,
+                                SheetBlockGap - ZetaSpacing.Xs,
+                                endPad,
+                                SheetBottomPadding,
+                            ),
                     ) {
                         bottomBar()
                     }
@@ -478,7 +501,10 @@ private fun SheetBody(
     }
 }
 
-/** 面板（[PageBottomSheet]、[PageDialog]）内分组卡片：纯实色底板 + 原生 `squircleSurface`。 */
+/**
+ * 面板（[PageBottomSheet]、[PageDialog]）内分组卡片：面板内卡底色（[SolidSurface.panelCardColor]）+ 原生
+ * `squircleSurface`。
+ */
 @Composable
 fun SheetSectionCard(
     modifier: Modifier = Modifier,

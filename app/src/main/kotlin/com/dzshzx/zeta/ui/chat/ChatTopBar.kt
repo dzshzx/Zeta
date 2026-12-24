@@ -146,7 +146,6 @@ internal fun ChatTopBar(
         },
         bottomContent = {
             val showOffline = offline && onReconnect != null
-            val retainedReconnect = rememberRetained(onReconnect.takeIf { showOffline })
             val retainedReason = rememberRetained(offlineReason.takeIf { showOffline }) ?: ""
             val retainedSince = rememberRetained(offlineSinceMs.takeIf { showOffline }) ?: 0L
             AnimatedVisibility(
@@ -155,13 +154,12 @@ internal fun ChatTopBar(
                 exit = foldExit(Alignment.Top),
                 label = "offline-reconnect-strip",
             ) {
-                retainedReconnect?.let { reconnect ->
-                    OfflineReconnectStrip(
-                        reason = if (showOffline) offlineReason else retainedReason,
-                        offlineSinceMs = if (showOffline) offlineSinceMs else retainedSince,
-                        onReconnect = reconnect,
-                    )
-                }
+                OfflineReconnectStrip(
+                    reason = if (showOffline) offlineReason else retainedReason,
+                    offlineSinceMs = if (showOffline) offlineSinceMs else retainedSince,
+                    // 仅在当前仍离线时响应点击，避免切会话退场动画期误触旧主机重连回调。
+                    onReconnect = { if (showOffline) onReconnect.invoke() },
+                )
             }
         },
         titleContent = title,

@@ -183,6 +183,7 @@ internal class SafeImeNestedScrollConnection(
     private var openedFromHidden: Boolean = false
     private var scrolledListAtHidden: Boolean = false
     private var dismissStartNotified: Boolean = false
+    private var openingStartNotified: Boolean = false
     private var pullUpTravel: Float = 0f
     private var controlRejectedWhileHidden: Boolean = false
     private var controlRejectedWhileShown: Boolean = false
@@ -212,6 +213,7 @@ internal class SafeImeNestedScrollConnection(
         openedFromHidden = false
         scrolledListAtHidden = false
         dismissStartNotified = false
+        openingStartNotified = false
         pendingDeltaBottom = 0f
         partialConsumption = 0f
     }
@@ -240,6 +242,7 @@ internal class SafeImeNestedScrollConnection(
             fallbackAttemptedInGesture = false
             if (controller != null) {
                 pullUpTravel = 0f
+                openingStartNotified = false
                 cancelPendingSettle()
                 val hidden = controller.hiddenBottom
                 if (controller.currentBottom > hidden) {
@@ -280,7 +283,7 @@ internal class SafeImeNestedScrollConnection(
                 cancelPendingSettle()
                 dismissStartNotified = false
                 scrolledListAtHidden = false
-                onOpeningStart?.invoke()
+                notifyOpeningStartOnce()
                 val consumedY = applyControllerDelta(controller, available.y)
                 return if (consumedY != 0f) Offset(0f, consumedY) else Offset.Zero
             }
@@ -335,7 +338,7 @@ internal class SafeImeNestedScrollConnection(
             cancelPendingSettle()
             dismissStartNotified = false
             if (wasAtHidden) {
-                onOpeningStart?.invoke()
+                notifyOpeningStartOnce()
             }
             applyControllerDelta(controller, available.y)
             if (controller.currentBottom > controller.hiddenBottom) {
@@ -608,7 +611,14 @@ internal class SafeImeNestedScrollConnection(
     private fun notifyDismissStartOnce() {
         if (dismissStartNotified) return
         dismissStartNotified = true
+        openingStartNotified = false
         onDismissStart?.invoke()
+    }
+
+    private fun notifyOpeningStartOnce() {
+        if (openingStartNotified) return
+        openingStartNotified = true
+        onOpeningStart?.invoke()
     }
 
     private fun notifyCommitted(shown: Boolean) {
@@ -778,7 +788,7 @@ internal class SafeImeNestedScrollConnection(
         pendingDeltaBottom = 0f
         if (wasOpeningFromHidden) {
             dismissStartNotified = false
-            onOpeningStart?.invoke()
+            notifyOpeningStartOnce()
         }
         if (pending != 0f) {
             applyControllerDelta(controller, -pending)

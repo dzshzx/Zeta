@@ -20,7 +20,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
@@ -48,7 +47,7 @@ fun Modifier.noticeSurface(accent: Color, cornerRadius: Dp): Modifier {
             cornerRadius = cornerRadius,
         )
         .squircleBorder(
-            width = 0.5.dp,
+            width = ZetaStroke.Hairline,
             color = colors.tintFill(accent, 0.20f),
             cornerRadius = cornerRadius,
         )
@@ -90,11 +89,11 @@ fun NoticeBlock(
         Icon(
             imageVector = noticeIcon(tone, permission),
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(ZetaIconSize.Lg),
             tint = statusColor(tone),
         )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Spacer(Modifier.width(ZetaSpacing.Md))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xxs)) {
             SelectableText(
                 text = text,
                 style = MiuixTheme.textStyles.body2,
@@ -123,7 +122,7 @@ fun ListNotice(
     NoticeBlock(
         text = text,
         tone = tone,
-        modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
+        modifier = Modifier.padding(horizontal = ZetaSpacing.Md).padding(bottom = ZetaSpacing.Md),
         onClick = onClick,
         summary = summary,
         permission = permission,

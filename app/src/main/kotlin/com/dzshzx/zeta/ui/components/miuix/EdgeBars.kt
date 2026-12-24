@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 顶/底浮起边栏内容容器：标记 [LocalInFloatingBar]，让栏内按钮与胶囊默认采用 B2 纯实色浮起样式。 */
+/** 顶/底浮起边栏内容容器：标记 [LocalInFloatingBar]，让栏内按钮与胶囊默认采用轻量半透明陶瓷浮起样式。 */
 @Composable
 fun FloatingBarHost(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalInFloatingBar provides true, content = content)
@@ -183,7 +183,7 @@ val FloatingPillEndInset: Dp = (FloatingPillHeight - IconButtonSize.Large.box) /
 fun Modifier.solidActionPillSurface(): Modifier =
     height(FloatingPillHeight).solidCapsule().pointerInput(Unit) { detectTapGestures {} }
 
-/** 纯实色操作胶囊容器：B2 纯实色底 + 0.5dp 细描边。 */
+/** 轻量半透明陶瓷操作胶囊容器（[solidCapsule] + `0.75dp` 定向高光描边）。 */
 @Composable
 fun ActionPillGroup(
     modifier: Modifier = Modifier,

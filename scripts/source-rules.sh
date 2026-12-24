@@ -102,6 +102,13 @@ ban_api '分割线统一走 ui/components/miuix/Dividers.kt（默认 0.5dp 发�
   app/src/main/kotlin \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Dividers.kt'
 
+ban_code '业务 UI 文件别写死描边宽度（.border(N.dp) / squircleBorder(N.dp) / strokeWidth = N.dp），改用 ui/components/ZetaSpacing.kt 的 ZetaStroke 阶梯' \
+  '(\.(border|squircleBorder)\([[:space:]]*(width[[:space:]]*=[[:space:]]*)?[0-9]+(\.[0-9]+)?\.dp|strokeWidth[[:space:]]*=[[:space:]]*[0-9]+(\.[0-9]+)?\.dp)' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaSpacing.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Surfaces.kt' \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Dividers.kt'
+
 ban_code '业务 UI 文件别写死非零 .shadow(n.dp) 或 elevation = n.dp，改用 ui/components/ZetaSizing.kt 的 ZetaElevation' \
   '(\.shadow\([[:space:]]*[1-9][0-9]*(\.[0-9]+)?\.dp|elevation[[:space:]]*=[[:space:]]*[1-9][0-9]*(\.[0-9]+)?\.dp)' \
   app/src/main/kotlin/com/dzshzx/zeta/ui \
@@ -121,8 +128,51 @@ ban_code '业务 UI 文件别省略显隐/展开过渡的 animationSpec（裸 fa
   '(^|[^[:alnum:]_])(fadeIn|fadeOut|expandHorizontally|shrinkHorizontally|expandVertically|shrinkVertically|scaleIn|scaleOut)\([[:space:]]*\)' \
   app/src/main/kotlin/com/dzshzx/zeta/ui
 
-report '业务 UI 文件别省略 animateColorAsState 的 animationSpec（会退化为默认欠阻尼 spring），请显式传 ZetaMotion.effectsFast() / effectsStandard()' \
-  "$(search '(^|[^[:alnum:]_])animateColorAsState\([^)\n]*\)' app/src/main/kotlin/com/dzshzx/zeta/ui | code_lines | grep -vE '(animationSpec|ZetaMotion\.)' || true)"
+check_animate_as_state_spec() {
+  local f
+  while IFS= read -r -d '' f; do
+    [[ -f $f && ! -L $f ]] || continue
+    awk -v file="$f" '
+      function strip_line_comment(s,    idx) {
+        idx = index(s, "//")
+        return idx > 0 ? substr(s, 1, idx - 1) : s
+      }
+      {
+        raw = strip_line_comment($0)
+        if (!in_call && raw ~ /(^|[^A-Za-z0-9_])animate(Color|Dp|Float|Int|Size)AsState\(/) {
+          in_call = 1
+          start_line = NR
+          buf = ""
+          depth = 0
+          pos = match(raw, /animate(Color|Dp|Float|Int|Size)AsState\(/)
+          chunk = substr(raw, pos)
+        } else if (in_call) {
+          chunk = raw
+        } else {
+          next
+        }
+        buf = buf " " chunk
+        for (i = 1; i <= length(chunk); i++) {
+          ch = substr(chunk, i, 1)
+          if (ch == "(") depth++
+          else if (ch == ")") {
+            depth--
+            if (depth == 0) {
+              if (buf !~ /(animationSpec|ZetaMotion\.|Spec\b|snap\()/) {
+                printf "%s:%d:%s\n", file, start_line, buf
+              }
+              in_call = 0
+              buf = ""
+              break
+            }
+          }
+        }
+      }
+    ' "$f"
+  done < <(git ls-files -z --cached --others --exclude-standard -- 'app/src/main/kotlin/com/dzshzx/zeta/ui/*.kt' 'app/src/main/kotlin/com/dzshzx/zeta/ui/**/*.kt')
+}
+report '业务 UI 文件别省略 animate*AsState（含多行调用）的 animationSpec（会退化为默认欠阻尼 spring），请显式传 ZetaMotion.*' \
+  "$(check_animate_as_state_spec)"
 
 ban_api '业务对话框请走 ConfirmDialog / NoticeDialog / TextInputDialog / PageDialog，别直接裸调 Compose Dialog（全屏媒体、虚拟屏与全屏编辑器除外）' \
   '(^[[:space:]]*import[[:space:]]+androidx\.compose\.ui\.window\.Dialog([^[:alnum:]_]|$))' \

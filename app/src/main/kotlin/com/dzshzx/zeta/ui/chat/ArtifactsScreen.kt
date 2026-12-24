@@ -88,6 +88,7 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.codeLineHighlight
 import com.dzshzx.zeta.ui.components.codeLineHighlightBar
 import com.dzshzx.zeta.ui.components.fill8
@@ -1005,12 +1006,13 @@ internal fun ArtifactPlainTextBody(
                                     modifier =
                                         Modifier.width(gutterWidth)
                                             .drawBehind {
-                                                val x = size.width - 0.5.dp.toPx()
+                                                val stroke = ZetaStroke.Hairline.toPx()
+                                                val x = size.width - stroke
                                                 drawLine(
                                                     color = dividerColor,
                                                     start = Offset(x, 0f),
                                                     end = Offset(x, size.height),
-                                                    strokeWidth = 0.5.dp.toPx(),
+                                                    strokeWidth = stroke,
                                                 )
                                             }
                                             .padding(end = 8.dp),

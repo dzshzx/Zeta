@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 val LocalInFloatingBar = staticCompositionLocalOf { false }
 
 /**
- * 单图标按钮：[elevated] 时渲染 B2 纯实色圆钮（[SolidCircleButton]），否则走原生 `IconButton`。 保留 [disabledButton] 薄壳弥补上游
+ * 单图标按钮：[elevated] 时渲染轻量半透明陶瓷圆钮（[SolidCircleButton]），否则走原生 `IconButton`。 保留 [disabledButton] 薄壳弥补上游
  * `IconButton` 禁用态穿透与丢语义缺陷（Bug #1）。
  */
 @Composable
@@ -124,7 +124,7 @@ private fun HoldDownEffect(interaction: MutableInteractionSource, active: Boolea
     }
 }
 
-/** B2 纯实色圆钮（顶栏与聊天底栏圆钮共用）。 */
+/** 轻量半透明陶瓷圆钮（顶栏与聊天底栏圆钮共用）。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SolidCircleButton(

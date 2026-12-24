@@ -56,6 +56,7 @@ import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.applyHangingIndent
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -443,12 +444,13 @@ internal fun CodeGutterLineRow(
                     modifier =
                         Modifier.width(gutterWidth)
                             .drawBehind {
-                                val x = size.width - 0.5.dp.toPx()
+                                val stroke = ZetaStroke.Hairline.toPx()
+                                val x = size.width - stroke
                                 drawLine(
                                     color = dividerColor,
                                     start = Offset(x, 0f),
                                     end = Offset(x, size.height),
-                                    strokeWidth = 0.5.dp.toPx(),
+                                    strokeWidth = stroke,
                                 )
                             }
                             .padding(end = 8.dp),

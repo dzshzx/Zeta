@@ -508,4 +508,34 @@ class SafeImeNestedScrollTest {
         val consumed = fling.await()
         assertEquals("连接禁用取消落位后应返回 0 速度而非吞掉 fling", 0f, consumed.y, 0.01f)
     }
+
+    @Test
+    fun midAirPushBackNotifiesOpeningStartOnlyOncePerReversal() {
+        val host = FakeImeAnimationHost(visible = true)
+        var openingStarts = 0
+        val conn =
+            SafeImeNestedScrollConnection(
+                host = host,
+                density = Density(3f),
+                onOpeningStart = { openingStarts++ },
+            )
+
+        conn.onPreScroll(Offset(0f, 300f), NestedScrollSource.UserInput)
+        val controller = FakeController(hiddenBottom = 0, shownBottom = 900, initialBottom = 900)
+        host.requests[0].onReady(controller)
+        assertEquals(600, controller.currentBottom)
+
+        // 半空连续多帧反推上拉：同一轮反推仅应通知一次 onOpeningStart，不逐帧重复触发
+        conn.onPreScroll(Offset(0f, -80f), NestedScrollSource.UserInput)
+        conn.onPreScroll(Offset(0f, -80f), NestedScrollSource.UserInput)
+        conn.onPreScroll(Offset(0f, -80f), NestedScrollSource.UserInput)
+        assertEquals(840, controller.currentBottom)
+        assertEquals("半空连续上推多帧只应触发一次 onOpeningStart", 1, openingStarts)
+
+        // 再次下拉后再反推上拉，应允许重新通知一次
+        conn.onPreScroll(Offset(0f, 100f), NestedScrollSource.UserInput)
+        conn.onPreScroll(Offset(0f, -50f), NestedScrollSource.UserInput)
+        conn.onPreScroll(Offset(0f, -50f), NestedScrollSource.UserInput)
+        assertEquals(2, openingStarts)
+    }
 }

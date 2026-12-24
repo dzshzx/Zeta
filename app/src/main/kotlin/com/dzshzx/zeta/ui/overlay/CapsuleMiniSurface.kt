@@ -38,6 +38,7 @@ import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.ZetaElevation
+import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
@@ -219,7 +220,7 @@ private fun DrawScope.drawPipTouch(mark: TouchMark?, p: Float, accent: Color) {
                 color = accent.copy(alpha = 0.65f * p),
                 start = start,
                 end = cur,
-                strokeWidth = 1.8.dp.toPx(),
+                strokeWidth = ZetaStroke.AccentBar.toPx(),
                 cap = StrokeCap.Round,
             )
             cur

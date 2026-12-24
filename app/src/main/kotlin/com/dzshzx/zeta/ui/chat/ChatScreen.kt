@@ -15,6 +15,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +61,7 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.isSettledVisible
 import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -668,6 +670,7 @@ private fun ConversationBody(
             findBarOpen = find.active,
         ) || flow.overlay != ChatOverlay.None
     val imeScrollEnabled = !paneOpen && !hasPendingSheet
+    SideEffect { swipeKeyboard.enabled = imeScrollEnabled }
     val bottomInsets = rememberChatBottomInsets(paneOpen)
     val openUsage = remember(flow) { flow::openUsage }
     val openCompaction = remember(flow) { flow::openCompaction }
@@ -716,40 +719,40 @@ private fun ConversationBody(
             )
         },
         content = { measuredBottomHeightPx ->
-            ConversationMessagesLayer(
-                conversation = conversation,
-                showEmpty = showEmpty,
-                actions = actions,
-                find = find,
-                prompts = prompts,
-                markdownCache = markdownCache,
-                openSubagent = openSubagent,
-                openUsage = openUsage,
-                openCompaction = openCompaction,
-                listState = listState,
-                padding = padding,
-                bottomBarHeightPx = measuredBottomHeightPx,
-                earlierPaging = earlierPaging,
-                swipeKeyboard = swipeKeyboard,
-                follow = follow,
-                flattenedIndex = flattenedIndex,
-                turnTopAnchorUserId = turnTopAnchorUserId,
-                imeScrollEnabled = imeScrollEnabled,
-            )
-            if (showEmpty) {
-                val emptyPadding =
-                    rememberBottomBarPadding(
-                        base = padding,
-                        bottomExtra = 24.dp,
-                        bottomPx = measuredBottomHeightPx,
-                    )
-                val cwd = whileStarted { conversation.cwd }
-                EmptyState(
+            Box(Modifier.fillMaxSize().swipeKeyboard(swipeKeyboard)) {
+                ConversationMessagesLayer(
                     conversation = conversation,
-                    cwd = cwd,
-                    flow = flow,
-                    contentPadding = emptyPadding,
+                    showEmpty = showEmpty,
+                    actions = actions,
+                    find = find,
+                    prompts = prompts,
+                    markdownCache = markdownCache,
+                    openSubagent = openSubagent,
+                    openUsage = openUsage,
+                    openCompaction = openCompaction,
+                    listState = listState,
+                    padding = padding,
+                    bottomBarHeightPx = measuredBottomHeightPx,
+                    earlierPaging = earlierPaging,
+                    follow = follow,
+                    flattenedIndex = flattenedIndex,
+                    turnTopAnchorUserId = turnTopAnchorUserId,
                 )
+                if (showEmpty) {
+                    val emptyPadding =
+                        rememberBottomBarPadding(
+                            base = padding,
+                            bottomExtra = ZetaSpacing.Xxl,
+                            bottomPx = measuredBottomHeightPx,
+                        )
+                    val cwd = whileStarted { conversation.cwd }
+                    EmptyState(
+                        conversation = conversation,
+                        cwd = cwd,
+                        flow = flow,
+                        contentPadding = emptyPadding,
+                    )
+                }
             }
         },
     )
@@ -834,7 +837,7 @@ private fun ConversationUsageDialog(
     )
 }
 
-private val BottomBarTopBarGap = 8.dp
+private val BottomBarTopBarGap = ZetaSpacing.Sm
 private val BackToBottomMinDistance = 56.dp
 
 internal fun LazyListState.isScrolledAwayFromBottom(thresholdPx: Int): Boolean {
@@ -973,11 +976,9 @@ private fun ConversationMessagesLayer(
     padding: PaddingValues,
     bottomBarHeightPx: () -> Int,
     earlierPaging: NestedScrollConnection,
-    swipeKeyboard: SwipeKeyboard,
     follow: FollowBottom,
     flattenedIndex: FlattenedChatIndexHolder,
     turnTopAnchorUserId: String? = null,
-    imeScrollEnabled: Boolean,
 ) {
     val items = whileStarted { conversation.messageRows }
     DiscardFinishedMarkdownStates(markdownCache, items)
@@ -1033,12 +1034,10 @@ private fun ConversationMessagesLayer(
             padding = padding,
             bottomBarHeightPx = bottomBarHeightPx,
             earlierPaging = earlierPaging,
-            swipeKeyboard = swipeKeyboard,
             follow = follow,
             rows = rows,
             indexHolder = flattenedIndex,
             turnTopAnchorUserId = turnTopAnchorUserId,
-            imeScrollEnabled = imeScrollEnabled,
         )
     }
 }

@@ -73,4 +73,72 @@ class OverflowFadeTest {
         assertTrue(shouldUseSolidFadeOverlay(Color.Black))
         assertTrue(shouldUseSolidFadeOverlay(Color(0xFFF7F7F7)))
     }
+
+    @Test
+    fun paddedBringIntoViewScrollKeepsInputChromeClearOfFadeZoneAndClampsTinyViewports() {
+        // 常规视口 300px，光标行 66px 贴在底边（offset=230, bottom=296）：
+        // 须额外向下滚出 bottomClearance=144px，使底部 48dp 外框与留白完整避开 16dp 渐隐带
+        assertEquals(
+            140f,
+            calculatePaddedBringIntoViewScroll(
+                offset = 230f,
+                size = 66f,
+                containerSize = 300f,
+                topClearancePx = 48f,
+                bottomClearancePx = 144f,
+            ),
+            0.01f,
+        )
+
+        // 已经在安全区内（top >= 48, bottom <= 156）：不触发多余滚动
+        assertEquals(
+            0f,
+            calculatePaddedBringIntoViewScroll(
+                offset = 60f,
+                size = 66f,
+                containerSize = 300f,
+                topClearancePx = 48f,
+                bottomClearancePx = 144f,
+            ),
+            0.01f,
+        )
+
+        // 贴近顶边（offset=10 < topClearance=48）：向上滚出顶部渐隐带
+        assertEquals(
+            -38f,
+            calculatePaddedBringIntoViewScroll(
+                offset = 10f,
+                size = 66f,
+                containerSize = 300f,
+                topClearancePx = 48f,
+                bottomClearancePx = 144f,
+            ),
+            0.01f,
+        )
+
+        // 极矮视口 120px 放不下 48+144 留白：按剩余 54px 等比收窄（top=13.5, bottom=40.5），绝不把顶边推出视口
+        val tinyScroll =
+            calculatePaddedBringIntoViewScroll(
+                offset = 54f,
+                size = 66f,
+                containerSize = 120f,
+                topClearancePx = 48f,
+                bottomClearancePx = 144f,
+            )
+        assertEquals(40.5f, tinyScroll, 0.01f)
+        assertTrue(54f - tinyScroll >= 0f)
+
+        // 目标高度超过整个视口且已覆盖视口时不抖动
+        assertEquals(
+            0f,
+            calculatePaddedBringIntoViewScroll(
+                offset = -20f,
+                size = 200f,
+                containerSize = 120f,
+                topClearancePx = 48f,
+                bottomClearancePx = 144f,
+            ),
+            0.01f,
+        )
+    }
 }

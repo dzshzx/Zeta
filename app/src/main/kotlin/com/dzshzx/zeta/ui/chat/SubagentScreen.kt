@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -69,7 +70,9 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
@@ -458,10 +461,12 @@ private fun SubagentFollowUpBar(
 ) {
     val colors = MiuixTheme.colorScheme
     val fieldState = rememberTextFieldState()
+    val fieldFocused = remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var sending by remember { mutableStateOf(false) }
     val trimmed = fieldState.text.toString().trim()
     val canSend = trimmed.isNotEmpty() && !sending
+    ClearFocusOnImeHide(isFieldFocused = { fieldFocused.value })
     fun dispatch() {
         val body = fieldState.text.toString().trim()
         if (body.isEmpty() || sending) return
@@ -478,7 +483,7 @@ private fun SubagentFollowUpBar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(horizontal = CardGroupHorizontalPadding, vertical = 8.dp)
+                .padding(horizontal = CardGroupHorizontalPadding, vertical = ZetaSpacing.Sm)
                 .squircleSurface(
                     color = SolidSurface.capsuleFill(),
                     cornerRadius = ZetaCorner.Card,
@@ -488,37 +493,50 @@ private fun SubagentFollowUpBar(
                     color = SolidSurface.strokeColor(),
                     cornerRadius = ZetaCorner.Card,
                 )
-                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .padding(
+                    start = ZetaSpacing.Md,
+                    end = ZetaSpacing.Sm,
+                    top = ZetaSpacing.Xs,
+                    bottom = ZetaSpacing.Xs,
+                ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
     ) {
-        Box(
-            modifier = Modifier.weight(1f).heightIn(min = 34.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            val hint = Strings.subagentSendHint()
-            if (fieldState.text.isEmpty()) {
-                Text(
-                    text = hint,
-                    modifier = Modifier.semantics { hideFromAccessibility() },
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                state = fieldState,
-                enabled = !sending,
-                textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onBackground),
-                cursorBrush = SolidColor(colors.primary),
-                lineLimits =
-                    TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                onKeyboardAction = { dispatch() },
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
-            )
-        }
+        val hint = Strings.subagentSendHint()
+        BasicTextField(
+            state = fieldState,
+            enabled = !sending,
+            textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onBackground),
+            cursorBrush = SolidColor(colors.primary),
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            onKeyboardAction = { dispatch() },
+            modifier =
+                Modifier.weight(1f)
+                    .onFocusChanged { fieldFocused.value = it.isFocused }
+                    .semantics { contentDescription = hint },
+            decorator = { innerTextField ->
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = ZetaControlSize.Touch)
+                            .padding(vertical = ZetaSpacing.Sm),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (fieldState.text.isEmpty()) {
+                        Text(
+                            text = hint,
+                            modifier = Modifier.semantics { hideFromAccessibility() },
+                            style = MiuixTheme.textStyles.body2,
+                            color = colors.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
         val fillColor =
             if (canSend) colors.primary
             else colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)

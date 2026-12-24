@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActionScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -33,6 +36,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -51,10 +55,12 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
@@ -65,7 +71,7 @@ import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 基于 Miuix 原生 `TextField(state: TextFieldState)` 的输入框：同步维护缓冲与光标，彻底移除两帧回流竞态补丁。 */
+/** 基于 Miuix 原生 `TextField(state: TextFieldState)` 的输入框：同步维护缓冲与光标，并在获焦时把整框外边界滚入视口。 */
 @Composable
 fun TextField(
     state: TextFieldState,
@@ -84,7 +90,9 @@ fun TextField(
     trailingIcon: (@Composable () -> Unit)? = null,
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.Default,
 ) {
-    var revealed by rememberSaveable { mutableStateOf(false) }
+    var revealed by rememberSaveable(password) { mutableStateOf(false) }
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
     val margin = if (compact) CompactInsideMargin else TextFieldDefaults.InsideMargin
     val textStyle = if (compact) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.main
     val colors = MiuixTheme.colorScheme
@@ -104,12 +112,22 @@ fun TextField(
             MiuixTextField(
                 state = state,
                 modifier =
-                    if (masked || (compact && label.isNotEmpty()))
-                        Modifier.semantics {
-                            if (masked) password()
-                            if (compact && label.isNotEmpty()) contentDescription = label
+                    Modifier.onFocusChanged { focusState ->
+                            if (focusState.isFocused) {
+                                scope.launch {
+                                    withFrameNanos {}
+                                    bringIntoView.bringIntoView()
+                                }
+                            }
                         }
-                    else Modifier,
+                        .then(
+                            if (masked || (compact && label.isNotEmpty()))
+                                Modifier.semantics {
+                                    if (masked) password()
+                                    if (compact && label.isNotEmpty()) contentDescription = label
+                                }
+                            else Modifier,
+                        ),
                 insideMargin = margin,
                 colors =
                     TextFieldDefaults.textFieldColors(
@@ -132,7 +150,8 @@ fun TextField(
                             Icon(
                                 icon,
                                 null,
-                                Modifier.padding(start = margin.width, end = 8.dp).size(IconSize),
+                                Modifier.padding(start = margin.width, end = ZetaSpacing.Sm)
+                                    .size(IconSize),
                                 colors.onSurfaceContainerHigh,
                             )
                         }
@@ -192,7 +211,9 @@ fun TextField(
                     textStyle,
                     placeholderColor,
                     Modifier.padding(
-                        start = margin.width + if (leadingIcon != null) IconSize + 8.dp else 0.dp,
+                        start =
+                            margin.width +
+                                if (leadingIcon != null) IconSize + ZetaSpacing.Sm else 0.dp,
                         top = margin.height,
                         end = endPad,
                     ),
@@ -200,15 +221,18 @@ fun TextField(
             }
         }
     }
-    if (title == null) fieldBody(modifier)
+    if (title == null) fieldBody(modifier.bringIntoViewRequester(bringIntoView))
     else
-        Column(modifier) {
-            FieldLabel(title, Modifier.padding(horizontal = margin.width).padding(bottom = 4.dp))
+        Column(modifier.bringIntoViewRequester(bringIntoView)) {
+            FieldLabel(
+                title,
+                Modifier.padding(horizontal = margin.width).padding(bottom = ZetaSpacing.Xs),
+            )
             fieldBody(Modifier.fillMaxWidth())
         }
 }
 
-/** String 便捷重载：底层委托 `TextField(state: TextFieldState)`，零两帧定时器。 */
+/** String 便捷重载：底层委托 `TextField(state: TextFieldState)`，仅在外部状态拒绝编辑时经两帧兜底同步保留光标。 */
 @Composable
 fun TextField(
     value: String,
@@ -250,6 +274,7 @@ fun TextField(
             }
         }
     val latestValue by rememberUpdatedState(value)
+    // 订阅 editSeq 变化以驱动下方 SideEffect 在 InputTransformation 提交后重新核对外部 value。
     val currentSeq = editSeq
     fun syncPreservingCursor(target: String) {
         if (state.text.toString() == target) return
@@ -394,7 +419,7 @@ private fun SingleLinePlaceholder(
     )
 }
 
-private val CompactInsideMargin = DpSize(12.dp, 10.dp)
+private val CompactInsideMargin = DpSize(ZetaSpacing.Md, ZetaSpacing.Sm)
 private val IconSize = IconButtonSize.Medium.icon
 private val ButtonSize = IconButtonSize.Large.box
 private val ButtonInset = (ButtonSize - IconSize) / 2
@@ -407,7 +432,7 @@ private val SearchPlaceholderModifier =
         end = SearchBarDefaults.TrailingIconEndPadding,
     )
 
-/** B2 纯实色胶囊搜索栏。 */
+/** 轻量半透明陶瓷胶囊搜索栏。 */
 @Composable
 fun SearchField(
     query: String,
@@ -447,7 +472,7 @@ fun SearchField(
                 IconActionButton(
                     MiuixSymbolIcons.Close1,
                     cancelDescription,
-                    Modifier.padding(start = 8.dp),
+                    Modifier.padding(start = ZetaSpacing.Sm),
                     elevated = true,
                     onClick = handleCancel,
                 )
@@ -456,7 +481,7 @@ fun SearchField(
                     MiuixSymbolIcons.Close1,
                     cancelDescription,
                     IconButtonSize.Medium,
-                    Modifier.padding(start = 4.dp),
+                    Modifier.padding(start = ZetaSpacing.Xs),
                     onClick = handleCancel,
                 )
         },
@@ -466,7 +491,7 @@ fun SearchField(
     )
 }
 
-/** 纯胶囊搜索输入框，[elevated] 时采用 B2 纯实色胶囊 + 0.5dp 描边。 */
+/** 纯胶囊搜索输入框，[elevated] 时采用轻量半透明陶瓷胶囊（[solidCapsule]）+ `0.75dp` 定向高光描边。 */
 @Composable
 fun SearchInputField(
     query: String,

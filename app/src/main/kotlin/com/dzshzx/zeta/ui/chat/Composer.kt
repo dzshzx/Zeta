@@ -72,7 +72,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileImage
@@ -89,18 +88,17 @@ import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.emptyStableList
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.miuix.ChatPanelContentPadding
 import com.dzshzx.zeta.ui.components.miuix.ComposerActionCircle
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.HorizontalDivider
@@ -197,12 +195,7 @@ fun Composer(
     }
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
-    val textStyle =
-        MiuixTheme.textStyles.body1.copy(
-            color = colors.onBackground,
-            lineHeight = 22.sp,
-            lineHeightStyle = EditorialLineHeightStyle,
-        )
+    val textStyle = ZetaType.Body.copy(color = colors.onBackground)
     Box(
         modifier =
             modifier.fillMaxWidth().layout { measurable, constraints ->
@@ -242,8 +235,17 @@ fun Composer(
                         )
                         .toStableList()
                 }
+            val hasAttachments = !isFullScreen && (attachments.isNotEmpty() || files.isNotEmpty())
+            val hasTopStrip = hasSuggestions || hasAttachments
             BottomAnchoredColumn(
-                modifier = Modifier.fillMaxWidth().padding(ChatPanelContentPadding),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            start = ZetaSpacing.Md,
+                            end = ZetaSpacing.Md,
+                            top = if (hasTopStrip) ZetaSpacing.Md else ZetaSpacing.Xs,
+                            bottom = ZetaSpacing.Md,
+                        ),
                 top = {
                     BottomAnchoredColumn(
                         modifier = Modifier.fillMaxWidth(),
@@ -364,7 +366,7 @@ private fun ComposerActionRow(
     onStop: () -> Unit,
 ) {
     Layout(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = ZetaSpacing.Xxs),
         contents =
             listOf(
                 {
@@ -441,7 +443,7 @@ private fun ComposerActionRow(
 
 private val ComposerToolGap = 6.dp
 
-private val ComposerToolGapLeast = 2.dp
+private val ComposerToolGapLeast = ZetaSpacing.Xxs
 
 /** 一行放 [buttons] 个键时的间距：放不下先收紧，收到头还放不下返回 null。 */
 internal fun composerToolGap(width: Dp, buttons: Int): Dp? {
@@ -461,7 +463,7 @@ internal fun hasSomethingToSend(
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
 
 private val CompactComposerHeightThreshold = 200.dp
-private val MinSuggestionsHeight = 32.dp
+private val MinSuggestionsHeight = ZetaControlSize.Sm
 private val SuggestionsMaxHeight = 232.dp
 private val SuggestionsHorizontalPadding = 6.dp
 
@@ -558,7 +560,7 @@ private fun SlashSuggestionRow(
 }
 
 private val AttachmentsBottomPadding = 6.dp
-private val CompactAttachmentThumbnailSize = 32.dp
+private val CompactAttachmentThumbnailSize = ZetaControlSize.Sm
 
 @Composable
 internal fun ComposerAttachments(
@@ -779,9 +781,9 @@ private suspend fun draftImageRef(attachment: Attachment, local: PickedFile?): I
     else InlineImage("draft:" + attachment.id, attachment.base64)
 }
 
-private val FieldHorizontalPadding = 6.dp
-private val FieldExpandEndPadding = 40.dp
-private val FieldVerticalPadding = 5.dp
+private val FieldHorizontalPadding = ZetaSpacing.Sm
+private val FieldExpandEndPadding = ZetaControlSize.Lg
+private val FieldVerticalPadding = ZetaSpacing.Sm
 
 @Composable
 private fun ComposerField(
@@ -831,74 +833,81 @@ private fun ComposerField(
             animationSpec = ZetaMotion.spatialSnappy(Dp.VisibilityThreshold),
             label = "composer-expand-padding",
         )
+    val fieldMinHeight = if (compactHeight) ZetaControlSize.Compact else ZetaControlSize.Touch
+    val fieldTopPadding = if (compactHeight) ZetaSpacing.Xs else FieldVerticalPadding
+    val fieldBottomPadding = if (compactHeight) ZetaSpacing.Xs else FieldVerticalPadding
     Box(
-        modifier =
-            modifier.fillMaxWidth().defaultMinSize(minHeight = if (compactHeight) 26.dp else 32.dp),
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopStart,
     ) {
-        Box(
+        BasicTextField(
+            state = state,
             modifier =
                 Modifier.fillMaxWidth()
-                    .padding(
-                        start = FieldHorizontalPadding,
-                        end = fieldEndPadding,
-                        top = if (compactHeight) ZetaSpacing.Xxs else FieldVerticalPadding,
-                        bottom = if (compactHeight) 0.dp else FieldVerticalPadding,
-                    ),
-            contentAlignment = Alignment.TopStart,
-        ) {
-            if (state.text.isEmpty()) {
-                Text(
-                    text = hint,
-                    style = textStyle,
-                    color = colors.fieldPlaceholder,
-                    modifier = Modifier.semantics { hideFromAccessibility() },
-                )
-            }
-            BasicTextField(
-                state = state,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .focusRequester(focus)
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(
-                                    requireUnconsumed = false,
-                                    pass = PointerEventPass.Initial,
-                                )
-                                if (fieldFocused.value && !imeVisibleRef[0]) {
-                                    latestOnInputFocused?.invoke()
-                                }
-                            }
-                        }
-                        .onFocusChanged { focusState ->
-                            val wasFocused = fieldFocused.value
-                            fieldFocused.value = focusState.isFocused
-                            if (focusState.isFocused && !wasFocused) {
+                    .focusRequester(focus)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
+                            if (fieldFocused.value && !imeVisibleRef[0]) {
                                 latestOnInputFocused?.invoke()
                             }
                         }
-                        .semantics { contentDescription = hint }
-                        .inlineCodeBackdrop(backdrop, scroll),
-                enabled = enabled,
-                textStyle = textStyle,
-                outputTransformation = markdown,
-                onTextLayout = { result ->
-                    result()?.let { layout ->
-                        backdrop?.onTextLayout(layout)
-                        lineCount = layout.lineCount
                     }
-                },
-                scrollState = scroll,
-                cursorBrush = SolidColor(colors.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                lineLimits =
-                    TextFieldLineLimits.MultiLine(
-                        minHeightInLines = 1,
-                        maxHeightInLines = maxHeightInLines,
-                    ),
-            )
-        }
+                    .onFocusChanged { focusState ->
+                        val wasFocused = fieldFocused.value
+                        fieldFocused.value = focusState.isFocused
+                        if (focusState.isFocused && !wasFocused) {
+                            latestOnInputFocused?.invoke()
+                        }
+                    }
+                    .semantics { contentDescription = hint },
+            enabled = enabled,
+            textStyle = textStyle,
+            outputTransformation = markdown,
+            onTextLayout = { result ->
+                result()?.let { layout ->
+                    backdrop?.onTextLayout(layout)
+                    lineCount = layout.lineCount
+                }
+            },
+            scrollState = scroll,
+            cursorBrush = SolidColor(colors.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+            lineLimits =
+                TextFieldLineLimits.MultiLine(
+                    minHeightInLines = 1,
+                    maxHeightInLines = maxHeightInLines,
+                ),
+            decorator = { innerTextField ->
+                Box(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .defaultMinSize(minHeight = fieldMinHeight)
+                            .padding(
+                                start = FieldHorizontalPadding,
+                                end = fieldEndPadding,
+                                top = fieldTopPadding,
+                                bottom = fieldBottomPadding,
+                            ),
+                    contentAlignment = Alignment.TopStart,
+                ) {
+                    if (state.text.isEmpty()) {
+                        Text(
+                            text = hint,
+                            style = textStyle,
+                            color = colors.fieldPlaceholder,
+                            modifier = Modifier.semantics { hideFromAccessibility() },
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().inlineCodeBackdrop(backdrop, scroll)) {
+                        innerTextField()
+                    }
+                }
+            },
+        )
         AnimatedVisibility(
             visible = showExpand,
             enter =
@@ -907,7 +916,9 @@ private fun ComposerField(
             exit =
                 fadeOut(ZetaMotion.EffectsFast) +
                     scaleOut(ZetaMotion.EffectsFast, targetScale = 0.8f),
-            modifier = Modifier.align(Alignment.TopEnd).padding(end = ZetaSpacing.Xxs),
+            modifier =
+                Modifier.align(Alignment.TopEnd)
+                    .padding(top = ZetaSpacing.Xs, end = ZetaSpacing.Xxs),
         ) {
             ExpandEditorButton(onClick = { onExpandFullScreen?.invoke() })
         }

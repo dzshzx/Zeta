@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -1143,6 +1146,62 @@ class PromptSheetTest : ComposeUiTest() {
             "标题与详情完全一致时只应展示一次命令（P2-07）",
             1,
             compose.onAllNodesWithText("git status -sb").fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun questionOtherInputScrollsFullFieldAboveBottomBarInTightSheet() {
+        val question =
+            Question(
+                question = "请选择下一步修复方案？",
+                header = "方案",
+                options =
+                    (1..5).map { idx ->
+                        QuestionOption(
+                            label = "方案 $idx",
+                            description = "第 $idx 个候选方案的详细说明文字，用于撑出纵向滚动视口并模拟软键盘收紧高度。",
+                        )
+                    },
+                multiSelect = false,
+            )
+        val request =
+            PermissionRequest(
+                requestId = "q-other-tight",
+                toolName = "AskUserQuestion",
+                input = buildJsonObject {},
+                questions = listOf(question),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Box(modifier = androidx.compose.ui.Modifier.size(width = 360.dp, height = 340.dp)) {
+                    Scaffold {
+                        PromptSheet(
+                            prompt = request,
+                            onReply = { _, _ -> },
+                            onElicit = { _, _, _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.composerQuestionOther()).performScrollTo().performClick()
+        advanceUi(400)
+        val inputNode = compose.onNode(hasSetTextAction())
+        inputNode.performTextInput("方案1+报BUG")
+        advanceUi(400)
+        val node = inputNode.assertIsDisplayed().fetchSemanticsNode()
+        val unclippedHeight = with(compose.density) { node.size.height.toDp() }
+        val fieldBounds = inputNode.getBoundsInRoot()
+        val okBounds =
+            compose.onNodeWithText(Strings.composerOk()).assertIsDisplayed().getBoundsInRoot()
+        assertTrue(
+            "展开并输入「其他」时，输入框高度 (${fieldBounds.height}) 不得被滚动视口裁切（完整高 $unclippedHeight，fieldBounds=$fieldBounds，okBounds=$okBounds）",
+            fieldBounds.height >= unclippedHeight - 1.dp,
+        )
+        assertTrue(
+            "展开并输入「其他」时，输入框底边 (${fieldBounds.bottom}) 必须完整露出在底部按钮栏 (${okBounds.top}) 与 16dp 渐隐带上方",
+            fieldBounds.bottom <= okBounds.top - 24.dp,
         )
     }
 }

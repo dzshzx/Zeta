@@ -24,7 +24,7 @@ class ShapeSourcesTest {
     @Test
     fun noMiuixGlassOrBackdropSamplingInAppSources() =
         assertEquals(
-            "全应用已采用 B2 纯实色 + 0.5dp 描边，禁止引入 miuix-glass / miuix-blur / ClearGlass 或实时背景录制",
+            "全应用已采用 HyperOS 4.0 轻量半透明陶瓷表面（SolidSurface），禁止引入 miuix-glass / miuix-blur / ClearGlass 或实时背景录制",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", miuixGlassOrBlur),
         )

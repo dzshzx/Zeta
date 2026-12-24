@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,7 +9,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,10 +56,17 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentAvatar
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaAlpha
+import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.disabledOnTonalFill
+import com.dzshzx.zeta.ui.components.foldEnter
+import com.dzshzx.zeta.ui.components.foldExit
+import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -216,7 +223,7 @@ internal fun <T : UserPrompt> PromptCardSheet(
         ) { target ->
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Md),
             ) {
                 content(target)
             }
@@ -237,7 +244,7 @@ private fun PromptQueueBadge(queueIndex: Int, queueCount: Int) {
             modifier =
                 Modifier.clip(CircleShape)
                     .background(colors.tintFill(accent, if (colors.isDark) 0.18f else 0.12f))
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                    .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xs),
         ) {
             Text(
                 text = Strings.promptQueueBadge(queueIndex + 1, queueCount),
@@ -251,7 +258,7 @@ private fun PromptQueueBadge(queueIndex: Int, queueCount: Int) {
     }
 }
 
-private val PromptMinimizeSize = 34.dp
+private val PromptMinimizeSize = ZetaControlSize.Md
 
 @Composable
 private fun PromptMinimizeAction(onMinimize: () -> Unit) {
@@ -267,7 +274,7 @@ private fun PromptMinimizeAction(onMinimize: () -> Unit) {
         Icon(
             imageVector = ZetaIcons.ChevronDown,
             contentDescription = Strings.promptMinimize(),
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(ZetaIconSize.Lg),
             tint = colors.onSurfaceVariantActions,
         )
     }
@@ -303,7 +310,7 @@ fun PendingPromptBar(
             tone = tone,
             status = statusText,
             detail = AnnotatedString(pendingPromptDetail(prompt)),
-            modifier = Modifier.weight(1f).padding(vertical = 3.dp),
+            modifier = Modifier.weight(1f).padding(vertical = ZetaSpacing.Xs),
             breathing = true,
         )
         AnimatedContent(
@@ -318,7 +325,7 @@ fun PendingPromptBar(
             if (showQuickActions && onQuickDeny != null && onQuickAllow != null) {
                 // 严格遵循左拒右允（T-11）：拒绝在左且永远立即可点，允许在右并受切项防误点守卫保护。
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PinnedApprovalActionPill(
@@ -339,7 +346,7 @@ fun PendingPromptBar(
                     Icon(
                         imageVector = ZetaIcons.ChevronUp,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(ZetaIconSize.Lg),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                     )
                     Spacer(Modifier.width(IconButtonSize.Small.inset))
@@ -374,14 +381,14 @@ private fun PinnedApprovalActionPill(
         }
     Box(
         modifier =
-            Modifier.heightIn(min = 32.dp)
+            Modifier.heightIn(min = ZetaControlSize.Sm)
                 .clip(CircleShape)
                 .background(bg, CircleShape)
                 .then(
                     if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick)
                     else Modifier.disabledButton(active = false),
                 )
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xs),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -664,10 +671,10 @@ private fun ToolSheet(
 private fun PromptSourceAgentRow(agentId: String, label: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AgentAvatar(agentId, size = 20.dp)
+        AgentAvatar(agentId, size = ZetaIconSize.Xl)
         Text(
             text = Strings.composerFromSubagent(label),
             style = MiuixTheme.textStyles.footnote1,
@@ -713,7 +720,7 @@ private fun PermissionOptionsCard(
     SheetSectionCard {
         options.forEachIndexed { index, opt ->
             if (index > 0) {
-                PanelRowDivider(startIndent = 14.dp, endIndent = 14.dp)
+                PanelRowDivider(startIndent = ZetaSpacing.Lg, endIndent = ZetaSpacing.Lg)
             }
             val tone =
                 when {
@@ -750,23 +757,23 @@ private fun PermissionOptionsCard(
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = ZetaControlSize.Tall)
                         .background(rowBg)
-                        .alpha(if (optionEnabled) 1f else 0.45f)
+                        .alpha(if (optionEnabled) 1f else ZetaAlpha.Disabled)
                         .clickable(enabled = optionEnabled, role = Role.Button) { onSelect(opt) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Md),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Md),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(ZetaIconSize.Lg),
                     tint = tint,
                 )
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xxs),
                 ) {
                     Text(
                         text = opt.name,
@@ -787,7 +794,7 @@ private fun PermissionOptionsCard(
                 Icon(
                     imageVector = MiuixSymbolIcons.ChevronForward,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(ZetaIconSize.Md),
                     tint = colors.onSurfaceVariantSummary,
                 )
             }
@@ -982,7 +989,7 @@ private fun QuestionSheet(
                         Modifier.clickable(role = Role.Button) {
                                 onReply(request, PermissionReply.Clarify(answers(), notes()))
                             }
-                            .padding(vertical = 2.dp),
+                            .padding(vertical = ZetaSpacing.Xxs),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.primary,
                 )
@@ -1002,11 +1009,11 @@ private fun QuestionStepBar(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
     ) {
         Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f).horizontalScrollOnOverflow(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             questions.forEachIndexed { index, question ->
@@ -1050,7 +1057,7 @@ private fun QuestionStepChip(
         }
     Row(
         modifier =
-            Modifier.heightIn(min = 30.dp)
+            Modifier.heightIn(min = ZetaControlSize.Sm)
                 .clip(CircleShape)
                 .background(bg, CircleShape)
                 .then(
@@ -1059,15 +1066,15 @@ private fun QuestionStepChip(
                 )
                 .semantics { this.selected = selected }
                 .clickable(role = Role.Tab, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
     ) {
         if (done) {
             Icon(
                 imageVector = MiuixSymbolIcons.Ok,
                 contentDescription = null,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(ZetaIconSize.Sm),
                 tint = colors.primary,
             )
         }
@@ -1114,7 +1121,17 @@ private fun QuestionOptionItem(
         showDivider = showDivider,
         onCheckedChange = { answer.pick(option.label, multi) },
     )
-    if (!multi && checked) ChosenExtras(question, option.preview, answer)
+    AnimatedVisibility(
+        visible =
+            !multi &&
+                checked &&
+                (option.preview != null || (question.takesNotes && answer.chosen.isNotEmpty())),
+        enter = foldEnter(Alignment.Top),
+        exit = foldExit(Alignment.Top),
+        label = "question-option-extras",
+    ) {
+        ChosenExtras(question, option.preview, answer)
+    }
 }
 
 @Composable
@@ -1128,16 +1145,22 @@ private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
         showDivider = question.options.isNotEmpty(),
         onCheckedChange = { answer.pickOther(multi) },
     )
-    if (!answer.otherOn) return
-    DialogOptionExtras(bottomPadding = 12.dp) {
-        SheetTextField(
-            answer.other,
-            {
-                answer.skipped = false
-                answer.other = it
-            },
-            Strings.composerQuestionOtherHint(),
-        )
+    AnimatedVisibility(
+        visible = answer.otherOn,
+        enter = foldEnter(Alignment.Top),
+        exit = foldExit(Alignment.Top),
+        label = "question-other-extras",
+    ) {
+        DialogOptionExtras(bottomPadding = ZetaSpacing.Md) {
+            SheetTextField(
+                answer.other,
+                {
+                    answer.skipped = false
+                    answer.other = it
+                },
+                Strings.composerQuestionOtherHint(),
+            )
+        }
     }
 }
 
@@ -1145,9 +1168,9 @@ private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
 private fun ChosenExtras(question: Question, preview: String?, answer: QuestionAnswer) {
     val showNotes = question.takesNotes && answer.chosen.isNotEmpty()
     if (preview == null && !showNotes) return
-    DialogOptionExtras(bottomPadding = 10.dp) {
-        androidx.compose.foundation.layout.Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    DialogOptionExtras(bottomPadding = ZetaSpacing.Md) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
         ) {
             if (preview != null) MonoBlock(preview)
             if (showNotes) {

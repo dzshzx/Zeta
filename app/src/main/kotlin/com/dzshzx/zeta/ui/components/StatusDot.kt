@@ -11,12 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val DotSize = 6.dp
-private val DotGap = 6.dp
+private val DotSize = ZetaDotSize.Md
+private val DotGap = ZetaSpacing.Sm
 
 val StatusDotLabelIndent = DotSize + DotGap
 
@@ -33,7 +32,8 @@ fun StatusDot(
 ) {
     val color = statusColor(tone)
     val dotModifier =
-        if (hollow) modifier.size(DotSize).breathing(breathing).border(1.2.dp, color, CircleShape)
+        if (hollow)
+            modifier.size(DotSize).breathing(breathing).border(ZetaStroke.Focus, color, CircleShape)
         else modifier.size(DotSize).breathing(breathing).background(color, CircleShape)
     Spacer(dotModifier)
 }

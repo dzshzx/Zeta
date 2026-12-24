@@ -46,7 +46,8 @@ val ChatStripMinHeight: Dp = ChatStripLine + 6.dp
 
 /**
  * 输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕）：一行 [content]，给了 [onClick] 时整行可点。[below] 是这一行下面点开的清单，用
- * [ChatStripList]。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。默认用 B2 纯实色浮层，位于面板内时退回 [floatSurface]。
+ * [ChatStripList]。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。默认用轻量半透明陶瓷浮层（[chatPanelSurface]），位于面板内时退回
+ * [floatSurface]。
  */
 @Composable
 fun ChatStrip(

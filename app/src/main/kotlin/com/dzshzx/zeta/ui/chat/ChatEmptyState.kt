@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -43,6 +45,8 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val EmptyCwdMaxWidth = 248.dp
 
 @Composable
 internal fun EmptyState(
@@ -67,38 +71,38 @@ internal fun EmptyState(
                 style = MiuixTheme.textStyles.title2,
                 color = colors.onBackground,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(ZetaSpacing.Lg))
             AgentPill(
                 conversation = conversation,
-                modifier = Modifier.padding(bottom = 10.dp),
+                modifier = Modifier.padding(bottom = ZetaSpacing.Md),
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
                     Modifier.clip(CircleShape)
                         .clickable(role = Role.Button) { flow.openRemoteDirPicker() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xs),
             ) {
                 Icon(
                     MiuixSymbolIcons.Folder,
                     contentDescription = null,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(ZetaIconSize.Sm),
                     tint = colors.onSurfaceVariantSummary,
                 )
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(ZetaSpacing.Xs))
                 Text(
                     text = cwd,
                     style = MiuixTheme.textStyles.footnote1,
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.StartEllipsis,
-                    modifier = Modifier.widthIn(max = 248.dp),
+                    modifier = Modifier.widthIn(max = EmptyCwdMaxWidth),
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(ZetaSpacing.Xs))
                 Icon(
                     MiuixSymbolIcons.Edit,
                     contentDescription = null,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(ZetaIconSize.Xs),
                     tint = colors.onSurfaceVariantSummary,
                 )
             }
