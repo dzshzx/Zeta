@@ -3765,4 +3765,39 @@ object CoreStrings {
      * 子代理或协同成员仍在运行中、思考内容连续 20 秒以上没有新增时的状态提示。
      */
     fun subagentPreparingOutput(): String = catalog.say("subagentPreparingOutput")
+
+    /**
+     * 「更换思维链翻译端点源站时，不能沿用已存 API Key；请显式填写新密钥或传空串清空旧密钥」
+     *
+     * 出错应答：保存或测试思维链翻译配置时更换了端点源站，但未显式提供新 API Key 或传空串。
+     */
+    fun errThinkingTranslateOriginKeyRequired(): String = catalog.say("errThinkingTranslateOriginKeyRequired")
+
+    /**
+     * 「翻译端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名或密码」
+     *
+     * 出错应答：思维链翻译端点 Base URL 格式非法。
+     */
+    fun errThinkingTranslateBaseURL(): String = catalog.say("errThinkingTranslateBaseURL")
+
+    /**
+     * 「翻译模型名称不能为空、不能包含空白或控制字符，且最长 200 字节」
+     *
+     * 出错应答：思维链翻译模型名称不合法。
+     */
+    fun errThinkingTranslateModel(): String = catalog.say("errThinkingTranslateModel")
+
+    /**
+     * 「翻译 API Key 不能包含空白或控制字符」
+     *
+     * 出错应答：思维链翻译 API Key 包含空白或控制字符。
+     */
+    fun errThinkingTranslateAPIKey(): String = catalog.say("errThinkingTranslateAPIKey")
+
+    /**
+     * 「翻译 API Key 超出最大长度限制（64 KiB）」
+     *
+     * 出错应答：思维链翻译 API Key 超过 64 KiB 字节上限。
+     */
+    fun errThinkingTranslateKeyTooLong(): String = catalog.say("errThinkingTranslateKeyTooLong")
 }

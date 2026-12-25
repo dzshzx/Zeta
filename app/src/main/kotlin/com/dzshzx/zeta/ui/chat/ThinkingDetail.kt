@@ -12,6 +12,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThinkingTranslationKey
 import com.dzshzx.zeta.core.ThinkingTranslationState
@@ -19,6 +22,7 @@ import com.dzshzx.zeta.core.ThinkingTranslationStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalThinkingTranslations
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaSpacing
@@ -47,6 +51,8 @@ internal fun ThinkingStepDetail(
         }
     val bridge = LocalHubBridge.current
     val store = LocalThinkingTranslations.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val occluded = LocalPageOccluded.current
     val hostSettings = rememberHostCoreSettings(backend)
     val ready = hostSettings?.thinkingTranslateReady == true
     val targetLocale = UiLanguage.current
@@ -82,8 +88,11 @@ internal fun ThinkingStepDetail(
             step.live &&
             ready
     ) {
-        LaunchedEffect(store, bridge, cacheKey) {
-            store.requestAuto(cacheKey, text, bridge)
+        LaunchedEffect(store, bridge, cacheKey, lifecycleOwner, occluded) {
+            if (occluded) return@LaunchedEffect
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                store.requestAuto(cacheKey, text, bridge)
+            }
         }
     }
 
@@ -163,7 +172,8 @@ private fun resolveThinkingControl(
             }
         ThinkingTranslationState.Idle,
         ThinkingTranslationState.Skipped,
-        ThinkingTranslationState.TooLong ->
+        ThinkingTranslationState.TooLong,
+        ThinkingTranslationState.Disabled ->
             if (canManualRequest) {
                 ThinkingControlSpec(
                     label = Strings.chatThinkingTranslate(),
@@ -172,7 +182,6 @@ private fun resolveThinkingControl(
             } else {
                 null
             }
-        ThinkingTranslationState.Disabled -> null
     }
 
 @Composable

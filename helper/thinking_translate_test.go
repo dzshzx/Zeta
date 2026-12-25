@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -147,17 +148,24 @@ func TestThinkingTranslateRPCOverServe(t *testing.T) {
 	}))
 	defer otherSrv.Close()
 
-	crossOmit := result(c, "system.test_thinking_translate", `"base_url":`+quoted(otherSrv.URL+"/v1"))
-	if crossOmit["ok"] != false || asString(crossOmit["error"]) == "" {
-		t.Fatalf("cross-origin omitted api_key must fail: %v", crossOmit)
+	crossOmit := c.call("system.test_thinking_translate", `"base_url":`+quoted(otherSrv.URL+"/v1"))
+	if crossOmit["ok"] != false || asString(crossOmit["code"]) != "errThinkingTranslateOriginKeyRequired" || asString(crossOmit["error"]) == "" {
+		t.Fatalf("cross-origin omitted api_key must return errThinkingTranslateOriginKeyRequired: %v", crossOmit)
 	}
-	crossNull := result(c, "system.test_thinking_translate", `"base_url":`+quoted(otherSrv.URL+"/v1")+`,"api_key":null`)
-	if crossNull["ok"] != false || asString(crossNull["error"]) == "" {
-		t.Fatalf("cross-origin null api_key must fail: %v", crossNull)
+	crossNull := c.call("system.test_thinking_translate", `"base_url":`+quoted(otherSrv.URL+"/v1")+`,"api_key":null`)
+	if crossNull["ok"] != false || asString(crossNull["code"]) != "errThinkingTranslateOriginKeyRequired" || asString(crossNull["error"]) == "" {
+		t.Fatalf("cross-origin null api_key must return errThinkingTranslateOriginKeyRequired: %v", crossNull)
 	}
 	if otherHits.Load() != 0 {
 		t.Fatalf("cross-origin rejected test must not hit other server, hits=%d", otherHits.Load())
 	}
+	// 验证中英双语切换下核心自产校验错误按 c.Lang() 输出且携带 code
+	c.ok("core.client", `"protocol":`+quotedInt(core.Protocol)+`,"lang":"zh-Hans"`)
+	crossZh := c.call("system.test_thinking_translate", `"base_url":`+quoted(otherSrv.URL+"/v1"))
+	if asString(crossZh["code"]) != "errThinkingTranslateOriginKeyRequired" || !strings.Contains(asString(crossZh["error"]), "API Key") || crossZh["error"] == crossOmit["error"] {
+		t.Fatalf("expected localized zh-Hans error distinct from en: zh=%v en=%v", crossZh, crossOmit)
+	}
+	c.ok("core.client", `"protocol":`+quotedInt(core.Protocol)+`,"lang":"en"`)
 
 	// 6e. 换源站显式 api_key="" -> 允许无密钥探测，不带旧密钥
 	crossEmpty := result(c, "system.test_thinking_translate", `"base_url":`+quoted(otherSrv.URL+"/v1")+`,"api_key":""`)
@@ -182,10 +190,31 @@ func TestThinkingTranslateRPCOverServe(t *testing.T) {
 		t.Fatalf("secret leaked in test_thinking_translate error: %q", errMsg)
 	}
 
-	// 6g. 含 userinfo 的非法 BaseURL 直接拒绝且不泄露密码
-	badURLRes := result(c, "system.test_thinking_translate", `"base_url":"https://alice:topsecret@api.example.com/v1","api_key":""`)
-	if badURLRes["ok"] != false || strings.Contains(asString(badURLRes["error"]), "topsecret") {
-		t.Fatalf("userinfo base_url not safely rejected: %v", badURLRes)
+	// 6g. 含 userinfo 的非法 BaseURL、非法 Model、非法 APIKey、超长 APIKey 经 zeta_reply 返回 code 且不泄露密码
+	badURLRes := c.call("system.test_thinking_translate", `"base_url":"https://alice:topsecret@api.example.com/v1","api_key":""`)
+	if badURLRes["ok"] != false || asString(badURLRes["code"]) != "errThinkingTranslateBaseURL" || strings.Contains(asString(badURLRes["error"]), "topsecret") {
+		t.Fatalf("userinfo base_url not safely rejected with code: %v", badURLRes)
+	}
+	badModelRes := c.call("system.test_thinking_translate", `"model":"bad model","api_key":""`)
+	if badModelRes["ok"] != false || asString(badModelRes["code"]) != "errThinkingTranslateModel" {
+		t.Fatalf("invalid model not rejected with code: %v", badModelRes)
+	}
+	badKeyRes := c.call("system.test_thinking_translate", `"api_key":"sk bad"`)
+	if badKeyRes["ok"] != false || asString(badKeyRes["code"]) != "errThinkingTranslateAPIKey" {
+		t.Fatalf("invalid api key not rejected with code: %v", badKeyRes)
+	}
+	longKeyRes := c.call("system.test_thinking_translate", `"api_key":`+quoted(strings.Repeat("k", sysops.MaxThinkingTranslateKeyBytes+1)))
+	if longKeyRes["ok"] != false || asString(longKeyRes["code"]) != "errThinkingTranslateKeyTooLong" {
+		t.Fatalf("oversized api key not rejected with code: %v", longKeyRes)
+	}
+	// system.set_settings 同样返回对应 code
+	setBadURL := c.call("system.set_settings", `"thinking_translate_base_url":"ftp://api.example.com/v1"`)
+	if setBadURL["ok"] != false || asString(setBadURL["code"]) != "errThinkingTranslateBaseURL" {
+		t.Fatalf("set_settings bad url expected errThinkingTranslateBaseURL: %v", setBadURL)
+	}
+	setCross := c.call("system.set_settings", `"thinking_translate_base_url":`+quoted(otherSrv.URL+"/v1"))
+	if setCross["ok"] != false || asString(setCross["code"]) != "errThinkingTranslateOriginKeyRequired" {
+		t.Fatalf("set_settings cross-origin expected errThinkingTranslateOriginKeyRequired: %v", setCross)
 	}
 }
 
@@ -306,6 +335,85 @@ func TestThinkingTranslateHandlerContextCancelAndDrain(t *testing.T) {
 	}
 	if !h.Idle() {
 		t.Fatal("handler should report idle after Drain")
+	}
+}
+
+func TestSyncThinkingTranslateServiceFailClosed(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	var lastAuth atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		lastAuth.Store(r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"译文"}}]}`))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "thinking-translate-key")
+	store := sysops.NewSettingsStore(filepath.Join(dir, "settings.json"), "", nil)
+	enabled := true
+	baseURL := srv.URL + "/v1"
+	model := "gpt-4o-mini"
+	secret := "sk-active-secret"
+	if _, _, err := store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateEnabled: &enabled,
+		ThinkingTranslateBaseURL: &baseURL,
+		ThinkingTranslateModel:   &model,
+		ThinkingTranslateAPIKey:  &secret,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := newThinkingTranslateService(store)
+	defer svc.Drain()
+
+	longText := "Let us carefully verify that a secondary read failure triggers fail-closed behavior and clears the previous secret immediately."
+	res := svc.Translate(context.Background(), thinktranslate.Request{Text: longText, Lang: "zh-Hans", Manual: true})
+	if res.Status != thinktranslate.StatusTranslated || hits.Load() != 1 {
+		t.Fatalf("expected initial translation to succeed, got %#v hits=%d", res, hits.Load())
+	}
+
+	// 密钥文件损坏后，启用且 HasKey=true 时读盘失败必须 fail-closed 停用 svc
+	if err := os.WriteFile(keyPath, make([]byte, sysops.MaxThinkingTranslateKeyBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	syncThinkingTranslateService(store, svc, sessionproto.CoreSettings{
+		ThinkingTranslateEnabled: true,
+		ThinkingTranslateBaseURL: baseURL,
+		ThinkingTranslateModel:   model,
+		ThinkingTranslateHasKey:  true,
+	})
+	resAfterErr := svc.Translate(context.Background(), thinktranslate.Request{Text: longText + " second", Lang: "zh-Hans", Manual: true})
+	if resAfterErr.Status != thinktranslate.StatusDisabled || hits.Load() != 1 {
+		t.Fatalf("expected fail-closed disabled after key read error, got %#v hits=%d", resAfterErr, hits.Load())
+	}
+
+	// 密钥文件损坏时，若新快照 HasKey=false（本地免鉴权端点），无需读盘即可清空旧密钥并继续工作
+	syncThinkingTranslateService(store, svc, sessionproto.CoreSettings{
+		ThinkingTranslateEnabled: true,
+		ThinkingTranslateBaseURL: baseURL,
+		ThinkingTranslateModel:   model,
+		ThinkingTranslateHasKey:  false,
+	})
+	resNoKey := svc.Translate(context.Background(), thinktranslate.Request{Text: longText + " third", Lang: "zh-Hans", Manual: true})
+	if resNoKey.Status != thinktranslate.StatusTranslated || hits.Load() != 2 {
+		t.Fatalf("expected unauthenticated endpoint update without key read, got %#v hits=%d", resNoKey, hits.Load())
+	}
+	if gotAuth, _ := lastAuth.Load().(string); gotAuth != "" {
+		t.Fatalf("expected empty Authorization after HasKey=false sync, got %q", gotAuth)
+	}
+
+	// 密钥文件损坏时，关闭开关无需读盘即可立即停用 svc
+	syncThinkingTranslateService(store, svc, sessionproto.CoreSettings{
+		ThinkingTranslateEnabled: false,
+		ThinkingTranslateBaseURL: baseURL,
+		ThinkingTranslateModel:   model,
+		ThinkingTranslateHasKey:  true,
+	})
+	resDisabled := svc.Translate(context.Background(), thinktranslate.Request{Text: longText + " fourth", Lang: "zh-Hans", Manual: true})
+	if resDisabled.Status != thinktranslate.StatusDisabled || hits.Load() != 2 {
+		t.Fatalf("expected disabled after Enabled=false sync, got %#v hits=%d", resDisabled, hits.Load())
 	}
 }
 

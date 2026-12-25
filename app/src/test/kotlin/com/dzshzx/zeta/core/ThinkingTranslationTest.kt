@@ -1,12 +1,15 @@
 package com.dzshzx.zeta.core
 
+import androidx.compose.runtime.mutableStateOf
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.hub.HubDevicesDecoder
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
+import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -190,6 +193,97 @@ class ThinkingTranslationTest {
             base.copy(thinkingTranslateModel = "gpt-4.1-mini", thinkingTranslateKeyRev = 2L),
         )
         assertEquals(0, store.entryCount)
+    }
+
+    @Test
+    fun reEnablingHostClearsDisabledEntriesAndAllowsAutoRetry() {
+        val transport = InMemoryHubTransport()
+        val bridge = testBridge(transport)
+        val calls = AtomicInteger(0)
+        val base =
+            HubDeviceCoreSettings(
+                thinkingTranslateEnabled = true,
+                thinkingTranslateBaseUrl = "https://api.example.com/v1",
+                thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        val store =
+            ThinkingTranslationStore(
+                ioDispatcher = Dispatchers.Unconfined,
+                publish = { it() },
+                translateCall = { _, _, _, _, _ ->
+                    if (calls.incrementAndGet() == 1) {
+                        ThinkingTranslateReply(status = "disabled")
+                    } else {
+                        ThinkingTranslateReply(status = "translated", translation = "重新开启后的译文")
+                    }
+                },
+            )
+        store.reconcileHostSettings("host-a", base)
+
+        val disabledKey = makeKey(backend = "host-a", text = "disabled-step")
+        val keptKey = makeKey(backend = "host-a", text = "kept-translated-step")
+        store.putForTest(keptKey, ThinkingTranslationState.Translated("已缓存译文"))
+
+        store.requestAuto(disabledKey, "disabled-step", bridge)
+        assertEquals(ThinkingTranslationState.Disabled, store.peekState(disabledKey))
+        assertEquals(1, calls.get())
+
+        // While still disabled, auto request does not loop.
+        store.requestAuto(disabledKey, "disabled-step", bridge)
+        assertEquals(1, calls.get())
+
+        // Toggling switch off -> on clears Disabled entries while preserving Translated cache.
+        store.reconcileHostSettings("host-a", base.copy(thinkingTranslateEnabled = false))
+        assertEquals(ThinkingTranslationState.Disabled, store.peekState(disabledKey))
+        store.reconcileHostSettings("host-a", base.copy(thinkingTranslateEnabled = true))
+        assertEquals(ThinkingTranslationState.Idle, store.peekState(disabledKey))
+        assertTrue(store.peekState(keptKey) is ThinkingTranslationState.Translated)
+
+        // Auto request can now retry and succeed.
+        store.requestAuto(disabledKey, "disabled-step", bridge)
+        assertEquals(2, calls.get())
+        assertEquals(
+            ThinkingTranslationState.Translated("重新开启后的译文", showOriginal = false),
+            store.peekState(disabledKey),
+        )
+    }
+
+    @Test
+    fun originChangedReturnsTrueWhenSavedBaseUrlIsEmptyOrInvalidAndHasKey() {
+        val draft =
+            ThinkingTranslateDraft(
+                enabled = true,
+                baseUrl = "https://new.example/v1",
+                model = "gpt-4o-mini",
+                apiKey = "",
+                clearApiKey = false,
+            )
+
+        // Empty saved base URL with stored key => origin changed
+        assertTrue(draft.originChanged("", savedHasKey = true))
+        assertTrue(draft.needsOriginKeyAction("", savedHasKey = true))
+        assertEquals(
+            Strings.settingsThinkingTranslateOriginChangedWarning(),
+            draft.problem("", savedHasKey = true),
+        )
+        assertFalse(draft.canTest("", savedHasKey = true))
+
+        // Invalid saved base URL with stored key => origin changed
+        assertTrue(draft.originChanged("not-a-valid-url", savedHasKey = true))
+        assertTrue(draft.needsOriginKeyAction("not-a-valid-url", savedHasKey = true))
+
+        // No stored key => never blocks
+        assertFalse(draft.originChanged("", savedHasKey = false))
+        assertFalse(draft.needsOriginKeyAction("", savedHasKey = false))
+
+        // Blank draft URL => false
+        assertFalse(draft.copy(baseUrl = "").originChanged("", savedHasKey = true))
+        // Invalid draft URL => false (reported by invalid URL error)
+        assertFalse(
+            draft.copy(baseUrl = "ftp://new.example/v1").originChanged("", savedHasKey = true),
+        )
     }
 
     @Test
@@ -466,5 +560,117 @@ class ThinkingTranslationTest {
         cancelStore.requestAuto(cancelKey, "immediate-cancel", bridge)
         assertEquals(0, cancelStore.inFlightCount)
         assertEquals(ThinkingTranslationState.Idle, cancelStore.peekState(cancelKey))
+    }
+
+    @Test
+    fun delayedPublishNeverRevertsUiStateOverNewerMainThreadUpdate() {
+        val queue = ArrayDeque<() -> Unit>()
+        val isMain = AtomicBoolean(true)
+        val publish: (() -> Unit) -> Unit = { action ->
+            if (isMain.get()) {
+                action()
+            } else {
+                synchronized(queue) { queue.addLast(action) }
+            }
+        }
+        val base =
+            HubDeviceCoreSettings(
+                thinkingTranslateEnabled = true,
+                thinkingTranslateBaseUrl = "https://api.example.com/v1",
+                thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val transport = InMemoryHubTransport()
+        val bridge = testBridge(transport)
+        val store =
+            ThinkingTranslationStore(
+                ioDispatcher = Dispatchers.IO,
+                publish = publish,
+                translateCall = { _, _, _, _, _ ->
+                    started.countDown()
+                    assertTrue(release.await(5, TimeUnit.SECONDS))
+                    ThinkingTranslateReply("translated", "old-translation")
+                },
+            )
+        store.reconcileHostSettings("host-a", base)
+
+        val key = makeKey(backend = "host-a", text = "race-step")
+        val uiState = mutableStateOf<ThinkingTranslationState>(ThinkingTranslationState.Idle)
+        uiState.value = store.registerObserver(key, uiState)
+
+        // Start request on main thread, then simulate IO thread completing into delayed queue.
+        store.requestAuto(key, "race-step", bridge)
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertEquals(ThinkingTranslationState.Loading, uiState.value)
+
+        isMain.set(false)
+        release.countDown()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (store.inFlightCount > 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5)
+        }
+        while (synchronized(queue) { queue.isEmpty() } && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5)
+        }
+        assertTrue(synchronized(queue) { queue.isNotEmpty() })
+
+        // Main thread synchronously toggles showOriginal before delayed IO runnable executes.
+        isMain.set(true)
+        store.toggleShowOriginal(key)
+        assertEquals(
+            ThinkingTranslationState.Translated("old-translation", showOriginal = true),
+            uiState.value,
+        )
+
+        // Now drain the delayed IO runnable — UI state MUST stay at showOriginal = true.
+        while (true) {
+            val next = synchronized(queue) { queue.pollFirst() } ?: break
+            next()
+        }
+        assertEquals(
+            ThinkingTranslationState.Translated("old-translation", showOriginal = true),
+            uiState.value,
+        )
+
+        // Also test eviction race: IO finishes a second key, main thread rotates keyRev (evicting),
+        // then delayed IO runnable drains — UI state MUST stay Idle, NOT revert to Translated.
+        val key2 = makeKey(backend = "host-a", text = "race-evict")
+        val uiState2 = mutableStateOf<ThinkingTranslationState>(ThinkingTranslationState.Idle)
+        uiState2.value = store.registerObserver(key2, uiState2)
+        val started2 = CountDownLatch(1)
+        val release2 = CountDownLatch(1)
+        val store2 =
+            ThinkingTranslationStore(
+                ioDispatcher = Dispatchers.IO,
+                publish = publish,
+                translateCall = { _, _, _, _, _ ->
+                    started2.countDown()
+                    assertTrue(release2.await(5, TimeUnit.SECONDS))
+                    ThinkingTranslateReply("translated", "stale-after-evict")
+                },
+            )
+        store2.reconcileHostSettings("host-a", base)
+        uiState2.value = store2.registerObserver(key2, uiState2)
+        store2.requestAuto(key2, "race-evict", bridge)
+        assertTrue(started2.await(5, TimeUnit.SECONDS))
+        isMain.set(false)
+        release2.countDown()
+        val deadline2 = System.currentTimeMillis() + 5_000L
+        while (synchronized(queue) { queue.isEmpty() } && System.currentTimeMillis() < deadline2) {
+            Thread.sleep(5)
+        }
+        assertTrue(synchronized(queue) { queue.isNotEmpty() })
+
+        isMain.set(true)
+        store2.reconcileHostSettings("host-a", base.copy(thinkingTranslateKeyRev = 2L))
+        assertEquals(ThinkingTranslationState.Idle, uiState2.value)
+        while (true) {
+            val next = synchronized(queue) { queue.pollFirst() } ?: break
+            next()
+        }
+        assertEquals(ThinkingTranslationState.Idle, uiState2.value)
     }
 }

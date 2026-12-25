@@ -423,6 +423,11 @@ func (a *App) save(x sshlink.Host) {
 	if err := a.hub.UpdateHost(x); err != nil {
 		a.say(locales.CommonSaveFailed(), err.Error())
 	}
+	if a.page == pageDevice && a.device == x.ID && a.hub.Remote(x.ID) != a.edit.remote {
+		if cur, ok := a.hub.Host(x.ID); ok {
+			a.startDeviceConfig(cur)
+		}
+	}
 }
 
 func (a *App) changeKey(x sshlink.Host, key string) {

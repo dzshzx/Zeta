@@ -22,6 +22,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/openaiclient"
 	"github.com/dzshzx/Zeta/helper/redact"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -74,8 +75,8 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	m.HandleAsync("sessions.", sessions.SessionOps{Env: e, Convs: convs.Manager, Lists: sessWatch})
 	m.HandleAsync("sessions.end_elsewhere", sessions.EndElsewhereHandler{Env: e})
 
-	settingsHandler := sessions.NewSettingsHandler(coreSettings, func(sessionproto.CoreSettings) {
-		syncThinkingTranslateService(coreSettings, translateSvc)
+	settingsHandler := sessions.NewSettingsHandler(coreSettings, func(snap sessionproto.CoreSettings) {
+		syncThinkingTranslateService(coreSettings, translateSvc, snap)
 	})
 	m.Handle("system.settings", settingsHandler)
 	m.Handle("system.set_settings", settingsHandler)
@@ -200,22 +201,40 @@ func newThinkingTranslateService(store *sysops.SettingsStore) *thinktranslate.Se
 	})
 }
 
-func syncThinkingTranslateService(store *sysops.SettingsStore, svc *thinktranslate.Service) {
-	if store == nil || svc == nil {
+func syncThinkingTranslateService(store *sysops.SettingsStore, svc *thinktranslate.Service, snap sessionproto.CoreSettings) {
+	if svc == nil {
 		return
 	}
-	snap, apiKey, err := store.ReadThinkingTranslateConfig()
+	// 关闭开关或无密钥时直接按已提交快照更新，避免二次读密钥文件失败导致运行态与已广播状态失步。
+	if !snap.ThinkingTranslateEnabled || !snap.ThinkingTranslateHasKey {
+		if err := svc.UpdateConfig(thinktranslate.Config{
+			Enabled: snap.ThinkingTranslateEnabled,
+			BaseURL: snap.ThinkingTranslateBaseURL,
+			Model:   snap.ThinkingTranslateModel,
+		}); err != nil {
+			log.Printf("热更新思维链翻译服务失败，已停用翻译服务：%v", sanitizeThinkingError(err.Error()))
+			_ = svc.UpdateConfig(thinktranslate.Config{})
+		}
+		return
+	}
+	if store == nil {
+		_ = svc.UpdateConfig(thinktranslate.Config{})
+		return
+	}
+	latestSnap, apiKey, err := store.ReadThinkingTranslateConfig()
 	if err != nil {
-		log.Printf("热更新读取思维链翻译配置失败：%v", sanitizeThinkingError(err.Error()))
+		log.Printf("热更新读取思维链翻译配置失败，已停用翻译服务：%v", sanitizeThinkingError(err.Error()))
+		_ = svc.UpdateConfig(thinktranslate.Config{})
 		return
 	}
 	if err := svc.UpdateConfig(thinktranslate.Config{
-		Enabled: snap.ThinkingTranslateEnabled,
-		BaseURL: snap.ThinkingTranslateBaseURL,
+		Enabled: latestSnap.ThinkingTranslateEnabled,
+		BaseURL: latestSnap.ThinkingTranslateBaseURL,
 		APIKey:  apiKey,
-		Model:   snap.ThinkingTranslateModel,
+		Model:   latestSnap.ThinkingTranslateModel,
 	}); err != nil {
-		log.Printf("热更新思维链翻译服务失败：%v", sanitizeThinkingError(err.Error(), apiKey))
+		log.Printf("热更新思维链翻译服务失败，已停用翻译服务：%v", sanitizeThinkingError(err.Error(), apiKey))
+		_ = svc.UpdateConfig(thinktranslate.Config{})
 	}
 }
 
@@ -319,25 +338,25 @@ func (h *thinkingTranslateHandler) handleTest(ctx context.Context, raw json.RawM
 		model = strings.TrimSpace(*p.Model)
 	}
 	if err := openaiclient.ValidateBaseURL(baseURL); err != nil {
-		return thinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error(), storedKey)}, nil
+		return nil, locales.Err("errThinkingTranslateBaseURL")
 	}
 	if err := openaiclient.ValidateModel(model); err != nil {
-		return thinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error(), storedKey)}, nil
+		return nil, locales.Err("errThinkingTranslateModel")
 	}
 
 	var apiKey string
 	if p.APIKey != nil {
 		draftKey := strings.TrimSpace(*p.APIKey)
+		if len(draftKey) > sysops.MaxThinkingTranslateKeyBytes {
+			return nil, locales.Err("errThinkingTranslateKeyTooLong")
+		}
 		if err := openaiclient.ValidateAPIKey(draftKey); err != nil {
-			return thinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error(), draftKey, storedKey)}, nil
+			return nil, locales.Err("errThinkingTranslateAPIKey")
 		}
 		apiKey = draftKey
 	} else if storedKey != "" {
 		if !openaiclient.SameOrigin(storedBaseURL, baseURL) {
-			return thinkingTranslateTestResult{
-				OK:    false,
-				Error: "更换翻译端点源站时不能沿用已存 API Key，请显式填写新密钥或传空串进行无密钥探测",
-			}, nil
+			return nil, locales.Err("errThinkingTranslateOriginKeyRequired")
 		}
 		apiKey = storedKey
 	}

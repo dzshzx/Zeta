@@ -650,3 +650,300 @@ func TestThinkingTranslateSkippedAllowsManualOverrideAndFixtureLivePassThrough(t
 		t.Fatalf("手动补翻后总调用应为 2 次，实际 %d 次", calls.Load())
 	}
 }
+
+// C6: 返回 disabled、非本地 context.Canceled 或单条译文超 maxBytes 时，
+// 实时思考步仅请求 1 次绝不陷入无限重试；且 Enabled false->true 后可重新自动翻译。
+func TestThinkingTranslateTerminalStatesPreventRetryStormAndReenable(t *testing.T) {
+	store := NewThinkingTranslateStore(8, 16)
+	var cfgMu sync.Mutex
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-c6",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	getCfg := func() ThinkingTranslateConfig {
+		cfgMu.Lock()
+		defer cfgMu.Unlock()
+		return cfg
+	}
+	setCfg := func(next ThinkingTranslateConfig) {
+		cfgMu.Lock()
+		cfg = next
+		cfgMu.Unlock()
+	}
+
+	var calls atomic.Int32
+	mode := "disabled"
+	ch := New()
+	ch.ThinkingTranslations = store
+	ch.ThinkingTranslateConfig = getCfg
+	ch.TranslateThinking = func(_ context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		calls.Add(1)
+		switch mode {
+		case "disabled":
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusDisabled}, nil
+		case "canceled":
+			return ThinkingTranslateResult{}, context.Canceled
+		case "oversize":
+			return ThinkingTranslateResult{
+				Status:      ThinkingTranslateStatusTranslated,
+				Translation: "123456789012345678901234567890", // > 16B
+			}, nil
+		default:
+			return ThinkingTranslateResult{
+				Status:      ThinkingTranslateStatusTranslated,
+				Translation: "ok:" + text[5:6],
+			}, nil
+		}
+	}
+
+	sec1, sec2, sec3 := 1, 2, 3
+	ch.SetItems([]items.Item{
+		{
+			Kind:  items.Work,
+			ID:    "w-c6-dis",
+			Steps: []items.Step{{Kind: items.Thinking, ID: "th-dis", Live: true, Seconds: &sec1, Text: "step-disabled-body"}},
+		},
+		{
+			Kind:  items.Work,
+			ID:    "w-c6-can",
+			Steps: []items.Step{{Kind: items.Thinking, ID: "th-can", Live: true, Seconds: &sec2, Text: "step-canceled-body"}},
+		},
+		{
+			Kind:  items.Work,
+			ID:    "w-c6-big",
+			Steps: []items.Step{{Kind: items.Thinking, ID: "th-big", Live: true, Seconds: &sec3, Text: "step-oversize-body"}},
+		},
+	})
+	tt := newTester(t, ch, 800, 900, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	// 1. disabled 仅请求 1 次，多次刷新不重试。
+	mode = "disabled"
+	uitest.Click(t, tt, locales.ChatThinkingDoneIn(1))
+	waitCond(t, tt, func() bool { return calls.Load() >= 1 }, "disabled 场景未触发首轮请求")
+	for range 5 {
+		tester.Refresh(tt)
+	}
+	time.Sleep(30 * time.Millisecond)
+	tt.Frame()
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("disabled 场景应仅请求 1 次，实际 %d 次", got)
+	}
+	if st, _ := store.Lookup(getCfg(), "zh-Hans", "step-disabled-body"); st != ThinkingTranslateSkipped {
+		t.Fatalf("disabled 场景应落为 Skipped 终态，实际 %v", st)
+	}
+
+	// 2. 非本地 context.Canceled 仅请求 1 次并落为 Failed 终态。
+	mode = "canceled"
+	uitest.Click(t, tt, locales.ChatThinkingDoneIn(2))
+	waitCond(t, tt, func() bool { return calls.Load() >= 2 }, "canceled 场景未触发首轮请求")
+	for range 5 {
+		tester.Refresh(tt)
+	}
+	time.Sleep(30 * time.Millisecond)
+	tt.Frame()
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("非本地 context.Canceled 应仅请求 1 次，实际 %d 次", got)
+	}
+	if st, _ := store.Lookup(getCfg(), "zh-Hans", "step-canceled-body"); st != ThinkingTranslateFailed {
+		t.Fatalf("非本地 context.Canceled 应落为 Failed 终态，实际 %v", st)
+	}
+
+	// 3. 单条译文超 maxBytes 仅请求 1 次并落为 Skipped 终态。
+	mode = "oversize"
+	uitest.Click(t, tt, locales.ChatThinkingDoneIn(3))
+	waitCond(t, tt, func() bool { return calls.Load() >= 3 }, "oversize 场景未触发首轮请求")
+	for range 5 {
+		tester.Refresh(tt)
+	}
+	time.Sleep(30 * time.Millisecond)
+	tt.Frame()
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("超 maxBytes 译文应仅请求 1 次，实际 %d 次", got)
+	}
+	if st, _ := store.Lookup(getCfg(), "zh-Hans", "step-oversize-body"); st != ThinkingTranslateSkipped {
+		t.Fatalf("超 maxBytes 译文应落为 Skipped 终态，实际 %v", st)
+	}
+
+	// 4. Enabled: true -> false -> true 后，attempts 应被清理，可重新自动翻译。
+	mode = "ok"
+	off := getCfg()
+	off.Enabled = false
+	setCfg(off)
+	tester.Refresh(tt)
+	on := getCfg()
+	on.Enabled = true
+	setCfg(on)
+	tester.Refresh(tt)
+	waitCond(t, tt, func() bool {
+		return tt.HasText("ok:d")
+	}, "Enabled false->true 后 disabled 步应清理 attempts 并重新自动翻译")
+}
+
+// C7: 同一 owner 取消旧 waitCtx 后在异步清理完成前立即用新 waitCtx 重调 Start，
+// 底层在途请求不被误杀且新 onDone 准确回调。
+func TestThinkingTranslateStoreReattachSameOwnerReplacesCanceledWaiter(t *testing.T) {
+	store := NewThinkingTranslateStore(8, 1<<20)
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-c7",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var canceled atomic.Bool
+	var calls atomic.Int32
+	call := func(ctx context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		calls.Add(1)
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			canceled.Store(true)
+			return ThinkingTranslateResult{}, ctx.Err()
+		case <-release:
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "done:" + text}, nil
+		}
+	}
+
+	const owner = uint64(999)
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	var oldCalled atomic.Bool
+	if !store.Start(ctx1, owner, cfg, "zh-Hans", "reattach-text", false, call, func() { oldCalled.Store(true) }) {
+		t.Fatal("首次 Start 应进入在途状态")
+	}
+	<-started
+
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	newDone := make(chan struct{}, 1)
+	cancel1()
+	// 立即用同一 owner 和新 waitCtx 重挂。
+	if !store.Start(ctx2, owner, cfg, "zh-Hans", "reattach-text", false, call, func() {
+		select {
+		case newDone <- struct{}{}:
+		default:
+		}
+	}) {
+		t.Fatal("取消后立即重调 Start 应复用现有在途请求")
+	}
+
+	time.Sleep(40 * time.Millisecond)
+	if canceled.Load() {
+		t.Fatal("同一 owner 立即重挂新 waitCtx 后，底层在途请求不应被旧 AfterFunc 误杀")
+	}
+	close(release)
+	store.WaitPending()
+
+	select {
+	case <-newDone:
+	default:
+		t.Fatal("新挂载的 onDone 回调未被触发")
+	}
+	if oldCalled.Load() {
+		t.Fatal("已被替换的旧 waiter 回调不应被触发")
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("应仅发起 1 次底层请求，实际 %d 次", calls.Load())
+	}
+	if st, tr := store.Lookup(cfg, "zh-Hans", "reattach-text"); st != ThinkingTranslateTranslated || tr != "done:reattach-text" {
+		t.Fatalf("完成后应命中译文：st=%v tr=%q", st, tr)
+	}
+}
+
+// C8: 视图 A 发起在途翻译、视图 B 展开同一思考块看到 Pending 后，视图 A 取消等待，
+// 底层请求不取消且完成后视图 B 正常收到刷新并展示译文。
+func TestThinkingTranslatePendingViewAttachesWaiterAndSurvivesInitiatorCancel(t *testing.T) {
+	shared := NewThinkingTranslateStore(16, 1<<20)
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-c8",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var canceled atomic.Bool
+	var calls atomic.Int32
+	call := func(ctx context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		calls.Add(1)
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			canceled.Store(true)
+			return ThinkingTranslateResult{}, ctx.Err()
+		case <-release:
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "共享译文:" + text}, nil
+		}
+	}
+
+	sec := 4
+	body := "Shared pending thought across two views."
+	makeItems := func() []items.Item {
+		return []items.Item{{
+			Kind: items.Work,
+			ID:   "w-shared",
+			Steps: []items.Step{{
+				Kind:    items.Thinking,
+				ID:      "th-shared",
+				Live:    true,
+				Seconds: &sec,
+				Text:    body,
+			}},
+		}}
+	}
+
+	chA := New()
+	chA.ThinkingTranslations = shared
+	chA.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	chA.TranslateThinking = call
+	chA.SetItems(makeItems())
+
+	chB := New()
+	chB.ThinkingTranslations = shared
+	chB.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	chB.TranslateThinking = call
+	chB.SetItems(makeItems())
+
+	ttA := newTester(t, chA, 800, 600, false)
+	ttA.SetLocale("zh-Hans")
+	t.Cleanup(func() { ttA.SetLocale("") })
+	ttA.Frame()
+
+	ttB := newTester(t, chB, 800, 600, false)
+	ttB.SetLocale("zh-Hans")
+	t.Cleanup(func() { ttB.SetLocale("") })
+	ttB.Frame()
+
+	// 视图 A 展开触发翻译。
+	uitest.Click(t, ttA, locales.ChatThinkingDoneIn(4))
+	<-started
+
+	// 视图 B 展开同一思考块，看到 Pending 并应挂上自己的 waiter。
+	uitest.Click(t, ttB, locales.ChatThinkingDoneIn(4))
+	ttB.Frame()
+	if !ttB.HasText(locales.ChatThinkingTranslating()) {
+		t.Fatalf("视图 B 应展示翻译中状态：%q", ttB.Texts())
+	}
+
+	// 视图 A 取消等待，共享在途请求不应被取消。
+	chA.CancelThinkingTranslations()
+	time.Sleep(40 * time.Millisecond)
+	if canceled.Load() {
+		t.Fatal("视图 A 取消等待不应连坐取消已展开的视图 B 共享请求")
+	}
+
+	close(release)
+	shared.WaitPending()
+	waitCond(t, ttB, func() bool { return ttB.HasText("共享译文:" + body) }, "视图 B 在发起方取消后未收到刷新并展示译文")
+	if calls.Load() != 1 {
+		t.Fatalf("应仅发起 1 次共享请求，实际 %d 次", calls.Load())
+	}
+}

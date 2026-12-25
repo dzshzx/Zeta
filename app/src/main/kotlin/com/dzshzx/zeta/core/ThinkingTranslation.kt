@@ -68,10 +68,10 @@ data class ThinkingTranslateDraft(
 
     fun originChanged(savedBaseUrl: String, savedHasKey: Boolean): Boolean {
         if (!savedHasKey) return false
-        val savedOrigin = normalizedOrigin(savedBaseUrl) ?: return false
         val draftUrl = normalizedBaseUrl()
         if (draftUrl.isEmpty()) return false
         val draftOrigin = normalizedOrigin(draftUrl) ?: return false
+        val savedOrigin = normalizedOrigin(savedBaseUrl) ?: return true
         return draftOrigin != savedOrigin
     }
 
@@ -305,22 +305,22 @@ internal constructor(
 
     /** 单点切换单步的原文/译文视图模式（保存在长生命周期 LRU 条目中）。 */
     fun toggleShowOriginal(key: ThinkingTranslationKey) {
-        val updated: ThinkingTranslationState
-        val targets: List<MutableState<ThinkingTranslationState>>
-        synchronized(lock) {
-            val entry = entries[key] ?: return
-            val cur = entry.state as? ThinkingTranslationState.Translated ?: return
-            updated = cur.copy(showOriginal = !cur.showOriginal)
-            entries[key] = CacheEntry(updated, entry.bytes)
-            targets = observers[key]?.toList().orEmpty()
-        }
-        notifyTargets(targets, updated)
+        val changed =
+            synchronized(lock) {
+                val entry = entries[key] ?: return
+                val cur = entry.state as? ThinkingTranslationState.Translated ?: return
+                val updated = cur.copy(showOriginal = !cur.showOriginal)
+                entries[key] = CacheEntry(updated, entry.bytes)
+                true
+            }
+        if (changed) notifyKey(key)
     }
 
     /**
      * 主机思维链翻译配置变化时定向协调：
      * - `baseUrl` / `model` / `keyRev` 变化：取消该主机全部在途请求并清空陈旧缓存槽位；
-     * - 仅关闭开关（`enabled`: true -> false）：取消在途请求，保留同配置已有缓存译文。
+     * - 仅关闭开关（`enabled`: true -> false）：取消在途请求，保留同配置已有缓存译文；
+     * - 仅重新开启开关（`enabled`: false -> true）：清除该主机已缓存的 `Disabled` 条目并通知观察者回到 `Idle`，保留有效译文。
      */
     fun reconcileHostSettings(backend: String, settings: HubDeviceCoreSettings) {
         val next =
@@ -331,10 +331,7 @@ internal constructor(
                 keyRev = settings.thinkingTranslateKeyRev,
             )
         val toCancel = ArrayList<Job>()
-        val notifications =
-            ArrayList<
-                Pair<List<MutableState<ThinkingTranslationState>>, ThinkingTranslationState>,
-            >()
+        val notifyKeys = LinkedHashSet<ThinkingTranslationKey>()
         synchronized(lock) {
             val prev = hostStamps.put(backend, next)
             if (prev == null || prev == next) return
@@ -343,72 +340,60 @@ internal constructor(
                     prev.model != next.model ||
                     prev.keyRev != next.keyRev
             val disabledNow = prev.enabled && !next.enabled
-            if (!configChanged && !disabledNow) return
-            cancelInFlightForBackendLocked(
-                backend,
-                toCancel,
-                notifications,
-                evicting = configChanged,
-            )
+            val enabledNow = !prev.enabled && next.enabled
+            if (!configChanged && !disabledNow && !enabledNow) return
+            if (configChanged || disabledNow) {
+                cancelInFlightForBackendLocked(backend, toCancel, notifyKeys)
+            }
             if (configChanged) {
-                evictBackendEntriesLocked(backend, notifications)
+                evictBackendEntriesLocked(backend, notifyKeys)
+            } else if (enabledNow) {
+                evictDisabledEntriesForBackendLocked(backend, notifyKeys)
             }
         }
         toCancel.forEach { it.cancel() }
-        notifications.forEach { (targets, st) -> notifyTargets(targets, st) }
+        notifyKeys(notifyKeys)
     }
 
     /** 清理已删除主机的全部缓存与在途请求。 */
     fun retainBackends(activeBackends: Set<String>) {
         val toCancel = ArrayList<Job>()
-        val notifications =
-            ArrayList<
-                Pair<List<MutableState<ThinkingTranslationState>>, ThinkingTranslationState>,
-            >()
+        val notifyKeys = LinkedHashSet<ThinkingTranslationKey>()
         synchronized(lock) {
             val removed = hostStamps.keys.filterNot { it in activeBackends }.toMutableSet()
             entries.keys.forEach { if (it.backend !in activeBackends) removed.add(it.backend) }
             inFlight.keys.forEach { if (it.backend !in activeBackends) removed.add(it.backend) }
             for (backend in removed) {
                 hostStamps.remove(backend)
-                cancelInFlightForBackendLocked(backend, toCancel, notifications, evicting = true)
-                evictBackendEntriesLocked(backend, notifications)
+                cancelInFlightForBackendLocked(backend, toCancel, notifyKeys)
+                evictBackendEntriesLocked(backend, notifyKeys)
             }
         }
         toCancel.forEach { it.cancel() }
-        notifications.forEach { (targets, st) -> notifyTargets(targets, st) }
+        notifyKeys(notifyKeys)
     }
 
     /** 清空全部缓存并取消全部在途请求（供测试隔离或重置使用）。 */
     @VisibleForTesting
     fun clear() {
         val toCancel = ArrayList<Job>()
-        val notifications =
-            ArrayList<
-                Pair<List<MutableState<ThinkingTranslationState>>, ThinkingTranslationState>,
-            >()
+        val notifyKeys = LinkedHashSet<ThinkingTranslationKey>()
         synchronized(lock) {
             inFlight.values.forEach { it.job?.let(toCancel::add) }
             inFlight.clear()
             entries.clear()
             usedBytes = 0L
             hostStamps.clear()
-            observers.values.forEach { set ->
-                notifications.add(set.toList() to ThinkingTranslationState.Idle)
-            }
+            notifyKeys.addAll(observers.keys)
         }
         toCancel.forEach { it.cancel() }
-        notifications.forEach { (targets, st) -> notifyTargets(targets, st) }
+        notifyKeys(notifyKeys)
     }
 
     @VisibleForTesting
     internal fun putForTest(key: ThinkingTranslationKey, state: ThinkingTranslationState) {
-        val targets: List<MutableState<ThinkingTranslationState>>
-        synchronized(lock) {
-            putEntryLocked(key, state)
-            targets = observers[key]?.toList().orEmpty()
-        }
-        notifyTargets(targets, state)
+        synchronized(lock) { putEntryLocked(key, state) }
+        notifyKey(key)
     }
 
     private fun startRequest(
@@ -418,7 +403,6 @@ internal constructor(
         bridge: HubBridge,
     ) {
         if (text.isBlank()) return
-        val targets: List<MutableState<ThinkingTranslationState>>
         val call = InFlightCall(manual)
         val launched: Job
         synchronized(lock) {
@@ -443,22 +427,19 @@ internal constructor(
                 }
             call.job = launched
             inFlight[key] = call
-            targets = observers[key]?.toList().orEmpty()
         }
-        notifyTargets(targets, ThinkingTranslationState.Loading)
+        notifyKey(key)
         launched.start()
     }
 
     private fun finishCancelled(key: ThinkingTranslationKey, call: InFlightCall) {
-        val targets: List<MutableState<ThinkingTranslationState>>
-        val fallback: ThinkingTranslationState
-        synchronized(lock) {
-            if (inFlight[key] !== call) return
-            inFlight.remove(key)
-            fallback = entries[key]?.state ?: ThinkingTranslationState.Idle
-            targets = observers[key]?.toList().orEmpty()
-        }
-        notifyTargets(targets, fallback)
+        val removed =
+            synchronized(lock) {
+                if (inFlight[key] !== call) return
+                inFlight.remove(key)
+                true
+            }
+        if (removed) notifyKey(key)
     }
 
     private fun finishRequest(
@@ -466,14 +447,14 @@ internal constructor(
         call: InFlightCall,
         outcome: ThinkingTranslationState,
     ) {
-        val targets: List<MutableState<ThinkingTranslationState>>
-        synchronized(lock) {
-            if (inFlight[key] !== call) return
-            inFlight.remove(key)
-            putEntryLocked(key, outcome)
-            targets = observers[key]?.toList().orEmpty()
-        }
-        notifyTargets(targets, outcome)
+        val committed =
+            synchronized(lock) {
+                if (inFlight[key] !== call) return
+                inFlight.remove(key)
+                putEntryLocked(key, outcome)
+                true
+            }
+        if (committed) notifyKey(key)
     }
 
     private fun putEntryLocked(key: ThinkingTranslationKey, state: ThinkingTranslationState) {
@@ -493,11 +474,7 @@ internal constructor(
     private fun cancelInFlightForBackendLocked(
         backend: String,
         toCancel: MutableList<Job>,
-        notifications:
-            MutableList<
-                Pair<List<MutableState<ThinkingTranslationState>>, ThinkingTranslationState>,
-            >,
-        evicting: Boolean,
+        notifyKeys: MutableSet<ThinkingTranslationKey>,
     ) {
         val iter = inFlight.entries.iterator()
         while (iter.hasNext()) {
@@ -505,22 +482,15 @@ internal constructor(
             if (key.backend != backend) continue
             call.job?.let(toCancel::add)
             iter.remove()
-            val obs = observers[key]?.toList().orEmpty()
-            if (obs.isNotEmpty()) {
-                val nextState =
-                    if (evicting) ThinkingTranslationState.Idle
-                    else entries[key]?.state ?: ThinkingTranslationState.Idle
-                notifications.add(obs to nextState)
+            if (!observers[key].isNullOrEmpty()) {
+                notifyKeys.add(key)
             }
         }
     }
 
     private fun evictBackendEntriesLocked(
         backend: String,
-        notifications:
-            MutableList<
-                Pair<List<MutableState<ThinkingTranslationState>>, ThinkingTranslationState>,
-            >,
+        notifyKeys: MutableSet<ThinkingTranslationKey>,
     ) {
         val iter = entries.entries.iterator()
         while (iter.hasNext()) {
@@ -528,9 +498,26 @@ internal constructor(
             if (key.backend != backend) continue
             usedBytes -= entry.bytes
             iter.remove()
-            val obs = observers[key]?.toList().orEmpty()
-            if (obs.isNotEmpty()) {
-                notifications.add(obs to ThinkingTranslationState.Idle)
+            if (!observers[key].isNullOrEmpty()) {
+                notifyKeys.add(key)
+            }
+        }
+    }
+
+    private fun evictDisabledEntriesForBackendLocked(
+        backend: String,
+        notifyKeys: MutableSet<ThinkingTranslationKey>,
+    ) {
+        val iter = entries.entries.iterator()
+        while (iter.hasNext()) {
+            val (key, entry) = iter.next()
+            if (key.backend != backend || entry.state !is ThinkingTranslationState.Disabled) {
+                continue
+            }
+            usedBytes -= entry.bytes
+            iter.remove()
+            if (!observers[key].isNullOrEmpty()) {
+                notifyKeys.add(key)
             }
         }
     }
@@ -541,7 +528,8 @@ internal constructor(
             else -> entries[key]?.state ?: ThinkingTranslationState.Idle
         }
 
-    private fun registerObserver(
+    @VisibleForTesting
+    internal fun registerObserver(
         key: ThinkingTranslationKey,
         state: MutableState<ThinkingTranslationState>,
     ): ThinkingTranslationState =
@@ -550,7 +538,8 @@ internal constructor(
             stateForLocked(key)
         }
 
-    private fun unregisterObserver(
+    @VisibleForTesting
+    internal fun unregisterObserver(
         key: ThinkingTranslationKey,
         state: MutableState<ThinkingTranslationState>,
     ) {
@@ -561,14 +550,41 @@ internal constructor(
         }
     }
 
-    private fun notifyTargets(
-        targets: List<MutableState<ThinkingTranslationState>>,
-        state: ThinkingTranslationState,
-    ) {
-        if (targets.isEmpty()) return
+    private fun notifyKey(key: ThinkingTranslationKey) {
+        val hasObservers = synchronized(lock) { !observers[key].isNullOrEmpty() }
+        if (!hasObservers) return
         publish {
+            val targets: List<MutableState<ThinkingTranslationState>>
+            val currentState: ThinkingTranslationState
+            synchronized(lock) {
+                val set = observers[key] ?: return@publish
+                if (set.isEmpty()) return@publish
+                targets = set.toList()
+                currentState = stateForLocked(key)
+            }
             for (target in targets) {
-                target.value = state
+                target.value = currentState
+            }
+        }
+    }
+
+    private fun notifyKeys(keys: Collection<ThinkingTranslationKey>) {
+        if (keys.isEmpty()) return
+        val activeKeys =
+            synchronized(lock) { keys.toSet().filter { !observers[it].isNullOrEmpty() } }
+        if (activeKeys.isEmpty()) return
+        publish {
+            val snapshot =
+                synchronized(lock) {
+                    activeKeys.mapNotNull { key ->
+                        val set = observers[key]
+                        if (set.isNullOrEmpty()) null else set.toList() to stateForLocked(key)
+                    }
+                }
+            for ((targets, currentState) in snapshot) {
+                for (target in targets) {
+                    target.value = currentState
+                }
             }
         }
     }

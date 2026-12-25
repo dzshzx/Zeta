@@ -107,6 +107,9 @@ func TestHostThinkingTranslateSettingsSaveAndTestConnection(t *testing.T) {
 
 	f.click(zh.HarnesscfgThinkingTranslateTest())
 	f.see(zh.HarnesscfgThinkingTranslateTestFailed("HTTP 401 unauthorized"))
+	if f.host.translateForm.testErr == nil || f.host.translateForm.testErr.Error() != "HTTP 401 unauthorized" {
+		t.Fatalf("上游失败错误应统一存入 testErr：got=%v", f.host.translateForm.testErr)
+	}
 	if len(testReqs) != 1 || testReqs[0].BaseURL == nil || *testReqs[0].BaseURL != "https://api.example.com/v1" ||
 		testReqs[0].APIKey == nil || *testReqs[0].APIKey != "sk-secret-123" ||
 		testReqs[0].Model == nil || *testReqs[0].Model != "gpt-4o-mini" {
@@ -218,5 +221,67 @@ func TestHostThinkingTranslateSaveFailureRetainsDraftAndFallbackCoreTest(t *test
 	f.see("save rejected")
 	if !f.host.translateForm.open || strings.TrimSpace(f.host.translateForm.model) != "gpt-4.1-mini" {
 		t.Fatalf("保存失败应保留弹窗与草稿：open=%v model=%q", f.host.translateForm.open, f.host.translateForm.model)
+	}
+}
+
+// C12-Win: 已有孤立旧密钥但 origBaseURL 为空时，填写新合法 BaseURL 应触发警告并拦截保存与试连；
+// 输入半截 URL（如 "https://"）时不提前误报源站变更警告。
+func TestHostThinkingTranslateOrphanKeyOriginChangeAndPartialURL(t *testing.T) {
+	stored := sessionproto.CoreSettings{
+		DefaultHarness:           sessionproto.HarnessAgy,
+		ThinkingTranslateEnabled: false,
+		ThinkingTranslateBaseURL: "",
+		ThinkingTranslateModel:   "gpt-4o-mini",
+		ThinkingTranslateHasKey:  true,
+		ThinkingTranslateKeyRev:  1,
+	}
+	testCalls := 0
+	saveCalls := 0
+	f := newMemFixture(t, Options{Harness: sessionproto.HarnessAgy})
+	t.Cleanup(func() { f.tt.SetLocale("") })
+	f.tt.SetLocale("zh-Hans")
+
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		switch method {
+		case "system.settings":
+			return stored, true, nil
+		case "system.set_settings":
+			saveCalls++
+			return stored, true, nil
+		}
+		return nil, false, nil
+	})
+	f.host.BindThinkingTranslateTest(func(_ context.Context, _ coreapi.ThinkingTranslateTestRequest) (coreapi.ThinkingTranslateTestResult, error) {
+		testCalls++
+		return coreapi.ThinkingTranslateTestResult{OK: true}, nil
+	})
+	f.host.Load()
+	f.refresh()
+
+	zh := locales.In("zh-Hans")
+	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgThinkingTranslate()))
+
+	// 1. 刚输入半截 URL "https://" 不提前显示源站变更警告。
+	f.host.translateForm.baseURL = "https://"
+	f.refresh()
+	if f.tt.HasText(zh.HarnesscfgThinkingTranslateOriginChangedNote()) {
+		t.Fatal("输入半截 URL 时不应误报源站已变更警告")
+	}
+
+	// 2. 填新合法 BaseURL，虽然 origBaseURL 为空，但 hasKey=true -> 必须显示警告并拦截保存与测试连接。
+	f.host.translateForm.baseURL = "https://new.example.com/v1"
+	f.refresh()
+	f.see(zh.HarnesscfgThinkingTranslateOriginChangedNote())
+
+	f.click(zh.HarnesscfgThinkingTranslateTest())
+	f.see(zh.HarnesscfgThinkingTranslateTestFailed(zh.HarnesscfgThinkingTranslateNeedKeyOnOriginChange()))
+	if testCalls != 0 {
+		t.Fatalf("孤立旧密钥填写新源站未给新密钥/未清除时不应发试连请求，实际 %d 次", testCalls)
+	}
+
+	f.click(zh.CommonSave())
+	f.see(zh.HarnesscfgThinkingTranslateNeedKeyOnOriginChange())
+	if saveCalls != 0 || !f.host.translateForm.open {
+		t.Fatalf("孤立旧密钥填写新源站未给新密钥/未清除时应拦截保存：saveCalls=%d open=%v", saveCalls, f.host.translateForm.open)
 	}
 }

@@ -536,5 +536,10 @@
   "effortHigh": "High",
   "effortXHigh": "Extra high",
   "effortMax": "Max",
-  "subagentPreparingOutput": "Preparing output"
+  "subagentPreparingOutput": "Preparing output",
+  "errThinkingTranslateOriginKeyRequired": "Cannot reuse the stored API key when changing the thinking translation endpoint origin; provide a new key or pass an empty string to clear it",
+  "errThinkingTranslateBaseURL": "The translation endpoint URL must be a valid http:// or https:// address without embedded credentials",
+  "errThinkingTranslateModel": "The translation model name must be non-empty, at most 200 bytes, and free of whitespace or control characters",
+  "errThinkingTranslateAPIKey": "The translation API key cannot contain whitespace or control characters",
+  "errThinkingTranslateKeyTooLong": "The translation API key exceeds the maximum length (64 KiB)"
 }

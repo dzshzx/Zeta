@@ -14,16 +14,19 @@ import (
 
 const bulkIdle = time.Minute
 
+var errBulkClosed = errors.New("bulk link closed")
+
 type bulkLink struct {
 	open   func() host.ChatLink
 	idle   time.Duration
 	onIdle func()
 
-	mu    sync.Mutex
-	link  host.ChatLink
-	busy  int
-	timer *time.Timer
-	gen   int
+	mu     sync.Mutex
+	link   host.ChatLink
+	busy   int
+	timer  *time.Timer
+	gen    int
+	closed bool
 }
 
 func (b *bulkLink) isBusy() bool {
@@ -33,8 +36,13 @@ func (b *bulkLink) isBusy() bool {
 }
 
 // Call 见 host.ChatLink。没连上（不是核心答的出错，也不是时限到了）时连接丢掉，下次重新连。
+// 已 Close 的实例直接返回错误，不再重连。
 func (b *bulkLink) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil, errBulkClosed
+	}
 	if b.link == nil {
 		b.link = b.open()
 	}
@@ -50,6 +58,23 @@ func (b *bulkLink) Call(ctx context.Context, method string, params map[string]an
 
 	b.mu.Lock()
 	b.busy--
+	if b.closed {
+		if b.link == link {
+			b.link = nil
+		}
+		if b.timer != nil {
+			b.timer.Stop()
+			b.timer = nil
+		}
+		becameIdle := b.busy == 0
+		onIdle := b.onIdle
+		b.mu.Unlock()
+		_ = link.Close()
+		if becameIdle && onIdle != nil {
+			onIdle()
+		}
+		return raw, err
+	}
 	if _, replied := hostlink.ReplyCode(err); err != nil && ctx.Err() == nil && !replied && b.link == link {
 		b.link = nil
 		go link.Close()
@@ -82,9 +107,10 @@ func (b *bulkLink) closeIdle(gen int) {
 	}
 }
 
-// Close 关掉连接（设备删了、连法改了）。之后再 Call 会重新连。
+// Close 关掉连接并标记为终态（设备删了、连法改了）。之后不再重连。
 func (b *bulkLink) Close() {
 	b.mu.Lock()
+	b.closed = true
 	link := b.link
 	b.link = nil
 	if b.timer != nil {

@@ -21,6 +21,8 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -164,5 +166,150 @@ class ThinkingTranslateSettingsTest : ComposeUiTest() {
         assertFalse(updated.thinkingTranslateHasKey)
         assertEquals(3L, updated.thinkingTranslateKeyRev)
         assertTrue(updated.thinkingTranslateReady)
+    }
+
+    @Test
+    fun emptySavedBaseUrlWithKeyTriggersOriginGuardOnNewUrl() {
+        val initialSettings =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 10,
+                thinkingTranslateEnabled = false,
+                thinkingTranslateBaseUrl = "",
+                thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        val transport =
+            InMemoryHubTransport().onCore("system.settings") {
+                buildJsonObject {
+                    put("auto_title", true)
+                    put("idle_minutes", 10)
+                    put("thinking_translate_enabled", false)
+                    put("thinking_translate_base_url", "")
+                    put("thinking_translate_model", "gpt-4o-mini")
+                    put("thinking_translate_has_key", true)
+                    put("thinking_translate_key_rev", 1L)
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend = mapOf(Fixtures.workstation.id to initialSettings),
+            ),
+        )
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ThinkingTranslateScreen(backend = Fixtures.workstation.id, onBack = {})
+                }
+            }
+        }
+        awaitNodes(hasText(Strings.settingsThinkingTranslateEnable()))
+
+        scrollTopListTo(Strings.settingsThinkingTranslateBaseUrl())
+        compose
+            .onNode(hasSetTextAction() and hasText(Strings.settingsThinkingTranslateBaseUrlHint()))
+            .performTextReplacement("https://new.example/v1")
+        compose.waitForIdle()
+
+        scrollTopListTo(Strings.settingsThinkingTranslateOriginChangedWarning()).assertExists()
+        compose.onNode(hasContentDescription(Strings.commonSave())).assertIsNotEnabled()
+        scrollTopListTo(Strings.settingsThinkingTranslateTest()).assertHasNoClickAction()
+    }
+
+    @Test
+    fun saveSurvivesStaleDevicesPushWhileInFlight() {
+        val saveStarted = CountDownLatch(1)
+        val releaseSave = CountDownLatch(1)
+        val oldSettings =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 10,
+                thinkingTranslateEnabled = true,
+                thinkingTranslateBaseUrl = "https://api.example.com/v1",
+                thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        val transport =
+            InMemoryHubTransport()
+                .onCore("system.settings") {
+                    buildJsonObject {
+                        put("auto_title", true)
+                        put("idle_minutes", 10)
+                        put("thinking_translate_enabled", true)
+                        put("thinking_translate_base_url", "https://api.example.com/v1")
+                        put("thinking_translate_model", "gpt-4o-mini")
+                        put("thinking_translate_has_key", true)
+                        put("thinking_translate_key_rev", 1L)
+                    }
+                }
+                .onCore("system.set_settings") {
+                    saveStarted.countDown()
+                    assertTrue(releaseSave.await(5, TimeUnit.SECONDS))
+                    buildJsonObject {
+                        put("auto_title", true)
+                        put("idle_minutes", 10)
+                        put("thinking_translate_enabled", true)
+                        put("thinking_translate_base_url", "https://api.example.com/v1")
+                        put("thinking_translate_model", "gpt-4.1-mini")
+                        put("thinking_translate_has_key", true)
+                        put("thinking_translate_key_rev", 2L)
+                    }
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend = mapOf(Fixtures.workstation.id to oldSettings),
+            ),
+        )
+
+        var backed = false
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ThinkingTranslateScreen(
+                        backend = Fixtures.workstation.id,
+                        onBack = { backed = true },
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText(Strings.settingsThinkingTranslateEnable()))
+
+        scrollTopListTo(Strings.settingsThinkingTranslateModel())
+        compose
+            .onNode(hasSetTextAction() and hasText("gpt-4o-mini"))
+            .performTextReplacement("gpt-4.1-mini")
+        compose.waitForIdle()
+
+        compose.onNode(hasContentDescription(Strings.commonSave())).performClick()
+        assertTrue(saveStarted.await(5, TimeUnit.SECONDS))
+
+        // While save is in flight, hub pushes stale state.devices snapshot with old model.
+        compose.runOnIdle {
+            runtime.deviceSettings.applyHubDevices(
+                HubDevicesPatch(
+                    full = false,
+                    remoteHosts = listOf(Fixtures.workstation),
+                    coreSettingsByBackend = mapOf(Fixtures.workstation.id to oldSettings),
+                ),
+            )
+        }
+
+        releaseSave.countDown()
+        awaitUi { backed }
+        assertTrue(backed)
+
+        val updated = runtime.deviceSettings.coreSettings(Fixtures.workstation.id)
+        assertNotNull(updated)
+        assertEquals("gpt-4.1-mini", updated!!.thinkingTranslateModel)
+        assertEquals(2L, updated.thinkingTranslateKeyRev)
     }
 }

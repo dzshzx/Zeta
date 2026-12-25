@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
@@ -190,5 +191,62 @@ func TestBackgroundTimeout(t *testing.T) {
 	})
 	if !limited || unlimited || !applied {
 		t.Errorf("带时限 %v，不带 %v，交回 %v", limited, !unlimited, applied)
+	}
+}
+
+// C9a: bulkLink.Close() 置终态后再次 Call 立即报错且不再触发 open()；
+// 并发 Close() 发生在 Call 在途时，返回后立即关闭 link 且不挂空闲定时器。
+func TestBulkLinkClosePreventsReopenAndConcurrentCloseDoesNotLeakTimer(t *testing.T) {
+	f := newChatFixture(t)
+	h, _ := f.hub.Host(f.id)
+	var mu sync.Mutex
+	opens := 0
+	b := &bulkLink{
+		open: func() host.ChatLink {
+			mu.Lock()
+			opens++
+			mu.Unlock()
+			return f.devices.OpenBulk(h)
+		},
+		idle: 20 * time.Millisecond,
+	}
+	b.Close()
+	if _, err := b.Call(context.Background(), "sessions.image", nil); err == nil {
+		t.Fatal("bulkLink.Close() 后 Call 应立即返回错误")
+	}
+	mu.Lock()
+	gotOpens := opens
+	mu.Unlock()
+	if gotOpens != 0 {
+		t.Fatalf("bulkLink.Close() 后不得再调用 open()，实际调用 %d 次", gotOpens)
+	}
+
+	// 并发场景：Call 已打开 link 正在执行时 Close()，Call 返回后不得挂空闲定时器。
+	started := make(chan struct{})
+	release := make(chan struct{})
+	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		close(started)
+		<-release
+		return hubtest.PNG([]byte("png!"))
+	})
+	b2 := &bulkLink{
+		open: func() host.ChatLink { return f.devices.OpenBulk(h) },
+		idle: 20 * time.Millisecond,
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = b2.Call(context.Background(), "sessions.image", nil)
+	}()
+	<-started
+	b2.Close()
+	close(release)
+	<-done
+	b2.mu.Lock()
+	hasTimer := b2.timer != nil
+	hasLink := b2.link != nil
+	b2.mu.Unlock()
+	if hasTimer || hasLink {
+		t.Fatalf("并发 Close 后 Call 返回不应残留 link 或空闲定时器：hasTimer=%v hasLink=%v", hasTimer, hasLink)
 	}
 }

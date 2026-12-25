@@ -8953,3 +8953,85 @@ func SubagentPreparingOutput() string {
 func (msgs Messages) SubagentPreparingOutput() string {
 	return Catalog.Format(msgs.locale, "subagentPreparingOutput", nil)
 }
+
+// ErrThinkingTranslateOriginKeyRequired says "更换思维链翻译端点源站时，不能沿用已存 API Key；请显式填写新密钥或传空串清空旧密钥"
+// in the language the app shows.
+//
+// 出错应答：保存或测试思维链翻译配置时更换了端点源站，但未显式提供新
+// API Key 或传空串。
+func ErrThinkingTranslateOriginKeyRequired() string {
+	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateOriginKeyRequired() })
+}
+
+// ErrThinkingTranslateOriginKeyRequired says "更换思维链翻译端点源站时，不能沿用已存 API Key；请显式填写新密钥或传空串清空旧密钥"
+// in the language of msgs.
+//
+// 出错应答：保存或测试思维链翻译配置时更换了端点源站，但未显式提供新
+// API Key 或传空串。
+func (msgs Messages) ErrThinkingTranslateOriginKeyRequired() string {
+	return Catalog.Format(msgs.locale, "errThinkingTranslateOriginKeyRequired", nil)
+}
+
+// ErrThinkingTranslateBaseURL says "翻译端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名或密码"
+// in the language the app shows.
+//
+// 出错应答：思维链翻译端点 Base URL 格式非法。
+func ErrThinkingTranslateBaseURL() string {
+	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateBaseURL() })
+}
+
+// ErrThinkingTranslateBaseURL says "翻译端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名或密码"
+// in the language of msgs.
+//
+// 出错应答：思维链翻译端点 Base URL 格式非法。
+func (msgs Messages) ErrThinkingTranslateBaseURL() string {
+	return Catalog.Format(msgs.locale, "errThinkingTranslateBaseURL", nil)
+}
+
+// ErrThinkingTranslateModel says "翻译模型名称不能为空、不能包含空白或控制字符，且最长 200 字节"
+// in the language the app shows.
+//
+// 出错应答：思维链翻译模型名称不合法。
+func ErrThinkingTranslateModel() string {
+	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateModel() })
+}
+
+// ErrThinkingTranslateModel says "翻译模型名称不能为空、不能包含空白或控制字符，且最长 200 字节"
+// in the language of msgs.
+//
+// 出错应答：思维链翻译模型名称不合法。
+func (msgs Messages) ErrThinkingTranslateModel() string {
+	return Catalog.Format(msgs.locale, "errThinkingTranslateModel", nil)
+}
+
+// ErrThinkingTranslateAPIKey says "翻译 API Key 不能包含空白或控制字符"
+// in the language the app shows.
+//
+// 出错应答：思维链翻译 API Key 包含空白或控制字符。
+func ErrThinkingTranslateAPIKey() string {
+	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateAPIKey() })
+}
+
+// ErrThinkingTranslateAPIKey says "翻译 API Key 不能包含空白或控制字符"
+// in the language of msgs.
+//
+// 出错应答：思维链翻译 API Key 包含空白或控制字符。
+func (msgs Messages) ErrThinkingTranslateAPIKey() string {
+	return Catalog.Format(msgs.locale, "errThinkingTranslateAPIKey", nil)
+}
+
+// ErrThinkingTranslateKeyTooLong says "翻译 API Key 超出最大长度限制（64 KiB）"
+// in the language the app shows.
+//
+// 出错应答：思维链翻译 API Key 超过 64 KiB 字节上限。
+func ErrThinkingTranslateKeyTooLong() string {
+	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateKeyTooLong() })
+}
+
+// ErrThinkingTranslateKeyTooLong says "翻译 API Key 超出最大长度限制（64 KiB）"
+// in the language of msgs.
+//
+// 出错应答：思维链翻译 API Key 超过 64 KiB 字节上限。
+func (msgs Messages) ErrThinkingTranslateKeyTooLong() string {
+	return Catalog.Format(msgs.locale, "errThinkingTranslateKeyTooLong", nil)
+}

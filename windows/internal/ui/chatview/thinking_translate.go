@@ -5,7 +5,6 @@ import (
 	"container/list"
 	"context"
 	"crypto/sha256"
-	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,6 +96,7 @@ type thinkingTranslateCacheItem struct {
 }
 
 type thinkingTranslateWaiter struct {
+	ctx    context.Context
 	onDone func()
 	stop   func() bool
 }
@@ -234,8 +234,9 @@ func (s *ThinkingTranslateStore) syncConfigLocked(cfg ThinkingTranslateConfig) [
 	}
 	endpointChanged := prev.baseURL != next.baseURL || prev.model != next.model
 	keyChanged := prev.keyRev != next.keyRev
+	enabledNow := !prev.enabled && next.enabled
 	disabledNow := (prev.enabled && !next.enabled) || (!prev.offline && next.offline)
-	if !endpointChanged && !keyChanged && !disabledNow {
+	if !endpointChanged && !keyChanged && !enabledNow && !disabledNow {
 		return nil
 	}
 	s.backendGen[cfg.Backend]++
@@ -243,7 +244,7 @@ func (s *ThinkingTranslateStore) syncConfigLocked(cfg ThinkingTranslateConfig) [
 	if endpointChanged {
 		s.evictBackendEntriesLocked(cfg.Backend)
 		s.evictBackendAttemptsLocked(cfg.Backend)
-	} else if keyChanged {
+	} else if keyChanged || enabledNow {
 		s.evictBackendAttemptsLocked(cfg.Backend)
 	}
 	return cancels
@@ -377,7 +378,11 @@ func (s *ThinkingTranslateStore) Start(
 		}
 	}
 	if existing, ok := s.inflight[attemptKey]; ok {
-		if _, attached := existing.waiters[owner]; !attached {
+		prev, attached := existing.waiters[owner]
+		if !attached || prev.ctx != waitCtx || prev.ctx.Err() != nil {
+			if attached && prev.stop != nil {
+				prev.stop()
+			}
 			s.attachWaiterLocked(existing, owner, waitCtx, onDone)
 		}
 		s.mu.Unlock()
@@ -411,7 +416,7 @@ func (s *ThinkingTranslateStore) Start(
 }
 
 func (s *ThinkingTranslateStore) attachWaiterLocked(f *thinkingTranslateFlight, owner uint64, waitCtx context.Context, onDone func()) {
-	w := &thinkingTranslateWaiter{onDone: onDone}
+	w := &thinkingTranslateWaiter{ctx: waitCtx, onDone: onDone}
 	if waitCtx.Done() != nil {
 		w.stop = context.AfterFunc(waitCtx, func() {
 			var cancelFlight context.CancelFunc
@@ -465,21 +470,24 @@ func (s *ThinkingTranslateStore) runFlight(
 	}
 	clear(f.waiters)
 
-	if stillCurrent && f.ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+	if stillCurrent && f.ctx.Err() == nil {
 		switch {
 		case err != nil || res.Status == ThinkingTranslateStatusError:
 			s.setAttemptLocked(f.key, ThinkingTranslateFailed)
 		case res.Status == ThinkingTranslateStatusTranslated:
 			if strings.TrimSpace(res.Translation) != "" {
-				s.putLocked(key, res.Translation)
-				delete(s.attempts, f.key)
+				if s.putLocked(key, res.Translation) {
+					delete(s.attempts, f.key)
+				} else {
+					s.setAttemptLocked(f.key, ThinkingTranslateSkipped)
+				}
 			} else {
 				s.setAttemptLocked(f.key, ThinkingTranslateFailed)
 			}
 		case res.Status == ThinkingTranslateStatusSkipped || res.Status == ThinkingTranslateStatusTooLong:
 			s.setAttemptLocked(f.key, ThinkingTranslateSkipped)
 		case res.Status == ThinkingTranslateStatusDisabled:
-			// 已禁用不写入失败态，静默回退原文。
+			s.setAttemptLocked(f.key, ThinkingTranslateSkipped)
 		default:
 			s.setAttemptLocked(f.key, ThinkingTranslateFailed)
 		}
@@ -686,7 +694,7 @@ func (ch *Chat) thinkingStepPanel(s items.Step) {
 			return
 		}
 		st, translated := store.Lookup(pk.cfg, pk.locale, pk.text)
-		if st == ThinkingTranslateIdle && pk.live {
+		if (st == ThinkingTranslateIdle && pk.live) || st == ThinkingTranslatePending {
 			ch.startThinkingTranslate(c, pk.cfg, pk.locale, pk.text, false)
 			st, translated = store.Lookup(pk.cfg, pk.locale, pk.text)
 		}

@@ -7,6 +7,7 @@ import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubImportedSettings
+import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.ToolDetailCacheKey
 import com.dzshzx.zeta.core.ToolDetailData
 import com.dzshzx.zeta.core.ToolStatus
@@ -448,6 +449,15 @@ class HubBridgeStateTest {
     fun lateIdleReadCannotOverwriteAWriteOrPush() {
         val settings = runtime.deviceSettings
         val backend = testHostId
+        val host =
+            RemoteHost(
+                id = backend,
+                customName = null,
+                target = "dev@host",
+                home = "/home/dev",
+                defaultCwd = "/home/dev",
+            )
+        settings.applyHubDevices(HubDevicesPatch(full = false, remoteHosts = listOf(host)))
         val first = settings.beginIdleRequest(backend)
         val write = settings.beginIdleRequest(backend)
         write(30)
@@ -457,12 +467,134 @@ class HubBridgeStateTest {
         settings.applyHubDevices(
             HubDevicesPatch(
                 full = false,
-                remoteHosts = emptyList(),
+                remoteHosts = listOf(host),
                 coreSettingsByBackend = mapOf(backend to HubDeviceCoreSettings(true, 60)),
             ),
         )
         next(30)
         assertEquals(60, settings.coreIdleMinutes(backend))
+    }
+
+    @Test
+    fun removedHostLateCoreSettingsAndIdleCallbacksAreIgnored() {
+        val settings = runtime.deviceSettings
+        val backend = testHostId
+        val host =
+            RemoteHost(
+                id = backend,
+                customName = null,
+                target = "dev@host",
+                home = "/home/dev",
+                defaultCwd = "/home/dev",
+            )
+        val initial =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 15,
+                thinkingTranslateEnabled = true,
+                thinkingTranslateBaseUrl = "https://api.example.com/v1",
+                thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to initial),
+            ),
+        )
+
+        val lateCoreSettings = settings.beginThinkingTranslateRequest(backend)
+        val lateIdle = settings.beginIdleRequest(backend)
+
+        // Remove host
+        settings.removeRemoteHost(backend)
+        assertNull(settings.coreSettings(backend))
+        assertNull(settings.coreIdleMinutes(backend))
+
+        // Late callbacks arrive after host removal => must be ignored
+        lateCoreSettings(initial.copy(thinkingTranslateModel = "stale-model"))
+        lateIdle(45)
+        assertNull(settings.coreSettings(backend))
+        assertNull(settings.coreIdleMinutes(backend))
+
+        // Even if host is re-added with the same id, old write generation must stay rejected
+        settings.applyHubDevices(HubDevicesPatch(full = false, remoteHosts = listOf(host)))
+        lateCoreSettings(initial.copy(thinkingTranslateModel = "stale-model-after-readd"))
+        lateIdle(99)
+        assertNull(settings.coreSettings(backend))
+        assertNull(settings.coreIdleMinutes(backend))
+    }
+
+    @Test
+    fun pendingThinkingTranslateWriteGuardsStalePushAndReleasesCleanly() {
+        val settings = runtime.deviceSettings
+        val backend = testHostId
+        val host =
+            RemoteHost(
+                id = backend,
+                customName = null,
+                target = "dev@host",
+                home = "/home/dev",
+                defaultCwd = "/home/dev",
+            )
+        val old =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 15,
+                thinkingTranslateEnabled = true,
+                thinkingTranslateBaseUrl = "https://api.example.com/v1",
+                thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        val updated =
+            old.copy(thinkingTranslateModel = "gpt-4.1-mini", thinkingTranslateKeyRev = 2L)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to old),
+            ),
+        )
+
+        // 1. Stale push during in-flight write is ignored; applySuccess wins & releases pending.
+        val write1 = settings.beginThinkingTranslateWrite(backend)
+        assertTrue(settings.hasPendingThinkingTranslateWrite(backend))
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to old),
+            ),
+        )
+        write1.applySuccess(updated)
+        assertFalse(settings.hasPendingThinkingTranslateWrite(backend))
+        assertEquals(updated, settings.coreSettings(backend))
+
+        // 2. finish() on failure/cancel releases pending so later pushes apply normally.
+        val write2 = settings.beginThinkingTranslateWrite(backend)
+        assertTrue(settings.hasPendingThinkingTranslateWrite(backend))
+        write2.finish()
+        assertFalse(settings.hasPendingThinkingTranslateWrite(backend))
+        val pushed = updated.copy(thinkingTranslateModel = "gpt-4.1", thinkingTranslateKeyRev = 3L)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to pushed),
+            ),
+        )
+        assertEquals(pushed, settings.coreSettings(backend))
+
+        // 3. Removing host while write is pending blocks late applySuccess even after re-add.
+        val write3 = settings.beginThinkingTranslateWrite(backend)
+        settings.removeRemoteHost(backend)
+        settings.applyHubDevices(HubDevicesPatch(full = false, remoteHosts = listOf(host)))
+        write3.applySuccess(pushed.copy(thinkingTranslateModel = "ghost-model"))
+        assertFalse(settings.hasPendingThinkingTranslateWrite(backend))
+        assertNull(settings.coreSettings(backend))
     }
 
     @Test

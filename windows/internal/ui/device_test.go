@@ -197,12 +197,14 @@ func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	f.app.edit.changedKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewTestKeyForDeviceFingerprintCheck000"
 	f.app.edit.trusting = true
 	tester.Refresh(f.tt)
-	f.hub.ApplyCoreSettings(x.ID, sessionproto.CoreSettings{
+	updated := sessionproto.CoreSettings{
 		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      true,
 		DefaultCwd:     "/srv/updated-2",
 		IdleMinutes:    10,
-	})
+	}
+	f.devices.PushSettings(x.ID, updated)
+	f.hub.ApplyCoreSettings(x.ID, updated)
 	f.clickButton(t, "信任新指纹", 0)
 	f.tt.Frame()
 	got, _ = f.hub.Host(x.ID)
@@ -289,5 +291,45 @@ func TestDeviceProbeCancelAndReentryGuards(t *testing.T) {
 	got := refreshed(orig, host.Found{Home: "", Hostname: "new-name"})
 	if got.Home != "/home/keep" || got.Hostname != "new-name" {
 		t.Fatalf("refreshed = %+v, want Home=/home/keep Hostname=new-name", got)
+	}
+}
+
+// C9b: 设备页修改连接相关字段（如私钥/指纹）触发 UpdateHost 重建 Remote 后，
+// a.edit.host 必须同步重绑到新连接（包含新的 thinkingTranslateTest 闭包）。
+func TestDeviceSaveRebindsHostConfigWhenConnectionChanges(t *testing.T) {
+	f := newFixture(t)
+	x := f.withHosts(t, "box")[0]
+	f.app.device = x.ID
+	f.app.open(pageDevice)
+	tester.Refresh(f.tt)
+
+	oldRemote := f.app.edit.remote
+	oldHost := f.app.edit.host
+	if oldRemote == nil || oldHost == nil {
+		t.Fatal("打开在线设备页后应已绑定 remote 与 host")
+	}
+
+	cur, ok := f.hub.Host(x.ID)
+	if !ok {
+		t.Fatal("找不到设备")
+	}
+	cur.Key = "id_ed25519_new"
+	f.app.save(cur)
+
+	if f.app.edit.remote == nil || f.app.edit.remote == oldRemote {
+		t.Fatalf("UpdateHost 变更连接后 remote 应重绑到新实例")
+	}
+	if f.app.edit.host == nil || f.app.edit.host == oldHost {
+		t.Fatalf("UpdateHost 变更连接后 a.edit.host 应重绑到新实例（含新 thinkingTranslateTest 闭包）")
+	}
+
+	// 仅改名（不改变连接）不应无谓重建 host。
+	reboundRemote := f.app.edit.remote
+	reboundHost := f.app.edit.host
+	cur, _ = f.hub.Host(x.ID)
+	cur.CustomName = "renamed-box"
+	f.app.save(cur)
+	if f.app.edit.remote != reboundRemote || f.app.edit.host != reboundHost {
+		t.Fatalf("仅改名未重建连接时不应重建 remote/host")
 	}
 }

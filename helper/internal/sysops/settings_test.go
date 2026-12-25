@@ -417,31 +417,278 @@ func TestSettingsStoreThinkingTranslateValidationAndKeyFileLimits(t *testing.T) 
 		t.Fatalf("orphan key file + new BaseURL without api_key must be rejected: changed=%v err=%v", ch, err)
 	}
 
-	// 双写顺序：若密钥文件写/删失败，settings.json 不得提前写入新 BaseURL
-	failDir := t.TempDir()
-	failSettingsPath := filepath.Join(failDir, "settings.json")
-	failKeyPath := filepath.Join(failDir, "thinking-translate-key")
-	failStore := NewSettingsStore(failSettingsPath, "", nil)
-	if _, _, err := failStore.Update(sessionproto.CoreSettingsPatch{
-		ThinkingTranslateBaseURL: strPtr("https://old.example.com/v1"),
+	// 密钥路径为非空目录时，读取拦截（非普通文件）
+	dirKeyPath := filepath.Join(t.TempDir(), "settings.json")
+	dirKeyFile := filepath.Join(filepath.Dir(dirKeyPath), "thinking-translate-key")
+	if err := os.MkdirAll(filepath.Join(dirKeyFile, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dirKeyStore := NewSettingsStore(dirKeyPath, "", nil)
+	if _, err := dirKeyStore.Read(); err == nil {
+		t.Fatal("Read with directory key path should fail")
+	}
+}
+
+func TestSettingsStoreDoubleWriteRollback(t *testing.T) {
+	t.Parallel()
+	strPtr := func(s string) *string { return &s }
+
+	// (a1) 第一阶段写密钥失败时，不得改写 settings.json 且不触发 onChange
+	t.Run("phase1 write failure leaves settings untouched", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		keyPath := filepath.Join(dir, "thinking-translate-key")
+		store := NewSettingsStore(settingsPath, "", nil)
+		if _, _, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://old.example.com/v1"),
+			ThinkingTranslateAPIKey:  strPtr("sk-old\n"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var notified bool
+		store.OnChange(func(_, _ sessionproto.CoreSettings) { notified = true })
+		writeErr := errors.New("injected key write failure")
+		store.writeKey = func(string, []byte, os.FileMode) error { return writeErr }
+		if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://new.example.com/v1"),
+			ThinkingTranslateAPIKey:  strPtr("sk-new"),
+		}); !errors.Is(err, writeErr) || ch {
+			t.Fatalf("expected injected write error, got changed=%v err=%v", ch, err)
+		}
+		if notified {
+			t.Fatal("onChange must not fire on phase1 write failure")
+		}
+		raw, _ := os.ReadFile(settingsPath)
+		if strings.Contains(string(raw), "https://new.example.com/v1") {
+			t.Fatalf("settings.json mutated on phase1 write failure: %s", raw)
+		}
+		gotKey, _ := os.ReadFile(keyPath)
+		if string(gotKey) != "sk-old" {
+			t.Fatalf("key file mutated on phase1 write failure: %q", gotKey)
+		}
+	})
+
+	// (a2) 第一阶段删密钥失败时，不得改写 settings.json 且不触发 onChange
+	t.Run("phase1 delete failure leaves settings untouched", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		store := NewSettingsStore(settingsPath, "", nil)
+		if _, _, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://old.example.com/v1"),
+			ThinkingTranslateAPIKey:  strPtr("sk-old"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var notified bool
+		store.OnChange(func(_, _ sessionproto.CoreSettings) { notified = true })
+		delErr := errors.New("injected key delete failure")
+		store.removeKey = func(string) error { return delErr }
+		if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://new.example.com/v1"),
+			ThinkingTranslateAPIKey:  strPtr(""),
+		}); !errors.Is(err, delErr) || ch {
+			t.Fatalf("expected injected delete error, got changed=%v err=%v", ch, err)
+		}
+		if notified {
+			t.Fatal("onChange must not fire on phase1 delete failure")
+		}
+		raw, _ := os.ReadFile(settingsPath)
+		if strings.Contains(string(raw), "https://new.example.com/v1") {
+			t.Fatalf("settings.json mutated on phase1 delete failure: %s", raw)
+		}
+	})
+
+	// (b1) 第二阶段 saveLocked 失败：覆写已有密钥时必须恢复原字节内容（含尾换行）且不触发 onChange
+	t.Run("phase2 save failure rolls back overwritten key", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		keyPath := filepath.Join(dir, "thinking-translate-key")
+		store := NewSettingsStore(settingsPath, "", nil)
+		if _, _, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://old.example.com/v1"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		origBytes := []byte("sk-orig-exact\n")
+		if err := os.WriteFile(keyPath, origBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var notified bool
+		store.OnChange(func(_, _ sessionproto.CoreSettings) { notified = true })
+		saveErr := errors.New("injected save failure")
+		store.saveSettings = func(string, []byte) error { return saveErr }
+		if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://new.example.com/v1"),
+			ThinkingTranslateAPIKey:  strPtr("sk-new-should-rollback"),
+		}); !errors.Is(err, saveErr) || ch {
+			t.Fatalf("expected save failure, got changed=%v err=%v", ch, err)
+		}
+		if notified {
+			t.Fatal("onChange must not fire on phase2 save failure")
+		}
+		gotKey, err := os.ReadFile(keyPath)
+		if err != nil || string(gotKey) != string(origBytes) {
+			t.Fatalf("key file not rolled back to original bytes: got=%q err=%v want=%q", gotKey, err, origBytes)
+		}
+		raw, _ := os.ReadFile(settingsPath)
+		if strings.Contains(string(raw), "https://new.example.com/v1") {
+			t.Fatalf("settings.json should still contain old URL: %s", raw)
+		}
+	})
+
+	// (b2) 第二阶段 saveLocked 失败：原本不存在密钥文件时必须删除新建密钥文件
+	t.Run("phase2 save failure removes newly created key", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		keyPath := filepath.Join(dir, "thinking-translate-key")
+		store := NewSettingsStore(settingsPath, "", nil)
+		saveErr := errors.New("injected save failure")
+		store.saveSettings = func(string, []byte) error { return saveErr }
+		if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://new.example.com/v1"),
+			ThinkingTranslateAPIKey:  strPtr("sk-created"),
+		}); !errors.Is(err, saveErr) || ch {
+			t.Fatalf("expected save failure, got changed=%v err=%v", ch, err)
+		}
+		if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
+			t.Fatalf("newly created key file should be removed on rollback, err=%v", err)
+		}
+	})
+
+	// (b3) 第二阶段 saveLocked 失败：删除已有密钥后必须恢复原密钥文件
+	t.Run("phase2 save failure restores deleted key", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		keyPath := filepath.Join(dir, "thinking-translate-key")
+		store := NewSettingsStore(settingsPath, "", nil)
+		if _, _, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://old.example.com/v1"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		origBytes := []byte("sk-to-restore\n")
+		if err := os.WriteFile(keyPath, origBytes, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		saveErr := errors.New("injected save failure")
+		store.saveSettings = func(string, []byte) error { return saveErr }
+		if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr("https://new.example.com/v1"),
+			ThinkingTranslateAPIKey:  strPtr(""),
+		}); !errors.Is(err, saveErr) || ch {
+			t.Fatalf("expected save failure, got changed=%v err=%v", ch, err)
+		}
+		gotKey, err := os.ReadFile(keyPath)
+		if err != nil || string(gotKey) != string(origBytes) {
+			t.Fatalf("deleted key file not restored on rollback: got=%q err=%v", gotKey, err)
+		}
+	})
+
+	// (b4) 回滚本身也失败时，通过 errors.Join 同时返回原始保存错误与回滚错误
+	t.Run("phase2 rollback failure joins both errors", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		store := NewSettingsStore(settingsPath, "", nil)
+		saveErr := errors.New("injected save failure")
+		rollbackErr := errors.New("injected rollback remove failure")
+		store.saveSettings = func(string, []byte) error { return saveErr }
+		store.removeKey = func(string) error { return rollbackErr }
+		if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateAPIKey: strPtr("sk-new"),
+		}); !errors.Is(err, saveErr) || !errors.Is(err, rollbackErr) || ch {
+			t.Fatalf("expected joined saveErr and rollbackErr, got changed=%v err=%v", ch, err)
+		}
+	})
+}
+
+func TestSettingsStoreReadFallbackAndKeySelfHeal(t *testing.T) {
+	t.Parallel()
+	strPtr := func(s string) *string { return &s }
+	boolPtr := func(b bool) *bool { return &b }
+	intPtr := func(n int) *int { return &n }
+
+	// (a1) settings.json 损坏时 Read() 仍返回默认快照（非零值）
+	corruptDir := t.TempDir()
+	corruptPath := filepath.Join(corruptDir, "settings.json")
+	if err := os.WriteFile(corruptPath, []byte("{bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	corruptStore := NewSettingsStore(corruptPath, "", func() string { return sessionproto.HarnessCodex })
+	snap, err := corruptStore.Read()
+	if err == nil {
+		t.Fatal("expected error reading corrupted settings.json")
+	}
+	if !snap.AutoTitle || !snap.NextSuggestion || snap.IdleMinutes != sessionproto.DefaultIdleMinutes || snap.DefaultHarness != sessionproto.HarnessCodex {
+		t.Fatalf("corrupted settings.json Read() returned zero/bad fallback snapshot: %#v", snap)
+	}
+
+	// (a2) thinking-translate-key 超长时 Read() 仍返回已读到的 settings.json 快照且 HasKey=false
+	dir := t.TempDir()
+	settingsPath := filepath.Join(dir, "settings.json")
+	keyPath := filepath.Join(dir, "thinking-translate-key")
+	store := NewSettingsStore(settingsPath, "", nil)
+	if _, _, err := store.Update(sessionproto.CoreSettingsPatch{
+		AutoTitle:                boolPtr(true),
+		NextSuggestion:           boolPtr(true),
+		IdleMinutes:              intPtr(30),
+		ThinkingTranslateBaseURL: strPtr("https://api.example.com/v1"),
+		ThinkingTranslateModel:   strPtr("gpt-4o-mini"),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 在 keyPath 建一个非空目录，使 atomicfile.Write 替换或删除 keyPath 失败（同时也校验 non-regular 读取拦截）
-	if err := os.MkdirAll(filepath.Join(failKeyPath, "nested"), 0o700); err != nil {
+	if err := os.WriteFile(keyPath, make([]byte, (64<<10)+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ch, err := failStore.Update(sessionproto.CoreSettingsPatch{
-		ThinkingTranslateBaseURL: strPtr("https://new.example.com/v1"),
-		ThinkingTranslateAPIKey:  strPtr("sk-new"),
+	snapKeyErr, err := store.Read()
+	if err == nil {
+		t.Fatal("expected error reading oversized key file")
+	}
+	if !snapKeyErr.AutoTitle || !snapKeyErr.NextSuggestion || snapKeyErr.IdleMinutes != 30 ||
+		snapKeyErr.ThinkingTranslateBaseURL != "https://api.example.com/v1" || snapKeyErr.ThinkingTranslateHasKey {
+		t.Fatalf("oversized key file Read() returned bad fallback snapshot: %#v", snapKeyErr)
+	}
+
+	// (b1) 密钥文件超长/损坏时，修改无关主机设置（IdleMinutes/AutoTitle）不得被阻断
+	snapUnrelated, changed, err := store.Update(sessionproto.CoreSettingsPatch{
+		IdleMinutes: intPtr(45),
+		AutoTitle:   boolPtr(false),
+	})
+	if err != nil || !changed {
+		t.Fatalf("unrelated settings update blocked by corrupt key file: changed=%v err=%v", changed, err)
+	}
+	if snapUnrelated.IdleMinutes != 45 || snapUnrelated.AutoTitle || snapUnrelated.ThinkingTranslateHasKey {
+		t.Fatalf("unexpected snap after unrelated update: %#v", snapUnrelated)
+	}
+
+	// (c) 密钥文件超长/损坏时，换源站且未显式提供 api_key 仍必须拒绝保存
+	if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateBaseURL: strPtr("https://evil.example.com/v1"),
 	}); err == nil || ch {
-		t.Fatalf("expected failure when key path is a directory, got changed=%v err=%v", ch, err)
+		t.Fatalf("cross-origin update without api_key must be rejected even with corrupt key file: changed=%v err=%v", ch, err)
 	}
-	rawFail, err := os.ReadFile(failSettingsPath)
-	if err != nil {
+
+	// (b2) 密钥文件超长/损坏时，显式传空串可删除自愈
+	snapCleared, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateAPIKey: strPtr(""),
+	})
+	if err != nil || !ch || snapCleared.ThinkingTranslateHasKey {
+		t.Fatalf("clear corrupt key file failed: snap=%#v changed=%v err=%v", snapCleared, ch, err)
+	}
+	if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
+		t.Fatalf("corrupt key file should be removed after clear, err=%v", err)
+	}
+
+	// (b3) 再次写入超长密钥后，显式传新合法密钥可覆写自愈
+	if err := os.WriteFile(keyPath, make([]byte, (64<<10)+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(rawFail), "https://new.example.com/v1") {
-		t.Fatalf("settings.json was updated despite key write failure: %s", rawFail)
+	snapHealed, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateAPIKey: strPtr("sk-healed-key"),
+	})
+	if err != nil || !ch || !snapHealed.ThinkingTranslateHasKey {
+		t.Fatalf("overwrite corrupt key file failed: snap=%#v changed=%v err=%v", snapHealed, ch, err)
+	}
+	if _, gotKey, err := store.ReadThinkingTranslateConfig(); err != nil || gotKey != "sk-healed-key" {
+		t.Fatalf("healed key read back = (%q, %v), want sk-healed-key", gotKey, err)
 	}
 }

@@ -2,6 +2,7 @@ package harnesscfg
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -62,7 +63,6 @@ type thinkingTranslateForm struct {
 	problem     error
 	testOK      bool
 	testErr     error
-	testErrMsg  string
 }
 
 func (f *thinkingTranslateForm) syncBusy() {
@@ -75,7 +75,7 @@ func (f *thinkingTranslateForm) needsKeyOnOriginChange() bool {
 	}
 	orig := strings.TrimSpace(f.origBaseURL)
 	cur := strings.TrimSpace(f.baseURL)
-	if orig == "" || cur == "" {
+	if cur == "" {
 		return false
 	}
 	return !openaiclient.SameOrigin(orig, cur)
@@ -565,7 +565,7 @@ func (h *Host) saveThinkingTranslate() {
 		ThinkingTranslateAPIKey:  f.apiKeyPatch(),
 	}
 	f.problem = nil
-	f.testOK, f.testErr, f.testErrMsg = false, nil, ""
+	f.testOK, f.testErr = false, nil
 	f.busy = true
 	h.applySettingsWith(&f.saving, patch, func(err error) {
 		f.syncBusy()
@@ -588,7 +588,7 @@ func (h *Host) runThinkingTranslateTest() {
 	baseURL := strings.TrimSpace(f.baseURL)
 	model := strings.TrimSpace(f.model)
 	f.problem = nil
-	f.testOK, f.testErr, f.testErrMsg = false, nil, ""
+	f.testOK, f.testErr = false, nil
 	if baseURL == "" || model == "" {
 		f.testErr = clientlocales.Err(locales.HarnesscfgThinkingTranslateNeedConfig)
 		return
@@ -622,18 +622,19 @@ func (h *Host) runThinkingTranslateTest() {
 			if err != nil {
 				f.testOK = false
 				f.testErr = err
-				f.testErrMsg = ""
 				return
 			}
 			if res.OK {
 				f.testOK = true
 				f.testErr = nil
-				f.testErrMsg = ""
 				return
 			}
 			f.testOK = false
-			f.testErr = nil
-			f.testErrMsg = strings.TrimSpace(res.Error)
+			if msg := strings.TrimSpace(res.Error); msg != "" {
+				f.testErr = errors.New(msg)
+			} else {
+				f.testErr = nil
+			}
 		}
 	})
 }
@@ -642,29 +643,27 @@ func (h *Host) thinkingTranslateDialog() {
 	c := ui.Current()
 	f := &h.translateForm
 	type key struct {
-		open       bool
-		saving     bool
-		testing    bool
-		hasKey     bool
-		clearKey   bool
-		problem    errorKey
-		testOK     bool
-		testErr    errorKey
-		testErrMsg string
-		locale     string
+		open     bool
+		saving   bool
+		testing  bool
+		hasKey   bool
+		clearKey bool
+		problem  errorKey
+		testOK   bool
+		testErr  errorKey
+		locale   string
 	}
 	ui.DynamicOn(viewstate.Bind(func() key {
 		return key{
-			open:       f.open,
-			saving:     f.saving,
-			testing:    f.testing,
-			hasKey:     f.hasKey,
-			clearKey:   f.clearKey,
-			problem:    errorKeyIf(f.open, f.problem),
-			testOK:     f.open && f.testOK,
-			testErr:    errorKeyIf(f.open, f.testErr),
-			testErrMsg: f.testErrMsg,
-			locale:     c.Locale(),
+			open:     f.open,
+			saving:   f.saving,
+			testing:  f.testing,
+			hasKey:   f.hasKey,
+			clearKey: f.clearKey,
+			problem:  errorKeyIf(f.open, f.problem),
+			testOK:   f.open && f.testOK,
+			testErr:  errorKeyIf(f.open, f.testErr),
+			locale:   c.Locale(),
 		}
 	}), func(k key) {
 		if !k.open {
@@ -703,7 +702,9 @@ func (h *Host) thinkingTranslateDialog() {
 						}))
 				})
 			}
-			ui.Show(viewstate.Bind(func() bool { return f.needsKeyOnOriginChange() }), func() {
+			ui.Show(viewstate.Bind(func() bool {
+				return f.needsKeyOnOriginChange() && openaiclient.ValidateBaseURL(strings.TrimSpace(f.baseURL)) == nil
+			}), func() {
 				widget.Notice(locales.HarnesscfgThinkingTranslateOriginChangedNote(), widget.Caution)
 			})
 			widget.InputField("thinking-translate-model", &f.model, locales.HarnesscfgThinkingTranslateModel(), "gpt-4o-mini", locales.HarnesscfgThinkingTranslateModelNote(), 1).Disabled(disabled)
@@ -721,8 +722,6 @@ func (h *Host) thinkingTranslateDialog() {
 				widget.Notice(locales.HarnesscfgThinkingTranslateTestOK(), widget.Success)
 			} else if f.testErr != nil {
 				widget.Notice(locales.HarnesscfgThinkingTranslateTestFailed(clientlocales.ErrorText(f.testErr)), widget.Failure)
-			} else if f.testErrMsg != "" {
-				widget.Notice(locales.HarnesscfgThinkingTranslateTestFailed(f.testErrMsg), widget.Failure)
 			}
 			if f.problem != nil {
 				problemText(f.problem)

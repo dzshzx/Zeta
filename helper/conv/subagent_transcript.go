@@ -91,6 +91,7 @@ func (m *SubagentMeta) ApplyTreeNode(n sessionproto.AgentTreeNode, activeHolder 
 // SubagentEvent 是子代理的一条 assistant、user 事件：记录里读出来的，或输出流里的。
 type SubagentEvent struct {
 	watchStart    int64                     // 只给实时事件记录订阅时间，日志合并后仍按原来的时间配对。
+	live          bool                      // 标记该事件是否来自实时流或运行中增量追读（用于保持思考块 Live 语义）。
 	Type          string                    `json:"type"`
 	Prompt        bool                      `json:"prompt"`    // 交给它的指令（记录的第一行）
 	Effort        string                    `json:"effort"`    // assistant：这次回答实际用的思考强度（模型在 message 里）
@@ -130,13 +131,15 @@ type subagentTranscript struct {
 	more    bool  // 上次只读了一段，后面还有，接着读不用等
 	missing bool  // 找过了，没有这个子代理的记录（还没写出来，或者会话已经删了）
 	loaded  bool  // 读到过记录（不管有没有找到）
+	catchUp bool  // 首次加载历史记录时仍有后续分页待读
 	idleMs  int64 // 上次读的时候，记录已经多久没写了
 	skipped int
 	model   string // 记录里最近一次回答实际用的模型和思考强度，meta 里的是派它时指定的
 	effort  string
 
-	fileEvents []SubagentEvent
-	liveEvents []SubagentEvent
+	fileEvents   []SubagentEvent
+	liveEvents   []SubagentEvent
+	liveMessages map[string]bool // 已在实时流中见过的 assistant 消息 ID，被文件轮询吸收后仍保持 live=true
 
 	// fileVersions / sessionExists 是读子代理记录时在 I/O 边界采集的图片版本与 conversation:// 会话存在性表；
 	// *Known 为真表示最近一次读盘已采集过。
@@ -156,15 +159,20 @@ type subagentTranscript struct {
 func (t *subagentTranscript) settled() bool { return t.missing || t.idleMs >= subagentSettleMs }
 
 func (t *subagentTranscript) applyRead(res SubagentResult) {
+	isLiveRead := t.loaded && !t.catchUp
 	t.loaded = true
 	if res.Missing {
 		// 之前读到过的留着（比如会话刚被删），只是这次没找到
 		t.missing = true
 		t.more = false
+		t.catchUp = false
 		return
 	}
 	t.missing = false
 	t.applyHead(res)
+	if !isLiveRead {
+		t.catchUp = res.More
+	}
 	if res.FileVersions != nil {
 		t.fileVersionsKnown = true
 		if t.fileVersions == nil {
@@ -181,7 +189,7 @@ func (t *subagentTranscript) applyRead(res SubagentResult) {
 			maps.Copy(t.sessionExists, res.SessionExists)
 		}
 	}
-	t.appendFileEvents(res.Events)
+	t.appendFileEvents(res.Events, isLiveRead)
 	t.liveEvents = t.uncoveredAll(t.liveEvents)
 	// 只让已收到的实时调用与这次读到的完整记录配对。之后的同名同参数调用属于下一次执行。
 	if len(res.Events) > 0 {
@@ -228,7 +236,7 @@ func (t *subagentTranscript) reset() {
 	t.model, t.effort = "", ""
 }
 
-func (t *subagentTranscript) appendFileEvents(events []SubagentEvent) {
+func (t *subagentTranscript) appendFileEvents(events []SubagentEvent, isLiveRead bool) {
 	for _, e := range events {
 		if e.Prompt {
 			t.prompt = promptText(e.Message)
@@ -237,6 +245,7 @@ func (t *subagentTranscript) appendFileEvents(events []SubagentEvent) {
 		if e.Message.Model != "" {
 			t.model, t.effort = e.Message.Model, e.Effort
 		}
+		e.live = isLiveRead || (e.Type == "assistant" && e.Message.ID != "" && t.liveMessages[e.Message.ID])
 		t.fileEvents = append(t.fileEvents, e)
 		t.index(e)
 	}
@@ -358,6 +367,13 @@ func (t *subagentTranscript) matchTool(b transcript.Block, watchStart int64) boo
 func (t *subagentTranscript) observeLive(e SubagentEvent) bool {
 	kept, ok := t.uncovered(e)
 	if ok {
+		kept.live = true
+		if kept.Type == "assistant" && kept.Message.ID != "" {
+			if t.liveMessages == nil {
+				t.liveMessages = map[string]bool{}
+			}
+			t.liveMessages[kept.Message.ID] = true
+		}
 		t.liveEvents = append(t.liveEvents, kept)
 	}
 	return ok
@@ -452,7 +468,7 @@ func (t *subagentTranscript) items(running bool) []*transcript.Item {
 func (e SubagentEvent) apply(r *transcript.Reducer, sessionFile string) {
 	switch e.Type {
 	case "assistant":
-		r.ApplyAssistantAt(e.Message, false, e.Timestamp)
+		r.ApplyAssistantAt(e.Message, !e.live, e.Timestamp)
 	case "user":
 		r.ApplyUser(e.Message, sessionFile != "", transcript.UserOptions{SessionFile: sessionFile, Result: e.ToolUseResult, At: e.Timestamp})
 	}

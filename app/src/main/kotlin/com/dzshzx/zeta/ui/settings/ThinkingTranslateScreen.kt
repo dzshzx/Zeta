@@ -32,6 +32,9 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TrimInputTransformation
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /** 设备页「这台设备」分组的「思维链翻译」入口行：仅展示当前状态摘要，点进 [ThinkingTranslateScreen] 配置。 */
@@ -183,25 +186,31 @@ internal fun ThinkingTranslateScreen(
         saving = true
         saveError = null
         val patch = draft.toSetPatch()
-        val apply = deviceSettings.beginThinkingTranslateRequest(backend)
-        scope.runConfig(
-            {
-                (bridge ?: throw ServeError(Strings.coreNotConnected()))
-                    .setThinkingTranslateSettings(backend, patch)
-            },
-        ) { result ->
-            saving = false
-            result
-                .onSuccess { updated ->
-                    apply(updated)
-                    val synced = ThinkingTranslateDraft.of(updated)
-                    initial = synced
-                    draft = synced
-                    onBack()
-                }
-                .onFailure { err ->
-                    saveError = Strings.settingsThinkingTranslateSaveFailed(err.problem())
-                }
+        val write = deviceSettings.beginThinkingTranslateWrite(backend)
+        scope.launch {
+            try {
+                val result =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            (bridge ?: throw ServeError(Strings.coreNotConnected()))
+                                .setThinkingTranslateSettings(backend, patch)
+                        }
+                    }
+                saving = false
+                result
+                    .onSuccess { updated ->
+                        write.applySuccess(updated)
+                        val synced = ThinkingTranslateDraft.of(updated)
+                        initial = synced
+                        draft = synced
+                        onBack()
+                    }
+                    .onFailure { err ->
+                        saveError = Strings.settingsThinkingTranslateSaveFailed(err.problem())
+                    }
+            } finally {
+                write.finish()
+            }
         }
     }
 

@@ -18,7 +18,8 @@ import (
 
 const (
 	thinkingTranslateKeyFilename = "thinking-translate-key"
-	maxThinkingTranslateKeyBytes = 64 << 10
+	// MaxThinkingTranslateKeyBytes 是思维链翻译独立密钥文件的最大允许字节数（64 KiB）。
+	MaxThinkingTranslateKeyBytes = 64 << 10
 )
 
 type storedCoreSettings struct {
@@ -38,6 +39,11 @@ type SettingsStore struct {
 	path           string
 	legacyIdlePath string
 	detectDefault  func() string
+
+	// 包内测试钩子，用于确定性命中双写第一/第二阶段失败路径。
+	writeKey     func(path string, data []byte, perm os.FileMode) error
+	removeKey    func(path string) error
+	saveSettings func(path string, data []byte) error
 
 	mu       sync.Mutex
 	onChange []func(prev, next sessionproto.CoreSettings)
@@ -75,11 +81,11 @@ func (s *SettingsStore) ReadThinkingTranslateConfig() (sessionproto.CoreSettings
 	defer s.mu.Unlock()
 	stored, err := s.loadLocked()
 	if err != nil {
-		return sessionproto.CoreSettings{}, "", err
+		return s.snapshotLocked(stored, false), "", err
 	}
-	key, _, err := s.readThinkingKeyLocked()
+	key, _, _, err := s.readThinkingKeyRawLocked()
 	if err != nil {
-		return sessionproto.CoreSettings{}, "", err
+		return s.snapshotLocked(stored, false), "", err
 	}
 	return s.snapshotLocked(stored, key != ""), key, nil
 }
@@ -101,11 +107,14 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	if err != nil {
 		return sessionproto.CoreSettings{}, false, err
 	}
-	existingKey, keyFileExists, err := s.readThinkingKeyLocked()
-	if err != nil {
-		return sessionproto.CoreSettings{}, false, err
+	existingKey, prevKeyBytes, keyFileExists, keyErr := s.readThinkingKeyRawLocked()
+	keyPathExists := keyFileExists
+	if keyErr != nil {
+		if _, statErr := os.Lstat(s.thinkingKeyPath()); statErr == nil || !errors.Is(statErr, os.ErrNotExist) {
+			keyPathExists = true
+		}
 	}
-	prevSnap := s.snapshotLocked(stored, existingKey != "")
+	prevSnap := s.snapshotLocked(stored, keyErr == nil && existingKey != "")
 
 	oldBaseURL := ""
 	if stored.ThinkingTranslateBaseURL != nil {
@@ -115,9 +124,21 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	if patch.ThinkingTranslateBaseURL != nil && !(patch.IfUnset && oldBaseURL != "") {
 		nextBaseURL = strings.TrimSpace(*patch.ThinkingTranslateBaseURL)
 	}
-	willApplyKey := patch.ThinkingTranslateAPIKey != nil && !(patch.IfUnset && existingKey != "")
-	if nextBaseURL != "" && !openaiclient.SameOrigin(oldBaseURL, nextBaseURL) && existingKey != "" && !willApplyKey {
-		return sessionproto.CoreSettings{}, false, errors.New("更换思维链翻译端点源站时须显式提供新 API Key 或传空串清空旧密钥")
+	willApplyKey := patch.ThinkingTranslateAPIKey != nil && !(patch.IfUnset && keyErr == nil && existingKey != "")
+	originChanged := nextBaseURL != "" && !openaiclient.SameOrigin(oldBaseURL, nextBaseURL)
+	if originChanged && !willApplyKey && (existingKey != "" || (keyErr != nil && keyPathExists)) {
+		return sessionproto.CoreSettings{}, false, locales.Err("errThinkingTranslateOriginKeyRequired")
+	}
+	if keyErr != nil {
+		switch {
+		case patch.ThinkingTranslateAPIKey != nil && !patch.IfUnset:
+			// 显式传空串清空或新合法密钥覆写时跳过旧密钥读取错误，允许自愈。
+		case patch.ThinkingTranslateBaseURL == nil && patch.ThinkingTranslateAPIKey == nil:
+			// 无关主机设置更新不被损坏/超长/不可读的密钥文件阻断。
+		case patch.ThinkingTranslateAPIKey != nil && patch.IfUnset:
+			// 无法确认现有密钥状态时，IfUnset 不得盲目覆盖不可读密钥文件。
+			return sessionproto.CoreSettings{}, false, keyErr
+		}
 	}
 
 	type keyOp int
@@ -128,18 +149,18 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	)
 	op := keyOpNone
 	var newKey string
-	finalHasKey := existingKey != ""
+	finalHasKey := keyErr == nil && existingKey != ""
 	keyChanged := false
 	if willApplyKey {
 		newKey = strings.TrimSpace(*patch.ThinkingTranslateAPIKey)
 		if newKey == "" {
-			if keyFileExists {
+			if keyPathExists {
 				op = keyOpDelete
 				keyChanged = true
 			}
 			finalHasKey = false
 		} else {
-			if !keyFileExists || newKey != existingKey {
+			if keyErr != nil || !keyFileExists || newKey != existingKey {
 				op = keyOpWrite
 				keyChanged = true
 			}
@@ -168,17 +189,28 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	// 双写顺序：先原子写/删 0o600 密钥文件，成功后再写 settings.json，避免留下新端点配旧密钥的半更新状态。
 	switch op {
 	case keyOpWrite:
-		if err := atomicfile.Write(s.thinkingKeyPath(), []byte(newKey), 0o600); err != nil {
+		if err := s.writeKeyFile(s.thinkingKeyPath(), []byte(newKey), 0o600); err != nil {
 			return sessionproto.CoreSettings{}, false, err
 		}
 	case keyOpDelete:
-		if err := os.Remove(s.thinkingKeyPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.removeKeyFile(s.thinkingKeyPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return sessionproto.CoreSettings{}, false, err
 		}
 	}
 
 	if changed {
 		if err := s.saveLocked(stored); err != nil {
+			if op != keyOpNone && keyErr == nil {
+				var rollbackErr error
+				if keyFileExists {
+					rollbackErr = s.writeKeyFile(s.thinkingKeyPath(), prevKeyBytes, 0o600)
+				} else if rmErr := s.removeKeyFile(s.thinkingKeyPath()); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+					rollbackErr = rmErr
+				}
+				if rollbackErr != nil {
+					return sessionproto.CoreSettings{}, false, errors.Join(err, rollbackErr)
+				}
+			}
 			return sessionproto.CoreSettings{}, false, err
 		}
 		if s.legacyIdlePath != "" && stored.IdleMinutes != nil {
@@ -252,27 +284,41 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 	if p.ThinkingTranslateBaseURL != nil {
 		if val := strings.TrimSpace(*p.ThinkingTranslateBaseURL); val != "" {
 			if err := openaiclient.ValidateBaseURL(val); err != nil {
-				return err
+				return locales.Err("errThinkingTranslateBaseURL")
 			}
 		}
 	}
 	if p.ThinkingTranslateModel != nil {
 		if val := strings.TrimSpace(*p.ThinkingTranslateModel); val != "" {
 			if err := openaiclient.ValidateModel(val); err != nil {
-				return err
+				return locales.Err("errThinkingTranslateModel")
 			}
 		}
 	}
 	if p.ThinkingTranslateAPIKey != nil {
 		val := strings.TrimSpace(*p.ThinkingTranslateAPIKey)
-		if len(val) > maxThinkingTranslateKeyBytes {
-			return errors.New("API Key 超出最大长度限制")
+		if len(val) > MaxThinkingTranslateKeyBytes {
+			return locales.Err("errThinkingTranslateKeyTooLong")
 		}
 		if err := openaiclient.ValidateAPIKey(val); err != nil {
-			return err
+			return locales.Err("errThinkingTranslateAPIKey")
 		}
 	}
 	return nil
+}
+
+func (s *SettingsStore) writeKeyFile(path string, data []byte, perm os.FileMode) error {
+	if s.writeKey != nil {
+		return s.writeKey(path, data, perm)
+	}
+	return atomicfile.Write(path, data, perm)
+}
+
+func (s *SettingsStore) removeKeyFile(path string) error {
+	if s.removeKey != nil {
+		return s.removeKey(path)
+	}
+	return os.Remove(path)
 }
 
 func (s *SettingsStore) thinkingKeyPath() string {
@@ -282,19 +328,19 @@ func (s *SettingsStore) thinkingKeyPath() string {
 	return filepath.Join(filepath.Dir(s.path), thinkingTranslateKeyFilename)
 }
 
-func (s *SettingsStore) readThinkingKeyLocked() (string, bool, error) {
+func (s *SettingsStore) readThinkingKeyRawLocked() (string, []byte, bool, error) {
 	p := s.thinkingKeyPath()
 	if p == "" {
-		return "", false, nil
+		return "", nil, false, nil
 	}
-	data, err := fsutil.ReadRegularFileLimit(p, maxThinkingTranslateKeyBytes)
+	data, err := fsutil.ReadRegularFileLimit(p, MaxThinkingTranslateKeyBytes)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
+		return "", nil, false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return "", nil, false, err
 	}
-	return strings.TrimSpace(string(data)), true, nil
+	return strings.TrimSpace(string(data)), data, true, nil
 }
 
 func (s *SettingsStore) loadLocked() (storedCoreSettings, error) {
@@ -392,6 +438,9 @@ func (s *SettingsStore) saveLocked(stored storedCoreSettings) error {
 		return err
 	}
 	data = append(data, '\n')
+	if s.saveSettings != nil {
+		return s.saveSettings(s.path, data)
+	}
 	return fsutil.WriteFileAtomic(s.path, data)
 }
 

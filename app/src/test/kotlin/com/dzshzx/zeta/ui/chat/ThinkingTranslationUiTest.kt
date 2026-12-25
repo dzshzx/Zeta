@@ -1,9 +1,16 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
@@ -17,6 +24,7 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonPrimitive
@@ -301,5 +309,127 @@ class ThinkingTranslationUiTest : ComposeUiTest() {
         advanceUi(300)
         assertEquals(0, calls.get())
         compose.onNodeWithText("不应该出现", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun disabledStateShowsManualTranslateControlWhenReady() {
+        val calls = AtomicInteger(0)
+        val transport =
+            InMemoryHubTransport().onCore("system.translate_thinking") { params ->
+                val n = calls.incrementAndGet()
+                if (n == 1) {
+                    assertEquals("false", (params["manual"] as JsonPrimitive).content)
+                    buildJsonObject { put("status", "disabled") }
+                } else {
+                    assertEquals("true", (params["manual"] as JsonPrimitive).content)
+                    buildJsonObject {
+                        put("status", "translated")
+                        put("translation", "手动恢复翻译成功")
+                    }
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        pushCoreSettings(runtime, readySettings())
+
+        val step =
+            ThinkingStep(
+                id = "th-disabled",
+                text = "Original text when server initially replies disabled.",
+                running = false,
+                seconds = 2,
+                live = true,
+            )
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                CompositionLocalProvider(LocalBackend provides Fixtures.workstation.id) {
+                    ZetaTheme {
+                        Scaffold { WorkGroup(item = WorkItem("w-disabled", listOf(step))) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(2)).performClick()
+        awaitNodes(hasText(Strings.chatThinkingTranslate()))
+        assertEquals(1, calls.get())
+
+        compose.onNodeWithText(Strings.chatThinkingTranslate()).performClick()
+        awaitNodes(hasText("手动恢复翻译成功", substring = true))
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun autoTranslateRespectsPageOcclusionAndLifecycleStarted() {
+        val calls = AtomicInteger(0)
+        val transport =
+            InMemoryHubTransport().onCore("system.translate_thinking") {
+                val n = calls.incrementAndGet()
+                buildJsonObject {
+                    put("status", "translated")
+                    put("translation", "自动翻译结果-$n")
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        pushCoreSettings(runtime, readySettings(keyRev = 1L))
+
+        val step =
+            ThinkingStep(
+                id = "th-gated",
+                text = "Live thought gated by occlusion and lifecycle.",
+                running = false,
+                seconds = 3,
+                live = true,
+            )
+
+        var occluded by mutableStateOf(true)
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry(this)
+                override val lifecycle: Lifecycle
+                    get() = registry
+            }
+        owner.registry.currentState = Lifecycle.State.CREATED
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                CompositionLocalProvider(
+                    LocalBackend provides Fixtures.workstation.id,
+                    LocalPageOccluded provides occluded,
+                    LocalLifecycleOwner provides owner,
+                ) {
+                    ZetaTheme {
+                        Scaffold { WorkGroup(item = WorkItem("w-gated", listOf(step))) }
+                    }
+                }
+            }
+        }
+
+        // Expand while both occluded and CREATED => zero requests
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(3)).performClick()
+        advanceUi(300)
+        assertEquals(0, calls.get())
+
+        // Un-occlude while still CREATED => still zero requests
+        compose.runOnIdle { occluded = false }
+        advanceUi(300)
+        assertEquals(0, calls.get())
+
+        // Move to STARTED => auto translates immediately
+        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
+        awaitNodes(hasText("自动翻译结果-1", substring = true))
+        assertEquals(1, calls.get())
+
+        // Occlude again and rotate keyRev => zero new requests while occluded
+        compose.runOnIdle {
+            occluded = true
+            pushCoreSettings(runtime, readySettings(keyRev = 2L))
+        }
+        advanceUi(300)
+        assertEquals(1, calls.get())
+
+        // Un-occlude => auto translates immediately with fresh keyRev
+        compose.runOnIdle { occluded = false }
+        awaitNodes(hasText("自动翻译结果-2", substring = true))
+        assertEquals(2, calls.get())
     }
 }

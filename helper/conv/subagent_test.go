@@ -226,6 +226,68 @@ func TestSubagentFailedOrMissingReadClearsMore(t *testing.T) {
 	}
 }
 
+func TestSubagentThinkingLiveFlag(t *testing.T) {
+	thinkingEv := func(id, text string) SubagentEvent {
+		return SubagentEvent{
+			Type: "assistant",
+			Message: transcript.Message{
+				ID: id,
+				Content: transcript.Content{Blocks: []transcript.Block{{
+					Type:     "thinking",
+					Thinking: text,
+				}}},
+			},
+		}
+	}
+	findThinking := func(items []*transcript.Item, text string) *transcript.Step {
+		for _, it := range items {
+			for _, st := range it.Steps {
+				if st.Kind == transcript.StepThinking && st.Text == text {
+					return st
+				}
+			}
+		}
+		return nil
+	}
+
+	// 1. 首次从磁盘加载的历史子代理思考步（含分页 More=true -> false）均应为 Live == false
+	var hist subagentTranscript
+	hist.applyRead(foundSubagent(10, 1, true, 0, thinkingEv("h1", "第一页历史思考")))
+	hist.applyRead(foundSubagent(20, 2, false, 0, thinkingEv("h2", "第二页历史思考")))
+	if st := findThinking(hist.items(false), "第一页历史思考"); st == nil || st.Live {
+		t.Fatalf("历史第一页思考步 Live 应为 false，got %+v", st)
+	}
+	if st := findThinking(hist.items(false), "第二页历史思考"); st == nil || st.Live {
+		t.Fatalf("历史第二页思考步 Live 应为 false，got %+v", st)
+	}
+
+	// 2. 运行中：历史加载后的增量追读思考步应为 Live == true
+	hist.applyRead(foundSubagent(30, 3, false, 0, thinkingEv("inc1", "运行中新增文件思考")))
+	if st := findThinking(hist.items(true), "运行中新增文件思考"); st == nil || !st.Live {
+		t.Fatalf("增量追读思考步 Live 应为 true，got %+v", st)
+	}
+
+	// 3. 实时流产出的思考步在 observeLive 时为 Live == true，被后续文件轮询吸收进 fileEvents 后仍保持 Live == true
+	var liveTr subagentTranscript
+	if !liveTr.observeLive(thinkingEv("live1", "实时流思考")) {
+		t.Fatal("observeLive 应保留实时思考步")
+	}
+	if st := findThinking(liveTr.items(true), "实时流思考"); st == nil || !st.Live {
+		t.Fatalf("实时流思考步 Live 应为 true，got %+v", st)
+	}
+	// 模拟首次文件轮询（loaded=false）同时包含了历史思考与刚才的实时思考
+	liveTr.applyRead(foundSubagent(40, 2, false, 0,
+		thinkingEv("old1", "磁盘既有思考"),
+		thinkingEv("live1", "实时流思考"),
+	))
+	if st := findThinking(liveTr.items(true), "磁盘既有思考"); st == nil || st.Live {
+		t.Fatalf("首次读盘既有思考步 Live 应为 false，got %+v", st)
+	}
+	if st := findThinking(liveTr.items(true), "实时流思考"); st == nil || !st.Live {
+		t.Fatalf("被文件轮询吸收后的实时思考步 Live 应保持 true，got %+v", st)
+	}
+}
+
 func TestSubagentWatchReadsIncrementally(t *testing.T) {
 	fake := &fakeSubagent{reply: func(n int, _ SubagentRequest) (SubagentResult, error) {
 		switch n {
