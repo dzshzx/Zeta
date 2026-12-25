@@ -947,3 +947,60 @@ func TestThinkingTranslatePendingViewAttachesWaiterAndSurvivesInitiatorCancel(t 
 		t.Fatalf("应仅发起 1 次共享请求，实际 %d 次", calls.Load())
 	}
 }
+
+func TestThinkingTranslateAttemptListNoStaleDuplicatesOnDeleteAndRetry(t *testing.T) {
+	store := NewThinkingTranslateStore(8, 1<<20)
+	mkKey := func(i int) thinkingTranslateAttemptKey {
+		var hash [32]byte
+		hash[0] = byte(i)
+		hash[1] = byte(i >> 8)
+		return thinkingTranslateAttemptKey{
+			ThinkingTranslateKey: ThinkingTranslateKey{
+				Backend:      "dev-w9",
+				TargetLocale: "zh-Hans",
+				BaseURL:      "https://api.example.com/v1",
+				Model:        "m1",
+				ContentHash:  hash,
+			},
+			KeyRev: 1,
+		}
+	}
+
+	k0 := mkKey(0)
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	// 先写入 k0 并反复删除/重试，不应在 attemptOrd 中留下重复脏节点。
+	store.setAttemptLocked(k0, ThinkingTranslateFailed)
+	for range 5 {
+		store.deleteAttemptLocked(k0)
+		if store.attemptOrd.Len() != len(store.attempts) {
+			t.Fatalf("deleteAttemptLocked 后链表长度与 map 不一致：list=%d map=%d", store.attemptOrd.Len(), len(store.attempts))
+		}
+		store.setAttemptLocked(k0, ThinkingTranslateFailed)
+	}
+	if store.attemptOrd.Len() != 1 || len(store.attempts) != 1 {
+		t.Fatalf("反复重试同一键不应产生重复记录：list=%d map=%d", store.attemptOrd.Len(), len(store.attempts))
+	}
+
+	// 填满上限前再插入 k1..k1022，然后更新 k0 使其移到队尾（最新）。
+	for i := 1; i < maxThinkingTranslateAttempts; i++ {
+		store.setAttemptLocked(mkKey(i), ThinkingTranslateFailed)
+	}
+	store.setAttemptLocked(k0, ThinkingTranslateSkipped)
+	if store.attemptOrd.Len() != maxThinkingTranslateAttempts || len(store.attempts) != maxThinkingTranslateAttempts {
+		t.Fatalf("写满上限后长度不对：list=%d map=%d want=%d", store.attemptOrd.Len(), len(store.attempts), maxThinkingTranslateAttempts)
+	}
+
+	// 再新增一条 k1024：应淘汰最旧的 k1，而不是被更新移至队尾的 k0。
+	store.setAttemptLocked(mkKey(maxThinkingTranslateAttempts), ThinkingTranslateFailed)
+	if store.attemptOrd.Len() != maxThinkingTranslateAttempts || len(store.attempts) != maxThinkingTranslateAttempts {
+		t.Fatalf("淘汰后长度不对：list=%d map=%d want=%d", store.attemptOrd.Len(), len(store.attempts), maxThinkingTranslateAttempts)
+	}
+	if got := store.attemptStateLocked(mkKey(1)); got != ThinkingTranslateIdle {
+		t.Fatalf("最旧的 k1 应被淘汰，实际 %v", got)
+	}
+	if got := store.attemptStateLocked(k0); got != ThinkingTranslateSkipped {
+		t.Fatalf("更新/重试移至队尾的 k0 不应被提前淘汰，实际 %v", got)
+	}
+}

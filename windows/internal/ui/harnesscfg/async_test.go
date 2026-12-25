@@ -351,8 +351,8 @@ func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
 	if f.controlDisabled(locales.HarnesscfgIdleTimeout()) {
 		t.Fatal("闲置超时保存完成后应恢复可用")
 	}
-	if f.host.idle == nil || *f.host.idle != 30 {
-		t.Fatalf("保存后 idle = %v, want 30", f.host.idle)
+	if f.host.coreSettings == nil || f.host.coreSettings.IdleMinutes != 30 {
+		t.Fatalf("保存后 coreSettings = %+v, want IdleMinutes=30", f.host.coreSettings)
 	}
 }
 

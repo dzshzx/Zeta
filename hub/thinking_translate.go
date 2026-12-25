@@ -2,12 +2,12 @@ package hub
 
 import (
 	"context"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-const thinkingTranslateTimeout = 30 * time.Second
+const thinkingTranslateTimeout = sessionproto.ThinkingTranslateTimeout
 
 // ThinkingTranslateCaller 经 serve[bulk] 在后台调用远端主机的 system.translate_thinking。
 // 须在 Hub 主线程通过 Hub.ThinkingTranslateCaller 构造，之后可在后台 goroutine 并发安全调用，单次请求受 30s 超时约束。

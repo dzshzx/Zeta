@@ -504,12 +504,9 @@ func (c *Conversation) endTurnState() {
 	c.shellInput = ""
 	c.interruptRequested = false
 	now := c.deps.now()
-	c.flushNextSuggestStreams(now)
-	c.resetNextSuggestStreams()
-	c.turnSuggestion = ""
-	c.turnIsCompact = false
+	c.finishReducerTurn(now)
+	c.resetTurnSuggestState(false)
 	c.usage.FinishLiveTurn()
-	c.r.FinishTurnAt(false, now)
 	c.subagents.processEnded()
 	c.taskOutputsProcessEnded()
 	c.swarm.processEnded()

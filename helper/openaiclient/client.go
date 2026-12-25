@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"reflect"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -76,7 +75,7 @@ type Client struct {
 	requestTimeout  time.Duration
 	maxRetries      int
 	retryBackoff    time.Duration
-	extraBody       map[string]any
+	extraBody       map[string]json.RawMessage
 	httpClient      *http.Client
 	transport       *http.Transport
 }
@@ -123,12 +122,16 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		retryBackoff = 350 * time.Millisecond
 	}
 
-	var extra map[string]any
+	var extra map[string]json.RawMessage
 	if len(cfg.ExtraBody) > 0 {
-		extra = make(map[string]any, len(cfg.ExtraBody))
+		extra = make(map[string]json.RawMessage, len(cfg.ExtraBody))
 		for k, v := range cfg.ExtraBody {
 			if !reservedRequestKeys[k] {
-				extra[k] = deepCopyValue(v)
+				raw, err := json.Marshal(v)
+				if err != nil {
+					return nil, fmt.Errorf("openaiclient: marshal extra_body[%q]: %w", k, err)
+				}
+				extra[k] = json.RawMessage(raw)
 			}
 		}
 	}
@@ -443,86 +446,10 @@ func (c *Client) sanitizeError(err error) error {
 	isTimeout := errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())
 	isCanceled := errors.Is(err, context.Canceled)
 	return &sanitizedError{
-		msg:             strings.ReplaceAll(msg, c.apiKey, "[REDACTED]"),
+		msg:             c.redact(msg),
 		isTimeout:       isTimeout,
 		isCanceled:      isCanceled,
 		isCrossOrigin:   errors.Is(err, ErrCrossOriginRedirect),
 		isTooManyRedirs: errors.Is(err, ErrTooManyRedirects),
-	}
-}
-
-func deepCopyValue(v any) any {
-	switch tv := v.(type) {
-	case map[string]any:
-		if tv == nil {
-			return map[string]any(nil)
-		}
-		out := make(map[string]any, len(tv))
-		for k, val := range tv {
-			out[k] = deepCopyValue(val)
-		}
-		return out
-	case []any:
-		if tv == nil {
-			return []any(nil)
-		}
-		cp := make([]any, len(tv))
-		for i := range tv {
-			cp[i] = deepCopyValue(tv[i])
-		}
-		return cp
-	}
-	if v == nil {
-		return nil
-	}
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Map:
-		if rv.IsNil() {
-			return v
-		}
-		cp := reflect.MakeMapWithSize(rv.Type(), rv.Len())
-		iter := rv.MapRange()
-		for iter.Next() {
-			val := iter.Value()
-			var valCopy reflect.Value
-			if val.IsValid() {
-				copied := deepCopyValue(val.Interface())
-				if copied == nil {
-					valCopy = reflect.Zero(rv.Type().Elem())
-				} else {
-					valCopy = reflect.ValueOf(copied)
-					if !valCopy.Type().AssignableTo(rv.Type().Elem()) {
-						valCopy = val
-					}
-				}
-			} else {
-				valCopy = reflect.Zero(rv.Type().Elem())
-			}
-			cp.SetMapIndex(iter.Key(), valCopy)
-		}
-		return cp.Interface()
-	case reflect.Slice:
-		if rv.IsNil() {
-			return v
-		}
-		cp := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
-		for i := 0; i < rv.Len(); i++ {
-			elem := rv.Index(i)
-			copied := deepCopyValue(elem.Interface())
-			if copied == nil {
-				cp.Index(i).Set(reflect.Zero(rv.Type().Elem()))
-			} else {
-				cv := reflect.ValueOf(copied)
-				if cv.Type().AssignableTo(rv.Type().Elem()) {
-					cp.Index(i).Set(cv)
-				} else {
-					cp.Index(i).Set(elem)
-				}
-			}
-		}
-		return cp.Interface()
-	default:
-		return v
 	}
 }

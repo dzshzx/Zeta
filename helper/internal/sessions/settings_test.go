@@ -40,7 +40,7 @@ func TestSettingsHandlerNotifiesAndBroadcastsOnKeyRotation(t *testing.T) {
 	defer svc.Drain()
 
 	var onChangedCalls atomic.Int32
-	h := NewSettingsHandler(store, func(snap sessionproto.CoreSettings) {
+	store.OnChange(func(_, snap sessionproto.CoreSettings) {
 		onChangedCalls.Add(1)
 		_, key, err := store.ReadThinkingTranslateConfig()
 		if err != nil {
@@ -56,6 +56,7 @@ func TestSettingsHandlerNotifiesAndBroadcastsOnKeyRotation(t *testing.T) {
 			t.Errorf("UpdateConfig: %v", err)
 		}
 	})
+	h := NewSettingsHandler(store)
 
 	// 通过真实 core.Server 启动一个订阅客户端，验证 settings_watch 推送与不含明文密钥。
 	sock := filepath.Join(dir, "core.sock")

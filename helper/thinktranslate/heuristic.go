@@ -61,16 +61,14 @@ func CheckHeuristic(sourceText, targetLang string, manual bool) (Status, bool) {
 	if manual {
 		return "", false
 	}
-	if utf8.RuneCountInString(sourceText) > DefaultMaxAutoRunes {
+	if exceedsRuneLimit(sourceText, DefaultMaxAutoRunes) {
 		return StatusTooLong, true
 	}
 	effective := StripNonProse(sourceText)
-	if utf8.RuneCountInString(effective) < DefaultMinEffectiveRunes {
-		return StatusSkipped, true
-	}
 
-	var han, kana, hangul, latin, other int
+	var effectiveRunes, han, kana, hangul, latin, other int
 	for _, r := range effective {
+		effectiveRunes++
 		switch {
 		case unicode.Is(unicode.Han, r):
 			han++
@@ -83,6 +81,9 @@ func CheckHeuristic(sourceText, targetLang string, manual bool) (Status, bool) {
 		case unicode.IsLetter(r):
 			other++
 		}
+	}
+	if effectiveRunes < DefaultMinEffectiveRunes {
+		return StatusSkipped, true
 	}
 	totalLetters := han + kana + hangul + latin + other
 	if totalLetters == 0 {
@@ -106,6 +107,23 @@ func CheckHeuristic(sourceText, targetLang string, manual bool) (Status, bool) {
 	return "", false
 }
 
+func exceedsRuneLimit(s string, limit int) bool {
+	if len(s) <= limit {
+		return false
+	}
+	if len(s) > limit*utf8.UTFMax {
+		return true
+	}
+	count := 0
+	for range s {
+		count++
+		if count > limit {
+			return true
+		}
+	}
+	return false
+}
+
 // StripNonProse removes fenced code blocks, inline code spans, and URLs, then collapses
 // whitespace so heuristic length and script checks inspect natural-language prose only.
 func StripNonProse(src string) string {
@@ -116,13 +134,27 @@ func StripNonProse(src string) string {
 }
 
 func stripFencedCodeBlocks(src string) string {
-	lines := strings.Split(src, "\n")
 	var b strings.Builder
 	b.Grow(len(src))
 
 	var fenceChar byte
 	fenceLen := 0
-	for i, line := range lines {
+	rest := src
+	hasMore := true
+	first := true
+	for hasMore {
+		var line string
+		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+			line = rest[:nl]
+			rest = rest[nl+1:]
+		} else {
+			line = rest
+			rest = ""
+			hasMore = false
+		}
+		isFirst := first
+		first = false
+
 		trimmed := strings.TrimLeft(line, " \t")
 		leadingSpaces := len(line) - len(trimmed)
 		if fenceLen == 0 {
@@ -134,13 +166,13 @@ func stripFencedCodeBlocks(src string) string {
 				} else {
 					fenceChar = ch
 					fenceLen = n
-					if i > 0 {
+					if !isFirst {
 						b.WriteByte('\n')
 					}
 					continue
 				}
 			}
-			if i > 0 {
+			if !isFirst {
 				b.WriteByte('\n')
 			}
 			b.WriteString(line)
@@ -205,47 +237,60 @@ func stripInlineCode(src string) string {
 	return b.String()
 }
 
-var urlSchemes = []string{
-	"https://",
-	"http://",
-	"ftp://",
-	"file://",
-	"wss://",
-	"ws://",
-	"conversation://",
+var urlSchemeNames = []string{
+	"https",
+	"http",
+	"ftp",
+	"file",
+	"wss",
+	"ws",
+	"conversation",
 }
 
 func stripURLs(src string) string {
+	rel := strings.Index(src, "://")
+	if rel < 0 {
+		return src
+	}
 	var b strings.Builder
 	b.Grow(len(src))
 	i := 0
-	for i < len(src) {
-		if schemeLen := matchURLScheme(src[i:]); schemeLen > 0 {
-			j := i + schemeLen
-			for j < len(src) {
-				r, size := utf8.DecodeRuneInString(src[j:])
-				if unicode.IsSpace(r) || r == ')' || r == ']' || r == '>' || r == '"' || r == '\'' {
-					break
-				}
-				j += size
+	colon := rel
+	for {
+		matchedStart := -1
+		for _, name := range urlSchemeNames {
+			if start := colon - len(name); start >= i && strings.EqualFold(src[start:colon], name) {
+				matchedStart = start
+				break
 			}
-			b.WriteByte(' ')
-			i = j
+		}
+		if matchedStart < 0 {
+			next := strings.Index(src[colon+3:], "://")
+			if next < 0 {
+				break
+			}
+			colon = colon + 3 + next
 			continue
 		}
-		b.WriteByte(src[i])
-		i++
-	}
-	return b.String()
-}
-
-func matchURLScheme(s string) int {
-	for _, scheme := range urlSchemes {
-		if len(s) >= len(scheme) && strings.EqualFold(s[:len(scheme)], scheme) {
-			return len(scheme)
+		b.WriteString(src[i:matchedStart])
+		j := colon + 3
+		for j < len(src) {
+			r, size := utf8.DecodeRuneInString(src[j:])
+			if unicode.IsSpace(r) || r == ')' || r == ']' || r == '>' || r == '"' || r == '\'' {
+				break
+			}
+			j += size
 		}
+		b.WriteByte(' ')
+		i = j
+		next := strings.Index(src[i:], "://")
+		if next < 0 {
+			break
+		}
+		colon = i + next
 	}
-	return 0
+	b.WriteString(src[i:])
+	return b.String()
 }
 
 func collapseWhitespace(s string) string {

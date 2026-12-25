@@ -29,11 +29,6 @@ class ThinkingTranslateTest {
 
     private fun zeta(): BySelector = By.displayId(0).pkg(Zeta.PKG)
 
-    private fun artifactsDir(): String =
-        (Device.arg("artifacts") ?: "/data/local/tmp/zeta-devicetest/manual").also {
-            Device.sh("mkdir -p ${Device.q(it)}")
-        }
-
     private fun scrollToText(text: String, timeoutMs: Long = UI_MS): UiObject2 {
         val initial =
             waitFor("页面项「$text」或可滚动列表", timeoutMs) {
@@ -156,7 +151,6 @@ class ThinkingTranslateTest {
         assertTrue("本测试需要远程测试主机夹具（请经 tools/devicetest 运行）", RemoteHost.configured)
         val (port, pidFile) = startMockOpenAiServer()
         val mockUrl = "http://127.0.0.1:$port/v1"
-        val shots = artifactsDir()
         try {
             // 1. 打开主机设置页并进入「思维链翻译」子页
             Zeta.launch(EXTRA_SETTINGS_HOST to RemoteHost.DEFAULT_ID)
@@ -188,7 +182,7 @@ class ThinkingTranslateTest {
             waitUntil("测试连接返回成功", UI_MS) {
                 Device.ui.hasObject(zeta().text("连接成功"))
             }
-            Device.screenshot("$shots/ThinkingTranslateTest-settings.png")
+            Device.artifactScreenshot("ThinkingTranslateTest-settings.png")
 
             // 保存并返回设备页，确认状态摘要已更新
             waitFor("保存按钮", UI_MS) { Device.ui.findObject(zeta().desc("保存")) }.tap("保存")
@@ -234,7 +228,7 @@ class ThinkingTranslateTest {
             waitUntil("单步思考自动展示中文译文", UI_MS) {
                 Device.ui.hasObject(zeta().textContains("这是单步思考块的自动中文译文结果"))
             }
-            Device.screenshot("$shots/ThinkingTranslateTest-single-translated.png")
+            Device.artifactScreenshot("ThinkingTranslateTest-single-translated.png")
 
             waitFor("原文切换按钮", UI_MS) { Device.ui.findObject(zeta().text("原文")) }.tap("原文")
             waitUntil("切换回英文原文", UI_MS) {
@@ -266,7 +260,7 @@ class ThinkingTranslateTest {
             waitUntil("重试后展示多步译文", UI_MS) {
                 Device.ui.hasObject(zeta().textContains("这是多步思考块重试成功后的中文译文"))
             }
-            Device.screenshot("$shots/ThinkingTranslateTest-multi-retried.png")
+            Device.artifactScreenshot("ThinkingTranslateTest-multi-retried.png")
         } finally {
             // 关闭开关恢复干净配置
             try {

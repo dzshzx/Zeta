@@ -331,10 +331,11 @@ var forwardedExact = map[string]bool{
 const coreTimeout = sessionproto.DefaultCoreCallTimeout
 
 // thinkingTranslateTimeout 是经 serve[bulk] 转发思维链翻译与端点测试的独立超时护栏（不混入 slowMethods）。
-const thinkingTranslateTimeout = 30 * time.Second
+const thinkingTranslateTimeout = sessionproto.ThinkingTranslateTimeout
 
-func isThinkingTranslateMethod(method string) bool {
-	return method == "system.translate_thinking" || method == "system.test_thinking_translate"
+var bulkMethodTimeouts = map[string]time.Duration{
+	"system.translate_thinking":      thinkingTranslateTimeout,
+	"system.test_thinking_translate": thinkingTranslateTimeout,
 }
 
 var slowMethods = map[string]time.Duration{
@@ -368,8 +369,8 @@ func init() {
 		if !forwardable(p.Method) {
 			return nil, fmt.Errorf("%w: %s", errUnknown, p.Method)
 		}
-		if isThinkingTranslateMethod(p.Method) {
-			return c.forwardBulk(p.Backend, p.Method, p.Params, thinkingTranslateTimeout)
+		if timeout, ok := bulkMethodTimeouts[p.Method]; ok {
+			return c.forwardBulk(p.Backend, p.Method, p.Params, timeout)
 		}
 		return c.forward(p.Backend, p.Method, p.Params, coreCallTimeout(p.Method))
 	})
@@ -389,11 +390,7 @@ func (c *Core) bulkCaller(backend string) (*coreapi.Client, error) {
 	return cl, err
 }
 
-func (c *Core) forwardBulk(backend, method string, params map[string]any, timeout time.Duration) (any, error) {
-	cl, err := c.bulkCaller(backend)
-	if err != nil {
-		return nil, err
-	}
+func forwardClient(cl *coreapi.Client, method string, params map[string]any, timeout time.Duration) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if params == nil {
@@ -409,24 +406,20 @@ func (c *Core) forwardBulk(backend, method string, params map[string]any, timeou
 	return raw, nil
 }
 
+func (c *Core) forwardBulk(backend, method string, params map[string]any, timeout time.Duration) (any, error) {
+	cl, err := c.bulkCaller(backend)
+	if err != nil {
+		return nil, err
+	}
+	return forwardClient(cl, method, params, timeout)
+}
+
 func (c *Core) forward(backend, method string, params map[string]any, timeout time.Duration) (any, error) {
 	r, err := c.remote(backend)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	if params == nil {
-		params = map[string]any{}
-	}
-	raw, err := r.Core.Caller().Call(ctx, method, params)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 {
-		return json.RawMessage("null"), nil
-	}
-	return raw, nil
+	return forwardClient(r.Core, method, params, timeout)
 }
 
 func forwardable(method string) bool {

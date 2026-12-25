@@ -885,9 +885,7 @@ func SearchTranscript(ctx context.Context, path, needle string) (role, text stri
 			}
 			text = transcript.FormatShellPreview(text)
 		} else if role == "assistant" {
-			if strings.Contains(text, nextsuggest.MarkerPrefix) {
-				text, _ = nextsuggest.Strip(text)
-			}
+			text, _ = nextsuggest.Strip(text)
 			text = strings.TrimSpace(text)
 		}
 		if text != "" && strings.Contains(strings.ToLower(text), needle) {

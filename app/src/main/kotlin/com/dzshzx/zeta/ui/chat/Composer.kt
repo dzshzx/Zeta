@@ -260,6 +260,19 @@ fun Composer(
                 }
             val hasAttachments = !isFullScreen && (attachments.isNotEmpty() || files.isNotEmpty())
             val hasTopStrip = hasSuggestions || hasAttachments
+            val eligibleSuggestion =
+                if (isFullScreen) null
+                else
+                    eligibleNextSuggestion(
+                        suggestion = nextSuggestion,
+                        busy = busy,
+                        enabled = enabled,
+                        sendEnabled = sendEnabled,
+                        offlineHint = offlineHint,
+                        attachments = attachments,
+                        files = files,
+                        hasPendingPrompt = hasPendingPrompt,
+                    )
             BottomAnchoredColumn(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -309,11 +322,7 @@ fun Composer(
                                     state = state,
                                     busy = busy,
                                     enabled = enabled,
-                                    sendEnabled = sendEnabled,
-                                    attachments = attachments,
-                                    files = files,
-                                    nextSuggestion = if (isFullScreen) null else nextSuggestion,
-                                    hasPendingPrompt = hasPendingPrompt,
+                                    eligibleSuggestion = eligibleSuggestion,
                                     textStyle = textStyle,
                                     markdown = markdown,
                                     focus = focus,
@@ -340,11 +349,9 @@ fun Composer(
                         busy = busy,
                         enabled = enabled,
                         sendEnabled = sendEnabled,
-                        offlineHint = offlineHint,
                         attachments = attachments,
                         files = files,
-                        nextSuggestion = if (isFullScreen) null else nextSuggestion,
-                        hasPendingPrompt = hasPendingPrompt,
+                        eligibleSuggestion = eligibleSuggestion,
                         onFillSuggestion = onFillSuggestion,
                         attachEntries = attachEntries,
                         tools = tools,
@@ -389,11 +396,9 @@ private fun ComposerActionRow(
     busy: Boolean,
     enabled: Boolean,
     sendEnabled: Boolean,
-    offlineHint: String?,
     attachments: StableList<Attachment>,
     files: StableList<FileUpload>,
-    nextSuggestion: String?,
-    hasPendingPrompt: Boolean,
+    eligibleSuggestion: String?,
     onFillSuggestion: (String) -> Unit,
     attachEntries: StableList<MenuEntry>,
     tools: @Composable () -> Unit,
@@ -421,11 +426,9 @@ private fun ComposerActionRow(
                         busy = busy,
                         enabled = enabled,
                         sendEnabled = sendEnabled,
-                        offlineHint = offlineHint,
                         attachments = attachments,
                         files = files,
-                        nextSuggestion = nextSuggestion,
-                        hasPendingPrompt = hasPendingPrompt,
+                        eligibleSuggestion = eligibleSuggestion,
                         onFillSuggestion = onFillSuggestion,
                         clearOnSend = clearOnSend,
                         onSend = onSend,
@@ -507,9 +510,8 @@ internal const val MAX_SUGGESTION_LINES = 3
 internal fun suggestionPlaceholderMaxLines(maxHeightInLines: Int): Int =
     minOf(MAX_SUGGESTION_LINES, maxHeightInLines.coerceAtLeast(1))
 
-internal fun activeNextSuggestion(
+internal fun eligibleNextSuggestion(
     suggestion: String?,
-    text: CharSequence,
     busy: Boolean,
     enabled: Boolean,
     sendEnabled: Boolean,
@@ -519,8 +521,7 @@ internal fun activeNextSuggestion(
     hasPendingPrompt: Boolean = false,
 ): String? {
     if (
-        text.isNotEmpty() ||
-            busy ||
+        busy ||
             !enabled ||
             !sendEnabled ||
             offlineHint != null ||
@@ -532,6 +533,30 @@ internal fun activeNextSuggestion(
     }
     return suggestion?.trim()?.takeIf { it.isNotEmpty() }
 }
+
+internal fun activeNextSuggestion(
+    suggestion: String?,
+    text: CharSequence,
+    busy: Boolean,
+    enabled: Boolean,
+    sendEnabled: Boolean,
+    offlineHint: String?,
+    attachments: List<Attachment>,
+    files: List<FileUpload>,
+    hasPendingPrompt: Boolean = false,
+): String? =
+    if (text.isNotEmpty()) null
+    else
+        eligibleNextSuggestion(
+            suggestion = suggestion,
+            busy = busy,
+            enabled = enabled,
+            sendEnabled = sendEnabled,
+            offlineHint = offlineHint,
+            attachments = attachments,
+            files = files,
+            hasPendingPrompt = hasPendingPrompt,
+        )
 
 internal enum class SendButtonMode {
     Stop,
@@ -897,11 +922,7 @@ private fun ComposerField(
     state: TextFieldState,
     busy: Boolean,
     enabled: Boolean,
-    sendEnabled: Boolean,
-    attachments: StableList<Attachment>,
-    files: StableList<FileUpload>,
-    nextSuggestion: String?,
-    hasPendingPrompt: Boolean,
+    eligibleSuggestion: String?,
     textStyle: TextStyle,
     markdown: ComposerMarkdownStyle,
     focus: FocusRequester,
@@ -919,18 +940,7 @@ private fun ComposerField(
     val tool = com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
     val defaultHint =
         offlineHint ?: if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
-    val activeSuggestion =
-        activeNextSuggestion(
-            suggestion = nextSuggestion,
-            text = state.text,
-            busy = busy,
-            enabled = enabled,
-            sendEnabled = sendEnabled,
-            offlineHint = offlineHint,
-            attachments = attachments,
-            files = files,
-            hasPendingPrompt = hasPendingPrompt,
-        )
+    val activeSuggestion = eligibleSuggestion?.takeIf { state.text.isEmpty() }
     val shownHint = activeSuggestion ?: defaultHint
     val fieldDescription =
         if (activeSuggestion != null) Strings.composerNextSuggestionHint(activeSuggestion)
@@ -1131,19 +1141,14 @@ internal fun SendButton(
     clearOnSend: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
-    offlineHint: String? = null,
-    nextSuggestion: String? = null,
-    hasPendingPrompt: Boolean = false,
+    eligibleSuggestion: String? = null,
     onFillSuggestion: (String) -> Unit = {},
 ) {
-    val latestBusy by rememberUpdatedState(busy)
     val latestEnabled by rememberUpdatedState(enabled)
     val latestSendEnabled by rememberUpdatedState(sendEnabled)
-    val latestOfflineHint by rememberUpdatedState(offlineHint)
     val latestAttachments by rememberUpdatedState(attachments)
     val latestFiles by rememberUpdatedState(files)
-    val latestNextSuggestion by rememberUpdatedState(nextSuggestion)
-    val latestHasPendingPrompt by rememberUpdatedState(hasPendingPrompt)
+    val latestEligibleSuggestion by rememberUpdatedState(eligibleSuggestion)
     val canSend by
         remember(state) {
             derivedStateOf {
@@ -1158,17 +1163,7 @@ internal fun SendButton(
     val activeSuggestion by
         remember(state) {
             derivedStateOf {
-                activeNextSuggestion(
-                    suggestion = latestNextSuggestion,
-                    text = state.text,
-                    busy = latestBusy,
-                    enabled = latestEnabled,
-                    sendEnabled = latestSendEnabled,
-                    offlineHint = latestOfflineHint,
-                    attachments = latestAttachments,
-                    files = latestFiles,
-                    hasPendingPrompt = latestHasPendingPrompt,
-                )
+                latestEligibleSuggestion?.takeIf { state.text.isEmpty() }
             }
         }
     val mode =

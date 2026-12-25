@@ -202,7 +202,10 @@ class MultiFormatMarkdownTest {
         assertTrue("应通过离屏 Canvas 栅格化为 PNG", "canvas.toDataURL(\"image/png\")" in html)
         assertTrue("须忽略 width=\"100%\" 百分比属性以免回退为 100px", "endsWith(\"%\")" in html)
         assertTrue("运行时/栅格化失败须携带 transient: true", "transient: true" in html)
-        assertTrue("仅确定性 MermaidError 才作为非瞬时失败缓存", "MermaidError" in html)
+        assertTrue(
+            "仅确定性 MermaidError 才作为非瞬时失败缓存",
+            "err.name === \"MermaidError\" && (" in html,
+        )
         assertEquals("#1a1b1e", MermaidEngine.formatBackgroundHex(0xFF1A1B1E.toInt()))
         assertEquals("#ffffff", MermaidEngine.formatBackgroundHex(0xFFFFFFFF.toInt()))
 

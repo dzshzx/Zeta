@@ -736,10 +736,7 @@ func matchTranscriptLine(line []byte, needle string) (role, text string, ok bool
 			return "user", u, true
 		}
 	case "PLANNER_RESPONSE":
-		raw := st.Content
-		if strings.Contains(raw, nextsuggest.MarkerPrefix) {
-			raw, _ = nextsuggest.Strip(raw)
-		}
+		raw, _ := nextsuggest.Strip(st.Content)
 		c := strings.TrimSpace(raw)
 		if c != "" && strings.Contains(strings.ToLower(c), needle) {
 			return "assistant", c, true

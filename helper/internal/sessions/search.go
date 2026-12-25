@@ -224,12 +224,8 @@ func validCopies(ctx context.Context, items []SessionFileMeta) []SessionFileMeta
 }
 
 func cleanSummary(s harness.Summary) harness.Summary {
-	if strings.Contains(s.Title, nextsuggest.MarkerPrefix) {
-		s.Title, _ = nextsuggest.Strip(s.Title)
-	}
-	if strings.Contains(s.Preview, nextsuggest.MarkerPrefix) {
-		s.Preview, _ = nextsuggest.Strip(s.Preview)
-	}
+	s.Title, _ = nextsuggest.Strip(s.Title)
+	s.Preview, _ = nextsuggest.Strip(s.Preview)
 	return s
 }
 

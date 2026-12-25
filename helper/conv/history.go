@@ -99,6 +99,7 @@ type HistoryResult struct {
 	FullUsage           *usage.Tracker // 首次加载时按整份记录统计的用量。
 	UsageAlreadyCounted bool           // 这一页已在首次加载时计入。
 	Events              []HistoryEvent
+	SuggestionsStripped bool // 调用方（如 sessions.ReadHistory）已对 Events 执行过建议注释剥离
 	// FileVersions 是读历史时在 I/O 边界为回答内本地 Markdown 图片采集好的版本表（路径 → 版本串）；
 	// 非 nil 表示已在读历史时完成采集，无需在主对话再重复 Stat。
 	FileVersions map[string]string
@@ -145,7 +146,11 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 		case ev.Type == "system" && ev.Subtype == "hook_context":
 			r.AddHookContext(ev.HookEvent, ev.Text)
 		case ev.Type == "assistant" && ev.Message != nil:
-			r.ApplyAssistantAt(stripHistoryAssistantMessage(*ev.Message), true, ev.Timestamp)
+			msg := *ev.Message
+			if !res.SuggestionsStripped {
+				msg, _ = StripHistoryAssistantMessage(msg)
+			}
+			r.ApplyAssistantAt(msg, true, ev.Timestamp)
 		case ev.Type == "user" && ev.Message != nil:
 			prev := len(r.Items)
 			msg, opts := resolvePeerHistoryEvent(ev, file, sessionID, ledger)

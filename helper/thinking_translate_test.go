@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/thinktranslate"
@@ -277,7 +278,7 @@ func TestThinkingTranslateHandlerContextCancelAndDrain(t *testing.T) {
 			errCh <- err
 			return
 		}
-		tr, ok := res.(thinkingTranslateTestResult)
+		tr, ok := res.(coreapi.ThinkingTranslateTestResult)
 		if !ok || tr.OK {
 			errCh <- errors.New("expected ok=false on canceled probe")
 			return
@@ -414,6 +415,36 @@ func TestSyncThinkingTranslateServiceFailClosed(t *testing.T) {
 	resDisabled := svc.Translate(context.Background(), thinktranslate.Request{Text: longText + " fourth", Lang: "zh-Hans", Manual: true})
 	if resDisabled.Status != thinktranslate.StatusDisabled || hits.Load() != 2 {
 		t.Fatalf("expected disabled after Enabled=false sync, got %#v hits=%d", resDisabled, hits.Load())
+	}
+}
+
+func TestThinkingTranslateHandleTestSkipsDiskReadOnCompleteDraft(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "thinking-translate-key")
+	store := sysops.NewSettingsStore(filepath.Join(dir, "settings.json"), "", nil)
+	if err := os.WriteFile(keyPath, make([]byte, sysops.MaxThinkingTranslateKeyBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var probed thinktranslate.Config
+	h := newThinkingTranslateHandler(store, nil, func(_ context.Context, cfg thinktranslate.Config) error {
+		probed = cfg
+		return nil
+	})
+	res, err := h.RequestContext(context.Background(), nil, core.Request{
+		Method: "system.test_thinking_translate",
+		Raw:    json.RawMessage(`{"base_url":"https://api.example.com/v1","model":"gpt-4o-mini","api_key":"sk-draft"}`),
+	})
+	if err != nil {
+		t.Fatalf("complete draft should skip corrupted key file read: %v", err)
+	}
+	tr, ok := res.(coreapi.ThinkingTranslateTestResult)
+	if !ok || !tr.OK {
+		t.Fatalf("unexpected result: %#v", res)
+	}
+	if probed.BaseURL != "https://api.example.com/v1" || probed.Model != "gpt-4o-mini" || probed.APIKey != "sk-draft" {
+		t.Fatalf("unexpected probed config: %#v", probed)
 	}
 }
 

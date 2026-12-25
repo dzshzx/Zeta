@@ -70,11 +70,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 单张离线渲染完成的 Mermaid 图表位图与带主题底色的 PNG 导出字节。 */
@@ -257,19 +255,25 @@ internal object MermaidEngine {
     internal fun formatBackgroundHex(backgroundArgb: Int): String =
         String.format("#%06x", backgroundArgb and 0xFFFFFF)
 
+    @Serializable
+    private data class MermaidRenderPayloadWire(
+        val ok: Boolean? = null,
+        val png: String? = null,
+        val error: String? = null,
+        val transient: Boolean? = null,
+    )
+
     /** 解析离屏 WebView 回调的 JSON 负载，抽取 PNG Base64 或错误原因。 */
     internal fun parseRenderResponse(resultJson: String): ParsedRenderResponse {
         val parsed =
-            runCatching { json.parseToJsonElement(resultJson) as? JsonObject }.getOrNull()
+            runCatching { json.decodeFromString<MermaidRenderPayloadWire>(resultJson) }.getOrNull()
                 ?: return ParsedRenderResponse.Failed("invalid response", transient = true)
-        val ok = (parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true
-        if (!ok) {
-            val err = (parsed["error"] as? JsonPrimitive)?.contentOrNull ?: "syntax error"
-            val transient = (parsed["transient"] as? JsonPrimitive)?.booleanOrNull ?: false
+        if (parsed.ok != true) {
+            val err = parsed.error ?: "syntax error"
+            val transient = parsed.transient ?: false
             return ParsedRenderResponse.Failed(err, transient = transient)
         }
-        val raw = (parsed["png"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-        val base64 = raw.removePrefix("data:image/png;base64,")
+        val base64 = parsed.png?.trim().orEmpty().removePrefix("data:image/png;base64,")
         if (base64.isEmpty()) {
             return ParsedRenderResponse.Failed("empty png", transient = true)
         }
@@ -553,7 +557,7 @@ window.__zetaStartRender = function(reqId, code, theme, bgHex, maxEdge) {
       };
       img.src = "data:image/svg+xml;base64," + __zetaBase64Utf8(serialized);
     }).catch(function(err) {
-      var isMermaidError = !!(err && (err.name === "MermaidError" || err.code === "SYNTAX" || err.code === "SEMANTIC" || err.code === "LIMIT" || err.code === "UNSUPPORTED_DIAGRAM"));
+      var isMermaidError = !!(err && err.name === "MermaidError" && (err.code === "SYNTAX" || err.code === "SEMANTIC" || err.code === "LIMIT" || err.code === "UNSUPPORTED_DIAGRAM"));
       deliver({ ok: false, error: String(err && err.message || err), transient: !isMermaidError });
     });
   } catch (e) {

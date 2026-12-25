@@ -664,8 +664,7 @@ func (c *Conversation) endWithdrawn(turn bool) {
 	c.interruptRequested = false
 	c.steeringUUID = ""
 	now := c.deps.now()
-	c.flushNextSuggestStreams(now)
-	c.r.FinishTurnAt(false, now)
+	c.finishReducerTurn(now)
 	c.endTurn(outcomeStopped)
 }
 
@@ -731,12 +730,9 @@ func (c *Conversation) finishShell() {
 	c.interruptRequested = false
 	c.steeringUUID = ""
 	now := c.deps.now()
-	c.flushNextSuggestStreams(now)
-	c.resetNextSuggestStreams()
-	c.turnSuggestion = ""
-	c.turnIsCompact = false
+	c.finishReducerTurn(now)
+	c.resetTurnSuggestState(false)
 	c.usage.FinishLiveTurn()
-	c.r.FinishTurnAt(false, now)
 	c.changed()
 }
 
@@ -763,8 +759,7 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 	}
 	c.dropMainPrompts()
 	now := c.deps.now()
-	c.flushNextSuggestStreams(now)
-	c.r.FinishTurnAt(false, now)
+	c.finishReducerTurn(now)
 	failed := b.IsError || b.Outcome == bridgeproto.OutcomeFailed
 	maxTokens := b.Outcome == bridgeproto.OutcomeMaxTokens
 	switch {
@@ -808,9 +803,7 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 	} else if c.queued[0].phase == held {
 		c.startNextQueuedTurn()
 	} else {
-		c.resetNextSuggestStreams()
-		c.turnSuggestion = ""
-		c.turnIsCompact = false
+		c.resetTurnSuggestState(false)
 	}
 	c.swarm.refresh()
 	c.agentTree.refreshAsync()
@@ -998,7 +991,6 @@ func (c *Conversation) hasSilentHolder() bool {
 
 func (c *Conversation) turnFinished(outcome string) {
 	c.flushNextSuggestStreams(c.deps.now())
-	c.resetNextSuggestStreams()
 	c.settleNextSuggestion(outcome)
 	c.syncRichItems()
 	c.turnEnd = c.deps.now()

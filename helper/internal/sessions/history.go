@@ -166,9 +166,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 				res.Cwd = cwd
 			}
 		}
-		if strings.Contains(res.Title, nextsuggest.MarkerPrefix) {
-			res.Title, _ = nextsuggest.Strip(res.Title)
-		}
+		res.Title, _ = nextsuggest.Strip(res.Title)
 	}
 	if start > 0 {
 		res.Anchor = t.Owners[start-1]
@@ -200,6 +198,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		res.Events = withSubagentUsage(page, subagents, end == n)
 	}
 	stripHistoryEvents(res.Events)
+	res.SuggestionsStripped = true
 	res.FileVersions = collectMessageImageVersions(cmp.Or(req.Cwd, res.Cwd), e.Home, assistantTextsFromHistory(res.Events))
 	res.SessionExists = collectSessionExists(e, assistantLinkTextsFromHistory(res.Events))
 	return res, nil
@@ -211,34 +210,8 @@ func stripHistoryEvents(events []conv.HistoryEvent) {
 		if ev.Type != "assistant" || ev.Message == nil {
 			continue
 		}
-		msg := *ev.Message
-		if len(msg.Content.Blocks) == 0 {
-			if msg.Content.Text == "" {
-				continue
-			}
-			clean, _ := nextsuggest.Strip(msg.Content.Text)
-			if clean != msg.Content.Text {
-				msg.Content.Text = clean
-				ev.Message = &msg
-			}
-			continue
-		}
-		var cloned []transcript.Block
-		for j, b := range msg.Content.Blocks {
-			if b.Type != "text" || b.Text == "" {
-				continue
-			}
-			clean, _ := nextsuggest.Strip(b.Text)
-			if clean != b.Text {
-				if cloned == nil {
-					cloned = slices.Clone(msg.Content.Blocks)
-				}
-				cloned[j].Text = clean
-			}
-		}
-		if cloned != nil {
-			msg.Content.Blocks = cloned
-			ev.Message = &msg
+		if cleaned, changed := conv.StripHistoryAssistantMessage(*ev.Message); changed {
+			ev.Message = &cleaned
 		}
 	}
 }

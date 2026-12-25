@@ -793,3 +793,28 @@ func TestNextSuggestionContentDeltaWithoutMessageStartMatchesStopKey(t *testing.
 		t.Fatalf("缺省 MessageStartBody 时 ContentBlockStopBody 应按记录的 msgID 命中并刷出：%v", got)
 	}
 }
+
+func TestNextSuggestionContentDeltaSwitchMessageIDFlushesAndStrips(t *testing.T) {
+	on := true
+	h := newSuggestHarness(t, &on)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "切换消息ID"})
+	c, l := h.conv(1, "a"), h.link(0)
+	// 不发 MessageStartBody，直接在 ContentDeltaBody 从 m1 切到 m2，随后 delta 与 stop 省略 MessageID
+	// transcript.Reducer 在缺省 MessageStartBody 时沿用同一 live 块；"第一条 <!--" 紧接在 "第二条" 前
+	// 说明 m1 的暂扣前缀已在处理 m2 首包前立即刷出，且 m2 的隐藏注释被完整剥离。
+	h.feed(c, l,
+		initLine("s1"),
+		busOut("agy", bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text", Delta: "第一条 <!--"}),
+		busOut("agy", bridgeproto.ContentDeltaBody{MessageID: "m2", BlockIndex: 0, BlockKind: "text", Delta: "第二条\n<!--zeta-next: "}),
+		busOut("agy", bridgeproto.ContentDeltaBody{BlockIndex: 0, BlockKind: "text", Delta: "新消息建议-->"}),
+		busOut("agy", bridgeproto.ContentBlockStopBody{BlockIndex: 0}),
+		resultOK,
+	)
+	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:切换消息ID", "answer:第一条 <!--第二条"}) {
+		t.Fatalf("直接切换 MessageID 未先刷出前一条或未剥离新消息注释：%v", got)
+	}
+	if got := h.state(1, "next_suggestion"); got != "新消息建议" {
+		t.Fatalf("切换 MessageID 后应提取新消息建议，实得 %q", got)
+	}
+}

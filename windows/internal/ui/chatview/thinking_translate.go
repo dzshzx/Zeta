@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/dzshzx/Zeta/helper/thinktranslate"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
@@ -17,11 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const (
-	defaultThinkingTranslateMaxEntries = 256
-	defaultThinkingTranslateMaxBytes   = 4 << 20 // 4 MiB
-	maxThinkingTranslateAttempts       = 1024
-)
+const maxThinkingTranslateAttempts = 1024
 
 // ThinkingTranslateStatus 是思考块翻译请求返回的结果状态。
 type ThinkingTranslateStatus string
@@ -89,10 +86,9 @@ const (
 	ThinkingTranslateSkipped
 )
 
-type thinkingTranslateCacheItem struct {
-	key         ThinkingTranslateKey
-	translation string
-	bytes       int64
+type thinkingTranslateAttemptItem struct {
+	key   thinkingTranslateAttemptKey
+	state ThinkingTranslateState
 }
 
 type thinkingTranslateWaiter struct {
@@ -132,13 +128,9 @@ func nextThinkingTranslateOwner() uint64 {
 //   - 单飞去重与会话级取消：同键并发请求合并为一次上游调用，单个调用方取消不连坐其他活跃等待者，全部取消时立即取消上游。
 type ThinkingTranslateStore struct {
 	mu         sync.Mutex
-	maxEntries int
-	maxBytes   int64
-	usedBytes  int64
-	entries    map[ThinkingTranslateKey]*list.Element
-	order      *list.List // Front=MRU, Back=LRU
-	attempts   map[thinkingTranslateAttemptKey]ThinkingTranslateState
-	attemptOrd []thinkingTranslateAttemptKey
+	cache      byteLRU[ThinkingTranslateKey, string]
+	attempts   map[thinkingTranslateAttemptKey]*list.Element
+	attemptOrd *list.List // Front=oldest, Back=newest
 	inflight   map[thinkingTranslateAttemptKey]*thinkingTranslateFlight
 	seen       map[string]thinkingTranslateSeenConfig
 	backendGen map[string]uint64
@@ -148,17 +140,15 @@ type ThinkingTranslateStore struct {
 // NewThinkingTranslateStore 创建思考块译文 LRU 缓存；maxEntries 或 maxBytes <= 0 时使用默认值（256 条 / 4 MiB）。
 func NewThinkingTranslateStore(maxEntries int, maxBytes int64) *ThinkingTranslateStore {
 	if maxEntries <= 0 {
-		maxEntries = defaultThinkingTranslateMaxEntries
+		maxEntries = thinktranslate.DefaultMaxCacheEntries
 	}
 	if maxBytes <= 0 {
-		maxBytes = defaultThinkingTranslateMaxBytes
+		maxBytes = thinktranslate.DefaultMaxCacheBytes
 	}
 	return &ThinkingTranslateStore{
-		maxEntries: maxEntries,
-		maxBytes:   maxBytes,
-		entries:    map[ThinkingTranslateKey]*list.Element{},
-		order:      list.New(),
-		attempts:   map[thinkingTranslateAttemptKey]ThinkingTranslateState{},
+		cache:      newByteLRU[ThinkingTranslateKey, string](maxEntries, maxBytes),
+		attempts:   map[thinkingTranslateAttemptKey]*list.Element{},
+		attemptOrd: list.New(),
 		inflight:   map[thinkingTranslateAttemptKey]*thinkingTranslateFlight{},
 		seen:       map[string]thinkingTranslateSeenConfig{},
 		backendGen: map[string]uint64{},
@@ -181,28 +171,34 @@ func makeThinkingTranslateKeys(cfg ThinkingTranslateConfig, targetLocale, text s
 func (s *ThinkingTranslateStore) MaxEntries() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.maxEntries
+	return s.cache.MaxEntries()
 }
 
 // MaxBytes 返回译文总字节上限。
 func (s *ThinkingTranslateStore) MaxBytes() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.maxBytes
+	return s.cache.MaxBytes()
 }
 
 // Len 返回当前已缓存译文条数。
 func (s *ThinkingTranslateStore) Len() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.order.Len()
+	return s.cache.Len()
 }
 
 // UsedBytes 返回当前已缓存译文总字节数。
 func (s *ThinkingTranslateStore) UsedBytes() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.usedBytes
+	return s.cache.UsedBytes()
+}
+
+func cancelAll(cancels []context.CancelFunc) {
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 // SyncConfig 同步主机配置并按需执行定向失效与在途取消。
@@ -211,11 +207,9 @@ func (s *ThinkingTranslateStore) SyncConfig(cfg ThinkingTranslateConfig) {
 		return
 	}
 	s.mu.Lock()
-	cancelList := s.syncConfigLocked(cfg.normalized())
+	cancels := s.syncConfigLocked(cfg.normalized())
 	s.mu.Unlock()
-	for _, cancel := range cancelList {
-		cancel()
-	}
+	cancelAll(cancels)
 }
 
 func (s *ThinkingTranslateStore) syncConfigLocked(cfg ThinkingTranslateConfig) []context.CancelFunc {
@@ -240,9 +234,9 @@ func (s *ThinkingTranslateStore) syncConfigLocked(cfg ThinkingTranslateConfig) [
 		return nil
 	}
 	s.backendGen[cfg.Backend]++
-	cancels := s.cancelBackendFlightsLocked(cfg.Backend)
+	cancels := s.cancelFlightsLocked(func(k thinkingTranslateAttemptKey) bool { return k.Backend == cfg.Backend })
 	if endpointChanged {
-		s.evictBackendEntriesLocked(cfg.Backend)
+		s.cache.DeleteFunc(func(k ThinkingTranslateKey) bool { return k.Backend == cfg.Backend })
 		s.evictBackendAttemptsLocked(cfg.Backend)
 	} else if keyChanged || enabledNow {
 		s.evictBackendAttemptsLocked(cfg.Backend)
@@ -250,10 +244,10 @@ func (s *ThinkingTranslateStore) syncConfigLocked(cfg ThinkingTranslateConfig) [
 	return cancels
 }
 
-func (s *ThinkingTranslateStore) cancelBackendFlightsLocked(backend string) []context.CancelFunc {
+func (s *ThinkingTranslateStore) cancelFlightsLocked(match func(thinkingTranslateAttemptKey) bool) []context.CancelFunc {
 	var cancels []context.CancelFunc
 	for k, f := range s.inflight {
-		if k.Backend != backend {
+		if match != nil && !match(k) {
 			continue
 		}
 		f.done = true
@@ -269,33 +263,15 @@ func (s *ThinkingTranslateStore) cancelBackendFlightsLocked(backend string) []co
 	return cancels
 }
 
-func (s *ThinkingTranslateStore) evictBackendEntriesLocked(backend string) {
-	for el := s.order.Front(); el != nil; {
+func (s *ThinkingTranslateStore) evictBackendAttemptsLocked(backend string) {
+	for el := s.attemptOrd.Front(); el != nil; {
 		next := el.Next()
-		if el.Value.(*thinkingTranslateCacheItem).key.Backend == backend {
-			s.removeLocked(el)
+		item := el.Value.(*thinkingTranslateAttemptItem)
+		if item.key.Backend == backend {
+			delete(s.attempts, item.key)
+			s.attemptOrd.Remove(el)
 		}
 		el = next
-	}
-}
-
-func (s *ThinkingTranslateStore) evictBackendAttemptsLocked(backend string) {
-	kept := s.attemptOrd[:0]
-	for _, k := range s.attemptOrd {
-		if k.Backend == backend {
-			delete(s.attempts, k)
-			continue
-		}
-		if _, ok := s.attempts[k]; ok {
-			kept = append(kept, k)
-		}
-	}
-	clear(s.attemptOrd[len(kept):])
-	s.attemptOrd = kept
-	for k := range s.attempts {
-		if k.Backend == backend {
-			delete(s.attempts, k)
-		}
 	}
 }
 
@@ -308,26 +284,69 @@ func (s *ThinkingTranslateStore) Lookup(cfg ThinkingTranslateConfig, targetLocal
 	key, attemptKey := makeThinkingTranslateKeys(cfg, targetLocale, text)
 	s.mu.Lock()
 	cancels := s.syncConfigLocked(cfg)
-	if el, ok := s.entries[key]; ok {
-		s.order.MoveToFront(el)
-		tr := el.Value.(*thinkingTranslateCacheItem).translation
+	if tr, ok := s.cache.Get(key); ok {
 		s.mu.Unlock()
-		for _, cancel := range cancels {
-			cancel()
-		}
+		cancelAll(cancels)
 		return ThinkingTranslateTranslated, tr
 	}
 	if _, ok := s.inflight[attemptKey]; ok {
 		s.mu.Unlock()
-		for _, cancel := range cancels {
-			cancel()
-		}
+		cancelAll(cancels)
 		return ThinkingTranslatePending, ""
 	}
-	st := s.attempts[attemptKey]
+	st := s.attemptStateLocked(attemptKey)
 	s.mu.Unlock()
-	for _, cancel := range cancels {
-		cancel()
+	cancelAll(cancels)
+	return st, ""
+}
+
+func (s *ThinkingTranslateStore) lookupOrStart(
+	waitCtx context.Context,
+	owner uint64,
+	cfg ThinkingTranslateConfig,
+	targetLocale, text string,
+	live bool,
+	call func(ctx context.Context, text, targetLocale string, manual bool) (ThinkingTranslateResult, error),
+	onDone func(),
+) (ThinkingTranslateState, string) {
+	if s == nil {
+		return ThinkingTranslateIdle, ""
+	}
+	cfg = cfg.normalized()
+	if strings.TrimSpace(text) == "" || !cfg.Ready() {
+		if cfg.Backend != "" {
+			s.SyncConfig(cfg)
+		}
+		return ThinkingTranslateIdle, ""
+	}
+	if waitCtx == nil {
+		waitCtx = context.Background()
+	}
+	key, attemptKey := makeThinkingTranslateKeys(cfg, targetLocale, text)
+	s.mu.Lock()
+	cancels := s.syncConfigLocked(cfg)
+	if tr, ok := s.cache.Get(key); ok {
+		s.mu.Unlock()
+		cancelAll(cancels)
+		return ThinkingTranslateTranslated, tr
+	}
+	_, isPending := s.inflight[attemptKey]
+	st := s.attemptStateLocked(attemptKey)
+	var flight *thinkingTranslateFlight
+	if isPending {
+		st = ThinkingTranslatePending
+	}
+	if call != nil && waitCtx.Err() == nil && ((st == ThinkingTranslateIdle && live) || isPending) {
+		var started bool
+		flight, started = s.startLocked(waitCtx, owner, cfg, attemptKey, false, onDone)
+		if started {
+			st = ThinkingTranslatePending
+		}
+	}
+	s.mu.Unlock()
+	cancelAll(cancels)
+	if flight != nil {
+		go s.runFlight(flight, key, cfg.Backend, targetLocale, text, call)
 	}
 	return st, ""
 }
@@ -361,20 +380,31 @@ func (s *ThinkingTranslateStore) Start(
 	key, attemptKey := makeThinkingTranslateKeys(cfg, targetLocale, text)
 	s.mu.Lock()
 	cancels := s.syncConfigLocked(cfg)
-	if _, ok := s.entries[key]; ok {
+	if _, ok := s.cache.Get(key); ok {
 		s.mu.Unlock()
-		for _, cancel := range cancels {
-			cancel()
-		}
+		cancelAll(cancels)
 		return false
 	}
+	flight, started := s.startLocked(waitCtx, owner, cfg, attemptKey, manual, onDone)
+	s.mu.Unlock()
+	cancelAll(cancels)
+	if flight != nil {
+		go s.runFlight(flight, key, cfg.Backend, targetLocale, text, call)
+	}
+	return started
+}
+
+func (s *ThinkingTranslateStore) startLocked(
+	waitCtx context.Context,
+	owner uint64,
+	cfg ThinkingTranslateConfig,
+	attemptKey thinkingTranslateAttemptKey,
+	manual bool,
+	onDone func(),
+) (*thinkingTranslateFlight, bool) {
 	if !manual {
-		if prev := s.attempts[attemptKey]; prev == ThinkingTranslateFailed || prev == ThinkingTranslateSkipped {
-			s.mu.Unlock()
-			for _, cancel := range cancels {
-				cancel()
-			}
-			return false
+		if prev := s.attemptStateLocked(attemptKey); prev == ThinkingTranslateFailed || prev == ThinkingTranslateSkipped {
+			return nil, false
 		}
 	}
 	if existing, ok := s.inflight[attemptKey]; ok {
@@ -385,14 +415,10 @@ func (s *ThinkingTranslateStore) Start(
 			}
 			s.attachWaiterLocked(existing, owner, waitCtx, onDone)
 		}
-		s.mu.Unlock()
-		for _, cancel := range cancels {
-			cancel()
-		}
-		return true
+		return nil, true
 	}
 	if manual {
-		delete(s.attempts, attemptKey)
+		s.deleteAttemptLocked(attemptKey)
 	}
 	fCtx, fCancel := context.WithCancel(context.Background())
 	flight := &thinkingTranslateFlight{
@@ -406,13 +432,7 @@ func (s *ThinkingTranslateStore) Start(
 	s.attachWaiterLocked(flight, owner, waitCtx, onDone)
 	s.inflight[attemptKey] = flight
 	s.pending.Add(1)
-	s.mu.Unlock()
-	for _, cancel := range cancels {
-		cancel()
-	}
-
-	go s.runFlight(flight, key, cfg.Backend, targetLocale, text, call)
-	return true
+	return flight, true
 }
 
 func (s *ThinkingTranslateStore) attachWaiterLocked(f *thinkingTranslateFlight, owner uint64, waitCtx context.Context, onDone func()) {
@@ -476,17 +496,15 @@ func (s *ThinkingTranslateStore) runFlight(
 			s.setAttemptLocked(f.key, ThinkingTranslateFailed)
 		case res.Status == ThinkingTranslateStatusTranslated:
 			if strings.TrimSpace(res.Translation) != "" {
-				if s.putLocked(key, res.Translation) {
-					delete(s.attempts, f.key)
+				if s.cache.Put(key, res.Translation, int64(len(res.Translation))) {
+					s.deleteAttemptLocked(f.key)
 				} else {
 					s.setAttemptLocked(f.key, ThinkingTranslateSkipped)
 				}
 			} else {
 				s.setAttemptLocked(f.key, ThinkingTranslateFailed)
 			}
-		case res.Status == ThinkingTranslateStatusSkipped || res.Status == ThinkingTranslateStatusTooLong:
-			s.setAttemptLocked(f.key, ThinkingTranslateSkipped)
-		case res.Status == ThinkingTranslateStatusDisabled:
+		case res.Status == ThinkingTranslateStatusSkipped || res.Status == ThinkingTranslateStatusTooLong || res.Status == ThinkingTranslateStatusDisabled:
 			s.setAttemptLocked(f.key, ThinkingTranslateSkipped)
 		default:
 			s.setAttemptLocked(f.key, ThinkingTranslateFailed)
@@ -499,56 +517,33 @@ func (s *ThinkingTranslateStore) runFlight(
 	}
 }
 
+func (s *ThinkingTranslateStore) attemptStateLocked(k thinkingTranslateAttemptKey) ThinkingTranslateState {
+	if el, ok := s.attempts[k]; ok {
+		return el.Value.(*thinkingTranslateAttemptItem).state
+	}
+	return ThinkingTranslateIdle
+}
+
 func (s *ThinkingTranslateStore) setAttemptLocked(k thinkingTranslateAttemptKey, st ThinkingTranslateState) {
-	if _, exists := s.attempts[k]; !exists {
-		s.attemptOrd = append(s.attemptOrd, k)
+	if el, ok := s.attempts[k]; ok {
+		el.Value.(*thinkingTranslateAttemptItem).state = st
+		s.attemptOrd.MoveToBack(el)
+		return
 	}
-	s.attempts[k] = st
-	for len(s.attempts) > maxThinkingTranslateAttempts && len(s.attemptOrd) > 0 {
-		old := s.attemptOrd[0]
-		s.attemptOrd = s.attemptOrd[1:]
-		delete(s.attempts, old)
+	el := s.attemptOrd.PushBack(&thinkingTranslateAttemptItem{key: k, state: st})
+	s.attempts[k] = el
+	for s.attemptOrd.Len() > maxThinkingTranslateAttempts {
+		old := s.attemptOrd.Front()
+		delete(s.attempts, old.Value.(*thinkingTranslateAttemptItem).key)
+		s.attemptOrd.Remove(old)
 	}
 }
 
-func (s *ThinkingTranslateStore) putLocked(key ThinkingTranslateKey, translation string) bool {
-	size := int64(len(translation))
-	if size <= 0 {
-		size = 1
+func (s *ThinkingTranslateStore) deleteAttemptLocked(k thinkingTranslateAttemptKey) {
+	if el, ok := s.attempts[k]; ok {
+		delete(s.attempts, k)
+		s.attemptOrd.Remove(el)
 	}
-	if size > s.maxBytes {
-		if old, ok := s.entries[key]; ok {
-			s.removeLocked(old)
-		}
-		return false
-	}
-	if el, ok := s.entries[key]; ok {
-		it := el.Value.(*thinkingTranslateCacheItem)
-		s.usedBytes -= it.bytes
-		it.translation = translation
-		it.bytes = size
-		s.usedBytes += size
-		s.order.MoveToFront(el)
-	} else {
-		it := &thinkingTranslateCacheItem{key: key, translation: translation, bytes: size}
-		el := s.order.PushFront(it)
-		s.entries[key] = el
-		s.usedBytes += size
-	}
-	for (s.order.Len() > s.maxEntries || s.usedBytes > s.maxBytes) && s.order.Len() > 0 {
-		s.removeLocked(s.order.Back())
-	}
-	return true
-}
-
-func (s *ThinkingTranslateStore) removeLocked(el *list.Element) {
-	it := el.Value.(*thinkingTranslateCacheItem)
-	s.usedBytes -= it.bytes
-	if s.usedBytes < 0 {
-		s.usedBytes = 0
-	}
-	delete(s.entries, it.key)
-	s.order.Remove(el)
 }
 
 // Clear 取消全部在途请求并清空缓存与失败状态。
@@ -557,31 +552,16 @@ func (s *ThinkingTranslateStore) Clear() {
 		return
 	}
 	s.mu.Lock()
-	cancels := make([]context.CancelFunc, 0, len(s.inflight))
-	for k, f := range s.inflight {
-		f.done = true
-		for _, w := range f.waiters {
-			if w.stop != nil {
-				w.stop()
-			}
-		}
-		clear(f.waiters)
-		cancels = append(cancels, f.cancel)
-		delete(s.inflight, k)
-	}
+	cancels := s.cancelFlightsLocked(nil)
 	for b := range s.backendGen {
 		s.backendGen[b]++
 	}
-	clear(s.entries)
-	s.order.Init()
-	s.usedBytes = 0
+	s.cache.Clear()
 	clear(s.attempts)
-	s.attemptOrd = nil
+	s.attemptOrd.Init()
 	clear(s.seen)
 	s.mu.Unlock()
-	for _, cancel := range cancels {
-		cancel()
-	}
+	cancelAll(cancels)
 }
 
 // WaitPending 等待所有后台翻译 goroutine 退出（主要用于单测收尾）。
@@ -636,14 +616,8 @@ func (ch *Chat) CancelThinkingTranslations() {
 	}
 }
 
-func (ch *Chat) startThinkingTranslate(c *ui.Context, cfg ThinkingTranslateConfig, targetLocale, text string, manual bool) bool {
-	call := ch.TranslateThinking
-	if call == nil {
-		return false
-	}
-	waitCtx := ch.ensureTranslateCtx()
-	store := ch.thinkingTranslateStore()
-	return store.Start(waitCtx, ch.thinkingTranslateOwner, cfg, targetLocale, text, manual, call, func() {
+func (ch *Chat) thinkingTranslateDone(c *ui.Context, waitCtx context.Context) func() {
+	return func() {
 		if waitCtx.Err() != nil {
 			return
 		}
@@ -651,62 +625,95 @@ func (ch *Chat) startThinkingTranslate(c *ui.Context, cfg ThinkingTranslateConfi
 			ch.thinkingTranslateRev.Update(func(v uint64) uint64 { return v + 1 })
 			viewstate.Refresh()
 		})
-	})
+	}
+}
+
+func (ch *Chat) startThinkingTranslate(c *ui.Context, cfg ThinkingTranslateConfig, targetLocale, text string, manual bool) bool {
+	call := ch.TranslateThinking
+	if call == nil {
+		return false
+	}
+	waitCtx := ch.ensureTranslateCtx()
+	store := ch.thinkingTranslateStore()
+	return store.Start(waitCtx, ch.thinkingTranslateOwner, cfg, targetLocale, text, manual, call, ch.thinkingTranslateDone(c, waitCtx))
 }
 
 func (ch *Chat) thinkingStepPanel(s items.Step) {
 	c := ui.Current()
 	window := viewstate.Changes()
 	showOrig := ch.thinkingOriginalFlag(s.ID)
-	type panelKey struct {
-		text     string
-		locale   string
-		live     bool
-		running  bool
-		cfg      ThinkingTranslateConfig
-		rev      uint64
-		showOrig bool
-		hasCall  bool
+	running := s.Running()
+	hasText := strings.TrimSpace(s.Text) != ""
+	type translateInput struct {
+		locale  string
+		cfg     ThinkingTranslateConfig
+		rev     uint64
+		hasCall bool
 	}
-	ui.DynamicOn(func() panelKey {
+	type translateResolved struct {
+		showBar     bool
+		st          ThinkingTranslateState
+		translation string
+		locale      string
+	}
+	type barKey struct {
+		showBar  bool
+		st       ThinkingTranslateState
+		showOrig bool
+		locale   string
+	}
+	input := ui.NewMemo(func() translateInput {
 		window()
-		rev := ch.thinkingTranslateRev.Get()
-		cfg := ch.thinkingTranslateConfig()
-		return panelKey{
-			text:     s.Text,
-			locale:   c.Locale(),
-			live:     s.Live,
-			running:  s.Running(),
-			cfg:      cfg,
-			rev:      rev,
-			showOrig: showOrig.Get(),
-			hasCall:  ch.TranslateThinking != nil,
+		return translateInput{
+			locale:  c.Locale(),
+			cfg:     ch.thinkingTranslateConfig(),
+			rev:     ch.thinkingTranslateRev.Get(),
+			hasCall: ch.TranslateThinking != nil,
 		}
-	}, func(pk panelKey) {
-		if pk.running || !pk.hasCall || strings.TrimSpace(pk.text) == "" {
-			ch.stepDetailView(s, pk.text)
-			return
-		}
+	})
+	resolved := ui.NewMemo(func() translateResolved {
+		in := input.Get()
 		store := ch.thinkingTranslateStore()
-		store.SyncConfig(pk.cfg)
-		if !pk.cfg.Ready() {
-			ch.stepDetailView(s, pk.text)
+		if running || !in.hasCall || !hasText || !in.cfg.Ready() {
+			if in.cfg.Backend != "" {
+				store.SyncConfig(in.cfg)
+			}
+			return translateResolved{locale: in.locale}
+		}
+		waitCtx := ch.ensureTranslateCtx()
+		st, translated := store.lookupOrStart(waitCtx, ch.thinkingTranslateOwner, in.cfg, in.locale, s.Text, s.Live, ch.TranslateThinking, ch.thinkingTranslateDone(c, waitCtx))
+		return translateResolved{
+			showBar:     true,
+			st:          st,
+			translation: translated,
+			locale:      in.locale,
+		}
+	})
+	ui.DynamicOn(func() barKey {
+		res := resolved.Get()
+		return barKey{
+			showBar:  res.showBar,
+			st:       res.st,
+			showOrig: showOrig.Get(),
+			locale:   res.locale,
+		}
+	}, func(bk barKey) {
+		if !bk.showBar {
 			return
 		}
-		st, translated := store.Lookup(pk.cfg, pk.locale, pk.text)
-		if (st == ThinkingTranslateIdle && pk.live) || st == ThinkingTranslatePending {
-			ch.startThinkingTranslate(c, pk.cfg, pk.locale, pk.text, false)
-			st, translated = store.Lookup(pk.cfg, pk.locale, pk.text)
-		}
-		ch.thinkingTranslateBar(st, pk.showOrig, showOrig, func() {
+		ch.thinkingTranslateBar(bk.st, bk.showOrig, showOrig, func() {
 			showOrig.Set(false)
-			ch.startThinkingTranslate(c, pk.cfg, pk.locale, pk.text, true)
+			ch.startThinkingTranslate(c, ch.thinkingTranslateConfig(), c.Locale(), s.Text, true)
 			ch.thinkingTranslateRev.Update(func(v uint64) uint64 { return v + 1 })
 		})
-		display := pk.text
-		if st == ThinkingTranslateTranslated && !pk.showOrig && translated != "" {
-			display = translated
+	})
+	ui.DynamicOn(func() string {
+		res := resolved.Get()
+		if res.showBar && res.st == ThinkingTranslateTranslated && !showOrig.Get() && res.translation != "" {
+			return res.translation
 		}
+		return s.Text
+	}, func(display string) {
 		ch.stepDetailView(s, display)
 	})
 }
@@ -733,17 +740,14 @@ func (ch *Chat) thinkingTranslateBar(st ThinkingTranslateState, showOrig bool, s
 						ch.list.HoldPlace()
 					}
 				})
-		case ThinkingTranslateFailed:
-			widget.MutedTextButton(locales.CommonRetry()).Key("thinking-translate-retry").
-				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
-				OnClick(func() {
-					triggerManual()
-					if ch.list != nil {
-						ch.list.HoldPlace()
-					}
-				})
 		default:
-			widget.MutedTextButton(locales.ChatThinkingTranslate()).Key("thinking-translate-trigger").
+			label := locales.ChatThinkingTranslate()
+			key := "thinking-translate-trigger"
+			if st == ThinkingTranslateFailed {
+				label = locales.CommonRetry()
+				key = "thinking-translate-retry"
+			}
+			widget.MutedTextButton(label).Key(key).
 				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
 				OnClick(func() {
 					triggerManual()

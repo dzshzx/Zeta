@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 var labelPrefixes = []string{
@@ -128,7 +130,7 @@ func Sanitize(raw string) string {
 		return ""
 	}
 
-	line = truncateRunes(line, MaxSuggestionRunes)
+	line = fsutil.RunePrefix(line, MaxSuggestionRunes)
 	line = strings.TrimSpace(line)
 	if line == "" || isIgnoredSuggestion(line) {
 		return ""
@@ -238,18 +240,4 @@ func isIgnoredSuggestion(s string) bool {
 		}
 	}
 	return false
-}
-
-func truncateRunes(s string, limit int) string {
-	if limit <= 0 {
-		return ""
-	}
-	count := 0
-	for i := range s {
-		if count == limit {
-			return s[:i]
-		}
-		count++
-	}
-	return s
 }

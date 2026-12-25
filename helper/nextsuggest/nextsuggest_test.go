@@ -832,3 +832,28 @@ func TestStreamRandomizedFuzzEquivalence(t *testing.T) {
 		}
 	}
 }
+
+func TestStripFastPathMatchesStreamWithoutMarker(t *testing.T) {
+	inputs := []string{
+		"",
+		"   \t  ",
+		"hello world   \n\n\t",
+		"line1\r\nline2\r\n",
+		"trailing bare CR\r",
+		"partial prefix\n<!--zeta-ne",
+		"partial angle\n<",
+		"partial comment\n<!--",
+		"partial comment with crlf\r\n<!--zeta-ne",
+		"partial prefix followed by bare cr\n<!--zeta-ne\r",
+	}
+	for _, in := range inputs {
+		gotClean, gotSugg := Strip(in)
+		wantClean, wantSugg := runStreamChunks([]string{in})
+		if gotClean != wantClean || gotSugg != wantSugg {
+			t.Fatalf("Strip(%q) = (%q, %q), stream = (%q, %q)", in, gotClean, gotSugg, wantClean, wantSugg)
+		}
+		if gotClean != in || gotSugg != "" {
+			t.Fatalf("Strip(%q) = (%q, %q), want verbatim with empty suggestion", in, gotClean, gotSugg)
+		}
+	}
+}

@@ -196,6 +196,9 @@ func (a *Page) syncThinkingTranslate(list *chatview.Chat, backend string, boundR
 		if boundRemote != nil {
 			*boundRemote = nil
 		}
+		if a.thinkingTranslateStore != nil && list.ThinkingTranslateConfig != nil {
+			a.thinkingTranslateStore.SyncConfig(list.ThinkingTranslateConfig())
+		}
 		return
 	}
 	sameRemote := boundRemote != nil && *boundRemote == r

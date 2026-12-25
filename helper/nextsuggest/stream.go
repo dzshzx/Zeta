@@ -87,11 +87,10 @@ type Stream struct {
 	pendingWSDroppable bool
 	pendingLineWS      []byte
 
-	markerState        markerState
-	pendingMarker      []byte
-	markerPayloadStart int
-	markerPayloadEnd   int
-	markerDashCount    int
+	markerState      markerState
+	pendingMarker    []byte
+	markerPayloadEnd int
+	markerDashCount  int
 
 	suggestion string
 }
@@ -108,10 +107,14 @@ func (s *Stream) Write(chunk string) string {
 	}
 	var out strings.Builder
 	out.Grow(len(chunk))
-	for i := 0; i < len(chunk); i++ {
-		s.stepByte(chunk[i], &out)
-	}
+	s.writeTo(chunk, &out)
 	return out.String()
+}
+
+func (s *Stream) writeTo(chunk string, out *strings.Builder) {
+	for i := 0; i < len(chunk); i++ {
+		s.stepByte(chunk[i], out)
+	}
 }
 
 // Flush 在内容块结束、回合收尾或流中断时调用，刷出所有未成型的暂扣前缀与空白，
@@ -119,13 +122,18 @@ func (s *Stream) Write(chunk string) string {
 // 重复调用 Flush 幂等且返回空串。
 func (s *Stream) Flush() string {
 	var out strings.Builder
+	s.flushTo(&out)
+	return out.String()
+}
+
+func (s *Stream) flushTo(out *strings.Builder) {
 	if s.sawCR {
 		s.sawCR = false
-		s.handleNonNewline('\r', &out)
+		s.handleNonNewline('\r', out)
 	}
 	switch s.markerState {
 	case mcTrail:
-		payload := string(s.pendingMarker[s.markerPayloadStart:s.markerPayloadEnd])
+		payload := string(s.pendingMarker[len(MarkerPrefix):s.markerPayloadEnd])
 		s.suggestion = Sanitize(payload)
 		s.pendingMarker = s.pendingMarker[:0]
 		s.pendingLineWS = s.pendingLineWS[:0]
@@ -133,7 +141,7 @@ func (s *Stream) Flush() string {
 		s.pendingWSDroppable = false
 		s.markerState = mcNone
 	case mcPrefix, mcBody:
-		s.flushPending(&out)
+		s.flushPending(out)
 		if len(s.pendingMarker) > 0 {
 			out.Write(s.pendingMarker)
 			s.emittedAny = true
@@ -147,10 +155,9 @@ func (s *Stream) Flush() string {
 			s.pendingLineWS = s.pendingLineWS[:0]
 			s.pendingWSDroppable = false
 		} else {
-			s.flushPending(&out)
+			s.flushPending(out)
 		}
 	}
-	return out.String()
 }
 
 // Suggestion 返回截至目前已剥离并清洗后的最后一条有效建议（无则为空串）。
@@ -181,7 +188,7 @@ func (s *Stream) stepByte(b byte, out *strings.Builder) {
 func (s *Stream) handleLineEnd(crlf bool, out *strings.Builder) {
 	if s.markerState != mcNone {
 		if s.markerState == mcTrail {
-			payload := string(s.pendingMarker[s.markerPayloadStart:s.markerPayloadEnd])
+			payload := string(s.pendingMarker[len(MarkerPrefix):s.markerPayloadEnd])
 			s.suggestion = Sanitize(payload)
 			s.pendingMarker = s.pendingMarker[:0]
 			s.pendingLineWS = s.pendingLineWS[:0]
@@ -330,7 +337,6 @@ func (s *Stream) stepMarker(b byte, out *strings.Builder) {
 			s.col++
 			if len(s.pendingMarker) == len(MarkerPrefix) {
 				s.markerState = mcBody
-				s.markerPayloadStart = len(s.pendingMarker)
 				s.markerDashCount = 0
 			}
 			return

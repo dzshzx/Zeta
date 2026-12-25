@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.setThinkingTranslateSettings
 import com.dzshzx.zeta.core.testThinkingTranslate
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -95,6 +96,13 @@ internal fun thinkingTranslateStatusSummary(settings: HubDeviceCoreSettings): St
         else -> Strings.settingsThinkingTranslateOff()
     }
 
+private data class DraftValidation(
+    val originChanged: Boolean,
+    val needsOriginKeyAction: Boolean,
+    val problem: String?,
+    val canTest: Boolean,
+)
+
 private sealed interface TestOutcome {
     data object Ok : TestOutcome
 
@@ -165,13 +173,31 @@ internal fun ThinkingTranslateScreen(
 
     val savedBaseUrl = saved?.thinkingTranslateBaseUrl.orEmpty()
     val savedHasKey = saved?.thinkingTranslateHasKey == true
+    val lang = UiLanguage.current
+    val validation =
+        remember(initialized, draft, savedBaseUrl, savedHasKey, lang) {
+            if (!initialized) {
+                DraftValidation(
+                    originChanged = false,
+                    needsOriginKeyAction = false,
+                    problem = null,
+                    canTest = false,
+                )
+            } else {
+                DraftValidation(
+                    originChanged = draft.originChanged(savedBaseUrl, savedHasKey),
+                    needsOriginKeyAction = draft.needsOriginKeyAction(savedBaseUrl, savedHasKey),
+                    problem = draft.problem(savedBaseUrl, savedHasKey),
+                    canTest = draft.canTest(savedBaseUrl, savedHasKey),
+                )
+            }
+        }
     val dirty = initialized && draft != initial
-    val validationProblem = if (initialized) draft.problem(savedBaseUrl, savedHasKey) else null
+    val validationProblem = validation.problem
     val canSave = initialized && ready && dirty && validationProblem == null && !saving
-    val canTest =
-        initialized && ready && !saving && !testing && draft.canTest(savedBaseUrl, savedHasKey)
-    val originChanged = initialized && draft.originChanged(savedBaseUrl, savedHasKey)
-    val needsOriginKeyAction = initialized && draft.needsOriginKeyAction(savedBaseUrl, savedHasKey)
+    val canTest = initialized && ready && !saving && !testing && validation.canTest
+    val originChanged = validation.originChanged
+    val needsOriginKeyAction = validation.needsOriginKeyAction
 
     fun updateDraft(next: ThinkingTranslateDraft) {
         draft = next

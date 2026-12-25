@@ -116,6 +116,21 @@ object Device {
         trace("按", began, "返回键")
     }
 
+    const val DEFAULT_ARTIFACTS_DIR = "/data/local/tmp/zeta-devicetest/manual"
+
+    fun artifactsDir(fallback: Boolean = true): String? {
+        val dir = arg("artifacts") ?: if (fallback) DEFAULT_ARTIFACTS_DIR else return null
+        sh("mkdir -p ${q(dir)}")
+        return dir
+    }
+
+    fun artifactScreenshot(fileName: String, fallback: Boolean = true): String? {
+        val dir = artifactsDir(fallback = fallback) ?: return null
+        val path = "$dir/$fileName"
+        screenshot(path)
+        return path
+    }
+
     fun screenshot(path: String) {
         run("screencap -p > ${q(path)}")
     }

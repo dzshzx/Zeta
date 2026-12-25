@@ -16,7 +16,6 @@ type suggestStreamKey struct {
 }
 
 type suggestStreamEntry struct {
-	key            suggestStreamKey
 	stream         *nextsuggest.Stream
 	hasVisibleText bool
 }
@@ -49,16 +48,21 @@ func (c *Conversation) clearNextSuggestion() bool {
 
 // beginTurnSuggestState 在新一轮开始（首轮或续跑排队轮次）时重置轮内建议解析态并立即清空旧建议。
 func (c *Conversation) beginTurnSuggestState(isCompact bool) {
-	c.resetNextSuggestStreams()
-	c.turnSuggestion = ""
-	c.turnIsCompact = isCompact
+	c.resetTurnSuggestState(isCompact)
 	c.clearNextSuggestion()
 }
 
-func (c *Conversation) resetNextSuggestStreams() {
+func (c *Conversation) resetTurnSuggestState(isCompact bool) {
 	c.suggestStreams = nil
 	c.suggestStreamOrder = nil
 	c.suggestMsgID = ""
+	c.turnSuggestion = ""
+	c.turnIsCompact = isCompact
+}
+
+func (c *Conversation) finishReducerTurn(now int64) {
+	c.flushNextSuggestStreams(now)
+	c.r.FinishTurnAt(false, now)
 }
 
 func (c *Conversation) recordTurnSuggestion(hasVisibleText bool, suggestion string) {
@@ -82,7 +86,6 @@ func (c *Conversation) ensureSuggestStream(key suggestStreamKey) *suggestStreamE
 	entry := c.suggestStreams[key]
 	if entry == nil {
 		entry = &suggestStreamEntry{
-			key:    key,
 			stream: nextsuggest.NewStream(),
 		}
 		c.suggestStreams[key] = entry
@@ -95,7 +98,9 @@ func (c *Conversation) handleSuggestContentDelta(f bridgeproto.Frame, b bridgepr
 	if !c.isMainSession() || b.BlockKind == "thinking" {
 		return c.r.ApplyBusFrameForSession(f, b, now, c.file)
 	}
-	if b.MessageID != "" && c.suggestMsgID == "" {
+	flushed := false
+	if b.MessageID != "" && b.MessageID != c.suggestMsgID {
+		flushed = c.flushNextSuggestStreams(now)
 		c.suggestMsgID = b.MessageID
 	}
 	key := suggestStreamKey{msgID: c.resolveSuggestMsgID(b.MessageID), blockIndex: b.BlockIndex}
@@ -105,23 +110,13 @@ func (c *Conversation) handleSuggestContentDelta(f bridgeproto.Frame, b bridgepr
 		entry.hasVisibleText = true
 	}
 	if out == "" {
-		return false
+		return flushed
 	}
 	b.Delta = out
-	return c.r.ApplyBusFrameForSession(f, b, now, c.file)
+	return c.r.ApplyBusFrameForSession(f, b, now, c.file) || flushed
 }
 
-func (c *Conversation) flushSuggestStreamEntry(key suggestStreamKey, now int64) bool {
-	if c.suggestStreams == nil {
-		return false
-	}
-	entry, ok := c.suggestStreams[key]
-	if !ok {
-		return false
-	}
-	delete(c.suggestStreams, key)
-	c.suggestStreamOrder = slices.DeleteFunc(c.suggestStreamOrder, func(k suggestStreamKey) bool { return k == key })
-
+func (c *Conversation) flushStreamEntry(key suggestStreamKey, entry *suggestStreamEntry, now int64) bool {
 	rem := entry.stream.Flush()
 	if strings.TrimSpace(rem) != "" {
 		entry.hasVisibleText = true
@@ -140,14 +135,37 @@ func (c *Conversation) flushSuggestStreamEntry(key suggestStreamKey, now int64) 
 	return c.r.ApplyBusFrameForSession(f, b, now, c.file)
 }
 
-func (c *Conversation) flushNextSuggestStreams(now int64) bool {
-	if len(c.suggestStreamOrder) == 0 {
+func (c *Conversation) flushSuggestStreamEntry(key suggestStreamKey, now int64) bool {
+	if c.suggestStreams == nil {
 		return false
 	}
-	keys := slices.Clone(c.suggestStreamOrder)
+	entry, ok := c.suggestStreams[key]
+	if !ok {
+		return false
+	}
+	delete(c.suggestStreams, key)
+	if len(c.suggestStreams) == 0 {
+		c.suggestStreams, c.suggestStreamOrder = nil, nil
+	} else {
+		c.suggestStreamOrder = slices.DeleteFunc(c.suggestStreamOrder, func(k suggestStreamKey) bool { return k == key })
+	}
+	return c.flushStreamEntry(key, entry, now)
+}
+
+func (c *Conversation) flushNextSuggestStreams(now int64) bool {
+	if len(c.suggestStreamOrder) == 0 {
+		c.suggestStreams, c.suggestStreamOrder = nil, nil
+		return false
+	}
+	order, streams := c.suggestStreamOrder, c.suggestStreams
+	c.suggestStreams, c.suggestStreamOrder = nil, nil
 	changed := false
-	for _, key := range keys {
-		if c.flushSuggestStreamEntry(key, now) {
+	for _, key := range order {
+		entry := streams[key]
+		if entry == nil {
+			continue
+		}
+		if c.flushStreamEntry(key, entry, now) {
 			changed = true
 		}
 	}
@@ -183,8 +201,7 @@ func (c *Conversation) stripAssistantBody(b bridgeproto.AssistantMessageBody) br
 func (c *Conversation) settleNextSuggestion(outcome string) {
 	cand := c.turnSuggestion
 	isCompact := c.turnIsCompact
-	c.turnSuggestion = ""
-	c.turnIsCompact = false
+	c.resetTurnSuggestState(false)
 	if outcome != outcomeDone ||
 		!c.isMainSession() ||
 		!c.nextSuggestionEnabled() ||
@@ -199,17 +216,23 @@ func (c *Conversation) settleNextSuggestion(outcome string) {
 	c.nextSuggestion = cand
 }
 
-func stripHistoryAssistantMessage(msg transcript.Message) transcript.Message {
+// StripHistoryAssistantMessage 剥离单条历史助手消息中的隐藏下一句建议注释，
+// 返回清洗后的消息与是否发生实际变更；仅在首个变更块处惰性拷贝 Blocks，不修改调用方切片。
+func StripHistoryAssistantMessage(msg transcript.Message) (transcript.Message, bool) {
 	if len(msg.Content.Blocks) == 0 {
-		if msg.Content.Text != "" {
-			clean, _ := nextsuggest.Strip(msg.Content.Text)
-			msg.Content.Text = clean
+		if msg.Content.Text == "" {
+			return msg, false
 		}
-		return msg
+		clean, _ := nextsuggest.Strip(msg.Content.Text)
+		if clean != msg.Content.Text {
+			msg.Content.Text = clean
+			return msg, true
+		}
+		return msg, false
 	}
 	var cloned []transcript.Block
 	for i, blk := range msg.Content.Blocks {
-		if blk.Type != "text" {
+		if blk.Type != "text" || blk.Text == "" {
 			continue
 		}
 		clean, _ := nextsuggest.Strip(blk.Text)
@@ -222,6 +245,7 @@ func stripHistoryAssistantMessage(msg transcript.Message) transcript.Message {
 	}
 	if cloned != nil {
 		msg.Content.Blocks = cloned
+		return msg, true
 	}
-	return msg
+	return msg, false
 }

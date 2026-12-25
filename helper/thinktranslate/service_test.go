@@ -3,6 +3,7 @@ package thinktranslate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/openaiclient"
 )
 
 const sampleEnglishThinking = "Let me carefully analyze how the HTTP client handles redirects and ensures API keys are never leaked across origins."
@@ -808,3 +811,82 @@ func jsonResponse(body string) *http.Response {
 type stringReadCloser struct{ *strings.Reader }
 
 func (*stringReadCloser) Close() error { return nil }
+
+func TestStripFencedCodeBlocksAndURLsEdgeCases(t *testing.T) {
+	fenceCases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"empty", "", ""},
+		{"trailing newline", "hello\n", "hello\n"},
+		{"crlf fenced block", "a\r\n```go\r\ncode\r\n```\r\nb", "a\r\n\nb"},
+		{"last line fence opener", "keep\n```go", "keep\n"},
+		{"starts with fence and trailing newline", "```go\ncode\n```\n", "\n"},
+		{"backtick info string stays prose", "```foo`bar\nkeep", "```foo`bar\nkeep"},
+		{"tilde fence", "a\n~~~\ncode\n~~~\nb", "a\n\nb"},
+	}
+	for _, tc := range fenceCases {
+		t.Run("fence/"+tc.name, func(t *testing.T) {
+			if got := stripFencedCodeBlocks(tc.in); got != tc.want {
+				t.Fatalf("stripFencedCodeBlocks(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+
+	urlCases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"no scheme fast path", "plain prose without links", "plain prose without links"},
+		{"mixed case scheme", "See HTTPS://Example.COM/Path here", "See   here"},
+		{"adjacent and nested urls", "http://a)https://b (ws://c/d)", " )  ( )"},
+		{"prefix without word boundary", "prefixhttp://example.com/x ok", "prefix  ok"},
+		{"unknown scheme before known scheme", "foo://http://bar", "foo:// "},
+		{"trailing empty path", "visit https://", "visit  "},
+		{"conversation scheme", "open conversation://12345 now", "open   now"},
+	}
+	for _, tc := range urlCases {
+		t.Run("url/"+tc.name, func(t *testing.T) {
+			if got := stripURLs(tc.in); got != tc.want {
+				t.Fatalf("stripURLs(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestProbe_PreservesErrorChainAndRedactsKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("invalid key sk-probe-chain-secret"))
+	}))
+	defer srv.Close()
+
+	err := Probe(context.Background(), Config{
+		BaseURL: srv.URL,
+		APIKey:  "sk-probe-chain-secret",
+		Model:   "m",
+	})
+	if err == nil {
+		t.Fatal("expected API status error")
+	}
+	if strings.Contains(err.Error(), "sk-probe-chain-secret") {
+		t.Fatalf("Probe leaked API key: %v", err)
+	}
+	var statusErr *openaiclient.APIStatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected *openaiclient.APIStatusError(401), got %T %v", err, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = Probe(ctx, Config{
+		BaseURL: srv.URL,
+		APIKey:  "sk-probe-chain-secret",
+		Model:   "m",
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}

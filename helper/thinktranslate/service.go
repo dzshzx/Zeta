@@ -81,9 +81,7 @@ type Service struct {
 	genCtx    context.Context
 	genCancel context.CancelFunc
 
-	rootCtx    context.Context
-	rootCancel context.CancelFunc
-	drained    bool
+	drained bool
 
 	cache           *lruCache
 	autoFailed      map[[32]byte]struct{}
@@ -99,11 +97,8 @@ type Service struct {
 // If cfg is incomplete or invalid, the Service starts in the disabled/unready state
 // until a valid configuration is applied via UpdateConfig.
 func NewService(cfg Config) *Service {
-	rootCtx, rootCancel := context.WithCancel(context.Background())
-	genCtx, genCancel := context.WithCancel(rootCtx)
+	genCtx, genCancel := context.WithCancel(context.Background())
 	s := &Service{
-		rootCtx:    rootCtx,
-		rootCancel: rootCancel,
 		genCtx:     genCtx,
 		genCancel:  genCancel,
 		cache:      newLRUCache(DefaultMaxCacheEntries, DefaultMaxCacheBytes),
@@ -151,6 +146,15 @@ func buildClient(cfg Config) (*openaiclient.Client, error) {
 // Replaced or disabled HTTP clients have CloseIdleConnections called outside the lock.
 func (s *Service) UpdateConfig(raw Config) error {
 	next := normalizeConfig(raw)
+	wantClient := next.Enabled && next.BaseURL != "" && next.Model != ""
+
+	s.mu.Lock()
+	if s.drained || (next == s.cfg && (s.client != nil) == wantClient) {
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+
 	newClient, buildErr := buildClient(next)
 
 	s.mu.Lock()
@@ -192,7 +196,7 @@ func (s *Service) UpdateConfig(raw Config) error {
 		if oldCancel != nil {
 			oldCancel()
 		}
-		s.genCtx, s.genCancel = context.WithCancel(s.rootCtx)
+		s.genCtx, s.genCancel = context.WithCancel(context.Background())
 		s.flights = make(map[[32]byte]*flight)
 	}
 
@@ -213,20 +217,21 @@ func (s *Service) Translate(ctx context.Context, req Request) Result {
 	normLang := NormalizeTargetLang(req.Lang)
 
 	s.mu.Lock()
-	if s.drained {
-		s.mu.Unlock()
-		return Result{Status: StatusDisabled}
-	}
-	if !s.cfg.Enabled || s.client == nil {
-		s.mu.Unlock()
+	disabled := s.drained || !s.cfg.Enabled || s.client == nil
+	s.mu.Unlock()
+	if disabled {
 		return Result{Status: StatusDisabled}
 	}
 	if status, skip := CheckHeuristic(req.Text, normLang, req.Manual); skip {
-		s.mu.Unlock()
 		return Result{Status: status}
 	}
-
 	key := cacheKey(normLang, req.Text)
+
+	s.mu.Lock()
+	if s.drained || !s.cfg.Enabled || s.client == nil {
+		s.mu.Unlock()
+		return Result{Status: StatusDisabled}
+	}
 	if cached, ok := s.cache.Get(key); ok {
 		s.mu.Unlock()
 		return Result{Status: StatusTranslated, Translation: cached}
@@ -261,10 +266,9 @@ func (s *Service) Translate(ctx context.Context, req Request) Result {
 		s.flights[key] = f
 		startGen := s.gen
 		client := s.client
-		apiKey := s.cfg.APIKey
 		s.activeFlights++
 		s.wg.Add(1)
-		go s.runFlight(flightCtx, f, startGen, client, apiKey, normLang, req.Text)
+		go s.runFlight(flightCtx, f, startGen, client, normLang, req.Text)
 	}
 	s.mu.Unlock()
 
@@ -295,7 +299,6 @@ func (s *Service) runFlight(
 	f *flight,
 	startGen uint64,
 	client *openaiclient.Client,
-	apiKey string,
 	normLang string,
 	sourceText string,
 ) {
@@ -323,8 +326,7 @@ func (s *Service) runFlight(
 		Messages: buildTranslationMessages(normLang, sourceText),
 	})
 	if err != nil {
-		reason := openaiclient.RedactSecret(err.Error(), apiKey)
-		s.finishFlight(f, startGen, flightCtx, Result{Status: StatusError, Reason: reason})
+		s.finishFlight(f, startGen, flightCtx, Result{Status: StatusError, Reason: err.Error()})
 		return
 	}
 	translated := strings.TrimSpace(resp.Content)
@@ -379,17 +381,17 @@ func (s *Service) clearAutoFailedLocked() {
 // singleflight goroutine to exit, and closes idle HTTP connections.
 func (s *Service) Drain() {
 	s.mu.Lock()
-	s.drained = true
-	s.gen++
-	if s.genCancel != nil {
-		s.genCancel()
+	var client *openaiclient.Client
+	if !s.drained {
+		s.drained = true
+		s.gen++
+		if s.genCancel != nil {
+			s.genCancel()
+		}
+		s.flights = make(map[[32]byte]*flight)
+		client = s.client
+		s.client = nil
 	}
-	if s.rootCancel != nil {
-		s.rootCancel()
-	}
-	s.flights = make(map[[32]byte]*flight)
-	client := s.client
-	s.client = nil
 	s.mu.Unlock()
 
 	s.wg.Wait()
@@ -443,7 +445,7 @@ func Probe(ctx context.Context, raw Config) error {
 		},
 	})
 	if err != nil {
-		return errors.New(openaiclient.RedactSecret(err.Error(), cfg.APIKey))
+		return err
 	}
 	if strings.TrimSpace(resp.Content) == "" {
 		return errors.New("thinktranslate: model returned empty content")

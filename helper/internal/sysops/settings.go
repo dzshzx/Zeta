@@ -129,16 +129,10 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	if originChanged && !willApplyKey && (existingKey != "" || (keyErr != nil && keyPathExists)) {
 		return sessionproto.CoreSettings{}, false, locales.Err("errThinkingTranslateOriginKeyRequired")
 	}
-	if keyErr != nil {
-		switch {
-		case patch.ThinkingTranslateAPIKey != nil && !patch.IfUnset:
-			// 显式传空串清空或新合法密钥覆写时跳过旧密钥读取错误，允许自愈。
-		case patch.ThinkingTranslateBaseURL == nil && patch.ThinkingTranslateAPIKey == nil:
-			// 无关主机设置更新不被损坏/超长/不可读的密钥文件阻断。
-		case patch.ThinkingTranslateAPIKey != nil && patch.IfUnset:
-			// 无法确认现有密钥状态时，IfUnset 不得盲目覆盖不可读密钥文件。
-			return sessionproto.CoreSettings{}, false, keyErr
-		}
+	// 无法确认现有密钥状态时，IfUnset 不得盲目覆盖不可读密钥文件；
+	// 显式写/删密钥（自愈）及无关设置更新允许继续，换源站已在上方 originChanged 拦截。
+	if keyErr != nil && patch.ThinkingTranslateAPIKey != nil && patch.IfUnset {
+		return sessionproto.CoreSettings{}, false, keyErr
 	}
 
 	type keyOp int
@@ -263,6 +257,34 @@ func applyOptionalStringPatch(dst **string, src *string, ifUnset bool, normalize
 	return true
 }
 
+// ValidateThinkingTranslateEndpoint 校验思维链翻译的 BaseURL 与模型名；
+// allowEmpty 为 true 时忽略空值（用于局部补丁），为 false 时要求两者均非空且合法。
+func ValidateThinkingTranslateEndpoint(baseURL, model string, allowEmpty bool) error {
+	if val := strings.TrimSpace(baseURL); val != "" || !allowEmpty {
+		if err := openaiclient.ValidateBaseURL(val); err != nil {
+			return locales.Err("errThinkingTranslateBaseURL")
+		}
+	}
+	if val := strings.TrimSpace(model); val != "" || !allowEmpty {
+		if err := openaiclient.ValidateModel(val); err != nil {
+			return locales.Err("errThinkingTranslateModel")
+		}
+	}
+	return nil
+}
+
+// ValidateThinkingTranslateAPIKey 去除首尾空白并校验思维链翻译 API Key 的长度与字符合法性。
+func ValidateThinkingTranslateAPIKey(raw string) (string, error) {
+	val := strings.TrimSpace(raw)
+	if len(val) > MaxThinkingTranslateKeyBytes {
+		return "", locales.Err("errThinkingTranslateKeyTooLong")
+	}
+	if err := openaiclient.ValidateAPIKey(val); err != nil {
+		return "", locales.Err("errThinkingTranslateAPIKey")
+	}
+	return val, nil
+}
+
 func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 	if p.DefaultHarness != nil {
 		val := strings.TrimSpace(*p.DefaultHarness)
@@ -281,27 +303,19 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 			return locales.Err("errIdleMinutes", "max", strconv.Itoa(sessionproto.MaxIdleMinutes))
 		}
 	}
+	var baseURL, model string
 	if p.ThinkingTranslateBaseURL != nil {
-		if val := strings.TrimSpace(*p.ThinkingTranslateBaseURL); val != "" {
-			if err := openaiclient.ValidateBaseURL(val); err != nil {
-				return locales.Err("errThinkingTranslateBaseURL")
-			}
-		}
+		baseURL = *p.ThinkingTranslateBaseURL
 	}
 	if p.ThinkingTranslateModel != nil {
-		if val := strings.TrimSpace(*p.ThinkingTranslateModel); val != "" {
-			if err := openaiclient.ValidateModel(val); err != nil {
-				return locales.Err("errThinkingTranslateModel")
-			}
-		}
+		model = *p.ThinkingTranslateModel
+	}
+	if err := ValidateThinkingTranslateEndpoint(baseURL, model, true); err != nil {
+		return err
 	}
 	if p.ThinkingTranslateAPIKey != nil {
-		val := strings.TrimSpace(*p.ThinkingTranslateAPIKey)
-		if len(val) > MaxThinkingTranslateKeyBytes {
-			return locales.Err("errThinkingTranslateKeyTooLong")
-		}
-		if err := openaiclient.ValidateAPIKey(val); err != nil {
-			return locales.Err("errThinkingTranslateAPIKey")
+		if _, err := ValidateThinkingTranslateAPIKey(*p.ThinkingTranslateAPIKey); err != nil {
+			return err
 		}
 	}
 	return nil

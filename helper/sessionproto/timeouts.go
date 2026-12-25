@@ -13,6 +13,8 @@ const (
 	SlowConfigCallTimeout = 3 * time.Minute
 	// CLIActionTimeout 是安装或更新 CLI（agy/codex install、update）的超时（核心端自身上限 5 分钟）。
 	CLIActionTimeout = 6 * time.Minute
+	// ThinkingTranslateTimeout 是思维链翻译与端点连通性测试（serve[bulk]）的单次请求超时。
+	ThinkingTranslateTimeout = 30 * time.Second
 )
 
 // IsSlowConfigMethod 报告一个 config.* RPC 方法是否可能触发外部 CLI、网络或模型探测而需要慢超时。

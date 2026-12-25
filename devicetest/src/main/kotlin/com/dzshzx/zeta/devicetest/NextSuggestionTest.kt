@@ -39,9 +39,7 @@ class NextSuggestionTest {
     private fun sendButton(): BySelector = By.displayId(0).pkg(Zeta.PKG).desc("发送")
 
     private fun captureIfArtifacts(name: String) {
-        val dir = Device.arg("artifacts") ?: return
-        Device.sh("mkdir -p ${Device.q(dir)}")
-        runCatching { Device.screenshot("$dir/$name.png") }
+        runCatching { Device.artifactScreenshot("$name.png", fallback = false) }
     }
 
     @Test

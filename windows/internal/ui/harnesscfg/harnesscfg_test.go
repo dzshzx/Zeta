@@ -193,8 +193,8 @@ func TestDeviceAndToolReadsPreserveSettingsPush(t *testing.T) {
 	for _, f := range queued {
 		f()
 	}
-	if page.defaults == nil || page.coreSettings == nil || *page.coreSettings != fresh || dev.idle == nil || *dev.idle != 30 {
-		t.Fatalf("工具或设备读取覆盖了推送，设置 %+v，闲置时间 %v", page.coreSettings, dev.idle)
+	if page.defaults == nil || page.coreSettings == nil || *page.coreSettings != fresh || dev.coreSettings == nil || dev.coreSettings.IdleMinutes != 30 {
+		t.Fatalf("工具或设备读取覆盖了推送，设置 %+v，设备设置 %+v", page.coreSettings, dev.coreSettings)
 	}
 	if got, ok := binding.Current(); !ok || got != fresh {
 		t.Fatalf("缓存 %+v", got)

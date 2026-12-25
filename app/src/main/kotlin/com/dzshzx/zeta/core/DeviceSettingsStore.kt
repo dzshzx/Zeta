@@ -296,10 +296,6 @@ internal constructor(
     /** 核心推送或最近读写缓存的该主机整机核心配置（含思维链翻译只读字段）；尚未收到时为 null。 */
     fun coreSettings(backend: String): HubDeviceCoreSettings? = hubCoreSettings[backend]
 
-    /** 该主机思维链自动翻译是否已就绪（启用且端点与模型均非空）。 */
-    fun thinkingTranslateReady(backend: String): Boolean =
-        hubCoreSettings[backend]?.thinkingTranslateReady == true
-
     internal fun hasPendingThinkingTranslateWrite(backend: String): Boolean =
         (pendingThinkingTranslateWrites[backend] ?: 0) > 0
 

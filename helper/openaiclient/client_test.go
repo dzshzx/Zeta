@@ -465,3 +465,53 @@ func TestClient_DoesNotDrainOnReadError(t *testing.T) {
 		t.Fatalf("expected response body closed")
 	}
 }
+
+func TestClient_ExtraBodyPreMarshaledSnapshotAndError(t *testing.T) {
+	if _, err := NewClient(ClientConfig{
+		BaseURL: "https://example.com/v1",
+		Model:   "m",
+		ExtraBody: map[string]any{
+			"bad": make(chan int),
+		},
+	}); err == nil || !strings.Contains(err.Error(), "marshal extra_body") {
+		t.Fatalf("expected marshal extra_body error, got %v", err)
+	}
+
+	nested := map[string]any{"flag": true}
+	items := []string{"a", "b"}
+	c, err := NewClient(ClientConfig{
+		BaseURL: "https://example.com/v1",
+		Model:   "m",
+		ExtraBody: map[string]any{
+			"nested": nested,
+			"items":  items,
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	defer c.CloseIdleConnections()
+
+	// 构造后修改调用方嵌套 map / slice 不得影响已冻结的请求载荷。
+	nested["flag"] = false
+	nested["extra"] = "mutated"
+	items[0] = "MUTATED"
+
+	payload, err := c.marshalPayload(ChatRequest{Messages: []Message{{Role: RoleUser, Content: "hi"}}})
+	if err != nil {
+		t.Fatalf("marshalPayload: %v", err)
+	}
+	var got struct {
+		Nested map[string]any `json:"nested"`
+		Items  []string       `json:"items"`
+	}
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if got.Nested["flag"] != true || len(got.Nested) != 1 {
+		t.Fatalf("nested extra_body mutated: %+v", got.Nested)
+	}
+	if len(got.Items) != 2 || got.Items[0] != "a" || got.Items[1] != "b" {
+		t.Fatalf("slice extra_body mutated: %+v", got.Items)
+	}
+}

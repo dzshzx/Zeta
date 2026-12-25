@@ -75,10 +75,7 @@ class MermaidRenderTest {
             bounds.width() > 200 && bounds.height() > 60,
         )
 
-        val dir = Device.arg("artifacts") ?: "/data/local/tmp/zeta-devicetest/manual"
-        val shotPath = "$dir/MermaidRenderTest-diagram.png"
-        Device.sh("mkdir -p ${Device.q(dir)}")
-        Device.screenshot(shotPath)
+        val shotPath = Device.artifactScreenshot("MermaidRenderTest-diagram.png")!!
         val shotBytes = Device.readFile(shotPath)
         val bitmap =
             requireNotNull(BitmapFactory.decodeByteArray(shotBytes, 0, shotBytes.size)) {

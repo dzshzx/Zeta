@@ -159,10 +159,9 @@ type subagentTranscript struct {
 func (t *subagentTranscript) settled() bool { return t.missing || t.idleMs >= subagentSettleMs }
 
 func (t *subagentTranscript) applyRead(res SubagentResult) {
-	isLiveRead := t.loaded && !t.catchUp
-	t.loaded = true
 	if res.Missing {
 		// 之前读到过的留着（比如会话刚被删），只是这次没找到
+		t.loaded = true
 		t.missing = true
 		t.more = false
 		t.catchUp = false
@@ -170,6 +169,8 @@ func (t *subagentTranscript) applyRead(res SubagentResult) {
 	}
 	t.missing = false
 	t.applyHead(res)
+	isLiveRead := t.loaded && !t.catchUp
+	t.loaded = true
 	if !isLiveRead {
 		t.catchUp = res.More
 	}
@@ -209,6 +210,9 @@ func (t *subagentTranscript) applyRead(res SubagentResult) {
 
 func (t *subagentTranscript) applyHead(res SubagentResult) {
 	if res.Reset || (t.file != "" && res.File != t.file) {
+		if t.file != "" && res.File != t.file {
+			t.liveMessages = nil
+		}
 		t.reset()
 	}
 	t.file = res.File
@@ -224,6 +228,8 @@ func (t *subagentTranscript) applyHead(res SubagentResult) {
 }
 
 func (t *subagentTranscript) reset() {
+	t.loaded = false
+	t.catchUp = false
 	t.fileEvents = nil
 	t.fileMessages, t.fileToolUses, t.fileResults = nil, nil, nil
 	t.fileSyntheticTools, t.liveToolIDs = nil, nil

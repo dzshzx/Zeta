@@ -86,9 +86,8 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
     }
 
     private fun saveEvidence(description: Description) {
-        val dir = Device.arg("artifacts") ?: "/data/local/tmp/zeta-devicetest/manual"
+        val dir = Device.artifactsDir()!!
         val name = "$dir/${description.testClass.simpleName}.${description.methodName}"
-        Device.sh("mkdir -p $dir")
         runCatching { Device.screenshot("$name-screen.png") }
         runCatching {
             val tree =

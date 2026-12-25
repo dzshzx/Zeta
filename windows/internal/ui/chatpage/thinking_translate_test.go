@@ -1,14 +1,17 @@
 package chatpage
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 )
@@ -120,4 +123,51 @@ func TestThinkingTranslateRecoversAfterHostOfflineAndReconnect(t *testing.T) {
 	if usedLinks[len(usedLinks)-1] == firstBulk {
 		t.Fatal("重连后仍复用了断线前的旧 bulkLink，未绑定新的 h.bulks 连接")
 	}
+}
+
+func TestSyncThinkingTranslateOfflineCancelsInflightViaStore(t *testing.T) {
+	f := newChatFixture(t)
+	readySettings := sessionproto.CoreSettings{
+		DefaultHarness:           sessionproto.HarnessAgy,
+		ThinkingTranslateEnabled: true,
+		ThinkingTranslateBaseURL: "https://api.example.com/v1",
+		ThinkingTranslateModel:   "gpt-4o-mini",
+		ThinkingTranslateHasKey:  true,
+		ThinkingTranslateKeyRev:  1,
+	}
+	f.hub.ReceiveCoreSettings(f.id, readySettings)
+
+	list := chatview.New()
+	var boundRemote *hub.Remote
+	tester.Update(f.tt, func() {
+		f.app.syncThinkingTranslate(list, f.id, &boundRemote, true)
+	})
+	cfg := list.ThinkingTranslateConfig()
+	if !cfg.Ready() {
+		t.Fatalf("期望初始翻译配置就绪，实际 %+v", cfg)
+	}
+
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+	// 使用独立的 waitCtx 在 store 上直接起在途任务，确保仅靠 store.SyncConfig(offline) 才能取消。
+	f.app.thinkingTranslateStore.Start(context.Background(), 4242, cfg, "zh-Hans", "offline-cancel-thought", false,
+		func(ctx context.Context, _, _ string, _ bool) (chatview.ThinkingTranslateResult, error) {
+			started <- struct{}{}
+			<-ctx.Done()
+			canceled <- struct{}{}
+			return chatview.ThinkingTranslateResult{}, ctx.Err()
+		}, nil)
+	<-started
+
+	tester.Update(f.tt, func() {
+		f.hub.SetConnected(f.id, false)
+		f.app.syncThinkingTranslate(list, f.id, &boundRemote, false)
+	})
+
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("离线 syncThinkingTranslate 未通过 store.SyncConfig 取消在途翻译")
+	}
+	f.app.thinkingTranslateStore.WaitPending()
 }

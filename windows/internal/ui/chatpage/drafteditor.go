@@ -200,7 +200,7 @@ func (a *Page) visibleSuggestion(p *chatPane) string {
 	if len(p.att.Images) > 0 || len(p.att.Files) > 0 || p.att.Loading > 0 {
 		return ""
 	}
-	if len(p.state.EffectivePrompts()) > 0 {
+	if len(p.state.Prompts) > 0 || len(p.state.DelegatedPrompts) > 0 {
 		return ""
 	}
 	s := strings.TrimSpace(p.state.NextSuggestion)

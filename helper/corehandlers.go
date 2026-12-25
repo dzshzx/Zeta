@@ -8,10 +8,10 @@ import (
 	"log"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
@@ -75,9 +75,17 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	m.HandleAsync("sessions.", sessions.SessionOps{Env: e, Convs: convs.Manager, Lists: sessWatch})
 	m.HandleAsync("sessions.end_elsewhere", sessions.EndElsewhereHandler{Env: e})
 
-	settingsHandler := sessions.NewSettingsHandler(coreSettings, func(snap sessionproto.CoreSettings) {
-		syncThinkingTranslateService(coreSettings, translateSvc, snap)
+	coreSettings.OnChange(func(prev, next sessionproto.CoreSettings) {
+		if prev.ThinkingTranslateEnabled == next.ThinkingTranslateEnabled &&
+			prev.ThinkingTranslateBaseURL == next.ThinkingTranslateBaseURL &&
+			prev.ThinkingTranslateModel == next.ThinkingTranslateModel &&
+			prev.ThinkingTranslateHasKey == next.ThinkingTranslateHasKey &&
+			prev.ThinkingTranslateKeyRev == next.ThinkingTranslateKeyRev {
+			return
+		}
+		syncThinkingTranslateService(coreSettings, translateSvc, next)
 	})
+	settingsHandler := sessions.NewSettingsHandler(coreSettings)
 	m.Handle("system.settings", settingsHandler)
 	m.Handle("system.set_settings", settingsHandler)
 	m.Handle("system.settings_watch", settingsHandler)
@@ -238,16 +246,10 @@ func syncThinkingTranslateService(store *sysops.SettingsStore, svc *thinktransla
 	}
 }
 
-type thinkingTranslateTestResult struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
-}
-
 type thinkingTranslateHandler struct {
-	store     *sysops.SettingsStore
-	svc       *thinktranslate.Service
-	probe     func(context.Context, thinktranslate.Config) error
-	drainOnce sync.Once
+	store *sysops.SettingsStore
+	svc   *thinktranslate.Service
+	probe func(context.Context, thinktranslate.Config) error
 }
 
 var (
@@ -287,11 +289,7 @@ func (h *thinkingTranslateHandler) RequestContext(ctx context.Context, c *core.C
 }
 
 func (h *thinkingTranslateHandler) handleTranslate(ctx context.Context, c *core.Client, raw json.RawMessage) (any, error) {
-	var p struct {
-		Text   string `json:"text"`
-		Lang   string `json:"lang"`
-		Manual bool   `json:"manual"`
-	}
+	var p coreapi.ThinkingTranslateRequest
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, errors.New("bad params: " + err.Error())
@@ -314,44 +312,39 @@ func (h *thinkingTranslateHandler) handleTranslate(ctx context.Context, c *core.
 }
 
 func (h *thinkingTranslateHandler) handleTest(ctx context.Context, raw json.RawMessage) (any, error) {
-	var p struct {
-		BaseURL *string `json:"base_url"`
-		APIKey  *string `json:"api_key"`
-		Model   *string `json:"model"`
-	}
+	var p coreapi.ThinkingTranslateTestRequest
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &p); err != nil {
 			return nil, errors.New("bad params: " + err.Error())
 		}
 	}
-	storedSnap, storedKey, err := h.store.ReadThinkingTranslateConfig()
-	if err != nil {
-		return thinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error())}, nil
+	var storedBaseURL, storedModel, storedKey string
+	if p.BaseURL == nil || p.Model == nil || p.APIKey == nil {
+		storedSnap, key, err := h.store.ReadThinkingTranslateConfig()
+		if err != nil {
+			return coreapi.ThinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error())}, nil
+		}
+		storedBaseURL = strings.TrimSpace(storedSnap.ThinkingTranslateBaseURL)
+		storedModel = strings.TrimSpace(storedSnap.ThinkingTranslateModel)
+		storedKey = key
 	}
-	storedBaseURL := strings.TrimSpace(storedSnap.ThinkingTranslateBaseURL)
 	baseURL := storedBaseURL
 	if p.BaseURL != nil {
 		baseURL = strings.TrimSpace(*p.BaseURL)
 	}
-	model := strings.TrimSpace(storedSnap.ThinkingTranslateModel)
+	model := storedModel
 	if p.Model != nil {
 		model = strings.TrimSpace(*p.Model)
 	}
-	if err := openaiclient.ValidateBaseURL(baseURL); err != nil {
-		return nil, locales.Err("errThinkingTranslateBaseURL")
-	}
-	if err := openaiclient.ValidateModel(model); err != nil {
-		return nil, locales.Err("errThinkingTranslateModel")
+	if err := sysops.ValidateThinkingTranslateEndpoint(baseURL, model, false); err != nil {
+		return nil, err
 	}
 
 	var apiKey string
 	if p.APIKey != nil {
-		draftKey := strings.TrimSpace(*p.APIKey)
-		if len(draftKey) > sysops.MaxThinkingTranslateKeyBytes {
-			return nil, locales.Err("errThinkingTranslateKeyTooLong")
-		}
-		if err := openaiclient.ValidateAPIKey(draftKey); err != nil {
-			return nil, locales.Err("errThinkingTranslateAPIKey")
+		draftKey, err := sysops.ValidateThinkingTranslateAPIKey(*p.APIKey)
+		if err != nil {
+			return nil, err
 		}
 		apiKey = draftKey
 	} else if storedKey != "" {
@@ -370,12 +363,12 @@ func (h *thinkingTranslateHandler) handleTest(ctx context.Context, raw json.RawM
 		APIKey:  apiKey,
 		Model:   model,
 	}); err != nil {
-		return thinkingTranslateTestResult{
+		return coreapi.ThinkingTranslateTestResult{
 			OK:    false,
 			Error: sanitizeThinkingError(err.Error(), apiKey, storedKey),
 		}, nil
 	}
-	return thinkingTranslateTestResult{OK: true}, nil
+	return coreapi.ThinkingTranslateTestResult{OK: true}, nil
 }
 
 func (h *thinkingTranslateHandler) Gone(*core.Client) {}
@@ -388,11 +381,9 @@ func (h *thinkingTranslateHandler) Idle() bool {
 }
 
 func (h *thinkingTranslateHandler) Drain() {
-	h.drainOnce.Do(func() {
-		if h.svc != nil {
-			h.svc.Drain()
-		}
-	})
+	if h.svc != nil {
+		h.svc.Drain()
+	}
 }
 
 func sanitizeThinkingError(msg string, secrets ...string) string {

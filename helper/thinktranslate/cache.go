@@ -27,9 +27,18 @@ type lruCache struct {
 
 func cacheKey(normLang, sourceText string) [32]byte {
 	h := sha256.New()
-	_, _ = h.Write([]byte(normLang))
-	_, _ = h.Write([]byte{0})
-	_, _ = h.Write([]byte(sourceText))
+	var buf [256]byte
+	writeString := func(s string) {
+		for len(s) > 0 {
+			n := copy(buf[:], s)
+			_, _ = h.Write(buf[:n])
+			s = s[n:]
+		}
+	}
+	writeString(normLang)
+	buf[0] = 0
+	_, _ = h.Write(buf[:1])
+	writeString(sourceText)
 	var sum [32]byte
 	h.Sum(sum[:0])
 	return sum

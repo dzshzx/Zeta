@@ -30,13 +30,13 @@ func SystemPrompt() string {
 // 返回清洗后的可见正文与经 Sanitize 处理的最后一条建议（无有效建议时为空串）。
 // 其输出与经 Stream.Write + Stream.Flush 任意分片流式处理的结果逐字节严格等价。
 func Strip(markdown string) (clean string, suggestion string) {
-	if markdown == "" {
-		return "", ""
+	if !strings.Contains(markdown, MarkerPrefix) {
+		return markdown, ""
 	}
-	s := NewStream()
+	s := Stream{canStartIndentedCode: true}
 	var b strings.Builder
 	b.Grow(len(markdown))
-	b.WriteString(s.Write(markdown))
-	b.WriteString(s.Flush())
+	s.writeTo(markdown, &b)
+	s.flushTo(&b)
 	return b.String(), s.Suggestion()
 }

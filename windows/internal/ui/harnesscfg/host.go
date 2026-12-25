@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/openaiclient"
@@ -21,8 +20,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const thinkingTranslateTestTimeout = 30 * time.Second
-
 // Host 是一台主机上不分工具、整台一份的设置（跨对话互通 MCP config.peer_mcp.*、独立手机工具 MCP config.phone_mcp.*、
 // 自动生成对话标题与闲置超时 system.settings，存在那台主机上，各工具的进程共用），画在设备页「这台设备」一组里；各工具自己的设置在 Page。
 type Host struct {
@@ -32,11 +29,8 @@ type Host struct {
 	thinkingTranslateTest hub.ThinkingTranslateTestCaller
 	scope                 *async.Scope
 	coreSettings          *sessionproto.CoreSettings // 完整主机级核心设置缓存，还没读到时是 nil
-	idle                  *int                       // 闲置超时（分钟），还没读到时是 nil
 	idleWorking           bool                       // 正在改闲置超时
-	autoTitle             *bool                      // 自动生成对话标题，还没读到时是 nil
 	autoTitleWorking      bool                       // 正在改自动生成对话标题
-	nextSuggestion        *bool                      // 下一句建议，还没读到时是 nil
 	nextSuggestionWorking bool                       // 正在改下一句建议
 	syncGen               uint64                     // 每次写回结束后递增，确保同步报错时开关能恢复原状态
 	peerMcp               *coreapi.PeerMcpStatus     // 主机级 zeta-peers 安装状态，还没读到时是 nil
@@ -144,12 +138,6 @@ func (h *Host) Load() {
 func (h *Host) cacheCoreSettings(cs sessionproto.CoreSettings) {
 	cp := cs
 	h.coreSettings = &cp
-	m := cs.IdleMinutes
-	h.idle = &m
-	at := cs.AutoTitle
-	h.autoTitle = &at
-	ns := cs.NextSuggestion
-	h.nextSuggestion = &ns
 }
 
 func (h *Host) loadSettings() {
@@ -172,23 +160,22 @@ func (h *Host) loadSettings() {
 // Group 显示主机上的跨对话互通、手机控制、自动生成对话标题、下一句建议、闲置超时和思维链翻译。读到新设置、离线态变化或开始写入时更新控件。
 func (h *Host) Group(title, footer string) {
 	type state struct {
-		offline                             bool
-		peer                                *coreapi.PeerMcpStatus
-		phone                               *coreapi.PhoneMcpStatus
-		autoTitle, autoTitleReady           bool
-		nextSuggestion, nextSuggestionReady bool
-		idle                                int
-		idleReady                           bool
-		translateReady                      bool
-		translateEnabled                    bool
-		translateBaseURL                    string
-		translateModel                      string
-		translateHasKey                     bool
-		translateKeyRev                     uint64
-		autoTitleWorking                    bool
-		nextSuggestionWorking, idleWorking  bool
-		peerWorking, phoneWorking           bool
-		syncGen                             uint64
+		offline                            bool
+		peer                               *coreapi.PeerMcpStatus
+		phone                              *coreapi.PhoneMcpStatus
+		csReady                            bool
+		autoTitle                          bool
+		nextSuggestion                     bool
+		idle                               int
+		translateEnabled                   bool
+		translateBaseURL                   string
+		translateModel                     string
+		translateHasKey                    bool
+		translateKeyRev                    uint64
+		autoTitleWorking                   bool
+		nextSuggestionWorking, idleWorking bool
+		peerWorking, phoneWorking          bool
+		syncGen                            uint64
 	}
 	ui.DynamicOn(viewstate.Bind(func() state {
 		cs, csReady := h.currentCoreSettings()
@@ -196,13 +183,10 @@ func (h *Host) Group(title, footer string) {
 			offline:               h.core == nil,
 			peer:                  h.peerMcp,
 			phone:                 h.phoneMcp,
+			csReady:               csReady,
 			autoTitle:             cs.AutoTitle,
-			autoTitleReady:        csReady,
 			nextSuggestion:        cs.NextSuggestion,
-			nextSuggestionReady:   csReady,
 			idle:                  cs.IdleMinutes,
-			idleReady:             csReady,
-			translateReady:        csReady,
 			translateEnabled:      cs.ThinkingTranslateEnabled,
 			translateBaseURL:      cs.ThinkingTranslateBaseURL,
 			translateModel:        cs.ThinkingTranslateModel,
@@ -380,68 +364,43 @@ func (h *Host) currentCoreSettings() (sessionproto.CoreSettings, bool) {
 	if h.coreSettings != nil {
 		return *h.coreSettings, true
 	}
-	if h.idle == nil && h.autoTitle == nil && h.nextSuggestion == nil {
-		return sessionproto.CoreSettings{}, false
-	}
-	var cs sessionproto.CoreSettings
-	if h.idle != nil {
-		cs.IdleMinutes = *h.idle
-	}
-	if h.autoTitle != nil {
-		cs.AutoTitle = *h.autoTitle
-	}
-	if h.nextSuggestion != nil {
-		cs.NextSuggestion = *h.nextSuggestion
-	}
-	return cs, true
+	return sessionproto.CoreSettings{}, false
 }
 
-func (h *Host) currentAutoTitle() (bool, bool) {
-	cs, ok := h.currentCoreSettings()
-	return cs.AutoTitle, ok
+func (h *Host) settingsToggleRow(l *widget.List, key, title, summary string, value func(sessionproto.CoreSettings) bool, working *bool, patch func(bool) sessionproto.CoreSettingsPatch) {
+	offline := h.core == nil
+	cs, csReady := h.currentCoreSettings()
+	l.Row(widget.Row{
+		Key:      key,
+		Title:    title,
+		Summary:  summary,
+		Disabled: offline,
+		End: func() {
+			itemSwitch(title, value(cs), offline || !csReady || *working, func(next bool) {
+				h.applySettings(working, patch(next))
+			}).DimDisabled(!offline)
+		},
+	})
 }
 
 // autoTitleRow 是「自动生成对话标题」：整台设备共用的设备级开关。
 func (h *Host) autoTitleRow(l *widget.List) {
-	offline := h.core == nil
-	autoTitle, csReady := h.currentAutoTitle()
-	l.Row(widget.Row{
-		Key:      "auto-title",
-		Title:    locales.HarnesscfgAutoTitle(),
-		Summary:  locales.HarnesscfgAutoTitleSummary(),
-		Disabled: offline,
-		End: func() {
-			itemSwitch(locales.HarnesscfgAutoTitle(), autoTitle, offline || !csReady || h.autoTitleWorking, h.applyAutoTitle).DimDisabled(!offline)
-		},
-	})
-}
-
-func (h *Host) applyAutoTitle(next bool) {
-	h.applySettings(&h.autoTitleWorking, sessionproto.CoreSettingsPatch{AutoTitle: &next})
-}
-
-func (h *Host) currentNextSuggestion() (bool, bool) {
-	cs, ok := h.currentCoreSettings()
-	return cs.NextSuggestion, ok
+	h.settingsToggleRow(l, "auto-title", locales.HarnesscfgAutoTitle(), locales.HarnesscfgAutoTitleSummary(),
+		func(cs sessionproto.CoreSettings) bool { return cs.AutoTitle },
+		&h.autoTitleWorking,
+		func(next bool) sessionproto.CoreSettingsPatch {
+			return sessionproto.CoreSettingsPatch{AutoTitle: &next}
+		})
 }
 
 // nextSuggestionRow 是「下一句建议」：整台设备共用的设备级开关。
 func (h *Host) nextSuggestionRow(l *widget.List) {
-	offline := h.core == nil
-	nextSuggestion, csReady := h.currentNextSuggestion()
-	l.Row(widget.Row{
-		Key:      "next-suggestion",
-		Title:    locales.HarnesscfgNextSuggestion(),
-		Summary:  locales.HarnesscfgNextSuggestionSummary(),
-		Disabled: offline,
-		End: func() {
-			itemSwitch(locales.HarnesscfgNextSuggestion(), nextSuggestion, offline || !csReady || h.nextSuggestionWorking, h.applyNextSuggestion).DimDisabled(!offline)
-		},
-	})
-}
-
-func (h *Host) applyNextSuggestion(next bool) {
-	h.applySettings(&h.nextSuggestionWorking, sessionproto.CoreSettingsPatch{NextSuggestion: &next})
+	h.settingsToggleRow(l, "next-suggestion", locales.HarnesscfgNextSuggestion(), locales.HarnesscfgNextSuggestionSummary(),
+		func(cs sessionproto.CoreSettings) bool { return cs.NextSuggestion },
+		&h.nextSuggestionWorking,
+		func(next bool) sessionproto.CoreSettingsPatch {
+			return sessionproto.CoreSettingsPatch{NextSuggestion: &next}
+		})
 }
 
 func (h *Host) applySettings(working *bool, patch sessionproto.CoreSettingsPatch) {
@@ -606,7 +565,7 @@ func (h *Host) runThinkingTranslateTest() {
 	f.syncBusy()
 	caller := h.thinkingTranslateTest
 	core := h.core
-	h.scope.GoTimeout(thinkingTranslateTestTimeout, func(ctx context.Context) func() {
+	h.scope.GoTimeout(sessionproto.ThinkingTranslateTimeout, func(ctx context.Context) func() {
 		var (
 			res coreapi.ThinkingTranslateTestResult
 			err error

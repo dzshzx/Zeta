@@ -58,32 +58,17 @@ func (b *bulkLink) Call(ctx context.Context, method string, params map[string]an
 
 	b.mu.Lock()
 	b.busy--
-	if b.closed {
-		if b.link == link {
-			b.link = nil
-		}
-		if b.timer != nil {
-			b.timer.Stop()
-			b.timer = nil
-		}
-		becameIdle := b.busy == 0
-		onIdle := b.onIdle
-		b.mu.Unlock()
-		_ = link.Close()
-		if becameIdle && onIdle != nil {
-			onIdle()
-		}
-		return raw, err
-	}
-	if _, replied := hostlink.ReplyCode(err); err != nil && ctx.Err() == nil && !replied && b.link == link {
-		b.link = nil
-		go link.Close()
-	}
 	becameIdle := b.busy == 0
-	if becameIdle && b.link != nil {
-		b.gen++
-		gen := b.gen
-		b.timer = time.AfterFunc(b.idle, func() { b.closeIdle(gen) })
+	if !b.closed {
+		if _, replied := hostlink.ReplyCode(err); err != nil && ctx.Err() == nil && !replied && b.link == link {
+			b.link = nil
+			go link.Close()
+		}
+		if becameIdle && b.link != nil {
+			b.gen++
+			gen := b.gen
+			b.timer = time.AfterFunc(b.idle, func() { b.closeIdle(gen) })
+		}
 	}
 	onIdle := b.onIdle
 	b.mu.Unlock()

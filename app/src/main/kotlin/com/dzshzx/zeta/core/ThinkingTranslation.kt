@@ -21,7 +21,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 
 /** `system.translate_thinking` / `system.test_thinking_translate` 的短护栏超时（ms，避免继承默认 7 分钟超时）。 */
 const val THINKING_TRANSLATE_TIMEOUT_MS = 35_000L
@@ -52,7 +51,6 @@ data class ThinkingTranslateTestReply(
 
 /** 思维链翻译配置页草稿：保存前不改主机配置，密钥不回显已存值，支持清除与源站变更防护。 */
 @Immutable
-@Serializable
 data class ThinkingTranslateDraft(
     val enabled: Boolean = false,
     val baseUrl: String = "",
@@ -106,21 +104,13 @@ data class ThinkingTranslateDraft(
     }
 
     /** 构造 `system.set_settings` 补丁：未输入新密钥且未选择清除时省略 `api_key`。 */
-    fun toSetPatch(): ThinkingTranslatePatch {
-        val key = normalizedApiKey()
-        val keyPatch: String? =
-            when {
-                key.isNotEmpty() -> key
-                clearApiKey -> ""
-                else -> null
-            }
-        return ThinkingTranslatePatch(
+    fun toSetPatch(): ThinkingTranslatePatch =
+        ThinkingTranslatePatch(
             enabled = enabled,
             baseUrl = normalizedBaseUrl(),
             model = normalizedModel(),
-            apiKey = keyPatch,
+            apiKey = toTestApiKey(),
         )
-    }
 
     /**
      * 构造 `system.test_thinking_translate` 的 `api_key` 参数： 非空草稿传草稿密钥；显式清除传 `""`（无密钥探测）；否则传
@@ -149,19 +139,23 @@ data class ThinkingTranslateDraft(
                 )
             }
 
-        /** 校验 OpenAI 兼容端点 Base URL：仅允许 http/https、非空 Host、无 userinfo、无空白或控制字符。 */
-        fun validBaseUrl(raw: String): Boolean {
+        private fun parseValidHttpUri(raw: String): URI? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) {
-                return false
+                return null
             }
-            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
-            val scheme = uri.scheme?.lowercase() ?: return false
-            return (scheme == "http" || scheme == "https") &&
-                !uri.host.isNullOrEmpty() &&
-                !uri.rawAuthority.isNullOrEmpty() &&
-                uri.rawUserInfo == null
+            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+            val scheme = uri.scheme?.lowercase() ?: return null
+            return uri.takeIf {
+                (scheme == "http" || scheme == "https") &&
+                    !uri.host.isNullOrEmpty() &&
+                    !uri.rawAuthority.isNullOrEmpty() &&
+                    uri.rawUserInfo == null
+            }
         }
+
+        /** 校验 OpenAI 兼容端点 Base URL：仅允许 http/https、非空 Host、无 userinfo、无空白或控制字符。 */
+        fun validBaseUrl(raw: String): Boolean = parseValidHttpUri(raw) != null
 
         /** 校验模型名：非空、`<= 200` 字符且不含空白或控制字符。 */
         fun validModel(raw: String): Boolean {
@@ -179,8 +173,7 @@ data class ThinkingTranslateDraft(
 
         /** 规范化源站（`scheme://host[:port]`，标准化大小写并剥离 http:80 / https:443 默认端口）。 */
         fun normalizedOrigin(raw: String): String? {
-            if (!validBaseUrl(raw)) return null
-            val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return null
+            val uri = parseValidHttpUri(raw) ?: return null
             val scheme = uri.scheme?.lowercase() ?: return null
             val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
             val defaultPort = if (scheme == "https") 443 else 80
@@ -248,7 +241,7 @@ internal constructor(
         val bytes: Long,
     )
 
-    private class InFlightCall(val manual: Boolean) {
+    private class InFlightCall {
         @Volatile var job: Job? = null
     }
 
@@ -348,7 +341,7 @@ internal constructor(
             if (configChanged) {
                 evictBackendEntriesLocked(backend, notifyKeys)
             } else if (enabledNow) {
-                evictDisabledEntriesForBackendLocked(backend, notifyKeys)
+                evictBackendEntriesLocked(backend, notifyKeys, onlyDisabled = true)
             }
         }
         toCancel.forEach { it.cancel() }
@@ -403,7 +396,7 @@ internal constructor(
         bridge: HubBridge,
     ) {
         if (text.isBlank()) return
-        val call = InFlightCall(manual)
+        val call = InFlightCall()
         val launched: Job
         synchronized(lock) {
             if (inFlight.containsKey(key)) return
@@ -491,29 +484,13 @@ internal constructor(
     private fun evictBackendEntriesLocked(
         backend: String,
         notifyKeys: MutableSet<ThinkingTranslationKey>,
+        onlyDisabled: Boolean = false,
     ) {
         val iter = entries.entries.iterator()
         while (iter.hasNext()) {
             val (key, entry) = iter.next()
             if (key.backend != backend) continue
-            usedBytes -= entry.bytes
-            iter.remove()
-            if (!observers[key].isNullOrEmpty()) {
-                notifyKeys.add(key)
-            }
-        }
-    }
-
-    private fun evictDisabledEntriesForBackendLocked(
-        backend: String,
-        notifyKeys: MutableSet<ThinkingTranslationKey>,
-    ) {
-        val iter = entries.entries.iterator()
-        while (iter.hasNext()) {
-            val (key, entry) = iter.next()
-            if (key.backend != backend || entry.state !is ThinkingTranslationState.Disabled) {
-                continue
-            }
+            if (onlyDisabled && entry.state !is ThinkingTranslationState.Disabled) continue
             usedBytes -= entry.bytes
             iter.remove()
             if (!observers[key].isNullOrEmpty()) {
@@ -550,28 +527,12 @@ internal constructor(
         }
     }
 
-    private fun notifyKey(key: ThinkingTranslationKey) {
-        val hasObservers = synchronized(lock) { !observers[key].isNullOrEmpty() }
-        if (!hasObservers) return
-        publish {
-            val targets: List<MutableState<ThinkingTranslationState>>
-            val currentState: ThinkingTranslationState
-            synchronized(lock) {
-                val set = observers[key] ?: return@publish
-                if (set.isEmpty()) return@publish
-                targets = set.toList()
-                currentState = stateForLocked(key)
-            }
-            for (target in targets) {
-                target.value = currentState
-            }
-        }
-    }
+    private fun notifyKey(key: ThinkingTranslationKey) = notifyKeys(setOf(key))
 
     private fun notifyKeys(keys: Collection<ThinkingTranslationKey>) {
         if (keys.isEmpty()) return
-        val activeKeys =
-            synchronized(lock) { keys.toSet().filter { !observers[it].isNullOrEmpty() } }
+        val uniqueKeys = if (keys is Set) keys else keys.toSet()
+        val activeKeys = synchronized(lock) { uniqueKeys.filter { !observers[it].isNullOrEmpty() } }
         if (activeKeys.isEmpty()) return
         publish {
             val snapshot =
@@ -593,18 +554,10 @@ internal constructor(
         const val DEFAULT_MAX_ENTRIES: Int = 256
         const val DEFAULT_MAX_BYTES: Long = 4L * 1024L * 1024L
 
-        fun hashContent(text: String): String {
-            val digest =
-                MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-            val out = CharArray(digest.size * 2)
-            val hex = "0123456789abcdef"
-            for (i in digest.indices) {
-                val b = digest[i].toInt() and 0xff
-                out[i * 2] = hex[b ushr 4]
-                out[i * 2 + 1] = hex[b and 0x0f]
-            }
-            return String(out)
-        }
+        fun hashContent(text: String): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest(text.toByteArray(Charsets.UTF_8))
+                .toHexString()
 
         internal fun mapReply(
             reply: ThinkingTranslateReply,

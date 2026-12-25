@@ -286,6 +286,42 @@ func TestSubagentThinkingLiveFlag(t *testing.T) {
 	if st := findThinking(liveTr.items(true), "实时流思考"); st == nil || !st.Live {
 		t.Fatalf("被文件轮询吸收后的实时思考步 Live 应保持 true，got %+v", st)
 	}
+
+	// 4. 同文件 res.Reset=true 后重读（如 Codex .zst 增长）：历史思考步不应被误标为 Live，但 liveMessages 中的消息仍保留 Live
+	sameFileReset := foundSubagent(20, 1, true, 0,
+		thinkingEv("reset-old", "重置后第一页历史思考"),
+		thinkingEv("live1", "实时流思考"),
+	)
+	sameFileReset.Reset = true
+	liveTr.applyRead(sameFileReset)
+	if st := findThinking(liveTr.items(true), "重置后第一页历史思考"); st == nil || st.Live {
+		t.Fatalf("同文件 res.Reset 第一页历史思考 Live 应为 false，got %+v", st)
+	}
+	if st := findThinking(liveTr.items(true), "实时流思考"); st == nil || !st.Live {
+		t.Fatalf("同文件 res.Reset 应保留既有 liveMessages 的 Live=true，got %+v", st)
+	}
+	liveTr.applyRead(foundSubagent(50, 3, false, 0, thinkingEv("reset-page2", "重置后第二页历史思考")))
+	if st := findThinking(liveTr.items(true), "重置后第二页历史思考"); st == nil || st.Live {
+		t.Fatalf("同文件 res.Reset 后续分页历史思考 Live 应为 false，got %+v", st)
+	}
+	liveTr.applyRead(foundSubagent(60, 4, false, 0, thinkingEv("reset-live", "重置收齐后新增思考")))
+	if st := findThinking(liveTr.items(true), "重置收齐后新增思考"); st == nil || !st.Live {
+		t.Fatalf("重置分页收齐后的增量追读思考 Live 应为 true，got %+v", st)
+	}
+
+	// 5. 切换记录文件（res.File != t.file）重读：清掉旧文件 liveMessages，历史思考步（含同 ID）均应为 Live == false
+	switched := foundSubagent(30, 2, false, 0,
+		thinkingEv("live1", "新文件同ID历史思考"),
+		thinkingEv("new-old", "新文件历史思考"),
+	)
+	switched.File = "/other-agent.jsonl"
+	liveTr.applyRead(switched)
+	if st := findThinking(liveTr.items(true), "新文件同ID历史思考"); st == nil || st.Live {
+		t.Fatalf("切换文件后同 ID 历史思考 Live 应为 false，got %+v", st)
+	}
+	if st := findThinking(liveTr.items(true), "新文件历史思考"); st == nil || st.Live {
+		t.Fatalf("切换文件后历史思考 Live 应为 false，got %+v", st)
+	}
 }
 
 func TestSubagentWatchReadsIncrementally(t *testing.T) {
