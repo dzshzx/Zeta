@@ -8,6 +8,7 @@
 
 - [ ] **在单层只读跨工具委派跑稳后，为 Antigravity 与 Codex 引入 Go 核心托管 Git worktree 的受控可写并行委派（里程碑 3）。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
 - [ ] **以净室方式在 Go 核心、Windows 桌面端与 Android 移动端落地「下一句建议」功能。** [docs/task/26-12-25-next-message-suggestion.md](docs/task/26-12-25-next-message-suggestion.md)
+- [ ] **以净室方式在远端 Go 核心、Windows 桌面端与 Android 移动端落地极简「思维链自动翻译」功能。** [docs/task/26-12-25-thinking-translation.md](docs/task/26-12-25-thinking-translation.md)
 
 ## 先核实
 
@@ -29,7 +30,7 @@
 
 ### 会话、桥接与工具链
 
-- [ ] **补齐 Antigravity 对话进行中实时显示 SessionStart hook 注入内容，并与重开历史一致去重。** [docs/task/26-12-07-hook-context-consistency.md](docs/task/26-12-07-hook-context-consistency.md)
+- [ ] **补齐 Antigravity 对话进行中实时显示 SessionStart hook 注入内容，并与重开历史一致去重。**（起点 `helper/conv/hookcontext.go`）
 - [ ] **将 `codexbridge` 与 `agybridge` 的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`，补齐 `codexbridge` 对 `mcp(<server>)` 规则与局部参数模式的正确拦截。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
 - [ ] **将 `client/sshlink` 旧测试中剩余的无钉扎 `Links.ProbeWithKey` 调用迁移至 `ProbePinnedKey`，并下线 `ProbeWithKey` 及空主机公钥放行分支。**（起点 `client/sshlink/links.go` 的 `ProbeWithKey`）
 - [ ] **在 `helper/bridgeproto` 收口双桥权限响应裁决与无歧义 fail-closed 答案匹配，消除 `agybridge` 同名冲突盲选与 `allow` 命中拒绝项误触发 `SetMode`。**（起点 `helper/bridgeproto/frames.go` 的 `PermissionResponseBody`）
