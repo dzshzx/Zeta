@@ -184,3 +184,43 @@ func TestSettingsStoreHotToggleClearsActiveConversationSuggestion(t *testing.T) 
 		t.Fatal("NextSuggestion 由开转关未触发清空回调")
 	}
 }
+
+type noReadTimelineRecord struct {
+	harness.Record
+	t    *testing.T
+	id   string
+	role string
+	snip string
+}
+
+func (r noReadTimelineRecord) SessionID() string { return r.id }
+
+func (r noReadTimelineRecord) Search(harness.SearchQuery) (string, string, bool) {
+	return r.role, r.snip, true
+}
+
+func (r noReadTimelineRecord) ReadTimeline() (*harness.Timeline, error) {
+	r.t.Fatalf("searchRecent 命中助手消息时不应回读整份 ReadTimeline")
+	return nil, nil
+}
+
+func TestSearchRecentDoesNotCallReadTimelineOnAssistantMatch(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	top := []SessionFileMeta{{
+		Path: "/fake/transcript.jsonl",
+		record: noReadTimelineRecord{
+			t:    t,
+			id:   "cccccccc-0000-4000-8000-000000000003",
+			role: "assistant",
+			snip: "可见正文片段",
+		},
+	}}
+	done := SearchDone{Total: 1, Complete: true}
+	var got []SearchMatch
+	searchRecent(context.Background(), e, top, "可见正文", "zh-Hans", &done, func(m SearchMatch) {
+		got = append(got, m)
+	})
+	if len(got) != 1 || got[0].Role != "assistant" || got[0].Snippet != "可见正文片段" {
+		t.Fatalf("searchRecent 结果不符：%+v", got)
+	}
+}

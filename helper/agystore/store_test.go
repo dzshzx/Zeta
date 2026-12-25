@@ -688,3 +688,38 @@ INSERT INTO conversation_summaries (conversation_id, last_modified_time, workspa
 		t.Fatalf("缓存 children 切片被原地修改：got %v, want %v", after, before)
 	}
 }
+
+func TestSearchTranscriptStripsNextSuggestion(t *testing.T) {
+	agyDir := t.TempDir()
+	path := writeTestTranscript(t, agyDir, "11111111-1111-4111-8111-111111111198",
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T10:00:00Z","content":"<USER_REQUEST>\n检查构建\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T10:00:02Z","model":"gemini-4-neon","content":"构建已经通过，详见可见正文。\n<!--zeta-next: 仅隐藏建议词XYZ 与 真实后续词-->"}`,
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-07T10:00:05Z","model":"gemini-4-neon","content":"示例：\n    <!--zeta-next: 缩进代码块保留词-->\n`+"```"+`html\n<!--zeta-next: 围栏代码块保留词-->\n`+"```"+`\n<!--zeta-next: 第二隐藏词-->"}`,
+		`{"step_index":3,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T10:00:08Z","content":"<USER_REQUEST>\n展开真实后续词的细节\n</USER_REQUEST>"}`,
+	)
+
+	if role, txt, hit := SearchTranscript(context.Background(), path, "仅隐藏建议词xyz"); hit {
+		t.Fatalf("仅隐藏注释不应命中，实得 (%q, %q)", role, txt)
+	}
+	if role, txt, hit := SearchTranscript(context.Background(), path, "第二隐藏词"); hit {
+		t.Fatalf("第二隐藏注释不应命中，实得 (%q, %q)", role, txt)
+	}
+
+	role, txt, hit := SearchTranscript(context.Background(), path, "详见可见正文")
+	if !hit || role != "assistant" || strings.Contains(txt, "zeta-next") || strings.Contains(txt, "仅隐藏建议词XYZ") {
+		t.Fatalf("命中可见正文不应泄漏隐藏注释：(%q, %q, %v)", role, txt, hit)
+	}
+
+	// 代码块与 4 空格缩进代码内的注释必须原样保留可搜
+	for _, needle := range []string{"缩进代码块保留词", "围栏代码块保留词"} {
+		if r, _, ok := SearchTranscript(context.Background(), path, needle); !ok || r != "assistant" {
+			t.Fatalf("代码块内注释 %q 应保留可搜，实得 (%q, %v)", needle, r, ok)
+		}
+	}
+
+	// 首条助手仅注释命中时应跳过并继续流式命中后续真实用户消息
+	role, txt, hit = SearchTranscript(context.Background(), path, "真实后续词")
+	if !hit || role != "user" || !strings.Contains(txt, "展开真实后续词的细节") {
+		t.Fatalf("应跳过隐藏注释命中后续用户消息：(%q, %q, %v)", role, txt, hit)
+	}
+}

@@ -859,3 +859,55 @@ func TestConversationUsageSplitsSubscriptionAPIAndRelay(t *testing.T) {
 		t.Fatalf("mixed prefixed->official turns = %+v, want turn0=nil and turn1=1.20", snapMixed.Turns)
 	}
 }
+
+func TestSearchTranscriptStripsNextSuggestion(t *testing.T) {
+	// 1) Legacy response_item 格式（含 4 空格缩进代码块、围栏代码块与隐藏建议）
+	codexDir := Dir(t.TempDir())
+	legacyPath := filepath.Join(codexDir, "sessions", "2026", "12", "25", "rollout-2026-12-25T10-00-00-"+testSID1+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacyBody := strings.Join([]string{
+		`{"timestamp":"2026-12-25T10:00:00Z","type":"session_meta","payload":{"id":"` + testSID1 + `","cwd":"/w"}}`,
+		`{"timestamp":"2026-12-25T10:00:01Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Codex 正文已整理。\n<!--zeta-next: 仅Codex隐藏词ABC 与 真实后续词-->"}]}}`,
+		`{"timestamp":"2026-12-25T10:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"示例：\n    <!--zeta-next: 缩进保留词-->\n` + "```" + `html\n<!--zeta-next: 围栏保留词-->\n` + "```" + `\n<!--zeta-next: 尾隐藏词-->"}]}}`,
+		`{"timestamp":"2026-12-25T10:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"展开真实后续词的细节"}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(legacyPath, []byte(legacyBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if role, txt, hit := SearchTranscript(t.Context(), legacyPath, "仅codex隐藏词abc"); hit {
+		t.Fatalf("legacy 隐藏建议不应命中：(%q, %q)", role, txt)
+	}
+	if role, txt, hit := SearchTranscript(t.Context(), legacyPath, "尾隐藏词"); hit {
+		t.Fatalf("legacy 尾隐藏建议不应命中：(%q, %q)", role, txt)
+	}
+	role, txt, hit := SearchTranscript(t.Context(), legacyPath, "正文已整理")
+	if !hit || role != "assistant" || strings.Contains(txt, "zeta-next") {
+		t.Fatalf("legacy 可见正文不应泄漏注释：(%q, %q, %v)", role, txt, hit)
+	}
+	for _, needle := range []string{"缩进保留词", "围栏保留词"} {
+		if r, _, ok := SearchTranscript(t.Context(), legacyPath, needle); !ok || r != "assistant" {
+			t.Fatalf("legacy 代码块注释 %q 应保留可搜：(%q, %v)", needle, r, ok)
+		}
+	}
+	role, txt, hit = SearchTranscript(t.Context(), legacyPath, "真实后续词")
+	if !hit || role != "user" || !strings.Contains(txt, "展开真实后续词的细节") {
+		t.Fatalf("legacy 应跳过注释命中后续用户消息：(%q, %q, %v)", role, txt, hit)
+	}
+
+	// 2) 新版 byItems event_msg 格式（AgentMessage）
+	itemsPath := rollout(t, Dir(t.TempDir()), testSID2, 0,
+		meta(testSID2, ""),
+		item(`{"type":"AgentMessage","id":"m1","content":[{"type":"Text","text":"新版可见正文\n<!--zeta-next: 仅Items隐藏词-->"}]}`),
+		item(`{"type":"UserMessage","id":"u1","content":[{"type":"text","text":"继续"}]}`),
+	)
+	if role, txt, hit := SearchTranscript(t.Context(), itemsPath, "仅items隐藏词"); hit {
+		t.Fatalf("items 隐藏建议不应命中：(%q, %q)", role, txt)
+	}
+	role, txt, hit = SearchTranscript(t.Context(), itemsPath, "新版可见正文")
+	if !hit || role != "assistant" || strings.Contains(txt, "zeta-next") {
+		t.Fatalf("items 可见正文不应泄漏注释：(%q, %q, %v)", role, txt, hit)
+	}
+}

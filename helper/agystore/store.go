@@ -16,6 +16,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/nextsuggest"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -735,7 +736,11 @@ func matchTranscriptLine(line []byte, needle string) (role, text string, ok bool
 			return "user", u, true
 		}
 	case "PLANNER_RESPONSE":
-		c := strings.TrimSpace(st.Content)
+		raw := st.Content
+		if strings.Contains(raw, nextsuggest.MarkerPrefix) {
+			raw, _ = nextsuggest.Strip(raw)
+		}
+		c := strings.TrimSpace(raw)
 		if c != "" && strings.Contains(strings.ToLower(c), needle) {
 			return "assistant", c, true
 		}

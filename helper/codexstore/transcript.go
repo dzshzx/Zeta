@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/nextsuggest"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -883,6 +884,11 @@ func SearchTranscript(ctx context.Context, path, needle string) (role, text stri
 				text = body
 			}
 			text = transcript.FormatShellPreview(text)
+		} else if role == "assistant" {
+			if strings.Contains(text, nextsuggest.MarkerPrefix) {
+				text, _ = nextsuggest.Strip(text)
+			}
+			text = strings.TrimSpace(text)
 		}
 		if text != "" && strings.Contains(strings.ToLower(text), needle) {
 			return role, text, true
@@ -911,15 +917,15 @@ func searchableMessage(raw []byte) (role, text string) {
 	if json.Unmarshal(raw, &rl) != nil || rl.Type != "response_item" || json.Unmarshal(rl.Payload, &ri) != nil || ri.Type != "message" {
 		return "", ""
 	}
-	t := extractContentText(ri.Content)
 	switch ri.Role {
 	case "user":
+		t := extractContentText(ri.Content)
 		if isInternalUserContext(t) || strings.HasPrefix(t, "<bash-stdout>") || strings.HasPrefix(t, "<bash-stderr>") {
 			return "", ""
 		}
 		return "user", t
 	case "assistant":
-		return "assistant", t
+		return "assistant", decodeContentText(ri.Content, true)
 	}
 	return "", ""
 }
