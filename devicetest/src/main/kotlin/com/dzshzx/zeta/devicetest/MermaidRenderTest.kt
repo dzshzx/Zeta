@@ -4,9 +4,13 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import com.dzshzx.zeta.devicetest.kit.Clean
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeAgy
 import com.dzshzx.zeta.devicetest.kit.FakeLog
+import com.dzshzx.zeta.devicetest.kit.HubPrefs
+import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
@@ -28,7 +32,16 @@ class MermaidRenderTest {
     private fun zeta(): BySelector = By.displayId(0).pkg(Zeta.PKG)
 
     @Test
+    @ColdStart
     fun flowchartRendersColoredDiagramTogglesSourceAndOpensViewer() {
+        // 锁定浅色主题：Miuix 深色模式下 surface 底色本身为纯黑 #000000，不锁定会令纯黑占比断言受模拟器系统深浅色影响。
+        HubPrefs.set("dark" to false)
+        Zeta.coldStart()
+        if (RemoteHost.configured) RemoteHost.authorizeZetaKey()
+        waitUntil("冷启动后聊天页与中枢就绪", UI_MS) {
+            Clean.onEmptyChat() &&
+                (!RemoteHost.configured || Device.ui.hasObject(zeta().text("测试主机")))
+        }
         FakeAgy.play(
             turn(
                 "假 AGY · Mermaid",

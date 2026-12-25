@@ -201,6 +201,8 @@ class MultiFormatMarkdownTest {
         assertTrue("Mermaid 13 须关闭 cssVariables 以输出静态颜色", "cssVariables: false" in html)
         assertTrue("应通过离屏 Canvas 栅格化为 PNG", "canvas.toDataURL(\"image/png\")" in html)
         assertTrue("须忽略 width=\"100%\" 百分比属性以免回退为 100px", "endsWith(\"%\")" in html)
+        assertTrue("运行时/栅格化失败须携带 transient: true", "transient: true" in html)
+        assertTrue("仅确定性 MermaidError 才作为非瞬时失败缓存", "MermaidError" in html)
         assertEquals("#1a1b1e", MermaidEngine.formatBackgroundHex(0xFF1A1B1E.toInt()))
         assertEquals("#ffffff", MermaidEngine.formatBackgroundHex(0xFFFFFFFF.toInt()))
 
@@ -219,7 +221,13 @@ class MultiFormatMarkdownTest {
             MermaidEngine.parseRenderResponse("""{"ok":false,"error":"syntax error"}"""),
         )
         assertEquals(
-            MermaidEngine.ParsedRenderResponse.Failed("empty png", transient = false),
+            MermaidEngine.ParsedRenderResponse.Failed("canvas unavailable", transient = true),
+            MermaidEngine.parseRenderResponse(
+                """{"ok":false,"error":"canvas unavailable","transient":true}""",
+            ),
+        )
+        assertEquals(
+            MermaidEngine.ParsedRenderResponse.Failed("empty png", transient = true),
             MermaidEngine.parseRenderResponse("""{"ok":true,"png":""}"""),
         )
         assertEquals(

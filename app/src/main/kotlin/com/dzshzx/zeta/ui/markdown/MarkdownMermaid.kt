@@ -265,12 +265,13 @@ internal object MermaidEngine {
         val ok = (parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true
         if (!ok) {
             val err = (parsed["error"] as? JsonPrimitive)?.contentOrNull ?: "syntax error"
-            return ParsedRenderResponse.Failed(err, transient = false)
+            val transient = (parsed["transient"] as? JsonPrimitive)?.booleanOrNull ?: false
+            return ParsedRenderResponse.Failed(err, transient = transient)
         }
         val raw = (parsed["png"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         val base64 = raw.removePrefix("data:image/png;base64,")
         if (base64.isEmpty()) {
-            return ParsedRenderResponse.Failed("empty png", transient = false)
+            return ParsedRenderResponse.Failed("empty png", transient = true)
         }
         return ParsedRenderResponse.Png(base64)
     }
@@ -298,7 +299,7 @@ internal object MermaidEngine {
                         if (err is CancellationException) throw err
                         MermaidRenderResult.Failed(
                             err.message ?: "decode failed",
-                            transient = false,
+                            transient = true,
                         )
                     }
         }
@@ -352,7 +353,10 @@ internal object MermaidEngine {
             withContext(Dispatchers.Default) {
                 decodeRenderPayload(resultJson = payloadJson, cacheKey = key, edgePx = edgePx)
             }
-        // 不缓存瞬时超时失败，允许后续重试成功；在锁内写入缓存以保证并发相同图表第二次进锁直接命中。
+        if (result is MermaidRenderResult.Failed && result.transient) {
+            withContext(Dispatchers.Main) { resetWebViewOnMain() }
+        }
+        // 不缓存瞬时超时与运行时栅格化/解码失败，允许后续重试成功；在锁内写入缓存以保证并发相同图表第二次进锁直接命中。
         if (
             result is MermaidRenderResult.Ready ||
                 (result is MermaidRenderResult.Failed && !result.transient)
@@ -476,6 +480,10 @@ window.__zetaStartRender = function(reqId, code, theme, bgHex, maxEdge) {
     }
   };
   var bg = bgHex || (theme === "dark" ? "#1a1a1a" : "#ffffff");
+  if (!window.mermaid) {
+    deliver({ ok: false, error: "mermaid unavailable", transient: true });
+    return;
+  }
   try {
     mermaid.initialize({
       startOnLoad: false,
@@ -490,13 +498,13 @@ window.__zetaStartRender = function(reqId, code, theme, bgHex, maxEdge) {
     mermaid.render("zeta_m_" + seq, code).then(function(res) {
       var svgText = res && res.svg ? res.svg : "";
       if (!svgText) {
-        deliver({ ok: false, error: "empty svg" });
+        deliver({ ok: false, error: "empty svg", transient: true });
         return;
       }
       var doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
       var svgEl = doc.documentElement;
       if (!svgEl || svgEl.nodeName.toLowerCase() !== "svg") {
-        deliver({ ok: false, error: "invalid svg" });
+        deliver({ ok: false, error: "invalid svg", transient: true });
         return;
       }
       var size = __zetaSvgSize(svgEl);
@@ -523,7 +531,7 @@ window.__zetaStartRender = function(reqId, code, theme, bgHex, maxEdge) {
           canvas.height = ch;
           var ctx = canvas.getContext("2d");
           if (!ctx) {
-            deliver({ ok: false, error: "canvas unavailable" });
+            deliver({ ok: false, error: "canvas unavailable", transient: true });
             return;
           }
           ctx.fillStyle = bg;
@@ -532,23 +540,24 @@ window.__zetaStartRender = function(reqId, code, theme, bgHex, maxEdge) {
           var dataUrl = canvas.toDataURL("image/png");
           var prefix = "data:image/png;base64,";
           if (!dataUrl || !dataUrl.startsWith(prefix) || dataUrl.length <= prefix.length) {
-            deliver({ ok: false, error: "invalid png" });
+            deliver({ ok: false, error: "invalid png", transient: true });
             return;
           }
           deliver({ ok: true, png: dataUrl.slice(prefix.length) });
         } catch (err) {
-          deliver({ ok: false, error: String(err && err.message || err) });
+          deliver({ ok: false, error: String(err && err.message || err), transient: true });
         }
       };
       img.onerror = function() {
-        deliver({ ok: false, error: "svg rasterize failed" });
+        deliver({ ok: false, error: "svg rasterize failed", transient: true });
       };
       img.src = "data:image/svg+xml;base64," + __zetaBase64Utf8(serialized);
     }).catch(function(err) {
-      deliver({ ok: false, error: String(err && err.message || err) });
+      var isMermaidError = !!(err && (err.name === "MermaidError" || err.code === "SYNTAX" || err.code === "SEMANTIC" || err.code === "LIMIT" || err.code === "UNSUPPORTED_DIAGRAM"));
+      deliver({ ok: false, error: String(err && err.message || err), transient: !isMermaidError });
     });
   } catch (e) {
-    deliver({ ok: false, error: String(e && e.message || e) });
+    deliver({ ok: false, error: String(e && e.message || e), transient: true });
   }
 };
 </script>

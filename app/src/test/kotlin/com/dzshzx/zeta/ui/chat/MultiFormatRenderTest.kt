@@ -254,6 +254,17 @@ class MultiFormatRenderTest : ComposeUiTest() {
         assertEquals(320, ready.diagram.bitmap.width)
         assertEquals(180, ready.diagram.bitmap.height)
 
+        val badDecode =
+            MermaidEngine.decodeRenderPayload(
+                resultJson = """{"ok":true,"png":"bm90LWEtcG5n"}""",
+                cacheKey = "mermaid:bad-png",
+                edgePx = 1024,
+            )
+        assertTrue(
+            "PNG 解码异常应标为 transient 而不写入永久缓存",
+            badDecode is MermaidRenderResult.Failed && badDecode.transient,
+        )
+
         MermaidEngine.overrideRenderer = MermaidRenderer { _, code, _ ->
             if ("INVALID" in code) {
                 MermaidRenderResult.Failed("parse error")
