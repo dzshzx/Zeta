@@ -292,6 +292,7 @@ class FollowBottomTest : ComposeUiTest() {
     fun dynamicBottomInsetGrowthPinsSynchronouslyInSameFrame() {
         lateinit var state: LazyListState
         lateinit var followBottom: FollowBottom
+        var outerFollowEnabled by mutableStateOf(true)
         var imeBottomPx by mutableIntStateOf(0)
         val fakeImeInsets =
             object : WindowInsets {
@@ -307,7 +308,13 @@ class FollowBottomTest : ComposeUiTest() {
         compose.setContent {
             val density = LocalDensity.current
             state = rememberLazyListState()
-            followBottom = rememberFollowBottom(state, following = true)
+            followBottom =
+                rememberFollowBottom(
+                    state,
+                    following = true,
+                    canAutoResume = { outerFollowEnabled },
+                    active = outerFollowEnabled,
+                )
             ChatBottomAwareLayout(
                 modifier = Modifier.fillMaxSize(),
                 topPadding = 0.dp,
@@ -349,6 +356,7 @@ class FollowBottomTest : ComposeUiTest() {
         // 模拟底端上拉呼出键盘期间手指尚未离屏：默认阻断回拽，调用 resumeForKeyboardOpen() 后放行同帧同步跟底。
         val syncFollow = FollowBottom(listState = state, following = true)
         compose.runOnUiThread {
+            outerFollowEnabled = false
             followBottom.pause()
             imeBottomPx = 700
         }
@@ -367,6 +375,7 @@ class FollowBottomTest : ComposeUiTest() {
             syncFollow.pinIfFollowing(state)
             syncFollow.onPointerUp()
         }
+        compose.waitForIdle()
         assertFalse("键盘上拉呼出期锁定跟底后应立即同帧贴底", state.canScrollForward)
 
         // 下一次手指按下必须立即清除键盘期锁定，恢复阻断回拽，绝不与用户主动回看历史对抗。

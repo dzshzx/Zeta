@@ -416,6 +416,10 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         val fieldNode = compose.onNode(hasSetTextAction()).fetchSemanticsNode()
         val fieldDesc = fieldNode.config.getOrNull(SemanticsProperties.ContentDescription)
         assertTrue("Composer EditText 必须具备无障碍标签", !fieldDesc.isNullOrEmpty())
+        assertTrue(
+            "Composer EditText 不应合并占位文本防重复朗读",
+            fieldNode.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty(),
+        )
         val placeholderNode = compose.onNodeWithText(fieldDesc!!.first()).fetchSemanticsNode()
         assertTrue(
             "Composer 占位文本应对读屏隐藏防重复朗读",
@@ -780,6 +784,10 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
         assertEquals(
             listOf(Strings.subagentSendHint()),
             followField.config.getOrNull(SemanticsProperties.ContentDescription),
+        )
+        assertTrue(
+            "SubagentFollowUpBar EditText 不应合并占位文本防重复朗读",
+            followField.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty(),
         )
         val followPlaceholder =
             compose.onNodeWithText(Strings.subagentSendHint()).fetchSemanticsNode()

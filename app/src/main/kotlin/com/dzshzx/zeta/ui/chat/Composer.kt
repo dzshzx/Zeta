@@ -840,6 +840,22 @@ private fun ComposerField(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopStart,
     ) {
+        if (state.text.isEmpty()) {
+            Text(
+                text = hint,
+                style = textStyle,
+                color = colors.fieldPlaceholder,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            start = FieldHorizontalPadding,
+                            end = fieldEndPadding,
+                            top = fieldTopPadding,
+                            bottom = fieldBottomPadding,
+                        )
+                        .semantics { hideFromAccessibility() },
+            )
+        }
         BasicTextField(
             state = state,
             modifier =
@@ -894,14 +910,6 @@ private fun ComposerField(
                             ),
                     contentAlignment = Alignment.TopStart,
                 ) {
-                    if (state.text.isEmpty()) {
-                        Text(
-                            text = hint,
-                            style = textStyle,
-                            color = colors.fieldPlaceholder,
-                            modifier = Modifier.semantics { hideFromAccessibility() },
-                        )
-                    }
                     Box(Modifier.fillMaxWidth().inlineCodeBackdrop(backdrop, scroll)) {
                         innerTextField()
                     }

@@ -503,40 +503,49 @@ private fun SubagentFollowUpBar(
         horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
     ) {
         val hint = Strings.subagentSendHint()
-        BasicTextField(
-            state = fieldState,
-            enabled = !sending,
-            textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onBackground),
-            cursorBrush = SolidColor(colors.primary),
-            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            onKeyboardAction = { dispatch() },
-            modifier =
-                Modifier.weight(1f)
-                    .onFocusChanged { fieldFocused.value = it.isFocused }
-                    .semantics { contentDescription = hint },
-            decorator = { innerTextField ->
-                Box(
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (fieldState.text.isEmpty()) {
+                Text(
+                    text = hint,
                     modifier =
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = ZetaControlSize.Touch)
-                            .padding(vertical = ZetaSpacing.Sm),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (fieldState.text.isEmpty()) {
-                        Text(
-                            text = hint,
-                            modifier = Modifier.semantics { hideFromAccessibility() },
-                            style = MiuixTheme.textStyles.body2,
-                            color = colors.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Modifier.fillMaxWidth().padding(vertical = ZetaSpacing.Sm).semantics {
+                            hideFromAccessibility()
+                        },
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                state = fieldState,
+                enabled = !sending,
+                textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onBackground),
+                cursorBrush = SolidColor(colors.primary),
+                lineLimits =
+                    TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                onKeyboardAction = { dispatch() },
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .onFocusChanged { fieldFocused.value = it.isFocused }
+                        .semantics { contentDescription = hint },
+                decorator = { innerTextField ->
+                    Box(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = ZetaControlSize.Touch)
+                                .padding(vertical = ZetaSpacing.Sm),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        innerTextField()
                     }
-                    innerTextField()
-                }
-            },
-        )
+                },
+            )
+        }
         val fillColor =
             if (canSend) colors.primary
             else colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)

@@ -15,11 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 附件菜单「拍照」的照片文件：交给相机的地址输入栏读得到，没拍成的、没人再读的旧照片会删掉。
- *
- * 只有一个用例：FileProvider 按 authority 记住第一次用到的缓存目录，Robolectric 每个用例换一个目录，第二个用例起它就认不得了。
- */
+/** 附件菜单「拍照」的照片文件：交给相机的地址输入栏读得到，没拍成的、没人再读的旧照片会删掉。 */
 @RunWith(RobolectricTestRunner::class)
 @Category(RobolectricTests::class)
 @Config(sdk = [37])
@@ -55,5 +51,14 @@ class CameraPhotosTest {
         assertFalse(empty.exists())
         assertTrue(restored.exists())
         assertTrue(shot.exists())
+    }
+
+    @Test
+    fun fileProviderResolvesFreshCacheDirAcrossTestCases() {
+        val previewDir = PreviewFileCache.cacheDir(app).apply { mkdirs() }
+        val file = File(previewDir, "picked-preview.mp4").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.images", file)
+        assertEquals("content", uri.scheme)
+        assertEquals("${app.packageName}.images", uri.authority)
     }
 }
