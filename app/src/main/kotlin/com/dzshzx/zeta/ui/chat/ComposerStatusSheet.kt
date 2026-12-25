@@ -210,9 +210,9 @@ internal fun ComposerStatusSheet(
 ) {
     var selectedTab by rememberSaveable(show, initialTab) { mutableStateOf(initialTab) }
 
-    // 抽屉由弹层宿主绘制。详情覆盖后让出返回键，把分页和滚动位置留在聊天这一层。
+    // 详情页覆盖时由外层 ProvidePageOcclusion 负责隔离返回键、暂停 whileStarted 与跳过底层绘制；
+    // 抽屉自身保持挂载在弹层宿主里，返回时直接原地露出而不再重播底部弹出动画，并保留分页与滚动位置。
     val panel = remember(conversation, show) { AgentPanelState() }
-    if (LocalPageOccluded.current) return
     val summary = rememberComposerStatusSummary(conversation)
     val hasContent = summary.todos != null || summary.background != null
     LaunchedEffect(show, hasContent) { if (show && !hasContent) onDismissRequest() }
@@ -408,7 +408,9 @@ private fun AgentsSheetBody(
             alerts.overlayFocus !== conversation.overlay && it.agentDisplay != null
         }
     }
-    val asleep = phone?.agentDisplay?.asleep?.collectAsStateWithLifecycle()
+    val asleep =
+        if (LocalPageOccluded.current) null
+        else phone?.agentDisplay?.asleep?.collectAsStateWithLifecycle()
     val cards = whileStarted {
         buildAgentsSheetCards(
             conversation = conversation,

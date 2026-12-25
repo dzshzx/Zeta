@@ -3,14 +3,18 @@ package com.dzshzx.zeta.ui.chat
 import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.os.HandlerThread
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -58,13 +62,18 @@ import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.AppPage
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
+import com.dzshzx.zeta.ui.PageStack
+import com.dzshzx.zeta.ui.PageStackHost
 import com.dzshzx.zeta.ui.TestNow
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.newFakeScreen
 import com.dzshzx.zeta.ui.settings.harnessBadge
@@ -920,6 +929,93 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         compose.onNodeWithText("汇总三路对抗代理原始发现").assertIsDisplayed()
         compose.onAllNodesWithText(Strings.chatStatusOpenAgentTree()).assertCountEquals(0)
         compose.onNodeWithText("合并同源根因并输出终稿").assertIsDisplayed()
+    }
+
+    @Test
+    fun statusSheetStaysMountedAndIsolatedAcrossSubagentPageOcclusion() {
+        val (runtime, _) = coexistRuntimeAndTodos()
+        val conv = runtime.conversations.current
+        val stack = PageStack()
+        var showSheet by mutableStateOf(true)
+        var dismissCount by mutableIntStateOf(0)
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    Box(Modifier.fillMaxSize()) {
+                        ProvidePageOcclusion(
+                            occluded = { stack.occludesUnderlying },
+                            isolateNavigation = { stack.hasVisiblePages },
+                        ) {
+                            Scaffold { _ ->
+                                ComposerStatusSheet(
+                                    show = showSheet,
+                                    initialTab = StatusSheetTab.Agents,
+                                    conversation = conv,
+                                    onOpen = { target ->
+                                        if (target is SheetTarget.Subagent) {
+                                            stack.open(AppPage.Subagent(conv.key, target.id))
+                                        }
+                                    },
+                                    onDismissRequest = {
+                                        dismissCount++
+                                        showSheet = false
+                                    },
+                                )
+                            }
+                        }
+                        BackHandler(enabled = stack.hasVisiblePages) {
+                            if (stack.any) stack.pop()
+                        }
+                        PageStackHost(stack) {
+                            Box(Modifier.fillMaxSize().background(Color.White))
+                        }
+                    }
+                }
+            }
+        }
+        advanceUi()
+
+        compose.onNodeWithText("Go Hub & SSH Transport Adversary").assertIsDisplayed()
+
+        // 点击子代理行推入子代理页，等待进场静止触发底层遮挡
+        compose.onNodeWithText("Go Hub & SSH Transport Adversary").performClick()
+        advanceUi()
+        assertEquals(
+            listOf<AppPage>(AppPage.Subagent(conv.key, "node-go-hub-ssh")),
+            stack.pages,
+        )
+        assertTrue("子代理页进场静止后应标记遮挡底层", stack.occludesUnderlying)
+
+        // 遮挡期间状态抽屉仍应留在弹层宿主内（避免卸载后返回时重播弹出动画），且暂停读取实时变更
+        compose.onAllNodesWithText("Go Hub & SSH Transport Adversary").assertCountEquals(1)
+        conv.core { state ->
+            val tree = requireNotNull(state.agentTree)
+            state.copy(
+                agentTree =
+                    tree.copy(
+                        roots = tree.roots.map { it.copy(label = "遮挡期间变更的代理", role = "遮挡期间变更的代理") },
+                    ),
+            )
+        }
+        advanceUi()
+        compose.onAllNodesWithText("遮挡期间变更的代理").assertCountEquals(0)
+        compose.onAllNodesWithText("Go Hub & SSH Transport Adversary").assertCountEquals(1)
+
+        // 按返回键应只关闭前景子代理页，底层状态抽屉不得抢占返回键也不得被关闭
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        advanceUi()
+        assertEquals("返回应先退出子代理页", emptyList<AppPage>(), stack.pages)
+        assertFalse("退出子代理页后应解除遮挡", stack.occludesUnderlying)
+        assertEquals("子代理页覆盖期间底层面板不得抢占返回键", 0, dismissCount)
+        assertTrue("返回后状态抽屉应保持打开", showSheet)
+        compose.onNodeWithText("遮挡期间变更的代理").assertIsDisplayed()
+
+        // 回到聊天页后再次按返回键，才交给状态抽屉收起
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        advanceUi()
+        assertEquals("返回聊天页后返回键应归还状态抽屉", 1, dismissCount)
+        assertFalse("状态抽屉应正常关闭", showSheet)
     }
 
     private fun coexistRuntimeAndTodos(): Pair<ZetaRuntime, TodoList> {
