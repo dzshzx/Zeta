@@ -396,6 +396,10 @@ func TestWorkspaceWriteDefaultsToAutoReviewWhenEligible(t *testing.T) {
 		h.setMode("config")
 		h.sendUserText("u-switch", "hi")
 		<-doneCh
+		h.waitBus(func(ev busEvent) bool {
+			st, ok := ev.Body.(bridgeproto.StatusUpdateBody)
+			return ok && st.Mode != nil && st.Mode.ConfigPermissions["approvals_reviewer"] == "user"
+		})
 		if !slices.Equal(sentReviewers, []string{"auto_review", "user"}) {
 			t.Fatalf("expected auto_review rejected then retried with user, got %v", sentReviewers)
 		}
