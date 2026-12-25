@@ -180,6 +180,7 @@ private fun LazyListScope.hostCliItems(
     item(key = "this-device") {
         PreferenceGroup(title = Strings.settingsHostThisDevice()) {
             item { AutoTitleSwitch(backend, enabled = ready) }
+            item { NextSuggestionSwitch(backend, enabled = ready) }
             item {
                 ArrowPreference(
                     title = Strings.setupPhoneMcpTitle(),
@@ -242,6 +243,25 @@ private fun AutoTitleSwitch(
         enabled = enabled,
         onCheckedChange = { on ->
             deviceSettings.setLocalHarness(backend, autoTitle = on, harness = harness)
+        },
+    )
+}
+
+@Composable
+private fun NextSuggestionSwitch(
+    backend: String,
+    harness: String = Harnesses.DEFAULT,
+    enabled: Boolean = true,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val local = deviceSettings.harnessLocal(backend)
+    SwitchPreference(
+        title = Strings.settingsNextSuggestion(),
+        summary = Strings.settingsNextSuggestionSummary(),
+        checked = local.nextSuggestion,
+        enabled = enabled,
+        onCheckedChange = { on ->
+            deviceSettings.setLocalHarness(backend, nextSuggestion = on, harness = harness)
         },
     )
 }

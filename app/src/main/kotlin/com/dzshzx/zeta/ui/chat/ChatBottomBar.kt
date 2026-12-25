@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -513,11 +514,14 @@ private fun ConversationInput(
             val busy = whileStarted { conversation.busy }
             val loadingHistory = whileStarted { conversation.loadingHistory }
             val harness = whileStarted { conversation.harness }
+            val nextSuggestion = whileStarted { conversation.nextSuggestion }
+            val keyboard = LocalSoftwareKeyboardController.current
             val shortcuts = LocalChatShortcutHost.current
             val currentLoading by rememberUpdatedState(loadingHistory)
             val currentReadOnlyOffline by rememberUpdatedState(readOnlyOffline)
             val currentOpenConfig by rememberUpdatedState(openConfig)
             val currentFullScreen by rememberUpdatedState(fullScreenEditorOpen)
+            val currentOnInputFocused by rememberUpdatedState(onInputFocused)
             val currentOnUserMessageSent by rememberUpdatedState(onUserMessageSent)
             val currentOnUserMessageSendCancelled by
                 rememberUpdatedState(
@@ -535,6 +539,8 @@ private fun ConversationInput(
                 scope,
                 slashSend,
                 flow,
+                composerFocus,
+                keyboard,
             ) {
                 if (shortcuts == null) return@DisposableEffect onDispose {}
                 val sendHandler: () -> Boolean = {
@@ -555,14 +561,13 @@ private fun ConversationInput(
                         false
                     } else {
                         val canSendNow =
-                            !currentLoading &&
-                                uploads.none { it.uploading } &&
-                                (input.text.isNotBlank() ||
-                                    attachments.isNotEmpty() ||
-                                    uploads.any { it.path != null })
-                        if (!canSendNow) {
-                            false
-                        } else {
+                            hasSomethingToSend(
+                                enabled = !currentLoading && !currentReadOnlyOffline,
+                                text = input.text,
+                                attachments = attachments,
+                                files = uploads,
+                            )
+                        if (canSendNow) {
                             sendDraft(
                                 text = input.text.toString(),
                                 conversations = conversations,
@@ -579,6 +584,36 @@ private fun ConversationInput(
                                 onSendCancelled = currentOnUserMessageSendCancelled,
                             )
                             true
+                        } else {
+                            val suggestion =
+                                activeNextSuggestion(
+                                    suggestion = conversation.nextSuggestion,
+                                    text = input.text,
+                                    busy = conversation.busy,
+                                    enabled = !currentLoading,
+                                    sendEnabled = !currentLoading && !currentReadOnlyOffline,
+                                    offlineHint =
+                                        if (currentReadOnlyOffline) {
+                                            Strings.chatOfflineReadOnlyHint()
+                                        } else {
+                                            null
+                                        },
+                                    attachments = attachments,
+                                    files = uploads,
+                                    hasPendingPrompt = conversation.prompts.isNotEmpty(),
+                                )
+                            if (suggestion != null) {
+                                fillNextSuggestion(
+                                    state = input,
+                                    suggestion = suggestion,
+                                    focus = composerFocus,
+                                    keyboard = keyboard,
+                                    onInputFocused = currentOnInputFocused,
+                                )
+                                true
+                            } else {
+                                false
+                            }
                         }
                     }
                 }
@@ -596,6 +631,8 @@ private fun ConversationInput(
                 enabled = !loadingHistory,
                 sendEnabled = !loadingHistory && !readOnlyOffline,
                 offlineHint = if (readOnlyOffline) Strings.chatOfflineReadOnlyHint() else null,
+                nextSuggestion = nextSuggestion,
+                hasPendingPrompt = promptsQueue.isNotEmpty(),
                 attachments = stableAttachments,
                 files = stableUploads,
                 slash = slashController.state,

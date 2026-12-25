@@ -196,3 +196,48 @@ func TestOverlappingSettingsReadsPreferLatestRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestCoreSettingsNextSuggestionValueComparisonAndSync(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 连上前兜底应默认开启 NextSuggestion
+	fallback, ready := h.CoreSettings(x.ID)
+	if ready || !fallback.NextSuggestion || fallback.NextSuggestionSet {
+		t.Fatalf("连上前默认 CoreSettings 不符：ready=%v snap=%+v", ready, fallback)
+	}
+
+	snap1 := sessionproto.DefaultCoreSettings(sessionproto.HarnessAgy)
+	snap1.NextSuggestion = false
+	snap1.NextSuggestionSet = true
+	rev0 := h.StateRevs().Devices
+	h.ApplyCoreSettings(x.ID, snap1)
+	rev1 := h.StateRevs().Devices
+	if rev1 <= rev0 {
+		t.Fatalf("首次应用 NextSuggestion=false 应推进 Devices rev：%d -> %d", rev0, rev1)
+	}
+	got, ready := h.CoreSettings(x.ID)
+	if !ready || got != snap1 {
+		t.Fatalf("ApplyCoreSettings 结果不对：ready=%v got=%+v want=%+v", ready, got, snap1)
+	}
+
+	// 完全相同的值再写入一次，值比较 != 为假，不应误推进 Devices rev
+	h.ApplyCoreSettings(x.ID, snap1)
+	if rev2 := h.StateRevs().Devices; rev2 != rev1 {
+		t.Fatalf("相同 CoreSettings 不应误推进 Devices rev：%d -> %d", rev1, rev2)
+	}
+
+	// 仅切回 NextSuggestion=true，值比较 != 为真，应推进 Devices rev
+	snap2 := snap1
+	snap2.NextSuggestion = true
+	h.ApplyCoreSettings(x.ID, snap2)
+	if rev3 := h.StateRevs().Devices; rev3 <= rev1 {
+		t.Fatalf("仅 NextSuggestion 变更应推进 Devices rev：%d -> %d", rev1, rev3)
+	}
+	if got, _ := h.CoreSettings(x.ID); !got.NextSuggestion || !got.NextSuggestionSet {
+		t.Fatalf("切回 NextSuggestion=true 后缓存不对：%+v", got)
+	}
+}

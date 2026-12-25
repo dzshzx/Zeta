@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/nextsuggest"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -143,9 +144,19 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 		}
 		effort = cmp.Or(effort, c.fork.effort)
 	}
+	sysPrompt := strings.TrimSpace(o.SystemPrompt + " " + c.launchHint)
+	if c.isMainSession() && c.nextSuggestionEnabled() {
+		if sp := strings.TrimSpace(nextsuggest.SystemPrompt()); sp != "" {
+			if sysPrompt != "" {
+				sysPrompt += "\n\n" + sp
+			} else {
+				sysPrompt = sp
+			}
+		}
+	}
 	l := harnessdef.Launch{
 		Cwd: c.cwd, Title: c.title, Session: c.session, ForkSource: c.forkSource, ForkMessageID: c.forkMessageID(),
-		Model: model, Mode: mode, Effort: effort, SystemPrompt: o.SystemPrompt + " " + c.launchHint,
+		Model: model, Mode: mode, Effort: effort, SystemPrompt: sysPrompt,
 		Agent: c.agent, ExtraDirs: c.extraDirs, Sandbox: c.sandbox, AllowAll: c.allow.process,
 	}
 	if c.delegatedProfile != nil {
@@ -304,6 +315,9 @@ func (c *Conversation) applyModeState(ms bridgeproto.ModeState, atStart bool) {
 	if ms.ConfigPermissions != nil {
 		c.configPermissions = ms.ConfigPermissions
 		c.configPermsMeta = ms.ConfigPermissionsMeta
+	}
+	if c.inPlanMode() {
+		c.clearNextSuggestion()
 	}
 }
 
@@ -489,8 +503,13 @@ func (c *Conversation) endTurnState() {
 	clear(c.contextNotes)
 	c.shellInput = ""
 	c.interruptRequested = false
+	now := c.deps.now()
+	c.flushNextSuggestStreams(now)
+	c.resetNextSuggestStreams()
+	c.turnSuggestion = ""
+	c.turnIsCompact = false
 	c.usage.FinishLiveTurn()
-	c.r.FinishTurnAt(false, c.deps.now())
+	c.r.FinishTurnAt(false, now)
 	c.subagents.processEnded()
 	c.taskOutputsProcessEnded()
 	c.swarm.processEnded()

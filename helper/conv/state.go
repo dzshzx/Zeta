@@ -185,6 +185,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"usage":              raw(c.usageView()),
 		"last_activity":      raw(publishedActivity(c.lastActivity)),
 		"model_from_session": raw(c.resumed() && c.model == nil),
+		"next_suggestion":    raw(c.nextSuggestion),
 	}
 }
 

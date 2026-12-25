@@ -536,3 +536,68 @@ func TestThinkingAppendCarriesPreview(t *testing.T) {
 		t.Fatalf("想完以后不应再带摘要：%+v", got)
 	}
 }
+
+func TestStateDeltaNextSuggestionSetClearAndDeviceToggle(t *testing.T) {
+	c, d, changed, id := setupDeltaCore(t)
+	dc := newDeltaClient(t, c)
+	if !dc.state.Devices[0].NextSuggestion {
+		t.Fatalf("默认设备状态 next_suggestion 应为 true：%+v", dc.state.Devices[0])
+	}
+
+	call[OKReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
+	dc.pull(t, c)
+	waitHarnessesFetched(t, c, changed, id)
+	waitModelCatalogReady(t, c, changed, id, "agy")
+	dc.pull(t, c)
+
+	l := d.Chat(id)
+	// 1. 增量推送仅携带 next_suggestion：应下发 conversations 增量，并省略未变化大字段
+	l.Push(`{"type":"conv.state","conv":"w1","full":false,"next_suggestion":"帮我跑一次全量单测"}`)
+	c.Do(func() {})
+	rawSet, dSet := dc.pullRaw(t, c)
+	if dSet.Full || len(dSet.Conversations) != 1 || dSet.Conversations[0].NextSuggestion != "帮我跑一次全量单测" {
+		t.Fatalf("next_suggestion 增量未下发：%s", rawSet)
+	}
+	if dSet.Conversations[0].Composer.Set || dSet.Conversations[0].Commands.Set {
+		t.Fatalf("仅 next_suggestion 变化不应重发 composer/commands：%+v", dSet.Conversations[0])
+	}
+	if fg := dc.state.ForegroundChat(); fg == nil || fg.NextSuggestion != "帮我跑一次全量单测" {
+		t.Fatalf("ApplyDelta 后前台 next_suggestion 不符：%+v", fg)
+	}
+	assertEmptyDeltaJSON(t, c, dc)
+
+	// 2. 增量推送仅清空 next_suggestion 为 ""：JSON 必须显式携带 "next_suggestion":""，且 ApplyDelta 清空为 ""
+	l.Push(`{"type":"conv.state","conv":"w1","full":false,"next_suggestion":""}`)
+	c.Do(func() {})
+	rawClear, dClear := dc.pullRaw(t, c)
+	if dClear.Full || len(dClear.Conversations) != 1 || dClear.Conversations[0].NextSuggestion != "" {
+		t.Fatalf("next_suggestion 清空增量未下发：%s", rawClear)
+	}
+	var outer map[string]json.RawMessage
+	if err := json.Unmarshal(rawClear, &outer); err != nil {
+		t.Fatal(err)
+	}
+	var convList []map[string]json.RawMessage
+	if err := json.Unmarshal(outer["conversations"], &convList); err != nil || len(convList) != 1 {
+		t.Fatalf("清空增量缺少 conversations：%s", rawClear)
+	}
+	if gotRaw, ok := convList[0]["next_suggestion"]; !ok || string(gotRaw) != `""` {
+		t.Fatalf("清空时 JSON 必须显式携带 \"next_suggestion\":\"\"，实际 ok=%v raw=%s", ok, gotRaw)
+	}
+	if fg := dc.state.ForegroundChat(); fg == nil || fg.NextSuggestion != "" {
+		t.Fatalf("ApplyDelta 后前台 next_suggestion 应已清空：%+v", fg)
+	}
+	assertEmptyDeltaJSON(t, c, dc)
+
+	// 3. 通过 harnesscfg.setlocal 切换主机 nextSuggestion 开关，state.delta 应下发 devices.next_suggestion=false
+	call[harnessLocal](t, c, "harnesscfg.setlocal", map[string]any{"backend": id, "nextSuggestion": false})
+	c.Do(func() {})
+	dDev := dc.pull(t, c)
+	if dDev.Full || dDev.Devices == nil || len(*dDev.Devices) != 1 || (*dDev.Devices)[0].NextSuggestion {
+		t.Fatalf("关闭 nextSuggestion 后 state.delta devices 未同步：%+v", dDev)
+	}
+	if dc.state.Devices[0].NextSuggestion {
+		t.Fatalf("ApplyDelta 后设备 next_suggestion 应为 false：%+v", dc.state.Devices[0])
+	}
+}

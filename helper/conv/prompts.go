@@ -50,6 +50,7 @@ func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 		}
 	}
 	c.prompts = slices.Insert(c.prompts, at, p)
+	c.clearNextSuggestion()
 	c.changedUrgent()
 	c.syncDelegatedPrompts()
 }

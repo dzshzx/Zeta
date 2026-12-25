@@ -77,6 +77,7 @@ internal data class ChatWire(
     @SerialName("swarm_board_rev") val swarmBoardRev: Long = 0L,
     @SerialName("agent_tree_board_rev") val agentTreeBoardRev: Long = 0L,
     @SerialName("workflow_rev") val workflowRev: Long = 0L,
+    @SerialName("next_suggestion") val nextSuggestion: String = "",
     val prompts: OptionalField<List<JsonObject>?> = OptionalField.Absent,
     @SerialName("raw_queued")
     val rawQueued: OptionalField<List<ConvMessageWire>?> = OptionalField.Absent,

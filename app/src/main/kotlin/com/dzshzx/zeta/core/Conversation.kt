@@ -371,6 +371,10 @@ class Conversation(
     val recalled: Any?
         get() = slots.localRecalled ?: slots.recalledCore
 
+    /** 本轮结束后在空输入框内联提示的下一句建议；释放或无建议时为空串。 */
+    val nextSuggestion: String
+        get() = if (slots.released) "" else slots.nextSuggestion
+
     /** 和主机的连接断了、正在重连。这时那边的进程照样在跑，这边只是等着：不为它持有唤醒锁（[ConversationStore.onActivityChanged]）。 */
     val offline: Boolean
         get() = slots.everOpened && !slots.released && !slots.connected
@@ -1239,6 +1243,7 @@ class Conversation(
         var agent by mutableStateOf(initial.view.state.agent)
         var extraDirs by mutableStateOf(initial.view.state.extraDirs)
         var sandbox by mutableStateOf(initial.view.state.sandbox)
+        var nextSuggestion by mutableStateOf(initial.view.state.nextSuggestion)
 
         fun publish(before: ConversationSnapshot, next: ConversationSnapshot) {
             val items = next.view.items
@@ -1334,6 +1339,7 @@ class Conversation(
             setIfChanged(agent, st.agent) { agent = it }
             setIfChanged(extraDirs, st.extraDirs) { extraDirs = it }
             setIfChanged(sandbox, st.sandbox) { sandbox = it }
+            setIfChanged(nextSuggestion, st.nextSuggestion) { nextSuggestion = it }
         }
 
         private inline fun <T> setIfChanged(current: T, next: T, assign: (T) -> Unit) {

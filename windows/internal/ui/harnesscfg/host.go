@@ -18,20 +18,22 @@ import (
 // Host 是一台主机上不分工具、整台一份的设置（跨对话互通 MCP config.peer_mcp.*、独立手机工具 MCP config.phone_mcp.*、
 // 自动生成对话标题与闲置超时 system.settings，存在那台主机上，各工具的进程共用），画在设备页「这台设备」一组里；各工具自己的设置在 Page。
 type Host struct {
-	core             *coreapi.Client
-	run, post        func(func()) // 同 Options 的 Run、Post
-	settings         hub.CoreSettingsBinding
-	scope            *async.Scope
-	idle             *int                    // 闲置超时（分钟），还没读到时是 nil
-	idleWorking      bool                    // 正在改闲置超时
-	autoTitle        *bool                   // 自动生成对话标题，还没读到时是 nil
-	autoTitleWorking bool                    // 正在改自动生成对话标题
-	syncGen          uint64                  // 每次写回结束后递增，确保同步报错时开关能恢复原状态
-	peerMcp          *coreapi.PeerMcpStatus  // 主机级 zeta-peers 安装状态，还没读到时是 nil
-	peerMcpWorking   bool                    // 正在安装或卸载 zeta-peers
-	phoneMcp         *coreapi.PhoneMcpStatus // 主机级 zeta-phone-use 安装状态，还没读到时是 nil
-	phoneMcpWorking  bool                    // 正在安装或卸载 zeta-phone-use
-	notice           *notice
+	core                  *coreapi.Client
+	run, post             func(func()) // 同 Options 的 Run、Post
+	settings              hub.CoreSettingsBinding
+	scope                 *async.Scope
+	idle                  *int                    // 闲置超时（分钟），还没读到时是 nil
+	idleWorking           bool                    // 正在改闲置超时
+	autoTitle             *bool                   // 自动生成对话标题，还没读到时是 nil
+	autoTitleWorking      bool                    // 正在改自动生成对话标题
+	nextSuggestion        *bool                   // 下一句建议，还没读到时是 nil
+	nextSuggestionWorking bool                    // 正在改下一句建议
+	syncGen               uint64                  // 每次写回结束后递增，确保同步报错时开关能恢复原状态
+	peerMcp               *coreapi.PeerMcpStatus  // 主机级 zeta-peers 安装状态，还没读到时是 nil
+	peerMcpWorking        bool                    // 正在安装或卸载 zeta-peers
+	phoneMcp              *coreapi.PhoneMcpStatus // 主机级 zeta-phone-use 安装状态，还没读到时是 nil
+	phoneMcpWorking       bool                    // 正在安装或卸载 zeta-phone-use
+	notice                *notice
 }
 
 // NewHost 建一台主机的整台设置；core 是那台的核心（system.settings 与 config.peer_mcp.* 不分工具；离线时可传 nil），run、post 同 Options。
@@ -57,6 +59,8 @@ func (h *Host) Load() {
 		h.idle = &m
 		at := cs.AutoTitle
 		h.autoTitle = &at
+		ns := cs.NextSuggestion
+		h.nextSuggestion = &ns
 	}
 	if h.core == nil {
 		return
@@ -83,6 +87,7 @@ func (h *Host) Load() {
 func (h *Host) cacheCoreSettings(cs sessionproto.CoreSettings) {
 	h.idle = &cs.IdleMinutes
 	h.autoTitle = &cs.AutoTitle
+	h.nextSuggestion = &cs.NextSuggestion
 }
 
 func (h *Host) loadSettings() {
@@ -102,41 +107,48 @@ func (h *Host) loadSettings() {
 	})
 }
 
-// Group 显示主机上的跨对话互通、手机控制、自动生成对话标题和闲置超时。读到新设置、离线态变化或开始写入时更新控件。
+// Group 显示主机上的跨对话互通、手机控制、自动生成对话标题、下一句建议和闲置超时。读到新设置、离线态变化或开始写入时更新控件。
 func (h *Host) Group(title, footer string) {
 	type state struct {
-		offline                       bool
-		peer                          *coreapi.PeerMcpStatus
-		phone                         *coreapi.PhoneMcpStatus
-		autoTitle, autoTitleReady     bool
-		idle                          int
-		idleReady                     bool
-		autoTitleWorking, idleWorking bool
-		peerWorking, phoneWorking     bool
-		syncGen                       uint64
+		offline                             bool
+		peer                                *coreapi.PeerMcpStatus
+		phone                               *coreapi.PhoneMcpStatus
+		autoTitle, autoTitleReady           bool
+		nextSuggestion, nextSuggestionReady bool
+		idle                                int
+		idleReady                           bool
+		autoTitleWorking                    bool
+		nextSuggestionWorking, idleWorking  bool
+		peerWorking, phoneWorking           bool
+		syncGen                             uint64
 	}
 	ui.DynamicOn(viewstate.Bind(func() state {
 		autoTitle, autoTitleReady := h.currentAutoTitle()
+		nextSuggestion, nextSuggestionReady := h.currentNextSuggestion()
 		idle, idleReady := h.currentIdle()
 		return state{
-			offline:          h.core == nil,
-			peer:             h.peerMcp,
-			phone:            h.phoneMcp,
-			autoTitle:        autoTitle,
-			autoTitleReady:   autoTitleReady,
-			idle:             idle,
-			idleReady:        idleReady,
-			autoTitleWorking: h.autoTitleWorking,
-			idleWorking:      h.idleWorking,
-			peerWorking:      h.peerMcpWorking,
-			phoneWorking:     h.phoneMcpWorking,
-			syncGen:          h.syncGen,
+			offline:               h.core == nil,
+			peer:                  h.peerMcp,
+			phone:                 h.phoneMcp,
+			autoTitle:             autoTitle,
+			autoTitleReady:        autoTitleReady,
+			nextSuggestion:        nextSuggestion,
+			nextSuggestionReady:   nextSuggestionReady,
+			idle:                  idle,
+			idleReady:             idleReady,
+			autoTitleWorking:      h.autoTitleWorking,
+			nextSuggestionWorking: h.nextSuggestionWorking,
+			idleWorking:           h.idleWorking,
+			peerWorking:           h.peerMcpWorking,
+			phoneWorking:          h.phoneMcpWorking,
+			syncGen:               h.syncGen,
 		}
 	}), func(state) {
 		widget.Group(title, footer, func(l *widget.List) {
 			h.peerMcpRow(l)
 			h.phoneMcpRow(l)
 			h.autoTitleRow(l)
+			h.nextSuggestionRow(l)
 			h.idleRow(l)
 		})
 	})
@@ -292,7 +304,7 @@ func (h *Host) currentCoreSettings() (sessionproto.CoreSettings, bool) {
 	if cs, ok := h.settings.Current(); ok {
 		return cs, true
 	}
-	if h.idle == nil && h.autoTitle == nil {
+	if h.idle == nil && h.autoTitle == nil && h.nextSuggestion == nil {
 		return sessionproto.CoreSettings{}, false
 	}
 	var cs sessionproto.CoreSettings
@@ -301,6 +313,9 @@ func (h *Host) currentCoreSettings() (sessionproto.CoreSettings, bool) {
 	}
 	if h.autoTitle != nil {
 		cs.AutoTitle = *h.autoTitle
+	}
+	if h.nextSuggestion != nil {
+		cs.NextSuggestion = *h.nextSuggestion
 	}
 	return cs, true
 }
@@ -327,6 +342,30 @@ func (h *Host) autoTitleRow(l *widget.List) {
 
 func (h *Host) applyAutoTitle(next bool) {
 	h.applySettings(&h.autoTitleWorking, sessionproto.CoreSettingsPatch{AutoTitle: &next})
+}
+
+func (h *Host) currentNextSuggestion() (bool, bool) {
+	cs, ok := h.currentCoreSettings()
+	return cs.NextSuggestion, ok
+}
+
+// nextSuggestionRow 是「下一句建议」：整台设备共用的设备级开关。
+func (h *Host) nextSuggestionRow(l *widget.List) {
+	offline := h.core == nil
+	nextSuggestion, csReady := h.currentNextSuggestion()
+	l.Row(widget.Row{
+		Key:      "next-suggestion",
+		Title:    locales.HarnesscfgNextSuggestion(),
+		Summary:  locales.HarnesscfgNextSuggestionSummary(),
+		Disabled: offline,
+		End: func() {
+			itemSwitch(locales.HarnesscfgNextSuggestion(), nextSuggestion, offline || !csReady || h.nextSuggestionWorking, h.applyNextSuggestion).DimDisabled(!offline)
+		},
+	})
+}
+
+func (h *Host) applyNextSuggestion(next bool) {
+	h.applySettings(&h.nextSuggestionWorking, sessionproto.CoreSettingsPatch{NextSuggestion: &next})
 }
 
 func (h *Host) applySettings(working *bool, patch sessionproto.CoreSettingsPatch) {

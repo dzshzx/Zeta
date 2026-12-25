@@ -53,12 +53,14 @@ type LocalSettings struct {
 	CompactWindows []int64 `json:"compactWindows,omitempty"`
 	IdleChoices    []int   `json:"idleChoices,omitempty"`
 	AutoTitle      bool    `json:"autoTitle"`
+	NextSuggestion bool    `json:"nextSuggestion"`
 	Cwd            string  `json:"cwd"`
 }
 
 // LocalPatch 是修改主机核心设置的局部参数；nil 字段不改。
 type LocalPatch struct {
-	AutoTitle *bool `json:"autoTitle,omitempty"`
+	AutoTitle      *bool `json:"autoTitle,omitempty"`
+	NextSuggestion *bool `json:"nextSuggestion,omitempty"`
 }
 
 // EffortPatch 是改一档默认思考强度：Model 是完整模型 ID，空是「其他模型」共用的那一档；Level 空是清回工具默认。
@@ -136,6 +138,7 @@ func ProjectLocal(cs sessionproto.CoreSettings, fallbackCwd string) LocalSetting
 		CompactWindows: slices.Clone(CompactWindows),
 		IdleChoices:    slices.Clone(IdleChoices),
 		AutoTitle:      cs.AutoTitle,
+		NextSuggestion: cs.NextSuggestion,
 		Cwd:            cmp.Or(cs.DefaultCwd, fallbackCwd),
 	}
 }
@@ -192,11 +195,12 @@ func ReadDefaults(ctx context.Context, core *coreapi.Client) (d coreapi.Defaults
 
 // ApplyPatch 只写请求指定的配置。
 func ApplyPatch(ctx context.Context, core *coreapi.Client, patch LocalPatch) (*sessionproto.CoreSettings, error) {
-	if patch.AutoTitle == nil {
+	if patch.AutoTitle == nil && patch.NextSuggestion == nil {
 		return nil, nil
 	}
 	cs, err := core.SetSettings(ctx, sessionproto.CoreSettingsPatch{
-		AutoTitle: patch.AutoTitle,
+		AutoTitle:      patch.AutoTitle,
+		NextSuggestion: patch.NextSuggestion,
 	})
 	if err != nil {
 		return nil, err

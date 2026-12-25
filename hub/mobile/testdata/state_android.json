@@ -11,6 +11,7 @@
       "fingerprint": "SHA256:def",
       "default_harness": "agy",
       "auto_title": false,
+      "next_suggestion": false,
       "idle_minutes": 0,
       "harnesses": null
     }
@@ -183,6 +184,7 @@
         }
       ],
       "stop_reason": "end_turn",
+      "next_suggestion": "继续补全单测",
       "earlier_loading": false,
       "occupant": null,
       "handing": false,
@@ -255,6 +257,7 @@
       "process": false,
       "composer": null,
       "config_options": [],
+      "next_suggestion": "",
       "earlier_loading": false,
       "occupant": null,
       "handing": false,

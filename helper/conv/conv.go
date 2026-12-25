@@ -187,11 +187,17 @@ type Conversation struct {
 	deniedPeer     map[string]bool // 当前回合 conv.send 的 rules 禁用的跨对话互通工具短名集合
 	idleFrom       time.Time       // 没人拿着、又闲着的起点；不是这样时为零
 
-	turnEnd         int64  // 最后一轮结束的时刻（Unix 毫秒）
-	turnOutcome     string // 最后一轮结束的结局（done、stopped、failed、interrupted）
-	turnPreview     string // 最后一轮回复（或出错提示）的纯文本预览，供系统通知使用
-	reported        Activity
-	reportedSession string
+	turnEnd            int64  // 最后一轮结束的时刻（Unix 毫秒）
+	turnOutcome        string // 最后一轮结束的结局（done、stopped、failed、interrupted）
+	turnPreview        string // 最后一轮回复（或出错提示）的纯文本预览，供系统通知使用
+	nextSuggestion     string // 本轮结束后给空输入框的下一句建议（无条件在 conv.state 中输出，清空时显式发出 ""）
+	turnSuggestion     string // 当前轮次最后一个非空文本块抽取到的候选下一句建议
+	turnIsCompact      bool   // 当前轮次是否为 /compact 压缩轮
+	suggestMsgID       string // 当前流式消息 ID（供 ContentDeltaBody 缺省 MessageID 时回落）
+	suggestStreams     map[suggestStreamKey]*suggestStreamEntry
+	suggestStreamOrder []suggestStreamKey
+	reported           Activity
+	reportedSession    string
 
 	attachAfterHistory *Hosted // 接回的托管进程，历史载完再接上
 
@@ -835,6 +841,9 @@ func (c *Conversation) HoldWithSyncFence(client int, name string, opts Options, 
 		}
 		if c.mgr != nil && c.session != "" {
 			c.delegatedPrompts = c.mgr.delegatedPromptsForParent(c.session)
+			if len(c.delegatedPrompts) > 0 {
+				c.clearNextSuggestion()
+			}
 		}
 		c.swarm.refreshOnly()
 		c.flush()

@@ -211,6 +211,48 @@ func TestAutoTitleUpdatesOnTheUIThread(t *testing.T) {
 	}
 }
 
+func TestNextSuggestionUpdatesOnTheUIThread(t *testing.T) {
+	f := newMemFixture(t, Options{Harness: sessionproto.HarnessAgy})
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		if method == "system.set_settings" {
+			nextSuggestion, _ := params["next_suggestion"].(bool)
+			return sessionproto.CoreSettings{
+				DefaultHarness:    sessionproto.HarnessAgy,
+				AutoTitle:         true,
+				AutoTitleSet:      true,
+				NextSuggestion:    nextSuggestion,
+				NextSuggestionSet: true,
+				IdleMinutes:       10,
+			}, true, nil
+		}
+		return nil, false, nil
+	})
+	var background, posted []func()
+	run := func(fn func()) { background = append(background, fn) }
+	post := func(fn func()) { posted = append(posted, fn) }
+	f.page.opts.Run, f.page.opts.Post = run, post
+	f.host.run, f.host.post = run, post
+	f.press(locales.HarnesscfgNextSuggestion())
+	if len(background) != 1 {
+		t.Fatalf("应有 1 件后台的事，实际 %d", len(background))
+	}
+	for _, fn := range background {
+		fn()
+	}
+	csBefore, _ := f.host.currentCoreSettings()
+	if !csBefore.NextSuggestion {
+		t.Fatal("后台线程不应直接改界面状态")
+	}
+	for _, fn := range posted {
+		fn()
+	}
+	f.refresh()
+	cs, _ := f.host.currentCoreSettings()
+	if cs.NextSuggestion {
+		t.Fatalf("回到界面线程后下一句建议应已关：%v", cs.NextSuggestion)
+	}
+}
+
 func TestAddCommandServerCompactWindow(t *testing.T) {
 	f := newFixture(t, Options{Harness: sessionproto.HarnessAgy})
 	f.press(locales.HarnesscfgOpenEntry(locales.HarnesscfgMcpServers()))

@@ -79,15 +79,26 @@ func TestHarnessLocalSettings(t *testing.T) {
 		return nil, nil
 	})
 	got := call[harnessLocal](t, c, "harnesscfg.local", map[string]string{"backend": id})
-	if !got.AutoTitle || got.Cwd == "" || len(got.CompactWindows) == 0 || len(got.IdleChoices) == 0 {
+	if !got.AutoTitle || !got.NextSuggestion || got.Cwd == "" || len(got.CompactWindows) == 0 || len(got.IdleChoices) == 0 {
 		t.Fatalf("默认 %+v", got)
 	}
 	got = call[harnessLocal](t, c, "harnesscfg.setlocal", map[string]any{"backend": id, "autoTitle": false})
-	if got.AutoTitle {
-		t.Fatalf("改后 %+v", got)
+	if got.AutoTitle || !got.NextSuggestion {
+		t.Fatalf("改 autoTitle 后 %+v", got)
 	}
-	if again := call[harnessLocal](t, c, "harnesscfg.local", map[string]string{"backend": id}); again.AutoTitle {
-		t.Fatalf("读回 %+v", again)
+	if again := call[harnessLocal](t, c, "harnesscfg.local", map[string]string{"backend": id}); again.AutoTitle || !again.NextSuggestion {
+		t.Fatalf("读回 autoTitle 后 %+v", again)
+	}
+	got = call[harnessLocal](t, c, "harnesscfg.setlocal", map[string]any{"backend": id, "nextSuggestion": false})
+	if got.AutoTitle || got.NextSuggestion {
+		t.Fatalf("改 nextSuggestion=false 后 %+v", got)
+	}
+	if again := call[harnessLocal](t, c, "harnesscfg.local", map[string]string{"backend": id}); again.NextSuggestion {
+		t.Fatalf("读回 nextSuggestion=false 后 %+v", again)
+	}
+	got = call[harnessLocal](t, c, "harnesscfg.setlocal", map[string]any{"backend": id, "nextSuggestion": true})
+	if !got.NextSuggestion {
+		t.Fatalf("改回 nextSuggestion=true 后 %+v", got)
 	}
 	raw, _ := json.Marshal(map[string]any{"backend": "gone"})
 	if out := string(c.Call("harnesscfg.local", raw)); !strings.Contains(out, `"error"`) {

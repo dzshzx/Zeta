@@ -11,6 +11,7 @@ func TestSystemMethods(t *testing.T) {
 	agy := sessionproto.HarnessAgy
 	idle := 30
 	autoTitle := false
+	nextSuggestion := false
 	cwd := "/workspace/app"
 	runCases(t, []apiCase{
 		{"CPU", func(cl *Client) (any, error) { return cl.CPU(ctx) },
@@ -18,25 +19,28 @@ func TestSystemMethods(t *testing.T) {
 		{"CPU unknown", func(cl *Client) (any, error) { return cl.CPU(ctx) },
 			"system.cpu", `{}`, `{"percent":null,"cores":4}`, CPU{Cores: 4}},
 		{"Settings", func(cl *Client) (any, error) { return cl.Settings(ctx) },
-			"system.settings", `{}`, `{"default_harness":"agy","auto_title":true,"idle_minutes":10}`,
-			sessionproto.CoreSettings{DefaultHarness: "agy", AutoTitle: true, IdleMinutes: 10}},
+			"system.settings", `{}`, `{"default_harness":"agy","auto_title":true,"next_suggestion":true,"idle_minutes":10}`,
+			sessionproto.CoreSettings{DefaultHarness: "agy", AutoTitle: true, NextSuggestion: true, IdleMinutes: 10}},
 		{"SetSettings", func(cl *Client) (any, error) {
 			return cl.SetSettings(ctx, sessionproto.CoreSettingsPatch{
 				DefaultHarness: &agy,
 				AutoTitle:      &autoTitle,
+				NextSuggestion: &nextSuggestion,
 				DefaultCwd:     &cwd,
 				IdleMinutes:    &idle,
 				IfUnset:        true,
 			})
 		},
 			"system.set_settings",
-			`{"auto_title":false,"default_cwd":"/workspace/app","default_harness":"agy","idle_minutes":30,"if_unset":true}`,
-			`{"default_harness":"agy","default_harness_set":true,"auto_title":false,"auto_title_set":true,"default_cwd":"/workspace/app","idle_minutes":30,"idle_minutes_set":true}`,
+			`{"auto_title":false,"default_cwd":"/workspace/app","default_harness":"agy","idle_minutes":30,"if_unset":true,"next_suggestion":false}`,
+			`{"default_harness":"agy","default_harness_set":true,"auto_title":false,"auto_title_set":true,"next_suggestion":false,"next_suggestion_set":true,"default_cwd":"/workspace/app","idle_minutes":30,"idle_minutes_set":true}`,
 			sessionproto.CoreSettings{
 				DefaultHarness:    "agy",
 				DefaultHarnessSet: true,
 				AutoTitle:         false,
 				AutoTitleSet:      true,
+				NextSuggestion:    false,
+				NextSuggestionSet: true,
 				DefaultCwd:        "/workspace/app",
 				IdleMinutes:       30,
 				IdleMinutesSet:    true,

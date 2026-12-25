@@ -1036,4 +1036,57 @@ class HubChatDecoderTest {
         assertEquals("", preview[3].waitMode)
         assertTrue(preview[3].canCancel)
     }
+
+    @Test
+    fun nextSuggestionDecodesClearsOnEmptyDeltaAndResetsOnHubClose() {
+        val conv = newConversation()
+        val withSuggestion =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","connected":true,"next_suggestion":"补齐单元测试"}""",
+                    ),
+                )
+                .conversations
+                .single()
+        assertTrue(conv.applyHubProjection(withSuggestion, seq = 1L))
+        assertEquals("补齐单元测试", conv.nextSuggestion)
+
+        // 显式清空为空串必须覆盖旧建议
+        val cleared =
+            HubChatDecoder.decodeDelta(
+                    delta("""{"conv_id":"r1/w1","connected":true,"next_suggestion":""}"""),
+                )
+                .conversations
+                .single()
+        assertTrue(conv.applyHubProjection(cleared, seq = 2L))
+        assertEquals("", conv.nextSuggestion)
+
+        // 再次推来后断连关闭会话，必须同步清空
+        assertTrue(conv.applyHubProjection(withSuggestion, seq = 3L))
+        assertEquals("补齐单元测试", conv.nextSuggestion)
+        conv.applyHubClosed()
+        assertEquals("", conv.nextSuggestion)
+    }
+
+    @Test
+    fun deviceAndHarnessLocalDecodeNextSuggestionSetting() {
+        val patch =
+            HubDevicesDecoder.decodeSnapshot(
+                ZetaHubProtocol.parseObject(
+                    """{"seq":1,"devices":[{"id":"h1","name":"h1","target":"u@h","home":"/home/u","auto_title":true,"next_suggestion":false,"idle_minutes":10,"settings_ready":true}]}""",
+                ),
+            )
+        val cs = patch.coreSettingsByBackend.getValue("h1")
+        assertTrue(cs.autoTitle)
+        assertFalse(cs.nextSuggestion)
+
+        val local =
+            HubConfigDecoder.decodeLocal(
+                ZetaHubProtocol.parseObject(
+                    """{"autoTitle":true,"nextSuggestion":false,"cwd":"/w"}""",
+                ),
+            )
+        assertTrue(local.autoTitle)
+        assertFalse(local.nextSuggestion)
+    }
 }

@@ -109,6 +109,7 @@ internal data class HarnessLocalWire(
     val compactWindows: List<Long>? = null,
     val idleChoices: List<Int>? = null,
     val autoTitle: Boolean = false,
+    val nextSuggestion: Boolean = true,
     val cwd: String = "",
 )
 
@@ -117,6 +118,7 @@ internal data class HarnessLocalSetParamsWire(
     val backend: String,
     val harness: String? = null,
     val autoTitle: Boolean? = null,
+    val nextSuggestion: Boolean? = null,
 )
 
 @Serializable

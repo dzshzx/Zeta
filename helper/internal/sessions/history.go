@@ -11,6 +11,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/nextsuggest"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/sessionstore"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -154,6 +155,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 			res.Title, res.TitleCustom = rec.TitleInfo()
 		}
 		if summary, ok, err := rec.Summarize(nil); err == nil && ok {
+			summary = cleanSummary(summary)
 			if req.NeedTitle {
 				if res.Title == "" {
 					res.Title, res.TitleCustom = summary.Title, summary.TitleCustom
@@ -163,6 +165,9 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 			if cwd, _ := summary.Cwd.(string); req.Cwd == "" && filepath.IsAbs(cwd) {
 				res.Cwd = cwd
 			}
+		}
+		if strings.Contains(res.Title, nextsuggest.MarkerPrefix) {
+			res.Title, _ = nextsuggest.Strip(res.Title)
 		}
 	}
 	if start > 0 {
@@ -194,9 +199,48 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		}
 		res.Events = withSubagentUsage(page, subagents, end == n)
 	}
+	stripHistoryEvents(res.Events)
 	res.FileVersions = collectMessageImageVersions(cmp.Or(req.Cwd, res.Cwd), e.Home, assistantTextsFromHistory(res.Events))
 	res.SessionExists = collectSessionExists(e, assistantLinkTextsFromHistory(res.Events))
 	return res, nil
+}
+
+func stripHistoryEvents(events []conv.HistoryEvent) {
+	for i := range events {
+		ev := &events[i]
+		if ev.Type != "assistant" || ev.Message == nil {
+			continue
+		}
+		msg := *ev.Message
+		if len(msg.Content.Blocks) == 0 {
+			if msg.Content.Text == "" {
+				continue
+			}
+			clean, _ := nextsuggest.Strip(msg.Content.Text)
+			if clean != msg.Content.Text {
+				msg.Content.Text = clean
+				ev.Message = &msg
+			}
+			continue
+		}
+		var cloned []transcript.Block
+		for j, b := range msg.Content.Blocks {
+			if b.Type != "text" || b.Text == "" {
+				continue
+			}
+			clean, _ := nextsuggest.Strip(b.Text)
+			if clean != b.Text {
+				if cloned == nil {
+					cloned = slices.Clone(msg.Content.Blocks)
+				}
+				cloned[j].Text = clean
+			}
+		}
+		if cloned != nil {
+			msg.Content.Blocks = cloned
+			ev.Message = &msg
+		}
+	}
 }
 
 // pageEnd 是要的那一页到哪里为止：第 end 条的来源行应当是 anchor。Codex 的步骤做完才写进记录，再放回开始的地方，

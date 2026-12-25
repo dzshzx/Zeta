@@ -72,19 +72,26 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 		}
 		c.delegatedLastErr = ""
 		c.noteDelegatedProgress()
-		return c.r.ApplyBusFrameForSession(f, b, now, c.file)
+		flushed := c.flushNextSuggestStreams(now)
+		c.suggestMsgID = b.MessageID
+		return c.r.ApplyBusFrameForSession(f, b, now, c.file) || flushed
 	case bridgeproto.ContentDeltaBody:
 		if fromSubagent {
 			return false
 		}
 		c.delegatedLastErr = ""
 		c.noteDelegatedProgress()
-		return c.r.ApplyBusFrameForSession(f, b, now, c.file)
+		return c.handleSuggestContentDelta(f, b, now)
 	case bridgeproto.ContentBlockStopBody:
 		if fromSubagent {
 			return false
 		}
-		return c.r.ApplyBusFrameForSession(f, b, now, c.file)
+		flushed := false
+		if c.isMainSession() {
+			key := suggestStreamKey{msgID: c.resolveSuggestMsgID(b.MessageID), blockIndex: b.BlockIndex}
+			flushed = c.flushSuggestStreamEntry(key, now)
+		}
+		return c.r.ApplyBusFrameForSession(f, b, now, c.file) || flushed
 	case bridgeproto.AssistantMessageBody:
 		c.replyStarted(b.MessageID)
 		if fromSubagent {
@@ -95,12 +102,14 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 		}
 		c.delegatedLastErr = ""
 		c.noteDelegatedProgress()
+		flushed := c.flushNextSuggestStreams(now)
 		for _, blk := range b.Blocks {
 			if blk.Type == "tool_use" {
 				c.swarm.observeBusToolCall(blk.ToolID, blk.ToolName)
 			}
 		}
-		return c.r.ApplyBusFrameForSession(f, b, now, c.file)
+		b = c.stripAssistantBody(b)
+		return c.r.ApplyBusFrameForSession(f, b, now, c.file) || flushed
 	case bridgeproto.ToolCallBody:
 		if fromSubagent {
 			return false
@@ -178,6 +187,9 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 			c.changed()
 		}
 	case bridgeproto.CompactBoundaryBody:
+		if b.Trigger == "manual" {
+			c.turnIsCompact = true
+		}
 		notice, meta := usage.CompactNoticeAndMeta(line)
 		comp := compactionFromMeta(meta, c.turnsSinceLastCompaction(), b.Anchor)
 		if comp.Anchor != "" || b.HasSummary {
@@ -378,6 +390,7 @@ func (c *Conversation) handleConversationReset(p *process, b bridgeproto.Convers
 	c.awaitingFirst = true
 	c.userRenamed = false
 	c.autoName = nil
+	c.beginTurnSuggestState(false)
 	c.queryUsage(p)
 	c.r.AddNoticeMsg(locales.M("noticeContextCleared"), false)
 	return true
@@ -587,6 +600,8 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		m := c.queued[i]
 		c.queued = slices.Delete(c.queued, i, i+1)
 		c.clearSteeringIfDone(m.uuid)
+		c.flushNextSuggestStreams(c.deps.now())
+		c.beginTurnSuggestState(isCompactCommand(m.text, m.images, m.files))
 		m.item = c.addUserItem(m)
 		if c.session == "" {
 			m.phase = started
@@ -648,7 +663,9 @@ func (c *Conversation) endWithdrawn(turn bool) {
 	c.queued = nil
 	c.interruptRequested = false
 	c.steeringUUID = ""
-	c.r.FinishTurnAt(false, c.deps.now())
+	now := c.deps.now()
+	c.flushNextSuggestStreams(now)
+	c.r.FinishTurnAt(false, now)
 	c.endTurn(outcomeStopped)
 }
 
@@ -713,8 +730,13 @@ func (c *Conversation) finishShell() {
 	c.busy = false
 	c.interruptRequested = false
 	c.steeringUUID = ""
+	now := c.deps.now()
+	c.flushNextSuggestStreams(now)
+	c.resetNextSuggestStreams()
+	c.turnSuggestion = ""
+	c.turnIsCompact = false
 	c.usage.FinishLiveTurn()
-	c.r.FinishTurnAt(false, c.deps.now())
+	c.r.FinishTurnAt(false, now)
 	c.changed()
 }
 
@@ -728,6 +750,9 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 		return false
 	}
 	c.lastStopReason = b.StopReason
+	if b.LocalCommand == "compact" {
+		c.turnIsCompact = true
+	}
 	c.usage.FinishLiveTurn()
 	if m := c.pendingStart(); m != nil {
 		if m.phase == behindTurn {
@@ -737,7 +762,9 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 		}
 	}
 	c.dropMainPrompts()
-	c.r.FinishTurnAt(false, c.deps.now())
+	now := c.deps.now()
+	c.flushNextSuggestStreams(now)
+	c.r.FinishTurnAt(false, now)
 	failed := b.IsError || b.Outcome == bridgeproto.OutcomeFailed
 	maxTokens := b.Outcome == bridgeproto.OutcomeMaxTokens
 	switch {
@@ -780,6 +807,10 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 		}
 	} else if c.queued[0].phase == held {
 		c.startNextQueuedTurn()
+	} else {
+		c.resetNextSuggestStreams()
+		c.turnSuggestion = ""
+		c.turnIsCompact = false
 	}
 	c.swarm.refresh()
 	c.agentTree.refreshAsync()
@@ -897,6 +928,7 @@ func (c *Conversation) setBusy() {
 	c.busy = true
 	c.turnOutcome = ""
 	c.turnPreview = ""
+	c.beginTurnSuggestState(false)
 	c.lastActivity = c.deps.now()
 	c.turnStartedAt = c.lastActivity
 	c.swarm.syncPoll()
@@ -912,6 +944,7 @@ func (c *Conversation) setBusy() {
 }
 
 func (c *Conversation) endTurn(outcome string) {
+	c.flushNextSuggestStreams(c.deps.now())
 	c.turnActive = false
 	c.busy = false
 	c.usage.FinishLiveTurn()
@@ -964,6 +997,9 @@ func (c *Conversation) hasSilentHolder() bool {
 }
 
 func (c *Conversation) turnFinished(outcome string) {
+	c.flushNextSuggestStreams(c.deps.now())
+	c.resetNextSuggestStreams()
+	c.settleNextSuggestion(outcome)
 	c.syncRichItems()
 	c.turnEnd = c.deps.now()
 	c.turnOutcome = outcome

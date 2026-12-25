@@ -219,8 +219,9 @@ func androidState() State {
 		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice([]Todo{{Key: "t1", Content: "整理笔记", Status: "in_progress", Priority: "high"}}),
 		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*coreapi.SwarmState](nil), AgentTree: SomeField[*ChatAgentTree](nil),
 		Process: true, CanEnd: true,
-		ConfigOptions: SomeSlice([]chat.ConfigOption{{ID: "mode", Name: "Mode", Category: "mode", CurrentValue: "plan", Options: []chat.ConfigOptionChoice{{Value: "plan", Name: "Plan"}}}}),
-		StopReason:    "end_turn",
+		ConfigOptions:  SomeSlice([]chat.ConfigOption{{ID: "mode", Name: "Mode", Category: "mode", CurrentValue: "plan", Options: []chat.ConfigOptionChoice{{Value: "plan", Name: "Plan"}}}}),
+		StopReason:     "end_turn",
+		NextSuggestion: "继续补全单测",
 		Composer: SomeField(&Composer{
 			Model: ModelMenu{
 				Available: true, CanOpen: true, Chosen: "gemini-3-pro", ChosenName: "Gemini 3 Pro",
@@ -459,7 +460,7 @@ func TestCoreForwardContract(t *testing.T) {
 		},
 		Local: cfg.LocalSettings{
 			CompactWindows: cfg.CompactWindows, IdleChoices: cfg.IdleChoices,
-			AutoTitle: true, Cwd: "/work",
+			AutoTitle: true, NextSuggestion: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
 			InlineValue: "high", InlineLevels: []string{"low", "medium", "high"},
@@ -520,7 +521,7 @@ func contractHarnessCfgDefaults() deviceDefaults {
 		},
 		Local: cfg.LocalSettings{
 			CompactWindows: cfg.CompactWindows, IdleChoices: cfg.IdleChoices,
-			AutoTitle: true, Cwd: "/work",
+			AutoTitle: true, NextSuggestion: true, Cwd: "/work",
 		},
 		Effort: cfg.EffortConfig{
 			InlineValue:     "high",

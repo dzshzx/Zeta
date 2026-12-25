@@ -62,6 +62,7 @@ data class HubPrefsPatch(
 data class HubHarnessLocal(
     val autoTitle: Boolean,
     val cwd: String,
+    val nextSuggestion: Boolean = true,
     val compactWindows: List<Long> = emptyList(),
     val idleChoices: List<Int> = emptyList(),
 ) {
@@ -228,6 +229,7 @@ internal object HubConfigDecoder {
         HubHarnessLocal(
             autoTitle = wire.autoTitle,
             cwd = wire.cwd,
+            nextSuggestion = wire.nextSuggestion,
             compactWindows = wire.compactWindows.orEmpty(),
             idleChoices = wire.idleChoices.orEmpty(),
         )

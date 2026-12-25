@@ -805,6 +805,23 @@ func (m *Manager) RefreshDefaults(harness string) {
 	}
 }
 
+// ClearNextSuggestions 在主机「下一句建议」开关由开转关时即时清空所有活跃对话的建议（不杀活进程）。
+func (m *Manager) ClearNextSuggestions() {
+	if m == nil {
+		return
+	}
+	for _, c := range m.allConversations() {
+		c.do(func() {
+			if c.closing {
+				return
+			}
+			if c.clearNextSuggestion() {
+				c.flush()
+			}
+		})
+	}
+}
+
 func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	m.mu.Lock()
 	if before != "" && m.bySession[before] == c {

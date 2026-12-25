@@ -255,6 +255,11 @@ func (r *Reducer) claim(id string, order []*liveBlock, b Block) *liveBlock {
 	return nil
 }
 
+// HasHistoryText 报告历史回放去重表中是否已存在指定消息 ID 与正文的文本块。
+func (r *Reducer) HasHistoryText(id, text string) bool {
+	return id != "" && r.historyTexts[id][text]
+}
+
 func (r *Reducer) finalizeText(id string, b Block, lb *liveBlock, history bool) {
 	duplicate := !history && r.historyTexts[id][b.Text]
 	if history {

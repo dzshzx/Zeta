@@ -65,6 +65,8 @@ type State struct {
 	SpeedInherited bool `json:"speed_inherited"`
 	// StopReason 是最近一轮的原生停止原因（如 end_turn / max_tokens / refusal / cancelled）。
 	StopReason string `json:"stop_reason,omitempty"`
+	// NextSuggestion 是本轮结束后核心为输入框生成的下一句建议；清空时核心显式下发空串覆写。
+	NextSuggestion string `json:"next_suggestion"`
 	// Prompts 是等用户回应的请求，按到达顺序，界面弹第一个。
 	Prompts []prompt.Prompt `json:"prompts"`
 	// DelegatedPrompts 是经独立代理审批路由表随父会话推送的跨工具委派子会话待审批请求，与 Prompts 隔离。

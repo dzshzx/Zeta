@@ -145,7 +145,7 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 		case ev.Type == "system" && ev.Subtype == "hook_context":
 			r.AddHookContext(ev.HookEvent, ev.Text)
 		case ev.Type == "assistant" && ev.Message != nil:
-			r.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)
+			r.ApplyAssistantAt(stripHistoryAssistantMessage(*ev.Message), true, ev.Timestamp)
 		case ev.Type == "user" && ev.Message != nil:
 			prev := len(r.Items)
 			msg, opts := resolvePeerHistoryEvent(ev, file, sessionID, ledger)
@@ -368,6 +368,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.restoreEffort(read.res.Effort)
 	c.speed = speed{}
 	c.restoreSpeed(read.res.Speed)
+	c.clearNextSuggestion()
 	c.swarm.refresh()
 	c.agentTree.refreshAsync()
 	c.syncLiveUsagePoll()

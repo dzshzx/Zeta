@@ -43,7 +43,7 @@ process='local-chat hub-exit blank-chat-hub-late release-when-unwatched mode-rea
 stored='local-chat upgrade'
 overlay='bridge-capsule capsule-live overlays-cold result-card'
 phone='local-chat phone-bridge phone-gate phone-tool-gaps sensitive-screen privileged-gui'
-composer='local-chat composer-camera ime-menu textfield-cursor chat-motion-and-keyboard'
+composer='local-chat composer-camera ime-menu textfield-cursor chat-motion-and-keyboard next-suggestion'
 rules=(
   # 进了仓但影响不到测试版和仪器测试的：其余的说明文件、检查脚本、单元测试代码
   '*.md|'

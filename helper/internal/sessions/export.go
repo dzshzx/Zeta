@@ -7,6 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/nextsuggest"
 	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
@@ -17,6 +18,7 @@ func ExportSession(path, lang string) (markdown, title string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	s = cleanSummary(s)
 	title = s.Title
 	if title == "" && s.PreviewCode() != "" {
 		title = locales.M("previewImage").In(lang)
@@ -65,6 +67,13 @@ func RenderExport(title string, blocks []sessionstore.ExportBlock, results map[s
 			parts = append(parts, quoteBlock([]string{b.Notice.In(lang)}))
 			answering = false
 			continue
+		}
+		if b.Kind == "text" {
+			clean, _ := nextsuggest.Strip(b.Text)
+			if strings.TrimSpace(clean) == "" {
+				continue
+			}
+			b.Text = clean
 		}
 		if !answering {
 			parts = append(parts, "## "+locales.M("exportAssistant").In(lang))

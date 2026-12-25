@@ -30,7 +30,7 @@ import (
 )
 
 // Protocol 是 zeta-helper core / serve / client 共享的线路协议版本。
-const Protocol = 9
+const Protocol = 10
 
 // CodeProtocolMismatch 是协议版本不一致时应答与 zeta_hello 携带的机器错误码。
 const CodeProtocolMismatch = "protocol_mismatch"

@@ -586,6 +586,7 @@ internal object ConversationReducer {
                 canEnd = false,
                 canSwitchHarness = false,
                 canEditLaunch = false,
+                nextSuggestion = "",
             )
         val nextView =
             if (cleared != st || cur.view.connected) {

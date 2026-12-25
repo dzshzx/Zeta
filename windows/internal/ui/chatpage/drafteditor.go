@@ -20,6 +20,11 @@ type draftEditor struct {
 	source, visible string
 	expand          string
 	typedTick       bool
+	composing       *ui.Signal[bool]
+}
+
+func (in *draftEditor) isComposing() bool {
+	return in.composing != nil && in.composing.Peek()
 }
 
 func (p *chatPane) syncDraft() {
@@ -99,20 +104,31 @@ func (a *Page) draftField(p *chatPane, ready func() bool, line float32) (ui.Elem
 	natural := ui.NewSignal(float32(composerMinLines) * line)
 	col.Children(func() {
 		// EditorOptions 的占位字在挂载时读取。工具和忙碌状态可能稍后才返回，提示跟随它们更新，编辑器始终保留原选区和撤销历史。
-		composing := ui.NewSignal(false)
+		if p.input.composing == nil {
+			p.input.composing = ui.NewSignal(false)
+		} else {
+			p.input.composing.Set(false)
+		}
+		composing := p.input.composing
 		hint := viewstate.Bind(func() string {
 			if d.Text().Len() != 0 || composing.Get() {
 				return ""
 			}
+			if s := a.visibleSuggestion(p); s != "" {
+				return locales.ComposerNextSuggestionHint(s)
+			}
 			return composerHint(a.harness(p).Names.Short, p.state.Busy)
 		})
-		in = richtext.EditorBase(d, opt).FocusRing(false).Disabled(viewstate.Bind(func() bool { return !ready() })).Description(hint).ObserveInput(func(ev ui.InputEvent) {
-			switch ev.Kind {
-			case ui.InputCompose:
-				composing.Set(ev.Text != "")
-			case ui.InputText:
-				composing.Set(false)
+		desc := viewstate.Bind(func() string {
+			if d.Text().Len() != 0 || composing.Get() {
+				return ""
 			}
+			if s := a.visibleSuggestion(p); s != "" {
+				return locales.ComposerNextSuggestionDescription(s)
+			}
+			return composerHint(a.harness(p).Names.Short, p.state.Busy)
+		})
+		in = richtext.EditorBase(d, opt).FocusRing(false).Disabled(viewstate.Bind(func() bool { return !ready() })).Description(desc).ObserveInput(func(ev ui.InputEvent) {
 			p.input.observeInput(ev)
 		})
 		ui.Text(hint).Style(style.Position(style.Absolute), style.Top(5), style.Left(draftPadding), style.Right(draftPadding), style.FontSize(composerFontSize), style.LineHeight(composerLeading), style.TextColor(widget.Of().Tertiary), style.MaxLines(composerMinLines), style.Ellipsis("…")).AccessHidden(true).PassThrough(true)
@@ -156,12 +172,52 @@ func viewLink(a *Page, p *chatPane) func(string) {
 // 只有键入反引号才识别围栏。撤销和重做也会让编辑器报告文字变化。
 func (in *draftEditor) observeInput(ev ui.InputEvent) {
 	switch ev.Kind {
+	case ui.InputCompose:
+		if in.composing != nil {
+			in.composing.Set(ev.Text != "")
+		}
 	case ui.InputText:
+		if in.composing != nil {
+			in.composing.Set(false)
+		}
 		in.typedTick = ev.Text == "`"
 		clearPasteLink(&in.doc)
 	case ui.InputKeyDown, ui.InputCommand:
 		in.typedTick = false
 	}
+}
+
+func (a *Page) visibleSuggestion(p *chatPane) string {
+	if p == nil || p.editorExpanded || p.state.Busy || p.state.Blocked {
+		return ""
+	}
+	if p.src == nil || p.src.Conv == nil || p.src.CwdProblem != nil || !p.connected || a.hub.Off(p.src.Backend) {
+		return ""
+	}
+	if p.input.doc.Text().Len() != 0 || p.input.isComposing() {
+		return ""
+	}
+	if len(p.att.Images) > 0 || len(p.att.Files) > 0 || p.att.Loading > 0 {
+		return ""
+	}
+	if len(p.state.EffectivePrompts()) > 0 {
+		return ""
+	}
+	s := strings.TrimSpace(p.state.NextSuggestion)
+	if s == "" || s == p.dismissedSuggestion {
+		return ""
+	}
+	return s
+}
+
+func (p *chatPane) acceptSuggestion(s string) {
+	p.input.doc.Edit(func(e *richtext.Edit) {
+		e.Replace(0, e.Text().Len(), richtext.NewText(s))
+		n := e.Text().Len()
+		e.FormatParagraphs(0, n, func(ps *richtext.ParagraphStyle) { *ps = richtext.ParagraphStyle{} })
+		e.Select(n, n)
+	})
+	p.input.doc.SetTypingAttributes(richtext.Attributes{})
 }
 
 func (a *Page) handleDraftKey(p *chatPane, svc ui.Clipboard, key ui.Key, mods ui.Modifiers) bool {
@@ -173,6 +229,18 @@ func (a *Page) handleDraftKey(p *chatPane, svc ui.Clipboard, key ui.Key, mods ui
 		if p.editorExpanded && key == ui.KeyEscape {
 			p.editorExpanded = false
 			return true
+		}
+		if !p.input.isComposing() {
+			if s := a.visibleSuggestion(p); s != "" {
+				switch key {
+				case ui.KeyTab:
+					p.acceptSuggestion(s)
+					return true
+				case ui.KeyEscape:
+					p.dismissedSuggestion = s
+					return true
+				}
+			}
 		}
 		if !p.editorExpanded && key == ui.KeyEnter {
 			a.sendDraft(p)

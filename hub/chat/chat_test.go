@@ -1060,3 +1060,43 @@ func TestOpenRejectsInvalidHarnessFailClosed(t *testing.T) {
 		t.Fatal("Attach 对非法 harness 的 Prepare 对话应 fail-closed 返回错误")
 	}
 }
+
+func TestNextSuggestionStateDeltaAndRevBump(t *testing.T) {
+	_, client, conv, _ := opened(t)
+
+	// 1. 全量推送携带 next_suggestion
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":true,"busy":false,"next_suggestion":"继续补全单测"}`))
+	if got := conv.State().NextSuggestion; got != "继续补全单测" {
+		t.Fatalf("full conv.state next_suggestion = %q, want 继续补全单测", got)
+	}
+
+	// 2. 增量推送不包含 next_suggestion 时，保留原值
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"title":"标题更新"}`))
+	if got := conv.State().NextSuggestion; got != "继续补全单测" {
+		t.Fatalf("不含 next_suggestion 的增量不应清空原值，got %q", got)
+	}
+
+	// 3. 增量推送仅更新 next_suggestion：更新值并推进 Revs.Core（不误推 Revs.Composer）
+	beforeUpdate, _, _ := conv.Versions()
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"next_suggestion":"跑一次 race 测试"}`))
+	afterUpdate, _, _ := conv.Versions()
+	if got := conv.State().NextSuggestion; got != "跑一次 race 测试" {
+		t.Fatalf("增量更新 next_suggestion = %q, want 跑一次 race 测试", got)
+	}
+	if afterUpdate.Core <= beforeUpdate.Core {
+		t.Fatalf("仅更新 next_suggestion 应推进 Revs.Core：before=%d after=%d", beforeUpdate.Core, afterUpdate.Core)
+	}
+	if afterUpdate.Composer != beforeUpdate.Composer {
+		t.Fatalf("仅更新 next_suggestion 不应误推 Revs.Composer：before=%d after=%d", beforeUpdate.Composer, afterUpdate.Composer)
+	}
+
+	// 4. 增量推送显式清空为 ""：覆写为空串并推进 Revs.Core
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":false,"next_suggestion":""}`))
+	afterClear, _, _ := conv.Versions()
+	if got := conv.State().NextSuggestion; got != "" {
+		t.Fatalf("增量清空 next_suggestion 后应为空串，got %q", got)
+	}
+	if afterClear.Core <= afterUpdate.Core {
+		t.Fatalf("增量清空 next_suggestion 应推进 Revs.Core：before=%d after=%d", afterUpdate.Core, afterClear.Core)
+	}
+}

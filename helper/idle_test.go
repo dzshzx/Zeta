@@ -37,21 +37,21 @@ func TestSystemSettingsThroughServe(t *testing.T) {
 		initPushes = []obj{b.next("system.settings")}
 	}
 	initSnap := asObj(initPushes[len(initPushes)-1]["settings"])
-	if num(t, initSnap["idle_minutes"]) != sessionproto.DefaultIdleMinutes || initSnap["auto_title"] != true {
+	if num(t, initSnap["idle_minutes"]) != sessionproto.DefaultIdleMinutes || initSnap["auto_title"] != true || initSnap["next_suggestion"] != true {
 		t.Fatalf("初始快照不对：%v", initSnap)
 	}
 
 	got := asObj(a.ok("system.settings", ""))
-	if num(t, got["idle_minutes"]) != sessionproto.DefaultIdleMinutes {
+	if num(t, got["idle_minutes"]) != sessionproto.DefaultIdleMinutes || got["next_suggestion"] != true {
 		t.Fatalf("没设时：%v", got)
 	}
-	if got := asObj(a.ok("system.set_settings", `"idle_minutes":30,"default_harness":"agy","auto_title":false,"default_cwd":"/workspace/demo"`)); num(t, got["idle_minutes"]) != 30 ||
-		got["default_harness"] != "agy" || got["auto_title"] != false || got["default_cwd"] != "/workspace/demo" {
+	if got := asObj(a.ok("system.set_settings", `"idle_minutes":30,"default_harness":"agy","auto_title":false,"next_suggestion":false,"default_cwd":"/workspace/demo"`)); num(t, got["idle_minutes"]) != 30 ||
+		got["default_harness"] != "agy" || got["auto_title"] != false || got["next_suggestion"] != false || got["default_cwd"] != "/workspace/demo" {
 		t.Fatalf("批量写入后：%v", got)
 	}
 	// 客户端 B 应收到实时广播
 	pushed := asObj(b.next("system.settings")["settings"])
-	if pushed["default_harness"] != "agy" || num(t, pushed["idle_minutes"]) != 30 || pushed["default_cwd"] != "/workspace/demo" {
+	if pushed["default_harness"] != "agy" || num(t, pushed["idle_minutes"]) != 30 || pushed["next_suggestion"] != false || pushed["default_cwd"] != "/workspace/demo" {
 		t.Fatalf("未收到正确推送：%v", pushed)
 	}
 	if got := host.ReadIdleLimit(e.Home, e.Name); got != 30 {
@@ -59,8 +59,8 @@ func TestSystemSettingsThroughServe(t *testing.T) {
 	}
 
 	// if_unset 不覆盖已显式设置的字段
-	got = asObj(a.ok("system.set_settings", `"default_harness":"codex","idle_minutes":60,"default_cwd":"/other","if_unset":true`))
-	if got["default_harness"] != "agy" || num(t, got["idle_minutes"]) != 30 || got["default_cwd"] != "/workspace/demo" {
+	got = asObj(a.ok("system.set_settings", `"default_harness":"codex","idle_minutes":60,"next_suggestion":true,"default_cwd":"/other","if_unset":true`))
+	if got["default_harness"] != "agy" || num(t, got["idle_minutes"]) != 30 || got["next_suggestion"] != false || got["default_cwd"] != "/workspace/demo" {
 		t.Fatalf("if_unset 不应覆盖已设项：%v", got)
 	}
 

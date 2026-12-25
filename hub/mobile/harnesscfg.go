@@ -22,9 +22,10 @@ type backendParams struct {
 }
 
 type setLocalParams struct {
-	Backend   string `json:"backend"`
-	Harness   string `json:"harness"`
-	AutoTitle *bool  `json:"autoTitle"`
+	Backend        string `json:"backend"`
+	Harness        string `json:"harness"`
+	AutoTitle      *bool  `json:"autoTitle"`
+	NextSuggestion *bool  `json:"nextSuggestion"`
 }
 
 type setDefaultsParams struct {
@@ -251,7 +252,10 @@ func (c *Core) setHarnessLocal(p setLocalParams) (harnessLocal, error) {
 	if err != nil {
 		return harnessLocal{}, err
 	}
-	patch := cfg.LocalPatch{AutoTitle: p.AutoTitle}
+	patch := cfg.LocalPatch{
+		AutoTitle:      p.AutoTitle,
+		NextSuggestion: p.NextSuggestion,
+	}
 	var finish hub.FinishCoreSettings
 	c.Do(func() {
 		finish = r.Settings.BeginWrite()

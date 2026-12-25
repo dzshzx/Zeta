@@ -467,6 +467,10 @@ func (d *Devices) applyCoreSettingsPatch(id string, raw map[string]any) (session
 		cur.AutoTitle = *patch.AutoTitle
 		cur.AutoTitleSet = true
 	}
+	if patch.NextSuggestion != nil && (!patch.IfUnset || !cur.NextSuggestionSet) {
+		cur.NextSuggestion = *patch.NextSuggestion
+		cur.NextSuggestionSet = true
+	}
 	if patch.DefaultCwd != nil && (!patch.IfUnset || cur.DefaultCwd == "") {
 		clean, valid := sessionproto.NormalizeDefaultCwd(*patch.DefaultCwd)
 		if !valid {

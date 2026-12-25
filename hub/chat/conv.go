@@ -805,6 +805,8 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 		case "process", "agent_control", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier":
 			coreDirty = true
 			composerDirty = true
+		case "next_suggestion":
+			coreDirty = true
 		default:
 			if _, known := stateFields[key]; known {
 				coreDirty = true

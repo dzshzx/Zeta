@@ -1058,6 +1058,20 @@ object Strings {
     fun composerSend(): String = catalog.say("composerSend")
 
     /**
+     * 「填入建议」
+     *
+     * 空输入框有下一句建议时，发送按钮槽位切换为填入建议的无障碍说明。
+     */
+    fun composerFillSuggestion(): String = catalog.say("composerFillSuggestion")
+
+    /**
+     * 「下一句建议：{suggestion}」
+     *
+     * 空输入框内联显示下一句建议时的读屏语义说明。
+     */
+    fun composerNextSuggestionHint(suggestion: String): String = catalog.say("composerNextSuggestionHint", mapOf("suggestion" to suggestion))
+
+    /**
      * 「从这里分支到新对话」
      *
      * 消息下方的按钮：从这条消息分出一个新对话。
@@ -11094,6 +11108,20 @@ object Strings {
      * 设备页的开关：第一轮回答后由 CLI 起个简短标题。
      */
     fun settingsCompactAutoTitle(): String = catalog.say("settingsCompactAutoTitle")
+
+    /**
+     * 「下一句建议」
+     *
+     * 设备页的开关：每轮回答结束后在空输入框内联提示下一句建议。
+     */
+    fun settingsNextSuggestion(): String = catalog.say("settingsNextSuggestion")
+
+    /**
+     * 「关闭即生效，开启对新开/重连生效」
+     *
+     * 设备页「下一句建议」开关的单行生效说明。
+     */
+    fun settingsNextSuggestionSummary(): String = catalog.say("settingsNextSuggestionSummary")
 
     /**
      * 「不自动结束」

@@ -680,6 +680,14 @@
   "@harnesscfgAutoTitleSummary": {
     "description": "「自动生成对话标题」一行的小字。"
   },
+  "harnesscfgNextSuggestion": "下一句建议",
+  "@harnesscfgNextSuggestion": {
+    "description": "设备页「这台设备」一组的开关：每轮回答结束后在空输入框提示下一句。"
+  },
+  "harnesscfgNextSuggestionSummary": "每轮回答后在空输入框提示下一句；关闭立即生效，开启后新开或重连会话生效",
+  "@harnesscfgNextSuggestionSummary": {
+    "description": "「下一句建议」一行的小字。"
+  },
   "harnesscfgIdleTimeout": "闲置超时",
   "@harnesscfgIdleTimeout": {
     "description": "设备页「这台设备」一组的下拉：对话进程闲多久后结束。"
@@ -2862,6 +2870,24 @@
     "description": "桌面输入框的占位提示。",
     "placeholders": {
       "name": {
+        "type": "String"
+      }
+    }
+  },
+  "composerNextSuggestionHint": "{suggestion} · Tab",
+  "@composerNextSuggestionHint": {
+    "description": "桌面空输入框显示下一句建议时的占位提示。",
+    "placeholders": {
+      "suggestion": {
+        "type": "String"
+      }
+    }
+  },
+  "composerNextSuggestionDescription": "下一句建议：{suggestion}，按 Tab 填入，按 Esc 隐藏",
+  "@composerNextSuggestionDescription": {
+    "description": "桌面空输入框显示下一句建议时的无障碍读屏说明。",
+    "placeholders": {
+      "suggestion": {
         "type": "String"
       }
     }

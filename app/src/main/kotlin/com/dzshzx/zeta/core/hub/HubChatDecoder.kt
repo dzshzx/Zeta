@@ -440,6 +440,7 @@ internal object HubChatDecoder {
             agentTreeBoardRev = wire.agentTreeBoardRev,
             workflowRev = wire.workflowRev,
             sessionLink = wire.sessionLink,
+            nextSuggestion = wire.nextSuggestion,
         )
     }
 

@@ -229,6 +229,9 @@ func (a *Page) sendWith(text string, clear func()) (sent bool) {
 	if clear != nil {
 		clear()
 	}
+	if s := strings.TrimSpace(p.state.NextSuggestion); s != "" {
+		p.dismissedSuggestion = s
+	}
 	p.att.Clear()
 	p.list.ScrollToEnd()
 	p.failed = nil

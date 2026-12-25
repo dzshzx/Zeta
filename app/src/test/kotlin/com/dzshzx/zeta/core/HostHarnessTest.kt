@@ -64,20 +64,27 @@ class HostHarnessTest {
             h.deviceSettings.setLocalHarness(
                 backendA,
                 autoTitle = false,
+                nextSuggestion = false,
             )
             assertFalse(h.deviceSettings.harnessLocal(backendA).autoTitle)
+            assertFalse(h.deviceSettings.harnessLocal(backendA).nextSuggestion)
 
             h.deviceSettings.setLocalHarness(
                 backendB,
                 autoTitle = true,
+                nextSuggestion = true,
             )
             assertTrue(h.deviceSettings.harnessLocal(backendB).autoTitle)
+            assertTrue(h.deviceSettings.harnessLocal(backendB).nextSuggestion)
             assertFalse(h.deviceSettings.harnessLocal(backendA).autoTitle)
+            assertFalse(h.deviceSettings.harnessLocal(backendA).nextSuggestion)
 
-            h.deviceSettings.setLocalHarness(backendA, autoTitle = true)
-            h.deviceSettings.setLocalHarness(backendB, autoTitle = false)
+            h.deviceSettings.setLocalHarness(backendA, autoTitle = true, nextSuggestion = true)
+            h.deviceSettings.setLocalHarness(backendB, autoTitle = false, nextSuggestion = false)
             assertTrue(h.deviceSettings.harnessLocal(backendA).autoTitle)
+            assertTrue(h.deviceSettings.harnessLocal(backendA).nextSuggestion)
             assertFalse(h.deviceSettings.harnessLocal(backendB).autoTitle)
+            assertFalse(h.deviceSettings.harnessLocal(backendB).nextSuggestion)
         }
     }
 
@@ -85,7 +92,11 @@ class HostHarnessTest {
     fun removingAHostDropsWhatBelongsToIt() {
         val runtime = newRuntime()
         try {
-            runtime.deviceSettings.setLocalHarness(backendB, autoTitle = false)
+            runtime.deviceSettings.setLocalHarness(
+                backendB,
+                autoTitle = false,
+                nextSuggestion = false,
+            )
             runtime.deviceSettings.setDefaultHarness(backendB, Harnesses.CODEX)
             runtime.schedules.update(app) {
                 listOf(task("a", backendA), task("b", backendB))
@@ -95,6 +106,7 @@ class HostHarnessTest {
             }
             runtime.deviceSettings.updateRemoteHosts(listOf(hostA))
             assertTrue(runtime.deviceSettings.harnessLocal(backendB).autoTitle)
+            assertTrue(runtime.deviceSettings.harnessLocal(backendB).nextSuggestion)
             assertEquals(Harnesses.DEFAULT, runtime.deviceSettings.defaultHarness(backendB))
             assertEquals(listOf("a"), runtime.schedules.load(app).map { it.id })
             assertEquals(listOf("a"), runtime.notifyRules.load(app).map { it.id })

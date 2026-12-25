@@ -46,6 +46,13 @@ object ZetaIcons {
         }
     }
 
+    /** 填入下一句建议到输入框：指向左上输入区的对角填入箭头。 */
+    val FillSuggestion: ImageVector by lazy {
+        icon {
+            line("M17.6 17.6L6.4 6.4M6.4 15.2V6.4H15.2")
+        }
+    }
+
     val ArrowDown: ImageVector by lazy {
         icon {
             line("M12 2.85v18.3M5 14.15l7 7 7-7")

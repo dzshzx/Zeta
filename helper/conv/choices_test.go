@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/nextsuggest"
 )
 
 func argAfter(args []string, flag string) string {
@@ -32,8 +33,9 @@ func TestOpenRestoresChoices(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	h.settle(c)
 	args := h.starts[0].Args
+	sysPrompt := argAfter(args, "--append-system-prompt")
 	if argAfter(args, "--model") != "sonnet" || argAfter(args, "--effort") != "low" || argAfter(args, "--permission-mode") != "plan" ||
-		!strings.HasSuffix(argAfter(args, "--append-system-prompt"), " 按剧本") {
+		!strings.Contains(sysPrompt, " 按剧本") || !strings.Contains(sysPrompt, nextsuggest.SystemPrompt()) {
 		t.Fatalf("起进程的参数：%v", args)
 	}
 }

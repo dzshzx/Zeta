@@ -29,6 +29,7 @@ type SessionMarks struct {
 
 // SummaryItem 把会话概要和标记合成推送/查询项。
 func SummaryItem(s harness.Summary, marks SessionMarks) fsutil.Obj {
+	s = cleanSummary(s)
 	archived, pinned := marks.Archived[s.ID], marks.Pinned[s.ID]
 	if s.OwnMarks {
 		archived, pinned = s.Archived, s.Pinned

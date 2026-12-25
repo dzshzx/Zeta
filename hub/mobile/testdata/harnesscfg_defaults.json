@@ -32,6 +32,7 @@
       0
     ],
     "autoTitle": true,
+    "nextSuggestion": true,
     "cwd": "/work"
   },
   "effort": {

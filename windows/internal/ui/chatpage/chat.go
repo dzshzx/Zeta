@@ -49,10 +49,11 @@ type chatPane struct {
 	// historyDue：核心读过会话记录（见过 loading_history），读出的条目还没到（loadingHistory）。
 	historyDue bool
 
-	draft          string
-	input          draftEditor
-	editorExpanded bool
-	focusDraft     bool
+	draft               string
+	input               draftEditor
+	editorExpanded      bool
+	focusDraft          bool
+	dismissedSuggestion string
 	// failed 是上次操作没成的原因（显示时用 clientlocales.ErrorText 说），下次操作成了或换了对话时清掉。
 	failed error
 	// taking：正在取撤回放回输入框的那条；took 是取过的最后一条（uuid）。
@@ -274,6 +275,9 @@ func (a *Page) Sync() {
 		p.waitSince = time.Time{}
 	}
 	p.state, p.connected = u.State, u.Connected
+	if p.dismissedSuggestion != "" && strings.TrimSpace(u.State.NextSuggestion) != p.dismissedSuggestion {
+		p.dismissedSuggestion = ""
+	}
 	p.pruneAnswering()
 	p.syncAsyncForm()
 	p.list.WaitingPrompt = p.blockingPrompt()

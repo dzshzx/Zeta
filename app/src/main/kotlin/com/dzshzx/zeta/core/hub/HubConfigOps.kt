@@ -143,11 +143,12 @@ internal constructor(
     fun setLocalHarness(
         backend: String,
         autoTitle: Boolean? = null,
+        nextSuggestion: Boolean? = null,
         harness: String? = null,
     ) {
         if (runtime.closed.get()) return
         val expectedGen = writeGens.advance(SettingsWriteGenerations.localHarness(backend))
-        val params = encodeSetLocalParams(backend, autoTitle, harness)
+        val params = encodeSetLocalParams(backend, autoTitle, nextSuggestion, harness)
         submitWrite(SettingsWriteGenerations.localHarness(backend)) { client ->
             val local = writeLocalHarness(client, backend, params)
             if (local != null) {
@@ -354,6 +355,7 @@ internal constructor(
     private fun encodeSetLocalParams(
         backend: String,
         autoTitle: Boolean?,
+        nextSuggestion: Boolean?,
         harness: String?,
     ): JsonObject =
         HubWireJson.encodeObject(
@@ -362,6 +364,7 @@ internal constructor(
                 backend = backend,
                 harness = harness?.takeIf { it.isNotBlank() }?.let(Harnesses::require),
                 autoTitle = autoTitle,
+                nextSuggestion = nextSuggestion,
             ),
         )
 

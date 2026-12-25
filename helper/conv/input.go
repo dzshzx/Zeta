@@ -36,6 +36,14 @@ func isClearCommand(text string, images []Image, files []string) bool {
 	return strings.TrimSpace(text) == "/clear" && len(images) == 0 && len(files) == 0
 }
 
+func isCompactCommand(text string, images []Image, files []string) bool {
+	if len(images) > 0 || len(files) > 0 {
+		return false
+	}
+	t := strings.TrimSpace(text)
+	return t == "/compact" || strings.HasPrefix(t, "/compact ") || strings.HasPrefix(t, "/compact\t") || strings.HasPrefix(t, "/compact\n")
+}
+
 func (m Message) empty() bool {
 	return strings.TrimSpace(m.Text) == "" && len(m.Images) == 0 && len(m.Files) == 0
 }
@@ -245,7 +253,9 @@ func (c *Conversation) stage(text string, images []Image, files []string, waitMo
 }
 
 func (c *Conversation) stageOutgoing(m *outgoing) *outgoing {
-	if c.busy {
+	wasBusy := c.busy
+	c.clearNextSuggestion()
+	if wasBusy {
 		c.queued = append(c.queued, m)
 	} else {
 		m.item = c.addUserItem(m)
@@ -254,8 +264,11 @@ func (c *Conversation) stageOutgoing(m *outgoing) *outgoing {
 	c.status = locales.Msg{}
 	// 回答进行中排队的也算有动静（setBusy 只管一轮开始）
 	c.lastActivity = c.deps.now()
-	if !c.busy {
+	if !wasBusy {
 		c.startTurn()
+		if isCompactCommand(m.text, m.images, m.files) {
+			c.turnIsCompact = true
+		}
 	}
 	c.changed()
 	return m
@@ -319,6 +332,7 @@ func (c *Conversation) runShell(command, typed string) {
 	c.shellCommands[id] = true
 	c.interruptRequested = false
 	c.status = locales.Msg{}
+	c.clearNextSuggestion()
 	c.setBusy()
 	_ = p.link.Send(encodeBusIn(c.harness, bridgeproto.BashCommandBody{
 		CommandUUID: id,
@@ -455,6 +469,7 @@ func (c *Conversation) startNextQueuedTurn() {
 	head := c.queued[0]
 	c.queued = c.queued[1:]
 	head.item = c.addUserItem(head)
+	c.beginTurnSuggestState(isCompactCommand(head.text, head.images, head.files))
 	c.startTurn()
 	c.deliver(p, head)
 
@@ -993,6 +1008,9 @@ func (c *Conversation) syncConfigOptionApplied(p *process, configID, val string,
 			}
 			c.modes.user = norm
 		}
+		if c.inPlanMode() {
+			c.clearNextSuggestion()
+		}
 		c.changed()
 	}
 }
@@ -1002,6 +1020,9 @@ func (c *Conversation) chooseMode(value string) {
 	prevUser := c.modes.user
 	c.modeGen++
 	c.modes.user = value
+	if c.inPlanMode() {
+		c.clearNextSuggestion()
+	}
 	if p := c.proc; p != nil {
 		c.switchModeWithRollback(p, value, func() {
 			if c.modes.user == value {
@@ -1039,7 +1060,9 @@ func (c *Conversation) compact(client int) error {
 	}
 	c.interruptRequested = false
 	c.status = locales.M("statusCompacting")
+	c.clearNextSuggestion()
 	c.startTurn()
+	c.turnIsCompact = true
 	m := &outgoing{uuid: newUUID(), text: "/compact"}
 	m.phase = awaitingStart
 	c.trackStart(m)

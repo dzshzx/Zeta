@@ -128,6 +128,13 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 		},
 		Harnesses: tools,
 	}, h.send)
+	if coreSettings != nil {
+		coreSettings.OnChange(func(prev, next sessionproto.CoreSettings) {
+			if prev.NextSuggestion && !next.NextSuggestion {
+				h.Manager.ClearNextSuggestions()
+			}
+		})
+	}
 	go h.Manager.Adopt(e.HostedProcesses())
 	return h
 }

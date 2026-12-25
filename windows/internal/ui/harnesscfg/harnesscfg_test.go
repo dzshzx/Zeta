@@ -30,7 +30,7 @@ type noopCore struct{}
 
 func (noopCore) Call(_ context.Context, method string, _ map[string]any) (json.RawMessage, error) {
 	if method == "system.settings" {
-		return json.RawMessage(`{"default_harness":"agy","auto_title":true,"idle_minutes":10}`), nil
+		return json.RawMessage(`{"default_harness":"agy","auto_title":true,"next_suggestion":true,"idle_minutes":10}`), nil
 	}
 	return json.RawMessage("{}"), nil
 }
@@ -215,6 +215,12 @@ func TestDefaultsAndDeviceSettings(t *testing.T) {
 	f.press("自动生成对话标题")
 	if got := f.serve.Read(".config/zeta-dev/settings.json"); !strings.Contains(got, `"auto_title": false`) {
 		t.Errorf("关闭自动标题应写入核心 settings.json：%s", got)
+	}
+
+	f.see(locales.HarnesscfgNextSuggestionSummary())
+	f.press(locales.HarnesscfgNextSuggestion())
+	if got := f.serve.Read(".config/zeta-dev/settings.json"); !strings.Contains(got, `"next_suggestion": false`) {
+		t.Errorf("关闭下一句建议应写入核心 settings.json：%s", got)
 	}
 
 	f.see("10 分钟")

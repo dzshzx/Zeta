@@ -280,11 +280,13 @@ internal constructor(
             ?: HubHarnessLocal(
                 autoTitle = true,
                 cwd = defaultCwd(backend),
+                nextSuggestion = true,
             )
 
     fun setLocalHarness(
         backend: String,
         autoTitle: Boolean? = null,
+        nextSuggestion: Boolean? = null,
         harness: String? = null,
     ) {
         writeGens.advance(SettingsWriteGenerations.localHarness(backend))
@@ -292,12 +294,14 @@ internal constructor(
         hubHarnessLocals[backend] =
             current.copy(
                 autoTitle = autoTitle ?: current.autoTitle,
+                nextSuggestion = nextSuggestion ?: current.nextSuggestion,
             )
         bridgeProvider()
             ?.config
             ?.setLocalHarness(
                 backend = backend,
                 autoTitle = autoTitle,
+                nextSuggestion = nextSuggestion,
                 harness = harness,
             )
     }
@@ -534,6 +538,7 @@ internal constructor(
                         hubHarnessLocals[id] =
                             cur.copy(
                                 autoTitle = cs.autoTitle,
+                                nextSuggestion = cs.nextSuggestion,
                                 cwd = defaultCwd(id),
                             )
                     }

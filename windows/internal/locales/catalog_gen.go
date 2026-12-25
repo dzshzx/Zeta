@@ -1709,6 +1709,38 @@ func (msgs Messages) HarnesscfgAutoTitleSummary() string {
 	return Catalog.Format(msgs.locale, "harnesscfgAutoTitleSummary", nil)
 }
 
+// HarnesscfgNextSuggestion says "下一句建议"
+// in the language the app shows.
+//
+// 设备页「这台设备」一组的开关：每轮回答结束后在空输入框提示下一句。
+func HarnesscfgNextSuggestion() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgNextSuggestion() })
+}
+
+// HarnesscfgNextSuggestion says "下一句建议"
+// in the language of msgs.
+//
+// 设备页「这台设备」一组的开关：每轮回答结束后在空输入框提示下一句。
+func (msgs Messages) HarnesscfgNextSuggestion() string {
+	return Catalog.Format(msgs.locale, "harnesscfgNextSuggestion", nil)
+}
+
+// HarnesscfgNextSuggestionSummary says "每轮回答后在空输入框提示下一句；关闭立即生效，开启后新开或重连会话生效"
+// in the language the app shows.
+//
+// 「下一句建议」一行的小字。
+func HarnesscfgNextSuggestionSummary() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgNextSuggestionSummary() })
+}
+
+// HarnesscfgNextSuggestionSummary says "每轮回答后在空输入框提示下一句；关闭立即生效，开启后新开或重连会话生效"
+// in the language of msgs.
+//
+// 「下一句建议」一行的小字。
+func (msgs Messages) HarnesscfgNextSuggestionSummary() string {
+	return Catalog.Format(msgs.locale, "harnesscfgNextSuggestionSummary", nil)
+}
+
 // HarnesscfgIdleTimeout says "闲置超时"
 // in the language the app shows.
 //
@@ -8223,6 +8255,38 @@ func ComposerDescribe(name string) string {
 // 桌面输入框的占位提示。
 func (msgs Messages) ComposerDescribe(name string) string {
 	return Catalog.Format(msgs.locale, "composerDescribe", map[string]any{"name": name})
+}
+
+// ComposerNextSuggestionHint says "{suggestion} · Tab"
+// in the language the app shows.
+//
+// 桌面空输入框显示下一句建议时的占位提示。
+func ComposerNextSuggestionHint(suggestion string) string {
+	return i18n.Say(func(l string) string { return In(l).ComposerNextSuggestionHint(suggestion) })
+}
+
+// ComposerNextSuggestionHint says "{suggestion} · Tab"
+// in the language of msgs.
+//
+// 桌面空输入框显示下一句建议时的占位提示。
+func (msgs Messages) ComposerNextSuggestionHint(suggestion string) string {
+	return Catalog.Format(msgs.locale, "composerNextSuggestionHint", map[string]any{"suggestion": suggestion})
+}
+
+// ComposerNextSuggestionDescription says "下一句建议：{suggestion}，按 Tab 填入，按 Esc 隐藏"
+// in the language the app shows.
+//
+// 桌面空输入框显示下一句建议时的无障碍读屏说明。
+func ComposerNextSuggestionDescription(suggestion string) string {
+	return i18n.Say(func(l string) string { return In(l).ComposerNextSuggestionDescription(suggestion) })
+}
+
+// ComposerNextSuggestionDescription says "下一句建议：{suggestion}，按 Tab 填入，按 Esc 隐藏"
+// in the language of msgs.
+//
+// 桌面空输入框显示下一句建议时的无障碍读屏说明。
+func (msgs Messages) ComposerNextSuggestionDescription(suggestion string) string {
+	return Catalog.Format(msgs.locale, "composerNextSuggestionDescription", map[string]any{"suggestion": suggestion})
 }
 
 // SidebarAgoJustNow says "刚刚"

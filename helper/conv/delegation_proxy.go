@@ -321,6 +321,9 @@ func (m *Manager) refreshParentDelegatedPrompts(parentSession string) {
 	}
 	parent.do(func() {
 		parent.delegatedPrompts = m.delegatedPromptsForParent(parentSession)
+		if len(parent.delegatedPrompts) > 0 {
+			parent.clearNextSuggestion()
+		}
 		parent.changedUrgent()
 		parent.flush()
 	})

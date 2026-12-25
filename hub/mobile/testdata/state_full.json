@@ -15,6 +15,7 @@
       "key": "zeta",
       "default_harness": "agy",
       "auto_title": false,
+      "next_suggestion": false,
       "idle_minutes": 0,
       "harnesses": [
         {
@@ -215,6 +216,7 @@
         }
       },
       "config_options": [],
+      "next_suggestion": "",
       "earlier_loading": false,
       "occupant": null,
       "handing": false,

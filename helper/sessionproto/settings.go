@@ -21,6 +21,10 @@ type CoreSettings struct {
 	AutoTitle bool `json:"auto_title"`
 	// AutoTitleSet 表示是否显式设置过自动标题。
 	AutoTitleSet bool `json:"auto_title_set,omitempty"`
+	// NextSuggestion 表示回合结束后是否在空输入框生成下一句建议，默认 true。
+	NextSuggestion bool `json:"next_suggestion"`
+	// NextSuggestionSet 表示是否显式设置过下一句建议开关。
+	NextSuggestionSet bool `json:"next_suggestion_set,omitempty"`
 	// DefaultCwd 是这台主机新对话的默认工作目录（POSIX 绝对路径，空串表示由主机自行回退家目录）。
 	DefaultCwd string `json:"default_cwd,omitempty"`
 	// IdleMinutes 是闲置自动结束托管进程的时长（分钟，0 为不自动结束，默认 10）。
@@ -38,6 +42,7 @@ func DefaultCoreSettings(defaultHarness string) CoreSettings {
 	return CoreSettings{
 		DefaultHarness: h,
 		AutoTitle:      true,
+		NextSuggestion: true,
 		IdleMinutes:    DefaultIdleMinutes,
 	}
 }
@@ -46,6 +51,7 @@ func DefaultCoreSettings(defaultHarness string) CoreSettings {
 type CoreSettingsPatch struct {
 	DefaultHarness *string `json:"default_harness,omitempty"`
 	AutoTitle      *bool   `json:"auto_title,omitempty"`
+	NextSuggestion *bool   `json:"next_suggestion,omitempty"`
 	DefaultCwd     *string `json:"default_cwd,omitempty"`
 	IdleMinutes    *int    `json:"idle_minutes,omitempty"`
 	// IfUnset 为 true 时，仅写入核心里尚未显式设置的字段（用于初始探测推荐，不覆盖已设值）。

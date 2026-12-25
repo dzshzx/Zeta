@@ -61,6 +61,9 @@ func TestSectionsFollowDescriptorNotName(t *testing.T) {
 	if onlyTool.HasText(locales.HarnesscfgAutoTitle()) {
 		t.Errorf("工具页不应再显示设备级开关 %q；%q", locales.HarnesscfgAutoTitle(), onlyTool.Texts())
 	}
+	if onlyTool.HasText(locales.HarnesscfgNextSuggestion()) {
+		t.Errorf("工具页不应再显示设备级开关 %q；%q", locales.HarnesscfgNextSuggestion(), onlyTool.Texts())
+	}
 
 	// Subagent 的模型和常用工具两张表照描述；叫法的种类码本版不认识时用描述里的原文
 	if got := labels(f.page.agentModelList()); len(got) != 2 || got[0] != "默认" || got[1] != "Turbo" {

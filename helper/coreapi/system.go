@@ -33,6 +33,9 @@ func (cl *Client) SetSettings(ctx context.Context, patch sessionproto.CoreSettin
 	if patch.AutoTitle != nil {
 		p["auto_title"] = *patch.AutoTitle
 	}
+	if patch.NextSuggestion != nil {
+		p["next_suggestion"] = *patch.NextSuggestion
+	}
 	if patch.DefaultCwd != nil {
 		p["default_cwd"] = *patch.DefaultCwd
 	}

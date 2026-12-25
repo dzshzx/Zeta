@@ -120,6 +120,7 @@ data class RemoteDirPickerSnapshot(
 internal data class HubDeviceCoreSettings(
     val autoTitle: Boolean,
     val idleMinutes: Int,
+    val nextSuggestion: Boolean = true,
 )
 
 internal data class HubDevicesPatch(
@@ -284,6 +285,7 @@ internal object HubDevicesDecoder {
                     HubDeviceCoreSettings(
                         autoTitle = item.autoTitle,
                         idleMinutes = item.idleMinutes,
+                        nextSuggestion = item.nextSuggestion,
                     )
             }
         }

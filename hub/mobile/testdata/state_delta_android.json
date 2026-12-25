@@ -23,6 +23,7 @@
       "earlier": 0,
       "items": [],
       "process": false,
+      "next_suggestion": "",
       "earlier_loading": false,
       "occupant": null,
       "handing": false,

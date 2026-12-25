@@ -43,7 +43,7 @@ type serveClient struct {
 
 func startServe(t *testing.T, e *env, idle time.Duration) *serveClient {
 	c := startBareServe(t, e, idle)
-	c.ok("core.client", `"protocol":9`)
+	c.ok("core.client", `"protocol":10`)
 	return c
 }
 

@@ -7,7 +7,6 @@
 ## 接下来做
 
 - [ ] **在单层只读跨工具委派跑稳后，为 Antigravity 与 Codex 引入 Go 核心托管 Git worktree 的受控可写并行委派（里程碑 3）。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
-- [ ] **以净室方式在 Go 核心、Windows 桌面端与 Android 移动端落地「下一句建议」功能。** [docs/task/26-12-25-next-message-suggestion.md](docs/task/26-12-25-next-message-suggestion.md)
 - [ ] **以净室方式在远端 Go 核心、Windows 桌面端与 Android 移动端落地极简「思维链自动翻译」功能。** [docs/task/26-12-25-thinking-translation.md](docs/task/26-12-25-thinking-translation.md)
 
 ## 先核实

@@ -32,6 +32,9 @@ func TestSettingsStoreMigratesLegacyIdleAndSupportsIfUnset(t *testing.T) {
 	if !got.AutoTitle || got.AutoTitleSet {
 		t.Fatalf("自动标题默认应为 true 且未显式设置：%#v", got)
 	}
+	if !got.NextSuggestion || got.NextSuggestionSet {
+		t.Fatalf("下一句建议默认应为 true 且未显式设置：%#v", got)
+	}
 	if _, err := os.Stat(legacyIdle); !os.IsNotExist(err) {
 		t.Fatalf("迁移后应删除旧 idle-minutes 文件：%v", err)
 	}
@@ -40,8 +43,10 @@ func TestSettingsStoreMigratesLegacyIdleAndSupportsIfUnset(t *testing.T) {
 	codex := sessionproto.HarnessCodex
 	idle90 := 90
 	cwd := "/workspace/demo/"
+	nextOff := false
 	snap, changed, err := store.Update(sessionproto.CoreSettingsPatch{
 		DefaultHarness: &codex,
+		NextSuggestion: &nextOff,
 		IdleMinutes:    &idle90,
 		DefaultCwd:     &cwd,
 		IfUnset:        true,
@@ -49,23 +54,58 @@ func TestSettingsStoreMigratesLegacyIdleAndSupportsIfUnset(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("Update IfUnset 失败：changed=%v err=%v", changed, err)
 	}
-	if snap.DefaultHarness != sessionproto.HarnessCodex || !snap.DefaultHarnessSet || snap.IdleMinutes != 45 || snap.DefaultCwd != "/workspace/demo" {
+	if snap.DefaultHarness != sessionproto.HarnessCodex || !snap.DefaultHarnessSet || snap.NextSuggestion || !snap.NextSuggestionSet || snap.IdleMinutes != 45 || snap.DefaultCwd != "/workspace/demo" {
 		t.Fatalf("IfUnset 结果不符：%#v", snap)
 	}
 
 	// 再次 IfUnset 不应覆盖已设项，且 changed 应为 false
 	agy := sessionproto.HarnessAgy
 	otherCwd := "/other"
+	nextOn := true
 	snap2, changed2, err := store.Update(sessionproto.CoreSettingsPatch{
 		DefaultHarness: &agy,
+		NextSuggestion: &nextOn,
 		DefaultCwd:     &otherCwd,
 		IfUnset:        true,
 	})
 	if err != nil || changed2 {
 		t.Fatalf("二次 IfUnset 不应触发写入：changed=%v err=%v", changed2, err)
 	}
-	if snap2.DefaultHarness != sessionproto.HarnessCodex || snap2.DefaultCwd != "/workspace/demo" {
+	if snap2.DefaultHarness != sessionproto.HarnessCodex || snap2.NextSuggestion || !snap2.NextSuggestionSet || snap2.DefaultCwd != "/workspace/demo" {
 		t.Fatalf("二次 IfUnset 误改值：%#v", snap2)
+	}
+	// CoreSettings 必须支持直接 == / != 值比较（供 hub/core_settings.go 使用）
+	if snap != snap2 {
+		t.Fatalf("相同值快照比较不相等：%#v != %#v", snap, snap2)
+	}
+}
+
+func TestSettingsStoreOnChangeNotifiesOutsideLock(t *testing.T) {
+	dir := t.TempDir()
+	store := NewSettingsStore(filepath.Join(dir, "settings.json"), "", nil)
+	var events [][2]bool
+	store.OnChange(func(prev, next sessionproto.CoreSettings) {
+		// 回调里重入 Read() 不得死锁
+		cur, err := store.Read()
+		if err != nil || cur != next {
+			t.Errorf("回调内 Read()=%+v err=%v, want %+v", cur, err, next)
+		}
+		events = append(events, [2]bool{prev.NextSuggestion, next.NextSuggestion})
+	})
+
+	off := false
+	if _, changed, err := store.Update(sessionproto.CoreSettingsPatch{NextSuggestion: &off}); err != nil || !changed {
+		t.Fatalf("关闭失败：changed=%v err=%v", changed, err)
+	}
+	if _, changed, err := store.Update(sessionproto.CoreSettingsPatch{NextSuggestion: &off}); err != nil || changed {
+		t.Fatalf("幂等关闭不应触发变更：changed=%v err=%v", changed, err)
+	}
+	on := true
+	if _, changed, err := store.Update(sessionproto.CoreSettingsPatch{NextSuggestion: &on}); err != nil || !changed {
+		t.Fatalf("重新开启失败：changed=%v err=%v", changed, err)
+	}
+	if len(events) != 2 || events[0] != [2]bool{true, false} || events[1] != [2]bool{false, true} {
+		t.Fatalf("OnChange 事件不符：%v", events)
 	}
 }
 

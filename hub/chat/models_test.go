@@ -430,7 +430,7 @@ func TestStateDeltaFieldsClassifiedForComposer(t *testing.T) {
 	other := []string{
 		"title", "preview", "cwd", "status", "status_code", "status_args", "blocked", "earlier_loading", "recalled", "artifacts",
 		"swarm", "agent_tree", "prompts", "delegated_prompts", "tasks", "commands", "todos", "occupant", "key",
-		"last_activity", "turn_started_at",
+		"last_activity", "turn_started_at", "next_suggestion",
 	}
 	for key := range stateFields {
 		if !slices.Contains(composer, key) && !slices.Contains(other, key) {

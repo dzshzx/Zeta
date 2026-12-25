@@ -13,7 +13,10 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/nextsuggest"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/sessionstore"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // SearchMatch 是一个会话里的第一处命中。
@@ -76,6 +79,7 @@ func (c *SummaryCache) get(f SessionFileMeta, dbRows map[string]map[string]strin
 	if err != nil {
 		return harness.Summary{}, false
 	}
+	s = cleanSummary(s)
 	if c != nil {
 		c.mu.Lock()
 		c.entries[f.Path] = cachedSummary{
@@ -108,6 +112,7 @@ func (c *SummaryCache) ensureReply(f SessionFileMeta, sum harness.Summary) harne
 	if err != nil || !ok {
 		return sum
 	}
+	full = cleanSummary(full)
 	if c != nil {
 		c.mu.Lock()
 		c.entries[f.Path] = cachedSummary{
@@ -220,7 +225,18 @@ func validCopies(ctx context.Context, items []SessionFileMeta) []SessionFileMeta
 	return out
 }
 
+func cleanSummary(s harness.Summary) harness.Summary {
+	if strings.Contains(s.Title, nextsuggest.MarkerPrefix) {
+		s.Title, _ = nextsuggest.Strip(s.Title)
+	}
+	if strings.Contains(s.Preview, nextsuggest.MarkerPrefix) {
+		s.Preview, _ = nextsuggest.Strip(s.Preview)
+	}
+	return s
+}
+
 func matchSummary(sum harness.Summary, needle string) (role, snip string, ok bool) {
+	sum = cleanSummary(sum)
 	if sum.Title != "" && strings.Contains(strings.ToLower(sum.Title), needle) {
 		return "title", "", true
 	}
@@ -333,11 +349,95 @@ func searchRecent(topCtx context.Context, e *harness.Env, top []SessionFileMeta,
 		}
 		done.Scanned++
 		if role, snip, ok := f.record.Search(q); ok {
-			done.Matched++
-			found(SearchMatch{ID: f.record.SessionID(), Role: role, Snippet: snip})
+			if role == "assistant" {
+				role, snip, ok = searchCleanRecord(topCtx, f.record, needle, snip)
+			}
+			if ok {
+				done.Matched++
+				found(SearchMatch{ID: f.record.SessionID(), Role: role, Snippet: snip})
+			}
 		}
 	}
 	if topCtx.Err() != nil {
 		done.Complete = false
 	}
+}
+
+func searchCleanRecord(ctx context.Context, rec harness.Record, needle, fallbackSnip string) (string, string, bool) {
+	if ctx != nil && ctx.Err() != nil {
+		return "", "", false
+	}
+	tl, err := rec.ReadTimeline()
+	if err != nil {
+		clean, _ := nextsuggest.Strip(fallbackSnip)
+		if clean != "" && strings.Contains(strings.ToLower(clean), needle) {
+			return "assistant", clean, true
+		}
+		return "", "", false
+	}
+	for i, ev := range tl.Events {
+		if i&255 == 0 && ctx != nil && ctx.Err() != nil {
+			return "", "", false
+		}
+		if ev.Message == nil {
+			continue
+		}
+		switch ev.Type {
+		case "user":
+			text := searchableUserText(ev.Message)
+			if text == "" {
+				continue
+			}
+			lower := strings.ToLower(text)
+			if at := strings.Index(lower, needle); at >= 0 {
+				return "user", fsutil.Snippet(text, utf8.RuneCountInString(lower[:at]), fsutil.RuneLen(needle)), true
+			}
+		case "assistant":
+			for _, b := range ev.Message.Content.Blocks {
+				if b.Type != "text" || b.Text == "" {
+					continue
+				}
+				clean, _ := nextsuggest.Strip(b.Text)
+				if clean == "" {
+					continue
+				}
+				lower := strings.ToLower(clean)
+				if at := strings.Index(lower, needle); at >= 0 {
+					return "assistant", fsutil.Snippet(clean, utf8.RuneCountInString(lower[:at]), fsutil.RuneLen(needle)), true
+				}
+			}
+			if len(ev.Message.Content.Blocks) == 0 && ev.Message.Content.Text != "" {
+				clean, _ := nextsuggest.Strip(ev.Message.Content.Text)
+				if clean != "" {
+					lower := strings.ToLower(clean)
+					if at := strings.Index(lower, needle); at >= 0 {
+						return "assistant", fsutil.Snippet(clean, utf8.RuneCountInString(lower[:at]), fsutil.RuneLen(needle)), true
+					}
+				}
+			}
+		}
+	}
+	return "", "", false
+}
+
+func searchableUserText(m *transcript.Message) string {
+	var text string
+	if len(m.Content.Blocks) == 0 {
+		text = strings.TrimSpace(m.Content.Text)
+	} else {
+		var parts []string
+		for _, b := range m.Content.Blocks {
+			if b.Type == "text" && b.Text != "" {
+				parts = append(parts, b.Text)
+			}
+		}
+		text = strings.TrimSpace(strings.Join(parts, "\n"))
+	}
+	if text == "" || strings.HasPrefix(text, "<bash-stdout>") || strings.HasPrefix(text, "<bash-stderr>") {
+		return ""
+	}
+	if _, body, ok := sessionproto.ParseZetaPeerEnvelope(text); ok {
+		text = body
+	}
+	return transcript.FormatShellPreview(text)
 }

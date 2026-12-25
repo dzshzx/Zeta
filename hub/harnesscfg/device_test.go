@@ -31,6 +31,7 @@ func TestReadDefaultsAndApplyPatchUseCoreAsSourceOfTruth(t *testing.T) {
 	cs := sessionproto.CoreSettings{
 		DefaultHarness: sessionproto.HarnessAgy,
 		AutoTitle:      false,
+		NextSuggestion: false,
 		DefaultCwd:     "/workspace/demo",
 		IdleMinutes:    30,
 	}
@@ -46,6 +47,11 @@ func TestReadDefaultsAndApplyPatchUseCoreAsSourceOfTruth(t *testing.T) {
 			case "system.set_settings":
 				if v, ok := params["auto_title"].(bool); ok {
 					cs.AutoTitle = v
+					cs.AutoTitleSet = true
+				}
+				if v, ok := params["next_suggestion"].(bool); ok {
+					cs.NextSuggestion = v
+					cs.NextSuggestionSet = true
 				}
 				b, _ := json.Marshal(cs)
 				return b, nil
@@ -64,7 +70,7 @@ func TestReadDefaultsAndApplyPatchUseCoreAsSourceOfTruth(t *testing.T) {
 		t.Fatalf("defaults.Model = %q", defaults.Model)
 	}
 	local := harnesscfg.ProjectLocal(cs, "/home/fallback")
-	if local.AutoTitle || local.Cwd != "/workspace/demo" {
+	if local.AutoTitle || local.NextSuggestion || local.Cwd != "/workspace/demo" {
 		t.Fatalf("ReadDefaults 投影不对：%+v", local)
 	}
 
@@ -73,10 +79,26 @@ func TestReadDefaultsAndApplyPatchUseCoreAsSourceOfTruth(t *testing.T) {
 		AutoTitle: &title,
 	})
 	if err != nil {
-		t.Fatalf("ApplyPatch 失败：%v", err)
+		t.Fatalf("ApplyPatch(AutoTitle) 失败：%v", err)
 	}
-	if updated == nil || !updated.AutoTitle {
-		t.Fatalf("ApplyPatch 返回不对：core=%+v", updated)
+	if updated == nil || !updated.AutoTitle || updated.NextSuggestion {
+		t.Fatalf("ApplyPatch(AutoTitle) 返回不对：core=%+v", updated)
+	}
+
+	suggest := true
+	updated, err = harnesscfg.ApplyPatch(context.Background(), client, harnesscfg.LocalPatch{
+		NextSuggestion: &suggest,
+	})
+	if err != nil {
+		t.Fatalf("ApplyPatch(NextSuggestion) 失败：%v", err)
+	}
+	if updated == nil || !updated.NextSuggestion || !updated.AutoTitle {
+		t.Fatalf("ApplyPatch(NextSuggestion) 返回不对：core=%+v", updated)
+	}
+
+	noop, err := harnesscfg.ApplyPatch(context.Background(), client, harnesscfg.LocalPatch{})
+	if err != nil || noop != nil {
+		t.Fatalf("空 LocalPatch 应直接返回 nil, nil：got (%+v, %v)", noop, err)
 	}
 }
 

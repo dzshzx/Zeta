@@ -115,6 +115,7 @@ type Device struct {
 	Key            string `json:"key,omitempty"`
 	DefaultHarness string `json:"default_harness,omitempty"`
 	AutoTitle      bool   `json:"auto_title"`
+	NextSuggestion bool   `json:"next_suggestion"`
 	IdleMinutes    int    `json:"idle_minutes"`
 	SettingsReady  bool   `json:"settings_ready,omitempty"`
 	Unavailable    string `json:"unavailable,omitempty"`
@@ -199,6 +200,7 @@ type Chat struct {
 	Composer           OptionalField[*Composer]                 `json:"composer,omitzero"`
 	ConfigOptions      OptionalField[[]chat.ConfigOption]       `json:"config_options,omitzero"`
 	StopReason         string                                   `json:"stop_reason,omitempty"`
+	NextSuggestion     string                                   `json:"next_suggestion"`
 	EarlierLoading     bool                                     `json:"earlier_loading"`
 	Occupant           *sessionproto.Occupancy                  `json:"occupant"`
 	Handing            bool                                     `json:"handing"`
@@ -257,6 +259,7 @@ func (c *Core) device(x sshlink.Host) Device {
 		Key:            x.Key,
 		DefaultHarness: cs.DefaultHarness,
 		AutoTitle:      cs.AutoTitle,
+		NextSuggestion: cs.NextSuggestion,
 		IdleMinutes:    cs.IdleMinutes,
 		SettingsReady:  ready,
 		Unavailable:    h.Unavailable(x.ID),
@@ -359,7 +362,7 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.Status = s.StatusIn(locale)
 	out.TurnActivity = u.TurnActivity
 	out.Model = s.ReportedModel
-	out.StopReason, out.EarlierLoading, out.Occupant = s.StopReason, s.EarlierLoading, s.Occupant
+	out.StopReason, out.NextSuggestion, out.EarlierLoading, out.Occupant = s.StopReason, s.NextSuggestion, s.EarlierLoading, s.Occupant
 	if s.Blocked {
 		card := chat.BuildHandoffCard(s.Occupant, out.Handing, out.HandoffProblem, h.Harnesses(ch.Backend), locale)
 		out.Handoff = &card

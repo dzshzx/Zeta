@@ -61,14 +61,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,6 +120,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.disabledButton
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.layout.rememberWindowLayout
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -183,8 +190,24 @@ fun Composer(
     clearOnSend: Boolean = true,
     sendEnabled: Boolean = enabled,
     offlineHint: String? = null,
+    nextSuggestion: String? = null,
+    hasPendingPrompt: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
+    val keyboard = LocalSoftwareKeyboardController.current
+    val latestOnInputFocused by rememberUpdatedState(onInputFocused)
+    val onFillSuggestion: (String) -> Unit =
+        remember(state, focus, keyboard) {
+            { suggestion ->
+                fillNextSuggestion(
+                    state = state,
+                    suggestion = suggestion,
+                    focus = focus,
+                    keyboard = keyboard,
+                    onInputFocused = latestOnInputFocused,
+                )
+            }
+        }
     val landscapeCompact = rememberWindowLayout().isLandscapeCompact
     var tightBoundedHeight by remember { mutableStateOf(false) }
     val compactHeight = landscapeCompact || tightBoundedHeight
@@ -286,6 +309,11 @@ fun Composer(
                                     state = state,
                                     busy = busy,
                                     enabled = enabled,
+                                    sendEnabled = sendEnabled,
+                                    attachments = attachments,
+                                    files = files,
+                                    nextSuggestion = if (isFullScreen) null else nextSuggestion,
+                                    hasPendingPrompt = hasPendingPrompt,
                                     textStyle = textStyle,
                                     markdown = markdown,
                                     focus = focus,
@@ -312,8 +340,12 @@ fun Composer(
                         busy = busy,
                         enabled = enabled,
                         sendEnabled = sendEnabled,
+                        offlineHint = offlineHint,
                         attachments = attachments,
                         files = files,
+                        nextSuggestion = if (isFullScreen) null else nextSuggestion,
+                        hasPendingPrompt = hasPendingPrompt,
+                        onFillSuggestion = onFillSuggestion,
                         attachEntries = attachEntries,
                         tools = tools,
                         clearOnSend = clearOnSend,
@@ -357,8 +389,12 @@ private fun ComposerActionRow(
     busy: Boolean,
     enabled: Boolean,
     sendEnabled: Boolean,
+    offlineHint: String?,
     attachments: StableList<Attachment>,
     files: StableList<FileUpload>,
+    nextSuggestion: String?,
+    hasPendingPrompt: Boolean,
+    onFillSuggestion: (String) -> Unit,
     attachEntries: StableList<MenuEntry>,
     tools: @Composable () -> Unit,
     clearOnSend: Boolean,
@@ -385,8 +421,12 @@ private fun ComposerActionRow(
                         busy = busy,
                         enabled = enabled,
                         sendEnabled = sendEnabled,
+                        offlineHint = offlineHint,
                         attachments = attachments,
                         files = files,
+                        nextSuggestion = nextSuggestion,
+                        hasPendingPrompt = hasPendingPrompt,
+                        onFillSuggestion = onFillSuggestion,
                         clearOnSend = clearOnSend,
                         onSend = onSend,
                         onStop = onStop,
@@ -461,6 +501,73 @@ internal fun hasSomethingToSend(
     enabled &&
         files.none { it.uploading } &&
         (text.isNotBlank() || attachments.isNotEmpty() || files.any { it.path != null })
+
+internal const val MAX_SUGGESTION_LINES = 3
+
+internal fun suggestionPlaceholderMaxLines(maxHeightInLines: Int): Int =
+    minOf(MAX_SUGGESTION_LINES, maxHeightInLines.coerceAtLeast(1))
+
+internal fun activeNextSuggestion(
+    suggestion: String?,
+    text: CharSequence,
+    busy: Boolean,
+    enabled: Boolean,
+    sendEnabled: Boolean,
+    offlineHint: String?,
+    attachments: List<Attachment>,
+    files: List<FileUpload>,
+    hasPendingPrompt: Boolean = false,
+): String? {
+    if (
+        text.isNotEmpty() ||
+            busy ||
+            !enabled ||
+            !sendEnabled ||
+            offlineHint != null ||
+            attachments.isNotEmpty() ||
+            files.isNotEmpty() ||
+            hasPendingPrompt
+    ) {
+        return null
+    }
+    return suggestion?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+internal enum class SendButtonMode {
+    Stop,
+    Send,
+    FillSuggestion,
+    Disabled,
+}
+
+internal fun resolveSendButtonMode(
+    busy: Boolean,
+    canSend: Boolean,
+    activeSuggestion: String?,
+): SendButtonMode =
+    when {
+        busy && !canSend -> SendButtonMode.Stop
+        canSend -> SendButtonMode.Send
+        activeSuggestion != null -> SendButtonMode.FillSuggestion
+        else -> SendButtonMode.Disabled
+    }
+
+internal fun fillNextSuggestion(
+    state: TextFieldState,
+    suggestion: String,
+    focus: FocusRequester,
+    keyboard: SoftwareKeyboardController? = null,
+    onInputFocused: (() -> Unit)? = null,
+) {
+    state.edit {
+        replace(0, length, suggestion)
+        selection = TextRange(length)
+    }
+    if (runCatching { focus.requestFocus() }.isSuccess) {
+        onInputFocused?.invoke()
+        keyboard?.show()
+    }
+}
 
 private val CompactComposerHeightThreshold = 200.dp
 private val MinSuggestionsHeight = ZetaControlSize.Sm
@@ -790,6 +897,11 @@ private fun ComposerField(
     state: TextFieldState,
     busy: Boolean,
     enabled: Boolean,
+    sendEnabled: Boolean,
+    attachments: StableList<Attachment>,
+    files: StableList<FileUpload>,
+    nextSuggestion: String?,
+    hasPendingPrompt: Boolean,
     textStyle: TextStyle,
     markdown: ComposerMarkdownStyle,
     focus: FocusRequester,
@@ -803,9 +915,26 @@ private fun ComposerField(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val density = LocalDensity.current
     val tool = com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
-    val hint =
+    val defaultHint =
         offlineHint ?: if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
+    val activeSuggestion =
+        activeNextSuggestion(
+            suggestion = nextSuggestion,
+            text = state.text,
+            busy = busy,
+            enabled = enabled,
+            sendEnabled = sendEnabled,
+            offlineHint = offlineHint,
+            attachments = attachments,
+            files = files,
+            hasPendingPrompt = hasPendingPrompt,
+        )
+    val shownHint = activeSuggestion ?: defaultHint
+    val fieldDescription =
+        if (activeSuggestion != null) Strings.composerNextSuggestionHint(activeSuggestion)
+        else defaultHint
     // 行内代码的圆角底块与 outputTransformation 共用同一份 styled；草稿超限降级时同步清空样式与底块注解
     val styled = markdown.styled(state.text.toString())
     val backdrop = rememberInlineCodeBackdrop(styled)
@@ -814,6 +943,7 @@ private fun ComposerField(
     val imeVisibleRef = remember { BooleanArray(1) }
     val latestOnInputFocused by rememberUpdatedState(onInputFocused)
     var lineCount by remember { mutableIntStateOf(1) }
+    var placeholderHeightPx by remember { mutableIntStateOf(0) }
     val showExpand = onExpandFullScreen != null && state.text.isNotEmpty() && lineCount > 3
     val maxHeightInLines =
         when {
@@ -822,6 +952,9 @@ private fun ComposerField(
             compactSuggestions -> 3
             else -> 6
         }
+    val placeholderMaxLines =
+        if (activeSuggestion != null) suggestionPlaceholderMaxLines(maxHeightInLines)
+        else Int.MAX_VALUE
     ClearFocusOnImeHide(
         isFieldFocused = { fieldFocused.value },
         onImeVisibleChange = { imeVisibleRef[0] = it },
@@ -834,6 +967,12 @@ private fun ComposerField(
             label = "composer-expand-padding",
         )
     val fieldMinHeight = if (compactHeight) ZetaControlSize.Compact else ZetaControlSize.Touch
+    val effectiveMinHeight =
+        if (state.text.isEmpty() && placeholderHeightPx > 0) {
+            maxOf(fieldMinHeight, with(density) { placeholderHeightPx.toDp() })
+        } else {
+            fieldMinHeight
+        }
     val fieldTopPadding = if (compactHeight) ZetaSpacing.Xs else FieldVerticalPadding
     val fieldBottomPadding = if (compactHeight) ZetaSpacing.Xs else FieldVerticalPadding
     Box(
@@ -842,11 +981,14 @@ private fun ComposerField(
     ) {
         if (state.text.isEmpty()) {
             Text(
-                text = hint,
+                text = shownHint,
                 style = textStyle,
                 color = colors.fieldPlaceholder,
+                maxLines = placeholderMaxLines,
+                overflow = TextOverflow.Ellipsis,
                 modifier =
                     Modifier.fillMaxWidth()
+                        .onSizeChanged { placeholderHeightPx = it.height }
                         .padding(
                             start = FieldHorizontalPadding,
                             end = fieldEndPadding,
@@ -879,7 +1021,7 @@ private fun ComposerField(
                             latestOnInputFocused?.invoke()
                         }
                     }
-                    .semantics { contentDescription = hint },
+                    .semantics { contentDescription = fieldDescription },
             enabled = enabled,
             textStyle = textStyle,
             outputTransformation = markdown,
@@ -901,7 +1043,7 @@ private fun ComposerField(
                 Box(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .defaultMinSize(minHeight = fieldMinHeight)
+                            .defaultMinSize(minHeight = effectiveMinHeight)
                             .padding(
                                 start = FieldHorizontalPadding,
                                 end = fieldEndPadding,
@@ -972,6 +1114,12 @@ private fun attachmentMenuEntries(
         ),
     )
 
+private enum class SendButtonGlyph {
+    Stop,
+    FillSuggestion,
+    Send,
+}
+
 @Composable
 internal fun SendButton(
     state: TextFieldState,
@@ -983,11 +1131,19 @@ internal fun SendButton(
     clearOnSend: Boolean,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
+    offlineHint: String? = null,
+    nextSuggestion: String? = null,
+    hasPendingPrompt: Boolean = false,
+    onFillSuggestion: (String) -> Unit = {},
 ) {
+    val latestBusy by rememberUpdatedState(busy)
     val latestEnabled by rememberUpdatedState(enabled)
     val latestSendEnabled by rememberUpdatedState(sendEnabled)
+    val latestOfflineHint by rememberUpdatedState(offlineHint)
     val latestAttachments by rememberUpdatedState(attachments)
     val latestFiles by rememberUpdatedState(files)
+    val latestNextSuggestion by rememberUpdatedState(nextSuggestion)
+    val latestHasPendingPrompt by rememberUpdatedState(hasPendingPrompt)
     val canSend by
         remember(state) {
             derivedStateOf {
@@ -999,21 +1155,47 @@ internal fun SendButton(
                 )
             }
         }
-    val sendable = canSend
-    val showStop = busy && !sendable
+    val activeSuggestion by
+        remember(state) {
+            derivedStateOf {
+                activeNextSuggestion(
+                    suggestion = latestNextSuggestion,
+                    text = state.text,
+                    busy = latestBusy,
+                    enabled = latestEnabled,
+                    sendEnabled = latestSendEnabled,
+                    offlineHint = latestOfflineHint,
+                    attachments = latestAttachments,
+                    files = latestFiles,
+                    hasPendingPrompt = latestHasPendingPrompt,
+                )
+            }
+        }
+    val mode =
+        resolveSendButtonMode(busy = busy, canSend = canSend, activeSuggestion = activeSuggestion)
+    val glyph =
+        when (mode) {
+            SendButtonMode.Stop -> SendButtonGlyph.Stop
+            SendButtonMode.FillSuggestion -> SendButtonGlyph.FillSuggestion
+            SendButtonMode.Send,
+            SendButtonMode.Disabled -> SendButtonGlyph.Send
+        }
     val colors = MiuixTheme.colorScheme
     val fill =
         animateColorAsState(
-            when {
-                showStop -> colors.onBackground
-                sendable -> colors.primary
-                else -> colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
+            when (mode) {
+                SendButtonMode.Stop -> colors.onBackground
+                SendButtonMode.Send -> colors.primary
+                SendButtonMode.FillSuggestion ->
+                    colors.tintFill(colors.primary, if (colors.isDark) 0.24f else 0.14f)
+                SendButtonMode.Disabled ->
+                    colors.onBackground.copy(alpha = if (colors.isDark) 0.08f else 0.06f)
             },
             ZetaMotion.effectsFast(),
             label = "send-fill",
         )
     val interaction = remember { MutableInteractionSource() }
-    val clickable = showStop || sendable
+    val clickable = mode != SendButtonMode.Disabled
     Box(
         modifier =
             Modifier.size(IconButtonSize.Medium.box)
@@ -1026,13 +1208,16 @@ internal fun SendButton(
                             indication = null,
                             role = Role.Button,
                             onClick = {
-                                when {
-                                    showStop -> onStop()
-                                    else ->
+                                when (mode) {
+                                    SendButtonMode.Stop -> onStop()
+                                    SendButtonMode.Send ->
                                         onSend(
                                             if (clearOnSend) state.takeText()
                                             else state.text.toString(),
                                         )
+                                    SendButtonMode.FillSuggestion ->
+                                        activeSuggestion?.let(onFillSuggestion)
+                                    SendButtonMode.Disabled -> Unit
                                 }
                             },
                         )
@@ -1043,7 +1228,7 @@ internal fun SendButton(
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
-            targetState = showStop,
+            targetState = glyph,
             transitionSpec = {
                 (fadeIn(ZetaMotion.EffectsFast) +
                         scaleIn(ZetaMotion.SpatialSnappy, initialScale = 0.72f))
@@ -1054,16 +1239,28 @@ internal fun SendButton(
                     .using(SizeTransform(clip = false))
             },
             label = "send-stop",
-        ) { stop ->
+        ) { target ->
             Icon(
-                imageVector = if (stop) ZetaIcons.Stop else ZetaIcons.ArrowUp,
-                contentDescription = if (stop) Strings.composerStop() else Strings.composerSend(),
+                imageVector =
+                    when (target) {
+                        SendButtonGlyph.Stop -> ZetaIcons.Stop
+                        SendButtonGlyph.FillSuggestion -> ZetaIcons.FillSuggestion
+                        SendButtonGlyph.Send -> ZetaIcons.ArrowUp
+                    },
+                contentDescription =
+                    when (target) {
+                        SendButtonGlyph.Stop -> Strings.composerStop()
+                        SendButtonGlyph.FillSuggestion -> Strings.composerFillSuggestion()
+                        SendButtonGlyph.Send -> Strings.composerSend()
+                    },
                 modifier = Modifier.size(IconButtonSize.Medium.icon),
                 tint =
-                    when {
-                        stop -> colors.background
-                        sendable -> colors.onPrimary
-                        else -> colors.disabledOnSurface
+                    when (target) {
+                        SendButtonGlyph.Stop -> colors.background
+                        SendButtonGlyph.FillSuggestion -> colors.primary
+                        SendButtonGlyph.Send ->
+                            if (mode == SendButtonMode.Send) colors.onPrimary
+                            else colors.disabledOnSurface
                     },
             )
         }

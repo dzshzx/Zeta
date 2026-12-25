@@ -17,6 +17,7 @@ import (
 type storedCoreSettings struct {
 	DefaultHarness *string `json:"default_harness,omitempty"`
 	AutoTitle      *bool   `json:"auto_title,omitempty"`
+	NextSuggestion *bool   `json:"next_suggestion,omitempty"`
 	DefaultCwd     *string `json:"default_cwd,omitempty"`
 	IdleMinutes    *int    `json:"idle_minutes,omitempty"`
 }
@@ -27,7 +28,18 @@ type SettingsStore struct {
 	legacyIdlePath string
 	detectDefault  func() string
 
-	mu sync.Mutex
+	mu       sync.Mutex
+	onChange []func(prev, next sessionproto.CoreSettings)
+}
+
+// OnChange 注册主机设置变更监听；仅在 Update 实际落盘生效后调用，回调在锁外执行。
+func (s *SettingsStore) OnChange(fn func(prev, next sessionproto.CoreSettings)) {
+	if s == nil || fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onChange = append(s.onChange, fn)
+	s.mu.Unlock()
 }
 
 // NewSettingsStore 构造主机核心设置存储。detectDefault 可为空，为空时未显式设置默认 CLI 时使用 DefaultNewHarness()。
@@ -49,21 +61,22 @@ func (s *SettingsStore) Read() (sessionproto.CoreSettings, error) {
 
 // Update 校验并按补丁原子更新主机核心设置；返回最新快照、是否有字段实际变动及错误。
 func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionproto.CoreSettings, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if err := validateCoreSettingsPatch(patch); err != nil {
 		return sessionproto.CoreSettings{}, false, err
 	}
 
+	s.mu.Lock()
 	stored, err := s.loadLocked()
 	if err != nil {
+		s.mu.Unlock()
 		return sessionproto.CoreSettings{}, false, err
 	}
+	prevSnap := s.snapshotLocked(stored)
 	changed := false
 
 	changed = applyOptionalStringPatch(&stored.DefaultHarness, patch.DefaultHarness, patch.IfUnset, strings.TrimSpace) || changed
 	changed = applyPtrPatch(&stored.AutoTitle, patch.AutoTitle, patch.IfUnset) || changed
+	changed = applyPtrPatch(&stored.NextSuggestion, patch.NextSuggestion, patch.IfUnset) || changed
 	changed = applyOptionalStringPatch(&stored.DefaultCwd, patch.DefaultCwd, patch.IfUnset, func(raw string) string {
 		clean, _ := sessionproto.NormalizeDefaultCwd(raw)
 		return clean
@@ -72,6 +85,7 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 
 	if changed {
 		if err := s.saveLocked(stored); err != nil {
+			s.mu.Unlock()
 			return sessionproto.CoreSettings{}, false, err
 		}
 		if s.legacyIdlePath != "" && stored.IdleMinutes != nil {
@@ -79,7 +93,17 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 		}
 	}
 
-	return s.snapshotLocked(stored), changed, nil
+	nextSnap := s.snapshotLocked(stored)
+	var listeners []func(prev, next sessionproto.CoreSettings)
+	if changed && len(s.onChange) > 0 {
+		listeners = append(listeners, s.onChange...)
+	}
+	s.mu.Unlock()
+
+	for _, fn := range listeners {
+		fn(prevSnap, nextSnap)
+	}
+	return nextSnap, changed, nil
 }
 
 func applyPtrPatch[T comparable](dst **T, src *T, ifUnset bool) bool {
@@ -229,6 +253,10 @@ func (s *SettingsStore) snapshotLocked(stored storedCoreSettings) sessionproto.C
 	if stored.AutoTitle != nil {
 		out.AutoTitle = *stored.AutoTitle
 		out.AutoTitleSet = true
+	}
+	if stored.NextSuggestion != nil {
+		out.NextSuggestion = *stored.NextSuggestion
+		out.NextSuggestionSet = true
 	}
 	if stored.DefaultCwd != nil {
 		out.DefaultCwd = *stored.DefaultCwd

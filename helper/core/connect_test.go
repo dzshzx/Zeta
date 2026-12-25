@@ -156,7 +156,7 @@ func TestDialAndHandshakeBeforeHonorsShortDeadline(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		_, _ = c.Write([]byte(`{"type":"core_hello","protocol":9}` + "\n"))
+		_, _ = c.Write([]byte(`{"type":"core_hello","protocol":10}` + "\n"))
 		time.Sleep(time.Second)
 	}()
 
