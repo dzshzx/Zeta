@@ -63,6 +63,7 @@ internal fun MarkdownBlocks(
     scope: MarkdownScope,
     modifier: Modifier = Modifier,
     gaps: BlockGaps = BlockGaps.Normal,
+    layered: Boolean = false,
 ) {
     Column(modifier) {
         var previous: MarkdownBlock? = null
@@ -70,7 +71,11 @@ internal fun MarkdownBlocks(
             val nextStart = blocks.getOrNull(index + 1)?.start
             key(block.start) {
                 previous?.let { GapSpacer(blockGap(it, block, scope.style, gaps)) }
-                RevealScopedBlock(block, scope, nextStart)
+                if (layered) {
+                    RevealScopedBlock(block, scope, nextStart)
+                } else {
+                    MarkdownBlockView(block, scope)
+                }
             }
             previous = block
         }

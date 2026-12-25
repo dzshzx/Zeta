@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,17 +88,13 @@ internal fun ListItemRow(
     val style = scope.style
     val markerModifier = markerVisibility(item, scope.reveal)
     val gaps = if (list.loose) BlockGaps.Normal else BlockGaps.Compact
-    val byBaseline = list.ordered && item.checked == null
+    // 不能把 Row.alignByBaseline() 挂在承载多块正文的 Column（MarkdownBlocks）上：Compose 在父 Row 测量期查询
+    // Column[FirstBaseline] 后，若首块（如 RevealNode）高度从 0 展开，Column 会更新总高但漏掉后续子块的重排，
+    // 导致嵌套列表与首段重叠并在项底留白；改用与 GraphicMarker 相同的首行行高/引用顶距对齐序号。
     Row(modifier.fillMaxWidth()) {
         val slot = Modifier.widthIn(min = markerSlot(list)).then(markerModifier)
-        if (byBaseline) {
-            SelectableText(
-                text = "${item.number}.",
-                modifier = slot.alignByBaseline(),
-                style = style.orderedMarker,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (list.ordered && item.checked == null) {
+            OrderedMarker(item, scope, slot)
         } else {
             GraphicMarker(item, scope, slot)
         }
@@ -105,7 +102,7 @@ internal fun ListItemRow(
         MarkdownBlocks(
             item.blocks,
             scope.inList(),
-            Modifier.weight(1f).then(if (byBaseline) Modifier.alignByBaseline() else Modifier),
+            Modifier.weight(1f),
             gaps = gaps,
         )
     }
@@ -126,17 +123,39 @@ private fun markerSlot(list: MarkdownList): Dp {
 }
 
 @Composable
+private fun markerLineHeight(first: MarkdownBlock?, style: MarkdownStyle): Dp =
+    with(LocalDensity.current) {
+        (if (first is MarkdownHeading) style.heading(first.level) else style.body).lineHeight.toDp()
+    }
+
+private fun markerTopOffset(first: MarkdownBlock?, scope: MarkdownScope): Dp =
+    if (first is MarkdownQuote && scope.quoteDepth == 0) QuoteTopPadding else 0.dp
+
+@Composable
+private fun OrderedMarker(item: MarkdownListItem, scope: MarkdownScope, modifier: Modifier) {
+    val style = scope.style
+    val first = item.blocks.firstOrNull()
+    val lineHeight = markerLineHeight(first, style)
+    val offset = markerTopOffset(first, scope)
+    Box(
+        modifier.padding(top = offset).heightIn(min = lineHeight),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        SelectableText(
+            text = "${item.number}.",
+            style = style.orderedMarker,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun GraphicMarker(item: MarkdownListItem, scope: MarkdownScope, modifier: Modifier) {
     val style = scope.style
-    val density = LocalDensity.current
     val first = item.blocks.firstOrNull()
-    val lineHeight =
-        with(density) {
-            (if (first is MarkdownHeading) style.heading(first.level) else style.body)
-                .lineHeight
-                .toDp()
-        }
-    val offset = if (first is MarkdownQuote && scope.quoteDepth == 0) QuoteTopPadding else 0.dp
+    val lineHeight = markerLineHeight(first, style)
+    val offset = markerTopOffset(first, scope)
     val checked = item.checked
     if (checked != null) {
         Box(

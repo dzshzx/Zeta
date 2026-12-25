@@ -891,6 +891,212 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         assertEquals("0 块文档解析完成后不应残留纯文本占位高度", 0.dp, height)
     }
 
+    @Test
+    fun orderedListWithNestedBulletsDoesNotOverlapAfterRevealGrowth() {
+        val md =
+            """
+            1. 第一项说明文本
+            2. 第二项引导段需要折成多行以覆盖高度从零展开的场景：参考 [guide.md](file:///workspace/docs/guide.md) 中的说明，以下列出具体拆解要点：
+               - 第一条子项说明：包含 `alpha_flag`、`beta_flag` 与较长的折行正文内容
+               - 第二条子项说明：继续列出多个并列条目与细节补充，确保嵌套列表占据多行高度；
+               - 第三条子项说明：补充最终约束条件，用于验证项底到下一段落之间不留多余空白。
+
+            列表之后的独立段落，用于校验整项总高与底部间距是否一致。
+            """
+                .trimIndent()
+        val coordinator = RevealCoordinator()
+        coordinator.onResume("")
+        coordinator.onDocumentShown("", coordinator.epoch, "")
+        var useReveal by mutableStateOf(true)
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                val doc = remember(md, style.inline) { parseStaticDocument(md, style.inline) }
+                val list = doc.blocks.first() as MarkdownList
+                val after = doc.blocks[1]
+                Column(Modifier.width(375.dp).height(1200.dp)) {
+                    ListItemRow(
+                        list = list,
+                        item = list.items[1],
+                        scope = MarkdownScope(style, if (useReveal) coordinator else null),
+                    )
+                    MarkdownBlockView(
+                        after,
+                        MarkdownScope(style, if (useReveal) coordinator else null),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        // 从全未显现（高度 0）一步推进到全量显现，覆盖首段高度从 0 展开时嵌套列表重排
+        compose.runOnUiThread {
+            coordinator.step(0.1f)
+            coordinator.step(0.1f)
+            coordinator.catchUp()
+        }
+        compose.waitForIdle()
+        val revealIntro =
+            compose.onNodeWithText("第二项引导段", substring = true).getUnclippedBoundsInRoot()
+        val revealSub1 =
+            compose.onNodeWithText("第一条子项说明", substring = true).getUnclippedBoundsInRoot()
+        val revealSub3 =
+            compose.onNodeWithText("第三条子项说明", substring = true).getUnclippedBoundsInRoot()
+        val revealAfter =
+            compose.onNodeWithText("列表之后的独立段落", substring = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "显现后嵌套列表首项必须在首段下方，不能重叠：intro=$revealIntro sub1=$revealSub1",
+            revealSub1.top >= revealIntro.bottom,
+        )
+        assertTrue(
+            "嵌套列表末尾到下段之间不应多出一段正文高度的空白：sub3=$revealSub3 after=$revealAfter",
+            revealAfter.top - revealSub3.bottom < 30.dp,
+        )
+
+        // 原地切换为静态模式后坐标保持正确
+        compose.runOnUiThread { useReveal = false }
+        compose.waitForIdle()
+        val staticIntro =
+            compose.onNodeWithText("第二项引导段", substring = true).getUnclippedBoundsInRoot()
+        val staticSub1 =
+            compose.onNodeWithText("第一条子项说明", substring = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "切回静态后嵌套列表首项仍须在首段下方：intro=$staticIntro sub1=$staticSub1",
+            staticSub1.top >= staticIntro.bottom,
+        )
+    }
+
+    @Test
+    fun renderedTextOffsetShiftDoesNotOverlapVirtualizedOrderedList() {
+        val md =
+            """
+            先概述背景与排查思路，下面按条拆解具体原因。
+
+            主要有两个独立因素，分别展开说明：
+
+            1. 第一项包含行内路径 `docs/config.md` 以及足够长的折行描述文本，用于模拟前面列表项在流式结束后触发路径链接改写。
+            2. 第二项引导段需要折成多行以覆盖偏移漂移后的重排场景：参考 [guide.md](file:///workspace/docs/guide.md) 中的说明，以下列出具体拆解要点：
+               - 第一条子项说明：包含 `alpha_flag`、`beta_flag` 与较长的折行正文内容
+               - 第二条子项说明：继续列出多个并列条目与细节补充，确保嵌套列表占据多行高度；
+               - 第三条子项说明：补充最终约束条件，用于验证项底到下一段落之间不留多余空白。
+
+            列表之后的独立段落，用于校验整项总高与底部间距是否一致。
+
+            补充段落一：继续向下输出更多内容。
+
+            补充段落二：再追加一段普通文字。
+            """
+                .trimIndent()
+        // 模拟流式结束时核心 renderedText 把第 1 项行内路径改写为 file:// 链接，可见字数不变但第 2 项源码偏移整体后移
+        val mdRendered =
+            md.replace(
+                "`docs/config.md`",
+                "[`docs/config.md`](file:///workspace/project/docs/config.md)",
+            )
+        val coordinator = RevealCoordinator()
+        coordinator.onResume("")
+        coordinator.onDocumentShown("", coordinator.epoch, "")
+        var useReveal by mutableStateOf(true)
+        var streaming by mutableStateOf(true)
+        var currentMd by mutableStateOf(md)
+        val listState = LazyListState()
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                val doc =
+                    remember(currentMd, style.inline) {
+                        parseStaticDocument(currentMd, style.inline)
+                    }
+                val virtualized =
+                    remember(doc, style, useReveal) {
+                        buildVirtualizedMarkdown(
+                            document = doc,
+                            style = style,
+                            reveal = if (useReveal) coordinator else null,
+                            minBlocks = 1,
+                        )!!
+                    }
+                ProvideVirtualizedMarkdownHost(
+                    scrollable = listState,
+                    modifier = Modifier.width(375.dp).height(1200.dp),
+                ) {
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        markdownItems(
+                            blocks = virtualized,
+                            keyPrefix = "msg:b",
+                            findItem = if (!streaming) "msg" else null,
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        var guard = 0
+        while (coordinator.activeRevealKey in 0 until 450 && guard++ < 200) {
+            compose.runOnUiThread { coordinator.step(0.015f) }
+            compose.waitForIdle()
+        }
+        // 流式结束同时落入 renderedText 与 findItem 切换
+        compose.runOnUiThread {
+            currentMd = mdRendered
+            streaming = false
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { coordinator.step(0.1f) }
+        compose.waitForIdle()
+        val midIntro = compose.onNodeWithText("第二项引导段", substring = true).getUnclippedBoundsInRoot()
+        val midSub1 = compose.onNodeWithText("第一条子项说明", substring = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "renderedText 偏移漂移后显现期不应重叠：intro=$midIntro sub1=$midSub1",
+            midSub1.top >= midIntro.bottom,
+        )
+
+        compose.runOnUiThread {
+            coordinator.catchUp()
+            useReveal = false
+        }
+        compose.waitForIdle()
+        val endIntro = compose.onNodeWithText("第二项引导段", substring = true).getUnclippedBoundsInRoot()
+        val endSub1 = compose.onNodeWithText("第一条子项说明", substring = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "renderedText 偏移漂移切静态后不应重叠：intro=$endIntro sub1=$endSub1",
+            endSub1.top >= endIntro.bottom,
+        )
+    }
+
+    @Test
+    fun orderedListMarkerAlignsWithParagraphHeadingAndQuote() {
+        val md =
+            """
+            1. 普通段落首行文本
+            2. # 一级标题列表项
+            3. > 引用块列表项
+            """
+                .trimIndent()
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                StaticMarkdown(md, MarkdownTone.Answer, Modifier.width(340.dp))
+            }
+        }
+        awaitNodes(hasText("引用块列表项"))
+        val m1 = compose.onNodeWithText("1.").getUnclippedBoundsInRoot()
+        val t1 = compose.onNodeWithText("普通段落首行文本").getUnclippedBoundsInRoot()
+        assertEquals("普通段落项序号顶边应与首行对齐", t1.top.value, m1.top.value, 2f)
+
+        val m2 = compose.onNodeWithText("2.").getUnclippedBoundsInRoot()
+        val t2 = compose.onNodeWithText("一级标题列表项").getUnclippedBoundsInRoot()
+        assertTrue(
+            "标题项序号应垂直落入标题首行高度范围内：m2=$m2 t2=$t2",
+            m2.top >= t2.top - 1.dp && m2.bottom <= t2.bottom + 1.dp,
+        )
+
+        val m3 = compose.onNodeWithText("3.").getUnclippedBoundsInRoot()
+        val t3 = compose.onNodeWithText("引用块列表项").getUnclippedBoundsInRoot()
+        assertEquals("引用块项序号应按引用顶距对齐首行文字", t3.top.value, m3.top.value, 2f)
+    }
+
     private companion object {
         const val TEXT = "text"
 

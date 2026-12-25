@@ -482,7 +482,7 @@ internal fun StreamingMarkdownContent(
             MarkdownScope(style, reveal)
         }
     ProvideMarkdownLinks {
-        MarkdownBlocks(snapshot.document.blocks, scope, modifier)
+        MarkdownBlocks(snapshot.document.blocks, scope, modifier, layered = true)
     }
 }
 
