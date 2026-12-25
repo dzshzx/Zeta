@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -94,6 +95,15 @@ func (b *bulkLink) Close() {
 	if link != nil {
 		_ = link.Close()
 	}
+}
+
+// BulkCaller 返回通过设备 serve[bulk] 连接调用核心 RPC 的线程安全客户端。
+// 仅限 Hub 主线程调用；设备离线或已删除时直接返回不可用原因，避免对零值 sshlink.Host 建链或在 h.bulks 残留脏键。
+func (h *Hub) BulkCaller(backend string) (*coreapi.Client, error) {
+	if !h.Usable(backend) {
+		return nil, errors.New(h.Unavailable(backend))
+	}
+	return h.bulkCall(backend), nil
 }
 
 func (h *Hub) bulkCall(backend string) *coreapi.Client {

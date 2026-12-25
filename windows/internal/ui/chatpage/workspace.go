@@ -259,6 +259,9 @@ func (a *Page) releaseTab(t *workspaceTab) {
 		if s.web != nil {
 			s.web.close()
 		}
+		if s.agent != nil && s.agent.list != nil {
+			s.agent.list.CancelThinkingTranslations()
+		}
 	}
 }
 

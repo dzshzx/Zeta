@@ -281,6 +281,8 @@ data class ThinkingStep(
     val preview: String = "",
     /** 独立思考 token 数（实时与磁盘一致）。 */
     val thoughtTokens: Long = 0L,
+    /** 是否为本次活跃会话实时产出的思考步（历史回放恒为 false，用于自动懒翻译门控）。 */
+    val live: Boolean = false,
 ) : WorkStep {
     override fun elapsedMs(now: Long): Long? =
         if (running && startedAt > 0L) (now - startedAt).coerceAtLeast(0L) else null

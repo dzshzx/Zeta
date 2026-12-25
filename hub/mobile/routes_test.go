@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
@@ -321,5 +322,141 @@ func TestPhoneSetConfigPreservesDeviceAndDeviceID(t *testing.T) {
 	got = c.Hub().PhoneProvider()
 	if got.Enabled || got.Device != "Xiaomi 17" || got.DeviceID != "0123456789ab" || len(got.Tools) != 0 {
 		t.Fatalf("disabled PhoneProvider = %+v", got)
+	}
+}
+
+func TestCoreForwardsThinkingTranslateViaBulkWith30sTimeout(t *testing.T) {
+	if _, inSlow := slowMethods["system.translate_thinking"]; inSlow {
+		t.Fatal("system.translate_thinking 不得混入 slowMethods")
+	}
+	if _, inSlow := slowMethods["system.test_thinking_translate"]; inSlow {
+		t.Fatal("system.test_thinking_translate 不得混入 slowMethods")
+	}
+	if thinkingTranslateTimeout != 30*time.Second || thinkingTranslateTimeout >= coreTimeout {
+		t.Fatalf("thinkingTranslateTimeout = %v, coreTimeout = %v", thinkingTranslateTimeout, coreTimeout)
+	}
+
+	c, d := newCore(t)
+	var bulkVerified atomic.Int32
+	var deadlineErr atomic.Value
+	checkBulkAndDeadline := func(l *hubtest.ChatLink, req hubtest.Call) {
+		isBulk := false
+		for _, b := range d.Bulks() {
+			if b == l {
+				isBulk = true
+				break
+			}
+		}
+		if !isBulk {
+			deadlineErr.Store("RPC 未经 serve[bulk] 发出")
+			return
+		}
+		dl, ok := req.Ctx.Deadline()
+		if !ok {
+			deadlineErr.Store("RPC 缺少超时上下文")
+			return
+		}
+		if rem := time.Until(dl); rem <= 0 || rem > thinkingTranslateTimeout+time.Second || rem >= coreTimeout-time.Second {
+			deadlineErr.Store("RPC 超时未按 30s 绑定: " + rem.String())
+			return
+		}
+		bulkVerified.Add(1)
+	}
+	d.Handle("system.translate_thinking", func(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		checkBulkAndDeadline(l, req)
+		return json.RawMessage(`{"status":"translated","translation":"` + req.Str("text") + `-zh"}`), nil
+	})
+	d.Handle("system.test_thinking_translate", func(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		checkBulkAndDeadline(l, req)
+		return json.RawMessage(`{"ok":true}`), nil
+	})
+
+	p := probeDevice(t, c, "me@box", "")
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	id := fullState(t, c).Devices[0].ID
+
+	// 未知设备：不触发 OpenBulk
+	raw, _ := json.Marshal(map[string]any{"backend": "gone", "method": "system.translate_thinking", "params": map[string]any{"text": "hi"}})
+	if out := string(c.Call("core", raw)); !strings.Contains(out, `"error"`) {
+		t.Fatalf("未知设备应报错，实际 %s", out)
+	}
+	if n := len(d.Bulks()); n != 0 {
+		t.Fatalf("未知设备不得打开 bulk 连接，实际 %d", n)
+	}
+
+	// 可用设备：两个方法均走 serve[bulk] 且携带 30s 超时上下文
+	tr := call[map[string]any](t, c, "core", map[string]any{
+		"backend": id,
+		"method":  "system.translate_thinking",
+		"params":  map[string]any{"text": "plan", "manual": true},
+	})
+	if tr["status"] != "translated" || tr["translation"] != "plan-zh" {
+		t.Fatalf("translate_thinking 返回异常：%v", tr)
+	}
+	probeRes := call[map[string]any](t, c, "core", map[string]any{
+		"backend": id,
+		"method":  "system.test_thinking_translate",
+		"params":  map[string]any{"base_url": "https://api.example.com/v1", "api_key": "", "model": "mini"},
+	})
+	if probeRes["ok"] != true {
+		t.Fatalf("test_thinking_translate 返回异常：%v", probeRes)
+	}
+	if errMsg, _ := deadlineErr.Load().(string); errMsg != "" {
+		t.Fatal(errMsg)
+	}
+	if bulkVerified.Load() != 2 {
+		t.Fatalf("bulk+deadline 校验命中次数 = %d, want 2", bulkVerified.Load())
+	}
+	if n := len(d.Bulks()); n != 1 {
+		t.Fatalf("应通过 1 条 serve[bulk] 连接调用，实际 %d", n)
+	}
+
+	// 离线设备：立即拦截返回不可用，且不再新增 bulk 连接
+	call[OKReply](t, c, "connect", map[string]any{"id": id, "on": false})
+	raw, _ = json.Marshal(map[string]any{"backend": id, "method": "system.test_thinking_translate", "params": map[string]any{}})
+	if out := string(c.Call("core", raw)); !strings.Contains(out, `"error"`) {
+		t.Fatalf("离线设备应报错，实际 %s", out)
+	}
+	if n := len(d.Bulks()); n != 1 {
+		t.Fatalf("离线设备不得新建 bulk 连接，实际 %d", n)
+	}
+}
+
+func TestDeviceProjectsThinkingTranslateSettingsAndKeyRevDelta(t *testing.T) {
+	c, d := newCore(t)
+	id := addBareDevice(t, c)
+	dc := newDeltaClient(t, c)
+
+	snap := sessionproto.CoreSettings{
+		DefaultHarness:           sessionproto.HarnessAgy,
+		AutoTitle:                true,
+		IdleMinutes:              10,
+		ThinkingTranslateEnabled: true,
+		ThinkingTranslateBaseURL: "https://api.example.com/v1",
+		ThinkingTranslateModel:   "gpt-4o-mini",
+		ThinkingTranslateHasKey:  true,
+		ThinkingTranslateKeyRev:  1,
+	}
+	d.PushSettings(id, snap)
+	c.Do(func() {})
+
+	delta1 := dc.pull(t, c)
+	if delta1.Devices == nil || len(*delta1.Devices) != 1 {
+		t.Fatalf("推送思维链翻译设置后应触发 Devices 增量，实际 %+v", delta1)
+	}
+	dev := (*delta1.Devices)[0]
+	if !dev.ThinkingTranslateEnabled || dev.ThinkingTranslateBaseURL != "https://api.example.com/v1" ||
+		dev.ThinkingTranslateModel != "gpt-4o-mini" || !dev.ThinkingTranslateHasKey || dev.ThinkingTranslateKeyRev != 1 {
+		t.Fatalf("Device 投影字段不匹配：%+v", dev)
+	}
+
+	// 仅 KeyRev 递增（原地轮换密钥，HasKey 仍为 true）必须推送 Devices 增量
+	snap.ThinkingTranslateKeyRev = 2
+	d.PushSettings(id, snap)
+	c.Do(func() {})
+
+	delta2 := dc.pull(t, c)
+	if delta2.Devices == nil || len(*delta2.Devices) != 1 || (*delta2.Devices)[0].ThinkingTranslateKeyRev != 2 {
+		t.Fatalf("KeyRev 递增应推送 Devices 增量，实际 %+v", delta2)
 	}
 }

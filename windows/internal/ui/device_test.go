@@ -172,6 +172,7 @@ func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
 	f := newFixture(t)
 	x := f.withHosts(t, "box")[0]
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.app.device = x.ID
 	f.app.open(pageDevice)
 	tester.Refresh(f.tt)

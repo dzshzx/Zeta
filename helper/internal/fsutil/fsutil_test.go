@@ -507,3 +507,70 @@ func TestSetProcessGroupKill(t *testing.T) {
 		t.Fatalf("Cancel after exit err = %v, want nil", err)
 	}
 }
+
+func TestReadRegularFileLimit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	// 正常文件：小于和恰好等于上限均可读取。
+	small := filepath.Join(dir, "small.txt")
+	if err := os.WriteFile(small, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadRegularFileLimit(small, 10)
+	if err != nil || string(got) != "hello" {
+		t.Fatalf("ReadRegularFileLimit(small, 10) = (%q, %v)", got, err)
+	}
+	got, err = ReadRegularFileLimit(small, 5)
+	if err != nil || string(got) != "hello" {
+		t.Fatalf("ReadRegularFileLimit(small, 5) = (%q, %v)", got, err)
+	}
+
+	// 超过上限拒绝读取并返回 ErrFileTooLarge。
+	if _, err := ReadRegularFileLimit(small, 4); !errors.Is(err, ErrFileTooLarge) {
+		t.Fatalf("ReadRegularFileLimit(small, 4) err = %v, want ErrFileTooLarge", err)
+	}
+
+	// 空文件上限为 0 可读；负上限返回 os.ErrInvalid。
+	empty := filepath.Join(dir, "empty.txt")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadRegularFileLimit(empty, 0); err != nil || len(got) != 0 {
+		t.Fatalf("ReadRegularFileLimit(empty, 0) = (%q, %v)", got, err)
+	}
+	if _, err := ReadRegularFileLimit(small, -1); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("ReadRegularFileLimit(small, -1) err = %v, want os.ErrInvalid", err)
+	}
+
+	// 不存在的文件返回 os.ErrNotExist。
+	if _, err := ReadRegularFileLimit(filepath.Join(dir, "missing"), 64); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ReadRegularFileLimit(missing) err = %v, want os.ErrNotExist", err)
+	}
+
+	// 目录拒绝读取。
+	if _, err := ReadRegularFileLimit(dir, 64); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("ReadRegularFileLimit(dir) err = %v, want os.ErrInvalid", err)
+	}
+
+	// 命名管道（FIFO）非阻塞立即拒绝。
+	if runtime.GOOS != "windows" {
+		fifo := filepath.Join(dir, "pipe")
+		if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := ReadRegularFileLimit(fifo, 64)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if !errors.Is(err, os.ErrInvalid) {
+				t.Fatalf("ReadRegularFileLimit(fifo) err = %v, want os.ErrInvalid", err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("ReadRegularFileLimit(fifo) blocked")
+		}
+	}
+}

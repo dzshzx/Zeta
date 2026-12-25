@@ -14,8 +14,10 @@ import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SavedPromptStore
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.ThinkingTranslationStore
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.SshBridge
@@ -58,7 +60,16 @@ internal val LocalNotifyRules =
 /** 唯一统一中枢桥接（在未装配桥接的纯离线单元测试中可为 null）。 */
 val LocalHubBridge = compositionLocalOf<HubBridge?> { null }
 
+/** 思维链展开懒翻译的长生命周期有界状态容器（未装配 runtime 的孤立预览中为 null）。 */
+val LocalThinkingTranslations = compositionLocalOf<ThinkingTranslationStore?> { null }
+
 val LocalSsh = compositionLocalOf<SshBridge> { error("未提供 LocalSsh") }
+
+/** 从唯一真源 [DeviceSettingsStore.coreSettings] 读取指定主机的核心配置；孤立预览或未同步时返回 null。 */
+@Composable
+@ReadOnlyComposable
+internal fun rememberHostCoreSettings(backend: String): HubDeviceCoreSettings? =
+    if (backend.isEmpty()) null else LocalDeviceSettingsOrNull.current?.coreSettings(backend)
 
 /** 从唯一真源 [DeviceSettingsStore.autoLoadRemoteImages] 读取自动加载网络图片开关；未挂载设备设置的孤立预览退回 false。 */
 @Composable
@@ -96,6 +107,7 @@ fun ProvideAppModules(
         LocalSchedules provides runtime.schedules,
         LocalNotifyRules provides runtime.notifyRules,
         LocalHubBridge provides runtime.host.hubBridge,
+        LocalThinkingTranslations provides runtime.thinkingTranslations,
         LocalSsh provides runtime.host.ssh,
         *extra,
         content = content,

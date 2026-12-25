@@ -1,6 +1,7 @@
 package items
 
 import (
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -71,6 +72,29 @@ func TestDecodeFixtures(t *testing.T) {
 		for _, l := range s.Diff.Hunks[0].Lines {
 			if l.Kind == Added && l.New == 0 || l.Kind == Removed && l.Old == 0 {
 				t.Errorf("%s 的改动行缺行号：%+v", s.Name, l)
+			}
+		}
+	}
+	for _, name := range []string{"live-stream.items.json", "interrupted.items.json"} {
+		thinking := 0
+		for _, it := range all[name] {
+			for _, s := range it.Steps {
+				if s.Kind == Thinking {
+					thinking++
+					if !s.Live {
+						t.Errorf("%s 实时思考步 %q 应解码为 Live=true", name, s.ID)
+					}
+				}
+			}
+		}
+		if thinking == 0 {
+			t.Errorf("%s 缺少思考步夹具", name)
+		}
+	}
+	for _, it := range history {
+		for _, s := range it.Steps {
+			if s.Kind == Thinking && s.Live {
+				t.Errorf("history.items.json 历史思考步 %q 不应为 Live=true", s.ID)
 			}
 		}
 	}
@@ -435,5 +459,44 @@ func TestDecodeStepExitCode(t *testing.T) {
 	}
 	if steps[2].ExitCode == nil || *steps[2].ExitCode != 2 {
 		t.Fatalf("显式 exit_code 解码错误：%v", steps[2].ExitCode)
+	}
+}
+
+func TestDecodeAndPreserveStepLive(t *testing.T) {
+	list, err := Decode([]byte(`[
+		{"kind":"work","id":"w1","steps":[
+			{"kind":"thinking","id":"t-live","text":"stream","running":true,"live":true},
+			{"kind":"thinking","id":"t-hist","text":"replay","running":false}
+		]}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := list[0].Steps
+	if !steps[0].Live || steps[1].Live {
+		t.Fatalf("Step.Live 解码异常：live=%v hist=%v", steps[0].Live, steps[1].Live)
+	}
+
+	rawLive, err := json.Marshal(steps[0])
+	if err != nil || !strings.Contains(string(rawLive), `"live":true`) {
+		t.Fatalf("实时步序列化应含 live:true，实际 %s err=%v", rawLive, err)
+	}
+	rawHist, err := json.Marshal(steps[1])
+	if err != nil || strings.Contains(string(rawHist), `"live"`) {
+		t.Fatalf("历史步序列化应省略 live，实际 %s err=%v", rawHist, err)
+	}
+
+	appended, err := ApplyAppend(list, 0, Append{ID: "w1", StepID: "t-live", Text: " more"})
+	if err != nil || !appended[0].Steps[0].Live || appended[0].Steps[0].Text != "stream more" {
+		t.Fatalf("ApplyAppend 不得丢弃 Step.Live：%+v err=%v", appended, err)
+	}
+	patched, err := ApplyStepPatch(appended, 0, StepPatch{
+		ID: "w1",
+		Updates: []StepPatchUpdate{
+			{Index: 0, Step: Step{Kind: Thinking, ID: "t-live", Text: "stream more", Thinking: false, Live: true}},
+		},
+	})
+	if err != nil || !patched[0].Steps[0].Live || patched[0].Steps[0].Thinking {
+		t.Fatalf("ApplyStepPatch 应保留 Step.Live：%+v err=%v", patched, err)
 	}
 }

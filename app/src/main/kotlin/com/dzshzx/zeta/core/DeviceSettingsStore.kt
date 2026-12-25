@@ -11,6 +11,7 @@ import com.dzshzx.zeta.core.hub.AddedHost
 import com.dzshzx.zeta.core.hub.BusySendModes
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.hub.HubDeviceDefaults
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubEffortConfig
@@ -70,6 +71,8 @@ internal class SettingsWriteGenerations {
 
         fun idle(backend: String): String = "idle:$backend"
 
+        fun thinkingTranslate(backend: String): String = "thinking_translate:$backend"
+
         fun model(backend: String, harness: String): String =
             "model:$backend:${Harnesses.resolveOrDefault(harness)}"
     }
@@ -102,6 +105,7 @@ internal constructor(
     private val onApplyImportedSessionState: (pins: Set<String>?) -> Unit = {},
     private val onDirectStartedQuery: () -> Boolean = { false },
     private val onDeleteImportedKeyFromStore: (String) -> Unit = {},
+    private val onCoreSettingsChanged: (String, HubDeviceCoreSettings) -> Unit = { _, _ -> },
 ) {
     private val main = MainHandler()
 
@@ -156,6 +160,7 @@ internal constructor(
     private val hubHarnessLocals = mutableStateMapOf<String, HubHarnessLocal>()
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
     private val hubCoreIdleMinutes = mutableStateMapOf<String, Int>()
+    private val hubCoreSettings = mutableStateMapOf<String, HubDeviceCoreSettings>()
     private var descriptions by mutableStateOf<Map<DeviceHarnessKey, HarnessDesc>>(emptyMap())
     private val modelStates = mutableStateMapOf<DeviceHarnessKey, DeviceModelState>()
 
@@ -265,6 +270,25 @@ internal constructor(
 
     /** 核心推送缓存的该主机闲置自动结束时长（分钟）；尚未收到该主机核心推送时为 null。 */
     fun coreIdleMinutes(backend: String): Int? = hubCoreIdleMinutes[backend]
+
+    /** 核心推送或最近读写缓存的该主机整机核心配置（含思维链翻译只读字段）；尚未收到时为 null。 */
+    fun coreSettings(backend: String): HubDeviceCoreSettings? = hubCoreSettings[backend]
+
+    /** 该主机思维链自动翻译是否已就绪（启用且端点与模型均非空）。 */
+    fun thinkingTranslateReady(backend: String): Boolean =
+        hubCoreSettings[backend]?.thinkingTranslateReady == true
+
+    /** 只接收该主机最近一次思维链翻译配置读写的结果；新的读写或设备推送都会使旧回调失效。 */
+    internal fun beginThinkingTranslateRequest(backend: String): (HubDeviceCoreSettings) -> Unit {
+        val domain = SettingsWriteGenerations.thinkingTranslate(backend)
+        val generation = writeGens.advance(domain)
+        return { cs ->
+            if (writeGens.isCurrent(domain, generation)) {
+                hubCoreSettings[backend] = cs
+                onCoreSettingsChanged(backend, cs)
+            }
+        }
+    }
 
     /** 只接收该主机最近一次闲置时长请求的结果。新的读写或设备推送都会使旧回调失效。 */
     internal fun beginIdleRequest(backend: String): (Int) -> Unit {
@@ -533,6 +557,9 @@ internal constructor(
                 patch.coreSettingsByBackend.forEach { (id, cs) ->
                     writeGens.advance(SettingsWriteGenerations.idle(id))
                     hubCoreIdleMinutes[id] = cs.idleMinutes
+                    writeGens.advance(SettingsWriteGenerations.thinkingTranslate(id))
+                    hubCoreSettings[id] = cs
+                    onCoreSettingsChanged(id, cs)
                     if (configOps?.hasPendingLocalHarnessWrite(id) != true) {
                         val cur = harnessLocal(id)
                         hubHarnessLocals[id] =
@@ -623,6 +650,7 @@ internal constructor(
         hubHarnessLocals.keys.retainAll { it in ids }
         hubDefaultHarnesses.keys.retainAll { it in ids }
         hubCoreIdleMinutes.keys.retainAll { it in ids }
+        hubCoreSettings.keys.retainAll { it in ids }
         onCleanupRemovedHosts(ids)
         if (rawBackend !in ids) {
             val next = fallbackBackend()

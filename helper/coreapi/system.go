@@ -42,10 +42,78 @@ func (cl *Client) SetSettings(ctx context.Context, patch sessionproto.CoreSettin
 	if patch.IdleMinutes != nil {
 		p["idle_minutes"] = *patch.IdleMinutes
 	}
+	if patch.ThinkingTranslateEnabled != nil {
+		p["thinking_translate_enabled"] = *patch.ThinkingTranslateEnabled
+	}
+	if patch.ThinkingTranslateBaseURL != nil {
+		p["thinking_translate_base_url"] = *patch.ThinkingTranslateBaseURL
+	}
+	if patch.ThinkingTranslateModel != nil {
+		p["thinking_translate_model"] = *patch.ThinkingTranslateModel
+	}
+	if patch.ThinkingTranslateAPIKey != nil {
+		p["thinking_translate_api_key"] = *patch.ThinkingTranslateAPIKey
+	}
 	if patch.IfUnset {
 		p["if_unset"] = true
 	}
 	return get[sessionproto.CoreSettings](ctx, cl.c, "system.set_settings", p)
+}
+
+// ThinkingTranslateRequest 是请求远端主机翻译单块思维链的参数（system.translate_thinking）。
+type ThinkingTranslateRequest struct {
+	Text   string `json:"text"`
+	Lang   string `json:"lang,omitempty"`
+	Manual bool   `json:"manual,omitempty"`
+}
+
+// ThinkingTranslateResult 是 system.translate_thinking 的应答。
+// Status 取值为 "translated" | "skipped" | "disabled" | "too_long" | "error"。
+type ThinkingTranslateResult struct {
+	Status      string `json:"status"`
+	Translation string `json:"translation,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+// TranslateThinking 请求远端主机翻译单块思维链正文（system.translate_thinking）。
+func (cl *Client) TranslateThinking(ctx context.Context, req ThinkingTranslateRequest) (ThinkingTranslateResult, error) {
+	p := params{"text": req.Text}
+	if req.Lang != "" {
+		p["lang"] = req.Lang
+	}
+	if req.Manual {
+		p["manual"] = true
+	}
+	return get[ThinkingTranslateResult](ctx, cl.c, "system.translate_thinking", p)
+}
+
+// ThinkingTranslateTestRequest 是测试远端主机思维链翻译端点的参数（system.test_thinking_translate）。
+// 各字段均可选：省略表示沿用已存配置；APIKey 为 nil 时仅在同源站下沿用已存密钥，指向 "" 时按无密钥探测，非空时用草稿密钥。
+type ThinkingTranslateTestRequest struct {
+	BaseURL *string `json:"base_url,omitempty"`
+	APIKey  *string `json:"api_key,omitempty"`
+	Model   *string `json:"model,omitempty"`
+}
+
+// ThinkingTranslateTestResult 是 system.test_thinking_translate 的应答。
+type ThinkingTranslateTestResult struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// TestThinkingTranslate 在远端主机上测试思维链翻译端点连通性与配置（system.test_thinking_translate）。
+func (cl *Client) TestThinkingTranslate(ctx context.Context, req ThinkingTranslateTestRequest) (ThinkingTranslateTestResult, error) {
+	p := params{}
+	if req.BaseURL != nil {
+		p["base_url"] = *req.BaseURL
+	}
+	if req.APIKey != nil {
+		p["api_key"] = *req.APIKey
+	}
+	if req.Model != nil {
+		p["model"] = *req.Model
+	}
+	return get[ThinkingTranslateTestResult](ctx, cl.c, "system.test_thinking_translate", p)
 }
 
 // WatchSettings 订阅（watch 为真）或退订这台主机核心设置的变更推送（system.settings_watch）。

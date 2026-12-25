@@ -56,6 +56,11 @@ internal data class DeviceWire(
     @SerialName("auto_title") val autoTitle: Boolean = true,
     @SerialName("next_suggestion") val nextSuggestion: Boolean = true,
     @SerialName("idle_minutes") val idleMinutes: Int = 10,
+    @SerialName("thinking_translate_enabled") val thinkingTranslateEnabled: Boolean = false,
+    @SerialName("thinking_translate_base_url") val thinkingTranslateBaseUrl: String = "",
+    @SerialName("thinking_translate_model") val thinkingTranslateModel: String = "",
+    @SerialName("thinking_translate_has_key") val thinkingTranslateHasKey: Boolean = false,
+    @SerialName("thinking_translate_key_rev") val thinkingTranslateKeyRev: Long = 0L,
     @SerialName("settings_ready") val settingsReady: Boolean = false,
     val unavailable: String = "",
 )

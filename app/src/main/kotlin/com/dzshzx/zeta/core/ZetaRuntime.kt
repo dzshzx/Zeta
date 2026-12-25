@@ -40,6 +40,9 @@ internal constructor(
     /** 通知触发规则清单（由本 runtime 持有，测试隔离不串扰）。 */
     internal val notifyRules: NotifyRuleStore = NotifyRuleStore()
 
+    /** 思维链展开懒翻译的长生命周期有界 LRU 缓存与单飞请求控制器。 */
+    val thinkingTranslations: ThinkingTranslationStore = ThinkingTranslationStore()
+
     /** Android 运行期宿主：`zeta-hub` 子进程、统一中枢桥、SSH 代理与系统监听。 */
     val host: HubHost =
         HubHost(
@@ -110,6 +113,9 @@ internal constructor(
             },
             onDirectStartedQuery = { host.directStarted },
             onDeleteImportedKeyFromStore = { host.ssh.keyStore.delete(it) },
+            onCoreSettingsChanged = { backend, cs ->
+                thinkingTranslations.reconcileHostSettings(backend, cs)
+            },
         )
 
     /** 侧栏会话列表模块。 */
@@ -165,6 +171,7 @@ internal constructor(
         conversations.removeHostsNotIn(ids)
         accounts.retainHosts(ids)
         host.hostsRemoved(ids)
+        thinkingTranslations.retainBackends(ids)
     }
 
     init {

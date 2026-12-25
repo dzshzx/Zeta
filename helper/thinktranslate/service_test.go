@@ -1,0 +1,810 @@
+package thinktranslate
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const sampleEnglishThinking = "Let me carefully analyze how the HTTP client handles redirects and ensures API keys are never leaked across origins."
+
+func TestHeuristicAndManualBypass(t *testing.T) {
+	cases := []struct {
+		name     string
+		text     string
+		lang     string
+		manual   bool
+		wantSkip bool
+		wantSt   Status
+	}{
+		{
+			name:     "blank text skipped even manual",
+			text:     "   \n\t  ",
+			lang:     "zh-Hans",
+			manual:   true,
+			wantSkip: true,
+			wantSt:   StatusSkipped,
+		},
+		{
+			name:     "short English skipped in auto",
+			text:     "Checking the file now.",
+			lang:     "zh-Hans",
+			manual:   false,
+			wantSkip: true,
+			wantSt:   StatusSkipped,
+		},
+		{
+			name:     "short English allowed in manual",
+			text:     "Checking the file now.",
+			lang:     "zh-Hans",
+			manual:   true,
+			wantSkip: false,
+		},
+		{
+			name:     "pure fenced code block skipped",
+			text:     "```go\nfunc veryLongFunctionNameThatShouldBeStrippedCompletely() {\n\treturn 42\n}\n```\nDone.",
+			lang:     "zh-Hans",
+			manual:   false,
+			wantSkip: true,
+			wantSt:   StatusSkipped,
+		},
+		{
+			name:     "inline code and URLs stripped before length check",
+			text:     "Look at `veryLongIdentifierNameHereAndMore` and https://example.com/a/very/long/path/that/should/be/stripped/completely okay?",
+			lang:     "zh-Hans",
+			manual:   false,
+			wantSkip: true,
+			wantSt:   StatusSkipped,
+		},
+		{
+			name:     "Chinese prose skipped for zh-Hans",
+			text:     "我们需要仔细检查配置文件读取上限、原子写入权限以及跨源重定向校验逻辑，确保不会在任何情况下泄漏用户密钥。",
+			lang:     "zh-CN",
+			manual:   false,
+			wantSkip: true,
+			wantSt:   StatusSkipped,
+		},
+		{
+			name:     "mixed Chinese-English technical prose skipped for zh-Hans",
+			text:     "我们需要检查 `helper/openaiclient` 中的 ClientConfig 和 CheckRedirect，确保跨源重定向被拦截并且不会泄漏密钥。",
+			lang:     "zh-Hans",
+			manual:   false,
+			wantSkip: true,
+			wantSt:   StatusSkipped,
+		},
+		{
+			name:     "mixed Chinese-English technical prose translated for en",
+			text:     "我们需要检查 `helper/openaiclient` 中的 ClientConfig 和 CheckRedirect，确保跨源重定向被拦截并且不会泄漏密钥。",
+			lang:     "en-US",
+			manual:   false,
+			wantSkip: false,
+		},
+		{
+			name:     "English with short Chinese term translated for zh-Hans",
+			text:     "Let's inspect the UI label 思维链自动翻译 in HostSettingsScreen to make sure it uses the proper design tokens and collapses cleanly.",
+			lang:     "zh-Hans",
+			manual:   false,
+			wantSkip: false,
+		},
+		{
+			name:     "English with short Chinese term skipped for en",
+			text:     "Let's inspect the UI label 思维链自动翻译 in HostSettingsScreen to make sure it uses the proper design tokens and collapses cleanly.",
+			lang:     "en",
+			manual:   false,
+			wantSkip: true,
+			wantSt:   StatusSkipped,
+		},
+		{
+			name:     "Japanese prose not falsely skipped for zh-Hans",
+			text:     "この関数は設定ファイルを読み込んで検証したあと、アトミックに保存します。エラー時は元の状態を保持します。",
+			lang:     "zh-Hans",
+			manual:   false,
+			wantSkip: false,
+		},
+		{
+			name:     "auto length limit returns too_long",
+			text:     strings.Repeat("Analyze this step carefully. ", 900), // > 24,000 runes
+			lang:     "zh-Hans",
+			manual:   false,
+			wantSkip: true,
+			wantSt:   StatusTooLong,
+		},
+		{
+			name:     "manual bypasses auto length limit",
+			text:     strings.Repeat("Analyze this step carefully. ", 900),
+			lang:     "zh-Hans",
+			manual:   true,
+			wantSkip: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			st, skip := CheckHeuristic(tc.text, tc.lang, tc.manual)
+			if skip != tc.wantSkip || st != tc.wantSt {
+				t.Fatalf("CheckHeuristic = (%q, %v), want (%q, %v)", st, skip, tc.wantSt, tc.wantSkip)
+			}
+		})
+	}
+}
+
+func TestLRUCache_DualBoundsEntriesAndBytes(t *testing.T) {
+	// Entry bound: 256
+	c := newLRUCache(DefaultMaxCacheEntries, DefaultMaxCacheBytes)
+	for i := 0; i < DefaultMaxCacheEntries+5; i++ {
+		k := cacheKey("zh-Hans", strings.Repeat("x", i+1))
+		c.Put(k, "v")
+	}
+	if c.Len() != DefaultMaxCacheEntries {
+		t.Fatalf("Len = %d, want %d", c.Len(), DefaultMaxCacheEntries)
+	}
+	if _, ok := c.Get(cacheKey("zh-Hans", "x")); ok {
+		t.Fatal("oldest key should have been evicted")
+	}
+	if _, ok := c.Get(cacheKey("zh-Hans", strings.Repeat("x", DefaultMaxCacheEntries+5))); !ok {
+		t.Fatal("newest key should remain cached")
+	}
+
+	// Byte bound: 4 MiB
+	c2 := newLRUCache(DefaultMaxCacheEntries, DefaultMaxCacheBytes)
+	chunk := strings.Repeat("a", 1<<20) // 1 MiB
+	for i := 0; i < 6; i++ {
+		c2.Put(cacheKey("zh-Hans", string(rune('A'+i))), chunk)
+	}
+	if c2.Bytes() > DefaultMaxCacheBytes {
+		t.Fatalf("Bytes = %d, exceeds cap %d", c2.Bytes(), DefaultMaxCacheBytes)
+	}
+	if c2.Len() != 4 {
+		t.Fatalf("Len = %d, want 4 (4 x 1 MiB = 4 MiB)", c2.Len())
+	}
+	if _, ok := c2.Get(cacheKey("zh-Hans", "A")); ok {
+		t.Fatal("evicted 1 MiB entry A should not remain")
+	}
+	if _, ok := c2.Get(cacheKey("zh-Hans", "F")); !ok {
+		t.Fatal("most recent 1 MiB entry F should remain")
+	}
+
+	// Entry larger than maxBytes is ignored without wiping existing cache.
+	c2.Put(cacheKey("zh-Hans", "HUGE"), strings.Repeat("b", DefaultMaxCacheBytes+1))
+	if c2.Len() != 4 || c2.Bytes() != DefaultMaxCacheBytes {
+		t.Fatalf("oversized Put mutated cache: len=%d bytes=%d", c2.Len(), c2.Bytes())
+	}
+}
+
+func TestService_RequestShapeSuccessEmptyContentErrorsAndEmptyKey(t *testing.T) {
+	var calls atomic.Int32
+	var mu sync.Mutex
+	var lastAuth string
+	var lastBody map[string]any
+	var mode atomic.Int32 // 0=ok, 1=empty content with reasoning, 2=400, 3=429, 4=slow timeout
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		lastAuth = r.Header.Get("Authorization")
+		lastBody = body
+		mu.Unlock()
+
+		switch mode.Load() {
+		case 0:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"  让我仔细分析 HTTP 客户端如何处理重定向。  ","reasoning_content":"hidden"}}]}`))
+		case 1:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"   ","reasoning_content":"only reasoning"}}]}`))
+		case 2:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte("bad request for sk-my-secret-key"))
+		case 3:
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte("rate limit sk-my-secret-key"))
+		case 4:
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{
+		Enabled:        true,
+		BaseURL:        srv.URL,
+		APIKey:         "", // empty key: no Authorization header
+		Model:          "qwen2.5:7b",
+		RequestTimeout: 80 * time.Millisecond,
+	})
+	defer svc.Drain()
+
+	res := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-CN"})
+	if res.Status != StatusTranslated || res.Translation != "让我仔细分析 HTTP 客户端如何处理重定向。" {
+		t.Fatalf("Translate ok = %+v", res)
+	}
+	mu.Lock()
+	if lastAuth != "" {
+		t.Fatalf("empty APIKey sent Authorization=%q", lastAuth)
+	}
+	if lastBody["max_tokens"] != float64(DefaultMaxTokens) {
+		t.Fatalf("max_tokens = %v, want %d", lastBody["max_tokens"], DefaultMaxTokens)
+	}
+	if _, hasRE := lastBody["reasoning_effort"]; hasRE {
+		t.Fatalf("reasoning_effort must be omitted, got %v", lastBody["reasoning_effort"])
+	}
+	if lastBody["stream"] != false {
+		t.Fatalf("stream = %v, want false", lastBody["stream"])
+	}
+	msgs, _ := lastBody["messages"].([]any)
+	if len(msgs) != 2 {
+		t.Fatalf("messages len = %d, want 2 (system + user)", len(msgs))
+	}
+	mu.Unlock()
+
+	// Cache hit for equivalent normalized locale ("zh-Hans" == "zh-CN")
+	res2 := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"})
+	if res2.Status != StatusTranslated || calls.Load() != 1 {
+		t.Fatalf("expected cache hit without new call: res=%+v calls=%d", res2, calls.Load())
+	}
+
+	// Empty content (even with reasoning_content) -> error
+	mode.Store(1)
+	resEmpty := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking + " [empty]", Lang: "zh-Hans", Manual: true})
+	if resEmpty.Status != StatusError {
+		t.Fatalf("empty content status = %+v, want error", resEmpty)
+	}
+
+	// Switch API key to verify redaction on 400 / 429 and MaxRetries=-1 (no retry on 429!)
+	if err := svc.UpdateConfig(Config{
+		Enabled:        true,
+		BaseURL:        srv.URL,
+		APIKey:         "sk-my-secret-key",
+		Model:          "qwen2.5:7b",
+		RequestTimeout: 80 * time.Millisecond,
+	}); err != nil {
+		t.Fatalf("UpdateConfig: %v", err)
+	}
+
+	mode.Store(2)
+	res400 := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking + " [400]", Lang: "zh-Hans", Manual: true})
+	if res400.Status != StatusError || strings.Contains(res400.Reason, "sk-my-secret-key") {
+		t.Fatalf("400 result leaked secret or wrong status: %+v", res400)
+	}
+
+	before429 := calls.Load()
+	mode.Store(3)
+	res429 := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking + " [429]", Lang: "zh-Hans", Manual: true})
+	if res429.Status != StatusError || strings.Contains(res429.Reason, "sk-my-secret-key") {
+		t.Fatalf("429 result = %+v", res429)
+	}
+	if calls.Load()-before429 != 1 {
+		t.Fatalf("429 must not auto-retry (MaxRetries=-1), got %d calls", calls.Load()-before429)
+	}
+
+	// Upstream timeout
+	mode.Store(4)
+	resTO := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking + " [timeout]", Lang: "zh-Hans", Manual: true})
+	if resTO.Status != StatusError {
+		t.Fatalf("timeout status = %+v, want error", resTO)
+	}
+}
+
+func TestService_AutoFailMarkerAndManualIsolation(t *testing.T) {
+	var calls atomic.Int32
+	var shouldFail atomic.Bool
+	shouldFail.Store(true)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if shouldFail.Load() {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("boom"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"翻译成功"}}]}`))
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{Enabled: true, BaseURL: srv.URL, Model: "m"})
+	defer svc.Drain()
+
+	// 1. Manual failure must NOT pollute auto-fail marker.
+	keyA := sampleEnglishThinking + " [manual-fail-first]"
+	if r := svc.Translate(context.Background(), Request{Text: keyA, Lang: "zh-Hans", Manual: true}); r.Status != StatusError {
+		t.Fatalf("manual fail = %+v", r)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1", calls.Load())
+	}
+	// Auto call for keyA must still attempt upstream (not blocked by prior manual failure).
+	if r := svc.Translate(context.Background(), Request{Text: keyA, Lang: "zh-Hans", Manual: false}); r.Status != StatusError {
+		t.Fatalf("auto fail = %+v", r)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2 (manual failure must not block auto)", calls.Load())
+	}
+
+	// 2. Subsequent auto call is blocked by auto-fail marker (0 new upstream calls).
+	if r := svc.Translate(context.Background(), Request{Text: keyA, Lang: "zh-Hans", Manual: false}); r.Status != StatusError {
+		t.Fatalf("second auto = %+v", r)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2 (auto-fail marker should suppress repeat auto call)", calls.Load())
+	}
+
+	// 3. Manual retry bypasses auto-fail marker and populates cache on success.
+	shouldFail.Store(false)
+	if r := svc.Translate(context.Background(), Request{Text: keyA, Lang: "zh-Hans", Manual: true}); r.Status != StatusTranslated || r.Translation != "翻译成功" {
+		t.Fatalf("manual retry = %+v", r)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("calls = %d, want 3", calls.Load())
+	}
+	// Now auto call hits cache cleanly.
+	if r := svc.Translate(context.Background(), Request{Text: keyA, Lang: "zh-Hans", Manual: false}); r.Status != StatusTranslated || calls.Load() != 3 {
+		t.Fatalf("auto cache hit after manual retry = %+v calls=%d", r, calls.Load())
+	}
+}
+
+func TestService_SingleflightDecoupledCancelAndRefcount(t *testing.T) {
+	reqStarted := make(chan struct{}, 4)
+	upstreamCanceled := make(chan struct{}, 4)
+	var calls atomic.Int32
+	var relMu sync.Mutex
+	release := make(chan struct{})
+	getRelease := func() chan struct{} {
+		relMu.Lock()
+		defer relMu.Unlock()
+		return release
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		calls.Add(1)
+		reqStarted <- struct{}{}
+		select {
+		case <-getRelease():
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"共享译文"}}]}`))
+		case <-r.Context().Done():
+			upstreamCanceled <- struct{}{}
+		}
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{Enabled: true, BaseURL: srv.URL, Model: "m"})
+	defer svc.Drain()
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	res1Ch := make(chan Result, 1)
+	res2Ch := make(chan Result, 1)
+
+	go func() {
+		res1Ch <- svc.Translate(ctx1, Request{Text: sampleEnglishThinking, Lang: "zh-Hans"})
+	}()
+	<-reqStarted
+
+	// Caller 2 joins the same in-flight key.
+	go func() {
+		res2Ch <- svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"})
+	}()
+	// Wait briefly to ensure Caller 2 joined the flight.
+	time.Sleep(25 * time.Millisecond)
+
+	// Cancel Caller 1: must NOT cancel the shared upstream request!
+	cancel1()
+	r1 := <-res1Ch
+	if r1.Status != StatusError {
+		t.Fatalf("canceled caller 1 = %+v, want error", r1)
+	}
+	select {
+	case <-upstreamCanceled:
+		t.Fatal("canceling one caller must not cancel shared singleflight upstream request")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	// Release upstream: Caller 2 must succeed, total upstream calls == 1.
+	close(getRelease())
+	r2 := <-res2Ch
+	if r2.Status != StatusTranslated || r2.Translation != "共享译文" {
+		t.Fatalf("caller 2 = %+v, want shared translation", r2)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1", calls.Load())
+	}
+
+	// Now test refcount reaching 0 cancels upstream AND does not pollute auto-fail marker!
+	nextRelease := make(chan struct{})
+	relMu.Lock()
+	release = nextRelease
+	relMu.Unlock()
+
+	keyB := sampleEnglishThinking + " [all-cancel]"
+	ctxOnly, cancelOnly := context.WithCancel(context.Background())
+	resOnlyCh := make(chan Result, 1)
+	go func() {
+		resOnlyCh <- svc.Translate(ctxOnly, Request{Text: keyB, Lang: "zh-Hans"})
+	}()
+	<-reqStarted
+	cancelOnly()
+	<-resOnlyCh
+
+	select {
+	case <-upstreamCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("upstream request should be canceled when last waiter disconnects")
+	}
+
+	// Ensure auto-fail marker was NOT set after caller-initiated cancel.
+	close(nextRelease)
+	rRetry := svc.Translate(context.Background(), Request{Text: keyB, Lang: "zh-Hans"})
+	if rRetry.Status != StatusTranslated {
+		t.Fatalf("auto retry after caller-cancel = %+v, want translated", rRetry)
+	}
+}
+
+func TestService_ConcurrencyLimitAndSlotCtxCancel(t *testing.T) {
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+	var totalCalls atomic.Int32
+	twoRunning := make(chan struct{})
+	release := make(chan struct{})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		totalCalls.Add(1)
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		if cur == DefaultMaxConcurrent {
+			select {
+			case twoRunning <- struct{}{}:
+			default:
+			}
+		}
+		<-release
+		inFlight.Add(-1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"并发译文"}}]}`))
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{Enabled: true, BaseURL: srv.URL, Model: "m"})
+	defer svc.Drain()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	for i := 0; i < 2; i++ {
+		text := sampleEnglishThinking + " [slot-" + string(rune('1'+i)) + "]"
+		go func() {
+			defer wg.Done()
+			r := svc.Translate(context.Background(), Request{Text: text, Lang: "zh-Hans"})
+			if r.Status != StatusTranslated {
+				t.Errorf("slot worker failed: %+v", r)
+			}
+		}()
+	}
+	<-twoRunning
+
+	// 3rd distinct key tries to acquire slot with short ctx timeout: must fail fast and never reach server.
+	ctx3, cancel3 := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel3()
+	r3 := svc.Translate(ctx3, Request{Text: sampleEnglishThinking + " [slot-3]", Lang: "zh-Hans"})
+	if r3.Status != StatusError {
+		t.Fatalf("3rd caller = %+v, want canceled error", r3)
+	}
+
+	close(release)
+	wg.Wait()
+
+	if maxInFlight.Load() > DefaultMaxConcurrent {
+		t.Fatalf("max concurrent upstream calls = %d, want <= %d", maxInFlight.Load(), DefaultMaxConcurrent)
+	}
+	if totalCalls.Load() != 2 {
+		t.Fatalf("canceled queued 3rd caller must not hit upstream; totalCalls = %d, want 2", totalCalls.Load())
+	}
+}
+
+func TestService_GenerationFencePreventsStaleWriteback(t *testing.T) {
+	started := make(chan struct{}, 1)
+	allowFinish := make(chan struct{})
+	var gen1Done sync.WaitGroup
+	gen1Done.Add(1)
+
+	// Custom RoundTripper ignores ctx cancellation on the first call to simulate a late response
+	// racing with UpdateConfig (worst-case generation fence test).
+	var reqNum atomic.Int32
+	hc := &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			n := reqNum.Add(1)
+			if n == 1 {
+				started <- struct{}{}
+				<-allowFinish
+				defer gen1Done.Done()
+				return jsonResponse(`{"choices":[{"message":{"content":"STALE_GEN1_TRANSLATION"}}]}`), nil
+			}
+			return jsonResponse(`{"choices":[{"message":{"content":"FRESH_GEN2_TRANSLATION"}}]}`), nil
+		}),
+	}
+
+	svc := NewService(Config{
+		Enabled:    true,
+		BaseURL:    "http://example.invalid/v1",
+		Model:      "model-a",
+		HTTPClient: hc,
+	})
+	defer svc.Drain()
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	done1 := make(chan Result, 1)
+	go func() {
+		done1 <- svc.Translate(ctx1, Request{Text: sampleEnglishThinking, Lang: "zh-Hans"})
+	}()
+	<-started
+
+	// Hot-reload to model-b while gen1 request is still in flight.
+	if err := svc.UpdateConfig(Config{
+		Enabled:    true,
+		BaseURL:    "http://example.invalid/v1",
+		Model:      "model-b",
+		HTTPClient: hc,
+	}); err != nil {
+		t.Fatalf("UpdateConfig: %v", err)
+	}
+
+	// Let gen1 finish late.
+	close(allowFinish)
+	gen1Done.Wait()
+	<-done1
+
+	// Give finishFlight a moment to complete; gen2 cache must be clean!
+	entries, _ := svc.CacheStats()
+	if entries != 0 {
+		t.Fatalf("stale gen1 writeback polluted gen2 cache: entries = %d, want 0", entries)
+	}
+
+	// Gen2 request must hit upstream and get FRESH_GEN2_TRANSLATION.
+	res2 := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"})
+	if res2.Status != StatusTranslated || res2.Translation != "FRESH_GEN2_TRANSLATION" {
+		t.Fatalf("gen2 Translate = %+v, want FRESH_GEN2_TRANSLATION", res2)
+	}
+}
+
+func TestService_HotReloadCacheAndAutoFailMatrix(t *testing.T) {
+	var failCalls atomic.Bool
+	var calls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if failCalls.Load() {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte("bad key"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"热更新译文"}}]}`))
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{Enabled: true, BaseURL: srv.URL, APIKey: "k1", Model: "m1"})
+	defer svc.Drain()
+
+	// Populate cache with key1.
+	key1 := sampleEnglishThinking + " [cached]"
+	if r := svc.Translate(context.Background(), Request{Text: key1, Lang: "zh-Hans"}); r.Status != StatusTranslated {
+		t.Fatalf("initial translate = %+v", r)
+	}
+	// Populate autoFailed with key2.
+	failCalls.Store(true)
+	key2 := sampleEnglishThinking + " [failed]"
+	if r := svc.Translate(context.Background(), Request{Text: key2, Lang: "zh-Hans"}); r.Status != StatusError {
+		t.Fatalf("initial fail = %+v", r)
+	}
+
+	// 1. Disabling preserves cache for same endpoint/model; Translate returns disabled.
+	_ = svc.UpdateConfig(Config{Enabled: false, BaseURL: srv.URL, APIKey: "k1", Model: "m1"})
+	if r := svc.Translate(context.Background(), Request{Text: key1, Lang: "zh-Hans"}); r.Status != StatusDisabled {
+		t.Fatalf("disabled status = %+v, want disabled", r)
+	}
+	if entries, _ := svc.CacheStats(); entries != 1 {
+		t.Fatalf("disabling should preserve cache, entries = %d", entries)
+	}
+
+	// Re-enable with same config: cache hit without upstream call.
+	failCalls.Store(false)
+	_ = svc.UpdateConfig(Config{Enabled: true, BaseURL: srv.URL, APIKey: "k1", Model: "m1"})
+	beforeReenable := calls.Load()
+	if r := svc.Translate(context.Background(), Request{Text: key1, Lang: "zh-Hans"}); r.Status != StatusTranslated || calls.Load() != beforeReenable {
+		t.Fatalf("re-enabled cache hit failed: r=%+v calls=%d", r, calls.Load())
+	}
+
+	// 2. Changing APIKey clears autoFailed but preserves cache.
+	_ = svc.UpdateConfig(Config{Enabled: true, BaseURL: srv.URL, APIKey: "k2", Model: "m1"})
+	if entries, _ := svc.CacheStats(); entries != 1 {
+		t.Fatalf("changing APIKey should preserve cache, entries = %d", entries)
+	}
+	if r := svc.Translate(context.Background(), Request{Text: key2, Lang: "zh-Hans"}); r.Status != StatusTranslated {
+		t.Fatalf("changing APIKey should clear autoFailed and allow key2: %+v", r)
+	}
+
+	// 3. Changing Model clears cache AND autoFailed.
+	_ = svc.UpdateConfig(Config{Enabled: true, BaseURL: srv.URL, APIKey: "k2", Model: "m2"})
+	if entries, bytes := svc.CacheStats(); entries != 0 || bytes != 0 {
+		t.Fatalf("changing Model must clear cache, got entries=%d bytes=%d", entries, bytes)
+	}
+
+	// Re-populate cache, then change BaseURL -> must clear cache.
+	if r := svc.Translate(context.Background(), Request{Text: key1, Lang: "zh-Hans"}); r.Status != StatusTranslated {
+		t.Fatalf("translate on m2 = %+v", r)
+	}
+	_ = svc.UpdateConfig(Config{Enabled: true, BaseURL: srv.URL + "/v2", APIKey: "k2", Model: "m2"})
+	if entries, bytes := svc.CacheStats(); entries != 0 || bytes != 0 {
+		t.Fatalf("changing BaseURL must clear cache, got entries=%d bytes=%d", entries, bytes)
+	}
+}
+
+func TestService_DrainAndIdle(t *testing.T) {
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		started <- struct{}{}
+		<-r.Context().Done()
+		canceled <- struct{}{}
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{Enabled: true, BaseURL: srv.URL, Model: "m"})
+	if !svc.Idle() {
+		t.Fatal("new service must start Idle() == true")
+	}
+
+	resCh := make(chan Result, 1)
+	go func() {
+		resCh <- svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"})
+	}()
+	<-started
+
+	if svc.Idle() {
+		t.Fatal("service with in-flight request must report Idle() == false")
+	}
+
+	svc.Drain()
+	if !svc.Idle() {
+		t.Fatal("after Drain(), Idle() must be true")
+	}
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("Drain() did not cancel in-flight upstream request")
+	}
+	<-resCh
+
+	if r := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"}); r.Status != StatusDisabled {
+		t.Fatalf("Translate after Drain() = %+v, want disabled", r)
+	}
+}
+
+func TestProbe(t *testing.T) {
+	var emptyMode atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if emptyMode.Load() {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":""}}]}`))
+			return
+		}
+		if r.Header.Get("Authorization") == "Bearer sk-bad-probe-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte("rejected sk-bad-probe-key"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}]}`))
+	}))
+	defer srv.Close()
+
+	if err := Probe(context.Background(), Config{BaseURL: srv.URL, Model: "m"}); err != nil {
+		t.Fatalf("Probe ok failed: %v", err)
+	}
+
+	err := Probe(context.Background(), Config{BaseURL: srv.URL, APIKey: "sk-bad-probe-key", Model: "m"})
+	if err == nil || strings.Contains(err.Error(), "sk-bad-probe-key") {
+		t.Fatalf("Probe auth error leaked secret or nil: %v", err)
+	}
+
+	emptyMode.Store(true)
+	if err := Probe(context.Background(), Config{BaseURL: srv.URL, Model: "m"}); err == nil {
+		t.Fatal("Probe should fail on empty content")
+	}
+}
+
+func TestService_CloseIdleConnectionsOnUpdateConfigDrainAndProbe(t *testing.T) {
+	idleCh := make(chan struct{}, 16)
+	closedCh := make(chan struct{}, 16)
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"连接池译文"}}]}`))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+		switch st {
+		case http.StateIdle:
+			select {
+			case idleCh <- struct{}{}:
+			default:
+			}
+		case http.StateClosed:
+			select {
+			case closedCh <- struct{}{}:
+			default:
+			}
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+
+	waitClosed := func(label string) {
+		t.Helper()
+		select {
+		case <-closedCh:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s did not close idle HTTP connection", label)
+		}
+	}
+
+	// 1. UpdateConfig closes idle connection of replaced client.
+	svc := NewService(Config{Enabled: true, BaseURL: srv.URL, Model: "m1"})
+	if r := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"}); r.Status != StatusTranslated {
+		t.Fatalf("Translate m1 = %+v", r)
+	}
+	<-idleCh
+	if err := svc.UpdateConfig(Config{Enabled: true, BaseURL: srv.URL, Model: "m2"}); err != nil {
+		t.Fatalf("UpdateConfig m2: %v", err)
+	}
+	waitClosed("UpdateConfig")
+
+	// 2. Drain closes idle connection of active client.
+	if r := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"}); r.Status != StatusTranslated {
+		t.Fatalf("Translate m2 = %+v", r)
+	}
+	<-idleCh
+	svc.Drain()
+	waitClosed("Drain")
+
+	// 3. Probe closes idle connection via defer.
+	if err := Probe(context.Background(), Config{BaseURL: srv.URL, Model: "m3"}); err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	waitClosed("Probe")
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func jsonResponse(body string) *http.Response {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       &stringReadCloser{Reader: strings.NewReader(body)},
+	}
+}
+
+type stringReadCloser struct{ *strings.Reader }
+
+func (*stringReadCloser) Close() error { return nil }

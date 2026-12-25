@@ -91,9 +91,10 @@ type Page struct {
 	docImageLoads uint64
 	// imageStore 与 toolDetailStore 为跨对话切换复用的字节预算 LRU 不可变缓存（窗口生命周期内有效）。
 
-	imageStore      *chatview.ImageStore
-	mermaidCache    *chatview.MermaidCache
-	toolDetailStore *chatview.ToolDetailStore
+	imageStore             *chatview.ImageStore
+	mermaidCache           *chatview.MermaidCache
+	toolDetailStore        *chatview.ToolDetailStore
+	thinkingTranslateStore *chatview.ThinkingTranslateStore
 	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil。
 	viewer *chatview.Viewer
 
@@ -113,18 +114,19 @@ type Page struct {
 // 碰系统经 sys（真的是 OSSystem），图片的临时文件写在 tempImages（真的是 SystemTempImages）。
 func New(h *hub.Hub, run, post func(func()), now func() time.Time, shell Shell, sys System, tempImages string) *Page {
 	a := &Page{
-		hub:             h,
-		run:             run,
-		post:            post,
-		now:             now,
-		shell:           shell,
-		sys:             sys,
-		images:          newImageFiles(tempImages, sys),
-		tempFiles:       newImageFiles(tempFilesDirFor(tempImages), sys),
-		mermaid:         &mermaidRenderer{},
-		imageStore:      chatview.NewImageStore(0),
-		mermaidCache:    chatview.NewMermaidCache(0),
-		toolDetailStore: chatview.NewToolDetailStore(0),
+		hub:                    h,
+		run:                    run,
+		post:                   post,
+		now:                    now,
+		shell:                  shell,
+		sys:                    sys,
+		images:                 newImageFiles(tempImages, sys),
+		tempFiles:              newImageFiles(tempFilesDirFor(tempImages), sys),
+		mermaid:                &mermaidRenderer{},
+		imageStore:             chatview.NewImageStore(0),
+		mermaidCache:           chatview.NewMermaidCache(0),
+		toolDetailStore:        chatview.NewToolDetailStore(0),
+		thinkingTranslateStore: chatview.NewThinkingTranslateStore(0, 0),
 	}
 	a.scope = async.NewScope(async.FromRunPost(func(fn func()) { a.run(fn) }, func(fn func()) { a.post(fn) }))
 	return a
@@ -189,6 +191,9 @@ func (a *Page) Close() {
 	}
 	if a.imageStore != nil {
 		a.imageStore.Clear()
+	}
+	if a.thinkingTranslateStore != nil {
+		a.thinkingTranslateStore.Clear()
 	}
 	if a.scope != nil {
 		a.scope.Close()

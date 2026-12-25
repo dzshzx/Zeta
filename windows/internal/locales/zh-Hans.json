@@ -8067,5 +8067,112 @@
         "type": "String"
       }
     }
+  },
+  "chatThinkingTranslate": "翻译",
+  "@chatThinkingTranslate": {
+    "description": "展开的已完成思考块内手动触发翻译的轻量按钮文案。"
+  },
+  "chatThinkingTranslating": "翻译中…",
+  "@chatThinkingTranslating": {
+    "description": "思考块正在翻译时的轻量状态提示。"
+  },
+  "chatThinkingShowOriginal": "原文",
+  "@chatThinkingShowOriginal": {
+    "description": "思考块当前展示译文时切回原文的轻量按钮文案。"
+  },
+  "chatThinkingShowTranslation": "译文",
+  "@chatThinkingShowTranslation": {
+    "description": "思考块当前展示原文时切回译文的轻量按钮文案。"
+  },
+  "harnesscfgThinkingTranslate": "思维链翻译",
+  "@harnesscfgThinkingTranslate": {
+    "description": "设备设置「这台设备」里思维链翻译入口与弹窗的标题。"
+  },
+  "harnesscfgThinkingTranslateSummary": "展开已完成思考块时自动翻译为当前界面语言",
+  "@harnesscfgThinkingTranslateSummary": {
+    "description": "设备设置「思维链翻译」一行的说明文字。"
+  },
+  "harnesscfgThinkingTranslateOn": "已开启 · {model}",
+  "@harnesscfgThinkingTranslateOn": {
+    "description": "设备设置「思维链翻译」已开启时的状态摘要。",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "gpt-4o-mini"
+      }
+    }
+  },
+  "harnesscfgThinkingTranslateOff": "未开启",
+  "@harnesscfgThinkingTranslateOff": {
+    "description": "设备设置「思维链翻译」未开启时的状态摘要。"
+  },
+  "harnesscfgThinkingTranslateEnabled": "启用自动翻译",
+  "@harnesscfgThinkingTranslateEnabled": {
+    "description": "思维链翻译设置弹窗中启用自动翻译的开关标题。"
+  },
+  "harnesscfgThinkingTranslateBaseURL": "Base URL",
+  "@harnesscfgThinkingTranslateBaseURL": {
+    "description": "思维链翻译设置弹窗中 OpenAI-compatible 端点地址的字段标题。"
+  },
+  "harnesscfgThinkingTranslateAPIKey": "API Key",
+  "@harnesscfgThinkingTranslateAPIKey": {
+    "description": "思维链翻译设置弹窗中 API Key 密码框的字段标题。"
+  },
+  "harnesscfgThinkingTranslateAPIKeyOptional": "可选（本地无鉴权端点可留空）",
+  "@harnesscfgThinkingTranslateAPIKeyOptional": {
+    "description": "未保存密钥时 API Key 密码框的占位提示。"
+  },
+  "harnesscfgThinkingTranslateClearKey": "清除已存密钥",
+  "@harnesscfgThinkingTranslateClearKey": {
+    "description": "标记保存时清空主机已存翻译密钥的按钮文案。"
+  },
+  "harnesscfgThinkingTranslateKeepKey": "保留已存密钥",
+  "@harnesscfgThinkingTranslateKeepKey": {
+    "description": "撤销清除已存翻译密钥的按钮文案。"
+  },
+  "harnesscfgThinkingTranslateClearKeyNote": "保存后将清除此主机已存的密钥",
+  "@harnesscfgThinkingTranslateClearKeyNote": {
+    "description": "已标记清除主机翻译密钥时的提示说明。"
+  },
+  "harnesscfgThinkingTranslateOriginChangedNote": "服务地址源站已变更，请重新填写密钥或清除旧密钥",
+  "@harnesscfgThinkingTranslateOriginChangedNote": {
+    "description": "修改 Base URL 源站且仍保留旧密钥时的安全提示。"
+  },
+  "harnesscfgThinkingTranslateModel": "Model",
+  "@harnesscfgThinkingTranslateModel": {
+    "description": "思维链翻译设置弹窗中模型名称的字段标题。"
+  },
+  "harnesscfgThinkingTranslateModelNote": "建议使用轻量非推理模型，响应更快、成本更低",
+  "@harnesscfgThinkingTranslateModelNote": {
+    "description": "思维链翻译设置弹窗中模型字段下方的简短建议。"
+  },
+  "harnesscfgThinkingTranslateTest": "测试连接",
+  "@harnesscfgThinkingTranslateTest": {
+    "description": "思维链翻译设置弹窗中测试端点连通性的按钮文案。"
+  },
+  "harnesscfgThinkingTranslateTesting": "正在测试…",
+  "@harnesscfgThinkingTranslateTesting": {
+    "description": "思维链翻译端点测试进行中的状态文案。"
+  },
+  "harnesscfgThinkingTranslateTestOK": "连接成功",
+  "@harnesscfgThinkingTranslateTestOK": {
+    "description": "思维链翻译端点测试通过时的提示文案。"
+  },
+  "harnesscfgThinkingTranslateTestFailed": "测试失败：{error}",
+  "@harnesscfgThinkingTranslateTestFailed": {
+    "description": "思维链翻译端点测试失败时的提示文案。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "harnesscfgThinkingTranslateNeedConfig": "请填写 Base URL 和 Model",
+  "@harnesscfgThinkingTranslateNeedConfig": {
+    "description": "启用自动翻译或测试连接时缺少 Base URL 或 Model 的校验提示。"
+  },
+  "harnesscfgThinkingTranslateNeedKeyOnOriginChange": "更改 Base URL 源站时请重新填写密钥或先清除旧密钥",
+  "@harnesscfgThinkingTranslateNeedKeyOnOriginChange": {
+    "description": "更改 Base URL 源站却省略密钥时的提交拦截提示。"
   }
 }

@@ -31,6 +31,23 @@ type CoreSettings struct {
 	IdleMinutes int `json:"idle_minutes"`
 	// IdleMinutesSet 表示是否显式设置过闲置时长。
 	IdleMinutesSet bool `json:"idle_minutes_set,omitempty"`
+	// ThinkingTranslateEnabled 表示是否启用思维链自动翻译，默认 false。
+	ThinkingTranslateEnabled bool `json:"thinking_translate_enabled,omitempty"`
+	// ThinkingTranslateBaseURL 是思维链翻译所用的 OpenAI-compatible 端点地址。
+	ThinkingTranslateBaseURL string `json:"thinking_translate_base_url,omitempty"`
+	// ThinkingTranslateModel 是思维链翻译所用的模型名。
+	ThinkingTranslateModel string `json:"thinking_translate_model,omitempty"`
+	// ThinkingTranslateHasKey 仅标识主机是否已保存独立密钥文件，绝不回传密文。
+	ThinkingTranslateHasKey bool `json:"thinking_translate_has_key,omitempty"`
+	// ThinkingTranslateKeyRev 是无敏感单调修订号，每次密钥文件实际新建、内容变化或删除时递增。
+	ThinkingTranslateKeyRev uint64 `json:"thinking_translate_key_rev,omitempty"`
+}
+
+// ThinkingTranslateReady 返回思维链自动翻译是否已启用且已配置必需的端点地址与模型（API Key 可为空以兼容本地无鉴权端点）。
+func (s CoreSettings) ThinkingTranslateReady() bool {
+	return s.ThinkingTranslateEnabled &&
+		strings.TrimSpace(s.ThinkingTranslateBaseURL) != "" &&
+		strings.TrimSpace(s.ThinkingTranslateModel) != ""
 }
 
 // DefaultCoreSettings 返回默认的主机核心设置快照（未显式设置时的通用基准值）；空串使用 DefaultNewHarness()。
@@ -49,11 +66,16 @@ func DefaultCoreSettings(defaultHarness string) CoreSettings {
 
 // CoreSettingsPatch 是更新主机核心设置的局部补丁；nil 字段保持不变。
 type CoreSettingsPatch struct {
-	DefaultHarness *string `json:"default_harness,omitempty"`
-	AutoTitle      *bool   `json:"auto_title,omitempty"`
-	NextSuggestion *bool   `json:"next_suggestion,omitempty"`
-	DefaultCwd     *string `json:"default_cwd,omitempty"`
-	IdleMinutes    *int    `json:"idle_minutes,omitempty"`
+	DefaultHarness           *string `json:"default_harness,omitempty"`
+	AutoTitle                *bool   `json:"auto_title,omitempty"`
+	NextSuggestion           *bool   `json:"next_suggestion,omitempty"`
+	DefaultCwd               *string `json:"default_cwd,omitempty"`
+	IdleMinutes              *int    `json:"idle_minutes,omitempty"`
+	ThinkingTranslateEnabled *bool   `json:"thinking_translate_enabled,omitempty"`
+	ThinkingTranslateBaseURL *string `json:"thinking_translate_base_url,omitempty"`
+	ThinkingTranslateModel   *string `json:"thinking_translate_model,omitempty"`
+	// ThinkingTranslateAPIKey 为只写字段：nil 保持不变，"" 清空并删除已存密钥，非空原子写入独立 0o600 密钥文件。
+	ThinkingTranslateAPIKey *string `json:"thinking_translate_api_key,omitempty"`
 	// IfUnset 为 true 时，仅写入核心里尚未显式设置的字段（用于初始探测推荐，不覆盖已设值）。
 	IfUnset bool `json:"if_unset,omitempty"`
 }

@@ -9,17 +9,28 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/openaiclient"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
+const (
+	thinkingTranslateKeyFilename = "thinking-translate-key"
+	maxThinkingTranslateKeyBytes = 64 << 10
+)
+
 type storedCoreSettings struct {
-	DefaultHarness *string `json:"default_harness,omitempty"`
-	AutoTitle      *bool   `json:"auto_title,omitempty"`
-	NextSuggestion *bool   `json:"next_suggestion,omitempty"`
-	DefaultCwd     *string `json:"default_cwd,omitempty"`
-	IdleMinutes    *int    `json:"idle_minutes,omitempty"`
+	DefaultHarness           *string `json:"default_harness,omitempty"`
+	AutoTitle                *bool   `json:"auto_title,omitempty"`
+	NextSuggestion           *bool   `json:"next_suggestion,omitempty"`
+	DefaultCwd               *string `json:"default_cwd,omitempty"`
+	IdleMinutes              *int    `json:"idle_minutes,omitempty"`
+	ThinkingTranslateEnabled *bool   `json:"thinking_translate_enabled,omitempty"`
+	ThinkingTranslateBaseURL *string `json:"thinking_translate_base_url,omitempty"`
+	ThinkingTranslateModel   *string `json:"thinking_translate_model,omitempty"`
+	ThinkingTranslateKeyRev  uint64  `json:"thinking_translate_key_rev,omitempty"`
 }
 
 // SettingsStore 管理一台主机上的 ~/.config/<ZETA_NAME>/settings.json，并在首次读取时自动吸收旧版 idle-minutes 文件。
@@ -53,10 +64,24 @@ func NewSettingsStore(path, legacyIdlePath string, detectDefault func() string) 
 
 // Read 返回当前生效的主机核心设置快照。
 func (s *SettingsStore) Read() (sessionproto.CoreSettings, error) {
+	snap, _, err := s.ReadThinkingTranslateConfig()
+	return snap, err
+}
+
+// ReadThinkingTranslateConfig 在同一把锁下原子读取当前主机核心设置快照与独立密钥文件中的 API Key。
+// API Key 仅供主机核心内存内部使用，严禁写入 settings.json、日志或任何 RPC 响应。
+func (s *SettingsStore) ReadThinkingTranslateConfig() (sessionproto.CoreSettings, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.loadLocked()
-	return s.snapshotLocked(stored), err
+	if err != nil {
+		return sessionproto.CoreSettings{}, "", err
+	}
+	key, _, err := s.readThinkingKeyLocked()
+	if err != nil {
+		return sessionproto.CoreSettings{}, "", err
+	}
+	return s.snapshotLocked(stored, key != ""), key, nil
 }
 
 // Update 校验并按补丁原子更新主机核心设置；返回最新快照、是否有字段实际变动及错误。
@@ -66,14 +91,63 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	}
 
 	s.mu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			s.mu.Unlock()
+		}
+	}()
 	stored, err := s.loadLocked()
 	if err != nil {
-		s.mu.Unlock()
 		return sessionproto.CoreSettings{}, false, err
 	}
-	prevSnap := s.snapshotLocked(stored)
-	changed := false
+	existingKey, keyFileExists, err := s.readThinkingKeyLocked()
+	if err != nil {
+		return sessionproto.CoreSettings{}, false, err
+	}
+	prevSnap := s.snapshotLocked(stored, existingKey != "")
 
+	oldBaseURL := ""
+	if stored.ThinkingTranslateBaseURL != nil {
+		oldBaseURL = *stored.ThinkingTranslateBaseURL
+	}
+	nextBaseURL := oldBaseURL
+	if patch.ThinkingTranslateBaseURL != nil && !(patch.IfUnset && oldBaseURL != "") {
+		nextBaseURL = strings.TrimSpace(*patch.ThinkingTranslateBaseURL)
+	}
+	willApplyKey := patch.ThinkingTranslateAPIKey != nil && !(patch.IfUnset && existingKey != "")
+	if nextBaseURL != "" && !openaiclient.SameOrigin(oldBaseURL, nextBaseURL) && existingKey != "" && !willApplyKey {
+		return sessionproto.CoreSettings{}, false, errors.New("更换思维链翻译端点源站时须显式提供新 API Key 或传空串清空旧密钥")
+	}
+
+	type keyOp int
+	const (
+		keyOpNone keyOp = iota
+		keyOpWrite
+		keyOpDelete
+	)
+	op := keyOpNone
+	var newKey string
+	finalHasKey := existingKey != ""
+	keyChanged := false
+	if willApplyKey {
+		newKey = strings.TrimSpace(*patch.ThinkingTranslateAPIKey)
+		if newKey == "" {
+			if keyFileExists {
+				op = keyOpDelete
+				keyChanged = true
+			}
+			finalHasKey = false
+		} else {
+			if !keyFileExists || newKey != existingKey {
+				op = keyOpWrite
+				keyChanged = true
+			}
+			finalHasKey = true
+		}
+	}
+
+	changed := false
 	changed = applyOptionalStringPatch(&stored.DefaultHarness, patch.DefaultHarness, patch.IfUnset, strings.TrimSpace) || changed
 	changed = applyPtrPatch(&stored.AutoTitle, patch.AutoTitle, patch.IfUnset) || changed
 	changed = applyPtrPatch(&stored.NextSuggestion, patch.NextSuggestion, patch.IfUnset) || changed
@@ -82,10 +156,29 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 		return clean
 	}) || changed
 	changed = applyPtrPatch(&stored.IdleMinutes, patch.IdleMinutes, patch.IfUnset) || changed
+	changed = applyPtrPatch(&stored.ThinkingTranslateEnabled, patch.ThinkingTranslateEnabled, patch.IfUnset) || changed
+	changed = applyOptionalStringPatch(&stored.ThinkingTranslateBaseURL, patch.ThinkingTranslateBaseURL, patch.IfUnset, strings.TrimSpace) || changed
+	changed = applyOptionalStringPatch(&stored.ThinkingTranslateModel, patch.ThinkingTranslateModel, patch.IfUnset, strings.TrimSpace) || changed
+
+	if keyChanged {
+		stored.ThinkingTranslateKeyRev++
+		changed = true
+	}
+
+	// 双写顺序：先原子写/删 0o600 密钥文件，成功后再写 settings.json，避免留下新端点配旧密钥的半更新状态。
+	switch op {
+	case keyOpWrite:
+		if err := atomicfile.Write(s.thinkingKeyPath(), []byte(newKey), 0o600); err != nil {
+			return sessionproto.CoreSettings{}, false, err
+		}
+	case keyOpDelete:
+		if err := os.Remove(s.thinkingKeyPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return sessionproto.CoreSettings{}, false, err
+		}
+	}
 
 	if changed {
 		if err := s.saveLocked(stored); err != nil {
-			s.mu.Unlock()
 			return sessionproto.CoreSettings{}, false, err
 		}
 		if s.legacyIdlePath != "" && stored.IdleMinutes != nil {
@@ -93,11 +186,12 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 		}
 	}
 
-	nextSnap := s.snapshotLocked(stored)
+	nextSnap := s.snapshotLocked(stored, finalHasKey)
 	var listeners []func(prev, next sessionproto.CoreSettings)
 	if changed && len(s.onChange) > 0 {
 		listeners = append(listeners, s.onChange...)
 	}
+	locked = false
 	s.mu.Unlock()
 
 	for _, fn := range listeners {
@@ -155,7 +249,52 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 			return locales.Err("errIdleMinutes", "max", strconv.Itoa(sessionproto.MaxIdleMinutes))
 		}
 	}
+	if p.ThinkingTranslateBaseURL != nil {
+		if val := strings.TrimSpace(*p.ThinkingTranslateBaseURL); val != "" {
+			if err := openaiclient.ValidateBaseURL(val); err != nil {
+				return err
+			}
+		}
+	}
+	if p.ThinkingTranslateModel != nil {
+		if val := strings.TrimSpace(*p.ThinkingTranslateModel); val != "" {
+			if err := openaiclient.ValidateModel(val); err != nil {
+				return err
+			}
+		}
+	}
+	if p.ThinkingTranslateAPIKey != nil {
+		val := strings.TrimSpace(*p.ThinkingTranslateAPIKey)
+		if len(val) > maxThinkingTranslateKeyBytes {
+			return errors.New("API Key 超出最大长度限制")
+		}
+		if err := openaiclient.ValidateAPIKey(val); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (s *SettingsStore) thinkingKeyPath() string {
+	if s.path == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(s.path), thinkingTranslateKeyFilename)
+}
+
+func (s *SettingsStore) readThinkingKeyLocked() (string, bool, error) {
+	p := s.thinkingKeyPath()
+	if p == "" {
+		return "", false, nil
+	}
+	data, err := fsutil.ReadRegularFileLimit(p, maxThinkingTranslateKeyBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return strings.TrimSpace(string(data)), true, nil
 }
 
 func (s *SettingsStore) loadLocked() (storedCoreSettings, error) {
@@ -211,6 +350,22 @@ func sanitizeStored(stored *storedCoreSettings) {
 			stored.IdleMinutes = nil
 		}
 	}
+	if stored.ThinkingTranslateBaseURL != nil {
+		v := strings.TrimSpace(*stored.ThinkingTranslateBaseURL)
+		if v == "" || openaiclient.ValidateBaseURL(v) != nil {
+			stored.ThinkingTranslateBaseURL = nil
+		} else {
+			stored.ThinkingTranslateBaseURL = &v
+		}
+	}
+	if stored.ThinkingTranslateModel != nil {
+		v := strings.TrimSpace(*stored.ThinkingTranslateModel)
+		if v == "" || openaiclient.ValidateModel(v) != nil {
+			stored.ThinkingTranslateModel = nil
+		} else {
+			stored.ThinkingTranslateModel = &v
+		}
+	}
 }
 
 func readLegacyIdleFile(path string) (*int, error) {
@@ -240,7 +395,7 @@ func (s *SettingsStore) saveLocked(stored storedCoreSettings) error {
 	return fsutil.WriteFileAtomic(s.path, data)
 }
 
-func (s *SettingsStore) snapshotLocked(stored storedCoreSettings) sessionproto.CoreSettings {
+func (s *SettingsStore) snapshotLocked(stored storedCoreSettings, hasKey bool) sessionproto.CoreSettings {
 	out := sessionproto.DefaultCoreSettings("")
 	if stored.DefaultHarness != nil {
 		out.DefaultHarness = *stored.DefaultHarness
@@ -265,5 +420,16 @@ func (s *SettingsStore) snapshotLocked(stored storedCoreSettings) sessionproto.C
 		out.IdleMinutes = *stored.IdleMinutes
 		out.IdleMinutesSet = true
 	}
+	if stored.ThinkingTranslateEnabled != nil {
+		out.ThinkingTranslateEnabled = *stored.ThinkingTranslateEnabled
+	}
+	if stored.ThinkingTranslateBaseURL != nil {
+		out.ThinkingTranslateBaseURL = *stored.ThinkingTranslateBaseURL
+	}
+	if stored.ThinkingTranslateModel != nil {
+		out.ThinkingTranslateModel = *stored.ThinkingTranslateModel
+	}
+	out.ThinkingTranslateHasKey = hasKey
+	out.ThinkingTranslateKeyRev = stored.ThinkingTranslateKeyRev
 	return out
 }

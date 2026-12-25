@@ -23256,3 +23256,391 @@ func SwarmDashboardUnavailable(error string) string {
 func (msgs Messages) SwarmDashboardUnavailable(error string) string {
 	return Catalog.Format(msgs.locale, "swarmDashboardUnavailable", map[string]any{"error": error})
 }
+
+// ChatThinkingTranslate says "翻译"
+// in the language the app shows.
+//
+// 展开的已完成思考块内手动触发翻译的轻量按钮文案。
+func ChatThinkingTranslate() string {
+	return i18n.Say(func(l string) string { return In(l).ChatThinkingTranslate() })
+}
+
+// ChatThinkingTranslate says "翻译"
+// in the language of msgs.
+//
+// 展开的已完成思考块内手动触发翻译的轻量按钮文案。
+func (msgs Messages) ChatThinkingTranslate() string {
+	return Catalog.Format(msgs.locale, "chatThinkingTranslate", nil)
+}
+
+// ChatThinkingTranslating says "翻译中…"
+// in the language the app shows.
+//
+// 思考块正在翻译时的轻量状态提示。
+func ChatThinkingTranslating() string {
+	return i18n.Say(func(l string) string { return In(l).ChatThinkingTranslating() })
+}
+
+// ChatThinkingTranslating says "翻译中…"
+// in the language of msgs.
+//
+// 思考块正在翻译时的轻量状态提示。
+func (msgs Messages) ChatThinkingTranslating() string {
+	return Catalog.Format(msgs.locale, "chatThinkingTranslating", nil)
+}
+
+// ChatThinkingShowOriginal says "原文"
+// in the language the app shows.
+//
+// 思考块当前展示译文时切回原文的轻量按钮文案。
+func ChatThinkingShowOriginal() string {
+	return i18n.Say(func(l string) string { return In(l).ChatThinkingShowOriginal() })
+}
+
+// ChatThinkingShowOriginal says "原文"
+// in the language of msgs.
+//
+// 思考块当前展示译文时切回原文的轻量按钮文案。
+func (msgs Messages) ChatThinkingShowOriginal() string {
+	return Catalog.Format(msgs.locale, "chatThinkingShowOriginal", nil)
+}
+
+// ChatThinkingShowTranslation says "译文"
+// in the language the app shows.
+//
+// 思考块当前展示原文时切回译文的轻量按钮文案。
+func ChatThinkingShowTranslation() string {
+	return i18n.Say(func(l string) string { return In(l).ChatThinkingShowTranslation() })
+}
+
+// ChatThinkingShowTranslation says "译文"
+// in the language of msgs.
+//
+// 思考块当前展示原文时切回译文的轻量按钮文案。
+func (msgs Messages) ChatThinkingShowTranslation() string {
+	return Catalog.Format(msgs.locale, "chatThinkingShowTranslation", nil)
+}
+
+// HarnesscfgThinkingTranslate says "思维链翻译"
+// in the language the app shows.
+//
+// 设备设置「这台设备」里思维链翻译入口与弹窗的标题。
+func HarnesscfgThinkingTranslate() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslate() })
+}
+
+// HarnesscfgThinkingTranslate says "思维链翻译"
+// in the language of msgs.
+//
+// 设备设置「这台设备」里思维链翻译入口与弹窗的标题。
+func (msgs Messages) HarnesscfgThinkingTranslate() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslate", nil)
+}
+
+// HarnesscfgThinkingTranslateSummary says "展开已完成思考块时自动翻译为当前界面语言"
+// in the language the app shows.
+//
+// 设备设置「思维链翻译」一行的说明文字。
+func HarnesscfgThinkingTranslateSummary() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateSummary() })
+}
+
+// HarnesscfgThinkingTranslateSummary says "展开已完成思考块时自动翻译为当前界面语言"
+// in the language of msgs.
+//
+// 设备设置「思维链翻译」一行的说明文字。
+func (msgs Messages) HarnesscfgThinkingTranslateSummary() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateSummary", nil)
+}
+
+// HarnesscfgThinkingTranslateOn says "已开启 · {model}"
+// in the language the app shows.
+//
+// 设备设置「思维链翻译」已开启时的状态摘要。
+func HarnesscfgThinkingTranslateOn(model string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateOn(model) })
+}
+
+// HarnesscfgThinkingTranslateOn says "已开启 · {model}"
+// in the language of msgs.
+//
+// 设备设置「思维链翻译」已开启时的状态摘要。
+func (msgs Messages) HarnesscfgThinkingTranslateOn(model string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateOn", map[string]any{"model": model})
+}
+
+// HarnesscfgThinkingTranslateOff says "未开启"
+// in the language the app shows.
+//
+// 设备设置「思维链翻译」未开启时的状态摘要。
+func HarnesscfgThinkingTranslateOff() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateOff() })
+}
+
+// HarnesscfgThinkingTranslateOff says "未开启"
+// in the language of msgs.
+//
+// 设备设置「思维链翻译」未开启时的状态摘要。
+func (msgs Messages) HarnesscfgThinkingTranslateOff() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateOff", nil)
+}
+
+// HarnesscfgThinkingTranslateEnabled says "启用自动翻译"
+// in the language the app shows.
+//
+// 思维链翻译设置弹窗中启用自动翻译的开关标题。
+func HarnesscfgThinkingTranslateEnabled() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateEnabled() })
+}
+
+// HarnesscfgThinkingTranslateEnabled says "启用自动翻译"
+// in the language of msgs.
+//
+// 思维链翻译设置弹窗中启用自动翻译的开关标题。
+func (msgs Messages) HarnesscfgThinkingTranslateEnabled() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateEnabled", nil)
+}
+
+// HarnesscfgThinkingTranslateBaseURL says "Base URL"
+// in the language the app shows.
+//
+// 思维链翻译设置弹窗中 OpenAI-compatible
+// 端点地址的字段标题。
+func HarnesscfgThinkingTranslateBaseURL() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateBaseURL() })
+}
+
+// HarnesscfgThinkingTranslateBaseURL says "Base URL"
+// in the language of msgs.
+//
+// 思维链翻译设置弹窗中 OpenAI-compatible
+// 端点地址的字段标题。
+func (msgs Messages) HarnesscfgThinkingTranslateBaseURL() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateBaseURL", nil)
+}
+
+// HarnesscfgThinkingTranslateAPIKey says "API Key"
+// in the language the app shows.
+//
+// 思维链翻译设置弹窗中 API Key 密码框的字段标题。
+func HarnesscfgThinkingTranslateAPIKey() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateAPIKey() })
+}
+
+// HarnesscfgThinkingTranslateAPIKey says "API Key"
+// in the language of msgs.
+//
+// 思维链翻译设置弹窗中 API Key 密码框的字段标题。
+func (msgs Messages) HarnesscfgThinkingTranslateAPIKey() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateAPIKey", nil)
+}
+
+// HarnesscfgThinkingTranslateAPIKeyOptional says "可选（本地无鉴权端点可留空）"
+// in the language the app shows.
+//
+// 未保存密钥时 API Key 密码框的占位提示。
+func HarnesscfgThinkingTranslateAPIKeyOptional() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateAPIKeyOptional() })
+}
+
+// HarnesscfgThinkingTranslateAPIKeyOptional says "可选（本地无鉴权端点可留空）"
+// in the language of msgs.
+//
+// 未保存密钥时 API Key 密码框的占位提示。
+func (msgs Messages) HarnesscfgThinkingTranslateAPIKeyOptional() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateAPIKeyOptional", nil)
+}
+
+// HarnesscfgThinkingTranslateClearKey says "清除已存密钥"
+// in the language the app shows.
+//
+// 标记保存时清空主机已存翻译密钥的按钮文案。
+func HarnesscfgThinkingTranslateClearKey() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateClearKey() })
+}
+
+// HarnesscfgThinkingTranslateClearKey says "清除已存密钥"
+// in the language of msgs.
+//
+// 标记保存时清空主机已存翻译密钥的按钮文案。
+func (msgs Messages) HarnesscfgThinkingTranslateClearKey() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateClearKey", nil)
+}
+
+// HarnesscfgThinkingTranslateKeepKey says "保留已存密钥"
+// in the language the app shows.
+//
+// 撤销清除已存翻译密钥的按钮文案。
+func HarnesscfgThinkingTranslateKeepKey() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateKeepKey() })
+}
+
+// HarnesscfgThinkingTranslateKeepKey says "保留已存密钥"
+// in the language of msgs.
+//
+// 撤销清除已存翻译密钥的按钮文案。
+func (msgs Messages) HarnesscfgThinkingTranslateKeepKey() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateKeepKey", nil)
+}
+
+// HarnesscfgThinkingTranslateClearKeyNote says "保存后将清除此主机已存的密钥"
+// in the language the app shows.
+//
+// 已标记清除主机翻译密钥时的提示说明。
+func HarnesscfgThinkingTranslateClearKeyNote() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateClearKeyNote() })
+}
+
+// HarnesscfgThinkingTranslateClearKeyNote says "保存后将清除此主机已存的密钥"
+// in the language of msgs.
+//
+// 已标记清除主机翻译密钥时的提示说明。
+func (msgs Messages) HarnesscfgThinkingTranslateClearKeyNote() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateClearKeyNote", nil)
+}
+
+// HarnesscfgThinkingTranslateOriginChangedNote says "服务地址源站已变更，请重新填写密钥或清除旧密钥"
+// in the language the app shows.
+//
+// 修改 Base URL 源站且仍保留旧密钥时的安全提示。
+func HarnesscfgThinkingTranslateOriginChangedNote() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateOriginChangedNote() })
+}
+
+// HarnesscfgThinkingTranslateOriginChangedNote says "服务地址源站已变更，请重新填写密钥或清除旧密钥"
+// in the language of msgs.
+//
+// 修改 Base URL 源站且仍保留旧密钥时的安全提示。
+func (msgs Messages) HarnesscfgThinkingTranslateOriginChangedNote() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateOriginChangedNote", nil)
+}
+
+// HarnesscfgThinkingTranslateModel says "Model"
+// in the language the app shows.
+//
+// 思维链翻译设置弹窗中模型名称的字段标题。
+func HarnesscfgThinkingTranslateModel() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateModel() })
+}
+
+// HarnesscfgThinkingTranslateModel says "Model"
+// in the language of msgs.
+//
+// 思维链翻译设置弹窗中模型名称的字段标题。
+func (msgs Messages) HarnesscfgThinkingTranslateModel() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateModel", nil)
+}
+
+// HarnesscfgThinkingTranslateModelNote says "建议使用轻量非推理模型，响应更快、成本更低"
+// in the language the app shows.
+//
+// 思维链翻译设置弹窗中模型字段下方的简短建议。
+func HarnesscfgThinkingTranslateModelNote() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateModelNote() })
+}
+
+// HarnesscfgThinkingTranslateModelNote says "建议使用轻量非推理模型，响应更快、成本更低"
+// in the language of msgs.
+//
+// 思维链翻译设置弹窗中模型字段下方的简短建议。
+func (msgs Messages) HarnesscfgThinkingTranslateModelNote() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateModelNote", nil)
+}
+
+// HarnesscfgThinkingTranslateTest says "测试连接"
+// in the language the app shows.
+//
+// 思维链翻译设置弹窗中测试端点连通性的按钮文案。
+func HarnesscfgThinkingTranslateTest() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateTest() })
+}
+
+// HarnesscfgThinkingTranslateTest says "测试连接"
+// in the language of msgs.
+//
+// 思维链翻译设置弹窗中测试端点连通性的按钮文案。
+func (msgs Messages) HarnesscfgThinkingTranslateTest() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateTest", nil)
+}
+
+// HarnesscfgThinkingTranslateTesting says "正在测试…"
+// in the language the app shows.
+//
+// 思维链翻译端点测试进行中的状态文案。
+func HarnesscfgThinkingTranslateTesting() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateTesting() })
+}
+
+// HarnesscfgThinkingTranslateTesting says "正在测试…"
+// in the language of msgs.
+//
+// 思维链翻译端点测试进行中的状态文案。
+func (msgs Messages) HarnesscfgThinkingTranslateTesting() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateTesting", nil)
+}
+
+// HarnesscfgThinkingTranslateTestOK says "连接成功"
+// in the language the app shows.
+//
+// 思维链翻译端点测试通过时的提示文案。
+func HarnesscfgThinkingTranslateTestOK() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateTestOK() })
+}
+
+// HarnesscfgThinkingTranslateTestOK says "连接成功"
+// in the language of msgs.
+//
+// 思维链翻译端点测试通过时的提示文案。
+func (msgs Messages) HarnesscfgThinkingTranslateTestOK() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateTestOK", nil)
+}
+
+// HarnesscfgThinkingTranslateTestFailed says "测试失败：{error}"
+// in the language the app shows.
+//
+// 思维链翻译端点测试失败时的提示文案。
+func HarnesscfgThinkingTranslateTestFailed(error string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateTestFailed(error) })
+}
+
+// HarnesscfgThinkingTranslateTestFailed says "测试失败：{error}"
+// in the language of msgs.
+//
+// 思维链翻译端点测试失败时的提示文案。
+func (msgs Messages) HarnesscfgThinkingTranslateTestFailed(error string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateTestFailed", map[string]any{"error": error})
+}
+
+// HarnesscfgThinkingTranslateNeedConfig says "请填写 Base URL 和 Model"
+// in the language the app shows.
+//
+// 启用自动翻译或测试连接时缺少 Base URL 或 Model
+// 的校验提示。
+func HarnesscfgThinkingTranslateNeedConfig() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateNeedConfig() })
+}
+
+// HarnesscfgThinkingTranslateNeedConfig says "请填写 Base URL 和 Model"
+// in the language of msgs.
+//
+// 启用自动翻译或测试连接时缺少 Base URL 或 Model
+// 的校验提示。
+func (msgs Messages) HarnesscfgThinkingTranslateNeedConfig() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateNeedConfig", nil)
+}
+
+// HarnesscfgThinkingTranslateNeedKeyOnOriginChange says "更改 Base URL 源站时请重新填写密钥或先清除旧密钥"
+// in the language the app shows.
+//
+// 更改 Base URL 源站却省略密钥时的提交拦截提示。
+func HarnesscfgThinkingTranslateNeedKeyOnOriginChange() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateNeedKeyOnOriginChange() })
+}
+
+// HarnesscfgThinkingTranslateNeedKeyOnOriginChange says "更改 Base URL 源站时请重新填写密钥或先清除旧密钥"
+// in the language of msgs.
+//
+// 更改 Base URL 源站却省略密钥时的提交拦截提示。
+func (msgs Messages) HarnesscfgThinkingTranslateNeedKeyOnOriginChange() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateNeedKeyOnOriginChange", nil)
+}

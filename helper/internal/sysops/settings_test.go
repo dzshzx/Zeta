@@ -1,12 +1,16 @@
 package sysops
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -167,5 +171,277 @@ func TestSettingsStoreRejectsPipeBeforeMigration(t *testing.T) {
 				t.Fatal("原文件被改写")
 			}
 		})
+	}
+}
+
+func TestSettingsStoreThinkingTranslateKeyIsolationAndOriginGuard(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	settingsPath := filepath.Join(dir, "settings.json")
+	keyPath := filepath.Join(dir, "thinking-translate-key")
+	store := NewSettingsStore(settingsPath, "", nil)
+
+	strPtr := func(s string) *string { return &s }
+	boolPtr := func(b bool) *bool { return &b }
+
+	// 1. 初始保存配置与密钥：密钥单独落 0o600 文件，绝不进 settings.json
+	secret1 := "sk-first-secret-111111"
+	snap, changed, err := store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateEnabled: boolPtr(true),
+		ThinkingTranslateBaseURL: strPtr("https://api.example.com/v1"),
+		ThinkingTranslateModel:   strPtr("gpt-4o-mini"),
+		ThinkingTranslateAPIKey:  strPtr(secret1),
+	})
+	if err != nil || !changed {
+		t.Fatalf("initial Update failed: changed=%v err=%v", changed, err)
+	}
+	if !snap.ThinkingTranslateEnabled || snap.ThinkingTranslateBaseURL != "https://api.example.com/v1" ||
+		snap.ThinkingTranslateModel != "gpt-4o-mini" || !snap.ThinkingTranslateHasKey || snap.ThinkingTranslateKeyRev != 1 {
+		t.Fatalf("unexpected initial snap: %#v", snap)
+	}
+	if !snap.ThinkingTranslateReady() {
+		t.Fatal("expected ThinkingTranslateReady() == true")
+	}
+
+	rawSettings, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawSettings), secret1) || strings.Contains(string(rawSettings), "thinking_translate_api_key") {
+		t.Fatalf("settings.json must never contain API key: %s", rawSettings)
+	}
+	fi, err := os.Stat(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Fatalf("key file mode = %o, want 0600", fi.Mode().Perm())
+	}
+	readSnap, readKey, err := store.ReadThinkingTranslateConfig()
+	if err != nil || readSnap != snap || readKey != secret1 {
+		t.Fatalf("ReadThinkingTranslateConfig = (%#v, %q, %v)", readSnap, readKey, err)
+	}
+
+	// 2. 原地轮换密钥（HasKey 保持 true）：递增 ThinkingTranslateKeyRev 且 changed=true
+	secret2 := "sk-second-secret-222222"
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateAPIKey: strPtr(secret2),
+	})
+	if err != nil || !changed || !snap.ThinkingTranslateHasKey || snap.ThinkingTranslateKeyRev != 2 {
+		t.Fatalf("key rotation failed: snap=%#v changed=%v err=%v", snap, changed, err)
+	}
+
+	// 写入相同密钥：不递增 KeyRev，changed=false
+	snapSame, changedSame, err := store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateAPIKey: strPtr("  " + secret2 + "\n"),
+	})
+	if err != nil || changedSame || snapSame.ThinkingTranslateKeyRev != 2 {
+		t.Fatalf("identical key should be noop: snap=%#v changed=%v err=%v", snapSame, changedSame, err)
+	}
+
+	// 3. IfUnset 不覆盖已存非空密钥
+	snapIfUnset, changedIfUnset, err := store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateAPIKey: strPtr("sk-should-not-overwrite"),
+		IfUnset:                 true,
+	})
+	if err != nil || changedIfUnset || snapIfUnset.ThinkingTranslateKeyRev != 2 {
+		t.Fatalf("IfUnset overwrote existing key: snap=%#v changed=%v err=%v", snapIfUnset, changedIfUnset, err)
+	}
+	if _, gotKey, err := store.ReadThinkingTranslateConfig(); err != nil || gotKey != secret2 {
+		t.Fatalf("key after IfUnset = %q, want %q (err=%v)", gotKey, secret2, err)
+	}
+
+	// 4. 同源站路径/大小写/默认端口变化，允许省略 api_key 沿用旧密钥
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateBaseURL: strPtr("HTTPS://API.EXAMPLE.COM:443/v2"),
+	})
+	if err != nil || !changed || !snap.ThinkingTranslateHasKey || snap.ThinkingTranslateKeyRev != 2 {
+		t.Fatalf("same-origin update failed: snap=%#v changed=%v err=%v", snap, changed, err)
+	}
+
+	// 5. 换源站（不同主机或不同 scheme）且省略 api_key（nil）时拒绝保存，且不改写磁盘
+	for _, crossURL := range []string{
+		"https://evil.example.com/v1",
+		"http://api.example.com/v1",
+		"https://api.example.com:8443/v1",
+	} {
+		if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{
+			ThinkingTranslateBaseURL: strPtr(crossURL),
+		}); err == nil || ch {
+			t.Fatalf("cross-origin update to %q without api_key should fail (changed=%v)", crossURL, ch)
+		}
+	}
+	if afterSnap, afterKey, err := store.ReadThinkingTranslateConfig(); err != nil ||
+		afterSnap.ThinkingTranslateBaseURL != "HTTPS://API.EXAMPLE.COM:443/v2" || afterKey != secret2 {
+		t.Fatalf("failed cross-origin update mutated state: snap=%#v key=%q err=%v", afterSnap, afterKey, err)
+	}
+
+	// 6. 换源站并显式传新密钥：允许保存，先换密钥再写 settings.json，KeyRev 递增
+	secret3 := "sk-third-secret-333333"
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateBaseURL: strPtr("https://new-provider.example.com/v1"),
+		ThinkingTranslateAPIKey:  strPtr(secret3),
+	})
+	if err != nil || !changed || !snap.ThinkingTranslateHasKey || snap.ThinkingTranslateKeyRev != 3 {
+		t.Fatalf("cross-origin update with new key failed: snap=%#v changed=%v err=%v", snap, changed, err)
+	}
+	if _, gotKey, err := store.ReadThinkingTranslateConfig(); err != nil || gotKey != secret3 {
+		t.Fatalf("key after cross-origin rotate = %q, want %q", gotKey, secret3)
+	}
+
+	// 7. 换源站并显式传 "" 清空旧密钥：允许保存，删除密钥文件，HasKey=false，KeyRev 递增
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateBaseURL: strPtr("http://127.0.0.1:11434/v1"),
+		ThinkingTranslateAPIKey:  strPtr(""),
+	})
+	if err != nil || !changed || snap.ThinkingTranslateHasKey || snap.ThinkingTranslateKeyRev != 4 {
+		t.Fatalf("cross-origin clear key failed: snap=%#v changed=%v err=%v", snap, changed, err)
+	}
+	if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
+		t.Fatalf("key file should be deleted after clear, err=%v", err)
+	}
+
+	// 再次清空不存在的密钥文件：noop
+	snapNoop, changedNoop, err := store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateAPIKey: strPtr(""),
+	})
+	if err != nil || changedNoop || snapNoop.ThinkingTranslateKeyRev != 4 {
+		t.Fatalf("second clear should be noop: snap=%#v changed=%v err=%v", snapNoop, changedNoop, err)
+	}
+
+	// 8. 无已存密钥时换源站且省略 api_key：允许
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateBaseURL: strPtr("http://127.0.0.1:8080/v1"),
+	})
+	if err != nil || !changed || snap.ThinkingTranslateHasKey {
+		t.Fatalf("cross-origin without stored key should succeed: snap=%#v changed=%v err=%v", snap, changed, err)
+	}
+
+	// 9. 无已存密钥时 IfUnset 允许首次写入密钥
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateAPIKey: strPtr("sk-ifunset-first"),
+		IfUnset:                 true,
+	})
+	if err != nil || !changed || !snap.ThinkingTranslateHasKey || snap.ThinkingTranslateKeyRev != 5 {
+		t.Fatalf("IfUnset initial key write failed: snap=%#v changed=%v err=%v", snap, changed, err)
+	}
+}
+
+func TestSettingsStoreThinkingTranslateValidationAndKeyFileLimits(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	settingsPath := filepath.Join(dir, "settings.json")
+	keyPath := filepath.Join(dir, "thinking-translate-key")
+	store := NewSettingsStore(settingsPath, "", nil)
+	strPtr := func(s string) *string { return &s }
+
+	badPatches := []struct {
+		name  string
+		patch sessionproto.CoreSettingsPatch
+	}{
+		{"url with userinfo", sessionproto.CoreSettingsPatch{ThinkingTranslateBaseURL: strPtr("https://user:pass@api.example.com/v1")}},
+		{"ftp scheme", sessionproto.CoreSettingsPatch{ThinkingTranslateBaseURL: strPtr("ftp://api.example.com/v1")}},
+		{"file scheme", sessionproto.CoreSettingsPatch{ThinkingTranslateBaseURL: strPtr("file:///etc/passwd")}},
+		{"empty host", sessionproto.CoreSettingsPatch{ThinkingTranslateBaseURL: strPtr("https:///v1")}},
+		{"model with space", sessionproto.CoreSettingsPatch{ThinkingTranslateModel: strPtr("gpt 4")}},
+		{"model too long", sessionproto.CoreSettingsPatch{ThinkingTranslateModel: strPtr(strings.Repeat("a", 201))}},
+		{"model with control char", sessionproto.CoreSettingsPatch{ThinkingTranslateModel: strPtr("gpt-4\nmini")}},
+		{"api key with space", sessionproto.CoreSettingsPatch{ThinkingTranslateAPIKey: strPtr("sk-abc def")}},
+		{"api key with newline", sessionproto.CoreSettingsPatch{ThinkingTranslateAPIKey: strPtr("sk-abc\ndef")}},
+		{"api key over 64KiB", sessionproto.CoreSettingsPatch{ThinkingTranslateAPIKey: strPtr(strings.Repeat("k", (64<<10)+1))}},
+	}
+	for _, tc := range badPatches {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, ch, err := store.Update(tc.patch); err == nil || ch {
+				t.Fatalf("expected validation error for %s, got changed=%v err=%v", tc.name, ch, err)
+			}
+		})
+	}
+	if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
+		t.Fatalf("invalid patches should not create key file: %v", err)
+	}
+
+	// 恰好 64 KiB 的密钥可正常写入并读回
+	exactDir := t.TempDir()
+	exactStore := NewSettingsStore(filepath.Join(exactDir, "settings.json"), "", nil)
+	exactKey := strings.Repeat("k", 64<<10)
+	if snap, ch, err := exactStore.Update(sessionproto.CoreSettingsPatch{ThinkingTranslateAPIKey: strPtr(exactKey)}); err != nil || !ch || !snap.ThinkingTranslateHasKey {
+		t.Fatalf("exact 64KiB key update failed: snap=%#v changed=%v err=%v", snap, ch, err)
+	}
+	if _, gotKey, err := exactStore.ReadThinkingTranslateConfig(); err != nil || gotKey != exactKey {
+		t.Fatalf("exact 64KiB key read back failed: len=%d err=%v", len(gotKey), err)
+	}
+
+	// 超过 64 KiB 的密钥文件拒绝读取
+	oversizedDir := t.TempDir()
+	oversizedStore := NewSettingsStore(filepath.Join(oversizedDir, "settings.json"), "", nil)
+	if err := os.WriteFile(filepath.Join(oversizedDir, "thinking-translate-key"), make([]byte, (64<<10)+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oversizedStore.Read(); !errors.Is(err, fsutil.ErrFileTooLarge) {
+		t.Fatalf("Read with oversized key file err = %v, want ErrFileTooLarge", err)
+	}
+
+	// 密钥文件是命名管道时非阻塞拒绝
+	if runtime.GOOS != "windows" {
+		fifoDir := t.TempDir()
+		fifoKey := filepath.Join(fifoDir, "thinking-translate-key")
+		if err := syscall.Mkfifo(fifoKey, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fifoStore := NewSettingsStore(filepath.Join(fifoDir, "settings.json"), "", nil)
+		done := make(chan error, 1)
+		go func() {
+			_, err := fifoStore.Read()
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("Read with FIFO key file should fail")
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("Read with FIFO key file blocked")
+		}
+	}
+
+	// 孤儿密钥文件（磁盘有密钥但 settings.json 无 BaseURL）：首次设置 BaseURL 省略 api_key 必须拒绝
+	orphanDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(orphanDir, "thinking-translate-key"), []byte("sk-orphan\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	orphanStore := NewSettingsStore(filepath.Join(orphanDir, "settings.json"), "", nil)
+	if _, ch, err := orphanStore.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateBaseURL: strPtr("https://api.example.com/v1"),
+	}); err == nil || ch {
+		t.Fatalf("orphan key file + new BaseURL without api_key must be rejected: changed=%v err=%v", ch, err)
+	}
+
+	// 双写顺序：若密钥文件写/删失败，settings.json 不得提前写入新 BaseURL
+	failDir := t.TempDir()
+	failSettingsPath := filepath.Join(failDir, "settings.json")
+	failKeyPath := filepath.Join(failDir, "thinking-translate-key")
+	failStore := NewSettingsStore(failSettingsPath, "", nil)
+	if _, _, err := failStore.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateBaseURL: strPtr("https://old.example.com/v1"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 在 keyPath 建一个非空目录，使 atomicfile.Write 替换或删除 keyPath 失败（同时也校验 non-regular 读取拦截）
+	if err := os.MkdirAll(filepath.Join(failKeyPath, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, ch, err := failStore.Update(sessionproto.CoreSettingsPatch{
+		ThinkingTranslateBaseURL: strPtr("https://new.example.com/v1"),
+		ThinkingTranslateAPIKey:  strPtr("sk-new"),
+	}); err == nil || ch {
+		t.Fatalf("expected failure when key path is a directory, got changed=%v err=%v", ch, err)
+	}
+	rawFail, err := os.ReadFile(failSettingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawFail), "https://new.example.com/v1") {
+		t.Fatalf("settings.json was updated despite key write failure: %s", rawFail)
 	}
 }

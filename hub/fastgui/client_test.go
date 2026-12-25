@@ -10,7 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/openaiclient"
 )
 
 func TestClient_KeepAliveProtectedExtraBodyAndSanitizedErrors(t *testing.T) {
@@ -26,7 +27,6 @@ func TestClient_KeepAliveProtectedExtraBodyAndSanitizedErrors(t *testing.T) {
 			return
 		}
 		if n == 1 {
-			// Transient 503 should retry cleanly while draining body.
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("upstream busy sk-secret-token-xyz"))
 			return
@@ -114,35 +114,7 @@ func TestClient_PermanentErrorRedactsAPIKey(t *testing.T) {
 	}
 }
 
-type fakeTimeoutErr struct{ msg string }
-
-func (e fakeTimeoutErr) Error() string   { return e.msg }
-func (e fakeTimeoutErr) Timeout() bool   { return true }
-func (e fakeTimeoutErr) Temporary() bool { return true }
-
-func TestClient_SanitizeErrorPreservesClassificationWithoutUnwrap(t *testing.T) {
-	c := &Client{apiKey: "sk-leak"}
-	err := c.sanitizeError(fakeTimeoutErr{msg: "dial failed for sk-leak"})
-	if strings.Contains(err.Error(), "sk-leak") {
-		t.Fatalf("apiKey leaked: %s", err.Error())
-	}
-	if errors.Unwrap(err) != nil {
-		t.Fatalf("sanitizedError must not expose raw error via Unwrap")
-	}
-	var te interface{ Timeout() bool }
-	if !errors.As(err, &te) || !te.Timeout() {
-		t.Fatalf("expected sanitizedError to preserve Timeout()=true")
-	}
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected sanitizedError to match context.DeadlineExceeded")
-	}
-	cancelErr := c.sanitizeError(errors.Join(context.Canceled, errors.New("req sk-leak")))
-	if strings.Contains(cancelErr.Error(), "sk-leak") || !errors.Is(cancelErr, context.Canceled) {
-		t.Fatalf("expected sanitized canceled error matching context.Canceled, got %v", cancelErr)
-	}
-}
-
-func TestClient_NegativeMaxRetriesDisablesRetriesAndNonRetryableTransport(t *testing.T) {
+func TestClient_NegativeMaxRetriesAndSchemeValidation(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -168,29 +140,8 @@ func TestClient_NegativeMaxRetriesDisablesRetriesAndNonRetryableTransport(t *tes
 		t.Fatalf("calls = %d, want 1 when MaxRetries=-1", calls.Load())
 	}
 
-	// Non-retryable scheme error
-	badClient, _ := NewClient(ClientConfig{BaseURL: "ftp://example.invalid", Model: "m", RetryBackoff: time.Millisecond})
-	if _, err := badClient.Chat(context.Background(), ChatRequest{Messages: []Message{{Role: RoleUser, Content: "hi"}}}); err == nil {
-		t.Fatalf("expected unsupported protocol scheme error")
-	}
-	if isRetryableTransportErr(errors.New("unsupported protocol scheme \"ftp\""), context.Background()) {
-		t.Fatalf("unsupported protocol scheme must not be retryable")
-	}
-	canceledCtx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if isRetryableTransportErr(errors.New("timeout"), canceledCtx) {
-		t.Fatalf("canceled reqCtx error must not be retryable")
-	}
-}
-
-func TestTruncateUTF8_PreservesRuneBoundary(t *testing.T) {
-	s := strings.Repeat("中", 200) // 600 bytes
-	got := truncateUTF8(s, 400)
-	if !strings.HasSuffix(got, "...") {
-		t.Fatalf("expected ellipsis suffix")
-	}
-	if !utf8.ValidString(got) {
-		t.Fatalf("truncateUTF8 broke UTF-8 sequence: %q", got)
+	if _, err := NewClient(ClientConfig{BaseURL: "ftp://example.invalid", Model: "m"}); !errors.Is(err, openaiclient.ErrInvalidBaseURL) {
+		t.Fatalf("expected ErrInvalidBaseURL for ftp scheme, got %v", err)
 	}
 }
 

@@ -241,3 +241,51 @@ func TestCoreSettingsNextSuggestionValueComparisonAndSync(t *testing.T) {
 		t.Fatalf("切回 NextSuggestion=true 后缓存不对：%+v", got)
 	}
 }
+
+func TestThinkingTranslateSettingsAndKeyRevBumpDevicesRev(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := sessionproto.CoreSettings{
+		DefaultHarness:           sessionproto.HarnessAgy,
+		AutoTitle:                true,
+		NextSuggestion:           true,
+		IdleMinutes:              10,
+		ThinkingTranslateEnabled: true,
+		ThinkingTranslateBaseURL: "https://api.example.com/v1",
+		ThinkingTranslateModel:   "gpt-4o-mini",
+		ThinkingTranslateHasKey:  true,
+		ThinkingTranslateKeyRev:  1,
+	}
+	rev0 := h.revs.Devices
+	h.ApplyCoreSettings(x.ID, base)
+	rev1 := h.revs.Devices
+	if rev1 <= rev0 {
+		t.Fatalf("首次应用思维链翻译设置应推进 Devices rev：%d -> %d", rev0, rev1)
+	}
+	got, ready := h.CoreSettings(x.ID)
+	if !ready || got != base || !got.ThinkingTranslateReady() {
+		t.Fatalf("CoreSettings 未完整保留思维链翻译字段：ready=%v got=%+v", ready, got)
+	}
+
+	// 重复相同快照不推进版本号
+	h.ApplyCoreSettings(x.ID, base)
+	if h.revs.Devices != rev1 {
+		t.Fatalf("相同快照不应推进 Devices rev：%d -> %d", rev1, h.revs.Devices)
+	}
+
+	// 原地轮换密钥：HasKey 保持 true，仅 KeyRev 递增时必须推进 Devices rev
+	rotated := base
+	rotated.ThinkingTranslateKeyRev = 2
+	h.ApplyCoreSettings(x.ID, rotated)
+	if h.revs.Devices <= rev1 {
+		t.Fatalf("仅 ThinkingTranslateKeyRev 变化应推进 Devices rev：%d -> %d", rev1, h.revs.Devices)
+	}
+	got2, _ := h.CoreSettings(x.ID)
+	if got2.ThinkingTranslateKeyRev != 2 {
+		t.Fatalf("ThinkingTranslateKeyRev = %d, want 2", got2.ThinkingTranslateKeyRev)
+	}
+}

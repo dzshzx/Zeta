@@ -263,7 +263,15 @@ func androidState() State {
 	return State{
 		Seq: 7,
 		Devices: []Device{
-			{ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me", Fingerprint: "SHA256:def", DefaultHarness: "agy"},
+			{
+				ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me",
+				Fingerprint: "SHA256:def", DefaultHarness: "agy",
+				ThinkingTranslateEnabled: true,
+				ThinkingTranslateBaseURL: "https://api.example.com/v1",
+				ThinkingTranslateModel:   "gpt-4o-mini",
+				ThinkingTranslateHasKey:  true,
+				ThinkingTranslateKeyRev:  2,
+			},
 		},
 		Listed:  "",
 		Backend: "dev-2",
@@ -379,6 +387,8 @@ func TestCoreForwardContract(t *testing.T) {
 		"system.cli",
 		"system.cli_update",
 		"system.cli_install",
+		"system.translate_thinking",
+		"system.test_thinking_translate",
 		"diag.list",
 		"storage.scan",
 		"images.file",

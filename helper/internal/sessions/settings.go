@@ -14,19 +14,27 @@ import (
 // SettingsHandler 挂载 system.settings、system.set_settings 与 system.settings_watch，
 // 统一管理主机级核心设置并向所有订阅客户端实时广播变更。
 type SettingsHandler struct {
-	store *sysops.SettingsStore
+	store     *sysops.SettingsStore
+	onChanged []func(sessionproto.CoreSettings)
 
-	// sendMu 串行化 Update+broadcast 与订阅初始 Read+Send，避免并发修改/首推在客户端侧乱序覆写；
+	// sendMu 串行化 Update+onChanged+broadcast 与订阅初始 Read+Send，避免并发修改/首推在客户端侧乱序覆写；
 	// clients 的增删另由 mu 保护，确保客户端断开（Gone）不会因慢发送而阻塞。
 	sendMu  sync.Mutex
 	mu      sync.Mutex
 	clients map[*core.Client]struct{}
 }
 
-func NewSettingsHandler(store *sysops.SettingsStore) *SettingsHandler {
+func NewSettingsHandler(store *sysops.SettingsStore, onChanged ...func(sessionproto.CoreSettings)) *SettingsHandler {
+	var cbs []func(sessionproto.CoreSettings)
+	for _, fn := range onChanged {
+		if fn != nil {
+			cbs = append(cbs, fn)
+		}
+	}
 	return &SettingsHandler{
-		store:   store,
-		clients: map[*core.Client]struct{}{},
+		store:     store,
+		onChanged: cbs,
+		clients:   map[*core.Client]struct{}{},
 	}
 }
 
@@ -42,6 +50,9 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		h.sendMu.Lock()
 		snap, changed, err := h.store.Update(patch)
 		if err == nil && changed {
+			for _, fn := range h.onChanged {
+				fn(snap)
+			}
 			h.broadcast(snap)
 		}
 		h.sendMu.Unlock()

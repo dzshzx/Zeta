@@ -10,6 +10,7 @@ import (
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub"
@@ -28,18 +29,19 @@ import (
 // chatPane 是聊天窗格的界面状态：跟着中枢的一个对话（src），换了对话就换一个新的。收到窗口更新通知后，按本地游标
 // 从协议层 ReadSince 读出（主线程上），条目的变化依次套给聊天列表。
 type chatPane struct {
-	convID      string
-	src         *hub.Chat
-	conv        *chat.Conversation
-	sessionID   atomic.Value
-	mdLoader    atomic.Pointer[func(string) ([]byte, error)]
-	revs        chat.Revs
-	itemSeq     uint64
-	turnChanges *[]chat.TurnChange
-	turnSeq     uint64
-	synced      bool
-	list        *chatview.Chat
-	state       chat.State
+	convID          string
+	src             *hub.Chat
+	conv            *chat.Conversation
+	translateRemote *hub.Remote
+	sessionID       atomic.Value
+	mdLoader        atomic.Pointer[func(string) ([]byte, error)]
+	revs            chat.Revs
+	itemSeq         uint64
+	turnChanges     *[]chat.TurnChange
+	turnSeq         uint64
+	synced          bool
+	list            *chatview.Chat
+	state           chat.State
 	// harness 是第一次看到这份对话状态时那台设备的工具模型清单；还是它时才拿对话报的清单去更新。
 	harness *hub.ModelHarness
 	// modelMenu 缓存按当前模型来源与对话状态算好的 ModelMenuSpec，输入不变时直接复用。
@@ -147,6 +149,85 @@ func (a *Page) wireStores(list *chatview.Chat, backend, convKey, subagentID stri
 	list.MermaidCache = a.mermaidCache
 	list.ToolDetails = a.toolDetailStore
 	list.ToolDetailScope = toolDetailScopeFor(backend, subagentID, sessionFn)
+	list.ThinkingTranslations = a.thinkingTranslateStore
+}
+
+func (a *Page) syncPaneThinkingTranslate(p *chatPane, backend string, force bool) {
+	if p == nil {
+		return
+	}
+	a.syncThinkingTranslate(p.list, backend, &p.translateRemote, force)
+	for _, sp := range p.pages.stack {
+		if sp.agent != nil {
+			a.syncThinkingTranslate(sp.agent.list, backend, &sp.agent.translateRemote, force)
+		}
+	}
+	for _, t := range p.ws.tabs {
+		for _, sp := range t.stack {
+			if sp.agent != nil {
+				a.syncThinkingTranslate(sp.agent.list, backend, &sp.agent.translateRemote, force)
+			}
+		}
+	}
+}
+
+func (a *Page) syncThinkingTranslate(list *chatview.Chat, backend string, boundRemote **hub.Remote, force bool) {
+	if list.ThinkingTranslateConfig == nil {
+		list.ThinkingTranslateConfig = func() chatview.ThinkingTranslateConfig {
+			cs, ready := a.hub.CoreSettings(backend)
+			offline := !ready || !a.hub.Usable(backend) || a.hub.Remote(backend) == nil
+			return chatview.ThinkingTranslateConfig{
+				Backend: backend,
+				Enabled: cs.ThinkingTranslateEnabled,
+				BaseURL: cs.ThinkingTranslateBaseURL,
+				Model:   cs.ThinkingTranslateModel,
+				HasKey:  cs.ThinkingTranslateHasKey,
+				KeyRev:  cs.ThinkingTranslateKeyRev,
+				Offline: offline,
+			}
+		}
+	}
+	r := a.hub.Remote(backend)
+	if !a.hub.Usable(backend) || r == nil {
+		if list.TranslateThinking != nil {
+			list.TranslateThinking = nil
+			list.CancelThinkingTranslations()
+		}
+		if boundRemote != nil {
+			*boundRemote = nil
+		}
+		return
+	}
+	sameRemote := boundRemote != nil && *boundRemote == r
+	if !force && list.TranslateThinking != nil && sameRemote {
+		return
+	}
+	caller, err := a.hub.ThinkingTranslateCaller(backend)
+	if err != nil {
+		list.TranslateThinking = nil
+		if boundRemote != nil {
+			*boundRemote = nil
+		}
+		return
+	}
+	if boundRemote != nil {
+		*boundRemote = r
+	}
+	list.TranslateThinking = func(ctx context.Context, text, targetLocale string, manual bool) (chatview.ThinkingTranslateResult, error) {
+		res, err := caller(ctx, coreapi.ThinkingTranslateRequest{
+			Text:   text,
+			Lang:   targetLocale,
+			Manual: manual,
+		})
+		if err != nil {
+			return chatview.ThinkingTranslateResult{}, err
+		}
+		return chatview.ThinkingTranslateResult{
+			Status:      chatview.ThinkingTranslateStatus(res.Status),
+			Translation: res.Translation,
+			Reason:      res.Reason,
+		}, nil
+	}
 }
 
 func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge int) ([]byte, error)) *chatPane {
@@ -176,6 +257,7 @@ func (a *Page) leavePane(p *chatPane) {
 	a.closePages(p)
 	a.clearStepOutputWatches(p)
 	a.disposeWorkspace(p)
+	p.list.CancelThinkingTranslations()
 	p.dialog.close()
 	a.leaveDraft(p)
 }
@@ -232,6 +314,7 @@ func (a *Page) Sync() {
 		p.list.NewSVGWebView = a.newSVGWebView
 		p.list.Files = a.images
 		a.wireStores(p.list, c.Backend, c.ConvID, "", paneSessionFn(p))
+		a.syncThinkingTranslate(p.list, c.Backend, &p.translateRemote, true)
 		p.list.AutoLoadRemote = a.hub.Settings().AutoLoadRemoteImages
 		p.list.WrapLines = a.wrapLines
 		p.list.SetWrapLines = a.setWrapLines
@@ -248,6 +331,7 @@ func (a *Page) Sync() {
 		a.pane.syncSessionID()
 	}
 	p := a.pane
+	a.syncPaneThinkingTranslate(p, c.Backend, false)
 	if c.Conv == nil {
 		p.closeLockedLaunch()
 		return
@@ -262,6 +346,7 @@ func (a *Page) Sync() {
 		p.mdLoader.Store(&fn)
 		p.list.LoadToolDetail = a.toolDetailLoader(c.Backend, c.Conv, "")
 		p.list.LoadToolDetailFull = a.toolDetailFullLoader(c.Backend, c.Conv, "")
+		a.syncPaneThinkingTranslate(p, c.Backend, true)
 		a.rewatchStepOutputs(p)
 	}
 	u := c.Conv.ReadSince(p.itemSeq, p.turnSeq, !p.synced)

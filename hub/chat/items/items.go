@@ -171,10 +171,11 @@ type ToolTerminalBlock struct {
 type Step struct {
 	Kind StepKind `json:"kind"`
 	ID   string   `json:"id"`
-	// 思考：Text 是想的内容，Thinking 是还在想，Seconds 是想了几秒（只有实时看着它想完的才知道，否则为 nil），
-	// ThoughtTokens 是独立思考 token 数（实时与磁盘口径一致）。
+	// 思考：Text 是想的内容，Thinking 是还在想，Live 表示该步由当前实时流创建（历史回放恒为 false），
+	// Seconds 是想了几秒（只有实时看着它想完的才知道，否则为 nil），ThoughtTokens 是独立思考 token 数（实时与磁盘口径一致）。
 	Text          string `json:"text"`
 	Thinking      bool   `json:"running"`
+	Live          bool   `json:"live,omitempty"`
 	Seconds       *int   `json:"seconds"`
 	ThoughtTokens int64  `json:"thought_tokens,omitempty"`
 	// Preview 是还在想时折叠起来的那一行（见 LivePreview），交给手机版时才填。

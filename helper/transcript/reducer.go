@@ -146,7 +146,7 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 		r.Items = append(r.Items, it)
 		lb = &liveBlock{kind: b.Type, item: it}
 	case "thinking":
-		s := &Step{Kind: StepThinking, ID: at, Text: b.Thinking, Running: true, StartedAt: now}
+		s := &Step{Kind: StepThinking, ID: at, Text: b.Thinking, Running: true, Live: true, StartedAt: now}
 		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s, started: now}
 	case "tool_use", "server_tool_use":
 		id := b.ID
@@ -227,7 +227,7 @@ func (r *Reducer) ApplyAssistantAt(m Message, history bool, at int64) {
 		case b.Type == "text":
 			r.finalizeText(id, b, lb, history)
 		case b.Type == "thinking":
-			r.finalizeThinking(id, b, lb)
+			r.finalizeThinking(id, b, lb, history)
 		case b.Type == "tool_use" || b.Type == "server_tool_use":
 			r.finalizeToolUse(id, b, lb, at)
 		case b.ToolUseID != "" && strings.HasSuffix(b.Type, "_tool_result"):
@@ -280,10 +280,10 @@ func (r *Reducer) finalizeText(id string, b Block, lb *liveBlock, history bool) 
 }
 
 // 推理块只属于工作步骤。面向用户的进度说明和答复由 text 块提供。
-func (r *Reducer) finalizeThinking(id string, b Block, lb *liveBlock) {
+func (r *Reducer) finalizeThinking(id string, b Block, lb *liveBlock, history bool) {
 	if lb == nil {
 		if strings.TrimSpace(b.Thinking) != "" {
-			r.appendStep(&Step{Kind: StepThinking, ID: r.nextID(id), Text: b.Thinking})
+			r.appendStep(&Step{Kind: StepThinking, ID: r.nextID(id), Text: b.Thinking, Live: !history})
 		}
 		return
 	}

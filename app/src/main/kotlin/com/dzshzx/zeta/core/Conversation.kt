@@ -1536,5 +1536,6 @@ private fun isNonBlankThinkingTextAppend(a: WorkStep, b: WorkStep): Boolean =
         b.running &&
         a.seconds == b.seconds &&
         a.startedAt == b.startedAt &&
+        a.live == b.live &&
         a.text.isNotBlank() &&
         b.text.isNotBlank()

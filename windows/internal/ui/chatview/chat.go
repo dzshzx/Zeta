@@ -5,6 +5,7 @@ package chatview
 
 import (
 	"cmp"
+	"context"
 	"strings"
 	"sync"
 	"time"
@@ -113,6 +114,12 @@ type Chat struct {
 	// ToolDetails 与 ToolDetailScope 为可选的跨会话已结束工具详情缓存与作用域提供者；未设置或 Scope 为空时仅在当前 Chat 内缓存。
 	ToolDetails     *ToolDetailStore
 	ToolDetailScope func() string
+	// ThinkingTranslations 为可选的跨会话共享思考块译文有界 LRU 缓存；未设置时退化为仅在当前 Chat 内缓存。
+	ThinkingTranslations *ThinkingTranslateStore
+	// ThinkingTranslateConfig 返回当前对话所在主机的思维链翻译配置快照；未设置时视为未启用。
+	ThinkingTranslateConfig func() ThinkingTranslateConfig
+	// TranslateThinking 在后台 goroutine 中翻译一段已完成的思考正文（ctx 随会话切换或窗口关闭取消）。
+	TranslateThinking func(ctx context.Context, text, targetLocale string, manual bool) (ThinkingTranslateResult, error)
 	// Earlier 是更早记录的情况。
 	Earlier Earlier
 	// Top 是列表顶上被浮着的东西（标题栏）盖住的高度：内容从它下面开始排，往上翻时从它底下滚过去。
@@ -162,6 +169,14 @@ type Chat struct {
 	images            imageCache
 	// fallbackImages 在未配置共享 Images 时为 Markdown 图片提供有界 LRU 缓存。
 	fallbackImages *ImageStore
+	// fallbackThinkingTranslations 在未配置共享 ThinkingTranslations 时提供会话内有界 LRU 缓存。
+	fallbackThinkingTranslations *ThinkingTranslateStore
+	thinkingTranslateOwner       uint64
+	thinkingTranslateRev         *ui.Signal[uint64]
+	thinkingOriginal             map[string]*ui.Signal[bool]
+	translateMu                  sync.Mutex
+	translateCtx                 context.Context
+	translateCancel              context.CancelFunc
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
@@ -197,6 +212,8 @@ func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, extraChanges: map[string][]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, toolDetailsFull: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
 		marks: map[string]*widget.MarkdownCache{}, MermaidCache: NewMermaidCache(0), fallbackImages: NewImageStore(0),
+		fallbackThinkingTranslations: NewThinkingTranslateStore(0, 0), thinkingTranslateOwner: nextThinkingTranslateOwner(),
+		thinkingTranslateRev: ui.NewSignal(uint64(0)), thinkingOriginal: map[string]*ui.Signal[bool]{},
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{}, thinkingProgress: map[string]thinkingProgressState{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
@@ -627,6 +644,7 @@ func (ch *Chat) view(empty func()) ui.Element {
 		if ch.list == list {
 			ch.list = nil
 			clear(ch.workRunning)
+			ch.CancelThinkingTranslations()
 		}
 	})
 	list.TrackScroll(ch.scroll)

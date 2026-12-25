@@ -373,7 +373,11 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 		a.closeDeviceTool()
 		return
 	}
-	a.edit.host = harnesscfg.NewHost(r.Core, a.run, a.post).BindSettings(r.Settings)
+	host := harnesscfg.NewHost(r.Core, a.run, a.post).BindSettings(r.Settings)
+	if testCaller, err := a.hub.ThinkingTranslateTestCaller(x.ID); err == nil {
+		host.BindThinkingTranslateTest(testCaller)
+	}
+	a.edit.host = host
 	makeCfg := func(tool string) *harnesscfg.Page {
 		return harnesscfg.New(harnesscfg.Options{
 			Core:         r.CoreFor(tool),

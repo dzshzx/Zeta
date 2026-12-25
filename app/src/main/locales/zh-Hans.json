@@ -11239,5 +11239,160 @@
   "settingsHomeTurnTopReading": "新回复置顶阅读",
   "@settingsHomeTurnTopReading": {
     "description": "设置首页通用分组开关：发送消息后把本轮提问停在视口顶部，不强制贴底跟随。"
+  },
+  "chatThinkingTranslating": "正在翻译…",
+  "@chatThinkingTranslating": {
+    "description": "展开的思考块内正在等待译文返回时的轻量状态文字。"
+  },
+  "chatThinkingShowOriginal": "原文",
+  "@chatThinkingShowOriginal": {
+    "description": "思考块当前展示译文时，切换到查看原文的轻量按钮。"
+  },
+  "chatThinkingShowTranslation": "译文",
+  "@chatThinkingShowTranslation": {
+    "description": "思考块已有译文但当前查看原文时，切回译文的轻量按钮。"
+  },
+  "chatThinkingTranslate": "翻译",
+  "@chatThinkingTranslate": {
+    "description": "展开的思考块尚未翻译（如历史回放或被跳过）时，手动触发翻译的轻量按钮。"
+  },
+  "chatThinkingRetryTranslate": "重试",
+  "@chatThinkingRetryTranslate": {
+    "description": "思考块翻译失败静默回退原文后，手动重新尝试翻译的轻量按钮。"
+  },
+  "settingsThinkingTranslateTitle": "思维链翻译",
+  "@settingsThinkingTranslateTitle": {
+    "description": "设备页「这台设备」分组的入口标题，以及思维链翻译配置子页的顶栏标题。"
+  },
+  "settingsThinkingTranslateOff": "已关闭",
+  "@settingsThinkingTranslateOff": {
+    "description": "设备页「思维链翻译」行的状态摘要：功能未开启。"
+  },
+  "settingsThinkingTranslateOnSummary": "已开启 · {model}",
+  "@settingsThinkingTranslateOnSummary": {
+    "description": "设备页「思维链翻译」行的状态摘要：已开启并配置了模型。",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsThinkingTranslateIncomplete": "未完成配置",
+  "@settingsThinkingTranslateIncomplete": {
+    "description": "设备页「思维链翻译」行的状态摘要：开关已开但端点或模型未填写完整。"
+  },
+  "settingsThinkingTranslateEnable": "启用自动翻译",
+  "@settingsThinkingTranslateEnable": {
+    "description": "思维链翻译配置页的开关标题。"
+  },
+  "settingsThinkingTranslateEnableFooter": "展开实时思考块时自动翻译；历史记录可手动点按翻译。仅在启用并填写端点后，由远程主机向你指定的 OpenAI 兼容接口发起请求。",
+  "@settingsThinkingTranslateEnableFooter": {
+    "description": "思维链翻译配置页开关分组底部的说明。"
+  },
+  "settingsThinkingTranslateBaseUrl": "Base URL",
+  "@settingsThinkingTranslateBaseUrl": {
+    "description": "思维链翻译配置页的接口地址输入项标题。"
+  },
+  "settingsThinkingTranslateBaseUrlHint": "https://api.openai.com/v1",
+  "@settingsThinkingTranslateBaseUrlHint": {
+    "description": "思维链翻译配置页 Base URL 输入框占位提示。"
+  },
+  "settingsThinkingTranslateBaseUrlFooter": "仅支持 http:// 或 https:// 协议的 OpenAI 兼容接口地址，不含用户名密码。",
+  "@settingsThinkingTranslateBaseUrlFooter": {
+    "description": "思维链翻译配置页 Base URL 输入项底部说明。"
+  },
+  "settingsThinkingTranslateApiKey": "API Key",
+  "@settingsThinkingTranslateApiKey": {
+    "description": "思维链翻译配置页的密钥输入项标题。"
+  },
+  "settingsThinkingTranslateKeyOptionalHint": "可选（无鉴权接口可留空）",
+  "@settingsThinkingTranslateKeyOptionalHint": {
+    "description": "尚未保存密钥时 API Key 输入框的占位提示。"
+  },
+  "settingsThinkingTranslateKeySavedKeep": "已保存，留空保持不变",
+  "@settingsThinkingTranslateKeySavedKeep": {
+    "description": "主机已保存密钥时 API Key 输入框的占位提示（不回显原值）。"
+  },
+  "settingsThinkingTranslateKeyWillClear": "保存时将清除已存密钥",
+  "@settingsThinkingTranslateKeyWillClear": {
+    "description": "用户选择清除已存密钥后 API Key 输入框的占位提示。"
+  },
+  "settingsThinkingTranslateKeyClear": "清除已存密钥",
+  "@settingsThinkingTranslateKeyClear": {
+    "description": "清除主机上已保存的思维链翻译 API Key 的操作行标题。"
+  },
+  "settingsThinkingTranslateKeyKeepAction": "保留已存密钥",
+  "@settingsThinkingTranslateKeyKeepAction": {
+    "description": "撤销「清除已存密钥」的操作行标题。"
+  },
+  "settingsThinkingTranslateOriginChangedWarning": "已更改 Base URL 源站，请重新填写新密钥或清除已存密钥。",
+  "@settingsThinkingTranslateOriginChangedWarning": {
+    "description": "修改 Base URL 源站且主机已有旧密钥时，防止旧密钥外泄的校验提示。"
+  },
+  "settingsThinkingTranslateModel": "模型",
+  "@settingsThinkingTranslateModel": {
+    "description": "思维链翻译配置页的模型名称输入项标题。"
+  },
+  "settingsThinkingTranslateModelHint": "如 gpt-4o-mini",
+  "@settingsThinkingTranslateModelHint": {
+    "description": "思维链翻译配置页模型输入框的占位提示。"
+  },
+  "settingsThinkingTranslateModelFooter": "建议使用轻量非推理模型（如 gpt-4o-mini、gemini-2.5-flash-lite），以降低延迟与开销。",
+  "@settingsThinkingTranslateModelFooter": {
+    "description": "思维链翻译配置页模型输入项底部提示，建议使用轻量非推理模型。"
+  },
+  "settingsThinkingTranslateTest": "测试连接",
+  "@settingsThinkingTranslateTest": {
+    "description": "思维链翻译配置页测试当前表单配置连通性的按钮标题。"
+  },
+  "settingsThinkingTranslateTesting": "正在测试连接…",
+  "@settingsThinkingTranslateTesting": {
+    "description": "思维链翻译配置页正在探测接口连通性时的按钮标题。"
+  },
+  "settingsThinkingTranslateTestSuccess": "连接成功",
+  "@settingsThinkingTranslateTestSuccess": {
+    "description": "思维链翻译配置测试通过后的提示文案。"
+  },
+  "settingsThinkingTranslateTestFailed": "测试失败：{reason}",
+  "@settingsThinkingTranslateTestFailed": {
+    "description": "思维链翻译配置测试失败后的提示文案。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsThinkingTranslateSaveFailed": "保存失败：{reason}",
+  "@settingsThinkingTranslateSaveFailed": {
+    "description": "保存思维链翻译配置失败时的提示文案。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsThinkingTranslateLoadFailed": "读取思维链翻译配置失败",
+  "@settingsThinkingTranslateLoadFailed": {
+    "description": "设备页或配置子页读取思维链翻译设置失败时的标题。"
+  },
+  "settingsThinkingTranslateErrBaseUrlRequired": "启用自动翻译前请先填写 Base URL",
+  "@settingsThinkingTranslateErrBaseUrlRequired": {
+    "description": "开启思维链翻译但未填写 Base URL 时的校验提示。"
+  },
+  "settingsThinkingTranslateErrBaseUrlInvalid": "Base URL 格式无效（须为 http:// 或 https:// 且不含用户信息）",
+  "@settingsThinkingTranslateErrBaseUrlInvalid": {
+    "description": "Base URL 不符合 http/https 或含用户名密码时的校验提示。"
+  },
+  "settingsThinkingTranslateErrModelRequired": "启用自动翻译前请先填写模型名称",
+  "@settingsThinkingTranslateErrModelRequired": {
+    "description": "开启思维链翻译但未填写模型名称时的校验提示。"
+  },
+  "settingsThinkingTranslateErrModelInvalid": "模型名称不能包含空白或控制字符，且不超过 200 字符",
+  "@settingsThinkingTranslateErrModelInvalid": {
+    "description": "模型名称超长或含非法空白/控制字符时的校验提示。"
+  },
+  "settingsThinkingTranslateErrKeyInvalid": "API Key 不能包含空白或控制字符",
+  "@settingsThinkingTranslateErrKeyInvalid": {
+    "description": "API Key 含非法空白或控制字符时的校验提示。"
   }
 }

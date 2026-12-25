@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import com.dzshzx.zeta.core.conv.CliUpdate
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
@@ -66,6 +67,93 @@ fun HubBridge.setIdleMinutes(backend: String, minutes: Int): Int {
             as? JsonObject
     return reply?.int("idle_minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
 }
+
+/** 读取主机 [backend] 的核心整机配置（`system.settings`）。阻塞，别在主线程上调用。 */
+fun HubBridge.coreSettings(backend: String): HubDeviceCoreSettings {
+    val reply =
+        callCore(backend, "system.settings", JsonObject(emptyMap())) as? JsonObject
+            ?: throw ServeError(Strings.settingsThinkingTranslateLoadFailed())
+    return parseCoreSettingsReply(reply)
+}
+
+/** 写入主机 [backend] 的思维链翻译配置补丁（`system.set_settings`），返回最新整机配置（绝不含明文密钥）。阻塞，别在主线程上调用。 */
+fun HubBridge.setThinkingTranslateSettings(
+    backend: String,
+    patch: ThinkingTranslatePatch,
+): HubDeviceCoreSettings {
+    val params = buildJsonObject {
+        patch.enabled?.let { put("thinking_translate_enabled", it) }
+        patch.baseUrl?.let { put("thinking_translate_base_url", it) }
+        patch.model?.let { put("thinking_translate_model", it) }
+        patch.apiKey?.let { put("thinking_translate_api_key", it) }
+    }
+    val reply =
+        callCore(backend, "system.set_settings", params) as? JsonObject
+            ?: throw ServeError(Strings.settingsThinkingTranslateLoadFailed())
+    return parseCoreSettingsReply(reply)
+}
+
+/**
+ * 经主机 [backend] 的 `system.translate_thinking` 异步翻译单段思维链（`serve[bulk]` 通道，显式短护栏超时
+ * [THINKING_TRANSLATE_TIMEOUT_MS]）。阻塞，必须在 `Dispatchers.IO` 调用。
+ */
+fun HubBridge.translateThinking(
+    backend: String,
+    text: String,
+    lang: String? = null,
+    manual: Boolean = false,
+): ThinkingTranslateReply {
+    val params = buildJsonObject {
+        put("text", text)
+        lang?.takeIf { it.isNotBlank() }?.let { put("lang", it) }
+        put("manual", manual)
+    }
+    val reply =
+        callCore(backend, "system.translate_thinking", params, THINKING_TRANSLATE_TIMEOUT_MS)
+            as? JsonObject ?: return ThinkingTranslateReply(status = "error")
+    return ThinkingTranslateReply(
+        status = reply.str("status").orEmpty().ifEmpty { "error" },
+        translation = reply.str("translation").orEmpty(),
+        reason = reply.str("reason").orEmpty(),
+    )
+}
+
+/**
+ * 经主机 [backend] 的 `system.test_thinking_translate` 探测思维链翻译端点连通性（`serve[bulk]` 通道，显式短护栏超时
+ * [THINKING_TRANSLATE_TIMEOUT_MS]）。[apiKey] 为 `null` 时省略该键（同源站使用已存密钥）；为 `""` 时按无密钥探测；非空时使用草稿密钥。
+ * 阻塞，必须在 `Dispatchers.IO` 调用。
+ */
+fun HubBridge.testThinkingTranslate(
+    backend: String,
+    baseUrl: String? = null,
+    apiKey: String? = null,
+    model: String? = null,
+): ThinkingTranslateTestReply {
+    val params = buildJsonObject {
+        baseUrl?.let { put("base_url", it) }
+        apiKey?.let { put("api_key", it) }
+        model?.let { put("model", it) }
+    }
+    val reply =
+        callCore(backend, "system.test_thinking_translate", params, THINKING_TRANSLATE_TIMEOUT_MS)
+            as? JsonObject ?: return ThinkingTranslateTestReply(ok = false)
+    return ThinkingTranslateTestReply(
+        ok = reply.bool("ok") == true,
+        error = reply.str("error").orEmpty(),
+    )
+}
+
+internal fun parseCoreSettingsReply(reply: JsonObject): HubDeviceCoreSettings =
+    HubDeviceCoreSettings(
+        autoTitle = reply.bool("auto_title") ?: true,
+        idleMinutes = reply.int("idle_minutes") ?: 10,
+        nextSuggestion = reply.bool("next_suggestion") ?: true,
+        thinkingTranslateEnabled = reply.bool("thinking_translate_enabled") == true,
+        thinkingTranslateBaseUrl = reply.str("thinking_translate_base_url").orEmpty(),
+        thinkingTranslateModel = reply.str("thinking_translate_model").orEmpty(),
+        thinkingTranslateHasKey = reply.bool("thinking_translate_has_key") == true,
+        thinkingTranslateKeyRev = reply.long("thinking_translate_key_rev") ?: 0L,
+    )
 
 /** 主机 [backend] 上命令行工具 [harness] 的版本（`system.<工具名>`），没装时为 null。阻塞，别在主线程上调用。 */
 fun HubBridge.cliVersion(backend: String, harness: String): String? =

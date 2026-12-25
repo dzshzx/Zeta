@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -329,6 +330,13 @@ var forwardedExact = map[string]bool{
 
 const coreTimeout = sessionproto.DefaultCoreCallTimeout
 
+// thinkingTranslateTimeout 是经 serve[bulk] 转发思维链翻译与端点测试的独立超时护栏（不混入 slowMethods）。
+const thinkingTranslateTimeout = 30 * time.Second
+
+func isThinkingTranslateMethod(method string) bool {
+	return method == "system.translate_thinking" || method == "system.test_thinking_translate"
+}
+
 var slowMethods = map[string]time.Duration{
 	"sessions.export":      2 * time.Minute,
 	"system.cli_update":    cfg.CLIActionTimeout,
@@ -360,6 +368,9 @@ func init() {
 		if !forwardable(p.Method) {
 			return nil, fmt.Errorf("%w: %s", errUnknown, p.Method)
 		}
+		if isThinkingTranslateMethod(p.Method) {
+			return c.forwardBulk(p.Backend, p.Method, p.Params, thinkingTranslateTimeout)
+		}
 		return c.forward(p.Backend, p.Method, p.Params, coreCallTimeout(p.Method))
 	})
 }
@@ -369,6 +380,33 @@ func (c *Core) remote(backend string) (*hub.Remote, error) {
 	err := errClosed // 核心已关或循环里 panic 时没人改它
 	c.Do(func() { r, err = c.loopRemote(backend) })
 	return r, err
+}
+
+func (c *Core) bulkCaller(backend string) (*coreapi.Client, error) {
+	var cl *coreapi.Client
+	err := errClosed // 核心已关或循环里 panic 时没人改它
+	c.Do(func() { cl, err = c.hub.BulkCaller(backend) })
+	return cl, err
+}
+
+func (c *Core) forwardBulk(backend, method string, params map[string]any, timeout time.Duration) (any, error) {
+	cl, err := c.bulkCaller(backend)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	if params == nil {
+		params = map[string]any{}
+	}
+	raw, err := cl.Caller().Call(ctx, method, params)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	return raw, nil
 }
 
 func (c *Core) forward(backend, method string, params map[string]any, timeout time.Duration) (any, error) {

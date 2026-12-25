@@ -3,17 +3,24 @@ package harnesscfg
 import (
 	"context"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/openaiclient"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	cfg "github.com/dzshzx/Zeta/hub/harnesscfg"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+const thinkingTranslateTestTimeout = 30 * time.Second
 
 // Host 是一台主机上不分工具、整台一份的设置（跨对话互通 MCP config.peer_mcp.*、独立手机工具 MCP config.phone_mcp.*、
 // 自动生成对话标题与闲置超时 system.settings，存在那台主机上，各工具的进程共用），画在设备页「这台设备」一组里；各工具自己的设置在 Page。
@@ -21,19 +28,68 @@ type Host struct {
 	core                  *coreapi.Client
 	run, post             func(func()) // 同 Options 的 Run、Post
 	settings              hub.CoreSettingsBinding
+	thinkingTranslateTest hub.ThinkingTranslateTestCaller
 	scope                 *async.Scope
-	idle                  *int                    // 闲置超时（分钟），还没读到时是 nil
-	idleWorking           bool                    // 正在改闲置超时
-	autoTitle             *bool                   // 自动生成对话标题，还没读到时是 nil
-	autoTitleWorking      bool                    // 正在改自动生成对话标题
-	nextSuggestion        *bool                   // 下一句建议，还没读到时是 nil
-	nextSuggestionWorking bool                    // 正在改下一句建议
-	syncGen               uint64                  // 每次写回结束后递增，确保同步报错时开关能恢复原状态
-	peerMcp               *coreapi.PeerMcpStatus  // 主机级 zeta-peers 安装状态，还没读到时是 nil
-	peerMcpWorking        bool                    // 正在安装或卸载 zeta-peers
-	phoneMcp              *coreapi.PhoneMcpStatus // 主机级 zeta-phone-use 安装状态，还没读到时是 nil
-	phoneMcpWorking       bool                    // 正在安装或卸载 zeta-phone-use
+	coreSettings          *sessionproto.CoreSettings // 完整主机级核心设置缓存，还没读到时是 nil
+	idle                  *int                       // 闲置超时（分钟），还没读到时是 nil
+	idleWorking           bool                       // 正在改闲置超时
+	autoTitle             *bool                      // 自动生成对话标题，还没读到时是 nil
+	autoTitleWorking      bool                       // 正在改自动生成对话标题
+	nextSuggestion        *bool                      // 下一句建议，还没读到时是 nil
+	nextSuggestionWorking bool                       // 正在改下一句建议
+	syncGen               uint64                     // 每次写回结束后递增，确保同步报错时开关能恢复原状态
+	peerMcp               *coreapi.PeerMcpStatus     // 主机级 zeta-peers 安装状态，还没读到时是 nil
+	peerMcpWorking        bool                       // 正在安装或卸载 zeta-peers
+	phoneMcp              *coreapi.PhoneMcpStatus    // 主机级 zeta-phone-use 安装状态，还没读到时是 nil
+	phoneMcpWorking       bool                       // 正在安装或卸载 zeta-phone-use
+	translateForm         thinkingTranslateForm      // 思维链翻译配置表单弹窗状态
 	notice                *notice
+}
+
+type thinkingTranslateForm struct {
+	open        bool
+	busy        bool
+	saving      bool
+	testing     bool
+	enabled     bool
+	baseURL     string
+	origBaseURL string
+	model       string
+	hasKey      bool
+	apiKey      string
+	clearKey    bool
+	showKey     bool
+	problem     error
+	testOK      bool
+	testErr     error
+	testErrMsg  string
+}
+
+func (f *thinkingTranslateForm) syncBusy() {
+	f.busy = f.saving || f.testing
+}
+
+func (f *thinkingTranslateForm) needsKeyOnOriginChange() bool {
+	if !f.hasKey || f.clearKey || strings.TrimSpace(f.apiKey) != "" {
+		return false
+	}
+	orig := strings.TrimSpace(f.origBaseURL)
+	cur := strings.TrimSpace(f.baseURL)
+	if orig == "" || cur == "" {
+		return false
+	}
+	return !openaiclient.SameOrigin(orig, cur)
+}
+
+func (f *thinkingTranslateForm) apiKeyPatch() *string {
+	if trimmed := strings.TrimSpace(f.apiKey); trimmed != "" {
+		return &trimmed
+	}
+	if f.clearKey {
+		empty := ""
+		return &empty
+	}
+	return nil
 }
 
 // NewHost 建一台主机的整台设置；core 是那台的核心（system.settings 与 config.peer_mcp.* 不分工具；离线时可传 nil），run、post 同 Options。
@@ -52,15 +108,16 @@ func (h *Host) BindSettings(settings hub.CoreSettingsBinding) *Host {
 	return h
 }
 
+// BindThinkingTranslateTest 绑定经中枢 serve[bulk] 构造的思维链翻译连通性测试调用器。
+func (h *Host) BindThinkingTranslateTest(caller hub.ThinkingTranslateTestCaller) *Host {
+	h.thinkingTranslateTest = caller
+	return h
+}
+
 // Load 读那台的核心设置与 zeta-peers / zeta-phone-use 状态（可能在别的客户端上改过）。离线或读不到时对应项保持不可编辑。
 func (h *Host) Load() {
 	if cs, ok := h.settings.Current(); ok {
-		m := cs.IdleMinutes
-		h.idle = &m
-		at := cs.AutoTitle
-		h.autoTitle = &at
-		ns := cs.NextSuggestion
-		h.nextSuggestion = &ns
+		h.cacheCoreSettings(cs)
 	}
 	if h.core == nil {
 		return
@@ -85,9 +142,14 @@ func (h *Host) Load() {
 }
 
 func (h *Host) cacheCoreSettings(cs sessionproto.CoreSettings) {
-	h.idle = &cs.IdleMinutes
-	h.autoTitle = &cs.AutoTitle
-	h.nextSuggestion = &cs.NextSuggestion
+	cp := cs
+	h.coreSettings = &cp
+	m := cs.IdleMinutes
+	h.idle = &m
+	at := cs.AutoTitle
+	h.autoTitle = &at
+	ns := cs.NextSuggestion
+	h.nextSuggestion = &ns
 }
 
 func (h *Host) loadSettings() {
@@ -107,7 +169,7 @@ func (h *Host) loadSettings() {
 	})
 }
 
-// Group 显示主机上的跨对话互通、手机控制、自动生成对话标题、下一句建议和闲置超时。读到新设置、离线态变化或开始写入时更新控件。
+// Group 显示主机上的跨对话互通、手机控制、自动生成对话标题、下一句建议、闲置超时和思维链翻译。读到新设置、离线态变化或开始写入时更新控件。
 func (h *Host) Group(title, footer string) {
 	type state struct {
 		offline                             bool
@@ -117,25 +179,35 @@ func (h *Host) Group(title, footer string) {
 		nextSuggestion, nextSuggestionReady bool
 		idle                                int
 		idleReady                           bool
+		translateReady                      bool
+		translateEnabled                    bool
+		translateBaseURL                    string
+		translateModel                      string
+		translateHasKey                     bool
+		translateKeyRev                     uint64
 		autoTitleWorking                    bool
 		nextSuggestionWorking, idleWorking  bool
 		peerWorking, phoneWorking           bool
 		syncGen                             uint64
 	}
 	ui.DynamicOn(viewstate.Bind(func() state {
-		autoTitle, autoTitleReady := h.currentAutoTitle()
-		nextSuggestion, nextSuggestionReady := h.currentNextSuggestion()
-		idle, idleReady := h.currentIdle()
+		cs, csReady := h.currentCoreSettings()
 		return state{
 			offline:               h.core == nil,
 			peer:                  h.peerMcp,
 			phone:                 h.phoneMcp,
-			autoTitle:             autoTitle,
-			autoTitleReady:        autoTitleReady,
-			nextSuggestion:        nextSuggestion,
-			nextSuggestionReady:   nextSuggestionReady,
-			idle:                  idle,
-			idleReady:             idleReady,
+			autoTitle:             cs.AutoTitle,
+			autoTitleReady:        csReady,
+			nextSuggestion:        cs.NextSuggestion,
+			nextSuggestionReady:   csReady,
+			idle:                  cs.IdleMinutes,
+			idleReady:             csReady,
+			translateReady:        csReady,
+			translateEnabled:      cs.ThinkingTranslateEnabled,
+			translateBaseURL:      cs.ThinkingTranslateBaseURL,
+			translateModel:        cs.ThinkingTranslateModel,
+			translateHasKey:       cs.ThinkingTranslateHasKey,
+			translateKeyRev:       cs.ThinkingTranslateKeyRev,
 			autoTitleWorking:      h.autoTitleWorking,
 			nextSuggestionWorking: h.nextSuggestionWorking,
 			idleWorking:           h.idleWorking,
@@ -150,6 +222,7 @@ func (h *Host) Group(title, footer string) {
 			h.autoTitleRow(l)
 			h.nextSuggestionRow(l)
 			h.idleRow(l)
+			h.thinkingTranslateRow(l)
 		})
 	})
 }
@@ -304,6 +377,9 @@ func (h *Host) currentCoreSettings() (sessionproto.CoreSettings, bool) {
 	if cs, ok := h.settings.Current(); ok {
 		return cs, true
 	}
+	if h.coreSettings != nil {
+		return *h.coreSettings, true
+	}
 	if h.idle == nil && h.autoTitle == nil && h.nextSuggestion == nil {
 		return sessionproto.CoreSettings{}, false
 	}
@@ -369,6 +445,14 @@ func (h *Host) applyNextSuggestion(next bool) {
 }
 
 func (h *Host) applySettings(working *bool, patch sessionproto.CoreSettingsPatch) {
+	h.applySettingsWith(working, patch, func(err error) {
+		if err != nil {
+			h.notice = errNotice(locales.HarnesscfgChangeFailed, err)
+		}
+	})
+}
+
+func (h *Host) applySettingsWith(working *bool, patch sessionproto.CoreSettingsPatch, onDone func(err error)) {
 	if h.core == nil || *working {
 		return
 	}
@@ -379,12 +463,13 @@ func (h *Host) applySettings(working *bool, patch sessionproto.CoreSettingsPatch
 		return func() {
 			*working = false
 			h.syncGen++
-			if err != nil {
-				h.notice = errNotice(locales.HarnesscfgChangeFailed, err)
-				return
+			if err == nil {
+				if current, ok := finishWrite(cs); ok {
+					h.cacheCoreSettings(current)
+				}
 			}
-			if current, ok := finishWrite(cs); ok {
-				h.cacheCoreSettings(current)
+			if onDone != nil {
+				onDone(err)
 			}
 		}
 	})
@@ -421,5 +506,239 @@ func (h *Host) idleRow(l *widget.List) {
 	})
 }
 
-// Dialogs 是改没成时的提示框；和主机设置画在同一页上。
-func (h *Host) Dialogs() { drawNotice(&h.notice) }
+func (h *Host) thinkingTranslateRow(l *widget.List) {
+	offline := h.core == nil
+	cs, ready := h.currentCoreSettings()
+	value := "—"
+	if ready {
+		if cs.ThinkingTranslateReady() {
+			value = locales.HarnesscfgThinkingTranslateOn(strings.TrimSpace(cs.ThinkingTranslateModel))
+		} else {
+			value = locales.HarnesscfgThinkingTranslateOff()
+		}
+	}
+	row := widget.Row{
+		Key:      "thinking-translate",
+		Title:    locales.HarnesscfgThinkingTranslate(),
+		Summary:  locales.HarnesscfgThinkingTranslateSummary(),
+		Value:    value,
+		Arrow:    true,
+		Disabled: offline || !ready,
+	}
+	if !offline && ready {
+		row.OnClick = func() { h.openThinkingTranslate(cs) }
+	}
+	l.Row(row).Label(locales.HarnesscfgOpenEntry(locales.HarnesscfgThinkingTranslate()))
+}
+
+func (h *Host) openThinkingTranslate(cs sessionproto.CoreSettings) {
+	h.translateForm = thinkingTranslateForm{
+		open:        true,
+		enabled:     cs.ThinkingTranslateEnabled,
+		baseURL:     cs.ThinkingTranslateBaseURL,
+		origBaseURL: cs.ThinkingTranslateBaseURL,
+		model:       cs.ThinkingTranslateModel,
+		hasKey:      cs.ThinkingTranslateHasKey,
+	}
+}
+
+func (h *Host) saveThinkingTranslate() {
+	f := &h.translateForm
+	if !f.open || f.saving || f.testing || h.core == nil {
+		return
+	}
+	baseURL := strings.TrimSpace(f.baseURL)
+	model := strings.TrimSpace(f.model)
+	if f.enabled && (baseURL == "" || model == "") {
+		f.problem = clientlocales.Err(locales.HarnesscfgThinkingTranslateNeedConfig)
+		return
+	}
+	if f.needsKeyOnOriginChange() {
+		f.problem = clientlocales.Err(locales.HarnesscfgThinkingTranslateNeedKeyOnOriginChange)
+		return
+	}
+	enabled := f.enabled
+	patch := sessionproto.CoreSettingsPatch{
+		ThinkingTranslateEnabled: &enabled,
+		ThinkingTranslateBaseURL: &baseURL,
+		ThinkingTranslateModel:   &model,
+		ThinkingTranslateAPIKey:  f.apiKeyPatch(),
+	}
+	f.problem = nil
+	f.testOK, f.testErr, f.testErrMsg = false, nil, ""
+	f.busy = true
+	h.applySettingsWith(&f.saving, patch, func(err error) {
+		f.syncBusy()
+		if err != nil {
+			f.problem = err
+			return
+		}
+		h.translateForm = thinkingTranslateForm{}
+	})
+}
+
+func (h *Host) runThinkingTranslateTest() {
+	f := &h.translateForm
+	if !f.open || f.saving || f.testing {
+		return
+	}
+	if h.thinkingTranslateTest == nil && h.core == nil {
+		return
+	}
+	baseURL := strings.TrimSpace(f.baseURL)
+	model := strings.TrimSpace(f.model)
+	f.problem = nil
+	f.testOK, f.testErr, f.testErrMsg = false, nil, ""
+	if baseURL == "" || model == "" {
+		f.testErr = clientlocales.Err(locales.HarnesscfgThinkingTranslateNeedConfig)
+		return
+	}
+	if f.needsKeyOnOriginChange() {
+		f.testErr = clientlocales.Err(locales.HarnesscfgThinkingTranslateNeedKeyOnOriginChange)
+		return
+	}
+	req := coreapi.ThinkingTranslateTestRequest{
+		BaseURL: &baseURL,
+		APIKey:  f.apiKeyPatch(),
+		Model:   &model,
+	}
+	f.testing = true
+	f.syncBusy()
+	caller := h.thinkingTranslateTest
+	core := h.core
+	h.scope.GoTimeout(thinkingTranslateTestTimeout, func(ctx context.Context) func() {
+		var (
+			res coreapi.ThinkingTranslateTestResult
+			err error
+		)
+		if caller != nil {
+			res, err = caller(ctx, req)
+		} else {
+			res, err = core.TestThinkingTranslate(ctx, req)
+		}
+		return func() {
+			f.testing = false
+			f.syncBusy()
+			if err != nil {
+				f.testOK = false
+				f.testErr = err
+				f.testErrMsg = ""
+				return
+			}
+			if res.OK {
+				f.testOK = true
+				f.testErr = nil
+				f.testErrMsg = ""
+				return
+			}
+			f.testOK = false
+			f.testErr = nil
+			f.testErrMsg = strings.TrimSpace(res.Error)
+		}
+	})
+}
+
+func (h *Host) thinkingTranslateDialog() {
+	c := ui.Current()
+	f := &h.translateForm
+	type key struct {
+		open       bool
+		saving     bool
+		testing    bool
+		hasKey     bool
+		clearKey   bool
+		problem    errorKey
+		testOK     bool
+		testErr    errorKey
+		testErrMsg string
+		locale     string
+	}
+	ui.DynamicOn(viewstate.Bind(func() key {
+		return key{
+			open:       f.open,
+			saving:     f.saving,
+			testing:    f.testing,
+			hasKey:     f.hasKey,
+			clearKey:   f.clearKey,
+			problem:    errorKeyIf(f.open, f.problem),
+			testOK:     f.open && f.testOK,
+			testErr:    errorKeyIf(f.open, f.testErr),
+			testErrMsg: f.testErrMsg,
+			locale:     c.Locale(),
+		}
+	}), func(k key) {
+		if !k.open {
+			return
+		}
+		disabled := f.saving || f.testing
+		widget.FormDialog(&f.open, &f.busy, widget.DialogWidth, locales.HarnesscfgThinkingTranslate(), func() {
+			labeled(locales.HarnesscfgThinkingTranslateEnabled(), func() {
+				widget.Switch(&f.enabled).Key("thinking-translate-enabled").Label(locales.HarnesscfgThinkingTranslateEnabled()).Disabled(disabled)
+			})
+			widget.InputField("thinking-translate-base-url", &f.baseURL, locales.HarnesscfgThinkingTranslateBaseURL(), "https://api.openai.com/v1", "", 1).Disabled(disabled)
+			placeholder := locales.HarnesscfgThinkingTranslateAPIKeyOptional()
+			if f.hasKey && !f.clearKey {
+				placeholder = locales.AccountsRelayKeyKeep()
+			}
+			widget.PasswordField("thinking-translate-api-key", &f.apiKey, &f.showKey, locales.HarnesscfgThinkingTranslateAPIKey(), placeholder, "", disabled)
+			ui.Show(viewstate.Bind(func() bool { return f.hasKey && f.clearKey && strings.TrimSpace(f.apiKey) == "" }), func() {
+				widget.Footnote(locales.HarnesscfgThinkingTranslateClearKeyNote())
+			})
+			if f.hasKey {
+				clearLabel := locales.HarnesscfgThinkingTranslateClearKey()
+				nextClear := true
+				if f.clearKey {
+					clearLabel = locales.HarnesscfgThinkingTranslateKeepKey()
+					nextClear = false
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					widget.MutedTextButton(clearLabel).Key("thinking-translate-clear-key").
+						Style(s.Margin(0, 0, 0, -widget.TextButtonPadX)).
+						Disabled(disabled).
+						OnClick(viewstate.Action(func() {
+							f.clearKey = nextClear
+							if nextClear {
+								f.apiKey = ""
+							}
+						}))
+				})
+			}
+			ui.Show(viewstate.Bind(func() bool { return f.needsKeyOnOriginChange() }), func() {
+				widget.Notice(locales.HarnesscfgThinkingTranslateOriginChangedNote(), widget.Caution)
+			})
+			widget.InputField("thinking-translate-model", &f.model, locales.HarnesscfgThinkingTranslateModel(), "gpt-4o-mini", locales.HarnesscfgThinkingTranslateModelNote(), 1).Disabled(disabled)
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				testLabel := locales.HarnesscfgThinkingTranslateTest()
+				if f.testing {
+					testLabel = locales.HarnesscfgThinkingTranslateTesting()
+				}
+				widget.SmallButton(testLabel).Key("thinking-translate-test").Disabled(disabled).OnClick(viewstate.Action(h.runThinkingTranslateTest))
+				if f.testing {
+					widget.Spinner().Style(s.Width(widget.SpinnerXS), s.Height(widget.SpinnerXS))
+				}
+			})
+			if f.testOK {
+				widget.Notice(locales.HarnesscfgThinkingTranslateTestOK(), widget.Success)
+			} else if f.testErr != nil {
+				widget.Notice(locales.HarnesscfgThinkingTranslateTestFailed(clientlocales.ErrorText(f.testErr)), widget.Failure)
+			} else if f.testErrMsg != "" {
+				widget.Notice(locales.HarnesscfgThinkingTranslateTestFailed(f.testErrMsg), widget.Failure)
+			}
+			if f.problem != nil {
+				problemText(f.problem)
+			}
+		}, func() {
+			busyLabel := locales.CommonSave()
+			if f.saving {
+				busyLabel = locales.HarnesscfgPermSaving()
+			}
+			submitButtons(&f.open, disabled, locales.CommonSave(), busyLabel, h.saveThinkingTranslate)
+		})
+	})
+}
+
+// Dialogs 是改没成时的提示框与主机设置弹窗；和主机设置画在同一页上。
+func (h *Host) Dialogs() {
+	drawNotice(&h.notice)
+	h.thinkingTranslateDialog()
+}

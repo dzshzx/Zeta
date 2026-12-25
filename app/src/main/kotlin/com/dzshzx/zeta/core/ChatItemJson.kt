@@ -76,6 +76,7 @@ internal fun workStepOf(o: JsonObject, conv: String): WorkStep? {
                 startedAt = o.long("started_at") ?: 0L,
                 preview = o.str("preview").orEmpty(),
                 thoughtTokens = o.long("thought_tokens") ?: 0L,
+                live = o.bool("live") == true,
             )
         "tool" ->
             ToolStep(

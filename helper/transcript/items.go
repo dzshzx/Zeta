@@ -183,6 +183,7 @@ type Step struct {
 	Text          string `json:"text,omitempty"`           // thinking
 	Running       bool   `json:"running,omitempty"`        // thinking：还在想
 	Seconds       int    `json:"seconds,omitempty"`        // thinking：想了几秒，只有实时看着它想完的才知道
+	Live          bool   `json:"live,omitempty"`           // thinking：仅本次实时流创建的思考步为真，历史回放恒为假（瞬态不落盘）
 	ThoughtTokens int64  `json:"thought_tokens,omitempty"` // thinking：独立思考 token 数（实时与磁盘一致）
 
 	Name  string          `json:"name,omitempty"`  // tool

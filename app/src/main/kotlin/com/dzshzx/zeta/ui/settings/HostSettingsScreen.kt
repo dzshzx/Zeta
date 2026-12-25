@@ -28,6 +28,7 @@ import com.dzshzx.zeta.ui.setup.RemoteHostScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 private enum class HostPage {
+    ThinkingTranslate,
     PhoneMcp,
     PeerMcp,
     Schedules,
@@ -118,6 +119,7 @@ private fun HostSubPage(
 ) {
     val defaultHarness = LocalDeviceSettings.current.defaultHarness(backend)
     when (shown) {
+        HostPage.ThinkingTranslate -> ThinkingTranslateScreen(backend = backend, onBack = close)
         HostPage.PhoneMcp ->
             PhoneMcpScreen(backend = backend, onBack = close, onOpenSetup = onOpenSetup)
         HostPage.PeerMcp ->
@@ -181,6 +183,14 @@ private fun LazyListScope.hostCliItems(
         PreferenceGroup(title = Strings.settingsHostThisDevice()) {
             item { AutoTitleSwitch(backend, enabled = ready) }
             item { NextSuggestionSwitch(backend, enabled = ready) }
+            item {
+                ThinkingTranslateEntry(
+                    backend = backend,
+                    ready = ready,
+                    problem = problem,
+                    onOpen = { onOpen(HostPage.ThinkingTranslate) },
+                )
+            }
             item {
                 ArrowPreference(
                     title = Strings.setupPhoneMcpTitle(),

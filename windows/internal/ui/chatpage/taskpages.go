@@ -166,6 +166,9 @@ func (a *Page) back(p *chatPane) {
 		top.web.close()
 	}
 	if top.agent != nil {
+		if top.agent.list != nil {
+			top.agent.list.CancelThinkingTranslations()
+		}
 		a.syncAgentWatch(p)
 		return
 	}

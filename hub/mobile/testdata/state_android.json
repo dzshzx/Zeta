@@ -13,6 +13,11 @@
       "auto_title": false,
       "next_suggestion": false,
       "idle_minutes": 0,
+      "thinking_translate_enabled": true,
+      "thinking_translate_base_url": "https://api.example.com/v1",
+      "thinking_translate_model": "gpt-4o-mini",
+      "thinking_translate_has_key": true,
+      "thinking_translate_key_rev": 2,
       "harnesses": null
     }
   ],

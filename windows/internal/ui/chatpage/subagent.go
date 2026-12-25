@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -24,10 +25,11 @@ import (
 // subagentView 是子代理页的界面状态（同手机版 SubagentScreen.kt）：看着 Agent 调用 toolUseID 发起的子代理，
 // 它的记录用聊天列表画（条目和聊天里的一样，它又派的子代理也能点进去）。
 type subagentView struct {
-	toolUseID string
-	conv      *chat.Conversation
-	mdLoader  atomic.Pointer[func(string) ([]byte, error)]
-	list      *chatview.Chat
+	toolUseID       string
+	conv            *chat.Conversation
+	translateRemote *hub.Remote
+	mdLoader        atomic.Pointer[func(string) ([]byte, error)]
+	list            *chatview.Chat
 	// rev 是套给列表的那一版（chat.Subagent.Rev）；failed 是没看上的原因。
 	rev    int
 	failed string
@@ -67,6 +69,7 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 	v.list.NewSVGWebView = p.list.NewSVGWebView
 	v.list.Files = a.images
 	a.wireStores(v.list, p.src.Backend, p.convID, toolUseID, paneSessionFn(p))
+	a.syncThinkingTranslate(v.list, p.src.Backend, &v.translateRemote, true)
 	return v
 }
 
@@ -179,7 +182,8 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 	}), nil).Get
 	l := v.list
 	ui.Watch(viewstate.Changes(), func(uint64, uint64) {
-		if p.src.Conv != v.conv {
+		convChanged := p.src.Conv != v.conv
+		if convChanged {
 			v.conv = p.src.Conv
 			l.LoadInlineImage = p.list.LoadInlineImage
 			fn := a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
@@ -187,6 +191,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			l.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 			l.LoadToolDetailFull = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 		}
+		a.syncThinkingTranslate(l, p.src.Backend, &v.translateRemote, convChanged)
 		if s := current(); s.Rev != v.rev {
 			if s.Rev > 0 && v.failed != "" {
 				// 重连后核心会自动恢复订阅。收到记录即可撤掉上次的失败提示。

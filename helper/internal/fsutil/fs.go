@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
 	"path"
@@ -436,6 +437,9 @@ func OpenRegularAppend(path string) (*os.File, error) {
 	return f, err
 }
 
+// ErrFileTooLarge 表示文件大小超出允许的读取上限。
+var ErrFileTooLarge = errors.New("file too large")
+
 // ReadRegularFile 只读取普通文件，不等待管道的另一端。
 func ReadRegularFile(path string) ([]byte, error) {
 	f, _, err := OpenRegularFile(path)
@@ -444,6 +448,32 @@ func ReadRegularFile(path string) ([]byte, error) {
 	}
 	defer f.Close()
 	return io.ReadAll(f)
+}
+
+// ReadRegularFileLimit 以非阻塞方式只读取普通文件，并在文件超过 maxBytes 字节时拒绝读取并返回 ErrFileTooLarge。
+func ReadRegularFileLimit(path string, maxBytes int64) ([]byte, error) {
+	if maxBytes < 0 {
+		return nil, os.ErrInvalid
+	}
+	f, st, err := OpenRegularFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if st.Size > maxBytes {
+		return nil, ErrFileTooLarge
+	}
+	if maxBytes == math.MaxInt64 {
+		return io.ReadAll(f)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, ErrFileTooLarge
+	}
+	return data, nil
 }
 
 func openRegular(path string, flags int, mode os.FileMode) (*os.File, FileStat, error) {

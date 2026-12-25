@@ -3,7 +3,12 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
+	"log"
 	"path/filepath"
+	"strings"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
@@ -17,7 +22,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
+	"github.com/dzshzx/Zeta/helper/openaiclient"
+	"github.com/dzshzx/Zeta/helper/redact"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/thinktranslate"
 )
 
 func coreHandler(e *harness.Env) core.Handler {
@@ -36,6 +44,8 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	harness.WatchLogins(e, logins.Saved, quota.ChangedFor)
 
 	coreSettings := sysops.NewSettingsStore(e.Settings, e.Idle, e.DetectDefaultHarness)
+	translateSvc := newThinkingTranslateService(coreSettings)
+	translateHandler := newThinkingTranslateHandler(coreSettings, translateSvc, nil)
 
 	var convs *sessions.Conversations
 	phone := phonehub.New(phonehub.Options{
@@ -64,10 +74,14 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	m.HandleAsync("sessions.", sessions.SessionOps{Env: e, Convs: convs.Manager, Lists: sessWatch})
 	m.HandleAsync("sessions.end_elsewhere", sessions.EndElsewhereHandler{Env: e})
 
-	settingsHandler := sessions.NewSettingsHandler(coreSettings)
+	settingsHandler := sessions.NewSettingsHandler(coreSettings, func(sessionproto.CoreSettings) {
+		syncThinkingTranslateService(coreSettings, translateSvc)
+	})
 	m.Handle("system.settings", settingsHandler)
 	m.Handle("system.set_settings", settingsHandler)
 	m.Handle("system.settings_watch", settingsHandler)
+	m.HandleAsync("system.translate_thinking", translateHandler)
+	m.HandleAsync("system.test_thinking_translate", translateHandler)
 
 	ops := sessions.OneShotHandler{Env: e}
 	m.HandleAsync("storage.", ops)
@@ -167,4 +181,207 @@ func summaryToPeerEntry(s harness.Summary) peerhub.SessionEntry {
 		Cwd:       cwd,
 		Summary:   fsutil.RunePrefix(s.Preview, sessionproto.MaxTurnPreviewRunes),
 	}
+}
+
+func newThinkingTranslateService(store *sysops.SettingsStore) *thinktranslate.Service {
+	if store == nil {
+		return thinktranslate.NewService(thinktranslate.Config{})
+	}
+	snap, apiKey, err := store.ReadThinkingTranslateConfig()
+	if err != nil {
+		log.Printf("初始化思维链翻译配置失败：%v", sanitizeThinkingError(err.Error()))
+		return thinktranslate.NewService(thinktranslate.Config{})
+	}
+	return thinktranslate.NewService(thinktranslate.Config{
+		Enabled: snap.ThinkingTranslateEnabled,
+		BaseURL: snap.ThinkingTranslateBaseURL,
+		APIKey:  apiKey,
+		Model:   snap.ThinkingTranslateModel,
+	})
+}
+
+func syncThinkingTranslateService(store *sysops.SettingsStore, svc *thinktranslate.Service) {
+	if store == nil || svc == nil {
+		return
+	}
+	snap, apiKey, err := store.ReadThinkingTranslateConfig()
+	if err != nil {
+		log.Printf("热更新读取思维链翻译配置失败：%v", sanitizeThinkingError(err.Error()))
+		return
+	}
+	if err := svc.UpdateConfig(thinktranslate.Config{
+		Enabled: snap.ThinkingTranslateEnabled,
+		BaseURL: snap.ThinkingTranslateBaseURL,
+		APIKey:  apiKey,
+		Model:   snap.ThinkingTranslateModel,
+	}); err != nil {
+		log.Printf("热更新思维链翻译服务失败：%v", sanitizeThinkingError(err.Error(), apiKey))
+	}
+}
+
+type thinkingTranslateTestResult struct {
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+type thinkingTranslateHandler struct {
+	store     *sysops.SettingsStore
+	svc       *thinktranslate.Service
+	probe     func(context.Context, thinktranslate.Config) error
+	drainOnce sync.Once
+}
+
+var (
+	_ core.Handler        = (*thinkingTranslateHandler)(nil)
+	_ core.ContextHandler = (*thinkingTranslateHandler)(nil)
+	_ core.Drainer        = (*thinkingTranslateHandler)(nil)
+)
+
+func newThinkingTranslateHandler(
+	store *sysops.SettingsStore,
+	svc *thinktranslate.Service,
+	probe func(context.Context, thinktranslate.Config) error,
+) *thinkingTranslateHandler {
+	return &thinkingTranslateHandler{
+		store: store,
+		svc:   svc,
+		probe: probe,
+	}
+}
+
+func (h *thinkingTranslateHandler) Request(c *core.Client, r core.Request) (any, error) {
+	return h.RequestContext(context.Background(), c, r)
+}
+
+func (h *thinkingTranslateHandler) RequestContext(ctx context.Context, c *core.Client, r core.Request) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	switch r.Method {
+	case "system.translate_thinking":
+		return h.handleTranslate(ctx, c, r.Raw)
+	case "system.test_thinking_translate":
+		return h.handleTest(ctx, r.Raw)
+	default:
+		return nil, errors.New("unknown method: " + r.Method)
+	}
+}
+
+func (h *thinkingTranslateHandler) handleTranslate(ctx context.Context, c *core.Client, raw json.RawMessage) (any, error) {
+	var p struct {
+		Text   string `json:"text"`
+		Lang   string `json:"lang"`
+		Manual bool   `json:"manual"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, errors.New("bad params: " + err.Error())
+		}
+	}
+	lang := strings.TrimSpace(p.Lang)
+	if lang == "" && c != nil {
+		lang = strings.TrimSpace(c.Lang())
+	}
+	lang = thinktranslate.NormalizeTargetLang(lang)
+	res := h.svc.Translate(ctx, thinktranslate.Request{
+		Text:   p.Text,
+		Lang:   lang,
+		Manual: p.Manual,
+	})
+	if res.Reason != "" {
+		res.Reason = sanitizeThinkingError(res.Reason)
+	}
+	return res, nil
+}
+
+func (h *thinkingTranslateHandler) handleTest(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p struct {
+		BaseURL *string `json:"base_url"`
+		APIKey  *string `json:"api_key"`
+		Model   *string `json:"model"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, errors.New("bad params: " + err.Error())
+		}
+	}
+	storedSnap, storedKey, err := h.store.ReadThinkingTranslateConfig()
+	if err != nil {
+		return thinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error())}, nil
+	}
+	storedBaseURL := strings.TrimSpace(storedSnap.ThinkingTranslateBaseURL)
+	baseURL := storedBaseURL
+	if p.BaseURL != nil {
+		baseURL = strings.TrimSpace(*p.BaseURL)
+	}
+	model := strings.TrimSpace(storedSnap.ThinkingTranslateModel)
+	if p.Model != nil {
+		model = strings.TrimSpace(*p.Model)
+	}
+	if err := openaiclient.ValidateBaseURL(baseURL); err != nil {
+		return thinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error(), storedKey)}, nil
+	}
+	if err := openaiclient.ValidateModel(model); err != nil {
+		return thinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error(), storedKey)}, nil
+	}
+
+	var apiKey string
+	if p.APIKey != nil {
+		draftKey := strings.TrimSpace(*p.APIKey)
+		if err := openaiclient.ValidateAPIKey(draftKey); err != nil {
+			return thinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error(), draftKey, storedKey)}, nil
+		}
+		apiKey = draftKey
+	} else if storedKey != "" {
+		if !openaiclient.SameOrigin(storedBaseURL, baseURL) {
+			return thinkingTranslateTestResult{
+				OK:    false,
+				Error: "更换翻译端点源站时不能沿用已存 API Key，请显式填写新密钥或传空串进行无密钥探测",
+			}, nil
+		}
+		apiKey = storedKey
+	}
+
+	probeFn := h.probe
+	if probeFn == nil {
+		probeFn = thinktranslate.Probe
+	}
+	if err := probeFn(ctx, thinktranslate.Config{
+		BaseURL: baseURL,
+		APIKey:  apiKey,
+		Model:   model,
+	}); err != nil {
+		return thinkingTranslateTestResult{
+			OK:    false,
+			Error: sanitizeThinkingError(err.Error(), apiKey, storedKey),
+		}, nil
+	}
+	return thinkingTranslateTestResult{OK: true}, nil
+}
+
+func (h *thinkingTranslateHandler) Gone(*core.Client) {}
+
+func (h *thinkingTranslateHandler) Idle() bool {
+	if h.svc == nil {
+		return true
+	}
+	return h.svc.Idle()
+}
+
+func (h *thinkingTranslateHandler) Drain() {
+	h.drainOnce.Do(func() {
+		if h.svc != nil {
+			h.svc.Drain()
+		}
+	})
+}
+
+func sanitizeThinkingError(msg string, secrets ...string) string {
+	out := msg
+	for _, secret := range secrets {
+		if secret != "" {
+			out = openaiclient.RedactSecret(out, secret)
+		}
+	}
+	return redact.Text(out)
 }

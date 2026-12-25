@@ -117,11 +117,24 @@ data class RemoteDirPickerSnapshot(
     val off: Boolean = false,
 )
 
-internal data class HubDeviceCoreSettings(
-    val autoTitle: Boolean,
-    val idleMinutes: Int,
+@Immutable
+data class HubDeviceCoreSettings(
+    val autoTitle: Boolean = true,
+    val idleMinutes: Int = 10,
     val nextSuggestion: Boolean = true,
-)
+    val thinkingTranslateEnabled: Boolean = false,
+    val thinkingTranslateBaseUrl: String = "",
+    val thinkingTranslateModel: String = "",
+    val thinkingTranslateHasKey: Boolean = false,
+    val thinkingTranslateKeyRev: Long = 0L,
+) {
+    /** 思维链自动翻译是否已启用且具备可用端点配置（与核心 `CoreSettings.ThinkingTranslateReady()` 对齐）。 */
+    val thinkingTranslateReady: Boolean
+        get() =
+            thinkingTranslateEnabled &&
+                thinkingTranslateBaseUrl.trim().isNotEmpty() &&
+                thinkingTranslateModel.trim().isNotEmpty()
+}
 
 internal data class HubDevicesPatch(
     val full: Boolean,
@@ -286,6 +299,11 @@ internal object HubDevicesDecoder {
                         autoTitle = item.autoTitle,
                         idleMinutes = item.idleMinutes,
                         nextSuggestion = item.nextSuggestion,
+                        thinkingTranslateEnabled = item.thinkingTranslateEnabled,
+                        thinkingTranslateBaseUrl = item.thinkingTranslateBaseUrl,
+                        thinkingTranslateModel = item.thinkingTranslateModel,
+                        thinkingTranslateHasKey = item.thinkingTranslateHasKey,
+                        thinkingTranslateKeyRev = item.thinkingTranslateKeyRev,
                     )
             }
         }

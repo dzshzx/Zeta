@@ -15126,4 +15126,249 @@ object Strings {
      * 设置首页通用分组开关：发送消息后把本轮提问停在视口顶部，不强制贴底跟随。
      */
     fun settingsHomeTurnTopReading(): String = catalog.say("settingsHomeTurnTopReading")
+
+    /**
+     * 「正在翻译…」
+     *
+     * 展开的思考块内正在等待译文返回时的轻量状态文字。
+     */
+    fun chatThinkingTranslating(): String = catalog.say("chatThinkingTranslating")
+
+    /**
+     * 「原文」
+     *
+     * 思考块当前展示译文时，切换到查看原文的轻量按钮。
+     */
+    fun chatThinkingShowOriginal(): String = catalog.say("chatThinkingShowOriginal")
+
+    /**
+     * 「译文」
+     *
+     * 思考块已有译文但当前查看原文时，切回译文的轻量按钮。
+     */
+    fun chatThinkingShowTranslation(): String = catalog.say("chatThinkingShowTranslation")
+
+    /**
+     * 「翻译」
+     *
+     * 展开的思考块尚未翻译（如历史回放或被跳过）时，手动触发翻译的轻量按钮。
+     */
+    fun chatThinkingTranslate(): String = catalog.say("chatThinkingTranslate")
+
+    /**
+     * 「重试」
+     *
+     * 思考块翻译失败静默回退原文后，手动重新尝试翻译的轻量按钮。
+     */
+    fun chatThinkingRetryTranslate(): String = catalog.say("chatThinkingRetryTranslate")
+
+    /**
+     * 「思维链翻译」
+     *
+     * 设备页「这台设备」分组的入口标题，以及思维链翻译配置子页的顶栏标题。
+     */
+    fun settingsThinkingTranslateTitle(): String = catalog.say("settingsThinkingTranslateTitle")
+
+    /**
+     * 「已关闭」
+     *
+     * 设备页「思维链翻译」行的状态摘要：功能未开启。
+     */
+    fun settingsThinkingTranslateOff(): String = catalog.say("settingsThinkingTranslateOff")
+
+    /**
+     * 「已开启 · {model}」
+     *
+     * 设备页「思维链翻译」行的状态摘要：已开启并配置了模型。
+     */
+    fun settingsThinkingTranslateOnSummary(model: String): String = catalog.say("settingsThinkingTranslateOnSummary", mapOf("model" to model))
+
+    /**
+     * 「未完成配置」
+     *
+     * 设备页「思维链翻译」行的状态摘要：开关已开但端点或模型未填写完整。
+     */
+    fun settingsThinkingTranslateIncomplete(): String = catalog.say("settingsThinkingTranslateIncomplete")
+
+    /**
+     * 「启用自动翻译」
+     *
+     * 思维链翻译配置页的开关标题。
+     */
+    fun settingsThinkingTranslateEnable(): String = catalog.say("settingsThinkingTranslateEnable")
+
+    /**
+     * 「展开实时思考块时自动翻译；历史记录可手动点按翻译。仅在启用并填写端点后，由远程主机向你指定的 OpenAI 兼容接口发起请求。」
+     *
+     * 思维链翻译配置页开关分组底部的说明。
+     */
+    fun settingsThinkingTranslateEnableFooter(): String = catalog.say("settingsThinkingTranslateEnableFooter")
+
+    /**
+     * 「Base URL」
+     *
+     * 思维链翻译配置页的接口地址输入项标题。
+     */
+    fun settingsThinkingTranslateBaseUrl(): String = catalog.say("settingsThinkingTranslateBaseUrl")
+
+    /**
+     * 「https://api.openai.com/v1」
+     *
+     * 思维链翻译配置页 Base URL 输入框占位提示。
+     */
+    fun settingsThinkingTranslateBaseUrlHint(): String = catalog.say("settingsThinkingTranslateBaseUrlHint")
+
+    /**
+     * 「仅支持 http:// 或 https:// 协议的 OpenAI 兼容接口地址，不含用户名密码。」
+     *
+     * 思维链翻译配置页 Base URL 输入项底部说明。
+     */
+    fun settingsThinkingTranslateBaseUrlFooter(): String = catalog.say("settingsThinkingTranslateBaseUrlFooter")
+
+    /**
+     * 「API Key」
+     *
+     * 思维链翻译配置页的密钥输入项标题。
+     */
+    fun settingsThinkingTranslateApiKey(): String = catalog.say("settingsThinkingTranslateApiKey")
+
+    /**
+     * 「可选（无鉴权接口可留空）」
+     *
+     * 尚未保存密钥时 API Key 输入框的占位提示。
+     */
+    fun settingsThinkingTranslateKeyOptionalHint(): String = catalog.say("settingsThinkingTranslateKeyOptionalHint")
+
+    /**
+     * 「已保存，留空保持不变」
+     *
+     * 主机已保存密钥时 API Key 输入框的占位提示（不回显原值）。
+     */
+    fun settingsThinkingTranslateKeySavedKeep(): String = catalog.say("settingsThinkingTranslateKeySavedKeep")
+
+    /**
+     * 「保存时将清除已存密钥」
+     *
+     * 用户选择清除已存密钥后 API Key 输入框的占位提示。
+     */
+    fun settingsThinkingTranslateKeyWillClear(): String = catalog.say("settingsThinkingTranslateKeyWillClear")
+
+    /**
+     * 「清除已存密钥」
+     *
+     * 清除主机上已保存的思维链翻译 API Key 的操作行标题。
+     */
+    fun settingsThinkingTranslateKeyClear(): String = catalog.say("settingsThinkingTranslateKeyClear")
+
+    /**
+     * 「保留已存密钥」
+     *
+     * 撤销「清除已存密钥」的操作行标题。
+     */
+    fun settingsThinkingTranslateKeyKeepAction(): String = catalog.say("settingsThinkingTranslateKeyKeepAction")
+
+    /**
+     * 「已更改 Base URL 源站，请重新填写新密钥或清除已存密钥。」
+     *
+     * 修改 Base URL 源站且主机已有旧密钥时，防止旧密钥外泄的校验提示。
+     */
+    fun settingsThinkingTranslateOriginChangedWarning(): String = catalog.say("settingsThinkingTranslateOriginChangedWarning")
+
+    /**
+     * 「模型」
+     *
+     * 思维链翻译配置页的模型名称输入项标题。
+     */
+    fun settingsThinkingTranslateModel(): String = catalog.say("settingsThinkingTranslateModel")
+
+    /**
+     * 「如 gpt-4o-mini」
+     *
+     * 思维链翻译配置页模型输入框的占位提示。
+     */
+    fun settingsThinkingTranslateModelHint(): String = catalog.say("settingsThinkingTranslateModelHint")
+
+    /**
+     * 「建议使用轻量非推理模型（如 gpt-4o-mini、gemini-2.5-flash-lite），以降低延迟与开销。」
+     *
+     * 思维链翻译配置页模型输入项底部提示，建议使用轻量非推理模型。
+     */
+    fun settingsThinkingTranslateModelFooter(): String = catalog.say("settingsThinkingTranslateModelFooter")
+
+    /**
+     * 「测试连接」
+     *
+     * 思维链翻译配置页测试当前表单配置连通性的按钮标题。
+     */
+    fun settingsThinkingTranslateTest(): String = catalog.say("settingsThinkingTranslateTest")
+
+    /**
+     * 「正在测试连接…」
+     *
+     * 思维链翻译配置页正在探测接口连通性时的按钮标题。
+     */
+    fun settingsThinkingTranslateTesting(): String = catalog.say("settingsThinkingTranslateTesting")
+
+    /**
+     * 「连接成功」
+     *
+     * 思维链翻译配置测试通过后的提示文案。
+     */
+    fun settingsThinkingTranslateTestSuccess(): String = catalog.say("settingsThinkingTranslateTestSuccess")
+
+    /**
+     * 「测试失败：{reason}」
+     *
+     * 思维链翻译配置测试失败后的提示文案。
+     */
+    fun settingsThinkingTranslateTestFailed(reason: String): String = catalog.say("settingsThinkingTranslateTestFailed", mapOf("reason" to reason))
+
+    /**
+     * 「保存失败：{reason}」
+     *
+     * 保存思维链翻译配置失败时的提示文案。
+     */
+    fun settingsThinkingTranslateSaveFailed(reason: String): String = catalog.say("settingsThinkingTranslateSaveFailed", mapOf("reason" to reason))
+
+    /**
+     * 「读取思维链翻译配置失败」
+     *
+     * 设备页或配置子页读取思维链翻译设置失败时的标题。
+     */
+    fun settingsThinkingTranslateLoadFailed(): String = catalog.say("settingsThinkingTranslateLoadFailed")
+
+    /**
+     * 「启用自动翻译前请先填写 Base URL」
+     *
+     * 开启思维链翻译但未填写 Base URL 时的校验提示。
+     */
+    fun settingsThinkingTranslateErrBaseUrlRequired(): String = catalog.say("settingsThinkingTranslateErrBaseUrlRequired")
+
+    /**
+     * 「Base URL 格式无效（须为 http:// 或 https:// 且不含用户信息）」
+     *
+     * Base URL 不符合 http/https 或含用户名密码时的校验提示。
+     */
+    fun settingsThinkingTranslateErrBaseUrlInvalid(): String = catalog.say("settingsThinkingTranslateErrBaseUrlInvalid")
+
+    /**
+     * 「启用自动翻译前请先填写模型名称」
+     *
+     * 开启思维链翻译但未填写模型名称时的校验提示。
+     */
+    fun settingsThinkingTranslateErrModelRequired(): String = catalog.say("settingsThinkingTranslateErrModelRequired")
+
+    /**
+     * 「模型名称不能包含空白或控制字符，且不超过 200 字符」
+     *
+     * 模型名称超长或含非法空白/控制字符时的校验提示。
+     */
+    fun settingsThinkingTranslateErrModelInvalid(): String = catalog.say("settingsThinkingTranslateErrModelInvalid")
+
+    /**
+     * 「API Key 不能包含空白或控制字符」
+     *
+     * API Key 含非法空白或控制字符时的校验提示。
+     */
+    fun settingsThinkingTranslateErrKeyInvalid(): String = catalog.say("settingsThinkingTranslateErrKeyInvalid")
 }

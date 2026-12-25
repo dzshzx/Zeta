@@ -3,20 +3,19 @@
 package fastgui
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/openaiclient"
 )
 
 // Role constants for OpenAI-compatible chat messages.
 const (
-	RoleSystem    = "system"
-	RoleUser      = "user"
-	RoleAssistant = "assistant"
-	RoleTool      = "tool"
+	RoleSystem    = openaiclient.RoleSystem
+	RoleUser      = openaiclient.RoleUser
+	RoleAssistant = openaiclient.RoleAssistant
+	RoleTool      = openaiclient.RoleTool
 )
 
 // DisplayMode controls whether the default system prompt targets Zeta's background
@@ -36,8 +35,8 @@ const (
 	DefaultKeepLastReasoning      = 6
 	DefaultMinReasoningPruneChars = 6000
 	DefaultMaxImageEdge           = 1056
-	DefaultMaxTokens              = 8192
-	DefaultRequestTimeout         = 120 * time.Second
+	DefaultMaxTokens              = openaiclient.DefaultMaxTokens
+	DefaultRequestTimeout         = openaiclient.DefaultRequestTimeout
 	DefaultToolTimeout            = 30 * time.Second
 	DefaultMaxToolTimeout         = 90 * time.Second
 	DefaultMaxConsecutiveTimeouts = 2
@@ -46,19 +45,12 @@ const (
 
 // Sentinel errors returned by fastgui components.
 var (
-	ErrEmptyConfig   = errors.New("fastgui: missing required client configuration")
+	ErrEmptyConfig   = openaiclient.ErrEmptyConfig
 	ErrBridgeTimeout = errors.New("fastgui: consecutive MCP tool timeouts exceeded threshold")
 )
 
 // APIStatusError represents a non-2xx HTTP response from the model endpoint with secrets redacted.
-type APIStatusError struct {
-	StatusCode int
-	Body       string
-}
-
-func (e *APIStatusError) Error() string {
-	return "fastgui: HTTP " + strconv.Itoa(e.StatusCode) + ": " + e.Body
-}
+type APIStatusError = openaiclient.APIStatusError
 
 // ToolDef describes an MCP phone tool exposed by Android.
 type ToolDef struct {
@@ -88,121 +80,28 @@ type MCPCaller interface {
 }
 
 // OpenAITool is the OpenAI-compatible function tool wrapper.
-type OpenAITool struct {
-	Type     string             `json:"type"`
-	Function OpenAIToolFunction `json:"function"`
-}
+type OpenAITool = openaiclient.OpenAITool
 
 // OpenAIToolFunction describes one callable tool in an OpenAI chat request.
-type OpenAIToolFunction struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description,omitempty"`
-	Parameters  map[string]any `json:"parameters"`
-}
+type OpenAIToolFunction = openaiclient.OpenAIToolFunction
 
 // ImageURL represents an OpenAI multimodal image_url content payload.
-type ImageURL struct {
-	URL string `json:"url"`
-}
+type ImageURL = openaiclient.ImageURL
 
 // ContentPart represents a text or image_url segment inside a multimodal message.
-type ContentPart struct {
-	Type     string    `json:"type"`
-	Text     string    `json:"text,omitempty"`
-	ImageURL *ImageURL `json:"image_url,omitempty"`
-}
+type ContentPart = openaiclient.ContentPart
 
 // ToolCall represents a single model-emitted function call.
-type ToolCall struct {
-	ID       string           `json:"id"`
-	Type     string           `json:"type"`
-	Function ToolCallFunction `json:"function"`
-}
+type ToolCall = openaiclient.ToolCall
 
 // ToolCallFunction carries the tool name and raw JSON arguments string.
-type ToolCallFunction struct {
-	Name      string `json:"name"`
-	Arguments string `json:"arguments"`
-}
+type ToolCallFunction = openaiclient.ToolCallFunction
 
 // Message is one chat message serialized to an OpenAI-compatible endpoint.
-// When Parts is non-empty, Parts is marshaled as the JSON "content" array; otherwise Content string is marshaled.
-type Message struct {
-	Role             string        `json:"role"`
-	Content          string        `json:"-"`
-	Parts            []ContentPart `json:"-"`
-	ReasoningContent string        `json:"reasoning_content,omitempty"`
-	ToolCalls        []ToolCall    `json:"tool_calls,omitempty"`
-	ToolCallID       string        `json:"tool_call_id,omitempty"`
-}
-
-// MarshalJSON encodes Message using OpenAI's polymorphic "content" field.
-func (m Message) MarshalJSON() ([]byte, error) {
-	wire := struct {
-		Role             string     `json:"role"`
-		Content          any        `json:"content"`
-		ReasoningContent string     `json:"reasoning_content,omitempty"`
-		ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
-		ToolCallID       string     `json:"tool_call_id,omitempty"`
-	}{
-		Role:             m.Role,
-		ReasoningContent: m.ReasoningContent,
-		ToolCalls:        m.ToolCalls,
-		ToolCallID:       m.ToolCallID,
-	}
-	if len(m.Parts) > 0 {
-		wire.Content = m.Parts
-	} else {
-		wire.Content = m.Content
-	}
-	return json.Marshal(wire)
-}
-
-// UnmarshalJSON decodes either string or array forms of OpenAI's "content" field.
-func (m *Message) UnmarshalJSON(data []byte) error {
-	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		return nil
-	}
-	var wire struct {
-		Role             string          `json:"role"`
-		Content          json.RawMessage `json:"content"`
-		ReasoningContent string          `json:"reasoning_content,omitempty"`
-		ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`
-		ToolCallID       string          `json:"tool_call_id,omitempty"`
-	}
-	if err := json.Unmarshal(data, &wire); err != nil {
-		return err
-	}
-	var content string
-	var parts []ContentPart
-	trimmed := bytes.TrimSpace(wire.Content)
-	if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
-		if trimmed[0] == '[' {
-			if err := json.Unmarshal(trimmed, &parts); err != nil {
-				return err
-			}
-		} else {
-			if err := json.Unmarshal(trimmed, &content); err != nil {
-				return err
-			}
-		}
-	}
-	m.Role = wire.Role
-	m.ReasoningContent = wire.ReasoningContent
-	m.ToolCalls = wire.ToolCalls
-	m.ToolCallID = wire.ToolCallID
-	m.Content = content
-	m.Parts = parts
-	return nil
-}
+type Message = openaiclient.Message
 
 // TokenUsage aggregates prompt, cached, completion, and reasoning token counts.
-type TokenUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CachedTokens     int `json:"cached_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	ReasoningTokens  int `json:"reasoning_tokens"`
-}
+type TokenUsage openaiclient.TokenUsage
 
 func (u *TokenUsage) add(o TokenUsage) {
 	u.PromptTokens += o.PromptTokens

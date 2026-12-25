@@ -991,6 +991,7 @@ fun WorkGroup(
                         singleFinishedThinking,
                         singleFinishedThinking.text,
                         StepPlace.Timeline,
+                        expanded = open,
                     )
                 }
             } else {
@@ -1324,7 +1325,7 @@ internal fun WorkStepRow(
         } else if (toolStep != null && toolStep.look.act == "run") {
             CommandDetail(toolStep, detail, toolDetailData, place)
         } else if (detail.isNotBlank()) {
-            WorkStepDetail(step, detail, place)
+            WorkStepDetail(step, detail, place, expanded = expanded)
         }
         if (terminals.isNotEmpty()) {
             ToolTerminalsSection(terminals, place)
@@ -1852,15 +1853,14 @@ private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: Step
 }
 
 @Composable
-private fun WorkStepDetail(step: WorkStep, detail: String, place: StepPlace) {
+private fun WorkStepDetail(
+    step: WorkStep,
+    detail: String,
+    place: StepPlace,
+    expanded: Boolean = true,
+) {
     if (step is ThinkingStep) {
-        TextSelectionContainer(Modifier.fillMaxWidth()) {
-            StaticMarkdown(
-                content = detail,
-                tone = MarkdownTone.Thinking,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        ThinkingStepDetail(step = step, text = detail, expanded = expanded)
     } else {
         MonoBlock(
             detail,

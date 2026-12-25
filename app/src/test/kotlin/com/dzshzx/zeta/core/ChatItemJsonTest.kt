@@ -216,6 +216,24 @@ class ChatItemJsonTest {
     }
 
     @Test
+    fun thinkingStepKeepsLiveFlagAndDefaultsToFalse() {
+        val o =
+            Json.parseToJsonElement(
+                    """{"kind":"work","id":"w-live","steps":[""" +
+                        """{"kind":"thinking","id":"t1","text":"live thought","running":false,"seconds":2,"live":true},""" +
+                        """{"kind":"thinking","id":"t2","text":"history thought","running":false,"seconds":2}]}""",
+                )
+                .jsonObject
+        val work = chatItemOf(o) as WorkItem
+        val (liveStep, historyStep) = work.steps.map { it as ThinkingStep }
+        assertTrue(liveStep.live)
+        assertEquals(false, historyStep.live)
+        assertEquals(2, liveStep.seconds)
+        assertEquals(2, historyStep.seconds)
+        assertEquals(dropZero(o), dropZero(chatItemJson(work)))
+    }
+
+    @Test
     fun unknownKindsKeepTheirPlace() {
         val items =
             Json.parseToJsonElement(

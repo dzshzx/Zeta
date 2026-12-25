@@ -394,6 +394,9 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 			if s.ID != "" && s.LiveOutput && ch.StepOutput != nil {
 				ch.liveStepOutputView(s)
 			}
+		} else if s.Kind == items.Thinking {
+			panel.Style(style.Gap(4))
+			ch.thinkingStepPanel(s)
 		} else {
 			panel.Style(style.Gap(4))
 			ui.DynamicOn(func() string { return ch.stepBody(s, locale) }, func(text string) { ch.stepDetailView(s, text) })
