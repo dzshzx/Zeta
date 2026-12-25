@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,7 +15,6 @@ import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.ThinkingTranslateDraft
 import com.dzshzx.zeta.core.coreSettings
 import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
-import com.dzshzx.zeta.core.setThinkingTranslateSettings
 import com.dzshzx.zeta.core.testThinkingTranslate
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -33,9 +33,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TrimInputTransformation
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /** 设备页「这台设备」分组的「思维链翻译」入口行：仅展示当前状态摘要，点进 [ThinkingTranslateScreen] 配置。 */
@@ -135,6 +133,8 @@ internal fun ThinkingTranslateScreen(
     var testing by remember(backend) { mutableStateOf(false) }
     var testOutcome by remember(backend) { mutableStateOf<TestOutcome?>(null) }
     var testToken by remember(backend) { mutableIntStateOf(0) }
+    val alive = remember { AtomicBoolean(true) }
+    DisposableEffect(Unit) { onDispose { alive.set(false) } }
 
     LaunchedEffect(backend, ready, reloads, bridge) {
         if (!ready) {
@@ -212,31 +212,19 @@ internal fun ThinkingTranslateScreen(
         saving = true
         saveError = null
         val patch = draft.toSetPatch()
-        val write = deviceSettings.beginThinkingTranslateWrite(backend)
-        scope.launch {
-            try {
-                val result =
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            (bridge ?: throw ServeError(Strings.coreNotConnected()))
-                                .setThinkingTranslateSettings(backend, patch)
-                        }
-                    }
-                saving = false
-                result
-                    .onSuccess { updated ->
-                        write.applySuccess(updated)
-                        val synced = ThinkingTranslateDraft.of(updated)
-                        initial = synced
-                        draft = synced
-                        onBack()
-                    }
-                    .onFailure { err ->
-                        saveError = Strings.settingsThinkingTranslateSaveFailed(err.problem())
-                    }
-            } finally {
-                write.finish()
-            }
+        deviceSettings.saveThinkingTranslateSettings(backend, patch, bridge) { result ->
+            if (!alive.get()) return@saveThinkingTranslateSettings
+            saving = false
+            result
+                .onSuccess { updated ->
+                    val synced = ThinkingTranslateDraft.of(updated)
+                    initial = synced
+                    draft = synced
+                    onBack()
+                }
+                .onFailure { err ->
+                    saveError = Strings.settingsThinkingTranslateSaveFailed(err.problem())
+                }
         }
     }
 

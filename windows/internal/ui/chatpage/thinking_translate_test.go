@@ -171,3 +171,64 @@ func TestSyncThinkingTranslateOfflineCancelsInflightViaStore(t *testing.T) {
 	}
 	f.app.thinkingTranslateStore.WaitPending()
 }
+
+func TestReconnectRefreshesChatAndSubagentLoadImage(t *testing.T) {
+	f := newChatFixture(t)
+	var mu sync.Mutex
+	var usedLinks []*hubtest.ChatLink
+	f.devices.Handle("sessions.image", func(l *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
+		mu.Lock()
+		usedLinks = append(usedLinks, l)
+		mu.Unlock()
+		return hubtest.PNG([]byte("png-ok"))
+	})
+
+	f.click(t, "修登录页")
+	p := f.app.pane
+	if p == nil || p.list.LoadImage == nil {
+		t.Fatal("主对话窗格未绑定 LoadImage")
+	}
+	tester.Update(f.tt, func() {
+		f.app.openSubagent(p, "sub-img")
+	})
+	f.tt.Frame()
+	var sub *subagentView
+	if top := p.ws.current(); top != nil {
+		sub = top.top().agent
+	}
+	if sub == nil || sub.list.LoadImage == nil {
+		t.Fatal("子代理视图未绑定 LoadImage")
+	}
+
+	// 1. 断线前主对话与子代理均可经首条 bulk 连接加载图片
+	if _, err := p.list.LoadImage("/f", "0.1", 0, 0); err != nil {
+		t.Fatalf("断线前主对话 LoadImage 失败：%v", err)
+	}
+	if _, err := sub.list.LoadImage("/f", "0.2", 0, 0); err != nil {
+		t.Fatalf("断线前子代理 LoadImage 失败：%v", err)
+	}
+	firstBulk := f.devices.Bulks()[0]
+
+	// 2. 主机断线再重连（触发 closeBulk 并将旧 bulkLink 永久置为 closed，同时沿用同一 pane 与 subagentView）
+	tester.Update(f.tt, func() {
+		f.hub.SetConnected(f.id, false)
+	})
+	f.tt.Frame()
+	tester.Update(f.tt, func() {
+		f.hub.SetConnected(f.id, true)
+	})
+	f.tt.Frame()
+
+	// 3. 重连后主对话与子代理的 LoadImage 均必须切换到新 bulkLink 并成功加载
+	if _, err := p.list.LoadImage("/f", "0.3", 0, 0); err != nil {
+		t.Fatalf("重连后主对话 LoadImage 仍复用旧闭链：%v", err)
+	}
+	if _, err := sub.list.LoadImage("/f", "0.4", 0, 0); err != nil {
+		t.Fatalf("重连后子代理 LoadImage 仍复用旧闭链：%v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(usedLinks) < 4 || usedLinks[len(usedLinks)-1] == firstBulk || usedLinks[len(usedLinks)-2] == firstBulk {
+		t.Fatalf("重连后 LoadImage 未绑定到新的 bulk 连接（calls=%d）", len(usedLinks))
+	}
+}

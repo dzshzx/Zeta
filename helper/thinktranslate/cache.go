@@ -3,6 +3,7 @@ package thinktranslate
 import (
 	"container/list"
 	"crypto/sha256"
+	"strings"
 )
 
 const (
@@ -72,6 +73,7 @@ func (c *lruCache) Put(key [32]byte, val string) {
 	if valLen > c.maxBytes {
 		return
 	}
+	val = strings.Clone(val)
 	if elem, ok := c.entries[key]; ok {
 		ent := elem.Value.(*cacheEntry)
 		c.totalBytes += valLen - len(ent.val)

@@ -598,6 +598,72 @@ class HubBridgeStateTest {
     }
 
     @Test
+    fun deferredThinkingTranslatePushReplaysOnWriteFailureAndReadDoesNotInvalidateWrite() {
+        val settings = runtime.deviceSettings
+        val backend = testHostId
+        val host =
+            RemoteHost(
+                id = backend,
+                customName = null,
+                target = "dev@host",
+                home = "/home/dev",
+                defaultCwd = "/home/dev",
+            )
+        val initial =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 15,
+                thinkingTranslateEnabled = true,
+                thinkingTranslateBaseUrl = "https://api.example.com/v1",
+                thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        val serverCommitted =
+            initial.copy(thinkingTranslateModel = "gpt-4.1-mini", thinkingTranslateKeyRev = 2L)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to initial),
+            ),
+        )
+
+        // 1. Write in flight: server commits & pushes state.devices (suppressed while pending),
+        // then client write fails/cancels (calls finish() without applySuccess) => deferred push
+        // must replay.
+        val write1 = settings.beginThinkingTranslateWrite(backend)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to serverCommitted),
+            ),
+        )
+        assertEquals(initial, settings.coreSettings(backend))
+        write1.finish()
+        assertFalse(settings.hasPendingThinkingTranslateWrite(backend))
+        assertEquals(serverCommitted, settings.coreSettings(backend))
+
+        // 2. Concurrent read started during in-flight write must NOT invalidate the write's
+        // generation,
+        // and its stale response must NOT overwrite the write result.
+        val write2 = settings.beginThinkingTranslateWrite(backend)
+        val concurrentRead = settings.beginThinkingTranslateRequest(backend)
+        val savedByWrite2 =
+            serverCommitted.copy(
+                thinkingTranslateModel = "gpt-4.1",
+                thinkingTranslateKeyRev = 3L,
+            )
+        concurrentRead(initial)
+        assertEquals(serverCommitted, settings.coreSettings(backend))
+        write2.applySuccess(savedByWrite2)
+        assertEquals(savedByWrite2, settings.coreSettings(backend))
+        concurrentRead(initial)
+        assertEquals(savedByWrite2, settings.coreSettings(backend))
+    }
+
+    @Test
     fun sameHostRemainsPendingUntilLastWriteCompletes() {
         assertTrue(bridge.start())
         drain()

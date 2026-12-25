@@ -1110,3 +1110,123 @@ func TestSubagentToolUpdateReplacesLiveToolUseWithoutDoubleCount(t *testing.T) {
 		t.Fatalf("子代理查看页未原地替换为改写后工具名/入参：%s", string(raw))
 	}
 }
+
+func TestSubagentMissingBeforeFirstReadAndTransientMissingKeepHistoricalThinkingNonLive(t *testing.T) {
+	t.Run("missing before first paginated file read", func(t *testing.T) {
+		var tr subagentTranscript
+		// 首次轮询文件尚未落盘
+		tr.applyRead(SubagentResult{Missing: true})
+		if !tr.loaded || !tr.missing {
+			t.Fatalf("Missing 后应标 loaded=true missing=true: loaded=%v missing=%v", tr.loaded, tr.missing)
+		}
+
+		// 随后首次读到真实文件首页（带 More=true）与第二页（More=false），均为历史回放
+		tr.applyRead(SubagentResult{
+			File:   "/tmp/sub-hist.jsonl",
+			Offset: 100,
+			Line:   1,
+			More:   true,
+			Events: []SubagentEvent{{
+				Type: "assistant",
+				Message: transcript.Message{
+					ID: "m1",
+					Content: transcript.Content{Blocks: []transcript.Block{{
+						Type:     "thinking",
+						Thinking: "historical page 1 thought",
+					}}},
+				},
+			}},
+		})
+		tr.applyRead(SubagentResult{
+			File:   "/tmp/sub-hist.jsonl",
+			Offset: 200,
+			Line:   2,
+			More:   false,
+			Events: []SubagentEvent{{
+				Type: "assistant",
+				Message: transcript.Message{
+					ID: "m2",
+					Content: transcript.Content{Blocks: []transcript.Block{{
+						Type:     "thinking",
+						Thinking: "historical page 2 thought",
+					}}},
+				},
+			}},
+		})
+
+		items := tr.items(false)
+		for _, it := range items {
+			for _, st := range it.Steps {
+				if st.Kind == transcript.StepThinking && st.Live {
+					t.Fatalf("Missing 后首次读到的历史分页思考步不得标为 Live=true: %+v", st)
+				}
+			}
+		}
+	})
+
+	t.Run("transient missing before offset-0 reread resets and keeps historical non-live", func(t *testing.T) {
+		l := &subagentLog{}
+		applySubagentReadResult(l, 0, SubagentResult{
+			File:   "/tmp/sub-transient.jsonl",
+			Offset: 100,
+			Line:   1,
+			Events: []SubagentEvent{{
+				Type: "assistant",
+				Message: transcript.Message{
+					ID: "m1",
+					Content: transcript.Content{Blocks: []transcript.Block{{
+						Type:     "thinking",
+						Thinking: "initial historical thought",
+					}}},
+				},
+			}},
+		})
+		applySubagentReadResult(l, 100, SubagentResult{Missing: true})
+		// 瞬时 Missing 后同路径从 offset=0 重读完整文件：应重置并保持非实时，不重复追加
+		applySubagentReadResult(l, 0, SubagentResult{
+			File:   "/tmp/sub-transient.jsonl",
+			Offset: 200,
+			Line:   2,
+			Events: []SubagentEvent{
+				{
+					Type: "assistant",
+					Message: transcript.Message{
+						ID: "m1",
+						Content: transcript.Content{Blocks: []transcript.Block{{
+							Type:     "thinking",
+							Thinking: "initial historical thought",
+						}}},
+					},
+				},
+				{
+					Type: "assistant",
+					Message: transcript.Message{
+						ID: "m2",
+						Content: transcript.Content{Blocks: []transcript.Block{{
+							Type:     "thinking",
+							Thinking: "second historical thought",
+						}}},
+					},
+				},
+			},
+		})
+
+		items := l.t.items(false)
+		var thoughts []*transcript.Step
+		for _, it := range items {
+			for _, st := range it.Steps {
+				if st.Kind == transcript.StepThinking {
+					thoughts = append(thoughts, st)
+				}
+			}
+		}
+		if len(thoughts) != 2 {
+			t.Fatalf("瞬时 Missing 后重读同文件应重置而非重复追加，期望 2 步，实际 %d: %+v", len(thoughts), thoughts)
+		}
+		for _, st := range thoughts {
+			if st.Live {
+				t.Fatalf("瞬时 Missing 后重读的历史思考步不得标为 Live=true: %+v", st)
+			}
+		}
+	})
+}

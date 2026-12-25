@@ -973,7 +973,7 @@ func (s *subagentObserver) handleReadDone(l *subagentLog, reqOffset int64, res S
 }
 
 func applySubagentReadResult(l *subagentLog, reqOffset int64, res SubagentResult) {
-	if !res.Missing && !res.Reset && l.t.loaded && !l.t.missing && l.t.file != "" && res.File == l.t.file && reqOffset != l.t.offset {
+	if !res.Missing && !res.Reset && l.t.loaded && l.t.file != "" && res.File == l.t.file && reqOffset != l.t.offset {
 		if res.Offset <= l.t.offset || reqOffset != 0 {
 			return
 		}

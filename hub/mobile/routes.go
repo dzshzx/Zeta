@@ -372,6 +372,9 @@ func init() {
 		if timeout, ok := bulkMethodTimeouts[p.Method]; ok {
 			return c.forwardBulk(p.Backend, p.Method, p.Params, timeout)
 		}
+		if p.Method == "system.set_settings" || p.Method == "system.settings" {
+			return c.forwardCoreSettings(p.Backend, p.Method, p.Params, coreCallTimeout(p.Method))
+		}
 		return c.forward(p.Backend, p.Method, p.Params, coreCallTimeout(p.Method))
 	})
 }
@@ -420,6 +423,40 @@ func (c *Core) forward(backend, method string, params map[string]any, timeout ti
 		return nil, err
 	}
 	return forwardClient(r.Core, method, params, timeout)
+}
+
+func (c *Core) forwardCoreSettings(backend, method string, params map[string]any, timeout time.Duration) (any, error) {
+	var r *hub.Remote
+	var finish hub.FinishCoreSettings
+	err := errClosed
+	c.Do(func() {
+		r, err = c.loopRemote(backend)
+		if err != nil {
+			return
+		}
+		if method == "system.set_settings" {
+			finish = r.Settings.BeginWrite()
+		} else {
+			finish = r.Settings.BeginRead()
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	res, err := forwardClient(r.Core, method, params, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if raw, ok := res.(json.RawMessage); ok && len(raw) > 0 && string(raw) != "null" {
+		var snap sessionproto.CoreSettings
+		if parseErr := json.Unmarshal(raw, &snap); parseErr == nil {
+			if parsed, harnessErr := sessionproto.ParseHarness(snap.DefaultHarness); harnessErr == nil {
+				snap.DefaultHarness = parsed
+				c.Do(func() { finish(snap) })
+			}
+		}
+	}
+	return res, nil
 }
 
 func forwardable(method string) bool {

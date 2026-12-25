@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/dzshzx/Zeta/helper/openaiclient"
 )
@@ -888,5 +889,26 @@ func TestProbe_PreservesErrorChainAndRedactsKey(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestCachePutClonesTrimmedSubstringToAvoidPinningBackingArray(t *testing.T) {
+	padding := strings.Repeat(" ", 4096)
+	padded := padding + "短译文" + padding
+	trimmed := strings.TrimSpace(padded)
+
+	c := newLRUCache(8, 1024)
+	key := cacheKey("zh-Hans", "src")
+	c.Put(key, trimmed)
+	got, ok := c.Get(key)
+	if !ok || got != "短译文" {
+		t.Fatalf("cache Get = (%q, %v), want (%q, true)", got, ok, "短译文")
+	}
+
+	baseAddr := uintptr(unsafe.Pointer(unsafe.StringData(padded)))
+	endAddr := baseAddr + uintptr(len(padded))
+	gotAddr := uintptr(unsafe.Pointer(unsafe.StringData(got)))
+	if gotAddr >= baseAddr && gotAddr < endAddr {
+		t.Fatalf("lruCache.Put 保留了原大字符串底层数组引用（base=%x got=%x end=%x），可能绕过 4 MiB 内存上限", baseAddr, gotAddr, endAddr)
 	}
 }

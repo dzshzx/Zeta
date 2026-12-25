@@ -334,6 +334,7 @@ func (s *Service) runFlight(
 		s.finishFlight(f, startGen, flightCtx, Result{Status: StatusError, Reason: "empty translation response"})
 		return
 	}
+	translated = strings.Clone(translated)
 	s.finishFlight(f, startGen, flightCtx, Result{Status: StatusTranslated, Translation: translated})
 }
 

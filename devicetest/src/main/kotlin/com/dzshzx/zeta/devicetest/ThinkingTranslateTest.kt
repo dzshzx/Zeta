@@ -129,17 +129,44 @@ class ThinkingTranslateTest {
         return port to pidFile
     }
 
-    private fun stopMockOpenAiServer(pidFile: String) {
-        if (!RemoteHost.configured) return
+    private fun backupRemoteCoreSettings(): String {
         val base = "${RemoteHost.home}/.cache/zeta-dev/mock-think-translate"
+        val settingsPath = "${RemoteHost.home}/.config/zeta-dev/settings.json"
+        val backupPath = "$base/settings.json.bak"
+        val markerPath = "$base/settings.json.had"
+        RemoteHost.sh(
+            """
+            mkdir -p ${Device.q(base)}
+            rm -f ${Device.q(backupPath)} ${Device.q(markerPath)}
+            if [ -f ${Device.q(settingsPath)} ]; then
+              cp -p ${Device.q(settingsPath)} ${Device.q(backupPath)}
+              printf '1\n' > ${Device.q(markerPath)}
+            fi
+            """
+                .trimIndent(),
+        )
+        return base
+    }
+
+    private fun stopMockOpenAiServerAndRestoreSettings(pidFile: String, backupBase: String) {
+        if (!RemoteHost.configured) return
+        val settingsPath = "${RemoteHost.home}/.config/zeta-dev/settings.json"
+        val backupPath = "$backupBase/settings.json.bak"
+        val markerPath = "$backupBase/settings.json.had"
         RemoteHost.run(
             """
             if [ -f ${Device.q(pidFile)} ]; then
               pid=$(cat ${Device.q(pidFile)})
               kill "${'$'}pid" 2>/dev/null || true
             fi
-            rm -rf ${Device.q(base)}
+            if [ -f ${Device.q(markerPath)} ] && [ -f ${Device.q(backupPath)} ]; then
+              mkdir -p ${Device.q("${RemoteHost.home}/.config/zeta-dev")}
+              mv -f ${Device.q(backupPath)} ${Device.q(settingsPath)}
+            else
+              rm -f ${Device.q(settingsPath)}
+            fi
             rm -f ${Device.q("${RemoteHost.home}/.config/zeta-dev/thinking-translate-key")}
+            rm -rf ${Device.q(backupBase)}
             true
             """
                 .trimIndent(),
@@ -149,8 +176,10 @@ class ThinkingTranslateTest {
     @Test
     fun settingsSubpageAndSingleAndMultiStepLazyTranslationWorkEndToEnd() {
         assertTrue("本测试需要远程测试主机夹具（请经 tools/devicetest 运行）", RemoteHost.configured)
+        val backupBase = backupRemoteCoreSettings()
         val (port, pidFile) = startMockOpenAiServer()
         val mockUrl = "http://127.0.0.1:$port/v1"
+        var uiCleaned = false
         try {
             // 1. 打开主机设置页并进入「思维链翻译」子页
             Zeta.launch(EXTRA_SETTINGS_HOST to RemoteHost.DEFAULT_ID)
@@ -262,7 +291,7 @@ class ThinkingTranslateTest {
             }
             Device.artifactScreenshot("ThinkingTranslateTest-multi-retried.png")
         } finally {
-            // 关闭开关恢复干净配置
+            // 关闭开关并清空临时端点/模型，确保复用的运行中进程及时收到重置广播
             try {
                 Zeta.launch(EXTRA_SETTINGS_HOST to RemoteHost.DEFAULT_ID)
                 scrollToText("思维链翻译", 8_000).tap("思维链翻译")
@@ -274,15 +303,31 @@ class ThinkingTranslateTest {
                     }
                 if (sw.isChecked) {
                     sw.tap("关闭自动翻译")
-                    waitFor("保存按钮", 8_000) { Device.ui.findObject(zeta().desc("保存")) }.tap("保存")
+                }
+                val urlBox = Device.ui.findObject(zeta().clazz("android.widget.EditText"))
+                if (urlBox != null && urlBox.text.orEmpty().isNotEmpty()) {
+                    urlBox.text = ""
+                }
+                scrollToText("模型", 5_000)
+                val fields = Device.ui.findObjects(zeta().clazz("android.widget.EditText"))
+                if (fields.isNotEmpty() && fields.last().text.orEmpty().isNotEmpty()) {
+                    fields.last().text = ""
+                }
+                val saveBtn = Device.ui.findObject(zeta().desc("保存"))
+                if (saveBtn != null && saveBtn.isEnabled) {
+                    saveBtn.tap("保存")
                     waitUntil("恢复为已关闭摘要", 8_000) {
                         Device.ui.hasObject(zeta().text("已关闭"))
                     }
                 }
+                uiCleaned = true
             } catch (_: Throwable) {
-                // 清理失败不覆盖主测试结果
+                // 清理失败不覆盖主测试结果，下方无条件恢复远端配置并停掉脏进程
             }
-            stopMockOpenAiServer(pidFile)
+            stopMockOpenAiServerAndRestoreSettings(pidFile, backupBase)
+            if (!uiCleaned) {
+                Zeta.forceStop()
+            }
         }
     }
 

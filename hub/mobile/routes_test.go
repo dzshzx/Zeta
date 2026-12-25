@@ -460,3 +460,107 @@ func TestDeviceProjectsThinkingTranslateSettingsAndKeyRevDelta(t *testing.T) {
 		t.Fatalf("KeyRev 递增应推送 Devices 增量，实际 %+v", delta2)
 	}
 }
+
+func TestCoreRouteSyncsHubCoreSettingsOnSetAndGet(t *testing.T) {
+	c, d := newCore(t)
+	var current atomic.Value
+	oldSnap := sessionproto.CoreSettings{
+		DefaultHarness:           sessionproto.HarnessAgy,
+		AutoTitle:                true,
+		IdleMinutes:              10,
+		ThinkingTranslateEnabled: false,
+		ThinkingTranslateBaseURL: "https://old.example.com/v1",
+		ThinkingTranslateModel:   "old-model",
+		ThinkingTranslateHasKey:  false,
+		ThinkingTranslateKeyRev:  0,
+	}
+	current.Store(oldSnap)
+
+	d.Handle("system.settings", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		raw, err := json.Marshal(current.Load().(sessionproto.CoreSettings))
+		return raw, err
+	})
+	d.Handle("system.set_settings", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		updated := sessionproto.CoreSettings{
+			DefaultHarness:           sessionproto.HarnessAgy,
+			AutoTitle:                true,
+			IdleMinutes:              10,
+			ThinkingTranslateEnabled: true,
+			ThinkingTranslateBaseURL: "https://new.example.com/v1",
+			ThinkingTranslateModel:   "gpt-4o-mini",
+			ThinkingTranslateHasKey:  true,
+			ThinkingTranslateKeyRev:  2,
+		}
+		current.Store(updated)
+		raw, err := json.Marshal(updated)
+		return raw, err
+	})
+
+	idA := addBareDevice(t, c)
+	pB := probeDevice(t, c, "me@box-b", "")
+	call[AddReply](t, c, "add", map[string]string{"token": pB.Token})
+	var idB string
+	for _, dev := range fullState(t, c).Devices {
+		if dev.ID != idA {
+			idB = dev.ID
+		}
+	}
+	if idB == "" {
+		t.Fatal("未找到第二台设备 B")
+	}
+
+	// 先同步设备 B 的旧设置，再将列表切至仅监听设备 A（停掉设备 B 的 WatchSessions，模拟无后台推送的多主机场景）
+	d.PushSettings(idB, oldSnap)
+	c.Do(func() { c.hub.ListOnly(idA) })
+
+	// 1. 经移动端 "core" 路由调用 system.set_settings 更新设备 B 的思维链翻译配置
+	got := call[map[string]any](t, c, "core", map[string]any{
+		"backend": idB,
+		"method":  "system.set_settings",
+		"params": map[string]any{
+			"thinking_translate_enabled":  true,
+			"thinking_translate_base_url": "https://new.example.com/v1",
+			"thinking_translate_model":    "gpt-4o-mini",
+		},
+	})
+	if got["thinking_translate_enabled"] != true || got["thinking_translate_model"] != "gpt-4o-mini" {
+		t.Fatalf("core system.set_settings 返回异常：%v", got)
+	}
+
+	// Hub 缓存与 Device 投影必须立即同步到新值，不能在下一次全量/增量 state 同步时把客户端回滚成旧值
+	var devB *Device
+	for i := range fullState(t, c).Devices {
+		devs := fullState(t, c).Devices
+		if devs[i].ID == idB {
+			devB = &devs[i]
+			break
+		}
+	}
+	if devB == nil || !devB.ThinkingTranslateEnabled || devB.ThinkingTranslateBaseURL != "https://new.example.com/v1" ||
+		devB.ThinkingTranslateModel != "gpt-4o-mini" || !devB.ThinkingTranslateHasKey || devB.ThinkingTranslateKeyRev != 2 {
+		t.Fatalf("经 core 路由写入后 Hub 未同步更新 Device B 投影：%+v", devB)
+	}
+
+	// 2. 服务端状态变化后经 "core" 路由调用 system.settings，也应回写 Hub 缓存
+	refreshed := current.Load().(sessionproto.CoreSettings)
+	refreshed.ThinkingTranslateModel = "gpt-4.1-mini"
+	refreshed.ThinkingTranslateKeyRev = 3
+	current.Store(refreshed)
+
+	_ = call[map[string]any](t, c, "core", map[string]any{
+		"backend": idB,
+		"method":  "system.settings",
+		"params":  map[string]any{},
+	})
+	var devBAfterRead *Device
+	for _, dev := range fullState(t, c).Devices {
+		if dev.ID == idB {
+			cp := dev
+			devBAfterRead = &cp
+			break
+		}
+	}
+	if devBAfterRead == nil || devBAfterRead.ThinkingTranslateModel != "gpt-4.1-mini" || devBAfterRead.ThinkingTranslateKeyRev != 3 {
+		t.Fatalf("经 core 路由读取后 Hub 未同步更新 Device B 投影：%+v", devBAfterRead)
+	}
+}

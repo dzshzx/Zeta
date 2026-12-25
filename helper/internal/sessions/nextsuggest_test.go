@@ -1,18 +1,88 @@
 package sessions
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "host-run" {
+		cfg, err := host.ParseDaemonArgs(os.Args[2:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		cfg.Bridges = map[string]host.BridgeFunc{
+			bridgeproto.HarnessAgy: testNextSuggestBridge,
+		}
+		os.Exit(host.RunDaemon(cfg))
+	}
+	os.Exit(m.Run())
+}
+
+func testNextSuggestBridge(ctx context.Context, _ []string, stdin io.Reader, stdout, _ io.Writer) int {
+	w, err := bridgeproto.NewStreamWriter(stdout, bridgeproto.HarnessAgy, bridgeproto.DirOut)
+	if err != nil {
+		return 1
+	}
+	const sid = "11111111-1111-4111-8111-111111111111"
+	_, _ = w.Write(bridgeproto.Header{SessionID: sid}, bridgeproto.SessionInitBody{
+		Mode: bridgeproto.ModeState{Canonical: "default"},
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r := bufio.NewReader(stdin)
+		for {
+			line, err := r.ReadBytes('\n')
+			if len(line) > 0 {
+				s := strings.TrimSpace(string(line))
+				if strings.Contains(s, `"action":"end_session"`) {
+					return
+				}
+				if strings.Contains(s, `"kind":"user_prompt"`) {
+					_, _ = w.Write(bridgeproto.Header{SessionID: sid}, bridgeproto.AssistantMessageBody{
+						MessageID: "msg-suggest-1",
+						Blocks: []bridgeproto.ContentBlock{{
+							Type: "text",
+							Text: "处理完毕。\n<!--zeta-next: 下一步验证-->",
+						}},
+					})
+					_, _ = w.Write(bridgeproto.Header{SessionID: sid}, bridgeproto.TurnResultBody{
+						Outcome: bridgeproto.OutcomeCompleted,
+					})
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-ctx.Done():
+	case <-done:
+	}
+	return 0
+}
 
 func TestSessionsStripNextSuggestionAcrossHistoryExportAndSearch(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
@@ -168,21 +238,97 @@ func TestSessionsStripNextSuggestionAcrossHistoryExportAndSearch(t *testing.T) {
 }
 
 func TestSettingsStoreHotToggleClearsActiveConversationSuggestion(t *testing.T) {
-	dir := t.TempDir()
-	store := sysops.NewSettingsStore(filepath.Join(dir, "settings.json"), "", nil)
-	cleared := false
-	store.OnChange(func(prev, next sessionproto.CoreSettings) {
-		if prev.NextSuggestion && !next.NextSuggestion {
-			cleared = true
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	e.TmpDir = t.TempDir()
+	store := sysops.NewSettingsStore(filepath.Join(e.Home, ".config", e.Name, "settings.json"), "", nil)
+	convs := NewConversations(e, nil, store, PhoneHooks{})
+	t.Cleanup(convs.Release)
+	settingsH := NewSettingsHandler(store)
+
+	sock := filepath.Join(e.TmpDir, "core.sock")
+	lock := filepath.Join(e.TmpDir, "core.lock")
+	server, err := core.Listen(core.Paths{Socket: sock, Lock: lock}, core.Info{Protocol: core.Protocol})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m core.Mux
+	m.Handle("conv.", convs)
+	m.Handle("system.settings", settingsH)
+	m.Handle("system.set_settings", settingsH)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ctx, &m, time.Minute) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 0, 64<<10), 2<<20)
+
+	send := func(v map[string]any) {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
 		}
+		if _, err := conn.Write(append(b, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := map[string]any{}
+	readUntil := func(desc string, pred func(msg map[string]any) bool) {
+		t.Helper()
+		for sc.Scan() {
+			var msg map[string]any
+			if err := json.Unmarshal(sc.Bytes(), &msg); err != nil {
+				t.Fatalf("解析消息失败（%s）：%v", desc, err)
+			}
+			if msg["type"] == "conv.state" {
+				for k, v := range msg {
+					state[k] = v
+				}
+			}
+			if pred(msg) {
+				return
+			}
+		}
+		t.Fatalf("等待 %s 时连接中断：%v（当前 state=%v）", desc, sc.Err(), state)
+	}
+
+	// core_hello + core.client 握手
+	readUntil("core_hello", func(msg map[string]any) bool { return msg["type"] == "core_hello" })
+	send(map[string]any{"id": 1, "method": "core.client", "protocol": core.Protocol, "lang": "zh-Hans"})
+	readUntil("core.client reply", func(msg map[string]any) bool { return msg["type"] == "zeta_reply" && msg["id"] == float64(1) })
+
+	// 打开会话并发送一轮消息，让真实 Conversations 下的活跃会话产出 next_suggestion
+	send(map[string]any{"id": 2, "method": "conv.open", "conv": "c1", "harness": sessionproto.HarnessAgy, "cwd": e.Home})
+	readUntil("conv.open reply", func(msg map[string]any) bool { return msg["type"] == "zeta_reply" && msg["id"] == float64(2) })
+	send(map[string]any{"id": 3, "method": "conv.send", "conv": "c1", "text": "帮我检查一下"})
+	readUntil("初始 next_suggestion 推送", func(_ map[string]any) bool {
+		return state["next_suggestion"] == "下一步验证" && state["process"] == true
 	})
-	off := false
-	if _, changed, err := store.Update(sessionproto.CoreSettingsPatch{NextSuggestion: &off}); err != nil || !changed {
-		t.Fatalf("Update 失败：changed=%v err=%v", changed, err)
+
+	// 通过 system.set_settings 将 next_suggestion 由开转关，验证 NewConversations 真实接线清空活跃对话建议且不杀活进程
+	send(map[string]any{"id": 4, "method": "system.set_settings", "next_suggestion": false})
+	readUntil("关闭后清空 next_suggestion", func(_ map[string]any) bool {
+		v, ok := state["next_suggestion"]
+		return ok && v == ""
+	})
+	if state["process"] != true {
+		t.Fatalf("关闭 next_suggestion 不得杀死运行中的托管进程：state=%v", state)
 	}
-	if !cleared {
-		t.Fatal("NextSuggestion 由开转关未触发清空回调")
-	}
+
+	// 收尾结束托管进程
+	send(map[string]any{"id": 5, "method": "conv.end", "conv": "c1"})
+	readUntil("conv.end 完成", func(_ map[string]any) bool { return state["process"] == false })
 }
 
 type noReadTimelineRecord struct {

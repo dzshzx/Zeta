@@ -33,7 +33,14 @@ func NewSettingsHandler(store *sysops.SettingsStore) *SettingsHandler {
 func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 	switch r.Method {
 	case "system.settings":
-		return h.store.Read()
+		snap, keyErr, err := h.store.ReadSnapshot()
+		if err != nil {
+			return nil, err
+		}
+		if keyErr != nil {
+			log.Printf("读取思维链翻译密钥状态失败，降级返回主机设置：%v", keyErr)
+		}
+		return snap, nil
 	case "system.set_settings":
 		var patch sessionproto.CoreSettingsPatch
 		if err := json.Unmarshal(r.Raw, &patch); err != nil {
@@ -66,11 +73,14 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		h.sendMu.Lock()
 		defer h.sendMu.Unlock()
 		h.add(c)
-		snap, err := h.store.Read()
+		snap, keyErr, err := h.store.ReadSnapshot()
 		if err != nil {
 			// 保留订阅，后续写入成功时再发送真实快照。
 			log.Printf("读取主机设置初始快照失败：%v", err)
 			return map[string]any{}, nil
+		}
+		if keyErr != nil {
+			log.Printf("读取思维链翻译密钥状态失败，降级推送主机设置：%v", keyErr)
 		}
 		_ = c.Send(sessionproto.CoreSettingsPush{Type: "system.settings", Settings: snap})
 		return map[string]any{}, nil

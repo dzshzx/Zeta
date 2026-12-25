@@ -250,3 +250,37 @@ func TestBulkLinkClosePreventsReopenAndConcurrentCloseDoesNotLeakTimer(t *testin
 		t.Fatalf("并发 Close 后 Call 返回不应残留 link 或空闲定时器：hasTimer=%v hasLink=%v", hasTimer, hasLink)
 	}
 }
+
+func TestCloseIdleBulkClosesLinkWithoutPoisoningInFlightCaller(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Handle("system.translate_thinking", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return json.RawMessage(`{"status":"translated","translation":"ok"}`), nil
+	})
+
+	// 1. 先打通一次 bulk 连接，确保已有底层 link；随后再取一个尚未进入 Call 的调用器（busy==0）。
+	cl, err := f.hub.BulkCaller(f.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.Caller().Call(context.Background(), "system.translate_thinking", map[string]any{"text": "first"}); err != nil {
+		t.Fatalf("首次调用失败：%v", err)
+	}
+	if n := len(f.devices.Bulks()); n != 1 {
+		t.Fatalf("期望建立 1 条 bulk 连接，实际 %d", n)
+	}
+	first := f.devices.Bulks()[0]
+
+	// 2. 在已拿到 cl 但尚未进入 Call()（busy==0）的窗口触发 away/silent 空闲回收 closeIdleBulk。
+	f.hub.closeIdleBulk(f.id)
+	if !first.Closed() {
+		t.Fatal("closeIdleBulk 应关闭当前空闲的底层连接")
+	}
+
+	// 3. 此前已取出的调用器继续发起 Call：不得报 bulk link closed，应按需重连新连接成功。
+	if _, err := cl.Caller().Call(context.Background(), "system.translate_thinking", map[string]any{"text": "second"}); err != nil {
+		t.Fatalf("closeIdleBulk 后已取出的调用器不应永久报闭链：%v", err)
+	}
+	if bulks := f.devices.Bulks(); len(bulks) != 2 || bulks[1].Closed() {
+		t.Fatalf("closeIdleBulk 后再次调用应按需重连第 2 条连接，实际 %d 条", len(bulks))
+	}
+}

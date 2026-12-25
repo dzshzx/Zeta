@@ -92,6 +92,25 @@ func (b *bulkLink) closeIdle(gen int) {
 	}
 }
 
+// closeIdleNow 仅在当前空闲时原子关闭底层连接（不置 closed 终态），供 away/silent 空闲回收使用。
+func (b *bulkLink) closeIdleNow() {
+	b.mu.Lock()
+	if b.busy > 0 {
+		b.mu.Unlock()
+		return
+	}
+	link := b.link
+	b.link = nil
+	if b.timer != nil {
+		b.timer.Stop()
+		b.timer = nil
+	}
+	b.mu.Unlock()
+	if link != nil {
+		_ = link.Close()
+	}
+}
+
 // Close 关掉连接并标记为终态（设备删了、连法改了）。之后不再重连。
 func (b *bulkLink) Close() {
 	b.mu.Lock()
@@ -140,9 +159,8 @@ func (h *Hub) bulkBusy(id string) bool {
 }
 
 func (h *Hub) closeIdleBulk(id string) {
-	if b := h.bulks[id]; b != nil && !b.isBusy() {
-		delete(h.bulks, id)
-		b.Close()
+	if b := h.bulks[id]; b != nil {
+		b.closeIdleNow()
 	}
 }
 

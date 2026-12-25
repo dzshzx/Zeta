@@ -344,6 +344,7 @@ func (a *Page) Sync() {
 		p.syncSessionID()
 		p.turnChanges = nil
 		p.itemSeq, p.turnSeq, p.synced = 0, 0, false
+		p.list.LoadImage = a.hub.ImageLoader(c.Backend)
 		p.list.LoadInlineImage = a.hub.InlineImageLoader(c.Backend, c.Conv)
 		fn := a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
 		p.mdLoader.Store(&fn)

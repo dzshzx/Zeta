@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
@@ -311,5 +314,97 @@ class ThinkingTranslateSettingsTest : ComposeUiTest() {
         assertNotNull(updated)
         assertEquals("gpt-4.1-mini", updated!!.thinkingTranslateModel)
         assertEquals(2L, updated.thinkingTranslateKeyRev)
+    }
+
+    @Test
+    fun saveCommitsToStoreEvenIfScreenUnmountsWhileInFlight() {
+        val saveStarted = CountDownLatch(1)
+        val releaseSave = CountDownLatch(1)
+        val oldSettings =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 10,
+                thinkingTranslateEnabled = true,
+                thinkingTranslateBaseUrl = "https://api.example.com/v1",
+                thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        val transport =
+            InMemoryHubTransport()
+                .onCore("system.settings") {
+                    buildJsonObject {
+                        put("auto_title", true)
+                        put("idle_minutes", 10)
+                        put("thinking_translate_enabled", true)
+                        put("thinking_translate_base_url", "https://api.example.com/v1")
+                        put("thinking_translate_model", "gpt-4o-mini")
+                        put("thinking_translate_has_key", true)
+                        put("thinking_translate_key_rev", 1L)
+                    }
+                }
+                .onCore("system.set_settings") {
+                    saveStarted.countDown()
+                    assertTrue(releaseSave.await(5, TimeUnit.SECONDS))
+                    buildJsonObject {
+                        put("auto_title", true)
+                        put("idle_minutes", 10)
+                        put("thinking_translate_enabled", true)
+                        put("thinking_translate_base_url", "https://api.example.com/v1")
+                        put("thinking_translate_model", "gpt-4.1-nano")
+                        put("thinking_translate_has_key", true)
+                        put("thinking_translate_key_rev", 2L)
+                    }
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend = mapOf(Fixtures.workstation.id to oldSettings),
+            ),
+        )
+
+        var showScreen by mutableStateOf(true)
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    if (showScreen) {
+                        ThinkingTranslateScreen(
+                            backend = Fixtures.workstation.id,
+                            onBack = { showScreen = false },
+                        )
+                    }
+                }
+            }
+        }
+        awaitNodes(hasText(Strings.settingsThinkingTranslateEnable()))
+
+        scrollTopListTo(Strings.settingsThinkingTranslateModel())
+        compose
+            .onNode(hasSetTextAction() and hasText("gpt-4o-mini"))
+            .performTextReplacement("gpt-4.1-nano")
+        compose.waitForIdle()
+
+        compose.onNode(hasContentDescription(Strings.commonSave())).performClick()
+        assertTrue(saveStarted.await(5, TimeUnit.SECONDS))
+
+        // User navigates away before RPC finishes, cancelling the screen's rememberCoroutineScope.
+        compose.runOnIdle { showScreen = false }
+        compose.waitForIdle()
+
+        // Release RPC; DeviceSettingsStore must still receive the saved settings.
+        releaseSave.countDown()
+        awaitUi {
+            runtime.deviceSettings.coreSettings(Fixtures.workstation.id)?.thinkingTranslateModel ==
+                "gpt-4.1-nano"
+        }
+        val updated = runtime.deviceSettings.coreSettings(Fixtures.workstation.id)
+        assertNotNull(updated)
+        assertEquals("gpt-4.1-nano", updated!!.thinkingTranslateModel)
+        assertEquals(2L, updated.thinkingTranslateKeyRev)
+        assertFalse(
+            runtime.deviceSettings.hasPendingThinkingTranslateWrite(Fixtures.workstation.id),
+        )
     }
 }

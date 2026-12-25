@@ -185,7 +185,7 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 		convChanged := p.src.Conv != v.conv
 		if convChanged {
 			v.conv = p.src.Conv
-			l.LoadInlineImage = p.list.LoadInlineImage
+			l.LoadImage, l.LoadInlineImage = p.list.LoadImage, p.list.LoadInlineImage
 			fn := a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 			v.mdLoader.Store(&fn)
 			l.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)

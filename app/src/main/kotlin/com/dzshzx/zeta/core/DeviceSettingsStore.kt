@@ -53,6 +53,7 @@ internal class ThinkingTranslateWriteHandle
 internal constructor(
     private val onSuccess: (HubDeviceCoreSettings) -> Unit,
     private val onFinish: () -> Unit,
+    private val onFinishWithoutSuccess: () -> Unit = onFinish,
 ) {
     private val finished = AtomicBoolean(false)
 
@@ -64,7 +65,7 @@ internal constructor(
 
     fun finish() {
         if (!finished.compareAndSet(false, true)) return
-        onFinish()
+        onFinishWithoutSuccess()
     }
 }
 
@@ -182,7 +183,9 @@ internal constructor(
     private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
     private val hubCoreIdleMinutes = mutableStateMapOf<String, Int>()
     private val hubCoreSettings = mutableStateMapOf<String, HubDeviceCoreSettings>()
+    private val deferredThinkingTranslateSettings = mutableMapOf<String, HubDeviceCoreSettings>()
     private val pendingThinkingTranslateWrites = ConcurrentHashMap<String, Int>()
+    private val thinkingTranslateReadSeq = ConcurrentHashMap<String, AtomicLong>()
     private var descriptions by mutableStateOf<Map<DeviceHarnessKey, HarnessDesc>>(emptyMap())
     private val modelStates = mutableStateMapOf<DeviceHarnessKey, DeviceModelState>()
 
@@ -299,12 +302,19 @@ internal constructor(
     internal fun hasPendingThinkingTranslateWrite(backend: String): Boolean =
         (pendingThinkingTranslateWrites[backend] ?: 0) > 0
 
-    /** 只接收该主机最近一次思维链翻译配置读取的结果；新的读写、设备推送或删除主机都会使旧回调失效。 */
+    /** 只接收该主机最近一次思维链翻译配置读取的结果；不推进写代次以避免作废在途写入，新的读写、设备推送或删除主机都会使旧回调失效。 */
     internal fun beginThinkingTranslateRequest(backend: String): (HubDeviceCoreSettings) -> Unit {
         val domain = SettingsWriteGenerations.thinkingTranslate(backend)
-        val generation = writeGens.advance(domain)
+        val generation = writeGens.current(domain)
+        val readSeq =
+            thinkingTranslateReadSeq.computeIfAbsent(backend) { AtomicLong(0L) }.incrementAndGet()
         return { cs ->
-            if (backend in backends && writeGens.isCurrent(domain, generation)) {
+            if (
+                backend in backends &&
+                    !hasPendingThinkingTranslateWrite(backend) &&
+                    writeGens.isCurrent(domain, generation) &&
+                    thinkingTranslateReadSeq[backend]?.get() == readSeq
+            ) {
                 hubCoreSettings[backend] = cs
                 onCoreSettingsChanged(backend, cs)
             }
@@ -312,30 +322,68 @@ internal constructor(
     }
 
     /**
-     * 标记单主机思维链翻译配置写请求在途：阻止旧 `state.devices` 推送覆盖缓存或作废本次写代次，结束时务必调用
-     * [ThinkingTranslateWriteHandle.finish]。
+     * 标记单主机思维链翻译配置写请求在途：暂存期间到达的 `state.devices` 推送并阻止其过早覆盖缓存或作废本次写代次，结束时务必调用
+     * [ThinkingTranslateWriteHandle.applySuccess] 或 [ThinkingTranslateWriteHandle.finish]。
      */
     internal fun beginThinkingTranslateWrite(backend: String): ThinkingTranslateWriteHandle {
         val domain = SettingsWriteGenerations.thinkingTranslate(backend)
         val generation = writeGens.advance(domain)
         pendingThinkingTranslateWrites.compute(backend) { _, count -> (count ?: 0) + 1 }
-        val release = {
+        val decrementPending = {
             pendingThinkingTranslateWrites.compute(backend) { _, count ->
                 val next = (count ?: 0) - 1
                 if (next > 0) next else null
             }
             Unit
         }
+        val replayDeferredIfIdle = {
+            if (backend in backends && !hasPendingThinkingTranslateWrite(backend)) {
+                deferredThinkingTranslateSettings.remove(backend)?.let { deferred ->
+                    writeGens.advance(domain)
+                    hubCoreSettings[backend] = deferred
+                    onCoreSettingsChanged(backend, deferred)
+                }
+            }
+        }
         return ThinkingTranslateWriteHandle(
             onSuccess = { cs ->
                 if (backend in backends && writeGens.isCurrent(domain, generation)) {
                     writeGens.advance(domain)
+                    deferredThinkingTranslateSettings.remove(backend)
                     hubCoreSettings[backend] = cs
                     onCoreSettingsChanged(backend, cs)
+                } else {
+                    replayDeferredIfIdle()
                 }
             },
-            onFinish = release,
+            onFinish = decrementPending,
+            onFinishWithoutSuccess = {
+                decrementPending()
+                replayDeferredIfIdle()
+            },
         )
+    }
+
+    /** 提交单主机思维链翻译配置补丁：在独立守护线程执行阻塞 RPC 并经主线程结算，不随设置子页卸载取消，确保已发出的写请求成功回包仍能更新本地缓存。 */
+    internal fun saveThinkingTranslateSettings(
+        backend: String,
+        patch: ThinkingTranslatePatch,
+        bridge: HubBridge?,
+        onResult: (Result<HubDeviceCoreSettings>) -> Unit,
+    ) {
+        val write = beginThinkingTranslateWrite(backend)
+        thread(name = "zeta-thinking-translate-save", isDaemon = true) {
+            val result = runCatching {
+                (bridge ?: throw ServeError(Strings.coreNotConnected()))
+                    .setThinkingTranslateSettings(backend, patch)
+            }
+            main.post {
+                result
+                    .onSuccess { updated -> write.applySuccess(updated) }
+                    .onFailure { write.finish() }
+                onResult(result)
+            }
+        }
     }
 
     /** 只接收该主机最近一次闲置时长请求的结果。新的读写、设备推送或删除主机都会使旧回调失效。 */
@@ -610,8 +658,11 @@ internal constructor(
                     hubCoreIdleMinutes[id] = cs.idleMinutes
                     if (!hasPendingThinkingTranslateWrite(id)) {
                         writeGens.advance(SettingsWriteGenerations.thinkingTranslate(id))
+                        deferredThinkingTranslateSettings.remove(id)
                         hubCoreSettings[id] = cs
                         onCoreSettingsChanged(id, cs)
+                    } else {
+                        deferredThinkingTranslateSettings[id] = cs
                     }
                     if (configOps?.hasPendingLocalHarnessWrite(id) != true) {
                         val cur = harnessLocal(id)
@@ -722,6 +773,9 @@ internal constructor(
         hubDefaultHarnesses.keys.retainAll { it in ids }
         hubCoreIdleMinutes.keys.retainAll { it in ids }
         hubCoreSettings.keys.retainAll { it in ids }
+        deferredThinkingTranslateSettings.keys.retainAll { it in ids }
+        pendingThinkingTranslateWrites.keys.retainAll { it in ids }
+        thinkingTranslateReadSeq.keys.retainAll { it in ids }
         onCleanupRemovedHosts(ids)
         if (rawBackend !in ids) {
             val next = fallbackBackend()

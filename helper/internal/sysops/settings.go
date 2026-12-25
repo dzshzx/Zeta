@@ -70,8 +70,27 @@ func NewSettingsStore(path, legacyIdlePath string, detectDefault func() string) 
 
 // Read 返回当前生效的主机核心设置快照。
 func (s *SettingsStore) Read() (sessionproto.CoreSettings, error) {
-	snap, _, err := s.ReadThinkingTranslateConfig()
-	return snap, err
+	snap, keyErr, err := s.ReadSnapshot()
+	if err != nil {
+		return snap, err
+	}
+	return snap, keyErr
+}
+
+// ReadSnapshot 读取当前生效的主机核心设置快照，并将 settings.json 读取失败（err）与独立密钥文件读取失败（keyErr）区分返回。
+// 供主机设置查询与监听在密钥文件异常时降级下发 settings.json 快照（ThinkingTranslateHasKey=false），避免锁死无关设置与密钥覆盖/清除自愈入口。
+func (s *SettingsStore) ReadSnapshot() (snap sessionproto.CoreSettings, keyErr error, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.loadLocked()
+	if err != nil {
+		return s.snapshotLocked(stored, false), nil, err
+	}
+	key, _, _, keyErr := s.readThinkingKeyRawLocked()
+	if keyErr != nil {
+		return s.snapshotLocked(stored, false), keyErr, nil
+	}
+	return s.snapshotLocked(stored, key != ""), nil, nil
 }
 
 // ReadThinkingTranslateConfig 在同一把锁下原子读取当前主机核心设置快照与独立密钥文件中的 API Key。

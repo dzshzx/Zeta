@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -195,4 +196,110 @@ func TestSettingsHandlerNotifiesAndBroadcastsOnKeyRotation(t *testing.T) {
 func jsonInt(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+func TestSettingsHandlerServesSnapshotWhenKeyFileIsCorrupt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	settingsPath := filepath.Join(dir, "settings.json")
+	keyPath := filepath.Join(dir, "thinking-translate-key")
+	store := sysops.NewSettingsStore(settingsPath, "", nil)
+	autoOff := false
+	idle30 := 30
+	baseURL := "https://api.example.com/v1"
+	model := "gpt-4o-mini"
+	if _, _, err := store.Update(sessionproto.CoreSettingsPatch{
+		AutoTitle:                &autoOff,
+		IdleMinutes:              &idle30,
+		ThinkingTranslateBaseURL: &baseURL,
+		ThinkingTranslateModel:   &model,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 写入超长坏密钥文件（> 64 KiB）
+	if err := os.WriteFile(keyPath, make([]byte, (64<<10)+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := NewSettingsHandler(store)
+	sock := filepath.Join(dir, "core.sock")
+	lock := filepath.Join(dir, "core.lock")
+	server, err := core.Listen(core.Paths{Socket: sock, Lock: lock}, core.Info{Protocol: core.Protocol})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m core.Mux
+	m.Handle("system.settings", h)
+	m.Handle("system.set_settings", h)
+	m.Handle("system.settings_watch", h)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ctx, &m, time.Minute) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	sc := bufio.NewScanner(conn)
+	readLine := func() string {
+		t.Helper()
+		if !sc.Scan() {
+			t.Fatalf("unexpected EOF: %v", sc.Err())
+		}
+		return sc.Text()
+	}
+	send := func(line string) {
+		t.Helper()
+		if _, err := conn.Write([]byte(line + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_ = readLine()
+	send(`{"id":1,"method":"core.client","protocol":` + jsonInt(core.Protocol) + `,"lang":"zh-Hans"}`)
+	_ = readLine()
+
+	// 1. system.settings 在坏密钥文件下仍应返回 settings.json 快照（HasKey=false），不得整体失败
+	send(`{"id":2,"method":"system.settings"}`)
+	replyLine := readLine()
+	var reply struct {
+		OK     bool            `json:"ok"`
+		Error  string          `json:"error"`
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(replyLine), &reply); err != nil {
+		t.Fatalf("unmarshal reply: %v (%s)", err, replyLine)
+	}
+	if !reply.OK {
+		t.Fatalf("坏密钥文件不应阻断 system.settings：reply=%s", replyLine)
+	}
+	var got sessionproto.CoreSettings
+	if err := json.Unmarshal(reply.Result, &got); err != nil {
+		t.Fatalf("unmarshal CoreSettings: %v (%s)", err, reply.Result)
+	}
+	if got.AutoTitle || got.IdleMinutes != 30 || got.ThinkingTranslateBaseURL != baseURL || got.ThinkingTranslateHasKey {
+		t.Fatalf("system.settings 降级快照不符：%+v", got)
+	}
+
+	// 2. system.settings_watch 在坏密钥文件下仍应推送初始快照（HasKey=false）
+	send(`{"id":3,"method":"system.settings_watch","watch":true}`)
+	first := readLine()
+	if !strings.Contains(first, `"type":"system.settings"`) {
+		t.Fatalf("坏密钥文件下 settings_watch 应先推送初始快照，实得：%s", first)
+	}
+	pushed, err := sessionproto.ParseCoreSettings([]byte(first))
+	if err != nil {
+		t.Fatalf("ParseCoreSettings(push): %v (%s)", err, first)
+	}
+	if pushed.IdleMinutes != 30 || pushed.ThinkingTranslateHasKey {
+		t.Fatalf("settings_watch 初始降级快照不符：%+v", pushed)
+	}
+	_ = readLine()
 }

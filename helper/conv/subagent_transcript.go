@@ -122,20 +122,21 @@ type subagentFileResult struct {
 }
 
 type subagentTranscript struct {
-	agentID string        // 规范子代理 ID（已知时），用于剥离 agybridge 实时流 <agentID>:<callID> 前缀去重
-	file    string        // 记录文件（主机上的路径），历史图片要靠它去取；还没找到时为空
-	meta    *SubagentMeta // 还没读到时为 nil
-	prompt  string
-	offset  int64
-	line    int64 // 和它是第几行（图片的位置要用行号）
-	more    bool  // 上次只读了一段，后面还有，接着读不用等
-	missing bool  // 找过了，没有这个子代理的记录（还没写出来，或者会话已经删了）
-	loaded  bool  // 读到过记录（不管有没有找到）
-	catchUp bool  // 首次加载历史记录时仍有后续分页待读
-	idleMs  int64 // 上次读的时候，记录已经多久没写了
-	skipped int
-	model   string // 记录里最近一次回答实际用的模型和思考强度，meta 里的是派它时指定的
-	effort  string
+	agentID    string        // 规范子代理 ID（已知时），用于剥离 agybridge 实时流 <agentID>:<callID> 前缀去重
+	file       string        // 记录文件（主机上的路径），历史图片要靠它去取；还没找到时为空
+	meta       *SubagentMeta // 还没读到时为 nil
+	prompt     string
+	offset     int64
+	line       int64 // 和它是第几行（图片的位置要用行号）
+	more       bool  // 上次只读了一段，后面还有，接着读不用等
+	missing    bool  // 找过了，没有这个子代理的记录（还没写出来，或者会话已经删了）
+	loaded     bool  // 读到过记录（不管有没有找到）
+	fileLoaded bool  // 实际读入过非空记录文件（用于区分首次历史回放与后续实时增量）
+	catchUp    bool  // 首次加载历史记录时仍有后续分页待读
+	idleMs     int64 // 上次读的时候，记录已经多久没写了
+	skipped    int
+	model      string // 记录里最近一次回答实际用的模型和思考强度，meta 里的是派它时指定的
+	effort     string
 
 	fileEvents   []SubagentEvent
 	liveEvents   []SubagentEvent
@@ -160,17 +161,19 @@ func (t *subagentTranscript) settled() bool { return t.missing || t.idleMs >= su
 
 func (t *subagentTranscript) applyRead(res SubagentResult) {
 	if res.Missing {
-		// 之前读到过的留着（比如会话刚被删），只是这次没找到
+		// 之前读到过的留着（比如会话刚被删），只是这次没找到；保留 catchUp 以便分页追读不被瞬时 Missing 打断。
 		t.loaded = true
 		t.missing = true
 		t.more = false
-		t.catchUp = false
 		return
 	}
 	t.missing = false
 	t.applyHead(res)
-	isLiveRead := t.loaded && !t.catchUp
+	isLiveRead := t.fileLoaded && !t.catchUp
 	t.loaded = true
+	if res.File != "" {
+		t.fileLoaded = true
+	}
 	if !isLiveRead {
 		t.catchUp = res.More
 	}
@@ -229,6 +232,7 @@ func (t *subagentTranscript) applyHead(res SubagentResult) {
 
 func (t *subagentTranscript) reset() {
 	t.loaded = false
+	t.fileLoaded = false
 	t.catchUp = false
 	t.fileEvents = nil
 	t.fileMessages, t.fileToolUses, t.fileResults = nil, nil, nil
