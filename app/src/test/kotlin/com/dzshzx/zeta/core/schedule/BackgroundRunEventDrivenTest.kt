@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.After
@@ -718,9 +719,20 @@ class BackgroundRunEventDrivenTest {
         )
         joinThreadsNamed("zeta-schedule")
         idle()
-        assertTrue(
-            "命中已释放 current 时不应直接复用它发起后台发送",
-            env.transport.calls("bg.open_and_send").isEmpty(),
+        env.drain()
+        assertEquals(
+            "命中已释放 current 时应跳过本地复用并改走 sessions.lookup",
+            1,
+            env.transport.calls("sessions.lookup").size,
+        )
+        assertNull("已释放的 current 不得挂载无人值守运行", retired.unattended)
+        assertFalse("已释放的 current 不得被置为 busy", retired.busy)
+        assertNull("已释放的 current 不得被登记为后台运行对话", runner.taskName(retired))
+        val sendCall = env.transport.calls("bg.open_and_send").single()
+        assertEquals(
+            "未查到远端旧会话时应以新建会话发起后台发送，而非复用已释放会话号",
+            "",
+            sendCall.params["session_id"]?.jsonPrimitive?.content.orEmpty(),
         )
     }
 }
