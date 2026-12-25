@@ -99,6 +99,7 @@ rules=(
   "$P/ZetaApp.kt|$process"
   "$P/phone/ZetaAccessibilityService.kt|$process $overlay privileged-gui"
   # 资源脚本
+  "app/src/main/assets/mermaid/*|$process mermaid-render"
   "app/src/main/assets/*|$process"
   # 存在设备上的数据：设置、置顶、排序、草稿、常用指令
   "hub/settings/*|$stored"
@@ -169,6 +170,8 @@ rules=(
   "$P/ui/pane/SessionPane.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/pane/PaneChrome.kt|local-chat chat-motion-and-keyboard"
   # 界面
+  "$P/ui/markdown/MarkdownMermaid.kt|local-chat mermaid-render"
+  "$P/ui/components/SandboxedWebView.kt|local-chat mermaid-render"
   "$P/ui/browser/*|local-chat browser-release"
   "$P/ui/*|local-chat"
   # 对话主干：核心、中枢、Android 一侧其余的代码

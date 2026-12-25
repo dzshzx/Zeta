@@ -196,11 +196,36 @@ class MultiFormatMarkdownTest {
     }
 
     @Test
-    fun mermaidInjectsThemeBackgroundRectForDarkExport() {
-        val raw = "<svg viewBox=\"-8 -8 100 100\"><text>Hi</text></svg>"
-        val themed = MermaidEngine.injectSvgBackground(raw, 0xFF1A1B1E.toInt())
-        assertTrue(themed.contains("fill=\"#1a1b1e\""))
-        assertTrue(themed.contains("<text>Hi</text>"))
+    fun mermaidHarnessDisablesCssVariablesUsesCanvasPngAndParsesPayload() {
+        val html = MermaidEngine.harnessHtmlForTest()
+        assertTrue("Mermaid 13 须关闭 cssVariables 以输出静态颜色", "cssVariables: false" in html)
+        assertTrue("应通过离屏 Canvas 栅格化为 PNG", "canvas.toDataURL(\"image/png\")" in html)
+        assertTrue("须忽略 width=\"100%\" 百分比属性以免回退为 100px", "endsWith(\"%\")" in html)
+        assertEquals("#1a1b1e", MermaidEngine.formatBackgroundHex(0xFF1A1B1E.toInt()))
+        assertEquals("#ffffff", MermaidEngine.formatBackgroundHex(0xFFFFFFFF.toInt()))
+
+        assertEquals(
+            MermaidEngine.ParsedRenderResponse.Png("iVBORw0KGgo="),
+            MermaidEngine.parseRenderResponse("""{"ok":true,"png":"iVBORw0KGgo="}"""),
+        )
+        assertEquals(
+            MermaidEngine.ParsedRenderResponse.Png("iVBORw0KGgo="),
+            MermaidEngine.parseRenderResponse(
+                """{"ok":true,"png":"data:image/png;base64,iVBORw0KGgo="}""",
+            ),
+        )
+        assertEquals(
+            MermaidEngine.ParsedRenderResponse.Failed("syntax error", transient = false),
+            MermaidEngine.parseRenderResponse("""{"ok":false,"error":"syntax error"}"""),
+        )
+        assertEquals(
+            MermaidEngine.ParsedRenderResponse.Failed("empty png", transient = false),
+            MermaidEngine.parseRenderResponse("""{"ok":true,"png":""}"""),
+        )
+        assertEquals(
+            MermaidEngine.ParsedRenderResponse.Failed("invalid response", transient = true),
+            MermaidEngine.parseRenderResponse("not-json"),
+        )
     }
 
     @Test

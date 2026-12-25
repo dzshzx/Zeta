@@ -41,8 +41,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.Images
 import com.dzshzx.zeta.core.InlineImage
-import com.dzshzx.zeta.core.SvgDecoder
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.applySandboxedWebViewDefaults
 import com.dzshzx.zeta.ui.components.destroySandboxedWebView
@@ -77,7 +77,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 单张离线渲染完成的 Mermaid 图表位图与带主题背景的 SVG 导出字节。 */
+/** 单张离线渲染完成的 Mermaid 图表位图与带主题底色的 PNG 导出字节。 */
 @Immutable
 internal class RenderedMermaidDiagram(
     val cacheKey: String,
@@ -247,17 +247,61 @@ internal object MermaidEngine {
     /** 判断沙盒 Mermaid WebView 请求的放行策略：仅放行虚拟域入口页与本地打包的 `mermaid.min.js`，其余全部 403 拦截。 */
     internal fun isAllowedAssetRequest(url: String): Boolean = url == ENTRY_URL || url == SCRIPT_URL
 
-    /** 给深/浅色 Mermaid SVG 注入显式主题底色矩形，确保预览位图与导出 SVG 在任意主题下清晰可读。 */
-    internal fun injectSvgBackground(svg: String, backgroundArgb: Int): String {
-        val hex = String.format("#%06x", backgroundArgb and 0xFFFFFF)
-        val openIdx = svg.indexOf("<svg", ignoreCase = true)
-        if (openIdx < 0) return svg
-        val gtIdx = svg.indexOf('>', openIdx)
-        if (gtIdx < 0) return svg
-        val bgRect =
-            "<rect x=\"-500%\" y=\"-500%\" width=\"1000%\" height=\"1000%\" fill=\"$hex\"/>"
-        return svg.substring(0, gtIdx + 1) + bgRect + svg.substring(gtIdx + 1)
+    internal sealed interface ParsedRenderResponse {
+        data class Png(val base64: String) : ParsedRenderResponse
+
+        data class Failed(val reason: String, val transient: Boolean) : ParsedRenderResponse
     }
+
+    /** 将主题底色转为 Mermaid / Canvas 可用的 `#rrggbb` 色值。 */
+    internal fun formatBackgroundHex(backgroundArgb: Int): String =
+        String.format("#%06x", backgroundArgb and 0xFFFFFF)
+
+    /** 解析离屏 WebView 回调的 JSON 负载，抽取 PNG Base64 或错误原因。 */
+    internal fun parseRenderResponse(resultJson: String): ParsedRenderResponse {
+        val parsed =
+            runCatching { json.parseToJsonElement(resultJson) as? JsonObject }.getOrNull()
+                ?: return ParsedRenderResponse.Failed("invalid response", transient = true)
+        val ok = (parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true
+        if (!ok) {
+            val err = (parsed["error"] as? JsonPrimitive)?.contentOrNull ?: "syntax error"
+            return ParsedRenderResponse.Failed(err, transient = false)
+        }
+        val raw = (parsed["png"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val base64 = raw.removePrefix("data:image/png;base64,")
+        if (base64.isEmpty()) {
+            return ParsedRenderResponse.Failed("empty png", transient = false)
+        }
+        return ParsedRenderResponse.Png(base64)
+    }
+
+    internal fun decodeRenderPayload(
+        resultJson: String,
+        cacheKey: String,
+        edgePx: Int,
+    ): MermaidRenderResult =
+        when (val parsed = parseRenderResponse(resultJson)) {
+            is ParsedRenderResponse.Failed ->
+                MermaidRenderResult.Failed(parsed.reason, transient = parsed.transient)
+            is ParsedRenderResponse.Png -> runCatching {
+                    val pngBytes = Base64.decode(parsed.base64, Base64.DEFAULT)
+                    val decoded = Images.decodeWithin(pngBytes, edgePx)
+                    MermaidRenderResult.Ready(
+                        RenderedMermaidDiagram(
+                            cacheKey = cacheKey,
+                            bitmap = decoded.bitmap.asImageBitmap(),
+                            exportBytes = pngBytes,
+                        ),
+                    )
+                }
+                    .getOrElse { err ->
+                        if (err is CancellationException) throw err
+                        MermaidRenderResult.Failed(
+                            err.message ?: "decode failed",
+                            transient = false,
+                        )
+                    }
+        }
 
     private suspend fun renderOfflineWebView(
         appContext: Context,
@@ -275,7 +319,8 @@ internal object MermaidEngine {
         val reqId = "m_${requestSeq.incrementAndGet()}"
         val deferred = CompletableDeferred<String?>()
         pendingRenders[reqId] = deferred
-        val svgOrError =
+        val bgHex = formatBackgroundHex(backgroundArgb)
+        val payloadJson =
             try {
                 withTimeoutOrNull(12_000L) {
                     val launched =
@@ -285,7 +330,7 @@ internal object MermaidEngine {
                             val codeJson = JsonPrimitive(code).toString()
                             val theme = if (dark) "dark" else "default"
                             val invokeJs =
-                                "window.__zetaStartRender($reqJson, $codeJson, '$theme');"
+                                "window.__zetaStartRender($reqJson, $codeJson, '$theme', '$bgHex', $edgePx);"
                             wv.evaluateJavascript(invokeJs, null)
                             true
                         }
@@ -298,55 +343,14 @@ internal object MermaidEngine {
                     scheduleIdleRelease()
                 }
             }
-        if (svgOrError == null) {
+        if (payloadJson == null) {
             withContext(Dispatchers.Main) { resetWebViewOnMain() }
             return@withLock MermaidRenderResult.Failed("timeout", transient = true)
         }
 
-        val parsed =
-            runCatching { json.parseToJsonElement(svgOrError) as? JsonObject }.getOrNull()
-                ?: return@withLock MermaidRenderResult.Failed(
-                    "invalid response",
-                    transient = true,
-                )
-        val ok = (parsed["ok"] as? JsonPrimitive)?.booleanOrNull == true
         val result =
-            if (!ok) {
-                val err = (parsed["error"] as? JsonPrimitive)?.contentOrNull ?: "syntax error"
-                MermaidRenderResult.Failed(err, transient = false)
-            } else {
-                val svg =
-                    (parsed["svg"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                if (svg == null) {
-                    MermaidRenderResult.Failed("empty svg", transient = false)
-                } else {
-                    withContext(Dispatchers.Default) {
-                        runCatching {
-                            val themedSvg = injectSvgBackground(svg, backgroundArgb)
-                            val svgBytes = themedSvg.toByteArray(Charsets.UTF_8)
-                            val decoded =
-                                SvgDecoder.decodeWithin(
-                                    bytes = svgBytes,
-                                    edge = edgePx,
-                                    backgroundColor = backgroundArgb,
-                                )
-                            MermaidRenderResult.Ready(
-                                RenderedMermaidDiagram(
-                                    cacheKey = key,
-                                    bitmap = decoded.bitmap.asImageBitmap(),
-                                    exportBytes = svgBytes,
-                                ),
-                            )
-                        }
-                            .getOrElse { err ->
-                                if (err is CancellationException) throw err
-                                MermaidRenderResult.Failed(
-                                    err.message ?: "decode failed",
-                                    transient = false,
-                                )
-                            }
-                    }
-                }
+            withContext(Dispatchers.Default) {
+                decodeRenderPayload(resultJson = payloadJson, cacheKey = key, edgePx = edgePx)
             }
         // 不缓存瞬时超时失败，允许后续重试成功；在锁内写入缓存以保证并发相同图表第二次进锁直接命中。
         if (
@@ -436,23 +440,110 @@ internal object MermaidEngine {
 <script src="https://zeta-mermaid.local/mermaid.min.js"></script>
 <script>
 window.__zetaSeq = 0;
-window.__zetaStartRender = function(reqId, code, theme) {
+function __zetaParseCssPx(raw) {
+  if (!raw) return 0;
+  var s = String(raw).trim();
+  if (!s || s.endsWith("%")) return 0;
+  var n = parseFloat(s);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+function __zetaSvgSize(svgEl) {
+  var vb = (svgEl.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+  var hasVb = vb.length === 4 && Number.isFinite(vb[2]) && Number.isFinite(vb[3]) && vb[2] > 0 && vb[3] > 0;
+  var w = __zetaParseCssPx(svgEl.getAttribute("width"));
+  var h = __zetaParseCssPx(svgEl.getAttribute("height"));
+  if (hasVb) {
+    if (!w) w = vb[2];
+    if (!h) h = vb[3];
+  }
+  if (!w) w = 640;
+  if (!h) h = 360;
+  return { w: w, h: h, hasVb: hasVb };
+}
+function __zetaBase64Utf8(text) {
+  var bytes = new TextEncoder().encode(text);
+  var chunks = [];
+  for (var i = 0; i < bytes.length; i += 0x8000) {
+    chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)));
+  }
+  return btoa(chunks.join(""));
+}
+window.__zetaStartRender = function(reqId, code, theme, bgHex, maxEdge) {
   var seq = ++window.__zetaSeq;
   var deliver = function(payload) {
     if (window.ZetaMermaid && window.ZetaMermaid.onRendered) {
       window.ZetaMermaid.onRendered(reqId, JSON.stringify(payload));
     }
   };
+  var bg = bgHex || (theme === "dark" ? "#1a1a1a" : "#ffffff");
   try {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
       theme: theme,
+      themeVariables: { background: bg },
+      output: { cssVariables: false },
       htmlLabels: false,
-      flowchart: { htmlLabels: false }
+      flowchart: { htmlLabels: false },
+      class: { htmlLabels: false }
     });
     mermaid.render("zeta_m_" + seq, code).then(function(res) {
-      deliver({ ok: true, svg: res.svg });
+      var svgText = res && res.svg ? res.svg : "";
+      if (!svgText) {
+        deliver({ ok: false, error: "empty svg" });
+        return;
+      }
+      var doc = new DOMParser().parseFromString(svgText, "image/svg+xml");
+      var svgEl = doc.documentElement;
+      if (!svgEl || svgEl.nodeName.toLowerCase() !== "svg") {
+        deliver({ ok: false, error: "invalid svg" });
+        return;
+      }
+      var size = __zetaSvgSize(svgEl);
+      var edge = Number.isFinite(maxEdge) && maxEdge > 0 ? maxEdge : 2048;
+      var scale = Math.min(3, edge / Math.max(size.w, size.h));
+      if (!(scale > 0)) scale = 1;
+      var cw = Math.min(edge, Math.max(1, Math.round(size.w * scale)));
+      var ch = Math.min(edge, Math.max(1, Math.round(size.h * scale)));
+      if (!size.hasVb) {
+        svgEl.setAttribute("viewBox", "0 0 " + size.w + " " + size.h);
+      }
+      if (svgEl.style) svgEl.style.removeProperty("max-width");
+      svgEl.setAttribute("width", String(cw));
+      svgEl.setAttribute("height", String(ch));
+      if (!svgEl.getAttribute("xmlns")) {
+        svgEl.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      }
+      var serialized = new XMLSerializer().serializeToString(svgEl);
+      var img = new Image();
+      img.onload = function() {
+        try {
+          var canvas = document.createElement("canvas");
+          canvas.width = cw;
+          canvas.height = ch;
+          var ctx = canvas.getContext("2d");
+          if (!ctx) {
+            deliver({ ok: false, error: "canvas unavailable" });
+            return;
+          }
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          var dataUrl = canvas.toDataURL("image/png");
+          var prefix = "data:image/png;base64,";
+          if (!dataUrl || !dataUrl.startsWith(prefix) || dataUrl.length <= prefix.length) {
+            deliver({ ok: false, error: "invalid png" });
+            return;
+          }
+          deliver({ ok: true, png: dataUrl.slice(prefix.length) });
+        } catch (err) {
+          deliver({ ok: false, error: String(err && err.message || err) });
+        }
+      };
+      img.onerror = function() {
+        deliver({ ok: false, error: "svg rasterize failed" });
+      };
+      img.src = "data:image/svg+xml;base64," + __zetaBase64Utf8(serialized);
     }).catch(function(err) {
       deliver({ ok: false, error: String(err && err.message || err) });
     });

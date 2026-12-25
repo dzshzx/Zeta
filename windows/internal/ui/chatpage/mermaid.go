@@ -234,11 +234,21 @@ const mermaidHarnessHTML = `<!doctype html>
 <div id="stage"></div>
 <script>
 let __seq = 0;
+function __zetaParseCssPx(raw) {
+  if (!raw) return 0;
+  const s = String(raw).trim();
+  if (!s || s.endsWith("%")) return 0;
+  const n = parseFloat(s);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 window.__zetaRenderMermaid = async function(code, theme) {
   if (!window.mermaid) throw new Error("mermaid unavailable");
+  const bg = theme === "dark" ? "#1a1a1a" : "#ffffff";
   window.mermaid.initialize({
     startOnLoad: false,
     theme: theme,
+    themeVariables: { background: bg },
+    output: { cssVariables: false },
     securityLevel: "strict",
     htmlLabels: false,
     flowchart: { htmlLabels: false },
@@ -251,21 +261,25 @@ window.__zetaRenderMermaid = async function(code, theme) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(svgText, "image/svg+xml");
   const svgEl = doc.documentElement;
-  let w = parseFloat(svgEl.getAttribute("width") || "0");
-  let h = parseFloat(svgEl.getAttribute("height") || "0");
+  if (!svgEl || svgEl.nodeName.toLowerCase() !== "svg") throw new Error("invalid svg");
   const vb = (svgEl.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
-  if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
-    if (!w || isNaN(w)) w = vb[2];
-    if (!h || isNaN(h)) h = vb[3];
+  const hasVb = vb.length === 4 && Number.isFinite(vb[2]) && Number.isFinite(vb[3]) && vb[2] > 0 && vb[3] > 0;
+  let w = __zetaParseCssPx(svgEl.getAttribute("width"));
+  let h = __zetaParseCssPx(svgEl.getAttribute("height"));
+  if (hasVb) {
+    if (!w) w = vb[2];
+    if (!h) h = vb[3];
   }
-  if (!w || isNaN(w)) w = 640;
-  if (!h || isNaN(h)) h = 360;
+  if (!w) w = 640;
+  if (!h) h = 360;
   const maxDim = 2048;
   const scale = Math.min(2, maxDim / Math.max(w, h));
-  const cw = Math.max(1, Math.ceil(w * scale));
-  const ch = Math.max(1, Math.ceil(h * scale));
-  svgEl.setAttribute("width", String(w));
-  svgEl.setAttribute("height", String(h));
+  const cw = Math.min(maxDim, Math.max(1, Math.round(w * scale)));
+  const ch = Math.min(maxDim, Math.max(1, Math.round(h * scale)));
+  if (!hasVb) svgEl.setAttribute("viewBox", "0 0 " + w + " " + h);
+  if (svgEl.style) svgEl.style.removeProperty("max-width");
+  svgEl.setAttribute("width", String(cw));
+  svgEl.setAttribute("height", String(ch));
   if (!svgEl.getAttribute("xmlns")) svgEl.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   const serialized = new XMLSerializer().serializeToString(svgEl);
   const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
@@ -281,10 +295,9 @@ window.__zetaRenderMermaid = async function(code, theme) {
     canvas.width = cw;
     canvas.height = ch;
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = theme === "dark" ? "#1a1a1a" : "#ffffff";
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, cw, ch);
-    ctx.scale(scale, scale);
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.drawImage(img, 0, 0, cw, ch);
     return canvas.toDataURL("image/png");
   } finally {
     URL.revokeObjectURL(url);

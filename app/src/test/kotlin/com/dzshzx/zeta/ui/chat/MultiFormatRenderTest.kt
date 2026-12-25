@@ -237,6 +237,23 @@ class MultiFormatRenderTest : ComposeUiTest() {
     fun mermaidRendersTogglesSourceAndFallsBackOnError() {
         val openedViewer = mutableListOf<ImageRef>()
         val bmp = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+        val pngBytes =
+            java.io
+                .ByteArrayOutputStream()
+                .also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                .toByteArray()
+        val pngB64 = android.util.Base64.encodeToString(pngBytes, android.util.Base64.NO_WRAP)
+        val decoded =
+            MermaidEngine.decodeRenderPayload(
+                resultJson = """{"ok":true,"png":"$pngB64"}""",
+                cacheKey = "mermaid:decoded",
+                edgePx = 1024,
+            )
+        assertTrue("PNG 负载应解码为 Ready", decoded is MermaidRenderResult.Ready)
+        val ready = decoded as MermaidRenderResult.Ready
+        assertEquals(320, ready.diagram.bitmap.width)
+        assertEquals(180, ready.diagram.bitmap.height)
+
         MermaidEngine.overrideRenderer = MermaidRenderer { _, code, _ ->
             if ("INVALID" in code) {
                 MermaidRenderResult.Failed("parse error")
@@ -245,7 +262,7 @@ class MultiFormatRenderTest : ComposeUiTest() {
                     RenderedMermaidDiagram(
                         cacheKey = "mermaid:test",
                         bitmap = bmp.asImageBitmap(),
-                        exportBytes = "<svg width=\"10\" height=\"10\"></svg>".toByteArray(),
+                        exportBytes = pngBytes,
                     ),
                 )
             }

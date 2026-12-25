@@ -173,6 +173,11 @@ func TestMermaidProtocolServesOfflineAsset(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, "mermaid.min.js") || hdr.Get("Content-Security-Policy") != strictMermaidCSP {
 		t.Fatalf("Mermaid 离线承载页异常：code=%d csp=%q", code, hdr.Get("Content-Security-Policy"))
 	}
+	for _, want := range []string{"cssVariables: false", `endsWith("%")`, `removeProperty("max-width")`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("Mermaid 离线承载页缺少关键修复片段 %q", want)
+		}
+	}
 	code, hdr, js := getPreview(t, sess, "mermaid.min.js")
 	if code != http.StatusOK || len(js) < 10000 || !strings.Contains(hdr.Get("Content-Type"), "javascript") {
 		t.Fatalf("Mermaid 离线脚本响应异常：code=%d len=%d ct=%q", code, len(js), hdr.Get("Content-Type"))

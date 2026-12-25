@@ -235,7 +235,7 @@ class ParserSessionIncrementalTest {
         val deferred = CompletableDeferred<String>()
         pending["req-1"] = deferred
         val bridge = MermaidEngine.ZetaMermaidBridge(pending)
-        val payload = """{"ok":true,"svg":"<svg/>"}"""
+        val payload = """{"ok":true,"png":"iVBORw0KGgo="}"""
         bridge.onRendered("req-1", payload)
 
         assertTrue("JSInterface 回调应立即完成挂起任务", deferred.isCompleted)
