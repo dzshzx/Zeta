@@ -210,7 +210,7 @@ internal fun BoardMemberRow(
             trailingAlignment = FirstLineTrailingAlignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().then(interaction).padding(CardRowPadding),
         ) {
-            if (supporting != null) content() else Column { content() }
+            content()
         }
         return
     }
@@ -220,7 +220,10 @@ internal fun BoardMemberRow(
     ) {
         leading()
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) { content() }
+        Column(Modifier.weight(1f)) {
+            content()
+            supporting?.invoke()
+        }
         if (status != null) {
             Spacer(Modifier.width(8.dp))
             status()

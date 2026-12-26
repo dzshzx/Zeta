@@ -106,7 +106,18 @@ internal constructor(
     /** 松散列表：项之间或项内部的块之间有空行。 */
     val loose: Boolean,
     val items: List<MarkdownListItem>,
-) : MarkdownBlock
+) : MarkdownBlock {
+    /** 列表中是否存在任务复选框项（构造期一次预计算，避免 UI 线程按项 O(N²) 扫描）。 */
+    internal val hasTaskItem: Boolean = items.any { it.checked != null }
+
+    /** 有序列表最大序号十进制位数（构造期一次预计算，供序号槽宽 O(1) 复用）。 */
+    internal val maxNumberDigits: Int =
+        if (ordered) {
+            (items.maxOfOrNull { it.number } ?: 1).coerceAtLeast(1).toString().length
+        } else {
+            1
+        }
+}
 
 /** 列表的一项。[number] 只对有序列表有意义；[checked] 为 null 时不是任务项。 */
 @Immutable

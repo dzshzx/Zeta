@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.LastBaseline
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import kotlin.math.ceil
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** [FirstLineAlignedRow] 行尾内容的纵轴对齐方式。 */
@@ -40,6 +42,9 @@ private object FirstLineSlotLeading
 private object FirstLineSlotSupporting
 
 private object FirstLineSlotTrailing
+
+/** 私有首行光学中线对齐线：专供嵌套 [FirstLineAlignedRow] 透传内层含 `extraShift` 的真实首行中线，避免被 `LastBaseline` 污染。 */
+private val FirstLineOpticalCenterLine = HorizontalAlignmentLine(::min)
 
 /**
  * 全仓通用的首行图文光学对齐行：
@@ -212,14 +217,23 @@ private class FirstLineAlignedMeasurePolicy(
         val usedW = leadingW + leadGap + centerColW + trailGap + trailingW
         val rowW = constraints.constrainWidth(usedW)
 
+        val nestedCenter = contentP?.get(FirstLineOpticalCenterLine) ?: AlignmentLine.Unspecified
         val fb = contentP?.get(FirstBaseline) ?: AlignmentLine.Unspecified
         val lb = contentP?.get(LastBaseline) ?: AlignmentLine.Unspecified
         val firstLineCenterInContent =
             when {
+                // 嵌套 FirstLineAlignedRow 直接继承内层含 extraShift/supporting 的精确首行光学中线，
+                // 不受内层 leading/trailing 泄漏的 LastBaseline 干扰。
+                nestedCenter != AlignmentLine.Unspecified ->
+                    nestedCenter.toFloat().coerceIn(0f, contentH.toFloat())
                 // 单行文字或无基线内容：EditorialLineHeightStyle(Alignment.Center) 已将字形居中于行盒，
                 // 直接取 contentH / 2f 彻底免疫西文字体 → CJK 回退字体（如 Roboto → NotoSansCJK）的度量偏移。
                 fb == AlignmentLine.Unspecified || fb == lb -> contentH / 2f
-                // 多行折行内容且首行显式指定行高：取 maxOf(lineHeightPx, naturalLineHeight) / 2f。
+                // 多行均匀折行 Text：contentH = N * H，lb - fb = (N - 1) * H，
+                // 差值 contentH - (lb - fb) 精确等于单行行盒高 H，对西文/CJK 回退字体与 Unspecified 行高均 0px 准确。
+                lb != AlignmentLine.Unspecified && lb > fb ->
+                    ((contentH - (lb - fb)) / 2f).coerceIn(0f, contentH.toFloat())
+                // 其余仅透传了 FirstBaseline 的自定义子容器：按显式行高或基线兜底。
                 firstLineStyle.lineHeight.isSpecified -> {
                     (metrics.fallbackLineHeightPx(firstLineStyle, this) / 2f).coerceIn(
                         0f,
@@ -266,8 +280,14 @@ private class FirstLineAlignedMeasurePolicy(
             }
 
         val alignmentLines: Map<AlignmentLine, Int> =
-            if (fb != AlignmentLine.Unspecified) mapOf(FirstBaseline to contentY + fb)
-            else emptyMap()
+            if (fb != AlignmentLine.Unspecified) {
+                mapOf(
+                    FirstBaseline to contentY + fb,
+                    FirstLineOpticalCenterLine to firstLineCenterY.roundToInt(),
+                )
+            } else {
+                mapOf(FirstLineOpticalCenterLine to firstLineCenterY.roundToInt())
+            }
 
         return layout(rowW, rowH, alignmentLines = alignmentLines) {
             var x = 0

@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,12 +86,27 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
     private fun boundsOf(tag: String) =
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
+    private fun firstLineCenterOfText(text: String, substring: Boolean = false): Float {
+        val node =
+            compose
+                .onNode(hasText(text, substring = substring), useUnmergedTree = true)
+                .fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        assertTrue(
+            "节点缺少 GetTextLayoutResult：$text",
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true,
+        )
+        val layout = layouts.first()
+        return node.positionInRoot.y + (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f
+    }
+
     @Test
     fun singleLineCenteredInMinHeightWithoutNegativeCoords() {
-        var rowHeightPx = 0f
+        var minHeightPx = 0f
         var leadCenterOffsetPx = 0f
         var trailCenterOffsetPx = 0f
         compose.setContent {
+            minHeightPx = with(LocalDensity.current) { 48.dp.toPx() }
             ZetaTheme {
                 FirstLineAlignedRow(
                     firstLineStyle = ZetaType.Body,
@@ -108,10 +125,12 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
         val lead = boundsOf("lead")
         val text = boundsOf("text")
         val trail = boundsOf("trail")
-        rowHeightPx = row.height
         leadCenterOffsetPx = abs(((lead.top + lead.bottom) / 2f) - ((row.top + row.bottom) / 2f))
         trailCenterOffsetPx = abs(((trail.top + trail.bottom) / 2f) - ((row.top + row.bottom) / 2f))
-        assertTrue("minHeight 应撑高行高：$rowHeightPx", row.height >= 48f)
+        assertTrue(
+            "minHeight(48.dp=$minHeightPx px) 应撑高行高（actual=${row.height}）",
+            row.height >= minHeightPx - 0.5f,
+        )
         assertTrue("leading 不应产生负坐标裁切：${lead.top} >= ${row.top}", lead.top >= row.top - 0.5f)
         assertTrue("trailing 不应产生负坐标裁切：${trail.top} >= ${row.top}", trail.top >= row.top - 0.5f)
         assertTrue("text 不应产生负坐标裁切：${text.top} >= ${row.top}", text.top >= row.top - 0.5f)
@@ -247,7 +266,7 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
     fun intrinsicMaxDoesNotThrowAndFirstBaselineIgnoresLeadingTrailing() {
         var reportedBaseline = AlignmentLine.Unspecified
         var expectedBaseline = AlignmentLine.Unspecified
-        var contentTopY = 0
+        var leadingBaseline = AlignmentLine.Unspecified
         compose.setContent {
             ZetaTheme {
                 Column {
@@ -264,13 +283,29 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
                         }
                     }
                     Layout(
+                        modifier = Modifier.testTag("baseline_row"),
                         content = {
                             FirstLineAlignedRow(
                                 firstLineStyle = ZetaType.Body,
-                                leading = { Text("头", fontSize = 28.sp) },
+                                leading = {
+                                    Layout(
+                                        content = { Text("头", fontSize = 28.sp) },
+                                    ) { measurables, constraints ->
+                                        val p = measurables.single().measure(constraints)
+                                        leadingBaseline = p[FirstBaseline]
+                                        layout(
+                                            p.width,
+                                            p.height,
+                                            mapOf(FirstBaseline to p[FirstBaseline]),
+                                        ) {
+                                            p.placeRelative(0, 0)
+                                        }
+                                    }
+                                },
                                 trailing = { Text("尾", fontSize = 26.sp) },
                             ) {
                                 Layout(
+                                    modifier = Modifier.testTag("baseline_content"),
                                     content = { Text("基准", style = ZetaType.Body) },
                                 ) { measurables, constraints ->
                                     val p = measurables.single().measure(constraints)
@@ -288,7 +323,6 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
                     ) { measurables, constraints ->
                         val p = measurables.single().measure(constraints)
                         reportedBaseline = p[FirstBaseline]
-                        contentTopY = p.height
                         layout(p.width, p.height) { p.placeRelative(0, 0) }
                     }
                 }
@@ -298,10 +332,71 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
         assertTrue("IntrinsicSize.Max 测量应正常完成", boundsOf("intrinsic_row").width > 0f)
         assertNotEquals("应透传 FirstBaseline", AlignmentLine.Unspecified, reportedBaseline)
         assertNotEquals("内容应有真实 FirstBaseline", AlignmentLine.Unspecified, expectedBaseline)
-        assertTrue(
-            "透传基线应落在行内有效区间（reported=$reportedBaseline, h=$contentTopY）",
-            reportedBaseline in expectedBaseline..contentTopY,
+        val contentTopInRow = boundsOf("baseline_content").top - boundsOf("baseline_row").top
+        assertEquals(
+            "透传的 FirstBaseline 必须精确等于 contentY + contentFirstBaseline",
+            contentTopInRow + expectedBaseline,
+            reportedBaseline.toFloat(),
+            1f,
         )
+        assertNotEquals(
+            "透传的 FirstBaseline 不得被更大字号 leading 污染",
+            leadingBaseline,
+            reportedBaseline,
+        )
+    }
+
+    @Test
+    fun nestedFirstLineAlignedRowPropagatesInnerOpticalCenterAndExtraShift() {
+        compose.setContent {
+            ZetaTheme {
+                Column(Modifier.width(220.dp)) {
+                    FirstLineAlignedRow(
+                        firstLineStyle = ZetaType.Body,
+                        leading = { Box(Modifier.size(16.dp).testTag("nested_outer_lead")) },
+                        supporting = { Text("外层次行支撑", style = ZetaType.Caption) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        FirstLineAlignedRow(
+                            firstLineStyle = ZetaType.Body,
+                            trailing = {
+                                // 含双行 Text 的尾区（与 AgentListRow 的 FlowRow 一致，会向外暴露较大的 LastBaseline）
+                                Column {
+                                    Text("运行中", style = ZetaType.Caption)
+                                    Text("12m 34s", style = ZetaType.Caption)
+                                }
+                            },
+                            trailingAlignment = FirstLineTrailingAlignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                "内层居中下移标题",
+                                style = ZetaType.Body,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("nested_inner_title"),
+                            )
+                        }
+                    }
+                    AgentListRow(
+                        id = "agent-narrow",
+                        title = "极窄代理行",
+                        preview = "副标题预览",
+                        trailing = "12m 34s",
+                        status = "排队等待中",
+                        statusTone = StatusTone.Running,
+                        onClick = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val outerLeadY = centerY("nested_outer_lead")
+        val innerTitleY = centerY("nested_inner_title")
+        assertTrue(
+            "外层 leading 必须继承内层含 extraShift 的首行中线（不受内层双行尾区 LastBaseline 干扰；outer=$outerLeadY, inner=$innerTitleY）",
+            abs(outerLeadY - innerTitleY) <= 1.5f,
+        )
+        compose.onNodeWithText("极窄代理行").assertIsDisplayed()
     }
 
     @Test
@@ -541,11 +636,22 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
+        val stripTextFirstLineY = firstLineCenterOfText("排队中的一条消息内容", substring = true)
+        assertTrue(
+            "ChatStripItem 行首应与首行正文光学中线对齐（lead=${centerY("strip_lead")}, line0=$stripTextFirstLineY）",
+            abs(centerY("strip_lead") - stripTextFirstLineY) <= 1.5f,
+        )
         assertTrue(
             "ChatStripItem 行首与行尾应共同对齐首行中线",
             abs(centerY("strip_lead") - centerY("strip_trail")) <= 1.5f,
         )
-        compose.onNodeWithTag("small_note").assertIsDisplayed()
+        val noteBounds = boundsOf("small_note")
+        val noteFirstLineY = firstLineCenterOfText("这是一段很长的错误提示文字", substring = true)
+        assertTrue(
+            "SmallNote(error=true) 首行中线应靠近行顶（line0=$noteFirstLineY, top=${noteBounds.top}）",
+            noteFirstLineY > noteBounds.top &&
+                noteFirstLineY < (noteBounds.top + noteBounds.bottom) / 2f,
+        )
         compose.onNodeWithText("调研代理").assertIsDisplayed()
         compose.onNodeWithText("补充说明文字").assertIsDisplayed()
     }
@@ -592,7 +698,20 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithContentDescription(Strings.chatStatusTodoInProgress()).assertIsDisplayed()
+        val todoIcon =
+            compose
+                .onNodeWithContentDescription(
+                    Strings.chatStatusTodoInProgress(),
+                    useUnmergedTree = true,
+                )
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val todoFirstLineY = firstLineCenterOfText("正在执行一条非常长", substring = true)
+        val todoIconCenterY = (todoIcon.top + todoIcon.bottom) / 2f
+        assertTrue(
+            "SheetTodoRow 进行中图标应与多行任务首行中线对齐（icon=$todoIconCenterY, line0=$todoFirstLineY）",
+            abs(todoIconCenterY - todoFirstLineY) <= 1.5f,
+        )
         compose.onNodeWithText("high").assertIsDisplayed()
     }
 
@@ -613,10 +732,18 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
                                 listOf(
                                     WorkflowAgent(
                                         id = "a1",
-                                        label = "很长的工作流代理名称需要在窄屏下折成两行显示",
+                                        label = "有摘要的工作流代理名称需要在窄屏下折成两行显示",
                                         mark = WorkflowMark.Running,
                                         status = "运行中",
                                         detail = "正在排查对齐问题",
+                                    ),
+                                    WorkflowAgent(
+                                        id = "a2",
+                                        label = "无摘要无元信息的双行折行工作流代理标题验证首行对齐",
+                                        mark = WorkflowMark.Running,
+                                        status = "执行中",
+                                        detail = "",
+                                        meta = "",
                                     ),
                                 ),
                         ),
@@ -624,11 +751,45 @@ class FirstLineAlignedRowTest : ComposeUiTest() {
             )
         compose.setContent {
             ZetaTheme {
-                WorkflowPageView(page = wfPage, onBack = {})
+                Box(Modifier.width(240.dp)) { WorkflowPageView(page = wfPage, onBack = {}) }
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("很长的工作流代理名称需要在窄屏下折成两行显示").assertIsDisplayed()
-        compose.onNodeWithContentDescription("运行中").assertIsDisplayed()
+        val withDetailIcon =
+            compose
+                .onNodeWithContentDescription("运行中", useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val withDetailLine0 = firstLineCenterOfText("有摘要的工作流代理名称", substring = true)
+        assertTrue(
+            "带 supporting 的 WorkflowAgentRow 图标应与首行对齐（icon=${(withDetailIcon.top + withDetailIcon.bottom) / 2f}, line0=$withDetailLine0）",
+            abs(((withDetailIcon.top + withDetailIcon.bottom) / 2f) - withDetailLine0) <= 1.5f,
+        )
+
+        val noDetailIcon =
+            compose
+                .onNodeWithContentDescription("执行中", useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val noDetailNode =
+            compose
+                .onNode(hasText("无摘要无元信息的双行折行工作流代理标题验证首行对齐"), useUnmergedTree = true)
+                .fetchSemanticsNode()
+        val noDetailLayouts = mutableListOf<TextLayoutResult>()
+        assertTrue(
+            noDetailNode.config[SemanticsActions.GetTextLayoutResult]
+                .action
+                ?.invoke(noDetailLayouts) == true,
+        )
+        assertTrue("测试前置：无摘要代理标题必须真实折成 2 行", noDetailLayouts.first().lineCount >= 2)
+        val noDetailLine0 =
+            noDetailNode.positionInRoot.y +
+                (noDetailLayouts.first().getLineTop(0) + noDetailLayouts.first().getLineBottom(0)) /
+                    2f
+        val noDetailIconCenter = (noDetailIcon.top + noDetailIcon.bottom) / 2f
+        assertTrue(
+            "无 supporting（detail/meta 为空）的双行 WorkflowAgentRow 图标必须对齐首行而非两行正中（icon=$noDetailIconCenter, line0=$noDetailLine0）",
+            abs(noDetailIconCenter - noDetailLine0) <= 1.5f,
+        )
     }
 }

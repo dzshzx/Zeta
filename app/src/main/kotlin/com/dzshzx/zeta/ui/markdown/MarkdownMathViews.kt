@@ -63,6 +63,7 @@ import com.dzshzx.zeta.ui.components.measureTextLineMetrics
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.components.pxPlaceholder
+import com.dzshzx.zeta.ui.components.rememberEffectiveLocaleTags
 import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import kotlin.math.ceil
 import kotlin.math.max
@@ -106,10 +107,11 @@ internal fun rememberInlineMath(
                 style.fontStyle ?: FontStyle.Normal,
             )
             .value as? Typeface
-    return remember(block, style, markdown, limit, density, typeface) {
+    val localeTags = rememberEffectiveLocaleTags(style)
+    return remember(block, style, markdown, limit, density, typeface, localeTags) {
         val textPx =
             with(density) { style.fontSize.takeIf { it.isSpecified }?.toPx() ?: 16.sp.toPx() }
-        val center = measureTextLineMetrics(typeface, textPx).fontMetricsCenter
+        val center = measureTextLineMetrics(typeface, textPx, localeTags).fontMetricsCenter
         val maxPx = with(density) { limit.toPx() }
         block.maths.associate { math ->
             val ink = mathInk(block.text, math, style.color, markdown.textColor)

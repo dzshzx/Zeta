@@ -36,6 +36,7 @@ import com.dzshzx.zeta.ui.components.LocalSelectableBlockRegistry
 import com.dzshzx.zeta.ui.components.SelectableBlockRegistry
 import com.dzshzx.zeta.ui.components.TextLineMetricsSnapshot
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.measureOrderedMarkerWidthPx
 import com.dzshzx.zeta.ui.components.rememberTextLineMetrics
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -227,7 +228,12 @@ class ResolveFirstLineTargetTest {
             val target = resolveFirstLineTarget(blocks, quoteDepth = 0, style = style)
             assertEquals(FirstLineTarget.Fallback(style.body, 0.dp), target)
             assertEquals(
-                FirstLineTargetKey(Int.MIN_VALUE, FirstLineLeafKind.Fallback, 0.dp),
+                FirstLineTargetKey(
+                    Int.MIN_VALUE,
+                    FirstLineLeafKind.Fallback,
+                    0.dp,
+                    expectsSinkReport = false,
+                ),
                 target.cacheKey,
             )
         }
@@ -286,6 +292,50 @@ class ResolveFirstLineTargetTest {
             k1,
             resolveFirstLineTarget(listOf(quotedSamePara), quoteDepth = 0, style = style).cacheKey,
         )
+
+        val directRule = MarkdownRule(start = 70)
+        val nestedRuleList =
+            MarkdownList(
+                start = 68,
+                ordered = false,
+                loose = false,
+                items =
+                    listOf(
+                        MarkdownListItem(
+                            start = 68,
+                            number = 1,
+                            checked = false,
+                            blocks = listOf(MarkdownRule(start = 70)),
+                        ),
+                    ),
+            )
+        assertNotEquals(
+            "嵌套列表分隔线与直接分隔线不得撞缓存键",
+            resolveFirstLineTarget(listOf(nestedRuleList), quoteDepth = 0, style = style).cacheKey,
+            resolveFirstLineTarget(listOf(directRule), quoteDepth = 0, style = style).cacheKey,
+        )
+
+        val directCode = MarkdownCodeBlock(start = 80, language = "kt", code = "val x = 1")
+        val nestedCodeList =
+            MarkdownList(
+                start = 78,
+                ordered = false,
+                loose = false,
+                items =
+                    listOf(
+                        MarkdownListItem(
+                            start = 78,
+                            number = 1,
+                            checked = null,
+                            blocks = listOf(directCode),
+                        ),
+                    ),
+            )
+        assertNotEquals(
+            "嵌套列表回退块与直接回退块不得撞缓存键",
+            resolveFirstLineTarget(listOf(nestedCodeList), quoteDepth = 0, style = style).cacheKey,
+            resolveFirstLineTarget(listOf(directCode), quoteDepth = 0, style = style).cacheKey,
+        )
     }
 
     @Test
@@ -295,7 +345,36 @@ class ResolveFirstLineTargetTest {
         repeat(20) { i -> block = MarkdownQuote(start = i, blocks = listOf(block)) }
         val target = resolveFirstLineTarget(listOf(block), quoteDepth = 0, style = style)
         assertTrue("超过递归深度上限应回退为 Fallback", target is FirstLineTarget.Fallback)
+        assertEquals(false, target.expectsSinkReport)
         assertEquals(QuoteTopPadding, target.topOffsetDp)
+    }
+
+    @Test
+    fun markdownListPrecomputesTaskAndDigitMetadata() {
+        val plain = parseBlocks("- 甲\n- 乙").single() as MarkdownList
+        assertEquals("普通无序列表 hasTaskItem 应为 false", false, plain.hasTaskItem)
+        assertEquals("无序列表 maxNumberDigits 应为 1", 1, plain.maxNumberDigits)
+
+        val mixed = parseBlocks("- [ ] 任务\n- 普通").single() as MarkdownList
+        assertEquals("混合任务列表 hasTaskItem 应为 true", true, mixed.hasTaskItem)
+
+        val ordered12 =
+            MarkdownList(
+                start = 0,
+                ordered = true,
+                loose = false,
+                items =
+                    (1..12).map { n ->
+                        MarkdownListItem(
+                            start = n,
+                            number = n,
+                            checked = null,
+                            blocks = emptyList(),
+                        )
+                    },
+            )
+        assertEquals("1..12 有序列表最大位数应为 2", 2, ordered12.maxNumberDigits)
+        assertEquals("纯有序列表 hasTaskItem 应为 false", false, ordered12.hasTaskItem)
     }
 
     private fun testMarkdownStyle(): MarkdownStyle {
@@ -598,6 +677,101 @@ class MarkdownListAlignmentTest : ComposeUiTest() {
             orderedCenter,
             1f,
         )
+    }
+
+    @Test
+    fun nestedRuleSwitchToDirectRuleClearsStaleAnchor() {
+        var nested by mutableStateOf(true)
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                val blocks: List<MarkdownBlock> =
+                    if (nested) {
+                        listOf(
+                            MarkdownList(
+                                start = 10,
+                                ordered = false,
+                                loose = false,
+                                items =
+                                    listOf(
+                                        MarkdownListItem(
+                                            start = 10,
+                                            number = 1,
+                                            checked = false,
+                                            blocks = listOf(MarkdownRule(start = 16)),
+                                        ),
+                                    ),
+                            ),
+                        )
+                    } else {
+                        listOf(MarkdownRule(start = 10))
+                    }
+                val item = MarkdownListItem(start = 8, number = 1, checked = null, blocks = blocks)
+                val list =
+                    MarkdownList(start = 8, ordered = false, loose = false, items = listOf(item))
+                Box(Modifier.width(320.dp).testTag("nested_rule_switch")) {
+                    ListItemRow(list, item, MarkdownScope(style, null))
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { nested = false }
+        compose.waitForIdle()
+        val bulletCenter = compose.nodeCenterY(LIST_BULLET_MARKER_TAG, "nested_rule_switch")
+        val ruleCenter = compose.nodeCenterY(MARKDOWN_RULE_TAG, "nested_rule_switch")
+        assertEquals(
+            "从嵌套任务分隔线切到直接分隔线后圆点必须对齐当前分隔线而非陈旧锚点",
+            ruleCenter,
+            bulletCenter,
+            1f,
+        )
+    }
+
+    @Test
+    fun outOfBandFirstLineGrowthRemeasuresTotalHeightWithoutOverlap() {
+        MathTypesetter.engine = MathEngine { _, _ ->
+            MathLayout(widthEm = 1.6f, heightEm = 3.2f, depthEm = 1.8f)
+        }
+        var withMath by mutableStateOf(false)
+        val coordinator = RevealCoordinator()
+        coordinator.onResume("")
+        coordinator.onDocumentShown("", coordinator.epoch, "")
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                val style = rememberMarkdownStyle(MarkdownTone.Answer)
+                val md =
+                    if (withMath) {
+                        "1. 首行含高分式 ${'$'}\\frac{a}{b}${'$'} 文本\n2. 第二项正文"
+                    } else {
+                        "1. 首行短句\n2. 第二项正文"
+                    }
+                val doc = remember(md, style.inline) { parseStaticDocument(md, style.inline) }
+                Column(Modifier.width(340.dp).height(600.dp)) {
+                    MarkdownBlocks(doc.blocks, MarkdownScope(style, coordinator))
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { withMath = true }
+        compose.waitForIdle()
+
+        val marker1 = compose.onNodeWithText("1.").fetchSemanticsNode().boundsInRoot
+        val marker2 = compose.onNodeWithText("2.").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "带外首行增高后第 1 项必须重测 totalHeight，不得与第 2 项重叠（m1Bottom=${marker1.bottom}, m2Top=${marker2.top}）",
+            marker2.top >= marker1.bottom - 0.5f,
+        )
+    }
+
+    @Test
+    fun orderedMarkerWidthCacheScalesMonotonicallyAndFitsRealOrderedItems() {
+        val w1 = measureOrderedMarkerWidthPx(typeface = null, sizePx = 52f, maxDigits = 1)
+        val w1Cached = measureOrderedMarkerWidthPx(typeface = null, sizePx = 52f, maxDigits = 1)
+        val w2 = measureOrderedMarkerWidthPx(typeface = null, sizePx = 52f, maxDigits = 2)
+        val w3 = measureOrderedMarkerWidthPx(typeface = null, sizePx = 52f, maxDigits = 3)
+        assertEquals("同键宽度缓存应稳定一致", w1, w1Cached, 0f)
+        assertTrue("2 位序号槽宽应大于 1 位（w1=$w1, w2=$w2）", w2 > w1)
+        assertTrue("3 位序号槽宽应大于 2 位（w2=$w2, w3=$w3）", w3 > w2)
     }
 
     @Test

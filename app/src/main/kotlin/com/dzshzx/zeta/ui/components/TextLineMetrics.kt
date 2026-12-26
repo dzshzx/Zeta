@@ -8,6 +8,7 @@ import androidx.collection.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.Placeholder
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.intl.LocaleList as ComposeLocaleList
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.isSpecified
+import kotlin.math.ceil
 
 /**
  * 字体排版的单一共享度量快照（相对基线，单位 px）：
@@ -61,6 +63,17 @@ private data class TextLineMetricsKey(
 
 private val MetricsCache = LruCache<TextLineMetricsKey, TextLineMetricsSnapshot>(64)
 
+private data class OrderedMarkerWidthKey(
+    val typeface: Typeface?,
+    val sizePxBits: Int,
+    val letterSpacingEmBits: Int,
+    val fontFeatureSettings: String,
+    val localeTags: String,
+    val maxDigits: Int,
+)
+
+private val OrderedMarkerWidthCache = LruCache<OrderedMarkerWidthKey, Float>(32)
+
 private const val FALLBACK_ASCENT_INK_RATIO = 0.82f
 private const val FALLBACK_DESCENT_INK_RATIO = 0.80f
 private const val MAX_VALID_GLYPH_HEIGHT_RATIO = 2.2f
@@ -76,7 +89,8 @@ internal fun measureTextLineMetrics(
     localeTags: String = "",
 ): TextLineMetricsSnapshot {
     val safeSizePx = if (sizePx.isFinite() && sizePx > 0f) sizePx else 1f
-    val key = TextLineMetricsKey(typeface, safeSizePx.toRawBits(), localeTags)
+    val resolvedLocaleTags = localeTags.ifEmpty { LocaleList.getDefault().toLanguageTags() }
+    val key = TextLineMetricsKey(typeface, safeSizePx.toRawBits(), resolvedLocaleTags)
     MetricsCache[key]?.let {
         return it
     }
@@ -166,7 +180,59 @@ private fun probeBounds(
         height <= sizePx * MAX_VALID_GLYPH_HEIGHT_RATIO
 }
 
-/** 解析 [style] 的字体与字号并记忆 [TextLineMetricsSnapshot]（仅随 `typeface` 与 `textPx` 变化，不随颜色/修饰抖动）。 */
+/**
+ * 按 `(typeface, sizePx, letterSpacing, fontFeatureSettings, localeTags, maxDigits)`
+ * 测量并缓存有序序号槽宽（px）。
+ */
+internal fun measureOrderedMarkerWidthPx(
+    typeface: Typeface?,
+    sizePx: Float,
+    letterSpacingPx: Float = 0f,
+    fontFeatureSettings: String = "",
+    localeTags: String = "",
+    maxDigits: Int,
+): Float {
+    val safeSizePx = if (sizePx.isFinite() && sizePx > 0f) sizePx else 1f
+    val safeDigits = maxDigits.coerceAtLeast(1)
+    val letterSpacingEm =
+        if (letterSpacingPx.isFinite() && safeSizePx > 0f) letterSpacingPx / safeSizePx else 0f
+    val resolvedLocaleTags = localeTags.ifEmpty { LocaleList.getDefault().toLanguageTags() }
+    val key =
+        OrderedMarkerWidthKey(
+            typeface = typeface,
+            sizePxBits = safeSizePx.toRawBits(),
+            letterSpacingEmBits = letterSpacingEm.toRawBits(),
+            fontFeatureSettings = fontFeatureSettings,
+            localeTags = resolvedLocaleTags,
+            maxDigits = safeDigits,
+        )
+    OrderedMarkerWidthCache[key]?.let {
+        return it
+    }
+    val paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = safeSizePx
+            if (typeface != null) this.typeface = typeface
+            if (letterSpacingEm != 0f) this.letterSpacing = letterSpacingEm
+            if (fontFeatureSettings.isNotEmpty()) this.fontFeatureSettings = fontFeatureSettings
+            if (localeTags.isNotEmpty()) {
+                textLocales = LocaleList.forLanguageTags(localeTags)
+            }
+        }
+    val sample = "0".repeat(safeDigits) + "."
+    return ceil(paint.measureText(sample)).also { OrderedMarkerWidthCache.put(key, it) }
+}
+
+/** 读取对当前组合生效的 locale 标签：优先样式显式指定的 [TextStyle.localeList]，否则跟随应用/系统配置语言。 */
+@Composable
+internal fun rememberEffectiveLocaleTags(style: TextStyle): String {
+    val explicit = style.localeList?.toTagsString().orEmpty()
+    if (explicit.isNotEmpty()) return explicit
+    val configTags = LocalConfiguration.current.locales.toLanguageTags()
+    return configTags.ifEmpty { LocaleList.getDefault().toLanguageTags() }
+}
+
+/** 解析 [style] 的字体与字号并记忆 [TextLineMetricsSnapshot]（仅随 `typeface`、`textPx` 与生效语言变化，不随颜色/修饰抖动）。 */
 @Composable
 internal fun rememberTextLineMetrics(style: TextStyle): TextLineMetricsSnapshot {
     val density = LocalDensity.current
@@ -185,7 +251,7 @@ internal fun rememberTextLineMetrics(style: TextStyle): TextLineMetricsSnapshot 
         with(density) {
             (if (style.fontSize.isSpecified) style.fontSize else fallbackSize).toPx()
         }
-    val localeTags = style.localeList?.toTagsString().orEmpty()
+    val localeTags = rememberEffectiveLocaleTags(style)
     return remember(typeface, textPx, localeTags) {
         measureTextLineMetrics(typeface, textPx, localeTags)
     }

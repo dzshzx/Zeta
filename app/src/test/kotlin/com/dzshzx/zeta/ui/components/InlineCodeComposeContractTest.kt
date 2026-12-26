@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Rect as AndroidRect
 import android.graphics.Typeface
 import android.graphics.text.MeasuredText
+import android.os.LocaleList as AndroidLocaleList
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -31,6 +32,7 @@ import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.TestInlineStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -426,5 +428,35 @@ class InlineCodeComposeContractTest {
             "fontMetricsCenter (${first.fontMetricsCenter}) 与 opticalInkCenter (${first.opticalInkCenter}) 应独立返回",
             first.fontMetricsCenter != first.opticalInkCenter,
         )
+    }
+
+    @Test
+    fun textLineMetricsDefaultLocaleFollowsProcessLocaleChangeAndSharesCache() {
+        val monoTypeface =
+            createFontFamilyResolver(app)
+                .resolve(
+                    fontFamily = MonoFont,
+                    fontWeight = ZetaFontWeight.Body,
+                    fontStyle = FontStyle.Normal,
+                    fontSynthesis = FontSynthesis.All,
+                )
+                .value as? Typeface
+        assertNotNull("MonoFont 应能解析出真实 Typeface", monoTypeface)
+
+        val prev = AndroidLocaleList.getDefault()
+        try {
+            AndroidLocaleList.setDefault(AndroidLocaleList.forLanguageTags("zh-Hans"))
+            val zhDefault = measureTextLineMetrics(monoTypeface, 47f)
+            val zhExplicit = measureTextLineMetrics(monoTypeface, 47f, "zh-Hans")
+            assertSame("默认 locale 与显式同标签应共享同一缓存条目", zhExplicit, zhDefault)
+
+            AndroidLocaleList.setDefault(AndroidLocaleList.forLanguageTags("en-US"))
+            val enDefault = measureTextLineMetrics(monoTypeface, 47f)
+            val enExplicit = measureTextLineMetrics(monoTypeface, 47f, "en-US")
+            assertSame("切默认语言后应命中新 locale 对应缓存条目", enExplicit, enDefault)
+            assertNotSame("进程内切默认语言后不得命中旧语言的空键缓存", zhDefault, enDefault)
+        } finally {
+            AndroidLocaleList.setDefault(prev)
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
+import android.graphics.Typeface
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -7,13 +8,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -28,9 +29,12 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -39,10 +43,15 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextLineMetricsSnapshot
+import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaType
+import com.dzshzx.zeta.ui.components.measureOrderedMarkerWidthPx
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.rememberEffectiveLocaleTags
 import com.dzshzx.zeta.ui.components.rememberTextLineMetrics
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -74,41 +83,60 @@ internal enum class FirstLineLeafKind {
     Fallback,
 }
 
-/** 刻意排除 `checked`、`number`、`text`、`headingLevel`，防止复选/序号/内容变化时丢弃已测首行锚点。 */
+/**
+ * 刻意排除 `checked`、`number`、`text`、`headingLevel`，防止复选/序号/内容变化时丢弃已测首行锚点；纳入 [expectsSinkReport]
+ * 防止无上报目标复用旧锚点。
+ */
+@Immutable
 internal data class FirstLineTargetKey(
     val leafStart: Int,
     val leafKind: FirstLineLeafKind,
     val topOffsetDp: Dp,
+    val expectsSinkReport: Boolean,
 )
 
+@Immutable
 internal sealed interface FirstLineTarget {
     val cacheKey: FirstLineTargetKey
     val topOffsetDp: Dp
+    val expectsSinkReport: Boolean
 
+    @Immutable
     data class Text(
         val leafStart: Int,
         val leafKind: FirstLineLeafKind,
         val style: TextStyle,
         override val topOffsetDp: Dp,
     ) : FirstLineTarget {
+        override val expectsSinkReport: Boolean = true
         override val cacheKey: FirstLineTargetKey =
-            FirstLineTargetKey(leafStart, leafKind, topOffsetDp)
+            FirstLineTargetKey(leafStart, leafKind, topOffsetDp, expectsSinkReport = true)
     }
 
+    @Immutable
     data class Rule(
         override val topOffsetDp: Dp,
         val nestedInList: Boolean,
     ) : FirstLineTarget {
+        override val expectsSinkReport: Boolean = nestedInList
         override val cacheKey: FirstLineTargetKey =
-            FirstLineTargetKey(Int.MIN_VALUE, FirstLineLeafKind.Rule, topOffsetDp)
+            FirstLineTargetKey(Int.MIN_VALUE, FirstLineLeafKind.Rule, topOffsetDp, nestedInList)
     }
 
+    @Immutable
     data class Fallback(
         val style: TextStyle,
         override val topOffsetDp: Dp,
+        val nestedInList: Boolean = false,
+        override val expectsSinkReport: Boolean = nestedInList,
     ) : FirstLineTarget {
         override val cacheKey: FirstLineTargetKey =
-            FirstLineTargetKey(Int.MIN_VALUE, FirstLineLeafKind.Fallback, topOffsetDp)
+            FirstLineTargetKey(
+                Int.MIN_VALUE,
+                FirstLineLeafKind.Fallback,
+                topOffsetDp,
+                expectsSinkReport,
+            )
     }
 }
 
@@ -135,8 +163,21 @@ private fun resolveFirstLineTargetImpl(
     nestedInList: Boolean,
     depth: Int,
 ): FirstLineTarget {
-    if (depth >= MAX_FIRST_LINE_DEPTH) return FirstLineTarget.Fallback(style.body, topOffsetDp)
-    val first = blocks.firstOrNull() ?: return FirstLineTarget.Fallback(style.body, topOffsetDp)
+    if (depth >= MAX_FIRST_LINE_DEPTH) {
+        return FirstLineTarget.Fallback(
+            style = style.body,
+            topOffsetDp = topOffsetDp,
+            nestedInList = nestedInList,
+            expectsSinkReport = false,
+        )
+    }
+    val first =
+        blocks.firstOrNull()
+            ?: return FirstLineTarget.Fallback(
+                style = style.body,
+                topOffsetDp = topOffsetDp,
+                nestedInList = nestedInList,
+            )
     return when (first) {
         is MarkdownParagraph ->
             FirstLineTarget.Text(
@@ -188,7 +229,12 @@ private fun resolveFirstLineTargetImpl(
         is MarkdownCarousel,
         is MarkdownImageBlock,
         is MarkdownMediaBlock,
-        is MarkdownEmbedBlock -> FirstLineTarget.Fallback(style.body, topOffsetDp)
+        is MarkdownEmbedBlock ->
+            FirstLineTarget.Fallback(
+                style = style.body,
+                topOffsetDp = topOffsetDp,
+                nestedInList = nestedInList,
+            )
     }
 }
 
@@ -232,13 +278,24 @@ internal fun ListView(
     modifier: Modifier = Modifier,
     firstLineSink: FirstLineSink? = null,
 ) {
+    val orderedStyle =
+        remember(scope.style.orderedMarker) {
+            scope.style.orderedMarker.copy(lineHeight = TextUnit.Unspecified)
+        }
+    val listMinSlotDp = rememberListMinSlotDp(list, orderedStyle)
     Column(modifier.fillMaxWidth()) {
         var previous: MarkdownListItem? = null
         list.items.forEachIndexed { index, item ->
             val itemSink = if (index == 0) firstLineSink else null
             key(item.start) {
                 previous?.let { Spacer(Modifier.height(itemGap(list, it, item, scope.style))) }
-                ListItemRow(list, item, scope, parentFirstLineSink = itemSink)
+                ListItemRow(
+                    list = list,
+                    item = item,
+                    scope = scope,
+                    parentFirstLineSink = itemSink,
+                    minSlotDpOverride = listMinSlotDp,
+                )
             }
             previous = item
         }
@@ -271,6 +328,7 @@ internal fun ListItemRow(
     scope: MarkdownScope,
     modifier: Modifier = Modifier,
     parentFirstLineSink: FirstLineSink? = null,
+    minSlotDpOverride: Dp = Dp.Unspecified,
 ) {
     val style = scope.style
     val density = LocalDensity.current
@@ -281,7 +339,6 @@ internal fun ListItemRow(
         remember(style.orderedMarker) {
             style.orderedMarker.copy(lineHeight = TextUnit.Unspecified)
         }
-    val orderedMetrics = rememberTextLineMetrics(orderedStyle)
     val target =
         remember(item.blocks, scope.quoteDepth, style) {
             resolveFirstLineTarget(item.blocks, scope.quoteDepth, style)
@@ -293,14 +350,15 @@ internal fun ListItemRow(
             is FirstLineTarget.Rule -> style.body
         }
     val targetMetrics = rememberTextLineMetrics(targetStyle)
+    val orderedMetrics =
+        if (isOrdered || target is FirstLineTarget.Rule) rememberTextLineMetrics(orderedStyle)
+        else targetMetrics
     val anchor = remember(target.cacheKey) { FirstLineAnchor() }
     val minSlotDp =
-        if (list.ordered) {
-            rememberOrderedMarkerMinWidth(list, orderedStyle)
-        } else if (list.items.any { it.checked != null }) {
-            maxOf(BulletSlot, CheckboxSize)
+        if (minSlotDpOverride != Dp.Unspecified) {
+            minSlotDpOverride
         } else {
-            BulletSlot
+            rememberListMinSlotDp(list, orderedStyle)
         }
     val topOffsetPx = with(density) { target.topOffsetDp.toPx() }
     val ruleCenterPx = with(density) { RuleCenterY.toPx() }
@@ -327,11 +385,14 @@ internal fun ListItemRow(
                 blocks = item.blocks,
                 scope = scope.inList(),
                 gaps = gaps,
-                firstLineSink = anchor,
+                firstLineSink = if (target.expectsSinkReport) anchor else null,
             )
         },
         modifier = modifier.fillMaxWidth(),
     ) { measurables, constraints ->
+        // 订阅带外锚点版本号：仅当子块在 measuring == false 时首行真实变化才会自增，
+        // 在 measure 阶段直接观察可同步重算 totalHeight/minFirstLineHeight 并向父层安全上报，绝不在 placement 写状态。
+        @Suppress("UNUSED_VARIABLE") val observedAnchorVersion = anchor.outOfBandVersion
         val maxWidth = constraints.maxWidth
         val availableWidth =
             if (constraints.hasBoundedWidth) (maxWidth - gapPx).coerceAtLeast(0)
@@ -371,7 +432,6 @@ internal fun ListItemRow(
                 minHeight = 0,
                 maxHeight = Constraints.Infinity,
             )
-        val versionAtMeasure = Snapshot.withoutReadObservation { anchor.outOfBandVersion }
         anchor.measuring = true
         val contentPlaceable =
             try {
@@ -416,33 +476,8 @@ internal fun ListItemRow(
             )
         val contentX = markerPlaceable.width + gapPx
         layout(totalWidth, totalHeight) {
-            val finalPlacement =
-                if (anchor.outOfBandVersion == versionAtMeasure) {
-                    placement
-                } else {
-                    computeListPlacement(
-                            target = target,
-                            anchor = anchor,
-                            isOrdered = isOrdered,
-                            markerHeightPx = markerPlaceable.height.toFloat(),
-                            markerBaselinePx = markerBaselinePx,
-                            orderedMetrics = orderedMetrics,
-                            targetStyle = targetStyle,
-                            targetMetrics = targetMetrics,
-                            topOffsetPx = topOffsetPx,
-                            ruleCenterPx = ruleCenterPx,
-                            density = density,
-                        )
-                        .also { updated ->
-                            parentFirstLineSink?.reportTextLine(
-                                baselinePx = updated.targetBaselinePx + updated.contentY,
-                                opticalCenterPx = updated.targetCenterPx + updated.contentY,
-                                lineBottomPx = updated.targetBottomPx + updated.contentY,
-                            )
-                        }
-                }
-            markerPlaceable.placeRelative(0, finalPlacement.markerY)
-            contentPlaceable.placeRelative(contentX, finalPlacement.contentY)
+            markerPlaceable.placeRelative(0, placement.markerY)
+            contentPlaceable.placeRelative(contentX, placement.contentY)
         }
     }
 }
@@ -465,11 +500,11 @@ private fun computeListPlacement(
     val targetBottomPx: Float
     val markerAnchorPx: Float
     val targetAnchorPx: Float
+    val useMeasured = target.expectsSinkReport && anchor.hasMeasured
     if (target is FirstLineTarget.Rule) {
-        targetCenterPx =
-            if (anchor.hasMeasured) anchor.opticalCenterPx else topOffsetPx + ruleCenterPx
+        targetCenterPx = if (useMeasured) anchor.opticalCenterPx else topOffsetPx + ruleCenterPx
         targetBaselinePx =
-            if (anchor.hasMeasured) anchor.baselinePx
+            if (useMeasured) anchor.baselinePx
             else targetCenterPx - orderedMetrics.fontMetricsCenter
         targetBottomPx = 0f
         markerAnchorPx =
@@ -477,7 +512,7 @@ private fun computeListPlacement(
             else markerHeightPx / 2f
         targetAnchorPx = targetCenterPx
     } else {
-        if (anchor.hasMeasured) {
+        if (useMeasured) {
             targetBaselinePx = anchor.baselinePx
             targetCenterPx = anchor.opticalCenterPx
             targetBottomPx = anchor.lineBottomPx
@@ -510,19 +545,43 @@ private fun markerVisibility(item: MarkdownListItem, reveal: RevealCoordinator?)
 }
 
 @Composable
-private fun rememberOrderedMarkerMinWidth(
-    list: MarkdownList,
-    orderedStyle: TextStyle,
-): Dp {
+private fun rememberListMinSlotDp(list: MarkdownList, orderedStyle: TextStyle): Dp {
+    if (!list.ordered) {
+        return if (list.hasTaskItem) maxOf(BulletSlot, CheckboxSize) else BulletSlot
+    }
     val density = LocalDensity.current
-    val measurer = rememberTextMeasurer(cacheSize = 8)
-    val maxDigits =
-        remember(list) {
-            (list.items.maxOfOrNull { it.number } ?: 1).coerceAtLeast(1).toString().length
+    val resolver = LocalFontFamilyResolver.current
+    val typeface =
+        resolver
+            .resolve(
+                fontFamily = orderedStyle.fontFamily ?: FontFamily.Default,
+                fontWeight = orderedStyle.fontWeight ?: ZetaFontWeight.Body,
+                fontStyle = orderedStyle.fontStyle ?: FontStyle.Normal,
+                fontSynthesis = orderedStyle.fontSynthesis ?: FontSynthesis.All,
+            )
+            .value as? Typeface
+    val localeTags = rememberEffectiveLocaleTags(orderedStyle)
+    val fallbackSize = ZetaType.Body.fontSize
+    val sizePx =
+        with(density) {
+            (if (orderedStyle.fontSize.isSpecified) orderedStyle.fontSize else fallbackSize).toPx()
         }
-    return remember(maxDigits, orderedStyle, density, measurer) {
-        val sample = "0".repeat(maxDigits) + "."
-        val widthPx = measurer.measure(text = sample, style = orderedStyle, maxLines = 1).size.width
+    val letterSpacingPx =
+        with(density) {
+            if (orderedStyle.letterSpacing.isSpecified) orderedStyle.letterSpacing.toPx() else 0f
+        }
+    val features = orderedStyle.fontFeatureSettings.orEmpty()
+    val maxDigits = list.maxNumberDigits
+    return remember(typeface, sizePx, letterSpacingPx, features, localeTags, maxDigits, density) {
+        val widthPx =
+            measureOrderedMarkerWidthPx(
+                typeface = typeface,
+                sizePx = sizePx,
+                letterSpacingPx = letterSpacingPx,
+                fontFeatureSettings = features,
+                localeTags = localeTags,
+                maxDigits = maxDigits,
+            )
         maxOf(OrderedSlotMinWidth, with(density) { widthPx.toDp() } + OrderedSlotPadding)
     }
 }
