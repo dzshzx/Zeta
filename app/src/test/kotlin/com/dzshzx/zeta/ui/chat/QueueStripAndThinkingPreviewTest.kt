@@ -3,9 +3,12 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -375,57 +378,382 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
     }
 
     @Test
-    fun liveWorkGroupWithRunningThinkingShowsThreeLineTailCollapsedAndAutoFolds() {
+    fun singleRunningThinkingRendersSingleRowAndTogglesBetweenTailAndFullText() {
         val headMarker = "RunningThinkingHeadMarker_11b"
         val tailMarker = "RunningThinkingTailMarker_42a"
-        val text = buildString {
+        val appendedMarker = "RunningThinkingAppended_99z"
+        val baseText = buildString {
             append("首行思考：$headMarker\n")
             repeat(22) { i -> append("中间思考第 $i 行：核对运行中思考尾窗裁切行为。\n") }
             append("末尾思考：$tailMarker")
         }
-        val step =
-            ThinkingStep(
-                id = "th-live-tail",
-                text = text,
-                running = true,
-                seconds = null,
-                preview = "正在检查运行中思考尾窗",
-            )
+        var liveText by mutableStateOf(baseText)
+        var running by mutableStateOf(true)
+        var seconds by mutableStateOf<Int?>(null)
         var liveNow by mutableStateOf(true)
         compose.setContent {
             ZetaTheme {
                 Scaffold {
                     WorkGroup(
-                        item = WorkItem("w-live-thinking", listOf(step)),
+                        item =
+                            WorkItem(
+                                "w-live-thinking",
+                                listOf(
+                                    ThinkingStep(
+                                        id = "th-live-tail",
+                                        text = baseText,
+                                        running = running,
+                                        seconds = seconds,
+                                        preview = "正在检查运行中思考尾窗",
+                                    ),
+                                ),
+                            ),
+                        liveThinking = {
+                            it.copy(text = liveText, running = running, seconds = seconds)
+                        },
                         live = { liveNow },
                     )
                 }
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("正在检查运行中思考尾窗").assertExists()
-        // T-08：运行期折叠态直接露出 2–3 行活体 ThinkingTail，仅显示尾窗、裁掉头部
+        // 尾窗可见时标题固定为「正在思考」不重复显示 preview，且仅有一行标题，箭头为收起态
+        compose.onAllNodesWithText(Strings.chatThinking()).assertCountEquals(1)
+        compose.onNodeWithText("正在检查运行中思考尾窗").assertDoesNotExist()
+        compose
+            .onNodeWithText(Strings.chatThinking())
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Strings.chatExpand(),
+                ),
+            )
         awaitUi {
             runCatching { compose.onNodeWithText(tailMarker, substring = true).assertExists() }
                 .isSuccess
         }
         compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
 
-        // 点击展开时间轴仍保留运行中尾窗
-        compose.onNodeWithText("正在检查运行中思考尾窗").performClick()
+        // 点击标题展开全文：仍只保留唯一标题行（无双头），箭头变为展开态，显示全文并持续跟进流式追加
+        compose.onNodeWithText(Strings.chatThinking()).performClick()
         advanceUi(400)
+        compose.onAllNodesWithText(Strings.chatThinking()).assertCountEquals(1)
+        compose
+            .onNodeWithText(Strings.chatThinking())
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Strings.chatCollapse(),
+                ),
+            )
         awaitUi {
-            runCatching { compose.onNodeWithText(tailMarker, substring = true).assertExists() }
+            runCatching { compose.onNodeWithText(headMarker, substring = true).assertExists() }
                 .isSuccess
         }
-        compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
+        liveText = "$baseText\n追加段落：$appendedMarker"
+        awaitUi {
+            runCatching { compose.onNodeWithText(appendedMarker, substring = true).assertExists() }
+                .isSuccess
+        }
 
-        // 收起后一旦进入正文（live = false），活体尾窗自动折叠隐藏
-        compose.onAllNodesWithText(Strings.chatThinking()).onFirst().performClick()
+        // 再次点击收起回到 3 行活体尾窗
+        compose.onNodeWithText(Strings.chatThinking()).performClick()
         advanceUi(400)
+        compose
+            .onNodeWithText(Strings.chatThinking())
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Strings.chatExpand(),
+                ),
+            )
+        compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
+        awaitUi {
+            runCatching { compose.onNodeWithText(appendedMarker, substring = true).assertExists() }
+                .isSuccess
+        }
+
+        // 点击 3 行尾窗本身也能直接展开全文
+        compose.onNodeWithText(appendedMarker, substring = true).performClick()
+        advanceUi(400)
+        compose
+            .onNodeWithText(Strings.chatThinking())
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Strings.chatCollapse(),
+                ),
+            )
+        awaitUi {
+            runCatching { compose.onNodeWithText(headMarker, substring = true).assertExists() }
+                .isSuccess
+        }
+
+        // 用户已展开全文时思考结束：保持展开不打断阅读，标题切为已完成
+        running = false
+        seconds = 8
         liveNow = false
         advanceUi(400)
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(8)).assertExists()
+        compose.onNodeWithText(headMarker, substring = true).assertExists()
+
+        // 手动收起后退回纯单行
+        compose.onNodeWithText(Strings.chatThinkingDoneIn(8)).performClick()
+        advanceUi(400)
+        compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
         compose.onNodeWithText(tailMarker, substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun singleRunningThinkingWithBlankTextHidesExpandActionUntilTextArrives() {
+        var liveText by mutableStateOf("")
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item =
+                            WorkItem(
+                                "w-blank-live",
+                                listOf(
+                                    ThinkingStep(
+                                        id = "th-blank-live",
+                                        text = "",
+                                        running = true,
+                                        seconds = null,
+                                    ),
+                                ),
+                            ),
+                        liveThinking = { it.copy(text = liveText) },
+                        live = { true },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithText(Strings.chatThinking()).assertCountEquals(1)
+        compose.onNodeWithText(Strings.chatThinking()).assertHasNoClickAction()
+
+        liveText = "首包思考正文到达"
+        awaitUi {
+            runCatching { compose.onNodeWithText("首包思考正文到达", substring = true).assertExists() }
+                .isSuccess
+        }
+        compose
+            .onNodeWithText(Strings.chatThinking())
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Strings.chatExpand(),
+                ),
+            )
+    }
+
+    @Test
+    fun singleStepExpandedMigratesToMultiStepWorkGroupWithoutCollapsing() {
+        val fullText = "第一段完整思考：验证单步扩展为多步工作组时的展开态迁移。"
+        var steps by
+            mutableStateOf<List<com.dzshzx.zeta.core.WorkStep>>(
+                listOf(ThinkingStep("th-migrate", fullText, running = true, seconds = null)),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item = WorkItem("w-migrate", steps),
+                        live = { true },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatThinking()).performClick()
+        advanceUi(400)
+        awaitUi {
+            runCatching { compose.onNodeWithText(fullText, substring = true).assertExists() }
+                .isSuccess
+        }
+
+        // 流式追加第 2 步后，自动迁移为组展开且保留首步全文展开
+        steps =
+            listOf(
+                ThinkingStep("th-migrate", fullText, running = false, seconds = 3),
+                ToolStep(
+                    id = "tool-2",
+                    name = "Read",
+                    input = null,
+                    status = ToolStatus.Running,
+                    result = null,
+                    look = ToolLook("file", "读取 ChatItems.kt"),
+                ),
+            )
+        advanceUi(400)
+        compose.onNodeWithText(workSummarySaid(steps)).assertExists()
+        compose.onNodeWithText("读取 ChatItems.kt").assertExists()
+        compose.onNodeWithText(fullText, substring = true).assertExists()
+    }
+
+    @Test
+    fun multiStepWorkGroupExpandedUsesCalmSummaryAndTwoStateTimelineThinking() {
+        val now = TestNow
+        WallClock.source = { now }
+        val headMarker = "MultiHeadMarker_101"
+        val tailMarker = "MultiTailMarker_202"
+        val longText = buildString {
+            append("多步思考首行：$headMarker\n")
+            repeat(20) { i -> append("多步中间行 $i\n") }
+            append("多步思考末行：$tailMarker")
+        }
+        val steps =
+            listOf(
+                ToolStep(
+                    id = "tool-done",
+                    name = "Read",
+                    input = null,
+                    status = ToolStatus.Success,
+                    result = "ok",
+                    look = ToolLook("file", "读取 WorkTimeline.kt"),
+                ),
+                ThinkingStep(
+                    id = "th-running-2",
+                    text = longText,
+                    running = true,
+                    seconds = null,
+                    startedAt = now - 77_000L,
+                    preview = "多步末句预览",
+                ),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(
+                        item = WorkItem("w-multi-running", steps),
+                        live = { true },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        val elapsed = formatElapsed(77_000L)
+        // 折叠态：标题固定为「正在思考」不重复 preview，展示用时与 3 行尾窗
+        compose.onAllNodesWithText(Strings.chatThinking()).assertCountEquals(1)
+        compose.onNodeWithText("多步末句预览").assertDoesNotExist()
+        compose.onAllNodesWithText(elapsed).assertCountEquals(1)
+        awaitUi {
+            runCatching { compose.onNodeWithText(tailMarker, substring = true).assertExists() }
+                .isSuccess
+        }
+        compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
+
+        // 点击外层摘要展开组：外层退为组级摘要且不重复「正在思考」和用时；内层思考步箭头为收起态（仍露尾窗）
+        compose.onNodeWithText(Strings.chatThinking()).performClick()
+        advanceUi(400)
+        val calmSummary = workSummarySaid(steps)
+        compose
+            .onNodeWithText(calmSummary)
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Strings.chatCollapse(),
+                ),
+            )
+        compose.onAllNodesWithText(Strings.chatThinking()).assertCountEquals(1)
+        compose.onAllNodesWithText(elapsed).assertCountEquals(1)
+        compose.onNodeWithText("读取 WorkTimeline.kt").assertExists()
+        compose
+            .onNodeWithText(Strings.chatThinking())
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Strings.chatExpand(),
+                ),
+            )
+        compose.onNodeWithText(headMarker, substring = true).assertDoesNotExist()
+
+        // 点击时间轴内运行中思考步：切换为展开态并展示全文
+        compose.onNodeWithText(Strings.chatThinking()).performClick()
+        advanceUi(400)
+        compose
+            .onNodeWithText(Strings.chatThinking())
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    Strings.chatCollapse(),
+                ),
+            )
+        awaitUi {
+            runCatching { compose.onNodeWithText(headMarker, substring = true).assertExists() }
+                .isSuccess
+        }
+    }
+
+    @Test
+    fun clickingCollapsedMultiStepThinkingTailOpensGroupAndFullThinkingInOneTap() {
+        val headMarker = "MultiClickTailHead_1"
+        val tailMarker = "MultiClickTailEnd_2"
+        val longText = buildString {
+            append("$headMarker\n")
+            repeat(18) { i -> append("行 $i\n") }
+            append(tailMarker)
+        }
+        val steps =
+            listOf(
+                ToolStep(
+                    id = "tool-1",
+                    name = "Read",
+                    input = null,
+                    status = ToolStatus.Success,
+                    result = "ok",
+                    look = ToolLook("file", "读取 a.kt"),
+                ),
+                ThinkingStep("th-2", longText, running = true, seconds = null),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(item = WorkItem("w-multi-tail-click", steps), live = { true })
+                }
+            }
+        }
+        awaitUi {
+            runCatching { compose.onNodeWithText(tailMarker, substring = true).assertExists() }
+                .isSuccess
+        }
+        compose.onNodeWithText(tailMarker, substring = true).performClick()
+        advanceUi(400)
+        compose.onNodeWithText(workSummarySaid(steps)).assertExists()
+        compose.onNodeWithText("读取 a.kt").assertExists()
+        awaitUi {
+            runCatching { compose.onNodeWithText(headMarker, substring = true).assertExists() }
+                .isSuccess
+        }
+    }
+
+    @Test
+    fun singleToolStepRendersDirectlyWithoutGroupSummaryWrapper() {
+        val step =
+            ToolStep(
+                id = "tool-solo",
+                name = "Read",
+                input = null,
+                status = ToolStatus.Success,
+                result = "solo detail content",
+                look = ToolLook("file", "读取 solo.kt"),
+            )
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    WorkGroup(item = WorkItem("w-solo-tool", listOf(step)))
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).assertDoesNotExist()
+        compose.onNodeWithText("读取 solo.kt").assertExists()
+        compose.onNodeWithText("solo detail content", substring = true).assertDoesNotExist()
+
+        compose.onNodeWithText("读取 solo.kt").performClick()
+        advanceUi(400)
+        compose.onNodeWithText("solo detail content", substring = true).assertExists()
     }
 
     @Test
@@ -450,11 +778,11 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
                                 running = running,
                                 seconds = null,
                             ),
-                        expanded = running,
+                        expanded = false,
                         onExpandedChange = {},
                         onOpenSubagent = null,
                         place = StepPlace.Timeline,
-                        tail = running,
+                        live = { true },
                     )
                 }
             }
@@ -499,7 +827,7 @@ class QueueStripAndThinkingPreviewTest : ComposeUiTest() {
                         onExpandedChange = {},
                         onOpenSubagent = null,
                         place = StepPlace.Timeline,
-                        tail = true,
+                        live = { true },
                     )
                 }
             }

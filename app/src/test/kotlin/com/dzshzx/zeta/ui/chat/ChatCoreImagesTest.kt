@@ -179,7 +179,6 @@ class ChatCoreImagesTest : ComposeUiTest() {
         }
         awaitCore { conversation.items.size == 3 }
         show(runtime)
-        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
         compose.onNodeWithText("读取 shot.png").performClick()
         awaitPicture()
         val fetched = transport.coreCalls("sessions.image").single()
@@ -233,9 +232,7 @@ class ChatCoreImagesTest : ComposeUiTest() {
         val images = compose.onAllNodesWithContentDescription(Strings.chatImage())
         awaitPicture()
         images.assertCountEquals(1)
-        compose.onNodeWithText("校对图片").assertDoesNotExist()
-        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
-        images.assertCountEquals(1)
+        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).assertDoesNotExist()
         compose.onNodeWithText("校对记录").assertDoesNotExist()
         compose.onNodeWithText("校对图片").performClick()
         assertEquals(null, opened)

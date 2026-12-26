@@ -285,17 +285,14 @@ internal fun WorkTimeline(
                         MergedStepRow(row, folds, onOpenSubagent)
                     } else {
                         val step = row.steps.first()
-                        // 正在想的那一步自己露出最近几行；点它看全文
-                        val tail =
-                            step is ThinkingStep && step.running && !folds.isOpen(step.id) && live()
                         WorkStepRow(
                             step = step,
-                            expanded = tail || folds.isOpen(step.id),
-                            onExpandedChange = { folds.set(step.id, tail || it) },
+                            expanded = folds.isOpen(step.id),
+                            onExpandedChange = { folds.set(step.id, it) },
                             onOpenSubagent = onOpenSubagent,
                             liveThinking = liveThinking,
                             place = StepPlace.Timeline,
-                            tail = tail,
+                            live = live,
                         )
                     }
                 }

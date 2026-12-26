@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -148,6 +149,7 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 聊天条目与子代理页共享的水平缩进契约：[text] 是正文、气泡与普通提示留白，[card] 是卡片外缘留白。 */
@@ -924,9 +926,9 @@ fun WorkCard(
 }
 
 /**
- * 一组连续的思考与工具调用，不画外框：默认折叠成左对齐的一行摘要，点开是逐步的时间轴（[WorkTimeline]）。 给了 [onOpenSubagent]
- * 时，点启动步骤进入子代理页。带图的启动步骤先展开，进入子代理的链接放在详情里。 [live]
- * 是这一轮还停在这一组（它是对话的最后一项、回合没结束）：展开时间轴后正在进行的思考步骤会露出最近几行预览。
+ * 一组连续的思考与工具调用，不画外框：仅含 1 步时直接渲染该步骤（对齐 Windows 单步直出）；含多步时默认折叠成左对齐的一行摘要，点开是逐步的时间轴（[WorkTimeline]）。 给了
+ * [onOpenSubagent] 时，点启动步骤进入子代理页；带图的启动步骤原地展开，进入子代理的链接放在详情里。 [live]
+ * 是这一轮还停在这一组（它是对话的最后一项、回合没结束）：运行中思考在收起态会露出最近 3 行活体尾窗，点标题或尾窗展开全文。
  */
 @Composable
 fun WorkGroup(
@@ -939,32 +941,66 @@ fun WorkGroup(
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
     val folds = rememberWorkFolds(item.id)
+    val prevStepCount = remember(item.id) { intArrayOf(item.steps.size) }
+    val migrateOpen =
+        prevStepCount[0] == 1 && item.steps.size > 1 && folds.isOpen(item.steps.first().id)
+    val groupExpanded = expanded || migrateOpen
+    SideEffect {
+        if (migrateOpen && !expanded) {
+            expanded = true
+        }
+        prevStepCount[0] = item.steps.size
+    }
+    val singleStep = item.steps.singleOrNull()
+    if (singleStep != null) {
+        Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp)) {
+            WorkStepRow(
+                step = singleStep,
+                expanded = folds.isOpen(singleStep.id),
+                onExpandedChange = { folds.set(singleStep.id, it) },
+                onOpenSubagent = onOpenSubagent,
+                place = StepPlace.Timeline,
+                liveThinking = liveThinking,
+                live = live,
+            )
+        }
+        return
+    }
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
-    val singleFinishedThinking =
-        (item.steps.singleOrNull() as? ThinkingStep)?.takeIf { !it.running }
     val expandable =
         toolCount > 0 ||
             running != null ||
             item.steps.any { it is ThinkingStep && it.text.isNotBlank() }
-    val open = expandable && expanded
+    val open = expandable && groupExpanded
     val liveThinkingStep = (running as? ThinkingStep)?.takeIf { live() }
-    val showLiveThinkingPreview = !open && liveThinkingStep != null
+    val hasLiveThinkingText =
+        liveThinkingStep != null && rememberHasThinkingText(liveThinkingStep, liveThinking)
+    val showLiveThinkingPreview = !open && hasLiveThinkingText
+    val summaryRunning = running.takeIf { !open }
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp)) {
         WorkSummaryRow(
             title =
-                rememberWorkGroupTitle(
-                    steps = item.steps,
-                    expanded = expanded,
-                    running = running,
-                    toolCount = toolCount,
-                    singleFinishedThinking = singleFinishedThinking,
-                    liveThinking = liveThinking,
-                ),
-            icon = if (toolCount == 0) ZetaIcons.Lightbulb else workIcon(running),
-            running = running,
-            expanded = expanded.takeIf { expandable },
-            onToggle = { expanded = !expanded },
+                if (open) {
+                    workSummarySaid(item.steps)
+                } else {
+                    rememberWorkGroupTitle(
+                        steps = item.steps,
+                        running = running,
+                        toolCount = toolCount,
+                        showLiveThinkingPreview = showLiveThinkingPreview,
+                        liveThinking = liveThinking,
+                    )
+                },
+            icon =
+                when {
+                    toolCount == 0 -> ZetaIcons.Lightbulb
+                    open -> MiuixSymbolIcons.SelectAll
+                    else -> workIcon(running)
+                },
+            running = summaryRunning,
+            expanded = open.takeIf { expandable },
+            onToggle = { expanded = !groupExpanded },
             liveThinking = liveThinking,
         )
         AnimatedVisibility(
@@ -972,45 +1008,37 @@ fun WorkGroup(
             enter = FoldEnter,
             exit = FoldExit,
         ) {
-            val shownLiveStep = rememberRetained(liveThinkingStep)
+            val shownLiveStep =
+                rememberRetained(liveThinkingStep.takeIf { showLiveThinkingPreview })
             if (shownLiveStep != null) {
-                Box(Modifier.padding(start = TimelineInset, top = 2.dp, bottom = 6.dp)) {
-                    ThinkingTail(
-                        step = shownLiveStep,
-                        text = { (liveThinking?.invoke(it) ?: it).text },
-                        backdrop = baseSurfaceColor(),
-                        maxLines = CollapsedLiveThinkingLines,
-                    )
-                }
+                ThinkingTailPreview(
+                    step = shownLiveStep,
+                    liveThinking = liveThinking,
+                    backdrop = baseSurfaceColor(),
+                    bodyStart = TimelineInset,
+                    onClick = {
+                        folds.set(shownLiveStep.id, true)
+                        expanded = true
+                    },
+                )
             }
         }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            if (singleFinishedThinking != null && singleFinishedThinking.text.isNotBlank()) {
-                Box(Modifier.padding(start = TimelineInset, bottom = 8.dp)) {
-                    WorkStepDetail(
-                        singleFinishedThinking,
-                        singleFinishedThinking.text,
-                        StepPlace.Timeline,
-                        expanded = open,
+            val workDiffs = remember(item.steps) { collectWorkItemDiffs(item.steps) }
+            Column(Modifier.fillMaxWidth()) {
+                if (workDiffs.size >= 2) {
+                    MultiFileDiffSummaryRow(
+                        diffs = workDiffs,
+                        modifier = Modifier.padding(start = TimelineInset, bottom = 6.dp),
                     )
                 }
-            } else {
-                val workDiffs = remember(item.steps) { collectWorkItemDiffs(item.steps) }
-                Column(Modifier.fillMaxWidth()) {
-                    if (workDiffs.size >= 2) {
-                        MultiFileDiffSummaryRow(
-                            diffs = workDiffs,
-                            modifier = Modifier.padding(start = TimelineInset, bottom = 6.dp),
-                        )
-                    }
-                    WorkTimeline(
-                        item.steps,
-                        folds,
-                        onOpenSubagent,
-                        liveThinking,
-                        live = live,
-                    )
-                }
+                WorkTimeline(
+                    item.steps,
+                    folds,
+                    onOpenSubagent,
+                    liveThinking,
+                    live = live,
+                )
             }
         }
     }
@@ -1151,38 +1179,57 @@ internal fun thinkingStalledLabel(stalledSeconds: Int, hasText: Boolean): String
     }
 
 @Composable
+private fun rememberHasThinkingText(
+    step: ThinkingStep,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
+): Boolean =
+    if (step.running && liveThinking != null) {
+        key(step.id) {
+            val nonBlank =
+                remember(step, liveThinking) {
+                    derivedStateOf { liveThinking(step).text.isNotBlank() }
+                }
+            whileStarted { nonBlank.value }
+        }
+    } else {
+        step.text.isNotBlank()
+    }
+
+@Composable
+private fun rememberLiveThinkingPreview(
+    step: ThinkingStep,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
+): String =
+    if (liveThinking != null) {
+        key(step.id) {
+            // 流式输出逐段改思考内容，摘要多半没变，没变就不重组标题。
+            val live =
+                remember(step, liveThinking) { derivedStateOf { liveThinking(step).preview } }
+            whileStarted { live.value }
+        }
+    } else {
+        step.preview
+    }
+
+@Composable
 private fun rememberWorkGroupTitle(
     steps: List<WorkStep>,
-    expanded: Boolean,
     running: WorkStep?,
     toolCount: Int,
-    singleFinishedThinking: ThinkingStep?,
+    showLiveThinkingPreview: Boolean,
     liveThinking: ((ThinkingStep) -> ThinkingStep)?,
 ): String =
     when {
         running is ToolStep -> Strings.chatWorkRunningStep(toolCount, running.titleSaid())
         running is ThinkingStep ->
-            if (!expanded) {
-                val preview =
-                    if (liveThinking != null) {
-                        key(running.id) {
-                            // 流式输出逐段改思考内容，摘要多半没变，没变就不重组标题。
-                            val live =
-                                remember(running, liveThinking) {
-                                    derivedStateOf { liveThinking(running).preview }
-                                }
-                            whileStarted { live.value }
-                        }
-                    } else {
-                        running.preview
-                    }
-                preview.ifEmpty { Strings.chatThinking() }
-            } else {
+            if (showLiveThinkingPreview) {
                 Strings.chatThinking()
+            } else {
+                rememberLiveThinkingPreview(running, liveThinking).ifEmpty {
+                    Strings.chatThinking()
+                }
             }
-        toolCount > 0 -> workSummarySaid(steps)
-        singleFinishedThinking != null -> thinkingTitle(singleFinishedThinking)
-        else -> Strings.chatThinkingDone()
+        else -> workSummarySaid(steps)
     }
 
 fun workIcon(running: WorkStep?): ImageVector =
@@ -1212,10 +1259,11 @@ internal fun WorkStepRow(
     onExpandedChange: (Boolean) -> Unit,
     onOpenSubagent: ((String) -> Unit)?,
     place: StepPlace,
-    tail: Boolean = false,
     liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
+    live: () -> Boolean = { false },
 ) {
     val toolStep = step as? ToolStep
+    val thinkingStep = step as? ThinkingStep
     val allDiffs =
         if (toolStep != null) {
             remember(toolStep.diffs, toolStep.diff) { toolStep.allDiffs() }
@@ -1227,19 +1275,24 @@ internal fun WorkStepRow(
     if (toolStep != null && allDiffs.isNotEmpty() && terminals.isEmpty()) {
         return FileEditStepRow(toolStep, allDiffs, expanded, onExpandedChange, place)
     }
-    // 想完的那一刻就收起：动画放完之前还只画尾部，不然会先闪出全文再收
-    val shownTail = remember(step.id) { mutableStateOf(tail) }
-    if (expanded) shownTail.value = tail
+    val hasThinkingText =
+        thinkingStep != null && rememberHasThinkingText(thinkingStep, liveThinking)
+    val showThinkingTail =
+        thinkingStep != null && thinkingStep.running && !expanded && live() && hasThinkingText
     val subagent = if (toolStep != null && toolStep.subagent) onOpenSubagent else null
-    val summary = stepSummary(step, place)
+    val summary = stepSummary(step, place, hasThinkingText)
+    val headerTitle =
+        if (thinkingStep != null && thinkingStep.running && !expanded && !showThinkingTail) {
+            rememberLiveThinkingPreview(thinkingStep, liveThinking).ifEmpty { summary.title }
+        } else {
+            summary.title
+        }
     val fileActivity = toolStep?.look?.fileActivity
     val loadToolDetail =
-        expanded &&
-            (fileActivity == null ||
-                (toolStep != null && toolStep.look.resultInDetail && !toolStep.running))
+        expanded && (fileActivity == null || (toolStep.look.resultInDetail && !toolStep.running))
     val toolDetailData =
         if (toolStep != null) rememberToolDetailData(toolStep, load = loadToolDetail) else null
-    val detail = rememberWorkStepDetail(step, expanded, place, liveThinking, toolDetailData)
+    val detail = rememberWorkStepDetail(step, expanded, place, toolDetailData)
     val images = toolStep?.images.orEmpty()
     val filePath = toolStep?.filePath.orEmpty()
     val liveConversation =
@@ -1260,7 +1313,8 @@ internal fun WorkStepRow(
             toolStep.look.act != "run" &&
             fileActivity == null
     val hasStaticBody =
-        detail.isNotBlank() ||
+        hasThinkingText ||
+            detail.isNotBlank() ||
             images.isNotEmpty() ||
             fileActivity != null ||
             showFilePathBar ||
@@ -1271,85 +1325,113 @@ internal fun WorkStepRow(
         liveConversation != null &&
             !hasStaticBody &&
             rememberHasLiveCommandOutput(liveConversation, step.id)
-    FoldBlock(
-        open = expanded && (hasStaticBody || hasLiveOutputBody),
-        bodyStart = place.bodyStart,
-        header = {
-            CopyPathMenu(path = filePath) {
-                WorkStepHeaderRow(
-                    step = step,
-                    summary = summary,
-                    expandable =
-                        summary.expandable ||
-                            images.isNotEmpty() ||
-                            showFilePathBar ||
-                            showLocations ||
-                            terminals.isNotEmpty() ||
-                            allDiffs.isNotEmpty(),
-                    expanded = expanded,
-                    subagent = subagent.takeIf { images.isEmpty() },
-                    place = place,
-                    liveThinking = liveThinking,
-                    onToggle = { onExpandedChange(!expanded) },
+    Column(Modifier.fillMaxWidth()) {
+        FoldBlock(
+            open = expanded && (hasStaticBody || hasLiveOutputBody),
+            bodyStart = place.bodyStart,
+            header = {
+                CopyPathMenu(path = filePath) {
+                    WorkStepHeaderRow(
+                        step = step,
+                        summary = summary,
+                        title = headerTitle,
+                        expandable =
+                            summary.expandable ||
+                                images.isNotEmpty() ||
+                                showFilePathBar ||
+                                showLocations ||
+                                terminals.isNotEmpty() ||
+                                allDiffs.isNotEmpty(),
+                        expanded = expanded,
+                        subagent = subagent.takeIf { images.isEmpty() },
+                        place = place,
+                        liveThinking = liveThinking,
+                        onToggle = { onExpandedChange(!expanded) },
+                    )
+                }
+            },
+        ) {
+            if (subagent != null && images.isNotEmpty()) {
+                Text(
+                    text = Strings.chatViewSubagentSteps(),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(role = Role.Button) { subagent(step.id) },
                 )
             }
-        },
-    ) {
-        if (subagent != null && images.isNotEmpty()) {
-            Text(
-                text = Strings.chatViewSubagentSteps(),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.clickable(role = Role.Button) { subagent(step.id) },
-            )
-        }
-        if (showLocations) {
-            ToolLocationsSection(locations, place)
-        }
-        if (showFilePathBar) {
-            FilePathBar(path = filePath, inset = 0.dp)
-        }
-        if (shownTail.value && step is ThinkingStep) {
-            ThinkingTail(
-                step,
-                { (liveThinking?.invoke(it) ?: it).text },
-                backdrop = place.backdrop(),
-            )
-        } else if (toolStep != null && fileActivity != null) {
-            FileActivityCard(
-                step = toolStep,
-                activity = fileActivity,
-                detail = toolDetailData,
-                place = place,
-            )
-        } else if (toolStep != null && toolStep.look.act == "run") {
-            CommandDetail(toolStep, detail, toolDetailData, place)
-        } else if (detail.isNotBlank()) {
-            WorkStepDetail(step, detail, place, expanded = expanded)
-        }
-        if (terminals.isNotEmpty()) {
-            ToolTerminalsSection(terminals, place)
-        }
-        if (allDiffs.isNotEmpty() && toolStep != null) {
-            Column(
-                modifier = Modifier.padding(top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                allDiffs.forEachIndexed { index, diff ->
-                    key(diff.path.ifEmpty { index }) {
-                        FileChangeCard(
-                            diff = diff,
-                            images = emptyList(),
-                            stepId = toolStep.id,
-                            running = toolStep.running,
-                            detailVer = toolStep.look.detailVer,
-                        )
+            if (showLocations) {
+                ToolLocationsSection(locations, place)
+            }
+            if (showFilePathBar) {
+                FilePathBar(path = filePath, inset = 0.dp)
+            }
+            if (thinkingStep != null && hasThinkingText) {
+                ThinkingStepDetail(
+                    step = thinkingStep,
+                    text = thinkingStep.text,
+                    expanded = expanded,
+                    liveText =
+                        if (thinkingStep.running && liveThinking != null) {
+                            { liveThinking(thinkingStep).text }
+                        } else null,
+                )
+            } else if (toolStep != null && fileActivity != null) {
+                FileActivityCard(
+                    step = toolStep,
+                    activity = fileActivity,
+                    detail = toolDetailData,
+                    place = place,
+                )
+            } else if (toolStep != null && toolStep.look.act == "run") {
+                CommandDetail(toolStep, detail, toolDetailData, place)
+            } else if (detail.isNotBlank()) {
+                MonoBlock(
+                    detail,
+                    containerColor = place.backdrop(),
+                    onPage = place != StepPlace.Flat,
+                    muted = true,
+                )
+            }
+            if (terminals.isNotEmpty()) {
+                ToolTerminalsSection(terminals, place)
+            }
+            if (allDiffs.isNotEmpty() && toolStep != null) {
+                Column(
+                    modifier = Modifier.padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    allDiffs.forEachIndexed { index, diff ->
+                        key(diff.path.ifEmpty { index }) {
+                            FileChangeCard(
+                                diff = diff,
+                                images = emptyList(),
+                                stepId = toolStep.id,
+                                running = toolStep.running,
+                                detailVer = toolStep.look.detailVer,
+                            )
+                        }
                     }
                 }
             }
+            if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id, place)
+            images.forEach { image -> ChatImage(image) }
         }
-        if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id, place)
-        images.forEach { image -> ChatImage(image) }
+        AnimatedVisibility(
+            visible = showThinkingTail,
+            enter = FoldEnter,
+            exit = FoldExit,
+        ) {
+            val shownLiveStep = rememberRetained(thinkingStep.takeIf { showThinkingTail })
+            if (shownLiveStep != null) {
+                ThinkingTailPreview(
+                    step = shownLiveStep,
+                    liveThinking = liveThinking,
+                    backdrop = place.backdrop(),
+                    bodyStart = place.bodyStart,
+                    onClick = { onExpandedChange(true) },
+                )
+            }
+        }
     }
 }
 
@@ -1422,16 +1504,10 @@ private fun rememberWorkStepDetail(
     step: WorkStep,
     expanded: Boolean,
     place: StepPlace,
-    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
     toolDetailData: ToolDetailData?,
 ): String =
     when (step) {
-        is ThinkingStep ->
-            if (expanded && step.running && liveThinking != null) {
-                whileStarted { liveThinking(step).text }
-            } else {
-                step.text
-            }
+        is ThinkingStep -> ""
         is ToolStep -> {
             val presented = toolDetailData?.text
             val result =
@@ -1460,10 +1536,10 @@ private class StepSummary(
     val status: ToolStatus?,
 )
 
-private fun stepSummary(step: WorkStep, place: StepPlace): StepSummary =
+private fun stepSummary(step: WorkStep, place: StepPlace, hasThinkingText: Boolean): StepSummary =
     when (step) {
         is ThinkingStep ->
-            StepSummary(ZetaIcons.Lightbulb, thinkingTitle(step), step.text.isNotBlank(), null)
+            StepSummary(ZetaIcons.Lightbulb, thinkingTitle(step), hasThinkingText, null)
         is ToolStep ->
             StepSummary(
                 step.look.iconVector(),
@@ -1531,6 +1607,7 @@ internal fun StepPlace.iconTint(step: WorkStep): Color =
 private fun WorkStepHeaderRow(
     step: WorkStep,
     summary: StepSummary,
+    title: String,
     expandable: Boolean,
     expanded: Boolean,
     subagent: ((String) -> Unit)?,
@@ -1542,7 +1619,7 @@ private fun WorkStepHeaderRow(
     val outcome = tool?.outcomeSaid().orEmpty()
     val stall = rememberRunningThinkingStall(step, liveThinking)
     val shownTitle =
-        resolveThinkingStallTitle(stall, place.stepTitle(summary.title, tool?.filePath.orEmpty()))
+        resolveThinkingStallTitle(stall, place.stepTitle(title, tool?.filePath.orEmpty()))
     FoldHeaderRow(
         icon = summary.icon.takeIf { place != StepPlace.Nested },
         title = shownTitle,
@@ -1693,9 +1770,34 @@ private fun CommandDetail(step: ToolStep, detail: String, data: ToolDetailData?,
         )
 }
 
-private const val ThinkingTailLines = 4
-
 private const val CollapsedLiveThinkingLines = 3
+
+@Composable
+private fun ThinkingTailPreview(
+    step: ThinkingStep,
+    liveThinking: ((ThinkingStep) -> ThinkingStep)?,
+    backdrop: Color,
+    bodyStart: Dp,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.fillMaxWidth()
+            .padding(start = bodyStart, top = 2.dp, bottom = 6.dp)
+            .squircleClip(ZetaCorner.Control)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = Strings.chatExpand(),
+                onClick = onClick,
+            ),
+    ) {
+        ThinkingTail(
+            step = step,
+            text = { (liveThinking?.invoke(it) ?: it).text },
+            backdrop = backdrop,
+            maxLines = CollapsedLiveThinkingLines,
+        )
+    }
+}
 
 /** 正在想的内容只露最后几行：底端对齐，超出的从顶上裁掉，裁口用已知实底色 [backdrop] 主画布渐变覆盖渐隐（跳过 `saveLayer`）。高度封顶，想得再多也不推着页面往上跑。 */
 @Composable
@@ -1703,7 +1805,7 @@ private fun ThinkingTail(
     step: ThinkingStep,
     text: (ThinkingStep) -> String,
     backdrop: Color,
-    maxLines: Int = ThinkingTailLines,
+    maxLines: Int = CollapsedLiveThinkingLines,
 ) {
     val state = remember(step.id) { StreamingMarkdownState() }
     val window = remember(step.id) { ThinkingTailWindow() }
@@ -1849,24 +1951,5 @@ private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: Step
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WorkStepDetail(
-    step: WorkStep,
-    detail: String,
-    place: StepPlace,
-    expanded: Boolean = true,
-) {
-    if (step is ThinkingStep) {
-        ThinkingStepDetail(step = step, text = detail, expanded = expanded)
-    } else {
-        MonoBlock(
-            detail,
-            containerColor = place.backdrop(),
-            onPage = place != StepPlace.Flat,
-            muted = true,
-        )
     }
 }

@@ -18,7 +18,6 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
-import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -134,12 +133,7 @@ class LiveCommandOutputTest : ComposeUiTest() {
         // 折叠态不订阅
         assertEquals(emptyList<WatchCall>(), outputWatchCalls(transport))
 
-        // 展开工作组，再展开命令步骤
-        val groupHeader = Strings.chatWorkRunningStep(1, "Run unit tests")
-        awaitUi(5_000) {
-            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText(groupHeader).performClick()
+        // 单步命令直接展开（无外层 1 个工具摘要）
         awaitUi(5_000) {
             compose.onAllNodesWithText("Run unit tests").fetchSemanticsNodes().isNotEmpty()
         }
@@ -341,11 +335,6 @@ class LiveCommandOutputTest : ComposeUiTest() {
         }
         settle(runtime)
 
-        val groupHeader = CoreStrings.chatSummaryTools(1)
-        awaitUi(5_000) {
-            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText(groupHeader).performClick()
         awaitUi(5_000) {
             compose.onAllNodesWithText("npm run dev").fetchSemanticsNodes().isNotEmpty()
         }

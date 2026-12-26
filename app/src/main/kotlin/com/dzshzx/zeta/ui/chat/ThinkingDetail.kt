@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -29,12 +32,16 @@ import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.rememberHostCoreSettings
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
+import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
+import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 思考步展开详情的统一收口组件（同时覆盖 `WorkGroup` 单步完成展开与 `WorkStepRow` 多步时间轴展开）：
- * - 流式运行中（`step.running`）或未展开（`!expanded`）绝不触发翻译；
+ * 思考步展开详情的统一收口组件（同时覆盖单步直出展开与 `WorkStepRow` 多步时间轴展开）：
+ * - 流式运行中（`step.running`）走 [StreamingMarkdown] 增量排版（`enableReveal = false`、`recordHandoff =
+ *   true`），绝不触发翻译，结束后无缝交接至 [StaticMarkdown]；
+ * - 未展开（`!expanded`）绝不触发翻译；
  * - `step.live && thinkingTranslateReady` 首次展开自动懒翻译（`manual = false`）；
  * - `!step.live` 历史回放步绝不自动请求，仅提供轻量「翻译」按钮（`manual = true`）；
  * - 译文就绪默认替换展示并附单点轻量切换（「原文 / 译文」），失败静默回退原文并展示「重试」，绝不弹全局 Toast。
@@ -44,7 +51,27 @@ internal fun ThinkingStepDetail(
     step: ThinkingStep,
     text: String,
     expanded: Boolean,
+    liveText: (() -> String)? = null,
 ) {
+    if (step.running) {
+        val streamingState = remember(step.id) { StreamingMarkdownState() }
+        val latestText by rememberUpdatedState(text)
+        val latestLiveText by rememberUpdatedState(liveText)
+        DisposableEffect(streamingState) {
+            streamingState.attachContent()
+            onDispose { streamingState.detachContent() }
+        }
+        TextSelectionContainer(Modifier.fillMaxWidth()) {
+            StreamingMarkdown(
+                state = streamingState,
+                contentProvider = { latestLiveText?.invoke() ?: latestText },
+                isStreaming = true,
+                tone = MarkdownTone.Thinking,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        return
+    }
     val backend =
         LocalBackend.current.ifEmpty {
             LocalToolDetailContext.current.conversation?.backend.orEmpty()

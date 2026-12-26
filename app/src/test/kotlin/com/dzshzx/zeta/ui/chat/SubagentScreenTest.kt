@@ -342,11 +342,9 @@ class SubagentScreenTest : ComposeUiTest() {
                     as ThinkingStep)
                 .text
         assertEquals("开始思考，继续分析渲染路径", liveAfterAppend)
-        // 工具组收起时只显示最新一句。展开组之后，还要点进思考步骤才能看到正文。
+        // 单步思考直出：收起态标题显示最新一句预览，点击一次直接展开全文且不出现双「正在思考」标题。
         compose.onNodeWithText("开始思考，继续分析渲染路径").performClick()
-        compose.onNodeWithText("开始思考，继续分析渲染路径").assertDoesNotExist()
-
-        compose.onAllNodesWithText(Strings.chatThinking())[1].performClick()
+        compose.onAllNodesWithText(Strings.chatThinking()).assertCountEquals(1)
         awaitMain {
             compose.waitForIdle()
             compose.onAllNodesWithText("开始思考，继续分析渲染路径").fetchSemanticsNodes().isNotEmpty()

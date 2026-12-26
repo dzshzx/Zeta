@@ -1017,11 +1017,6 @@ class FileActivityUiTest : ComposeUiTest() {
                 }
             }
         }
-        val groupHeader = CoreStrings.chatSummaryTools(1)
-        awaitUi(5_000) {
-            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText(groupHeader).performClick()
         awaitUi(5_000) {
             compose.onAllNodesWithText("Read Secret.kt").fetchSemanticsNodes().isNotEmpty()
         }

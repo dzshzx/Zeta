@@ -18,7 +18,6 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
-import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -86,14 +85,7 @@ class ToolDetailRegressionTest : ComposeUiTest() {
             }
         }
 
-        // Expand WorkGroup and expand the MCP step.
-        awaitUi(10_000) {
-            compose
-                .onAllNodesWithText(CoreStrings.chatSummaryTools(1))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-        compose.onNodeWithText(CoreStrings.chatSummaryTools(1)).performClick()
+        // Single MCP step renders directly without a group wrapper.
         awaitUi(10_000) {
             compose
                 .onAllNodesWithText("Run MCP job", substring = true)
@@ -426,11 +418,6 @@ class ToolDetailRegressionTest : ComposeUiTest() {
                 }
             }
         }
-        val groupHeader = Strings.chatWorkRunningStep(1, stepTitle)
-        awaitUi(5_000) {
-            compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNodeWithText(groupHeader).performClick()
         awaitUi(5_000) {
             compose.onAllNodesWithText(stepTitle).fetchSemanticsNodes().isNotEmpty()
         }
@@ -535,24 +522,19 @@ class ToolDetailRegressionTest : ComposeUiTest() {
             }
         }
 
-        // Expand WorkGroup and open the file edit step while tool is still Running.
-        val groupHeader = Strings.chatWorkRunningStep(1, "Edit big.kt")
+        // Open the single file edit step directly while tool is still Running.
         runCatching {
             awaitUi(3_000) {
-                compose.onAllNodesWithText(groupHeader).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Edit big.kt").fetchSemanticsNodes().isNotEmpty()
             }
         }
             .onFailure { err ->
                 throw AssertionError(
-                    "missing groupHeader tree:\n" +
+                    "missing step header tree:\n" +
                         compose.onRoot(useUnmergedTree = true).printToString(),
                     err,
                 )
             }
-        compose.onNodeWithText(groupHeader).performClick()
-        awaitUi(3_000) {
-            compose.onAllNodesWithText("Edit big.kt").fetchSemanticsNodes().isNotEmpty()
-        }
         compose.onNodeWithText("Edit big.kt").performClick()
         awaitUi(5_000) {
             compose
