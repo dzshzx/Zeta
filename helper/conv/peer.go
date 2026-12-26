@@ -183,7 +183,15 @@ func (c *Conversation) answerCorePeerHold(p *prompt.Prompt, h *coreHeldPeer, rep
 			return err
 		}
 	} else {
-		if _, _, err := c.deliverPeerNow(h.from, h.idempotencyKey, h.text, h.busyMode, hop); err != nil {
+		if _, _, err := c.deliverPeerNow(PeerDeliveryRequest{
+			From:            h.from,
+			IdempotencyKey:  h.idempotencyKey,
+			FromAutoApprove: true,
+			FromHop:         max(hop-1, 0),
+			ExpiresAt:       h.expiresAt,
+			Text:            h.text,
+			BusyMode:        h.busyMode,
+		}, hop); err != nil {
 			return err
 		}
 	}
@@ -285,13 +293,15 @@ func (c *Conversation) recallOrRequeueOutgoing(m *outgoing) {
 	meta.MsgID = msgID
 	meta.IsZeta = true
 	if err := c.deps.Store.PeerLedger.RequeuePending(c.session, QueuedPeerMessage{
-		MsgID:          msgID,
-		IdempotencyKey: m.peerIdemKey,
-		From:           meta,
-		FromHop:        max(c.peerHopCount-1, 0),
-		Text:           m.text,
-		BusyMode:       m.waitMode,
-		Status:         PeerStatusQueuedForOpen,
+		MsgID:           msgID,
+		IdempotencyKey:  m.peerIdemKey,
+		From:            meta,
+		FromAutoApprove: m.peerFromAutoApprove,
+		FromHop:         m.peerFromHop,
+		Text:            m.text,
+		BusyMode:        m.waitMode,
+		Status:          PeerStatusQueuedForOpen,
+		ExpiresAt:       m.peerExpiresAt,
 	}); err != nil {
 		c.surfaceLedgerError(err)
 	}
@@ -474,7 +484,8 @@ func (c *Conversation) receivePeerMessage(req PeerDeliveryRequest, allowStart bo
 			Deduplicated: dedup,
 		}, nil, nil
 	}
-	return c.deliverPeerNow(req.From, req.IdempotencyKey, body, req.BusyMode, nextHop)
+	req.Text = body
+	return c.deliverPeerNow(req, nextHop)
 }
 
 func blockedPeerResult(sessionID, harness, title string) PeerDeliveryResult {
@@ -562,7 +573,7 @@ func truncatePeerPreview(text string, limit int) (string, bool) {
 	return trimmed, false
 }
 
-func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body string, busyMode sessionproto.BusySendMode, hop int) (PeerDeliveryResult, chan peerAckOutcome, error) {
+func (c *Conversation) deliverPeerNow(req PeerDeliveryRequest, hop int) (PeerDeliveryResult, chan peerAckOutcome, error) {
 	// 通过 authorize("", false, nil) 复用或拉起进程，确保清理上一轮后台任务可能残留的 rules 与权限覆盖
 	p := c.authorize("", false, nil)
 	if p == nil {
@@ -570,17 +581,17 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 	}
 	wasBusy := c.busy
 	c.peerHopCount = hop
-	willHand := !wasBusy || (busyMode == sessionproto.BusySendAfterStep && !c.forkPending() && !c.interruptRequested && c.steeringUUID == "" && !c.hasHeldQueued())
+	willHand := !wasBusy || (req.BusyMode == sessionproto.BusySendAfterStep && !c.forkPending() && !c.interruptRequested && c.steeringUUID == "" && !c.hasHeldQueued())
 	initialStatus := PeerStatusQueued
 	var ackCh chan peerAckOutcome
 	if willHand {
 		initialStatus = PeerStatusSending
 		ackCh = make(chan peerAckOutcome, 1)
 	}
-	if err := c.recordZetaPeer(from, idemKey, hop, initialStatus, ""); err != nil {
+	if err := c.recordZetaPeer(req.From, req.IdempotencyKey, hop, initialStatus, ""); err != nil {
 		return PeerDeliveryResult{}, nil, fmt.Errorf("failed to persist delivery ledger: %w", err)
 	}
-	out := c.stagePeer(from, idemKey, body, busyMode, ackCh)
+	out := c.stagePeer(req, ackCh)
 	c.deliverStaged(p, out, !wasBusy)
 	// 若 immediate 或 after_step 立即发送并立刻同步报错（例如连接已关闭），无需等通道
 	if ackCh != nil {
@@ -589,7 +600,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 			if res.err != nil {
 				return PeerDeliveryResult{
 					Status:    res.status,
-					MsgID:     from.MsgID,
+					MsgID:     req.From.MsgID,
 					SessionID: c.session,
 					Harness:   c.harness,
 					Title:     c.displayTitle(),
@@ -598,7 +609,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 			}
 			return PeerDeliveryResult{
 				Status:    res.status,
-				MsgID:     from.MsgID,
+				MsgID:     req.From.MsgID,
 				SessionID: c.session,
 				Harness:   c.harness,
 				Title:     c.displayTitle(),
@@ -612,7 +623,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 	}
 	return PeerDeliveryResult{
 		Status:    initialStatus,
-		MsgID:     from.MsgID,
+		MsgID:     req.From.MsgID,
 		SessionID: c.session,
 		Harness:   c.harness,
 		Title:     c.displayTitle(),
@@ -650,19 +661,22 @@ func (c *Conversation) transmitPeer(p *process, m *outgoing) {
 	}
 }
 
-func (c *Conversation) stagePeer(from sessionproto.PeerMeta, idemKey, body string, waitMode sessionproto.BusySendMode, ackCh chan peerAckOutcome) *outgoing {
-	meta := from
+func (c *Conversation) stagePeer(req PeerDeliveryRequest, ackCh chan peerAckOutcome) *outgoing {
+	meta := req.From
 	if meta.Name == "" {
 		meta.Name = cmp.Or(sessionproto.ShortConversationID(meta.Session), locales.M("peerOtherSession").String())
 	}
 	return c.stageOutgoing(&outgoing{
-		uuid:        newUUID(),
-		text:        body,
-		wireText:    sessionproto.FormatPeerEnvelope(meta, body),
-		peer:        meta,
-		peerIdemKey: idemKey,
-		peerAck:     ackCh,
-		waitMode:    waitMode,
+		uuid:                newUUID(),
+		text:                req.Text,
+		wireText:            sessionproto.FormatPeerEnvelope(meta, req.Text),
+		peer:                meta,
+		peerIdemKey:         req.IdempotencyKey,
+		peerFromAutoApprove: req.FromAutoApprove,
+		peerFromHop:         req.FromHop,
+		peerExpiresAt:       req.ExpiresAt,
+		peerAck:             ackCh,
+		waitMode:            req.BusyMode,
 	})
 }
 

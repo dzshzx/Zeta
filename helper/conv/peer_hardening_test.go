@@ -1198,3 +1198,133 @@ func TestDeliverPeerCancelBeforeAckAndInterruptRaces(t *testing.T) {
 		}
 	})
 }
+
+func TestHandedAwayDoesNotRequeueHandedInFlightPeerMessage(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	ledger := LoadPeerLedger(ledgerPath)
+	link := newFakeLink("hk-handed-away")
+	m := NewManager(Deps{
+		Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+		Store: SessionStore{PeerLedger: ledger},
+	}, func(int, any) {})
+	defer m.Release()
+
+	const sid = "handed-away-1"
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"a","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.DeliverPeer(sid, sessionproto.HarnessAgy, "目标", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{MsgID: "peer-inflight-1", Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+		FromAutoApprove: true,
+		Text:            "空闲首轮已写 stdin 的对等消息",
+	})
+	if err != nil || res.Status != PeerStatusDelivered {
+		t.Fatalf("首轮投递失败: res=%+v err=%v", res, err)
+	}
+
+	// 在桥接回首行 host.Line 之前，终端接管会话触发 host.ReasonReleased -> handedAway
+	link.emit(host.Exit{Reason: host.ReasonReleased})
+	c := m.bySession[sid]
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		doneV, _ := c.Call(func() (any, error) { return c.proc == nil && c.blocked, nil })
+		if doneV.(bool) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if pending := LoadPeerLedger(ledgerPath).PeekPending(sid); len(pending) != 0 {
+		t.Fatalf("handedAway 不得把已写入 stdin 的 inFlight 对等消息重排进持久化队列，实际=%+v", pending)
+	}
+	if entry, ok := LoadPeerLedger(ledgerPath).Lookup("peer-inflight-1"); !ok || entry.Status != PeerStatusDelivered {
+		t.Fatalf("handedAway 不得把已 delivered 的台账覆写为 queued_for_open，实际 ok=%v entry=%+v", ok, entry)
+	}
+}
+
+func TestRequeueHeldPeerPreservesAutoApproveHopAndExpiry(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	nowMs := int64(1_700_000_000_000)
+	wantExp := nowMs + 5_000
+
+	m1 := NewManager(Deps{
+		Now:   func() time.Time { return time.UnixMilli(nowMs) },
+		Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return newFakeLink("hk-requeue-meta-1"), nil }},
+		Store: SessionStore{PeerLedger: LoadPeerLedger(ledgerPath)},
+	}, func(int, any) {})
+
+	const sid = "requeue-meta-1"
+	if _, err := m1.Request(1, "conv.open", []byte(`{"conv":"a","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	c1 := m1.bySession[sid]
+	_, _ = c1.Call(func() (any, error) {
+		c1.modes.user = "auto"
+		return nil, nil
+	})
+	if _, err := m1.Request(1, "conv.send", []byte(`{"conv":"a","text":"人类首轮"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := m1.DeliverPeer(sid, sessionproto.HarnessAgy, "高权限目标", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{MsgID: "peer-auto-keep", Name: "高权限源", Session: "src-auto", Harness: sessionproto.HarnessCodex},
+		FromAutoApprove: true,
+		FromHop:         3,
+		Text:            "需保留自动放行与跳数的暂扣消息",
+		BusyMode:        sessionproto.BusySendAfterTurn,
+	}); err != nil || r.Status != PeerStatusQueued {
+		t.Fatalf("投递 peer-auto-keep 失败: res=%+v err=%v", r, err)
+	}
+	if r, err := m1.DeliverPeer(sid, sessionproto.HarnessAgy, "高权限目标", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{MsgID: "peer-exp-keep", Name: "高权限源", Session: "src-auto", Harness: sessionproto.HarnessCodex},
+		FromAutoApprove: true,
+		FromHop:         1,
+		ExpiresAt:       wantExp,
+		Text:            "需保留过期时间的暂扣消息",
+		BusyMode:        sessionproto.BusySendAfterTurn,
+	}); err != nil || r.Status != PeerStatusQueued {
+		t.Fatalf("投递 peer-exp-keep 失败: res=%+v err=%v", r, err)
+	}
+
+	// 热交班回写 held 队列：必须完整保留 FromAutoApprove、FromHop、ExpiresAt
+	m1.Release()
+
+	pending := LoadPeerLedger(ledgerPath).PeekPending(sid)
+	if len(pending) != 2 {
+		t.Fatalf("热交班后应回写 2 条暂扣消息，实际=%+v", pending)
+	}
+	if !pending[0].FromAutoApprove || pending[0].FromHop != 3 || pending[0].ExpiresAt != 0 {
+		t.Fatalf("peer-auto-keep 元数据丢失: %+v", pending[0])
+	}
+	if !pending[1].FromAutoApprove || pending[1].FromHop != 1 || pending[1].ExpiresAt != wantExp {
+		t.Fatalf("peer-exp-keep 元数据丢失: %+v", pending[1])
+	}
+
+	// 时钟推进超过过期时间后重新打开高权限会话：第一条应直投不误扣留，第二条应过期丢弃
+	nowMs = wantExp + 1_000
+	link2 := newFakeLink("hk-requeue-meta-2")
+	ledger2 := LoadPeerLedger(ledgerPath)
+	m2 := NewManager(Deps{
+		Now:   func() time.Time { return time.UnixMilli(nowMs) },
+		Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link2, nil }},
+		Store: SessionStore{PeerLedger: ledger2},
+	}, func(int, any) {})
+	defer m2.Release()
+
+	if _, err := m2.Request(1, "conv.open", []byte(`{"conv":"a","session":"`+sid+`","cwd":"/repo","harness":"agy","choices":{"mode":"auto"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for len(ledger2.PeekPending(sid)) != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	eAuto, _ := ledger2.Lookup("peer-auto-keep")
+	if eAuto.Status != PeerStatusDelivered || eAuto.Hop != 4 {
+		t.Fatalf("peer-auto-keep 恢复后应直接 delivered 且 hop=4，不得误触发 permission-mismatch，实际=%+v", eAuto)
+	}
+	eExp, _ := ledger2.Lookup("peer-exp-keep")
+	if eExp.Status != PeerStatusExpired {
+		t.Fatalf("peer-exp-keep 超时后恢复应标 expired，实际=%+v", eExp)
+	}
+	if got := len(link2.lines("user")); got != 1 {
+		t.Fatalf("仅未过期的第一条应写入 stdin，实际=%d", got)
+	}
+}

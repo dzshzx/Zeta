@@ -47,6 +47,9 @@ type outgoing struct {
 	wireText            string                // 发往引擎 stdin 的原文（如跨对话信封）；为空时使用 text
 	peer                sessionproto.PeerMeta // 非空时表示另一对话发来的对等消息
 	peerIdemKey         string
+	peerFromAutoApprove bool
+	peerFromHop         int
+	peerExpiresAt       int64
 	peerAck             chan peerAckOutcome
 	peerCancelled       bool
 	everHanded          bool

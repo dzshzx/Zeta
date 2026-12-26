@@ -579,7 +579,9 @@ func (c *Conversation) handedAway(released bool) {
 	for _, m := range c.inFlight {
 		if m.phase == handed && m.item != nil {
 			c.r.Remove(m.item)
-			c.recallOrRequeueOutgoing(m)
+			if !isPeerOutgoing(m) {
+				c.recallOrRequeueOutgoing(m)
+			}
 		}
 	}
 	c.exitingProcess = true
