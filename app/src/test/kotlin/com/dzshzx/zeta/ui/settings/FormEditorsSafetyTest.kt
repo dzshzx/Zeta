@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.AccountService
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
+import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -154,5 +156,113 @@ class FormEditorsSafetyTest : ComposeUiTest() {
             compose.waitForIdle()
             assertTrue(backed)
         }
+    }
+
+    @Test
+    fun fastGuiEditorKeepsInputAndConfirmsUnsavedExit() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend =
+                    mapOf(
+                        Fixtures.workstation.id to
+                            HubDeviceCoreSettings(
+                                autoTitle = true,
+                                idleMinutes = 10,
+                                fastguiEnabled = false,
+                                fastguiMaxTurns = 0,
+                            ),
+                    ),
+            ),
+        )
+        var backed = false
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    FastGuiEndpointEditorScreen(
+                        backend = Fixtures.workstation.id,
+                        original = null,
+                        isActive = false,
+                        onBack = { backed = true },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Primary Vision")
+        compose.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.onNodeWithText("Primary Vision").assertExists()
+
+        compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
+        assertFalse(backed)
+        compose.onNodeWithText(Strings.commonCancel()).performClick()
+        compose.waitForIdle()
+        assertFalse(backed)
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
+        compose.onNodeWithText(Strings.setupHarnessDiscard()).performClick()
+        compose.waitForIdle()
+        assertTrue(backed)
+    }
+
+    @Test
+    fun fastGuiMainScreenKeepsMaxTurnsInputAndConfirmsUnsavedExit() {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend =
+                    mapOf(
+                        Fixtures.workstation.id to
+                            HubDeviceCoreSettings(
+                                autoTitle = true,
+                                idleMinutes = 10,
+                                fastguiEnabled = false,
+                                fastguiMaxTurns = 0,
+                            ),
+                    ),
+            ),
+        )
+        var backed = false
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    FastGUIScreen(
+                        backend = Fixtures.workstation.id,
+                        onBack = { backed = true },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("75")
+        compose.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        compose.onNodeWithText("75").assertExists()
+
+        compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
+        assertFalse(backed)
+        compose.onNodeWithText(Strings.commonCancel()).performClick()
+        compose.waitForIdle()
+        assertFalse(backed)
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitNodes(hasText(Strings.setupHarnessDiscardTitle()))
+        compose.onNodeWithText(Strings.setupHarnessDiscard()).performClick()
+        compose.waitForIdle()
+        assertTrue(backed)
     }
 }

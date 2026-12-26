@@ -64,7 +64,7 @@ func TestServeRecoversFromCallbackPanics(t *testing.T) {
 		}
 	}()
 
-	_, _ = outW.Write([]byte(`{"type":"zeta_hello","protocol":10,"hostname":"box"}` + "\n"))
+	_, _ = outW.Write([]byte(`{"type":"zeta_hello","protocol":11,"hostname":"box"}` + "\n"))
 	_, _ = outW.Write([]byte(`{"type":"boom_event"}` + "\n"))
 	_, _ = outW.Write([]byte(`{"type":"second_event"}` + "\n"))
 

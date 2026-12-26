@@ -312,3 +312,120 @@ func TestPresentPhoneReleaseGui(t *testing.T) {
 		})
 	}
 }
+
+func TestPresentPhoneRunGuiTask(t *testing.T) {
+	exact40 := strings.Repeat("测", 40)
+	over40 := strings.Repeat("测", 45)
+	cases := []struct {
+		label      string
+		name       string
+		input      string
+		wantZh     string
+		wantEn     string
+		wantCode   string
+		wantNested bool
+	}{
+		{
+			label:    "empty-input",
+			name:     "mcp__zeta-phone-use__run_gui_task",
+			input:    `{}`,
+			wantZh:   "手机 · 快速操作",
+			wantEn:   "Phone · Quick action",
+			wantCode: "chatToolPhoneRunGuiTask",
+		},
+		{
+			label:    "blank-task",
+			name:     "mcp__zeta-phone-use__run_gui_task",
+			input:    `{"task":"  \r\n \t \n  "}`,
+			wantZh:   "手机 · 快速操作",
+			wantEn:   "Phone · Quick action",
+			wantCode: "chatToolPhoneRunGuiTask",
+		},
+		{
+			label:    "single-line",
+			name:     "mcp__zeta-phone-use__run_gui_task",
+			input:    `{"task":"打开设置并关闭蓝牙"}`,
+			wantZh:   "手机 · 快速操作 · 打开设置并关闭蓝牙",
+			wantEn:   "Phone · Quick action · 打开设置并关闭蓝牙",
+			wantCode: "chatToolTitleWith",
+		},
+		{
+			label:    "codex-underscore-multiline",
+			name:     "mcp__zeta_phone_use__run_gui_task",
+			input:    `{"task":"\n  \r\n  打开微信查看未读消息  \r\n然后返回桌面"}`,
+			wantZh:   "手机 · 快速操作 · 打开微信查看未读消息",
+			wantEn:   "Phone · Quick action · 打开微信查看未读消息",
+			wantCode: "chatToolTitleWith",
+		},
+		{
+			label:    "exact-40-runes-no-trunc",
+			name:     "mcp__zeta-phone-use__run_gui_task",
+			input:    `{"task":"` + exact40 + `\n第二行"}`,
+			wantZh:   "手机 · 快速操作 · " + exact40,
+			wantEn:   "Phone · Quick action · " + exact40,
+			wantCode: "chatToolTitleWith",
+		},
+		{
+			label:    "over-40-runes-truncated",
+			name:     "mcp__zeta-phone-use__run_gui_task",
+			input:    `{"task":"` + over40 + `\n忽略第二行"}`,
+			wantZh:   "手机 · 快速操作 · " + exact40 + "…",
+			wantEn:   "Phone · Quick action · " + exact40 + "…",
+			wantCode: "chatToolTitleWith",
+		},
+		{
+			label:      "call-mcp-tool-nested-args",
+			name:       "call_mcp_tool",
+			input:      `{"ServerName":"zeta-phone-use","ToolName":"run_gui_task","Arguments":{"task":"查明天北京天气\n并截图","display":"auto"}}`,
+			wantZh:     "手机 · 快速操作 · 查明天北京天气",
+			wantEn:     "Phone · Quick action · 查明天北京天气",
+			wantCode:   "chatToolTitleWith",
+			wantNested: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			zh := PresentTool(tc.name, json.RawMessage(tc.input), "zh-Hans")
+			if zh.Title != tc.wantZh || zh.TitleCode != tc.wantCode {
+				t.Fatalf("zh title/code = (%q, %q), want (%q, %q)", zh.Title, zh.TitleCode, tc.wantZh, tc.wantCode)
+			}
+			if zh.Icon != IconSparkle {
+				t.Fatalf("icon = %q, want %q", zh.Icon, IconSparkle)
+			}
+			if zh.Act != "" {
+				t.Fatalf("act = %q, want empty (independent card)", zh.Act)
+			}
+			if zh.PhoneTool != "run_gui_task" {
+				t.Fatalf("phone_tool = %q, want run_gui_task", zh.PhoneTool)
+			}
+			if tc.wantNested && zh.PhoneArgs == nil {
+				t.Fatal("call_mcp_tool should populate PhoneArgs")
+			}
+			if !tc.wantNested && zh.PhoneArgs != nil {
+				t.Fatalf("direct tool should not populate PhoneArgs, got %v", zh.PhoneArgs)
+			}
+
+			// 校验 Look JSON 往返后多语言出字与直接调用一致。
+			rawLook, err := json.Marshal(zh.Look)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded Look
+			if err := json.Unmarshal(rawLook, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if gotZh := decoded.TitleIn("zh-Hans"); gotZh != tc.wantZh {
+				t.Fatalf("round-trip zh = %q, want %q", gotZh, tc.wantZh)
+			}
+			if gotEn := decoded.TitleIn("en"); gotEn != tc.wantEn {
+				t.Fatalf("round-trip en = %q, want %q", gotEn, tc.wantEn)
+			}
+
+			en := PresentTool(tc.name, json.RawMessage(tc.input), "en")
+			if en.Title != tc.wantEn {
+				t.Fatalf("en title = %q, want %q", en.Title, tc.wantEn)
+			}
+		})
+	}
+}

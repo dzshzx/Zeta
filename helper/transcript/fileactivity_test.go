@@ -287,7 +287,7 @@ func TestPhoneShellOutcomeAndExitCode(t *testing.T) {
 
 func TestPhoneToolsSemanticIconsAndLocalizedTitles(t *testing.T) {
 	allPhoneTools := []string{
-		"shell", "release_gui", "screen", "tap", "long_press", "swipe", "scroll",
+		"shell", "release_gui", "run_gui_task", "screen", "tap", "long_press", "swipe", "scroll",
 		"type_text", "press_key", "wait", "open_app", "show_to_user", "screen_record",
 		BrowserTool, "clipboard", "find_apps", "device_state", "media", "clock",
 		"system_setting", "app_control", "device_info", "logcat", "app_tools", "app_tool",

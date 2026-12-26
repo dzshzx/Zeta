@@ -258,10 +258,10 @@ internal constructor(
     }
 
     /** 响应 MCP `notifications/cancelled`（或外部超时取消）：按连接作用域无锁唤醒静默/条件等待并中断在途工作线程。 */
-    internal fun cancelRequest(
+    override fun cancelRequest(
         requestId: JsonElement,
-        reason: String? = null,
-        cancelScope: Any = DEFAULT_CANCEL_SCOPE,
+        reason: String?,
+        cancelScope: Any,
     ): Boolean {
         val handle = activeRequests[RequestCancelKey(cancelScope, requestId)] ?: return false
         handle.reason = reason?.takeIf { it.isNotBlank() } ?: "请求已取消"
@@ -1116,12 +1116,12 @@ internal constructor(
 
     /** 处理一条 MCP 消息，返回要送回去的应答（通知类消息没有应答，返回空对象）。 */
     override fun handle(message: JsonObject, harness: String): JsonObject =
-        handleScoped(message, DEFAULT_CANCEL_SCOPE, harness)
+        handleScoped(message, PhoneSession.DEFAULT_CANCEL_SCOPE, harness)
 
-    internal fun handleScoped(
+    override fun handleScoped(
         message: JsonObject,
         cancelScope: Any,
-        harness: String = "",
+        harness: String,
     ): JsonObject {
         val id = message["id"] ?: return JsonObject(emptyMap())
         slot.lastUse = clock()
@@ -1296,7 +1296,6 @@ internal constructor(
         private const val USER_TAP_MS = 55L
         private const val USER_LONG_PRESS_MS = 650L
         private const val RELEASE_LOCK_WAIT_MS = 1_500L
-        private val DEFAULT_CANCEL_SCOPE = Any()
 
         /** 看屏、动手的工具：用过就算这一轮在用手机（胶囊据此显示）。 */
         internal val ENGAGING =

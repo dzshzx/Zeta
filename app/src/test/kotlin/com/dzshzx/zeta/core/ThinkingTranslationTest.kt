@@ -392,6 +392,14 @@ class ThinkingTranslationTest {
         )
         assertNull(ThinkingTranslateDraft.normalizedOrigin("https://user:pass@api.example.com/v1"))
         assertNull(ThinkingTranslateDraft.normalizedOrigin("ftp://api.example.com/v1"))
+        assertFalse(ThinkingTranslateDraft.validBaseUrl("https://api.example.com/v1?key=secret"))
+        assertFalse(ThinkingTranslateDraft.validBaseUrl("https://api.example.com/v1?"))
+        assertFalse(ThinkingTranslateDraft.validBaseUrl("https://api.example.com/v1#frag"))
+        assertFalse(ThinkingTranslateDraft.validBaseUrl("https://api.example.com/v1#"))
+        assertNull(ThinkingTranslateDraft.normalizedOrigin("https://api.example.com/v1?foo=bar"))
+        assertNull(ThinkingTranslateDraft.normalizedOrigin("https://api.example.com/v1#section"))
+        assertTrue(ThinkingTranslateDraft.validBaseUrl("https://api.example.com/v1"))
+        assertTrue(ThinkingTranslateDraft.validBaseUrl("http://127.0.0.1:11434/v1/"))
         assertNotEquals(
             ThinkingTranslateDraft.normalizedOrigin("https://a.example.com/v1"),
             ThinkingTranslateDraft.normalizedOrigin("https://b.example.com/v1"),
@@ -486,9 +494,11 @@ class ThinkingTranslationTest {
         // Missing API key is still ready (local Ollama endpoint)
         assertTrue(cs.copy(thinkingTranslateHasKey = false).thinkingTranslateReady)
 
-        // Ensure SettingsBackupCore never backs up thinking translation keys or secrets.
+        // Ensure SettingsBackupCore never backs up thinking translation / fastgui keys or secrets.
         assertFalse(SettingsBackupCore.HUB_KEYS.any { it.contains("thinking", ignoreCase = true) })
+        assertFalse(SettingsBackupCore.HUB_KEYS.any { it.contains("fastgui", ignoreCase = true) })
         assertFalse(SettingsBackupCore.specs.any { it.key.contains("thinking", ignoreCase = true) })
+        assertFalse(SettingsBackupCore.specs.any { it.key.contains("fastgui", ignoreCase = true) })
         assertFalse(SettingsBackupCore.specs.any { it.key.contains("api_key", ignoreCase = true) })
     }
 

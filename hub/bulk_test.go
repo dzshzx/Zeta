@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
@@ -282,5 +284,184 @@ func TestCloseIdleBulkClosesLinkWithoutPoisoningInFlightCaller(t *testing.T) {
 	}
 	if bulks := f.devices.Bulks(); len(bulks) != 2 || bulks[1].Closed() {
 		t.Fatalf("closeIdleBulk 后再次调用应按需重连第 2 条连接，实际 %d 条", len(bulks))
+	}
+}
+
+func TestFastGUITestCallerBulkTimeoutAndForwarding(t *testing.T) {
+	if fastGUITestTimeout != sessionproto.FastGUITestTimeout {
+		t.Fatalf("fastGUITestTimeout = %v, want sessionproto.FastGUITestTimeout (%v)", fastGUITestTimeout, sessionproto.FastGUITestTimeout)
+	}
+	if fastGUITestTimeout != 45*time.Second {
+		t.Fatalf("fastGUITestTimeout = %v, want 45s", fastGUITestTimeout)
+	}
+
+	f := newChatFixture(t)
+	var mu sync.Mutex
+	var calls int
+	var checkErr string
+	var gotCalls []hubtest.Call
+	f.devices.Handle("system.test_fastgui", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		isBulk := false
+		for _, b := range f.devices.Bulks() {
+			if b == l {
+				isBulk = true
+				break
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		gotCalls = append(gotCalls, c)
+		if !isBulk && checkErr == "" {
+			checkErr = "system.test_fastgui 未走 serve[bulk]"
+		}
+		if _, hasTopID := c.Params["id"]; hasTopID && checkErr == "" {
+			checkErr = "system.test_fastgui 不得携带顶层 id 参数"
+		}
+		dl, ok := c.Ctx.Deadline()
+		rem := time.Until(dl)
+		if (!ok || rem <= 0 || rem > fastGUITestTimeout+time.Second) && checkErr == "" {
+			checkErr = "system.test_fastgui 未绑定 45s 超时上下文: " + rem.String()
+		}
+		if c.Str("endpoint_id") == "ep-fail" {
+			return json.RawMessage(`{"ok":false,"error":"HTTP 401"}`), nil
+		}
+		return json.RawMessage(`{"ok":true}`), nil
+	})
+
+	// 不可用/空/未知设备直接拒绝，不在 h.bulks 留脏键，不打开 bulk 连接
+	for _, bad := range []string{"", "gone"} {
+		if _, err := f.hub.FastGUITestCaller(bad); err == nil {
+			t.Fatalf("FastGUITestCaller(%q) 应报错", bad)
+		}
+		if _, dirty := f.hub.bulks[bad]; dirty {
+			t.Fatalf("不可用设备 %q 不得在 h.bulks 残留脏键", bad)
+		}
+	}
+	if n := len(f.devices.Bulks()); n != 0 {
+		t.Fatalf("不可用设备不得触发 OpenBulk，实际 %d", n)
+	}
+
+	probe, err := f.hub.FastGUITestCaller(f.id)
+	if err != nil {
+		t.Fatalf("FastGUITestCaller(%q): %v", f.id, err)
+	}
+
+	// 并发调用：复用单条 serve[bulk] 连接，完整透传 endpoint_id/base_url/api_key/model/reasoning_effort
+	baseURL := "https://vision.example.com/v1"
+	model := "vision-pro"
+	effort := "low"
+	key := "sk-draft"
+	var wg sync.WaitGroup
+	errs := make(chan error, 3)
+	wg.Go(func() {
+		res, callErr := probe(context.Background(), coreapi.FastGUITestRequest{
+			EndpointID:      "ep-1",
+			BaseURL:         &baseURL,
+			APIKey:          &key,
+			Model:           &model,
+			ReasoningEffort: &effort,
+		})
+		if callErr != nil {
+			errs <- callErr
+			return
+		}
+		if !res.OK || res.Error != "" {
+			errs <- fmt.Errorf("unexpected ok reply: %+v", res)
+		}
+	})
+	wg.Go(func() {
+		res, callErr := probe(context.Background(), coreapi.FastGUITestRequest{EndpointID: "ep-fail"})
+		if callErr != nil {
+			errs <- callErr
+			return
+		}
+		if res.OK || res.Error != "HTTP 401" {
+			errs <- fmt.Errorf("unexpected failure reply: %+v", res)
+		}
+	})
+	wg.Go(func() {
+		// nil ctx 安全回退 context.Background() 并绑定 45s 超时
+		//nolint:staticcheck // 明确覆盖调用方传 nil ctx 的防御分支
+		res, callErr := probe(nil, coreapi.FastGUITestRequest{BaseURL: &baseURL, Model: &model})
+		if callErr != nil {
+			errs <- callErr
+			return
+		}
+		if !res.OK {
+			errs <- fmt.Errorf("unexpected nil-ctx reply: %+v", res)
+		}
+	})
+	wg.Wait()
+	close(errs)
+	for callErr := range errs {
+		t.Fatalf("并发 FastGUITestCaller 失败：%v", callErr)
+	}
+	if checkErr != "" {
+		t.Fatal(checkErr)
+	}
+	if n := len(f.devices.Bulks()); n != 1 {
+		t.Fatalf("应复用 1 条 serve[bulk] 连接，实际 %d", n)
+	}
+	if calls != 3 {
+		t.Fatalf("system.test_fastgui 调用次数 = %d, want 3", calls)
+	}
+	var sawFullReq bool
+	for _, c := range gotCalls {
+		if c.Str("endpoint_id") == "ep-1" {
+			sawFullReq = true
+			if c.Str("base_url") != baseURL || c.Str("api_key") != key || c.Str("model") != model || c.Str("reasoning_effort") != effort {
+				t.Fatalf("FastGUITestCaller 参数未完整透传：%s", c.JSON())
+			}
+			dl, _ := c.Ctx.Deadline()
+			if rem := time.Until(dl); rem <= 35*time.Second || rem > fastGUITestTimeout+time.Second {
+				t.Fatalf("默认 45s 超时异常：%v", rem)
+			}
+		}
+	}
+	if !sawFullReq {
+		t.Fatal("未观测到 endpoint_id=ep-1 的完整参数调用")
+	}
+
+	// 调用方传入更短 deadline 时遵循更早截止时间
+	var shortRem time.Duration
+	f.devices.Handle("system.test_fastgui", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		dl, _ := c.Ctx.Deadline()
+		shortRem = time.Until(dl)
+		return json.RawMessage(`{"ok":true}`), nil
+	})
+	shortCtx, shortCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer shortCancel()
+	if res, callErr := probe(shortCtx, coreapi.FastGUITestRequest{EndpointID: "ep-1"}); callErr != nil || !res.OK {
+		t.Fatalf("短超时调用失败：res=%+v err=%v", res, callErr)
+	}
+	if shortRem <= 0 || shortRem > 3*time.Second {
+		t.Fatalf("调用方更短 deadline 未生效：%v", shortRem)
+	}
+
+	// 已取消的 ctx 立即透传中止
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	f.devices.Handle("system.test_fastgui", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		select {
+		case <-c.Ctx.Done():
+			return nil, c.Ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+			return json.RawMessage(`{"ok":true}`), nil
+		}
+	})
+	if _, err := probe(cancelledCtx, coreapi.FastGUITestRequest{EndpointID: "ep-1"}); err == nil {
+		t.Fatal("已取消的 ctx 应返回错误")
+	}
+
+	// 设备离线后拒绝建链且清理 h.bulks
+	if err := f.hub.SetConnected(f.id, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.hub.FastGUITestCaller(f.id); err == nil {
+		t.Fatal("离线设备 FastGUITestCaller 应返回不可用错误")
+	}
+	if _, dirty := f.hub.bulks[f.id]; dirty {
+		t.Fatal("离线设备不得在 h.bulks 残留脏键")
 	}
 }

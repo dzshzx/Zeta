@@ -105,8 +105,12 @@ internal class ConversationFocus(
                 val running = last.steps.filter { it.running }
                 val call = phone.currentCall
                 val active =
-                    call?.let { c -> running.lastOrNull { it is ToolStep && isCurrent(it, c) } }
-                        ?: running.lastOrNull()
+                    call?.let { c ->
+                        running.lastOrNull { it is ToolStep && isCurrent(it, c) }
+                            ?: running.lastOrNull {
+                                it is ToolStep && it.look.phoneTool == RUN_GUI_TASK
+                            }
+                    } ?: running.lastOrNull()
                 if (active is ToolStep) toolStep(active) else thinking()
             }
             else -> thinking()
@@ -115,6 +119,10 @@ internal class ConversationFocus(
 
     private fun toolStep(step: ToolStep): Step {
         val phoneTool = step.look.phoneTool
+        if (phoneTool == RUN_GUI_TASK) {
+            val call = phone.currentCall
+            return Step(call?.text?.takeIf { it.isNotBlank() } ?: step.titleSaid(), StepKind.PHONE)
+        }
         if (phoneTool.isNotEmpty()) {
             val call = phone.currentCall
             if (call != null && isCurrent(step, call)) return Step(call.text, StepKind.PHONE)
@@ -145,6 +153,7 @@ internal class ConversationFocus(
     private companion object {
         fun thinking() = Step(Strings.coreStepThinking(), StepKind.THINKING)
 
+        const val RUN_GUI_TASK = "run_gui_task"
         const val OPEN_FALLBACK_MS = 400L
     }
 }

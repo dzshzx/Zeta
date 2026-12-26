@@ -7,6 +7,8 @@ package phonehub
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/fastgui"
 	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
 )
 
@@ -34,25 +37,77 @@ type Options struct {
 	WakeConfig func() WakeConfig                                         // 可选，自定义读取按需唤醒配置；非 nil 时优先于 ConfigDir
 	WakeRunner func(ctx context.Context, cmd string, env []string) error // 可选，测试注入唤醒命令执行器；默认 sh -c <cmd>
 	Lookup     LookupFunc                                                // 反查活跃对话，可为 nil
+	FastGUI    *fastgui.Service                                          // 可选，托管视觉小模型执行服务（run_gui_task）
+}
+
+type internalCallOutcome struct {
+	resp json.RawMessage
+	err  error
 }
 
 type pendingCall struct {
-	reqID     string
-	caller    *core.Client
-	replyID   json.RawMessage
-	provider  *core.Client
-	conv      string
-	convKey   string
-	hostKey   string
-	sessionID string
-	harness   string
-	messageID string
-	clientKey string
+	reqID      string
+	caller     *core.Client // 外部调用非 nil；内部 fastgui 子步必须为 nil
+	replyID    json.RawMessage
+	provider   *core.Client
+	conv       string
+	convKey    string
+	hostKey    string
+	sessionID  string
+	harness    string
+	messageID  string
+	clientKey  string
+	guiSlotKey string // 仅外部 GUI 互斥调用非空
+
+	// 以下字段仅内部子步（caller == nil）使用：
+	taskID    string
+	isCleanup bool
+	doneOnce  sync.Once
+	doneCh    chan internalCallOutcome
+	sendMu    sync.Mutex
+	sent      bool
+	canceled  bool
+}
+
+// complete 统一收口外部与内部调用的最终结果：外部走 caller.Reply，内部写入一次性缓冲通道，绝不误调外层 caller.Reply。
+func (p *pendingCall) complete(resp json.RawMessage, err error) {
+	if p.caller != nil {
+		if err != nil {
+			p.caller.Reply(p.replyID, nil, err)
+		} else {
+			p.caller.Reply(p.replyID, map[string]any{"response": resp}, nil)
+		}
+		return
+	}
+	if p.doneCh != nil {
+		p.doneOnce.Do(func() {
+			p.doneCh <- internalCallOutcome{resp: resp, err: err}
+		})
+	}
+}
+
+// cancelIfSent 在单条调用的小锁内串行化 send 与 cancel，确保 phone.cancel 绝不先于 phone.call 发出且至多发一次。
+func (p *pendingCall) cancelIfSent() bool {
+	p.sendMu.Lock()
+	if p.canceled {
+		p.sendMu.Unlock()
+		return false
+	}
+	p.canceled = true
+	shouldSend := p.sent && p.provider != nil
+	if shouldSend {
+		msg := p.pushBase("phone.cancel")
+		msg["request_id"] = p.reqID
+		_ = p.provider.Send(msg)
+	}
+	p.sendMu.Unlock()
+	return shouldSend
 }
 
 // Hub 挂在 core.Mux 的 "phone." 前缀上，管理按 device_id 注册的手机提供端与在途工具调用。
 type Hub struct {
 	zetaName            string
+	instPrefix          string
 	cachePath           string
 	dataDir             string
 	configDir           string
@@ -60,12 +115,15 @@ type Hub struct {
 	wakeRunner          func(ctx context.Context, cmd string, env []string) error
 	wakeTimeoutOverride time.Duration
 	lookup              LookupFunc
+	fastGUI             *fastgui.Service
 	now                 func() time.Time
 
 	notifMu sync.Mutex
 	cacheMu sync.Mutex
+	guiWG   sync.WaitGroup
 
 	mu                 sync.Mutex
+	draining           bool
 	providers          map[string]*deviceProvider
 	clientDevice       map[*core.Client]string
 	lastSnapshots      map[string]ToolCache
@@ -74,12 +132,22 @@ type Hub struct {
 	slotGen            map[string]uint64
 	cachePtrGen        uint64
 	seq                uint64
+	taskSeq            uint64
 	pending            map[string]*pendingCall
 	waiters            []*wakeWaiter
 	wakeFlights        map[string]*wakeFlight
 	dispatching        int
 	dispatchingWaiters map[*wakeWaiter]struct{}
+	guiTasks           map[string]*activeGUITask
+	activeGUISlots     map[string]string
+	externalGUICalls   map[string]int
+	mainDisplayTasks   map[string]string
 }
+
+var (
+	_ core.Handler = (*Hub)(nil)
+	_ core.Drainer = (*Hub)(nil)
+)
 
 type deviceProvider struct {
 	client   *core.Client
@@ -91,6 +159,14 @@ type cancelPush struct {
 	msg  map[string]any
 }
 
+func newInstancePrefix() string {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("%x", time.Now().UnixNano()&0xffffffff)
+	}
+	return hex.EncodeToString(b[:])
+}
+
 // New 建一个新的手机工具中转处理器。
 func New(opts Options) *Hub {
 	name := opts.ZetaName
@@ -99,12 +175,14 @@ func New(opts Options) *Hub {
 	}
 	return &Hub{
 		zetaName:           name,
+		instPrefix:         newInstancePrefix(),
 		cachePath:          opts.CachePath,
 		dataDir:            opts.DataDir,
 		configDir:          opts.ConfigDir,
 		wakeConfigFn:       opts.WakeConfig,
 		wakeRunner:         opts.WakeRunner,
 		lookup:             opts.Lookup,
+		fastGUI:            opts.FastGUI,
 		now:                time.Now,
 		providers:          map[string]*deviceProvider{},
 		clientDevice:       map[*core.Client]string{},
@@ -113,7 +191,49 @@ func New(opts Options) *Hub {
 		pending:            map[string]*pendingCall{},
 		wakeFlights:        map[string]*wakeFlight{},
 		dispatchingWaiters: map[*wakeWaiter]struct{}{},
+		guiTasks:           map[string]*activeGUITask{},
+		activeGUISlots:     map[string]string{},
+		externalGUICalls:   map[string]int{},
+		mainDisplayTasks:   map[string]string{},
 	}
+}
+
+func (h *Hub) nextReqIDLocked() string {
+	h.seq++
+	return fmt.Sprintf("ph-%s-%d", h.instPrefix, h.seq)
+}
+
+func (h *Hub) deletePendingLocked(reqID string) (*pendingCall, bool) {
+	call, ok := h.pending[reqID]
+	if !ok {
+		return nil, false
+	}
+	delete(h.pending, reqID)
+	h.releaseExternalGUISlotLocked(call)
+	return call, true
+}
+
+func (h *Hub) releaseExternalGUISlotLocked(call *pendingCall) {
+	if call == nil || call.guiSlotKey == "" {
+		return
+	}
+	if n := h.externalGUICalls[call.guiSlotKey]; n <= 1 {
+		delete(h.externalGUICalls, call.guiSlotKey)
+	} else {
+		h.externalGUICalls[call.guiSlotKey] = n - 1
+	}
+	call.guiSlotKey = ""
+}
+
+func (h *Hub) abortTasksForProviderLocked(prov *core.Client, reason string) []context.CancelFunc {
+	var cancels []context.CancelFunc
+	for _, task := range h.guiTasks {
+		if task.provider == prov {
+			task.setAbortReason(reason)
+			cancels = append(cancels, task.taskCancel)
+		}
+	}
+	return cancels
 }
 
 // Request 处理 core.Mux 分发来的 phone.* 请求。
@@ -139,24 +259,50 @@ func (h *Hub) Request(c *core.Client, r core.Request) (any, error) {
 }
 
 // Gone 在任意客户端连接断开时被核心调用：
-// 提供端断连立即失败结束全部在途 phone.call；调用方断连则清理等待并通知提供端取消。
+// 提供端断连立即失败结束全部在途 phone.call 与绑定该提供端的 run_gui_task；
+// 调用方断连则清理等待、取消在途 run_gui_task 并通知提供端取消。
 func (h *Hub) Gone(c *core.Client) {
 	var failCalls []*pendingCall
 	var cancels []cancelPush
+	var internalCancels []*pendingCall
 	var flightCancels []context.CancelFunc
+	var taskCancels []context.CancelFunc
 
 	h.mu.Lock()
 	if _, isProvider := h.clientDevice[c]; isProvider {
 		failCalls = h.detachClientLocked(c)
+		taskCancels = h.abortTasksForProviderLocked(c, "手机端连接已断开，操作已中止")
 	} else {
 		for id, p := range h.pending {
 			if p.caller == c {
-				delete(h.pending, id)
+				h.deletePendingLocked(id)
 				if p.provider != nil && h.clientDevice[p.provider] != "" {
+					msg := p.pushBase("phone.cancel")
+					msg["request_id"] = p.reqID
 					cancels = append(cancels, cancelPush{
 						prov: p.provider,
-						msg:  p.pushBase("phone.cancel"),
+						msg:  msg,
 					})
+				}
+			}
+		}
+		var canceledTaskIDs map[string]struct{}
+		for id, task := range h.guiTasks {
+			if task.caller == c {
+				task.markCallerGone()
+				taskCancels = append(taskCancels, task.taskCancel)
+				if canceledTaskIDs == nil {
+					canceledTaskIDs = map[string]struct{}{}
+				}
+				canceledTaskIDs[id] = struct{}{}
+			}
+		}
+		if len(canceledTaskIDs) > 0 {
+			for _, p := range h.pending {
+				if p.caller == nil && !p.isCleanup && p.taskID != "" {
+					if _, ok := canceledTaskIDs[p.taskID]; ok {
+						internalCancels = append(internalCancels, p)
+					}
 				}
 			}
 		}
@@ -175,20 +321,79 @@ func (h *Hub) Gone(c *core.Client) {
 	for _, cancel := range flightCancels {
 		cancel()
 	}
+	for _, cancel := range taskCancels {
+		cancel()
+	}
 	errGone := errors.New("手机端连接已断开，手机工具调用中止")
 	for _, p := range failCalls {
-		p.caller.Reply(p.replyID, nil, errGone)
+		p.complete(nil, errGone)
 	}
 	for _, cp := range cancels {
 		_ = cp.prov.Send(cp.msg)
 	}
+	for _, p := range internalCancels {
+		p.cancelIfSent()
+	}
 }
 
-// Idle 报告是否没有在途手机工具调用或唤醒等待者。
+// Idle 报告是否没有在途手机工具调用、唤醒等待者或 FastGUI 任务。
 func (h *Hub) Idle() bool {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.pending) == 0 && len(h.waiters) == 0 && h.dispatching == 0
+	busy := len(h.pending) > 0 || len(h.waiters) > 0 || h.dispatching > 0 || len(h.guiTasks) > 0
+	fg := h.fastGUI
+	h.mu.Unlock()
+	if busy {
+		return false
+	}
+	if fg != nil && !fg.Idle() {
+		return false
+	}
+	return true
+}
+
+// Drain 拒绝新的任务与唤醒等待、取消所有在途 run_gui_task 与非清理子步，并等待 fastgui.Service 与兜底 release_gui 收尾。
+func (h *Hub) Drain() {
+	var (
+		waiters         []*wakeWaiter
+		flightCancels   []context.CancelFunc
+		taskCancels     []context.CancelFunc
+		internalCancels []*pendingCall
+		fg              *fastgui.Service
+	)
+	h.mu.Lock()
+	h.draining = true
+	if len(h.waiters) > 0 {
+		waiters = h.removeWaitersLocked(func(*wakeWaiter) bool { return true })
+		flightCancels = h.cancelOrphanFlightsLocked()
+	}
+	for _, task := range h.guiTasks {
+		taskCancels = append(taskCancels, task.taskCancel)
+	}
+	for _, p := range h.pending {
+		if p.caller == nil && !p.isCleanup && p.taskID != "" {
+			internalCancels = append(internalCancels, p)
+		}
+	}
+	fg = h.fastGUI
+	h.mu.Unlock()
+
+	for _, cancel := range flightCancels {
+		cancel()
+	}
+	errDraining := errors.New("核心正在退出，手机工具唤醒已取消")
+	for _, w := range waiters {
+		w.caller.Reply(w.replyID, nil, errDraining)
+	}
+	for _, cancel := range taskCancels {
+		cancel()
+	}
+	for _, p := range internalCancels {
+		p.cancelIfSent()
+	}
+	if fg != nil {
+		fg.Drain()
+	}
+	h.guiWG.Wait()
 }
 
 // Registered 报告当前是否有活跃的手机提供端。
@@ -198,12 +403,72 @@ func (h *Hub) Registered() bool {
 	return len(h.providers) > 0
 }
 
-// OnCancel 把对话被打断/插话事件推给当前注册的手机提供端。
+// OnCancel 把对话被打断/插话事件推给当前注册的手机提供端，并立即取消匹配的在途 run_gui_task 及其非清理子步。
 func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
+	var (
+		provs           []*core.Client
+		taskCancels     []context.CancelFunc
+		internalCancels []*pendingCall
+		extCancels      []cancelPush
+		skipBroadcast   map[*core.Client]bool
+	)
+
 	h.mu.Lock()
-	provs := h.allProvidersLocked()
+	provs = h.allProvidersLocked()
+	var matchedTaskIDs map[string]struct{}
+	for id, task := range h.guiTasks {
+		if task.matchesCancelEvent(ev) {
+			taskCancels = append(taskCancels, task.taskCancel)
+			if matchedTaskIDs == nil {
+				matchedTaskIDs = map[string]struct{}{}
+			}
+			matchedTaskIDs[id] = struct{}{}
+			if skipBroadcast == nil {
+				skipBroadcast = map[*core.Client]bool{}
+			}
+			skipBroadcast[task.provider] = true
+		}
+	}
+	for _, p := range h.pending {
+		if p.provider == nil || h.clientDevice[p.provider] == "" {
+			continue
+		}
+		if p.caller == nil {
+			if !p.isCleanup && p.taskID != "" {
+				if _, ok := matchedTaskIDs[p.taskID]; ok {
+					internalCancels = append(internalCancels, p)
+				}
+			}
+			continue
+		}
+		if pendingMatchesCancelEvent(p, ev) {
+			msg := p.pushBase("phone.cancel")
+			msg["request_id"] = p.reqID
+			if name := ev.Holders[int(p.provider.ID())]; name != "" {
+				msg["conv"] = name
+			}
+			extCancels = append(extCancels, cancelPush{prov: p.provider, msg: msg})
+			if skipBroadcast == nil {
+				skipBroadcast = map[*core.Client]bool{}
+			}
+			skipBroadcast[p.provider] = true
+		}
+	}
 	h.mu.Unlock()
+
+	for _, cancel := range taskCancels {
+		cancel()
+	}
+	for _, p := range internalCancels {
+		p.cancelIfSent()
+	}
+	for _, cp := range extCancels {
+		_ = cp.prov.Send(cp.msg)
+	}
 	for _, prov := range provs {
+		if skipBroadcast[prov] {
+			continue
+		}
 		msg := map[string]any{
 			"type":     "phone.cancel",
 			"conv_key": ev.ConvKey,
@@ -222,6 +487,19 @@ func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
 		}
 		_ = prov.Send(msg)
 	}
+}
+
+func pendingMatchesCancelEvent(p *pendingCall, ev conv.PhoneHostEvent) bool {
+	if ev.ConvKey != "" && p.convKey != "" && ev.ConvKey == p.convKey {
+		return true
+	}
+	if ev.HostKey != "" && p.hostKey != "" && ev.HostKey == p.hostKey {
+		return true
+	}
+	if ev.SessionID != "" && p.sessionID != "" && ev.SessionID == p.sessionID {
+		return true
+	}
+	return false
 }
 
 func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
@@ -251,6 +529,7 @@ func (h *Hub) register(c *core.Client, replyID json.RawMessage, raw []byte) (any
 
 	slotKey := phonemcp.MemoryDeviceKey(p.DeviceID)
 	var replaced []*pendingCall
+	var replacedTaskCancels []context.CancelFunc
 	h.mu.Lock()
 	h.cachePtrGen++
 	ptrGen := h.cachePtrGen
@@ -262,12 +541,15 @@ func (h *Hub) register(c *core.Client, replyID json.RawMessage, raw []byte) (any
 				delete(h.providers, oldKey)
 				h.removeRegOrderLocked(oldKey)
 			}
+			replaced = append(replaced, h.popPendingForProviderLocked(c)...)
+			replacedTaskCancels = append(replacedTaskCancels, h.abortTasksForProviderLocked(c, "手机端设备标识已变更，上一笔操作已中止")...)
 		}
 	}
 	if existing := h.providers[slotKey]; existing != nil && existing.client != nil && existing.client != c {
 		prev := existing.client
 		delete(h.clientDevice, prev)
-		replaced = h.popPendingForProviderLocked(prev)
+		replaced = append(replaced, h.popPendingForProviderLocked(prev)...)
+		replacedTaskCancels = append(replacedTaskCancels, h.abortTasksForProviderLocked(prev, "手机端已重新连接，上一笔操作已中止")...)
 	}
 	h.providers[slotKey] = &deviceProvider{
 		client:   c,
@@ -319,10 +601,13 @@ func (h *Hub) register(c *core.Client, replyID json.RawMessage, raw []byte) (any
 		}
 		h.cacheMu.Unlock()
 	}
+	for _, cancel := range replacedTaskCancels {
+		cancel()
+	}
 	if len(replaced) > 0 {
 		errReplaced := errors.New("手机端已重新连接，上一笔调用已中止")
 		for _, call := range replaced {
-			call.caller.Reply(call.replyID, nil, errReplaced)
+			call.complete(nil, errReplaced)
 		}
 	}
 	if len(matchedWaiters) > 0 && c != nil && len(replyID) > 0 {
@@ -381,7 +666,7 @@ func (h *Hub) popPendingForProviderLocked(prov *core.Client) []*pendingCall {
 	for id, call := range h.pending {
 		if call.provider == prov {
 			failCalls = append(failCalls, call)
-			delete(h.pending, id)
+			h.deletePendingLocked(id)
 		}
 	}
 	return failCalls
@@ -400,15 +685,20 @@ func (h *Hub) detachClientLocked(c *core.Client) []*pendingCall {
 
 func (h *Hub) handleUnregister(c *core.Client) (any, error) {
 	var failCalls []*pendingCall
+	var taskCancels []context.CancelFunc
 	h.mu.Lock()
 	if _, ok := h.clientDevice[c]; ok {
 		failCalls = h.detachClientLocked(c)
+		taskCancels = h.abortTasksForProviderLocked(c, "手机端已关闭手机工具，操作已中止")
 	}
 	h.mu.Unlock()
 
+	for _, cancel := range taskCancels {
+		cancel()
+	}
 	errOff := errors.New("手机端已关闭手机工具")
 	for _, call := range failCalls {
-		call.caller.Reply(call.replyID, nil, errOff)
+		call.complete(nil, errOff)
 	}
 	return map[string]any{}, nil
 }
@@ -523,26 +813,51 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 		binding, hasBinding = h.lookup(hostKey, provID)
 	}
 
-	// 在转发给手机端前，按对话最近一次 conv.send 的 rules 实时拦截被禁用的手机工具。
+	// 在转发给手机端前，按对话最近一次 conv.send 的 rules 实时拦截被禁用的手机工具（含一层 run_steps op/action）。
 	var msgHead struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
 		Params struct {
-			Name string `json:"name"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		} `json:"params"`
 	}
 	_ = json.Unmarshal(message, &msgHead)
-	if hasBinding && msgHead.Method == "tools/call" && msgHead.Params.Name != "" && binding.IsDenied(msgHead.Params.Name) {
-		return map[string]any{
-			"response": json.RawMessage(deniedToolCallReply(msgHead.ID, msgHead.Params.Name)),
-		}, nil
+	if hasBinding && msgHead.Method == "tools/call" && msgHead.Params.Name != "" {
+		var argsMap map[string]any
+		if msgHead.Params.Name == "run_steps" && len(bytes.TrimSpace(msgHead.Params.Arguments)) > 0 {
+			_ = json.Unmarshal(msgHead.Params.Arguments, &argsMap)
+		}
+		if deniedName, denied := deniedToolInCall(binding, msgHead.Params.Name, argsMap); denied {
+			return map[string]any{
+				"response": json.RawMessage(deniedToolCallReply(msgHead.ID, deniedName)),
+			}, nil
+		}
 	}
+
+	// 单一入口拦截 tools/call("run_gui_task")（天然覆盖 wake.go 重派）。
+	if msgHead.Method == "tools/call" && msgHead.Params.Name == runGUITaskToolName {
+		return h.handleRunGUITask(
+			c, replyID, msgHead.ID, msgHead.Params.Arguments,
+			hostEnv, hostKey, clientKey, wantDeviceID,
+			message, allowWake, waiter, binding, hasBinding, provID, offlineErr,
+		)
+	}
+
+	isGUIExclusive := msgHead.Method == "tools/call" && isGUIExclusiveTool(msgHead.Params.Name)
 
 	h.mu.Lock()
 	if waiter != nil && waiter.canceled {
 		delete(h.dispatchingWaiters, waiter)
 		h.mu.Unlock()
 		return core.Later, nil
+	}
+	if h.draining {
+		if waiter != nil {
+			delete(h.dispatchingWaiters, waiter)
+		}
+		h.mu.Unlock()
+		return nil, errors.New("核心正在退出，手机工具调用已中止")
 	}
 	prov = h.resolveClientLocked(wantDeviceID)
 	if prov == nil {
@@ -575,15 +890,27 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 			return nil, offlineErr()
 		}
 	}
-	h.seq++
-	reqID := fmt.Sprintf("ph-%d", h.seq)
+	var extGUISlotKey string
+	if isGUIExclusive {
+		resolvedSlot := h.clientDevice[prov]
+		extGUISlotKey = guiMutexKey(resolvedSlot, sessionSlotKey(hasBinding, binding, hostKey, clientKey))
+		if h.activeGUISlots[extGUISlotKey] != "" {
+			if waiter != nil {
+				delete(h.dispatchingWaiters, waiter)
+			}
+			h.mu.Unlock()
+			return mcpTextToolReply(msgHead.ID, "当前会话正在运行 run_gui_task，请等待其完成或取消后再直接调用手机界面工具。", true), nil
+		}
+	}
+	reqID := h.nextReqIDLocked()
 	call := &pendingCall{
-		reqID:     reqID,
-		caller:    c,
-		replyID:   replyID,
-		provider:  prov,
-		hostKey:   hostKey,
-		clientKey: clientKey,
+		reqID:      reqID,
+		caller:     c,
+		replyID:    replyID,
+		provider:   prov,
+		hostKey:    hostKey,
+		clientKey:  clientKey,
+		guiSlotKey: extGUISlotKey,
 	}
 	if hasBinding {
 		call.conv = binding.Conv
@@ -600,6 +927,9 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 			return core.Later, nil
 		}
 	}
+	if extGUISlotKey != "" {
+		h.externalGUICalls[extGUISlotKey]++
+	}
 	h.pending[reqID] = call
 	h.mu.Unlock()
 
@@ -608,10 +938,7 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 	push["message"] = message
 	if err := prov.Send(push); err != nil {
 		h.mu.Lock()
-		_, stillPending := h.pending[reqID]
-		if stillPending {
-			delete(h.pending, reqID)
-		}
+		_, stillPending := h.deletePendingLocked(reqID)
 		h.mu.Unlock()
 		if !stillPending {
 			return core.Later, nil
@@ -635,13 +962,13 @@ func (h *Hub) handleReply(c *core.Client, raw []byte) (any, error) {
 	h.mu.Lock()
 	call, ok := h.pending[p.RequestID]
 	if ok && call.provider == c {
-		delete(h.pending, p.RequestID)
+		h.deletePendingLocked(p.RequestID)
 	} else {
 		call = nil
 	}
 	h.mu.Unlock()
 	if call != nil {
-		call.caller.Reply(call.replyID, map[string]any{"response": p.Response}, nil)
+		call.complete(p.Response, nil)
 	}
 	return map[string]any{}, nil
 }

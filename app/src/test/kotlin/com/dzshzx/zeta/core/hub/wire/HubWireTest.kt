@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.hub.RemoteDirPickerStatus
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol
 import com.dzshzx.zeta.core.hub.defaultEffortForModel
+import com.dzshzx.zeta.core.parseCoreSettingsReply
 import java.io.File
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -658,6 +659,120 @@ class HubWireTest {
             )
         assertEquals(JsonPrimitive("hk-b64"), probeWithKey["expected"])
         assertEquals(JsonPrimitive("k-1"), probeWithKey["key"])
+    }
+
+    @Test
+    fun coreSettingsAndFastGuiEndpointWireDecodeStrictlyAndShareConversion() {
+        val strictCore =
+            HubWireJson.strictContractJson.decodeFromString(
+                CoreSettingsWire.serializer(),
+                """
+                {
+                  "auto_title": false,
+                  "idle_minutes": 30,
+                  "next_suggestion": false,
+                  "thinking_translate_enabled": true,
+                  "thinking_translate_base_url": "https://translate.example.com/v1",
+                  "thinking_translate_model": "mini",
+                  "thinking_translate_has_key": true,
+                  "thinking_translate_key_rev": 4,
+                  "fastgui_enabled": true,
+                  "fastgui_active_id": "ep-primary",
+                  "fastgui_max_turns": 60,
+                  "fastgui_endpoints": [
+                    {
+                      "id": "ep-primary",
+                      "name": "Primary",
+                      "base_url": "https://vision.example.com/v1",
+                      "model": "vision-v1",
+                      "reasoning_effort": "low",
+                      "has_key": true,
+                      "key_rev": 2
+                    }
+                  ]
+                }
+                """
+                    .trimIndent(),
+            )
+        assertTrue(strictCore.fastguiEnabled)
+        assertEquals("ep-primary", strictCore.fastguiActiveId)
+        assertEquals(60, strictCore.fastguiMaxTurns)
+        assertEquals(1, strictCore.fastguiEndpoints?.size)
+        val epWire = strictCore.fastguiEndpoints!!.single()
+        assertEquals("ep-primary", epWire.id)
+        assertEquals("Primary", epWire.name)
+        assertEquals("https://vision.example.com/v1", epWire.baseUrl)
+        assertEquals("vision-v1", epWire.model)
+        assertEquals("low", epWire.reasoningEffort)
+        assertTrue(epWire.hasKey)
+        assertEquals(2L, epWire.keyRev)
+
+        // parseCoreSettingsReply shares CoreSettingsWire and ignores extra server fields.
+        val parsed =
+            parseCoreSettingsReply(
+                HubWireJson.parseObject(
+                    """
+                    {
+                      "default_harness": "agy",
+                      "default_harness_set": true,
+                      "auto_title": true,
+                      "idle_minutes": 15,
+                      "next_suggestion": true,
+                      "fastgui_enabled": true,
+                      "fastgui_active_id": "ep-1",
+                      "fastgui_max_turns": 45,
+                      "fastgui_endpoints": [
+                        {"id": "", "name": "Ignored", "base_url": "https://x", "model": "m"},
+                        {"id": "ep-1", "name": "Main", "base_url": "https://a.example.com/v1", "model": "v1", "reasoning_effort": "low", "has_key": true, "key_rev": 3},
+                        {"id": "ep-1", "name": "Dup", "base_url": "https://b.example.com/v1", "model": "v2"}
+                      ]
+                    }
+                    """
+                        .trimIndent(),
+                ),
+            )
+        assertTrue(parsed.fastguiReady)
+        assertEquals("ep-1", parsed.activeFastGuiEndpoint?.id)
+        assertEquals(1, parsed.fastguiEndpoints.size)
+        assertEquals("Main", parsed.fastguiEndpoints.single().name)
+        assertEquals(45, parsed.fastguiMaxTurns)
+
+        // DeviceWire projects the same FastGUI fields via HubDevicesDecoder.
+        val snap =
+            HubDevicesDecoder.decodeSnapshot(
+                HubWireJson.parseObject(
+                    """
+                    {
+                      "seq": 10,
+                      "backend": "dev-1",
+                      "listed": "dev-1",
+                      "devices": [
+                        {
+                          "id": "dev-1",
+                          "name": "Host",
+                          "target": "u@h",
+                          "home": "/home/u",
+                          "settings_ready": true,
+                          "fastgui_enabled": true,
+                          "fastgui_active_id": "ep-2",
+                          "fastgui_max_turns": 80,
+                          "fastgui_endpoints": [
+                            {"id": "ep-2", "name": "Backup", "base_url": "https://backup.example.com/v1", "model": "v2", "reasoning_effort": "none", "has_key": false, "key_rev": 0}
+                          ]
+                        }
+                      ]
+                    }
+                    """
+                        .trimIndent(),
+                ),
+            )
+        val devSettings = snap.coreSettingsByBackend["dev-1"]!!
+        assertTrue(devSettings.fastguiReady)
+        assertEquals("Backup", devSettings.activeFastGuiEndpoint?.name)
+        assertEquals("none", devSettings.activeFastGuiEndpoint?.reasoningEffort)
+        assertEquals(80, devSettings.fastguiMaxTurns)
+        assertFalse(devSettings.copy(fastguiActiveId = "").fastguiReady)
+        assertFalse(devSettings.copy(fastguiEnabled = false).fastguiReady)
     }
 
     @Test

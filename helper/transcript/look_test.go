@@ -69,6 +69,8 @@ func TestTitleCodeRendersInOtherLanguage(t *testing.T) {
 		{"update_steps", `{"steps":[{"title":"a"},{"title":"b"}]}`},
 		{"write_file", `{"file_path":"/a/b.go","content":"x"}`},
 		{"mcp__phone__shell", `{"command":"id"}`},
+		{"mcp__zeta-phone-use__run_gui_task", `{"task":"打开微信"}`},
+		{"mcp__zeta-phone-use__run_gui_task", `{}`},
 		{"run_command", `{}`},
 	}
 	for _, tc := range cases {
@@ -229,6 +231,7 @@ func TestLookHasDetailMatchesPresentTool(t *testing.T) {
 	for _, name := range []string{
 		"mcp__zeta-phone-use__shell",
 		"mcp__zeta-phone-use__tap",
+		"mcp__zeta-phone-use__run_gui_task",
 		"mcp__zeta_phone_use__shell",
 		"mcp__phone__shell",
 		"mcp__phone__tap",
@@ -246,6 +249,7 @@ func TestLookHasDetailMatchesPresentTool(t *testing.T) {
 			{"ServerName": "zeta-phone-use", "ToolName": "shell", "Arguments": map[string]any{"command": "id"}},
 			{"ServerName": "zeta-phone-use", "ToolName": "shell", "Arguments": map[string]any{"command": "   "}},
 			{"ServerName": "zeta-phone-use", "ToolName": "tap", "Arguments": map[string]any{"node": 1}},
+			{"ServerName": "zeta-phone-use", "ToolName": "run_gui_task", "Arguments": map[string]any{"task": "打开设置"}},
 			{"ServerName": "phone", "ToolName": "shell", "Arguments": map[string]any{"command": "id"}},
 			{"ServerName": "phone", "ToolName": "shell", "Arguments": map[string]any{"command": "   "}},
 			{"ServerName": "phone", "ToolName": "tap", "Arguments": map[string]any{"node": 1}},

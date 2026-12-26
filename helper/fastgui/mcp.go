@@ -42,32 +42,87 @@ var GUIEngagingTools = extendToolSet(coreGUITools, "screen_record")
 
 var imageEdgeTools = coreGUITools
 
+const recursiveToolName = "run_gui_task"
+
+// FilterOptions controls which MCP tools are exposed to the vision model.
+// run_gui_task is ALWAYS hard-excluded to prevent recursive invocation.
+type FilterOptions struct {
+	AllowAll             bool
+	AllowTools           []string
+	ExtraTools           []string
+	SkipReleaseOnSuccess bool
+}
+
 // FilterTools selects tools exposed to the model:
-// - allowAll=true exposes all discovered tools;
-// - non-empty allowList exposes listed tools and auto-retains release_gui if any GUI-engaging tool is included;
-// - otherwise exposes the lean 13-tool DefaultGUITools set.
-func FilterTools(all []ToolDef, allowAll bool, allowList []string) []ToolDef {
-	if allowAll {
-		out := make([]ToolDef, len(all))
-		copy(out, all)
+// - allowAll=true exposes all discovered tools except run_gui_task;
+// - non-empty allowList exposes listed tools (plus any extraTools) and auto-retains release_gui if any GUI-engaging tool is included;
+// - otherwise exposes the lean 13-tool DefaultGUITools set unioned with extraTools.
+// run_gui_task is always hard-excluded.
+func FilterTools(all []ToolDef, allowAll bool, allowList []string, extraTools ...string) []ToolDef {
+	return FilterToolsWithOptions(all, FilterOptions{
+		AllowAll:   allowAll,
+		AllowTools: allowList,
+		ExtraTools: extraTools,
+	})
+}
+
+// FilterToolsWithOptions selects tools exposed to the model according to opts.
+// run_gui_task is always hard-excluded; release_gui is excluded when SkipReleaseOnSuccess is true.
+func FilterToolsWithOptions(all []ToolDef, opts FilterOptions) []ToolDef {
+	if opts.AllowAll {
+		out := make([]ToolDef, 0, len(all))
+		for _, td := range all {
+			if td.Name == recursiveToolName {
+				continue
+			}
+			if opts.SkipReleaseOnSuccess && td.Name == "release_gui" {
+				continue
+			}
+			out = append(out, td)
+		}
 		return out
 	}
 
 	var allowed map[string]bool
-	needRelease := false
-	if len(allowList) > 0 {
-		allowed = make(map[string]bool, len(allowList)+1)
-		for _, name := range allowList {
+	if len(opts.AllowTools) > 0 {
+		allowed = make(map[string]bool, len(opts.AllowTools)+len(opts.ExtraTools)+1)
+		needRelease := false
+		for _, raw := range opts.AllowTools {
+			name := strings.TrimSpace(raw)
+			if name == "" {
+				continue
+			}
 			allowed[name] = true
 			if GUIEngagingTools[name] {
 				needRelease = true
 			}
 		}
-		if needRelease {
+		for _, raw := range opts.ExtraTools {
+			name := strings.TrimSpace(raw)
+			if name == "" {
+				continue
+			}
+			allowed[name] = true
+			if GUIEngagingTools[name] {
+				needRelease = true
+			}
+		}
+		if needRelease && !opts.SkipReleaseOnSuccess {
 			allowed["release_gui"] = true
 		}
 	} else {
-		allowed = DefaultGUITools
+		allowed = maps.Clone(DefaultGUITools)
+		for _, raw := range opts.ExtraTools {
+			name := strings.TrimSpace(raw)
+			if name != "" {
+				allowed[name] = true
+			}
+		}
+	}
+
+	delete(allowed, recursiveToolName)
+	if opts.SkipReleaseOnSuccess {
+		delete(allowed, "release_gui")
 	}
 
 	out := make([]ToolDef, 0, len(allowed))
@@ -305,6 +360,26 @@ func stepOp(step map[string]any) string {
 		}
 	}
 	return ""
+}
+
+func runStepsHasOp(toolName string, args map[string]any, targetOp string) bool {
+	if toolName != "run_steps" {
+		return false
+	}
+	rawSteps, ok := args["steps"].([]any)
+	if !ok || len(rawSteps) == 0 {
+		return false
+	}
+	for _, raw := range rawSteps {
+		step, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if stepOp(step) == targetOp {
+			return true
+		}
+	}
+	return false
 }
 
 const (

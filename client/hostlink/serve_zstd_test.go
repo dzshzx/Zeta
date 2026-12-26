@@ -36,7 +36,7 @@ func TestServeZstdClientHandshakeAndImmediateFlush(t *testing.T) {
 			br := bufio.NewReader(inR)
 
 			// 1. 发 zeta_hello（声明支持 zstd）
-			_, _ = io.WriteString(outW, `{"type":"zeta_hello","protocol":10,"hostname":"zstd-box","compress":["zstd"]}`+"\n")
+			_, _ = io.WriteString(outW, `{"type":"zeta_hello","protocol":11,"hostname":"zstd-box","compress":["zstd"]}`+"\n")
 
 			// 2. 读客户端发来的 core.client，校验带了 compress:"zstd"
 			line, err := br.ReadBytes('\n')
@@ -202,7 +202,7 @@ func TestServeZstdClientHandshakeAndImmediateFlush(t *testing.T) {
 		go func() {
 			defer outW.Close()
 			br := bufio.NewReader(inR)
-			_, _ = io.WriteString(outW, `{"type":"zeta_hello","protocol":10,"hostname":"plain-box","compress":["zstd"]}`+"\n")
+			_, _ = io.WriteString(outW, `{"type":"zeta_hello","protocol":11,"hostname":"plain-box","compress":["zstd"]}`+"\n")
 			line, err := br.ReadBytes('\n')
 			if err != nil {
 				return

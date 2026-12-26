@@ -8,7 +8,6 @@
 
 - [ ] **在单层只读跨工具委派跑稳后，为 Antigravity 与 Codex 引入 Go 核心托管 Git worktree 的受控可写并行委派（里程碑 3）。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
 - [ ] **为跨端思维链翻译补齐手动思考强度调节，并将展开态升级为默认段级流式分段翻译（与 FastGUI 共享 `Protocol = 11`）。** [docs/task/26-12-26-thinking-translation-streaming.md](docs/task/26-12-26-thinking-translation-streaming.md)
-- [ ] **将 `hub/fastgui` 视觉小模型执行引擎下沉并接入 `zeta-phone-use` 主链路，补齐长程抗遗忘合成、可观测进度与跨端请求级取消。** [docs/task/26-12-26-fastgui-phone-use.md](docs/task/26-12-26-fastgui-phone-use.md)
 
 ## 先核实
 

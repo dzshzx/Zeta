@@ -193,6 +193,34 @@ func TestJSONContractFixtures(t *testing.T) {
 			if err := dec.Decode(dst); err != nil {
 				t.Fatalf("strict decode %s into %T: %v", tc.file, dst, err)
 			}
+			if tc.file == "state_android.json" {
+				st := dst.(*State)
+				if len(st.Devices) != 1 {
+					t.Fatalf("state_android.json devices len = %d, want 1", len(st.Devices))
+				}
+				dev := st.Devices[0]
+				if !dev.FastGUIEnabled || dev.FastGUIActiveID != "ep-primary" || dev.FastGUIMaxTurns != 60 || len(dev.FastGUIEndpoints) != 2 {
+					t.Fatalf("state_android.json FastGUI 投影往返不匹配：%+v", dev)
+				}
+				wantPrimary := sessionproto.FastGUIEndpoint{
+					ID:              "ep-primary",
+					Name:            "主力视觉",
+					BaseURL:         "https://vision.example.com/v1",
+					Model:           "vision-pro",
+					ReasoningEffort: "low",
+					HasKey:          true,
+					KeyRev:          2,
+				}
+				wantBackup := sessionproto.FastGUIEndpoint{
+					ID:      "ep-backup",
+					Name:    "本地备用",
+					BaseURL: "http://127.0.0.1:8000/v1",
+					Model:   "local-vision",
+				}
+				if dev.FastGUIEndpoints[0] != wantPrimary || dev.FastGUIEndpoints[1] != wantBackup {
+					t.Fatalf("state_android.json FastGUIEndpoints 往返不匹配：got=%+v", dev.FastGUIEndpoints)
+				}
+			}
 		})
 	}
 }
@@ -271,6 +299,26 @@ func androidState() State {
 				ThinkingTranslateModel:   "gpt-4o-mini",
 				ThinkingTranslateHasKey:  true,
 				ThinkingTranslateKeyRev:  2,
+				FastGUIEnabled:           true,
+				FastGUIActiveID:          "ep-primary",
+				FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
+					{
+						ID:              "ep-primary",
+						Name:            "主力视觉",
+						BaseURL:         "https://vision.example.com/v1",
+						Model:           "vision-pro",
+						ReasoningEffort: "low",
+						HasKey:          true,
+						KeyRev:          2,
+					},
+					{
+						ID:      "ep-backup",
+						Name:    "本地备用",
+						BaseURL: "http://127.0.0.1:8000/v1",
+						Model:   "local-vision",
+					},
+				},
+				FastGUIMaxTurns: 60,
 			},
 		},
 		Listed:  "",
@@ -389,6 +437,9 @@ func TestCoreForwardContract(t *testing.T) {
 		"system.cli_install",
 		"system.translate_thinking",
 		"system.test_thinking_translate",
+		"system.save_fastgui_endpoint",
+		"system.delete_fastgui_endpoint",
+		"system.test_fastgui",
 		"diag.list",
 		"storage.scan",
 		"images.file",
@@ -440,6 +491,9 @@ func TestCoreForwardContract(t *testing.T) {
 		if d := coreCallTimeout(slowMethod); d <= coreTimeout {
 			t.Errorf("coreCallTimeout(%q) = %v, 必须大于 coreTimeout (%v)", slowMethod, d, coreTimeout)
 		}
+	}
+	if _, inSlow := slowMethods["system.test_fastgui"]; inSlow {
+		t.Error("system.test_fastgui 不得进入 slowMethods")
 	}
 
 	modelsReply := modelChoices{

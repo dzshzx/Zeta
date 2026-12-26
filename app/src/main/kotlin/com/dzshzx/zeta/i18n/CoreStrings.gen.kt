@@ -2549,6 +2549,13 @@ object CoreStrings {
     fun chatToolPhoneReleaseGui(): String = catalog.say("chatToolPhoneReleaseGui")
 
     /**
+     * 「手机 · 快速操作」
+     *
+     * 工具步骤的标题：委派视觉模型在手机上执行界面操作任务。
+     */
+    fun chatToolPhoneRunGuiTask(): String = catalog.say("chatToolPhoneRunGuiTask")
+
+    /**
      * 「手机 · 读取屏幕」
      *
      * 工具步骤的标题：读取手机屏幕。
@@ -3800,4 +3807,88 @@ object CoreStrings {
      * 出错应答：思维链翻译 API Key 超过 64 KiB 字节上限。
      */
     fun errThinkingTranslateKeyTooLong(): String = catalog.say("errThinkingTranslateKeyTooLong")
+
+    /**
+     * 「端点标识只能包含小写字母、数字、下划线和连字符，须以小写字母或数字开头，最长 64 个字符」
+     *
+     * 出错应答：FastGUI 端点标识格式不合法。
+     */
+    fun errFastGUIEndpointID(): String = catalog.say("errFastGUIEndpointID")
+
+    /**
+     * 「端点名称不能为空、不能包含控制字符，且最长 80 个字符」
+     *
+     * 出错应答：FastGUI 端点名称为空、含控制字符或超过 80 个字符。
+     */
+    fun errFastGUIEndpointName(): String = catalog.say("errFastGUIEndpointName")
+
+    /**
+     * 「端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名、密码、查询参数或片段」
+     *
+     * 出错应答：FastGUI 端点 Base URL 格式非法。
+     */
+    fun errFastGUIBaseURL(): String = catalog.say("errFastGUIBaseURL")
+
+    /**
+     * 「模型名称不能为空、不能包含空白或控制字符，且最长 200 字节」
+     *
+     * 出错应答：FastGUI 模型名称不合法。
+     */
+    fun errFastGUIModel(): String = catalog.say("errFastGUIModel")
+
+    /**
+     * 「思考强度无效（仅支持留空、none、low、medium、high 或 xhigh）」
+     *
+     * 出错应答：FastGUI 端点思考强度不在协议允许的取值范围内。
+     */
+    fun errFastGUIReasoningEffort(): String = catalog.say("errFastGUIReasoningEffort")
+
+    /**
+     * 「API Key 不能包含空白或控制字符」
+     *
+     * 出错应答：FastGUI 端点 API Key 包含空白或控制字符。
+     */
+    fun errFastGUIAPIKey(): String = catalog.say("errFastGUIAPIKey")
+
+    /**
+     * 「API Key 超出最大长度限制（64 KiB）」
+     *
+     * 出错应答：FastGUI 端点 API Key 超过 64 KiB 字节上限。
+     */
+    fun errFastGUIKeyTooLong(): String = catalog.say("errFastGUIKeyTooLong")
+
+    /**
+     * 「最大执行轮数须为 0（默认 45）或 1～{max} 之间的整数」
+     *
+     * 出错应答：FastGUI 最大执行轮数不在合法范围内，max 是上限。
+     */
+    fun errFastGUIMaxTurns(max: String): String = catalog.say("errFastGUIMaxTurns", mapOf("max" to max))
+
+    /**
+     * 「更换端点源站时，不能沿用该端点已存 API Key；请显式填写新密钥或传空串清空旧密钥」
+     *
+     * 出错应答：保存或测试已有 FastGUI 端点时更换了端点源站且旧端点存在密钥，但未显式提供新 API Key 或传空串。
+     */
+    fun errFastGUIOriginKeyRequired(): String = catalog.say("errFastGUIOriginKeyRequired")
+
+    /**
+     * 「该端点配置不存在或已被删除」
+     *
+     * 出错应答：引用的 FastGUI endpoint_id 在主机配置中不存在。
+     */
+    fun errFastGUIEndpointNotFound(): String = catalog.say("errFastGUIEndpointNotFound")
+
+    /**
+     * 「端点配置数量已达上限（最多 {max} 套）」
+     *
+     * 出错应答：新增 FastGUI 端点时已达到主机允许保存的最大数量上限，max 是上限。
+     */
+    fun errFastGUITooManyEndpoints(max: String): String = catalog.say("errFastGUITooManyEndpoints", mapOf("max" to max))
+
+    /**
+     * 「端点「{name}」的密钥文件缺失或不可读，请重新填写密钥或切换其他备用端点」
+     *
+     * 出错应答：FastGUI 端点声明了密钥版本（key_rev > 0），但对应版本密钥文件缺失或不可读，name 是端点名称。
+     */
+    fun errFastGUIKeyUnavailable(name: String): String = catalog.say("errFastGUIKeyUnavailable", mapOf("name" to name))
 }

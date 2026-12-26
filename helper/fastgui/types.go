@@ -5,6 +5,7 @@ package fastgui
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/openaiclient"
@@ -27,6 +28,18 @@ const (
 	DisplayMain DisplayMode = "main"
 )
 
+// RunStatus identifies the terminal outcome of an Executor.Run or Service.Run invocation.
+type RunStatus string
+
+const (
+	StatusCompleted RunStatus = "completed"
+	StatusNeedsUser RunStatus = "needs_user"
+	StatusBlocked   RunStatus = "blocked"
+	StatusMaxTurns  RunStatus = "max_turns"
+	StatusCancelled RunStatus = "cancelled"
+	StatusError     RunStatus = "error"
+)
+
 // Default tuning constants locked by controlled ablation and red-team audits.
 const (
 	DefaultMaxTurns               = 45
@@ -37,6 +50,8 @@ const (
 	DefaultMaxImageEdge           = 1056
 	DefaultMaxTokens              = openaiclient.DefaultMaxTokens
 	DefaultRequestTimeout         = openaiclient.DefaultRequestTimeout
+	DefaultProbeTimeout           = 40 * time.Second
+	DefaultProbeMaxTokens         = 1024
 	DefaultToolTimeout            = 30 * time.Second
 	DefaultMaxToolTimeout         = 90 * time.Second
 	DefaultMaxConsecutiveTimeouts = 2
@@ -45,9 +60,54 @@ const (
 
 // Sentinel errors returned by fastgui components.
 var (
-	ErrEmptyConfig   = openaiclient.ErrEmptyConfig
-	ErrBridgeTimeout = errors.New("fastgui: consecutive MCP tool timeouts exceeded threshold")
+	ErrEmptyConfig     = openaiclient.ErrEmptyConfig
+	ErrBridgeTimeout   = errors.New("fastgui: consecutive MCP tool timeouts exceeded threshold")
+	ErrServiceDrained  = errors.New("fastgui: service is shutting down")
+	ErrServiceDisabled = errors.New("fastgui: service is disabled")
+	ErrNotConfigured   = errors.New("fastgui: active endpoint is not configured")
 )
+
+type turnContextKey struct{}
+type internalCleanupKey struct{}
+
+// TurnFromContext returns the 1-based model turn injected by Executor.Run into
+// MCPCaller.CallTool contexts, or 0 if not present.
+func TurnFromContext(ctx context.Context) int {
+	if ctx == nil {
+		return 0
+	}
+	if turn, ok := ctx.Value(turnContextKey{}).(int); ok && turn > 0 {
+		return turn
+	}
+	return 0
+}
+
+func withTurn(ctx context.Context, turn int) context.Context {
+	if turn <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, turnContextKey{}, turn)
+}
+
+// IsInternalCleanup reports whether ctx belongs to Executor's trusted internal cleanup
+// path (stopping active screen_record or fallback release_gui).
+func IsInternalCleanup(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	v, _ := ctx.Value(internalCleanupKey{}).(bool)
+	return v
+}
+
+func withInternalCleanup(ctx context.Context) context.Context {
+	return context.WithValue(ctx, internalCleanupKey{}, true)
+}
+
+// DefaultKeepReasoning returns whether historical reasoning_content should be preserved
+// by default for the given reasoningEffort setting (enabled unless explicitly "none").
+func DefaultKeepReasoning(reasoningEffort string) bool {
+	return !strings.EqualFold(strings.TrimSpace(reasoningEffort), "none")
+}
 
 // APIStatusError represents a non-2xx HTTP response from the model endpoint with secrets redacted.
 type APIStatusError = openaiclient.APIStatusError
@@ -156,9 +216,15 @@ type Config struct {
 	ReleaseTimeout         time.Duration
 	AllowAllTools          bool
 	AllowTools             []string
-	KeepReasoning          bool
-	DisableLoopGuard       bool
-	OnStep                 func(StepEvent)
+	ExtraTools             []string
+	SkipReleaseOnSuccess   bool
+	// KeepReasoning controls whether assistant reasoning_content is retained across turns.
+	// When nil, defaults to DefaultKeepReasoning(client.ReasoningEffort()) (true unless "none").
+	KeepReasoning    *bool
+	DisableLoopGuard bool
+	EndpointName     string
+	StandbyCount     int
+	OnStep           func(StepEvent)
 }
 
 func (c Config) withDefaults() Config {
@@ -198,12 +264,21 @@ func (c Config) withDefaults() Config {
 	if c.ReleaseTimeout <= 0 {
 		c.ReleaseTimeout = DefaultReleaseTimeout
 	}
+	if c.StandbyCount < 0 {
+		c.StandbyCount = 0
+	}
+	c.EndpointName = strings.TrimSpace(c.EndpointName)
 	return c
 }
 
-// RunResult summarizes a completed Executor.Run invocation.
+// RunResult summarizes a completed Executor.Run or Service.Run invocation.
 type RunResult struct {
+	Status              RunStatus     `json:"status"`
+	EndpointName        string        `json:"endpoint_name,omitempty"`
 	Reply               string        `json:"reply"`
+	LastObservation     string        `json:"last_observation,omitempty"`
+	Warnings            []string      `json:"warnings,omitempty"`
+	Error               string        `json:"error,omitempty"`
 	Turns               int           `json:"turns"`
 	HitMaxTurns         bool          `json:"hit_max_turns"`
 	ReleasedGUI         bool          `json:"released_gui"`

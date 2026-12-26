@@ -2,6 +2,7 @@ package fakeagy
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,14 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
+
+// DefaultMCPCallTimeout 是剧本 mcpCall 步骤执行 tools/call 的默认超时（放宽以支撑长程 run_gui_task 端到端测试）。
+const DefaultMCPCallTimeout = 10 * time.Minute
+
+// DefaultMCPServerName 是 mcpCall 开启 emitToolCall 时未指定 ServerName 的默认 MCP 服务器名。
+const DefaultMCPServerName = "zeta-phone-use"
+
+const mcpInitTimeout = 15 * time.Second
 
 // MCPConfigPath 返回隔离 HOME 下 Antigravity 用户级 MCP 配置文件路径（<home>/.gemini/config/mcp_config.json）。
 func MCPConfigPath(home string) string {
@@ -227,60 +236,214 @@ func writeMCPConfig(home string, cfg mcpConfigFile) error {
 }
 
 // stdioMCPClient 是纯 Go 的轻量 stdio MCP 客户端，供剧本里的 mcpCall 步骤直接调用本地 MCP 进程。
-type stdioMCPClient struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout *bufio.Reader
-	mu     sync.Mutex
-	nextID int
+type mcpReadResp struct {
+	raw json.RawMessage
+	err error
 }
 
-func callStdioMCPTool(ctx context.Context, binPath, toolName string, arguments json.RawMessage) (json.RawMessage, error) {
+type stdioMCPClient struct {
+	stdin      io.WriteCloser
+	stdoutR    *os.File
+	writeMu    sync.Mutex
+	mu         sync.Mutex
+	nextID     int
+	pending    map[int]chan mcpReadResp
+	readErr    error
+	readClosed bool
+	readerDone chan struct{}
+}
+
+func newStdioMCPClient(stdin io.WriteCloser, stdoutR *os.File) *stdioMCPClient {
+	c := &stdioMCPClient{
+		stdin:      stdin,
+		stdoutR:    stdoutR,
+		pending:    map[int]chan mcpReadResp{},
+		readerDone: make(chan struct{}),
+	}
+	go c.readLoop()
+	return c
+}
+
+func (c *stdioMCPClient) readLoop() {
+	defer close(c.readerDone)
+	br := bufio.NewReaderSize(c.stdoutR, 64*1024)
+	for {
+		line, err := br.ReadBytes('\n')
+		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
+			var msg struct {
+				ID     int             `json:"id"`
+				Result json.RawMessage `json:"result"`
+				Error  *struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if json.Unmarshal(trimmed, &msg) == nil && msg.ID > 0 {
+				c.mu.Lock()
+				ch, ok := c.pending[msg.ID]
+				if ok {
+					delete(c.pending, msg.ID)
+				}
+				c.mu.Unlock()
+				if ok {
+					if msg.Error != nil {
+						ch <- mcpReadResp{err: errors.New(msg.Error.Message)}
+					} else {
+						ch <- mcpReadResp{raw: msg.Result}
+					}
+				}
+			}
+		}
+		if err != nil {
+			c.mu.Lock()
+			c.readErr = err
+			c.readClosed = true
+			for id, ch := range c.pending {
+				delete(c.pending, id)
+				ch <- mcpReadResp{err: err}
+			}
+			c.mu.Unlock()
+			return
+		}
+	}
+}
+
+func (c *stdioMCPClient) closeAndWaitReader() {
+	timer := time.NewTimer(200 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-c.readerDone:
+	case <-timer.C:
+		_ = c.stdoutR.Close()
+		<-c.readerDone
+	}
+	_ = c.stdoutR.Close()
+}
+
+func normalizeMCPArguments(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || !json.Valid(trimmed) {
+		return json.RawMessage(`{}`)
+	}
+	return trimmed
+}
+
+func mcpResultToToolUpdate(res json.RawMessage) (string, []ACPToolBlock) {
+	status := "completed"
+	var parsed struct {
+		IsError bool `json:"isError"`
+		Content []struct {
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			MimeType string `json:"mimeType"`
+			Data     string `json:"data"`
+		} `json:"content"`
+	}
+	var blocks []ACPToolBlock
+	if json.Unmarshal(res, &parsed) == nil {
+		if parsed.IsError {
+			status = "failed"
+		}
+		for _, item := range parsed.Content {
+			switch {
+			case item.Type == "image" && item.Data != "":
+				blocks = append(blocks, ACPToolBlock{
+					Type: "content",
+					Content: &ACPInnerBlock{
+						Type:     "image",
+						MimeType: item.MimeType,
+						Data:     item.Data,
+					},
+				})
+			case item.Text != "":
+				blocks = append(blocks, ACPToolBlock{
+					Type:    "content",
+					Content: &ACPInnerBlock{Type: "text", Text: item.Text},
+				})
+			}
+		}
+	}
+	if len(blocks) == 0 {
+		if trimmed := bytes.TrimSpace(res); len(trimmed) > 0 {
+			blocks = append(blocks, ACPToolBlock{
+				Type:    "content",
+				Content: &ACPInnerBlock{Type: "text", Text: string(trimmed)},
+			})
+		}
+	}
+	return status, blocks
+}
+
+func callStdioMCPTool(ctx context.Context, binPath, toolName string, arguments json.RawMessage, timeout time.Duration) (res json.RawMessage, err error) {
 	if strings.TrimSpace(binPath) == "" {
 		return nil, errors.New("mcp server binary not configured")
 	}
-	if len(arguments) == 0 {
-		arguments = json.RawMessage(`{}`)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, binPath)
-	stdin, err := cmd.StdinPipe()
+	if timeout <= 0 {
+		timeout = DefaultMCPCallTimeout
+	}
+	arguments = normalizeMCPArguments(arguments)
+
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	procCtx, cancelProc := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(procCtx, binPath)
+	cmd.Stdout = stdoutW
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		cancelProc()
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		cancelProc()
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
 		return nil, err
 	}
-	c := &stdioMCPClient{
-		cmd:    cmd,
-		stdin:  stdin,
-		stdout: bufio.NewReaderSize(stdout, 64*1024),
-	}
+	_ = stdoutW.Close()
+
+	c := newStdioMCPClient(stdin, stdoutR)
 	defer func() {
 		_ = stdin.Close()
-		_ = cmd.Wait()
+		waitCh := make(chan error, 1)
+		go func() { waitCh <- cmd.Wait() }()
+		grace := 500 * time.Millisecond
+		if ctx.Err() != nil || err != nil {
+			grace = 200 * time.Millisecond
+		}
+		graceTimer := time.NewTimer(grace)
+		select {
+		case <-waitCh:
+			graceTimer.Stop()
+		case <-graceTimer.C:
+			cancelProc()
+			<-waitCh
+		}
+		cancelProc()
+		c.closeAndWaitReader()
 	}()
 
+	initTimeout := min(timeout, mcpInitTimeout)
 	if _, err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": "2025-11-25",
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "fakeagy", "version": DefaultVersion},
-	}); err != nil {
+	}, initTimeout); err != nil {
 		return nil, err
 	}
 	_ = c.notify("notifications/initialized", nil)
 	return c.call(ctx, "tools/call", map[string]any{
 		"name":      toolName,
 		"arguments": arguments,
-	})
+	}, timeout)
 }
 
 func (c *stdioMCPClient) notify(method string, params any) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	msg := map[string]any{"jsonrpc": "2.0", "method": method}
 	if params != nil {
 		msg["params"] = params
@@ -289,65 +452,56 @@ func (c *stdioMCPClient) notify(method string, params any) error {
 	if err != nil {
 		return err
 	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
 	_, err = c.stdin.Write(append(b, '\n'))
 	return err
 }
 
-func (c *stdioMCPClient) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+func (c *stdioMCPClient) call(ctx context.Context, method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	ch := make(chan mcpReadResp, 1)
 	c.mu.Lock()
+	if c.readClosed {
+		err := c.readErr
+		c.mu.Unlock()
+		if err == nil {
+			err = io.EOF
+		}
+		return nil, err
+	}
 	c.nextID++
 	id := c.nextID
+	c.pending[id] = ch
+	c.mu.Unlock()
+
+	defer func() {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+	}()
+
 	req := map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}
 	b, err := json.Marshal(req)
 	if err != nil {
-		c.mu.Unlock()
 		return nil, err
 	}
-	if _, err := c.stdin.Write(append(b, '\n')); err != nil {
-		c.mu.Unlock()
+	c.writeMu.Lock()
+	_, err = c.stdin.Write(append(b, '\n'))
+	c.writeMu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	c.mu.Unlock()
 
-	type readRes struct {
-		raw json.RawMessage
-		err error
-	}
-	resCh := make(chan readRes, 1)
-	go func() {
-		for {
-			line, err := c.stdout.ReadBytes('\n')
-			if err != nil {
-				resCh <- readRes{err: err}
-				return
-			}
-			var msg struct {
-				ID     int             `json:"id"`
-				Result json.RawMessage `json:"result"`
-				Error  *struct {
-					Message string `json:"message"`
-				} `json:"error"`
-			}
-			if json.Unmarshal(line, &msg) != nil || msg.ID != id {
-				continue
-			}
-			if msg.Error != nil {
-				resCh <- readRes{err: errors.New(msg.Error.Message)}
-				return
-			}
-			resCh <- readRes{raw: msg.Result}
-			return
-		}
-	}()
-
-	timer := time.NewTimer(15 * time.Second)
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
+		_ = c.notify("notifications/cancelled", map[string]any{"requestId": id})
 		return nil, ctx.Err()
 	case <-timer.C:
+		_ = c.notify("notifications/cancelled", map[string]any{"requestId": id})
 		return nil, errors.New("mcp call timed out")
-	case r := <-resCh:
+	case r := <-ch:
 		return r.raw, r.err
 	}
 }

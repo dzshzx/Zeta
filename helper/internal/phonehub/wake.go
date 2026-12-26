@@ -134,10 +134,10 @@ func (w *wakeWaiter) matchesSlot(slotKey string) bool {
 	return w.wantDeviceID == "" || phonemcp.MemoryDeviceKey(w.wantDeviceID) == slotKey
 }
 
-// tryEnqueueWake 在提供端仍离线时挂入唤醒等待队列并单飞触发唤醒；若期间提供端已上线则返回 false。
+// tryEnqueueWake 在提供端仍离线时挂入唤醒等待队列并单飞触发唤醒；若期间提供端已上线或核心正在排空则返回 false。
 func (h *Hub) tryEnqueueWake(c *core.Client, replyID json.RawMessage, hostEnv, clientKey, wantDeviceID string, message json.RawMessage, wakeCfg WakeConfig) bool {
 	h.mu.Lock()
-	if h.resolveClientLocked(wantDeviceID) != nil {
+	if h.draining || h.resolveClientLocked(wantDeviceID) != nil {
 		h.mu.Unlock()
 		return false
 	}

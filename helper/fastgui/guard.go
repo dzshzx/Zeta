@@ -123,9 +123,10 @@ func obsTextHash(text string) string {
 
 // ObserveResult carries per-turn Guard findings along with decoded frame/ANR flags.
 type ObserveResult struct {
-	Alert   *GuardAlert
-	IsBlack bool
-	IsANR   bool
+	Alert       *GuardAlert
+	IsBlack     bool
+	IsANR       bool
+	TreeChanged bool
 }
 
 // Observe updates LoopGuard state with the latest turn outcome and returns any stuck alert.
@@ -139,6 +140,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 	sig := actionSignature(ev.ToolName, ev.Args)
 	obsH := obsTextHash(ev.ObsText)
 	obsChanged := g.lastObsHash != "" && obsH != g.lastObsHash
+	textObsChanged := obsChanged
 
 	// App switch clears black-screen streak and history window cleanly, while preserving
 	// lastActionSig/sameActionCnt so repeating the exact same open_app still trips GuardRepeatAction.
@@ -150,6 +152,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		g.window = g.window[:0]
 		g.lastObsHash = ""
 		obsChanged = false
+		textObsChanged = false
 	}
 
 	var imgHash string
@@ -209,7 +212,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		g.window = g.window[:n]
 	}
 
-	res := ObserveResult{IsBlack: isBlack, IsANR: isANR}
+	res := ObserveResult{IsBlack: isBlack, IsANR: isANR, TreeChanged: textObsChanged}
 
 	// Priority 1: Android ANR dialog.
 	if isANR {

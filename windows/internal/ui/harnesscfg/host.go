@@ -27,7 +27,9 @@ type Host struct {
 	run, post             func(func()) // 同 Options 的 Run、Post
 	settings              hub.CoreSettingsBinding
 	thinkingTranslateTest hub.ThinkingTranslateTestCaller
+	fastGUITest           hub.FastGUITestCaller
 	scope                 *async.Scope
+	fastGUITestSlot       *async.Slot
 	coreSettings          *sessionproto.CoreSettings // 完整主机级核心设置缓存，还没读到时是 nil
 	idleWorking           bool                       // 正在改闲置超时
 	autoTitleWorking      bool                       // 正在改自动生成对话标题
@@ -38,6 +40,7 @@ type Host struct {
 	phoneMcp              *coreapi.PhoneMcpStatus    // 主机级 zeta-phone-use 安装状态，还没读到时是 nil
 	phoneMcpWorking       bool                       // 正在安装或卸载 zeta-phone-use
 	translateForm         thinkingTranslateForm      // 思维链翻译配置表单弹窗状态
+	fastGUI               fastGUIState               // 手机快速操作（FastGUI）设置与端点编辑弹窗状态
 	notice                *notice
 }
 
@@ -93,6 +96,7 @@ func NewHost(core *coreapi.Client, run, post func(func())) *Host {
 		func(fn func()) { h.run(fn) },
 		func(fn func()) { h.post(fn) },
 	))
+	h.fastGUITestSlot = h.scope.Slot()
 	return h
 }
 
@@ -105,6 +109,12 @@ func (h *Host) BindSettings(settings hub.CoreSettingsBinding) *Host {
 // BindThinkingTranslateTest 绑定经中枢 serve[bulk] 构造的思维链翻译连通性测试调用器。
 func (h *Host) BindThinkingTranslateTest(caller hub.ThinkingTranslateTestCaller) *Host {
 	h.thinkingTranslateTest = caller
+	return h
+}
+
+// BindFastGUITest 绑定经中枢 serve[bulk] 构造的 FastGUI 端点连通性测试调用器。
+func (h *Host) BindFastGUITest(caller hub.FastGUITestCaller) *Host {
+	h.fastGUITest = caller
 	return h
 }
 
@@ -136,7 +146,7 @@ func (h *Host) Load() {
 }
 
 func (h *Host) cacheCoreSettings(cs sessionproto.CoreSettings) {
-	cp := cs
+	cp := cs.Clone()
 	h.coreSettings = &cp
 }
 
@@ -157,13 +167,17 @@ func (h *Host) loadSettings() {
 	})
 }
 
-// Group 显示主机上的跨对话互通、手机控制、自动生成对话标题、下一句建议、闲置超时和思维链翻译。读到新设置、离线态变化或开始写入时更新控件。
+// Group 显示主机上的跨对话互通、手机控制、手机快速操作（FastGUI）、自动生成对话标题、下一句建议、闲置超时和思维链翻译。读到新设置、离线态变化或开始写入时更新控件。
 func (h *Host) Group(title, footer string) {
+	c := ui.Current()
 	type state struct {
 		offline                            bool
 		peer                               *coreapi.PeerMcpStatus
 		phone                              *coreapi.PhoneMcpStatus
 		csReady                            bool
+		fastGUIEnabled                     bool
+		fastGUIReady                       bool
+		fastGUIActiveName                  string
 		autoTitle                          bool
 		nextSuggestion                     bool
 		idle                               int
@@ -176,14 +190,19 @@ func (h *Host) Group(title, footer string) {
 		nextSuggestionWorking, idleWorking bool
 		peerWorking, phoneWorking          bool
 		syncGen                            uint64
+		locale                             string
 	}
 	ui.DynamicOn(viewstate.Bind(func() state {
 		cs, csReady := h.currentCoreSettings()
+		fgEnabled, fgReady, fgActiveName := fastGUIScalarKey(cs)
 		return state{
 			offline:               h.core == nil,
 			peer:                  h.peerMcp,
 			phone:                 h.phoneMcp,
 			csReady:               csReady,
+			fastGUIEnabled:        fgEnabled,
+			fastGUIReady:          fgReady,
+			fastGUIActiveName:     fgActiveName,
 			autoTitle:             cs.AutoTitle,
 			nextSuggestion:        cs.NextSuggestion,
 			idle:                  cs.IdleMinutes,
@@ -198,11 +217,13 @@ func (h *Host) Group(title, footer string) {
 			peerWorking:           h.peerMcpWorking,
 			phoneWorking:          h.phoneMcpWorking,
 			syncGen:               h.syncGen,
+			locale:                c.Locale(),
 		}
 	}), func(state) {
 		widget.Group(title, footer, func(l *widget.List) {
 			h.peerMcpRow(l)
 			h.phoneMcpRow(l)
+			h.fastGUIRow(l)
 			h.autoTitleRow(l)
 			h.nextSuggestionRow(l)
 			h.idleRow(l)
@@ -416,11 +437,21 @@ func (h *Host) applySettingsWith(working *bool, patch sessionproto.CoreSettingsP
 		return
 	}
 	*working = true
+	h.applyCoreWrite(func(ctx context.Context) (sessionproto.CoreSettings, error) {
+		return h.core.SetSettings(ctx, patch)
+	}, func(err error) {
+		*working = false
+		if onDone != nil {
+			onDone(err)
+		}
+	})
+}
+
+func (h *Host) applyCoreWrite(call func(ctx context.Context) (sessionproto.CoreSettings, error), onDone func(err error)) {
 	finishWrite := h.settings.BeginWrite()
 	h.scope.GoTimeout(timeout, func(ctx context.Context) func() {
-		cs, err := h.core.SetSettings(ctx, patch)
+		cs, err := call(ctx)
 		return func() {
-			*working = false
 			h.syncGen++
 			if err == nil {
 				if current, ok := finishWrite(cs); ok {
@@ -698,5 +729,6 @@ func (h *Host) thinkingTranslateDialog() {
 // Dialogs 是改没成时的提示框与主机设置弹窗；和主机设置画在同一页上。
 func (h *Host) Dialogs() {
 	drawNotice(&h.notice)
+	h.fastGUIDialog()
 	h.thinkingTranslateDialog()
 }

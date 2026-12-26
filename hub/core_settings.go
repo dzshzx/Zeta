@@ -64,7 +64,7 @@ type FinishCoreSettings func(sessionproto.CoreSettings) (sessionproto.CoreSettin
 // BeginRead 按发起顺序给读取编号。期间收到的设置推送、写入回执或后发读取优先。
 func (b CoreSettingsBinding) BeginRead() FinishCoreSettings {
 	if b.h == nil {
-		return func(s sessionproto.CoreSettings) (sessionproto.CoreSettings, bool) { return s, true }
+		return func(s sessionproto.CoreSettings) (sessionproto.CoreSettings, bool) { return s.Clone(), true }
 	}
 	version := b.state.reserveVersion()
 	return func(s sessionproto.CoreSettings) (sessionproto.CoreSettings, bool) {
@@ -89,7 +89,7 @@ func (b CoreSettingsBinding) BeginWrite() FinishCoreSettings {
 		}
 		if b.state.lastWrite == last {
 			b.h.ReceiveCoreSettings(b.id, s)
-		} else if b.state.snap != s {
+		} else if !b.state.snap.Equal(s) {
 			finish := b.BeginRead()
 			core := b.h.sessionsCall(b.id)
 			b.h.background(sessionsTimeout, func(ctx context.Context) func() {
@@ -123,8 +123,8 @@ func (h *Hub) applyCoreSettings(st *coreSettingsState, snap sessionproto.CoreSet
 	} else {
 		snap.DefaultHarness = sessionproto.DefaultNewHarness()
 	}
-	changed := !st.ready || st.snap != snap
-	st.snap = snap
+	changed := !st.ready || !st.snap.Equal(snap)
+	st.snap = snap.Clone()
 	st.version = version
 	st.ready = true
 	if changed {
@@ -141,7 +141,7 @@ func (h *Hub) CoreSettings(id string) (sessionproto.CoreSettings, bool) {
 func (h *Hub) coreSettingsFor(id string, host *sshlink.Host) (sessionproto.CoreSettings, bool) {
 	st := h.coreSettings[id]
 	if st != nil && st.ready {
-		return st.snap, true
+		return st.snap.Clone(), true
 	}
 	defaultHarness := ""
 	if st != nil {

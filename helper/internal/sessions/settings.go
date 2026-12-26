@@ -11,7 +11,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// SettingsHandler 挂载 system.settings、system.set_settings 与 system.settings_watch，
+// SettingsHandler 挂载 system.settings、system.set_settings、system.settings_watch、
+// system.save_fastgui_endpoint 与 system.delete_fastgui_endpoint，
 // 统一管理主机级核心设置并向所有订阅客户端实时广播变更。
 type SettingsHandler struct {
 	store *sysops.SettingsStore
@@ -48,6 +49,38 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		}
 		h.sendMu.Lock()
 		snap, changed, err := h.store.Update(patch)
+		if err == nil && changed {
+			h.broadcast(snap)
+		}
+		h.sendMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return snap, nil
+	case "system.save_fastgui_endpoint":
+		var in sysops.FastGUIEndpointInput
+		if err := json.Unmarshal(r.Raw, &in); err != nil {
+			return nil, errors.New("bad params: " + err.Error())
+		}
+		h.sendMu.Lock()
+		snap, changed, err := h.store.SaveFastGUIEndpoint(in)
+		if err == nil && changed {
+			h.broadcast(snap)
+		}
+		h.sendMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return snap, nil
+	case "system.delete_fastgui_endpoint":
+		var p struct {
+			EndpointID string `json:"endpoint_id"`
+		}
+		if err := json.Unmarshal(r.Raw, &p); err != nil {
+			return nil, errors.New("bad params: " + err.Error())
+		}
+		h.sendMu.Lock()
+		snap, changed, err := h.store.DeleteFastGUIEndpoint(p.EndpointID)
 		if err == nil && changed {
 			h.broadcast(snap)
 		}

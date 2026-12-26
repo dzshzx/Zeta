@@ -195,3 +195,110 @@ func TestClient_DoesNotDrainOnReadError(t *testing.T) {
 		t.Fatalf("expected response body closed")
 	}
 }
+
+func TestProbe_ContentLengthReasoningEffortAndRedactedErrors(t *testing.T) {
+	t.Run("normal content succeeds and enforces max_tokens=1024 and reasoning_effort", func(t *testing.T) {
+		var seenBody map[string]any
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			if err := json.NewDecoder(r.Body).Decode(&seenBody); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"OK"}}]}`))
+		}))
+		defer srv.Close()
+
+		err := Probe(context.Background(), ClientConfig{
+			BaseURL:         srv.URL,
+			APIKey:          "sk-probe-secret-123",
+			Model:           "vision-model",
+			ReasoningEffort: "low",
+			MaxTokens:       8192, // Probe must override to 1024
+		})
+		if err != nil {
+			t.Fatalf("Probe failed: %v", err)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("calls = %d, want 1", calls.Load())
+		}
+		if seenBody["max_tokens"] != float64(1024) {
+			t.Fatalf("Probe max_tokens = %v, want 1024", seenBody["max_tokens"])
+		}
+		if seenBody["reasoning_effort"] != "low" {
+			t.Fatalf("Probe reasoning_effort = %v, want low", seenBody["reasoning_effort"])
+		}
+		msgs, _ := seenBody["messages"].([]any)
+		rawMsgs, _ := json.Marshal(msgs)
+		if !strings.Contains(string(rawMsgs), "Reply with OK only.") {
+			t.Fatalf("Probe missing required prompt: %s", string(rawMsgs))
+		}
+	})
+
+	t.Run("finish_reason=length with non-empty reasoning_content succeeds", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"","reasoning_content":"Thinking about OK..."}}]}`))
+		}))
+		defer srv.Close()
+
+		if err := Probe(context.Background(), ClientConfig{
+			BaseURL:         srv.URL,
+			Model:           "thinking-model",
+			ReasoningEffort: "high",
+		}); err != nil {
+			t.Fatalf("Probe should succeed when finish_reason=length and reasoning_content non-empty: %v", err)
+		}
+	})
+
+	t.Run("empty content without length+reasoning fails", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			body string
+		}{
+			{"stop empty", `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"   ","reasoning_content":"ignored"}}]}`},
+			{"length empty reasoning", `{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"","reasoning_content":"   "}}]}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(tc.body))
+				}))
+				defer srv.Close()
+				if err := Probe(context.Background(), ClientConfig{BaseURL: srv.URL, Model: "m"}); err == nil {
+					t.Fatalf("expected Probe error for %s", tc.name)
+				}
+			})
+		}
+	})
+
+	t.Run("no retries on 503 and discards HTML error body", func(t *testing.T) {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("<html><body>503 proxy error sk-probe-secret-999</body></html>"))
+		}))
+		defer srv.Close()
+
+		err := Probe(context.Background(), ClientConfig{
+			BaseURL: srv.URL,
+			APIKey:  "sk-probe-secret-999",
+			Model:   "m",
+		})
+		if err == nil {
+			t.Fatalf("expected Probe error on 503")
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("Probe must use MaxRetries=-1 (1 attempt), got %d", calls.Load())
+		}
+		if strings.Contains(err.Error(), "<html>") || strings.Contains(err.Error(), "sk-probe-secret-999") {
+			t.Fatalf("Probe error leaked HTML or secret: %q", err.Error())
+		}
+		if !strings.Contains(err.Error(), "HTTP 503") {
+			t.Fatalf("expected formatted HTTP 503 error, got %q", err.Error())
+		}
+	})
+}

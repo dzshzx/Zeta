@@ -78,8 +78,8 @@ func TestSettingsStoreMigratesLegacyIdleAndSupportsIfUnset(t *testing.T) {
 	if snap2.DefaultHarness != sessionproto.HarnessCodex || snap2.NextSuggestion || !snap2.NextSuggestionSet || snap2.DefaultCwd != "/workspace/demo" {
 		t.Fatalf("二次 IfUnset 误改值：%#v", snap2)
 	}
-	// CoreSettings 必须支持直接 == / != 值比较（供 hub/core_settings.go 使用）
-	if snap != snap2 {
+	// CoreSettings 通过 Equal 方法比较值等价性（含 FastGUIEndpoints 切片）
+	if !snap.Equal(snap2) {
 		t.Fatalf("相同值快照比较不相等：%#v != %#v", snap, snap2)
 	}
 }
@@ -91,7 +91,7 @@ func TestSettingsStoreOnChangeNotifiesOutsideLock(t *testing.T) {
 	store.OnChange(func(prev, next sessionproto.CoreSettings) {
 		// 回调里重入 Read() 不得死锁
 		cur, err := store.Read()
-		if err != nil || cur != next {
+		if err != nil || !cur.Equal(next) {
 			t.Errorf("回调内 Read()=%+v err=%v, want %+v", cur, err, next)
 		}
 		events = append(events, [2]bool{prev.NextSuggestion, next.NextSuggestion})
@@ -218,7 +218,7 @@ func TestSettingsStoreThinkingTranslateKeyIsolationAndOriginGuard(t *testing.T) 
 		t.Fatalf("key file mode = %o, want 0600", fi.Mode().Perm())
 	}
 	readSnap, readKey, err := store.ReadThinkingTranslateConfig()
-	if err != nil || readSnap != snap || readKey != secret1 {
+	if err != nil || !readSnap.Equal(snap) || readKey != secret1 {
 		t.Fatalf("ReadThinkingTranslateConfig = (%#v, %q, %v)", readSnap, readKey, err)
 	}
 
@@ -691,4 +691,522 @@ func TestSettingsStoreReadFallbackAndKeySelfHeal(t *testing.T) {
 	if _, gotKey, err := store.ReadThinkingTranslateConfig(); err != nil || gotKey != "sk-healed-key" {
 		t.Fatalf("healed key read back = (%q, %v), want sk-healed-key", gotKey, err)
 	}
+}
+
+func TestSettingsStoreFastGUIMultiEndpointAndVersionedKeys(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	settingsPath := filepath.Join(dir, "settings.json")
+	keysDir := filepath.Join(dir, "fastgui-keys")
+	store := NewSettingsStore(settingsPath, "", nil)
+
+	strPtr := func(s string) *string { return &s }
+	boolPtr := func(b bool) *bool { return &b }
+	intPtr := func(n int) *int { return &n }
+
+	// 1. 新建首套端点（带密钥）：服务端生成安全 ID，首套自动激活，密钥落 0o600 版本文件，目录 0o700，绝不落 settings.json
+	secretA1 := "sk-fastgui-a-v1-secret"
+	snap, changed, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		Name:            "Primary Vision",
+		BaseURL:         "https://primary.example.com/v1",
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "low",
+		APIKey:          strPtr(secretA1),
+	})
+	if err != nil || !changed {
+		t.Fatalf("create first endpoint failed: changed=%v err=%v", changed, err)
+	}
+	if len(snap.FastGUIEndpoints) != 1 || snap.FastGUIActiveID == "" || snap.FastGUIActiveID != snap.FastGUIEndpoints[0].ID {
+		t.Fatalf("first endpoint should auto-activate: %+v", snap)
+	}
+	epAID := snap.FastGUIEndpoints[0].ID
+	if !sessionproto.ValidFastGUIEndpointID(epAID) {
+		t.Fatalf("generated endpoint id invalid: %q", epAID)
+	}
+	if !snap.FastGUIEndpoints[0].HasKey || snap.FastGUIEndpoints[0].KeyRev != 1 {
+		t.Fatalf("unexpected first endpoint key state: %+v", snap.FastGUIEndpoints[0])
+	}
+	rawSettings, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawSettings), secretA1) || strings.Contains(string(rawSettings), "api_key") || strings.Contains(string(rawSettings), "has_key") {
+		t.Fatalf("settings.json leaked key or has_key: %s", rawSettings)
+	}
+	if runtime.GOOS != "windows" {
+		if dfi, err := os.Stat(keysDir); err != nil || dfi.Mode().Perm() != 0o700 {
+			t.Fatalf("fastgui-keys dir perm = %v err=%v, want 0700", dfi, err)
+		}
+		if kfi, err := os.Stat(filepath.Join(keysDir, epAID+"-v1")); err != nil || kfi.Mode().Perm() != 0o600 {
+			t.Fatalf("v1 key file perm = %v err=%v, want 0600", kfi, err)
+		}
+	}
+
+	// 2. 新建第二套无密钥端点（不设 activate）：保留顺序且不抢占激活项
+	snap, changed, err = store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		Name:    "Local Ollama",
+		BaseURL: "http://127.0.0.1:11434/v1",
+		Model:   "qwen-vl",
+	})
+	if err != nil || !changed || len(snap.FastGUIEndpoints) != 2 {
+		t.Fatalf("create second endpoint failed: changed=%v err=%v snap=%+v", changed, err, snap)
+	}
+	epBID := snap.FastGUIEndpoints[1].ID
+	if snap.FastGUIActiveID != epAID {
+		t.Fatalf("second endpoint without activate should not steal active id: got %q want %q", snap.FastGUIActiveID, epAID)
+	}
+	if snap.FastGUIEndpoints[1].HasKey || snap.FastGUIEndpoints[1].KeyRev != 0 {
+		t.Fatalf("keyless endpoint should have KeyRev=0 HasKey=false: %+v", snap.FastGUIEndpoints[1])
+	}
+	if snap.FastGUIStandbyCount() != 1 {
+		t.Fatalf("StandbyCount = %d, want 1", snap.FastGUIStandbyCount())
+	}
+
+	// 3. 新建第三套并显式 activate=true：同步切换激活项
+	snap, changed, err = store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		Name:            "Backup Paid",
+		BaseURL:         "https://backup.example.com/v1",
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "medium",
+		APIKey:          strPtr("sk-backup-1"),
+		Activate:        true,
+	})
+	if err != nil || !changed || len(snap.FastGUIEndpoints) != 3 || snap.FastGUIActiveID != snap.FastGUIEndpoints[2].ID {
+		t.Fatalf("create third activated endpoint failed: changed=%v err=%v snap=%+v", changed, err, snap)
+	}
+	epCID := snap.FastGUIEndpoints[2].ID
+
+	// 4. 通过 Update 启用总开关、设 MaxTurns 与一键切换激活项
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{
+		FastGUIEnabled:  boolPtr(true),
+		FastGUIActiveID: strPtr(epAID),
+		FastGUIMaxTurns: intPtr(60),
+	})
+	if err != nil || !changed || !snap.FastGUIEnabled || snap.FastGUIActiveID != epAID || snap.FastGUIMaxTurns != 60 || !snap.FastGUIReady() {
+		t.Fatalf("Update fastgui patch failed: changed=%v err=%v snap=%+v", changed, err, snap)
+	}
+	// MaxTurns=0 恢复默认 45（且二次传 0 为 noop）
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{FastGUIMaxTurns: intPtr(0)})
+	if err != nil || !changed || snap.FastGUIMaxTurns != 0 || snap.EffectiveFastGUIMaxTurns() != 45 {
+		t.Fatalf("reset MaxTurns=0 failed: changed=%v err=%v snap=%+v", changed, err, snap)
+	}
+	if _, ch2, err := store.Update(sessionproto.CoreSettingsPatch{FastGUIMaxTurns: intPtr(0)}); err != nil || ch2 {
+		t.Fatalf("second MaxTurns=0 should be noop: changed=%v err=%v", ch2, err)
+	}
+	// 切换至不存在的 active_id 拒绝
+	if _, ch, err := store.Update(sessionproto.CoreSettingsPatch{FastGUIActiveID: strPtr("fg-missing")}); err == nil || ch {
+		t.Fatalf("unknown FastGUIActiveID should fail: changed=%v err=%v", ch, err)
+	}
+	// 传空串可清空 FastGUIActiveID
+	snap, changed, err = store.Update(sessionproto.CoreSettingsPatch{FastGUIActiveID: strPtr("")})
+	if err != nil || !changed || snap.FastGUIActiveID != "" || snap.FastGUIReady() {
+		t.Fatalf("clearing FastGUIActiveID failed: changed=%v err=%v snap=%+v", changed, err, snap)
+	}
+	// 切回 epA
+	if _, _, err := store.Update(sessionproto.CoreSettingsPatch{FastGUIActiveID: strPtr(epAID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. ReadFastGUIConfig 原子读取激活端点配置与密钥
+	cfg, err := store.ReadFastGUIConfig()
+	if err != nil || !cfg.Enabled || !cfg.HasActive || cfg.Active.ID != epAID || cfg.APIKey != secretA1 || cfg.StandbyCount != 2 {
+		t.Fatalf("ReadFastGUIConfig unexpected: cfg=%+v err=%v", cfg, err)
+	}
+
+	// 6. 轮换 epA 密钥：先写 v2，更新 settings.json 后删旧版 v1；写入相同密钥为 noop
+	secretA2 := "sk-fastgui-a-v2-secret"
+	snap, changed, err = store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		EndpointID:      epAID,
+		Name:            "Primary Vision",
+		BaseURL:         "https://primary.example.com/v1",
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "low",
+		APIKey:          strPtr(secretA2),
+	})
+	if err != nil || !changed || snap.FastGUIEndpoints[0].KeyRev != 2 || !snap.FastGUIEndpoints[0].HasKey {
+		t.Fatalf("rotate key failed: changed=%v err=%v snap=%+v", changed, err, snap)
+	}
+	if _, err := os.Stat(filepath.Join(keysDir, epAID+"-v1")); !os.IsNotExist(err) {
+		t.Fatalf("old v1 key file should be removed after rotation, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(keysDir, epAID+"-v2")); err != nil {
+		t.Fatalf("new v2 key file missing: %v", err)
+	}
+	if _, chSame, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		EndpointID:      epAID,
+		Name:            "Primary Vision",
+		BaseURL:         "https://primary.example.com/v1",
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "low",
+		APIKey:          strPtr("  " + secretA2 + "\n"),
+	}); err != nil || chSame {
+		t.Fatalf("identical key edit should be noop: changed=%v err=%v", chSame, err)
+	}
+
+	// 7. 单端点独立 SameOrigin：同源路径变化省略 api_key 沿用 v2；换源站省略 api_key 拒绝
+	snap, changed, err = store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		EndpointID:      epAID,
+		Name:            "Primary Vision",
+		BaseURL:         "HTTPS://PRIMARY.EXAMPLE.COM:443/v2",
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "low",
+	})
+	if err != nil || !changed || snap.FastGUIEndpoints[0].KeyRev != 2 || !snap.FastGUIEndpoints[0].HasKey {
+		t.Fatalf("same-origin edit failed: changed=%v err=%v", changed, err)
+	}
+	if _, ch, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		EndpointID: epAID,
+		Name:       "Primary Vision",
+		BaseURL:    "https://evil.example.com/v1",
+		Model:      "qwen4-35b-a3b",
+	}); err == nil || ch {
+		t.Fatalf("cross-origin edit without api_key must fail: changed=%v err=%v", ch, err)
+	}
+	// 无密钥端点 epB（KeyRev==0）换源站且省略 api_key 允许
+	if _, ch, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		EndpointID: epBID,
+		Name:       "Local Ollama",
+		BaseURL:    "http://127.0.0.1:8080/v1",
+		Model:      "qwen-vl",
+	}); err != nil || !ch {
+		t.Fatalf("keyless endpoint cross-origin edit should succeed: changed=%v err=%v", ch, err)
+	}
+
+	// 8. 清空密钥（KeyRev=0）：先落盘 settings.json 再顺手删 <id>-v*
+	snap, changed, err = store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		EndpointID: epAID,
+		Name:       "Primary Vision",
+		BaseURL:    "https://other-no-key.example.com/v1",
+		Model:      "qwen4-35b-a3b",
+		APIKey:     strPtr(""),
+	})
+	if err != nil || !changed || snap.FastGUIEndpoints[0].KeyRev != 0 || snap.FastGUIEndpoints[0].HasKey {
+		t.Fatalf("clear key failed: changed=%v err=%v ep=%+v", changed, err, snap.FastGUIEndpoints[0])
+	}
+	if _, err := os.Stat(filepath.Join(keysDir, epAID+"-v2")); !os.IsNotExist(err) {
+		t.Fatalf("v2 key file should be deleted after clearing key, err=%v", err)
+	}
+	// KeyRev==0 为合法无密钥：ReadFastGUIConfig 成功返回空串
+	cfg, err = store.ReadFastGUIConfig()
+	if err != nil || cfg.APIKey != "" || cfg.Active.HasKey {
+		t.Fatalf("keyless active endpoint ReadFastGUIConfig failed: cfg=%+v err=%v", cfg, err)
+	}
+
+	// 9. 删除激活项清空 FastGUIActiveID（绝不静默切向其他端点）并清理密钥；显式传已删 endpoint_id 拒复活
+	if _, _, err := store.Update(sessionproto.CoreSettingsPatch{FastGUIActiveID: strPtr(epCID)}); err != nil {
+		t.Fatal(err)
+	}
+	snap, changed, err = store.DeleteFastGUIEndpoint(epCID)
+	if err != nil || !changed || snap.FastGUIActiveID != "" || len(snap.FastGUIEndpoints) != 2 {
+		t.Fatalf("deleting active endpoint must clear ActiveID without silent fallback: changed=%v err=%v snap=%+v", changed, err, snap)
+	}
+	if _, err := os.Stat(filepath.Join(keysDir, epCID+"-v1")); !os.IsNotExist(err) {
+		t.Fatalf("deleted endpoint key file should be removed, err=%v", err)
+	}
+	// 拒复活已删端点
+	if _, ch, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		EndpointID: epCID,
+		Name:       "Resurrect",
+		BaseURL:    "https://backup.example.com/v1",
+		Model:      "qwen4-35b-a3b",
+	}); err == nil || ch {
+		t.Fatalf("resurrecting deleted endpoint_id must fail: changed=%v err=%v", ch, err)
+	}
+	if _, ch, err := store.DeleteFastGUIEndpoint(epCID); err == nil || ch {
+		t.Fatalf("deleting already deleted endpoint_id must fail: changed=%v err=%v", ch, err)
+	}
+}
+
+func TestSettingsStoreFastGUIKeyMissingCrashConsistencyAndPrefixSafety(t *testing.T) {
+	t.Parallel()
+	strPtr := func(s string) *string { return &s }
+
+	// A. 崩溃一致性：写新密钥阶段 1 失败 / 阶段 2 写 settings.json 失败均不损坏旧版密钥与旧配置
+	t.Run("versioned key write failure modes", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		keysDir := filepath.Join(dir, "fastgui-keys")
+		store := NewSettingsStore(settingsPath, "", nil)
+
+		snap, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			Name:    "Prod",
+			BaseURL: "https://old.example.com/v1",
+			Model:   "m1",
+			APIKey:  strPtr("sk-v1"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		epID := snap.FastGUIEndpoints[0].ID
+
+		var notified bool
+		store.OnChange(func(_, _ sessionproto.CoreSettings) { notified = true })
+
+		// 阶段 1 写 v2 失败：不动 settings.json 与 v1
+		writeErr := errors.New("disk full writing v2")
+		store.writeKey = func(string, []byte, os.FileMode) error { return writeErr }
+		if _, ch, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			EndpointID: epID,
+			Name:       "Prod",
+			BaseURL:    "https://new.example.com/v1",
+			Model:      "m1",
+			APIKey:     strPtr("sk-v2"),
+		}); !errors.Is(err, writeErr) || ch || notified {
+			t.Fatalf("phase1 failure unexpected: changed=%v notified=%v err=%v", ch, notified, err)
+		}
+		store.writeKey = nil
+
+		// 阶段 2 写 settings.json 失败：自动删除刚写的 v2，旧 v1 与旧 settings.json 完整保留
+		saveErr := errors.New("save settings boom")
+		store.saveSettings = func(string, []byte) error { return saveErr }
+		if _, ch, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			EndpointID: epID,
+			Name:       "Prod",
+			BaseURL:    "https://new.example.com/v1",
+			Model:      "m1",
+			APIKey:     strPtr("sk-v2"),
+		}); !errors.Is(err, saveErr) || ch || notified {
+			t.Fatalf("phase2 failure unexpected: changed=%v notified=%v err=%v", ch, notified, err)
+		}
+		store.saveSettings = nil
+
+		if _, err := os.Stat(filepath.Join(keysDir, epID+"-v2")); !os.IsNotExist(err) {
+			t.Fatalf("failed phase2 should remove newly written v2, err=%v", err)
+		}
+		if rawV1, err := os.ReadFile(filepath.Join(keysDir, epID+"-v1")); err != nil || string(rawV1) != "sk-v1" {
+			t.Fatalf("v1 should remain intact: raw=%q err=%v", rawV1, err)
+		}
+		cfg, err := store.ReadFastGUIConfig()
+		if err != nil || cfg.Active.BaseURL != "https://old.example.com/v1" || cfg.APIKey != "sk-v1" || cfg.Active.KeyRev != 1 {
+			t.Fatalf("state after phase2 failure corrupted: cfg=%+v err=%v", cfg, err)
+		}
+
+		// 清空密钥阶段 2 写 settings.json 失败：绝不先删 v1
+		store.saveSettings = func(string, []byte) error { return saveErr }
+		if _, ch, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			EndpointID: epID,
+			Name:       "Prod",
+			BaseURL:    "https://old.example.com/v1",
+			Model:      "m1",
+			APIKey:     strPtr(""),
+		}); !errors.Is(err, saveErr) || ch {
+			t.Fatalf("clear key phase2 failure unexpected: changed=%v err=%v", ch, err)
+		}
+		store.saveSettings = nil
+		if _, err := os.Stat(filepath.Join(keysDir, epID+"-v1")); err != nil {
+			t.Fatalf("v1 must survive failed settings save during clear: %v", err)
+		}
+	})
+
+	// B. 区分 KeyRev==0 与 KeyRev>0 密钥丢失：ReadSnapshot 仅降级该条，ReadFastGUIConfig fail-closed，且可自愈
+	t.Run("missing key degrades ReadSnapshot and fails closed on ReadFastGUIConfig", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		keysDir := filepath.Join(dir, "fastgui-keys")
+		store := NewSettingsStore(settingsPath, "", nil)
+
+		snap1, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			Name: "ActiveEP", BaseURL: "https://a.example.com/v1", Model: "m1", APIKey: strPtr("sk-a"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap2, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			Name: "StandbyEP", BaseURL: "https://b.example.com/v1", Model: "m2", APIKey: strPtr("sk-b"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		activeID := snap1.FastGUIEndpoints[0].ID
+		standbyID := snap2.FastGUIEndpoints[1].ID
+
+		// 删除激活端点的 v1 密钥文件
+		if err := os.Remove(filepath.Join(keysDir, activeID+"-v1")); err != nil {
+			t.Fatal(err)
+		}
+
+		// ReadSnapshot 不失败，仅降级激活条目 HasKey=false，备用条目仍 HasKey=true
+		snap, keyErr, err := store.ReadSnapshot()
+		if err != nil || keyErr != nil {
+			t.Fatalf("ReadSnapshot should degrade missing fastgui key without error: keyErr=%v err=%v", keyErr, err)
+		}
+		if snap.FastGUIEndpoints[0].HasKey || snap.FastGUIEndpoints[0].KeyRev != 1 {
+			t.Fatalf("missing key endpoint should degrade HasKey=false while preserving KeyRev=1: %+v", snap.FastGUIEndpoints[0])
+		}
+		if !snap.FastGUIEndpoints[1].HasKey || snap.FastGUIEndpoints[1].KeyRev != 1 {
+			t.Fatalf("unrelated standby endpoint should stay HasKey=true: %+v", snap.FastGUIEndpoints[1])
+		}
+
+		// ReadFastGUIConfig 对缺失密钥的激活端点必须 fail-closed
+		if _, err := store.ReadFastGUIConfig(); err == nil {
+			t.Fatal("ReadFastGUIConfig must fail-closed when active endpoint key file is missing")
+		}
+
+		// 即使密钥文件丢失，旧项 KeyRev > 0 换源站省略 api_key 仍拒绝
+		if _, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			EndpointID: activeID,
+			Name:       "ActiveEP",
+			BaseURL:    "https://other.example.com/v1",
+			Model:      "m1",
+		}); err == nil {
+			t.Fatal("cross-origin edit without api_key must still fail when KeyRev>0 file is missing")
+		}
+
+		// 显式重填新密钥可递增至 v2 自愈
+		healed, changed, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			EndpointID: activeID,
+			Name:       "ActiveEP",
+			BaseURL:    "https://a.example.com/v1",
+			Model:      "m1",
+			APIKey:     strPtr("sk-a-healed"),
+		})
+		if err != nil || !changed || !healed.FastGUIEndpoints[0].HasKey || healed.FastGUIEndpoints[0].KeyRev != 2 {
+			t.Fatalf("self-heal key failed: changed=%v err=%v ep=%+v", changed, err, healed.FastGUIEndpoints[0])
+		}
+		cfg, err := store.ReadFastGUIConfig()
+		if err != nil || cfg.APIKey != "sk-a-healed" {
+			t.Fatalf("ReadFastGUIConfig after heal: cfg=%+v err=%v", cfg, err)
+		}
+
+		// 删除备用端点密钥文件不应影响当前激活端点的 ReadFastGUIConfig
+		if err := os.Remove(filepath.Join(keysDir, standbyID+"-v1")); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err = store.ReadFastGUIConfig()
+		if err != nil || cfg.APIKey != "sk-a-healed" || cfg.Settings.FastGUIEndpoints[1].HasKey {
+			t.Fatalf("missing standby key should not break active ReadFastGUIConfig: cfg=%+v err=%v", cfg, err)
+		}
+	})
+
+	// C. 前缀安全：删除端点 "ep" 绝不误删端点 "ep-v1" 的密钥文件 "ep-v1-v1"
+	t.Run("cleanup does not delete sibling endpoint with -v prefix", func(t *testing.T) {
+		dir := t.TempDir()
+		settingsPath := filepath.Join(dir, "settings.json")
+		keysDir := filepath.Join(dir, "fastgui-keys")
+		if err := os.MkdirAll(keysDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(settingsPath, []byte(`{
+  "fastgui_active_id": "ep",
+  "fastgui_endpoints": [
+    {"id":"ep","name":"Short","base_url":"https://a.example.com/v1","model":"m1","key_rev":1},
+    {"id":"ep-v1","name":"Sibling","base_url":"https://b.example.com/v1","model":"m2","key_rev":1}
+  ]
+}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(keysDir, "ep-v1"), []byte("sk-short"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(keysDir, "ep-v1-v1"), []byte("sk-sibling"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		store := NewSettingsStore(settingsPath, "", nil)
+		if _, _, err := store.DeleteFastGUIEndpoint("ep"); err != nil {
+			t.Fatalf("DeleteFastGUIEndpoint(ep): %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(keysDir, "ep-v1")); !os.IsNotExist(err) {
+			t.Fatalf("ep-v1 should be deleted, err=%v", err)
+		}
+		if got, err := os.ReadFile(filepath.Join(keysDir, "ep-v1-v1")); err != nil || string(got) != "sk-sibling" {
+			t.Fatalf("sibling key ep-v1-v1 was damaged: got=%q err=%v", got, err)
+		}
+	})
+
+	// D. 16 套上限、参数校验与 sanitizeStored 剔除损坏项
+	t.Run("limit 16 validation and sanitizeStored", func(t *testing.T) {
+		dir := t.TempDir()
+		store := NewSettingsStore(filepath.Join(dir, "settings.json"), "", nil)
+		for i := range sessionproto.MaxFastGUIEndpoints {
+			if _, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+				Name:    "EP-" + string(rune('A'+i)),
+				BaseURL: "https://api.example.com/v1",
+				Model:   "m1",
+			}); err != nil {
+				t.Fatalf("endpoint %d failed: %v", i, err)
+			}
+		}
+		if _, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			Name: "EP-Overflow", BaseURL: "https://api.example.com/v1", Model: "m1",
+		}); err == nil {
+			t.Fatal("17th endpoint must be rejected")
+		}
+
+		// 校验非法参数
+		badInputs := []FastGUIEndpointInput{
+			{Name: "", BaseURL: "https://a.com/v1", Model: "m1"},
+			{Name: strings.Repeat("字", 81), BaseURL: "https://a.com/v1", Model: "m1"},
+			{Name: "Bad\nName", BaseURL: "https://a.com/v1", Model: "m1"},
+			{Name: "QueryURL", BaseURL: "https://a.com/v1?k=1", Model: "m1"},
+			{Name: "FragURL", BaseURL: "https://a.com/v1#sec", Model: "m1"},
+			{Name: "UserinfoURL", BaseURL: "https://u:p@a.com/v1", Model: "m1"},
+			{Name: "BadModel", BaseURL: "https://a.com/v1", Model: "m 1"},
+			{Name: "MaxEffort", BaseURL: "https://a.com/v1", Model: "m1", ReasoningEffort: "max"},
+			{Name: "BadEffort", BaseURL: "https://a.com/v1", Model: "m1", ReasoningEffort: "ultra"},
+			{Name: "BadKey", BaseURL: "https://a.com/v1", Model: "m1", APIKey: strPtr("sk bad")},
+			{Name: "LongKey", BaseURL: "https://a.com/v1", Model: "m1", APIKey: strPtr(strings.Repeat("k", MaxFastGUIKeyBytes+1))},
+			{EndpointID: "BAD_UPPER", Name: "BadID", BaseURL: "https://a.com/v1", Model: "m1"},
+		}
+		for _, in := range badInputs {
+			if _, _, err := store.SaveFastGUIEndpoint(in); err == nil {
+				t.Errorf("expected validation error for %+v", in)
+			}
+		}
+
+		// sanitizeStored 剔除重复 ID、非法 URL（含 query/fragment）、非法 effort（含 max）、非法 max_turns 和悬空 active_id
+		corruptDir := t.TempDir()
+		corruptPath := filepath.Join(corruptDir, "settings.json")
+		if err := os.WriteFile(corruptPath, []byte(`{
+  "fastgui_enabled": true,
+  "fastgui_active_id": "bad-url",
+  "fastgui_max_turns": 999,
+  "fastgui_endpoints": [
+    {"id":"good-1","name":"Good One","base_url":"https://a.example.com/v1","model":"m1","reasoning_effort":"low"},
+    {"id":"good-1","name":"Duplicate","base_url":"https://dup.example.com/v1","model":"m2"},
+    {"id":"bad-url","name":"Bad Query","base_url":"https://a.example.com/v1?x=1","model":"m1"},
+    {"id":"bad-frag","name":"Bad Frag","base_url":"https://a.example.com/v1#frag","model":"m1"},
+    {"id":"bad-effort","name":"Bad Effort","base_url":"https://a.example.com/v1","model":"m1","reasoning_effort":"max"},
+    {"id":"BAD_ID","name":"Bad ID","base_url":"https://a.example.com/v1","model":"m1"},
+    {"id":"good-2","name":"Good Two","base_url":"http://127.0.0.1:8080/v1","model":"m2","reasoning_effort":"none"}
+  ]
+}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s2 := NewSettingsStore(corruptPath, "", nil)
+		got, err := s2.Read()
+		if err != nil {
+			t.Fatalf("Read sanitized settings failed: %v", err)
+		}
+		if got.FastGUIMaxTurns != 0 || got.FastGUIActiveID != "" {
+			t.Fatalf("invalid max_turns and dangling active_id should be cleared: %+v", got)
+		}
+		if len(got.FastGUIEndpoints) != 2 || got.FastGUIEndpoints[0].ID != "good-1" || got.FastGUIEndpoints[0].Name != "Good One" || got.FastGUIEndpoints[1].ID != "good-2" {
+			t.Fatalf("sanitizeStored kept unexpected endpoints: %+v", got.FastGUIEndpoints)
+		}
+	})
+
+	// E. OnChange 防御克隆隔离
+	t.Run("OnChange receives isolated clones", func(t *testing.T) {
+		dir := t.TempDir()
+		store := NewSettingsStore(filepath.Join(dir, "settings.json"), "", nil)
+		var seenSecond string
+		store.OnChange(func(_, next sessionproto.CoreSettings) {
+			if len(next.FastGUIEndpoints) > 0 {
+				next.FastGUIEndpoints[0].Name = "MutatedInListener1"
+			}
+		})
+		store.OnChange(func(_, next sessionproto.CoreSettings) {
+			if len(next.FastGUIEndpoints) > 0 {
+				seenSecond = next.FastGUIEndpoints[0].Name
+			}
+		})
+		if _, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+			Name: "Original", BaseURL: "https://a.example.com/v1", Model: "m1",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if seenSecond != "Original" {
+			t.Fatalf("listener1 mutation leaked into listener2: got %q", seenSecond)
+		}
+	})
 }

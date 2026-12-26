@@ -11,6 +11,7 @@ import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.RecordDelivery
 import com.dzshzx.zeta.phone.ScreenRecording
 import com.dzshzx.zeta.phone.ScreenRoom
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** 一个对话的手机工具（SDK 类型的 MCP 服务器 phone，消息走控制通道）。 */
@@ -23,6 +24,20 @@ interface PhoneSession {
 
     /** 应答一条 MCP 消息（在工具线程上调用），[harness] 是发起调用的对话所用的命令行工具。 */
     fun handle(message: JsonObject, harness: String = Harnesses.DEFAULT): JsonObject
+
+    /** 在独立取消作用域 [cancelScope] 内应答一条 MCP 消息；未实现请求级取消的替身默认退回 [handle]。 */
+    fun handleScoped(
+        message: JsonObject,
+        cancelScope: Any = DEFAULT_CANCEL_SCOPE,
+        harness: String = Harnesses.DEFAULT,
+    ): JsonObject = handle(message, harness)
+
+    /** 取消作用域 [cancelScope] 下编号为 [requestId] 的在途请求；命中返回 true，未实现默认返回 false。 */
+    fun cancelRequest(
+        requestId: JsonElement,
+        reason: String? = null,
+        cancelScope: Any = DEFAULT_CANCEL_SCOPE,
+    ): Boolean = false
 
     /** 用户回了消息 [messageId]（或插话）：等着用户的工具调用不再等。 */
     fun onReply(messageId: String)
@@ -38,6 +53,11 @@ interface PhoneSession {
      * 没有对话拿着时由登记处到点收掉（[PhoneRegistry.prune]）。
      */
     fun detach()
+
+    companion object {
+        /** 未显式指定作用域时的默认取消作用域（供 [handle] 与默认 [cancelRequest] 配对）。 */
+        val DEFAULT_CANCEL_SCOPE: Any = Any()
+    }
 }
 
 /** 会话级手机工具的登记与回收入口：真机上是 [PhoneHost]，测试可按需注入假 [PhoneSession]。 */

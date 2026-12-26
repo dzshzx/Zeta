@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,9 +21,185 @@ import (
 	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
 
+const (
+	envTestMCPMode         = "FAKE_AGY_TEST_MCP_MODE"
+	envTestMCPStartedFile  = "FAKE_AGY_TEST_MCP_STARTED"
+	envTestMCPReleaseFile  = "FAKE_AGY_TEST_MCP_RELEASE"
+	envTestMCPCanceledFile = "FAKE_AGY_TEST_MCP_CANCELED"
+	envTestMCPProgress     = "FAKE_AGY_TEST_MCP_PROGRESS"
+)
+
 func TestMain(m *testing.M) {
+	if mode := os.Getenv(envTestMCPMode); mode != "" {
+		os.Exit(runTestMockMCPServer(mode, os.Stdin, os.Stdout))
+	}
 	fakeagy.MaybeRun()
 	os.Exit(m.Run())
+}
+
+// runTestMockMCPServer 是测试进程自举的纯 Go stdio MCP 替身（跨平台，零外部依赖），
+// 支持 echo / tool_error / gate / slow_cancel / hang 五种模式，用于验证 fakeagy MCPCall 契约。
+func runTestMockMCPServer(mode string, stdin io.Reader, stdout io.Writer) int {
+	var writeMu sync.Mutex
+	writeObj := func(v any) {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return
+		}
+		writeMu.Lock()
+		_, _ = stdout.Write(append(b, '\n'))
+		writeMu.Unlock()
+	}
+
+	startedFile := os.Getenv(envTestMCPStartedFile)
+	releaseFile := os.Getenv(envTestMCPReleaseFile)
+	canceledFile := os.Getenv(envTestMCPCanceledFile)
+	emitProgress := os.Getenv(envTestMCPProgress) == "1"
+
+	rootCtx, cancelRoot := context.WithCancel(context.Background())
+	defer cancelRoot()
+
+	var (
+		mu       sync.Mutex
+		inFlight = map[string]context.CancelFunc{}
+		wg       sync.WaitGroup
+	)
+
+	br := bufio.NewReaderSize(stdin, 64*1024)
+	for {
+		line, err := br.ReadBytes('\n')
+		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
+			var msg struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+				Params json.RawMessage `json:"params"`
+			}
+			if json.Unmarshal(trimmed, &msg) == nil {
+				switch msg.Method {
+				case "initialize":
+					writeObj(map[string]any{
+						"jsonrpc": "2.0",
+						"id":      msg.ID,
+						"result": map[string]any{
+							"protocolVersion": "2025-11-25",
+							"capabilities":    map[string]any{"tools": map[string]any{}},
+							"serverInfo":      map[string]any{"name": "mock-mcp", "version": "1"},
+						},
+					})
+				case "notifications/cancelled":
+					var p struct {
+						RequestID json.RawMessage `json:"requestId"`
+					}
+					if json.Unmarshal(msg.Params, &p) == nil {
+						mu.Lock()
+						fn := inFlight[string(bytes.TrimSpace(p.RequestID))]
+						mu.Unlock()
+						if canceledFile != "" {
+							_ = os.WriteFile(canceledFile, []byte("cancelled\n"), 0o644)
+						}
+						if fn != nil {
+							fn()
+						}
+					}
+				case "tools/call":
+					idCopy := append(json.RawMessage(nil), bytes.TrimSpace(msg.ID)...)
+					key := string(idCopy)
+					var p struct {
+						Name      string          `json:"name"`
+						Arguments json.RawMessage `json:"arguments"`
+					}
+					_ = json.Unmarshal(msg.Params, &p)
+					callCtx, cancelCall := context.WithCancel(rootCtx)
+					mu.Lock()
+					inFlight[key] = cancelCall
+					mu.Unlock()
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						defer func() {
+							cancelCall()
+							mu.Lock()
+							delete(inFlight, key)
+							mu.Unlock()
+						}()
+						if startedFile != "" {
+							_ = os.WriteFile(startedFile, []byte(p.Name+"\n"), 0o644)
+						}
+						if emitProgress {
+							writeObj(map[string]any{
+								"jsonrpc": "2.0",
+								"method":  "notifications/progress",
+								"params": map[string]any{
+									"progressToken": "tok-1",
+									"progress":      1,
+									"total":         3,
+									"message":       "step 1",
+								},
+							})
+						}
+						switch mode {
+						case "echo":
+							writeObj(map[string]any{
+								"jsonrpc": "2.0",
+								"id":      idCopy,
+								"result": map[string]any{
+									"content": []map[string]any{
+										{"type": "text", "text": fmt.Sprintf("ok:%s:%s", p.Name, string(bytes.TrimSpace(p.Arguments)))},
+									},
+								},
+							})
+						case "tool_error":
+							writeObj(map[string]any{
+								"jsonrpc": "2.0",
+								"id":      idCopy,
+								"result": map[string]any{
+									"isError": true,
+									"content": []map[string]any{
+										{"type": "text", "text": "tool failed: " + p.Name},
+									},
+								},
+							})
+						case "gate":
+							for {
+								if callCtx.Err() != nil {
+									return
+								}
+								if releaseFile != "" {
+									if _, statErr := os.Stat(releaseFile); statErr == nil {
+										break
+									}
+								}
+								time.Sleep(10 * time.Millisecond)
+							}
+							writeObj(map[string]any{
+								"jsonrpc": "2.0",
+								"id":      idCopy,
+								"result": map[string]any{
+									"content": []map[string]any{
+										{"type": "text", "text": "status: completed\nreply: gate released for " + p.Name},
+									},
+								},
+							})
+						case "slow_cancel":
+							<-callCtx.Done()
+						case "hang":
+							// 故意忽略取消与 stdin EOF，用于验证超时后 fakeagy 能强制清理子进程且不挂死。
+							time.Sleep(30 * time.Second)
+						}
+					}()
+				}
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	if mode == "hang" {
+		time.Sleep(30 * time.Second)
+	}
+	cancelRoot()
+	wg.Wait()
+	return 0
 }
 
 func isolatedEnv(t *testing.T) (home, tmpDir string) {
@@ -937,4 +1114,523 @@ func TestFakeAgyOverlappingPromptCancelPreservesActiveTurn(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for turn 2 cancellation: activeCancel was clobbered")
 	}
+}
+
+func startInProcessFakeAgy(
+	t *testing.T,
+	cfg fakeagy.Config,
+	onUpdate func(sessionUpdate string, update json.RawMessage),
+) (*testRPCClient, string) {
+	t.Helper()
+	cliToSrvR, cliToSrvW := io.Pipe()
+	srvToCliR, srvToCliW := io.Pipe()
+	srv := fakeagy.NewServer(cfg, cliToSrvR, srvToCliW)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	srvDone := make(chan error, 1)
+	go func() {
+		srvDone <- srv.Serve(ctx)
+		_ = srvToCliW.Close()
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = cliToSrvW.Close()
+		_ = cliToSrvR.Close()
+		_ = srvToCliR.Close()
+		<-srvDone
+	})
+
+	client := newTestRPCClient(cliToSrvW, srvToCliR, func(method string, params json.RawMessage) {
+		if method != "session/update" || onUpdate == nil {
+			return
+		}
+		var env struct {
+			Update json.RawMessage `json:"update"`
+		}
+		if json.Unmarshal(params, &env) != nil {
+			return
+		}
+		var hdr struct {
+			SessionUpdate string `json:"sessionUpdate"`
+		}
+		if json.Unmarshal(env.Update, &hdr) != nil {
+			return
+		}
+		onUpdate(hdr.SessionUpdate, env.Update)
+	}, nil)
+
+	if _, err := client.Call("initialize", map[string]any{"protocolVersion": 1}); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	newRaw, err := client.Call("session/new", map[string]any{"cwd": cfg.Cwd, "mcpServers": []any{}})
+	if err != nil {
+		t.Fatalf("session/new: %v", err)
+	}
+	var sess struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(newRaw, &sess); err != nil || sess.SessionID == "" {
+		t.Fatalf("invalid session/new: %s", newRaw)
+	}
+	return client, sess.SessionID
+}
+
+func waitFileExists(t *testing.T, path string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for file %s", path)
+}
+
+func TestFakeAgyMCPCallDefaultBehaviorZeroExtraEvents(t *testing.T) {
+	home, _ := isolatedEnv(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	t.Setenv(envTestMCPMode, "echo")
+	t.Setenv(envTestMCPProgress, "1")
+
+	// 校验旧版 JSON 剧本（不含 emitToolCall 字段）默认保持 EmitToolCall == false。
+	scenarioPath := filepath.Join(home, "legacy-mcp.jsonl")
+	legacyJSON := `{"title":"legacy","steps":[{"mcpCall":{"toolName":"open_app","arguments":{"app":"com.android.settings","display":"background"}}}]}` + "\n"
+	if err := os.WriteFile(scenarioPath, []byte(legacyJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := fakeagy.LoadScenarioFile(scenarioPath)
+	if err != nil || len(loaded) != 1 || len(loaded[0].Steps) != 1 || loaded[0].Steps[0].MCPCall == nil {
+		t.Fatalf("LoadScenarioFile unexpected: err=%v turns=%+v", err, loaded)
+	}
+	if loaded[0].Steps[0].MCPCall.EmitToolCall {
+		t.Fatal("legacy scenario without emitToolCall must default EmitToolCall=false")
+	}
+
+	var (
+		mu      sync.Mutex
+		updates []string
+		chunks  []string
+	)
+	client, sid := startInProcessFakeAgy(t, fakeagy.Config{
+		Home:          home,
+		Cwd:           home,
+		ScenarioPath:  scenarioPath,
+		DefaultMCPBin: exe,
+	}, func(kind string, raw json.RawMessage) {
+		mu.Lock()
+		defer mu.Unlock()
+		updates = append(updates, kind)
+		if kind == "agent_message_chunk" {
+			var u struct {
+				Content struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			}
+			if json.Unmarshal(raw, &u) == nil {
+				chunks = append(chunks, u.Content.Text)
+			}
+		}
+	})
+
+	promptRaw, err := client.Call("session/prompt", map[string]any{
+		"sessionId": sid,
+		"prompt":    []map[string]any{{"type": "text", "text": "run legacy"}},
+	})
+	if err != nil {
+		t.Fatalf("session/prompt: %v", err)
+	}
+	if !strings.Contains(string(promptRaw), `"end_turn"`) {
+		t.Fatalf("unexpected prompt result: %s", promptRaw)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, kind := range updates {
+		if kind == "tool_call" || kind == "tool_call_update" {
+			t.Fatalf("default MCPCall must not emit %q; updates=%v", kind, updates)
+		}
+	}
+	if len(chunks) != 1 || !strings.Contains(chunks[0], `"content"`) || !strings.Contains(chunks[0], "ok:open_app:") {
+		t.Fatalf("expected 1 legacy agent_message_chunk with MCP JSON, got %v", chunks)
+	}
+}
+
+func TestFakeAgyMCPCallEmitToolCallOptIn(t *testing.T) {
+	if fakeagy.DefaultMCPCallTimeout < 5*time.Minute {
+		t.Fatalf("DefaultMCPCallTimeout = %v, want >= 5m for long-running run_gui_task", fakeagy.DefaultMCPCallTimeout)
+	}
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+
+	t.Run("per_step_realtime_order_and_zero_duplicate_chunk", func(t *testing.T) {
+		home, tmpDir := isolatedEnv(t)
+		startedFile := filepath.Join(tmpDir, "started")
+		releaseFile := filepath.Join(tmpDir, "release")
+		t.Setenv(envTestMCPMode, "gate")
+		t.Setenv(envTestMCPStartedFile, startedFile)
+		t.Setenv(envTestMCPReleaseFile, releaseFile)
+		t.Setenv(envTestMCPProgress, "1")
+
+		type capturedUpdate struct {
+			kind string
+			raw  json.RawMessage
+		}
+		var (
+			mu       sync.Mutex
+			updates  []capturedUpdate
+			startedC = make(chan struct{}, 1)
+		)
+
+		client, sid := startInProcessFakeAgy(t, fakeagy.Config{
+			Home:          home,
+			Cwd:           home,
+			DefaultMCPBin: exe,
+			Turns: []fakeagy.Turn{{
+				Steps: []fakeagy.Step{{
+					MCPCall: &fakeagy.MCPCallStep{
+						ToolCallID:   "call-fastgui-1",
+						ToolName:     "run_gui_task",
+						Arguments:    json.RawMessage(`{"task":"打开系统设置","display":"auto"}`),
+						EmitToolCall: true,
+					},
+				}},
+			}},
+		}, func(kind string, raw json.RawMessage) {
+			cp := append(json.RawMessage(nil), raw...)
+			mu.Lock()
+			updates = append(updates, capturedUpdate{kind: kind, raw: cp})
+			mu.Unlock()
+			if kind == "tool_call" {
+				select {
+				case startedC <- struct{}{}:
+				default:
+				}
+			}
+		})
+
+		doneCh := make(chan struct {
+			raw json.RawMessage
+			err error
+		}, 1)
+		go func() {
+			raw, callErr := client.Call("session/prompt", map[string]any{
+				"sessionId": sid,
+				"prompt":    []map[string]any{{"type": "text", "text": "go"}},
+			})
+			doneCh <- struct {
+				raw json.RawMessage
+				err error
+			}{raw: raw, err: callErr}
+		}()
+
+		// 必须在释放 MCP gate 前就收到 tool_call（保障卡片与后台胶囊实时展示）。
+		select {
+		case <-startedC:
+		case <-time.After(3 * time.Second):
+			t.Fatal("did not receive tool_call before MCP call completed")
+		}
+		waitFileExists(t, startedFile, 3*time.Second)
+
+		mu.Lock()
+		for _, u := range updates {
+			if u.kind == "tool_call_update" {
+				t.Fatalf("received tool_call_update prematurely before MCP completion: %s", u.raw)
+			}
+		}
+		mu.Unlock()
+
+		if err := os.WriteFile(releaseFile, []byte("go\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case res := <-doneCh:
+			if res.err != nil {
+				t.Fatalf("session/prompt error: %v", res.err)
+			}
+			if !strings.Contains(string(res.raw), `"end_turn"`) {
+				t.Fatalf("unexpected prompt result: %s", res.raw)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for prompt completion")
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		var toolStart, toolEnd json.RawMessage
+		for _, u := range updates {
+			switch u.kind {
+			case "tool_call":
+				toolStart = u.raw
+			case "tool_call_update":
+				toolEnd = u.raw
+			case "agent_message_chunk":
+				t.Fatalf("emitToolCall=true must not emit legacy raw JSON agent_message_chunk: %s", u.raw)
+			}
+		}
+		if len(toolStart) == 0 || len(toolEnd) == 0 {
+			t.Fatalf("missing tool_call or tool_call_update: start=%s end=%s", toolStart, toolEnd)
+		}
+
+		var startObj struct {
+			ToolCallID string `json:"toolCallId"`
+			Name       string `json:"name"`
+			Kind       string `json:"kind"`
+			Status     string `json:"status"`
+			RawInput   struct {
+				ServerName string         `json:"ServerName"`
+				ToolName   string         `json:"ToolName"`
+				Arguments  map[string]any `json:"Arguments"`
+			} `json:"rawInput"`
+		}
+		if err := json.Unmarshal(toolStart, &startObj); err != nil {
+			t.Fatalf("unmarshal tool_call: %v (%s)", err, toolStart)
+		}
+		if startObj.ToolCallID != "call-fastgui-1" || startObj.Name != "call_mcp_tool" ||
+			startObj.Status != "in_progress" || startObj.RawInput.ServerName != fakeagy.DefaultMCPServerName ||
+			startObj.RawInput.ToolName != "run_gui_task" || startObj.RawInput.Arguments["task"] != "打开系统设置" {
+			t.Fatalf("unexpected tool_call payload: %+v (%s)", startObj, toolStart)
+		}
+
+		var endObj struct {
+			ToolCallID string                 `json:"toolCallId"`
+			Name       string                 `json:"name"`
+			Status     string                 `json:"status"`
+			RawOutput  json.RawMessage        `json:"rawOutput"`
+			Content    []fakeagy.ACPToolBlock `json:"content"`
+		}
+		if err := json.Unmarshal(toolEnd, &endObj); err != nil {
+			t.Fatalf("unmarshal tool_call_update: %v (%s)", err, toolEnd)
+		}
+		if endObj.ToolCallID != "call-fastgui-1" || endObj.Name != "call_mcp_tool" || endObj.Status != "completed" {
+			t.Fatalf("unexpected tool_call_update header: %+v", endObj)
+		}
+		if len(endObj.Content) != 1 || endObj.Content[0].Content == nil ||
+			!strings.Contains(endObj.Content[0].Content.Text, "gate released for run_gui_task") {
+			t.Fatalf("unexpected tool_call_update content: %+v", endObj.Content)
+		}
+		if !strings.Contains(string(endObj.RawOutput), "gate released for run_gui_task") {
+			t.Fatalf("unexpected tool_call_update rawOutput: %s", endObj.RawOutput)
+		}
+	})
+
+	t.Run("config_level_opt_in_and_custom_server_name", func(t *testing.T) {
+		home, _ := isolatedEnv(t)
+		t.Setenv(envTestMCPMode, "echo")
+
+		var (
+			mu       sync.Mutex
+			gotStart json.RawMessage
+			gotEnd   json.RawMessage
+		)
+		client, sid := startInProcessFakeAgy(t, fakeagy.Config{
+			Home:            home,
+			Cwd:             home,
+			DefaultMCPBin:   exe,
+			EmitMCPToolCall: true,
+			Turns: []fakeagy.Turn{{
+				Steps: []fakeagy.Step{{
+					MCPCall: &fakeagy.MCPCallStep{
+						ServerName: "custom-mcp",
+						ToolName:   "ping",
+					},
+				}},
+			}},
+		}, func(kind string, raw json.RawMessage) {
+			mu.Lock()
+			defer mu.Unlock()
+			if kind == "tool_call" {
+				gotStart = append(json.RawMessage(nil), raw...)
+			} else if kind == "tool_call_update" {
+				gotEnd = append(json.RawMessage(nil), raw...)
+			}
+		})
+
+		if _, err := client.Call("session/prompt", map[string]any{
+			"sessionId": sid,
+			"prompt":    []map[string]any{{"type": "text", "text": "ping"}},
+		}); err != nil {
+			t.Fatalf("session/prompt: %v", err)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		if !strings.Contains(string(gotStart), `"ServerName":"custom-mcp"`) ||
+			!strings.Contains(string(gotStart), `"ToolName":"ping"`) ||
+			!strings.Contains(string(gotEnd), `"status":"completed"`) {
+			t.Fatalf("unexpected config-level opt-in events: start=%s end=%s", gotStart, gotEnd)
+		}
+	})
+
+	t.Run("mcp_is_error_emits_failed_update", func(t *testing.T) {
+		home, _ := isolatedEnv(t)
+		t.Setenv(envTestMCPMode, "tool_error")
+
+		var (
+			mu     sync.Mutex
+			gotEnd json.RawMessage
+		)
+		client, sid := startInProcessFakeAgy(t, fakeagy.Config{
+			Home:          home,
+			Cwd:           home,
+			DefaultMCPBin: exe,
+			Turns: []fakeagy.Turn{{
+				Steps: []fakeagy.Step{{
+					MCPCall: &fakeagy.MCPCallStep{
+						ToolName:     "run_gui_task",
+						Arguments:    json.RawMessage(`{"task":"fail"}`),
+						EmitToolCall: true,
+					},
+				}},
+			}},
+		}, func(kind string, raw json.RawMessage) {
+			if kind == "tool_call_update" {
+				mu.Lock()
+				gotEnd = append(json.RawMessage(nil), raw...)
+				mu.Unlock()
+			}
+		})
+
+		promptRaw, err := client.Call("session/prompt", map[string]any{
+			"sessionId": sid,
+			"prompt":    []map[string]any{{"type": "text", "text": "err"}},
+		})
+		if err != nil || !strings.Contains(string(promptRaw), `"end_turn"`) {
+			t.Fatalf("MCP tool isError should still finish turn normally: err=%v raw=%s", err, promptRaw)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !strings.Contains(string(gotEnd), `"status":"failed"`) || !strings.Contains(string(gotEnd), "tool failed: run_gui_task") {
+			t.Fatalf("expected failed tool_call_update, got %s", gotEnd)
+		}
+	})
+
+	t.Run("cancel_mid_mcp_call_emits_cancelled_and_notifies_mcp", func(t *testing.T) {
+		home, tmpDir := isolatedEnv(t)
+		startedFile := filepath.Join(tmpDir, "started")
+		canceledFile := filepath.Join(tmpDir, "canceled")
+		t.Setenv(envTestMCPMode, "slow_cancel")
+		t.Setenv(envTestMCPStartedFile, startedFile)
+		t.Setenv(envTestMCPCanceledFile, canceledFile)
+
+		var (
+			mu        sync.Mutex
+			gotEnd    json.RawMessage
+			toolStart = make(chan struct{}, 1)
+		)
+		client, sid := startInProcessFakeAgy(t, fakeagy.Config{
+			Home:          home,
+			Cwd:           home,
+			DefaultMCPBin: exe,
+			Turns: []fakeagy.Turn{{
+				Steps: []fakeagy.Step{{
+					MCPCall: &fakeagy.MCPCallStep{
+						ToolCallID:   "call-cancel-1",
+						ToolName:     "run_gui_task",
+						Arguments:    json.RawMessage(`{"task":"long task"}`),
+						EmitToolCall: true,
+					},
+				}},
+			}},
+		}, func(kind string, raw json.RawMessage) {
+			if kind == "tool_call" {
+				select {
+				case toolStart <- struct{}{}:
+				default:
+				}
+			} else if kind == "tool_call_update" {
+				mu.Lock()
+				gotEnd = append(json.RawMessage(nil), raw...)
+				mu.Unlock()
+			}
+		})
+
+		doneCh := make(chan json.RawMessage, 1)
+		go func() {
+			raw, _ := client.Call("session/prompt", map[string]any{
+				"sessionId": sid,
+				"prompt":    []map[string]any{{"type": "text", "text": "cancel me"}},
+			})
+			doneCh <- raw
+		}()
+
+		<-toolStart
+		waitFileExists(t, startedFile, 3*time.Second)
+
+		if err := client.Notify("session/cancel", map[string]any{"sessionId": sid}); err != nil {
+			t.Fatalf("session/cancel: %v", err)
+		}
+		select {
+		case raw := <-doneCh:
+			if !strings.Contains(string(raw), `"cancelled"`) {
+				t.Fatalf("expected stopReason cancelled, got %s", raw)
+			}
+		case <-time.After(4 * time.Second):
+			t.Fatal("timed out waiting for cancelled MCPCall prompt")
+		}
+		waitFileExists(t, canceledFile, 2*time.Second)
+
+		mu.Lock()
+		defer mu.Unlock()
+		if !strings.Contains(string(gotEnd), `"toolCallId":"call-cancel-1"`) ||
+			!strings.Contains(string(gotEnd), `"status":"cancelled"`) {
+			t.Fatalf("expected cancelled tool_call_update, got %s", gotEnd)
+		}
+	})
+
+	t.Run("per_step_timeout_cleans_up_hanging_mcp_server", func(t *testing.T) {
+		home, _ := isolatedEnv(t)
+		t.Setenv(envTestMCPMode, "hang")
+
+		var (
+			mu     sync.Mutex
+			gotEnd json.RawMessage
+		)
+		client, sid := startInProcessFakeAgy(t, fakeagy.Config{
+			Home:          home,
+			Cwd:           home,
+			DefaultMCPBin: exe,
+			Turns: []fakeagy.Turn{{
+				Steps: []fakeagy.Step{{
+					MCPCall: &fakeagy.MCPCallStep{
+						ToolCallID:   "call-timeout-1",
+						ToolName:     "run_gui_task",
+						TimeoutMs:    120,
+						EmitToolCall: true,
+					},
+				}},
+			}},
+		}, func(kind string, raw json.RawMessage) {
+			if kind == "tool_call_update" {
+				mu.Lock()
+				gotEnd = append(json.RawMessage(nil), raw...)
+				mu.Unlock()
+			}
+		})
+
+		start := time.Now()
+		_, err := client.Call("session/prompt", map[string]any{
+			"sessionId": sid,
+			"prompt":    []map[string]any{{"type": "text", "text": "hang"}},
+		})
+		elapsed := time.Since(start)
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("expected timeout error, got err=%v", err)
+		}
+		if elapsed > 3*time.Second {
+			t.Fatalf("timeout cleanup took too long (%v), hanging child was not killed promptly", elapsed)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !strings.Contains(string(gotEnd), `"toolCallId":"call-timeout-1"`) ||
+			!strings.Contains(string(gotEnd), `"status":"failed"`) {
+			t.Fatalf("expected failed tool_call_update on timeout, got %s", gotEnd)
+		}
+	})
 }

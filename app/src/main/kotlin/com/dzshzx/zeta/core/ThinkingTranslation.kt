@@ -150,11 +150,13 @@ data class ThinkingTranslateDraft(
                 (scheme == "http" || scheme == "https") &&
                     !uri.host.isNullOrEmpty() &&
                     !uri.rawAuthority.isNullOrEmpty() &&
-                    uri.rawUserInfo == null
+                    uri.rawUserInfo == null &&
+                    uri.rawQuery == null &&
+                    uri.rawFragment == null
             }
         }
 
-        /** 校验 OpenAI 兼容端点 Base URL：仅允许 http/https、非空 Host、无 userinfo、无空白或控制字符。 */
+        /** 校验 OpenAI 兼容端点 Base URL：仅允许 http/https、非空 Host、无 userinfo、无查询参数或片段、无空白或控制字符。 */
         fun validBaseUrl(raw: String): Boolean = parseValidHttpUri(raw) != null
 
         /** 校验模型名：非空、`<= 200` 字符且不含空白或控制字符。 */

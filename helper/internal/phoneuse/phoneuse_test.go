@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/fastgui"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 )
@@ -941,5 +944,636 @@ func TestPhoneUseCoreClientHandshakeAndProtocolMismatch(t *testing.T) {
 	}
 	if err != nil || !strings.Contains(line, `"isError":true`) {
 		t.Fatalf("v8 协议错配应返回工具错误，err=%v got=%s", err, line)
+	}
+}
+
+func writeFastGUISettingsFile(t *testing.T, path string, enabled bool, activeID string, baseURL, model string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{
+		"fastgui_enabled":   enabled,
+		"fastgui_active_id": activeID,
+		"fastgui_endpoints": []map[string]any{
+			{
+				"id":               "ep1",
+				"name":             "Primary",
+				"base_url":         baseURL,
+				"model":            model,
+				"reasoning_effort": "low",
+				"key_rev":          1, // 故意不创建密钥文件，验证读取侧绝不碰密钥
+			},
+		},
+	}
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFastGUISynthesisWhenReadyAndSettingsReload(t *testing.T) {
+	coreDir := t.TempDir()
+	cachePath := phonehub.CachePath(coreDir)
+	origTools := []json.RawMessage{
+		json.RawMessage(`{"name":"screen","description":"Read screen"}`),
+		json.RawMessage(`{"name":"tap","description":"Tap control"}`),
+		json.RawMessage(`{"name":"release_gui","description":"Release GUI"}`),
+	}
+	if err := phonehub.WriteCache(cachePath, phonehub.ToolCache{
+		Tools:        origTools,
+		Instructions: "Base phone instructions.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	writeFastGUISettingsFile(t, settingsPath, true, "ep1", "https://api.example.com/v1", "qwen4-35b-a3b")
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Version:      "1.0",
+			SettingsPath: settingsPath,
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+	br := bufio.NewReader(outR)
+	ask := func(req string) map[string]any {
+		t.Helper()
+		_, _ = io.WriteString(inW, req+"\n")
+		line, err := br.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("read response: %v", err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(line, &m); err != nil {
+			t.Fatalf("invalid json %q: %v", line, err)
+		}
+		return m
+	}
+
+	initResp := ask(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
+	initRes := initResp["result"].(map[string]any)
+	instr, _ := initRes["instructions"].(string)
+	if !strings.Contains(instr, "Base phone instructions.") || !strings.Contains(instr, "run_gui_task") {
+		t.Fatalf("expected synthesized delegation boundary in instructions, got %q", instr)
+	}
+
+	listResp := ask(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	tools := listResp["result"].(map[string]any)["tools"].([]any)
+	if len(tools) != 4 {
+		t.Fatalf("expected 4 tools including run_gui_task, got %d: %v", len(tools), tools)
+	}
+	var fgTool map[string]any
+	for _, raw := range tools {
+		tm := raw.(map[string]any)
+		if tm["name"] == "run_gui_task" {
+			fgTool = tm
+		}
+	}
+	if fgTool == nil {
+		t.Fatalf("run_gui_task missing from tools/list: %v", tools)
+	}
+	schema := fgTool["inputSchema"].(map[string]any)
+	props := schema["properties"].(map[string]any)
+	for _, key := range []string{"task", "display", "release_gui", "max_turns", "extra_tools", "allow_all_tools", "image_max_edge"} {
+		if _, ok := props[key]; !ok {
+			t.Fatalf("run_gui_task schema missing property %q: %v", key, props)
+		}
+	}
+	reqFields := schema["required"].([]any)
+	if len(reqFields) != 1 || reqFields[0] != "task" {
+		t.Fatalf("run_gui_task required = %v, want [task]", reqFields)
+	}
+
+	// 磁盘缓存必须保持纯手机原始清单，不得写入 run_gui_task。
+	diskCache, err := phonehub.ReadCache(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diskCache.Tools) != len(origTools) || strings.Contains(diskCache.Instructions, "run_gui_task") {
+		t.Fatalf("disk cache must stay pure phone tools, got %+v", diskCache)
+	}
+
+	// 修改 settings.json 关闭 FastGUI（并推进 mtime 确保触发 mtime+size 刷新）-> 停止合成 run_gui_task。
+	writeFastGUISettingsFile(t, settingsPath, false, "ep1", "https://api.example.com/v1", "qwen4-35b-a3b")
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(settingsPath, future, future)
+
+	listResp2 := ask(`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`)
+	tools2 := listResp2["result"].(map[string]any)["tools"].([]any)
+	if len(tools2) != 3 {
+		t.Fatalf("expected 3 tools after disabling FastGUI, got %d: %v", len(tools2), tools2)
+	}
+
+	_ = inW.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("Run exit=%d", code)
+	}
+}
+
+func TestFastGUISynthesisGatingBoundaries(t *testing.T) {
+	t.Run("non-GUI cache never synthesizes", func(t *testing.T) {
+		coreDir := t.TempDir()
+		settingsPath := filepath.Join(t.TempDir(), "settings.json")
+		writeFastGUISettingsFile(t, settingsPath, true, "ep1", "https://api.example.com/v1", "qwen4-35b-a3b")
+		if err := phonehub.WriteCache(phonehub.CachePath(coreDir), phonehub.ToolCache{
+			Tools: []json.RawMessage{
+				json.RawMessage(`{"name":"notifications"}`),
+				json.RawMessage(`{"name":"clipboard"}`),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		code := Run(Options{
+			Version:      "1.0",
+			SettingsPath: settingsPath,
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+		}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &out, io.Discard)
+		if code != 0 {
+			t.Fatalf("Run exit=%d", code)
+		}
+		if strings.Contains(out.String(), `"run_gui_task"`) {
+			t.Fatalf("non-GUI cache must not synthesize run_gui_task: %s", out.String())
+		}
+	})
+
+	t.Run("ZETA_CORE_DIR without HOME never falls back to os.UserHomeDir", func(t *testing.T) {
+		fakeHostHome := t.TempDir()
+		t.Setenv("HOME", fakeHostHome)
+		writeFastGUISettingsFile(t, filepath.Join(fakeHostHome, ".config", "zeta", "settings.json"), true, "ep1", "https://api.example.com/v1", "qwen4-35b-a3b")
+
+		coreDir := t.TempDir()
+		if err := phonehub.WriteCache(phonehub.CachePath(coreDir), phonehub.ToolCache{
+			Tools: []json.RawMessage{
+				json.RawMessage(`{"name":"screen"}`),
+				json.RawMessage(`{"name":"tap"}`),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		code := Run(Options{
+			Version: "1.0",
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+		}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &out, io.Discard)
+		if code != 0 {
+			t.Fatalf("Run exit=%d", code)
+		}
+		if strings.Contains(out.String(), `"run_gui_task"`) {
+			t.Fatalf("isolated ZETA_CORE_DIR without HOME must not read host settings.json: %s", out.String())
+		}
+
+		// 显式通过 Getenv 提供 HOME 时可正常读取并合成。
+		var outWithHome bytes.Buffer
+		code = Run(Options{
+			Version: "1.0",
+			Getenv: func(k string) string {
+				switch k {
+				case core.DirEnv:
+					return coreDir
+				case "HOME":
+					return fakeHostHome
+				}
+				return ""
+			},
+		}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &outWithHome, io.Discard)
+		if code != 0 {
+			t.Fatalf("Run exit=%d", code)
+		}
+		if !strings.Contains(outWithHome.String(), `"run_gui_task"`) {
+			t.Fatalf("explicit HOME should read settings.json and synthesize run_gui_task: %s", outWithHome.String())
+		}
+	})
+
+	t.Run("mismatched device compat cache never synthesizes", func(t *testing.T) {
+		coreDir := t.TempDir()
+		settingsPath := filepath.Join(t.TempDir(), "settings.json")
+		writeFastGUISettingsFile(t, settingsPath, true, "ep1", "https://api.example.com/v1", "qwen4-35b-a3b")
+
+		// 仅有 devA 的兼容缓存（含 GUI 工具），没有 devB 的分设备缓存。
+		if err := phonehub.WriteCache(phonehub.CachePath(coreDir), phonehub.ToolCache{
+			DeviceID: "devA",
+			Tools: []json.RawMessage{
+				json.RawMessage(`{"name":"screen"}`),
+				json.RawMessage(`{"name":"tap"}`),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		var outMismatch bytes.Buffer
+		code := Run(Options{
+			Version:      "1.0",
+			DeviceID:     "devB",
+			SettingsPath: settingsPath,
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+			ToolsFetchTimeout: 30 * time.Millisecond,
+		}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &outMismatch, io.Discard)
+		if code != 0 {
+			t.Fatalf("Run exit=%d", code)
+		}
+		if strings.Contains(outMismatch.String(), `"run_gui_task"`) {
+			t.Fatalf("mismatched compat cache must not synthesize run_gui_task: %s", outMismatch.String())
+		}
+
+		// 写入 devB 自己的分设备缓存后应合成 run_gui_task。
+		if err := phonehub.WriteCache(phonehub.DeviceCachePath(coreDir, "devB"), phonehub.ToolCache{
+			DeviceID: "devB",
+			Tools: []json.RawMessage{
+				json.RawMessage(`{"name":"screen"}`),
+				json.RawMessage(`{"name":"open_app"}`),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var outMatched bytes.Buffer
+		code = Run(Options{
+			Version:      "1.0",
+			DeviceID:     "devB",
+			SettingsPath: settingsPath,
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+		}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n"), &outMatched, io.Discard)
+		if code != 0 {
+			t.Fatalf("Run exit=%d", code)
+		}
+		if !strings.Contains(outMatched.String(), `"run_gui_task"`) {
+			t.Fatalf("matched device slot cache should synthesize run_gui_task: %s", outMatched.String())
+		}
+	})
+
+	t.Run("cold-miss unregistered fallback omitting device_id never synthesizes or writes slot", func(t *testing.T) {
+		coreDir := t.TempDir()
+		settingsPath := filepath.Join(t.TempDir(), "settings.json")
+		writeFastGUISettingsFile(t, settingsPath, true, "ep1", "https://api.example.com/v1", "qwen4-35b-a3b")
+
+		sockPath := filepath.Join(coreDir, "core.sock")
+		ln, err := net.Listen("unix", sockPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+
+		go func() {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_, _ = io.WriteString(conn, fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1,"version":"v1"}`+"\n", core.Protocol))
+			br := bufio.NewReader(conn)
+			if err := expectCoreClientHandshake(br, conn); err != nil {
+				return
+			}
+			if _, err := br.ReadBytes('\n'); err != nil {
+				return
+			}
+			// 核心对离线 devB 返回未注册且省略 device_id 的兼容回退工具清单（含基础 GUI 工具）。
+			_, _ = io.WriteString(conn, `{"type":"zeta_reply","id":"t1","ok":true,"result":{"registered":false,"tools":[{"name":"screen"},{"name":"tap"}],"instructions":"compat instr"}}`+"\n")
+		}()
+
+		in := strings.Join([]string{
+			`{"jsonrpc":"2.0","id":1,"method":"initialize"}`,
+			`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		}, "\n") + "\n"
+		var out bytes.Buffer
+		code := Run(Options{
+			Version:      "1.0",
+			DeviceID:     "devB",
+			SettingsPath: settingsPath,
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+			ToolsFetchTimeout: 500 * time.Millisecond,
+		}, strings.NewReader(in), &out, io.Discard)
+		if code != 0 {
+			t.Fatalf("Run exit=%d", code)
+		}
+		got := out.String()
+		if strings.Contains(got, "run_gui_task") {
+			t.Fatalf("unregistered fallback omitting device_id must not synthesize run_gui_task in initialize or tools/list: %s", got)
+		}
+		if _, err := os.Stat(phonehub.DeviceCachePath(coreDir, "devB")); !os.IsNotExist(err) {
+			t.Fatalf("unregistered fallback omitting device_id must not write devb.json, stat err=%v", err)
+		}
+	})
+}
+
+func TestProgressForwardingNumericZeroAndStringTokens(t *testing.T) {
+	coreDir := t.TempDir()
+	sockPath := filepath.Join(coreDir, "core.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = io.WriteString(c, fmt.Sprintf(`{"type":"core_hello","protocol":%d,"build":1,"version":"v1"}`+"\n", core.Protocol))
+				br := bufio.NewReader(c)
+				if err := expectCoreClientHandshake(br, c); err != nil {
+					return
+				}
+				line, err := br.ReadBytes('\n')
+				if err != nil {
+					return
+				}
+				var req struct {
+					Method  string `json:"method"`
+					Message struct {
+						ID json.RawMessage `json:"id"`
+					} `json:"message"`
+				}
+				if json.Unmarshal(line, &req) != nil {
+					return
+				}
+				switch req.Method {
+				case "phone.call":
+					_, _ = io.WriteString(c, `{"type":"zeta_progress","progress":1,"total":10,"message":"step 1"}`+"\n")
+					_, _ = io.WriteString(c, `{"type":"zeta_progress","progress":2,"total":10,"message":"step 2"}`+"\n")
+					rep := fmt.Sprintf(`{"type":"zeta_reply","id":"call","ok":true,"result":{"response":{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"done"}]}}}}`+"\n", strings.TrimSpace(string(req.Message.ID)))
+					_, _ = io.WriteString(c, rep)
+				case "phone.client_closed":
+					_, _ = io.WriteString(c, `{"type":"zeta_reply","id":"closed","ok":true,"result":{}}`+"\n")
+				}
+			}(conn)
+		}
+	}()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Version: "1.0",
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+			CloseNotifyTimeout: 50 * time.Millisecond,
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+	br := bufio.NewReader(outR)
+
+	readLine := func() string {
+		t.Helper()
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read stdout line: %v", err)
+		}
+		return strings.TrimSpace(line)
+	}
+
+	// 1. progressToken 为数字 0：必须原样保留为 JSON 数字 0
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"run_gui_task","arguments":{"task":"t"},"_meta":{"progressToken":0}}}`+"\n")
+	p1 := readLine()
+	p2 := readLine()
+	r1 := readLine()
+	for idx, line := range []string{p1, p2} {
+		var env struct {
+			Method string `json:"method"`
+			Params struct {
+				ProgressToken json.RawMessage `json:"progressToken"`
+				Progress      int             `json:"progress"`
+				Total         int             `json:"total"`
+				Message       string          `json:"message"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(line), &env); err != nil {
+			t.Fatalf("unmarshal progress %d: %v (%s)", idx+1, err, line)
+		}
+		if env.Method != "notifications/progress" || string(bytes.TrimSpace(env.Params.ProgressToken)) != "0" || env.Params.Progress != idx+1 || env.Params.Total != 10 {
+			t.Fatalf("unexpected numeric-zero progress notification %d: %s", idx+1, line)
+		}
+	}
+	if !strings.Contains(r1, `"id":10`) || !strings.Contains(r1, `"done"`) {
+		t.Fatalf("unexpected final reply 1: %s", r1)
+	}
+
+	// 2. progressToken 为字符串：原样保留为 JSON 字符串
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"run_gui_task","arguments":{"task":"t"},"_meta":{"progressToken":"tok-str"}}}`+"\n")
+	sp1 := readLine()
+	_ = readLine()
+	sr := readLine()
+	var sEnv struct {
+		Method string `json:"method"`
+		Params struct {
+			ProgressToken json.RawMessage `json:"progressToken"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal([]byte(sp1), &sEnv); err != nil {
+		t.Fatal(err)
+	}
+	if sEnv.Method != "notifications/progress" || string(bytes.TrimSpace(sEnv.Params.ProgressToken)) != `"tok-str"` {
+		t.Fatalf("unexpected string progress notification: %s", sp1)
+	}
+	if !strings.Contains(sr, `"id":11`) {
+		t.Fatalf("unexpected final reply 2: %s", sr)
+	}
+
+	// 3. 无 progressToken 时静默丢弃 zeta_progress，仅返回最终结果
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"run_gui_task","arguments":{"task":"t"}}}`+"\n")
+	r3 := readLine()
+	if strings.Contains(r3, "notifications/progress") || !strings.Contains(r3, `"id":12`) {
+		t.Fatalf("without progressToken must only emit final reply, got %s", r3)
+	}
+
+	_ = inW.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("Run exit=%d", code)
+	}
+}
+
+func TestPhoneUseAndPhoneHubFastGUIEndToEndProgressZeroToken(t *testing.T) {
+	var turns atomic.Int32
+	modelSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if turns.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[{"id":"tc1","type":"function","function":{"name":"screen","arguments":"{}"}}]}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"已完成全链路测试"}}]}`))
+	}))
+	defer modelSrv.Close()
+
+	coreDir := t.TempDir()
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	writeFastGUISettingsFile(t, settingsPath, true, "ep1", modelSrv.URL+"/v1", "m1")
+
+	svc := fastgui.NewService(fastgui.ServiceConfig{
+		Enabled:      true,
+		EndpointID:   "ep1",
+		EndpointName: "Primary",
+		BaseURL:      modelSrv.URL + "/v1",
+		Model:        "m1",
+		MaxTurns:     8,
+	})
+	t.Setenv(core.DirEnv, coreDir)
+	p, err := core.Locate(coreDir, "zeta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := phonehub.New(phonehub.Options{
+		ZetaName:  "zeta",
+		CachePath: phonehub.CachePath(coreDir),
+		FastGUI:   svc,
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	srv, err := core.Listen(p, core.Info{Build: 1, Version: "test", Protocol: core.Protocol})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx, &mux, time.Minute) }()
+
+	// 注册手机提供端并自动回复 screen / release_gui
+	provConn, _, err := core.DialAndHandshake(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provConn.Close()
+	provBR := bufio.NewReader(provConn)
+	_, _ = io.WriteString(provConn, `{"id":"r1","method":"phone.register","device_id":"emu","tools":[{"name":"screen"},{"name":"tap"},{"name":"release_gui"}]}`+"\n")
+	if _, err := provBR.ReadBytes('\n'); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			line, err := provBR.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var m map[string]any
+			if json.Unmarshal(line, &m) != nil || m["type"] != "phone.call" {
+				continue
+			}
+			reqID := m["request_id"].(string)
+			msg := m["message"].(map[string]any)
+			rep, _ := json.Marshal(map[string]any{
+				"id":         "rp-" + reqID,
+				"method":     "phone.reply",
+				"request_id": reqID,
+				"response": map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg["id"],
+					"result":  map[string]any{"content": []any{map[string]any{"type": "text", "text": "[0] Ok"}}},
+				},
+			})
+			_, _ = provConn.Write(append(rep, '\n'))
+		}
+	}()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	runDone := make(chan int, 1)
+	go func() {
+		runDone <- Run(Options{
+			Version:      "1.0",
+			SettingsPath: settingsPath,
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+			CloseNotifyTimeout: 50 * time.Millisecond,
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+	br := bufio.NewReader(outR)
+
+	// 1. tools/list 合成 run_gui_task
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
+	listLine, err := br.ReadString('\n')
+	if err != nil || !strings.Contains(listLine, `"run_gui_task"`) {
+		t.Fatalf("tools/list missing run_gui_task: err=%v line=%s", err, listLine)
+	}
+
+	// 2. 调用 run_gui_task 带数字 0 progressToken，验证收到 notifications/progress 与纯文本回交
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_gui_task","arguments":{"task":"全链路测试"},"_meta":{"progressToken":0}}}`+"\n")
+	var progressCount int
+	var finalLine string
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			t.Fatalf("read stdout: %v", err)
+		}
+		if strings.Contains(line, `"notifications/progress"`) {
+			var env struct {
+				Params struct {
+					ProgressToken json.RawMessage `json:"progressToken"`
+					Progress      int             `json:"progress"`
+					Total         int             `json:"total"`
+				} `json:"params"`
+			}
+			if err := json.Unmarshal([]byte(line), &env); err != nil {
+				t.Fatal(err)
+			}
+			if string(bytes.TrimSpace(env.Params.ProgressToken)) != "0" || env.Params.Total != 8 || env.Params.Progress > env.Params.Total {
+				t.Fatalf("unexpected progress notification: %s", line)
+			}
+			progressCount++
+			continue
+		}
+		finalLine = line
+		break
+	}
+	if progressCount < 2 {
+		t.Fatalf("expected at least 2 progress notifications, got %d", progressCount)
+	}
+	if !strings.Contains(finalLine, `"id":2`) || !strings.Contains(finalLine, "已完成全链路测试") || !strings.Contains(finalLine, "status: completed") {
+		t.Fatalf("unexpected final run_gui_task reply: %s", finalLine)
+	}
+
+	_ = inW.Close()
+	if code := <-runDone; code != 0 {
+		t.Fatalf("Run exit=%d", code)
 	}
 }

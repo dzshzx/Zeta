@@ -36,7 +36,7 @@
 
 ## 隐私与构建
 
-- **隐私**：无统计与自有服务；仅连远程主机及经 GitHub（或 `gh-proxy.com`）查更新联网；思维链翻译默认关闭，仅在用户显式启用并配置端点后，由远端主机向其指定端点发起请求。
+- **隐私**：无统计与自有服务；仅连远程主机及经 GitHub（或 `gh-proxy.com`）查更新联网；思维链翻译与手机快速操作（FastGUI）均默认关闭，仅在用户显式启用并配置端点后，由远端主机向其指定端点发起请求。
 - **构建**：JDK 25、Android SDK、Go（见 `go.mod`），MSI 需 `wixl`；测试与打包见 [测试](docs/testing.md) 与 [桌面版](docs/desktop.md)。
 - **Android 构建**：`tools/gradle :app:assembleDebug`（测试版可与正式版共存）。
 - **Windows 构建**：Linux 跑 `hub/scripts/assets.sh && windows/installer/build.sh`。

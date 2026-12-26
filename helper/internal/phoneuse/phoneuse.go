@@ -28,6 +28,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
+	"github.com/dzshzx/Zeta/helper/openaiclient"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
@@ -36,7 +38,12 @@ const (
 	defaultHandoverRetryDelay = 150 * time.Millisecond
 	defaultCloseNotifyTimeout = 500 * time.Millisecond
 	maxJSONRPCLineBytes       = 16 << 20
+	maxSettingsReadBytes      = 1 << 20
+
+	fastGUIDelegationNote = "For multi-step on-screen phone UI tasks, delegate to `run_gui_task` (driven by the host's configured vision model; returns a text-only summary without screenshots). Use atomic phone tools directly for single-step queries, non-GUI tools (e.g. `shell`, `notifications`, `clipboard`), or when you need to inspect screenshots yourself."
 )
+
+var runGUITaskToolSchema = json.RawMessage(`{"name":"run_gui_task","description":"Delegate a multi-step on-screen phone UI task to the host's fast vision model. Returns a text-only structured summary (never screenshots). Use atomic tools directly for single-step checks, non-GUI tools (shell/notifications/clipboard), or when you must inspect screenshots yourself.","inputSchema":{"type":"object","properties":{"task":{"type":"string","description":"Clear natural-language goal and acceptance criteria for the phone GUI task."},"display":{"type":"string","enum":["auto","main"],"default":"auto","description":"Target display: 'auto' uses Zeta's background virtual display (default); 'main' operates on the foreground physical screen."},"release_gui":{"type":"boolean","default":true,"description":"Release GUI control on normal completion (default true)."},"max_turns":{"type":"integer","minimum":1,"maximum":200,"description":"Optional max vision-model turns (1..200; <=0 or omitted uses host default)."},"extra_tools":{"type":"array","items":{"type":"string"},"description":"Additional phone tool names unioned with the default 13 GUI tools."},"allow_all_tools":{"type":"boolean","default":false,"description":"Expose all phone tools (except run_gui_task) to the vision model."},"image_max_edge":{"type":"integer","minimum":320,"maximum":1568,"default":1056,"description":"Max screenshot edge in pixels (default 1056, clamped to 320..1568)."}},"required":["task"]}}`)
 
 // Options 是启动 zeta-phone-use 时的运行选项，便于单元测试注入环境变量、路径与重试时长。
 type Options struct {
@@ -44,6 +51,7 @@ type Options struct {
 	Argv0              string
 	Executable         string
 	Getenv             func(string) string
+	SettingsPath       string // 可选：主机 settings.json 路径，优先于从 HOME 推导
 	ToolsFetchTimeout  time.Duration
 	HandoverRetryDelay time.Duration
 	CloseNotifyTimeout time.Duration
@@ -95,12 +103,14 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	if deviceID != "" {
 		deviceCachePath = phonehub.DeviceCachePath(coreDir, deviceID)
 	}
+	zetaName := resolveZetaName(opts.Getenv, opts.Argv0, opts.Executable)
 	s := &server{
 		opts:            opts,
 		paths:           paths,
 		coreDir:         coreDir,
 		cachePath:       phonehub.CachePath(coreDir),
 		deviceCachePath: deviceCachePath,
+		settingsPath:    resolveSettingsPath(opts, zetaName),
 		deviceID:        deviceID,
 		hostEnv:         strings.TrimSpace(opts.Getenv("ZETA_HOST")),
 		stdout:          stdout,
@@ -126,6 +136,23 @@ func ResolveCorePaths(getenv func(string) string, argv0, exe string) (core.Paths
 	}
 	name := resolveZetaName(getenv, argv0, exe)
 	return core.LocateIn(getenv, home, name)
+}
+
+func resolveSettingsPath(opts Options, zetaName string) string {
+	if p := strings.TrimSpace(opts.SettingsPath); p != "" {
+		return p
+	}
+	if home := strings.TrimSpace(opts.Getenv("HOME")); home != "" {
+		return filepath.Join(home, ".config", zetaName, "settings.json")
+	}
+	// 仅设 ZETA_CORE_DIR 无 HOME 时绝不回退 os.UserHomeDir()，避免隔离环境误读宿主机配置。
+	if strings.TrimSpace(opts.Getenv(core.DirEnv)) != "" {
+		return ""
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".config", zetaName, "settings.json")
+	}
+	return ""
 }
 
 func resolveZetaName(getenv func(string) string, argv0, exe string) string {
@@ -219,6 +246,7 @@ type server struct {
 	coreDir         string
 	cachePath       string
 	deviceCachePath string
+	settingsPath    string
 	deviceID        string
 	hostEnv         string
 
@@ -227,11 +255,18 @@ type server struct {
 
 	cacheMu       sync.Mutex
 	cacheLoaded   bool
+	cacheMatched  bool
 	cacheStatPath string
 	cacheMod      time.Time
 	cacheSize     int64
 	cachedTools   phonehub.ToolCache
 	fetchedOnce   bool
+
+	settingsMu     sync.Mutex
+	settingsLoaded bool
+	settingsMod    time.Time
+	settingsSize   int64
+	settingsReady  bool
 
 	mu       sync.Mutex
 	inFlight map[string]*activeCall
@@ -322,10 +357,13 @@ func (s *server) handleInitialize(id json.RawMessage, params json.RawMessage) {
 	if proto == "" {
 		proto = defaultProtocolVersion
 	}
-	cache := s.loadToolCache()
+	cache, matched := s.loadToolCache()
 	instructions := cache.Instructions
 	if instructions == "" {
 		instructions = phonehub.DefaultInstructions
+	}
+	if hasBasic, _ := inspectGUITools(cache.Tools); matched && hasBasic && s.fastGUIReady() && !strings.Contains(instructions, "run_gui_task") {
+		instructions = strings.TrimRight(instructions, "\n") + "\n" + fastGUIDelegationNote
 	}
 	s.writeJSON(map[string]any{
 		"jsonrpc": "2.0",
@@ -343,10 +381,11 @@ func (s *server) handleInitialize(id json.RawMessage, params json.RawMessage) {
 }
 
 func (s *server) handleToolsList(id json.RawMessage) {
-	cache := s.loadToolCache()
-	tools := cache.Tools
-	if tools == nil {
-		tools = []json.RawMessage{}
+	cache, matched := s.loadToolCache()
+	tools := make([]json.RawMessage, len(cache.Tools), len(cache.Tools)+1)
+	copy(tools, cache.Tools)
+	if hasBasic, hasRunGUI := inspectGUITools(tools); matched && hasBasic && !hasRunGUI && s.fastGUIReady() {
+		tools = append(tools, runGUITaskToolSchema)
 	}
 	s.writeJSON(map[string]any{
 		"jsonrpc": "2.0",
@@ -355,7 +394,75 @@ func (s *server) handleToolsList(id json.RawMessage) {
 	})
 }
 
-func (s *server) loadToolCache() phonehub.ToolCache {
+func inspectGUITools(tools []json.RawMessage) (hasBasicGUI, hasRunGUITask bool) {
+	var hasScreen, hasAction bool
+	for _, raw := range tools {
+		var head struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &head) != nil {
+			continue
+		}
+		switch head.Name {
+		case "run_gui_task":
+			hasRunGUITask = true
+		case "screen":
+			hasScreen = true
+		case "tap", "open_app", "run_steps", "swipe", "scroll", "type_text", "press_key", "long_press":
+			hasAction = true
+		}
+	}
+	return hasScreen && hasAction, hasRunGUITask
+}
+
+func (s *server) fastGUIReady() bool {
+	if s.settingsPath == "" {
+		return false
+	}
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+
+	info, err := os.Stat(s.settingsPath)
+	if err != nil {
+		s.settingsLoaded = false
+		s.settingsReady = false
+		return false
+	}
+	if s.settingsLoaded && info.ModTime().Equal(s.settingsMod) && info.Size() == s.settingsSize {
+		return s.settingsReady
+	}
+	ready := readFastGUIReadyFromSettings(s.settingsPath)
+	s.settingsLoaded = true
+	s.settingsMod = info.ModTime()
+	s.settingsSize = info.Size()
+	s.settingsReady = ready
+	return ready
+}
+
+// readFastGUIReadyFromSettings 仅读取 settings.json 非敏感字段判断是否就绪，绝不触碰密钥文件。
+func readFastGUIReadyFromSettings(path string) bool {
+	data, err := fsutil.ReadRegularFileLimit(path, maxSettingsReadBytes)
+	if err != nil {
+		return false
+	}
+	var settings sessionproto.CoreSettings
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return false
+	}
+	if !settings.FastGUIReady() {
+		return false
+	}
+	ep, ok := settings.ActiveFastGUIEndpoint()
+	if !ok {
+		return false
+	}
+	return sessionproto.ValidFastGUIEndpointID(strings.TrimSpace(ep.ID)) &&
+		sessionproto.ValidFastGUIReasoningEffort(strings.TrimSpace(ep.ReasoningEffort)) &&
+		openaiclient.ValidateBaseURL(strings.TrimSpace(ep.BaseURL)) == nil &&
+		openaiclient.ValidateModel(strings.TrimSpace(ep.Model)) == nil
+}
+
+func (s *server) loadToolCache() (phonehub.ToolCache, bool) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 
@@ -368,10 +475,10 @@ func (s *server) loadToolCache() phonehub.ToolCache {
 		if s.cacheMatchesStatLocked(path, info) {
 			if isCompatFallback && !s.fetchedOnce {
 				if fetched, ok := s.tryFetchLiveLocked(); ok {
-					return fetched
+					return fetched, true
 				}
 			}
-			return s.cachedTools
+			return s.cachedTools, s.cacheMatched
 		}
 		cached, rerr := phonehub.ReadCache(path)
 		if rerr != nil {
@@ -380,33 +487,47 @@ func (s *server) loadToolCache() phonehub.ToolCache {
 		// 仅命中兼容指针且尚未尝试拉取时，向核心尝试一次以获取目标设备的实时工具清单，避免被其他设备的旧缓存遮蔽。
 		if isCompatFallback && !s.fetchedOnce {
 			if fetched, ok := s.tryFetchLiveLocked(); ok {
-				return fetched
+				return fetched, true
 			}
 		}
-		s.setDiskCacheLocked(path, info, cached)
-		return cached
+		matched := s.isMatchedDeviceCache(cached, isCompatFallback)
+		s.setDiskCacheLocked(path, info, cached, matched)
+		return cached, matched
 	}
 	if !s.fetchedOnce {
 		s.fetchedOnce = true
 		if fetched, registered, err := s.fetchToolsOnce(); err == nil {
-			return s.saveFetchedLocked(fetched, registered)
+			matched := s.deviceID == "" || (fetched.DeviceID != "" && s.matchesTargetDevice(fetched))
+			return s.saveFetchedLocked(fetched, registered, matched), matched
 		}
 	}
 	if s.cacheLoaded {
-		return s.cachedTools
+		return s.cachedTools, s.cacheMatched
 	}
 	return phonehub.ToolCache{
 		Tools:        []json.RawMessage{},
 		Instructions: phonehub.DefaultInstructions,
+	}, false
+}
+
+func (s *server) isMatchedDeviceCache(cache phonehub.ToolCache, isCompatFallback bool) bool {
+	if s.deviceID == "" {
+		return true
 	}
+	if !isCompatFallback {
+		return cache.DeviceID == "" || s.matchesTargetDevice(cache)
+	}
+	// 禁止使用不匹配设备的兼容缓存合成 run_gui_task。
+	return cache.DeviceID != "" && s.matchesTargetDevice(cache)
 }
 
 func (s *server) cacheMatchesStatLocked(path string, info os.FileInfo) bool {
 	return s.cacheLoaded && s.cacheStatPath == path && info.ModTime().Equal(s.cacheMod) && info.Size() == s.cacheSize
 }
 
-func (s *server) setDiskCacheLocked(path string, info os.FileInfo, cached phonehub.ToolCache) {
+func (s *server) setDiskCacheLocked(path string, info os.FileInfo, cached phonehub.ToolCache, matched bool) {
 	s.cachedTools = cached
+	s.cacheMatched = matched
 	s.cacheStatPath = path
 	s.cacheMod = info.ModTime()
 	s.cacheSize = info.Size()
@@ -423,14 +544,15 @@ func (s *server) tryFetchLiveLocked() (phonehub.ToolCache, bool) {
 	if err != nil || !registered || !s.matchesTargetDevice(fetched) {
 		return phonehub.ToolCache{}, false
 	}
-	return s.saveFetchedLocked(fetched, registered), true
+	return s.saveFetchedLocked(fetched, registered, true), true
 }
 
-func (s *server) saveFetchedLocked(fetched phonehub.ToolCache, registered bool) phonehub.ToolCache {
+func (s *server) saveFetchedLocked(fetched phonehub.ToolCache, registered, matched bool) phonehub.ToolCache {
 	writePath := s.cachePath
 	if s.deviceID != "" {
 		if !registered || !s.matchesTargetDevice(fetched) {
 			s.cachedTools = fetched
+			s.cacheMatched = matched
 			s.cacheStatPath = ""
 			s.cacheLoaded = true
 			return fetched
@@ -439,6 +561,7 @@ func (s *server) saveFetchedLocked(fetched phonehub.ToolCache, registered bool) 
 	}
 	_ = phonehub.WriteCache(writePath, fetched)
 	s.cachedTools = fetched
+	s.cacheMatched = matched
 	s.cacheLoaded = true
 	s.cacheStatPath = ""
 	if info, err := os.Stat(writePath); err == nil {
@@ -470,7 +593,7 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool, error) {
 	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
 		return phonehub.ToolCache{}, false, err
 	}
-	reply, err := readCoreReply(conn)
+	reply, err := readCoreReply(conn, nil)
 	if err != nil {
 		return phonehub.ToolCache{}, false, err
 	}
@@ -498,7 +621,7 @@ func (s *server) fetchToolsOnce() (phonehub.ToolCache, bool, error) {
 		res.Tools = []json.RawMessage{}
 	}
 	devID := res.DeviceID
-	if devID == "" {
+	if devID == "" && res.Registered {
 		devID = s.deviceID
 	}
 	return phonehub.ToolCache{
@@ -571,7 +694,32 @@ func (s *server) runToolCall(ac *activeCall, id json.RawMessage, rawMsg []byte) 
 		return
 	}
 
-	reply, err := readCoreReply(conn)
+	progressToken := extractProgressToken(rawMsg)
+	var onProgress func(coreProgress)
+	if len(progressToken) > 0 {
+		onProgress = func(prog coreProgress) {
+			if ac.isCanceled() {
+				return
+			}
+			params := map[string]any{
+				"progressToken": progressToken,
+				"progress":      prog.Progress,
+			}
+			if prog.Total > 0 {
+				params["total"] = prog.Total
+			}
+			if prog.Message != "" {
+				params["message"] = prog.Message
+			}
+			s.writeJSON(map[string]any{
+				"jsonrpc": "2.0",
+				"method":  "notifications/progress",
+				"params":  params,
+			})
+		}
+	}
+
+	reply, err := readCoreReply(conn, onProgress)
 	if err != nil {
 		if ac.isCanceled() {
 			return
@@ -692,7 +840,7 @@ func (s *server) notifyClientClosed() {
 	if _, err := conn.Write(append(reqLine, '\n')); err != nil {
 		return
 	}
-	_, _ = readCoreReply(conn)
+	_, _ = readCoreReply(conn, nil)
 }
 
 type coreReply struct {
@@ -702,14 +850,57 @@ type coreReply struct {
 	Error  string          `json:"error"`
 }
 
-func readCoreReply(conn net.Conn) (coreReply, error) {
+type coreProgress struct {
+	Type     string  `json:"type"`
+	Progress float64 `json:"progress"`
+	Total    float64 `json:"total,omitempty"`
+	Message  string  `json:"message,omitempty"`
+}
+
+func extractProgressToken(rawMsg []byte) json.RawMessage {
+	var env struct {
+		Params struct {
+			Meta struct {
+				ProgressToken json.RawMessage `json:"progressToken"`
+			} `json:"_meta"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(rawMsg, &env) != nil {
+		return nil
+	}
+	tok := bytes.TrimSpace(env.Params.Meta.ProgressToken)
+	if len(tok) == 0 || bytes.Equal(tok, []byte("null")) {
+		return nil
+	}
+	if tok[0] != '"' && (tok[0] < '0' || tok[0] > '9') && tok[0] != '-' {
+		return nil
+	}
+	return append(json.RawMessage(nil), tok...)
+}
+
+func readCoreReply(conn net.Conn, onProgress func(coreProgress)) (coreReply, error) {
 	br := bufio.NewReaderSize(conn, 64*1024)
 	for {
 		line, err := fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
-			var rep coreReply
-			if json.Unmarshal(trimmed, &rep) == nil && rep.Type == "zeta_reply" {
-				return rep, nil
+			var head struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(trimmed, &head) == nil {
+				switch head.Type {
+				case "zeta_reply":
+					var rep coreReply
+					if json.Unmarshal(trimmed, &rep) == nil {
+						return rep, nil
+					}
+				case "zeta_progress":
+					if onProgress != nil {
+						var prog coreProgress
+						if json.Unmarshal(trimmed, &prog) == nil {
+							onProgress(prog)
+						}
+					}
+				}
 			}
 		}
 		if err != nil {

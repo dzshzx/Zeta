@@ -23,7 +23,7 @@ import (
 )
 
 // Protocol 和 helper/core.Protocol 一致。
-const Protocol = 10
+const Protocol = 11
 
 // CodeProtocolMismatch 是协议版本不一致时服务端在 zeta_hello 或 zeta_reply 中返回的机器错误码。
 const CodeProtocolMismatch = "protocol_mismatch"

@@ -363,6 +363,7 @@
   "chatToolPhone": "Phone · {tool}",
   "chatToolPhoneShell": "Phone · Shell",
   "chatToolPhoneReleaseGui": "Phone · Release screen",
+  "chatToolPhoneRunGuiTask": "Phone · Quick action",
   "chatToolPhoneScreen": "Phone · Screen",
   "chatToolPhoneTap": "Phone · Tap",
   "chatToolPhoneLongPress": "Phone · Long press",
@@ -541,5 +542,17 @@
   "errThinkingTranslateBaseURL": "The translation endpoint URL must be a valid http:// or https:// address without embedded credentials",
   "errThinkingTranslateModel": "The translation model name must be non-empty, at most 200 bytes, and free of whitespace or control characters",
   "errThinkingTranslateAPIKey": "The translation API key cannot contain whitespace or control characters",
-  "errThinkingTranslateKeyTooLong": "The translation API key exceeds the maximum length (64 KiB)"
+  "errThinkingTranslateKeyTooLong": "The translation API key exceeds the maximum length (64 KiB)",
+  "errFastGUIEndpointID": "Endpoint ID must start with a lowercase letter or digit, use only lowercase letters, digits, underscores, or hyphens, and be at most 64 characters",
+  "errFastGUIEndpointName": "Endpoint name must be non-empty, free of control characters, and at most 80 characters",
+  "errFastGUIBaseURL": "The endpoint URL must be a valid http:// or https:// address without embedded credentials, query parameters, or fragments",
+  "errFastGUIModel": "The model name must be non-empty, at most 200 bytes, and free of whitespace or control characters",
+  "errFastGUIReasoningEffort": "Invalid thinking effort (must be empty, none, low, medium, high, or xhigh)",
+  "errFastGUIAPIKey": "The API key cannot contain whitespace or control characters",
+  "errFastGUIKeyTooLong": "The API key exceeds the maximum length (64 KiB)",
+  "errFastGUIMaxTurns": "Max turns must be 0 (default 45) or an integer from 1 to {max}",
+  "errFastGUIOriginKeyRequired": "Cannot reuse the stored API key when changing the endpoint origin; provide a new key or pass an empty string to clear it",
+  "errFastGUIEndpointNotFound": "This endpoint configuration does not exist or has been deleted",
+  "errFastGUITooManyEndpoints": "Maximum number of endpoint configurations reached (up to {max})",
+  "errFastGUIKeyUnavailable": "The key file for endpoint \"{name}\" is missing or unreadable; re-enter the key or switch to another standby endpoint"
 }

@@ -414,10 +414,10 @@ func (d *Devices) PushSettings(id string, s sessionproto.CoreSettings) {
 	if d.coreSettings == nil {
 		d.coreSettings = map[string]sessionproto.CoreSettings{}
 	}
-	d.coreSettings[id] = s
+	d.coreSettings[id] = s.Clone()
 	d.mu.Unlock()
 	if w := d.last(id, true); w != nil && w.w.Settings != nil {
-		w.w.Settings(s)
+		w.w.Settings(s.Clone())
 	}
 }
 
@@ -426,7 +426,7 @@ func (d *Devices) CoreSettings(id string) sessionproto.CoreSettings {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if s, ok := d.coreSettings[id]; ok {
-		return s
+		return s.Clone()
 	}
 	return sessionproto.DefaultCoreSettings("")
 }

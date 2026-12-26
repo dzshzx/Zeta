@@ -102,28 +102,32 @@ func (s State) ConvByID(id string) *Chat {
 
 // Device 是一台设备。
 type Device struct {
-	ID                       string `json:"id"`
-	Name                     string `json:"name"`
-	CustomName               string `json:"custom_name,omitempty"`
-	Hostname                 string `json:"hostname,omitempty"`
-	Target                   string `json:"target"`
-	Home                     string `json:"home"`
-	DefaultCwd               string `json:"default_cwd,omitempty"`
-	Off                      bool   `json:"off"`
-	HostKey                  string `json:"host_key,omitempty"`
-	Fingerprint              string `json:"fingerprint"`
-	Key                      string `json:"key,omitempty"`
-	DefaultHarness           string `json:"default_harness,omitempty"`
-	AutoTitle                bool   `json:"auto_title"`
-	NextSuggestion           bool   `json:"next_suggestion"`
-	IdleMinutes              int    `json:"idle_minutes"`
-	ThinkingTranslateEnabled bool   `json:"thinking_translate_enabled,omitempty"`
-	ThinkingTranslateBaseURL string `json:"thinking_translate_base_url,omitempty"`
-	ThinkingTranslateModel   string `json:"thinking_translate_model,omitempty"`
-	ThinkingTranslateHasKey  bool   `json:"thinking_translate_has_key,omitempty"`
-	ThinkingTranslateKeyRev  uint64 `json:"thinking_translate_key_rev,omitempty"`
-	SettingsReady            bool   `json:"settings_ready,omitempty"`
-	Unavailable              string `json:"unavailable,omitempty"`
+	ID                       string                         `json:"id"`
+	Name                     string                         `json:"name"`
+	CustomName               string                         `json:"custom_name,omitempty"`
+	Hostname                 string                         `json:"hostname,omitempty"`
+	Target                   string                         `json:"target"`
+	Home                     string                         `json:"home"`
+	DefaultCwd               string                         `json:"default_cwd,omitempty"`
+	Off                      bool                           `json:"off"`
+	HostKey                  string                         `json:"host_key,omitempty"`
+	Fingerprint              string                         `json:"fingerprint"`
+	Key                      string                         `json:"key,omitempty"`
+	DefaultHarness           string                         `json:"default_harness,omitempty"`
+	AutoTitle                bool                           `json:"auto_title"`
+	NextSuggestion           bool                           `json:"next_suggestion"`
+	IdleMinutes              int                            `json:"idle_minutes"`
+	ThinkingTranslateEnabled bool                           `json:"thinking_translate_enabled,omitempty"`
+	ThinkingTranslateBaseURL string                         `json:"thinking_translate_base_url,omitempty"`
+	ThinkingTranslateModel   string                         `json:"thinking_translate_model,omitempty"`
+	ThinkingTranslateHasKey  bool                           `json:"thinking_translate_has_key,omitempty"`
+	ThinkingTranslateKeyRev  uint64                         `json:"thinking_translate_key_rev,omitempty"`
+	FastGUIEnabled           bool                           `json:"fastgui_enabled,omitempty"`
+	FastGUIActiveID          string                         `json:"fastgui_active_id,omitempty"`
+	FastGUIEndpoints         []sessionproto.FastGUIEndpoint `json:"fastgui_endpoints,omitempty"`
+	FastGUIMaxTurns          int                            `json:"fastgui_max_turns,omitempty"`
+	SettingsReady            bool                           `json:"settings_ready,omitempty"`
+	Unavailable              string                         `json:"unavailable,omitempty"`
 	// Harnesses 是这台的工具描述（连上过它的核心时是它下发的，否则是中枢编进去的），叫法已按界面语言说好（harnesses.go）。
 	Harnesses *[]sessionproto.HarnessInfo `json:"harnesses"`
 }
@@ -271,6 +275,10 @@ func (c *Core) device(x sshlink.Host) Device {
 		ThinkingTranslateModel:   cs.ThinkingTranslateModel,
 		ThinkingTranslateHasKey:  cs.ThinkingTranslateHasKey,
 		ThinkingTranslateKeyRev:  cs.ThinkingTranslateKeyRev,
+		FastGUIEnabled:           cs.FastGUIEnabled,
+		FastGUIActiveID:          cs.FastGUIActiveID,
+		FastGUIEndpoints:         slices.Clone(cs.FastGUIEndpoints),
+		FastGUIMaxTurns:          cs.FastGUIMaxTurns,
 		SettingsReady:            ready,
 		Unavailable:              h.Unavailable(x.ID),
 		Harnesses:                c.harnesses(x.ID),

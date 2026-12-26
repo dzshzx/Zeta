@@ -377,6 +377,9 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	if testCaller, err := a.hub.ThinkingTranslateTestCaller(x.ID); err == nil {
 		host.BindThinkingTranslateTest(testCaller)
 	}
+	if fastGUITestCaller, err := a.hub.FastGUITestCaller(x.ID); err == nil {
+		host.BindFastGUITest(fastGUITestCaller)
+	}
 	a.edit.host = host
 	makeCfg := func(tool string) *harnesscfg.Page {
 		return harnesscfg.New(harnesscfg.Options{

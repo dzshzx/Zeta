@@ -15,7 +15,7 @@ func isSpaceOrControl(r rune) bool {
 }
 
 // ValidateBaseURL checks that raw is a valid http or https URL with a non-empty host
-// and no embedded userinfo.
+// and no embedded userinfo, query parameters, or fragment.
 func ValidateBaseURL(raw string) error {
 	_, err := parseValidBaseURL(raw)
 	return err
@@ -26,12 +26,18 @@ func parseValidBaseURL(raw string) (*url.URL, error) {
 	if trimmed == "" || strings.ContainsFunc(trimmed, isSpaceOrControl) {
 		return nil, ErrInvalidBaseURL
 	}
+	if strings.ContainsAny(trimmed, "?#") {
+		return nil, ErrInvalidBaseURL
+	}
 	u, err := url.Parse(trimmed)
 	if err != nil {
 		return nil, ErrInvalidBaseURL
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if (scheme != "http" && scheme != "https") || u.Host == "" || u.Hostname() == "" || u.User != nil {
+		return nil, ErrInvalidBaseURL
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" {
 		return nil, ErrInvalidBaseURL
 	}
 	return u, nil

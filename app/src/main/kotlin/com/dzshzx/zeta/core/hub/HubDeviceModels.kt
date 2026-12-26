@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.DeviceHarnessKey
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
+import com.dzshzx.zeta.core.hub.wire.CoreSettingsWire
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.DirPickerSnapshotWire
 import com.dzshzx.zeta.core.hub.wire.DirShortcutWire
@@ -117,6 +118,22 @@ data class RemoteDirPickerSnapshot(
     val off: Boolean = false,
 )
 
+/** 主机级 FastGUI 单个 OpenAI 兼容视觉端点只读投影（绝不含明文密钥）。 */
+@Immutable
+data class HubFastGuiEndpoint(
+    val id: String,
+    val name: String,
+    val baseUrl: String,
+    val model: String,
+    val reasoningEffort: String = "",
+    val hasKey: Boolean = false,
+    val keyRev: Long = 0L,
+) {
+    /** 该端点是否具备必需的 Base URL 与模型名称（API Key 可选以兼容无鉴权端点）。 */
+    val complete: Boolean
+        get() = baseUrl.trim().isNotEmpty() && model.trim().isNotEmpty()
+}
+
 @Immutable
 data class HubDeviceCoreSettings(
     val autoTitle: Boolean = true,
@@ -127,6 +144,10 @@ data class HubDeviceCoreSettings(
     val thinkingTranslateModel: String = "",
     val thinkingTranslateHasKey: Boolean = false,
     val thinkingTranslateKeyRev: Long = 0L,
+    val fastguiEnabled: Boolean = false,
+    val fastguiActiveId: String = "",
+    val fastguiEndpoints: List<HubFastGuiEndpoint> = emptyList(),
+    val fastguiMaxTurns: Int = 0,
 ) {
     /** 思维链自动翻译是否已启用且具备可用端点配置（与核心 `CoreSettings.ThinkingTranslateReady()` 对齐）。 */
     val thinkingTranslateReady: Boolean
@@ -134,7 +155,51 @@ data class HubDeviceCoreSettings(
             thinkingTranslateEnabled &&
                 thinkingTranslateBaseUrl.trim().isNotEmpty() &&
                 thinkingTranslateModel.trim().isNotEmpty()
+
+    /** 当前激活的 FastGUI 端点（与核心 `CoreSettings.ActiveFastGUIEndpoint()` 对齐）。 */
+    val activeFastGuiEndpoint: HubFastGuiEndpoint?
+        get() =
+            fastguiActiveId
+                .takeIf { it.isNotEmpty() }
+                ?.let { activeId ->
+                    fastguiEndpoints.firstOrNull { it.id == activeId }
+                }
+
+    /** FastGUI 是否已启用且当前激活端点配置完整（与核心 `CoreSettings.FastGUIReady()` 对齐）。 */
+    val fastguiReady: Boolean
+        get() = fastguiEnabled && activeFastGuiEndpoint?.complete == true
 }
+
+internal fun CoreSettingsWire.toDomain(): HubDeviceCoreSettings =
+    HubDeviceCoreSettings(
+        autoTitle = autoTitle,
+        idleMinutes = idleMinutes,
+        nextSuggestion = nextSuggestion,
+        thinkingTranslateEnabled = thinkingTranslateEnabled,
+        thinkingTranslateBaseUrl = thinkingTranslateBaseUrl,
+        thinkingTranslateModel = thinkingTranslateModel,
+        thinkingTranslateHasKey = thinkingTranslateHasKey,
+        thinkingTranslateKeyRev = thinkingTranslateKeyRev,
+        fastguiEnabled = fastguiEnabled,
+        fastguiActiveId = fastguiActiveId,
+        fastguiEndpoints =
+            fastguiEndpoints
+                .orEmpty()
+                .mapNotNull { ep ->
+                    val id = ep.id.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    HubFastGuiEndpoint(
+                        id = id,
+                        name = ep.name,
+                        baseUrl = ep.baseUrl,
+                        model = ep.model,
+                        reasoningEffort = ep.reasoningEffort,
+                        hasKey = ep.hasKey,
+                        keyRev = ep.keyRev,
+                    )
+                }
+                .distinctBy { it.id },
+        fastguiMaxTurns = fastguiMaxTurns,
+    )
 
 internal data class HubDevicesPatch(
     val full: Boolean,
@@ -294,17 +359,7 @@ internal object HubDevicesDecoder {
                 ?.let { Harnesses.parseOrNull(it) }
                 ?.let { harnesses[id] = it }
             if (item.settingsReady) {
-                coreSettings[id] =
-                    HubDeviceCoreSettings(
-                        autoTitle = item.autoTitle,
-                        idleMinutes = item.idleMinutes,
-                        nextSuggestion = item.nextSuggestion,
-                        thinkingTranslateEnabled = item.thinkingTranslateEnabled,
-                        thinkingTranslateBaseUrl = item.thinkingTranslateBaseUrl,
-                        thinkingTranslateModel = item.thinkingTranslateModel,
-                        thinkingTranslateHasKey = item.thinkingTranslateHasKey,
-                        thinkingTranslateKeyRev = item.thinkingTranslateKeyRev,
-                    )
+                coreSettings[id] = item.toCoreSettingsWire().toDomain()
             }
         }
         return DecodedDevices(remotes, harnesses, coreSettings, descriptions)

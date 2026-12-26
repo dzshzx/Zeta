@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	corelocales "github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo"
@@ -38,6 +39,27 @@ func EffortLabel(v string) string {
 		}
 	}
 	return v
+}
+
+// FastGUIEffortOptions 返回 FastGUI 端点思考强度下拉选项：首项为 ""（跟随默认），
+// 其余从 EffortLevels 过滤掉协议不接受的档位（剔除 "max"）。
+func FastGUIEffortOptions() []Option {
+	out := make([]Option, 0, len(EffortLevels))
+	out = append(out, Option{Value: "", Label: locales.HarnesscfgFastGUIEffortDefault})
+	for _, opt := range EffortLevels {
+		if sessionproto.ValidFastGUIReasoningEffort(opt.Value) {
+			out = append(out, opt)
+		}
+	}
+	return out
+}
+
+// FastGUIEffortLabel 返回 FastGUI 端点思考强度 v 的界面标签；空串返回「跟随默认」，其余复用 EffortLabel。
+func FastGUIEffortLabel(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return locales.HarnesscfgFastGUIEffortDefault()
+	}
+	return EffortLabel(v)
 }
 
 func sizeText(n int64) string {

@@ -18,6 +18,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -47,6 +48,9 @@ internal class HubPhoneBridge(
     private val onProviderReady: (String) -> Unit = {},
     private val phoneKeepAlive: () -> Boolean = { false },
     private val onPhoneCallReceived: () -> Unit = {},
+    private val launchWorker: (name: String, block: () -> Unit) -> Unit = { name, block ->
+        thread(name = name, isDaemon = true, block = block)
+    },
 ) {
     private data class ResolvedPhoneCall(
         val phone: PhoneSession?,
@@ -54,8 +58,29 @@ internal class HubPhoneBridge(
         val bridged: Boolean,
     )
 
+    private data class ActiveCallKey(val backend: String, val requestId: String)
+
+    private class ActiveCall(
+        val rpcId: JsonElement?,
+        val cancelScope: Any = Any(),
+    ) {
+        val cancelled = AtomicBoolean(false)
+        val cancelReason = AtomicReference<String?>()
+        @Volatile var worker: Thread? = null
+        @Volatile var session: PhoneSession? = null
+        var replying: Boolean = false
+    }
+
     /** 各外部客户端（[bridgedKey]）正在处理的调用数。最后一个结束就去掉，标识用过就不再来的客户端不留下条目。 */
     private val bridgedInFlight = ConcurrentHashMap<String, Int>()
+
+    /** 按 `(backend, request_id)` 登记的在途请求，供带 `request_id` 的 `phone.cancel` 非阻塞穿透取消。 */
+    private val activeCalls = ConcurrentHashMap<ActiveCallKey, ActiveCall>()
+
+    internal fun bridgedInFlightCount(backend: String, externalKey: String): Int =
+        bridgedInFlight[bridgedKey(backend, externalKey)] ?: 0
+
+    internal fun activeCallCount(): Int = activeCalls.size
 
     /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机提供端快照。 */
     fun currentPhoneConfig(): PhoneConfigSpec =
@@ -197,25 +222,79 @@ internal class HubPhoneBridge(
                 PhoneCallKind.NON_GUI
             }
 
-        thread(name = "zeta-hub-phone", isDaemon = true) {
-            val resolved =
-                if (directConv != null) {
-                    ResolvedPhoneCall(
-                        phone = directConv.phoneSession,
-                        harness = explicitHarness.ifEmpty { directConv.harness },
-                        bridged = false,
-                    )
-                } else {
-                    resolveOnMainOrOpenBridged(
+        val activeKey = ActiveCallKey(backend, requestId)
+        val active = ActiveCall(rpcId = message["id"]?.takeUnless { it is JsonNull })
+        activeCalls[activeKey] = active
+
+        try {
+            launchWorker("zeta-hub-phone") {
+                active.worker = Thread.currentThread()
+                var reply: JsonElement? = null
+                try {
+                    reply =
+                        if (active.cancelled.get()) {
+                            mcpCancelledReply(message, active.cancelReason.get())
+                        } else {
+                            val resolved =
+                                if (directConv != null) {
+                                    ResolvedPhoneCall(
+                                        phone = directConv.phoneSession,
+                                        harness = explicitHarness.ifEmpty { directConv.harness },
+                                        bridged = false,
+                                    )
+                                } else {
+                                    resolveOnMainOrOpenBridged(
+                                        event,
+                                        explicitHarness,
+                                        backend,
+                                        externalKey,
+                                        callKind,
+                                        active,
+                                    )
+                                }
+                            executeCall(
+                                resolved,
+                                message,
+                                messageId,
+                                backend,
+                                externalKey,
+                                callKind,
+                                active,
+                            )
+                        }
+                } catch (err: Throwable) {
+                    reply =
+                        if (active.cancelled.get() || err is InterruptedException) {
+                            mcpCancelledReply(message, active.cancelReason.get())
+                        } else {
+                            DiagLog.warn(
+                                DiagTopic.App,
+                                "手机工具调度失败：${err.message ?: err.javaClass.simpleName}",
+                            )
+                            mcpErrorReply(message, "Phone tool execution failed")
+                        }
+                } finally {
+                    activeCalls.remove(activeKey, active)
+                    synchronized(active) {
+                        active.replying = true
+                        active.worker = null
+                        active.session = null
+                    }
+                    Thread.interrupted()
+                    sendMcpReply(
                         event,
-                        explicitHarness,
-                        backend,
-                        externalKey,
-                        callKind,
+                        requestId,
+                        reply ?: mcpCancelledReply(message, active.cancelReason.get()),
                     )
                 }
-            val reply = executeCall(resolved, message, messageId, backend, externalKey, callKind)
-            sendMcpReply(event, requestId, reply)
+            }
+        } catch (err: Throwable) {
+            activeCalls.remove(activeKey, active)
+            DiagLog.warn(
+                DiagTopic.App,
+                "启动手机工具线程失败：${err.message ?: err.javaClass.simpleName}",
+            )
+            sendMcpReply(event, requestId, mcpErrorReply(message, "Phone tool execution failed"))
         }
     }
 
@@ -226,20 +305,41 @@ internal class HubPhoneBridge(
         backend: String,
         externalKey: String,
         callKind: PhoneCallKind,
+        active: ActiveCall,
     ): JsonElement {
-        val phone = resolved.phone ?: return mcpErrorReply(message, "Phone tools unavailable")
         return try {
+            if (active.cancelled.get()) {
+                return mcpCancelledReply(message, active.cancelReason.get())
+            }
+            val phone = resolved.phone ?: return mcpErrorReply(message, "Phone tools unavailable")
+            active.session = phone
+            if (active.cancelled.get()) {
+                return mcpCancelledReply(message, active.cancelReason.get())
+            }
             if (messageId != null) {
                 phone.onReply(messageId)
             }
-            runCatching { phone.handle(message, resolved.harness) }
+            if (active.cancelled.get()) {
+                return mcpCancelledReply(message, active.cancelReason.get())
+            }
+            val result = runCatching {
+                phone.handleScoped(message, active.cancelScope, resolved.harness)
+            }
                 .getOrElse { err ->
+                    if (active.cancelled.get() || err is InterruptedException) {
+                        return mcpCancelledReply(message, active.cancelReason.get())
+                    }
                     DiagLog.warn(
                         DiagTopic.App,
                         "手机工具执行失败：${err.message ?: err.javaClass.simpleName}",
                     )
                     mcpErrorReply(message, "Phone tool execution failed")
                 }
+            if (active.cancelled.get()) {
+                mcpCancelledReply(message, active.cancelReason.get())
+            } else {
+                result
+            }
         } finally {
             if (resolved.bridged) {
                 finishBridgedCall(backend, externalKey, callKind)
@@ -265,20 +365,36 @@ internal class HubPhoneBridge(
         backend: String,
         externalKey: String,
         callKind: PhoneCallKind,
+        active: ActiveCall,
     ): ResolvedPhoneCall {
+        val fallbackHarness = explicitHarness.ifEmpty { Harnesses.DEFAULT }
+        if (active.cancelled.get()) {
+            return ResolvedPhoneCall(null, fallbackHarness, bridged = false)
+        }
         bridgedInFlight.merge(bridgedKey(backend, externalKey), 1, Int::plus)
         val pending = PendingMainOpen(event, explicitHarness, backend, externalKey, callKind)
         val latch = CountDownLatch(1)
-        main.post {
-            try {
-                resolveOnMainStep(pending)
-            } finally {
-                latch.countDown()
+        try {
+            if (!active.cancelled.get()) {
+                main.post {
+                    try {
+                        resolveOnMainStep(pending)
+                    } finally {
+                        latch.countDown()
+                    }
+                }
+                try {
+                    latch.await(mainOpenWaitMs, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    // 交由 finally 中的 CAS 决定是否回收 bridgedInFlight，避免中断泄漏
+                }
+            }
+        } finally {
+            if (pending.state.compareAndSet(OPEN_PENDING, OPEN_ABANDONED)) {
+                bridgedCallDone(backend, externalKey)
             }
         }
-        latch.await(mainOpenWaitMs, TimeUnit.MILLISECONDS)
-        if (pending.state.compareAndSet(OPEN_PENDING, OPEN_ABANDONED)) {
-            bridgedCallDone(backend, externalKey)
+        if (pending.state.get() == OPEN_ABANDONED) {
             return ResolvedPhoneCall(null, pending.fallbackHarness, bridged = false)
         }
         return pending.ref.get()
@@ -350,6 +466,9 @@ internal class HubPhoneBridge(
         }
     }
 
+    private fun mcpCancelledReply(message: JsonObject, reason: String?): JsonObject =
+        mcpErrorReply(message, reason?.takeIf { it.isNotBlank() } ?: "Phone tool call cancelled")
+
     private fun handleReplyStarted(event: HubEvent) {
         val payload = HubChatDecoder.decodeEventPayload(event) ?: return
         val messageId = payload.str("message_id")?.takeIf { it.isNotEmpty() } ?: return
@@ -366,6 +485,26 @@ internal class HubPhoneBridge(
     private fun handleCancel(event: HubEvent) {
         val payload = HubChatDecoder.decodeEventPayload(event)
         val backend = bridgeBackendOf(event)
+        val requestId = payload?.str("request_id")?.takeIf { it.isNotEmpty() }
+        if (requestId != null) {
+            val active = activeCalls[ActiveCallKey(backend, requestId)] ?: return
+            val reason = payload.str("reason")?.takeIf { it.isNotBlank() }
+            if (reason != null) active.cancelReason.compareAndSet(null, reason)
+            if (active.cancelled.compareAndSet(false, true)) {
+                synchronized(active) {
+                    if (active.replying) return
+                    val rpcId = active.rpcId
+                    val session = active.session
+                    if (rpcId != null && session != null) {
+                        try {
+                            session.cancelRequest(rpcId, reason, cancelScope = active.cancelScope)
+                        } catch (_: Throwable) {}
+                    }
+                    active.worker?.interrupt()
+                }
+            }
+            return
+        }
         val externalKey = externalKeyOf(event, payload)
         main.post {
             val session =

@@ -7,11 +7,14 @@ import (
 	"errors"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/fastgui"
 	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
@@ -47,6 +50,8 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	coreSettings := sysops.NewSettingsStore(e.Settings, e.Idle, e.DetectDefaultHarness)
 	translateSvc := newThinkingTranslateService(coreSettings)
 	translateHandler := newThinkingTranslateHandler(coreSettings, translateSvc, nil)
+	fastGUISvc := newFastGUIService(coreSettings)
+	fastGUITestHandler := newFastGUITestHandler(coreSettings, nil)
 
 	var convs *sessions.Conversations
 	phone := phonehub.New(phonehub.Options{
@@ -54,6 +59,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 		CachePath: phoneCacheFile(e),
 		DataDir:   phoneDataDir(e),
 		ConfigDir: filepath.Dir(e.Settings),
+		FastGUI:   fastGUISvc,
 		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
 			if convs == nil {
 				return conv.PhoneBinding{}, false
@@ -85,12 +91,24 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 		}
 		syncThinkingTranslateService(coreSettings, translateSvc, next)
 	})
+	coreSettings.OnChange(func(prev, next sessionproto.CoreSettings) {
+		if prev.FastGUIEnabled == next.FastGUIEnabled &&
+			prev.FastGUIActiveID == next.FastGUIActiveID &&
+			prev.FastGUIMaxTurns == next.FastGUIMaxTurns &&
+			slices.Equal(prev.FastGUIEndpoints, next.FastGUIEndpoints) {
+			return
+		}
+		syncFastGUIService(coreSettings, fastGUISvc, next)
+	})
 	settingsHandler := sessions.NewSettingsHandler(coreSettings)
 	m.Handle("system.settings", settingsHandler)
 	m.Handle("system.set_settings", settingsHandler)
 	m.Handle("system.settings_watch", settingsHandler)
+	m.Handle("system.save_fastgui_endpoint", settingsHandler)
+	m.Handle("system.delete_fastgui_endpoint", settingsHandler)
 	m.HandleAsync("system.translate_thinking", translateHandler)
 	m.HandleAsync("system.test_thinking_translate", translateHandler)
+	m.HandleAsync("system.test_fastgui", fastGUITestHandler)
 
 	ops := sessions.OneShotHandler{Env: e}
 	m.HandleAsync("storage.", ops)
@@ -394,4 +412,195 @@ func sanitizeThinkingError(msg string, secrets ...string) string {
 		}
 	}
 	return redact.Text(out)
+}
+
+type fastGUIProbeFunc func(context.Context, openaiclient.ClientConfig) error
+
+func newFastGUIService(store *sysops.SettingsStore) *fastgui.Service {
+	return fastgui.NewService(readFastGUIServiceConfig(store))
+}
+
+func syncFastGUIService(store *sysops.SettingsStore, svc *fastgui.Service, next sessionproto.CoreSettings) {
+	if svc == nil {
+		return
+	}
+	// 关闭总开关时直接按快照停用并取消所有历史端点在途任务，避免受读盘错误阻断。
+	if !next.FastGUIEnabled {
+		_ = svc.UpdateConfig(fastgui.ServiceConfig{
+			Enabled:      false,
+			MaxTurns:     next.EffectiveFastGUIMaxTurns(),
+			StandbyCount: next.FastGUIStandbyCount(),
+		})
+		return
+	}
+	sc := readFastGUIServiceConfig(store)
+	if err := svc.UpdateConfig(sc); err != nil {
+		msg := fastgui.FormatAPIError(err, sc.APIKey)
+		log.Printf("热更新 FastGUI 服务失败：%v", msg)
+		sc.ConfigError = msg
+		_ = svc.UpdateConfig(sc)
+	}
+}
+
+func readFastGUIServiceConfig(store *sysops.SettingsStore) fastgui.ServiceConfig {
+	if store == nil {
+		return fastgui.ServiceConfig{}
+	}
+	cfg, err := store.ReadFastGUIConfig()
+	sc := fastgui.ServiceConfig{
+		Enabled:      cfg.Enabled,
+		MaxTurns:     cfg.MaxTurns,
+		StandbyCount: cfg.StandbyCount,
+	}
+	if cfg.HasActive {
+		sc.EndpointID = cfg.Active.ID
+		sc.EndpointName = cfg.Active.Name
+		sc.BaseURL = cfg.Active.BaseURL
+		sc.APIKey = cfg.APIKey
+		sc.Model = cfg.Active.Model
+		sc.ReasoningEffort = cfg.Active.ReasoningEffort
+	}
+	if err != nil {
+		errText := locales.Said(err, "")
+		log.Printf("读取 FastGUI 配置失败：%v", sanitizeThinkingError(errText))
+		if cfg.Enabled {
+			if cfg.StandbyCount > 0 {
+				sc.ConfigError = errText + " 请去主机设置 → 手机快速操作切换备用端点。"
+			} else {
+				sc.ConfigError = errText + " 请前往主机设置 → 手机快速操作检查或添加备用配置。"
+			}
+		}
+	}
+	return sc
+}
+
+// fastGUITestHandler 挂载 system.test_fastgui（异步 ContextHandler + Drainer），
+// 默认委托给 fastgui.Probe 并保留脱敏返回。
+type fastGUITestHandler struct {
+	store *sysops.SettingsStore
+	probe fastGUIProbeFunc
+
+	mu         sync.Mutex
+	baseCtx    context.Context
+	baseCancel context.CancelFunc
+	drained    bool
+	active     int
+	wg         sync.WaitGroup
+}
+
+var (
+	_ core.Handler        = (*fastGUITestHandler)(nil)
+	_ core.ContextHandler = (*fastGUITestHandler)(nil)
+	_ core.Drainer        = (*fastGUITestHandler)(nil)
+)
+
+func newFastGUITestHandler(store *sysops.SettingsStore, probe fastGUIProbeFunc) *fastGUITestHandler {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &fastGUITestHandler{
+		store:      store,
+		probe:      probe,
+		baseCtx:    ctx,
+		baseCancel: cancel,
+	}
+}
+
+func (h *fastGUITestHandler) Request(c *core.Client, r core.Request) (any, error) {
+	return h.RequestContext(context.Background(), c, r)
+}
+
+func (h *fastGUITestHandler) RequestContext(ctx context.Context, c *core.Client, r core.Request) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r.Method != "system.test_fastgui" {
+		return nil, errors.New("unknown method: " + r.Method)
+	}
+	return h.handleTest(ctx, c, r.Raw)
+}
+
+func (h *fastGUITestHandler) handleTest(ctx context.Context, c *core.Client, raw json.RawMessage) (any, error) {
+	var p coreapi.FastGUITestRequest
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, errors.New("bad params: " + err.Error())
+		}
+	}
+	resolved, err := h.store.ResolveFastGUITestConfig(sysops.FastGUITestInput{
+		EndpointID:      p.EndpointID,
+		BaseURL:         p.BaseURL,
+		APIKey:          p.APIKey,
+		Model:           p.Model,
+		ReasoningEffort: p.ReasoningEffort,
+	})
+	if err != nil {
+		if coded, ok := errors.AsType[*locales.Error](err); ok && coded.Code() == "errFastGUIKeyUnavailable" {
+			lang := ""
+			if c != nil {
+				lang = c.Lang()
+			}
+			return coreapi.FastGUITestResult{
+				OK:    false,
+				Error: locales.Said(err, lang),
+			}, nil
+		}
+		return nil, err
+	}
+
+	h.mu.Lock()
+	if h.drained {
+		h.mu.Unlock()
+		return coreapi.FastGUITestResult{OK: false, Error: context.Canceled.Error()}, nil
+	}
+	baseCtx := h.baseCtx
+	h.active++
+	h.wg.Add(1)
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.active--
+		h.mu.Unlock()
+		h.wg.Done()
+	}()
+
+	probeCtx, cancel := context.WithCancel(baseCtx)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+
+	probeFn := h.probe
+	if probeFn == nil {
+		probeFn = fastgui.Probe
+	}
+	if err := probeFn(probeCtx, fastgui.ClientConfig{
+		BaseURL:         resolved.BaseURL,
+		APIKey:          resolved.APIKey,
+		Model:           resolved.Model,
+		ReasoningEffort: resolved.ReasoningEffort,
+	}); err != nil {
+		return coreapi.FastGUITestResult{
+			OK:    false,
+			Error: fastgui.FormatAPIError(err, resolved.APIKey),
+		}, nil
+	}
+	return coreapi.FastGUITestResult{OK: true}, nil
+}
+
+func (h *fastGUITestHandler) Gone(*core.Client) {}
+
+func (h *fastGUITestHandler) Idle() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.active == 0
+}
+
+func (h *fastGUITestHandler) Drain() {
+	h.mu.Lock()
+	if !h.drained {
+		h.drained = true
+		if h.baseCancel != nil {
+			h.baseCancel()
+		}
+	}
+	h.mu.Unlock()
+	h.wg.Wait()
 }

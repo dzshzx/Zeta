@@ -3,6 +3,7 @@ package ui
 import (
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
@@ -11,6 +12,7 @@ func TestCancelDisconnectKeepsSwitchOn(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")
 	f.push(`"session":"s1","busy":true`)
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.app.device = f.id
 	f.app.open(pageDevice)
 	tester.Refresh(f.tt)
@@ -31,6 +33,7 @@ func TestConnectSwitch(t *testing.T) {
 	f.click(t, "修登录页")
 	first := f.link()
 	first.Took()
+	f.tt.Resize(uitest.WindowWidth, 1800)
 	f.app.device = f.id
 	f.app.open(pageDevice)
 	tester.Refresh(f.tt)
@@ -41,7 +44,7 @@ func TestConnectSwitch(t *testing.T) {
 	}
 	f.see(t, "Zeta 不会连接该设备，设备上的对话仍会继续运行")
 	// 断开时保留「这台设备」结构但整组灰显禁用，默认命令行工具与工具列表同样灰显不可点
-	f.see(t, "这台设备", "跨对话互通（zeta-peers）", "自动生成对话标题", "闲置超时", "默认命令行工具", "开启「连接」后才能更改这台设备的设置。")
+	f.see(t, "这台设备", "跨对话互通（zeta-peers）", "手机快速操作（FastGUI）", "自动生成对话标题", "闲置超时", "默认命令行工具", "开启「连接」后才能更改这台设备的设置。")
 	for _, name := range []string{"默认命令行工具", "跨对话互通（zeta-peers）", "自动生成对话标题", "闲置超时"} {
 		found := false
 		for _, a := range f.tt.AccessAll() {
@@ -62,6 +65,7 @@ func TestConnectSwitch(t *testing.T) {
 	f.app.open(pageSettings)
 	tester.Refresh(f.tt)
 	f.see(t, "已断开")
+	f.tt.Resize(uitest.WindowWidth, 860)
 	f.app.open(pageHome)
 	tester.Refresh(f.tt)
 	f.see(t, "「box」已断开")

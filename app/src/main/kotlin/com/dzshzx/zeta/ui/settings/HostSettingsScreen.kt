@@ -30,6 +30,7 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 private enum class HostPage {
     ThinkingTranslate,
     PhoneMcp,
+    FastGui,
     PeerMcp,
     Schedules,
     NotifyTriggers,
@@ -122,6 +123,7 @@ private fun HostSubPage(
         HostPage.ThinkingTranslate -> ThinkingTranslateScreen(backend = backend, onBack = close)
         HostPage.PhoneMcp ->
             PhoneMcpScreen(backend = backend, onBack = close, onOpenSetup = onOpenSetup)
+        HostPage.FastGui -> FastGUIScreen(backend = backend, onBack = close)
         HostPage.PeerMcp ->
             PeerMcpScreen(backend = backend, onBack = close, onOpenSetup = onOpenSetup)
         HostPage.Schedules ->
@@ -197,6 +199,14 @@ private fun LazyListScope.hostCliItems(
                     summary = Strings.setupPhoneMcpEntrySummary(),
                     enabled = ready,
                     onClick = { onOpen(HostPage.PhoneMcp) },
+                )
+            }
+            item {
+                FastGuiEntry(
+                    backend = backend,
+                    ready = ready,
+                    problem = problem,
+                    onOpen = { onOpen(HostPage.FastGui) },
                 )
             }
             item {

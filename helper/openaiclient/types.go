@@ -28,7 +28,7 @@ const (
 // Sentinel errors returned by openaiclient validation and transport routines.
 var (
 	ErrEmptyConfig         = errors.New("openaiclient: missing required client configuration")
-	ErrInvalidBaseURL      = errors.New("openaiclient: base URL must use http or https with a host and no userinfo")
+	ErrInvalidBaseURL      = errors.New("openaiclient: base URL must use http or https with a host and no userinfo, query, or fragment")
 	ErrInvalidModel        = errors.New("openaiclient: model must be non-empty, <=200 bytes, and free of whitespace or control characters")
 	ErrInvalidAPIKey       = errors.New("openaiclient: API key must not contain whitespace or control characters")
 	ErrCrossOriginRedirect = errors.New("openaiclient: cross-origin redirect rejected")

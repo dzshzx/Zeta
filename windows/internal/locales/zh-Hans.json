@@ -8174,5 +8174,213 @@
   "harnesscfgThinkingTranslateNeedKeyOnOriginChange": "更改 Base URL 源站时请重新填写密钥或先清除旧密钥",
   "@harnesscfgThinkingTranslateNeedKeyOnOriginChange": {
     "description": "更改 Base URL 源站却省略密钥时的提交拦截提示。"
+  },
+  "harnesscfgFastGUI": "手机快速操作（FastGUI）",
+  "@harnesscfgFastGUI": {
+    "description": "设备设置「这台设备」里手机快速操作（FastGUI）入口与设置弹窗的标题。"
+  },
+  "harnesscfgFastGUISummary": "由视觉模型高速执行多步手机操作",
+  "@harnesscfgFastGUISummary": {
+    "description": "设备设置「手机快速操作（FastGUI）」一行的说明文字。"
+  },
+  "harnesscfgFastGUIOff": "已关闭",
+  "@harnesscfgFastGUIOff": {
+    "description": "设备设置「手机快速操作（FastGUI）」总开关关闭时的状态摘要。"
+  },
+  "harnesscfgFastGUIIncomplete": "未完成配置",
+  "@harnesscfgFastGUIIncomplete": {
+    "description": "设备设置「手机快速操作（FastGUI）」已开启但尚未配置有效激活端点时的状态摘要。"
+  },
+  "harnesscfgFastGUIOn": "已开启 · {name}",
+  "@harnesscfgFastGUIOn": {
+    "description": "设备设置「手机快速操作（FastGUI）」已开启且激活端点就绪时的状态摘要。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "主视觉端点"
+      }
+    }
+  },
+  "harnesscfgFastGUIEnabled": "启用手机快速操作",
+  "@harnesscfgFastGUIEnabled": {
+    "description": "FastGUI 主设置弹窗中总开关的标题。"
+  },
+  "harnesscfgFastGUIMaxTurns": "最大执行轮数",
+  "@harnesscfgFastGUIMaxTurns": {
+    "description": "FastGUI 主设置弹窗中默认最大执行轮数输入框的标题。"
+  },
+  "harnesscfgFastGUIMaxTurnsPlaceholder": "默认 {turns}",
+  "@harnesscfgFastGUIMaxTurnsPlaceholder": {
+    "description": "FastGUI 最大执行轮数输入框留空时的占位提示。",
+    "placeholders": {
+      "turns": {
+        "type": "int",
+        "example": "45"
+      }
+    }
+  },
+  "harnesscfgFastGUIMaxTurnsNote": "留空表示使用默认值 {fallback}；有效范围 {min}–{max}",
+  "@harnesscfgFastGUIMaxTurnsNote": {
+    "description": "FastGUI 最大执行轮数输入框下方的范围说明。",
+    "placeholders": {
+      "min": {
+        "type": "int",
+        "example": "1"
+      },
+      "max": {
+        "type": "int",
+        "example": "200"
+      },
+      "fallback": {
+        "type": "int",
+        "example": "45"
+      }
+    }
+  },
+  "harnesscfgFastGUIMaxTurnsInvalid": "最大执行轮数请留空或填写 {min}–{max} 之间的整数",
+  "@harnesscfgFastGUIMaxTurnsInvalid": {
+    "description": "FastGUI 最大执行轮数输入非空且超出允许范围或非整数时的校验提示。",
+    "placeholders": {
+      "min": {
+        "type": "int",
+        "example": "1"
+      },
+      "max": {
+        "type": "int",
+        "example": "200"
+      }
+    }
+  },
+  "harnesscfgFastGUIEndpoints": "端点配置",
+  "@harnesscfgFastGUIEndpoints": {
+    "description": "FastGUI 主设置弹窗中端点列表的分组标题。"
+  },
+  "harnesscfgFastGUIEndpointsEmpty": "尚未添加端点配置",
+  "@harnesscfgFastGUIEndpointsEmpty": {
+    "description": "FastGUI 端点列表为空时的占位提示。"
+  },
+  "harnesscfgFastGUIEndpointSummary": "{url} · {model} · {effort}",
+  "@harnesscfgFastGUIEndpointSummary": {
+    "description": "FastGUI 端点列表每行展示的地址、模型与思考强度摘要。",
+    "placeholders": {
+      "url": {
+        "type": "String",
+        "example": "https://api.example.com/v1"
+      },
+      "model": {
+        "type": "String",
+        "example": "vision-model"
+      },
+      "effort": {
+        "type": "String",
+        "example": "低"
+      }
+    }
+  },
+  "harnesscfgFastGUIEditItem": "编辑：{name}",
+  "@harnesscfgFastGUIEditItem": {
+    "description": "FastGUI 端点列表行尾编辑按钮的读屏标签，按端点名区分。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "主视觉端点"
+      }
+    }
+  },
+  "harnesscfgFastGUIAddEndpoint": "添加端点配置",
+  "@harnesscfgFastGUIAddEndpoint": {
+    "description": "FastGUI 端点列表底部新增按钮与新增端点编辑视图的标题。"
+  },
+  "harnesscfgFastGUIEditEndpoint": "编辑端点配置",
+  "@harnesscfgFastGUIEditEndpoint": {
+    "description": "FastGUI 编辑已有端点视图的弹窗标题。"
+  },
+  "harnesscfgFastGUIEndpointLimitReached": "已达上限（最多 {max} 套）",
+  "@harnesscfgFastGUIEndpointLimitReached": {
+    "description": "FastGUI 端点配置数量达到主机上限时的禁用说明。",
+    "placeholders": {
+      "max": {
+        "type": "int",
+        "example": "16"
+      }
+    }
+  },
+  "harnesscfgFastGUINamePlaceholder": "例如：主视觉端点",
+  "@harnesscfgFastGUINamePlaceholder": {
+    "description": "FastGUI 端点名称输入框的厂商中立占位提示。"
+  },
+  "harnesscfgFastGUIModelNote": "填写该 OpenAI 兼容端点支持的视觉模型名称",
+  "@harnesscfgFastGUIModelNote": {
+    "description": "FastGUI 端点模型名称输入框下方的简短说明。"
+  },
+  "harnesscfgFastGUIEffortDefault": "跟随默认",
+  "@harnesscfgFastGUIEffortDefault": {
+    "description": "FastGUI 思考强度下拉留空选项与摘要中的默认档位名称。"
+  },
+  "harnesscfgFastGUIClearKeyNote": "保存后将清除此端点的已存密钥",
+  "@harnesscfgFastGUIClearKeyNote": {
+    "description": "FastGUI 端点编辑视图标记清除密钥后的提示说明。"
+  },
+  "harnesscfgFastGUIKeyMissingPlaceholder": "密钥文件缺失，请重新填写或清除",
+  "@harnesscfgFastGUIKeyMissingPlaceholder": {
+    "description": "FastGUI 端点声明了密钥版本但远端密钥文件缺失时 API Key 输入框的占位提示。"
+  },
+  "harnesscfgFastGUIKeyMissingNote": "此端点的密钥文件缺失或不可读，请重新填写密钥或点击清除以恢复",
+  "@harnesscfgFastGUIKeyMissingNote": {
+    "description": "FastGUI 端点存在密钥版本号但远端密钥文件缺失或不可读时的警示说明。"
+  },
+  "harnesscfgFastGUIDeleteTitle": "删除端点「{name}」？",
+  "@harnesscfgFastGUIDeleteTitle": {
+    "description": "删除 FastGUI 端点前的二次确认弹窗标题。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "主视觉端点"
+      }
+    }
+  },
+  "harnesscfgFastGUIDeleteMessage": "将删除此端点配置以及主机上为它保存的密钥文件。",
+  "@harnesscfgFastGUIDeleteMessage": {
+    "description": "删除非激活 FastGUI 端点时的二次确认说明。"
+  },
+  "harnesscfgFastGUIDeleteActiveMessage": "将删除此端点配置及其已存密钥。当前为激活端点，删除后将清空激活状态，不会自动切换到其他端点。",
+  "@harnesscfgFastGUIDeleteActiveMessage": {
+    "description": "删除当前激活 FastGUI 端点时的二次确认说明，明确告知不会静默切换。"
+  },
+  "harnesscfgFastGUINeedName": "请填写端点名称（非空、不含控制字符，最多 {max} 个字符）",
+  "@harnesscfgFastGUINeedName": {
+    "description": "FastGUI 端点名称为空、含控制字符或超过上限时的校验提示。",
+    "placeholders": {
+      "max": {
+        "type": "int",
+        "example": "80"
+      }
+    }
+  },
+  "harnesscfgFastGUIBaseURLInvalid": "端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名、密码、查询参数或片段",
+  "@harnesscfgFastGUIBaseURLInvalid": {
+    "description": "FastGUI 端点 Base URL 格式非法或含查询参数/片段时的校验提示。"
+  },
+  "harnesscfgFastGUIModelInvalid": "请填写有效的模型名称（不含空白或控制字符，最长 {max} 字节）",
+  "@harnesscfgFastGUIModelInvalid": {
+    "description": "FastGUI 端点模型名称为空、含空白控制字符或超长时的校验提示。",
+    "placeholders": {
+      "max": {
+        "type": "int",
+        "example": "200"
+      }
+    }
+  },
+  "harnesscfgFastGUIAPIKeyInvalid": "API Key 不能包含空白或控制字符",
+  "@harnesscfgFastGUIAPIKeyInvalid": {
+    "description": "FastGUI 端点 API Key 包含空白或控制字符时的校验提示。"
+  },
+  "harnesscfgFastGUIEffortInvalid": "思考强度无效，请从列表中选择",
+  "@harnesscfgFastGUIEffortInvalid": {
+    "description": "FastGUI 端点思考强度不在允许取值范围内的校验提示。"
+  },
+  "harnesscfgFastGUITestUnknownError": "端点探测未通过",
+  "@harnesscfgFastGUITestUnknownError": {
+    "description": "FastGUI 测试连接返回失败但未附带具体错误信息时的兜底提示。"
   }
 }

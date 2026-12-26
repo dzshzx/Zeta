@@ -92,7 +92,7 @@ func (nopWriteCloser) Close() error { return nil }
 
 func fakeHelloThenEOF(t *testing.T) *sshlink.Process {
 	t.Helper()
-	outR := strings.NewReader(`{"type":"zeta_hello","protocol":10,"hostname":"box"}` + "\n")
+	outR := strings.NewReader(`{"type":"zeta_hello","protocol":11,"hostname":"box"}` + "\n")
 	errR := strings.NewReader("")
 	return sshlink.NewProcess(nopWriteCloser{io.Discard}, outR, errR, func() int { return 0 }, func() {})
 }

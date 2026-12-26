@@ -505,7 +505,7 @@ class HubBridgeStateTest {
             ),
         )
 
-        val lateCoreSettings = settings.beginThinkingTranslateRequest(backend)
+        val lateCoreSettings = settings.beginCoreSettingsRequest(backend)
         val lateIdle = settings.beginIdleRequest(backend)
 
         // Remove host
@@ -560,8 +560,8 @@ class HubBridgeStateTest {
         )
 
         // 1. Stale push during in-flight write is ignored; applySuccess wins & releases pending.
-        val write1 = settings.beginThinkingTranslateWrite(backend)
-        assertTrue(settings.hasPendingThinkingTranslateWrite(backend))
+        val write1 = settings.beginCoreSettingsWrite(backend)
+        assertTrue(settings.hasPendingCoreSettingsWrite(backend))
         settings.applyHubDevices(
             HubDevicesPatch(
                 full = false,
@@ -570,14 +570,14 @@ class HubBridgeStateTest {
             ),
         )
         write1.applySuccess(updated)
-        assertFalse(settings.hasPendingThinkingTranslateWrite(backend))
+        assertFalse(settings.hasPendingCoreSettingsWrite(backend))
         assertEquals(updated, settings.coreSettings(backend))
 
         // 2. finish() on failure/cancel releases pending so later pushes apply normally.
-        val write2 = settings.beginThinkingTranslateWrite(backend)
-        assertTrue(settings.hasPendingThinkingTranslateWrite(backend))
+        val write2 = settings.beginCoreSettingsWrite(backend)
+        assertTrue(settings.hasPendingCoreSettingsWrite(backend))
         write2.finish()
-        assertFalse(settings.hasPendingThinkingTranslateWrite(backend))
+        assertFalse(settings.hasPendingCoreSettingsWrite(backend))
         val pushed = updated.copy(thinkingTranslateModel = "gpt-4.1", thinkingTranslateKeyRev = 3L)
         settings.applyHubDevices(
             HubDevicesPatch(
@@ -589,11 +589,11 @@ class HubBridgeStateTest {
         assertEquals(pushed, settings.coreSettings(backend))
 
         // 3. Removing host while write is pending blocks late applySuccess even after re-add.
-        val write3 = settings.beginThinkingTranslateWrite(backend)
+        val write3 = settings.beginCoreSettingsWrite(backend)
         settings.removeRemoteHost(backend)
         settings.applyHubDevices(HubDevicesPatch(full = false, remoteHosts = listOf(host)))
         write3.applySuccess(pushed.copy(thinkingTranslateModel = "ghost-model"))
-        assertFalse(settings.hasPendingThinkingTranslateWrite(backend))
+        assertFalse(settings.hasPendingCoreSettingsWrite(backend))
         assertNull(settings.coreSettings(backend))
     }
 
@@ -632,7 +632,7 @@ class HubBridgeStateTest {
         // 1. Write in flight: server commits & pushes state.devices (suppressed while pending),
         // then client write fails/cancels (calls finish() without applySuccess) => deferred push
         // must replay.
-        val write1 = settings.beginThinkingTranslateWrite(backend)
+        val write1 = settings.beginCoreSettingsWrite(backend)
         settings.applyHubDevices(
             HubDevicesPatch(
                 full = false,
@@ -642,14 +642,14 @@ class HubBridgeStateTest {
         )
         assertEquals(initial, settings.coreSettings(backend))
         write1.finish()
-        assertFalse(settings.hasPendingThinkingTranslateWrite(backend))
+        assertFalse(settings.hasPendingCoreSettingsWrite(backend))
         assertEquals(serverCommitted, settings.coreSettings(backend))
 
         // 2. Concurrent read started during in-flight write must NOT invalidate the write's
         // generation,
         // and its stale response must NOT overwrite the write result.
-        val write2 = settings.beginThinkingTranslateWrite(backend)
-        val concurrentRead = settings.beginThinkingTranslateRequest(backend)
+        val write2 = settings.beginCoreSettingsWrite(backend)
+        val concurrentRead = settings.beginCoreSettingsRequest(backend)
         val savedByWrite2 =
             serverCommitted.copy(
                 thinkingTranslateModel = "gpt-4.1",
@@ -661,6 +661,256 @@ class HubBridgeStateTest {
         assertEquals(savedByWrite2, settings.coreSettings(backend))
         concurrentRead(initial)
         assertEquals(savedByWrite2, settings.coreSettings(backend))
+    }
+
+    @Test
+    fun coreSettingsWriteSuccessVerifiesReadBackOnlyWhenDeferredPushDiffers() {
+        val settings = runtime.deviceSettings
+        val backend = testHostId
+        val host =
+            RemoteHost(
+                id = backend,
+                customName = null,
+                target = "dev@host",
+                home = "/home/dev",
+                defaultCwd = "/home/dev",
+            )
+        val initial =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 10,
+                fastguiEnabled = false,
+                fastguiMaxTurns = 45,
+            )
+        val localWriteResult = initial.copy(fastguiEnabled = true)
+        val concurrentOtherClientPush = initial.copy(fastguiMaxTurns = 80)
+        val verifyReadStarted = CountDownLatch(1)
+        val verifyCalls = AtomicInteger(0)
+        transport.onCore("system.settings") {
+            verifyCalls.incrementAndGet()
+            verifyReadStarted.countDown()
+            buildJsonObject {
+                put("auto_title", true)
+                put("idle_minutes", 10)
+                put("next_suggestion", true)
+                put("fastgui_enabled", true)
+                put("fastgui_max_turns", 80)
+            }
+        }
+        assertTrue(bridge.start())
+        drain()
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to initial),
+            ),
+        )
+
+        // 1. Deferred push matches write result => no verification read-back RPC.
+        val sameWrite = settings.beginCoreSettingsWrite(backend)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to localWriteResult),
+            ),
+        )
+        sameWrite.applySuccess(localWriteResult)
+        idle()
+        assertEquals(0, verifyCalls.get())
+        assertEquals(localWriteResult, settings.coreSettings(backend))
+
+        // 2. Deferred push differs from write result => triggers coreSettings(backend) read-back
+        // and merges cross-client update cleanly.
+        val conflictWrite = settings.beginCoreSettingsWrite(backend)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to concurrentOtherClientPush),
+            ),
+        )
+        conflictWrite.applySuccess(localWriteResult)
+        assertTrue(verifyReadStarted.await(5, TimeUnit.SECONDS))
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (
+            settings.coreSettings(backend)?.fastguiMaxTurns != 80 &&
+                System.currentTimeMillis() < deadline
+        ) {
+            idle()
+            Thread.sleep(10)
+        }
+        assertEquals(1, verifyCalls.get())
+        assertEquals(true, settings.coreSettings(backend)?.fastguiEnabled)
+        assertEquals(80, settings.coreSettings(backend)?.fastguiMaxTurns)
+    }
+
+    @Test
+    fun overlappingCoreSettingsWritesPreserveDeferredVerifyAndBlockStaleReplay() {
+        val settings = runtime.deviceSettings
+        val backend = testHostId
+        val host =
+            RemoteHost(
+                id = backend,
+                customName = null,
+                target = "dev@host",
+                home = "/home/dev",
+                defaultCwd = "/home/dev",
+            )
+        val initial =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 10,
+                fastguiEnabled = false,
+                fastguiMaxTurns = 45,
+            )
+        val cs2 = initial.copy(fastguiEnabled = true)
+        val stalePush = initial.copy(fastguiEnabled = false, fastguiMaxTurns = 30)
+        val serverTruth =
+            AtomicReference(
+                buildJsonObject {
+                    put("auto_title", true)
+                    put("idle_minutes", 10)
+                    put("next_suggestion", true)
+                    put("fastgui_enabled", true)
+                    put("fastgui_max_turns", 90)
+                },
+            )
+        val verifyCalls = AtomicInteger(0)
+        transport.onCore("system.settings") {
+            verifyCalls.incrementAndGet()
+            serverTruth.get()
+        }
+        assertTrue(bridge.start())
+        drain()
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to initial),
+            ),
+        )
+
+        // Case 1: write1 & write2 overlap, push P != cs2 arrives before write2 succeeds,
+        // write2 succeeds first (pending 2->1), then write1 fails -> must NOT lose verify read-back
+        // or blind-overwrite cs2 with stale push.
+        val w1 = settings.beginCoreSettingsWrite(backend)
+        val w2 = settings.beginCoreSettingsWrite(backend)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to stalePush),
+            ),
+        )
+        w2.applySuccess(cs2)
+        assertTrue(settings.hasPendingCoreSettingsWrite(backend))
+        assertEquals(cs2, settings.coreSettings(backend))
+        assertEquals(0, verifyCalls.get())
+
+        // Even if another stale push arrives while w1 is still finishing, w1.finish() must NOT
+        // overwrite cs2 with stalePush; instead it triggers verifyCoreSettings once batch empties.
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to stalePush),
+            ),
+        )
+        w1.finish()
+        assertFalse(settings.hasPendingCoreSettingsWrite(backend))
+        assertEquals(true, settings.coreSettings(backend)?.fastguiEnabled)
+        val deadline1 = System.currentTimeMillis() + 5_000L
+        while (
+            settings.coreSettings(backend)?.fastguiMaxTurns != 90 &&
+                System.currentTimeMillis() < deadline1
+        ) {
+            idle()
+            Thread.sleep(10)
+        }
+        assertEquals(1, verifyCalls.get())
+        assertEquals(true, settings.coreSettings(backend)?.fastguiEnabled)
+        assertEquals(90, settings.coreSettings(backend)?.fastguiMaxTurns)
+
+        // Case 2: out-of-order older write succeeds while newer write fails (no deferred push) ->
+        // batch empties and triggers verifyCoreSettings so older write's server commit isn't lost.
+        serverTruth.set(
+            buildJsonObject {
+                put("auto_title", true)
+                put("idle_minutes", 10)
+                put("next_suggestion", true)
+                put("fastgui_enabled", true)
+                put("fastgui_max_turns", 120)
+            },
+        )
+        val older = settings.beginCoreSettingsWrite(backend)
+        val newer = settings.beginCoreSettingsWrite(backend)
+        older.applySuccess(cs2.copy(fastguiMaxTurns = 120))
+        newer.finish()
+        val deadline2 = System.currentTimeMillis() + 5_000L
+        while (
+            settings.coreSettings(backend)?.fastguiMaxTurns != 120 &&
+                System.currentTimeMillis() < deadline2
+        ) {
+            idle()
+            Thread.sleep(10)
+        }
+        assertEquals(2, verifyCalls.get())
+        assertEquals(120, settings.coreSettings(backend)?.fastguiMaxTurns)
+    }
+
+    @Test
+    fun removedHostLateWriteFinishDoesNotDecrementNewWriteAfterReadd() {
+        val settings = runtime.deviceSettings
+        val backend = testHostId
+        val host =
+            RemoteHost(
+                id = backend,
+                customName = null,
+                target = "dev@host",
+                home = "/home/dev",
+                defaultCwd = "/home/dev",
+            )
+        val initial =
+            HubDeviceCoreSettings(autoTitle = true, idleMinutes = 10, fastguiMaxTurns = 45)
+        val updated = initial.copy(fastguiEnabled = true, fastguiMaxTurns = 70)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to initial),
+            ),
+        )
+
+        // Start write1, remove host, re-add same host id, and start write2.
+        val staleWrite = settings.beginCoreSettingsWrite(backend)
+        settings.removeRemoteHost(backend)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to initial),
+            ),
+        )
+        val liveWrite = settings.beginCoreSettingsWrite(backend)
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = mapOf(backend to initial.copy(fastguiMaxTurns = 33)),
+            ),
+        )
+
+        // Late finish() from pre-removal write1 MUST NOT decrement liveWrite or replay deferred.
+        staleWrite.finish()
+        assertTrue(settings.hasPendingCoreSettingsWrite(backend))
+        assertEquals(initial, settings.coreSettings(backend))
+
+        // liveWrite completes cleanly and commits updated settings.
+        liveWrite.applySuccess(updated)
+        assertFalse(settings.hasPendingCoreSettingsWrite(backend))
+        assertEquals(updated, settings.coreSettings(backend))
     }
 
     @Test

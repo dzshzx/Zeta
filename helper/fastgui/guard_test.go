@@ -301,3 +301,47 @@ func TestLoopGuard_RepeatedIdenticalOpenAppStillTripsGuardRepeatAction(t *testin
 		t.Fatalf("expected GuardRepeatAction on repeated identical open_app, got %+v", a2.Alert)
 	}
 }
+
+func TestLoopGuard_TreeChangedNotOverwrittenByImageHash(t *testing.T) {
+	blackRaw := encodeTestPNG(t, makeRectImage(400, 800, color.RGBA{0, 0, 0, 255}))
+	g := NewLoopGuard()
+
+	r1 := g.ObserveDetail(TurnObservation{
+		Turn:         1,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "fast_vision"},
+		ObsText:      "[0] TextView Page A",
+		ImageBytes:   blackRaw,
+		HasValidTree: true,
+	})
+	if r1.TreeChanged {
+		t.Fatalf("first observation must have TreeChanged=false")
+	}
+
+	// Identical black screenshot (same imgHash!) MUST NOT overwrite TreeChanged when tree text changed.
+	r2 := g.ObserveDetail(TurnObservation{
+		Turn:         2,
+		ToolName:     "tap",
+		Args:         map[string]any{"node": 0},
+		ObsText:      "[0] TextView Page B",
+		ImageBytes:   blackRaw,
+		HasValidTree: true,
+	})
+	if !r2.IsBlack || !r2.TreeChanged {
+		t.Fatalf("expected IsBlack=true and TreeChanged=true despite identical image hash, got %+v", r2)
+	}
+
+	// Unchanged tree text with changing screenshot must keep TreeChanged=false.
+	diffRaw := encodeTestPNG(t, makeRectImage(400, 800, color.RGBA{40, 120, 200, 255}))
+	r3 := g.ObserveDetail(TurnObservation{
+		Turn:         3,
+		ToolName:     "tap",
+		Args:         map[string]any{"node": 1},
+		ObsText:      "[0] TextView Page B",
+		ImageBytes:   diffRaw,
+		HasValidTree: true,
+	})
+	if r3.TreeChanged {
+		t.Fatalf("expected TreeChanged=false when text did not change even though image changed, got %+v", r3)
+	}
+}

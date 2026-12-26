@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
@@ -331,5 +332,37 @@ func TestDeviceSaveRebindsHostConfigWhenConnectionChanges(t *testing.T) {
 	f.app.save(cur)
 	if f.app.edit.remote != reboundRemote || f.app.edit.host != reboundHost {
 		t.Fatalf("仅改名未重建连接时不应重建 remote/host")
+	}
+}
+
+func TestDevicePageWiresFastGUITestViaBulk(t *testing.T) {
+	f := newFixture(t)
+	bulkCalls := 0
+	f.devices.Handle("system.test_fastgui", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if !slices.Contains(f.devices.Bulks(), l) {
+			t.Errorf("system.test_fastgui 未经 serve[bulk] 发送")
+		}
+		bulkCalls++
+		if c.Str("base_url") != "https://vision.example.com/v1" || c.Str("model") != "vision-1" {
+			t.Errorf("system.test_fastgui 入参不符：%+v", c.Params)
+		}
+		return json.RawMessage(`{"ok":true}`), nil
+	})
+	x := f.withHosts(t, "box")[0]
+	f.tt.Resize(uitest.WindowWidth, 1800)
+	f.app.device = x.ID
+	f.app.open(pageDevice)
+	tester.Refresh(f.tt)
+
+	f.press(t, locales.HarnesscfgOpenEntry(locales.HarnesscfgFastGUI()))
+	f.press(t, locales.HarnesscfgFastGUIAddEndpoint())
+	uitest.ClickRole(t, f.tt, ui.RoleTextField, locales.HarnesscfgThinkingTranslateBaseURL())
+	f.tt.Type("https://vision.example.com/v1")
+	uitest.ClickRole(t, f.tt, ui.RoleTextField, locales.HarnesscfgThinkingTranslateModel())
+	f.tt.Type("vision-1")
+	f.click(t, locales.HarnesscfgThinkingTranslateTest())
+	f.see(t, locales.HarnesscfgThinkingTranslateTestOK())
+	if bulkCalls != 1 {
+		t.Fatalf("设备页应经 serve[bulk] 调用 1 次 system.test_fastgui，实际 %d 次", bulkCalls)
 	}
 }

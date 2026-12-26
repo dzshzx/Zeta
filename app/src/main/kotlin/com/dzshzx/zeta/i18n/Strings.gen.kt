@@ -15345,9 +15345,9 @@ object Strings {
     fun settingsThinkingTranslateErrBaseUrlRequired(): String = catalog.say("settingsThinkingTranslateErrBaseUrlRequired")
 
     /**
-     * 「Base URL 格式无效（须为 http:// 或 https:// 且不含用户信息）」
+     * 「Base URL 格式无效（须为 http:// 或 https://，且不含用户信息、查询参数或片段）」
      *
-     * Base URL 不符合 http/https 或含用户名密码时的校验提示。
+     * Base URL 不符合 http/https 或含用户名密码、查询参数或片段时的校验提示。
      */
     fun settingsThinkingTranslateErrBaseUrlInvalid(): String = catalog.say("settingsThinkingTranslateErrBaseUrlInvalid")
 
@@ -15371,4 +15371,410 @@ object Strings {
      * API Key 含非法空白或控制字符时的校验提示。
      */
     fun settingsThinkingTranslateErrKeyInvalid(): String = catalog.say("settingsThinkingTranslateErrKeyInvalid")
+
+    /**
+     * 「手机快速操作（FastGUI）」
+     *
+     * 设备页与配置子页中「手机快速操作（FastGUI）」的入口行与页面标题。
+     */
+    fun settingsFastGuiTitle(): String = catalog.say("settingsFastGuiTitle")
+
+    /**
+     * 「已关闭」
+     *
+     * 手机快速操作处于关闭状态时的单行摘要。
+     */
+    fun settingsFastGuiOff(): String = catalog.say("settingsFastGuiOff")
+
+    /**
+     * 「未完成配置」
+     *
+     * 手机快速操作已开启但缺少完整激活端点配置时的单行摘要。
+     */
+    fun settingsFastGuiIncomplete(): String = catalog.say("settingsFastGuiIncomplete")
+
+    /**
+     * 「已开启 · {name}」
+     *
+     * 手机快速操作已开启且存在完整激活端点时的单行摘要。
+     */
+    fun settingsFastGuiOnSummary(name: String): String = catalog.say("settingsFastGuiOnSummary", mapOf("name" to name))
+
+    /**
+     * 「读取手机快速操作配置失败」
+     *
+     * 读取主机手机快速操作配置失败时的错误标题。
+     */
+    fun settingsFastGuiLoadFailed(): String = catalog.say("settingsFastGuiLoadFailed")
+
+    /**
+     * 「启用手机快速操作」
+     *
+     * 手机快速操作配置页总开关行标题。
+     */
+    fun settingsFastGuiEnable(): String = catalog.say("settingsFastGuiEnable")
+
+    /**
+     * 「开启后，远程主机可经当前激活的 OpenAI 兼容视觉端点高速执行多步手机操作。」
+     *
+     * 手机快速操作总开关分组底部说明。
+     */
+    fun settingsFastGuiEnableFooter(): String = catalog.say("settingsFastGuiEnableFooter")
+
+    /**
+     * 「最大执行轮数」
+     *
+     * 手机快速操作配置页的最大执行轮数输入项标题。
+     */
+    fun settingsFastGuiMaxTurns(): String = catalog.say("settingsFastGuiMaxTurns")
+
+    /**
+     * 「默认 45」
+     *
+     * 最大执行轮数输入框留空时的占位提示。
+     */
+    fun settingsFastGuiMaxTurnsHint(): String = catalog.say("settingsFastGuiMaxTurnsHint")
+
+    /**
+     * 「单次任务的视觉操作步数上限（1–200），留空使用默认值 45。」
+     *
+     * 最大执行轮数输入项底部说明。
+     */
+    fun settingsFastGuiMaxTurnsFooter(): String = catalog.say("settingsFastGuiMaxTurnsFooter")
+
+    /**
+     * 「最大执行轮数须为 1–200 的整数，或留空使用默认 45」
+     *
+     * 最大执行轮数超出 1–200 或非整数时的校验提示。
+     */
+    fun settingsFastGuiErrMaxTurnsInvalid(): String = catalog.say("settingsFastGuiErrMaxTurnsInvalid")
+
+    /**
+     * 「已开启总开关，但尚未选择完整的激活端点，请添加或选择一个端点配置。」
+     *
+     * 总开关打开但尚无完整激活端点时的提示文案。
+     */
+    fun settingsFastGuiNeedActiveEndpointHint(): String = catalog.say("settingsFastGuiNeedActiveEndpointHint")
+
+    /**
+     * 「端点配置」
+     *
+     * 手机快速操作配置页的端点配置列表分组标题。
+     */
+    fun settingsFastGuiEndpointsGroup(): String = catalog.say("settingsFastGuiEndpointsGroup")
+
+    /**
+     * 「点按非当前项可一键切换激活端点；当前端点异常时不会静默切换至其他端点。」
+     *
+     * 手机快速操作端点列表分组底部说明。
+     */
+    fun settingsFastGuiEndpointsFooter(): String = catalog.say("settingsFastGuiEndpointsFooter")
+
+    /**
+     * 「尚未添加端点配置」
+     *
+     * 尚未添加任何 FastGUI 端点配置时的空行提示。
+     */
+    fun settingsFastGuiEndpointsEmpty(): String = catalog.say("settingsFastGuiEndpointsEmpty")
+
+    /**
+     * 「最多保存 {count} 套端点配置」
+     *
+     * 已达到端点数量上限时添加行的提示说明。
+     */
+    fun settingsFastGuiEndpointsLimit(count: Int): String = catalog.say("settingsFastGuiEndpointsLimit", mapOf("count" to count))
+
+    /**
+     * 「添加端点配置」
+     *
+     * 新增 FastGUI 端点配置的按钮与页面标题。
+     */
+    fun settingsFastGuiAddEndpoint(): String = catalog.say("settingsFastGuiAddEndpoint")
+
+    /**
+     * 「编辑 {name}」
+     *
+     * 端点配置列表行尾编辑按钮的无障碍说明。
+     */
+    fun settingsFastGuiEditEndpoint(name: String): String = catalog.say("settingsFastGuiEditEndpoint", mapOf("name" to name))
+
+    /**
+     * 「编辑端点配置」
+     *
+     * 编辑已有 FastGUI 端点配置子页的标题。
+     */
+    fun settingsFastGuiEditEndpointTitle(): String = catalog.say("settingsFastGuiEditEndpointTitle")
+
+    /**
+     * 「切换端点失败：{reason}」
+     *
+     * 切换当前激活 FastGUI 端点失败时的错误提示。
+     */
+    fun settingsFastGuiSwitchFailed(reason: String): String = catalog.say("settingsFastGuiSwitchFailed", mapOf("reason" to reason))
+
+    /**
+     * 「名称」
+     *
+     * 端点编辑页的名称输入项标题。
+     */
+    fun settingsFastGuiEndpointName(): String = catalog.say("settingsFastGuiEndpointName")
+
+    /**
+     * 「如 默认端点」
+     *
+     * 端点编辑页的名称输入框占位提示。
+     */
+    fun settingsFastGuiEndpointNameHint(): String = catalog.say("settingsFastGuiEndpointNameHint")
+
+    /**
+     * 「Base URL」
+     *
+     * 端点编辑页的 Base URL 输入项标题。
+     */
+    fun settingsFastGuiBaseUrl(): String = catalog.say("settingsFastGuiBaseUrl")
+
+    /**
+     * 「https://api.example.com/v1」
+     *
+     * 端点编辑页的 Base URL 输入框占位提示。
+     */
+    fun settingsFastGuiBaseUrlHint(): String = catalog.say("settingsFastGuiBaseUrlHint")
+
+    /**
+     * 「OpenAI 兼容接口地址（须为 http:// 或 https://，不含用户信息、查询参数或片段）。」
+     *
+     * 端点编辑页的 Base URL 底部说明。
+     */
+    fun settingsFastGuiBaseUrlFooter(): String = catalog.say("settingsFastGuiBaseUrlFooter")
+
+    /**
+     * 「API Key」
+     *
+     * 端点编辑页的 API Key 输入项标题。
+     */
+    fun settingsFastGuiApiKey(): String = catalog.say("settingsFastGuiApiKey")
+
+    /**
+     * 「可选（无需鉴权可留空）」
+     *
+     * 未保存密钥时 API Key 输入框的占位提示。
+     */
+    fun settingsFastGuiKeyOptionalHint(): String = catalog.say("settingsFastGuiKeyOptionalHint")
+
+    /**
+     * 「已保存，留空保持不变」
+     *
+     * 主机已保存该端点密钥时 API Key 输入框的占位提示。
+     */
+    fun settingsFastGuiKeySavedKeep(): String = catalog.say("settingsFastGuiKeySavedKeep")
+
+    /**
+     * 「主机密钥文件缺失，请重新填写或清除」
+     *
+     * 主机该端点 key_rev > 0 但密钥文件缺失或不可读时的占位提示。
+     */
+    fun settingsFastGuiKeyUnavailableHint(): String = catalog.say("settingsFastGuiKeyUnavailableHint")
+
+    /**
+     * 「保存时将清除已存密钥」
+     *
+     * 用户选择清除已存密钥后 API Key 输入框的占位提示。
+     */
+    fun settingsFastGuiKeyWillClear(): String = catalog.say("settingsFastGuiKeyWillClear")
+
+    /**
+     * 「清除已存密钥」
+     *
+     * 清除主机上该端点已保存 API Key 的操作行标题。
+     */
+    fun settingsFastGuiKeyClear(): String = catalog.say("settingsFastGuiKeyClear")
+
+    /**
+     * 「保留已存密钥」
+     *
+     * 撤销清除该端点已存密钥的操作行标题。
+     */
+    fun settingsFastGuiKeyKeepAction(): String = catalog.say("settingsFastGuiKeyKeepAction")
+
+    /**
+     * 「已更改 Base URL 源站，请重新填写新密钥或清除已存密钥。」
+     *
+     * 编辑已有端点并更换 Base URL 源站且旧项存有密钥时的防泄密提示。
+     */
+    fun settingsFastGuiOriginChangedWarning(): String = catalog.say("settingsFastGuiOriginChangedWarning")
+
+    /**
+     * 「模型」
+     *
+     * 端点编辑页的模型名称输入项标题。
+     */
+    fun settingsFastGuiModel(): String = catalog.say("settingsFastGuiModel")
+
+    /**
+     * 「支持视觉输入的模型名称」
+     *
+     * 端点编辑页模型输入框的占位提示。
+     */
+    fun settingsFastGuiModelHint(): String = catalog.say("settingsFastGuiModelHint")
+
+    /**
+     * 「填写该端点提供的支持视觉理解的模型标识。」
+     *
+     * 端点编辑页模型输入项底部说明。
+     */
+    fun settingsFastGuiModelFooter(): String = catalog.say("settingsFastGuiModelFooter")
+
+    /**
+     * 「思考强度」
+     *
+     * 端点编辑页思考强度下拉项标题。
+     */
+    fun settingsFastGuiReasoningEffort(): String = catalog.say("settingsFastGuiReasoningEffort")
+
+    /**
+     * 「留作「跟随默认」时不传思考强度参数；支持思考的模型建议保留思考以提升长程准确率。」
+     *
+     * 端点编辑页思考强度分组底部说明。
+     */
+    fun settingsFastGuiReasoningEffortFooter(): String = catalog.say("settingsFastGuiReasoningEffortFooter")
+
+    /**
+     * 「跟随默认」
+     *
+     * 思考强度不显式指定（空串）时的选项显示名。
+     */
+    fun settingsFastGuiEffortDefault(): String = catalog.say("settingsFastGuiEffortDefault")
+
+    /**
+     * 「测试连接」
+     *
+     * 端点编辑页测试连接按钮标题。
+     */
+    fun settingsFastGuiTest(): String = catalog.say("settingsFastGuiTest")
+
+    /**
+     * 「正在测试连接…」
+     *
+     * 端点编辑页正在测试连接时的按钮标题。
+     */
+    fun settingsFastGuiTesting(): String = catalog.say("settingsFastGuiTesting")
+
+    /**
+     * 「连接成功」
+     *
+     * 端点测试连接成功后的提示文案。
+     */
+    fun settingsFastGuiTestSuccess(): String = catalog.say("settingsFastGuiTestSuccess")
+
+    /**
+     * 「测试失败：{reason}」
+     *
+     * 端点测试连接失败后的提示文案。
+     */
+    fun settingsFastGuiTestFailed(reason: String): String = catalog.say("settingsFastGuiTestFailed", mapOf("reason" to reason))
+
+    /**
+     * 「保存失败：{reason}」
+     *
+     * 保存手机快速操作设置或端点配置失败时的提示文案。
+     */
+    fun settingsFastGuiSaveFailed(reason: String): String = catalog.say("settingsFastGuiSaveFailed", mapOf("reason" to reason))
+
+    /**
+     * 「删除端点配置」
+     *
+     * 端点编辑页底部的删除操作行标题。
+     */
+    fun settingsFastGuiDeleteEndpoint(): String = catalog.say("settingsFastGuiDeleteEndpoint")
+
+    /**
+     * 「删除「{name}」？」
+     *
+     * 删除端点配置二次确认对话框标题。
+     */
+    fun settingsFastGuiDeleteTitle(name: String): String = catalog.say("settingsFastGuiDeleteTitle", mapOf("name" to name))
+
+    /**
+     * 「将从这台主机移除该端点及其独立保存的密钥文件。」
+     *
+     * 删除非激活端点配置二次确认对话框正文。
+     */
+    fun settingsFastGuiDeleteSummary(): String = catalog.say("settingsFastGuiDeleteSummary")
+
+    /**
+     * 「该端点当前处于激活状态。删除后将清空激活端点，不会静默切换至其他端点。」
+     *
+     * 删除当前激活端点配置二次确认对话框正文。
+     */
+    fun settingsFastGuiDeleteActiveSummary(): String = catalog.say("settingsFastGuiDeleteActiveSummary")
+
+    /**
+     * 「删除失败：{reason}」
+     *
+     * 删除端点配置失败时的错误提示。
+     */
+    fun settingsFastGuiDeleteFailed(reason: String): String = catalog.say("settingsFastGuiDeleteFailed", mapOf("reason" to reason))
+
+    /**
+     * 「请填写端点名称」
+     *
+     * 未填写端点名称时的校验提示。
+     */
+    fun settingsFastGuiErrNameRequired(): String = catalog.say("settingsFastGuiErrNameRequired")
+
+    /**
+     * 「端点名称不能包含控制字符，且不超过 80 个字符」
+     *
+     * 端点名称超长或包含控制字符时的校验提示。
+     */
+    fun settingsFastGuiErrNameInvalid(): String = catalog.say("settingsFastGuiErrNameInvalid")
+
+    /**
+     * 「请填写 Base URL」
+     *
+     * 未填写端点 Base URL 时的校验提示。
+     */
+    fun settingsFastGuiErrBaseUrlRequired(): String = catalog.say("settingsFastGuiErrBaseUrlRequired")
+
+    /**
+     * 「Base URL 格式无效（须为 http:// 或 https://，且不含用户信息、查询参数或片段）」
+     *
+     * 端点 Base URL 非法或包含用户信息、查询参数或片段时的校验提示。
+     */
+    fun settingsFastGuiErrBaseUrlInvalid(): String = catalog.say("settingsFastGuiErrBaseUrlInvalid")
+
+    /**
+     * 「请填写模型名称」
+     *
+     * 未填写端点模型名称时的校验提示。
+     */
+    fun settingsFastGuiErrModelRequired(): String = catalog.say("settingsFastGuiErrModelRequired")
+
+    /**
+     * 「模型名称不能包含空白或控制字符，且不超过 200 字符」
+     *
+     * 端点模型名称超长或含非法字符时的校验提示。
+     */
+    fun settingsFastGuiErrModelInvalid(): String = catalog.say("settingsFastGuiErrModelInvalid")
+
+    /**
+     * 「API Key 不能包含空白或控制字符」
+     *
+     * 端点 API Key 含非法空白或控制字符时的校验提示。
+     */
+    fun settingsFastGuiErrKeyInvalid(): String = catalog.say("settingsFastGuiErrKeyInvalid")
+
+    /**
+     * 「不支持所选思考强度」
+     *
+     * 端点思考强度不在协议允许范围时的校验提示。
+     */
+    fun settingsFastGuiErrEffortInvalid(): String = catalog.say("settingsFastGuiErrEffortInvalid")
+
+    /**
+     * 「该端点配置已不存在」
+     *
+     * 编辑已有 FastGUI 端点时该端点已在主机侧被移除的提示文案。
+     */
+    fun settingsFastGuiEndpointMissing(): String = catalog.say("settingsFastGuiEndpointMissing")
 }

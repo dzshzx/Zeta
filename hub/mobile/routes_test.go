@@ -564,3 +564,466 @@ func TestCoreRouteSyncsHubCoreSettingsOnSetAndGet(t *testing.T) {
 		t.Fatalf("经 core 路由读取后 Hub 未同步更新 Device B 投影：%+v", devBAfterRead)
 	}
 }
+
+func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
+	c, d := newCore(t)
+	id := addBareDevice(t, c)
+	dc := newDeltaClient(t, c)
+
+	// 零值 FastGUI 字段在 JSON 中应被 omitempty 省略，不污染基础状态契约
+	zeroRaw, err := json.Marshal(dc.state.Devices[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, omitted := range []string{`"fastgui_enabled"`, `"fastgui_active_id"`, `"fastgui_endpoints"`, `"fastgui_max_turns"`} {
+		if strings.Contains(string(zeroRaw), omitted) {
+			t.Fatalf("未配置 FastGUI 时 Device JSON 应省略 %s：%s", omitted, zeroRaw)
+		}
+	}
+
+	snap := sessionproto.CoreSettings{
+		DefaultHarness:  sessionproto.HarnessAgy,
+		AutoTitle:       true,
+		NextSuggestion:  true,
+		IdleMinutes:     10,
+		FastGUIEnabled:  true,
+		FastGUIActiveID: "ep-1",
+		FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
+			{
+				ID:              "ep-1",
+				Name:            "Primary",
+				BaseURL:         "https://vision.example.com/v1",
+				Model:           "vision-pro",
+				ReasoningEffort: "low",
+				HasKey:          true,
+				KeyRev:          1,
+			},
+			{
+				ID:      "ep-2",
+				Name:    "Local",
+				BaseURL: "http://127.0.0.1:8000/v1",
+				Model:   "local-vision",
+			},
+		},
+		FastGUIMaxTurns: 60,
+	}
+	d.PushSettings(id, snap)
+	c.Do(func() {})
+
+	delta1 := dc.pull(t, c)
+	if delta1.Full || delta1.Devices == nil || len(*delta1.Devices) != 1 {
+		t.Fatalf("推送 FastGUI 设置后应触发增量 Devices，实际 %+v", delta1)
+	}
+	dev := (*delta1.Devices)[0]
+	if !dev.FastGUIEnabled || dev.FastGUIActiveID != "ep-1" || dev.FastGUIMaxTurns != 60 || len(dev.FastGUIEndpoints) != 2 {
+		t.Fatalf("Device FastGUI 投影字段不匹配：%+v", dev)
+	}
+	if ep := dev.FastGUIEndpoints[0]; ep.ID != "ep-1" || ep.Name != "Primary" || ep.BaseURL != "https://vision.example.com/v1" ||
+		ep.Model != "vision-pro" || ep.ReasoningEffort != "low" || !ep.HasKey || ep.KeyRev != 1 {
+		t.Fatalf("首套端点投影不匹配：%+v", ep)
+	}
+	// ApplyDelta 合并后的客户端状态同步一致
+	if !dc.state.Devices[0].FastGUIEnabled || dc.state.Devices[0].FastGUIActiveID != "ep-1" || len(dc.state.Devices[0].FastGUIEndpoints) != 2 {
+		t.Fatalf("ApplyDelta 后的 Device 状态不匹配：%+v", dc.state.Devices[0])
+	}
+
+	// 验证 JSON 键名精确对齐（含数组元素字段 id/name/base_url/model/reasoning_effort/has_key/key_rev）
+	encoded, err := json.Marshal(dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(encoded, &obj); err != nil {
+		t.Fatal(err)
+	}
+	if obj["fastgui_enabled"] != true || obj["fastgui_active_id"] != "ep-1" || obj["fastgui_max_turns"] != float64(60) {
+		t.Fatalf("Device 顶层 FastGUI JSON 键异常：%v", obj)
+	}
+	eps, ok := obj["fastgui_endpoints"].([]any)
+	if !ok || len(eps) != 2 {
+		t.Fatalf("fastgui_endpoints JSON 类型或长度异常：%v", obj["fastgui_endpoints"])
+	}
+	ep0 := eps[0].(map[string]any)
+	for _, k := range []string{"id", "name", "base_url", "model", "reasoning_effort", "has_key", "key_rev"} {
+		if _, exists := ep0[k]; !exists {
+			t.Fatalf("fastgui_endpoints[0] 缺少 JSON 键 %q：%v", k, ep0)
+		}
+	}
+	ep1 := eps[1].(map[string]any)
+	for _, omitted := range []string{"reasoning_effort", "has_key", "key_rev"} {
+		if _, exists := ep1[omitted]; exists {
+			t.Fatalf("fastgui_endpoints[1] 零值键 %q 应省略：%v", omitted, ep1)
+		}
+	}
+
+	// 防御克隆：修改返回 Device.FastGUIEndpoints 不得污染中枢缓存
+	dev.FastGUIEndpoints[0].Name = "Tampered"
+	if fresh := device(t, c, id); fresh.FastGUIEndpoints[0].Name != "Primary" {
+		t.Fatalf("修改 Device.FastGUIEndpoints 污染了中枢缓存：%+v", fresh.FastGUIEndpoints)
+	}
+
+	// 重复推送等价快照不触发多余 Devices 增量
+	d.PushSettings(id, snap)
+	c.Do(func() {})
+	if deltaDup := dc.pull(t, c); deltaDup.Devices != nil {
+		t.Fatalf("等价 FastGUI 快照不应再推 Devices 增量：%+v", deltaDup)
+	}
+
+	// 原地轮换密钥（仅 KeyRev 递增）必须推送 Devices 增量
+	snap2 := snap.Clone()
+	snap2.FastGUIEndpoints[0].KeyRev = 2
+	d.PushSettings(id, snap2)
+	c.Do(func() {})
+	delta2 := dc.pull(t, c)
+	if delta2.Devices == nil || len(*delta2.Devices) != 1 || (*delta2.Devices)[0].FastGUIEndpoints[0].KeyRev != 2 {
+		t.Fatalf("FastGUIEndpoint KeyRev 递增应推送 Devices 增量：%+v", delta2)
+	}
+
+	// 切换激活端点与清空端点列表均应推送增量
+	snap3 := snap2.Clone()
+	snap3.FastGUIActiveID = ""
+	snap3.FastGUIEndpoints = nil
+	snap3.FastGUIEnabled = false
+	snap3.FastGUIMaxTurns = 0
+	d.PushSettings(id, snap3)
+	c.Do(func() {})
+	delta3 := dc.pull(t, c)
+	if delta3.Devices == nil || len(*delta3.Devices) != 1 {
+		t.Fatalf("清空 FastGUI 端点应推送 Devices 增量：%+v", delta3)
+	}
+	cleared := (*delta3.Devices)[0]
+	if cleared.FastGUIEnabled || cleared.FastGUIActiveID != "" || len(cleared.FastGUIEndpoints) != 0 || cleared.FastGUIMaxTurns != 0 {
+		t.Fatalf("清空 FastGUI 后投影异常：%+v", cleared)
+	}
+
+	// prefs 绝不暴露任何 fastgui 字段
+	prefsRaw := string(c.Call("prefs", nil))
+	if strings.Contains(strings.ToLower(prefsRaw), "fastgui") {
+		t.Fatalf("prefs 不得包含 fastgui 字段：%s", prefsRaw)
+	}
+}
+
+func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
+	c, d := newCore(t)
+	var current atomic.Value
+	initial := sessionproto.CoreSettings{
+		DefaultHarness: sessionproto.HarnessAgy,
+		AutoTitle:      true,
+		NextSuggestion: true,
+		IdleMinutes:    10,
+	}
+	current.Store(initial)
+
+	savedSnap := sessionproto.CoreSettings{
+		DefaultHarness:  sessionproto.HarnessAgy,
+		AutoTitle:       true,
+		NextSuggestion:  true,
+		IdleMinutes:     10,
+		FastGUIEnabled:  true,
+		FastGUIActiveID: "ep-a",
+		FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
+			{ID: "ep-a", Name: "Primary", BaseURL: "https://a.example.com/v1", Model: "m1", ReasoningEffort: "low", HasKey: true, KeyRev: 1},
+		},
+		FastGUIMaxTurns: 45,
+	}
+	deletedSnap := sessionproto.CoreSettings{
+		DefaultHarness:  sessionproto.HarnessAgy,
+		AutoTitle:       true,
+		NextSuggestion:  true,
+		IdleMinutes:     10,
+		FastGUIEnabled:  true,
+		FastGUIActiveID: "",
+		FastGUIMaxTurns: 45,
+	}
+
+	var saveStarted chan struct{}
+	var releaseSave chan struct{}
+	var deleteStarted chan struct{}
+	var releaseDelete chan struct{}
+	var settingsReadCount atomic.Int32
+
+	d.Handle("system.settings", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		settingsReadCount.Add(1)
+		return json.Marshal(current.Load().(sessionproto.CoreSettings))
+	})
+	d.Handle("system.save_fastgui_endpoint", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		if req.Str("name") == "fail-me" {
+			return nil, errors.New("bad endpoint")
+		}
+		if saveStarted != nil {
+			close(saveStarted)
+			<-releaseSave
+			// 返回可能过时的旧写入快照，验证 BeginWrite 护栏不会回滚已推送的新态
+			return json.Marshal(savedSnap)
+		}
+		current.Store(savedSnap)
+		return json.Marshal(savedSnap)
+	})
+	d.Handle("system.delete_fastgui_endpoint", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		if deleteStarted != nil {
+			close(deleteStarted)
+			<-releaseDelete
+			return json.Marshal(deletedSnap)
+		}
+		current.Store(deletedSnap)
+		return json.Marshal(deletedSnap)
+	})
+
+	idA := addBareDevice(t, c)
+	pB := probeDevice(t, c, "me@box-b", "")
+	call[AddReply](t, c, "add", map[string]string{"token": pB.Token})
+	var idB string
+	for _, dev := range fullState(t, c).Devices {
+		if dev.ID != idA {
+			idB = dev.ID
+		}
+	}
+	if idB == "" {
+		t.Fatal("未找到设备 B")
+	}
+
+	// 1. 无后台推送订阅的多主机场景：save / delete 写回包必须同步更新 Hub 缓存与 Device 投影
+	d.PushSettings(idB, initial)
+	c.Do(func() { c.hub.ListOnly(idA) })
+
+	saveReply := call[map[string]any](t, c, "core", map[string]any{
+		"backend": idB,
+		"method":  "system.save_fastgui_endpoint",
+		"params": map[string]any{
+			"name":     "Primary",
+			"base_url": "https://a.example.com/v1",
+			"model":    "m1",
+			"activate": true,
+		},
+	})
+	if saveReply["fastgui_active_id"] != "ep-a" {
+		t.Fatalf("save_fastgui_endpoint 返回异常：%v", saveReply)
+	}
+	devB := device(t, c, idB)
+	if !devB.FastGUIEnabled || devB.FastGUIActiveID != "ep-a" || len(devB.FastGUIEndpoints) != 1 || devB.FastGUIEndpoints[0].ID != "ep-a" {
+		t.Fatalf("save_fastgui_endpoint 后 Hub 未同步更新 Device B：%+v", devB)
+	}
+
+	// 失败写入不污染缓存
+	if errMsg := failed(t, c, "core", map[string]any{
+		"backend": idB,
+		"method":  "system.save_fastgui_endpoint",
+		"params":  map[string]any{"name": "fail-me"},
+	}); !strings.Contains(errMsg, "bad endpoint") {
+		t.Fatalf("失败写入应返回原错误，实际 %q", errMsg)
+	}
+	if got := device(t, c, idB); got.FastGUIActiveID != "ep-a" || len(got.FastGUIEndpoints) != 1 {
+		t.Fatalf("失败写入污染了缓存：%+v", got)
+	}
+
+	// delete_fastgui_endpoint 同步更新缓存
+	delReply := call[map[string]any](t, c, "core", map[string]any{
+		"backend": idB,
+		"method":  "system.delete_fastgui_endpoint",
+		"params":  map[string]any{"endpoint_id": "ep-a"},
+	})
+	if _, hasActive := delReply["fastgui_active_id"]; hasActive && delReply["fastgui_active_id"] != "" {
+		t.Fatalf("delete_fastgui_endpoint 返回异常：%v", delReply)
+	}
+	devBAfterDel := device(t, c, idB)
+	if devBAfterDel.FastGUIActiveID != "" || len(devBAfterDel.FastGUIEndpoints) != 0 {
+		t.Fatalf("delete_fastgui_endpoint 后 Hub 未同步更新 Device B：%+v", devBAfterDel)
+	}
+
+	// 2. BeginWrite 版本护栏验证（save_fastgui_endpoint 与并发异步推送冲突不回滚旧态，并核实最新真值）
+	saveStarted = make(chan struct{})
+	releaseSave = make(chan struct{})
+	concurrentTruth := sessionproto.CoreSettings{
+		DefaultHarness:  sessionproto.HarnessAgy,
+		AutoTitle:       true,
+		NextSuggestion:  true,
+		IdleMinutes:     10,
+		FastGUIEnabled:  true,
+		FastGUIActiveID: "ep-newer",
+		FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
+			{ID: "ep-a", Name: "Primary", BaseURL: "https://a.example.com/v1", Model: "m1", HasKey: true, KeyRev: 1},
+			{ID: "ep-newer", Name: "Newer", BaseURL: "https://b.example.com/v1", Model: "m2", ReasoningEffort: "high", HasKey: true, KeyRev: 2},
+		},
+		FastGUIMaxTurns: 90,
+	}
+	current.Store(concurrentTruth)
+	settingsReadCount.Store(0)
+
+	saveDone := make(chan struct{})
+	go func() {
+		defer close(saveDone)
+		_ = call[map[string]any](t, c, "core", map[string]any{
+			"backend": idA,
+			"method":  "system.save_fastgui_endpoint",
+			"params":  map[string]any{"name": "Primary", "base_url": "https://a.example.com/v1", "model": "m1"},
+		})
+	}()
+	waitChan(t, saveStarted, "save_fastgui_endpoint in flight")
+	// 写操作在途期间，异步 system.settings_watch 推来更新态
+	d.PushSettings(idA, concurrentTruth)
+	c.Do(func() {})
+	// 放行旧写回包（返回仅含 ep-a 的 savedSnap）
+	close(releaseSave)
+	waitChan(t, saveDone, "save_fastgui_endpoint done")
+	// 等待 BeginWrite 冲突触发的核实回读结束并收敛
+	deadline := time.Now().Add(5 * time.Second)
+	for settingsReadCount.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	c.Do(func() {})
+	if settingsReadCount.Load() == 0 {
+		t.Fatal("save_fastgui_endpoint 遇并发推送冲突时未走 BeginWrite 触发核实回读")
+	}
+	if devA := device(t, c, idA); devA.FastGUIActiveID != "ep-newer" || len(devA.FastGUIEndpoints) != 2 || devA.FastGUIMaxTurns != 90 {
+		t.Fatalf("save_fastgui_endpoint 旧回包回滚了并发推送的新态：%+v", devA)
+	}
+
+	// 3. BeginWrite 版本护栏验证（delete_fastgui_endpoint 与并发异步推送冲突不回滚旧态）
+	saveStarted = nil
+	deleteStarted = make(chan struct{})
+	releaseDelete = make(chan struct{})
+	afterDeleteTruth := concurrentTruth.Clone()
+	afterDeleteTruth.FastGUIEndpoints = []sessionproto.FastGUIEndpoint{
+		{ID: "ep-newer", Name: "Newer", BaseURL: "https://b.example.com/v1", Model: "m2", ReasoningEffort: "high", HasKey: true, KeyRev: 3},
+	}
+	current.Store(afterDeleteTruth)
+	settingsReadCount.Store(0)
+
+	delDone := make(chan struct{})
+	go func() {
+		defer close(delDone)
+		_ = call[map[string]any](t, c, "core", map[string]any{
+			"backend": idA,
+			"method":  "system.delete_fastgui_endpoint",
+			"params":  map[string]any{"endpoint_id": "ep-a"},
+		})
+	}()
+	waitChan(t, deleteStarted, "delete_fastgui_endpoint in flight")
+	d.PushSettings(idA, afterDeleteTruth)
+	c.Do(func() {})
+	close(releaseDelete)
+	waitChan(t, delDone, "delete_fastgui_endpoint done")
+	deadline = time.Now().Add(5 * time.Second)
+	for settingsReadCount.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	c.Do(func() {})
+	if settingsReadCount.Load() == 0 {
+		t.Fatal("delete_fastgui_endpoint 遇并发推送冲突时未走 BeginWrite 触发核实回读")
+	}
+	if devA := device(t, c, idA); devA.FastGUIActiveID != "ep-newer" || len(devA.FastGUIEndpoints) != 1 || devA.FastGUIEndpoints[0].KeyRev != 3 {
+		t.Fatalf("delete_fastgui_endpoint 旧回包回滚了并发推送的新态：%+v", devA)
+	}
+}
+
+func TestCoreForwardsFastGUITestViaBulkWith45sTimeout(t *testing.T) {
+	if _, inSlow := slowMethods["system.test_fastgui"]; inSlow {
+		t.Fatal("system.test_fastgui 绝不得混入 slowMethods")
+	}
+	gotTimeout, ok := bulkMethodTimeouts["system.test_fastgui"]
+	if !ok || gotTimeout != sessionproto.FastGUITestTimeout {
+		t.Fatalf("bulkMethodTimeouts[system.test_fastgui] = %v (ok=%v), want %v", gotTimeout, ok, sessionproto.FastGUITestTimeout)
+	}
+	if gotTimeout != 45*time.Second {
+		t.Fatalf("bulkMethodTimeouts[system.test_fastgui] = %v, want 45s", gotTimeout)
+	}
+
+	c, d := newCore(t)
+	var bulkVerified atomic.Int32
+	var checkErr atomic.Value
+	d.Handle("system.test_fastgui", func(l *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		isBulk := false
+		for _, b := range d.Bulks() {
+			if b == l {
+				isBulk = true
+				break
+			}
+		}
+		if !isBulk {
+			checkErr.Store("system.test_fastgui 未经 serve[bulk] 发出")
+			return nil, nil
+		}
+		if _, hasTopID := req.Params["id"]; hasTopID {
+			checkErr.Store("system.test_fastgui 不得携带顶层 id")
+			return nil, nil
+		}
+		dl, ok := req.Ctx.Deadline()
+		if !ok {
+			checkErr.Store("system.test_fastgui 缺少超时上下文")
+			return nil, nil
+		}
+		if rem := time.Until(dl); rem <= 35*time.Second || rem > fastGUITestTimeout+time.Second {
+			checkErr.Store("system.test_fastgui 超时未按 45s 绑定: " + rem.String())
+			return nil, nil
+		}
+		if req.Str("endpoint_id") != "ep-1" || req.Str("reasoning_effort") != "low" {
+			checkErr.Store("system.test_fastgui 参数未透传: " + req.JSON())
+			return nil, nil
+		}
+		bulkVerified.Add(1)
+		if req.Str("model") == "bad-model" {
+			return json.RawMessage(`{"ok":false,"error":"HTTP 404"}`), nil
+		}
+		return json.RawMessage(`{"ok":true}`), nil
+	})
+
+	p := probeDevice(t, c, "me@box", "")
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	id := fullState(t, c).Devices[0].ID
+
+	// 未知设备：不触发 OpenBulk
+	raw, _ := json.Marshal(map[string]any{"backend": "gone", "method": "system.test_fastgui", "params": map[string]any{"endpoint_id": "ep-1"}})
+	if out := string(c.Call("core", raw)); !strings.Contains(out, `"error"`) {
+		t.Fatalf("未知设备应报错，实际 %s", out)
+	}
+	if n := len(d.Bulks()); n != 0 {
+		t.Fatalf("未知设备不得打开 bulk 连接，实际 %d", n)
+	}
+
+	// 可用设备：走 serve[bulk] 且携带 45s 超时上下文
+	okRes := call[map[string]any](t, c, "core", map[string]any{
+		"backend": id,
+		"method":  "system.test_fastgui",
+		"params": map[string]any{
+			"endpoint_id":      "ep-1",
+			"base_url":         "https://vision.example.com/v1",
+			"api_key":          "",
+			"model":            "vision-pro",
+			"reasoning_effort": "low",
+		},
+	})
+	if okRes["ok"] != true {
+		t.Fatalf("system.test_fastgui 成功应答异常：%v", okRes)
+	}
+	failRes := call[map[string]any](t, c, "core", map[string]any{
+		"backend": id,
+		"method":  "system.test_fastgui",
+		"params": map[string]any{
+			"endpoint_id":      "ep-1",
+			"model":            "bad-model",
+			"reasoning_effort": "low",
+		},
+	})
+	if failRes["ok"] != false || failRes["error"] != "HTTP 404" {
+		t.Fatalf("system.test_fastgui 失败应答异常：%v", failRes)
+	}
+	if errMsg, _ := checkErr.Load().(string); errMsg != "" {
+		t.Fatal(errMsg)
+	}
+	if bulkVerified.Load() != 2 {
+		t.Fatalf("bulk+deadline 校验命中次数 = %d, want 2", bulkVerified.Load())
+	}
+	if n := len(d.Bulks()); n != 1 {
+		t.Fatalf("应复用 1 条 serve[bulk] 连接，实际 %d", n)
+	}
+
+	// 离线设备：拦截返回错误，不新建 bulk 连接
+	call[OKReply](t, c, "connect", map[string]any{"id": id, "on": false})
+	raw, _ = json.Marshal(map[string]any{"backend": id, "method": "system.test_fastgui", "params": map[string]any{"endpoint_id": "ep-1"}})
+	if out := string(c.Call("core", raw)); !strings.Contains(out, `"error"`) {
+		t.Fatalf("离线设备应报错，实际 %s", out)
+	}
+	if n := len(d.Bulks()); n != 1 {
+		t.Fatalf("离线设备不得新建 bulk 连接，实际 %d", n)
+	}
+}

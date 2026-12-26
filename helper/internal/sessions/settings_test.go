@@ -303,3 +303,120 @@ func TestSettingsHandlerServesSnapshotWhenKeyFileIsCorrupt(t *testing.T) {
 	}
 	_ = readLine()
 }
+
+func TestSettingsHandlerFastGUIEndpointRPCUsesEndpointIDAndBroadcasts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	store := sysops.NewSettingsStore(filepath.Join(dir, "settings.json"), "", nil)
+	h := NewSettingsHandler(store)
+
+	sock := filepath.Join(dir, "core.sock")
+	lock := filepath.Join(dir, "core.lock")
+	server, err := core.Listen(core.Paths{Socket: sock, Lock: lock}, core.Info{Protocol: core.Protocol})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m core.Mux
+	m.Handle("system.settings", h)
+	m.Handle("system.set_settings", h)
+	m.Handle("system.settings_watch", h)
+	m.Handle("system.save_fastgui_endpoint", h)
+	m.Handle("system.delete_fastgui_endpoint", h)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ctx, &m, time.Minute) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	sc := bufio.NewScanner(conn)
+	readLine := func() string {
+		t.Helper()
+		if !sc.Scan() {
+			t.Fatalf("unexpected EOF: %v", sc.Err())
+		}
+		return sc.Text()
+	}
+	send := func(line string) {
+		t.Helper()
+		if _, err := conn.Write([]byte(line + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_ = readLine()
+	send(`{"id":1,"method":"core.client","protocol":` + jsonInt(core.Protocol) + `,"lang":"zh-Hans"}`)
+	_ = readLine()
+	send(`{"id":2,"method":"system.settings_watch","watch":true}`)
+	_ = readLine()
+	_ = readLine()
+
+	// 1. 新增首套端点（顶层 id 为 RPC 请求号，不含 endpoint_id），应广播并自动激活且不泄露密钥
+	secret := "sk-fg-wire-secret-999"
+	req1, _ := json.Marshal(map[string]any{
+		"id":               3,
+		"method":           "system.save_fastgui_endpoint",
+		"name":             "Primary",
+		"base_url":         "https://primary.example.com/v1",
+		"model":            "qwen4-35b-a3b",
+		"reasoning_effort": "low",
+		"api_key":          secret,
+	})
+	send(string(req1))
+	push1 := readLine()
+	reply1 := readLine()
+	if strings.Contains(push1, secret) || strings.Contains(reply1, secret) {
+		t.Fatalf("secret leaked over wire: push=%s reply=%s", push1, reply1)
+	}
+	cs1, err := sessionproto.ParseCoreSettings([]byte(push1))
+	if err != nil || len(cs1.FastGUIEndpoints) != 1 || cs1.FastGUIActiveID != cs1.FastGUIEndpoints[0].ID || !cs1.FastGUIEndpoints[0].HasKey || cs1.FastGUIEndpoints[0].KeyRev != 1 {
+		t.Fatalf("save_fastgui_endpoint push1 unexpected: cs=%+v err=%v", cs1, err)
+	}
+	ep1ID := cs1.FastGUIEndpoints[0].ID
+
+	// 2. 编辑已有端点：同时携带顶层 RPC "id": 4 与顶层 "endpoint_id": ep1ID，互不冲突
+	req2, _ := json.Marshal(map[string]any{
+		"id":               4,
+		"method":           "system.save_fastgui_endpoint",
+		"endpoint_id":      ep1ID,
+		"name":             "Primary Renamed",
+		"base_url":         "https://primary.example.com/v2",
+		"model":            "qwen4-35b-a3b",
+		"reasoning_effort": "medium",
+	})
+	send(string(req2))
+	push2 := readLine()
+	reply2 := readLine()
+	if !strings.Contains(reply2, `"id":4`) || !strings.Contains(reply2, `"ok":true`) {
+		t.Fatalf("reply2 rpc id mismatch or error: %s", reply2)
+	}
+	cs2, err := sessionproto.ParseCoreSettings([]byte(push2))
+	if err != nil || len(cs2.FastGUIEndpoints) != 1 || cs2.FastGUIEndpoints[0].ID != ep1ID || cs2.FastGUIEndpoints[0].Name != "Primary Renamed" || cs2.FastGUIEndpoints[0].KeyRev != 1 {
+		t.Fatalf("edit endpoint push2 unexpected: cs=%+v err=%v", cs2, err)
+	}
+
+	// 3. 删除激活端点（顶层 RPC "id": 5 + "endpoint_id": ep1ID）：广播并清空 ActiveID
+	req3, _ := json.Marshal(map[string]any{
+		"id":          5,
+		"method":      "system.delete_fastgui_endpoint",
+		"endpoint_id": ep1ID,
+	})
+	send(string(req3))
+	push3 := readLine()
+	reply3 := readLine()
+	if !strings.Contains(reply3, `"id":5`) || !strings.Contains(reply3, `"ok":true`) {
+		t.Fatalf("reply3 rpc id mismatch or error: %s", reply3)
+	}
+	cs3, err := sessionproto.ParseCoreSettings([]byte(push3))
+	if err != nil || len(cs3.FastGUIEndpoints) != 0 || cs3.FastGUIActiveID != "" {
+		t.Fatalf("delete endpoint push3 unexpected: cs=%+v err=%v", cs3, err)
+	}
+}

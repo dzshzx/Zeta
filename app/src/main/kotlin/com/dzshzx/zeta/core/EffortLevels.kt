@@ -17,6 +17,10 @@ val EffortLevels: List<Pair<String, String>>
             "max" to CoreStrings.effortMax(),
         )
 
+/** FastGUI 支持的思考强度档位（排除协议不接受的 `max`，顺序与本地化显示名同 [EffortLevels]）。 */
+val FastGuiEffortLevels: List<Pair<String, String>>
+    get() = EffortLevels.filterNot { it.first == "max" }
+
 /** 工具 [harness] 的工具级思考强度菜单（工具描述的 effortMenu，核心按工具算好），还不知道是哪个模型、或模型没声明档位时用；先后照核心给的，本版不认得的档位照原值显示。 */
 fun defaultEffortLevels(harness: String): List<Pair<String, String>> =
     effortChoices(Harnesses.desc(harness).effortMenu)

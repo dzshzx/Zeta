@@ -18,6 +18,26 @@
       "thinking_translate_model": "gpt-4o-mini",
       "thinking_translate_has_key": true,
       "thinking_translate_key_rev": 2,
+      "fastgui_enabled": true,
+      "fastgui_active_id": "ep-primary",
+      "fastgui_endpoints": [
+        {
+          "id": "ep-primary",
+          "name": "主力视觉",
+          "base_url": "https://vision.example.com/v1",
+          "model": "vision-pro",
+          "reasoning_effort": "low",
+          "has_key": true,
+          "key_rev": 2
+        },
+        {
+          "id": "ep-backup",
+          "name": "本地备用",
+          "base_url": "http://127.0.0.1:8000/v1",
+          "model": "local-vision"
+        }
+      ],
+      "fastgui_max_turns": 60,
       "harnesses": null
     }
   ],

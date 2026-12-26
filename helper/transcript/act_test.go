@@ -21,6 +21,8 @@ func TestLookActAndHint(t *testing.T) {
 		{"mcp__zeta-phone-use__screen", `{}`, ActScreen, ""},
 		{"mcp__zeta-phone-use__tap", `{"node":3}`, ActPhone, ""},
 		{"mcp__zeta-phone-use__browser", `{"action":"open"}`, ActBrowser, ""},
+		{"mcp__zeta-phone-use__run_gui_task", `{"task":"打开设置"}`, "", ""},
+		{"call_mcp_tool", `{"ServerName":"zeta-phone-use","ToolName":"run_gui_task","Arguments":{"task":"打开设置"}}`, "", ""},
 		{"mcp__other__tap", `{}`, "", ""},
 	}
 	for _, c := range cases {

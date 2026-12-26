@@ -333,9 +333,13 @@ const coreTimeout = sessionproto.DefaultCoreCallTimeout
 // thinkingTranslateTimeout 是经 serve[bulk] 转发思维链翻译与端点测试的独立超时护栏（不混入 slowMethods）。
 const thinkingTranslateTimeout = sessionproto.ThinkingTranslateTimeout
 
+// fastGUITestTimeout 是经 serve[bulk] 转发 FastGUI 端点连通性测试的独立超时护栏（不混入 slowMethods）。
+const fastGUITestTimeout = sessionproto.FastGUITestTimeout
+
 var bulkMethodTimeouts = map[string]time.Duration{
 	"system.translate_thinking":      thinkingTranslateTimeout,
 	"system.test_thinking_translate": thinkingTranslateTimeout,
+	"system.test_fastgui":            fastGUITestTimeout,
 }
 
 var slowMethods = map[string]time.Duration{
@@ -364,6 +368,19 @@ type coreParams struct {
 	Params  map[string]any `json:"params"`
 }
 
+func isCoreSettingsWriteMethod(method string) bool {
+	switch method {
+	case "system.set_settings", "system.save_fastgui_endpoint", "system.delete_fastgui_endpoint":
+		return true
+	default:
+		return false
+	}
+}
+
+func isCoreSettingsMethod(method string) bool {
+	return method == "system.settings" || isCoreSettingsWriteMethod(method)
+}
+
 func init() {
 	blocking("core", func(c *Core, p coreParams) (any, error) {
 		if !forwardable(p.Method) {
@@ -372,7 +389,7 @@ func init() {
 		if timeout, ok := bulkMethodTimeouts[p.Method]; ok {
 			return c.forwardBulk(p.Backend, p.Method, p.Params, timeout)
 		}
-		if p.Method == "system.set_settings" || p.Method == "system.settings" {
+		if isCoreSettingsMethod(p.Method) {
 			return c.forwardCoreSettings(p.Backend, p.Method, p.Params, coreCallTimeout(p.Method))
 		}
 		return c.forward(p.Backend, p.Method, p.Params, coreCallTimeout(p.Method))
@@ -434,7 +451,7 @@ func (c *Core) forwardCoreSettings(backend, method string, params map[string]any
 		if err != nil {
 			return
 		}
-		if method == "system.set_settings" {
+		if isCoreSettingsWriteMethod(method) {
 			finish = r.Settings.BeginWrite()
 		} else {
 			finish = r.Settings.BeginRead()

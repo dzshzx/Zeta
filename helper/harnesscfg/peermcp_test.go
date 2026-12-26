@@ -46,13 +46,35 @@ func TestPeerMcpInstallAndUninstallAgyAndCodex(t *testing.T) {
 		t.Fatalf("只应有 agy 和 codex: %+v", byName)
 	}
 
-	// Codex config.toml 必须写入 env_vars 透传 ZETA_HOST 等环境变量
+	// Codex config.toml 必须写入 env_vars 透传 ZETA_HOST 等环境变量，且不应给 zeta-peers 写入 tool_timeout_sec。
 	rawCodex, err := os.ReadFile(filepath.Join(home, ".codex", "config.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(rawCodex) == "" || !containsAll(string(rawCodex), "zeta-peers", "ZETA_HOST", "ZETA_NAME", "ZETA_CORE_DIR") {
 		t.Fatalf("Codex 配置应包含 zeta-peers 及 env_vars: %s", string(rawCodex))
+	}
+	if containsStr(string(rawCodex), "tool_timeout_sec") {
+		t.Fatalf("zeta-peers 不应写入 tool_timeout_sec:\n%s", string(rawCodex))
+	}
+
+	// 同一个 config.toml 同时包含 zeta-phone-use（带 tool_timeout_sec=600）与 zeta-peers（无 tool_timeout_sec）时，
+	// 两者状态均应准确独立判定，互不误伤。
+	if _, err := s.InstallPhoneMcp(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	peerStatus, err := s.PeerMcpStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range peerStatus.Harnesses {
+		if !h.Configured || !h.UpToDate {
+			t.Fatalf("无 tool_timeout_sec 的 zeta-peers 在 %s 上应保持 upToDate: %+v", h.Harness, h)
+		}
+	}
+	peerEntry := readCodexMcpServerObject(t, home, PeerMcpServerName)
+	if _, hasTimeout := peerEntry.get("tool_timeout_sec"); hasTimeout {
+		t.Fatalf("安装 zeta-phone-use 后不应污染 zeta-peers 的 tool_timeout_sec: %#v", peerEntry.vals)
 	}
 
 	st2, err := s.UninstallPeerMcp(ctx, nil)

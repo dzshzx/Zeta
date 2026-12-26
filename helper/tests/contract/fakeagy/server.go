@@ -35,6 +35,8 @@ type Config struct {
 	AvailableModels  []ACPModelItem
 	Commands         []ACPCommand
 	DefaultMCPBin    string
+	MCPCallTimeout   time.Duration // 单次 mcpCall 默认超时；<=0 使用 DefaultMCPCallTimeout
+	EmitMCPToolCall  bool          // 默认 false；显式开启时所有 mcpCall 发送标准 ACP tool_call / tool_call_update
 	OnProcessExitReq func(code int)
 }
 
@@ -639,15 +641,9 @@ func (s *Server) execStep(ctx context.Context, sid string, step Step) error {
 		}
 	}
 	if step.MCPCall != nil {
-		bin := cmp.Or(step.MCPCall.ServerBin, s.cfg.DefaultMCPBin)
-		res, err := callStdioMCPTool(ctx, bin, step.MCPCall.ToolName, step.MCPCall.Arguments)
-		if err != nil {
+		if err := s.execMCPCallStep(ctx, sid, step.MCPCall); err != nil {
 			return err
 		}
-		s.emitUpdate(sid, map[string]any{
-			"sessionUpdate": "agent_message_chunk",
-			"content":       map[string]any{"type": "text", "text": string(res)},
-		})
 	}
 	if step.Usage != nil {
 		u := map[string]any{
@@ -677,6 +673,90 @@ func (s *Server) execStep(ctx context.Context, sid string, step Step) error {
 		}
 	}
 	return nil
+}
+
+func (s *Server) execMCPCallStep(ctx context.Context, sid string, mc *MCPCallStep) error {
+	bin := cmp.Or(mc.ServerBin, s.cfg.DefaultMCPBin)
+	timeout := s.mcpCallTimeout(mc)
+	emitToolCall := mc.EmitToolCall || s.cfg.EmitMCPToolCall
+	args := normalizeMCPArguments(mc.Arguments)
+
+	var callID string
+	if emitToolCall {
+		callID = cmp.Or(strings.TrimSpace(mc.ToolCallID), "call-mcp-"+newUUIDv4()[:8])
+		serverName := cmp.Or(strings.TrimSpace(mc.ServerName), DefaultMCPServerName)
+		s.emitUpdate(sid, map[string]any{
+			"sessionUpdate": "tool_call",
+			"toolCallId":    callID,
+			"name":          "call_mcp_tool",
+			"title":         mc.ToolName,
+			"kind":          "other",
+			"status":        "in_progress",
+			"rawInput": map[string]any{
+				"ServerName": serverName,
+				"ToolName":   mc.ToolName,
+				"Arguments":  args,
+			},
+		})
+	}
+
+	res, err := callStdioMCPTool(ctx, bin, mc.ToolName, args, timeout)
+	if err != nil {
+		if emitToolCall {
+			status := "failed"
+			if errors.Is(err, context.Canceled) {
+				status = "cancelled"
+			}
+			s.emitUpdate(sid, map[string]any{
+				"sessionUpdate": "tool_call_update",
+				"toolCallId":    callID,
+				"name":          "call_mcp_tool",
+				"title":         mc.ToolName,
+				"kind":          "other",
+				"status":        status,
+				"content": []ACPToolBlock{
+					{Type: "content", Content: &ACPInnerBlock{Type: "text", Text: err.Error()}},
+				},
+			})
+		}
+		return err
+	}
+
+	if !emitToolCall {
+		s.emitUpdate(sid, map[string]any{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]any{"type": "text", "text": string(res)},
+		})
+		return nil
+	}
+
+	status, blocks := mcpResultToToolUpdate(res)
+	upd := map[string]any{
+		"sessionUpdate": "tool_call_update",
+		"toolCallId":    callID,
+		"name":          "call_mcp_tool",
+		"title":         mc.ToolName,
+		"kind":          "other",
+		"status":        status,
+	}
+	if trimmed := bytes.TrimSpace(res); len(trimmed) > 0 {
+		upd["rawOutput"] = json.RawMessage(trimmed)
+	}
+	if len(blocks) > 0 {
+		upd["content"] = blocks
+	}
+	s.emitUpdate(sid, upd)
+	return nil
+}
+
+func (s *Server) mcpCallTimeout(mc *MCPCallStep) time.Duration {
+	if mc.TimeoutMs > 0 {
+		return time.Duration(mc.TimeoutMs) * time.Millisecond
+	}
+	if s.cfg.MCPCallTimeout > 0 {
+		return s.cfg.MCPCallTimeout
+	}
+	return DefaultMCPCallTimeout
 }
 
 func (s *Server) emitChunks(ctx context.Context, sid, updateKind, full string, chunkSize, delayMs int, messageID string) error {

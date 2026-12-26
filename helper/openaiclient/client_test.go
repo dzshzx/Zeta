@@ -39,6 +39,11 @@ func TestValidateBaseURLAndOrigin(t *testing.T) {
 		"not-a-url",
 		"https://api.openai.com/v1 with space",
 		"https://api.openai.com/\nv1",
+		"https://api.openai.com/v1?api_key=sk-123",
+		"https://api.openai.com/v1?",
+		"https://api.openai.com/v1#frag",
+		"https://api.openai.com/v1#",
+		"https://api.openai.com/v1?a=1#b",
 	}
 	for _, u := range invalid {
 		if err := ValidateBaseURL(u); !errors.Is(err, ErrInvalidBaseURL) {
@@ -83,6 +88,12 @@ func TestValidateBaseURLAndOrigin(t *testing.T) {
 	if SameOrigin("ftp://example.com", "ftp://example.com") {
 		t.Fatal("invalid scheme must not be SameOrigin")
 	}
+	if SameOrigin("https://example.com/v1?key=1", "https://example.com/v1") {
+		t.Fatal("query URL must not be SameOrigin")
+	}
+	if SameOrigin("https://example.com/v1#frag", "https://example.com/v1") {
+		t.Fatal("fragment URL must not be SameOrigin")
+	}
 }
 
 func TestValidateModelAndAPIKey(t *testing.T) {
@@ -122,6 +133,12 @@ func TestNewClient_ValidatesInputs(t *testing.T) {
 	}
 	if _, err := NewClient(ClientConfig{BaseURL: "https://u:p@example.com", Model: "m"}); !errors.Is(err, ErrInvalidBaseURL) {
 		t.Fatalf("userinfo BaseURL: got %v, want ErrInvalidBaseURL", err)
+	}
+	if _, err := NewClient(ClientConfig{BaseURL: "https://example.com/v1?api_key=sk-1", Model: "m"}); !errors.Is(err, ErrInvalidBaseURL) {
+		t.Fatalf("query BaseURL: got %v, want ErrInvalidBaseURL", err)
+	}
+	if _, err := NewClient(ClientConfig{BaseURL: "https://example.com/v1#frag", Model: "m"}); !errors.Is(err, ErrInvalidBaseURL) {
+		t.Fatalf("fragment BaseURL: got %v, want ErrInvalidBaseURL", err)
 	}
 	if _, err := NewClient(ClientConfig{BaseURL: "https://example.com", Model: "bad model"}); !errors.Is(err, ErrInvalidModel) {
 		t.Fatalf("whitespace Model: got %v, want ErrInvalidModel", err)

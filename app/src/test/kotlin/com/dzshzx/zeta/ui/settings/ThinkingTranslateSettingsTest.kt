@@ -238,19 +238,18 @@ class ThinkingTranslateSettingsTest : ComposeUiTest() {
                 thinkingTranslateHasKey = true,
                 thinkingTranslateKeyRev = 1L,
             )
+        var serverSettings = buildJsonObject {
+            put("auto_title", true)
+            put("idle_minutes", 10)
+            put("thinking_translate_enabled", true)
+            put("thinking_translate_base_url", "https://api.example.com/v1")
+            put("thinking_translate_model", "gpt-4o-mini")
+            put("thinking_translate_has_key", true)
+            put("thinking_translate_key_rev", 1L)
+        }
         val transport =
             InMemoryHubTransport()
-                .onCore("system.settings") {
-                    buildJsonObject {
-                        put("auto_title", true)
-                        put("idle_minutes", 10)
-                        put("thinking_translate_enabled", true)
-                        put("thinking_translate_base_url", "https://api.example.com/v1")
-                        put("thinking_translate_model", "gpt-4o-mini")
-                        put("thinking_translate_has_key", true)
-                        put("thinking_translate_key_rev", 1L)
-                    }
-                }
+                .onCore("system.settings") { serverSettings }
                 .onCore("system.set_settings") {
                     saveStarted.countDown()
                     assertTrue(releaseSave.await(5, TimeUnit.SECONDS))
@@ -263,6 +262,7 @@ class ThinkingTranslateSettingsTest : ComposeUiTest() {
                         put("thinking_translate_has_key", true)
                         put("thinking_translate_key_rev", 2L)
                     }
+                        .also { serverSettings = it }
                 }
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         runtime.deviceSettings.applyHubDevices(

@@ -9,10 +9,14 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
 )
 
-const bulkIdle = time.Minute
+const (
+	bulkIdle           = time.Minute
+	fastGUITestTimeout = sessionproto.FastGUITestTimeout
+)
 
 var errBulkClosed = errors.New("bulk link closed")
 
@@ -134,6 +138,27 @@ func (h *Hub) BulkCaller(backend string) (*coreapi.Client, error) {
 		return nil, errors.New(h.Unavailable(backend))
 	}
 	return h.bulkCall(backend), nil
+}
+
+// FastGUITestCaller 经 serve[bulk] 在后台调用远端主机的 system.test_fastgui。
+// 须在 Hub 主线程通过 Hub.FastGUITestCaller 构造，之后可在后台 goroutine 并发安全调用，单次请求受 45s 超时约束。
+type FastGUITestCaller func(ctx context.Context, req coreapi.FastGUITestRequest) (coreapi.FastGUITestResult, error)
+
+// FastGUITestCaller 构造针对指定主机的 FastGUI 端点连通性测试线程安全调用器（经 serve[bulk] + 45s 超时）。
+// 仅限 Hub 主线程调用；设备离线或已删除时返回不可用错误，不在 h.bulks 留下脏键。
+func (h *Hub) FastGUITestCaller(backend string) (FastGUITestCaller, error) {
+	core, err := h.BulkCaller(backend)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, req coreapi.FastGUITestRequest) (coreapi.FastGUITestResult, error) {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(ctx, fastGUITestTimeout)
+		defer cancel()
+		return core.TestFastGUI(ctx, req)
+	}, nil
 }
 
 func (h *Hub) bulkCall(backend string) *coreapi.Client {

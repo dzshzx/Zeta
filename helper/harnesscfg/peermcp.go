@@ -106,6 +106,6 @@ func (s *Store) inspectPeerMcpHarness(h harnessdef.Harness, cliInstalled bool, w
 	st.Configured = true
 	cmd, _ := entry.config.str("command")
 	st.Command = cmd
-	st.UpToDate = phoneMcpEntryUpToDate(sub.spec.mcp.phoneEnvVars, entry.config, wantCmd)
+	st.UpToDate = hostMcpEntryUpToDate(sub.spec.mcp.phoneEnvVars, entry.config, wantCmd)
 	return st
 }

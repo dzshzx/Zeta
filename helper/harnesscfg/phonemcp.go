@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +19,10 @@ import (
 
 // PhoneMcpServerName 是独立手机工具 MCP 服务器的固定名称。
 const PhoneMcpServerName = "zeta-phone-use"
+
+// codexPhoneMcpMinToolTimeoutSec 是 Codex 上 zeta-phone-use 要求的最小工具超时（秒），
+// 用于容纳长程视觉任务（run_gui_task）而不被 Codex 默认短超时中断。
+const codexPhoneMcpMinToolTimeoutSec int64 = 600
 
 const phoneToolsCacheFile = "phone-tools-cache.json"
 
@@ -220,11 +226,24 @@ func (s *Store) inspectPhoneMcpHarness(h harnessdef.Harness, cliInstalled bool, 
 	st.Configured = true
 	cmd, _ := entry.config.str("command")
 	st.Command = cmd
-	st.UpToDate = phoneMcpEntryUpToDate(sub.spec.mcp.phoneEnvVars, entry.config, wantCmd)
+	st.UpToDate = phoneMcpEntryUpToDate(h, sub.spec.mcp.phoneEnvVars, entry.config, wantCmd)
 	return st
 }
 
-func phoneMcpEntryUpToDate(requiredEnvVars []string, cfg *object, wantCmd string) bool {
+// phoneMcpEntryUpToDate 判定 zeta-phone-use 配置是否已是最新：
+// 除公共 command/env_vars 校验外，仅对 Codex 判定 tool_timeout_sec >= 600（Agy 不写无定义字段）。
+func phoneMcpEntryUpToDate(h harnessdef.Harness, requiredEnvVars []string, cfg *object, wantCmd string) bool {
+	if !hostMcpEntryUpToDate(requiredEnvVars, cfg, wantCmd) {
+		return false
+	}
+	if h == harnessdef.Codex && !toolTimeoutAtLeast(cfg, codexPhoneMcpMinToolTimeoutSec) {
+		return false
+	}
+	return true
+}
+
+// hostMcpEntryUpToDate 判定托管 MCP 服务器（zeta-phone-use / zeta-peers 共用基线）的 command 与 env_vars 是否最新。
+func hostMcpEntryUpToDate(requiredEnvVars []string, cfg *object, wantCmd string) bool {
 	cmd, _ := cfg.str("command")
 	if cmd != wantCmd {
 		return false
@@ -238,6 +257,47 @@ func phoneMcpEntryUpToDate(requiredEnvVars []string, cfg *object, wantCmd string
 		}
 	}
 	return true
+}
+
+func toolTimeoutAtLeast(cfg *object, minSec int64) bool {
+	if cfg == nil {
+		return false
+	}
+	v, ok := cfg.get("tool_timeout_sec")
+	if !ok {
+		return false
+	}
+	switch x := v.(type) {
+	case json.Number:
+		if n, err := strconv.ParseInt(x.String(), 10, 64); err == nil {
+			return n >= minSec
+		}
+		f, err := strconv.ParseFloat(x.String(), 64)
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= float64(minSec)
+	case int:
+		return int64(x) >= minSec
+	case int64:
+		return x >= minSec
+	case float64:
+		return !math.IsNaN(x) && !math.IsInf(x, 0) && x >= float64(minSec)
+	default:
+		return false
+	}
+}
+
+func mergeStringItems(existing, required []string) []any {
+	merged := make([]string, 0, len(existing)+len(required))
+	for _, v := range existing {
+		if !slices.Contains(merged, v) {
+			merged = append(merged, v)
+		}
+	}
+	for _, want := range required {
+		if !slices.Contains(merged, want) {
+			merged = append(merged, want)
+		}
+	}
+	return toAnySlice(merged)
 }
 
 func (s *Store) findUserPhoneMcp() (mcpEntry, bool, error) {
@@ -261,6 +321,9 @@ func (s *Store) installHostMcpForHarness(ctx context.Context, h harnessdef.Harne
 	sub, err := s.ForHarness(h.Name())
 	if err != nil {
 		return err
+	}
+	if h == harnessdef.Codex && serverName == PhoneMcpServerName {
+		return sub.upsertCodexPhoneMcp(serverName, cmdPath, sub.spec.mcp.phoneEnvVars, codexPhoneMcpMinToolTimeoutSec)
 	}
 	cfg := newObject()
 	cfg.set("type", "stdio")

@@ -6104,6 +6104,22 @@ func (msgs Messages) ChatToolPhoneReleaseGui() string {
 	return Catalog.Format(msgs.locale, "chatToolPhoneReleaseGui", nil)
 }
 
+// ChatToolPhoneRunGuiTask says "手机 · 快速操作"
+// in the language the app shows.
+//
+// 工具步骤的标题：委派视觉模型在手机上执行界面操作任务。
+func ChatToolPhoneRunGuiTask() string {
+	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneRunGuiTask() })
+}
+
+// ChatToolPhoneRunGuiTask says "手机 · 快速操作"
+// in the language of msgs.
+//
+// 工具步骤的标题：委派视觉模型在手机上执行界面操作任务。
+func (msgs Messages) ChatToolPhoneRunGuiTask() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneRunGuiTask", nil)
+}
+
 // ChatToolPhoneScreen says "手机 · 读取屏幕"
 // in the language the app shows.
 //
@@ -9034,4 +9050,216 @@ func ErrThinkingTranslateKeyTooLong() string {
 // 出错应答：思维链翻译 API Key 超过 64 KiB 字节上限。
 func (msgs Messages) ErrThinkingTranslateKeyTooLong() string {
 	return Catalog.Format(msgs.locale, "errThinkingTranslateKeyTooLong", nil)
+}
+
+// ErrFastGUIEndpointID says "端点标识只能包含小写字母、数字、下划线和连字符，须以小写字母或数字开头，最长 64…"
+// in the language the app shows.
+//
+// 出错应答：FastGUI 端点标识格式不合法。
+func ErrFastGUIEndpointID() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIEndpointID() })
+}
+
+// ErrFastGUIEndpointID says "端点标识只能包含小写字母、数字、下划线和连字符，须以小写字母或数字开头，最长 64…"
+// in the language of msgs.
+//
+// 出错应答：FastGUI 端点标识格式不合法。
+func (msgs Messages) ErrFastGUIEndpointID() string {
+	return Catalog.Format(msgs.locale, "errFastGUIEndpointID", nil)
+}
+
+// ErrFastGUIEndpointName says "端点名称不能为空、不能包含控制字符，且最长 80 个字符"
+// in the language the app shows.
+//
+// 出错应答：FastGUI 端点名称为空、含控制字符或超过 80
+// 个字符。
+func ErrFastGUIEndpointName() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIEndpointName() })
+}
+
+// ErrFastGUIEndpointName says "端点名称不能为空、不能包含控制字符，且最长 80 个字符"
+// in the language of msgs.
+//
+// 出错应答：FastGUI 端点名称为空、含控制字符或超过 80
+// 个字符。
+func (msgs Messages) ErrFastGUIEndpointName() string {
+	return Catalog.Format(msgs.locale, "errFastGUIEndpointName", nil)
+}
+
+// ErrFastGUIBaseURL says "端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名、密码、查询参数或片段"
+// in the language the app shows.
+//
+// 出错应答：FastGUI 端点 Base URL 格式非法。
+func ErrFastGUIBaseURL() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIBaseURL() })
+}
+
+// ErrFastGUIBaseURL says "端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名、密码、查询参数或片段"
+// in the language of msgs.
+//
+// 出错应答：FastGUI 端点 Base URL 格式非法。
+func (msgs Messages) ErrFastGUIBaseURL() string {
+	return Catalog.Format(msgs.locale, "errFastGUIBaseURL", nil)
+}
+
+// ErrFastGUIModel says "模型名称不能为空、不能包含空白或控制字符，且最长 200 字节"
+// in the language the app shows.
+//
+// 出错应答：FastGUI 模型名称不合法。
+func ErrFastGUIModel() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIModel() })
+}
+
+// ErrFastGUIModel says "模型名称不能为空、不能包含空白或控制字符，且最长 200 字节"
+// in the language of msgs.
+//
+// 出错应答：FastGUI 模型名称不合法。
+func (msgs Messages) ErrFastGUIModel() string {
+	return Catalog.Format(msgs.locale, "errFastGUIModel", nil)
+}
+
+// ErrFastGUIReasoningEffort says "思考强度无效（仅支持留空、none、low、medium、high 或 xhigh）"
+// in the language the app shows.
+//
+// 出错应答：FastGUI
+// 端点思考强度不在协议允许的取值范围内。
+func ErrFastGUIReasoningEffort() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIReasoningEffort() })
+}
+
+// ErrFastGUIReasoningEffort says "思考强度无效（仅支持留空、none、low、medium、high 或 xhigh）"
+// in the language of msgs.
+//
+// 出错应答：FastGUI
+// 端点思考强度不在协议允许的取值范围内。
+func (msgs Messages) ErrFastGUIReasoningEffort() string {
+	return Catalog.Format(msgs.locale, "errFastGUIReasoningEffort", nil)
+}
+
+// ErrFastGUIAPIKey says "API Key 不能包含空白或控制字符"
+// in the language the app shows.
+//
+// 出错应答：FastGUI 端点 API Key 包含空白或控制字符。
+func ErrFastGUIAPIKey() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIAPIKey() })
+}
+
+// ErrFastGUIAPIKey says "API Key 不能包含空白或控制字符"
+// in the language of msgs.
+//
+// 出错应答：FastGUI 端点 API Key 包含空白或控制字符。
+func (msgs Messages) ErrFastGUIAPIKey() string {
+	return Catalog.Format(msgs.locale, "errFastGUIAPIKey", nil)
+}
+
+// ErrFastGUIKeyTooLong says "API Key 超出最大长度限制（64 KiB）"
+// in the language the app shows.
+//
+// 出错应答：FastGUI 端点 API Key 超过 64 KiB 字节上限。
+func ErrFastGUIKeyTooLong() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIKeyTooLong() })
+}
+
+// ErrFastGUIKeyTooLong says "API Key 超出最大长度限制（64 KiB）"
+// in the language of msgs.
+//
+// 出错应答：FastGUI 端点 API Key 超过 64 KiB 字节上限。
+func (msgs Messages) ErrFastGUIKeyTooLong() string {
+	return Catalog.Format(msgs.locale, "errFastGUIKeyTooLong", nil)
+}
+
+// ErrFastGUIMaxTurns says "最大执行轮数须为 0（默认 45）或 1～{max} 之间的整数"
+// in the language the app shows.
+//
+// 出错应答：FastGUI 最大执行轮数不在合法范围内，max
+// 是上限。
+func ErrFastGUIMaxTurns(max string) string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIMaxTurns(max) })
+}
+
+// ErrFastGUIMaxTurns says "最大执行轮数须为 0（默认 45）或 1～{max} 之间的整数"
+// in the language of msgs.
+//
+// 出错应答：FastGUI 最大执行轮数不在合法范围内，max
+// 是上限。
+func (msgs Messages) ErrFastGUIMaxTurns(max string) string {
+	return Catalog.Format(msgs.locale, "errFastGUIMaxTurns", map[string]any{"max": max})
+}
+
+// ErrFastGUIOriginKeyRequired says "更换端点源站时，不能沿用该端点已存 API Key；请显式填写新密钥或传空串清空旧密钥"
+// in the language the app shows.
+//
+// 出错应答：保存或测试已有 FastGUI
+// 端点时更换了端点源站且旧端点存在密钥，但未显式提供新
+// API Key 或传空串。
+func ErrFastGUIOriginKeyRequired() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIOriginKeyRequired() })
+}
+
+// ErrFastGUIOriginKeyRequired says "更换端点源站时，不能沿用该端点已存 API Key；请显式填写新密钥或传空串清空旧密钥"
+// in the language of msgs.
+//
+// 出错应答：保存或测试已有 FastGUI
+// 端点时更换了端点源站且旧端点存在密钥，但未显式提供新
+// API Key 或传空串。
+func (msgs Messages) ErrFastGUIOriginKeyRequired() string {
+	return Catalog.Format(msgs.locale, "errFastGUIOriginKeyRequired", nil)
+}
+
+// ErrFastGUIEndpointNotFound says "该端点配置不存在或已被删除"
+// in the language the app shows.
+//
+// 出错应答：引用的 FastGUI endpoint_id
+// 在主机配置中不存在。
+func ErrFastGUIEndpointNotFound() string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIEndpointNotFound() })
+}
+
+// ErrFastGUIEndpointNotFound says "该端点配置不存在或已被删除"
+// in the language of msgs.
+//
+// 出错应答：引用的 FastGUI endpoint_id
+// 在主机配置中不存在。
+func (msgs Messages) ErrFastGUIEndpointNotFound() string {
+	return Catalog.Format(msgs.locale, "errFastGUIEndpointNotFound", nil)
+}
+
+// ErrFastGUITooManyEndpoints says "端点配置数量已达上限（最多 {max} 套）"
+// in the language the app shows.
+//
+// 出错应答：新增 FastGUI
+// 端点时已达到主机允许保存的最大数量上限，max
+// 是上限。
+func ErrFastGUITooManyEndpoints(max string) string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUITooManyEndpoints(max) })
+}
+
+// ErrFastGUITooManyEndpoints says "端点配置数量已达上限（最多 {max} 套）"
+// in the language of msgs.
+//
+// 出错应答：新增 FastGUI
+// 端点时已达到主机允许保存的最大数量上限，max
+// 是上限。
+func (msgs Messages) ErrFastGUITooManyEndpoints(max string) string {
+	return Catalog.Format(msgs.locale, "errFastGUITooManyEndpoints", map[string]any{"max": max})
+}
+
+// ErrFastGUIKeyUnavailable says "端点「{name}」的密钥文件缺失或不可读，请重新填写密钥或切换其他备用端点"
+// in the language the app shows.
+//
+// 出错应答：FastGUI 端点声明了密钥版本（key_rev >
+// 0），但对应版本密钥文件缺失或不可读，name
+// 是端点名称。
+func ErrFastGUIKeyUnavailable(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ErrFastGUIKeyUnavailable(name) })
+}
+
+// ErrFastGUIKeyUnavailable says "端点「{name}」的密钥文件缺失或不可读，请重新填写密钥或切换其他备用端点"
+// in the language of msgs.
+//
+// 出错应答：FastGUI 端点声明了密钥版本（key_rev >
+// 0），但对应版本密钥文件缺失或不可读，name
+// 是端点名称。
+func (msgs Messages) ErrFastGUIKeyUnavailable(name string) string {
+	return Catalog.Format(msgs.locale, "errFastGUIKeyUnavailable", map[string]any{"name": name})
 }

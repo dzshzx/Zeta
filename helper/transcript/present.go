@@ -821,7 +821,7 @@ func phoneToolArgs(in map[string]any) (args, nested map[string]any) {
 // 或已规范成 mcp__phone__<工具>）手机工具自己的参数在 Arguments 里，记进 PhoneArgs。
 func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang string) ToolPresentation {
 	args, nested := phoneToolArgs(in)
-	title := phoneToolTitle(tool)
+	title := phoneToolTitle(tool, args)
 	var detail string
 	if tool == "shell" {
 		detail = strOf(args, "command")
@@ -833,12 +833,14 @@ func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang
 	return p
 }
 
-func phoneToolTitle(tool string) locales.Msg {
+func phoneToolTitle(tool string, args map[string]any) locales.Msg {
 	switch tool {
 	case "shell":
 		return locales.M("chatToolPhoneShell")
 	case "release_gui":
 		return locales.M("chatToolPhoneReleaseGui")
+	case "run_gui_task":
+		return withDetail(locales.M("chatToolPhoneRunGuiTask"), firstLine(strOf(args, "task"), 40))
 	case "screen":
 		return locales.M("chatToolPhoneScreen")
 	case "tap":
@@ -927,6 +929,8 @@ func knownAct(kind harnessdef.ToolKind) ToolAct {
 
 func phoneAct(tool string) ToolAct {
 	switch tool {
+	case "run_gui_task":
+		return ""
 	case "screen", "wait":
 		return ActScreen
 	case BrowserTool:
@@ -937,6 +941,8 @@ func phoneAct(tool string) ToolAct {
 
 func phoneToolIcon(tool string, in map[string]any) ToolIcon {
 	switch tool {
+	case "run_gui_task":
+		return IconSparkle
 	case "shell":
 		return IconTerminal
 	case "tap", "long_press", "press_key":

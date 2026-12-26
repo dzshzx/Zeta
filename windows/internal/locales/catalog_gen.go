@@ -23644,3 +23644,539 @@ func HarnesscfgThinkingTranslateNeedKeyOnOriginChange() string {
 func (msgs Messages) HarnesscfgThinkingTranslateNeedKeyOnOriginChange() string {
 	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateNeedKeyOnOriginChange", nil)
 }
+
+// HarnesscfgFastGUI says "手机快速操作（FastGUI）"
+// in the language the app shows.
+//
+// 设备设置「这台设备」里手机快速操作（FastGUI）入口与设置弹窗的标题。
+func HarnesscfgFastGUI() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUI() })
+}
+
+// HarnesscfgFastGUI says "手机快速操作（FastGUI）"
+// in the language of msgs.
+//
+// 设备设置「这台设备」里手机快速操作（FastGUI）入口与设置弹窗的标题。
+func (msgs Messages) HarnesscfgFastGUI() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUI", nil)
+}
+
+// HarnesscfgFastGUISummary says "由视觉模型高速执行多步手机操作"
+// in the language the app shows.
+//
+// 设备设置「手机快速操作（FastGUI）」一行的说明文字。
+func HarnesscfgFastGUISummary() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUISummary() })
+}
+
+// HarnesscfgFastGUISummary says "由视觉模型高速执行多步手机操作"
+// in the language of msgs.
+//
+// 设备设置「手机快速操作（FastGUI）」一行的说明文字。
+func (msgs Messages) HarnesscfgFastGUISummary() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUISummary", nil)
+}
+
+// HarnesscfgFastGUIOff says "已关闭"
+// in the language the app shows.
+//
+// 设备设置「手机快速操作（FastGUI）」总开关关闭时的状态摘要。
+func HarnesscfgFastGUIOff() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIOff() })
+}
+
+// HarnesscfgFastGUIOff says "已关闭"
+// in the language of msgs.
+//
+// 设备设置「手机快速操作（FastGUI）」总开关关闭时的状态摘要。
+func (msgs Messages) HarnesscfgFastGUIOff() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIOff", nil)
+}
+
+// HarnesscfgFastGUIIncomplete says "未完成配置"
+// in the language the app shows.
+//
+// 设备设置「手机快速操作（FastGUI）」已开启但尚未配置有效激活端点时的状态摘要。
+func HarnesscfgFastGUIIncomplete() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIIncomplete() })
+}
+
+// HarnesscfgFastGUIIncomplete says "未完成配置"
+// in the language of msgs.
+//
+// 设备设置「手机快速操作（FastGUI）」已开启但尚未配置有效激活端点时的状态摘要。
+func (msgs Messages) HarnesscfgFastGUIIncomplete() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIIncomplete", nil)
+}
+
+// HarnesscfgFastGUIOn says "已开启 · {name}"
+// in the language the app shows.
+//
+// 设备设置「手机快速操作（FastGUI）」已开启且激活端点就绪时的状态摘要。
+func HarnesscfgFastGUIOn(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIOn(name) })
+}
+
+// HarnesscfgFastGUIOn says "已开启 · {name}"
+// in the language of msgs.
+//
+// 设备设置「手机快速操作（FastGUI）」已开启且激活端点就绪时的状态摘要。
+func (msgs Messages) HarnesscfgFastGUIOn(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIOn", map[string]any{"name": name})
+}
+
+// HarnesscfgFastGUIEnabled says "启用手机快速操作"
+// in the language the app shows.
+//
+// FastGUI 主设置弹窗中总开关的标题。
+func HarnesscfgFastGUIEnabled() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEnabled() })
+}
+
+// HarnesscfgFastGUIEnabled says "启用手机快速操作"
+// in the language of msgs.
+//
+// FastGUI 主设置弹窗中总开关的标题。
+func (msgs Messages) HarnesscfgFastGUIEnabled() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEnabled", nil)
+}
+
+// HarnesscfgFastGUIMaxTurns says "最大执行轮数"
+// in the language the app shows.
+//
+// FastGUI 主设置弹窗中默认最大执行轮数输入框的标题。
+func HarnesscfgFastGUIMaxTurns() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIMaxTurns() })
+}
+
+// HarnesscfgFastGUIMaxTurns says "最大执行轮数"
+// in the language of msgs.
+//
+// FastGUI 主设置弹窗中默认最大执行轮数输入框的标题。
+func (msgs Messages) HarnesscfgFastGUIMaxTurns() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIMaxTurns", nil)
+}
+
+// HarnesscfgFastGUIMaxTurnsPlaceholder says "默认 {turns}"
+// in the language the app shows.
+//
+// FastGUI 最大执行轮数输入框留空时的占位提示。
+func HarnesscfgFastGUIMaxTurnsPlaceholder(turns int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIMaxTurnsPlaceholder(turns) })
+}
+
+// HarnesscfgFastGUIMaxTurnsPlaceholder says "默认 {turns}"
+// in the language of msgs.
+//
+// FastGUI 最大执行轮数输入框留空时的占位提示。
+func (msgs Messages) HarnesscfgFastGUIMaxTurnsPlaceholder(turns int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIMaxTurnsPlaceholder", map[string]any{"turns": turns})
+}
+
+// HarnesscfgFastGUIMaxTurnsNote says "留空表示使用默认值 {fallback}；有效范围 {min}–{max}"
+// in the language the app shows.
+//
+// FastGUI 最大执行轮数输入框下方的范围说明。
+func HarnesscfgFastGUIMaxTurnsNote(min int, max int, fallback int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIMaxTurnsNote(min, max, fallback) })
+}
+
+// HarnesscfgFastGUIMaxTurnsNote says "留空表示使用默认值 {fallback}；有效范围 {min}–{max}"
+// in the language of msgs.
+//
+// FastGUI 最大执行轮数输入框下方的范围说明。
+func (msgs Messages) HarnesscfgFastGUIMaxTurnsNote(min int, max int, fallback int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIMaxTurnsNote", map[string]any{"min": min, "max": max, "fallback": fallback})
+}
+
+// HarnesscfgFastGUIMaxTurnsInvalid says "最大执行轮数请留空或填写 {min}–{max} 之间的整数"
+// in the language the app shows.
+//
+// FastGUI
+// 最大执行轮数输入非空且超出允许范围或非整数时的校验提示。
+func HarnesscfgFastGUIMaxTurnsInvalid(min int, max int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIMaxTurnsInvalid(min, max) })
+}
+
+// HarnesscfgFastGUIMaxTurnsInvalid says "最大执行轮数请留空或填写 {min}–{max} 之间的整数"
+// in the language of msgs.
+//
+// FastGUI
+// 最大执行轮数输入非空且超出允许范围或非整数时的校验提示。
+func (msgs Messages) HarnesscfgFastGUIMaxTurnsInvalid(min int, max int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIMaxTurnsInvalid", map[string]any{"min": min, "max": max})
+}
+
+// HarnesscfgFastGUIEndpoints says "端点配置"
+// in the language the app shows.
+//
+// FastGUI 主设置弹窗中端点列表的分组标题。
+func HarnesscfgFastGUIEndpoints() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEndpoints() })
+}
+
+// HarnesscfgFastGUIEndpoints says "端点配置"
+// in the language of msgs.
+//
+// FastGUI 主设置弹窗中端点列表的分组标题。
+func (msgs Messages) HarnesscfgFastGUIEndpoints() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEndpoints", nil)
+}
+
+// HarnesscfgFastGUIEndpointsEmpty says "尚未添加端点配置"
+// in the language the app shows.
+//
+// FastGUI 端点列表为空时的占位提示。
+func HarnesscfgFastGUIEndpointsEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEndpointsEmpty() })
+}
+
+// HarnesscfgFastGUIEndpointsEmpty says "尚未添加端点配置"
+// in the language of msgs.
+//
+// FastGUI 端点列表为空时的占位提示。
+func (msgs Messages) HarnesscfgFastGUIEndpointsEmpty() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEndpointsEmpty", nil)
+}
+
+// HarnesscfgFastGUIEndpointSummary says "{url} · {model} · {effort}"
+// in the language the app shows.
+//
+// FastGUI
+// 端点列表每行展示的地址、模型与思考强度摘要。
+func HarnesscfgFastGUIEndpointSummary(url string, model string, effort string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEndpointSummary(url, model, effort) })
+}
+
+// HarnesscfgFastGUIEndpointSummary says "{url} · {model} · {effort}"
+// in the language of msgs.
+//
+// FastGUI
+// 端点列表每行展示的地址、模型与思考强度摘要。
+func (msgs Messages) HarnesscfgFastGUIEndpointSummary(url string, model string, effort string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEndpointSummary", map[string]any{"url": url, "model": model, "effort": effort})
+}
+
+// HarnesscfgFastGUIEditItem says "编辑：{name}"
+// in the language the app shows.
+//
+// FastGUI
+// 端点列表行尾编辑按钮的读屏标签，按端点名区分。
+func HarnesscfgFastGUIEditItem(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEditItem(name) })
+}
+
+// HarnesscfgFastGUIEditItem says "编辑：{name}"
+// in the language of msgs.
+//
+// FastGUI
+// 端点列表行尾编辑按钮的读屏标签，按端点名区分。
+func (msgs Messages) HarnesscfgFastGUIEditItem(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEditItem", map[string]any{"name": name})
+}
+
+// HarnesscfgFastGUIAddEndpoint says "添加端点配置"
+// in the language the app shows.
+//
+// FastGUI
+// 端点列表底部新增按钮与新增端点编辑视图的标题。
+func HarnesscfgFastGUIAddEndpoint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIAddEndpoint() })
+}
+
+// HarnesscfgFastGUIAddEndpoint says "添加端点配置"
+// in the language of msgs.
+//
+// FastGUI
+// 端点列表底部新增按钮与新增端点编辑视图的标题。
+func (msgs Messages) HarnesscfgFastGUIAddEndpoint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIAddEndpoint", nil)
+}
+
+// HarnesscfgFastGUIEditEndpoint says "编辑端点配置"
+// in the language the app shows.
+//
+// FastGUI 编辑已有端点视图的弹窗标题。
+func HarnesscfgFastGUIEditEndpoint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEditEndpoint() })
+}
+
+// HarnesscfgFastGUIEditEndpoint says "编辑端点配置"
+// in the language of msgs.
+//
+// FastGUI 编辑已有端点视图的弹窗标题。
+func (msgs Messages) HarnesscfgFastGUIEditEndpoint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEditEndpoint", nil)
+}
+
+// HarnesscfgFastGUIEndpointLimitReached says "已达上限（最多 {max} 套）"
+// in the language the app shows.
+//
+// FastGUI 端点配置数量达到主机上限时的禁用说明。
+func HarnesscfgFastGUIEndpointLimitReached(max int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEndpointLimitReached(max) })
+}
+
+// HarnesscfgFastGUIEndpointLimitReached says "已达上限（最多 {max} 套）"
+// in the language of msgs.
+//
+// FastGUI 端点配置数量达到主机上限时的禁用说明。
+func (msgs Messages) HarnesscfgFastGUIEndpointLimitReached(max int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEndpointLimitReached", map[string]any{"max": max})
+}
+
+// HarnesscfgFastGUINamePlaceholder says "例如：主视觉端点"
+// in the language the app shows.
+//
+// FastGUI 端点名称输入框的厂商中立占位提示。
+func HarnesscfgFastGUINamePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUINamePlaceholder() })
+}
+
+// HarnesscfgFastGUINamePlaceholder says "例如：主视觉端点"
+// in the language of msgs.
+//
+// FastGUI 端点名称输入框的厂商中立占位提示。
+func (msgs Messages) HarnesscfgFastGUINamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUINamePlaceholder", nil)
+}
+
+// HarnesscfgFastGUIModelNote says "填写该 OpenAI 兼容端点支持的视觉模型名称"
+// in the language the app shows.
+//
+// FastGUI 端点模型名称输入框下方的简短说明。
+func HarnesscfgFastGUIModelNote() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIModelNote() })
+}
+
+// HarnesscfgFastGUIModelNote says "填写该 OpenAI 兼容端点支持的视觉模型名称"
+// in the language of msgs.
+//
+// FastGUI 端点模型名称输入框下方的简短说明。
+func (msgs Messages) HarnesscfgFastGUIModelNote() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIModelNote", nil)
+}
+
+// HarnesscfgFastGUIEffortDefault says "跟随默认"
+// in the language the app shows.
+//
+// FastGUI
+// 思考强度下拉留空选项与摘要中的默认档位名称。
+func HarnesscfgFastGUIEffortDefault() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEffortDefault() })
+}
+
+// HarnesscfgFastGUIEffortDefault says "跟随默认"
+// in the language of msgs.
+//
+// FastGUI
+// 思考强度下拉留空选项与摘要中的默认档位名称。
+func (msgs Messages) HarnesscfgFastGUIEffortDefault() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEffortDefault", nil)
+}
+
+// HarnesscfgFastGUIClearKeyNote says "保存后将清除此端点的已存密钥"
+// in the language the app shows.
+//
+// FastGUI 端点编辑视图标记清除密钥后的提示说明。
+func HarnesscfgFastGUIClearKeyNote() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIClearKeyNote() })
+}
+
+// HarnesscfgFastGUIClearKeyNote says "保存后将清除此端点的已存密钥"
+// in the language of msgs.
+//
+// FastGUI 端点编辑视图标记清除密钥后的提示说明。
+func (msgs Messages) HarnesscfgFastGUIClearKeyNote() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIClearKeyNote", nil)
+}
+
+// HarnesscfgFastGUIKeyMissingPlaceholder says "密钥文件缺失，请重新填写或清除"
+// in the language the app shows.
+//
+// FastGUI 端点声明了密钥版本但远端密钥文件缺失时 API Key
+// 输入框的占位提示。
+func HarnesscfgFastGUIKeyMissingPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIKeyMissingPlaceholder() })
+}
+
+// HarnesscfgFastGUIKeyMissingPlaceholder says "密钥文件缺失，请重新填写或清除"
+// in the language of msgs.
+//
+// FastGUI 端点声明了密钥版本但远端密钥文件缺失时 API Key
+// 输入框的占位提示。
+func (msgs Messages) HarnesscfgFastGUIKeyMissingPlaceholder() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIKeyMissingPlaceholder", nil)
+}
+
+// HarnesscfgFastGUIKeyMissingNote says "此端点的密钥文件缺失或不可读，请重新填写密钥或点击清除以恢复"
+// in the language the app shows.
+//
+// FastGUI
+// 端点存在密钥版本号但远端密钥文件缺失或不可读时的警示说明。
+func HarnesscfgFastGUIKeyMissingNote() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIKeyMissingNote() })
+}
+
+// HarnesscfgFastGUIKeyMissingNote says "此端点的密钥文件缺失或不可读，请重新填写密钥或点击清除以恢复"
+// in the language of msgs.
+//
+// FastGUI
+// 端点存在密钥版本号但远端密钥文件缺失或不可读时的警示说明。
+func (msgs Messages) HarnesscfgFastGUIKeyMissingNote() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIKeyMissingNote", nil)
+}
+
+// HarnesscfgFastGUIDeleteTitle says "删除端点「{name}」？"
+// in the language the app shows.
+//
+// 删除 FastGUI 端点前的二次确认弹窗标题。
+func HarnesscfgFastGUIDeleteTitle(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIDeleteTitle(name) })
+}
+
+// HarnesscfgFastGUIDeleteTitle says "删除端点「{name}」？"
+// in the language of msgs.
+//
+// 删除 FastGUI 端点前的二次确认弹窗标题。
+func (msgs Messages) HarnesscfgFastGUIDeleteTitle(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIDeleteTitle", map[string]any{"name": name})
+}
+
+// HarnesscfgFastGUIDeleteMessage says "将删除此端点配置以及主机上为它保存的密钥文件。"
+// in the language the app shows.
+//
+// 删除非激活 FastGUI 端点时的二次确认说明。
+func HarnesscfgFastGUIDeleteMessage() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIDeleteMessage() })
+}
+
+// HarnesscfgFastGUIDeleteMessage says "将删除此端点配置以及主机上为它保存的密钥文件。"
+// in the language of msgs.
+//
+// 删除非激活 FastGUI 端点时的二次确认说明。
+func (msgs Messages) HarnesscfgFastGUIDeleteMessage() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIDeleteMessage", nil)
+}
+
+// HarnesscfgFastGUIDeleteActiveMessage says "…"
+// in the language the app shows.
+//
+// 删除当前激活 FastGUI
+// 端点时的二次确认说明，明确告知不会静默切换。
+func HarnesscfgFastGUIDeleteActiveMessage() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIDeleteActiveMessage() })
+}
+
+// HarnesscfgFastGUIDeleteActiveMessage says "…"
+// in the language of msgs.
+//
+// 删除当前激活 FastGUI
+// 端点时的二次确认说明，明确告知不会静默切换。
+func (msgs Messages) HarnesscfgFastGUIDeleteActiveMessage() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIDeleteActiveMessage", nil)
+}
+
+// HarnesscfgFastGUINeedName says "请填写端点名称（非空、不含控制字符，最多 {max} 个字符）"
+// in the language the app shows.
+//
+// FastGUI
+// 端点名称为空、含控制字符或超过上限时的校验提示。
+func HarnesscfgFastGUINeedName(max int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUINeedName(max) })
+}
+
+// HarnesscfgFastGUINeedName says "请填写端点名称（非空、不含控制字符，最多 {max} 个字符）"
+// in the language of msgs.
+//
+// FastGUI
+// 端点名称为空、含控制字符或超过上限时的校验提示。
+func (msgs Messages) HarnesscfgFastGUINeedName(max int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUINeedName", map[string]any{"max": max})
+}
+
+// HarnesscfgFastGUIBaseURLInvalid says "端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名、密码、查询参数或片段"
+// in the language the app shows.
+//
+// FastGUI 端点 Base URL
+// 格式非法或含查询参数/片段时的校验提示。
+func HarnesscfgFastGUIBaseURLInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIBaseURLInvalid() })
+}
+
+// HarnesscfgFastGUIBaseURLInvalid says "端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名、密码、查询参数或片段"
+// in the language of msgs.
+//
+// FastGUI 端点 Base URL
+// 格式非法或含查询参数/片段时的校验提示。
+func (msgs Messages) HarnesscfgFastGUIBaseURLInvalid() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIBaseURLInvalid", nil)
+}
+
+// HarnesscfgFastGUIModelInvalid says "请填写有效的模型名称（不含空白或控制字符，最长 {max} 字节）"
+// in the language the app shows.
+//
+// FastGUI
+// 端点模型名称为空、含空白控制字符或超长时的校验提示。
+func HarnesscfgFastGUIModelInvalid(max int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIModelInvalid(max) })
+}
+
+// HarnesscfgFastGUIModelInvalid says "请填写有效的模型名称（不含空白或控制字符，最长 {max} 字节）"
+// in the language of msgs.
+//
+// FastGUI
+// 端点模型名称为空、含空白控制字符或超长时的校验提示。
+func (msgs Messages) HarnesscfgFastGUIModelInvalid(max int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIModelInvalid", map[string]any{"max": max})
+}
+
+// HarnesscfgFastGUIAPIKeyInvalid says "API Key 不能包含空白或控制字符"
+// in the language the app shows.
+//
+// FastGUI 端点 API Key 包含空白或控制字符时的校验提示。
+func HarnesscfgFastGUIAPIKeyInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIAPIKeyInvalid() })
+}
+
+// HarnesscfgFastGUIAPIKeyInvalid says "API Key 不能包含空白或控制字符"
+// in the language of msgs.
+//
+// FastGUI 端点 API Key 包含空白或控制字符时的校验提示。
+func (msgs Messages) HarnesscfgFastGUIAPIKeyInvalid() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIAPIKeyInvalid", nil)
+}
+
+// HarnesscfgFastGUIEffortInvalid says "思考强度无效，请从列表中选择"
+// in the language the app shows.
+//
+// FastGUI 端点思考强度不在允许取值范围内的校验提示。
+func HarnesscfgFastGUIEffortInvalid() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIEffortInvalid() })
+}
+
+// HarnesscfgFastGUIEffortInvalid says "思考强度无效，请从列表中选择"
+// in the language of msgs.
+//
+// FastGUI 端点思考强度不在允许取值范围内的校验提示。
+func (msgs Messages) HarnesscfgFastGUIEffortInvalid() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIEffortInvalid", nil)
+}
+
+// HarnesscfgFastGUITestUnknownError says "端点探测未通过"
+// in the language the app shows.
+//
+// FastGUI
+// 测试连接返回失败但未附带具体错误信息时的兜底提示。
+func HarnesscfgFastGUITestUnknownError() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUITestUnknownError() })
+}
+
+// HarnesscfgFastGUITestUnknownError says "端点探测未通过"
+// in the language of msgs.
+//
+// FastGUI
+// 测试连接返回失败但未附带具体错误信息时的兜底提示。
+func (msgs Messages) HarnesscfgFastGUITestUnknownError() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUITestUnknownError", nil)
+}

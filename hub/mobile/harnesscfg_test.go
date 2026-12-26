@@ -42,7 +42,7 @@ func TestDefaultsReadDoesNotOverwriteNewerSettingsPush(t *testing.T) {
 	}
 	var cached sessionproto.CoreSettings
 	c.Do(func() { cached, _ = c.hub.CoreSettings(id) })
-	if got.Local.Cwd != "/fresh" || got.Local.AutoTitle || cached != fresh {
+	if got.Local.Cwd != "/fresh" || got.Local.AutoTitle || !cached.Equal(fresh) {
 		t.Fatalf("旧读取覆盖推送，返回 %+v，缓存 %+v", got.Local, cached)
 	}
 }
@@ -68,7 +68,7 @@ func TestDelayedSettingsWritePreservesNewerSettingsPush(t *testing.T) {
 	}
 	var cached sessionproto.CoreSettings
 	c.Do(func() { cached, _ = c.hub.CoreSettings(id) })
-	if got.Cwd != "/fresh" || cached != fresh {
+	if got.Cwd != "/fresh" || !cached.Equal(fresh) {
 		t.Fatalf("写入回执覆盖推送，目录 %s，缓存 %+v", got.Cwd, cached)
 	}
 }

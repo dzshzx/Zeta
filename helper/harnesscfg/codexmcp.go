@@ -3,7 +3,9 @@ package harnesscfg
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -93,6 +95,31 @@ func (s *Store) addCodexMcpJSON(scope, name string, cfg *object) error {
 	}
 	return s.updateCodexMcpFile(func(servers *object) error {
 		servers.set(name, clean)
+		return nil
+	})
+}
+
+// upsertCodexPhoneMcp 在 ~/.codex/config.toml 中基于既有条目合并写入 zeta-phone-use：
+// 保留用户自定义字段（如 env、自定义 env_vars 与已配置且 >= minToolTimeoutSec 的 tool_timeout_sec），
+// 更新 command/args、补齐必需 env_vars，并在缺失、非法或低于下限时补齐 tool_timeout_sec。
+func (s *Store) upsertCodexPhoneMcp(name, cmdPath string, requiredEnvVars []string, minToolTimeoutSec int64) error {
+	return s.updateCodexMcpFile(func(servers *object) error {
+		var entry *object
+		if existing := servers.obj(name); existing != nil {
+			entry = cloneObject(existing)
+		} else {
+			entry = newObject()
+		}
+		entry.del("type")
+		entry.set("command", cmdPath)
+		entry.set("args", []any{})
+		if len(requiredEnvVars) > 0 {
+			entry.set("env_vars", mergeStringItems(stringItems(entry.vals["env_vars"]), requiredEnvVars))
+		}
+		if minToolTimeoutSec > 0 && !toolTimeoutAtLeast(entry, minToolTimeoutSec) {
+			entry.set("tool_timeout_sec", json.Number(strconv.FormatInt(minToolTimeoutSec, 10)))
+		}
+		servers.set(name, entry)
 		return nil
 	})
 }

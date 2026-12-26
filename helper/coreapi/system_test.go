@@ -18,13 +18,20 @@ func TestSystemMethods(t *testing.T) {
 	ttModel := "gpt-4o-mini"
 	ttKey := "sk-draft"
 	ttEmptyKey := ""
+	fgEnabled := true
+	fgActive := "ep-1"
+	fgMaxTurns := 60
+	fgBaseURL := "https://vision.example.com/v1"
+	fgModel := "qwen4-35b-a3b"
+	fgEffort := "low"
+	fgKey := "sk-fg-secret"
 	runCases(t, []apiCase{
 		{"CPU", func(cl *Client) (any, error) { return cl.CPU(ctx) },
 			"system.cpu", `{}`, `{"percent":37,"cores":8}`, CPU{Percent: &busy, Cores: 8}},
 		{"CPU unknown", func(cl *Client) (any, error) { return cl.CPU(ctx) },
 			"system.cpu", `{}`, `{"percent":null,"cores":4}`, CPU{Cores: 4}},
 		{"Settings", func(cl *Client) (any, error) { return cl.Settings(ctx) },
-			"system.settings", `{}`, `{"default_harness":"agy","auto_title":true,"next_suggestion":true,"idle_minutes":10,"thinking_translate_enabled":true,"thinking_translate_base_url":"https://api.example.com/v1","thinking_translate_model":"gpt-4o-mini","thinking_translate_has_key":true,"thinking_translate_key_rev":3}`,
+			"system.settings", `{}`, `{"default_harness":"agy","auto_title":true,"next_suggestion":true,"idle_minutes":10,"thinking_translate_enabled":true,"thinking_translate_base_url":"https://api.example.com/v1","thinking_translate_model":"gpt-4o-mini","thinking_translate_has_key":true,"thinking_translate_key_rev":3,"fastgui_enabled":true,"fastgui_active_id":"ep-1","fastgui_endpoints":[{"id":"ep-1","name":"Primary","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b","reasoning_effort":"low","has_key":true,"key_rev":2}],"fastgui_max_turns":60}`,
 			sessionproto.CoreSettings{
 				DefaultHarness:           "agy",
 				AutoTitle:                true,
@@ -35,6 +42,18 @@ func TestSystemMethods(t *testing.T) {
 				ThinkingTranslateModel:   "gpt-4o-mini",
 				ThinkingTranslateHasKey:  true,
 				ThinkingTranslateKeyRev:  3,
+				FastGUIEnabled:           true,
+				FastGUIActiveID:          "ep-1",
+				FastGUIEndpoints: []sessionproto.FastGUIEndpoint{{
+					ID:              "ep-1",
+					Name:            "Primary",
+					BaseURL:         "https://vision.example.com/v1",
+					Model:           "qwen4-35b-a3b",
+					ReasoningEffort: "low",
+					HasKey:          true,
+					KeyRev:          2,
+				}},
+				FastGUIMaxTurns: 60,
 			}},
 		{"SetSettings", func(cl *Client) (any, error) {
 			return cl.SetSettings(ctx, sessionproto.CoreSettingsPatch{
@@ -47,12 +66,15 @@ func TestSystemMethods(t *testing.T) {
 				ThinkingTranslateBaseURL: &ttBaseURL,
 				ThinkingTranslateModel:   &ttModel,
 				ThinkingTranslateAPIKey:  &ttKey,
+				FastGUIEnabled:           &fgEnabled,
+				FastGUIActiveID:          &fgActive,
+				FastGUIMaxTurns:          &fgMaxTurns,
 				IfUnset:                  true,
 			})
 		},
 			"system.set_settings",
-			`{"auto_title":false,"default_cwd":"/workspace/app","default_harness":"agy","idle_minutes":30,"if_unset":true,"next_suggestion":false,"thinking_translate_api_key":"sk-draft","thinking_translate_base_url":"https://api.example.com/v1","thinking_translate_enabled":true,"thinking_translate_model":"gpt-4o-mini"}`,
-			`{"default_harness":"agy","default_harness_set":true,"auto_title":false,"auto_title_set":true,"next_suggestion":false,"next_suggestion_set":true,"default_cwd":"/workspace/app","idle_minutes":30,"idle_minutes_set":true,"thinking_translate_enabled":true,"thinking_translate_base_url":"https://api.example.com/v1","thinking_translate_model":"gpt-4o-mini","thinking_translate_has_key":true,"thinking_translate_key_rev":1}`,
+			`{"auto_title":false,"default_cwd":"/workspace/app","default_harness":"agy","fastgui_active_id":"ep-1","fastgui_enabled":true,"fastgui_max_turns":60,"idle_minutes":30,"if_unset":true,"next_suggestion":false,"thinking_translate_api_key":"sk-draft","thinking_translate_base_url":"https://api.example.com/v1","thinking_translate_enabled":true,"thinking_translate_model":"gpt-4o-mini"}`,
+			`{"default_harness":"agy","default_harness_set":true,"auto_title":false,"auto_title_set":true,"next_suggestion":false,"next_suggestion_set":true,"default_cwd":"/workspace/app","idle_minutes":30,"idle_minutes_set":true,"thinking_translate_enabled":true,"thinking_translate_base_url":"https://api.example.com/v1","thinking_translate_model":"gpt-4o-mini","thinking_translate_has_key":true,"thinking_translate_key_rev":1,"fastgui_enabled":true,"fastgui_active_id":"ep-1","fastgui_max_turns":60}`,
 			sessionproto.CoreSettings{
 				DefaultHarness:           "agy",
 				DefaultHarnessSet:        true,
@@ -68,7 +90,96 @@ func TestSystemMethods(t *testing.T) {
 				ThinkingTranslateModel:   "gpt-4o-mini",
 				ThinkingTranslateHasKey:  true,
 				ThinkingTranslateKeyRev:  1,
+				FastGUIEnabled:           true,
+				FastGUIActiveID:          "ep-1",
+				FastGUIMaxTurns:          60,
 			}},
+		{"SaveFastGUIEndpoint create", func(cl *Client) (any, error) {
+			return cl.SaveFastGUIEndpoint(ctx, SaveFastGUIEndpointRequest{
+				Name:            "Primary",
+				BaseURL:         fgBaseURL,
+				Model:           fgModel,
+				ReasoningEffort: fgEffort,
+				APIKey:          &fgKey,
+				Activate:        true,
+			})
+		},
+			"system.save_fastgui_endpoint",
+			`{"activate":true,"api_key":"sk-fg-secret","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b","name":"Primary","reasoning_effort":"low"}`,
+			`{"default_harness":"agy","auto_title":true,"idle_minutes":10,"fastgui_active_id":"fg-1","fastgui_endpoints":[{"id":"fg-1","name":"Primary","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b","reasoning_effort":"low","has_key":true,"key_rev":1}]}`,
+			sessionproto.CoreSettings{
+				DefaultHarness:  "agy",
+				AutoTitle:       true,
+				IdleMinutes:     10,
+				FastGUIActiveID: "fg-1",
+				FastGUIEndpoints: []sessionproto.FastGUIEndpoint{{
+					ID:              "fg-1",
+					Name:            "Primary",
+					BaseURL:         "https://vision.example.com/v1",
+					Model:           "qwen4-35b-a3b",
+					ReasoningEffort: "low",
+					HasKey:          true,
+					KeyRev:          1,
+				}},
+			}},
+		{"SaveFastGUIEndpoint edit clear key", func(cl *Client) (any, error) {
+			return cl.SaveFastGUIEndpoint(ctx, SaveFastGUIEndpointRequest{
+				EndpointID: "fg-1",
+				Name:       "Primary Edited",
+				BaseURL:    fgBaseURL,
+				Model:      fgModel,
+				APIKey:     &ttEmptyKey,
+			})
+		},
+			"system.save_fastgui_endpoint",
+			`{"api_key":"","base_url":"https://vision.example.com/v1","endpoint_id":"fg-1","model":"qwen4-35b-a3b","name":"Primary Edited"}`,
+			`{"default_harness":"agy","auto_title":true,"idle_minutes":10,"fastgui_active_id":"fg-1","fastgui_endpoints":[{"id":"fg-1","name":"Primary Edited","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b"}]}`,
+			sessionproto.CoreSettings{
+				DefaultHarness:  "agy",
+				AutoTitle:       true,
+				IdleMinutes:     10,
+				FastGUIActiveID: "fg-1",
+				FastGUIEndpoints: []sessionproto.FastGUIEndpoint{{
+					ID:      "fg-1",
+					Name:    "Primary Edited",
+					BaseURL: "https://vision.example.com/v1",
+					Model:   "qwen4-35b-a3b",
+				}},
+			}},
+		{"DeleteFastGUIEndpoint", func(cl *Client) (any, error) {
+			return cl.DeleteFastGUIEndpoint(ctx, "fg-1")
+		},
+			"system.delete_fastgui_endpoint",
+			`{"endpoint_id":"fg-1"}`,
+			`{"default_harness":"agy","auto_title":true,"idle_minutes":10}`,
+			sessionproto.CoreSettings{
+				DefaultHarness: "agy",
+				AutoTitle:      true,
+				IdleMinutes:    10,
+			}},
+		{"TestFastGUI endpoint", func(cl *Client) (any, error) {
+			return cl.TestFastGUI(ctx, FastGUITestRequest{
+				EndpointID:      "fg-1",
+				BaseURL:         &fgBaseURL,
+				Model:           &fgModel,
+				ReasoningEffort: &fgEffort,
+			})
+		},
+			"system.test_fastgui",
+			`{"base_url":"https://vision.example.com/v1","endpoint_id":"fg-1","model":"qwen4-35b-a3b","reasoning_effort":"low"}`,
+			`{"ok":true}`,
+			FastGUITestResult{OK: true}},
+		{"TestFastGUI draft empty key", func(cl *Client) (any, error) {
+			return cl.TestFastGUI(ctx, FastGUITestRequest{
+				BaseURL: &fgBaseURL,
+				APIKey:  &ttEmptyKey,
+				Model:   &fgModel,
+			})
+		},
+			"system.test_fastgui",
+			`{"api_key":"","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b"}`,
+			`{"ok":false,"error":"HTTP 401 鉴权失败（请检查 API Key）"}`,
+			FastGUITestResult{OK: false, Error: "HTTP 401 鉴权失败（请检查 API Key）"}},
 		{"SetSettings clear thinking key", func(cl *Client) (any, error) {
 			return cl.SetSettings(ctx, sessionproto.CoreSettingsPatch{
 				ThinkingTranslateAPIKey: &ttEmptyKey,

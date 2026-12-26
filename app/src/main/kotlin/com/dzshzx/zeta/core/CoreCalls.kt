@@ -1,10 +1,14 @@
 package com.dzshzx.zeta.core
 
+import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.conv.CliUpdate
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.hub.HubTransport
+import com.dzshzx.zeta.core.hub.toDomain
+import com.dzshzx.zeta.core.hub.wire.CoreSettingsWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import kotlinx.serialization.json.JsonArray
@@ -143,17 +147,127 @@ fun HubBridge.testThinkingTranslate(
     )
 }
 
-internal fun parseCoreSettingsReply(reply: JsonObject): HubDeviceCoreSettings =
-    HubDeviceCoreSettings(
-        autoTitle = reply.bool("auto_title") ?: true,
-        idleMinutes = reply.int("idle_minutes") ?: 10,
-        nextSuggestion = reply.bool("next_suggestion") ?: true,
-        thinkingTranslateEnabled = reply.bool("thinking_translate_enabled") == true,
-        thinkingTranslateBaseUrl = reply.str("thinking_translate_base_url").orEmpty(),
-        thinkingTranslateModel = reply.str("thinking_translate_model").orEmpty(),
-        thinkingTranslateHasKey = reply.bool("thinking_translate_has_key") == true,
-        thinkingTranslateKeyRev = reply.long("thinking_translate_key_rev") ?: 0L,
+/** `system.test_fastgui` 的显式管道护栏超时（ms，略高于中枢 `bulkMethodTimeouts` 45s，避免继承默认 7 分钟超时）。 */
+const val FASTGUI_TEST_TIMEOUT_MS = 50_000L
+
+/** `system.set_settings` 中 FastGUI 顶层配置补丁（仅写非空字段）。 */
+@Immutable
+data class FastGuiSettingsPatch(
+    val enabled: Boolean? = null,
+    val activeId: String? = null,
+    val maxTurns: Int? = null,
+)
+
+/**
+ * `system.save_fastgui_endpoint` 的入参：
+ * - [endpointId] 为 `null` 时新建端点（省略 `endpoint_id` 由服务端生成安全 ID）；非空时更新对应端点；
+ * - [apiKey] 三态：`null` 保持不变，`""` 清空已存密钥，非空写入新密钥。
+ */
+@Immutable
+data class FastGuiEndpointSaveParams(
+    val endpointId: String? = null,
+    val name: String,
+    val baseUrl: String,
+    val model: String,
+    val reasoningEffort: String = "",
+    val apiKey: String? = null,
+    val activate: Boolean? = null,
+)
+
+/** `system.test_fastgui` 的 RPC 返回结果。 */
+@Immutable
+data class FastGuiTestReply(
+    val ok: Boolean,
+    val error: String = "",
+)
+
+/** 写入主机 [backend] 的 FastGUI 顶层设置补丁（`system.set_settings`），返回最新整机配置。阻塞，别在主线程上调用。 */
+fun HubBridge.setFastGuiSettings(
+    backend: String,
+    patch: FastGuiSettingsPatch,
+): HubDeviceCoreSettings {
+    val params = buildJsonObject {
+        patch.enabled?.let { put("fastgui_enabled", it) }
+        patch.activeId?.let { put("fastgui_active_id", it) }
+        patch.maxTurns?.let { put("fastgui_max_turns", it) }
+    }
+    val reply =
+        callCore(backend, "system.set_settings", params) as? JsonObject
+            ?: throw ServeError(Strings.settingsFastGuiLoadFailed())
+    return parseCoreSettingsReply(reply)
+}
+
+/**
+ * 新增或更新主机 [backend] 的单个 FastGUI 端点配置（`system.save_fastgui_endpoint`，顶层一律用
+ * `endpoint_id`）。阻塞，别在主线程上调用。
+ */
+fun HubBridge.saveFastGuiEndpoint(
+    backend: String,
+    params: FastGuiEndpointSaveParams,
+): HubDeviceCoreSettings {
+    val jsonParams = buildJsonObject {
+        params.endpointId?.takeIf { it.isNotEmpty() }?.let { put("endpoint_id", it) }
+        put("name", params.name)
+        put("base_url", params.baseUrl)
+        put("model", params.model)
+        put("reasoning_effort", params.reasoningEffort)
+        params.apiKey?.let { put("api_key", it) }
+        params.activate?.let { put("activate", it) }
+    }
+    val reply =
+        callCore(backend, "system.save_fastgui_endpoint", jsonParams) as? JsonObject
+            ?: throw ServeError(Strings.settingsFastGuiLoadFailed())
+    return parseCoreSettingsReply(reply)
+}
+
+/**
+ * 删除主机 [backend] 的单个 FastGUI 端点配置（`system.delete_fastgui_endpoint`，顶层用 `endpoint_id`）。阻塞，别在主线程上调用。
+ */
+fun HubBridge.deleteFastGuiEndpoint(
+    backend: String,
+    endpointId: String,
+): HubDeviceCoreSettings {
+    val reply =
+        callCore(
+            backend,
+            "system.delete_fastgui_endpoint",
+            buildJsonObject { put("endpoint_id", endpointId) },
+        )
+            as? JsonObject ?: throw ServeError(Strings.settingsFastGuiLoadFailed())
+    return parseCoreSettingsReply(reply)
+}
+
+/**
+ * 经主机 [backend] 的 `system.test_fastgui` 探测 FastGUI 端点连通性（`serve[bulk]` 通道，显式护栏超时
+ * [FASTGUI_TEST_TIMEOUT_MS]）。顶层一律用 `endpoint_id`；[apiKey] 为 `null` 时省略该键，为 `""` 时按无密钥探测，非空时使用草稿密钥。
+ * 阻塞，必须在 `Dispatchers.IO` 调用。
+ */
+fun HubBridge.testFastGui(
+    backend: String,
+    endpointId: String? = null,
+    baseUrl: String? = null,
+    apiKey: String? = null,
+    model: String? = null,
+    reasoningEffort: String? = null,
+): FastGuiTestReply {
+    val params = buildJsonObject {
+        endpointId?.takeIf { it.isNotEmpty() }?.let { put("endpoint_id", it) }
+        baseUrl?.let { put("base_url", it) }
+        apiKey?.let { put("api_key", it) }
+        model?.let { put("model", it) }
+        reasoningEffort?.let { put("reasoning_effort", it) }
+    }
+    val reply =
+        callCore(backend, "system.test_fastgui", params, FASTGUI_TEST_TIMEOUT_MS) as? JsonObject
+            ?: return FastGuiTestReply(ok = false)
+    return FastGuiTestReply(
+        ok = reply.bool("ok") == true,
+        error = reply.str("error").orEmpty(),
     )
+}
+
+internal fun parseCoreSettingsReply(reply: JsonObject): HubDeviceCoreSettings =
+    HubWireJson.decode(CoreSettingsWire.serializer(), reply, "system.settings").toDomain()
 
 /** 主机 [backend] 上命令行工具 [harness] 的版本（`system.<工具名>`），没装时为 null。阻塞，别在主线程上调用。 */
 fun HubBridge.cliVersion(backend: String, harness: String): String? =

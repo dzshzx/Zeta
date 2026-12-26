@@ -174,9 +174,13 @@ type UsageStep struct {
 
 // MCPCallStep 在剧本中通过本地 stdio MCP 进程调用一次 tools/call。
 type MCPCallStep struct {
-	ServerBin string          `json:"serverBin,omitempty"`
-	ToolName  string          `json:"toolName"`
-	Arguments json.RawMessage `json:"arguments,omitempty"`
+	ServerBin    string          `json:"serverBin,omitempty"`
+	ServerName   string          `json:"serverName,omitempty"` // emitToolCall 开启时的 MCP 服务器名，默认 DefaultMCPServerName ("zeta-phone-use")
+	ToolCallID   string          `json:"toolCallId,omitempty"` // emitToolCall 开启时的 ACP toolCallId，留空自动生成
+	ToolName     string          `json:"toolName"`
+	Arguments    json.RawMessage `json:"arguments,omitempty"`
+	TimeoutMs    int             `json:"timeoutMs,omitempty"`    // 单次 tools/call 超时（毫秒），<=0 使用 Config.MCPCallTimeout / DefaultMCPCallTimeout
+	EmitToolCall bool            `json:"emitToolCall,omitempty"` // 默认 false（与既有 devicetest 零差异）；显式开启时在调用前后发送标准 ACP tool_call 与 tool_call_update
 }
 
 // Step 表示单个剧本动作（每次只填一种动作字段）。
