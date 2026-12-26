@@ -184,7 +184,7 @@ func TestSendAndRulesDeny(t *testing.T) {
 	if isErr || !strings.Contains(text, `"queued_for_open"`) {
 		t.Fatalf("send 失败: isErr=%v text=%s", isErr, text)
 	}
-	if deliveredTo != "x1" || delivered.From.Harness != sessionproto.HarnessAgy || delivered.FromHop != 2 {
+	if deliveredTo != "x1" || delivered.From.Harness != sessionproto.HarnessAgy || delivered.FromHop != 2 || delivered.BusyMode != sessionproto.BusySendAfterStep {
 		t.Fatalf("投递参数不符: to=%s req=%+v", deliveredTo, delivered)
 	}
 
@@ -326,5 +326,84 @@ func TestPeerHubDeliverContextPropagatesCancel(t *testing.T) {
 	cancel()
 	if err := <-errCh; !errors.Is(err, context.Canceled) {
 		t.Fatalf("DeliverContext 取消应返回 context.Canceled，实际 %v", err)
+	}
+}
+
+func TestSendToConversationBusyModeDefaultsAndValidation(t *testing.T) {
+	var calls []conv.PeerDeliveryRequest
+	h := New(Options{
+		ZetaName: "zeta",
+		SenderByHostKey: func(key string) (conv.PeerConvSummary, bool) {
+			if key == "hk-a1" {
+				return conv.PeerConvSummary{
+					SessionID: "a1",
+					Harness:   sessionproto.HarnessAgy,
+					Title:     "Agy 主对话",
+				}, true
+			}
+			return conv.PeerConvSummary{}, false
+		},
+		LookupActive: func(sid string) (conv.PeerConvSummary, bool) {
+			if sid == "x1" {
+				return conv.PeerConvSummary{SessionID: "x1", Harness: sessionproto.HarnessCodex, Title: "Codex 目标"}, true
+			}
+			return conv.PeerConvSummary{}, false
+		},
+		Deliver: func(_ context.Context, sid, harness, title string, req conv.PeerDeliveryRequest) (conv.PeerDeliveryResult, error) {
+			calls = append(calls, req)
+			return conv.PeerDeliveryResult{Status: conv.PeerStatusDelivered, SessionID: sid, Harness: harness, Title: title}, nil
+		},
+	})
+
+	validCases := []struct {
+		name string
+		args map[string]any
+		want sessionproto.BusySendMode
+	}{
+		{
+			name: "omitted defaults to after_step",
+			args: map[string]any{"target_session_id": "x1", "message": "默认随步"},
+			want: sessionproto.BusySendAfterStep,
+		},
+		{
+			name: "empty defaults to after_step",
+			args: map[string]any{"target_session_id": "x1", "message": "空串随步", "busy_mode": "  "},
+			want: sessionproto.BusySendAfterStep,
+		},
+		{
+			name: "explicit after_step",
+			args: map[string]any{"target_session_id": "x1", "message": "显式随步", "busy_mode": "after_step"},
+			want: sessionproto.BusySendAfterStep,
+		},
+		{
+			name: "explicit after_turn",
+			args: map[string]any{"target_session_id": "x1", "message": "显式整轮后", "busy_mode": "after_turn"},
+			want: sessionproto.BusySendAfterTurn,
+		},
+	}
+	for _, tc := range validCases {
+		before := len(calls)
+		txt, isErr := callTool(t, h, "zeta/hk-a1", "send_to_conversation", tc.args)
+		if isErr {
+			t.Fatalf("%s 不应报错: %s", tc.name, txt)
+		}
+		if len(calls) != before+1 || calls[len(calls)-1].BusyMode != tc.want {
+			t.Fatalf("%s BusyMode 不符: calls=%+v want=%q", tc.name, calls, tc.want)
+		}
+	}
+
+	for _, bad := range []string{"interrupt", "steer", "after_trun", "queue"} {
+		before := len(calls)
+		txt, isErr := callTool(t, h, "zeta/hk-a1", "send_to_conversation", map[string]any{
+			"target_session_id": "x1",
+			"message":           "非法模式",
+			"busy_mode":         bad,
+		})
+		if !isErr {
+			t.Fatalf("非法 busy_mode=%q 应返回错误，实际成功: %s", bad, txt)
+		}
+		if len(calls) != before {
+			t.Fatalf("非法 busy_mode=%q 不应触发投递", bad)
+		}
 	}
 }

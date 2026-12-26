@@ -618,7 +618,13 @@ func (c *Conversation) handleLifecycle(lf host.LifecycleFrame) bool {
 		}
 		m := c.queued[i]
 		c.queued = slices.Delete(c.queued, i, i+1)
-		if m.phase == recalling || m.asyncAnswer {
+		if isPeerOutgoing(m) {
+			detail := "cancelled_by_user"
+			if c.interruptRequested {
+				detail = "cancelled_by_interrupt"
+			}
+			c.markPeerRejected(m, detail)
+		} else if m.phase == recalling || m.asyncAnswer {
 			c.recalled = merge(c.recalled, m)
 		}
 		c.clearSteeringIfDone(m.uuid)
@@ -636,10 +642,12 @@ func (c *Conversation) withdrawStarting(m *outgoing) {
 		c.r.Remove(m.item)
 		later := c.recalled
 		c.recalled = nil
-		c.recallOrRequeueOutgoing(m, false)
+		c.recallOrDropPeer(m, "withdrawn")
 		if later != nil {
 			c.recalled = merge(c.recalled, later)
 		}
+	} else {
+		c.markPeerRejected(m, "withdrawn")
 	}
 	if m.phase == behindTurn {
 		return
@@ -658,7 +666,7 @@ func (c *Conversation) endWithdrawn(turn bool) {
 		return
 	}
 	for _, m := range c.queued {
-		c.recallOrRequeueOutgoing(m, false)
+		c.recallOrDropPeer(m, "cancelled_by_interrupt")
 	}
 	c.queued = nil
 	c.interruptRequested = false
@@ -784,7 +792,7 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 	c.steeringUUID = ""
 	if stopped && !steered && len(c.queued) > 0 {
 		for _, m := range c.queued {
-			c.recallOrRequeueOutgoing(m, false)
+			c.recallOrDropPeer(m, "cancelled_by_interrupt")
 		}
 		c.queued = nil
 	}
@@ -849,7 +857,7 @@ func (c *Conversation) recallAllUnopened() {
 	for _, m := range c.inFlight {
 		if m.item != nil {
 			c.r.Remove(m.item)
-			c.recallOrRequeueOutgoing(m, true)
+			c.recallOrRequeueOutgoing(m)
 		}
 	}
 	c.inFlight = nil

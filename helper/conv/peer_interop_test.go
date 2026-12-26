@@ -400,3 +400,97 @@ func TestCodexProjectConfigPermissionsOverrideHomeAutoApprove(t *testing.T) {
 		run(t, workspaceAsk, fullAccess, false, true)
 	})
 }
+
+func TestDeliverPeerBusyDefaultAfterStepFIFOAndValidation(t *testing.T) {
+	for _, hName := range []string{sessionproto.HarnessCodex, sessionproto.HarnessAgy} {
+		t.Run(hName, func(t *testing.T) {
+			ledger := LoadPeerLedger(filepath.Join(t.TempDir(), "peer-ledger.json"))
+			link := newFakeLink("hk-" + hName)
+			m := NewManager(Deps{
+				Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+				Store: SessionStore{PeerLedger: ledger},
+			}, func(int, any) {})
+			defer m.Release()
+
+			targetSid := "target-" + hName
+			from := sessionproto.PeerMeta{
+				Name:    "协作源",
+				Session: "src-1",
+				Harness: sessionproto.HarnessAgy,
+			}
+			if _, err := m.Request(1, "conv.open", []byte(`{"conv":"x","session":"`+targetSid+`","cwd":"/repo","harness":"`+hName+`"}`)); err != nil {
+				t.Fatal(err)
+			}
+
+			// 1. 非法 BusyMode（含 interrupt / steer / 拼写错误）必须在入口直接拒绝
+			for _, bad := range []sessionproto.BusySendMode{sessionproto.BusySendInterrupt, "steer", "after_trun"} {
+				if _, err := m.DeliverPeer(targetSid, hName, "目标", PeerDeliveryRequest{
+					From:            from,
+					FromAutoApprove: true,
+					Text:            "非法模式",
+					BusyMode:        bad,
+				}); err == nil {
+					t.Fatalf("非法 BusyMode=%q 应返回错误", bad)
+				}
+			}
+
+			// 2. 第一条启动新轮（空闲 -> 忙碌）
+			r1, err := m.DeliverPeer(targetSid, hName, "目标", PeerDeliveryRequest{
+				From:            from,
+				FromAutoApprove: true,
+				Text:            "首轮消息",
+			})
+			if err != nil || r1.Status != PeerStatusDelivered || len(link.lines("user")) != 1 {
+				t.Fatalf("首轮投递异常: res=%+v err=%v lines=%d", r1, err, len(link.lines("user")))
+			}
+
+			// 3. 忙碌时省略 BusyMode，默认按 after_step 立即写入 stdin 并返回 delivered（双引擎不可单条撤回）
+			r2, err := m.DeliverPeer(targetSid, hName, "目标", PeerDeliveryRequest{
+				From:            from,
+				FromAutoApprove: true,
+				Text:            "忙时默认随步注入",
+			})
+			if err != nil || r2.Status != PeerStatusDelivered {
+				t.Fatalf("忙时默认 after_step 应直接写 stdin 返回 delivered: res=%+v err=%v", r2, err)
+			}
+			if got := len(link.lines("user")); got != 2 {
+				t.Fatalf("after_step 应立即写入子进程 stdin，实际 user 行数=%d", got)
+			}
+			entry2, ok := ledger.Lookup(r2.MsgID)
+			if !ok || entry2.Status != PeerStatusDelivered {
+				t.Fatalf("台账应记 delivered: ok=%v entry=%+v", ok, entry2)
+			}
+			c := m.bySession[targetSid]
+			queuedRaw, err := c.Call(func() (any, error) { return c.stateFields()["queued"], nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			var queued []messageView
+			if err := json.Unmarshal(queuedRaw.(json.RawMessage), &queued); err != nil {
+				t.Fatal(err)
+			}
+			if len(queued) != 1 || queued[0].WaitMode != string(sessionproto.BusySendAfterStep) || queued[0].CanCancel == nil || *queued[0].CanCancel {
+				t.Fatalf("忙时默认 after_step 排队条元数据不符: queued=%+v", queued)
+			}
+
+			// 4. 显式 after_turn 暂扣在会话层不写 stdin；随后的默认 after_step 严守 FIFO 排在其后，不插队
+			r3, err := m.DeliverPeer(targetSid, hName, "目标", PeerDeliveryRequest{
+				From:            from,
+				FromAutoApprove: true,
+				Text:            "显式整轮后",
+				BusyMode:        sessionproto.BusySendAfterTurn,
+			})
+			if err != nil || r3.Status != PeerStatusQueued || len(link.lines("user")) != 2 {
+				t.Fatalf("显式 after_turn 应暂扣返回 queued: res=%+v err=%v lines=%d", r3, err, len(link.lines("user")))
+			}
+			r4, err := m.DeliverPeer(targetSid, hName, "目标", PeerDeliveryRequest{
+				From:            from,
+				FromAutoApprove: true,
+				Text:            "排在整轮后的默认随步",
+			})
+			if err != nil || r4.Status != PeerStatusQueued || len(link.lines("user")) != 2 {
+				t.Fatalf("队头存在 held 项时，后续 after_step 应保序返回 queued: res=%+v err=%v lines=%d", r4, err, len(link.lines("user")))
+			}
+		})
+	}
+}

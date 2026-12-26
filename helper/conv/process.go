@@ -485,7 +485,10 @@ func (c *Conversation) closeProcess(end bool) {
 func (c *Conversation) endTurnState() {
 	wasBusy := c.busy
 	for _, m := range c.queued {
-		c.recallOrRequeueOutgoing(m, true)
+		if isPeerOutgoing(m) && m.phase != held {
+			continue
+		}
+		c.recallOrRequeueOutgoing(m)
 	}
 	c.queued = nil
 	c.inFlight = nil
@@ -576,7 +579,7 @@ func (c *Conversation) handedAway(released bool) {
 	for _, m := range c.inFlight {
 		if m.phase == handed && m.item != nil {
 			c.r.Remove(m.item)
-			c.recallOrRequeueOutgoing(m, true)
+			c.recallOrRequeueOutgoing(m)
 		}
 	}
 	c.exitingProcess = true

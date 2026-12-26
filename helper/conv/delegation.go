@@ -417,7 +417,7 @@ func (m *Manager) startDelegatedRound(
 		out := child.stageOutgoing(&outgoing{
 			uuid:                newUUID(),
 			text:                promptBody,
-			waitMode:            sessionproto.BusySendAfterTurn,
+			waitMode:            sessionproto.BusySendAfterTurn, // 维护委派轮次与代际隔离，保持整轮后切换
 			delegatedRound:      round,
 			delegatedGeneration: generation,
 		})
@@ -912,7 +912,7 @@ func (m *Manager) deliverDelegationResultToParent(task DelegationTask, round, ge
 		FromAutoApprove: true, // 委派结果由核心结构化封装为不可信外部内容回传给发起任务的父会话
 		FromHop:         0,
 		Text:            envelope,
-		BusyMode:        sessionproto.BusySendAfterTurn,
+		BusyMode:        sessionproto.BusySendAfterStep,
 	})
 	deliveryStatus := res.Status
 	errNote := ""

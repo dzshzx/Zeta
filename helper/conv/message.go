@@ -48,6 +48,7 @@ type outgoing struct {
 	peer                sessionproto.PeerMeta // 非空时表示另一对话发来的对等消息
 	peerIdemKey         string
 	peerAck             chan peerAckOutcome
+	peerCancelled       bool
 	delegatedRound      int
 	delegatedGeneration int
 	images              []Image

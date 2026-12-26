@@ -702,10 +702,19 @@ func TestDelegationCrossHarnessDirectionsEndToEnd(t *testing.T) {
 			}
 			emitChildTurnResult(childLink, childSid, "calc.go:4 在有符号整数最小值除以 -1 时也会溢出", false)
 			r2 := waitForDelegation(t, m, task.TaskID, func(d DelegationTask) bool {
-				return d.CurrentRound == 2 && d.ExecStatus == DelegationExecCompleted && d.DeliveryStatus == DelegationDeliveryQueued
+				return d.CurrentRound == 2 && d.ExecStatus == DelegationExecCompleted && d.DeliveryStatus == DelegationDeliveryDelivered
 			})
 			if !strings.Contains(r2.Summary, "溢出") || len(r2.Rounds) != 2 {
 				t.Fatalf("追问轮结果异常: %+v", r2)
+			}
+			// 父会话仍在忙时，第 2 轮委派结果应经 after_step 立即写入父会话 stdin 而无需苦等整轮结束
+			parentConv := m.bySession[parentSid]
+			parentKeyV, _ := parentConv.Call(func() (any, error) { return parentConv.currentHostKey(), nil })
+			mu.Lock()
+			parentLink := linksByKey[parentKeyV.(string)]
+			mu.Unlock()
+			if got := len(parentLink.lines("user")); got < 2 {
+				t.Fatalf("第 2 轮委派结果应随步直投父会话 stdin，实际父会话收到 user 行数=%d", got)
 			}
 
 			// 验证跨工具执行树节点

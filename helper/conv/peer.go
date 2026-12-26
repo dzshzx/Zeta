@@ -246,12 +246,31 @@ func (c *Conversation) addUserItem(m *outgoing) *transcript.Item {
 	return c.r.AddUser(m.text, m.inlineImages(), m.files, m.uuid)
 }
 
-func (c *Conversation) recallOrRequeueOutgoing(m *outgoing, requeuePeer bool) {
+func (c *Conversation) markPeerRejected(m *outgoing, detail string) {
+	if !isPeerOutgoing(m) {
+		return
+	}
+	m.peerCancelled = true
+	msgID := cmp.Or(m.peer.MsgID, m.uuid)
+	if err := c.deps.Store.PeerLedger.UpdateStatus(msgID, PeerStatusRejected, detail); err != nil {
+		c.surfaceLedgerError(err)
+	}
+}
+
+func (c *Conversation) recallOrDropPeer(m *outgoing, rejectDetail string) {
+	if isPeerOutgoing(m) {
+		c.markPeerRejected(m, rejectDetail)
+		return
+	}
+	c.recalled = merge(c.recalled, m)
+}
+
+func (c *Conversation) recallOrRequeueOutgoing(m *outgoing) {
 	if !isPeerOutgoing(m) {
 		c.recalled = merge(c.recalled, m)
 		return
 	}
-	if !requeuePeer || c.session == "" {
+	if c.session == "" {
 		return
 	}
 	msgID := cmp.Or(m.peer.MsgID, m.uuid)
@@ -276,7 +295,7 @@ func (c *Conversation) persistPeerStateOnHandover() {
 	if c.session != "" {
 		for _, m := range c.queued {
 			if isPeerOutgoing(m) && m.phase == held {
-				c.recallOrRequeueOutgoing(m, true)
+				c.recallOrRequeueOutgoing(m)
 			}
 		}
 	}
@@ -338,6 +357,19 @@ func (c *Conversation) recordZetaPeer(from sessionproto.PeerMeta, idemKey string
 	})
 }
 
+// ParsePeerBusyMode 校验并规整跨对话投递的 busy_mode：
+// 空值默认走 after_step，仅显式允许 after_step / after_turn；其余值（含 interrupt / steer / 拼写错误）一律拒绝。
+func ParsePeerBusyMode(raw string) (sessionproto.BusySendMode, error) {
+	switch strings.TrimSpace(raw) {
+	case "", string(sessionproto.BusySendAfterStep):
+		return sessionproto.BusySendAfterStep, nil
+	case string(sessionproto.BusySendAfterTurn):
+		return sessionproto.BusySendAfterTurn, nil
+	default:
+		return "", fmt.Errorf("unsupported busy_mode %q (only after_step and after_turn are supported)", strings.TrimSpace(raw))
+	}
+}
+
 func normalizePeerRequest(targetSession string, req PeerDeliveryRequest) (PeerDeliveryRequest, string, error) {
 	body := strings.TrimSpace(req.Text)
 	if body == "" {
@@ -346,9 +378,11 @@ func normalizePeerRequest(targetSession string, req PeerDeliveryRequest) (PeerDe
 	if req.From.Session != "" && targetSession != "" && req.From.Session == targetSession {
 		return PeerDeliveryRequest{}, "", errors.New("不能向当前对话自身发送跨对话消息")
 	}
-	if req.BusyMode == "" {
-		req.BusyMode = sessionproto.BusySendAfterTurn
+	busyMode, err := ParsePeerBusyMode(string(req.BusyMode))
+	if err != nil {
+		return PeerDeliveryRequest{}, "", err
 	}
+	req.BusyMode = busyMode
 	if req.From.MsgID == "" {
 		req.From.MsgID = newUUID()
 	}
@@ -529,16 +563,15 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 	}
 	wasBusy := c.busy
 	c.peerHopCount = hop
-	initialStatus := PeerStatusSending
-	if wasBusy {
-		initialStatus = PeerStatusQueued
+	willHand := !wasBusy || (busyMode == sessionproto.BusySendAfterStep && !c.forkPending() && c.steeringUUID == "" && !c.hasHeldQueued())
+	initialStatus := PeerStatusQueued
+	var ackCh chan peerAckOutcome
+	if willHand {
+		initialStatus = PeerStatusSending
+		ackCh = make(chan peerAckOutcome, 1)
 	}
 	if err := c.recordZetaPeer(from, idemKey, hop, initialStatus, ""); err != nil {
 		return PeerDeliveryResult{}, nil, fmt.Errorf("failed to persist delivery ledger: %w", err)
-	}
-	var ackCh chan peerAckOutcome
-	if !wasBusy || busyMode == sessionproto.BusySendAfterStep {
-		ackCh = make(chan peerAckOutcome, 1)
 	}
 	out := c.stagePeer(from, idemKey, body, busyMode, ackCh)
 	c.deliverStaged(p, out, !wasBusy)
@@ -581,8 +614,10 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 func (c *Conversation) transmitPeer(p *process, m *outgoing) {
 	msgID := cmp.Or(m.peer.MsgID, m.uuid)
 	finish := func(status, detail string, outErr error) {
-		if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, status, detail); perr != nil {
-			c.surfaceLedgerError(perr)
+		if !m.peerCancelled {
+			if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, status, detail); perr != nil {
+				c.surfaceLedgerError(perr)
+			}
 		}
 		if m.peerAck != nil {
 			select {
@@ -677,7 +712,7 @@ func (c *Conversation) drainQueuedPeers() {
 			}
 			return
 		}
-		if ackCh != nil && res.Status == PeerStatusSending {
+		if ackCh != nil {
 			// 异步写入子进程：仅在收到 InputAck（或明确进入 unverified 防双发）后再从队列 Ack；若写失败则保留队列项
 			sid, msgID, ledger := c.session, q.MsgID, c.deps.Store.PeerLedger
 			if msgID != "" {
@@ -902,7 +937,7 @@ func (m *Manager) fireIdleWatches(watches []peerIdleWatch) {
 				FromAutoApprove: false,
 				FromHop:         0,
 				Text:            body,
-				BusyMode:        sessionproto.BusySendAfterTurn,
+				BusyMode:        sessionproto.BusySendAfterTurn, // 低优先级空闲通知保留整轮后投递，避免并入发信方当前步骤
 			})
 		})
 	}

@@ -274,6 +274,10 @@ func (c *Conversation) stageOutgoing(m *outgoing) *outgoing {
 	return m
 }
 
+func (c *Conversation) hasHeldQueued() bool {
+	return slices.ContainsFunc(c.queued, func(m *outgoing) bool { return m.phase == held })
+}
+
 func (c *Conversation) hasHeldQueuedBefore(target *outgoing) bool {
 	for _, m := range c.queued {
 		if m == target {
@@ -287,6 +291,11 @@ func (c *Conversation) hasHeldQueuedBefore(target *outgoing) bool {
 }
 
 func (c *Conversation) dropHeldQueued() {
+	for _, m := range c.queued {
+		if m.phase == held {
+			c.markPeerRejected(m, "cancelled_by_user")
+		}
+	}
 	c.queued = slices.DeleteFunc(c.queued, func(m *outgoing) bool { return m.phase == held })
 }
 
@@ -351,7 +360,7 @@ func (c *Conversation) interrupt() {
 	}
 	if len(c.queued) > 0 && c.queued[0].phase == held {
 		for _, m := range c.queued {
-			c.recallOrRequeueOutgoing(m, false)
+			c.recallOrDropPeer(m, "cancelled_by_interrupt")
 		}
 		clear(c.queued)
 		c.queued = nil
@@ -448,7 +457,7 @@ func (c *Conversation) renewRetired() *process {
 	p := c.ensureProcessFor(mode, c.allow.user)
 	if p == nil {
 		for _, m := range queued {
-			c.recallOrRequeueOutgoing(m, true)
+			c.recallOrRequeueOutgoing(m)
 		}
 		c.endTurn(outcomeDone)
 		c.changed()
@@ -503,8 +512,10 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 	m := c.queued[i]
 	if m.phase == held {
 		c.queued = slices.Delete(c.queued, i, i+1)
-		if recall {
-			c.recallOrRequeueOutgoing(m, false)
+		if isPeerOutgoing(m) {
+			c.markPeerRejected(m, "cancelled_by_user")
+		} else if recall {
+			c.recalled = merge(c.recalled, m)
 		}
 		if len(c.queued) == 0 {
 			c.steeringUUID = ""

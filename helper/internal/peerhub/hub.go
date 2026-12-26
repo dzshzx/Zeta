@@ -344,9 +344,9 @@ func (h *Hub) sendToConversation(ctx context.Context, sender conv.PeerConvSummar
 	if h.opts.Deliver == nil {
 		return nil, errors.New("核心未启用跨对话投递")
 	}
-	busyMode := sessionproto.BusySendAfterTurn
-	if strings.TrimSpace(p.BusyMode) == string(sessionproto.BusySendAfterStep) {
-		busyMode = sessionproto.BusySendAfterStep
+	busyMode, err := conv.ParsePeerBusyMode(p.BusyMode)
+	if err != nil {
+		return nil, err
 	}
 	entry := h.findTargetMeta(target)
 	if entry.SessionID == "" {

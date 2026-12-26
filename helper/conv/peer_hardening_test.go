@@ -560,3 +560,357 @@ func TestDrainQueuedPeersDeduplicatesInFlightDuringAsyncAck(t *testing.T) {
 		t.Fatalf("收到 InputAck 后应清空队列，残留=%+v", pending)
 	}
 }
+
+func TestDrainQueuedPeersBusyAfterStepWaitsForInputAck(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	ledger := LoadPeerLedger(ledgerPath)
+	link := newFakeLink("hk-drain-step-ack")
+	link.deferAck = true
+	m := NewManager(Deps{
+		Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+		Store: SessionStore{PeerLedger: ledger},
+	}, func(int, any) {})
+	defer m.Release()
+
+	const sid = "drain-step-ack-1"
+	for _, item := range []struct {
+		id, text string
+	}{
+		{"m-drain-1", "第一条待打开消息"},
+		{"m-drain-2", "第二条忙时随步排空消息"},
+	} {
+		if _, _, err := ledger.EnqueuePending(sid, QueuedPeerMessage{
+			MsgID:           item.id,
+			From:            sessionproto.PeerMeta{MsgID: item.id, Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+			FromAutoApprove: true,
+			Text:            item.text,
+			// 刻意留空 BusyMode，同时验证历史空值按 after_step 兜底
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"d","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for len(link.lines("user")) < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := len(link.lines("user")); got != 2 {
+		t.Fatalf("打开会话后两条消息均应写入 stdin（第 2 条走 after_step），实际 %d", got)
+	}
+
+	// InputAck 到达前，第 2 条绝对不能提前 AckPending，且台账必须记为 sending 而非 queued
+	pending := ledger.PeekPending(sid)
+	if len(pending) != 2 {
+		t.Fatalf("未收到 InputAck 前两条队列项均应保留，实际 pending=%+v", pending)
+	}
+	e2, ok := ledger.Lookup("m-drain-2")
+	if !ok || e2.Status != PeerStatusSending {
+		t.Fatalf("忙时立即递入 stdin 的第 2 条台账应为 sending，实际 ok=%v entry=%+v", ok, e2)
+	}
+
+	// 放行两条 InputAck 后，两条队列项才全部 Ack 清空并转 delivered
+	link.mu.Lock()
+	maxSeq := link.seq
+	link.mu.Unlock()
+	for seq := uint64(1); seq <= maxSeq; seq++ {
+		link.emit(host.InputAck{Seq: seq})
+	}
+	deadline = time.Now().Add(time.Second)
+	for len(ledger.PeekPending(sid)) != 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if pending := ledger.PeekPending(sid); len(pending) != 0 {
+		t.Fatalf("收到全部 InputAck 后应清空队列，残留=%+v", pending)
+	}
+	if e2, _ := ledger.Lookup("m-drain-2"); e2.Status != PeerStatusDelivered {
+		t.Fatalf("收到 InputAck 后第 2 条台账应为 delivered，实际=%+v", e2)
+	}
+}
+
+func TestDeliverPeerInterruptSteerCancelLedgerAndNoRecallLeak(t *testing.T) {
+	t.Run("interrupt_cancels_after_step_without_recall_leak", func(t *testing.T) {
+		ledger := LoadPeerLedger(filepath.Join(t.TempDir(), "peer-ledger.json"))
+		link := newFakeLink("hk-int-peer")
+		m := NewManager(Deps{
+			Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+			Store: SessionStore{PeerLedger: ledger},
+		}, func(int, any) {})
+		defer m.Release()
+
+		const sid = "int-peer-1"
+		if _, err := m.Request(1, "conv.open", []byte(`{"conv":"a","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Request(1, "conv.send", []byte(`{"conv":"a","text":"人类首轮"}`)); err != nil {
+			t.Fatal(err)
+		}
+		peerRes, err := m.DeliverPeer(sid, sessionproto.HarnessAgy, "目标", PeerDeliveryRequest{
+			From:            sessionproto.PeerMeta{MsgID: "peer-int-1", Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+			FromAutoApprove: true,
+			Text:            "忙时随步对等消息",
+		})
+		if err != nil || peerRes.Status != PeerStatusDelivered {
+			t.Fatalf("忙时默认 after_step 投递失败: res=%+v err=%v", peerRes, err)
+		}
+		users := link.lines("user")
+		if len(users) != 2 {
+			t.Fatalf("应已写入 2 条 user，实际 %d", len(users))
+		}
+		peerWireID := users[1]["uuid"].(string)
+
+		// 用户点击停止：桥接取消未消费的随步注入并结束本轮
+		if _, err := m.Request(1, "conv.interrupt", []byte(`{"conv":"a"}`)); err != nil {
+			t.Fatal(err)
+		}
+		link.emit(host.Line{Data: []byte(lifecycle(peerWireID, "cancelled"))})
+		link.emit(host.Line{Data: []byte(resultOK)})
+		c := m.bySession[sid]
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			busyV, _ := c.Call(func() (any, error) { return c.busy, nil })
+			if !busyV.(bool) {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		// 对等消息绝不能泄漏进用户输入框，且台账应同步标为 rejected(cancelled_by_interrupt)
+		recalled, err := m.Request(1, "conv.take_recalled", []byte(`{"conv":"a"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if recalled.(*messageView) != nil {
+			t.Fatalf("停止取消的对等消息绝不能退回用户输入框，实际=%+v", recalled)
+		}
+		entry, ok := ledger.Lookup("peer-int-1")
+		if !ok || entry.Status != PeerStatusRejected || entry.Detail != "cancelled_by_interrupt" {
+			t.Fatalf("停止取消的对等消息台账应为 rejected(cancelled_by_interrupt)，实际 ok=%v entry=%+v", ok, entry)
+		}
+	})
+
+	t.Run("steer_requeues_and_resends_without_marking_rejected", func(t *testing.T) {
+		ledger := LoadPeerLedger(filepath.Join(t.TempDir(), "peer-ledger.json"))
+		link := newFakeLink("hk-steer-peer")
+		m := NewManager(Deps{
+			Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+			Store: SessionStore{PeerLedger: ledger},
+		}, func(int, any) {})
+		defer m.Release()
+
+		const sid = "steer-peer-1"
+		if _, err := m.Request(1, "conv.open", []byte(`{"conv":"a","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Request(1, "conv.send", []byte(`{"conv":"a","text":"人类首轮"}`)); err != nil {
+			t.Fatal(err)
+		}
+		peerRes, err := m.DeliverPeer(sid, sessionproto.HarnessAgy, "目标", PeerDeliveryRequest{
+			From:            sessionproto.PeerMeta{MsgID: "peer-steer-1", Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+			FromAutoApprove: true,
+			Text:            "被闪电打断重发的对等消息",
+		})
+		if err != nil || peerRes.Status != PeerStatusDelivered {
+			t.Fatalf("忙时默认 after_step 投递失败: res=%+v err=%v", peerRes, err)
+		}
+		oldWireID := link.lines("user")[1]["uuid"].(string)
+
+		if _, err := m.Request(1, "conv.steer", []byte(`{"conv":"a"}`)); err != nil {
+			t.Fatal(err)
+		}
+		link.emit(host.Line{Data: []byte(lifecycle(oldWireID, "cancelled"))})
+		link.emit(host.Line{Data: []byte(resultOK)})
+		deadline := time.Now().Add(2 * time.Second)
+		for len(link.lines("user")) < 3 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if got := len(link.lines("user")); got != 3 {
+			t.Fatalf("steer 后应以新 wireUUID 重新发送对等消息，实际 user 行数=%d", got)
+		}
+		entry, ok := ledger.Lookup("peer-steer-1")
+		if !ok || entry.Status != PeerStatusDelivered {
+			t.Fatalf("steer 重发不应误标 rejected，台账应仍为 delivered，实际 ok=%v entry=%+v", ok, entry)
+		}
+	})
+
+	t.Run("cancel_held_after_turn_marks_rejected_regardless_of_recall", func(t *testing.T) {
+		for _, recall := range []bool{true, false} {
+			ledger := LoadPeerLedger(filepath.Join(t.TempDir(), "peer-ledger.json"))
+			link := newFakeLink("hk-cancel-held")
+			m := NewManager(Deps{
+				Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+				Store: SessionStore{PeerLedger: ledger},
+			}, func(int, any) {})
+			defer m.Release()
+
+			const sid = "cancel-held-1"
+			if _, err := m.Request(1, "conv.open", []byte(`{"conv":"a","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Request(1, "conv.send", []byte(`{"conv":"a","text":"人类首轮"}`)); err != nil {
+				t.Fatal(err)
+			}
+			peerRes, err := m.DeliverPeer(sid, sessionproto.HarnessAgy, "目标", PeerDeliveryRequest{
+				From:            sessionproto.PeerMeta{MsgID: "peer-held-1", Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+				FromAutoApprove: true,
+				Text:            "暂扣的整轮后消息",
+				BusyMode:        sessionproto.BusySendAfterTurn,
+			})
+			if err != nil || peerRes.Status != PeerStatusQueued {
+				t.Fatalf("after_turn 投递失败: res=%+v err=%v", peerRes, err)
+			}
+			c := m.bySession[sid]
+			qIDV, _ := c.Call(func() (any, error) { return c.queued[0].uuid, nil })
+			qID := qIDV.(string)
+
+			recallFlag := "false"
+			if recall {
+				recallFlag = "true"
+			}
+			if _, err := m.Request(1, "conv.cancel", []byte(`{"conv":"a","uuid":"`+qID+`","recall":`+recallFlag+`}`)); err != nil {
+				t.Fatal(err)
+			}
+			recalled, _ := m.Request(1, "conv.take_recalled", []byte(`{"conv":"a"}`))
+			if recalled.(*messageView) != nil {
+				t.Fatalf("recall=%v 删除 held 对等消息不应退回输入框: %+v", recall, recalled)
+			}
+			entry, ok := ledger.Lookup("peer-held-1")
+			if !ok || entry.Status != PeerStatusRejected || entry.Detail != "cancelled_by_user" {
+				t.Fatalf("recall=%v 删除 held 对等消息台账应为 rejected(cancelled_by_user)，实际 ok=%v entry=%+v", recall, ok, entry)
+			}
+		}
+	})
+}
+
+func TestNotifyWhenIdleRetainsAfterTurnWhenSenderBusy(t *testing.T) {
+	ledger := LoadPeerLedger(filepath.Join(t.TempDir(), "peer-ledger.json"))
+	var mu sync.Mutex
+	links := map[string]*fakeLink{}
+	m := NewManager(Deps{
+		Host: HostRuntime{
+			Start: func(opts host.StartOptions) (Link, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				l := newFakeLink(opts.Key)
+				links[opts.Key] = l
+				return l, nil
+			},
+		},
+		Store: SessionStore{PeerLedger: ledger},
+	}, func(int, any) {})
+	defer m.Release()
+
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"src","session":"src-busy","cwd":"/repo","harness":"codex"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"dst","session":"dst-work","cwd":"/repo","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	// 先让发信方进入忙碌状态，保证空闲通知到达时发信方仍在当前轮
+	if _, err := m.Request(1, "conv.send", []byte(`{"conv":"src","text":"发信方长任务"}`)); err != nil {
+		t.Fatal(err)
+	}
+	srcConv := m.bySession["src-busy"]
+	srcHostKeyV, _ := srcConv.Call(func() (any, error) {
+		srcConv.allowPeerAlways = true
+		return srcConv.currentHostKey(), nil
+	})
+	mu.Lock()
+	srcLink := links[srcHostKeyV.(string)]
+	mu.Unlock()
+	srcSentBefore := len(srcLink.lines("user"))
+
+	res, err := m.DeliverPeer("dst-work", sessionproto.HarnessAgy, "目标", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{MsgID: "watch-busy-1", Name: "src-busy", Session: "src-busy", Harness: sessionproto.HarnessCodex},
+		FromAutoApprove: true,
+		NotifyWhenIdle:  true,
+		Text:            "完成后提醒",
+	})
+	if err != nil || !res.IdleWatchRegistered {
+		t.Fatalf("注册 notify_when_idle 失败: res=%+v err=%v", res, err)
+	}
+	// 目标结束进入 idle，触发 fireIdleWatches 回传给忙碌中的 src-busy
+	dstConv := m.bySession["dst-work"]
+	_, _ = dstConv.Call(func() (any, error) {
+		dstConv.busy = false
+		dstConv.turnActive = false
+		dstConv.reportActivity()
+		return nil, nil
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	var idleEntry PeerLedgerEntry
+	var found bool
+	for time.Now().Before(deadline) {
+		if e, ok := ledger.LookupByIdempotency("dst-work", "src-busy", "idle-notify:watch-busy-1:src-busy"); ok {
+			idleEntry = e
+			found = true
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !found {
+		t.Fatal("未收到 notify_when_idle 回传")
+	}
+	if idleEntry.Status != PeerStatusQueued {
+		t.Fatalf("notify_when_idle 应保留 after_turn 在发信方忙碌时暂扣返回 queued，实际=%+v", idleEntry)
+	}
+	if got := len(srcLink.lines("user")); got != srcSentBefore {
+		t.Fatalf("notify_when_idle 不应在发信方忙碌时提前写入 stdin，got=%d want=%d", got, srcSentBefore)
+	}
+}
+
+func TestDisconnectDoesNotRequeueHandedAfterStepPeerMessage(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "peer-ledger.json")
+	ledger := LoadPeerLedger(ledgerPath)
+	link := newFakeLink("hk-disc-step")
+	m := NewManager(Deps{
+		Host:  HostRuntime{Start: func(host.StartOptions) (Link, error) { return link, nil }},
+		Store: SessionStore{PeerLedger: ledger},
+	}, func(int, any) {})
+	defer m.Release()
+
+	const sid = "disc-step-1"
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"a","session":"`+sid+`","cwd":"/repo","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Request(1, "conv.send", []byte(`{"conv":"a","text":"人类首轮"}`)); err != nil {
+		t.Fatal(err)
+	}
+	// 1. 默认 after_step：已写入 stdin（handed）
+	rHanded, err := m.DeliverPeer(sid, sessionproto.HarnessAgy, "目标", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{MsgID: "peer-handed-1", Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+		FromAutoApprove: true,
+		Text:            "已递入 stdin 的随步消息",
+	})
+	if err != nil || rHanded.Status != PeerStatusDelivered {
+		t.Fatalf("after_step 投递失败: res=%+v err=%v", rHanded, err)
+	}
+	// 2. 显式 after_turn：仍暂扣在核心（held）
+	rHeld, err := m.DeliverPeer(sid, sessionproto.HarnessAgy, "目标", PeerDeliveryRequest{
+		From:            sessionproto.PeerMeta{MsgID: "peer-held-2", Name: "Codex", Session: "src-1", Harness: sessionproto.HarnessCodex},
+		FromAutoApprove: true,
+		Text:            "尚未写入 stdin 的整轮后消息",
+		BusyMode:        sessionproto.BusySendAfterTurn,
+	})
+	if err != nil || rHeld.Status != PeerStatusQueued {
+		t.Fatalf("after_turn 投递失败: res=%+v err=%v", rHeld, err)
+	}
+
+	// 连接意外断开：仅 held 消息允许回写持久化队列，已 handed 的 after_step 消息严禁回写防双发
+	link.emit(host.Exit{Code: host.ExitDisconnected})
+	c := m.bySession[sid]
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		exitedV, _ := c.Call(func() (any, error) { return c.proc == nil, nil })
+		if exitedV.(bool) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	pending := LoadPeerLedger(ledgerPath).PeekPending(sid)
+	if len(pending) != 1 || pending[0].MsgID != "peer-held-2" {
+		t.Fatalf("断连后应仅回写未发出的 held 消息，绝不能重排已 handed 的 after_step 消息，实际=%+v", pending)
+	}
+}
