@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.markdown
 
-import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -60,8 +59,10 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
+import com.dzshzx.zeta.ui.components.measureTextLineMetrics
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
+import com.dzshzx.zeta.ui.components.pxPlaceholder
 import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import kotlin.math.ceil
 import kotlin.math.max
@@ -108,7 +109,7 @@ internal fun rememberInlineMath(
     return remember(block, style, markdown, limit, density, typeface) {
         val textPx =
             with(density) { style.fontSize.takeIf { it.isSpecified }?.toPx() ?: 16.sp.toPx() }
-        val center = textCenter(typeface, textPx)
+        val center = measureTextLineMetrics(typeface, textPx).fontMetricsCenter
         val maxPx = with(density) { limit.toPx() }
         block.maths.associate { math ->
             val ink = mathInk(block.text, math, style.color, markdown.textColor)
@@ -125,14 +126,6 @@ private fun windowMathWidth(): Dp {
         if (windowPx > 0) with(density) { windowPx.toDp() }
         else LocalConfiguration.current.screenWidthDp.dp
     return max((window - WindowMargin).value, MinInlineMathWidth.value).dp
-}
-
-private fun textCenter(typeface: Typeface?, textPx: Float): Float {
-    val paint = Paint()
-    paint.textSize = textPx
-    if (typeface != null) paint.typeface = typeface
-    val metrics = paint.fontMetrics
-    return (metrics.ascent + metrics.descent) / 2f
 }
 
 private fun mathInk(text: AnnotatedString, math: InlineMath, textColor: Color, body: Color): Color {
@@ -207,16 +200,6 @@ private fun DrawScope.drawMath(painter: MathPainter, left: Float, baseline: Floa
     if (!MathFonts.ready) return
     drawIntoCanvas { painter.draw(it.nativeCanvas, left, baseline) }
 }
-
-/**
- * 按像素给出占位尺寸。Compose 把占位的 sp 经同一个 [Density] 的 toPx 换回像素（Android 14 起是非线性的字号换算）， toSp 正是它的逆运算，往返不失真；按
- * density × fontScale 线性折算反而会在大字号下对不上。
- */
-internal fun Density.pxPlaceholder(
-    widthPx: Float,
-    heightPx: Float,
-    align: PlaceholderVerticalAlign,
-): Placeholder = Placeholder(widthPx.toSp(), heightPx.toSp(), align)
 
 @Composable
 internal fun BlockMathView(

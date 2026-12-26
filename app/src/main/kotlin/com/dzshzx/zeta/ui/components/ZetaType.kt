@@ -27,6 +27,7 @@ object ZetaType {
             MiuixTheme.textStyles.footnote2.copy(
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
                 fontFeatureSettings = "tnum",
             )
 
@@ -37,6 +38,7 @@ object ZetaType {
         get() =
             MiuixTheme.textStyles.footnote2.copy(
                 lineHeight = 14.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
                 fontFeatureSettings = "tnum",
             )
 

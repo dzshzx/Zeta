@@ -35,6 +35,7 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmTextToken
 import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -265,7 +266,12 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
 @Composable
 private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val bodyStyle = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 21.sp)
+    val bodyStyle =
+        MiuixTheme.textStyles.body2.copy(
+            fontSize = 14.sp,
+            lineHeight = 21.sp,
+            lineHeightStyle = EditorialLineHeightStyle,
+        )
     val textLen = msg.text.length
     val textHash = msg.text.hashCode()
     val saveKey = if (msg.seq > 0) msg.seq else textHash

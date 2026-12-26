@@ -5,17 +5,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -25,23 +24,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
+import com.dzshzx.zeta.ui.components.FirstLineAlignedRow
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.pxPlaceholder
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.rememberLineHeight
 import com.dzshzx.zeta.ui.components.tintFill
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -148,69 +153,71 @@ fun DialogOptionRow(
                     role = Role.Checkbox,
                     onValueChange = onCheckedChange,
                 )
-        Row(
-            Modifier.fillMaxWidth()
-                .then(interaction)
-                .padding(horizontal = hPad, vertical = DialogOptionVerticalPadding),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Box(
-                Modifier.height(rememberLineHeight(baseTitle)).width(IndicatorSize),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (kind == DialogOptionKind.Radio) {
-                    if (checked) {
-                        Icon(
-                            MiuixSymbolIcons.Ok,
-                            null,
-                            Modifier.size(ZetaIconSize.Lg),
-                            if (enabled) colors.primary else colors.disabledOnSurface,
+        FirstLineAlignedRow(
+            firstLineStyle = baseTitle,
+            leadingGap = IndicatorGap,
+            supportingGap = ZetaSpacing.Xs,
+            supporting =
+                if (hasDetail) {
+                    {
+                        RichOptionText(
+                            summary.orEmpty(),
+                            annotatedSummary,
+                            MiuixTheme.textStyles.footnote1.copy(
+                                lineHeight = MiuixTheme.textStyles.body2.lineHeight,
+                                lineHeightStyle = EditorialLineHeightStyle,
+                            ),
+                            if (enabled) colors.onSurfaceVariantSummary
+                            else colors.disabledOnSurface,
                         )
                     }
                 } else {
-                    Checkbox(
-                        state = ToggleableState(checked),
-                        onClick = null,
-                        enabled = enabled,
-                        modifier =
-                            Modifier.clearAndSetSemantics {}
-                                .graphicsLayer {
-                                    scaleX = MiuixCheckboxScale
-                                    scaleY = MiuixCheckboxScale
-                                },
-                    )
-                }
-            }
-            Spacer(Modifier.width(IndicatorGap))
-            Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs)) {
-                if (badge != null) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
-                    ) {
-                        Box(Modifier.weight(1f, fill = false)) {
-                            RichOptionText(title, annotatedTitle, titleStyle, titleColor)
+                    null
+                },
+            modifier =
+                Modifier.fillMaxWidth()
+                    .then(interaction)
+                    .padding(horizontal = hPad, vertical = DialogOptionVerticalPadding),
+            leading = {
+                Box(Modifier.size(IndicatorSize), contentAlignment = Alignment.Center) {
+                    if (kind == DialogOptionKind.Radio) {
+                        if (checked) {
+                            Icon(
+                                MiuixSymbolIcons.Ok,
+                                null,
+                                Modifier.size(ZetaIconSize.Lg),
+                                if (enabled) colors.primary else colors.disabledOnSurface,
+                            )
                         }
-                        OptionRecommendBadge(badge)
+                    } else {
+                        Checkbox(
+                            state = ToggleableState(checked),
+                            onClick = null,
+                            enabled = enabled,
+                            modifier =
+                                Modifier.wrapContentSize(unbounded = true)
+                                    .clearAndSetSemantics {}
+                                    .graphicsLayer {
+                                        scaleX = MiuixCheckboxScale
+                                        scaleY = MiuixCheckboxScale
+                                    },
+                        )
                     }
-                } else {
-                    RichOptionText(title, annotatedTitle, titleStyle, titleColor)
                 }
-                if (hasDetail) {
-                    RichOptionText(
-                        summary.orEmpty(),
-                        annotatedSummary,
-                        MiuixTheme.textStyles.footnote1.copy(
-                            lineHeight = MiuixTheme.textStyles.body2.lineHeight,
-                        ),
-                        if (enabled) colors.onSurfaceVariantSummary else colors.disabledOnSurface,
-                    )
-                }
-            }
+            },
+        ) {
+            RichOptionText(
+                plain = title,
+                annotated = annotatedTitle,
+                style = titleStyle,
+                color = titleColor,
+                inlineBadge = badge,
+            )
         }
     }
 }
+
+private const val RECOMMEND_BADGE_ID = "recommend_badge"
 
 @Composable
 internal fun PanelRowDivider(startIndent: Dp, endIndent: Dp) {
@@ -228,19 +235,62 @@ private fun RichOptionText(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    inlineBadge: String? = null,
 ) {
-    if (annotated != null) {
-        val backdrop = rememberInlineCodeBackdrop(annotated)
-        Text(
-            annotated,
-            modifier = modifier.inlineCodeBackdrop(backdrop),
-            color = color,
-            style = style,
-            onTextLayout = { backdrop?.onTextLayout(it) },
-        )
-    } else {
-        Text(plain, modifier = modifier, color = color, style = style)
+    val badge = inlineBadge?.takeIf { it.isNotEmpty() }
+    val backdrop = if (annotated != null) rememberInlineCodeBackdrop(annotated) else null
+    if (badge == null) {
+        if (annotated != null) {
+            Text(
+                annotated,
+                modifier = modifier.inlineCodeBackdrop(backdrop),
+                color = color,
+                style = style,
+                onTextLayout = { backdrop?.onTextLayout(it) },
+            )
+        } else {
+            Text(plain, modifier = modifier, color = color, style = style)
+        }
+        return
     }
+    val baseText = annotated ?: remember(plain) { AnnotatedString(plain) }
+    val textWithBadge =
+        remember(baseText, badge) {
+            buildAnnotatedString {
+                append(baseText)
+                append(' ')
+                appendInlineContent(RECOMMEND_BADGE_ID, badge)
+            }
+        }
+    val badgeStyle = MiuixTheme.textStyles.footnote2.copy(fontWeight = ZetaFontWeight.Label)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val inlineContent =
+        remember(badge, badgeStyle, density, measurer) {
+            val measured = measurer.measure(badge, style = badgeStyle, maxLines = 1).size
+            val placeholder =
+                with(density) {
+                    pxPlaceholder(
+                        widthPx = measured.width + 12.dp.toPx() + 2f,
+                        heightPx = maxOf(19.dp.toPx(), measured.height.toFloat()),
+                        align = PlaceholderVerticalAlign.TextCenter,
+                    )
+                }
+            mapOf(
+                RECOMMEND_BADGE_ID to
+                    InlineTextContent(placeholder) {
+                        Box(Modifier.clearAndSetSemantics {}) { OptionRecommendBadge(badge) }
+                    },
+            )
+        }
+    Text(
+        text = textWithBadge,
+        modifier = modifier.inlineCodeBackdrop(backdrop),
+        color = color,
+        style = style,
+        inlineContent = inlineContent,
+        onTextLayout = { backdrop?.onTextLayout(it) },
+    )
 }
 
 @Composable
@@ -255,6 +305,7 @@ fun DialogSectionTitle(
     val titleStyle =
         MiuixTheme.textStyles.body1.copy(
             lineHeight = ZetaType.Body.lineHeight,
+            lineHeightStyle = EditorialLineHeightStyle,
             fontWeight = ZetaFontWeight.DialogTitle,
         )
     Column(
@@ -268,14 +319,21 @@ fun DialogSectionTitle(
             MiuixTheme.colorScheme.onBackground,
             modifier = Modifier.semantics { heading() },
         )
-        if (badge != null || summary != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
+        if (badge != null && summary != null) {
+            val footnote1Style =
+                MiuixTheme.textStyles.footnote1.copy(lineHeightStyle = EditorialLineHeightStyle)
+            FirstLineAlignedRow(
+                firstLineStyle = footnote1Style,
+                leading = { TextTag(badge) },
+                leadingGap = ZetaSpacing.Sm,
+                fillContent = false,
             ) {
-                badge?.let { TextTag(it) }
-                summary?.let { SmallNote(it, error = error) }
+                SmallNote(summary, error = error)
             }
+        } else if (badge != null) {
+            TextTag(badge)
+        } else if (summary != null) {
+            SmallNote(summary, error = error)
         }
     }
 }

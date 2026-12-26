@@ -10,20 +10,19 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -32,17 +31,22 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
+import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
+import com.dzshzx.zeta.ui.components.FirstLineAlignedRow
+import com.dzshzx.zeta.ui.components.FirstLineTrailingAlignment
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.IndicatorPace
@@ -112,10 +116,14 @@ internal fun stepRailGap(halo: Boolean): Dp = StepHaloRadius + if (halo) 2.5.dp 
 private val StepTextPad = ZetaSpacing.Xs
 private val StepTitleLine = 18.sp
 
-/** 步骤一级标题行首行文字的高度连同上下留白：图标、竖线断开处都对着它的中线，下面还有小字时不跟着往下挪。 */
-@Composable
-internal fun stepLineHeight(): Dp =
-    with(LocalDensity.current) { StepTitleLine.toDp() } + StepTextPad * 2
+/** 时间轴竖线宿主向行内 [StepNodeIcon] 暴露的只读锚点注册接口；在 [FoldBlock] 展开子树内被清空，防止嵌套子项误注册到父节点。 */
+internal interface StepRailHost {
+    fun registerIcon(coords: LayoutCoordinates)
+
+    fun unregisterIcon(coords: LayoutCoordinates)
+}
+
+internal val LocalStepRailHost = staticCompositionLocalOf<StepRailHost?> { null }
 
 enum class FoldHeaderLevel(
     internal val minHeight: Dp,
@@ -144,13 +152,19 @@ fun FoldBlock(
     Column(modifier = modifier.fillMaxWidth()) {
         header()
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .padding(start = bodyStart, end = level.inset, bottom = level.bodyBottom),
-                verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
-                content = content,
-            )
+            CompositionLocalProvider(LocalStepRailHost provides null) {
+                Column(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .padding(
+                                start = bodyStart,
+                                end = level.inset,
+                                bottom = level.bodyBottom,
+                            ),
+                    verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
+                    content = content,
+                )
+            }
         }
     }
 }
@@ -199,79 +213,130 @@ fun FoldHeaderRow(
                     .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
         }
     val step = level == FoldHeaderLevel.Step
-    Row(
+    val titleStyle =
+        MiuixTheme.textStyles.body2.copy(
+            lineHeight = StepTitleLine,
+            lineHeightStyle = EditorialLineHeightStyle,
+        )
+    val leading: (@Composable () -> Unit)? =
+        when {
+            icon != null && step -> {
+                {
+                    val tint =
+                        if (active) MiuixTheme.colorScheme.primary
+                        else iconTint.takeOrElse { ink.icon }
+                    StepNodeIcon(icon = icon, tint = tint, halo = halo, pulsing = halo && active)
+                }
+            }
+            icon != null -> {
+                {
+                    val tint =
+                        if (active) MiuixTheme.colorScheme.primary
+                        else iconTint.takeOrElse { ink.icon }
+                    Icon(icon, null, Modifier.size(ZetaIconSize.Md), tint)
+                }
+            }
+            bullet -> {
+                {
+                    val dotTint =
+                        if (active) MiuixTheme.colorScheme.primary
+                        else iconTint.takeOrElse { ink.icon }
+                    Box(
+                        Modifier.size(BulletSize)
+                            .breathing(active)
+                            .background(dotTint, CircleShape),
+                    )
+                }
+            }
+            else -> null
+        }
+    val leadingGap =
+        when {
+            icon != null && step -> StepGutterGap
+            icon != null -> ZetaSpacing.Sm
+            bullet -> BulletGap
+            else -> 0.dp
+        }
+    val trailingSlot: (@Composable () -> Unit)? =
+        if (trailing != null || expanded != null) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    trailing?.invoke(this)
+                    if (expanded != null) {
+                        if (step) {
+                            Chevron(
+                                expanded = expanded,
+                                modifier = Modifier.padding(horizontal = ZetaSpacing.Xs),
+                                size = level.chevron,
+                                tint = ink.chevron,
+                            )
+                        } else {
+                            Chevron(expanded, size = level.chevron)
+                        }
+                    }
+                }
+            }
+        } else {
+            null
+        }
+    val small = ZetaType.Caption
+    val titleColor =
+        when {
+            !step -> ink.title
+            active -> ink.active
+            else -> ink.muted
+        }
+    val hintStyle = (if (hintMono) small.mono(fontSize = 11.sp) else small).copy(color = ink.subtle)
+    FirstLineAlignedRow(
+        firstLineStyle = titleStyle,
+        leading = leading,
+        trailing = trailingSlot,
+        supporting =
+            if (hint.isNotEmpty()) {
+                {
+                    Text(
+                        text = hint,
+                        style = hintStyle,
+                        maxLines = 1,
+                        overflow =
+                            if (hintFromEnd) TextOverflow.StartEllipsis else TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                null
+            },
+        leadingGap = leadingGap,
+        verticalPadding = StepTextPad,
+        minHeight = level.minHeight,
+        fillContent = fillTitle,
+        trailingAlignment =
+            if (step) FirstLineTrailingAlignment.FirstLine
+            else FirstLineTrailingAlignment.CenterVertically,
         modifier =
             modifier
                 .let { if (fillWidth) it.fillMaxWidth() else it }
-                .heightIn(min = level.minHeight)
                 .then(press)
                 .padding(horizontal = level.inset),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            val tint =
-                if (active) MiuixTheme.colorScheme.primary else iconTint.takeOrElse { ink.icon }
-            if (step) {
-                StepNodeIcon(icon = icon, tint = tint, halo = halo, pulsing = halo && active)
-                Spacer(Modifier.width(StepGutterGap))
-            } else {
-                Icon(icon, null, Modifier.size(ZetaIconSize.Md), tint)
-                Spacer(Modifier.width(ZetaSpacing.Sm))
-            }
-        } else if (bullet) {
-            val dotTint =
-                if (active) MiuixTheme.colorScheme.primary else iconTint.takeOrElse { ink.icon }
-            Box(
-                Modifier.align(Alignment.Top).height(stepLineHeight()),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.size(BulletSize).breathing(active).background(dotTint, CircleShape),
-                )
-            }
-            Spacer(Modifier.width(BulletGap))
-        }
-        val small = ZetaType.Caption
-        val titleColor =
-            when {
-                !step -> ink.title
-                active -> ink.active
-                else -> ink.muted
-            }
-        FoldHeaderTitle(
-            title = title,
-            hint = hint,
-            hintStyle =
-                (if (hintMono) small.mono(fontSize = 11.sp) else small).copy(color = ink.subtle),
-            hintFromEnd = hintFromEnd,
+        Text(
+            text = title,
+            style = titleStyle,
             color = titleColor,
-            sweepColor = ink.sweep,
-            active = active,
-            fillTitle = fillTitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.sweeping(active, ink.sweep),
         )
-        trailing?.invoke(this)
-        if (expanded != null) {
-            if (step) {
-                Chevron(
-                    expanded = expanded,
-                    modifier = Modifier.padding(horizontal = ZetaSpacing.Xs),
-                    size = level.chevron,
-                    tint = ink.chevron,
-                )
-            } else {
-                Chevron(expanded, size = level.chevron)
-            }
-        }
     }
 }
 
 @Composable
-private fun RowScope.StepNodeIcon(
+private fun StepNodeIcon(
     icon: ImageVector,
     tint: Color,
     halo: Boolean,
     pulsing: Boolean,
 ) {
+    val railHost = LocalStepRailHost.current
     val clock = if (pulsing) rememberIndicatorClock(IndicatorPace.Slow) else null
     val haloAlpha = if (pulsing) 0.12f else 0.10f
     val ring =
@@ -291,51 +356,43 @@ private fun RowScope.StepNodeIcon(
                 }
         }
     Box(
-        Modifier.align(Alignment.Top).size(StepGutter, stepLineHeight()).then(ring),
+        Modifier.size(StepGutter).then(StepRailAnchorElement(railHost)).then(ring),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, iconModifier, tint)
     }
 }
 
-@Composable
-private fun RowScope.FoldHeaderTitle(
-    title: String,
-    hint: String,
-    hintStyle: TextStyle,
-    hintFromEnd: Boolean,
-    color: Color,
-    sweepColor: Color,
-    active: Boolean,
-    fillTitle: Boolean,
-) {
-    val style = MiuixTheme.textStyles.body2.copy(lineHeight = StepTitleLine)
-    if (hint.isEmpty()) {
-        Text(
-            text = title,
-            style = style,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = fillTitle).sweeping(active, sweepColor),
-        )
-        return
+private class StepRailAnchorNode(var host: StepRailHost?) :
+    Modifier.Node(), LayoutAwareModifierNode {
+    private var lastCoords: LayoutCoordinates? = null
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        lastCoords = coordinates
+        host?.registerIcon(coordinates)
     }
-    Column(modifier = Modifier.weight(1f, fill = fillTitle).padding(vertical = StepTextPad)) {
-        Text(
-            text = title,
-            style = style,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.sweeping(active, sweepColor),
-        )
-        Text(
-            text = hint,
-            style = hintStyle,
-            maxLines = 1,
-            overflow = if (hintFromEnd) TextOverflow.StartEllipsis else TextOverflow.Ellipsis,
-        )
+
+    override fun onDetach() {
+        lastCoords?.let { host?.unregisterIcon(it) }
+        lastCoords = null
+    }
+
+    fun update(newHost: StepRailHost?) {
+        if (host === newHost) return
+        lastCoords?.let { host?.unregisterIcon(it) }
+        host = newHost
+        lastCoords?.takeIf { it.isAttached }?.let { newHost?.registerIcon(it) }
+    }
+}
+
+private data class StepRailAnchorElement(val host: StepRailHost?) :
+    ModifierNodeElement<StepRailAnchorNode>() {
+    override fun create(): StepRailAnchorNode = StepRailAnchorNode(host)
+
+    override fun update(node: StepRailAnchorNode) = node.update(host)
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "stepRailAnchor"
     }
 }
 

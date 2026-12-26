@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -17,10 +18,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.DiffHunk
@@ -34,13 +42,15 @@ import com.dzshzx.zeta.ui.browser.BrowserStepButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
+import com.dzshzx.zeta.ui.components.miuix.LocalStepRailHost
 import com.dzshzx.zeta.ui.components.miuix.NestedBulletGutter
 import com.dzshzx.zeta.ui.components.miuix.StepGutter
 import com.dzshzx.zeta.ui.components.miuix.StepGutterGap
+import com.dzshzx.zeta.ui.components.miuix.StepRailHost
 import com.dzshzx.zeta.ui.components.miuix.StepRailWidth
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
-import com.dzshzx.zeta.ui.components.miuix.stepLineHeight
 import com.dzshzx.zeta.ui.components.miuix.stepRailGap
+import kotlin.math.abs
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -305,7 +315,11 @@ internal fun WorkTimeline(
 internal fun WorkStep.highlighted(): Boolean =
     running || (this is ToolStep && status == ToolStatus.Failed)
 
-/** 给一行画上下两段竖线，在图标处断开；图标的位置由标题首行定（[stepLineHeight]），线宽与断口半径由 `FoldHeader.kt` 统一定义，和下面展开了多少无关。 */
+/**
+ * 给一行画上下两段竖线，在图标处断开：通过 [LocalStepRailHost] 收集子项 `StepNodeIcon` 的实测落位坐标，
+ * 计算其在宿主局部坐标系中的中线作为断口中心（`FoldBlock` 展开子树已隔离宿主，嵌套子项不会误注册）； 未收到图标落位前退回 [FoldHeaderLevel.Step]
+ * 最小高度的一半。
+ */
 @Composable
 internal fun TimelineNode(
     above: Boolean,
@@ -314,21 +328,154 @@ internal fun TimelineNode(
     content: @Composable () -> Unit,
 ) {
     val color = rememberWorkInk().rail
-    val center = stepLineHeight() / 2
+    val density = LocalDensity.current
+    val xPx = with(density) { StepGutter.toPx() / 2f }
+    val widthPx = with(density) { StepRailWidth.toPx() }
+    val gapPx = with(density) { stepRailGap(halo).toPx() }
+    val fallbackCenterPx = with(density) { FoldHeaderLevel.Step.minHeight.toPx() / 2f }
+    val railState = remember { StepRailState() }
     Box(
-        Modifier.fillMaxWidth().drawBehind {
-            val x = StepGutter.toPx() / 2
-            val width = StepRailWidth.toPx()
-            fun rail(from: Float, to: Float) {
-                if (to > from)
-                    drawLine(color, Offset(x, from), Offset(x, to), width, StrokeCap.Round)
-            }
-            val gap = stepRailGap(halo).toPx()
-            if (above) rail(0f, center.toPx() - gap)
-            if (below) rail(center.toPx() + gap, size.height)
-        },
+        Modifier.fillMaxWidth()
+            .then(
+                TimelineRailElement(
+                    state = railState,
+                    color = color,
+                    above = above,
+                    below = below,
+                    xPx = xPx,
+                    widthPx = widthPx,
+                    gapPx = gapPx,
+                    fallbackCenterPx = fallbackCenterPx,
+                ),
+            ),
     ) {
-        content()
+        CompositionLocalProvider(LocalStepRailHost provides railState) {
+            content()
+        }
+    }
+}
+
+private class StepRailState : StepRailHost {
+    var node: TimelineRailNode? = null
+    private var hostCoords: LayoutCoordinates? = null
+    private var iconCoords: LayoutCoordinates? = null
+    var measuredCenterY: Float = Float.NaN
+
+    override fun registerIcon(coords: LayoutCoordinates) {
+        iconCoords = coords
+        recomputeCenter()
+    }
+
+    override fun unregisterIcon(coords: LayoutCoordinates) {
+        if (iconCoords === coords) {
+            iconCoords = null
+            if (!measuredCenterY.isNaN()) {
+                measuredCenterY = Float.NaN
+                node?.invalidateDraw()
+            }
+        }
+    }
+
+    fun onHostPlaced(coords: LayoutCoordinates) {
+        hostCoords = coords
+        recomputeCenter()
+    }
+
+    fun onHostDetached() {
+        hostCoords = null
+        iconCoords = null
+        measuredCenterY = Float.NaN
+    }
+
+    private fun recomputeCenter() {
+        val host = hostCoords
+        val icon = iconCoords
+        if (host == null || icon == null || !host.isAttached || !icon.isAttached) return
+        val y = host.localPositionOf(icon, Offset(0f, icon.size.height / 2f)).y
+        if (measuredCenterY.isNaN() || abs(y - measuredCenterY) > 0.5f) {
+            measuredCenterY = y
+            node?.invalidateDraw()
+        }
+    }
+}
+
+private class TimelineRailNode(
+    var state: StepRailState,
+    var color: Color,
+    var above: Boolean,
+    var below: Boolean,
+    var xPx: Float,
+    var widthPx: Float,
+    var gapPx: Float,
+    var fallbackCenterPx: Float,
+) : Modifier.Node(), DrawModifierNode, LayoutAwareModifierNode {
+    override fun onAttach() {
+        state.node = this
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        state.onHostPlaced(coordinates)
+    }
+
+    override fun onDetach() {
+        if (state.node === this) state.node = null
+        state.onHostDetached()
+    }
+
+    override fun ContentDrawScope.draw() {
+        val center = if (!state.measuredCenterY.isNaN()) state.measuredCenterY else fallbackCenterPx
+        fun rail(from: Float, to: Float) {
+            if (to > from) {
+                drawLine(color, Offset(xPx, from), Offset(xPx, to), widthPx, StrokeCap.Round)
+            }
+        }
+        if (above) rail(0f, center - gapPx)
+        if (below) rail(center + gapPx, size.height)
+        drawContent()
+    }
+}
+
+private data class TimelineRailElement(
+    val state: StepRailState,
+    val color: Color,
+    val above: Boolean,
+    val below: Boolean,
+    val xPx: Float,
+    val widthPx: Float,
+    val gapPx: Float,
+    val fallbackCenterPx: Float,
+) : ModifierNodeElement<TimelineRailNode>() {
+    override fun create(): TimelineRailNode =
+        TimelineRailNode(state, color, above, below, xPx, widthPx, gapPx, fallbackCenterPx)
+
+    override fun update(node: TimelineRailNode) {
+        val stateChanged = node.state !== state
+        val visualChanged =
+            stateChanged ||
+                node.color != color ||
+                node.above != above ||
+                node.below != below ||
+                node.xPx != xPx ||
+                node.widthPx != widthPx ||
+                node.gapPx != gapPx ||
+                node.fallbackCenterPx != fallbackCenterPx
+        if (stateChanged) {
+            if (node.state.node === node) node.state.node = null
+            node.state = state
+            state.node = node
+        }
+        node.color = color
+        node.above = above
+        node.below = below
+        node.xPx = xPx
+        node.widthPx = widthPx
+        node.gapPx = gapPx
+        node.fallbackCenterPx = fallbackCenterPx
+        if (visualChanged) node.invalidateDraw()
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "timelineRail"
     }
 }
 

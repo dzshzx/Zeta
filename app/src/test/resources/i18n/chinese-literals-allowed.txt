@@ -90,4 +90,5 @@ app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubBridgeRuntime.kt | flush 等待 
 
 # 不翻译的名字和文字处理。
 app/src/main/kotlin/com/dzshzx/zeta/i18n/UiLanguage.kt | 简体中文 | 语言用自己的写法叫的名字（autonym），不翻译
-app/src/main/kotlin/com/dzshzx/zeta/ui/components/Remembered.kt | 中 | 量一行中文字高用的探针字，不显示
+app/src/main/kotlin/com/dzshzx/zeta/ui/components/TextLineMetrics.kt | 国 | 量 CJK 字形光学包络用的主探针字，不显示
+app/src/main/kotlin/com/dzshzx/zeta/ui/components/TextLineMetrics.kt | 中 | 量 CJK 字形光学包络用的备用探针字，不显示

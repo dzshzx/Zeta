@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -24,16 +23,18 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
+import com.dzshzx.zeta.ui.components.FirstLineAlignedRow
+import com.dzshzx.zeta.ui.components.FirstLineTrailingAlignment
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusDotLabelIndent
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.overflowFade
-import com.dzshzx.zeta.ui.components.rememberLineHeight
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -158,9 +159,19 @@ fun ChatStripItem(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable (TextStyle) -> Unit,
 ) {
-    val style = MiuixTheme.textStyles.body2
-    val inset = ((ChatStripLine - rememberLineHeight(style)) / 2).coerceAtLeast(0.dp)
-    Row(
+    val style = MiuixTheme.textStyles.body2.copy(lineHeightStyle = EditorialLineHeightStyle)
+    FirstLineAlignedRow(
+        firstLineStyle = style,
+        leading = {
+            Box(Modifier.width(ZetaIconSize.Md), contentAlignment = Alignment.Center) {
+                leading()
+            }
+        },
+        trailing = trailing,
+        leadingGap = ZetaSpacing.Sm,
+        verticalPadding = ZetaSpacing.Xxs,
+        minHeight = ChatStripLine + ZetaSpacing.Xs,
+        trailingAlignment = FirstLineTrailingAlignment.FirstLine,
         modifier =
             modifier
                 .fillMaxWidth()
@@ -176,32 +187,9 @@ fun ChatStripItem(
                 .padding(
                     start = ChatStripStart,
                     end = if (trailing != null) ChatStripEnd else ChatStripStart,
-                    top = 2.dp,
-                    bottom = 2.dp,
                 ),
-        verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier = Modifier.width(16.dp).heightIn(min = ChatStripLine),
-            contentAlignment = Alignment.Center,
-        ) {
-            leading()
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier.weight(1f).heightIn(min = ChatStripLine).padding(vertical = inset),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            content(style)
-        }
-        if (trailing != null) {
-            Box(
-                modifier = Modifier.heightIn(min = ChatStripLine),
-                contentAlignment = Alignment.Center,
-            ) {
-                trailing()
-            }
-        }
+        content(style)
     }
 }
 

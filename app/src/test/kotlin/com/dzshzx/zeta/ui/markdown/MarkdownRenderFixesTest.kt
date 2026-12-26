@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -37,6 +39,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -61,6 +64,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.inlineCodeBlocks
+import com.dzshzx.zeta.ui.components.pxPlaceholder
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.withInlineCode
 import io.ratex.DisplayList
@@ -1081,20 +1085,35 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
             }
         }
         awaitNodes(hasText("引用块列表项"))
-        val m1 = compose.onNodeWithText("1.").getUnclippedBoundsInRoot()
-        val t1 = compose.onNodeWithText("普通段落首行文本").getUnclippedBoundsInRoot()
-        assertEquals("普通段落项序号顶边应与首行对齐", t1.top.value, m1.top.value, 2f)
-
-        val m2 = compose.onNodeWithText("2.").getUnclippedBoundsInRoot()
-        val t2 = compose.onNodeWithText("一级标题列表项").getUnclippedBoundsInRoot()
-        assertTrue(
-            "标题项序号应垂直落入标题首行高度范围内：m2=$m2 t2=$t2",
-            m2.top >= t2.top - 1.dp && m2.bottom <= t2.bottom + 1.dp,
+        assertEquals(
+            "普通段落项序号真实首行基线应与首行相等",
+            compose.onNodeWithText("普通段落首行文本").firstLineBaselineInRoot(),
+            compose.onNodeWithText("1.").firstLineBaselineInRoot(),
+            1f,
         )
+        assertEquals(
+            "一级标题项序号真实首行基线应与标题首行相等",
+            compose.onNodeWithText("一级标题列表项").firstLineBaselineInRoot(),
+            compose.onNodeWithText("2.").firstLineBaselineInRoot(),
+            1f,
+        )
+        assertEquals(
+            "引用块项序号真实首行基线应与引用内首行相等",
+            compose.onNodeWithText("引用块列表项").firstLineBaselineInRoot(),
+            compose.onNodeWithText("3.").firstLineBaselineInRoot(),
+            1f,
+        )
+    }
 
-        val m3 = compose.onNodeWithText("3.").getUnclippedBoundsInRoot()
-        val t3 = compose.onNodeWithText("引用块列表项").getUnclippedBoundsInRoot()
-        assertEquals("引用块项序号应按引用顶距对齐首行文字", t3.top.value, m3.top.value, 2f)
+    private fun SemanticsNodeInteraction.firstLineBaselineInRoot(): Float {
+        val node = fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        assertTrue(
+            "节点缺少 GetTextLayoutResult 语义",
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true,
+        )
+        assertTrue("TextLayoutResult 应至少有一行", layouts.isNotEmpty() && layouts.first().lineCount > 0)
+        return node.positionInRoot.y + layouts.first().getLineBaseline(0)
     }
 
     private companion object {

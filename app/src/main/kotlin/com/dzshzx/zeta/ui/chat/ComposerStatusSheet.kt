@@ -3,16 +3,13 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -32,7 +29,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +50,8 @@ import com.dzshzx.zeta.ui.components.AgentEmptyActiveNote
 import com.dzshzx.zeta.ui.components.AgentListRow
 import com.dzshzx.zeta.ui.components.AgentRowTextInset
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
+import com.dzshzx.zeta.ui.components.FirstLineAlignedRow
+import com.dzshzx.zeta.ui.components.FirstLineTrailingAlignment
 import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.StatusDot
@@ -63,6 +61,8 @@ import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabContent
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -75,7 +75,6 @@ import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.overflowFade
-import com.dzshzx.zeta.ui.components.rememberLineHeight
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -270,15 +269,11 @@ private fun statusSheetHeaderTabs(
 
 @Composable
 private fun TodoSheetBody(todos: TodoList) {
-    val baseLabelStyle = MiuixTheme.textStyles.body2.copy(fontSize = 15.sp, lineHeight = 22.sp)
-    val firstLineHeight = rememberLineHeight(baseLabelStyle)
     SheetSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
         todos.entries.forEachIndexed { index, entry ->
             SheetTodoRow(
                 entry = entry,
                 showDivider = index > 0,
-                baseLabelStyle = baseLabelStyle,
-                firstLineHeight = firstLineHeight,
             )
         }
     }
@@ -288,8 +283,6 @@ private fun TodoSheetBody(todos: TodoList) {
 private fun SheetTodoRow(
     entry: TodoEntry,
     showDivider: Boolean,
-    baseLabelStyle: TextStyle,
-    firstLineHeight: Dp,
 ) {
     val priority = entry.priority.trim()
     val statusBadge =
@@ -299,31 +292,37 @@ private fun SheetTodoRow(
             TodoStatus.Skipped -> CoreStrings.stepSkipped() to null
             else -> null
         }
+    val bodyStyle = ZetaType.Body
     Column(Modifier.fillMaxWidth()) {
         if (showDivider)
             PanelRowDivider(
-                startIndent = CardRowHorizontalPadding + StatusMarkSize.Regular.diameter + 12.dp,
+                startIndent =
+                    CardRowHorizontalPadding + StatusMarkSize.Regular.diameter + ZetaSpacing.Md,
                 endIndent = CardRowHorizontalPadding,
             )
-        Row(
+        FirstLineAlignedRow(
+            firstLineStyle = bodyStyle,
+            leading = { TodoRowStatusMark(entry.status) },
+            trailing =
+                if (priority.isNotEmpty() || statusBadge != null) {
+                    {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (priority.isNotEmpty())
+                                StatusTag(priority, todoPriorityTone(priority))
+                            if (statusBadge != null)
+                                StatusTag(statusBadge.first, statusBadge.second)
+                        }
+                    }
+                } else null,
+            leadingGap = ZetaSpacing.Md,
+            trailingGap = ZetaSpacing.Sm,
+            trailingAlignment = FirstLineTrailingAlignment.FirstLine,
             modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
-            verticalAlignment = Alignment.Top,
         ) {
-            Box(Modifier.heightIn(min = firstLineHeight), contentAlignment = Alignment.Center) {
-                TodoRowStatusMark(entry.status)
-            }
-            Spacer(Modifier.width(12.dp))
-            TodoRowLabel(entry, baseLabelStyle, Modifier.weight(1f))
-            if (priority.isNotEmpty() || statusBadge != null) {
-                Row(
-                    modifier = Modifier.padding(start = 8.dp).heightIn(min = firstLineHeight),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (priority.isNotEmpty()) StatusTag(priority, todoPriorityTone(priority))
-                    if (statusBadge != null) StatusTag(statusBadge.first, statusBadge.second)
-                }
-            }
+            TodoRowLabel(entry, bodyStyle)
         }
     }
 }

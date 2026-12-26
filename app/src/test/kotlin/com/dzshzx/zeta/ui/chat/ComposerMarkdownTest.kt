@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.collapsedTextPreview
 import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
@@ -320,5 +321,50 @@ class ComposerMarkdownTest {
         val restyledSpans = style.styled(recoveredFromSpans)
         assertExactAnnotatedEquals(markdownSourceText(recoveredFromSpans, answer), restyledSpans)
         assertTrue(restyledSpans.spanStyles.isNotEmpty())
+    }
+
+    @Test
+    fun fencedCodeHasNoBaselineShiftAndInlineCodeShiftsBaseline() {
+        val answer = testMarkdownStyle()
+        val doc = "前文 `inline` 正文\n```kotlin\nval x = 1\n```"
+
+        val sourceStyled = markdownSourceText(doc, answer)
+        val incrementalStyled = ComposerMarkdownStyle(answer).styled(doc)
+
+        for ((label, styled) in
+            listOf(
+                "markdownSourceText" to sourceStyled,
+                "ComposerMarkdownStyle" to incrementalStyled,
+            )) {
+            val inlineRange =
+                styled.getStringAnnotations(INLINE_CODE_TAG, 0, styled.length).single()
+            val inlineFontSpans =
+                styled.spanStyles.filter {
+                    it.start == inlineRange.start &&
+                        it.end == inlineRange.end &&
+                        it.item.fontFamily != null
+                }
+            assertEquals("$label 行内代码应只有一个字体 span", 1, inlineFontSpans.size)
+            assertEquals(
+                "$label 行内代码应携带 BaselineShift(0.08f)",
+                BaselineShift(0.08f),
+                inlineFontSpans.single().item.baselineShift,
+            )
+
+            val fenceStart = doc.indexOf("```kotlin")
+            val bodyStart = doc.indexOf("val x = 1")
+            val closeStart = doc.lastIndexOf("```")
+            for (offset in listOf(fenceStart, bodyStart, closeStart)) {
+                val blockFontSpans =
+                    styled.spanStyles.filter {
+                        it.start <= offset && it.end > offset && it.item.fontFamily != null
+                    }
+                assertTrue("$label 偏移 $offset 处应有等宽代码块字体 span", blockFontSpans.isNotEmpty())
+                assertTrue(
+                    "$label 围栏代码块不应携带 baselineShift",
+                    blockFontSpans.all { it.item.baselineShift == null },
+                )
+            }
+        }
     }
 }

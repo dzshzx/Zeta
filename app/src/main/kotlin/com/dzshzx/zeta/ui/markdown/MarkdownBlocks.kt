@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -27,9 +28,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,6 +55,42 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+internal const val MARKDOWN_RULE_TAG = "markdown_rule"
+
+internal val QuoteTopPadding = 8.dp
+internal val AlertVerticalPadding = 11.dp
+private val AlertIconSize = 15.dp
+private val RuleVerticalPadding = 2.dp
+private val RuleThickness = 0.5.dp
+internal val RuleCenterY = RuleVerticalPadding + RuleThickness / 2
+
+/** 首行布局锚点单向上报口：仅从 `ListItemRow` 的 `blocks[0]` 透传至首个叶子，避免挂到 `blocks[1..n]` 破坏流式 skip 优化。 */
+@Stable
+internal interface FirstLineSink {
+    fun reportTextLine(baselinePx: Float, opticalCenterPx: Float, lineBottomPx: Float)
+
+    fun withTopOffset(offsetPx: Float): FirstLineSink =
+        if (offsetPx == 0f) this else OffsetFirstLineSink(this, offsetPx)
+}
+
+private class OffsetFirstLineSink(
+    private val delegate: FirstLineSink,
+    private val offsetPx: Float,
+) : FirstLineSink {
+    override fun reportTextLine(baselinePx: Float, opticalCenterPx: Float, lineBottomPx: Float) {
+        delegate.reportTextLine(
+            baselinePx + offsetPx,
+            opticalCenterPx + offsetPx,
+            lineBottomPx + offsetPx,
+        )
+    }
+
+    override fun withTopOffset(offsetPx: Float): FirstLineSink {
+        val total = this.offsetPx + offsetPx
+        return if (total == 0f) delegate else OffsetFirstLineSink(delegate, total)
+    }
+}
+
 internal enum class BlockGaps {
     Normal,
     Compact,
@@ -64,17 +103,19 @@ internal fun MarkdownBlocks(
     modifier: Modifier = Modifier,
     gaps: BlockGaps = BlockGaps.Normal,
     layered: Boolean = false,
+    firstLineSink: FirstLineSink? = null,
 ) {
     Column(modifier) {
         var previous: MarkdownBlock? = null
         blocks.forEachIndexed { index, block ->
             val nextStart = blocks.getOrNull(index + 1)?.start
+            val blockSink = if (index == 0) firstLineSink else null
             key(block.start) {
                 previous?.let { GapSpacer(blockGap(it, block, scope.style, gaps)) }
                 if (layered) {
-                    RevealScopedBlock(block, scope, nextStart)
+                    RevealScopedBlock(block, scope, nextStart, blockSink)
                 } else {
-                    MarkdownBlockView(block, scope)
+                    MarkdownBlockView(block, scope, firstLineSink = blockSink)
                 }
             }
             previous = block
@@ -87,6 +128,7 @@ private fun RevealScopedBlock(
     block: MarkdownBlock,
     scope: MarkdownScope,
     nextStart: Int?,
+    firstLineSink: FirstLineSink? = null,
 ) {
     val reveal = scope.reveal
     val activeReveal by
@@ -99,6 +141,7 @@ private fun RevealScopedBlock(
         block,
         scope,
         if (activeReveal) Modifier.graphicsLayer() else Modifier,
+        firstLineSink = firstLineSink,
     )
 }
 
@@ -110,21 +153,53 @@ internal fun GapSpacer(gapSp: Float) {
 }
 
 @Composable
+private fun rememberFirstLineCallback(
+    firstLineSink: FirstLineSink?,
+): ((TextLayoutResult) -> Unit)? {
+    if (firstLineSink == null) return null
+    return remember(firstLineSink) {
+        { layout: TextLayoutResult ->
+            if (layout.lineCount > 0) {
+                val baseline = layout.getLineBaseline(0)
+                val lineTop = layout.getLineTop(0)
+                val lineBottom = layout.getLineBottom(0)
+                firstLineSink.reportTextLine(
+                    baselinePx = baseline,
+                    opticalCenterPx = (lineTop + lineBottom) / 2f,
+                    lineBottomPx = lineBottom,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MarkdownBlockView(
     block: MarkdownBlock,
     scope: MarkdownScope,
     modifier: Modifier = Modifier,
+    firstLineSink: FirstLineSink? = null,
 ) {
     val style = scope.style
     when (block) {
-        is MarkdownParagraph -> MarkdownTextView(block, style.body, scope, modifier)
-        is MarkdownHeading ->
+        is MarkdownParagraph ->
             MarkdownTextView(
                 block,
-                style.heading(block.level),
+                style.body,
+                scope,
+                modifier,
+                onTextLayout = rememberFirstLineCallback(firstLineSink),
+            )
+        is MarkdownHeading -> {
+            val headingStyle = style.heading(block.level)
+            MarkdownTextView(
+                block,
+                headingStyle,
                 scope,
                 modifier.semantics { heading() },
+                onTextLayout = rememberFirstLineCallback(firstLineSink),
             )
+        }
         is MarkdownCodeBlock ->
             if (block.closed && block.language.equals("mermaid", ignoreCase = true)) {
                 MermaidBlockView(block, scope, modifier)
@@ -132,9 +207,9 @@ internal fun MarkdownBlockView(
                 CodeBlockView(block, scope, modifier)
             }
         is MarkdownTableCell -> MarkdownTextView(block, style.table, scope, modifier)
-        is MarkdownQuote -> QuoteView(block, scope, modifier)
-        is MarkdownAlert -> AlertView(block, scope, modifier)
-        is MarkdownList -> ListView(block, scope, modifier)
+        is MarkdownQuote -> QuoteView(block, scope, modifier, firstLineSink)
+        is MarkdownAlert -> AlertView(block, scope, modifier, firstLineSink)
+        is MarkdownList -> ListView(block, scope, modifier, firstLineSink)
         is MarkdownTable -> TableView(block, scope, modifier)
         is MarkdownMath -> BlockMathView(block, scope, modifier)
         is MarkdownRule -> RuleView(style, modifier)
@@ -200,9 +275,23 @@ private val QuoteShape =
     )
 
 @Composable
-private fun QuoteView(block: MarkdownQuote, scope: MarkdownScope, modifier: Modifier) {
+private fun QuoteView(
+    block: MarkdownQuote,
+    scope: MarkdownScope,
+    modifier: Modifier,
+    firstLineSink: FirstLineSink? = null,
+) {
     val style = scope.style
     val inner = scope.inQuote()
+    val density = LocalDensity.current
+    val innerSink =
+        if (firstLineSink != null) {
+            val topPadPx =
+                if (scope.quoteDepth == 0) with(density) { QuoteTopPadding.toPx() } else 0f
+            remember(firstLineSink, topPadPx) { firstLineSink.withTopOffset(topPadPx) }
+        } else {
+            null
+        }
     if (scope.quoteDepth == 0) {
         val bar = style.quoteBar
         MarkdownBlocks(
@@ -213,7 +302,13 @@ private fun QuoteView(block: MarkdownQuote, scope: MarkdownScope, modifier: Modi
                 .clip(QuoteShape)
                 .background(style.container)
                 .drawBehind { drawRect(bar, size = size.copy(width = 2.5.dp.toPx())) }
-                .padding(start = 13.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                .padding(
+                    start = 13.dp,
+                    end = 12.dp,
+                    top = QuoteTopPadding,
+                    bottom = QuoteTopPadding,
+                ),
+            firstLineSink = innerSink,
         )
     } else {
         val bar = style.quoteBar
@@ -236,30 +331,72 @@ private fun QuoteView(block: MarkdownQuote, scope: MarkdownScope, modifier: Modi
                     }
                 }
                 .padding(start = 12.dp),
+            firstLineSink = innerSink,
         )
     }
 }
 
 @Composable
-private fun AlertView(block: MarkdownAlert, scope: MarkdownScope, modifier: Modifier) {
+private fun AlertView(
+    block: MarkdownAlert,
+    scope: MarkdownScope,
+    modifier: Modifier,
+    firstLineSink: FirstLineSink? = null,
+) {
     val style = scope.style
     val colors = style.alerts.getValue(block.kind)
+    val onTitleLayout =
+        if (firstLineSink != null) {
+            val density = LocalDensity.current
+            val padPx = with(density) { AlertVerticalPadding.toPx() }
+            val iconPx = with(density) { AlertIconSize.toPx() }
+            remember(firstLineSink, padPx, iconPx) {
+                { layout: TextLayoutResult ->
+                    if (layout.lineCount > 0) {
+                        val rowOffsetPx = padPx + maxOf(0f, (iconPx - layout.size.height) / 2f)
+                        val baseline = layout.getLineBaseline(0)
+                        val lineTop = layout.getLineTop(0)
+                        val lineBottom = layout.getLineBottom(0)
+                        firstLineSink.reportTextLine(
+                            baselinePx = rowOffsetPx + baseline,
+                            opticalCenterPx = rowOffsetPx + (lineTop + lineBottom) / 2f,
+                            lineBottomPx = rowOffsetPx + lineBottom,
+                        )
+                    }
+                }
+            }
+        } else {
+            null
+        }
     Column(
         modifier
             .fillMaxWidth()
             .noticeSurface(colors.accent, ZetaCorner.Nested)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = AlertVerticalPadding),
     ) {
         DisableTextSelection {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = alertIcon(block.kind),
                     contentDescription = null,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(AlertIconSize),
                     tint = colors.accent,
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(text = alertTitle(block.kind), style = style.alertTitle, color = colors.title)
+                if (onTitleLayout != null) {
+                    Text(
+                        text = alertTitle(block.kind),
+                        style = style.alertTitle,
+                        color = colors.title,
+                        onTextLayout = onTitleLayout,
+                    )
+                } else {
+                    Text(
+                        text = alertTitle(block.kind),
+                        style = style.alertTitle,
+                        color = colors.title,
+                    )
+                }
             }
         }
         if (block.blocks.isNotEmpty()) {
@@ -290,7 +427,12 @@ private fun alertTitle(kind: MarkdownAlertKind): String =
 @Composable
 private fun RuleView(style: MarkdownStyle, modifier: Modifier) {
     Box(
-        modifier.fillMaxWidth().padding(vertical = 2.dp).height(0.5.dp).background(style.divider),
+        modifier
+            .fillMaxWidth()
+            .testTag(MARKDOWN_RULE_TAG)
+            .padding(vertical = RuleVerticalPadding)
+            .height(RuleThickness)
+            .background(style.divider),
     )
 }
 

@@ -1,16 +1,11 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -71,7 +66,22 @@ fun NoticeBlock(
     val plain = tone == StatusTone.Neutral || tone == StatusTone.Disabled
     val live =
         tone == StatusTone.Error || tone == StatusTone.Warning || tone == StatusTone.AwaitingUser
-    Row(
+    val bodyStyle = MiuixTheme.textStyles.body2.copy(lineHeightStyle = EditorialLineHeightStyle)
+    FirstLineAlignedRow(
+        firstLineStyle = bodyStyle,
+        leading = {
+            Icon(
+                imageVector = noticeIcon(tone, permission),
+                contentDescription = null,
+                modifier = Modifier.size(ZetaIconSize.Lg),
+                tint = statusColor(tone),
+            )
+        },
+        trailing = if (onClick != null) ({ Row { RowArrow() } }) else null,
+        supporting = if (summary != null) ({ SmallNote(summary) }) else null,
+        leadingGap = ZetaSpacing.Md,
+        supportingGap = ZetaSpacing.Xxs,
+        trailingAlignment = FirstLineTrailingAlignment.CenterVertically,
         modifier =
             modifier
                 .fillMaxWidth()
@@ -84,30 +94,18 @@ fun NoticeBlock(
                     else Modifier,
                 )
                 .padding(CardRowPadding),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = noticeIcon(tone, permission),
-            contentDescription = null,
-            modifier = Modifier.size(ZetaIconSize.Lg),
-            tint = statusColor(tone),
+        SelectableText(
+            text = text,
+            style = bodyStyle,
+            color = colors.onSurface,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        else Modifier,
+                    ),
         )
-        Spacer(Modifier.width(ZetaSpacing.Md))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xxs)) {
-            SelectableText(
-                text = text,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurface,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .then(
-                            if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                            else Modifier,
-                        ),
-            )
-            if (summary != null) SmallNote(summary)
-        }
-        if (onClick != null) RowArrow()
     }
 }
 

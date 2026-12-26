@@ -35,9 +35,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.chat.scrollToEnd
+import com.dzshzx.zeta.ui.components.FirstLineAlignedRow
+import com.dzshzx.zeta.ui.components.FirstLineTrailingAlignment
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.alertSeverityTone
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
@@ -173,17 +177,43 @@ internal fun BoardMessageHeader(
     }
 }
 
-/** 只有能打开详情的成员才提供按钮语义。带状态的行保留箭头位，保持各行状态对齐。 */
+/** 只有能打开详情的成员才提供按钮语义。带状态的行保留箭头位，保持各行状态对齐。传 [firstLineStyle] 时行首与正文首行光学对齐。 */
 @Composable
 internal fun BoardMemberRow(
     onOpen: (() -> Unit)?,
     leading: @Composable RowScope.() -> Unit,
     status: (@Composable () -> Unit)? = null,
+    firstLineStyle: TextStyle? = null,
+    supporting: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val interaction =
         if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen)
         else Modifier.semantics(mergeDescendants = true) {}
+    if (firstLineStyle != null) {
+        FirstLineAlignedRow(
+            firstLineStyle = firstLineStyle,
+            leading = { Row(verticalAlignment = Alignment.CenterVertically, content = leading) },
+            trailing =
+                if (status != null || onOpen != null) {
+                    {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (status != null) status()
+                            if (onOpen != null) RowArrow()
+                            else if (status != null) Spacer(Modifier.width(ZetaIconSize.Lg))
+                        }
+                    }
+                } else null,
+            supporting = supporting,
+            leadingGap = ZetaSpacing.Md,
+            trailingGap = if (status != null) ZetaSpacing.Sm else 0.dp,
+            trailingAlignment = FirstLineTrailingAlignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().then(interaction).padding(CardRowPadding),
+        ) {
+            if (supporting != null) content() else Column { content() }
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().then(interaction).padding(CardRowPadding),
         verticalAlignment = Alignment.CenterVertically,

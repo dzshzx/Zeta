@@ -9,7 +9,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
-import com.dzshzx.zeta.ui.components.InlineCodeFont
+import com.dzshzx.zeta.ui.components.MonoCodeFont
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.markInlineCode
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
@@ -256,7 +256,7 @@ private class ComposerStylePalette(answer: MarkdownStyle) {
             ComposerMark.Bold -> BoldStyle
             ComposerMark.Italic -> ItalicStyle
             ComposerMark.Strike -> StrikeStyle
-            ComposerMark.CodeBlock -> InlineCodeFont
+            ComposerMark.CodeBlock -> MonoCodeFont
             ComposerMark.Heading -> HeadingStyle
             ComposerMark.Quote -> plainMarkerStyle
             ComposerMark.Bullet -> bulletStyle
@@ -528,7 +528,7 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
         val next = TexMathDelimiters.fenceAfterLine(fenceIn, line)
         if (next != fenceIn) {
             val content =
-                if (line.isNotEmpty()) listOf(RelativeSpan(InlineCodeFont, 0, line.length))
+                if (line.isNotEmpty()) listOf(RelativeSpan(MonoCodeFont, 0, line.length))
                 else emptyList()
             val markers =
                 if (line.isNotEmpty()) listOf(RelativeMarker(0, line.length, inStrong = false))
@@ -543,7 +543,7 @@ class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransform
         }
         if (fenceIn != null) {
             val content =
-                if (line.isNotEmpty()) listOf(RelativeSpan(InlineCodeFont, 0, line.length))
+                if (line.isNotEmpty()) listOf(RelativeSpan(MonoCodeFont, 0, line.length))
                 else emptyList()
             return StyledLine(
                 text = line,

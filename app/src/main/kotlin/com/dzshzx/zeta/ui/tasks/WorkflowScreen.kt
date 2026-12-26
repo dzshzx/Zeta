@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +35,7 @@ import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentOverlay
+import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
@@ -53,7 +53,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
-import com.dzshzx.zeta.ui.components.rememberLineHeight
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
@@ -350,24 +349,19 @@ private val AgentTextStart = CardRowHorizontalPadding + 16.dp + 12.dp
 private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
     val colors = MiuixTheme.colorScheme
     val pending = agent.mark == WorkflowMark.Pending
-    val lineHeight = rememberLineHeight(MiuixTheme.textStyles.body1)
+    val labelStyle = MiuixTheme.textStyles.body1.copy(lineHeightStyle = EditorialLineHeightStyle)
     BoardMemberRow(
         onOpen,
         leading = {
-            Box(
-                Modifier.align(Alignment.Top).height(lineHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                WorkflowMarkIcon(
-                    agent.mark,
-                    modifier =
-                        if (!pending && agent.status.isNotBlank()) {
-                            Modifier.semantics { contentDescription = agent.status }
-                        } else {
-                            Modifier
-                        },
-                )
-            }
+            WorkflowMarkIcon(
+                agent.mark,
+                modifier =
+                    if (!pending && agent.status.isNotBlank()) {
+                        Modifier.semantics { contentDescription = agent.status }
+                    } else {
+                        Modifier
+                    },
+            )
         },
         status =
             if (pending && agent.status.isNotBlank()) {
@@ -382,32 +376,45 @@ private fun WorkflowAgentRow(agent: WorkflowAgent, onOpen: (() -> Unit)?) {
                     )
                 }
             } else null,
+        firstLineStyle = labelStyle,
+        supporting =
+            if (agent.detail.isNotEmpty() || agent.meta.isNotEmpty()) {
+                {
+                    Column {
+                        if (agent.detail.isNotEmpty()) {
+                            Text(
+                                text = agent.detail,
+                                style = MiuixTheme.textStyles.body2,
+                                color = colors.onSurfaceVariantSummary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (agent.meta.isNotEmpty()) {
+                            Text(
+                                text = agent.meta,
+                                style =
+                                    MiuixTheme.textStyles.footnote1.copy(
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                color = colors.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            } else {
+                null
+            },
     ) {
         Text(
             text = agent.label,
-            style = MiuixTheme.textStyles.body1,
+            style = labelStyle,
             fontWeight = ZetaFontWeight.ItemTitle,
             color = if (onOpen == null) colors.onSurfaceVariantSummary else colors.onBackground,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (agent.detail.isNotEmpty()) {
-            Text(
-                text = agent.detail,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (agent.meta.isNotEmpty()) {
-            Text(
-                text = agent.meta,
-                style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }

@@ -1,21 +1,17 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
+import com.dzshzx.zeta.ui.components.FirstLineAlignedRow
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.noticeIcon
-import com.dzshzx.zeta.ui.components.rememberLineHeight
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -35,7 +31,8 @@ fun SmallNote(
     maxLines: Int = Int.MAX_VALUE,
 ) {
     val style =
-        if (mono) MiuixTheme.textStyles.footnote1.mono() else MiuixTheme.textStyles.footnote1
+        if (mono) MiuixTheme.textStyles.footnote1.mono()
+        else MiuixTheme.textStyles.footnote1.copy(lineHeightStyle = EditorialLineHeightStyle)
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val overflow = if (maxLines < Int.MAX_VALUE) TextOverflow.Ellipsis else TextOverflow.Clip
     @Composable
@@ -50,18 +47,20 @@ fun SmallNote(
         )
     }
     if (!error) return Note(modifier)
-    Row(modifier) {
-        Box(Modifier.height(rememberLineHeight(style)), contentAlignment = Alignment.Center) {
+    FirstLineAlignedRow(
+        firstLineStyle = style,
+        modifier = modifier,
+        leading = {
             Icon(
                 imageVector = noticeIcon(StatusTone.Error),
                 contentDescription = null,
-                modifier = Modifier.size(ErrorIconSize),
+                modifier = Modifier.size(ZetaIconSize.Sm),
                 tint = statusColor(StatusTone.Error),
             )
-        }
-        Spacer(Modifier.width(4.dp))
+        },
+        leadingGap = ZetaSpacing.Xs,
+        fillContent = false,
+    ) {
         Note(Modifier)
     }
 }
-
-private val ErrorIconSize = 14.dp

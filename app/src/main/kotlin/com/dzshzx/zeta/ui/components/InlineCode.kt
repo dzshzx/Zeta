@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.components
 
 import android.graphics.Rect as AndroidRect
+import android.graphics.Typeface
+import android.os.LocaleList
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -12,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -25,20 +26,34 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 const val INLINE_CODE_TAG = "zeta.inlineCode"
 
 private const val INLINE_CODE_EM = 0.87f
+private const val INLINE_CODE_BASELINE_SHIFT = 0.08f
+private const val VERTICAL_PAD_EM = 0.08f
+private const val MIN_HALF_GAP_DP = 0.5f
 
-internal val InlineCodeFont =
+/** 无基线偏移的等宽内联字形，专供围栏代码块（`ComposerMark.CodeBlock`）等无胶囊场景。 */
+internal val MonoCodeFont =
     SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em, letterSpacing = 0.sp)
+
+/** 行内代码胶囊字形：含静态光学基线微抬，对齐正文 CJK 中线；线程安全可用于后台解析。 */
+internal val InlineCodeFont =
+    MonoCodeFont.copy(baselineShift = BaselineShift(INLINE_CODE_BASELINE_SHIFT))
 
 /** 行内代码两端的留白样式：用比例字族的不间断空格控制宽度在约 0.30em，避免落进等宽字族拉成一整格，也避免在行首被断行拆开或在行尾/段尾被裁剪。 */
 private val InlineCodePadStyle =
@@ -205,8 +220,67 @@ internal class PreparedCodeRange(
     val start: Int,
     val end: Int,
     val fill: Color,
-    val blockPx: Float,
+    val codePx: Float,
+    val outerPx: Float,
+    val shiftPx: Float,
+    val bodyCenterRel: Float,
+    val inkTopRel: Float,
+    val inkBottomRel: Float,
+    val verticalPad: Float,
+    val desiredHalf: Float,
+    val minHalfGapPx: Float,
 )
+
+@JvmInline
+internal value class CapsuleVerticalSpan(private val packed: Long) {
+    val top: Float
+        get() = Float.fromBits((packed ushr 32).toInt())
+
+    val bottom: Float
+        get() = Float.fromBits(packed.toInt())
+
+    constructor(
+        top: Float,
+        bottom: Float,
+    ) : this((top.toRawBits().toLong() shl 32) or (bottom.toRawBits().toLong() and 0xFFFFFFFFL))
+}
+
+internal fun computeCapsuleVerticalBounds(
+    baseline: Float,
+    lineTop: Float,
+    lineBottom: Float,
+    bodyCenterRel: Float,
+    inkTopRel: Float,
+    inkBottomRel: Float,
+    verticalPad: Float,
+    desiredHalf: Float,
+    minHalfGapPx: Float,
+): CapsuleVerticalSpan {
+    val lineHeight = (lineBottom - lineTop).coerceAtLeast(0f)
+    if (lineHeight <= 0f) return CapsuleVerticalSpan(lineTop, lineBottom)
+    val inkTop = baseline + inkTopRel
+    val inkBottom = baseline + inkBottomRel
+    val inkHeight = (inkBottom - inkTop).coerceAtLeast(0f)
+    val maxGapInset = ((lineHeight - inkHeight) / 2f).coerceAtLeast(0f)
+    val gapInset = minOf(minHalfGapPx, lineHeight * 0.1f, maxGapInset)
+    val safeTop = lineTop + gapInset
+    val safeBottom = lineBottom - gapInset
+    val center = baseline + bodyCenterRel
+    val desiredTop = center - desiredHalf
+    val desiredBottom = center + desiredHalf
+    val symHalf = minOf(desiredHalf, center - safeTop, safeBottom - center).coerceAtLeast(0f)
+    var top = center - symHalf
+    var bottom = center + symHalf
+    if (top > inkTop || bottom < inkBottom) {
+        val paddedInkTop = maxOf(desiredTop, inkTop - verticalPad)
+        val paddedInkBottom = minOf(desiredBottom, inkBottom + verticalPad)
+        top = minOf(top, maxOf(safeTop, paddedInkTop))
+        bottom = maxOf(bottom, minOf(safeBottom, paddedInkBottom))
+    }
+    top = top.coerceIn(lineTop, lineBottom)
+    bottom = bottom.coerceIn(top, lineBottom)
+    return CapsuleVerticalSpan(top, bottom)
+}
 
 internal class PreparedInlineCode(
     val ranges: Array<PreparedCodeRange>,
@@ -233,6 +307,20 @@ internal class PreparedInlineCode(
     }
 }
 
+private data class TypefaceKey(
+    val fontFamily: FontFamily?,
+    val fontWeight: FontWeight,
+    val fontStyle: FontStyle,
+    val fontSynthesis: FontSynthesis,
+)
+
+private class IndexedMetricSpan(
+    val order: Int,
+    val start: Int,
+    val end: Int,
+    val span: SpanStyle,
+)
+
 internal fun prepareInlineCode(
     layout: TextLayoutResult,
     annotated: AnnotatedString,
@@ -243,15 +331,47 @@ internal fun prepareInlineCode(
         if (isSortedByStart(rawRanges)) rawRanges else rawRanges.sortedBy { it.start }
     val textLen = layout.layoutInput.text.length
     val density = layout.layoutInput.density
-    val fontSize = layout.layoutInput.style.fontSize
+    val baseStyle = layout.layoutInput.style
+    val fontSize = baseStyle.fontSize
     val bodyPx =
         with(density) {
             if (fontSize.isSpecified) fontSize.toPx() else FALLBACK_FONT_SP.sp.toPx()
         }
+    val resolver = layout.layoutInput.fontFamilyResolver
+    val typefaceCache = HashMap<TypefaceKey, Typeface?>(4)
+    fun resolveTypeface(
+        fontFamily: FontFamily?,
+        fontWeight: FontWeight,
+        fontStyle: FontStyle,
+        fontSynthesis: FontSynthesis,
+    ): Typeface? {
+        val key = TypefaceKey(fontFamily, fontWeight, fontStyle, fontSynthesis)
+        return typefaceCache.getOrPut(key) {
+            resolver
+                .resolve(
+                    fontFamily = fontFamily,
+                    fontWeight = fontWeight,
+                    fontStyle = fontStyle,
+                    fontSynthesis = fontSynthesis,
+                )
+                .value as? Typeface
+        }
+    }
+    val baseFontFamily = baseStyle.fontFamily ?: FontFamily.Default
+    val baseFontWeight = baseStyle.fontWeight ?: ZetaFontWeight.Body
+    val baseFontStyle = baseStyle.fontStyle ?: FontStyle.Normal
+    val baseFontSynthesis = baseStyle.fontSynthesis ?: FontSynthesis.All
+    val baseTypeface =
+        resolveTypeface(baseFontFamily, baseFontWeight, baseFontStyle, baseFontSynthesis)
+    val localeTags =
+        baseStyle.localeList?.toTagsString() ?: LocaleList.getDefault().toLanguageTags()
+    val minHalfGapPx = MIN_HALF_GAP_DP * density.density
     val syntheticMask = annotated.inlineCodeSyntheticMask()
-    val fontSizeSpans = collectFontSizeSpans(annotated.spanStyles)
-    val active = ArrayList<IndexedFontSizeSpan>(4)
+    val metricSpans = collectMetricSpans(annotated.spanStyles)
+    val active = ArrayList<IndexedMetricSpan>(4)
+    val covering = ArrayList<IndexedMetricSpan>(4)
     var spanIdx = 0
+    var prevInnerStart = Int.MIN_VALUE
     var monotonicEnds = true
     var prevEnd = -1
     val prepared =
@@ -269,45 +389,121 @@ internal fun prepareInlineCode(
                     syntheticMask[end - 1]
             val innerStart = if (hasPads) start + 1 else start
             val innerEnd = if (hasPads) end - 1 else end
-            while (spanIdx < fontSizeSpans.size && fontSizeSpans[spanIdx].start <= innerStart) {
-                active += fontSizeSpans[spanIdx]
+            if (innerStart < prevInnerStart) {
+                spanIdx = 0
+                active.clear()
+            }
+            prevInnerStart = innerStart
+            while (spanIdx < metricSpans.size && metricSpans[spanIdx].start <= innerStart) {
+                active += metricSpans[spanIdx]
                 spanIdx++
             }
             var write = 0
-            var bestOrder = -1
-            var bestSpan: IndexedFontSizeSpan? = null
+            covering.clear()
             for (k in active.indices) {
                 val s = active[k]
                 if (s.end < innerStart) continue
                 active[write++] = s
-                if (s.start <= innerStart && s.end >= innerEnd && s.order > bestOrder) {
-                    bestOrder = s.order
-                    bestSpan = s
+                if (s.start <= innerStart && s.end >= innerEnd) {
+                    covering += s
                 }
             }
             while (active.size > write) active.removeAt(active.lastIndex)
-            val resolvedFontSize = bestSpan?.fontSize
-            val blockPx =
-                if (resolvedFontSize == null) {
-                    if (hasPads) bodyPx else bodyPx * INLINE_CODE_EM
-                } else {
-                    when {
-                        resolvedFontSize.isEm -> bodyPx * resolvedFontSize.value
-                        resolvedFontSize.isSp -> with(density) { resolvedFontSize.toPx() }
-                        else -> bodyPx
-                    }
+            if (covering.size > 1) covering.sortBy { it.order }
+
+            // Pass 1：对齐 Compose setFontAttributes 语义，全覆盖 span 决定 codeTypeface，外层覆盖 span 决定
+            // outerTypeface
+            var codeFamily = baseFontFamily
+            var codeWeight = baseFontWeight
+            var codeStyle = baseFontStyle
+            var codeSynthesis = baseFontSynthesis
+            var outerFamily = baseFontFamily
+            var outerWeight = baseFontWeight
+            var outerStyle = baseFontStyle
+            var outerSynthesis = baseFontSynthesis
+            for (k in covering.indices) {
+                val s = covering[k]
+                val item = s.span
+                val isOuter = s.start < innerStart || s.end > innerEnd
+                item.fontFamily?.let {
+                    codeFamily = it
+                    if (isOuter) outerFamily = it
                 }
-            PreparedCodeRange(start, end, fill, blockPx)
+                item.fontWeight?.let {
+                    codeWeight = it
+                    if (isOuter) outerWeight = it
+                }
+                item.fontStyle?.let {
+                    codeStyle = it
+                    if (isOuter) outerStyle = it
+                }
+                item.fontSynthesis?.let {
+                    codeSynthesis = it
+                    if (isOuter) outerSynthesis = it
+                }
+            }
+            val codeTypeface =
+                if (covering.isEmpty()) baseTypeface
+                else resolveTypeface(codeFamily, codeWeight, codeStyle, codeSynthesis)
+            val outerTypeface =
+                if (covering.isEmpty()) baseTypeface
+                else resolveTypeface(outerFamily, outerWeight, outerStyle, outerSynthesis)
+
+            // Pass 2：对齐 Compose setSpanStyle 语义，按原始顺序先应用 baselineShift 再应用 fontSize
+            var currentPx = bodyPx
+            var outerPx = bodyPx
+            var shiftPx = 0f
+            for (k in covering.indices) {
+                val s = covering[k]
+                val item = s.span
+                val bs = item.baselineShift
+                if (bs != null && bs.multiplier.isFinite() && bs.multiplier != 0f) {
+                    val preAscent =
+                        measureTextLineMetrics(codeTypeface, currentPx, localeTags).ascent
+                    shiftPx += ceil(preAscent.toDouble() * bs.multiplier).toInt().toFloat()
+                }
+                val fs = item.fontSize
+                if (fs.isSpecified) {
+                    val nextPx =
+                        when {
+                            fs.isEm -> currentPx * fs.value
+                            fs.isSp -> with(density) { fs.toPx() }.roundToInt().toFloat()
+                            else -> currentPx
+                        }
+                    if (s.start < innerStart || s.end > innerEnd) {
+                        outerPx = nextPx
+                    }
+                    currentPx = nextPx
+                }
+            }
+            val codePx = currentPx
+
+            // Pass 3：基于真实字体度量计算光学锚点、墨迹包络与期望半高
+            val bodyMetrics = measureTextLineMetrics(outerTypeface, outerPx, localeTags)
+            val codeMetrics = measureTextLineMetrics(codeTypeface, codePx, localeTags)
+            val bodyCenterRel = bodyMetrics.opticalInkCenter
+            val inkTopRel = codeMetrics.inkTop + shiftPx
+            val inkBottomRel = codeMetrics.inkBottom + shiftPx
+            val verticalPad = codePx * VERTICAL_PAD_EM
+            val desiredHalf =
+                maxOf(bodyCenterRel - inkTopRel, inkBottomRel - bodyCenterRel) + verticalPad
+            PreparedCodeRange(
+                start = start,
+                end = end,
+                fill = fill,
+                codePx = codePx,
+                outerPx = outerPx,
+                shiftPx = shiftPx,
+                bodyCenterRel = bodyCenterRel,
+                inkTopRel = inkTopRel,
+                inkBottomRel = inkBottomRel,
+                verticalPad = verticalPad,
+                desiredHalf = desiredHalf,
+                minHalfGapPx = minHalfGapPx,
+            )
         }
     return PreparedInlineCode(prepared, monotonicEnds)
 }
-
-private class IndexedFontSizeSpan(
-    val order: Int,
-    val start: Int,
-    val end: Int,
-    val fontSize: androidx.compose.ui.unit.TextUnit,
-)
 
 private fun isSortedByStart(ranges: List<AnnotatedString.Range<String>>): Boolean {
     for (i in 1 until ranges.size) {
@@ -316,18 +512,26 @@ private fun isSortedByStart(ranges: List<AnnotatedString.Range<String>>): Boolea
     return true
 }
 
-private fun collectFontSizeSpans(
+private fun collectMetricSpans(
     spanStyles: List<AnnotatedString.Range<SpanStyle>>,
-): List<IndexedFontSizeSpan> {
-    val out = ArrayList<IndexedFontSizeSpan>()
+): List<IndexedMetricSpan> {
+    val out = ArrayList<IndexedMetricSpan>()
     var sorted = true
     var prevStart = Int.MIN_VALUE
     for (i in spanStyles.indices) {
         val s = spanStyles[i]
-        if (!s.item.fontSize.isSpecified) continue
+        val item = s.item
+        val affectsMetrics =
+            item.fontSize.isSpecified ||
+                item.fontFamily != null ||
+                item.fontWeight != null ||
+                item.fontStyle != null ||
+                item.fontSynthesis != null ||
+                item.baselineShift != null
+        if (!affectsMetrics) continue
         if (s.start < prevStart) sorted = false
         prevStart = s.start
-        out += IndexedFontSizeSpan(i, s.start, s.end, s.item.fontSize)
+        out += IndexedMetricSpan(i, s.start, s.end, item)
     }
     if (!sorted) out.sortBy { it.start }
     return out
@@ -341,9 +545,7 @@ private fun TextLayoutResult.computeRangeBlocks(range: PreparedCodeRange): List<
         val line = getLineForOffset(start)
         val segmentEnd = minOf(range.end, getLineEnd(line))
         if (segmentEnd <= start) break
-        segmentBlock(rawText, line, start, segmentEnd, range.start, range.end, range.blockPx)?.let {
-            out += it
-        }
+        segmentBlock(rawText, line, start, segmentEnd, range)?.let { out += it }
         start = segmentEnd
     }
     return out
@@ -354,22 +556,20 @@ private fun TextLayoutResult.segmentBlock(
     line: Int,
     start: Int,
     end: Int,
-    codeStart: Int,
-    codeEnd: Int,
-    codePx: Float,
+    range: PreparedCodeRange,
 ): Rect? {
     var first = start
     while (first < end && text[first].isBreakableWhitespace()) first++
     var last = end - 1
     while (last >= first && text[last].isBreakableWhitespace()) last--
     if (first > last) return null
-    val pad = codePx * PAD_EM
+    val pad = range.codePx * PAD_EM
     val lineStart = getLineStart(line)
     val lineEnd = getLineEnd(line)
     val visibleLineEnd = getLineEnd(line, visibleEnd = true)
-    val leftIsFull = start == codeStart
+    val leftIsFull = start == range.start
     val leftIdx = if (leftIsFull) start else first
-    val rightIsFull = end == codeEnd && end <= visibleLineEnd
+    val rightIsFull = end == range.end && end <= visibleLineEnd
     val rightIdx = if (rightIsFull) end - 1 else last
     val ellipsized = isLineEllipsized(line)
     val pureLtr =
@@ -401,18 +601,23 @@ private fun TextLayoutResult.segmentBlock(
             if (rightIsFull && !ellipsized) it else it.coerceAtMost(size.width.toFloat())
         }
     if (right <= left) return null
-    val baseline = getLineBaseline(line)
-    return Rect(
-        offset = Offset(left, baseline - codePx * ASCENT_EM),
-        size = Size(right - left, codePx * (ASCENT_EM + DESCENT_EM)),
-    )
+    val span =
+        computeCapsuleVerticalBounds(
+            baseline = getLineBaseline(line),
+            lineTop = getLineTop(line),
+            lineBottom = getLineBottom(line),
+            bodyCenterRel = range.bodyCenterRel,
+            inkTopRel = range.inkTopRel,
+            inkBottomRel = range.inkBottomRel,
+            verticalPad = range.verticalPad,
+            desiredHalf = range.desiredHalf,
+            minHalfGapPx = range.minHalfGapPx,
+        )
+    if (span.bottom <= span.top) return null
+    return Rect(left, span.top, right, span.bottom)
 }
 
 private fun Char.isBreakableWhitespace(): Boolean = this != INLINE_CODE_PAD && isWhitespace()
-
-// 行内代码胶囊的垂直包络（基于字号 em 比例）：匹配 JetBrains Mono（asc≈0.73em, desc≈0.23em），上下留白视觉对称
-private const val ASCENT_EM = 0.94f
-private const val DESCENT_EM = 0.38f
 
 private const val PAD_EM = 0.34f
 
