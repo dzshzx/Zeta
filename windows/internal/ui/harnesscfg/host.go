@@ -66,27 +66,35 @@ func (f *thinkingTranslateForm) syncBusy() {
 	f.busy = f.saving || f.testing
 }
 
-func (f *thinkingTranslateForm) needsKeyOnOriginChange() bool {
-	if !f.hasKey || f.clearKey || strings.TrimSpace(f.apiKey) != "" {
+func endpointNeedsKeyOnOriginChange(hasKeySlot, clearKey bool, apiKey, origBaseURL, baseURL string) bool {
+	if !hasKeySlot || clearKey || strings.TrimSpace(apiKey) != "" {
 		return false
 	}
-	orig := strings.TrimSpace(f.origBaseURL)
-	cur := strings.TrimSpace(f.baseURL)
+	orig := strings.TrimSpace(origBaseURL)
+	cur := strings.TrimSpace(baseURL)
 	if cur == "" {
 		return false
 	}
 	return !openaiclient.SameOrigin(orig, cur)
 }
 
-func (f *thinkingTranslateForm) apiKeyPatch() *string {
-	if trimmed := strings.TrimSpace(f.apiKey); trimmed != "" {
+func endpointAPIKeyPatch(apiKey string, clearKey bool) *string {
+	if trimmed := strings.TrimSpace(apiKey); trimmed != "" {
 		return &trimmed
 	}
-	if f.clearKey {
+	if clearKey {
 		empty := ""
 		return &empty
 	}
 	return nil
+}
+
+func (f *thinkingTranslateForm) needsKeyOnOriginChange() bool {
+	return endpointNeedsKeyOnOriginChange(f.hasKey, f.clearKey, f.apiKey, f.origBaseURL, f.baseURL)
+}
+
+func (f *thinkingTranslateForm) apiKeyPatch() *string {
+	return endpointAPIKeyPatch(f.apiKey, f.clearKey)
 }
 
 // NewHost 建一台主机的整台设置；core 是那台的核心（system.settings 与 config.peer_mcp.* 不分工具；离线时可传 nil），run、post 同 Options。

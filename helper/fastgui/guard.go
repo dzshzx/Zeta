@@ -29,14 +29,22 @@ type windowEntry struct {
 // LoopGuard detects ANR dialogs, repeated black/blank frames, identical image stalls,
 // consecutive repeated actions, A-B-A-B oscillations, and unproductive wait loops.
 type LoopGuard struct {
-	lastActionSig  string
-	sameActionCnt  int
-	lastObsHash    string
-	lastTreeHash   string
-	lastImgHash    string
-	sameImgStreak  int
-	blackImgStreak int
-	window         []windowEntry
+	lastActionSig           string
+	sameActionCnt           int
+	lastObsHash             string
+	lastTreeHash            string
+	lastImgHash             string
+	sameImgStreak           int
+	blackImgStreak          int
+	anrTurnStreak           int
+	blackAlertArmed         bool
+	blackStallTurns         int
+	turnSawANR              bool
+	turnBlackAlertFired     bool
+	turnHasNonBlackImg      bool
+	turnHasValidChangedTree bool
+	turnOpenedApp           bool
+	window                  []windowEntry
 }
 
 // NewLoopGuard constructs a clean LoopGuard for a single Executor.Run session.
@@ -154,6 +162,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		g.lastObsHash = ""
 		g.lastTreeHash = ""
 		obsChanged = false
+		g.turnOpenedApp = true
 	}
 
 	// Track control-tree changes independently from non-tree/error observations so alternating
@@ -169,11 +178,17 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		}
 		g.lastTreeHash = obsH
 	}
+	if treeChanged {
+		g.turnHasValidChangedTree = true
+	}
 
 	var imgHash string
 	hasImg := len(ev.ImageBytes) > 0
 	isBlack := false
 	isANR := IsANRDialogText(ev.ObsText)
+	if isANR {
+		g.turnSawANR = true
+	}
 	if hasImg {
 		prevImgHash := g.lastImgHash
 		if b, h, err := inspectImage(ev.ImageBytes); err == nil {
@@ -183,6 +198,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 				g.blackImgStreak++
 			} else {
 				g.blackImgStreak = 0
+				g.turnHasNonBlackImg = true
 			}
 		}
 		if imgHash != "" {
@@ -243,6 +259,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 
 	// Priority 2: Repeated black / blank frames (e.g., FLAG_SECURE or render failure).
 	if hasImg && isBlack && g.blackImgStreak >= 2 {
+		g.turnBlackAlertFired = true
 		res.Alert = &GuardAlert{
 			Turn:    ev.Turn,
 			Kind:    GuardBlackScreen,
@@ -326,4 +343,43 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 	}
 
 	return res
+}
+
+// EndTurn evaluates turn-level hard early-stop conditions, clears per-turn flags,
+// and returns a non-empty reason string when the run should stop as StatusBlocked.
+func (g *LoopGuard) EndTurn() string {
+	if g.turnSawANR {
+		g.anrTurnStreak++
+	} else {
+		g.anrTurnStreak = 0
+	}
+
+	if g.turnHasNonBlackImg || g.turnHasValidChangedTree || g.turnOpenedApp {
+		g.blackAlertArmed = false
+		g.blackStallTurns = 0
+	} else if g.turnBlackAlertFired {
+		if !g.blackAlertArmed {
+			g.blackAlertArmed = true
+			g.blackStallTurns = 0
+		} else {
+			g.blackStallTurns++
+		}
+	} else if g.blackAlertArmed {
+		g.blackStallTurns++
+	}
+
+	g.turnSawANR = false
+	g.turnBlackAlertFired = false
+	g.turnHasNonBlackImg = false
+	g.turnHasValidChangedTree = false
+	g.turnOpenedApp = false
+
+	switch {
+	case g.anrTurnStreak >= 3:
+		return "连续 3 轮检测到应用无响应（ANR）弹窗，已提前中止"
+	case g.blackAlertArmed && g.blackStallTurns >= 2:
+		return "持续检测到黑屏/防截屏且连续 2 轮无有效界面进展，已提前中止"
+	default:
+		return ""
+	}
 }

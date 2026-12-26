@@ -140,6 +140,21 @@ func (h *Hub) BulkCaller(backend string) (*coreapi.Client, error) {
 	return h.bulkCall(backend), nil
 }
 
+func newBulkCaller[Req, Res any](h *Hub, backend string, timeout time.Duration, call func(*coreapi.Client, context.Context, Req) (Res, error)) (func(context.Context, Req) (Res, error), error) {
+	core, err := h.BulkCaller(backend)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, req Req) (Res, error) {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return call(core, ctx, req)
+	}, nil
+}
+
 // FastGUITestCaller 经 serve[bulk] 在后台调用远端主机的 system.test_fastgui。
 // 须在 Hub 主线程通过 Hub.FastGUITestCaller 构造，之后可在后台 goroutine 并发安全调用，单次请求受 45s 超时约束。
 type FastGUITestCaller func(ctx context.Context, req coreapi.FastGUITestRequest) (coreapi.FastGUITestResult, error)
@@ -147,18 +162,7 @@ type FastGUITestCaller func(ctx context.Context, req coreapi.FastGUITestRequest)
 // FastGUITestCaller 构造针对指定主机的 FastGUI 端点连通性测试线程安全调用器（经 serve[bulk] + 45s 超时）。
 // 仅限 Hub 主线程调用；设备离线或已删除时返回不可用错误，不在 h.bulks 留下脏键。
 func (h *Hub) FastGUITestCaller(backend string) (FastGUITestCaller, error) {
-	core, err := h.BulkCaller(backend)
-	if err != nil {
-		return nil, err
-	}
-	return func(ctx context.Context, req coreapi.FastGUITestRequest) (coreapi.FastGUITestResult, error) {
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		ctx, cancel := context.WithTimeout(ctx, fastGUITestTimeout)
-		defer cancel()
-		return core.TestFastGUI(ctx, req)
-	}, nil
+	return newBulkCaller(h, backend, fastGUITestTimeout, (*coreapi.Client).TestFastGUI)
 }
 
 func (h *Hub) bulkCall(backend string) *coreapi.Client {

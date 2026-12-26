@@ -242,27 +242,27 @@ func TestFastGUITestHandlerContextCancelAndDrain(t *testing.T) {
 		t.Fatal("RequestContext did not respond to cancellation")
 	}
 
-	// 2. Mux.Drain() 排空在途探测
+	// 2. 通过 core.Mux 验证 HandleAsync 跟踪、Idle() 与 Drain() 排空在途探测
 	var m core.Mux
 	m.HandleAsync("system.test_fastgui", h)
-	go func() {
-		_, _ = h.RequestContext(context.Background(), nil, core.Request{
-			Method: "system.test_fastgui",
-			Raw:    json.RawMessage(`{"base_url":"https://api.example.com/v1","model":"m1","api_key":""}`),
-		})
-	}()
+	res, err := m.Request(nil, core.Request{
+		Method: "system.test_fastgui",
+		Raw:    json.RawMessage(`{"base_url":"https://api.example.com/v1","model":"m1","api_key":""}`),
+	})
+	if err != nil || res != core.Later {
+		t.Fatalf("expected core.Later from Mux.Request, got res=%v err=%v", res, err)
+	}
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):
 		t.Fatal("in-flight fastgui probe did not start")
 	}
-	if h.Idle() {
-		t.Fatal("handler should report not idle while probe is active")
+	if m.Idle() {
+		t.Fatal("mux should report not idle while probe is active")
 	}
 	drainDone := make(chan struct{})
 	go func() {
 		m.Drain()
-		h.Drain()
 		close(drainDone)
 	}()
 	select {
@@ -270,8 +270,14 @@ func TestFastGUITestHandlerContextCancelAndDrain(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("Drain did not complete promptly")
 	}
-	if !h.Idle() {
-		t.Fatal("handler should report idle after Drain")
+	if !m.Idle() {
+		t.Fatal("mux should report idle after Drain")
+	}
+	if _, err := m.Request(nil, core.Request{
+		Method: "system.test_fastgui",
+		Raw:    json.RawMessage(`{"base_url":"https://api.example.com/v1","model":"m1","api_key":""}`),
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled after Mux.Drain, got %v", err)
 	}
 }
 
@@ -712,8 +718,8 @@ func TestFastGUICorruptSettingsPreservesConfigErrorAndGentleDegrade(t *testing.T
 	if !got.Enabled {
 		t.Fatalf("syncFastGUIService must keep Enabled=true on settings read error, got %+v", got)
 	}
-	if got.ConfigError == "" {
-		t.Fatalf("syncFastGUIService must preserve ConfigError on settings read error, got %+v", got)
+	if got.ConfigError == "" || !strings.Contains(got.ConfigError, "切换备用") {
+		t.Fatalf("syncFastGUIService must preserve ConfigError with standby guidance on settings read error, got %+v", got)
 	}
 	if got.MaxTurns != next.EffectiveFastGUIMaxTurns() || got.StandbyCount != next.FastGUIStandbyCount() {
 		t.Fatalf("syncFastGUIService must keep MaxTurns=%d StandbyCount=%d, got %+v",

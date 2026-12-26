@@ -1193,4 +1193,61 @@ class HubBridgeStateTest {
         conv.leave()
         assertNull("会话离开后应清空详情缓存", conv.toolDetailCache.get(cacheKey))
     }
+
+    @Test
+    fun requestCoreSettingsCoalescesConcurrentColdReadsForSameBackend() {
+        val settings = runtime.deviceSettings
+        val backend = testHostId
+        val host =
+            RemoteHost(
+                id = backend,
+                customName = null,
+                target = "dev@host",
+                home = "/home/dev",
+                defaultCwd = "/home/dev",
+            )
+        val rpcStarted = CountDownLatch(1)
+        val releaseRpc = CountDownLatch(1)
+        val rpcCalls = AtomicInteger(0)
+        transport.onCore("system.settings") {
+            rpcCalls.incrementAndGet()
+            rpcStarted.countDown()
+            assertTrue(releaseRpc.await(5, TimeUnit.SECONDS))
+            buildJsonObject {
+                put("auto_title", true)
+                put("idle_minutes", 10)
+                put("next_suggestion", true)
+                put("fastgui_enabled", true)
+                put("fastgui_max_turns", 25)
+            }
+        }
+        assertTrue(bridge.start())
+        drain()
+        settings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(host),
+                coreSettingsByBackend = emptyMap(),
+            ),
+        )
+
+        val got1 = AtomicReference<Result<HubDeviceCoreSettings>?>(null)
+        val got2 = AtomicReference<Result<HubDeviceCoreSettings>?>(null)
+        settings.requestCoreSettings(backend, bridge, onlyIfMissing = true) { got1.set(it) }
+        assertTrue(rpcStarted.await(5, TimeUnit.SECONDS))
+        settings.requestCoreSettings(backend, bridge, onlyIfMissing = true) { got2.set(it) }
+        releaseRpc.countDown()
+
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (
+            (got1.get() == null || got2.get() == null) && System.currentTimeMillis() < deadline
+        ) {
+            idle()
+            Thread.sleep(10)
+        }
+        assertEquals(1, rpcCalls.get())
+        assertEquals(25, got1.get()?.getOrNull()?.fastguiMaxTurns)
+        assertEquals(25, got2.get()?.getOrNull()?.fastguiMaxTurns)
+        assertEquals(25, settings.coreSettings(backend)?.fastguiMaxTurns)
+    }
 }

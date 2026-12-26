@@ -404,7 +404,7 @@ class ThinkingTranslateSettingsTest : ComposeUiTest() {
         assertEquals("gpt-4.1-nano", updated!!.thinkingTranslateModel)
         assertEquals(2L, updated.thinkingTranslateKeyRev)
         assertFalse(
-            runtime.deviceSettings.hasPendingThinkingTranslateWrite(Fixtures.workstation.id),
+            runtime.deviceSettings.hasPendingCoreSettingsWrite(Fixtures.workstation.id),
         )
     }
 }

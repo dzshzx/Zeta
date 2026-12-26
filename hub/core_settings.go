@@ -135,13 +135,18 @@ func (h *Hub) applyCoreSettings(st *coreSettingsState, snap sessionproto.CoreSet
 // CoreSettings 返回设备 id 的主机核心设置快照以及是否已从目标主机同步过。
 // 尚未连上核心时，用默认值叠加本地尚未上迁的旧设置兜底，避免冷启动展示跳变。主线程调用。
 func (h *Hub) CoreSettings(id string) (sessionproto.CoreSettings, bool) {
-	return h.coreSettingsFor(id, nil)
+	cs, ready := h.coreSettingsRef(id, nil)
+	if ready {
+		return cs.Clone(), true
+	}
+	return cs, false
 }
 
-func (h *Hub) coreSettingsFor(id string, host *sshlink.Host) (sessionproto.CoreSettings, bool) {
+// coreSettingsRef 返回设备 id 的只读核心设置视图（ready 时不克隆切片字段，调用方严禁修改切片内容）。
+func (h *Hub) coreSettingsRef(id string, host *sshlink.Host) (sessionproto.CoreSettings, bool) {
 	st := h.coreSettings[id]
 	if st != nil && st.ready {
-		return st.snap.Clone(), true
+		return st.snap, true
 	}
 	defaultHarness := ""
 	if st != nil {
@@ -165,7 +170,7 @@ func (h *Hub) coreSettingsFor(id string, host *sshlink.Host) (sessionproto.CoreS
 
 // DefaultHarness 返回设备 id 上新对话默认使用的 CLI 工具（真值来自目标主机核心）。
 func (h *Hub) DefaultHarness(id string) string {
-	cs, _ := h.CoreSettings(id)
+	cs, _ := h.coreSettingsRef(id, nil)
 	if parsed, err := sessionproto.ParseHarness(cs.DefaultHarness); err == nil {
 		return parsed
 	}
@@ -176,16 +181,16 @@ func (h *Hub) DefaultHarness(id string) string {
 func (h *Hub) DefaultCwd(id string) string {
 	i := h.hostIndex(id)
 	if i < 0 {
-		cs, _ := h.CoreSettings(id)
+		cs, _ := h.coreSettingsRef(id, nil)
 		return cs.DefaultCwd
 	}
 	x := h.hosts[i]
-	cs, _ := h.coreSettingsFor(id, &x)
+	cs, _ := h.coreSettingsRef(id, &x)
 	return cmp.Or(cs.DefaultCwd, x.Home)
 }
 
 func (h *Hub) decorateHost(x sshlink.Host) sshlink.Host {
-	cs, _ := h.coreSettingsFor(x.ID, &x)
+	cs, _ := h.coreSettingsRef(x.ID, &x)
 	x.DefaultCwd = cmp.Or(cs.DefaultCwd, x.Home)
 	return x
 }

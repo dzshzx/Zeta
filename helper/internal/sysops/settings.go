@@ -148,7 +148,7 @@ func (s *SettingsStore) ReadSnapshot() (snap sessionproto.CoreSettings, keyErr e
 	if err != nil {
 		return s.snapshotLocked(stored, false, nil), nil, err
 	}
-	fgHasKey := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, true)
+	fgHasKey, _, _, _ := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, "", true)
 	key, _, _, keyErr := s.readThinkingKeyRawLocked()
 	if keyErr != nil {
 		return s.snapshotLocked(stored, false, fgHasKey), keyErr, nil
@@ -157,7 +157,7 @@ func (s *SettingsStore) ReadSnapshot() (snap sessionproto.CoreSettings, keyErr e
 }
 
 // ReadThinkingTranslateConfig 在同一把锁下原子读取当前主机核心设置快照与独立密钥文件中的 API Key。
-// API Key 仅供主机核心内存内部使用，严禁写入 settings.json、日志或任何 RPC 响应。
+// 跳过无关的 FastGUI 密钥探测；API Key 仅供主机核心内存内部使用，严禁写入 settings.json、日志或任何 RPC 响应。
 func (s *SettingsStore) ReadThinkingTranslateConfig() (sessionproto.CoreSettings, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -165,16 +165,15 @@ func (s *SettingsStore) ReadThinkingTranslateConfig() (sessionproto.CoreSettings
 	if err != nil {
 		return s.snapshotLocked(stored, false, nil), "", err
 	}
-	fgHasKey := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, false)
 	key, _, _, err := s.readThinkingKeyRawLocked()
 	if err != nil {
-		return s.snapshotLocked(stored, false, fgHasKey), "", err
+		return s.snapshotLocked(stored, false, nil), "", err
 	}
-	return s.snapshotLocked(stored, key != "", fgHasKey), key, nil
+	return s.snapshotLocked(stored, key != "", nil), key, nil
 }
 
 // ReadFastGUIConfig 在同一把锁下原子读取当前主机 FastGUI 配置快照与激活端点版本化密钥。
-// 若当前激活端点声明了 KeyRev > 0 但对应版本密钥文件缺失或不可读，fail-closed 返回错误，绝不降级为无密钥请求。
+// 跳过无关的 thinking-translate-key；若当前激活端点声明了 KeyRev > 0 但对应版本密钥文件缺失或不可读，fail-closed 返回错误，绝不降级为无密钥请求。
 func (s *SettingsStore) ReadFastGUIConfig() (FastGUIConfig, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -182,45 +181,12 @@ func (s *SettingsStore) ReadFastGUIConfig() (FastGUIConfig, error) {
 	if err != nil {
 		return FastGUIConfig{Settings: s.snapshotLocked(stored, false, nil)}, err
 	}
-	ttKey, _, _, ttErr := s.readThinkingKeyRawLocked()
-	ttHasKey := ttErr == nil && ttKey != ""
-
 	activeID := ""
 	if stored.FastGUIActiveID != nil {
 		activeID = strings.TrimSpace(*stored.FastGUIActiveID)
 	}
-	fgHasKey := make(map[string]bool, len(stored.FastGUIEndpoints))
-	var (
-		activeKey    string
-		activeKeyErr error
-		activeName   string
-		activeHasRev bool
-	)
-	for _, ep := range stored.FastGUIEndpoints {
-		if ep.KeyRev == 0 {
-			fgHasKey[ep.ID] = false
-			continue
-		}
-		k, readErr := s.readFastGUIKeyVersionLocked(ep.ID, ep.KeyRev)
-		if readErr != nil {
-			fgHasKey[ep.ID] = false
-			if ep.ID == activeID {
-				activeKeyErr = readErr
-				activeName = ep.Name
-				activeHasRev = true
-			} else {
-				log.Printf("读取 FastGUI 端点 %q 密钥文件（v%d）失败，降级标记为无密钥：%v", ep.ID, ep.KeyRev, readErr)
-			}
-			continue
-		}
-		fgHasKey[ep.ID] = true
-		if ep.ID == activeID {
-			activeKey = k
-			activeHasRev = true
-		}
-	}
-
-	snap := s.snapshotLocked(stored, ttHasKey, fgHasKey)
+	fgHasKey, activeKey, activeHasRev, activeKeyErr := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, activeID, true)
+	snap := s.snapshotLocked(stored, false, fgHasKey)
 	active, hasActive := snap.ActiveFastGUIEndpoint()
 	cfg := FastGUIConfig{
 		Settings:     snap.Clone(),
@@ -233,7 +199,7 @@ func (s *SettingsStore) ReadFastGUIConfig() (FastGUIConfig, error) {
 	}
 	if cfg.Enabled && hasActive && activeHasRev && activeKeyErr != nil {
 		log.Printf("读取激活 FastGUI 端点 %q 密钥文件（v%d）失败：%v", active.ID, active.KeyRev, activeKeyErr)
-		return cfg, locales.Err("errFastGUIKeyUnavailable", "name", activeName)
+		return cfg, locales.Err("errFastGUIKeyUnavailable", "name", active.Name)
 	}
 	return cfg, nil
 }
@@ -366,7 +332,7 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 			keyPathExists = true
 		}
 	}
-	fgHasKey := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, false)
+	fgHasKey, _, _, _ := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, "", false)
 	prevSnap := s.snapshotLocked(stored, keyErr == nil && existingKey != "", fgHasKey)
 
 	oldBaseURL := ""
@@ -469,16 +435,11 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	}
 
 	nextSnap := s.snapshotLocked(stored, finalHasKey, fgHasKey)
-	var listeners []func(prev, next sessionproto.CoreSettings)
-	if changed && len(s.onChange) > 0 {
-		listeners = append(listeners, s.onChange...)
-	}
+	listeners := s.takeListenersLocked(changed)
 	locked = false
 	s.mu.Unlock()
 
-	for _, fn := range listeners {
-		fn(prevSnap.Clone(), nextSnap.Clone())
-	}
+	notifyListeners(listeners, prevSnap, nextSnap)
 	return nextSnap.Clone(), changed, nil
 }
 
@@ -524,9 +485,8 @@ func (s *SettingsStore) SaveFastGUIEndpoint(in FastGUIEndpointInput) (sessionpro
 	if err != nil {
 		return sessionproto.CoreSettings{}, false, err
 	}
-	ttKey, _, _, ttErr := s.readThinkingKeyRawLocked()
-	ttHasKey := ttErr == nil && ttKey != ""
-	fgHasKey := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, false)
+	ttHasKey := s.readThinkingHasKeyLocked()
+	fgHasKey, existingTargetKey, _, existingTargetErr := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, endpointID, false)
 	prevSnap := s.snapshotLocked(stored, ttHasKey, fgHasKey)
 
 	var (
@@ -576,12 +536,7 @@ func (s *SettingsStore) SaveFastGUIEndpoint(in FastGUIEndpointInput) (sessionpro
 				cleanupAfterOK = true
 			}
 		default:
-			sameExisting := false
-			if oldEp.KeyRev > 0 {
-				if existingKey, readErr := s.readFastGUIKeyVersionLocked(oldEp.ID, oldEp.KeyRev); readErr == nil && existingKey == trimmedKey {
-					sameExisting = true
-				}
-			}
+			sameExisting := oldEp.KeyRev > 0 && existingTargetErr == nil && existingTargetKey == trimmedKey
 			if sameExisting {
 				newKeyRev = oldEp.KeyRev
 				finalEpHasKey = true
@@ -651,17 +606,11 @@ func (s *SettingsStore) SaveFastGUIEndpoint(in FastGUIEndpointInput) (sessionpro
 	}
 	nextHasKey[endpointID] = finalEpHasKey
 	nextSnap := s.snapshotLocked(stored, ttHasKey, nextHasKey)
-
-	var listeners []func(prev, next sessionproto.CoreSettings)
-	if changed && len(s.onChange) > 0 {
-		listeners = append(listeners, s.onChange...)
-	}
+	listeners := s.takeListenersLocked(changed)
 	locked = false
 	s.mu.Unlock()
 
-	for _, fn := range listeners {
-		fn(prevSnap.Clone(), nextSnap.Clone())
-	}
+	notifyListeners(listeners, prevSnap, nextSnap)
 	return nextSnap.Clone(), changed, nil
 }
 
@@ -690,9 +639,8 @@ func (s *SettingsStore) DeleteFastGUIEndpoint(endpointID string) (sessionproto.C
 		return sessionproto.CoreSettings{}, false, locales.Err("errFastGUIEndpointNotFound")
 	}
 
-	ttKey, _, _, ttErr := s.readThinkingKeyRawLocked()
-	ttHasKey := ttErr == nil && ttKey != ""
-	fgHasKey := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, false)
+	ttHasKey := s.readThinkingHasKeyLocked()
+	fgHasKey, _, _, _ := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, "", false)
 	prevSnap := s.snapshotLocked(stored, ttHasKey, fgHasKey)
 
 	nextEndpoints := make([]storedFastGUIEndpoint, 0, len(stored.FastGUIEndpoints)-1)
@@ -713,17 +661,11 @@ func (s *SettingsStore) DeleteFastGUIEndpoint(endpointID string) (sessionproto.C
 
 	delete(fgHasKey, endpointID)
 	nextSnap := s.snapshotLocked(stored, ttHasKey, fgHasKey)
-
-	var listeners []func(prev, next sessionproto.CoreSettings)
-	if len(s.onChange) > 0 {
-		listeners = append(listeners, s.onChange...)
-	}
+	listeners := s.takeListenersLocked(true)
 	locked = false
 	s.mu.Unlock()
 
-	for _, fn := range listeners {
-		fn(prevSnap.Clone(), nextSnap.Clone())
-	}
+	notifyListeners(listeners, prevSnap, nextSnap)
 	return nextSnap.Clone(), true, nil
 }
 
@@ -777,41 +719,61 @@ func applyOptionalPositiveIntPatch(dst **int, src *int, ifUnset bool) bool {
 	return true
 }
 
-// ValidateThinkingTranslateEndpoint 校验思维链翻译的 BaseURL 与模型名；
-// allowEmpty 为 true 时忽略空值（用于局部补丁），为 false 时要求两者均非空且合法。
-func ValidateThinkingTranslateEndpoint(baseURL, model string, allowEmpty bool) error {
+func (s *SettingsStore) takeListenersLocked(changed bool) []func(prev, next sessionproto.CoreSettings) {
+	if !changed || len(s.onChange) == 0 {
+		return nil
+	}
+	out := make([]func(prev, next sessionproto.CoreSettings), len(s.onChange))
+	copy(out, s.onChange)
+	return out
+}
+
+func notifyListeners(listeners []func(prev, next sessionproto.CoreSettings), prev, next sessionproto.CoreSettings) {
+	for _, fn := range listeners {
+		fn(prev.Clone(), next.Clone())
+	}
+}
+
+func validateEndpointBaseAndModel(baseURL, model string, allowEmpty bool, baseURLErr, modelErr error) error {
 	if val := strings.TrimSpace(baseURL); val != "" || !allowEmpty {
 		if err := openaiclient.ValidateBaseURL(val); err != nil {
-			return locales.Err("errThinkingTranslateBaseURL")
+			return baseURLErr
 		}
 	}
 	if val := strings.TrimSpace(model); val != "" || !allowEmpty {
 		if err := openaiclient.ValidateModel(val); err != nil {
-			return locales.Err("errThinkingTranslateModel")
+			return modelErr
 		}
 	}
 	return nil
 }
 
-// ValidateThinkingTranslateAPIKey 去除首尾空白并校验思维链翻译 API Key 的长度与字符合法性。
-func ValidateThinkingTranslateAPIKey(raw string) (string, error) {
+func validateAPIKey(raw string, maxBytes int, tooLongErr, invalidErr error) (string, error) {
 	val := strings.TrimSpace(raw)
-	if len(val) > MaxThinkingTranslateKeyBytes {
-		return "", locales.Err("errThinkingTranslateKeyTooLong")
+	if len(val) > maxBytes {
+		return "", tooLongErr
 	}
 	if err := openaiclient.ValidateAPIKey(val); err != nil {
-		return "", locales.Err("errThinkingTranslateAPIKey")
+		return "", invalidErr
 	}
 	return val, nil
 }
 
+// ValidateThinkingTranslateEndpoint 校验思维链翻译的 BaseURL 与模型名；
+// allowEmpty 为 true 时忽略空值（用于局部补丁），为 false 时要求两者均非空且合法。
+func ValidateThinkingTranslateEndpoint(baseURL, model string, allowEmpty bool) error {
+	return validateEndpointBaseAndModel(baseURL, model, allowEmpty, locales.Err("errThinkingTranslateBaseURL"), locales.Err("errThinkingTranslateModel"))
+}
+
+// ValidateThinkingTranslateAPIKey 去除首尾空白并校验思维链翻译 API Key 的长度与字符合法性。
+func ValidateThinkingTranslateAPIKey(raw string) (string, error) {
+	return validateAPIKey(raw, MaxThinkingTranslateKeyBytes, locales.Err("errThinkingTranslateKeyTooLong"), locales.Err("errThinkingTranslateAPIKey"))
+}
+
 // ValidateFastGUIEndpointFields 校验 FastGUI 端点的 BaseURL、模型名与思考强度。
 func ValidateFastGUIEndpointFields(baseURL, model, effort string) error {
-	if err := openaiclient.ValidateBaseURL(strings.TrimSpace(baseURL)); err != nil {
-		return locales.Err("errFastGUIBaseURL")
-	}
-	if err := openaiclient.ValidateModel(strings.TrimSpace(model)); err != nil {
-		return locales.Err("errFastGUIModel")
+	if err := validateEndpointBaseAndModel(baseURL, model, false, locales.Err("errFastGUIBaseURL"), locales.Err("errFastGUIModel")); err != nil {
+		return err
 	}
 	if !sessionproto.ValidFastGUIReasoningEffort(strings.TrimSpace(effort)) {
 		return locales.Err("errFastGUIReasoningEffort")
@@ -821,14 +783,7 @@ func ValidateFastGUIEndpointFields(baseURL, model, effort string) error {
 
 // ValidateFastGUIAPIKey 去除首尾空白并校验 FastGUI API Key 的长度与字符合法性。
 func ValidateFastGUIAPIKey(raw string) (string, error) {
-	val := strings.TrimSpace(raw)
-	if len(val) > MaxFastGUIKeyBytes {
-		return "", locales.Err("errFastGUIKeyTooLong")
-	}
-	if err := openaiclient.ValidateAPIKey(val); err != nil {
-		return "", locales.Err("errFastGUIAPIKey")
-	}
-	return val, nil
+	return validateAPIKey(raw, MaxFastGUIKeyBytes, locales.Err("errFastGUIKeyTooLong"), locales.Err("errFastGUIAPIKey"))
 }
 
 func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
@@ -960,26 +915,38 @@ func (s *SettingsStore) readFastGUIKeyVersionLocked(endpointID string, keyRev ui
 	return key, nil
 }
 
-func (s *SettingsStore) probeFastGUIKeysLocked(endpoints []storedFastGUIEndpoint, logMissing bool) map[string]bool {
+func (s *SettingsStore) probeFastGUIKeysLocked(
+	endpoints []storedFastGUIEndpoint,
+	captureID string,
+	logMissing bool,
+) (hasKey map[string]bool, capturedKey string, capturedHasRev bool, capturedErr error) {
 	if len(endpoints) == 0 {
-		return nil
+		return nil, "", false, nil
 	}
-	out := make(map[string]bool, len(endpoints))
+	hasKey = make(map[string]bool, len(endpoints))
 	for _, ep := range endpoints {
 		if ep.KeyRev == 0 {
-			out[ep.ID] = false
+			hasKey[ep.ID] = false
 			continue
 		}
-		if _, err := s.readFastGUIKeyVersionLocked(ep.ID, ep.KeyRev); err != nil {
-			out[ep.ID] = false
-			if logMissing {
-				log.Printf("读取 FastGUI 端点 %q 密钥文件（v%d）失败，降级标记为无密钥：%v", ep.ID, ep.KeyRev, err)
+		k, readErr := s.readFastGUIKeyVersionLocked(ep.ID, ep.KeyRev)
+		if readErr != nil {
+			hasKey[ep.ID] = false
+			if captureID != "" && ep.ID == captureID {
+				capturedHasRev = true
+				capturedErr = readErr
+			} else if logMissing {
+				log.Printf("读取 FastGUI 端点 %q 密钥文件（v%d）失败，降级标记为无密钥：%v", ep.ID, ep.KeyRev, readErr)
 			}
 			continue
 		}
-		out[ep.ID] = true
+		hasKey[ep.ID] = true
+		if captureID != "" && ep.ID == captureID {
+			capturedKey = k
+			capturedHasRev = true
+		}
 	}
-	return out
+	return hasKey, capturedKey, capturedHasRev, capturedErr
 }
 
 func (s *SettingsStore) cleanupFastGUIKeyFiles(endpointID string, keepRev uint64) {
@@ -1007,6 +974,11 @@ func (s *SettingsStore) cleanupFastGUIKeyFiles(endpointID string, keepRev uint64
 		}
 		_ = s.removeKeyFile(filepath.Join(dir, name))
 	}
+}
+
+func (s *SettingsStore) readThinkingHasKeyLocked() bool {
+	key, _, _, err := s.readThinkingKeyRawLocked()
+	return err == nil && key != ""
 }
 
 func (s *SettingsStore) readThinkingKeyRawLocked() (string, []byte, bool, error) {

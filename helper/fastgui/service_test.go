@@ -342,3 +342,90 @@ func TestService_ConfigErrorAndConcurrentHotReloadRaceFree(t *testing.T) {
 		t.Fatalf("expected Idle() == true after race test")
 	}
 }
+
+func TestService_MetadataOnlyUpdateReusesClientPool(t *testing.T) {
+	var mu sync.Mutex
+	var remoteAddrs []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		remoteAddrs = append(remoteAddrs, r.RemoteAddr)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+
+	baseCfg := ServiceConfig{
+		Enabled:      true,
+		EndpointID:   "ep1",
+		EndpointName: "Endpoint 1",
+		BaseURL:      srv.URL,
+		APIKey:       "k1",
+		Model:        "m1",
+		MaxTurns:     10,
+		StandbyCount: 1,
+	}
+	svc := NewService(baseCfg)
+	defer svc.Drain()
+
+	caller := &fakeMCPCaller{tools: sampleAllTools()}
+	if _, err := svc.Run(context.Background(), caller, "warm", Config{}); err != nil {
+		t.Fatalf("warm run: %v", err)
+	}
+
+	svc.mu.Lock()
+	origClient := svc.client
+	svc.mu.Unlock()
+	if origClient == nil {
+		t.Fatalf("expected initialized client")
+	}
+
+	// Update metadata only: EndpointID, EndpointName, MaxTurns, StandbyCount.
+	metaCfg := baseCfg
+	metaCfg.EndpointID = "ep1-renamed"
+	metaCfg.EndpointName = "Endpoint 1 Renamed"
+	metaCfg.MaxTurns = 25
+	metaCfg.StandbyCount = 3
+	if err := svc.UpdateConfig(metaCfg); err != nil {
+		t.Fatalf("metadata UpdateConfig: %v", err)
+	}
+
+	svc.mu.Lock()
+	afterMetaClient := svc.client
+	svc.mu.Unlock()
+	if afterMetaClient != origClient {
+		t.Fatalf("metadata-only UpdateConfig must reuse existing *Client instance")
+	}
+	gotCfg := svc.Config()
+	if gotCfg.EndpointID != "ep1-renamed" || gotCfg.EndpointName != "Endpoint 1 Renamed" || gotCfg.MaxTurns != 25 || gotCfg.StandbyCount != 3 {
+		t.Fatalf("metadata not updated in place: %+v", gotCfg)
+	}
+
+	res, err := svc.Run(context.Background(), caller, "reuse", Config{})
+	if err != nil {
+		t.Fatalf("reuse run: %v", err)
+	}
+	if res.EndpointName != "Endpoint 1 Renamed" {
+		t.Fatalf("EndpointName = %q, want updated metadata", res.EndpointName)
+	}
+	mu.Lock()
+	addrCount := len(remoteAddrs)
+	sameConn := addrCount == 2 && remoteAddrs[0] == remoteAddrs[1]
+	mu.Unlock()
+	if !sameConn {
+		t.Fatalf("expected Keep-Alive connection reuse across metadata update, remoteAddrs=%v", remoteAddrs)
+	}
+
+	// Changing a client-affecting field must rebuild *Client.
+	clientCfg := metaCfg
+	clientCfg.Model = "m2"
+	if err := svc.UpdateConfig(clientCfg); err != nil {
+		t.Fatalf("client UpdateConfig: %v", err)
+	}
+	svc.mu.Lock()
+	afterModelClient := svc.client
+	svc.mu.Unlock()
+	if afterModelClient == origClient {
+		t.Fatalf("changing Model must rebuild *Client")
+	}
+}

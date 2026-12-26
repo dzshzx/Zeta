@@ -112,34 +112,12 @@ func deniedToolInCall(binding conv.PhoneBinding, toolName string, args map[strin
 	if toolName != "" && binding.IsDenied(toolName) {
 		return toolName, true
 	}
-	if toolName != "run_steps" || args == nil {
-		return "", false
-	}
-	rawSteps, ok := args["steps"].([]any)
-	if !ok {
-		return "", false
-	}
-	for _, item := range rawSteps {
-		step, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		if op := stepOpName(step); op != "" && binding.IsDenied(op) {
+	for _, op := range fastgui.RunStepsOps(toolName, args) {
+		if op != "" && binding.IsDenied(op) {
 			return op, true
 		}
 	}
 	return "", false
-}
-
-func stepOpName(step map[string]any) string {
-	for _, key := range []string{"op", "action"} {
-		if raw, ok := step[key].(string); ok {
-			if op := strings.ToLower(strings.TrimSpace(raw)); op != "" {
-				return op
-			}
-		}
-	}
-	return ""
 }
 
 func sessionSlotKey(hasBinding bool, binding conv.PhoneBinding, hostKey, clientKey string) string {
@@ -244,19 +222,10 @@ func (t *activeGUITask) getAbortReason() string {
 }
 
 func (t *activeGUITask) matchesCancelEvent(ev conv.PhoneHostEvent) bool {
-	if ev.ConvKey != "" && t.initialConvKey != "" && ev.ConvKey == t.initialConvKey {
-		return true
-	}
-	if ev.HostKey != "" && t.hostKey != "" && ev.HostKey == t.hostKey {
-		return true
-	}
-	if ev.SessionID != "" && t.initialBinding.SessionID != "" && ev.SessionID == t.initialBinding.SessionID {
-		return true
-	}
-	return false
+	return cancelEventMatches(ev, t.initialConvKey, t.hostKey, t.initialBinding.SessionID)
 }
 
-func mcpTextToolReply(id json.RawMessage, text string, isError bool) map[string]any {
+func mcpTextResultJSON(id json.RawMessage, text string, isError bool) json.RawMessage {
 	b, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      id,
@@ -270,7 +239,11 @@ func mcpTextToolReply(id json.RawMessage, text string, isError bool) map[string]
 			},
 		},
 	})
-	return map[string]any{"response": json.RawMessage(b)}
+	return json.RawMessage(b)
+}
+
+func mcpTextToolReply(id json.RawMessage, text string, isError bool) map[string]any {
+	return map[string]any{"response": mcpTextResultJSON(id, text, isError)}
 }
 
 // handleRunGUITask 是 dispatchCallForWaiter 对 tools/call("run_gui_task") 的单一拦截入口：
@@ -292,137 +265,52 @@ func (h *Hub) handleRunGUITask(
 ) (any, error) {
 	params, err := parseRunGUITaskParams(rawArgs)
 	if err != nil {
+		h.clearWaiter(waiter)
 		return mcpTextToolReply(mcpID, err.Error(), true), nil
 	}
 
 	// 实时复核 FastGUI 服务就绪状态（未就绪直接拒单，不触发唤醒离线手机）。
 	if h.fastGUI == nil {
+		h.clearWaiter(waiter)
 		return mcpTextToolReply(mcpID, "主机未开启手机快速操作（FastGUI），请前往主机设置 → 手机快速操作启用并配置视觉模型端点。", true), nil
 	}
 	svcCfg := h.fastGUI.Config()
 	if svcCfg.ConfigError != "" {
+		h.clearWaiter(waiter)
 		return mcpTextToolReply(mcpID, svcCfg.ConfigError, true), nil
 	}
 	if !h.fastGUI.Ready() {
+		h.clearWaiter(waiter)
 		return mcpTextToolReply(mcpID, "主机未开启手机快速操作（FastGUI）或尚未配置有效的激活端点，请前往主机设置 → 手机快速操作检查配置。", true), nil
 	}
 
-	h.mu.Lock()
-	if waiter != nil && waiter.canceled {
-		delete(h.dispatchingWaiters, waiter)
-		h.mu.Unlock()
-		return core.Later, nil
-	}
-	if h.draining {
-		if waiter != nil {
-			delete(h.dispatchingWaiters, waiter)
-		}
-		h.mu.Unlock()
-		return nil, errors.New("核心正在退出，已中止手机任务")
-	}
-	dp := h.resolveProviderLocked(wantDeviceID)
-	if dp == nil || dp.client == nil {
-		h.mu.Unlock()
-		if !allowWake {
-			return nil, offlineErr()
-		}
-		wakeCfg := h.loadWakeConfig()
-		if wakeCfg.Command == "" {
-			return nil, offlineErr()
-		}
-		if h.tryEnqueueWake(c, replyID, hostEnv, clientKey, wantDeviceID, message, wakeCfg) {
-			return core.Later, nil
-		}
-		h.mu.Lock()
-		if h.draining {
-			h.mu.Unlock()
-			return nil, errors.New("核心正在退出，已中止手机任务")
-		}
-		dp = h.resolveProviderLocked(wantDeviceID)
-		if dp == nil || dp.client == nil {
-			h.mu.Unlock()
-			return nil, offlineErr()
-		}
-	}
-
-	fixedProv := dp.client
-	fixedSlot := h.clientDevice[fixedProv]
-	providerSnap := dp.snapshot
-
-	// 若 lookup 之后提供端发生切换，解锁按固定提供端刷新一次 binding，并重新校验对话归属、固定提供端与权限。
-	if hasBinding && int(fixedProv.ID()) != provID && h.lookup != nil {
-		prevConvKey := binding.ConvKey
-		h.mu.Unlock()
-		binding, hasBinding = h.lookup(hostKey, int(fixedProv.ID()))
-		if !hasBinding || (prevConvKey != "" && binding.ConvKey != prevConvKey) {
-			if waiter != nil {
-				h.mu.Lock()
-				delete(h.dispatchingWaiters, waiter)
-				h.mu.Unlock()
-			}
-			return nil, errors.New("所属对话已结束或切换，已中止手机操作")
-		}
-		if binding.IsDenied(runGUITaskToolName) {
-			if waiter != nil {
-				h.mu.Lock()
-				delete(h.dispatchingWaiters, waiter)
-				h.mu.Unlock()
-			}
-			return map[string]any{
-				"response": json.RawMessage(deniedToolCallReply(mcpID, runGUITaskToolName)),
-			}, nil
-		}
-		h.mu.Lock()
-		if waiter != nil && waiter.canceled {
-			delete(h.dispatchingWaiters, waiter)
-			h.mu.Unlock()
-			return core.Later, nil
-		}
-		if h.draining {
-			if waiter != nil {
-				delete(h.dispatchingWaiters, waiter)
-			}
-			h.mu.Unlock()
-			return nil, errors.New("核心正在退出，已中止手机任务")
-		}
-		if cur := h.providers[fixedSlot]; cur == nil || cur.client != fixedProv {
-			if waiter != nil {
-				delete(h.dispatchingWaiters, waiter)
-			}
-			h.mu.Unlock()
-			return nil, offlineErr()
-		}
-		providerSnap = h.providers[fixedSlot].snapshot
+	target, reply, err, locked := h.resolveDispatchTarget(
+		c, replyID, mcpID, runGUITaskToolName, nil,
+		hostEnv, hostKey, clientKey, wantDeviceID,
+		message, allowWake, waiter, binding, hasBinding, provID,
+		"核心正在退出，已中止手机任务", offlineErr,
+	)
+	if !locked {
+		return reply, err
 	}
 
 	// 原子登记主机进程内双向槽位互斥与物理主屏互斥。
-	sessSlot := sessionSlotKey(hasBinding, binding, hostKey, clientKey)
-	slotMutexKey := guiMutexKey(fixedSlot, sessSlot)
+	sessSlot := sessionSlotKey(target.hasBinding, target.binding, hostKey, clientKey)
+	slotMutexKey := guiMutexKey(target.slot, sessSlot)
 	if h.activeGUISlots[slotMutexKey] != "" || h.externalGUICalls[slotMutexKey] > 0 {
-		if waiter != nil {
-			delete(h.dispatchingWaiters, waiter)
-		}
+		h.clearWaiterLocked(waiter)
 		h.mu.Unlock()
 		return mcpTextToolReply(mcpID, "当前会话已有手机界面操作正在进行，请等待其完成后再调用 run_gui_task。", true), nil
 	}
-	if params.displayMode == fastgui.DisplayMain && h.mainDisplayTasks[fixedSlot] != "" {
-		if waiter != nil {
-			delete(h.dispatchingWaiters, waiter)
-		}
+	if params.displayMode == fastgui.DisplayMain && h.mainDisplayTasks[target.slot] != "" {
+		h.clearWaiterLocked(waiter)
 		h.mu.Unlock()
 		return mcpTextToolReply(mcpID, "该设备物理主屏正被另一项 run_gui_task 占用，请等待完成或改用 display: \"auto\" 在后台虚拟屏执行。", true), nil
 	}
-	if waiter != nil {
-		canceled := waiter.canceled
-		delete(h.dispatchingWaiters, waiter)
-		if canceled {
-			h.mu.Unlock()
-			return core.Later, nil
-		}
-	}
+	h.clearWaiterLocked(waiter)
 
 	// 裁剪显式 extra_tools 中命中禁令或递归工具名并记告警。
-	cleanExtra, extraWarnings := sanitizeExtraTools(params.extraTools, hasBinding, binding)
+	cleanExtra, extraWarnings := sanitizeExtraTools(params.extraTools, target.hasBinding, target.binding)
 	params.extraTools = cleanExtra
 
 	effectiveMax := params.maxTurns
@@ -447,16 +335,16 @@ func (h *Hub) handleRunGUITask(
 		caller:            c,
 		replyID:           slices.Clone(replyID),
 		mcpID:             slices.Clone(mcpID),
-		provider:          fixedProv,
-		deviceSlot:        fixedSlot,
+		provider:          target.provider,
+		deviceSlot:        target.slot,
 		guiSlotKey:        slotMutexKey,
 		usesMain:          params.displayMode == fastgui.DisplayMain,
-		providerSnap:      providerSnap,
+		providerSnap:      target.providerSnap,
 		hostKey:           hostKey,
 		clientKey:         clientKey,
-		initialHasBinding: hasBinding,
-		initialConvKey:    binding.ConvKey,
-		initialBinding:    binding,
+		initialHasBinding: target.hasBinding,
+		initialConvKey:    target.binding.ConvKey,
+		initialBinding:    target.binding,
 		params:            params,
 		effectiveMax:      effectiveMax,
 		extraWarnings:     extraWarnings,
@@ -467,7 +355,7 @@ func (h *Hub) handleRunGUITask(
 
 	h.activeGUISlots[slotMutexKey] = taskID
 	if task.usesMain {
-		h.mainDisplayTasks[fixedSlot] = taskID
+		h.mainDisplayTasks[target.slot] = taskID
 	}
 	h.guiTasks[taskID] = task
 	h.guiWG.Add(1)
@@ -520,23 +408,32 @@ func (h *Hub) runGUITask(task *activeGUITask) {
 		}
 		task.taskCancel()
 
-		// 释放所有主机进程内互斥标记与任务表项（defer 必释、零泄漏）。
+		// 先摘除任务表项并取出被延后的会话级取消事件；若需补发，暂保留槽位至锁外 Send 完成后再释放，
+		// 消除新调用插队超越旧取消的窗口（绝不持 h.mu 调 Send）。
+		releaseSlotsLocked := func() {
+			if h.activeGUISlots[task.guiSlotKey] == task.id {
+				delete(h.activeGUISlots, task.guiSlotKey)
+			}
+			if task.usesMain && h.mainDisplayTasks[task.deviceSlot] == task.id {
+				delete(h.mainDisplayTasks, task.deviceSlot)
+			}
+		}
 		h.mu.Lock()
-		if h.activeGUISlots[task.guiSlotKey] == task.id {
-			delete(h.activeGUISlots, task.guiSlotKey)
-		}
-		if task.usesMain && h.mainDisplayTasks[task.deviceSlot] == task.id {
-			delete(h.mainDisplayTasks, task.deviceSlot)
-		}
 		delete(h.guiTasks, task.id)
 		provOnline := task.provider != nil && h.providers[task.deviceSlot] != nil && h.providers[task.deviceSlot].client == task.provider
+		ev, hasCancel := task.takeHostCancel()
+		deferSend := provOnline && hasCancel
+		if !deferSend {
+			releaseSlotsLocked()
+		}
 		h.mu.Unlock()
 
-		// 任务（含兜底 release_gui）结束后补发被 OnCancel 延后的会话级无 request_id phone.cancel，复位手机端闸门。
-		if provOnline {
-			if ev, ok := task.takeHostCancel(); ok {
-				_ = task.provider.Send(buildSessionCancelMsg(ev, task.provider))
-			}
+		// 任务（含兜底 release_gui）结束后补发被 OnCancel 延后的会话级无 request_id phone.cancel，复位手机端闸门后再释放槽位。
+		if deferSend {
+			_ = task.provider.Send(buildSessionCancelMsg(ev, task.provider))
+			h.mu.Lock()
+			releaseSlotsLocked()
+			h.mu.Unlock()
 		}
 
 		if task.caller != nil && !task.isCallerGone() {
@@ -781,7 +678,7 @@ func (c *internalMCPCaller) CallTool(ctx context.Context, name string, args map[
 
 func decodeMCPToolResult(rawResp json.RawMessage) (fastgui.ToolResult, error) {
 	var rpcResp struct {
-		Result json.RawMessage `json:"result"`
+		Result *fastgui.ToolResult `json:"result"`
 		Error  *struct {
 			Code    int    `json:"code"`
 			Message string `json:"message"`
@@ -793,14 +690,10 @@ func decodeMCPToolResult(rawResp json.RawMessage) (fastgui.ToolResult, error) {
 	if rpcResp.Error != nil {
 		return fastgui.ToolResult{}, fmt.Errorf("phone MCP error %d: %s", rpcResp.Error.Code, rpcResp.Error.Message)
 	}
-	if len(bytes.TrimSpace(rpcResp.Result)) == 0 {
-		return fastgui.ToolResult{}, errors.New("phone returned empty MCP result")
+	if rpcResp.Result == nil {
+		return fastgui.ToolResult{}, nil
 	}
-	var out fastgui.ToolResult
-	if err := json.Unmarshal(rpcResp.Result, &out); err != nil {
-		return fastgui.ToolResult{}, fmt.Errorf("decode phone tool result: %w", err)
-	}
-	return out, nil
+	return *rpcResp.Result, nil
 }
 
 // sendInternalRPC 向固定提供端发送一条内部 MCP 请求并经一次性完成通道等待回包：
@@ -869,11 +762,8 @@ func (c *internalMCPCaller) sendInternalRPC(
 	push["request_id"] = reqID
 	push["message"] = json.RawMessage(msgBytes)
 
-	// 在单条调用的小锁 sendMu 内发送，绝不持 Hub.mu 调 prov.Send。
-	call.sendMu.Lock()
-	if call.canceled || ctx.Err() != nil {
-		call.canceled = true
-		call.sendMu.Unlock()
+	canceled, sendErr := call.sendOnProvider(ctx, push)
+	if canceled {
 		h.mu.Lock()
 		h.deletePendingLocked(reqID)
 		h.mu.Unlock()
@@ -883,11 +773,6 @@ func (c *internalMCPCaller) sendInternalRPC(
 		}
 		return nil, context.Canceled
 	}
-	sendErr := fixedProv.Send(push)
-	if sendErr == nil {
-		call.sent = true
-	}
-	call.sendMu.Unlock()
 
 	if sendErr != nil {
 		h.mu.Lock()

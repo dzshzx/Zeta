@@ -277,7 +277,7 @@ func (c *Core) device(x sshlink.Host) Device {
 		ThinkingTranslateKeyRev:  cs.ThinkingTranslateKeyRev,
 		FastGUIEnabled:           cs.FastGUIEnabled,
 		FastGUIActiveID:          cs.FastGUIActiveID,
-		FastGUIEndpoints:         slices.Clone(cs.FastGUIEndpoints),
+		FastGUIEndpoints:         cs.FastGUIEndpoints,
 		FastGUIMaxTurns:          cs.FastGUIMaxTurns,
 		SettingsReady:            ready,
 		Unavailable:              h.Unavailable(x.ID),

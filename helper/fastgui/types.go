@@ -161,14 +161,7 @@ type ToolCallFunction = openaiclient.ToolCallFunction
 type Message = openaiclient.Message
 
 // TokenUsage aggregates prompt, cached, completion, and reasoning token counts.
-type TokenUsage openaiclient.TokenUsage
-
-func (u *TokenUsage) add(o TokenUsage) {
-	u.PromptTokens += o.PromptTokens
-	u.CachedTokens += o.CachedTokens
-	u.CompletionTokens += o.CompletionTokens
-	u.ReasoningTokens += o.ReasoningTokens
-}
+type TokenUsage = openaiclient.TokenUsage
 
 // GuardKind identifies the category of a LoopGuard intervention.
 type GuardKind string

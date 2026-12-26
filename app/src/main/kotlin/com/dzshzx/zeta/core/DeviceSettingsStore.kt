@@ -53,19 +53,17 @@ internal class CoreSettingsWriteHandle
 internal constructor(
     private val onSuccess: (HubDeviceCoreSettings) -> Unit,
     private val onFinish: () -> Unit,
-    private val onFinishWithoutSuccess: () -> Unit = onFinish,
 ) {
     private val finished = AtomicBoolean(false)
 
     fun applySuccess(settings: HubDeviceCoreSettings) {
         if (!finished.compareAndSet(false, true)) return
-        onFinish()
         onSuccess(settings)
     }
 
     fun finish() {
         if (!finished.compareAndSet(false, true)) return
-        onFinishWithoutSuccess()
+        onFinish()
     }
 }
 
@@ -189,7 +187,15 @@ internal constructor(
         var needsVerify: Boolean = false
     }
 
+    private class PendingCoreSettingsRead(
+        val bridge: HubBridge?,
+        val waiters: MutableList<(Result<HubDeviceCoreSettings>) -> Unit>,
+        val apply: (HubDeviceCoreSettings) -> Unit,
+    )
+
     private val coreSettingsWriteLock = Any()
+    private val coreSettingsReadLock = Any()
+    private val pendingCoreSettingsReads = mutableMapOf<String, PendingCoreSettingsRead>()
     private val hubCoreSettings = mutableStateMapOf<String, HubDeviceCoreSettings>()
     private val deferredCoreSettings = mutableMapOf<String, HubDeviceCoreSettings>()
     private val coreSettingsWriteBatches = mutableMapOf<String, CoreSettingsWriteBatch>()
@@ -314,8 +320,49 @@ internal constructor(
     private fun hasPendingCoreSettingsWriteLocked(backend: String): Boolean =
         coreSettingsWriteBatches[backend]?.activeTokens?.isNotEmpty() == true
 
-    internal fun hasPendingThinkingTranslateWrite(backend: String): Boolean =
-        hasPendingCoreSettingsWrite(backend)
+    /**
+     * 读取指定主机整机核心配置；同主机、同 [bridge] 已有读请求在途时合并回调共用单次 RPC，避免 `HostSettingsScreen` 同时挂载多个入口时双发
+     * `system.settings`。当 [onlyIfMissing] 为真且本地已有缓存时直接跳过。
+     */
+    internal fun requestCoreSettings(
+        backend: String,
+        bridge: HubBridge?,
+        onlyIfMissing: Boolean = false,
+        onResult: (Result<HubDeviceCoreSettings>) -> Unit,
+    ) {
+        if (onlyIfMissing && coreSettings(backend) != null) return
+        val pending: PendingCoreSettingsRead
+        synchronized(coreSettingsReadLock) {
+            val existing = pendingCoreSettingsReads[backend]
+            if (existing != null && existing.bridge === bridge) {
+                existing.waiters.add(onResult)
+                return
+            }
+            pending =
+                PendingCoreSettingsRead(
+                    bridge = bridge,
+                    waiters = mutableListOf(onResult),
+                    apply = beginCoreSettingsRequest(backend),
+                )
+            pendingCoreSettingsReads[backend] = pending
+        }
+        thread(name = "zeta-core-settings-read", isDaemon = true) {
+            val result = runCatching {
+                (bridge ?: throw ServeError(Strings.coreNotConnected())).coreSettings(backend)
+            }
+            main.post {
+                val waiters =
+                    synchronized(coreSettingsReadLock) {
+                        if (pendingCoreSettingsReads[backend] === pending) {
+                            pendingCoreSettingsReads.remove(backend)
+                        }
+                        pending.waiters.toList()
+                    }
+                result.onSuccess { pending.apply(it) }
+                waiters.forEach { it(result) }
+            }
+        }
+    }
 
     /** 只接收该主机不早于最近已应用读取的整机核心配置结果；不推进写代次以避免作废在途写入，新的写入、设备推送或删除主机都会使旧回调失效。 */
     internal fun beginCoreSettingsRequest(backend: String): (HubDeviceCoreSettings) -> Unit {
@@ -337,9 +384,6 @@ internal constructor(
             }
         }
     }
-
-    internal fun beginThinkingTranslateRequest(backend: String): (HubDeviceCoreSettings) -> Unit =
-        beginCoreSettingsRequest(backend)
 
     /** 写成功期间若遭遇过与写结果不同的跨端并发推送或重叠写乱序完成，触发一次轻量化 `system.settings` 核实回读，消除并发丢更新。 */
     private fun verifyCoreSettings(backend: String) {
@@ -369,6 +413,22 @@ internal constructor(
                 .activeTokens
                 .add(token)
         }
+        fun settleBatchLocked(
+            batch: CoreSettingsWriteBatch,
+        ): Pair<HubDeviceCoreSettings?, Boolean> {
+            if (batch.activeTokens.isNotEmpty()) return null to false
+            coreSettingsWriteBatches.remove(backend)
+            val deferred = deferredCoreSettings.remove(backend)
+            if (backend !in backends) return null to false
+            if (!batch.anySuccess) {
+                if (deferred == null) return null to false
+                writeGens.advance(domain)
+                hubCoreSettings[backend] = deferred
+                return deferred to false
+            }
+            val current = hubCoreSettings[backend]
+            return null to (batch.needsVerify || (deferred != null && deferred != current))
+        }
         return CoreSettingsWriteHandle(
             onSuccess = { cs ->
                 var notify: HubDeviceCoreSettings? = null
@@ -390,41 +450,20 @@ internal constructor(
                         // 重叠写乱序成功：无法单凭本地顺序判定远端最终胜出者，批次清空后需核实回读
                         batch.needsVerify = true
                     }
-                    if (batch.activeTokens.isEmpty()) {
-                        coreSettingsWriteBatches.remove(backend)
-                        val deferred = deferredCoreSettings.remove(backend)
-                        if (hostPresent) {
-                            val current = hubCoreSettings[backend]
-                            shouldVerify =
-                                batch.needsVerify || (deferred != null && deferred != current)
-                        }
-                    }
+                    shouldVerify = settleBatchLocked(batch).second
                 }
                 notify?.let { onCoreSettingsChanged(backend, it) }
                 if (shouldVerify) verifyCoreSettings(backend)
             },
-            onFinish = {},
-            onFinishWithoutSuccess = {
+            onFinish = {
                 var replay: HubDeviceCoreSettings? = null
                 var shouldVerify = false
                 synchronized(coreSettingsWriteLock) {
                     val batch = coreSettingsWriteBatches[backend] ?: return@synchronized
                     if (!batch.activeTokens.remove(token)) return@synchronized
-                    if (batch.activeTokens.isNotEmpty()) return@synchronized
-                    coreSettingsWriteBatches.remove(backend)
-                    val deferred = deferredCoreSettings.remove(backend)
-                    if (backend !in backends) return@synchronized
-                    if (!batch.anySuccess) {
-                        if (deferred != null) {
-                            writeGens.advance(domain)
-                            hubCoreSettings[backend] = deferred
-                            replay = deferred
-                        }
-                    } else {
-                        val current = hubCoreSettings[backend]
-                        shouldVerify =
-                            batch.needsVerify || (deferred != null && deferred != current)
-                    }
+                    val settled = settleBatchLocked(batch)
+                    replay = settled.first
+                    shouldVerify = settled.second
                 }
                 replay?.let { onCoreSettingsChanged(backend, it) }
                 if (shouldVerify) verifyCoreSettings(backend)
@@ -875,6 +914,9 @@ internal constructor(
         hubDefaultHarnesses.keys.forEach { if (it !in ids) removedBackends.add(it) }
         hubCoreIdleMinutes.keys.forEach { if (it !in ids) removedBackends.add(it) }
         hubCoreSettings.keys.forEach { if (it !in ids) removedBackends.add(it) }
+        synchronized(coreSettingsReadLock) {
+            pendingCoreSettingsReads.keys.retainAll { it in ids }
+        }
         synchronized(coreSettingsWriteLock) {
             coreSettingsWriteBatches.keys.forEach { if (it !in ids) removedBackends.add(it) }
             deferredCoreSettings.keys.forEach { if (it !in ids) removedBackends.add(it) }

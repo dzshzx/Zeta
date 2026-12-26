@@ -86,6 +86,24 @@ func (p *pendingCall) complete(resp json.RawMessage, err error) {
 	}
 }
 
+// sendOnProvider 在 sendMu 内串行化发送与取消，返回 canceled（已取消未发）与 sendErr。
+func (p *pendingCall) sendOnProvider(ctx context.Context, push map[string]any) (canceled bool, sendErr error) {
+	p.sendMu.Lock()
+	defer p.sendMu.Unlock()
+	if p.canceled || (ctx != nil && ctx.Err() != nil) {
+		p.canceled = true
+		return true, nil
+	}
+	if p.provider == nil {
+		return false, errors.New("provider is nil")
+	}
+	if err := p.provider.Send(push); err != nil {
+		return false, err
+	}
+	p.sent = true
+	return false, nil
+}
+
 // cancelIfSent 在单条调用的小锁内串行化 send 与 cancel，确保 phone.cancel 绝不先于 phone.call 发出且至多发一次。
 func (p *pendingCall) cancelIfSent() bool {
 	return p.cancelIfSentWithConv("")
@@ -255,6 +273,34 @@ func (h *Hub) releaseExternalGUISlotLocked(call *pendingCall) {
 	call.guiSlotKey = ""
 }
 
+func (h *Hub) collectTaskInternalCancelsLocked(match func(taskID string) bool) []*pendingCall {
+	var out []*pendingCall
+	for _, p := range h.pending {
+		if p.caller != nil || p.isCleanup || p.taskID == "" {
+			continue
+		}
+		if match == nil || match(p.taskID) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (h *Hub) clearWaiterLocked(w *wakeWaiter) {
+	if w != nil {
+		delete(h.dispatchingWaiters, w)
+	}
+}
+
+func (h *Hub) clearWaiter(w *wakeWaiter) {
+	if w == nil {
+		return
+	}
+	h.mu.Lock()
+	delete(h.dispatchingWaiters, w)
+	h.mu.Unlock()
+}
+
 func (h *Hub) abortTasksForProviderLocked(prov *core.Client, reason string) []context.CancelFunc {
 	var cancels []context.CancelFunc
 	for _, task := range h.guiTasks {
@@ -323,13 +369,10 @@ func (h *Hub) Gone(c *core.Client) {
 			}
 		}
 		if len(canceledTaskIDs) > 0 {
-			for _, p := range h.pending {
-				if p.caller == nil && !p.isCleanup && p.taskID != "" {
-					if _, ok := canceledTaskIDs[p.taskID]; ok {
-						internalCancels = append(internalCancels, p)
-					}
-				}
-			}
+			internalCancels = h.collectTaskInternalCancelsLocked(func(taskID string) bool {
+				_, ok := canceledTaskIDs[taskID]
+				return ok
+			})
 		}
 		if len(h.waiters) > 0 {
 			h.removeWaitersLocked(func(w *wakeWaiter) bool { return w.caller == c })
@@ -394,11 +437,7 @@ func (h *Hub) Drain() {
 	for _, task := range h.guiTasks {
 		taskCancels = append(taskCancels, task.taskCancel)
 	}
-	for _, p := range h.pending {
-		if p.caller == nil && !p.isCleanup && p.taskID != "" {
-			internalCancels = append(internalCancels, p)
-		}
-	}
+	internalCancels = h.collectTaskInternalCancelsLocked(nil)
 	fg = h.fastGUI
 	h.mu.Unlock()
 
@@ -455,19 +494,17 @@ func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
 			skipBroadcast[task.provider] = true
 		}
 	}
+	if len(matchedTaskIDs) > 0 {
+		internalCancels = h.collectTaskInternalCancelsLocked(func(taskID string) bool {
+			_, ok := matchedTaskIDs[taskID]
+			return ok
+		})
+	}
 	for _, p := range h.pending {
-		if p.provider == nil || h.clientDevice[p.provider] == "" {
+		if p.caller == nil || p.provider == nil || h.clientDevice[p.provider] == "" {
 			continue
 		}
-		if p.caller == nil {
-			if !p.isCleanup && p.taskID != "" {
-				if _, ok := matchedTaskIDs[p.taskID]; ok {
-					internalCancels = append(internalCancels, p)
-				}
-			}
-			continue
-		}
-		if pendingMatchesCancelEvent(p, ev) {
+		if cancelEventMatches(ev, p.convKey, p.hostKey, p.sessionID) {
 			extCancels = append(extCancels, pendingCancel{
 				call: p,
 				conv: ev.Holders[int(p.provider.ID())],
@@ -493,14 +530,14 @@ func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
 	}
 }
 
-func pendingMatchesCancelEvent(p *pendingCall, ev conv.PhoneHostEvent) bool {
-	if ev.ConvKey != "" && p.convKey != "" && ev.ConvKey == p.convKey {
+func cancelEventMatches(ev conv.PhoneHostEvent, convKey, hostKey, sessionID string) bool {
+	if ev.ConvKey != "" && convKey != "" && ev.ConvKey == convKey {
 		return true
 	}
-	if ev.HostKey != "" && p.hostKey != "" && ev.HostKey == p.hostKey {
+	if ev.HostKey != "" && hostKey != "" && ev.HostKey == hostKey {
 		return true
 	}
-	if ev.SessionID != "" && p.sessionID != "" && ev.SessionID == p.sessionID {
+	if ev.SessionID != "" && sessionID != "" && ev.SessionID == sessionID {
 		return true
 	}
 	return false
@@ -788,6 +825,131 @@ func (h *Hub) dispatchCall(c *core.Client, replyID json.RawMessage, hostEnv, cli
 	return h.dispatchCallForWaiter(c, replyID, hostEnv, clientKey, wantDeviceID, message, allowWake, nil)
 }
 
+type dispatchTarget struct {
+	provider     *core.Client
+	slot         string
+	providerSnap ToolCache
+	binding      conv.PhoneBinding
+	hasBinding   bool
+}
+
+// resolveDispatchTarget 统一处理 waiter.canceled / h.draining 守卫、提供端解析、按需唤醒、
+// 切端重查 binding 与权限复核，以及重查后的固定连接一致性校验。
+// - locked == true 时仍持有 h.mu，调用方须负责解锁并在退出/提交前调用 clearWaiterLocked；
+// - locked == false 时 h.mu 已释放且 waiter（如有）已从 dispatchingWaiters 清理。
+func (h *Hub) resolveDispatchTarget(
+	c *core.Client,
+	replyID json.RawMessage,
+	mcpID json.RawMessage,
+	toolName string,
+	argsMap map[string]any,
+	hostEnv, hostKey, clientKey, wantDeviceID string,
+	message json.RawMessage,
+	allowWake bool,
+	waiter *wakeWaiter,
+	binding conv.PhoneBinding,
+	hasBinding bool,
+	provID int,
+	drainingMsg string,
+	offlineErr func() error,
+) (target dispatchTarget, reply any, err error, locked bool) {
+	h.mu.Lock()
+	if waiter != nil && waiter.canceled {
+		h.clearWaiterLocked(waiter)
+		h.mu.Unlock()
+		return dispatchTarget{}, core.Later, nil, false
+	}
+	if h.draining {
+		h.clearWaiterLocked(waiter)
+		h.mu.Unlock()
+		return dispatchTarget{}, nil, errors.New(drainingMsg), false
+	}
+	dp := h.resolveProviderLocked(wantDeviceID)
+	if dp == nil || dp.client == nil {
+		if !allowWake {
+			h.clearWaiterLocked(waiter)
+			h.mu.Unlock()
+			return dispatchTarget{}, nil, offlineErr(), false
+		}
+		h.mu.Unlock()
+		wakeCfg := h.loadWakeConfig()
+		if wakeCfg.Command == "" {
+			h.clearWaiter(waiter)
+			return dispatchTarget{}, nil, offlineErr(), false
+		}
+		if h.tryEnqueueWake(c, replyID, hostEnv, clientKey, wantDeviceID, message, wakeCfg) {
+			h.clearWaiter(waiter)
+			return dispatchTarget{}, core.Later, nil, false
+		}
+		h.mu.Lock()
+		if waiter != nil && waiter.canceled {
+			h.clearWaiterLocked(waiter)
+			h.mu.Unlock()
+			return dispatchTarget{}, core.Later, nil, false
+		}
+		if h.draining {
+			h.clearWaiterLocked(waiter)
+			h.mu.Unlock()
+			return dispatchTarget{}, nil, errors.New(drainingMsg), false
+		}
+		dp = h.resolveProviderLocked(wantDeviceID)
+		if dp == nil || dp.client == nil {
+			h.clearWaiterLocked(waiter)
+			h.mu.Unlock()
+			return dispatchTarget{}, nil, offlineErr(), false
+		}
+	}
+
+	fixedProv := dp.client
+	fixedSlot := h.clientDevice[fixedProv]
+	providerSnap := dp.snapshot
+
+	// 若 lookup 之后提供端发生切换，解锁按固定提供端刷新一次 binding，并重新校验对话归属、权限与固定连接。
+	if hasBinding && int(fixedProv.ID()) != provID && h.lookup != nil {
+		prevConvKey := binding.ConvKey
+		h.mu.Unlock()
+		binding, hasBinding = h.lookup(hostKey, int(fixedProv.ID()))
+		if !hasBinding || (prevConvKey != "" && binding.ConvKey != prevConvKey) {
+			h.clearWaiter(waiter)
+			return dispatchTarget{}, nil, errors.New("所属对话已结束或切换，已中止手机操作"), false
+		}
+		if toolName != "" {
+			if deniedName, denied := deniedToolInCall(binding, toolName, argsMap); denied {
+				h.clearWaiter(waiter)
+				return dispatchTarget{}, map[string]any{
+					"response": json.RawMessage(deniedToolCallReply(mcpID, deniedName)),
+				}, nil, false
+			}
+		}
+		h.mu.Lock()
+		if waiter != nil && waiter.canceled {
+			h.clearWaiterLocked(waiter)
+			h.mu.Unlock()
+			return dispatchTarget{}, core.Later, nil, false
+		}
+		if h.draining {
+			h.clearWaiterLocked(waiter)
+			h.mu.Unlock()
+			return dispatchTarget{}, nil, errors.New(drainingMsg), false
+		}
+		cur := h.providers[fixedSlot]
+		if cur == nil || cur.client != fixedProv {
+			h.clearWaiterLocked(waiter)
+			h.mu.Unlock()
+			return dispatchTarget{}, nil, offlineErr(), false
+		}
+		providerSnap = cur.snapshot
+	}
+
+	return dispatchTarget{
+		provider:     fixedProv,
+		slot:         fixedSlot,
+		providerSnap: providerSnap,
+		binding:      binding,
+		hasBinding:   hasBinding,
+	}, nil, nil, true
+}
+
 func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hostEnv, clientKey, wantDeviceID string, message json.RawMessage, allowWake bool, waiter *wakeWaiter) (any, error) {
 	offlineErr := func() error {
 		if wantDeviceID != "" {
@@ -798,7 +960,7 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 
 	h.mu.Lock()
 	if waiter != nil && waiter.canceled {
-		delete(h.dispatchingWaiters, waiter)
+		h.clearWaiterLocked(waiter)
 		h.mu.Unlock()
 		return core.Later, nil
 	}
@@ -817,7 +979,7 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 		binding, hasBinding = h.lookup(hostKey, provID)
 	}
 
-	// 在转发给手机端前，按对话最近一次 conv.send 的 rules 实时拦截被禁用的手机工具（含一层 run_steps op/action）。
+	// 在转发给手机端前解析一次 argsMap，供初检与切端复核复用，拦截被禁用的手机工具（含一层 run_steps op/action）。
 	var msgHead struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
@@ -827,12 +989,17 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 		} `json:"params"`
 	}
 	_ = json.Unmarshal(message, &msgHead)
-	if hasBinding && msgHead.Method == "tools/call" && msgHead.Params.Name != "" {
-		var argsMap map[string]any
-		if msgHead.Params.Name == "run_steps" && len(bytes.TrimSpace(msgHead.Params.Arguments)) > 0 {
+	toolName := ""
+	var argsMap map[string]any
+	if msgHead.Method == "tools/call" {
+		toolName = msgHead.Params.Name
+		if toolName == "run_steps" && len(bytes.TrimSpace(msgHead.Params.Arguments)) > 0 {
 			_ = json.Unmarshal(msgHead.Params.Arguments, &argsMap)
 		}
-		if deniedName, denied := deniedToolInCall(binding, msgHead.Params.Name, argsMap); denied {
+	}
+	if hasBinding && toolName != "" {
+		if deniedName, denied := deniedToolInCall(binding, toolName, argsMap); denied {
+			h.clearWaiter(waiter)
 			return map[string]any{
 				"response": json.RawMessage(deniedToolCallReply(msgHead.ID, deniedName)),
 			}, nil
@@ -840,7 +1007,7 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 	}
 
 	// 单一入口拦截 tools/call("run_gui_task")（天然覆盖 wake.go 重派）。
-	if msgHead.Method == "tools/call" && msgHead.Params.Name == runGUITaskToolName {
+	if toolName == runGUITaskToolName {
 		return h.handleRunGUITask(
 			c, replyID, msgHead.ID, msgHead.Params.Arguments,
 			hostEnv, hostKey, clientKey, wantDeviceID,
@@ -848,99 +1015,22 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 		)
 	}
 
-	isGUIExclusive := msgHead.Method == "tools/call" && isGUIExclusiveTool(msgHead.Params.Name)
+	isGUIExclusive := toolName != "" && isGUIExclusiveTool(toolName)
 
-	h.mu.Lock()
-	if waiter != nil && waiter.canceled {
-		delete(h.dispatchingWaiters, waiter)
-		h.mu.Unlock()
-		return core.Later, nil
-	}
-	if h.draining {
-		if waiter != nil {
-			delete(h.dispatchingWaiters, waiter)
-		}
-		h.mu.Unlock()
-		return nil, errors.New("核心正在退出，手机工具调用已中止")
-	}
-	prov = h.resolveClientLocked(wantDeviceID)
-	if prov == nil {
-		h.mu.Unlock()
-		if !allowWake {
-			return nil, offlineErr()
-		}
-		wakeCfg := h.loadWakeConfig()
-		if wakeCfg.Command == "" {
-			return nil, offlineErr()
-		}
-		if h.tryEnqueueWake(c, replyID, hostEnv, clientKey, wantDeviceID, message, wakeCfg) {
-			return core.Later, nil
-		}
-		h.mu.Lock()
-		if h.draining {
-			if waiter != nil {
-				delete(h.dispatchingWaiters, waiter)
-			}
-			h.mu.Unlock()
-			return nil, errors.New("核心正在退出，手机工具调用已中止")
-		}
-		prov = h.resolveClientLocked(wantDeviceID)
-		if prov == nil {
-			h.mu.Unlock()
-			return nil, offlineErr()
-		}
-	}
-	// 如果在 lookup 之后恰好换了提供端，重算一次 binding 并校验对话归属与工具禁令
-	if hasBinding && int(prov.ID()) != provID && h.lookup != nil {
-		prevConvKey := binding.ConvKey
-		h.mu.Unlock()
-		binding, hasBinding = h.lookup(hostKey, int(prov.ID()))
-		if !hasBinding || (prevConvKey != "" && binding.ConvKey != prevConvKey) {
-			if waiter != nil {
-				h.mu.Lock()
-				delete(h.dispatchingWaiters, waiter)
-				h.mu.Unlock()
-			}
-			return nil, errors.New("所属对话已结束或切换，已中止手机操作")
-		}
-		if msgHead.Method == "tools/call" && msgHead.Params.Name != "" {
-			var argsMap map[string]any
-			if msgHead.Params.Name == "run_steps" && len(bytes.TrimSpace(msgHead.Params.Arguments)) > 0 {
-				_ = json.Unmarshal(msgHead.Params.Arguments, &argsMap)
-			}
-			if deniedName, denied := deniedToolInCall(binding, msgHead.Params.Name, argsMap); denied {
-				if waiter != nil {
-					h.mu.Lock()
-					delete(h.dispatchingWaiters, waiter)
-					h.mu.Unlock()
-				}
-				return map[string]any{
-					"response": json.RawMessage(deniedToolCallReply(msgHead.ID, deniedName)),
-				}, nil
-			}
-		}
-		h.mu.Lock()
-		if h.draining {
-			if waiter != nil {
-				delete(h.dispatchingWaiters, waiter)
-			}
-			h.mu.Unlock()
-			return nil, errors.New("核心正在退出，手机工具调用已中止")
-		}
-		prov = h.resolveClientLocked(wantDeviceID)
-		if prov == nil {
-			h.mu.Unlock()
-			return nil, offlineErr()
-		}
+	target, reply, err, locked := h.resolveDispatchTarget(
+		c, replyID, msgHead.ID, toolName, argsMap,
+		hostEnv, hostKey, clientKey, wantDeviceID,
+		message, allowWake, waiter, binding, hasBinding, provID,
+		"核心正在退出，手机工具调用已中止", offlineErr,
+	)
+	if !locked {
+		return reply, err
 	}
 	var extGUISlotKey string
 	if isGUIExclusive {
-		resolvedSlot := h.clientDevice[prov]
-		extGUISlotKey = guiMutexKey(resolvedSlot, sessionSlotKey(hasBinding, binding, hostKey, clientKey))
+		extGUISlotKey = guiMutexKey(target.slot, sessionSlotKey(target.hasBinding, target.binding, hostKey, clientKey))
 		if h.activeGUISlots[extGUISlotKey] != "" {
-			if waiter != nil {
-				delete(h.dispatchingWaiters, waiter)
-			}
+			h.clearWaiterLocked(waiter)
 			h.mu.Unlock()
 			return mcpTextToolReply(msgHead.ID, "当前会话正在运行 run_gui_task，请等待其完成或取消后再直接调用手机界面工具。", true), nil
 		}
@@ -950,26 +1040,19 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 		reqID:      reqID,
 		caller:     c,
 		replyID:    replyID,
-		provider:   prov,
+		provider:   target.provider,
 		hostKey:    hostKey,
 		clientKey:  clientKey,
 		guiSlotKey: extGUISlotKey,
 	}
-	if hasBinding {
-		call.conv = binding.Conv
-		call.convKey = binding.ConvKey
-		call.sessionID = binding.SessionID
-		call.harness = binding.Harness
-		call.messageID = binding.MessageID
+	if target.hasBinding {
+		call.conv = target.binding.Conv
+		call.convKey = target.binding.ConvKey
+		call.sessionID = target.binding.SessionID
+		call.harness = target.binding.Harness
+		call.messageID = target.binding.MessageID
 	}
-	if waiter != nil {
-		canceled := waiter.canceled
-		delete(h.dispatchingWaiters, waiter)
-		if canceled {
-			h.mu.Unlock()
-			return core.Later, nil
-		}
-	}
+	h.clearWaiterLocked(waiter)
 	if extGUISlotKey != "" {
 		h.externalGUICalls[extGUISlotKey]++
 	}
@@ -980,10 +1063,8 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 	push["request_id"] = reqID
 	push["message"] = message
 
-	// 在单条调用的小锁 sendMu 内串行化发送与取消，绝不持 Hub.mu 调 prov.Send。
-	call.sendMu.Lock()
-	if call.canceled {
-		call.sendMu.Unlock()
+	canceled, sendErr := call.sendOnProvider(context.Background(), push)
+	if canceled {
 		h.mu.Lock()
 		_, stillPending := h.deletePendingLocked(reqID)
 		h.mu.Unlock()
@@ -992,12 +1073,6 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 		}
 		return nil, errors.New("所属对话已取消，手机工具调用已中止")
 	}
-	sendErr := prov.Send(push)
-	if sendErr == nil {
-		call.sent = true
-	}
-	call.sendMu.Unlock()
-
 	if sendErr != nil {
 		h.mu.Lock()
 		_, stillPending := h.deletePendingLocked(reqID)
@@ -1112,13 +1187,5 @@ func (p *pendingCall) pushBase(typ string) map[string]any {
 }
 
 func deniedToolCallReply(id json.RawMessage, name string) []byte {
-	b, _ := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      id,
-		"result": map[string]any{
-			"isError": true,
-			"content": []any{map[string]any{"type": "text", "text": "Tool " + name + " is disabled during unattended runs."}},
-		},
-	})
-	return b
+	return mcpTextResultJSON(id, "Tool "+name+" is disabled during unattended runs.", true)
 }

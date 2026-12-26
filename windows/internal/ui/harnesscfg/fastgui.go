@@ -34,7 +34,6 @@ type fastGUIState struct {
 	maxTurnsText string
 	mainWorking  bool
 	mainProblem  error
-	switchingID  string
 	edit         fastGUIEndpointForm
 	askDelete    bool
 	deleting     bool
@@ -50,28 +49,36 @@ type fastGUIEditSnapshot struct {
 }
 
 type fastGUIEndpointForm struct {
-	endpointID   string
-	name         string
-	baseURL      string
-	origBaseURL  string
-	model        string
-	effort       string
-	hasKey       bool
-	keyRev       uint64
-	apiKey       string
-	clearKey     bool
-	showKey      bool
-	saving       bool
-	testing      bool
-	testGen      uint64
-	testSnapshot fastGUIEditSnapshot
-	problem      error
-	testOK       bool
-	testErr      error
+	endpointID       string
+	name             string
+	baseURL          string
+	origBaseURL      string
+	model            string
+	effort           string
+	hasKey           bool
+	keyRev           uint64
+	apiKey           string
+	clearKey         bool
+	showKey          bool
+	saving           bool
+	testing          bool
+	testSnapshot     fastGUIEditSnapshot
+	problem          error
+	testOK           bool
+	testErr          error
+	originCacheValid bool
+	originCacheOrig  string
+	originCacheBase  string
+	originChanged    bool
+	baseURLValid     bool
+}
+
+func (f *fastGUIState) rpcBusy() bool {
+	return f.mainWorking || f.edit.saving || f.edit.testing || f.deleting
 }
 
 func (f *fastGUIState) syncBusy() {
-	f.busy = f.mainWorking || f.edit.saving || f.edit.testing || f.deleting || f.askDelete
+	f.busy = f.rpcBusy() || f.askDelete
 }
 
 func (e *fastGUIEndpointForm) isEdit() bool {
@@ -83,27 +90,35 @@ func (e *fastGUIEndpointForm) hasKeySlot() bool {
 	return e.isEdit() && (e.hasKey || e.keyRev > 0)
 }
 
+func (e *fastGUIEndpointForm) originCheck() (changed, validURL bool) {
+	if !e.originCacheValid || e.originCacheOrig != e.origBaseURL || e.originCacheBase != e.baseURL {
+		e.originCacheValid = true
+		e.originCacheOrig = e.origBaseURL
+		e.originCacheBase = e.baseURL
+		e.originChanged = endpointNeedsKeyOnOriginChange(true, false, "", e.origBaseURL, e.baseURL)
+		e.baseURLValid = openaiclient.ValidateBaseURL(strings.TrimSpace(e.baseURL)) == nil
+	}
+	return e.originChanged, e.baseURLValid
+}
+
 func (e *fastGUIEndpointForm) needsKeyOnOriginChange() bool {
 	if !e.hasKeySlot() || e.clearKey || strings.TrimSpace(e.apiKey) != "" {
 		return false
 	}
-	orig := strings.TrimSpace(e.origBaseURL)
-	cur := strings.TrimSpace(e.baseURL)
-	if cur == "" {
+	changed, _ := e.originCheck()
+	return changed
+}
+
+func (e *fastGUIEndpointForm) originChangeNoticeVisible() bool {
+	if !e.hasKeySlot() || e.clearKey || strings.TrimSpace(e.apiKey) != "" {
 		return false
 	}
-	return !openaiclient.SameOrigin(orig, cur)
+	changed, validURL := e.originCheck()
+	return changed && validURL
 }
 
 func (e *fastGUIEndpointForm) apiKeyPatch() *string {
-	if trimmed := strings.TrimSpace(e.apiKey); trimmed != "" {
-		return &trimmed
-	}
-	if e.clearKey {
-		empty := ""
-		return &empty
-	}
-	return nil
+	return endpointAPIKeyPatch(e.apiKey, e.clearKey)
 }
 
 func (e *fastGUIEndpointForm) snapshot() fastGUIEditSnapshot {
@@ -159,32 +174,15 @@ func fastGUIEndpointSummary(ep sessionproto.FastGUIEndpoint) string {
 	)
 }
 
-func fastGUIEndpointsSignature(list []sessionproto.FastGUIEndpoint) string {
-	if len(list) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for _, ep := range list {
-		b.WriteString(ep.ID)
-		b.WriteByte('\x1f')
-		b.WriteString(ep.Name)
-		b.WriteByte('\x1f')
-		b.WriteString(ep.BaseURL)
-		b.WriteByte('\x1f')
-		b.WriteString(ep.Model)
-		b.WriteByte('\x1f')
-		b.WriteString(ep.ReasoningEffort)
-		b.WriteByte('\x1f')
-		if ep.HasKey {
-			b.WriteByte('1')
-		} else {
-			b.WriteByte('0')
-		}
-		b.WriteByte(':')
-		b.WriteString(strconv.FormatUint(ep.KeyRev, 10))
-		b.WriteByte('\x1e')
-	}
-	return b.String()
+type fastGUIEndpointsKey struct {
+	n     int
+	items [sessionproto.MaxFastGUIEndpoints]sessionproto.FastGUIEndpoint
+}
+
+func makeFastGUIEndpointsKey(list []sessionproto.FastGUIEndpoint) fastGUIEndpointsKey {
+	k := fastGUIEndpointsKey{n: len(list)}
+	copy(k.items[:], list)
+	return k
 }
 
 func findFastGUIEndpoint(list []sessionproto.FastGUIEndpoint, id string) (sessionproto.FastGUIEndpoint, bool) {
@@ -255,7 +253,6 @@ func (h *Host) openFastGUI() {
 
 func (h *Host) closeFastGUI() {
 	h.fastGUITestSlot.Cancel()
-	h.fastGUI.edit.testGen++
 	h.fastGUI = fastGUIState{}
 }
 
@@ -290,7 +287,6 @@ func (h *Host) openFastGUIEditor(ep *sessionproto.FastGUIEndpoint) {
 func (h *Host) closeFastGUIEditor() {
 	f := &h.fastGUI
 	h.fastGUITestSlot.Cancel()
-	f.edit.testGen++
 	f.askDelete = false
 	f.view = fastGUIViewMain
 	f.edit = fastGUIEndpointForm{}
@@ -300,7 +296,6 @@ func (h *Host) closeFastGUIEditor() {
 func (h *Host) onFastGUIEditChanged() {
 	f := &h.fastGUI
 	e := &f.edit
-	e.testGen++
 	e.testOK = false
 	e.testErr = nil
 	e.problem = nil
@@ -356,14 +351,12 @@ func (h *Host) switchFastGUIEndpoint(endpointID string) {
 	id := endpointID
 	f.mainProblem = nil
 	f.mainWorking = true
-	f.switchingID = id
 	f.syncBusy()
 	core := h.core
 	h.applyCoreWrite(func(ctx context.Context) (sessionproto.CoreSettings, error) {
 		return core.SetSettings(ctx, sessionproto.CoreSettingsPatch{FastGUIActiveID: &id})
 	}, func(err error) {
 		f.mainWorking = false
-		f.switchingID = ""
 		f.syncBusy()
 		if err != nil {
 			f.mainProblem = err
@@ -423,7 +416,6 @@ func (h *Host) saveFastGUIEndpoint() {
 		APIKey:          e.apiKeyPatch(),
 	}
 	h.fastGUITestSlot.Cancel()
-	e.testGen++
 	e.testOK, e.testErr = false, nil
 	e.saving = true
 	f.syncBusy()
@@ -454,14 +446,13 @@ func (h *Host) requestDeleteFastGUIEndpoint() {
 func (h *Host) confirmDeleteFastGUIEndpoint() {
 	f := &h.fastGUI
 	e := &f.edit
-	if !f.open || f.view != fastGUIViewEdit || !e.isEdit() || e.saving || e.testing || f.deleting || h.core == nil {
+	if !f.open || f.view != fastGUIViewEdit || !e.isEdit() || f.rpcBusy() || h.core == nil {
 		f.askDelete = false
 		f.syncBusy()
 		return
 	}
 	f.askDelete = false
 	h.fastGUITestSlot.Cancel()
-	e.testGen++
 	e.testOK, e.testErr = false, nil
 	e.problem = nil
 	f.deleting = true
@@ -508,8 +499,6 @@ func (h *Host) runFastGUITest() {
 		ReasoningEffort: &effort,
 	}
 	e.testing = true
-	e.testGen++
-	gen := e.testGen
 	f.syncBusy()
 
 	caller := h.fastGUITest
@@ -525,7 +514,7 @@ func (h *Host) runFastGUITest() {
 			res, err = core.TestFastGUI(ctx, req)
 		}
 		return func() {
-			if !f.open || f.view != fastGUIViewEdit || e.testGen != gen {
+			if !f.open || f.view != fastGUIViewEdit {
 				return
 			}
 			e.testing = false
@@ -565,9 +554,8 @@ func (h *Host) fastGUIDialog() {
 		mainWorking bool
 		saving      bool
 		testing     bool
-		deleting    bool
 		activeID    string
-		epSig       string
+		epKey       fastGUIEndpointsKey
 		editID      string
 		hasKey      bool
 		keyRev      uint64
@@ -583,7 +571,6 @@ func (h *Host) fastGUIDialog() {
 			mainWorking: f.mainWorking,
 			saving:      f.edit.saving,
 			testing:     f.edit.testing,
-			deleting:    f.deleting,
 			editID:      f.edit.endpointID,
 			hasKey:      f.edit.hasKey,
 			keyRev:      f.edit.keyRev,
@@ -594,7 +581,7 @@ func (h *Host) fastGUIDialog() {
 		if f.open && f.view == fastGUIViewMain {
 			cs, _ := h.currentCoreSettings()
 			k.activeID = cs.FastGUIActiveID
-			k.epSig = fastGUIEndpointsSignature(cs.FastGUIEndpoints)
+			k.epKey = makeFastGUIEndpointsKey(cs.FastGUIEndpoints)
 		}
 		return k
 	}), func(k outerKey) {
@@ -773,7 +760,7 @@ func (h *Host) fastGUIEditFields() {
 	})
 	ui.Show(viewstate.Bind(func() bool {
 		return e.isEdit() && !e.hasKey && e.keyRev > 0 && !e.clearKey && strings.TrimSpace(e.apiKey) == "" &&
-			!(e.needsKeyOnOriginChange() && openaiclient.ValidateBaseURL(strings.TrimSpace(e.baseURL)) == nil)
+			!e.originChangeNoticeVisible()
 	}), func() {
 		widget.Notice(locales.HarnesscfgFastGUIKeyMissingNote(), widget.Caution)
 	})
@@ -798,7 +785,7 @@ func (h *Host) fastGUIEditFields() {
 		})
 	}
 	ui.Show(viewstate.Bind(func() bool {
-		return e.needsKeyOnOriginChange() && openaiclient.ValidateBaseURL(strings.TrimSpace(e.baseURL)) == nil
+		return e.originChangeNoticeVisible()
 	}), func() {
 		widget.Notice(locales.HarnesscfgThinkingTranslateOriginChangedNote(), widget.Caution)
 	})

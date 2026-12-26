@@ -52,16 +52,6 @@ class FastGUITest {
     private fun topScrollable(): UiObject2? =
         Device.ui.findObjects(zeta().scrollable(true)).lastOrNull()
 
-    private fun findByTagIn(root: UiObject2?, tag: String): UiObject2? =
-        ignoreStale(null) {
-            if (root != null) {
-                root.findObject(By.res(tag)) ?: root.findObject(By.res("${Zeta.PKG}:id/$tag"))
-            } else {
-                Device.ui.findObject(zeta().res(tag))
-                    ?: Device.ui.findObject(zeta().res("${Zeta.PKG}:id/$tag"))
-            }
-        }
-
     private fun findTextInPage(text: String): UiObject2? =
         Device.ui.findObjects(zeta().text(text)).lastOrNull()
 
@@ -71,10 +61,32 @@ class FastGUITest {
     private fun findDescInPage(desc: String): UiObject2? =
         Device.ui.findObjects(zeta().desc(desc)).lastOrNull()
 
-    private fun findByTagOrText(list: UiObject2?, tag: String, text: String): UiObject2? =
-        ignoreStale(null) {
-            findByTagIn(list, tag) ?: list?.findObject(By.text(text)) ?: findTextInPage(text)
+    /** 在最顶层可滚动容器内先向下再向上双向扫描查找节点；未找到时返回 null。 */
+    private fun scanTopListOrNull(finder: (UiObject2?) -> UiObject2?): UiObject2? {
+        ignoreStale(null) { finder(topScrollable()) }
+            ?.let {
+                return it
+            }
+        if (!ignoreStale(false) { topScrollable()?.isScrollable == true }) return null
+        for (i in 0 until 6) {
+            val moved =
+                ignoreStale(false) { topScrollable()?.scroll(Direction.DOWN, 0.7f) ?: false }
+            ignoreStale(null) { finder(topScrollable()) }
+                ?.let {
+                    return it
+                }
+            if (!moved) break
         }
+        for (i in 0 until 8) {
+            val moved = ignoreStale(false) { topScrollable()?.scroll(Direction.UP, 0.7f) ?: false }
+            ignoreStale(null) { finder(topScrollable()) }
+                ?.let {
+                    return it
+                }
+            if (!moved) break
+        }
+        return ignoreStale(null) { finder(topScrollable()) }
+    }
 
     /** 在当前页面（内容满屏时走最顶层可滚动容器，内容未满一屏 scrollable=false 时直查整屏）查找节点。 */
     private fun scrollToNode(
@@ -82,41 +94,14 @@ class FastGUITest {
         timeoutMs: Long = UI_MS,
         finder: (UiObject2?) -> UiObject2?,
     ): UiObject2 {
-        val initial =
-            waitFor("$what 或可滚动列表", timeoutMs) {
-                ignoreStale(null) {
-                    val list = topScrollable()
-                    finder(list) ?: list
-                }
+        waitFor("$what 或可滚动列表", timeoutMs) {
+            ignoreStale(null) {
+                val list = topScrollable()
+                finder(list) ?: list
             }
-        ignoreStale(null) { finder(topScrollable()) }
-            ?.let {
-                return it
-            }
-        val canScroll = ignoreStale(false) { (topScrollable() ?: initial).isScrollable }
-        if (canScroll) {
-            for (i in 0 until 6) {
-                val moved =
-                    ignoreStale(false) {
-                        topScrollable()?.scroll(Direction.DOWN, 0.7f) ?: false
-                    }
-                ignoreStale(null) { finder(topScrollable()) }
-                    ?.let {
-                        return it
-                    }
-                if (!moved) break
-            }
-            for (i in 0 until 8) {
-                val moved =
-                    ignoreStale(false) {
-                        topScrollable()?.scroll(Direction.UP, 0.7f) ?: false
-                    }
-                ignoreStale(null) { finder(topScrollable()) }
-                    ?.let {
-                        return it
-                    }
-                if (!moved) break
-            }
+        }
+        scanTopListOrNull(finder)?.let {
+            return it
         }
         return waitFor(what, 5_000) { ignoreStale(null) { finder(topScrollable()) } }
     }
@@ -132,27 +117,8 @@ class FastGUITest {
         }
 
     /** 在最顶层列表中滚动扫描指定无障碍说明按钮，整页扫描后仍不存在则返回 null（用于清理阶段防漏删）。 */
-    private fun findDescInTopListOrNull(desc: String): UiObject2? {
-        findDescInPage(desc)?.let {
-            return it
-        }
-        if (!ignoreStale(false) { topScrollable()?.isScrollable == true }) return null
-        for (i in 0 until 6) {
-            val moved =
-                ignoreStale(false) { topScrollable()?.scroll(Direction.DOWN, 0.7f) ?: false }
-            findDescInPage(desc)?.let {
-                return it
-            }
-            if (!moved) break
-        }
-        for (i in 0 until 8) {
-            val moved = ignoreStale(false) { topScrollable()?.scroll(Direction.UP, 0.7f) ?: false }
-            findDescInPage(desc)?.let {
-                return it
-            }
-            if (!moved) break
-        }
-        return findDescInPage(desc)
+    private fun findDescInTopListOrNull(desc: String): UiObject2? = scanTopListOrNull {
+        findDescInPage(desc)
     }
 
     /** 等待端点编辑页「测试连接」回包并在必要时向下滚动以露出动态插入的 test-outcome 横幅，返回横幅文本。 */
@@ -213,18 +179,16 @@ class FastGUITest {
                 "窗口=${WindowFrame.of("ZetaCapsule")}，胶囊头=$capsuleHeaderNodes，节点=$capsuleNodes"
             },
         ) {
-            if (!Zeta.hasWindow("ZetaCapsule")) return@waitUntil false
+            val expandedFrame = WindowFrame.of("ZetaCapsule") ?: return@waitUntil false
             val nodes = Nodes.on()
             capsuleNodes = nodes.map { "${it.text}|${it.desc}" }
             val expanded = nodes.any { it.desc.contains("点按收起") }
             if (expanded) {
-                val expandedFrame = WindowFrame.of("ZetaCapsule")
                 capsuleHeaderNodes =
                     nodes
                         .filter { n ->
                             n.desc.contains("点按收起") ||
-                                (expandedFrame != null &&
-                                    n.x in expandedFrame.left..expandedFrame.right &&
+                                (n.x in expandedFrame.left..expandedFrame.right &&
                                     n.y in expandedFrame.top..(expandedFrame.top + 260))
                         }
                         .map { "${it.text}|${it.desc}" }
@@ -232,7 +196,7 @@ class FastGUITest {
                     return@waitUntil true
                 }
             } else {
-                WindowFrame.of("ZetaCapsule")?.let { Device.ui.click(it.centerX, it.centerY) }
+                Device.ui.click(expandedFrame.centerX, expandedFrame.centerY)
             }
             false
         }
@@ -243,15 +207,13 @@ class FastGUITest {
         if (screenshotName != null) {
             Device.artifactScreenshot(screenshotName)
         }
-        val collapse = Nodes.matching("点按收起").firstOrNull()
-        collapse?.tap()
+        Nodes.matching("点按收起").firstOrNull()?.tap()
         waitUntil("收起展开的胶囊面板以免遮挡聊天页", 8_000) {
-            !Zeta.hasWindow("ZetaCapsule") ||
-                Nodes.matching("点按收起").isEmpty().also { collapsed ->
-                    if (!collapsed) {
-                        Nodes.matching("点按收起").firstOrNull()?.tap()
-                    }
-                }
+            if (!Zeta.hasWindow("ZetaCapsule")) return@waitUntil true
+            val remaining = Nodes.matching("点按收起")
+            if (remaining.isEmpty()) return@waitUntil true
+            remaining.first().tap()
+            false
         }
     }
 
@@ -264,19 +226,13 @@ class FastGUITest {
     private fun diagLogcatSinceSec(sinceSec: Long): String =
         Device.run("logcat -d -t '${sinceSec}.000' -s Zeta 2>/dev/null || true").out
 
-    /** 定位最顶层页面内字段标题 [title] 正下方最近的输入框（若已映射 [tag] 为资源标识则优先命中），避免多页嵌套与滚屏错位。 */
-    private fun findFieldBelow(title: String, tag: String): UiObject2 {
+    /** 定位最顶层页面内字段标题 [title] 正下方最近的输入框，避免多页嵌套与滚屏错位。 */
+    private fun findFieldBelow(title: String): UiObject2 {
         fun searchInTop(): UiObject2? =
             ignoreStale(null) {
                 val list = topScrollable()
                 val listOwnsTitle = list?.hasObject(By.text(title)) == true
                 val scope = if (listOwnsTitle) list else null
-                findByTagIn(scope, tag)?.let { tagged ->
-                    if (tagged.className == EDIT_TEXT) return@ignoreStale tagged
-                    tagged.findObject(By.clazz(EDIT_TEXT))?.let {
-                        return@ignoreStale it
-                    }
-                }
                 val label =
                     scope?.findObject(By.text(title))
                         ?: findTextInPage(title)
@@ -299,14 +255,13 @@ class FastGUITest {
 
     private fun setFieldText(
         title: String,
-        tag: String,
         value: String,
         isPassword: Boolean = false,
     ) {
         var before = ""
         waitUntil("写入输入框「$title」", 5_000) {
             ignoreStale(false) {
-                val field = findFieldBelow(title, tag)
+                val field = findFieldBelow(title)
                 before = field.text.orEmpty()
                 field.text = value
                 true
@@ -317,14 +272,14 @@ class FastGUITest {
                 // Android 无障碍可能对密码框返回掩码或空串，仅等待占位符消失/内容变动，最终以 mock 收到 Authorization 头兜底验证
                 within("密码框「$title」完成写入", 1_500) {
                     ignoreStale(false) {
-                        val cur = findFieldBelow(title, tag).text.orEmpty()
+                        val cur = findFieldBelow(title).text.orEmpty()
                         cur != before || cur.length == value.length
                     }
                 }
             }
         } else {
             waitUntil("输入框「$title」内容变为「$value」", 5_000) {
-                ignoreStale(false) { findFieldBelow(title, tag).text.orEmpty() == value }
+                ignoreStale(false) { findFieldBelow(title).text.orEmpty() == value }
             }
         }
     }
@@ -381,9 +336,18 @@ class FastGUITest {
             }
         }
 
+    private data class RemoteBackupPaths(val baseDir: String) {
+        val cfgDir: String = "${RemoteHost.home}/.config/zeta-dev"
+        val settingsPath: String = "$cfgDir/settings.json"
+        val keysDir: String = "$cfgDir/fastgui-keys"
+        val backupSettings: String = "$baseDir/settings.json.bak"
+        val hadSettings: String = "$baseDir/settings.json.had"
+        val backupKeys: String = "$baseDir/fastgui-keys.bak"
+        val hadKeys: String = "$baseDir/fastgui-keys.had"
+    }
+
     private class MockServer(
         val port: Int,
-        val baseDir: String,
         val pidFile: String,
         val eventsFile: String,
     ) {
@@ -397,31 +361,24 @@ class FastGUITest {
                 .map(::JSONObject)
     }
 
-    private fun backupRemoteFastGuiSettings(): String {
-        val base = "${RemoteHost.home}/.cache/zeta-dev/mock-fastgui"
-        val cfgDir = "${RemoteHost.home}/.config/zeta-dev"
-        val settingsPath = "$cfgDir/settings.json"
-        val keysDir = "$cfgDir/fastgui-keys"
-        val backupSettings = "$base/settings.json.bak"
-        val hadSettings = "$base/settings.json.had"
-        val backupKeys = "$base/fastgui-keys.bak"
-        val hadKeys = "$base/fastgui-keys.had"
+    private fun backupRemoteFastGuiSettings(): RemoteBackupPaths {
+        val paths = RemoteBackupPaths("${RemoteHost.home}/.cache/zeta-dev/mock-fastgui")
         RemoteHost.sh(
             """
-            mkdir -p ${Device.q(base)}
-            rm -rf ${Device.q(backupSettings)} ${Device.q(hadSettings)} ${Device.q(backupKeys)} ${Device.q(hadKeys)}
-            if [ -f ${Device.q(settingsPath)} ]; then
-              cp -p ${Device.q(settingsPath)} ${Device.q(backupSettings)}
-              printf '1\n' > ${Device.q(hadSettings)}
+            mkdir -p ${Device.q(paths.baseDir)}
+            rm -rf ${Device.q(paths.backupSettings)} ${Device.q(paths.hadSettings)} ${Device.q(paths.backupKeys)} ${Device.q(paths.hadKeys)}
+            if [ -f ${Device.q(paths.settingsPath)} ]; then
+              cp -p ${Device.q(paths.settingsPath)} ${Device.q(paths.backupSettings)}
+              printf '1\n' > ${Device.q(paths.hadSettings)}
             fi
-            if [ -d ${Device.q(keysDir)} ]; then
-              cp -a ${Device.q(keysDir)} ${Device.q(backupKeys)}
-              printf '1\n' > ${Device.q(hadKeys)}
+            if [ -d ${Device.q(paths.keysDir)} ]; then
+              cp -a ${Device.q(paths.keysDir)} ${Device.q(paths.backupKeys)}
+              printf '1\n' > ${Device.q(paths.hadKeys)}
             fi
             """
                 .trimIndent(),
         )
-        return base
+        return paths
     }
 
     private fun startMockOpenAiServer(baseDir: String): MockServer {
@@ -644,22 +601,14 @@ class FastGUITest {
         val port = RemoteHost.sh("cat ${Device.q(portFile)}").trim().toInt()
         return MockServer(
             port = port,
-            baseDir = baseDir,
             pidFile = pidFile,
             eventsFile = eventsFile,
         )
     }
 
-    private fun stopMockAndRestoreRemote(mock: MockServer?, backupBase: String) {
+    private fun stopMockAndRestoreRemote(mock: MockServer?, backup: RemoteBackupPaths) {
         if (!RemoteHost.configured) return
-        val cfgDir = "${RemoteHost.home}/.config/zeta-dev"
-        val settingsPath = "$cfgDir/settings.json"
-        val keysDir = "$cfgDir/fastgui-keys"
-        val backupSettings = "$backupBase/settings.json.bak"
-        val hadSettings = "$backupBase/settings.json.had"
-        val backupKeys = "$backupBase/fastgui-keys.bak"
-        val hadKeys = "$backupBase/fastgui-keys.had"
-        val pidFile = mock?.pidFile ?: "$backupBase/pid"
+        val pidFile = mock?.pidFile ?: "${backup.baseDir}/pid"
         val killCmd =
             """
             if [ -f ${Device.q(pidFile)} ]; then
@@ -678,18 +627,18 @@ class FastGUITest {
         RemoteHost.run(
             """
             $killCmd
-            if [ -f ${Device.q(hadSettings)} ] && [ -f ${Device.q(backupSettings)} ]; then
-              mkdir -p ${Device.q(cfgDir)}
-              mv -f ${Device.q(backupSettings)} ${Device.q(settingsPath)}
+            if [ -f ${Device.q(backup.hadSettings)} ] && [ -f ${Device.q(backup.backupSettings)} ]; then
+              mkdir -p ${Device.q(backup.cfgDir)}
+              mv -f ${Device.q(backup.backupSettings)} ${Device.q(backup.settingsPath)}
             else
-              rm -f ${Device.q(settingsPath)}
+              rm -f ${Device.q(backup.settingsPath)}
             fi
-            rm -rf ${Device.q(keysDir)}
-            if [ -f ${Device.q(hadKeys)} ] && [ -d ${Device.q(backupKeys)} ]; then
-              mkdir -p ${Device.q(cfgDir)}
-              mv -f ${Device.q(backupKeys)} ${Device.q(keysDir)}
+            rm -rf ${Device.q(backup.keysDir)}
+            if [ -f ${Device.q(backup.hadKeys)} ] && [ -d ${Device.q(backup.backupKeys)} ]; then
+              mkdir -p ${Device.q(backup.cfgDir)}
+              mv -f ${Device.q(backup.backupKeys)} ${Device.q(backup.keysDir)}
             fi
-            rm -rf ${Device.q(backupBase)}
+            rm -rf ${Device.q(backup.baseDir)}
             true
             """
                 .trimIndent(),
@@ -700,14 +649,6 @@ class FastGUITest {
         return try {
             Zeta.launch(EXTRA_SETTINGS_HOST to RemoteHost.DEFAULT_ID)
             openFastGuiSettings(timeoutMs = 8_000)
-            // 先滚动至端点配置分组并逐个扫描删除残留测试端点，避免视口外漏删；再关闭总开关与清空最大执行轮数
-            within("滚动至端点配置分组", 5_000) {
-                Device.ui.hasObject(zeta().text(LABEL_ENDPOINTS_GROUP)) ||
-                    run {
-                        topScrollable()?.scroll(Direction.DOWN, 0.7f)
-                        Device.ui.hasObject(zeta().text(LABEL_ENDPOINTS_GROUP))
-                    }
-            }
             for (epName in listOf(EP_A_NAME, EP_B_NAME, EP_B_RENAMED)) {
                 val editBtn = findDescInTopListOrNull("编辑 $epName") ?: continue
                 editBtn.tap("编辑 $epName")
@@ -730,7 +671,7 @@ class FastGUITest {
                         )
                 }
             if (sw.isChecked) sw.tap("关闭手机快速操作")
-            val maxTurns = findFieldBelow(LABEL_MAX_TURNS, TAG_MAX_TURNS_FIELD)
+            val maxTurns = findFieldBelow(LABEL_MAX_TURNS)
             val currentMaxTurns = maxTurns.text.orEmpty().trim()
             if (currentMaxTurns.isNotEmpty() && currentMaxTurns.all { it.isDigit() }) {
                 maxTurns.text = ""
@@ -751,13 +692,7 @@ class FastGUITest {
     }
 
     private fun openFastGuiSettings(timeoutMs: Long = UI_MS) {
-        val entry =
-            scrollToNode("「$LABEL_ENTRY」入口", timeoutMs) { list ->
-                findByTagIn(list, TAG_ENTRY)
-                    ?: list?.findObject(By.text(LABEL_ENTRY))
-                    ?: Device.ui.findObject(zeta().text(LABEL_ENTRY))
-            }
-        entry.tap(LABEL_ENTRY)
+        scrollToText(LABEL_ENTRY, timeoutMs).tap(LABEL_ENTRY)
         waitUntil("进入手机快速操作主设置页", timeoutMs) {
             Device.ui.hasObject(zeta().text(LABEL_ENABLE))
         }
@@ -783,22 +718,16 @@ class FastGUITest {
         Device.artifactScreenshot("FastGUITest-settings-initial.png")
 
         // 1. 新增第 1 套端点（先指向失败脱敏路由验证测试连接失败脱敏，再改正常路由验证测试成功并保存）
-        scrollToNode("添加端点配置", UI_MS) { list ->
-                findByTagOrText(list, TAG_ADD_ENDPOINT, LABEL_ADD_ENDPOINT)
-            }
-            .tap(LABEL_ADD_ENDPOINT)
+        scrollToText(LABEL_ADD_ENDPOINT).tap(LABEL_ADD_ENDPOINT)
         waitUntil("进入新增端点配置页", UI_MS) { Device.ui.hasObject(zeta().text(LABEL_BASE_URL)) }
 
-        setFieldText(LABEL_EP_NAME, TAG_NAME_FIELD, EP_A_NAME)
-        setFieldText(LABEL_BASE_URL, TAG_BASE_URL_FIELD, mock.url("fail-auth"))
-        setFieldText(LABEL_API_KEY, TAG_API_KEY_FIELD, MOCK_TOKEN_A, isPassword = true)
-        setFieldText(LABEL_MODEL, TAG_MODEL_FIELD, EP_A_MODEL)
+        setFieldText(LABEL_EP_NAME, EP_A_NAME)
+        setFieldText(LABEL_BASE_URL, mock.url("fail-auth"))
+        setFieldText(LABEL_API_KEY, MOCK_TOKEN_A, isPassword = true)
+        setFieldText(LABEL_MODEL, EP_A_MODEL)
 
         // 思考强度下拉排除协议不接受的 "max"（最高），并选择「低」
-        scrollToNode("思考强度下拉", UI_MS) { list ->
-                findByTagOrText(list, TAG_EFFORT_DROPDOWN, LABEL_EFFORT)
-            }
-            .tap(LABEL_EFFORT)
+        scrollToText(LABEL_EFFORT).tap(LABEL_EFFORT)
         val lowOption =
             waitFor("思考强度下拉项「低」", UI_MS) { Device.ui.findObject(zeta().text(LABEL_EFFORT_LOW)) }
         assertFalse(
@@ -813,10 +742,7 @@ class FastGUITest {
         }
 
         // 测试连接失败脱敏校验：含状态码中文说明与 JSON 错误码，绝不泄露假密钥原文
-        scrollToNode("测试连接按钮", UI_MS) { list ->
-                findByTagOrText(list, TAG_TEST_BUTTON, LABEL_TEST)
-            }
-            .tap(LABEL_TEST)
+        scrollToText(LABEL_TEST).tap(LABEL_TEST)
         val failText =
             waitTestOutcomeText("测试连接失败脱敏提示") { list ->
                 list?.findObject(By.textContains(PREFIX_TEST_FAILED))
@@ -835,7 +761,7 @@ class FastGUITest {
         )
 
         // 改回正常端点 A 地址：旧测试结果应自动清空，重新测试连接成功
-        setFieldText(LABEL_BASE_URL, TAG_BASE_URL_FIELD, mock.url("primary"))
+        setFieldText(LABEL_BASE_URL, mock.url("primary"))
         waitUntil("修改字段后旧测试失败横幅清除", 5_000) {
             !Device.ui.hasObject(zeta().textContains(PREFIX_TEST_FAILED))
         }
@@ -852,10 +778,10 @@ class FastGUITest {
         // 2. 新增第 2 套厂商中立端点配置（端点乙，思考强度跟随默认）
         scrollToText(LABEL_ADD_ENDPOINT).tap(LABEL_ADD_ENDPOINT)
         waitUntil("进入新增端点乙编辑页", UI_MS) { Device.ui.hasObject(zeta().text(LABEL_BASE_URL)) }
-        setFieldText(LABEL_EP_NAME, TAG_NAME_FIELD, EP_B_NAME)
-        setFieldText(LABEL_BASE_URL, TAG_BASE_URL_FIELD, mock.url("backup"))
-        setFieldText(LABEL_API_KEY, TAG_API_KEY_FIELD, MOCK_TOKEN_B, isPassword = true)
-        setFieldText(LABEL_MODEL, TAG_MODEL_FIELD, EP_B_MODEL)
+        setFieldText(LABEL_EP_NAME, EP_B_NAME)
+        setFieldText(LABEL_BASE_URL, mock.url("backup"))
+        setFieldText(LABEL_API_KEY, MOCK_TOKEN_B, isPassword = true)
+        setFieldText(LABEL_MODEL, EP_B_MODEL)
         scrollToText(LABEL_TEST).tap(LABEL_TEST)
         waitTestOutcomeText("端点乙测试连接成功") { list ->
             list?.findObject(By.text(LABEL_TEST_OK)) ?: findTextInPage(LABEL_TEST_OK)
@@ -879,7 +805,7 @@ class FastGUITest {
         if (!enableSwitch.isChecked) {
             enableSwitch.tap("开启总开关")
         }
-        setFieldText(LABEL_MAX_TURNS, TAG_MAX_TURNS_FIELD, TEST_MAX_TURNS)
+        setFieldText(LABEL_MAX_TURNS, TEST_MAX_TURNS)
         Device.artifactScreenshot("FastGUITest-settings-configured.png")
 
         tapTopSave("保存总开关与 MaxTurns")
@@ -890,10 +816,7 @@ class FastGUITest {
         // 4. 重进子页验证持久化回显，一键切换激活端点至「端点乙」
         openFastGuiSettings()
         waitUntil("最大执行轮数持久化回显为 $TEST_MAX_TURNS", UI_MS) {
-            ignoreStale(false) {
-                findFieldBelow(LABEL_MAX_TURNS, TAG_MAX_TURNS_FIELD).text.orEmpty() ==
-                    TEST_MAX_TURNS
-            }
+            ignoreStale(false) { findFieldBelow(LABEL_MAX_TURNS).text.orEmpty() == TEST_MAX_TURNS }
         }
         scrollToText(EP_B_NAME).tap("一键切换至端点乙")
         waitBadgeOnRow(EP_B_NAME)
@@ -901,7 +824,7 @@ class FastGUITest {
         // 5. 编辑当前激活端点（改名保存）并删除，验证清空激活态不静默切源
         scrollToDesc("编辑 $EP_B_NAME").tap("编辑端点乙")
         waitUntil("进入编辑端点乙页面", UI_MS) { Device.ui.hasObject(zeta().text(LABEL_EDIT_EP_TITLE)) }
-        setFieldText(LABEL_EP_NAME, TAG_NAME_FIELD, EP_B_RENAMED)
+        setFieldText(LABEL_EP_NAME, EP_B_RENAMED)
         tapTopSave("保存重命名后的端点乙")
         waitEndpointEditorClosed("保存重命名后关闭编辑子页")
         waitUntil("列表更新为重命名后的激活端点", UI_MS) { Device.ui.hasObject(zeta().text(EP_B_RENAMED)) }
@@ -909,10 +832,7 @@ class FastGUITest {
 
         scrollToDesc("编辑 $EP_B_RENAMED").tap("重新进入编辑端点乙以删除")
         waitUntil("进入编辑端点乙删除流程", UI_MS) { Device.ui.hasObject(zeta().text(LABEL_EDIT_EP_TITLE)) }
-        scrollToNode("删除端点配置按钮", UI_MS) { list ->
-                findByTagOrText(list, TAG_DELETE_BUTTON, LABEL_DELETE_ENDPOINT)
-            }
-            .tap(LABEL_DELETE_ENDPOINT)
+        scrollToText(LABEL_DELETE_ENDPOINT).tap(LABEL_DELETE_ENDPOINT)
         waitUntil("弹出激活端点删除二次确认（说明清空激活态不静默切源）", UI_MS) {
             Device.ui.hasObject(zeta().text(LABEL_DELETE_ACTIVE_SUMMARY))
         }
@@ -957,7 +877,7 @@ class FastGUITest {
         Zeta.send("fastgui-run-complete")
 
         // 等待进入第 2 步 wait(12s) 观测窗口：先在主屏核对工具卡片与后台虚拟屏，再展开 SideMini 核对胶囊实时子步文字并收起
-        waitUntil("后台胶囊挂出且 mock 已下发 wait(12s) 观测步骤", 30_000) {
+        waitUntil("后台胶囊挂出且 mock 已下发 wait(12s) 观测步骤", 30_000, pollMs = 500) {
             Zeta.hasWindow("ZetaCapsule") &&
                 mock.events().any {
                     it.optString("scenario") == "complete" && it.optInt("tool_done") == 1
@@ -1067,7 +987,7 @@ class FastGUITest {
         Zeta.send("fastgui-run-cancel")
 
         // 等到 mock 下发 25s 阻塞 wait，再展开 SideMini 确证手机侧 PhoneTools.waitFor(25s) 已真正阻塞后收起
-        waitUntil("后台胶囊挂出且 mock 已下发 wait(25s) 阻塞步骤", 30_000) {
+        waitUntil("后台胶囊挂出且 mock 已下发 wait(25s) 阻塞步骤", 30_000, pollMs = 500) {
             Zeta.hasWindow("ZetaCapsule") &&
                 mock.events().any {
                     it.optString("scenario") == "cancel" && it.optInt("tool_done") == 1
@@ -1158,11 +1078,11 @@ class FastGUITest {
     fun settingsMultiEndpointAndBackgroundGuiTaskWithCancelWorkEndToEnd() {
         assertTrue("本测试需要远程测试主机夹具（请经 tools/devicetest 运行）", RemoteHost.configured)
         Device.run("am force-stop $SETTINGS_APP")
-        val backupBase = backupRemoteFastGuiSettings()
+        val backup = backupRemoteFastGuiSettings()
         var mock: MockServer? = null
         var uiCleaned = false
         try {
-            mock = startMockOpenAiServer(backupBase)
+            mock = startMockOpenAiServer(backup.baseDir)
             // 链路 1：多端点主机设置页闭环 + 实拍初始/已配双态截图
             runSettingsMultiEndpointLifecycle(mock)
 
@@ -1197,7 +1117,7 @@ class FastGUITest {
             if (!uiCleaned) {
                 uiCleaned = resetFastGuiViaUi()
             }
-            stopMockAndRestoreRemote(mock, backupBase)
+            stopMockAndRestoreRemote(mock, backup)
             Device.run("am force-stop $SETTINGS_APP")
             if (!uiCleaned) {
                 Zeta.forceStop()
@@ -1210,18 +1130,6 @@ class FastGUITest {
         const val EDIT_TEXT = "android.widget.EditText"
         const val TURN_MS = 45_000L
         const val UI_MS = 15_000L
-
-        // 与 app 侧 FastGuiTestTags 保持一致的稳定语义标记
-        const val TAG_ENTRY = "fastgui_entry"
-        const val TAG_MAX_TURNS_FIELD = "fastgui_max_turns_field"
-        const val TAG_ADD_ENDPOINT = "fastgui_add_endpoint"
-        const val TAG_NAME_FIELD = "fastgui_endpoint_name"
-        const val TAG_BASE_URL_FIELD = "fastgui_endpoint_base_url"
-        const val TAG_API_KEY_FIELD = "fastgui_endpoint_api_key"
-        const val TAG_MODEL_FIELD = "fastgui_endpoint_model"
-        const val TAG_EFFORT_DROPDOWN = "fastgui_endpoint_effort"
-        const val TAG_TEST_BUTTON = "fastgui_endpoint_test"
-        const val TAG_DELETE_BUTTON = "fastgui_endpoint_delete"
 
         // 设置页中文词条（与 app/src/main/locales/zh-Hans.json 对齐）
         const val LABEL_ENTRY = "手机快速操作（FastGUI）"

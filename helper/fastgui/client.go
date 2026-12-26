@@ -15,13 +15,7 @@ type ClientConfig = openaiclient.ClientConfig
 type ChatRequest = openaiclient.ChatRequest
 
 // ChatResponse holds the decoded first choice and token usage from the model endpoint.
-type ChatResponse struct {
-	Content          string
-	ReasoningContent string
-	ToolCalls        []ToolCall
-	FinishReason     string
-	Usage            TokenUsage
-}
+type ChatResponse = openaiclient.ChatResponse
 
 // Client talks to an OpenAI-compatible /chat/completions endpoint over a dedicated Keep-Alive pool.
 type Client struct {
@@ -60,17 +54,7 @@ func (c *Client) CloseIdleConnections() {
 
 // Chat sends one non-streaming chat completion request with bounded body reads and safe retries.
 func (c *Client) Chat(ctx context.Context, req ChatRequest) (ChatResponse, error) {
-	resp, err := c.inner.Chat(ctx, req)
-	if err != nil {
-		return ChatResponse{}, err
-	}
-	return ChatResponse{
-		Content:          resp.Content,
-		ReasoningContent: resp.ReasoningContent,
-		ToolCalls:        resp.ToolCalls,
-		FinishReason:     resp.FinishReason,
-		Usage:            TokenUsage(resp.Usage),
-	}, nil
+	return c.inner.Chat(ctx, req)
 }
 
 // Probe validates cfg and performs a single one-shot non-streaming health check against

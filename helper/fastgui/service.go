@@ -86,7 +86,22 @@ func buildServiceClient(cfg ServiceConfig) (*Client, error) {
 	})
 }
 
+func sameClientConfig(a, b ServiceConfig) bool {
+	return a.Enabled == b.Enabled &&
+		(a.ConfigError == "") == (b.ConfigError == "") &&
+		a.BaseURL == b.BaseURL &&
+		a.APIKey == b.APIKey &&
+		a.Model == b.Model &&
+		a.ReasoningEffort == b.ReasoningEffort &&
+		a.RequestTimeout == b.RequestTimeout &&
+		a.MaxRetries == b.MaxRetries &&
+		a.RetryBackoff == b.RetryBackoff &&
+		a.HTTPClient == b.HTTPClient
+}
+
 // UpdateConfig hot-reloads the service configuration:
+//   - Metadata-only changes (EndpointID, EndpointName, MaxTurns, StandbyCount, or changing
+//     one non-empty ConfigError to another): update s.cfg in place while preserving the warm client pool.
 //   - Gentle hot-reload (Enabled stays true): builds the new client outside the lock,
 //     swaps s.cfg/s.client under lock without canceling in-flight tasks, and closes idle
 //     connections on the replaced client outside the lock.
@@ -97,7 +112,16 @@ func (s *Service) UpdateConfig(raw ServiceConfig) error {
 	wantClient := next.Enabled && next.ConfigError == "" && next.BaseURL != "" && next.Model != ""
 
 	s.mu.Lock()
-	if s.drained || (next == s.cfg && (s.client != nil) == wantClient) {
+	if s.drained {
+		s.mu.Unlock()
+		return nil
+	}
+	if next == s.cfg && (s.client != nil) == wantClient {
+		s.mu.Unlock()
+		return nil
+	}
+	if sameClientConfig(s.cfg, next) && (s.client != nil) == wantClient {
+		s.cfg = next
 		s.mu.Unlock()
 		return nil
 	}
@@ -113,7 +137,8 @@ func (s *Service) UpdateConfig(raw ServiceConfig) error {
 		}
 		return buildErr
 	}
-	if next == s.cfg && (s.client != nil) == (newClient != nil) {
+	if sameClientConfig(s.cfg, next) && (s.client != nil) == (newClient != nil) {
+		s.cfg = next
 		s.mu.Unlock()
 		if newClient != nil {
 			newClient.CloseIdleConnections()

@@ -49,24 +49,20 @@ internal fun ThinkingTranslateEntry(
     val current = deviceSettings.coreSettings(backend)
     var loadError by remember(backend) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(backend, ready, bridge) {
+    DisposableEffect(backend, ready, bridge) {
         if (!ready) {
             loadError = null
-            return@LaunchedEffect
+            return@DisposableEffect onDispose {}
         }
-        if (deviceSettings.coreSettings(backend) != null) return@LaunchedEffect
-        val apply = deviceSettings.beginThinkingTranslateRequest(backend)
-        runConfig(
-            { (bridge ?: throw ServeError(Strings.coreNotConnected())).coreSettings(backend) },
-        ) { result ->
-            result.onSuccess {
-                loadError = null
-                apply(it)
-            }
-            if (result.isFailure) {
-                loadError = result.exceptionOrNull()?.problem()
-            }
+        if (deviceSettings.coreSettings(backend) != null) {
+            return@DisposableEffect onDispose {}
         }
+        var active = true
+        deviceSettings.requestCoreSettings(backend, bridge, onlyIfMissing = true) { result ->
+            if (!active) return@requestCoreSettings
+            result.onSuccess { loadError = null }.onFailure { err -> loadError = err.problem() }
+        }
+        onDispose { active = false }
     }
 
     val hostError = problem ?: hostProblem(deviceSettings, backend)
@@ -141,7 +137,7 @@ internal fun ThinkingTranslateScreen(
             loadError = null
             return@LaunchedEffect
         }
-        val apply = deviceSettings.beginThinkingTranslateRequest(backend)
+        val apply = deviceSettings.beginCoreSettingsRequest(backend)
         runConfig(
             { (bridge ?: throw ServeError(Strings.coreNotConnected())).coreSettings(backend) },
         ) { result ->

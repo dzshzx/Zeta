@@ -7,9 +7,7 @@ import (
 	"errors"
 	"log"
 	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
@@ -92,10 +90,14 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 		syncThinkingTranslateService(coreSettings, translateSvc, next)
 	})
 	coreSettings.OnChange(func(prev, next sessionproto.CoreSettings) {
+		prevActive, prevHasActive := prev.ActiveFastGUIEndpoint()
+		nextActive, nextHasActive := next.ActiveFastGUIEndpoint()
 		if prev.FastGUIEnabled == next.FastGUIEnabled &&
 			prev.FastGUIActiveID == next.FastGUIActiveID &&
-			prev.FastGUIMaxTurns == next.FastGUIMaxTurns &&
-			slices.Equal(prev.FastGUIEndpoints, next.FastGUIEndpoints) {
+			prev.EffectiveFastGUIMaxTurns() == next.EffectiveFastGUIMaxTurns() &&
+			prev.FastGUIStandbyCount() == next.FastGUIStandbyCount() &&
+			prevHasActive == nextHasActive &&
+			prevActive == nextActive {
 			return
 		}
 		syncFastGUIService(coreSettings, fastGUISvc, next)
@@ -417,7 +419,7 @@ func sanitizeThinkingError(msg string, secrets ...string) string {
 type fastGUIProbeFunc func(context.Context, openaiclient.ClientConfig) error
 
 func newFastGUIService(store *sysops.SettingsStore) *fastgui.Service {
-	return fastgui.NewService(readFastGUIServiceConfig(store))
+	return fastgui.NewService(readFastGUIServiceConfig(store, nil))
 }
 
 func syncFastGUIService(store *sysops.SettingsStore, svc *fastgui.Service, next sessionproto.CoreSettings) {
@@ -433,12 +435,7 @@ func syncFastGUIService(store *sysops.SettingsStore, svc *fastgui.Service, next 
 		})
 		return
 	}
-	sc := readFastGUIServiceConfig(store)
-	if sc.ConfigError != "" && !sc.Enabled {
-		sc.Enabled = true
-		sc.MaxTurns = next.EffectiveFastGUIMaxTurns()
-		sc.StandbyCount = next.FastGUIStandbyCount()
-	}
+	sc := readFastGUIServiceConfig(store, &next)
 	if err := svc.UpdateConfig(sc); err != nil {
 		msg := fastgui.FormatAPIError(err, sc.APIKey)
 		log.Printf("热更新 FastGUI 服务失败：%v", msg)
@@ -447,7 +444,7 @@ func syncFastGUIService(store *sysops.SettingsStore, svc *fastgui.Service, next 
 	}
 }
 
-func readFastGUIServiceConfig(store *sysops.SettingsStore) fastgui.ServiceConfig {
+func readFastGUIServiceConfig(store *sysops.SettingsStore, fallback *sessionproto.CoreSettings) fastgui.ServiceConfig {
 	if store == nil {
 		return fastgui.ServiceConfig{}
 	}
@@ -466,10 +463,15 @@ func readFastGUIServiceConfig(store *sysops.SettingsStore) fastgui.ServiceConfig
 		sc.ReasoningEffort = cfg.Active.ReasoningEffort
 	}
 	if err != nil {
+		if fallback != nil && !sc.Enabled {
+			sc.Enabled = fallback.FastGUIEnabled
+			sc.MaxTurns = fallback.EffectiveFastGUIMaxTurns()
+			sc.StandbyCount = fallback.FastGUIStandbyCount()
+		}
 		errText := sanitizeThinkingError(locales.Said(err, ""), cfg.APIKey)
 		log.Printf("读取 FastGUI 配置失败：%v", errText)
-		if cfg.Enabled {
-			if cfg.StandbyCount > 0 {
+		if sc.Enabled {
+			if sc.StandbyCount > 0 {
 				sc.ConfigError = errText + " 请去主机设置 → 手机快速操作切换备用端点。"
 			} else {
 				sc.ConfigError = errText + " 请前往主机设置 → 手机快速操作检查或添加备用配置。"
@@ -481,33 +483,22 @@ func readFastGUIServiceConfig(store *sysops.SettingsStore) fastgui.ServiceConfig
 	return sc
 }
 
-// fastGUITestHandler 挂载 system.test_fastgui（异步 ContextHandler + Drainer），
-// 默认委托给 fastgui.Probe 并保留脱敏返回。
+// fastGUITestHandler 挂载 system.test_fastgui（异步 ContextHandler），
+// 默认委托给 fastgui.Probe 并保留脱敏返回；在途排空与取消由 core.Mux.HandleAsync 统一管理。
 type fastGUITestHandler struct {
 	store *sysops.SettingsStore
 	probe fastGUIProbeFunc
-
-	mu         sync.Mutex
-	baseCtx    context.Context
-	baseCancel context.CancelFunc
-	drained    bool
-	active     int
-	wg         sync.WaitGroup
 }
 
 var (
 	_ core.Handler        = (*fastGUITestHandler)(nil)
 	_ core.ContextHandler = (*fastGUITestHandler)(nil)
-	_ core.Drainer        = (*fastGUITestHandler)(nil)
 )
 
 func newFastGUITestHandler(store *sysops.SettingsStore, probe fastGUIProbeFunc) *fastGUITestHandler {
-	ctx, cancel := context.WithCancel(context.Background())
 	return &fastGUITestHandler{
-		store:      store,
-		probe:      probe,
-		baseCtx:    ctx,
-		baseCancel: cancel,
+		store: store,
+		probe: probe,
 	}
 }
 
@@ -553,32 +544,11 @@ func (h *fastGUITestHandler) handleTest(ctx context.Context, c *core.Client, raw
 		return nil, err
 	}
 
-	h.mu.Lock()
-	if h.drained {
-		h.mu.Unlock()
-		return coreapi.FastGUITestResult{OK: false, Error: context.Canceled.Error()}, nil
-	}
-	baseCtx := h.baseCtx
-	h.active++
-	h.wg.Add(1)
-	h.mu.Unlock()
-	defer func() {
-		h.mu.Lock()
-		h.active--
-		h.mu.Unlock()
-		h.wg.Done()
-	}()
-
-	probeCtx, cancel := context.WithCancel(baseCtx)
-	defer cancel()
-	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
-
 	probeFn := h.probe
 	if probeFn == nil {
 		probeFn = fastgui.Probe
 	}
-	if err := probeFn(probeCtx, fastgui.ClientConfig{
+	if err := probeFn(ctx, fastgui.ClientConfig{
 		BaseURL:         resolved.BaseURL,
 		APIKey:          resolved.APIKey,
 		Model:           resolved.Model,
@@ -594,20 +564,4 @@ func (h *fastGUITestHandler) handleTest(ctx context.Context, c *core.Client, raw
 
 func (h *fastGUITestHandler) Gone(*core.Client) {}
 
-func (h *fastGUITestHandler) Idle() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.active == 0
-}
-
-func (h *fastGUITestHandler) Drain() {
-	h.mu.Lock()
-	if !h.drained {
-		h.drained = true
-		if h.baseCancel != nil {
-			h.baseCancel()
-		}
-	}
-	h.mu.Unlock()
-	h.wg.Wait()
-}
+func (h *fastGUITestHandler) Idle() bool { return true }

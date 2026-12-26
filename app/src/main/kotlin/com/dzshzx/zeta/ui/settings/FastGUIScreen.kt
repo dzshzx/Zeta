@@ -18,11 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
+import com.dzshzx.zeta.core.FastGuiEffortIds
 import com.dzshzx.zeta.core.FastGuiEffortLevels
 import com.dzshzx.zeta.core.FastGuiEndpointSaveParams
 import com.dzshzx.zeta.core.FastGuiSettingsPatch
+import com.dzshzx.zeta.core.OpenAiEndpointRules
 import com.dzshzx.zeta.core.ServeError
-import com.dzshzx.zeta.core.ThinkingTranslateDraft
 import com.dzshzx.zeta.core.coreSettings
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
@@ -85,7 +86,6 @@ internal object FastGuiLimits {
     const val MAX_MAX_TURNS = 200
     const val MAX_NAME_RUNES = 80
     const val MAX_ENDPOINTS = 16
-    val VALID_EFFORTS: Set<String> = setOf("none", "low", "medium", "high", "xhigh")
 }
 
 /** FastGUI 主配置页（总开关与可选最大轮数）草稿。 */
@@ -145,17 +145,17 @@ internal data class FastGuiEndpointDraft(
 
     fun normalizedApiKey(): String = apiKey.trim()
 
-    fun originChanged(savedBaseUrl: String, savedHasKey: Boolean): Boolean {
-        if (!savedHasKey) return false
-        val draftUrl = normalizedBaseUrl()
-        if (draftUrl.isEmpty()) return false
-        val draftOrigin = ThinkingTranslateDraft.normalizedOrigin(draftUrl) ?: return false
-        val savedOrigin = ThinkingTranslateDraft.normalizedOrigin(savedBaseUrl) ?: return true
-        return draftOrigin != savedOrigin
-    }
+    fun originChanged(savedBaseUrl: String, savedHasKey: Boolean): Boolean =
+        OpenAiEndpointRules.originChanged(baseUrl, savedBaseUrl, savedHasKey)
 
     fun needsOriginKeyAction(savedBaseUrl: String, savedHasKey: Boolean): Boolean =
-        originChanged(savedBaseUrl, savedHasKey) && normalizedApiKey().isEmpty() && !clearApiKey
+        OpenAiEndpointRules.needsOriginKeyAction(
+            baseUrl,
+            savedBaseUrl,
+            savedHasKey,
+            apiKey,
+            clearApiKey,
+        )
 
     fun problem(savedBaseUrl: String, savedHasKey: Boolean): String? {
         val n = normalizedName()
@@ -166,10 +166,10 @@ internal data class FastGuiEndpointDraft(
             n.isEmpty() -> Strings.settingsFastGuiErrNameRequired()
             !validName(n) -> Strings.settingsFastGuiErrNameInvalid()
             url.isEmpty() -> Strings.settingsFastGuiErrBaseUrlRequired()
-            !ThinkingTranslateDraft.validBaseUrl(url) -> Strings.settingsFastGuiErrBaseUrlInvalid()
+            !OpenAiEndpointRules.validBaseUrl(url) -> Strings.settingsFastGuiErrBaseUrlInvalid()
             m.isEmpty() -> Strings.settingsFastGuiErrModelRequired()
-            !ThinkingTranslateDraft.validModel(m) -> Strings.settingsFastGuiErrModelInvalid()
-            !ThinkingTranslateDraft.validApiKey(key) -> Strings.settingsFastGuiErrKeyInvalid()
+            !OpenAiEndpointRules.validModel(m) -> Strings.settingsFastGuiErrModelInvalid()
+            !OpenAiEndpointRules.validApiKey(key) -> Strings.settingsFastGuiErrKeyInvalid()
             !validReasoningEffort(reasoningEffort) -> Strings.settingsFastGuiErrEffortInvalid()
             needsOriginKeyAction(savedBaseUrl, savedHasKey) ->
                 Strings.settingsFastGuiOriginChangedWarning()
@@ -181,22 +181,15 @@ internal data class FastGuiEndpointDraft(
         val url = normalizedBaseUrl()
         val m = normalizedModel()
         val key = normalizedApiKey()
-        return ThinkingTranslateDraft.validBaseUrl(url) &&
-            ThinkingTranslateDraft.validModel(m) &&
-            ThinkingTranslateDraft.validApiKey(key) &&
+        return OpenAiEndpointRules.validBaseUrl(url) &&
+            OpenAiEndpointRules.validModel(m) &&
+            OpenAiEndpointRules.validApiKey(key) &&
             validReasoningEffort(reasoningEffort) &&
             !needsOriginKeyAction(savedBaseUrl, savedHasKey)
     }
 
     /** 三态密钥参数：非空传草稿密钥；显式清除传 `""`；否则传 `null`（省略键，同源站沿用已存密钥）。 */
-    fun toApiKeyParam(): String? {
-        val key = normalizedApiKey()
-        return when {
-            key.isNotEmpty() -> key
-            clearApiKey -> ""
-            else -> null
-        }
-    }
+    fun toApiKeyParam(): String? = OpenAiEndpointRules.triStateApiKey(apiKey, clearApiKey)
 
     fun toSaveParams(endpointId: String?): FastGuiEndpointSaveParams =
         FastGuiEndpointSaveParams(
@@ -224,8 +217,7 @@ internal data class FastGuiEndpointDraft(
                 trimmed.none { it.isISOControl() }
         }
 
-        fun validReasoningEffort(raw: String): Boolean =
-            raw.isEmpty() || raw in FastGuiLimits.VALID_EFFORTS
+        fun validReasoningEffort(raw: String): Boolean = raw.isEmpty() || raw in FastGuiEffortIds
     }
 }
 
@@ -242,24 +234,20 @@ internal fun FastGuiEntry(
     val current = deviceSettings.coreSettings(backend)
     var loadError by remember(backend) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(backend, ready, bridge) {
+    DisposableEffect(backend, ready, bridge) {
         if (!ready) {
             loadError = null
-            return@LaunchedEffect
+            return@DisposableEffect onDispose {}
         }
-        if (deviceSettings.coreSettings(backend) != null) return@LaunchedEffect
-        val apply = deviceSettings.beginCoreSettingsRequest(backend)
-        runConfig(
-            { (bridge ?: throw ServeError(Strings.coreNotConnected())).coreSettings(backend) },
-        ) { result ->
-            result.onSuccess {
-                loadError = null
-                apply(it)
-            }
-            if (result.isFailure) {
-                loadError = result.exceptionOrNull()?.problem()
-            }
+        if (deviceSettings.coreSettings(backend) != null) {
+            return@DisposableEffect onDispose {}
         }
+        var active = true
+        deviceSettings.requestCoreSettings(backend, bridge, onlyIfMissing = true) { result ->
+            if (!active) return@requestCoreSettings
+            result.onSuccess { loadError = null }.onFailure { err -> loadError = err.problem() }
+        }
+        onDispose { active = false }
     }
 
     val hostError = problem ?: hostProblem(deviceSettings, backend)
@@ -613,12 +601,7 @@ internal fun FastGuiEndpointEditorScreen(
     val isEditingExisting = effectiveEndpointId != null
     val editorKey = effectiveEndpointId.orEmpty()
 
-    var deletedLocally by remember(editorKey) { mutableStateOf(false) }
-    var latchedOriginal by remember(editorKey) { mutableStateOf(original) }
-    if (original != null) {
-        latchedOriginal = original
-    }
-    val effectiveOriginal = original ?: if (deletedLocally) latchedOriginal else null
+    val effectiveOriginal = heldWhileLeaving(original)
     val isWaitingOriginal = isEditingExisting && effectiveOriginal == null && !settingsLoaded
     val isMissingOriginal = isEditingExisting && effectiveOriginal == null && settingsLoaded
 
@@ -654,7 +637,7 @@ internal fun FastGuiEndpointEditorScreen(
                 draft = loaded
             }
             initialBound = true
-        } else if (!deletedLocally && draft == initial && !saving && !deleting) {
+        } else if (draft == initial && !saving && !deleting) {
             if (loaded != draft) {
                 testOutcome = null
                 testToken++
@@ -679,6 +662,7 @@ internal fun FastGuiEndpointEditorScreen(
     val hasKeyRecord = effectiveOriginal?.let { it.hasKey || it.keyRev > 0L } == true
     val keyMissingOnHost = !hasStoredKey && hasKeyRecord
     val lang = UiLanguage.current
+    val effortChoices = remember(lang) { FastGuiEffortLevels }
     val validation =
         remember(draft, savedBaseUrl, hasKeyRecord, lang) {
             FastGuiEndpointValidation(
@@ -731,10 +715,7 @@ internal fun FastGuiEndpointEditorScreen(
             if (!alive.get()) return@deleteFastGuiEndpoint
             deleting = false
             result
-                .onSuccess {
-                    deletedLocally = true
-                    onBack()
-                }
+                .onSuccess { onBack() }
                 .onFailure { err ->
                     saveError = Strings.settingsFastGuiDeleteFailed(err.problem())
                 }
@@ -945,7 +926,7 @@ internal fun FastGuiEndpointEditorScreen(
                     Box(Modifier.testTag(FastGuiTestTags.EFFORT_DROPDOWN)) {
                         FollowDropdownPreference(
                             title = Strings.settingsFastGuiReasoningEffort(),
-                            choices = FastGuiEffortLevels,
+                            choices = effortChoices,
                             value = draft.reasoningEffort.ifEmpty { null },
                             unknown = { effortLabel(it) ?: it },
                             followLabel = Strings.settingsFastGuiEffortDefault(),

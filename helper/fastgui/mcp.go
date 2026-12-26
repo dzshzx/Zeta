@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"math"
-	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -268,89 +267,6 @@ func ComputeToolTimeout(toolName string, args map[string]any, baseTimeout, maxTi
 	return baseTimeout
 }
 
-func deepCopyMap(in map[string]any) map[string]any {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		out[k] = deepCopyValue(v)
-	}
-	return out
-}
-
-func deepCopyValue(v any) any {
-	switch tv := v.(type) {
-	case map[string]any:
-		if tv == nil {
-			return map[string]any(nil)
-		}
-		return deepCopyMap(tv)
-	case []any:
-		if tv == nil {
-			return []any(nil)
-		}
-		cp := make([]any, len(tv))
-		for i := range tv {
-			cp[i] = deepCopyValue(tv[i])
-		}
-		return cp
-	}
-	if v == nil {
-		return nil
-	}
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Map:
-		if rv.IsNil() {
-			return v
-		}
-		cp := reflect.MakeMapWithSize(rv.Type(), rv.Len())
-		iter := rv.MapRange()
-		for iter.Next() {
-			val := iter.Value()
-			var valCopy reflect.Value
-			if val.IsValid() {
-				copied := deepCopyValue(val.Interface())
-				if copied == nil {
-					valCopy = reflect.Zero(rv.Type().Elem())
-				} else {
-					valCopy = reflect.ValueOf(copied)
-					if !valCopy.Type().AssignableTo(rv.Type().Elem()) {
-						valCopy = val
-					}
-				}
-			} else {
-				valCopy = reflect.Zero(rv.Type().Elem())
-			}
-			cp.SetMapIndex(iter.Key(), valCopy)
-		}
-		return cp.Interface()
-	case reflect.Slice:
-		if rv.IsNil() {
-			return v
-		}
-		cp := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
-		for i := 0; i < rv.Len(); i++ {
-			elem := rv.Index(i)
-			copied := deepCopyValue(elem.Interface())
-			if copied == nil {
-				cp.Index(i).Set(reflect.Zero(rv.Type().Elem()))
-			} else {
-				cv := reflect.ValueOf(copied)
-				if cv.Type().AssignableTo(rv.Type().Elem()) {
-					cp.Index(i).Set(cv)
-				} else {
-					cp.Index(i).Set(elem)
-				}
-			}
-		}
-		return cp.Interface()
-	default:
-		return v
-	}
-}
-
 func stepOp(step map[string]any) string {
 	for _, key := range []string{"op", "action"} {
 		if raw, ok := step[key].(string); ok {
@@ -362,20 +278,29 @@ func stepOp(step map[string]any) string {
 	return ""
 }
 
-func runStepsHasOp(toolName string, args map[string]any, targetOp string) bool {
+// RunStepsOps returns normalized step op names for a run_steps tool call in order.
+// Each entry resolves "op" then legacy "action", trimmed and lowercased; non-map entries
+// or steps without an op name produce an empty string to preserve step positions.
+func RunStepsOps(toolName string, args map[string]any) []string {
 	if toolName != "run_steps" {
-		return false
+		return nil
 	}
 	rawSteps, ok := args["steps"].([]any)
 	if !ok || len(rawSteps) == 0 {
-		return false
+		return nil
 	}
-	for _, raw := range rawSteps {
-		step, ok := raw.(map[string]any)
-		if !ok {
-			continue
+	ops := make([]string, len(rawSteps))
+	for i, raw := range rawSteps {
+		if step, ok := raw.(map[string]any); ok {
+			ops[i] = stepOp(step)
 		}
-		if stepOp(step) == targetOp {
+	}
+	return ops
+}
+
+func runStepsHasOp(toolName string, args map[string]any, targetOp string) bool {
+	for _, op := range RunStepsOps(toolName, args) {
+		if op == targetOp {
 			return true
 		}
 	}

@@ -47,31 +47,17 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		if err := json.Unmarshal(r.Raw, &patch); err != nil {
 			return nil, errors.New("bad params: " + err.Error())
 		}
-		h.sendMu.Lock()
-		snap, changed, err := h.store.Update(patch)
-		if err == nil && changed {
-			h.broadcast(snap)
-		}
-		h.sendMu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		return snap, nil
+		return h.applyAndBroadcast(func() (sessionproto.CoreSettings, bool, error) {
+			return h.store.Update(patch)
+		})
 	case "system.save_fastgui_endpoint":
 		var in sysops.FastGUIEndpointInput
 		if err := json.Unmarshal(r.Raw, &in); err != nil {
 			return nil, errors.New("bad params: " + err.Error())
 		}
-		h.sendMu.Lock()
-		snap, changed, err := h.store.SaveFastGUIEndpoint(in)
-		if err == nil && changed {
-			h.broadcast(snap)
-		}
-		h.sendMu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		return snap, nil
+		return h.applyAndBroadcast(func() (sessionproto.CoreSettings, bool, error) {
+			return h.store.SaveFastGUIEndpoint(in)
+		})
 	case "system.delete_fastgui_endpoint":
 		var p struct {
 			EndpointID string `json:"endpoint_id"`
@@ -79,16 +65,9 @@ func (h *SettingsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		if err := json.Unmarshal(r.Raw, &p); err != nil {
 			return nil, errors.New("bad params: " + err.Error())
 		}
-		h.sendMu.Lock()
-		snap, changed, err := h.store.DeleteFastGUIEndpoint(p.EndpointID)
-		if err == nil && changed {
-			h.broadcast(snap)
-		}
-		h.sendMu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		return snap, nil
+		return h.applyAndBroadcast(func() (sessionproto.CoreSettings, bool, error) {
+			return h.store.DeleteFastGUIEndpoint(p.EndpointID)
+		})
 	case "system.settings_watch":
 		var p struct {
 			Watch *bool `json:"watch"`
@@ -141,6 +120,19 @@ func (h *SettingsHandler) remove(c *core.Client) {
 	h.mu.Lock()
 	delete(h.clients, c)
 	h.mu.Unlock()
+}
+
+func (h *SettingsHandler) applyAndBroadcast(apply func() (sessionproto.CoreSettings, bool, error)) (any, error) {
+	h.sendMu.Lock()
+	snap, changed, err := apply()
+	if err == nil && changed {
+		h.broadcast(snap)
+	}
+	h.sendMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return snap, nil
 }
 
 func (h *SettingsHandler) broadcast(snap sessionproto.CoreSettings) {

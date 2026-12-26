@@ -142,9 +142,6 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 
 	lastTurnContent := ""
 	lastObservation := ""
-	anrTurnStreak := 0
-	blackAlertArmed := false
-	blackStallTurns := 0
 	var exitStatus RunStatus
 
 	setLastObs := func() {
@@ -188,7 +185,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 			setLastObs()
 			return res, errors.New(formatted)
 		}
-		res.Usage.add(resp.Usage)
+		res.Usage.Add(resp.Usage)
 
 		if len(resp.ToolCalls) == 0 {
 			trimmed := strings.TrimSpace(resp.Content)
@@ -224,11 +221,6 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 		var turnImages []pendingImg
 		var turnAlerts []GuardAlert
 		guiMutatedThisTurn := false
-		turnSawANR := false
-		turnBlackAlertFired := false
-		turnHasNonBlackImg := false
-		turnHasValidChangedTree := false
-		turnOpenedApp := false
 		turnContent := strings.TrimSpace(resp.Content)
 		if turnContent != "" {
 			lastTurnContent = turnContent
@@ -238,20 +230,24 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 		for idx, tc := range resp.ToolCalls {
 			toolName := tc.Function.Name
 			res.ToolCalls++
-
-			if !allowedTools[toolName] {
+			appendToolError := func(msg string, toolDur time.Duration) {
 				res.ToolErrors++
 				msgs = append(msgs, Message{
 					Role:       RoleTool,
 					ToolCallID: tc.ID,
-					Content:    fmt.Sprintf("tool %q is not allowed", toolName),
+					Content:    msg,
 				})
 				e.emitStep(&res, StepEvent{
 					Turn:          turn,
 					ToolName:      toolName,
 					ModelDuration: firstCallDur(idx, modelDur),
+					ToolDuration:  toolDur,
 					IsError:       true,
 				})
+			}
+
+			if !allowedTools[toolName] {
+				appendToolError(fmt.Sprintf("tool %q is not allowed", toolName), 0)
 				continue
 			}
 
@@ -263,54 +259,21 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				args, parseErr = parseToolArgs(tc.Function.Arguments)
 			}
 			if parseErr != nil {
-				res.ToolErrors++
 				errMsg := fmt.Sprintf("invalid JSON arguments for %s: %v", toolName, parseErr)
 				if resp.FinishReason == "length" {
 					errMsg += " (output truncated by max_tokens; shorten arguments or wrap up)"
 				}
-				msgs = append(msgs, Message{
-					Role:       RoleTool,
-					ToolCallID: tc.ID,
-					Content:    errMsg,
-				})
-				e.emitStep(&res, StepEvent{
-					Turn:          turn,
-					ToolName:      toolName,
-					ModelDuration: firstCallDur(idx, modelDur),
-					IsError:       true,
-				})
+				appendToolError(errMsg, 0)
 				continue
 			}
 
 			if e.cfg.SkipReleaseOnSuccess && runStepsHasOp(toolName, args, "release_gui") {
-				res.ToolErrors++
-				msgs = append(msgs, Message{
-					Role:       RoleTool,
-					ToolCallID: tc.ID,
-					Content:    `tool "run_steps" cannot include "release_gui" when release_gui is disabled for this task`,
-				})
-				e.emitStep(&res, StepEvent{
-					Turn:          turn,
-					ToolName:      toolName,
-					ModelDuration: firstCallDur(idx, modelDur),
-					IsError:       true,
-				})
+				appendToolError(`tool "run_steps" cannot include "release_gui" when release_gui is disabled for this task`, 0)
 				continue
 			}
 
-			if guiMutatedThisTurn && GUIEngagingTools[toolName] && toolName != "release_gui" {
-				res.ToolErrors++
-				msgs = append(msgs, Message{
-					Role:       RoleTool,
-					ToolCallID: tc.ID,
-					Content:    "前序工具调用已更新屏幕画面，请结合最新观测继续操作，或使用 run_steps 合并多步动作",
-				})
-				e.emitStep(&res, StepEvent{
-					Turn:          turn,
-					ToolName:      toolName,
-					ModelDuration: firstCallDur(idx, modelDur),
-					IsError:       true,
-				})
+			if guiMutatedThisTurn && GUIEngagingTools[toolName] {
+				appendToolError("前序工具调用已更新屏幕画面，请结合最新观测继续操作，或使用 run_steps 合并多步动作", 0)
 				continue
 			}
 
@@ -329,8 +292,8 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 			res.ToolDuration += toolDur
 
 			if callErr != nil {
-				res.ToolErrors++
 				if ctx.Err() != nil {
+					res.ToolErrors++
 					res.Status = StatusCancelled
 					setLastObs()
 					return res, ctx.Err()
@@ -338,6 +301,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				if errors.Is(callErr, context.DeadlineExceeded) {
 					consecutiveTimeouts++
 					if consecutiveTimeouts >= e.cfg.MaxConsecutiveTimeouts {
+						res.ToolErrors++
 						timeoutErr := fmt.Errorf("%w: %s timed out after %s", ErrBridgeTimeout, toolName, callTimeout)
 						res.Status = StatusError
 						res.Error = sanitizeErrorSnippet(timeoutErr.Error(), e.client.apiKey, maxErrorDetailRunes)
@@ -347,18 +311,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				} else {
 					consecutiveTimeouts = 0
 				}
-				msgs = append(msgs, Message{
-					Role:       RoleTool,
-					ToolCallID: tc.ID,
-					Content:    "tool call failed: " + callErr.Error(),
-				})
-				e.emitStep(&res, StepEvent{
-					Turn:          turn,
-					ToolName:      toolName,
-					ModelDuration: firstCallDur(idx, modelDur),
-					ToolDuration:  toolDur,
-					IsError:       true,
-				})
+				appendToolError("tool call failed: "+callErr.Error(), toolDur)
 				continue
 			}
 
@@ -380,9 +333,6 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 			}
 			if !toolRes.IsError && (toolName == "release_gui" || runStepsEndsWithRelease(toolName, patchedArgs)) {
 				res.ReleasedGUI = true
-			}
-			if !toolRes.IsError && (toolName == "open_app" || runStepsHasOp(toolName, patchedArgs, "open_app")) {
-				turnOpenedApp = true
 			}
 
 			var texts []string
@@ -455,23 +405,14 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				})
 				if detail.IsANR {
 					res.ANRDialogTurns = append(res.ANRDialogTurns, turn)
-					turnSawANR = true
 				}
 				if detail.IsBlack {
 					res.BlackFrameTurns = append(res.BlackFrameTurns, turn)
-				} else if len(latestImgBytes) > 0 && guard.blackImgStreak == 0 {
-					turnHasNonBlackImg = true
-				}
-				if hasValidTree && detail.TreeChanged {
-					turnHasValidChangedTree = true
 				}
 				if detail.Alert != nil {
 					stepGuard = detail.Alert
 					res.GuardTriggers = append(res.GuardTriggers, *detail.Alert)
 					turnAlerts = append(turnAlerts, *detail.Alert)
-					if detail.Alert.Kind == GuardBlackScreen {
-						turnBlackAlertFired = true
-					}
 				}
 			}
 
@@ -489,32 +430,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 		// End-of-turn tiered hard early-stop evaluation (all tool_call_ids for this turn are closed).
 		blockedReason := ""
 		if guard != nil {
-			if turnSawANR {
-				anrTurnStreak++
-			} else {
-				anrTurnStreak = 0
-			}
-
-			if turnHasNonBlackImg || turnHasValidChangedTree || turnOpenedApp {
-				blackAlertArmed = false
-				blackStallTurns = 0
-			} else if turnBlackAlertFired {
-				if !blackAlertArmed {
-					blackAlertArmed = true
-					blackStallTurns = 0
-				} else {
-					blackStallTurns++
-				}
-			} else if blackAlertArmed {
-				blackStallTurns++
-			}
-
-			switch {
-			case anrTurnStreak >= 3:
-				blockedReason = "连续 3 轮检测到应用无响应（ANR）弹窗，已提前中止"
-			case blackAlertArmed && blackStallTurns >= 2:
-				blockedReason = "持续检测到黑屏/防截屏且连续 2 轮无有效界面进展，已提前中止"
-			}
+			blockedReason = guard.EndTurn()
 		}
 
 		remaining := e.cfg.MaxTurns - turn
@@ -609,7 +525,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 		return res, nil
 	}
 
-	res.Usage.add(resp.Usage)
+	res.Usage.Add(resp.Usage)
 	if synth := strings.TrimSpace(resp.Content); synth != "" {
 		res.Reply = synth
 	} else {
@@ -703,18 +619,8 @@ func parseToolArgs(raw string) (map[string]any, error) {
 }
 
 func runStepsEndsWithRelease(toolName string, args map[string]any) bool {
-	if toolName != "run_steps" {
-		return false
-	}
-	rawSteps, ok := args["steps"].([]any)
-	if !ok || len(rawSteps) == 0 {
-		return false
-	}
-	last, ok := rawSteps[len(rawSteps)-1].(map[string]any)
-	if !ok {
-		return false
-	}
-	return stepOp(last) == "release_gui"
+	ops := RunStepsOps(toolName, args)
+	return len(ops) > 0 && ops[len(ops)-1] == "release_gui"
 }
 
 func looksLikeControlTree(obs string) bool {

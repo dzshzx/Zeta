@@ -883,22 +883,32 @@ func readCoreReply(conn net.Conn, onProgress func(coreProgress)) (coreReply, err
 	for {
 		line, err := fsutil.ReadBoundedLine(br, maxJSONRPCLineBytes)
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
-			var head struct {
-				Type string `json:"type"`
+			var msg struct {
+				Type     string          `json:"type"`
+				OK       bool            `json:"ok"`
+				Result   json.RawMessage `json:"result"`
+				Error    string          `json:"error"`
+				Progress float64         `json:"progress"`
+				Total    float64         `json:"total,omitempty"`
+				Message  string          `json:"message,omitempty"`
 			}
-			if json.Unmarshal(trimmed, &head) == nil {
-				switch head.Type {
+			if json.Unmarshal(trimmed, &msg) == nil {
+				switch msg.Type {
 				case "zeta_reply":
-					var rep coreReply
-					if json.Unmarshal(trimmed, &rep) == nil {
-						return rep, nil
-					}
+					return coreReply{
+						Type:   msg.Type,
+						OK:     msg.OK,
+						Result: msg.Result,
+						Error:  msg.Error,
+					}, nil
 				case "zeta_progress":
 					if onProgress != nil {
-						var prog coreProgress
-						if json.Unmarshal(trimmed, &prog) == nil {
-							onProgress(prog)
-						}
+						onProgress(coreProgress{
+							Type:     msg.Type,
+							Progress: msg.Progress,
+							Total:    msg.Total,
+							Message:  msg.Message,
+						})
 					}
 				}
 			}

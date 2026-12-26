@@ -49,6 +49,88 @@ data class ThinkingTranslateTestReply(
     val error: String = "",
 )
 
+/** OpenAI 兼容端点配置（思维链翻译与 FastGUI 端点）共享的校验、源站归一化与三态密钥规则。 */
+internal object OpenAiEndpointRules {
+    private const val MAX_MODEL_LEN = 200
+
+    private fun parseValidHttpUri(raw: String): URI? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) {
+            return null
+        }
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        return uri.takeIf {
+            (scheme == "http" || scheme == "https") &&
+                !uri.host.isNullOrEmpty() &&
+                !uri.rawAuthority.isNullOrEmpty() &&
+                uri.rawUserInfo == null &&
+                uri.rawQuery == null &&
+                uri.rawFragment == null
+        }
+    }
+
+    /** 校验 OpenAI 兼容端点 Base URL：仅允许 http/https、非空 Host、无 userinfo、无查询参数或片段、无空白或控制字符。 */
+    fun validBaseUrl(raw: String): Boolean = parseValidHttpUri(raw) != null
+
+    /** 校验模型名：非空、`<= 200` 字符且不含空白或控制字符。 */
+    fun validModel(raw: String): Boolean {
+        val trimmed = raw.trim()
+        return trimmed.isNotEmpty() &&
+            trimmed.length <= MAX_MODEL_LEN &&
+            trimmed.none { it.isWhitespace() || it.isISOControl() }
+    }
+
+    /** 校验 API Key：允许为空，非空经 trim 后不含空白或控制字符。 */
+    fun validApiKey(raw: String): Boolean {
+        val trimmed = raw.trim()
+        return trimmed.none { it.isWhitespace() || it.isISOControl() }
+    }
+
+    /** 规范化源站（`scheme://host[:port]`，标准化大小写并剥离 http:80 / https:443 默认端口）。 */
+    fun normalizedOrigin(raw: String): String? {
+        val uri = parseValidHttpUri(raw) ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        val defaultPort = if (scheme == "https") 443 else 80
+        val port = if (uri.port > 0 && uri.port != defaultPort) ":${uri.port}" else ""
+        val hostPart = if (':' in host && !host.startsWith("[")) "[$host]" else host
+        return "$scheme://$hostPart$port"
+    }
+
+    /** 当远端已有密钥记录且草稿与已存 Base URL 源站不同（或已存 URL 不可解析）时返回 true。 */
+    fun originChanged(draftBaseUrl: String, savedBaseUrl: String, savedHasKey: Boolean): Boolean {
+        if (!savedHasKey) return false
+        val draftUrl = draftBaseUrl.trim()
+        if (draftUrl.isEmpty()) return false
+        val draftOrigin = normalizedOrigin(draftUrl) ?: return false
+        val savedOrigin = normalizedOrigin(savedBaseUrl) ?: return true
+        return draftOrigin != savedOrigin
+    }
+
+    /** 源站变更且既未输入新密钥也未显式清除旧密钥时，需要用户明确选择操作。 */
+    fun needsOriginKeyAction(
+        draftBaseUrl: String,
+        savedBaseUrl: String,
+        savedHasKey: Boolean,
+        apiKey: String,
+        clearApiKey: Boolean,
+    ): Boolean =
+        originChanged(draftBaseUrl, savedBaseUrl, savedHasKey) &&
+            apiKey.trim().isEmpty() &&
+            !clearApiKey
+
+    /** 三态密钥参数：非空传 trim 后新密钥；显式清除传 `""`；否则传 `null`（省略键，同源站沿用已存密钥）。 */
+    fun triStateApiKey(apiKey: String, clearApiKey: Boolean): String? {
+        val key = apiKey.trim()
+        return when {
+            key.isNotEmpty() -> key
+            clearApiKey -> ""
+            else -> null
+        }
+    }
+}
+
 /** 思维链翻译配置页草稿：保存前不改主机配置，密钥不回显已存值，支持清除与源站变更防护。 */
 @Immutable
 data class ThinkingTranslateDraft(
@@ -64,17 +146,17 @@ data class ThinkingTranslateDraft(
 
     fun normalizedApiKey(): String = apiKey.trim()
 
-    fun originChanged(savedBaseUrl: String, savedHasKey: Boolean): Boolean {
-        if (!savedHasKey) return false
-        val draftUrl = normalizedBaseUrl()
-        if (draftUrl.isEmpty()) return false
-        val draftOrigin = normalizedOrigin(draftUrl) ?: return false
-        val savedOrigin = normalizedOrigin(savedBaseUrl) ?: return true
-        return draftOrigin != savedOrigin
-    }
+    fun originChanged(savedBaseUrl: String, savedHasKey: Boolean): Boolean =
+        OpenAiEndpointRules.originChanged(baseUrl, savedBaseUrl, savedHasKey)
 
     fun needsOriginKeyAction(savedBaseUrl: String, savedHasKey: Boolean): Boolean =
-        originChanged(savedBaseUrl, savedHasKey) && normalizedApiKey().isEmpty() && !clearApiKey
+        OpenAiEndpointRules.needsOriginKeyAction(
+            baseUrl,
+            savedBaseUrl,
+            savedHasKey,
+            apiKey,
+            clearApiKey,
+        )
 
     fun problem(savedBaseUrl: String, savedHasKey: Boolean): String? {
         val url = normalizedBaseUrl()
@@ -116,18 +198,9 @@ data class ThinkingTranslateDraft(
      * 构造 `system.test_thinking_translate` 的 `api_key` 参数： 非空草稿传草稿密钥；显式清除传 `""`（无密钥探测）；否则传
      * `null`（省略键，同源站沿用已存密钥）。
      */
-    fun toTestApiKey(): String? {
-        val key = normalizedApiKey()
-        return when {
-            key.isNotEmpty() -> key
-            clearApiKey -> ""
-            else -> null
-        }
-    }
+    fun toTestApiKey(): String? = OpenAiEndpointRules.triStateApiKey(apiKey, clearApiKey)
 
     companion object {
-        private const val MAX_MODEL_LEN = 200
-
         fun of(settings: HubDeviceCoreSettings?): ThinkingTranslateDraft =
             if (settings == null) {
                 ThinkingTranslateDraft()
@@ -139,50 +212,17 @@ data class ThinkingTranslateDraft(
                 )
             }
 
-        private fun parseValidHttpUri(raw: String): URI? {
-            val trimmed = raw.trim()
-            if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) {
-                return null
-            }
-            val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
-            val scheme = uri.scheme?.lowercase() ?: return null
-            return uri.takeIf {
-                (scheme == "http" || scheme == "https") &&
-                    !uri.host.isNullOrEmpty() &&
-                    !uri.rawAuthority.isNullOrEmpty() &&
-                    uri.rawUserInfo == null &&
-                    uri.rawQuery == null &&
-                    uri.rawFragment == null
-            }
-        }
-
         /** 校验 OpenAI 兼容端点 Base URL：仅允许 http/https、非空 Host、无 userinfo、无查询参数或片段、无空白或控制字符。 */
-        fun validBaseUrl(raw: String): Boolean = parseValidHttpUri(raw) != null
+        fun validBaseUrl(raw: String): Boolean = OpenAiEndpointRules.validBaseUrl(raw)
 
         /** 校验模型名：非空、`<= 200` 字符且不含空白或控制字符。 */
-        fun validModel(raw: String): Boolean {
-            val trimmed = raw.trim()
-            return trimmed.isNotEmpty() &&
-                trimmed.length <= MAX_MODEL_LEN &&
-                trimmed.none { it.isWhitespace() || it.isISOControl() }
-        }
+        fun validModel(raw: String): Boolean = OpenAiEndpointRules.validModel(raw)
 
         /** 校验 API Key：允许为空，非空经 trim 后不含空白或控制字符。 */
-        fun validApiKey(raw: String): Boolean {
-            val trimmed = raw.trim()
-            return trimmed.none { it.isWhitespace() || it.isISOControl() }
-        }
+        fun validApiKey(raw: String): Boolean = OpenAiEndpointRules.validApiKey(raw)
 
         /** 规范化源站（`scheme://host[:port]`，标准化大小写并剥离 http:80 / https:443 默认端口）。 */
-        fun normalizedOrigin(raw: String): String? {
-            val uri = parseValidHttpUri(raw) ?: return null
-            val scheme = uri.scheme?.lowercase() ?: return null
-            val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-            val defaultPort = if (scheme == "https") 443 else 80
-            val port = if (uri.port > 0 && uri.port != defaultPort) ":${uri.port}" else ""
-            val hostPart = if (':' in host && !host.startsWith("[")) "[$host]" else host
-            return "$scheme://$hostPart$port"
-        }
+        fun normalizedOrigin(raw: String): String? = OpenAiEndpointRules.normalizedOrigin(raw)
     }
 }
 

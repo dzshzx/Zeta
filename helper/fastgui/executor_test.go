@@ -728,18 +728,6 @@ func TestComputeToolTimeoutAndAsIntAndDeepCopy(t *testing.T) {
 		t.Fatalf("run_steps budget = %v, want 16.5s", got)
 	}
 
-	// deepCopyValue isolates arbitrary map/slice types.
-	orig := map[string]any{
-		"labels": map[string]string{"a": "1"},
-		"nums":   []int{1, 2, 3},
-	}
-	cp := deepCopyValue(orig).(map[string]any)
-	cp["labels"].(map[string]string)["a"] = "changed"
-	cp["nums"].([]int)[0] = 99
-	if orig["labels"].(map[string]string)["a"] != "1" || orig["nums"].([]int)[0] != 1 {
-		t.Fatalf("deepCopyValue leaked shared mutable reference: orig=%+v cp=%+v", orig, cp)
-	}
-
 	// Message.UnmarshalJSON null idempotence & atomic write.
 	msg := Message{Role: RoleAssistant, Content: "keep"}
 	if err := json.Unmarshal([]byte("null"), &msg); err != nil {
