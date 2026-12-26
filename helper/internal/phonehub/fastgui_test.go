@@ -1471,7 +1471,7 @@ func TestRunGUITaskProviderSwitchBindingLossOrConvChange(t *testing.T) {
 	}
 }
 
-func TestDecodeMCPToolResultSingleUnmarshalAndNull(t *testing.T) {
+func TestDecodeMCPToolResult(t *testing.T) {
 	t.Run("valid result", func(t *testing.T) {
 		got, err := decodeMCPToolResult(json.RawMessage(`{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"type":"text","text":"oops"}]}}`))
 		if err != nil {
@@ -1481,15 +1481,21 @@ func TestDecodeMCPToolResultSingleUnmarshalAndNull(t *testing.T) {
 			t.Fatalf("unexpected decoded ToolResult: %+v", got)
 		}
 	})
-	t.Run("null result returns empty ToolResult", func(t *testing.T) {
-		got, err := decodeMCPToolResult(json.RawMessage(`{"jsonrpc":"2.0","id":1,"result":null}`))
-		if err != nil {
-			t.Fatalf("unexpected err for null result: %v", err)
-		}
-		if got.IsError || len(got.Blocks) != 0 {
-			t.Fatalf("expected empty ToolResult for null, got %+v", got)
-		}
-	})
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{name: "empty object", raw: `{}`},
+		{name: "missing result", raw: `{"jsonrpc":"2.0","id":1}`},
+		{name: "null result", raw: `{"jsonrpc":"2.0","id":1,"result":null}`},
+		{name: "top-level null", raw: `null`},
+	} {
+		t.Run(tc.name+" returns empty result error", func(t *testing.T) {
+			if _, err := decodeMCPToolResult(json.RawMessage(tc.raw)); err == nil || !strings.Contains(err.Error(), "phone returned empty MCP result") {
+				t.Fatalf("expected empty MCP result error for %s, got %v", tc.raw, err)
+			}
+		})
+	}
 	t.Run("rpc error", func(t *testing.T) {
 		if _, err := decodeMCPToolResult(json.RawMessage(`{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"boom"}}`)); err == nil || !strings.Contains(err.Error(), "boom") {
 			t.Fatalf("expected rpc error, got %v", err)

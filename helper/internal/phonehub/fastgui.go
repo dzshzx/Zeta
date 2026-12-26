@@ -691,7 +691,7 @@ func decodeMCPToolResult(rawResp json.RawMessage) (fastgui.ToolResult, error) {
 		return fastgui.ToolResult{}, fmt.Errorf("phone MCP error %d: %s", rpcResp.Error.Code, rpcResp.Error.Message)
 	}
 	if rpcResp.Result == nil {
-		return fastgui.ToolResult{}, nil
+		return fastgui.ToolResult{}, errors.New("phone returned empty MCP result")
 	}
 	return *rpcResp.Result, nil
 }
