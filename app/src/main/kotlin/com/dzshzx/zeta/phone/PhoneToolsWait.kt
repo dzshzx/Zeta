@@ -79,7 +79,7 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
     else JsonObject(seen + ("isError" to JsonPrimitive(true)))
 }
 
-private fun PhoneTools.waitMet(
+internal fun PhoneTools.waitMet(
     request: WaitRequest,
     packageName: String?,
     preloadedRoots: List<AccessibilityNodeInfo>?,
@@ -95,7 +95,7 @@ private fun PhoneTools.waitMet(
         is WaitRequest.App -> frontPackage() == packageName
     }
 
-private fun PhoneTools.waitInterrupted(): String? {
+internal fun PhoneTools.waitInterrupted(): String? {
     if (gate.held) return "用户暂停了手机操作，没等完"
     if (onAgentDisplay && touchedByUser.getAndSet(false)) {
         forget()
@@ -104,7 +104,7 @@ private fun PhoneTools.waitInterrupted(): String? {
     return null
 }
 
-private fun PhoneTools.waitSummary(
+internal fun PhoneTools.waitSummary(
     request: WaitRequest,
     met: Boolean,
     seconds: String,
@@ -134,7 +134,7 @@ private fun PhoneTools.frontPackage(): String? =
             top.topActivity?.substringBefore('/') ?: top.packageName
         }
 
-private fun PhoneTools.resolvePackage(query: String): String? {
+internal fun PhoneTools.resolvePackage(query: String): String? {
     val found = match(query)
     found
         .firstOrNull { it.packageName == query || it.label.equals(query, ignoreCase = true) }

@@ -243,6 +243,12 @@ data class ToolLook(
     val exitCode: Int? = null,
     /** 5 类只读文件工具（read/grep/glob/list_directory/stat）的轻量计数元数据。 */
     val fileActivity: FileActivity? = null,
+    /** `run_gui_task` 结束态是否为 `needs_user`（精简推送清空 `result` 时仍可用于胶囊快捷续跑）。 */
+    val guiNeedsUser: Boolean = false,
+    /** `run_gui_task` 失败结果中的备用视觉端点 ID（精简推送清空 `result` 时仍可用于失败卡片重试）。 */
+    val guiStandbyId: String = "",
+    /** `run_gui_task` 失败结果中的备用视觉端点显示名。 */
+    val guiStandbyName: String = "",
 ) {
     /** 标题用界面语言说出来；核心没给标题时是「工具」。 */
     fun titleSaid(): String =
@@ -271,6 +277,9 @@ data class ToolLook(
                 liveOutput = o.bool("live_output") == true,
                 exitCode = o.int("exit_code")?.takeIf { it != 0 },
                 fileActivity = o.obj("file_activity")?.let(FileActivity::of),
+                guiNeedsUser = o.bool("gui_needs_user") == true,
+                guiStandbyId = o.str("gui_standby_id").orEmpty(),
+                guiStandbyName = o.str("gui_standby_name").orEmpty(),
             )
     }
 }

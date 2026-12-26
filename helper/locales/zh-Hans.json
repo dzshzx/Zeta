@@ -2411,5 +2411,41 @@
   "errFastGUIKeyUnavailable": "端点「{name}」的密钥文件缺失或不可读，请重新填写密钥或切换其他备用端点",
   "@errFastGUIKeyUnavailable": {
     "description": "出错应答：FastGUI 端点声明了密钥版本（key_rev > 0），但对应版本密钥文件缺失或不可读，name 是端点名称。"
+  },
+  "fastGuiOutcomeCompleted": "已完成",
+  "@fastGuiOutcomeCompleted": {
+    "description": "run_gui_task 折叠摘要状态：任务完成。"
+  },
+  "fastGuiOutcomeNeedsUser": "需要用户操作",
+  "@fastGuiOutcomeNeedsUser": {
+    "description": "run_gui_task 折叠摘要状态：需用户手动介入。"
+  },
+  "fastGuiOutcomeBlocked": "已受阻",
+  "@fastGuiOutcomeBlocked": {
+    "description": "run_gui_task 折叠摘要状态：操作受阻停止。"
+  },
+  "fastGuiOutcomeMaxTurns": "已达轮次上限",
+  "@fastGuiOutcomeMaxTurns": {
+    "description": "run_gui_task 折叠摘要状态：达到最大执行轮数。"
+  },
+  "fastGuiOutcomeInterruptedByUser": "已暂停（用户补充）",
+  "@fastGuiOutcomeInterruptedByUser": {
+    "description": "run_gui_task 折叠摘要状态：用户插话补充后暂停回交。"
+  },
+  "fastGuiOutcomeCancelled": "已取消",
+  "@fastGuiOutcomeCancelled": {
+    "description": "run_gui_task 折叠摘要状态：任务已取消。"
+  },
+  "fastGuiOutcomeError": "执行失败",
+  "@fastGuiOutcomeError": {
+    "description": "run_gui_task 折叠摘要状态：执行出错。"
+  },
+  "fastGuiOutcomeFailover": "已降级",
+  "@fastGuiOutcomeFailover": {
+    "description": "run_gui_task 折叠摘要标签：本次任务经自动故障转移至备用端点执行。"
+  },
+  "fastGuiOutcomeTurns": "{count} 轮",
+  "@fastGuiOutcomeTurns": {
+    "description": "run_gui_task 折叠摘要轮次计数，count 是轮数。"
   }
 }

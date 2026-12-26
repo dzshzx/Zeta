@@ -22,10 +22,13 @@ import com.dzshzx.zeta.core.FastGuiEffortIds
 import com.dzshzx.zeta.core.FastGuiEffortLevels
 import com.dzshzx.zeta.core.FastGuiEndpointSaveParams
 import com.dzshzx.zeta.core.FastGuiSettingsPatch
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.OpenAiEndpointRules
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.coreSettings
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.harness.PhoneMcpHarnessStatus
+import com.dzshzx.zeta.core.harness.PhoneMcpStatus
 import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.hub.HubFastGuiEndpoint
 import com.dzshzx.zeta.core.testFastGui
@@ -55,6 +58,7 @@ import com.dzshzx.zeta.ui.components.miuix.TrimInputTransformation
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
 import com.dzshzx.zeta.ui.components.rememberJsonState
 import com.dzshzx.zeta.ui.setup.problem
+import com.dzshzx.zeta.ui.setup.rememberConfigClient
 import com.dzshzx.zeta.ui.setup.runConfig
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.Serializable
@@ -73,9 +77,11 @@ object FastGuiTestTags {
     const val API_KEY_FIELD = "fastgui_endpoint_api_key"
     const val MODEL_FIELD = "fastgui_endpoint_model"
     const val EFFORT_DROPDOWN = "fastgui_endpoint_effort"
+    const val ALLOW_FAILOVER_SWITCH = "fastgui_endpoint_allow_failover"
     const val TEST_BUTTON = "fastgui_endpoint_test"
     const val TEST_OUTCOME = "fastgui_endpoint_test_outcome"
     const val DELETE_BUTTON = "fastgui_endpoint_delete"
+    const val MCP_REPAIR_BUTTON = "fastgui_mcp_repair_button"
 
     fun endpointRow(id: String): String = "fastgui_endpoint_$id"
 }
@@ -134,6 +140,7 @@ internal data class FastGuiEndpointDraft(
     val baseUrl: String = "",
     val model: String = "",
     val reasoningEffort: String = "",
+    val allowFailover: Boolean = false,
     @Transient val apiKey: String = "",
     val clearApiKey: Boolean = false,
 ) {
@@ -199,6 +206,7 @@ internal data class FastGuiEndpointDraft(
             model = normalizedModel(),
             reasoningEffort = reasoningEffort,
             apiKey = toApiKeyParam(),
+            allowFailover = allowFailover,
         )
 
     companion object {
@@ -208,6 +216,17 @@ internal data class FastGuiEndpointDraft(
                 baseUrl = endpoint.baseUrl,
                 model = endpoint.model,
                 reasoningEffort = endpoint.reasoningEffort,
+                allowFailover = endpoint.allowFailover,
+            )
+
+        /** 复制已有端点用于新建草稿：保留地址、模型、思考强度与故障转移开关，绝不复制 API Key。 */
+        fun copyOf(endpoint: HubFastGuiEndpoint): FastGuiEndpointDraft =
+            FastGuiEndpointDraft(
+                name = Strings.settingsFastGuiCopyName(endpoint.name.ifBlank { endpoint.model }),
+                baseUrl = endpoint.baseUrl,
+                model = endpoint.model,
+                reasoningEffort = endpoint.reasoningEffort,
+                allowFailover = endpoint.allowFailover,
             )
 
         fun validName(raw: String): Boolean {
@@ -283,10 +302,19 @@ internal fun fastGuiEndpointSummary(endpoint: HubFastGuiEndpoint): String {
     val effort =
         endpoint.reasoningEffort.trim().takeIf { it.isNotEmpty() }?.let { effortLabel(it) ?: it }
             ?: Strings.settingsFastGuiEffortDefault()
-    return listOf(endpoint.baseUrl.trim(), endpoint.model.trim(), effort)
-        .filter { it.isNotEmpty() }
+    val failoverBadge =
+        if (endpoint.allowFailover) Strings.settingsFastGuiAllowFailoverBadge() else null
+    return listOfNotNull(
+            endpoint.baseUrl.trim().ifEmpty { null },
+            endpoint.model.trim().ifEmpty { null },
+            effort,
+            failoverBadge,
+        )
         .joinToString(" · ")
 }
+
+internal fun phoneMcpRepairTargets(status: PhoneMcpStatus?): List<PhoneMcpHarnessStatus> =
+    status?.harnesses.orEmpty().filter { it.cliInstalled && (!it.configured || !it.upToDate) }
 
 private data class FastGuiEndpointValidation(
     val originChanged: Boolean,
@@ -296,7 +324,7 @@ private data class FastGuiEndpointValidation(
 )
 
 private sealed interface FastGuiTestOutcome {
-    data object Ok : FastGuiTestOutcome
+    data class Ok(val latencyMs: Long = 0L) : FastGuiTestOutcome
 
     data class Failed(val reason: String) : FastGuiTestOutcome
 }
@@ -313,6 +341,8 @@ internal fun FastGUIScreen(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
+    val configClient = rememberConfigClient(backend)
+    val scope = rememberCoroutineScope()
     val ready = deviceSettings.usable(backend)
     val saved = deviceSettings.coreSettings(backend)
 
@@ -323,9 +353,13 @@ internal fun FastGUIScreen(
     var initialized by rememberSaveable(backend) { mutableStateOf(saved != null) }
 
     var saving by remember(backend) { mutableStateOf(false) }
+    var togglingEnabled by remember(backend) { mutableStateOf(false) }
     var switchingId by remember(backend) { mutableStateOf<String?>(null) }
+    var mcpStatus by remember(backend) { mutableStateOf<PhoneMcpStatus?>(null) }
+    var repairingMcp by remember(backend) { mutableStateOf(false) }
     var actionError by remember(backend) { mutableStateOf<String?>(null) }
     var nextOpenId by rememberSaveable(backend) { mutableIntStateOf(0) }
+    var copySourceId by rememberSaveable(backend) { mutableStateOf<String?>(null) }
     var editing by
         rememberSaveable(backend, stateSaver = OpenTargetSaver) {
             mutableStateOf<OpenTarget?>(null)
@@ -355,6 +389,18 @@ internal fun FastGUIScreen(
         }
     }
 
+    val effectiveEnabled = saved?.fastguiEnabled == true || draft.enabled
+    LaunchedEffect(backend, ready, effectiveEnabled, bridge) {
+        if (!ready || !effectiveEnabled || bridge == null) {
+            mcpStatus = null
+            return@LaunchedEffect
+        }
+        runConfig({ configClient.phoneMcpStatus() }) { result ->
+            if (!alive.get()) return@runConfig
+            mcpStatus = result.getOrNull()
+        }
+    }
+
     LaunchedEffect(saved) {
         if (saved == null) return@LaunchedEffect
         val latest = FastGuiGeneralDraft.of(saved)
@@ -362,7 +408,7 @@ internal fun FastGUIScreen(
             initial = latest
             draft = latest
             initialized = true
-        } else if (draft == initial && !saving) {
+        } else if (draft == initial && !saving && !togglingEnabled) {
             initial = latest
             draft = latest
         }
@@ -372,17 +418,54 @@ internal fun FastGUIScreen(
     val generalProblem =
         remember(initialized, draft, lang) { if (initialized) draft.problem() else null }
     val dirty = initialized && draft != initial
-    val busy = saving || switchingId != null
+    val busy = saving || togglingEnabled || switchingId != null
     val controlsEnabled = initialized && ready && !busy
     val canSave = controlsEnabled && dirty && generalProblem == null
     val endpoints = saved?.fastguiEndpoints.orEmpty()
     val activeId = saved?.fastguiActiveId.orEmpty()
     val hasActiveComplete = endpoints.any { it.id == activeId && it.complete }
+    val repairTargets = remember(mcpStatus) { phoneMcpRepairTargets(mcpStatus) }
 
     fun updateDraft(next: FastGuiGeneralDraft) {
         if (next == draft) return
         draft = next
         actionError = null
+    }
+
+    fun toggleEnabled(on: Boolean) {
+        if (!controlsEnabled) return
+        togglingEnabled = true
+        actionError = null
+        deviceSettings.saveFastGuiSettings(
+            backend,
+            FastGuiSettingsPatch(enabled = on),
+            bridge,
+        ) { result ->
+            if (!alive.get()) return@saveFastGuiSettings
+            togglingEnabled = false
+            result
+                .onSuccess { updated ->
+                    initial = initial.copy(enabled = updated.fastguiEnabled)
+                    draft = draft.copy(enabled = updated.fastguiEnabled)
+                }
+                .onFailure { err ->
+                    actionError = Strings.settingsFastGuiSaveFailed(err.problem())
+                }
+        }
+    }
+
+    fun repairMcp() {
+        if (!ready || repairingMcp || repairTargets.isEmpty()) return
+        repairingMcp = true
+        actionError = null
+        scope.runConfig({ configClient.installPhoneMcp(repairTargets.map { it.harness }) }) { result
+            ->
+            if (!alive.get()) return@runConfig
+            repairingMcp = false
+            result
+                .onSuccess { updated -> mcpStatus = updated }
+                .onFailure { err -> actionError = err.problem() }
+        }
     }
 
     fun save() {
@@ -398,7 +481,6 @@ internal fun FastGUIScreen(
                     val synced = FastGuiGeneralDraft.of(updated)
                     initial = synced
                     draft = synced
-                    onBack()
                 }
                 .onFailure { err ->
                     actionError = Strings.settingsFastGuiSaveFailed(err.problem())
@@ -455,6 +537,33 @@ internal fun FastGUIScreen(
                 return@EditorPage
             }
 
+            if (effectiveEnabled && repairTargets.isNotEmpty()) {
+                item(key = "mcp-repair-notice") {
+                    val toolLabels =
+                        repairTargets.joinToString(", ") { Harnesses.shortTitle(it.harness) }
+                    ListNotice(
+                        Strings.settingsFastGuiMcpNeedsRepair(toolLabels),
+                        StatusTone.Warning,
+                    )
+                }
+                item(key = "mcp-repair-action") {
+                    PreferenceGroup {
+                        item {
+                            Box(Modifier.testTag(FastGuiTestTags.MCP_REPAIR_BUTTON)) {
+                                ActionRow(
+                                    title =
+                                        if (repairingMcp) Strings.settingsFastGuiMcpRepairing()
+                                        else Strings.settingsFastGuiMcpRepair(),
+                                    busy = repairingMcp,
+                                    enabled = ready && !repairingMcp,
+                                    onClick = ::repairMcp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "enable") {
                 PreferenceGroup(footer = Strings.settingsFastGuiEnableFooter()) {
                     item {
@@ -463,7 +572,7 @@ internal fun FastGUIScreen(
                             title = Strings.settingsFastGuiEnable(),
                             checked = draft.enabled,
                             enabled = controlsEnabled,
-                            onCheckedChange = { on -> updateDraft(draft.copy(enabled = on)) },
+                            onCheckedChange = ::toggleEnabled,
                         )
                     }
                 }
@@ -530,12 +639,23 @@ internal fun FastGUIScreen(
                                             )
                                         }
                                         RowEndIconButton(
+                                            MiuixSymbolIcons.Copy,
+                                            Strings.settingsFastGuiDuplicateEndpoint(
+                                                endpoint.name.ifBlank { endpoint.model },
+                                            ),
+                                            enabled = controlsEnabled && !atLimit,
+                                        ) {
+                                            copySourceId = endpoint.id
+                                            editing = OpenTarget(++nextOpenId, null)
+                                        }
+                                        RowEndIconButton(
                                             MiuixSymbolIcons.Edit,
                                             Strings.settingsFastGuiEditEndpoint(
                                                 endpoint.name.ifBlank { endpoint.model },
                                             ),
                                             enabled = controlsEnabled,
                                         ) {
+                                            copySourceId = null
                                             editing = OpenTarget(++nextOpenId, endpoint.id)
                                         }
                                     },
@@ -554,7 +674,10 @@ internal fun FastGUIScreen(
                                     )
                                 else null,
                             enabled = controlsEnabled && !atLimit,
-                            onClick = { editing = OpenTarget(++nextOpenId, null) },
+                            onClick = {
+                                copySourceId = null
+                                editing = OpenTarget(++nextOpenId, null)
+                            },
                         )
                     }
                 }
@@ -566,16 +689,32 @@ internal fun FastGUIScreen(
             }
         }
 
-        SlideInPage(editing, onBack = { editing = null }) { target ->
+        SlideInPage(
+            editing,
+            onBack = {
+                editing = null
+                copySourceId = null
+            },
+        ) { target ->
             key(target.openId) {
                 val liveEndpoint = target.id?.let { id -> endpoints.firstOrNull { it.id == id } }
+                val prefill =
+                    if (target.id == null) {
+                        copySourceId
+                            ?.let { srcId -> endpoints.firstOrNull { it.id == srcId } }
+                            ?.let(FastGuiEndpointDraft::copyOf)
+                    } else null
                 FastGuiEndpointEditorScreen(
                     backend = backend,
                     endpointId = target.id,
                     original = liveEndpoint,
+                    prefill = prefill,
                     settingsLoaded = saved != null,
                     isActive = target.id != null && target.id == activeId,
-                    onBack = { editing = null },
+                    onBack = {
+                        editing = null
+                        copySourceId = null
+                    },
                 )
             }
         }
@@ -591,6 +730,7 @@ internal fun FastGuiEndpointEditorScreen(
     onBack: () -> Unit,
     endpointId: String? = original?.id,
     settingsLoaded: Boolean = true,
+    prefill: FastGuiEndpointDraft? = null,
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
@@ -611,7 +751,7 @@ internal fun FastGuiEndpointEditorScreen(
         }
     var draft by
         rememberJsonState(editorKey) {
-            effectiveOriginal?.let(FastGuiEndpointDraft::of) ?: FastGuiEndpointDraft()
+            effectiveOriginal?.let(FastGuiEndpointDraft::of) ?: prefill ?: FastGuiEndpointDraft()
         }
     var initialBound by
         rememberSaveable(editorKey) {
@@ -750,7 +890,7 @@ internal fun FastGuiEndpointEditorScreen(
                 .onSuccess { reply ->
                     testOutcome =
                         if (reply.ok) {
-                            FastGuiTestOutcome.Ok
+                            FastGuiTestOutcome.Ok(reply.latencyMs)
                         } else {
                             FastGuiTestOutcome.Failed(
                                 reply.error.ifBlank { Strings.coreNotConnected() },
@@ -940,6 +1080,20 @@ internal fun FastGuiEndpointEditorScreen(
             }
         }
 
+        item(key = "allow-failover") {
+            PreferenceGroup(footer = Strings.settingsFastGuiAllowFailoverFooter()) {
+                item {
+                    SwitchPreference(
+                        modifier = Modifier.testTag(FastGuiTestTags.ALLOW_FAILOVER_SWITCH),
+                        title = Strings.settingsFastGuiAllowFailover(),
+                        checked = draft.allowFailover,
+                        enabled = fieldsEnabled,
+                        onCheckedChange = { on -> updateDraft(draft.copy(allowFailover = on)) },
+                    )
+                }
+            }
+        }
+
         item(key = "test") {
             PreferenceGroup {
                 item {
@@ -961,9 +1115,15 @@ internal fun FastGuiEndpointEditorScreen(
             item(key = "test-outcome") {
                 Box(Modifier.testTag(FastGuiTestTags.TEST_OUTCOME)) {
                     when (outcome) {
-                        FastGuiTestOutcome.Ok ->
+                        is FastGuiTestOutcome.Ok ->
                             ListNotice(
-                                Strings.settingsFastGuiTestSuccess(),
+                                if (outcome.latencyMs > 0L) {
+                                    Strings.settingsFastGuiTestSuccessLatency(
+                                        outcome.latencyMs.toString(),
+                                    )
+                                } else {
+                                    Strings.settingsFastGuiTestSuccess()
+                                },
                                 StatusTone.Success,
                             )
                         is FastGuiTestOutcome.Failed ->

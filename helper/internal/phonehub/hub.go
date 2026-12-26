@@ -28,16 +28,30 @@ import (
 // LookupFunc 按托管进程 host_key 反查当前活跃对话快照；providerClient 为当前提供端的客户端 ID（<=0 表示不填 Conv）。
 type LookupFunc func(hostKey string, providerClient int) (conv.PhoneBinding, bool)
 
+// StandbyEndpointFunc 返回推荐备用端点的非敏感 (id, name)，供失败卡片一键切换并重试。
+type StandbyEndpointFunc func(failedEndpointID string) (id, name string)
+
+// GUIProgressEvent 是活跃 run_gui_task 的实时步进进度与尾日志快照。
+type GUIProgressEvent struct {
+	ConvKey string
+	HostKey string
+	Hint    string
+	Output  string
+	Done    bool
+}
+
 // Options 是建 Hub 时的配置。
 type Options struct {
-	ZetaName   string                                                    // 当前核心所属包名（如 zeta / zeta-dev），用于校验 ZETA_HOST 前缀
-	CachePath  string                                                    // 手机工具本地缓存文件路径（<coreDir>/phone-tools-cache.json）
-	DataDir    string                                                    // 主机侧持久数据目录（~/.local/share/<zetaName>），用于保存手机同步通知等数据
-	ConfigDir  string                                                    // 主机侧配置目录（~/.config/<zetaName>），用于实时读取 phone-wake.json
-	WakeConfig func() WakeConfig                                         // 可选，自定义读取按需唤醒配置；非 nil 时优先于 ConfigDir
-	WakeRunner func(ctx context.Context, cmd string, env []string) error // 可选，测试注入唤醒命令执行器；默认 sh -c <cmd>
-	Lookup     LookupFunc                                                // 反查活跃对话，可为 nil
-	FastGUI    *fastgui.Service                                          // 可选，托管视觉小模型执行服务（run_gui_task）
+	ZetaName        string                                                    // 当前核心所属包名（如 zeta / zeta-dev），用于校验 ZETA_HOST 前缀
+	CachePath       string                                                    // 手机工具本地缓存文件路径（<coreDir>/phone-tools-cache.json）
+	DataDir         string                                                    // 主机侧持久数据目录（~/.local/share/<zetaName>），用于保存手机同步通知等数据
+	ConfigDir       string                                                    // 主机侧配置目录（~/.config/<zetaName>），用于实时读取 phone-wake.json
+	WakeConfig      func() WakeConfig                                         // 可选，自定义读取按需唤醒配置；非 nil 时优先于 ConfigDir
+	WakeRunner      func(ctx context.Context, cmd string, env []string) error // 可选，测试注入唤醒命令执行器；默认 sh -c <cmd>
+	Lookup          LookupFunc                                                // 反查活跃对话，可为 nil
+	FastGUI         *fastgui.Service                                          // 可选，托管视觉小模型执行服务（run_gui_task）
+	StandbyEndpoint StandbyEndpointFunc                                       // 可选，解析推荐备用端点（仅非敏感 id/name）
+	OnGUIProgress   func(GUIProgressEvent)                                    // 可选，向 conv 推送活跃 run_gui_task 实时阶段与步进日志
 }
 
 type internalCallOutcome struct {
@@ -142,6 +156,8 @@ type Hub struct {
 	wakeTimeoutOverride time.Duration
 	lookup              LookupFunc
 	fastGUI             *fastgui.Service
+	standbyEndpoint     StandbyEndpointFunc
+	onGUIProgress       func(GUIProgressEvent)
 	now                 func() time.Time
 
 	notifMu sync.Mutex
@@ -231,6 +247,8 @@ func New(opts Options) *Hub {
 		wakeRunner:         opts.WakeRunner,
 		lookup:             opts.Lookup,
 		fastGUI:            opts.FastGUI,
+		standbyEndpoint:    opts.StandbyEndpoint,
+		onGUIProgress:      opts.OnGUIProgress,
 		now:                time.Now,
 		providers:          map[string]*deviceProvider{},
 		clientDevice:       map[*core.Client]string{},
@@ -993,8 +1011,11 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 	var argsMap map[string]any
 	if msgHead.Method == "tools/call" {
 		toolName = msgHead.Params.Name
-		if toolName == "run_steps" && len(bytes.TrimSpace(msgHead.Params.Arguments)) > 0 {
-			_ = json.Unmarshal(msgHead.Params.Arguments, &argsMap)
+		if len(bytes.TrimSpace(msgHead.Params.Arguments)) > 0 {
+			switch toolName {
+			case "run_steps", "open_app", "screen", "press_key":
+				_ = json.Unmarshal(msgHead.Params.Arguments, &argsMap)
+			}
 		}
 	}
 	if hasBinding && toolName != "" {
@@ -1016,6 +1037,7 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 	}
 
 	isGUIExclusive := toolName != "" && isGUIExclusiveTool(toolName)
+	touchesMain := toolName != "" && touchesMainDisplay(toolName, argsMap)
 
 	target, reply, err, locked := h.resolveDispatchTarget(
 		c, replyID, msgHead.ID, toolName, argsMap,
@@ -1025,6 +1047,11 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 	)
 	if !locked {
 		return reply, err
+	}
+	if touchesMain && h.mainDisplayTasks[target.slot] != "" {
+		h.clearWaiterLocked(waiter)
+		h.mu.Unlock()
+		return mcpTextToolReply(msgHead.ID, "该设备物理主屏正被另一项 run_gui_task 占用，请等待完成或改用 display: \"auto\" 在后台虚拟屏执行。", true), nil
 	}
 	var extGUISlotKey string
 	if isGUIExclusive {

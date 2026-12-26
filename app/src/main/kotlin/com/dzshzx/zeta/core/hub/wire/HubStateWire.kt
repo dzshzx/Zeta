@@ -47,6 +47,7 @@ internal data class FastGuiEndpointWire(
     @SerialName("reasoning_effort") val reasoningEffort: String = "",
     @SerialName("has_key") val hasKey: Boolean = false,
     @SerialName("key_rev") val keyRev: Long = 0L,
+    @SerialName("allow_failover") val allowFailover: Boolean = false,
 )
 
 @Serializable

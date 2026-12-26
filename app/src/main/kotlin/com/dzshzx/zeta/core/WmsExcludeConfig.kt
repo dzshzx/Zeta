@@ -7,21 +7,6 @@ import java.io.File
  * `VirtualDisplayNoAnim` (shared between the main app process and `system_server` hooks).
  */
 object WmsExcludeConfig {
-    /** Shared RemotePreferences group across Zeta LSPosed hooks. */
-    const val PREFS_GROUP = "zeta_xposed"
-
-    /** RemotePreferences key storing the active privileged daemon PID for capture exclusion. */
-    const val KEY_DAEMON_CAPTURE_PID = "daemon_capture_pid"
-
-    /** RemotePreferences hot-toggle key for `VirtualDisplayNoAnim` (default enabled). */
-    const val KEY_VD_NO_ANIM_ENABLED = "vd_no_anim_enabled"
-
-    /** RemotePreferences hot-toggle key for `WmsCaptureExcludeHook` (default enabled). */
-    const val KEY_CAPTURE_EXCLUDE_ENABLED = "wms_capture_exclude_enabled"
-
-    const val DEFAULT_VD_NO_ANIM_ENABLED = true
-    const val DEFAULT_CAPTURE_EXCLUDE_ENABLED = true
-
     const val SYSTEM_UID = 1000
     const val SHELL_UID = 2000
 

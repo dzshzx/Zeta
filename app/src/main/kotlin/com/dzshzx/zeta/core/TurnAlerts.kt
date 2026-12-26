@@ -205,7 +205,9 @@ internal constructor(
         if (focusState.value !== focus) return
         ending = Ending(focus, endText(conversation, text))
         main.removeCallbacks(endLinger)
-        main.postDelayed(endLinger, FINISHED_LINGER_MS)
+        val lingerMs =
+            if (focus.latestRunGuiTaskNeedsUser) NEEDS_USER_LINGER_MS else FINISHED_LINGER_MS
+        main.postDelayed(endLinger, lingerMs)
     }
 
     /**
@@ -495,5 +497,6 @@ internal constructor(
                 ?.focus
 
         private const val FINISHED_LINGER_MS = 2_000L
+        private const val NEEDS_USER_LINGER_MS = 60_000L
     }
 }

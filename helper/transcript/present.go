@@ -105,6 +105,11 @@ type Look struct {
 	ExitCode *int `json:"exit_code,omitempty"`
 	// FileActivity 是 5 类只读文件工具（read/grep/glob/list_directory/stat）的轻量计数元数据（<120B）。
 	FileActivity *FileActivity `json:"file_activity,omitempty"`
+	// GuiNeedsUser 指示 run_gui_task 终态为 needs_user，供精简推送剥离 Result 后客户端仍可展示续跑提示。
+	GuiNeedsUser bool `json:"gui_needs_user,omitempty"`
+	// GuiStandbyID 与 GuiStandbyName 是 run_gui_task 失败摘要中的备用视觉模型端点，供精简推送剥离 Result 后客户端渲染切换重试按钮。
+	GuiStandbyID   string `json:"gui_standby_id,omitempty"`
+	GuiStandbyName string `json:"gui_standby_name,omitempty"`
 }
 
 // TitleIn 是标题在语言 lang 里怎么说：标题是原文时没有种类码，取字规则见 `locales.Msg.InOr`。
@@ -182,6 +187,20 @@ func IsCommandTool(name string) bool {
 	return ok && t.Kind == harnessdef.ToolCommand
 }
 
+// SetStepLiveHint 更新工作组内工具步骤的实时进度提示与 LiveOutput 标志；值变化时递增版本号并返回 true。
+func (it *Item) SetStepLiveHint(s *Step, hint string, live bool) bool {
+	if it == nil || s == nil || s.Kind != StepTool {
+		return false
+	}
+	if s.Look.Hint == hint && s.Look.LiveOutput == live {
+		return false
+	}
+	s.Look.Hint = hint
+	s.Look.LiveOutput = live
+	touchStep(it, s)
+	return true
+}
+
 func (s *Step) derive() {
 	if s.Kind != StepTool {
 		return
@@ -206,6 +225,7 @@ func (s *Step) deriveResult() {
 		s.Diff = nil
 		s.FileActivityPreview = nil
 		s.Outcome, s.ExitCode = s.outcomeAndExitCode()
+		s.deriveRunGUITaskLook()
 		if toolMayHaveFileActivity(s.Name) {
 			s.FileActivity = deriveFileActivity(s, parseInputObject(s.Input))
 		} else {
@@ -219,6 +239,7 @@ func (s *Step) deriveResult() {
 func (s *Step) deriveResultWith(in map[string]any) {
 	s.Diff = nil
 	s.Outcome, s.ExitCode = s.outcomeAndExitCode()
+	s.deriveRunGUITaskLook()
 	s.FileActivity = deriveFileActivity(s, in)
 	s.FileActivityPreview = deriveFileActivityPreview(s)
 	if s.Status != ToolFailed {

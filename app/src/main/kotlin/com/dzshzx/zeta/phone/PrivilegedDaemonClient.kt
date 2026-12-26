@@ -281,7 +281,7 @@ internal class PrivilegedDaemonClient(
     private val maxLineBytes: Int = MAX_LINE_BYTES,
     private val onPrimaryPidChanged: ((Int) -> Unit)? = null,
     private val wmsModuleActiveProvider: (Context) -> Boolean = { false },
-    private val wmsExcludeEnabledProvider: (Context) -> Boolean = ::defaultWmsExcludeEnabled,
+    private val wmsExcludeEnabledProvider: (Context) -> Boolean = { true },
     private val confirmedPrimaryPidProvider: (() -> Int)? = null,
     initialShizukuReady: Boolean = false,
 ) : PrivilegedRpc {
@@ -305,6 +305,31 @@ internal class PrivilegedDaemonClient(
     private val pidReportLock = Any()
     private val lastReportedPrimaryPid = AtomicInteger(0)
     private val lastShizukuReady = AtomicBoolean(initialShizukuReady)
+    private val primaryDeathListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    /** 注册主守护断开回调（用于守护托管的虚拟屏及时触发 `onGone` 毒化画布）。返回注销函数。 */
+    internal fun addPrimaryDeathListener(listener: () -> Unit): () -> Unit {
+        primaryDeathListeners.add(listener)
+        return { primaryDeathListeners.remove(listener) }
+    }
+
+    private fun notifyPrimaryDeath() {
+        for (listener in primaryDeathListeners) {
+            try {
+                listener()
+            } catch (_: Throwable) {}
+        }
+    }
+
+    /** 首次活跃 GUI 会话启动时后台异步预热 `uid=2000` 剪贴板伴生守护（复用 5 分钟闲置自动退出机制）。 */
+    fun prewarmClipboardAsync() {
+        val targetSlot = slotForClipboard()
+        if (targetSlot !== clipboardSlot) return
+        if (clipboardSlot.activePid() != null) return
+        thread(name = "zeta-clip-prewarm", isDaemon = true) {
+            runCatching { clipboardSlot.prewarm() }
+        }
+    }
 
     /** 当前活跃主守护 PID（供 Step 5 LSPosed 浮层排除校验）；未启动为 null。 */
     val activePrimaryPid: Int?
@@ -451,6 +476,77 @@ internal class PrivilegedDaemonClient(
             timeoutMs = BASE_TIMEOUT_MS,
             idempotent = true,
         ) is RpcResult.Ok
+
+    fun createVirtualDisplay(
+        authority: String,
+        token: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+        displayName: String,
+    ): RpcResult {
+        if (!isValidSingleToken(authority) || !isValidSingleToken(token)) {
+            return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "invalid create_vd args")
+        }
+        val nameB64 = PrivilegedDaemon.encodeB64(displayName)
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "create_vd $authority $token $width $height $dpi $nameB64",
+            timeoutMs = VD_CREATE_TIMEOUT_MS,
+            idempotent = false,
+        )
+    }
+
+    fun sleepVirtualDisplay(displayId: Int): RpcResult {
+        if (displayId <= 0) {
+            return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "invalid displayId $displayId")
+        }
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "sleep_vd $displayId",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = false,
+        )
+    }
+
+    fun wakeVirtualDisplay(displayId: Int): RpcResult {
+        if (displayId <= 0) {
+            return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "invalid displayId $displayId")
+        }
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "wake_vd $displayId",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = false,
+        )
+    }
+
+    fun releaseVirtualDisplay(displayId: Int): RpcResult {
+        if (displayId <= 0) {
+            return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "invalid displayId $displayId")
+        }
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "release_vd $displayId",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = false,
+        )
+    }
+
+    fun removeTasksOnDisplay(displayId: Int): RpcResult {
+        if (displayId <= 0) {
+            return RpcResult.Err(
+                PrivilegedActions.ERR_BAD_ARGS,
+                "refusing to remove tasks on display $displayId",
+            )
+        }
+        return primarySlot.call(
+            lane = PrivilegedDaemon.LANE_RPC,
+            command = "remove_tasks_on_display $displayId",
+            timeoutMs = BASE_TIMEOUT_MS,
+            idempotent = false,
+        )
+    }
 
     override fun listTasks(): List<RootTask>? =
         (listTasksResult() as? RpcResult.Ok)?.let { ok ->
@@ -707,6 +803,11 @@ internal class PrivilegedDaemonClient(
             }
         }
 
+        fun prewarm() {
+            val active = ensureSession() ?: return
+            touchIdleTimer(active)
+        }
+
         fun call(lane: String, command: String, timeoutMs: Long, idempotent: Boolean): RpcResult {
             if ('\n' in command || '\r' in command) {
                 return RpcResult.Err(PrivilegedActions.ERR_BAD_ARGS, "command contains line break")
@@ -784,7 +885,10 @@ internal class PrivilegedDaemonClient(
                                     true
                                 } else false
                             }
-                        if (toreDown && role == DaemonRole.PRIMARY) syncPrimaryPid()
+                        if (toreDown && role == DaemonRole.PRIMARY) {
+                            syncPrimaryPid()
+                            notifyPrimaryDeath()
+                        }
                         if (idempotent && attempt == 0 && !hitNegCache) continue
                         return if (idempotent) RpcResult.Unavailable else RpcResult.Uncertain
                     }
@@ -803,7 +907,10 @@ internal class PrivilegedDaemonClient(
                     toreDown = true
                 }
             }
-            if (toreDown && role == DaemonRole.PRIMARY) syncPrimaryPid()
+            if (toreDown && role == DaemonRole.PRIMARY) {
+                syncPrimaryPid()
+                notifyPrimaryDeath()
+            }
         }
 
         private fun touchIdleTimer(active: DaemonSession) {
@@ -964,6 +1071,7 @@ internal class PrivilegedDaemonClient(
                 }
             if (role == DaemonRole.PRIMARY) {
                 if (created != null || toreDownStale) syncPrimaryPid()
+                if (toreDownStale) notifyPrimaryDeath()
                 if (created != null && created.uid == PrivilegedActions.SHELL_UID) {
                     clipboardSlot.shutdown()
                 }
@@ -979,7 +1087,10 @@ internal class PrivilegedDaemonClient(
                     toreDown = true
                 }
             }
-            if (toreDown && role == DaemonRole.PRIMARY) syncPrimaryPid()
+            if (toreDown && role == DaemonRole.PRIMARY) {
+                syncPrimaryPid()
+                notifyPrimaryDeath()
+            }
         }
 
         private fun teardownLockedIfCurrent(target: DaemonSession, sendShutdown: Boolean) {
@@ -1044,6 +1155,7 @@ internal class PrivilegedDaemonClient(
         private const val ACK_POLL_STEP_MS = 60L
         private const val READY_TIMEOUT_MS = 10_000L
         private const val BASE_TIMEOUT_MS = 2_000L
+        private const val VD_CREATE_TIMEOUT_MS = 10_000L
         private const val START_ACTIVITY_TIMEOUT_MS = 3_500L
         private const val NEGATIVE_CACHE_MS = 60_000L
         internal const val CLIPBOARD_IDLE_TIMEOUT_MS = 5 * 60 * 1_000L
@@ -1052,14 +1164,6 @@ internal class PrivilegedDaemonClient(
         const val MAX_LINE_BYTES = 4 * 1024 * 1024
 
         @Volatile private var singleton: PrivilegedDaemonClient? = null
-
-        private fun defaultWmsExcludeEnabled(context: Context): Boolean =
-            context
-                .getSharedPreferences(WmsExcludeConfig.PREFS_GROUP, Context.MODE_PRIVATE)
-                .getBoolean(
-                    WmsExcludeConfig.KEY_CAPTURE_EXCLUDE_ENABLED,
-                    WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED,
-                )
 
         fun forContext(context: Context): PrivilegedDaemonClient {
             singleton?.let {

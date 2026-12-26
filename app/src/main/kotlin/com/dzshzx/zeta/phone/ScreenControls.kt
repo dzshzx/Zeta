@@ -217,8 +217,15 @@ internal object ScreenControls {
 
     fun box(rect: Rect) = Box(rect.left, rect.top, rect.right, rect.bottom)
 
-    /** 一次滚动的结果。[atEnd]：滚完以后这个方向还能不能接着滚（控件不报时是 null）。 */
-    class Report(val result: ScrollResult, val atEnd: Boolean?)
+    /**
+     * 一次滚动的结果。[atEnd]：滚完以后这个方向还能不能接着滚（控件不报时是 null）；[afterRoots] 为滚后已拉取的整屏根节点（供后续观察复用，避免二次
+     * `dropCache()`）。
+     */
+    class Report(
+        val result: ScrollResult,
+        val atEnd: Boolean?,
+        val afterRoots: List<AccessibilityNodeInfo>? = null,
+    )
 
     /**
      * 滚一次并核对有没有滚动。[container] 是要滚的控件，null 时在整屏中间滑（[screen] 是整屏）。
@@ -232,6 +239,9 @@ internal object ScreenControls {
         screen: Box,
         displayId: Int? = null,
         onActionScroll: (Stroke) -> Unit = {},
+        beforeRoots: List<AccessibilityNodeInfo>? = null,
+        waitAfterScroll: (() -> Unit)? = null,
+        afterRootsProvider: (() -> List<AccessibilityNodeInfo>)? = null,
         swipe: (Stroke, Long) -> Boolean,
     ): Pair<Report?, String?> {
         val containerActions = container?.let(::actions)
@@ -245,22 +255,33 @@ internal object ScreenControls {
                 ?.let { box(Rect().also(it::getBoundsInScreen)).intersect(screen) }
                 ?.takeUnless { it.isEmpty }
         var lastRefreshOk = true
+        var lastFetchedRoots: List<AccessibilityNodeInfo>? = null
         // 容器自己要重新取一次，才看得到新加进来的子控件；refresh() 返回 false 说明容器节点失效，回退重采整屏并按容器范围裁剪
-        val snapshot = {
+        val snapshot = { isAfter: Boolean ->
             if (container != null) {
                 val refreshed = runCatching { container.refresh() }.getOrDefault(false)
                 lastRefreshOk = refreshed
                 if (refreshed) {
                     anchors(listOf(container))
                 } else {
-                    anchors(roots(), clip = containerBox)
+                    val fetched =
+                        if (isAfter && afterRootsProvider != null) afterRootsProvider()
+                        else if (!isAfter && beforeRoots != null) beforeRoots else roots()
+                    if (isAfter) lastFetchedRoots = fetched
+                    anchors(fetched, clip = containerBox)
                 }
             } else {
-                anchors(roots())
+                val fetched =
+                    if (isAfter && afterRootsProvider != null) afterRootsProvider()
+                    else if (!isAfter && beforeRoots != null) beforeRoots else roots()
+                if (isAfter) lastFetchedRoots = fetched
+                anchors(fetched)
             }
         }
-        val before = snapshot()
-        val tracking = displayId?.let { UiSettleTracker.beginScrollTracking(it) }
+        val before = snapshot(false)
+        val tracking =
+            if (waitAfterScroll == null) displayId?.let { UiSettleTracker.beginScrollTracking(it) }
+            else null
         val scrollEvents: List<ScrollEventSample>
         val after: List<Anchor>
         try {
@@ -279,7 +300,10 @@ internal object ScreenControls {
                     return null to it
                 }
             }
-            if (tracking != null && UiSettleTracker.isAttached) {
+            if (waitAfterScroll != null) {
+                waitAfterScroll()
+                after = snapshot(true)
+            } else if (tracking != null && UiSettleTracker.isAttached) {
                 UiSettleTracker.awaitSettle(
                     token = tracking.settleToken,
                     initialQuietMs = UiSettleEngine.SCROLL_INITIAL_QUIET_MS,
@@ -287,9 +311,9 @@ internal object ScreenControls {
                     windowChangeQuietMs = UiSettleEngine.SCROLL_WINDOW_CHANGE_QUIET_MS,
                     maxWaitMs = UiSettleEngine.SCROLL_MAX_WAIT_MS,
                 )
-                after = snapshot()
+                after = snapshot(true)
             } else {
-                after = settle(before, snapshot)
+                after = settle(before) { snapshot(true) }
             }
             scrollEvents = tracking?.let(UiSettleTracker::snapshotScrollEvents).orEmpty()
         } finally {
@@ -303,7 +327,7 @@ internal object ScreenControls {
             } else {
                 null
             }
-        return Report(result, atEnd) to null
+        return Report(result, atEnd, afterRoots = lastFetchedRoots) to null
     }
 
     private fun cannotScroll(

@@ -60,6 +60,14 @@ internal interface ScreenObserver {
         snapshot(displayId, screen, maxNodes)?.let(SnapshotResult::Ready)
             ?: SnapshotResult.ServiceOff
 
+    /** 用已采好的最新窗口根节点直接构建快照，避免滚动后重复 `dropCache()` 与全树遍历。 */
+    fun snapshotFromRoots(
+        displayId: Int,
+        screen: Screen,
+        maxNodes: Int,
+        roots: List<AccessibilityNodeInfo>,
+    ): ScreenSnapshot? = null
+
     /** 读某块屏当前的无障碍窗口根节点；无障碍服务没开返回 null。 */
     fun roots(
         displayId: Int,
@@ -150,6 +158,23 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
         return result
     }
 
+    override fun snapshotFromRoots(
+        displayId: Int,
+        screen: Screen,
+        maxNodes: Int,
+        roots: List<AccessibilityNodeInfo>,
+    ): ScreenSnapshot? {
+        val service = service(enableIfOff = false) ?: return null
+        val whole = Box(0, 0, screen.width, screen.height)
+        return buildSnapshotFromRoots(
+            appRoots = roots,
+            topApp = service.topApp(displayId),
+            imeShown = service.imeShown(displayId),
+            whole = whole,
+            maxNodes = maxNodes,
+        )
+    }
+
     private fun readSnapshotWith(
         service: ZetaAccessibilityService,
         displayId: Int,
@@ -160,8 +185,24 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
         service.dropCache()
         val whole = Box(0, 0, screen.width, screen.height)
         val inputs = service.readSnapshotInputs(displayId, whole)
+        return buildSnapshotFromRoots(
+            appRoots = inputs.appRoots,
+            topApp = inputs.topApp,
+            imeShown = inputs.imeShown,
+            whole = whole,
+            maxNodes = maxNodes,
+        )
+    }
+
+    private fun buildSnapshotFromRoots(
+        appRoots: List<AccessibilityNodeInfo>,
+        topApp: String?,
+        imeShown: Boolean,
+        whole: Box,
+        maxNodes: Int,
+    ): ScreenSnapshot {
         val reader = ControlReader()
-        val roots = inputs.appRoots.mapNotNull { reader.read(it) }
+        val roots = appRoots.mapNotNull { reader.read(it) }
         val digest = ControlDigest.of(roots, whole, maxNodes)
         return ScreenSnapshot(
             found = digest.entries.map { seen(it, whole) },
@@ -169,8 +210,8 @@ internal class AndroidScreenObserver(private val context: Context) : ScreenObser
             truncated = digest.truncated || reader.cut,
             packageName =
                 digest.entries.firstNotNullOfOrNull { it.control.node?.packageName }?.toString(),
-            topApp = inputs.topApp,
-            imeShown = inputs.imeShown,
+            topApp = topApp,
+            imeShown = imeShown,
         )
     }
 
@@ -324,6 +365,7 @@ private class Described(
     val readable: Boolean,
     /** 无障碍读树超时/单飞/冷却：在 `auto` 模式下强制降级视觉截图。 */
     val timedOut: Boolean = false,
+    val topPkg: String? = null,
 )
 
 private fun PhoneTools.describe(
@@ -336,7 +378,17 @@ private fun PhoneTools.describe(
     singleRetry: Boolean = true,
 ): Described {
     val targetDisplay = requireLiveDisplayId()
-    var result = observer.snapshotResult(targetDisplay, screen, maxNodes)
+    val reusedRoots =
+        pendingScrollRoots
+            ?.takeIf { it.first == targetDisplay }
+            ?.also {
+                pendingScrollRoots = null
+            }
+            ?.second
+    var result =
+        reusedRoots
+            ?.let { observer.snapshotFromRoots(targetDisplay, screen, maxNodes, it) }
+            ?.let(SnapshotResult::Ready) ?: observer.snapshotResult(targetDisplay, screen, maxNodes)
     checkNotCancelled()
     if (retryBlank && result is SnapshotResult.Ready && result.snapshot.blank) {
         if (singleRetry) {
@@ -385,6 +437,7 @@ private fun PhoneTools.describe(
                     blank = true,
                     readable = false,
                     timedOut = true,
+                    topPkg = result.topPkg?.substringBefore('/'),
                 )
             }
         }
@@ -410,7 +463,13 @@ private fun PhoneTools.describe(
         if (snap.truncated)
             append("\n…控件太多，只列了前 ").append(snap.lines.size).append(" 个（可以调大 max_nodes，或滚动后再看）")
     }
-    return Described(text, snap.lines, snap.blank, readable = true)
+    return Described(
+        text = text,
+        lines = snap.lines,
+        blank = snap.blank,
+        readable = true,
+        topPkg = front?.substringBefore('/'),
+    )
 }
 
 /** 弹出来要用户拿主意的系统应用：授权、安装、安全中心。 */
@@ -506,6 +565,22 @@ internal fun PhoneTools.observe(
         screen()
             ?: return lostAgentDisplayUnavailable(woke + notes)
                 ?: toolFailure("找不到编号为 $display 的屏幕")
+    val targetDisplay = display
+    val frontPkg = observer.foregroundApp(targetDisplay)?.substringBefore('/')
+    if (observeMode == ObserveMode.TREE) {
+        slowAppMemory.invalidate(targetDisplay, frontPkg)
+    } else if (
+        observeMode == ObserveMode.AUTO &&
+            !screenshot &&
+            slowAppMemory.shouldUseFastVision(targetDisplay, frontPkg)
+    ) {
+        return observeFastVision(
+            screen = screen,
+            notes = woke + notes,
+            maxEdge = (imageMaxEdge ?: FAST_VISION_MAX_EDGE).coerceIn(320, 1568),
+            checkUnchanged = checkVisionUnchanged,
+        )
+    }
     if (observeMode == ObserveMode.FAST_VISION) {
         return observeFastVision(
             screen = screen,
@@ -544,6 +619,12 @@ internal fun PhoneTools.observe(
         }
     lostAgentDisplayUnavailable(woke + notes)?.let {
         return it
+    }
+    val memPkg = seen.topPkg ?: frontPkg
+    if (seen.timedOut || (seen.readable && seen.blank)) {
+        slowAppMemory.recordFailure(targetDisplay, memPkg)
+    } else if (seen.readable && !seen.blank) {
+        slowAppMemory.recordHealthy(targetDisplay, memPkg)
     }
     val same = !before.isNullOrEmpty() && before == seen.lines
     recordLastLines(seen.lines, obsEpoch)
@@ -738,7 +819,7 @@ private fun PhoneTools.capture(
     val service = ZetaAccessibilityService.instance
     val raw: Bitmap =
         if (onAgentDisplay) {
-            (screenRef as? VirtualScreen)?.capture() ?: return Captured(null)
+            (screenRef as? VirtualScreen)?.capture(targetEdge) ?: return Captured(null)
         } else {
             val targetDisplay = display
             if (!isRpcPermDenied(PhoneTools.OP_CAPTURE_DISPLAY)) {

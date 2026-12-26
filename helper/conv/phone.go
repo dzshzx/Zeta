@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -182,4 +183,178 @@ func (m *Manager) LookupByHostKey(hostKey string, providerClient int) (PhoneBind
 		}
 	}
 	return PhoneBinding{}, false
+}
+
+// PhoneGUIProgress 描述活跃 run_gui_task 推送给对话步骤的实时阶段与尾日志快照。
+type PhoneGUIProgress struct {
+	ConvKey string
+	HostKey string
+	Hint    string
+	Output  string
+	Done    bool
+}
+
+// SetPhoneSupplement 注入用户补充指令优雅中止活跃 run_gui_task 的回调（并发安全）。
+func (m *Manager) SetPhoneSupplement(fn func(PhoneHostEvent) bool) {
+	if fn == nil {
+		m.phoneSupplement.Store(nil)
+		return
+	}
+	m.phoneSupplement.Store(&fn)
+}
+
+// SetPhoneTaskOutput 注入读取活跃 run_gui_task 托管步进日志的回调（并发安全）。
+func (m *Manager) SetPhoneTaskOutput(fn func(convKey string) (string, bool)) {
+	if fn == nil {
+		m.phoneTaskOutput.Store(nil)
+		return
+	}
+	m.phoneTaskOutput.Store(&fn)
+}
+
+func (m *Manager) phoneSupplementFn() func(PhoneHostEvent) bool {
+	if m == nil {
+		return nil
+	}
+	if p := m.phoneSupplement.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+func (m *Manager) phoneTaskOutputFn() func(string) (string, bool) {
+	if m == nil {
+		return nil
+	}
+	if p := m.phoneTaskOutput.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// UpdatePhoneGUIProgress 把 phonehub 推送的 run_gui_task 实时进度异步投递给对应对话。
+func (m *Manager) UpdatePhoneGUIProgress(ev PhoneGUIProgress) {
+	if m == nil || ev.ConvKey == "" {
+		return
+	}
+	var target *Conversation
+	m.mu.Lock()
+	for c := range m.all {
+		if c.ID == ev.ConvKey {
+			target = c
+			break
+		}
+	}
+	m.mu.Unlock()
+	if target == nil {
+		return
+	}
+	target.do(func() {
+		target.applyPhoneGUIProgress(ev)
+	})
+}
+
+func (c *Conversation) supplementPhone() {
+	if fn := c.deps.Coord.PhoneSupplement; fn != nil {
+		fn(c.phoneHostEvent())
+		return
+	}
+	if fn := c.mgr.phoneSupplementFn(); fn != nil {
+		fn(c.phoneHostEvent())
+	}
+}
+
+func (c *Conversation) lookupPhoneTaskOutput(convKey string) (string, bool) {
+	if fn := c.deps.Coord.PhoneTaskOutput; fn != nil {
+		return fn(convKey)
+	}
+	if fn := c.mgr.phoneTaskOutputFn(); fn != nil {
+		return fn(convKey)
+	}
+	return "", false
+}
+
+func (c *Conversation) isPhoneGUIStep(id string) bool {
+	if id == "" {
+		return false
+	}
+	if c.phoneGUILive[id] {
+		return true
+	}
+	if c.r == nil {
+		return false
+	}
+	s, ok := findWorkToolStep(c.r.Items, "", id)
+	return ok && s.Look.PhoneTool == "run_gui_task"
+}
+
+func findPhoneGUITaskStep(items []*transcript.Item, tracked map[string]bool, wantRunning bool) (*transcript.Item, *transcript.Step) {
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		if it.Kind != transcript.KindWork {
+			continue
+		}
+		for j := len(it.Steps) - 1; j >= 0; j-- {
+			s := it.Steps[j]
+			if s.Kind != transcript.StepTool || s.Look.PhoneTool != "run_gui_task" {
+				continue
+			}
+			if wantRunning {
+				if s.Status == transcript.ToolRunning {
+					return it, s
+				}
+				continue
+			}
+			if s.ID != "" && tracked[s.ID] {
+				return it, s
+			}
+		}
+	}
+	return nil, nil
+}
+
+func (c *Conversation) applyPhoneGUIProgress(ev PhoneGUIProgress) {
+	if c.r == nil {
+		return
+	}
+	it, s := findPhoneGUITaskStep(c.r.Items, c.phoneGUILive, true)
+	if s == nil && ev.Done && len(c.phoneGUILive) > 0 {
+		it, s = findPhoneGUITaskStep(c.r.Items, c.phoneGUILive, false)
+	}
+	if s == nil || s.ID == "" {
+		return
+	}
+	if ev.Done {
+		delete(c.phoneGUILive, s.ID)
+		delete(c.phoneGUIHints, s.ID)
+		if it.SetStepLiveHint(s, "", false) {
+			c.changed()
+		}
+		if w := c.taskOutputs[s.ID]; w != nil {
+			stopTaskOutputTimer(w)
+			if ev.Output != "" {
+				c.publishTaskOutput(s.ID, w, tasks.Output{Text: ev.Output})
+			}
+			w.settled = true
+		}
+		return
+	}
+
+	if c.phoneGUILive == nil {
+		c.phoneGUILive = map[string]bool{}
+	}
+	if c.phoneGUIHints == nil {
+		c.phoneGUIHints = map[string]string{}
+	}
+	c.phoneGUILive[s.ID] = true
+	if ev.Hint != "" {
+		c.phoneGUIHints[s.ID] = ev.Hint
+	}
+	hint := c.phoneGUIHints[s.ID]
+	if it.SetStepLiveHint(s, hint, true) {
+		c.changed()
+	}
+	if w := c.taskOutputs[s.ID]; w != nil && ev.Output != "" {
+		c.publishTaskOutput(s.ID, w, tasks.Output{Text: ev.Output})
+	}
 }

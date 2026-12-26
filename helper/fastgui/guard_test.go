@@ -558,3 +558,100 @@ func TestLoopGuard_RunStepsOpenAppResetsBlackStreakAndTreeHash(t *testing.T) {
 		t.Fatalf("run_steps(action=OPEN_APP) must reset streaks: black=%d same=%d img=%q", g.blackImgStreak, g.sameImgStreak, g.lastImgHash)
 	}
 }
+
+func TestLoopGuard_PureWhiteBlankLinkedWithTreeChange(t *testing.T) {
+	whiteRaw := encodeTestPNG(t, makeRectImage(400, 800, color.RGBA{255, 255, 255, 255}))
+
+	// 1. 纯白加载屏且无有效控件树变化 -> 连续 2 帧触发 GuardBlackScreen
+	g1 := NewLoopGuard()
+	r1 := g1.ObserveDetail(TurnObservation{
+		Turn:       1,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main image_size=400x800",
+		ImageBytes: whiteRaw,
+	})
+	if !r1.IsBlack || r1.Alert != nil {
+		t.Fatalf("turn 1 pure white should mark IsBlack=true without alert yet, got %+v", r1)
+	}
+	r2 := g1.ObserveDetail(TurnObservation{
+		Turn:       2,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main image_size=400x800",
+		ImageBytes: whiteRaw,
+	})
+	if r2.Alert == nil || r2.Alert.Kind != GuardBlackScreen {
+		t.Fatalf("turn 2 pure white without tree change should fire GuardBlackScreen, got %+v", r2)
+	}
+
+	// 2. 白底极简页但每次都有有效控件树变化 -> 不得误杀为白屏卡死
+	g2 := NewLoopGuard()
+	_ = g2.ObserveDetail(TurnObservation{
+		Turn:         1,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "fast_vision"},
+		ObsText:      "[0] Page A",
+		ImageBytes:   whiteRaw,
+		HasValidTree: true,
+	})
+	r2b := g2.ObserveDetail(TurnObservation{
+		Turn:         2,
+		ToolName:     "tap",
+		Args:         map[string]any{"node": 0},
+		ObsText:      "[0] Page B",
+		ImageBytes:   whiteRaw,
+		HasValidTree: true,
+	})
+	if r2b.IsBlack || (r2b.Alert != nil && r2b.Alert.Kind == GuardBlackScreen) {
+		t.Fatalf("white frame with valid changing tree must NOT trigger blank/black screen alert, got %+v", r2b)
+	}
+}
+
+func TestLoopGuard_SameTreeStreakAndGenericFourTurnHardStop(t *testing.T) {
+	// 1. 纯控件树模式连续 3 帧相同树触发 GuardRepeatOrUnchanged
+	g := NewLoopGuard()
+	const staticTree = "[0] TextView Loading\n[1] Button Retry"
+	for turn := 1; turn <= 2; turn++ {
+		al := g.Observe(TurnObservation{
+			Turn:         turn,
+			ToolName:     "tap",
+			Args:         map[string]any{"node": turn}, // 换了动作避免先撞 RepeatAction
+			ObsText:      staticTree,
+			HasValidTree: true,
+		})
+		if al != nil && al.Kind == GuardRepeatOrUnchanged {
+			t.Fatalf("turn %d: unexpected early GuardRepeatOrUnchanged: %+v", turn, al)
+		}
+	}
+	a3 := g.Observe(TurnObservation{
+		Turn:         3,
+		ToolName:     "tap",
+		Args:         map[string]any{"node": 3},
+		ObsText:      staticTree,
+		HasValidTree: true,
+	})
+	if a3 == nil || a3.Kind != GuardRepeatOrUnchanged {
+		t.Fatalf("turn 3: expected GuardRepeatOrUnchanged on sameTreeStreak==3, got %+v", a3)
+	}
+
+	// 2. 通用硬熔断：连续 4 轮触发 Guard 告警且画面与控件树均零有效推进 -> EndTurn 返回非空原因
+	g2 := NewLoopGuard()
+	for turn := 1; turn <= 5; turn++ {
+		_ = g2.Observe(TurnObservation{
+			Turn:         turn,
+			ToolName:     "wait",
+			Args:         map[string]any{"duration_ms": 100},
+			ObsText:      "still loading",
+			HasValidTree: false,
+		})
+		reason := g2.EndTurn()
+		// wait 第 3 轮开始告警（wait_loop / repeat_action），第 2 轮 repeat_action 开始算告警轮
+		if turn < 5 && reason != "" {
+			t.Fatalf("turn %d: premature generic hard stop: %q", turn, reason)
+		}
+		if turn == 5 && reason == "" {
+			t.Fatalf("turn 5: expected generic 4-turn guard stall hard stop")
+		}
+	}
+}

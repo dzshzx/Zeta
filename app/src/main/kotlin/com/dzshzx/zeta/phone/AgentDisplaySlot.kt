@@ -11,10 +11,186 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.core.ms
+import java.util.ArrayDeque
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
+
+/**
+ * 休眠虚拟屏回收池（纯 JVM 可测）：
+ * - 与活跃屏共同计入 [maxScreens] 总上限；超限时优先淘汰最旧的休眠屏；
+ * - 健康、可回收的虚拟屏入池后异步休眠并启动 [ttlMs]（默认 4 分钟）超时销毁定时器；
+ * - 新任务领用前必须先执行 [AgentDisplay.clearTasks] 清场，再 [AgentDisplay.wake] 唤醒； 任一步失败或屏已失效立即销毁，确保跨任务零界面残留。
+ */
+internal class VirtualDisplayPool(
+    private val maxScreens: Int = DEFAULT_MAX_SCREENS,
+    private val ttlMs: Long = DEFAULT_TTL_MS,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val schedule: (Long, Runnable) -> Unit,
+    private val cancel: (Runnable) -> Unit,
+    private val runOffMain: (() -> Unit) -> Unit = { block ->
+        thread(name = "zeta-vd-pool", isDaemon = true) { block() }
+    },
+) {
+    private class Entry(
+        val screen: AgentDisplay,
+        val pooledAtMs: Long,
+        val claimed: AtomicBoolean = AtomicBoolean(false),
+    ) {
+        lateinit var expireTask: Runnable
+    }
+
+    private val lock = Any()
+    private val entries = ArrayDeque<Entry>()
+
+    val size: Int
+        get() = synchronized(lock) { entries.size }
+
+    fun offer(screen: AgentDisplay, activeCount: Int): Boolean {
+        if (!screen.alive || !screen.supportsRecycle || activeCount >= maxScreens) {
+            runCatching { screen.close() }
+            return false
+        }
+        runOffMain {
+            if (!screen.alive) {
+                runCatching { screen.close() }
+                return@runOffMain
+            }
+            // 先完成休眠再入池，避免 claim() 并发领走未睡屏后被后台线程强行休眠
+            runCatching { screen.sleep() }
+            if (!screen.alive || !screen.asleep.value) {
+                runCatching { screen.close() }
+                return@runOffMain
+            }
+            val toClose = ArrayList<AgentDisplay>()
+            synchronized(lock) {
+                purgeExpiredLocked(toClose)
+                while (activeCount + entries.size >= maxScreens && entries.isNotEmpty()) {
+                    val oldest = entries.removeFirst()
+                    oldest.claimed.set(true)
+                    cancel(oldest.expireTask)
+                    toClose += oldest.screen
+                }
+                if (
+                    activeCount + entries.size >= maxScreens ||
+                        !screen.alive ||
+                        !screen.asleep.value
+                ) {
+                    toClose += screen
+                } else {
+                    val entry = Entry(screen, clockMs())
+                    val task = Runnable { expire(entry) }
+                    entry.expireTask = task
+                    entries.addLast(entry)
+                    schedule(ttlMs, task)
+                }
+            }
+            toClose.forEach { runCatching { it.close() } }
+        }
+        return true
+    }
+
+    fun claim(): AgentDisplay? {
+        while (true) {
+            val toClose = ArrayList<AgentDisplay>()
+            val candidate: Entry?
+            synchronized(lock) {
+                purgeExpiredLocked(toClose)
+                candidate =
+                    entries.pollLast()?.also {
+                        it.claimed.set(true)
+                        cancel(it.expireTask)
+                    }
+            }
+            toClose.forEach { runCatching { it.close() } }
+            val entry = candidate ?: return null
+            val screen = entry.screen
+            if (!screen.alive) {
+                runCatching { screen.close() }
+                continue
+            }
+            val cleared = runCatching { screen.clearTasks() }.getOrDefault(false)
+            if (!cleared) {
+                runCatching { screen.close() }
+                continue
+            }
+            val woke = runCatching { screen.wake() }.getOrDefault(false)
+            if (!woke || !screen.alive) {
+                runCatching { screen.close() }
+                continue
+            }
+            return screen
+        }
+    }
+
+    fun evictOldestIfOverCapacity(
+        activeOtherCount: Int,
+        maxScreens: Int = this.maxScreens,
+    ): Int {
+        val toClose = ArrayList<AgentDisplay>()
+        var evicted = 0
+        synchronized(lock) {
+            purgeExpiredLocked(toClose)
+            val excess = activeOtherCount + entries.size - maxScreens + 1
+            repeat(excess.coerceAtLeast(0)) {
+                val oldest = entries.pollFirst() ?: return@repeat
+                oldest.claimed.set(true)
+                cancel(oldest.expireTask)
+                toClose += oldest.screen
+                evicted++
+            }
+        }
+        toClose.forEach { runCatching { it.close() } }
+        return evicted
+    }
+
+    fun clear() {
+        val toClose = ArrayList<AgentDisplay>()
+        synchronized(lock) {
+            while (entries.isNotEmpty()) {
+                val entry = entries.removeFirst()
+                entry.claimed.set(true)
+                cancel(entry.expireTask)
+                toClose += entry.screen
+            }
+        }
+        toClose.forEach { runCatching { it.close() } }
+    }
+
+    private fun expire(entry: Entry) {
+        val shouldClose =
+            synchronized(lock) {
+                if (entry.claimed.get() || !entries.remove(entry)) {
+                    false
+                } else {
+                    entry.claimed.set(true)
+                    true
+                }
+            }
+        if (shouldClose) runCatching { entry.screen.close() }
+    }
+
+    private fun purgeExpiredLocked(toClose: MutableList<AgentDisplay>) {
+        val now = clockMs()
+        val it = entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (!entry.screen.alive || now - entry.pooledAtMs >= ttlMs) {
+                it.remove()
+                entry.claimed.set(true)
+                cancel(entry.expireTask)
+                toClose += entry.screen
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_SCREENS = 3
+        const val DEFAULT_TTL_MS = 4 * 60_000L
+    }
+}
 
 internal interface MainThread {
     /** 对应的线程 [Handler]；单元测试假实现可为 null。 */
@@ -139,7 +315,11 @@ internal class AgentDisplaySlot(
     private val currentRef = AtomicReference<AgentDisplay?>(null)
     private val trackingLock = Any()
     private var releaseEpoch = 0L
+    private val displayListenerLock = Any()
     private var displayListener: DisplayManager.DisplayListener? = null
+
+    /** 由 [PhoneHost] 挂载：新建虚拟屏前优先从休眠回收池领用（已清场并唤醒）。 */
+    @Volatile internal var claimPooled: (() -> AgentDisplay?)? = null
 
     /** 由 `release_gui` 无锁抢占路径调用：推进释放纪元，拦截正在 `createDisplay()` 中的过期 `ensure()` 注册出孤儿后台屏。 */
     internal fun markPreemptedRelease() {
@@ -204,9 +384,13 @@ internal class AgentDisplaySlot(
         }
         check(!destroyed) { "这个会话已经结束" }
         val startReleaseEpoch = synchronized(trackingLock) { releaseEpoch }
-        beforeCreate()
         audio.restoreLeftovers()
-        val created = createDisplay()
+        val created =
+            claimPooled?.invoke()
+                ?: run {
+                    beforeCreate()
+                    createDisplay()
+                }
         if (destroyed) {
             created.close()
             throw IllegalStateException("这个会话已经结束")
@@ -331,6 +515,35 @@ internal class AgentDisplaySlot(
         audio.screenGone(screen.displayId)
         onDisconnected(screen, reason)
         cleared(screen)
+    }
+
+    /** 将健康、可回收且未被用户接管/暂停的后台屏幕从当前槽位安全摘除（不调用 `close()`），供 [PhoneHost] 放入休眠回收池。 不满足条件时返回 null。 */
+    internal fun takeScreenForPool(): AgentDisplay? {
+        val screen =
+            synchronized(trackingLock) {
+                if (destroyed || gate.userControlling || gate.paused) return@synchronized null
+                val cur = currentRef.get() ?: return@synchronized null
+                if (!cur.alive || !cur.supportsRecycle) return@synchronized null
+                releaseEpoch++
+                currentRef.set(null)
+                unregisterDisplayListenerLocked()
+                audio.unregisterVirtualDisplay(cur.displayId)
+                cur
+            } ?: return null
+        screen.onGone = null
+        screen.onAsleep = null
+        screen.onAwake = null
+        screen.beforeWake = null
+        audio.screenGone(screen.displayId)
+        main.post {
+            if (uiDisplay === screen) {
+                uiDisplay = null
+                agentDisplayApp = null
+                agentDisplayAsleep = false
+            }
+            onChanged()
+        }
+        return screen
     }
 
     /**

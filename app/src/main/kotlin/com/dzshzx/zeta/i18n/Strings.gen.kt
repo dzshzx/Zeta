@@ -15450,7 +15450,7 @@ object Strings {
     fun settingsFastGuiEnable(): String = catalog.say("settingsFastGuiEnable")
 
     /**
-     * 「开启后，远程主机可经当前激活的 OpenAI 兼容视觉端点高速执行多步手机操作。」
+     * 「开启后，远程主机可经当前激活的 OpenAI 兼容视觉端点高速执行多步手机操作。已开启的对话如未即时生效，新建对话即可。」
      *
      * 手机快速操作总开关分组底部说明。
      */
@@ -15812,4 +15812,151 @@ object Strings {
      * 编辑已有 FastGUI 端点时该端点已在主机侧被移除的提示文案。
      */
     fun settingsFastGuiEndpointMissing(): String = catalog.say("settingsFastGuiEndpointMissing")
+
+    /**
+     * 「允许作为自动故障转移备用」
+     *
+     * FastGUI 端点编辑子页中允许该端点作为自动故障转移备用的开关标题。
+     */
+    fun settingsFastGuiAllowFailover(): String = catalog.say("settingsFastGuiAllowFailover")
+
+    /**
+     * 「默认关闭。开启后，当主端点故障时核心可自动降级至该端点并继续执行；若该端点按量计费，可能产生额外费用。」
+     *
+     * 允许自动故障转移备用开关底部的费用提醒说明。
+     */
+    fun settingsFastGuiAllowFailoverFooter(): String = catalog.say("settingsFastGuiAllowFailoverFooter")
+
+    /**
+     * 「允许故障转移」
+     *
+     * 端点列表中已允许自动故障转移备用的摘要标签。
+     */
+    fun settingsFastGuiAllowFailoverBadge(): String = catalog.say("settingsFastGuiAllowFailoverBadge")
+
+    /**
+     * 「复制 {name}」
+     *
+     * 端点配置列表行尾复制按钮的无障碍说明。
+     */
+    fun settingsFastGuiDuplicateEndpoint(name: String): String = catalog.say("settingsFastGuiDuplicateEndpoint", mapOf("name" to name))
+
+    /**
+     * 「{name} 副本」
+     *
+     * 复制端点后预填的新端点名称。
+     */
+    fun settingsFastGuiCopyName(name: String): String = catalog.say("settingsFastGuiCopyName", mapOf("name" to name))
+
+    /**
+     * 「连接成功 · {ms} ms」
+     *
+     * 端点测试连接成功且返回实测延迟时的提示文案。
+     */
+    fun settingsFastGuiTestSuccessLatency(ms: String): String = catalog.say("settingsFastGuiTestSuccessLatency", mapOf("ms" to ms))
+
+    /**
+     * 「检测到以下工具的手机控制组件（zeta-phone-use）未配置或已过期：{tools}」
+     *
+     * FastGUI 开启时检测到主机端 zeta-phone-use 未配置或未更新的顶部警告文案。
+     */
+    fun settingsFastGuiMcpNeedsRepair(tools: String): String = catalog.say("settingsFastGuiMcpNeedsRepair", mapOf("tools" to tools))
+
+    /**
+     * 「一键修复」
+     *
+     * FastGUI 顶部 MCP 警告下的一键修复按钮标题。
+     */
+    fun settingsFastGuiMcpRepair(): String = catalog.say("settingsFastGuiMcpRepair")
+
+    /**
+     * 「正在修复…」
+     *
+     * FastGUI 一键修复 MCP 组件进行中的按钮标题。
+     */
+    fun settingsFastGuiMcpRepairing(): String = catalog.say("settingsFastGuiMcpRepairing")
+
+    /**
+     * 「切换至「{name}」并重试」
+     *
+     * run_gui_task 失败且存在显式备用端点时卡片内的一键切换重试按钮文案。
+     */
+    fun chatFastGuiStandbyRetry(name: String): String = catalog.say("chatFastGuiStandbyRetry", mapOf("name" to name))
+
+    /**
+     * 「已切换至备用端点「{name}」，请重试刚才的手机操作」
+     *
+     * 一键切换至备用端点成功后自动发送到当前对话的提示消息。
+     */
+    fun chatFastGuiStandbyRetryMessage(name: String): String = catalog.say("chatFastGuiStandbyRetryMessage", mapOf("name" to name))
+
+    /**
+     * 「视觉模型思考中」
+     *
+     * FastGUI 视觉模型 HTTP 思考阶段的状态文案（与核心实时提示对齐）。
+     */
+    fun coreStepFastGuiThinking(): String = catalog.say("coreStepFastGuiThinking")
+
+    /**
+     * 「我已完成，继续」
+     *
+     * run_gui_task 返回 needs_user 时顶部胶囊上的快捷续跑按钮文案。
+     */
+    fun overlayNeedsUserContinue(): String = catalog.say("overlayNeedsUserContinue")
+
+    /**
+     * 「我已完成手动操作，请继续」
+     *
+     * 点击胶囊「我已完成，继续」后直接发送给对话的续跑消息。
+     */
+    fun overlayNeedsUserContinueMessage(): String = catalog.say("overlayNeedsUserContinueMessage")
+
+    /**
+     * 「LSPosed」
+     *
+     * 诊断页环境分组中 LSPosed 模块状态行标签。
+     */
+    fun diagEnvLsposed(): String = catalog.say("diagEnvLsposed")
+
+    /**
+     * 「正常」
+     *
+     * 诊断页 LSPosed 模块状态正常时的文案。
+     */
+    fun diagEnvLsposedReady(): String = catalog.say("diagEnvLsposedReady")
+
+    /**
+     * 「版本漂移，需重启手机生效」
+     *
+     * 诊断页 LSPosed 模块修订号与安装包不一致时的文案。
+     */
+    fun diagEnvLsposedDrift(): String = catalog.say("diagEnvLsposedDrift")
+
+    /**
+     * 「SystemUI 已重启，需重启恢复超级岛」
+     *
+     * 诊断页 SystemUI 回执显示重启或启动周期变化时的文案。
+     */
+    fun diagEnvLsposedSysUiRestarted(): String = catalog.say("diagEnvLsposedSysUiRestarted")
+
+    /**
+     * 「系统进程已重启，需重启手机生效」
+     *
+     * 诊断页 system_server 回执显示启动周期变化时的文案。
+     */
+    fun diagEnvLsposedSysRestarted(): String = catalog.say("diagEnvLsposedSysRestarted")
+
+    /**
+     * 「未加载」
+     *
+     * 诊断页未读取到 LSPosed 回执时的文案。
+     */
+    fun diagEnvLsposedNotLoaded(): String = catalog.say("diagEnvLsposedNotLoaded")
+
+    /**
+     * 「系统服务：{sys} · SystemUI：{sysui}」
+     *
+     * 诊断页 system_server 与 SystemUI 状态不一致时的组合摘要。
+     */
+    fun diagEnvLsposedMixed(sys: String, sysui: String): String = catalog.say("diagEnvLsposedMixed", mapOf("sys" to sys, "sysui" to sysui))
 }

@@ -502,6 +502,18 @@ internal class PrivilegedActions(
         moveTaskViaAtm(activityTaskManager, taskId, targetDisplayId)
     }
 
+    fun removeTasksOnDisplay(displayId: Int): Int {
+        if (displayId <= 0) {
+            throw ActionException(ERR_BAD_ARGS, "refusing to remove tasks on display $displayId")
+        }
+        val tasks = listTasks()
+        return removeTasksOnDisplayFiltered(
+            displayId = displayId,
+            tasks = tasks,
+            removeTask = { taskId -> removeTaskViaAtm(activityTaskManager, taskId) },
+        )
+    }
+
     fun startActivity(
         displayId: Int,
         userId: Int,
@@ -911,6 +923,42 @@ internal class PrivilegedActions(
                         "moveRootTaskToDisplay/moveStackToDisplay not found",
                     )
             invokeReflect(method, atm, taskId, targetDisplayId)
+        }
+
+        fun removeTaskViaAtm(atm: Any, taskId: Int): Boolean {
+            val method =
+                ReflectMatcher.findMethod(
+                    atm.javaClass,
+                    ReflectMatcher.MethodQuery(
+                        name = "removeTask",
+                        exactParamTypes = listOf(Int::class.javaPrimitiveType),
+                    ),
+                )
+                    ?: throw ActionException(
+                        ERR_NO_SERVICE,
+                        "IActivityTaskManager.removeTask not found",
+                    )
+            return invokeReflect(method, atm, taskId) == true
+        }
+
+        internal fun removeTasksOnDisplayFiltered(
+            displayId: Int,
+            tasks: List<RootTask>,
+            removeTask: (Int) -> Boolean,
+        ): Int {
+            if (displayId <= 0) {
+                throw ActionException(
+                    ERR_BAD_ARGS,
+                    "refusing to remove tasks on display $displayId",
+                )
+            }
+            var removed = 0
+            for (task in tasks) {
+                if (task.displayId == displayId && task.id >= 0) {
+                    if (removeTask(task.id)) removed++
+                }
+            }
+            return removed
         }
 
         fun getPackageUidViaPm(pm: Any, packageName: String, userId: Int): Int {

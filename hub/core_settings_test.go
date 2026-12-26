@@ -346,6 +346,15 @@ func TestCoreSettingsFastGUIEndpointsCloneAndDevicesRev(t *testing.T) {
 	if h.revs.Devices <= rev1 {
 		t.Fatalf("FastGUIEndpoint 变更应推进 Devices rev：%d -> %d", rev1, h.revs.Devices)
 	}
+	rev2 := h.revs.Devices
+
+	// 仅翻转 AllowFailover 也必须推进 Devices rev
+	next2 := next.Clone()
+	next2.FastGUIEndpoints[0].AllowFailover = true
+	h.ApplyCoreSettings(x.ID, next2)
+	if h.revs.Devices <= rev2 {
+		t.Fatalf("FastGUIEndpoint AllowFailover 变化应推进 Devices rev：%d -> %d", rev2, h.revs.Devices)
+	}
 }
 
 func TestCoreSettingsFastGUIBeginWriteGuardAndClone(t *testing.T) {

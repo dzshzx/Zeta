@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/conv"
@@ -64,10 +65,27 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 			}
 			return convs.Manager.LookupByHostKey(hostKey, providerClient)
 		},
+		StandbyEndpoint: func(failedEndpointID string) (string, string) {
+			return pickFastGUIStandbyEndpoint(coreSettings, failedEndpointID)
+		},
+		OnGUIProgress: func(ev phonehub.GUIProgressEvent) {
+			if convs == nil {
+				return
+			}
+			convs.Manager.UpdatePhoneGUIProgress(conv.PhoneGUIProgress{
+				ConvKey: ev.ConvKey,
+				HostKey: ev.HostKey,
+				Hint:    ev.Hint,
+				Output:  ev.Output,
+				Done:    ev.Done,
+			})
+		},
 	})
 	convs = sessions.NewConversations(e, quota, coreSettings, sessions.PhoneHooks{
 		Cancel: phone.OnCancel,
 	})
+	convs.Manager.SetPhoneSupplement(phone.OnUserSupplement)
+	convs.Manager.SetPhoneTaskOutput(phone.TaskOutput)
 	m.Handle("conv.", convs)
 	m.Handle("phone.", phone)
 	m.HandleAsync("peer.", newPeerHub(e, convs.Manager))
@@ -98,7 +116,8 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 			prev.EffectiveFastGUIMaxTurns() == next.EffectiveFastGUIMaxTurns() &&
 			prev.FastGUIStandbyCount() == next.FastGUIStandbyCount() &&
 			prevHasActive == nextHasActive &&
-			prevActive == nextActive {
+			prevActive == nextActive &&
+			slices.Equal(prev.FastGUIEndpoints, next.FastGUIEndpoints) {
 			return
 		}
 		syncFastGUIService(coreSettings, fastGUISvc, next)
@@ -437,7 +456,7 @@ func sanitizeThinkingError(msg string, secrets ...string) string {
 	return redact.Text(out)
 }
 
-type fastGUIProbeFunc func(context.Context, openaiclient.ClientConfig) error
+type fastGUIProbeFunc func(context.Context, openaiclient.ClientConfig) (fastgui.ProbeResult, error)
 
 func newFastGUIService(store *sysops.SettingsStore) *fastgui.Service {
 	return fastgui.NewService(readFastGUIServiceConfig(store, nil))
@@ -465,6 +484,40 @@ func syncFastGUIService(store *sysops.SettingsStore, svc *fastgui.Service, next 
 	}
 }
 
+func pickFastGUIStandbyEndpoint(store *sysops.SettingsStore, failedEndpointID string) (string, string) {
+	if store == nil {
+		return "", ""
+	}
+	snap, _, err := store.ReadSnapshot()
+	if err != nil {
+		return "", ""
+	}
+	failedID := strings.TrimSpace(failedEndpointID)
+	activeID := strings.TrimSpace(snap.FastGUIActiveID)
+	isComplete := func(ep sessionproto.FastGUIEndpoint) bool {
+		return ep.ID != "" && strings.TrimSpace(ep.BaseURL) != "" && strings.TrimSpace(ep.Model) != ""
+	}
+	// 优先推荐显式允许故障转移且非失败端点的备用配置。
+	for _, ep := range snap.FastGUIEndpoints {
+		if ep.AllowFailover && isComplete(ep) && ep.ID != failedID && (failedID != "" || ep.ID != activeID) {
+			return ep.ID, ep.Name
+		}
+	}
+	// 其次推荐任意非失败且非当前激活的完整端点。
+	for _, ep := range snap.FastGUIEndpoints {
+		if isComplete(ep) && ep.ID != failedID && ep.ID != activeID {
+			return ep.ID, ep.Name
+		}
+	}
+	// 若当前失败的是已降级的备用端点，可回推仍完整的主用端点。
+	for _, ep := range snap.FastGUIEndpoints {
+		if isComplete(ep) && ep.ID != failedID {
+			return ep.ID, ep.Name
+		}
+	}
+	return "", ""
+}
+
 func readFastGUIServiceConfig(store *sysops.SettingsStore, fallback *sessionproto.CoreSettings) fastgui.ServiceConfig {
 	if store == nil {
 		return fastgui.ServiceConfig{}
@@ -482,6 +535,19 @@ func readFastGUIServiceConfig(store *sysops.SettingsStore, fallback *sessionprot
 		sc.APIKey = cfg.APIKey
 		sc.Model = cfg.Active.Model
 		sc.ReasoningEffort = cfg.Active.ReasoningEffort
+	}
+	if len(cfg.Failover) > 0 {
+		sc.FailoverEndpoints = make([]fastgui.EndpointRuntimeConfig, 0, len(cfg.Failover))
+		for _, fb := range cfg.Failover {
+			sc.FailoverEndpoints = append(sc.FailoverEndpoints, fastgui.EndpointRuntimeConfig{
+				EndpointID:      fb.Endpoint.ID,
+				EndpointName:    fb.Endpoint.Name,
+				BaseURL:         fb.Endpoint.BaseURL,
+				APIKey:          fb.APIKey,
+				Model:           fb.Endpoint.Model,
+				ReasoningEffort: fb.Endpoint.ReasoningEffort,
+			})
+		}
 	}
 	if err != nil {
 		if fallback != nil && !sc.Enabled {
@@ -567,20 +633,22 @@ func (h *fastGUITestHandler) handleTest(ctx context.Context, c *core.Client, raw
 
 	probeFn := h.probe
 	if probeFn == nil {
-		probeFn = fastgui.Probe
+		probeFn = fastgui.ProbeDetailed
 	}
-	if err := probeFn(ctx, fastgui.ClientConfig{
+	pr, err := probeFn(ctx, fastgui.ClientConfig{
 		BaseURL:         resolved.BaseURL,
 		APIKey:          resolved.APIKey,
 		Model:           resolved.Model,
 		ReasoningEffort: resolved.ReasoningEffort,
-	}); err != nil {
+	})
+	if err != nil {
 		return coreapi.FastGUITestResult{
-			OK:    false,
-			Error: fastgui.FormatAPIError(err, resolved.APIKey),
+			OK:        false,
+			Error:     fastgui.FormatAPIError(err, resolved.APIKey),
+			LatencyMs: pr.LatencyMs,
 		}, nil
 	}
-	return coreapi.FastGUITestResult{OK: true}, nil
+	return coreapi.FastGUITestResult{OK: true, LatencyMs: pr.LatencyMs}, nil
 }
 
 func (h *fastGUITestHandler) Gone(*core.Client) {}

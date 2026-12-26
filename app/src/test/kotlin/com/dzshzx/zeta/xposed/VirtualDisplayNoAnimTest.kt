@@ -388,9 +388,6 @@ class VirtualDisplayNoAnimTest {
         val breaker = HookCircuitBreaker(VirtualDisplayNoAnim.SUBSYSTEM)
         val noAnim = requireNotNull(VirtualDisplayNoAnim.bind(FakeActivityStarter::class.java))
 
-        assertEquals("vd_no_anim_enabled", VirtualDisplayHookConfig.KEY_NO_ANIM_ENABLED)
-        assertTrue(VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED)
-
         val options = FakeActivityOptions(displayId = 12)
         val starter =
             FakeActivityStarter(

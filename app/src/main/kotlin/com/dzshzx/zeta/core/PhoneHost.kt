@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubComposerOps
+import com.dzshzx.zeta.phone.AgentDisplay
+import com.dzshzx.zeta.phone.CanvasState
 import com.dzshzx.zeta.phone.DisconnectReason
 import com.dzshzx.zeta.phone.MainDisplayGate
 import com.dzshzx.zeta.phone.PhoneBridge
@@ -11,6 +13,7 @@ import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.RecordDelivery
 import com.dzshzx.zeta.phone.ScreenRecording
 import com.dzshzx.zeta.phone.ScreenRoom
+import com.dzshzx.zeta.phone.VirtualDisplayPool
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -113,6 +116,8 @@ internal class PhoneHost(
     private val settings: Settings,
     private val conversationsProvider: () -> ConversationStore,
     private val bridgeProvider: () -> HubBridge? = { null },
+    private val poolClockMs: () -> Long = System::currentTimeMillis,
+    private val poolTtlMs: Long = POOL_TTL_MS,
     private val phoneTools: PhoneToolsFactory =
         PhoneToolsFactory { backend, beforeCreate, onScreenGone, isBusy, onChanged, recordDelivery
             ->
@@ -140,6 +145,16 @@ internal class PhoneHost(
     private val leftOnScreen = HashSet<String>()
     private val main = MainHandler()
     private val recheck = Runnable { prune() }
+
+    /** 空闲 4 分钟 TTL 的休眠虚拟屏回收池（与活跃屏共同计入 [MAX_SCREENS] 上限）。 */
+    internal val displayPool =
+        VirtualDisplayPool(
+            maxScreens = MAX_SCREENS,
+            ttlMs = poolTtlMs,
+            clockMs = poolClockMs,
+            schedule = { delayMs, task -> main.postDelayed(task, delayMs) },
+            cancel = { task -> main.removeCallbacks(task) },
+        )
 
     private val bridge by lazy {
         PhoneBridge(
@@ -224,6 +239,7 @@ internal class PhoneHost(
                             )
                             .also {
                                 it.mainDisplayGate = mainDisplayGate
+                                it.slot.claimPooled = ::claimPooledDisplay
                                 it.onGuiReleased = {
                                     focusOf(focusKey)?.releaseGui()
                                     conversationsProvider().onActivityChanged()
@@ -278,9 +294,21 @@ internal class PhoneHost(
         if (focus.closed && !focus.phone.slot.busy()) drop(focus)
     }
 
+    private fun claimPooledDisplay(): AgentDisplay? = displayPool.claim()
+
     private fun drop(focus: BridgeFocus) {
         bridgeFoci -= focus
-        focus.phone.destroy()
+        val phone = focus.phone
+        val healthyForPool =
+            phone.canvasState.get() !is CanvasState.BackgroundDisconnected &&
+                !phone.userControlling &&
+                !phone.paused
+        val pooled = if (healthyForPool) phone.slot.takeScreenForPool() else null
+        phone.destroy()
+        if (pooled != null) {
+            val activeCount = allPhones().count { it.slot.alive != null }
+            displayPool.offer(pooled, activeCount)
+        }
         conversationsProvider().onActivityChanged()
     }
 
@@ -305,6 +333,7 @@ internal class PhoneHost(
                     )
                     .also {
                         it.mainDisplayGate = mainDisplayGate
+                        it.slot.claimPooled = ::claimPooledDisplay
                         it.onGuiReleased = { conversationsProvider().onActivityChanged() }
                         startWhereLeft(key, it)
                     }
@@ -425,9 +454,11 @@ internal class PhoneHost(
 
     private fun makeRoom(phone: PhoneTools) {
         val others = allPhones().filter { it !== phone && it.slot.alive != null }
+        displayPool.evictOldestIfOverCapacity(others.size, MAX_SCREENS)
+        val remainingCap = (MAX_SCREENS - displayPool.size).coerceAtLeast(1)
         ScreenRoom.toFree(
                 others,
-                MAX_SCREENS,
+                remainingCap,
                 busy = { it.slot.busy() },
                 watching = conversationsProvider().current.phoneSession,
                 lastUse = { it.slot.lastUse },
@@ -449,6 +480,9 @@ internal class PhoneHost(
 
         /** 全应用最多同时留几块后台屏幕：每块都连着一个 root 辅助进程和屏上开着的应用，太多了内存吃不消。 */
         const val MAX_SCREENS = 3
+
+        /** 休眠虚拟屏回收池空闲 TTL（4 分钟）。 */
+        const val POOL_TTL_MS = VirtualDisplayPool.DEFAULT_TTL_MS
 
         /** 没人用的后台屏幕最多再留多久。睡下时音频焦点已经还了，留着只占内存；太短，重开会话就接不上原来那块屏。 */
         const val UNHELD_LIMIT_MS = 30 * 60_000L

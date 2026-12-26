@@ -302,3 +302,81 @@ func TestProbe_ContentLengthReasoningEffortAndRedactedErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestClient_TieredRequestTimeoutAndProbeDetailed(t *testing.T) {
+	if got := EffectiveRequestTimeout("", 0); got != 60*time.Second {
+		t.Fatalf("default timeout = %v, want 60s", got)
+	}
+	if got := EffectiveRequestTimeout("medium", 0); got != 60*time.Second {
+		t.Fatalf("medium timeout = %v, want 60s", got)
+	}
+	if got := EffectiveRequestTimeout("high", 0); got != 90*time.Second {
+		t.Fatalf("high timeout = %v, want 90s", got)
+	}
+	if got := EffectiveRequestTimeout("xhigh", 0); got != 90*time.Second {
+		t.Fatalf("xhigh timeout = %v, want 90s", got)
+	}
+	if got := EffectiveRequestTimeout("high", 3*time.Second); got != 3*time.Second {
+		t.Fatalf("custom RequestTimeout must be preserved, got %v", got)
+	}
+
+	t.Run("ProbeDetailed sends 32x32 PNG and dummy tool and reports latency", func(t *testing.T) {
+		var seenBody map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&seenBody); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"OK"}}]}`))
+		}))
+		defer srv.Close()
+
+		pr, err := ProbeDetailed(context.Background(), ClientConfig{
+			BaseURL: srv.URL,
+			Model:   "vision-model",
+		})
+		if err != nil {
+			t.Fatalf("ProbeDetailed: %v", err)
+		}
+		if pr.LatencyMs < 1 {
+			t.Fatalf("expected LatencyMs >= 1, got %d", pr.LatencyMs)
+		}
+		rawMsgs, _ := json.Marshal(seenBody["messages"])
+		if !strings.Contains(string(rawMsgs), "data:image/png;base64,") {
+			t.Fatalf("ProbeDetailed must send PNG image_url data URL: %s", rawMsgs)
+		}
+		tools, _ := seenBody["tools"].([]any)
+		if len(tools) != 1 {
+			t.Fatalf("ProbeDetailed must send 1 dummy tool, got %d", len(tools))
+		}
+	})
+
+	t.Run("ProbeDetailed classifies auth, vision, and tool errors", func(t *testing.T) {
+		cases := []struct {
+			name     string
+			status   int
+			body     string
+			wantText string
+		}{
+			{"auth", http.StatusUnauthorized, `{"error":{"message":"invalid api key"}}`, "鉴权"},
+			{"vision", http.StatusBadRequest, `{"error":{"message":"model does not support image_url input"}}`, "视觉"},
+			{"tool", http.StatusBadRequest, `{"error":{"message":"tools parameter is not supported"}}`, "工具"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.body))
+				}))
+				defer srv.Close()
+				_, err := ProbeDetailed(context.Background(), ClientConfig{BaseURL: srv.URL, Model: "m"})
+				if err == nil || !strings.Contains(err.Error(), tc.wantText) {
+					t.Fatalf("%s: expected error containing %q, got %v", tc.name, tc.wantText, err)
+				}
+			})
+		}
+	})
+}

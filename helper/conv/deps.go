@@ -99,6 +99,10 @@ type SessionCoord struct {
 	ClientLang func(client int) string
 	// PhoneCancel：当前回合被打断或插话，通知主机级手机提供端取消挂起等待；可以是 nil。
 	PhoneCancel func(ev PhoneHostEvent)
+	// PhoneSupplement：回答进行中用户补充一句（非打断发送），优雅中止同会话活跃 run_gui_task 回交主 Agent；可以是 nil。
+	PhoneSupplement func(ev PhoneHostEvent) bool
+	// PhoneTaskOutput：读取指定对话活跃 run_gui_task 的托管步进日志；无活跃任务时 ok 为 false。可以是 nil。
+	PhoneTaskOutput func(convKey string) (string, bool)
 }
 
 // PollConfig 是磁盘状态轮询间隔配置；各项 <=0 时使用默认值，测试里可调短。

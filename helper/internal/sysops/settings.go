@@ -35,6 +35,7 @@ type storedFastGUIEndpoint struct {
 	Model           string `json:"model"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	KeyRev          uint64 `json:"key_rev,omitempty"`
+	AllowFailover   bool   `json:"allow_failover,omitempty"`
 }
 
 type storedCoreSettings struct {
@@ -65,9 +66,17 @@ type FastGUIEndpointInput struct {
 	ReasoningEffort string  `json:"reasoning_effort,omitempty"`
 	APIKey          *string `json:"api_key,omitempty"`
 	Activate        bool    `json:"activate,omitempty"`
+	AllowFailover   bool    `json:"allow_failover,omitempty"`
 }
 
-// FastGUIConfig 是在单把锁下原子读取的主机级 FastGUI 运行配置（含仅限主机内存使用的激活端点 API Key）。
+// FastGUIFailoverEntry 是主机侧显式允许故障转移的单套备用端点及其已读版本密钥。
+// APIKey 仅供主机核心内存使用，严禁写入日志或任何 RPC 响应。
+type FastGUIFailoverEntry struct {
+	Endpoint sessionproto.FastGUIEndpoint
+	APIKey   string
+}
+
+// FastGUIConfig 是在单把锁下原子读取的主机级 FastGUI 运行配置（含仅限主机内存使用的激活端点及备用池 API Key）。
 // API Key 严禁写入 settings.json、日志或任何 RPC 响应。
 type FastGUIConfig struct {
 	Settings     sessionproto.CoreSettings
@@ -75,6 +84,7 @@ type FastGUIConfig struct {
 	Active       sessionproto.FastGUIEndpoint
 	HasActive    bool
 	APIKey       string
+	Failover     []FastGUIFailoverEntry
 	MaxTurns     int
 	StandbyCount int
 }
@@ -189,12 +199,27 @@ func (s *SettingsStore) ReadFastGUIConfig() (FastGUIConfig, error) {
 	fgHasKey, activeKey, activeHasRev, activeKeyErr := s.probeFastGUIKeysLocked(stored.FastGUIEndpoints, activeID, true)
 	snap := s.snapshotLocked(stored, false, fgHasKey)
 	active, hasActive := snap.ActiveFastGUIEndpoint()
+	var failover []FastGUIFailoverEntry
+	for _, ep := range snap.FastGUIFailoverEndpoints() {
+		entry := FastGUIFailoverEntry{Endpoint: ep}
+		if ep.KeyRev > 0 {
+			k, readErr := s.readFastGUIKeyVersionLocked(ep.ID, ep.KeyRev)
+			if readErr != nil {
+				// 备用端点密钥文件损坏或缺失时仅跳过该条并打日志，绝不反杀主用。
+				log.Printf("读取备用 FastGUI 端点 %q 密钥文件（v%d）失败，已从故障转移池跳过：%v", ep.ID, ep.KeyRev, readErr)
+				continue
+			}
+			entry.APIKey = k
+		}
+		failover = append(failover, entry)
+	}
 	cfg := FastGUIConfig{
 		Settings:     snap.Clone(),
 		Enabled:      snap.FastGUIEnabled,
 		Active:       active,
 		HasActive:    hasActive,
 		APIKey:       activeKey,
+		Failover:     failover,
 		MaxTurns:     snap.EffectiveFastGUIMaxTurns(),
 		StandbyCount: snap.FastGUIStandbyCount(),
 	}
@@ -559,6 +584,7 @@ func (s *SettingsStore) SaveFastGUIEndpoint(in FastGUIEndpointInput) (sessionpro
 		Model:           model,
 		ReasoningEffort: effort,
 		KeyRev:          newKeyRev,
+		AllowFailover:   in.AllowFailover,
 	}
 
 	changed := false
@@ -1225,6 +1251,7 @@ func (s *SettingsStore) snapshotLocked(stored storedCoreSettings, hasKey bool, f
 				ReasoningEffort: ep.ReasoningEffort,
 				HasKey:          fgHasKey[ep.ID],
 				KeyRev:          ep.KeyRev,
+				AllowFailover:   ep.AllowFailover,
 			}
 		}
 	}

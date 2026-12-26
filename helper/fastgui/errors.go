@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -47,6 +48,28 @@ func FormatAPIError(err error, secret string) string {
 	default:
 		return sanitizeErrorSnippet(err.Error(), secret, maxErrorDetailRunes)
 	}
+}
+
+// IsFailoverableError reports whether err qualifies for automatic endpoint failover.
+// HTTP 402/429/5xx and network/timeout errors qualify; HTTP 400/401/403/404 and context.Canceled do not.
+func IsFailoverableError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, openaiclient.ErrCrossOriginRedirect) || errors.Is(err, openaiclient.ErrTooManyRedirects) {
+		return false
+	}
+	var apiErr *openaiclient.APIStatusError
+	if errors.As(err, &apiErr) {
+		return apiErr.StatusCode == http.StatusPaymentRequired ||
+			apiErr.StatusCode == http.StatusTooManyRequests ||
+			apiErr.StatusCode >= http.StatusInternalServerError
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
 }
 
 // FormatEndpointFailure builds a redacted failure description for an active endpoint

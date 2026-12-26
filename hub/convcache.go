@@ -228,7 +228,7 @@ func estimateItemBytes(it items.Item) int {
 	for _, s := range it.Steps {
 		n += 128 + len(s.Kind) + len(s.ID) + len(s.Text) + len(s.Name) + len(s.Status) +
 			len(s.Result) + len(s.ResultCode) + len(s.Icon) + len(s.Title) + len(s.TitleCode) +
-			len(s.PhoneTool) + len(s.Path) + len(s.DetailVer)
+			len(s.PhoneTool) + len(s.Path) + len(s.DetailVer) + len(s.GuiStandbyID) + len(s.GuiStandbyName)
 		if s.FileActivity != nil {
 			n += 64 + len(s.FileActivity.Kind)
 		}

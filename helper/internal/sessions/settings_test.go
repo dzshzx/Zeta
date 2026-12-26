@@ -382,7 +382,7 @@ func TestSettingsHandlerFastGUIEndpointRPCUsesEndpointIDAndBroadcasts(t *testing
 	}
 	ep1ID := cs1.FastGUIEndpoints[0].ID
 
-	// 2. 编辑已有端点：同时携带顶层 RPC "id": 4 与顶层 "endpoint_id": ep1ID，互不冲突
+	// 2. 编辑已有端点：同时携带顶层 RPC "id": 4 与顶层 "endpoint_id": ep1ID，并透传 allow_failover
 	req2, _ := json.Marshal(map[string]any{
 		"id":               4,
 		"method":           "system.save_fastgui_endpoint",
@@ -391,6 +391,7 @@ func TestSettingsHandlerFastGUIEndpointRPCUsesEndpointIDAndBroadcasts(t *testing
 		"base_url":         "https://primary.example.com/v2",
 		"model":            "qwen4-35b-a3b",
 		"reasoning_effort": "medium",
+		"allow_failover":   true,
 	})
 	send(string(req2))
 	push2 := readLine()
@@ -399,7 +400,7 @@ func TestSettingsHandlerFastGUIEndpointRPCUsesEndpointIDAndBroadcasts(t *testing
 		t.Fatalf("reply2 rpc id mismatch or error: %s", reply2)
 	}
 	cs2, err := sessionproto.ParseCoreSettings([]byte(push2))
-	if err != nil || len(cs2.FastGUIEndpoints) != 1 || cs2.FastGUIEndpoints[0].ID != ep1ID || cs2.FastGUIEndpoints[0].Name != "Primary Renamed" || cs2.FastGUIEndpoints[0].KeyRev != 1 {
+	if err != nil || len(cs2.FastGUIEndpoints) != 1 || cs2.FastGUIEndpoints[0].ID != ep1ID || cs2.FastGUIEndpoints[0].Name != "Primary Renamed" || cs2.FastGUIEndpoints[0].KeyRev != 1 || !cs2.FastGUIEndpoints[0].AllowFailover {
 		t.Fatalf("edit endpoint push2 unexpected: cs=%+v err=%v", cs2, err)
 	}
 

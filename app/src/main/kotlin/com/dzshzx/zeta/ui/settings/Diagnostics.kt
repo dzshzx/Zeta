@@ -3,11 +3,14 @@ package com.dzshzx.zeta.ui.settings
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings as AndroidSettings
+import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ShizukuProbe
 import com.dzshzx.zeta.core.ShizukuState
+import com.dzshzx.zeta.core.XposedStatus
 import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.diag.DiagLine
 import com.dzshzx.zeta.core.diag.DiagnosticsCore
@@ -55,6 +58,7 @@ internal object Diagnostics {
                 },
             ),
             DiagLine("Shizuku", shizukuStatusValue(shizuku)),
+            DiagLine(Strings.diagEnvLsposed(), lsposedStatusValue(context)),
             DiagLine(
                 Strings.diagEnvA11yGuard(),
                 (if (AccessibilityGuard.autoRestore(context)) Strings.diagEnvA11yAutoOn()
@@ -85,6 +89,69 @@ internal object Diagnostics {
                     Strings.diagEnvShizukuReady(state.uid.toString())
                 }
         }
+
+    internal fun lsposedStatusValue(context: Context): String {
+        val resolver = context.contentResolver
+        val bootCount = runCatching {
+            AndroidSettings.Global.getInt(
+                resolver,
+                AndroidSettings.Global.BOOT_COUNT,
+                -1,
+            )
+        }
+            .getOrDefault(-1)
+        val variant = AppVariant.current
+        val sysRaw = runCatching {
+            AndroidSettings.Secure.getString(
+                resolver,
+                XposedStatus.systemServerReceiptKey(variant),
+            )
+        }
+            .getOrNull()
+        val sysUiRaw = runCatching {
+            AndroidSettings.Secure.getString(
+                resolver,
+                XposedStatus.systemUiReceiptKey(variant),
+            )
+        }
+            .getOrNull()
+        val expectedRev = BuildConfig.XPOSED_REV
+        return lsposedStatusText(
+            sysState = XposedStatus.evaluateStatus(sysRaw, bootCount, expectedRev),
+            sysUiState = XposedStatus.evaluateStatus(sysUiRaw, bootCount, expectedRev),
+        )
+    }
+
+    internal fun lsposedStatusText(
+        sysState: XposedStatus.State,
+        sysUiState: XposedStatus.State,
+    ): String {
+        fun single(state: XposedStatus.State, isSystemUi: Boolean): String =
+            when (state) {
+                is XposedStatus.State.Ready -> Strings.diagEnvLsposedReady()
+                is XposedStatus.State.VersionDrift -> Strings.diagEnvLsposedDrift()
+                is XposedStatus.State.ProcessRestarted ->
+                    if (isSystemUi) Strings.diagEnvLsposedSysUiRestarted()
+                    else Strings.diagEnvLsposedSysRestarted()
+                XposedStatus.State.NotLoaded -> Strings.diagEnvLsposedNotLoaded()
+            }
+        return when {
+            sysState is XposedStatus.State.Ready && sysUiState is XposedStatus.State.Ready ->
+                Strings.diagEnvLsposedReady()
+            sysState is XposedStatus.State.VersionDrift ||
+                sysUiState is XposedStatus.State.VersionDrift -> Strings.diagEnvLsposedDrift()
+            sysUiState is XposedStatus.State.ProcessRestarted ->
+                Strings.diagEnvLsposedSysUiRestarted()
+            sysState is XposedStatus.State.ProcessRestarted -> Strings.diagEnvLsposedSysRestarted()
+            sysState is XposedStatus.State.NotLoaded &&
+                sysUiState is XposedStatus.State.NotLoaded -> Strings.diagEnvLsposedNotLoaded()
+            else ->
+                Strings.diagEnvLsposedMixed(
+                    single(sysState, isSystemUi = false),
+                    single(sysUiState, isSystemUi = true),
+                )
+        }
+    }
 
     suspend fun export(
         context: Context,

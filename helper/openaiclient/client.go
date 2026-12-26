@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,6 +23,7 @@ const (
 	maxDrainBytes        = 64 << 10 // drain up to 64 KiB so Keep-Alive connections can be reused
 	defaultMaxRetries    = 2
 	maxRedirects         = 5
+	maxRetryWait         = 10 * time.Second
 )
 
 var reservedRequestKeys = map[string]bool{
@@ -75,6 +78,7 @@ type Client struct {
 	requestTimeout  time.Duration
 	maxRetries      int
 	retryBackoff    time.Duration
+	customBackoff   bool
 	extraBody       map[string]json.RawMessage
 	httpClient      *http.Client
 	transport       *http.Transport
@@ -118,6 +122,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		maxRetries = 0
 	}
 	retryBackoff := cfg.RetryBackoff
+	customBackoff := retryBackoff > 0
 	if retryBackoff <= 0 {
 		retryBackoff = 350 * time.Millisecond
 	}
@@ -180,6 +185,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		requestTimeout:  reqTimeout,
 		maxRetries:      maxRetries,
 		retryBackoff:    retryBackoff,
+		customBackoff:   customBackoff,
 		extraBody:       extra,
 		httpClient:      hc,
 		transport:       tr,
@@ -216,28 +222,140 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (ChatResponse, error
 	}
 
 	var lastErr error
+	var pendingRetryAfter time.Duration
+	var hasRetryAfter bool
 	for attempt := 0; attempt <= c.maxRetries; attempt++ {
 		if attempt > 0 {
-			backoff := c.retryBackoff * time.Duration(attempt)
-			timer := time.NewTimer(backoff)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
+			backoff := c.nextRetryDelay(attempt, pendingRetryAfter, hasRetryAfter)
+			if ctx.Err() != nil {
 				return ChatResponse{}, ctx.Err()
-			case <-timer.C:
+			}
+			// 若重试等待时间超过 ctx 剩余截止时间，直接返回错误而不是傻等至超时。
+			if deadline, ok := ctx.Deadline(); ok {
+				remaining := time.Until(deadline)
+				if remaining <= 0 || backoff >= remaining {
+					if lastErr != nil {
+						return ChatResponse{}, lastErr
+					}
+					return ChatResponse{}, context.DeadlineExceeded
+				}
+			}
+			if backoff > 0 {
+				timer := time.NewTimer(backoff)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return ChatResponse{}, ctx.Err()
+				case <-timer.C:
+				}
 			}
 		}
 
-		resp, retryable, callErr := c.chatOnce(ctx, payload)
+		resp, retryable, retryAfter, retryAfterOK, callErr := c.chatOnce(ctx, payload)
 		if callErr == nil {
 			return resp, nil
 		}
 		lastErr = callErr
+		pendingRetryAfter = retryAfter
+		hasRetryAfter = retryAfterOK
 		if !retryable || ctx.Err() != nil {
 			return ChatResponse{}, lastErr
 		}
 	}
 	return ChatResponse{}, lastErr
+}
+
+func (c *Client) nextRetryDelay(attempt int, retryAfter time.Duration, hasRetryAfter bool) time.Duration {
+	if hasRetryAfter {
+		if retryAfter > maxRetryWait {
+			return maxRetryWait
+		}
+		if retryAfter < 0 {
+			return 0
+		}
+		return retryAfter
+	}
+	shift := attempt - 1
+	if shift < 0 {
+		shift = 0
+	}
+	if shift > 6 {
+		shift = 6
+	}
+	base := c.retryBackoff * time.Duration(1<<shift)
+	if base <= 0 || base > maxRetryWait {
+		base = maxRetryWait
+	}
+	// 调用方显式注入 RetryBackoff（通常为单测）时保持确定性无抖动退避。
+	if c.customBackoff {
+		return base
+	}
+	// 默认退避叠加 [0, 25%] 轻抖动并封顶 maxRetryWait。
+	jitterCap := base / 4
+	if jitterCap > 0 {
+		base += time.Duration(rand.Int64N(int64(jitterCap) + 1))
+	}
+	if base > maxRetryWait {
+		return maxRetryWait
+	}
+	return base
+}
+
+// parseRetryAfter 解析 HTTP Retry-After 响应头（支持非负整数秒与 RFC1123 HTTP-date），
+// 单次等待上限封顶为 maxRetryWait（10s）。
+func parseRetryAfter(raw string, now time.Time) (time.Duration, bool) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return 0, false
+	}
+	if secs, err := strconv.ParseInt(v, 10, 64); err == nil {
+		if secs < 0 {
+			return 0, false
+		}
+		if secs > int64(maxRetryWait/time.Second) {
+			return maxRetryWait, true
+		}
+		return time.Duration(secs) * time.Second, true
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		d := t.Sub(now)
+		if d <= 0 {
+			return 0, true
+		}
+		if d > maxRetryWait {
+			return maxRetryWait, true
+		}
+		return d, true
+	}
+	return 0, false
+}
+
+func decodeAssistantContent(raw json.RawMessage) (string, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return "", nil
+	}
+	if trimmed[0] == '[' {
+		var parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(trimmed, &parts); err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		for _, p := range parts {
+			if (p.Type == "" || p.Type == "text") && p.Text != "" {
+				b.WriteString(p.Text)
+			}
+		}
+		return b.String(), nil
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", err
+	}
+	return s, nil
 }
 
 func (c *Client) marshalPayload(req ChatRequest) ([]byte, error) {
@@ -263,13 +381,13 @@ func (c *Client) marshalPayload(req ChatRequest) ([]byte, error) {
 	return json.Marshal(body)
 }
 
-func (c *Client) chatOnce(ctx context.Context, payload []byte) (ChatResponse, bool, error) {
+func (c *Client) chatOnce(ctx context.Context, payload []byte) (ChatResponse, bool, time.Duration, bool, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 
 	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return ChatResponse{}, false, c.sanitizeError(err)
+		return ChatResponse{}, false, 0, false, c.sanitizeError(err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if c.apiKey != "" {
@@ -279,9 +397,9 @@ func (c *Client) chatOnce(ctx context.Context, payload []byte) (ChatResponse, bo
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ChatResponse{}, false, ctx.Err()
+			return ChatResponse{}, false, 0, false, ctx.Err()
 		}
-		return ChatResponse{}, isRetryableTransportErr(err, reqCtx), c.sanitizeError(err)
+		return ChatResponse{}, isRetryableTransportErr(err, reqCtx), 0, false, c.sanitizeError(err)
 	}
 	shouldDrain := false
 	defer func() {
@@ -294,28 +412,34 @@ func (c *Client) chatOnce(ctx context.Context, payload []byte) (ChatResponse, bo
 	raw, readErr := io.ReadAll(io.LimitReader(httpResp.Body, maxResponseBodyBytes+1))
 	if readErr != nil {
 		if ctx.Err() != nil {
-			return ChatResponse{}, false, ctx.Err()
+			return ChatResponse{}, false, 0, false, ctx.Err()
 		}
-		return ChatResponse{}, isRetryableTransportErr(readErr, reqCtx), c.sanitizeError(readErr)
+		return ChatResponse{}, isRetryableTransportErr(readErr, reqCtx), 0, false, c.sanitizeError(readErr)
 	}
 	if len(raw) > maxResponseBodyBytes {
-		return ChatResponse{}, false, errors.New("openaiclient: model response exceeded 16 MiB limit")
+		return ChatResponse{}, false, 0, false, errors.New("openaiclient: model response exceeded 16 MiB limit")
 	}
 	shouldDrain = true
 
 	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
 		snippet := truncateUTF8(c.redact(strings.TrimSpace(string(raw))), 400)
 		apiErr := &APIStatusError{StatusCode: httpResp.StatusCode, Body: snippet}
-		return ChatResponse{}, isRetryableStatus(httpResp.StatusCode), apiErr
+		var retryAfter time.Duration
+		var hasRetryAfter bool
+		if httpResp.StatusCode == http.StatusTooManyRequests || httpResp.StatusCode == http.StatusServiceUnavailable {
+			retryAfter, hasRetryAfter = parseRetryAfter(httpResp.Header.Get("Retry-After"), time.Now())
+		}
+		return ChatResponse{}, isRetryableStatus(httpResp.StatusCode), retryAfter, hasRetryAfter, apiErr
 	}
 
 	var decoded struct {
 		Choices []struct {
 			FinishReason string `json:"finish_reason"`
 			Message      struct {
-				Content          string     `json:"content"`
-				ReasoningContent string     `json:"reasoning_content"`
-				ToolCalls        []ToolCall `json:"tool_calls"`
+				Content          json.RawMessage `json:"content"`
+				ReasoningContent string          `json:"reasoning_content"`
+				Reasoning        string          `json:"reasoning"`
+				ToolCalls        []ToolCall      `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 		Usage struct {
@@ -330,16 +454,24 @@ func (c *Client) chatOnce(ctx context.Context, payload []byte) (ChatResponse, bo
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return ChatResponse{}, false, fmt.Errorf("openaiclient: decode chat response: %w", err)
+		return ChatResponse{}, false, 0, false, fmt.Errorf("openaiclient: decode chat response: %w", err)
 	}
 	if len(decoded.Choices) == 0 {
-		return ChatResponse{}, false, errors.New("openaiclient: model response contained no choices")
+		return ChatResponse{}, false, 0, false, errors.New("openaiclient: model response contained no choices")
 	}
 
 	ch := decoded.Choices[0]
+	content, err := decodeAssistantContent(ch.Message.Content)
+	if err != nil {
+		return ChatResponse{}, false, 0, false, fmt.Errorf("openaiclient: decode message content: %w", err)
+	}
+	reasoningContent := ch.Message.ReasoningContent
+	if strings.TrimSpace(reasoningContent) == "" && strings.TrimSpace(ch.Message.Reasoning) != "" {
+		reasoningContent = ch.Message.Reasoning
+	}
 	return ChatResponse{
-		Content:          ch.Message.Content,
-		ReasoningContent: ch.Message.ReasoningContent,
+		Content:          content,
+		ReasoningContent: reasoningContent,
 		ToolCalls:        ch.Message.ToolCalls,
 		FinishReason:     ch.FinishReason,
 		Usage: TokenUsage{
@@ -348,7 +480,7 @@ func (c *Client) chatOnce(ctx context.Context, payload []byte) (ChatResponse, bo
 			CompletionTokens: decoded.Usage.CompletionTokens,
 			ReasoningTokens:  decoded.Usage.CompletionTokensDetails.ReasoningTokens,
 		},
-	}, false, nil
+	}, false, 0, false, nil
 }
 
 func isRetryableStatus(code int) bool {

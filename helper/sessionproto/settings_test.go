@@ -342,3 +342,54 @@ func TestCoreSettingsFastGUIContract(t *testing.T) {
 		t.Fatalf("unexpected FastGUIMaxTurns: %v", patch.FastGUIMaxTurns)
 	}
 }
+
+func TestFastGUIAllowFailoverAndFailoverEndpoints(t *testing.T) {
+	t.Parallel()
+
+	epActive := FastGUIEndpoint{ID: "ep-a", Name: "A", BaseURL: "https://a.example.com/v1", Model: "m1", AllowFailover: true}
+	epBackup1 := FastGUIEndpoint{ID: "ep-b1", Name: "B1", BaseURL: "https://b1.example.com/v1", Model: "m2", AllowFailover: true}
+	epNoOptIn := FastGUIEndpoint{ID: "ep-no", Name: "No", BaseURL: "https://no.example.com/v1", Model: "m3", AllowFailover: false}
+	epMissingURL := FastGUIEndpoint{ID: "ep-nourl", Name: "NoURL", BaseURL: "  ", Model: "m4", AllowFailover: true}
+	epMissingModel := FastGUIEndpoint{ID: "ep-nomodel", Name: "NoModel", BaseURL: "https://m.example.com/v1", Model: "", AllowFailover: true}
+	epBackup2 := FastGUIEndpoint{ID: "ep-b2", Name: "B2", BaseURL: "https://b2.example.com/v1", Model: "m5", AllowFailover: true}
+
+	cs := CoreSettings{
+		DefaultHarness:   HarnessAgy,
+		FastGUIEnabled:   true,
+		FastGUIActiveID:  "ep-a",
+		FastGUIEndpoints: []FastGUIEndpoint{epActive, epBackup1, epNoOptIn, epMissingURL, epMissingModel, epBackup2},
+	}
+
+	// Equal 必须比较 AllowFailover 字段
+	changed := cs.Clone()
+	changed.FastGUIEndpoints[2].AllowFailover = true
+	if cs.Equal(changed) {
+		t.Fatal("Equal should detect AllowFailover change")
+	}
+
+	// FastGUIFailoverEndpoints 按用户顺序返回除主用外、AllowFailover==true 且 BaseURL/Model 均非空的端点
+	got := cs.FastGUIFailoverEndpoints()
+	if len(got) != 2 || got[0].ID != "ep-b1" || got[1].ID != "ep-b2" {
+		t.Fatalf("FastGUIFailoverEndpoints() = %+v, want [ep-b1 ep-b2]", got)
+	}
+
+	// JSON omitempty：默认 false 不序列化 allow_failover，true 时序列化
+	rawFalse, err := json.Marshal(epNoOptIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(rawFalse) != `{"id":"ep-no","name":"No","base_url":"https://no.example.com/v1","model":"m3"}` {
+		t.Fatalf("false AllowFailover should be omitted: %s", rawFalse)
+	}
+	rawTrue, err := json.Marshal(epBackup1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(rawTrue, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["allow_failover"] != true {
+		t.Fatalf("expected allow_failover=true in JSON: %s", rawTrue)
+	}
+}

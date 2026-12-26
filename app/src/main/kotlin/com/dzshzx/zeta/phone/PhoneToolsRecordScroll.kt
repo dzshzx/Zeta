@@ -109,7 +109,24 @@ internal fun PhoneTools.scroll(
             }
             else -> ScreenControls.mainScrollable(roots, direction, whole)
         }
-    // 滑到头按住一下再抬手：不甩出惯性，滚多少就是手指走的那么多
+    // 后台虚拟屏树模式滚后改用 awaitFrameStable 替代重型 UiSettleTracker(240/160/1600)，并复用滚后 roots 消除二次 dropCache
+    val bgScreen = if (onAgentDisplay) screenRef?.takeIf { it.alive } else null
+    val frameBefore = bgScreen?.frameCount ?: 0L
+    val waitAfterScroll: (() -> Unit)? =
+        if (bgScreen != null) {
+            {
+                bgScreen.awaitFrameStable(
+                    afterFrameCount = frameBefore,
+                    quietMs = 110L,
+                    initialWaitMs = 140L,
+                    maxWaitMs = 450L,
+                )
+                Unit
+            }
+        } else {
+            null
+        }
+    val liveDisplayAfter = requireLiveDisplayId()
     val (report, problem) =
         ScreenControls.scroll(
             roots = {
@@ -121,7 +138,7 @@ internal fun PhoneTools.scroll(
             direction = direction,
             amount = amount,
             screen = whole,
-            displayId = requireLiveDisplayId(),
+            displayId = liveDisplayAfter,
             onActionScroll = { stroke ->
                 requireLiveDisplayId()
                 mark(
@@ -135,10 +152,20 @@ internal fun PhoneTools.scroll(
                     isScrollAction = true,
                 )
             },
+            beforeRoots = roots,
+            waitAfterScroll = waitAfterScroll,
+            afterRootsProvider = {
+                observer
+                    .roots(requireLiveDisplayId(), dropCache = true, enableIfOff = false)
+                    .orEmpty()
+            },
         ) { stroke, ms ->
             drag(screen, stroke, ms, holdMs = SCROLL_HOLD_MS) == null
         }
     if (report == null) return problem ?: "滚动失败"
+    report.afterRoots?.let { fetched ->
+        pendingScrollRoots = liveDisplayAfter to fetched
+    }
     notes += scrollSummary(report.result, report.atEnd, direction)
     return null
 }

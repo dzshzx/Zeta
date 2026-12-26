@@ -17,8 +17,9 @@ import (
 )
 
 type testConn struct {
-	c  net.Conn
-	br *bufio.Reader
+	c       net.Conn
+	br      *bufio.Reader
+	pending []map[string]any
 }
 
 func dialTestCore(t *testing.T, p core.Paths) *testConn {
@@ -42,7 +43,7 @@ func (tc *testConn) send(t *testing.T, msg any) {
 	}
 }
 
-func (tc *testConn) readMap(t *testing.T) map[string]any {
+func (tc *testConn) readMapRaw(t *testing.T) map[string]any {
 	t.Helper()
 	_ = tc.c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	line, err := tc.br.ReadBytes('\n')
@@ -54,6 +55,33 @@ func (tc *testConn) readMap(t *testing.T) map[string]any {
 		t.Fatalf("unmarshal %q: %v", line, err)
 	}
 	return m
+}
+
+func (tc *testConn) readMap(t *testing.T) map[string]any {
+	t.Helper()
+	if len(tc.pending) > 0 {
+		m := tc.pending[0]
+		tc.pending = tc.pending[1:]
+		return m
+	}
+	return tc.readMapRaw(t)
+}
+
+func (tc *testConn) readReply(t *testing.T, wantID string) map[string]any {
+	t.Helper()
+	for i, m := range tc.pending {
+		if id, _ := m["id"].(string); id == wantID {
+			tc.pending = append(tc.pending[:i], tc.pending[i+1:]...)
+			return m
+		}
+	}
+	for {
+		m := tc.readMapRaw(t)
+		if id, _ := m["id"].(string); id == wantID {
+			return m
+		}
+		tc.pending = append(tc.pending, m)
+	}
 }
 
 func startTestCore(t *testing.T, h core.Handler, idle time.Duration) (core.Paths, context.CancelFunc, <-chan error) {
@@ -1126,4 +1154,99 @@ func TestDispatchCallProviderSwitchBindingLossOrDeny(t *testing.T) {
 			t.Fatalf("expected deniedToolCallReply, got %s", raw)
 		}
 	})
+}
+
+func TestMainDisplayMutexBlocksExternalMainOpsAllowsBackgroundOps(t *testing.T) {
+	hub := New(Options{ZetaName: "zeta"})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	prov := dialTestCore(t, p)
+	prov.send(t, map[string]any{
+		"id":        "r1",
+		"method":    "phone.register",
+		"device_id": "d-main",
+		"tools":     []map[string]any{{"name": "open_app"}, {"name": "screen"}, {"name": "show_to_user"}, {"name": "press_key"}, {"name": "run_steps"}, {"name": "tap"}},
+	})
+	prov.readMap(t)
+
+	// 模拟另一会话正持有 d-main 物理主屏。
+	slot := phonemcp.MemoryDeviceKey("d-main")
+	hub.mu.Lock()
+	hub.mainDisplayTasks[slot] = "task-other-session"
+	hub.mu.Unlock()
+
+	call := func(id int, name string, args map[string]any) (any, error) {
+		msg, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      id,
+			"method":  "tools/call",
+			"params":  map[string]any{"name": name, "arguments": args},
+		})
+		return hub.dispatchCallForWaiter(nil, json.RawMessage(`"c"`), "", "ext-other", "d-main", msg, false, nil)
+	}
+
+	// 1. 显式触及物理主屏的调用必须被拒绝。
+	blocked := []struct {
+		label string
+		name  string
+		args  map[string]any
+	}{
+		{"open_app main", "open_app", map[string]any{"package": "com.example", "display": "main"}},
+		{"screen main uppercase", "screen", map[string]any{"display": " MAIN "}},
+		{"show_to_user", "show_to_user", map[string]any{}},
+		{"press_key wake", "press_key", map[string]any{"key": "wake"}},
+		{"press_key notifications", "press_key", map[string]any{"key": "notifications"}},
+		{"press_key quick_settings", "press_key", map[string]any{"key": "quick_settings"}},
+		{"run_steps open_app main", "run_steps", map[string]any{"steps": []any{map[string]any{"op": "open_app", "display": "main"}}}},
+		{"run_steps legacy action press_key global", "run_steps", map[string]any{"steps": []any{map[string]any{"action": "press_key", "key": "notifications"}}}},
+		{"run_steps screen main", "run_steps", map[string]any{"steps": []any{map[string]any{"op": "screen", "display": "main"}}}},
+		{"run_steps show_to_user", "run_steps", map[string]any{"steps": []any{map[string]any{"op": "show_to_user"}}}},
+	}
+	for i, tc := range blocked {
+		res, err := call(100+i, tc.name, tc.args)
+		if err != nil {
+			t.Fatalf("%s: expected MCP error reply, got err=%v", tc.label, err)
+		}
+		m, ok := res.(map[string]any)
+		if !ok {
+			t.Fatalf("%s: expected immediate reply map, got %T %v", tc.label, res, res)
+		}
+		raw, _ := m["response"].(json.RawMessage)
+		if !strings.Contains(string(raw), `"isError":true`) || !strings.Contains(string(raw), "物理主屏") {
+			t.Fatalf("%s: expected main-display mutex rejection, got %s", tc.label, raw)
+		}
+	}
+
+	// 2. 后台虚拟屏操作（display: "auto" 或未指定主屏）必须正常放行。
+	allowed := []struct {
+		label string
+		name  string
+		args  map[string]any
+	}{
+		{"open_app auto", "open_app", map[string]any{"package": "com.example", "display": "auto"}},
+		{"screen default", "screen", map[string]any{}},
+		{"press_key back", "press_key", map[string]any{"key": "back"}},
+		{"tap background", "tap", map[string]any{"x": 10, "y": 20}},
+		{"run_steps background", "run_steps", map[string]any{"steps": []any{map[string]any{"op": "press_key", "key": "home"}, map[string]any{"op": "open_app", "display": "auto"}}}},
+	}
+	for i, tc := range allowed {
+		res, err := call(200+i, tc.name, tc.args)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", tc.label, err)
+		}
+		if res != core.Later {
+			t.Fatalf("%s: expected core.Later (forwarded), got %T %v", tc.label, res, res)
+		}
+		// 消费推送给 provider 的 phone.call，保持连接干净。
+		msg := prov.readMap(t)
+		if msg["type"] != "phone.call" {
+			t.Fatalf("%s: expected phone.call, got %v", tc.label, msg)
+		}
+		reqID := msg["request_id"].(string)
+		hub.mu.Lock()
+		hub.deletePendingLocked(reqID)
+		hub.mu.Unlock()
+	}
 }

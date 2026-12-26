@@ -4,9 +4,13 @@ Android 侧实现均在 `app/src/main/kotlin/com/dzshzx/zeta/` 下（`core/Focus
 
 ## LSPosed 模块与诊断
 
-- LSPosed 模块（`xposed/`）作用域勾选「系统框架」与「系统界面」（仅超级岛需要后者）。
-- 重装 APK 会换路径，LSPosed 首次重启可能仍按旧路径加载失败；诊断页未显示「已装上」时再重启一次即可。修改 `xposed/` 代码同样需重启生效。
-- 诊断日志标签：`ZetaAppTools`/`ZetaDevAppTools`、`ZetaIsland`/`ZetaDevIsland`。
+- LSPosed 模块（`xposed/`）作用域勾选「系统框架」与「系统界面」（仅超级岛需要后者），包含 4 个默认常开的有效 Hook（无额外 RemotePreferences 开关，异常时由独立熔断器自动降级）：
+  - `xposed/AppToolBindHook.kt`（`system_server`）：放行本包绑定小米系统应用工具服务。
+  - `xposed/VirtualDisplayHook.kt`（`system_server`）：后台虚拟屏独立焦点、阻断输入法回落主屏、息屏保活、平滑切回主屏与跳转去动画。
+  - `xposed/WmsCaptureExcludeHook.kt`（`system_server`）：特权守护截屏时克隆排除本包可见无障碍浮层（对称释放、自动熔断）。
+  - `xposed/FocusAuthHook.kt`（`com.android.systemui`）：放行本包超级岛焦点通知鉴权。
+- 条件免重启边界：仅当本次升级 `xposed/` 代码未变（`BuildConfig.XPOSED_REV` 一致）且对应进程（尤其 `com.android.systemui`）未重启时，覆盖升级可免重启沿用已加载的 Hook；一旦 `xposed/` 变更（修订号漂移）或 SystemUI 发生重启，需重启手机重新加载。模块会在 `Settings.Secure` 写入 `zeta_xposed_sys_<variant>` / `zeta_xposed_sysui_<variant>`（格式 `<bootCount>:<pid>:<xposedRev>`）供 `core/XposedStatus.kt` 检测漂移与重启。
+- 诊断日志标签：`ZetaAppTools`/`ZetaDevAppTools`、`ZetaIsland`/`ZetaDevIsland`、`ZetaVirtualDisplay`/`ZetaDevVirtualDisplay`、`ZetaCaptureExclude`/`ZetaDevCaptureExclude`。
 
 ## 系统应用工具服务放行
 

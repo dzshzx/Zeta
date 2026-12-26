@@ -12,12 +12,20 @@ import com.dzshzx.zeta.phone.PhoneTools.Missing
 import com.dzshzx.zeta.phone.PhoneTools.Screen
 import kotlinx.serialization.json.JsonObject
 
+internal object PhoneToolsInputConstants {
+    const val IME_FALLBACK_GRACE_MS = 180L
+}
+
 internal fun PhoneTools.typeText(
     screen: Screen,
     a: JsonObject,
     notes: MutableList<String>,
+    locateGraceMs: Long = 0L,
 ): String? {
     val value = a.str("text") ?: return "缺少 text"
+    if (value.any { it.code > 0x7F }) {
+        prewarmClipboardForNonAsciiInput()
+    }
     val targetDisplay = requireLiveDisplayId()
     val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
     var noFocusWithService = false
@@ -29,14 +37,14 @@ internal fun PhoneTools.typeText(
                         ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
                 item.node
             }
-            is ControlTarget.Find -> editableAt(screen, target.selector, notes)
+            is ControlTarget.Find -> editableAt(screen, target.selector, notes, locateGraceMs)
             else -> {
                 var roots =
                     observer.roots(requireLiveDisplayId(), dropCache = false, enableIfOff = false)
                 var focused = focusedInput(roots)
                 // 刚点完搜索框/输入框（可能跨 Activity 启动，如设置搜索页）时焦点常需 300-600ms 建立：
                 // 按 50ms 切片动态轮询最长 800ms，焦点一出现立刻返回；若是 Compose/WebView/小程序等未暴露无障碍节点的
-                // 输入框且软键盘已弹出（imeShown），满 450ms（IME_FALLBACK_GRACE_MS）确认无障碍无节点后立刻放行退路输入（ASCII 优先走常驻
+                // 输入框且软键盘已弹出（imeShown），满 180ms（IME_FALLBACK_GRACE_MS）确认无障碍无节点后立刻放行退路输入（ASCII 优先走常驻
                 // text_ascii、失败回退 input text，中文走剪贴板粘贴）
                 var imeOpen = false
                 var checkedIme = false
@@ -119,8 +127,9 @@ private fun PhoneTools.editableAt(
     screen: Screen,
     selector: ControlSelector,
     notes: MutableList<String>,
+    locateGraceMs: Long = 0L,
 ): AccessibilityNodeInfo {
-    val node = locate(screen, selector, ControlPurpose.TYPE, notes).node
+    val node = locate(screen, selector, ControlPurpose.TYPE, notes, locateGraceMs).node
     if (node == null || !node.isEditable)
         throw Missing("按 ${selector.describe()} 找到的不是输入框，这次没有输入：先点它打开输入框，或者用 node 指定")
     return node
@@ -403,7 +412,7 @@ private fun singleEditable(roots: List<AccessibilityNodeInfo>?): AccessibilityNo
 }
 
 private const val FOCUS_WAIT_MAX_MS = 800L
-private const val IME_FALLBACK_GRACE_MS = 450L
+private const val IME_FALLBACK_GRACE_MS = PhoneToolsInputConstants.IME_FALLBACK_GRACE_MS
 private const val COMPOSE_RECOMPOSE_RETRY_MS = 50L
 private const val PASSWORD_CLIPBOARD_CLEAR_DELAY_MS = 150L
 private const val KEYCODE_ENTER = 66

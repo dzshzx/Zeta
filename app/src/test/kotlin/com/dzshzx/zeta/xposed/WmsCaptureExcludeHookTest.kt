@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.xposed
 
-import android.content.SharedPreferences
 import android.view.WindowManager
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.WmsExcludeConfig
@@ -300,47 +299,6 @@ class WmsCaptureExcludeHookTest {
         fun captureDisplay(displayId: Int, unrelatedArg: String, listener: Any?) = Unit
     }
 
-    private class FakeSharedPreferences(private val data: Map<String, Any?>) : SharedPreferences {
-        override fun getAll(): MutableMap<String, *> = HashMap(data)
-
-        override fun getString(key: String?, defValue: String?): String? =
-            data[key] as? String ?: defValue
-
-        override fun getStringSet(
-            key: String?,
-            defValues: MutableSet<String>?,
-        ): MutableSet<String>? = defValues
-
-        override fun getInt(key: String?, defValue: Int): Int =
-            when (val v = data[key]) {
-                is Int -> v
-                else -> defValue
-            }
-
-        override fun getLong(key: String?, defValue: Long): Long =
-            when (val v = data[key]) {
-                is Long -> v
-                else -> defValue
-            }
-
-        override fun getFloat(key: String?, defValue: Float): Float = defValue
-
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
-            data[key] as? Boolean ?: defValue
-
-        override fun contains(key: String?): Boolean = data.containsKey(key)
-
-        override fun edit(): SharedPreferences.Editor = throw UnsupportedOperationException()
-
-        override fun registerOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
-        ) = Unit
-
-        override fun unregisterOnSharedPreferenceChangeListener(
-            listener: SharedPreferences.OnSharedPreferenceChangeListener?,
-        ) = Unit
-    }
-
     private val modulePkg = "com.dzshzx.zeta"
     private val otherVariantPkg = "com.dzshzx.zeta.dev"
     private val thirdPartyPkg = "com.google.android.marvin.talkback"
@@ -358,8 +316,6 @@ class WmsCaptureExcludeHookTest {
 
     @Test
     fun configParsesProcStatusUidsValidatesCallerAndIsolatesVariants() {
-        assertEquals("daemon_capture_pid", WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID)
-        assertEquals("vd_no_anim_enabled", WmsExcludeConfig.KEY_VD_NO_ANIM_ENABLED)
         assertEquals(1000, WmsExcludeConfig.SYSTEM_UID)
         assertEquals(2000, WmsExcludeConfig.SHELL_UID)
 
@@ -463,40 +419,6 @@ class WmsCaptureExcludeHookTest {
                 procStatusText = null,
             ),
         )
-
-        // RemotePreferences -> Settings.Secure fallback resolution
-        assertEquals(
-            5555,
-            WmsCaptureExcludeHook.resolveRegisteredPid(
-                FakeSharedPreferences(mapOf(WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID to 5555)),
-            ) {
-                "6666"
-            },
-        )
-        assertEquals(
-            7777,
-            WmsCaptureExcludeHook.resolveRegisteredPid(
-                FakeSharedPreferences(mapOf(WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID to "7777")),
-            ) {
-                "6666"
-            },
-        )
-        assertEquals(
-            6666,
-            WmsCaptureExcludeHook.resolveRegisteredPid(FakeSharedPreferences(emptyMap())) {
-                "6666"
-            },
-        )
-        assertNull(
-            "explicitly cleared RemotePreferences PID (0) must not revive stale Settings.Secure",
-            WmsCaptureExcludeHook.resolveRegisteredPid(
-                FakeSharedPreferences(mapOf(WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID to 0)),
-            ) {
-                "6666"
-            },
-        )
-        assertEquals(6666, WmsCaptureExcludeHook.resolveRegisteredPid(null) { "6666" })
-        assertNull(WmsCaptureExcludeHook.resolveRegisteredPid(null) { "0" })
     }
 
     @Test

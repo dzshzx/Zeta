@@ -346,7 +346,7 @@ func TestDevicePageWiresFastGUITestViaBulk(t *testing.T) {
 		if c.Str("base_url") != "https://vision.example.com/v1" || c.Str("model") != "vision-1" {
 			t.Errorf("system.test_fastgui 入参不符：%+v", c.Params)
 		}
-		return json.RawMessage(`{"ok":true}`), nil
+		return json.RawMessage(`{"ok":true,"latency_ms":156}`), nil
 	})
 	x := f.withHosts(t, "box")[0]
 	f.tt.Resize(uitest.WindowWidth, 1800)
@@ -361,7 +361,7 @@ func TestDevicePageWiresFastGUITestViaBulk(t *testing.T) {
 	uitest.ClickRole(t, f.tt, ui.RoleTextField, locales.HarnesscfgThinkingTranslateModel())
 	f.tt.Type("vision-1")
 	f.click(t, locales.HarnesscfgThinkingTranslateTest())
-	f.see(t, locales.HarnesscfgThinkingTranslateTestOK())
+	f.see(t, locales.HarnesscfgFastGUITestOKLatency(156))
 	if bulkCalls != 1 {
 		t.Fatalf("设备页应经 serve[bulk] 调用 1 次 system.test_fastgui，实际 %d 次", bulkCalls)
 	}

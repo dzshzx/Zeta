@@ -56,6 +56,9 @@ type Manager struct {
 	fenceMu         sync.Mutex
 	clientSlotFence map[int]map[string]uint64
 
+	phoneSupplement atomic.Pointer[func(PhoneHostEvent) bool]
+	phoneTaskOutput atomic.Pointer[func(string) (string, bool)]
+
 	released    atomic.Bool
 	bgMu        sync.Mutex
 	bgClosing   bool

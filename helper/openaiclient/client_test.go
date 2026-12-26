@@ -532,3 +532,173 @@ func TestClient_ExtraBodyPreMarshaledSnapshotAndError(t *testing.T) {
 		t.Fatalf("slice extra_body mutated: %+v", got.Items)
 	}
 }
+
+func TestClient_RetryAfterHeaderAndContextDeadline(t *testing.T) {
+	t.Run("honors numeric Retry-After on 429", func(t *testing.T) {
+		var calls atomic.Int32
+		var firstAt, secondAt time.Time
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n := calls.Add(1)
+			if n == 1 {
+				firstAt = time.Now()
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte("rate limited"))
+				return
+			}
+			secondAt = time.Now()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok-after-429"}}]}`))
+		}))
+		defer srv.Close()
+
+		c, err := NewClient(ClientConfig{
+			BaseURL:      srv.URL,
+			Model:        "m",
+			MaxRetries:   2,
+			RetryBackoff: 500 * time.Millisecond, // Retry-After: 0 应覆盖长退避
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.CloseIdleConnections()
+
+		resp, err := c.Chat(context.Background(), ChatRequest{Messages: []Message{{Role: RoleUser, Content: "hi"}}})
+		if err != nil {
+			t.Fatalf("Chat: %v", err)
+		}
+		if resp.Content != "ok-after-429" || calls.Load() != 2 {
+			t.Fatalf("unexpected resp=%+v calls=%d", resp, calls.Load())
+		}
+		if d := secondAt.Sub(firstAt); d >= 250*time.Millisecond {
+			t.Fatalf("expected Retry-After: 0 to skip 500ms backoff, waited %v", d)
+		}
+	})
+
+	t.Run("parses Retry-After integer seconds and RFC1123 capped at 10s", func(t *testing.T) {
+		now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+		if d, ok := parseRetryAfter("3", now); !ok || d != 3*time.Second {
+			t.Fatalf("parseRetryAfter(3) = (%v, %v), want (3s, true)", d, ok)
+		}
+		if d, ok := parseRetryAfter("99", now); !ok || d != 10*time.Second {
+			t.Fatalf("parseRetryAfter(99) = (%v, %v), want (10s cap, true)", d, ok)
+		}
+		if _, ok := parseRetryAfter("-5", now); ok {
+			t.Fatalf("negative Retry-After must be ignored")
+		}
+		httpDate := now.Add(4 * time.Second).Format(http.TimeFormat)
+		if d, ok := parseRetryAfter(httpDate, now); !ok || d != 4*time.Second {
+			t.Fatalf("parseRetryAfter(RFC1123 +4s) = (%v, %v), want (4s, true)", d, ok)
+		}
+		farDate := now.Add(60 * time.Second).Format(http.TimeFormat)
+		if d, ok := parseRetryAfter(farDate, now); !ok || d != 10*time.Second {
+			t.Fatalf("parseRetryAfter(RFC1123 +60s) = (%v, %v), want (10s cap, true)", d, ok)
+		}
+		pastDate := now.Add(-10 * time.Second).Format(http.TimeFormat)
+		if d, ok := parseRetryAfter(pastDate, now); !ok || d != 0 {
+			t.Fatalf("parseRetryAfter(past RFC1123) = (%v, %v), want (0, true)", d, ok)
+		}
+	})
+
+	t.Run("does not wait when Retry-After exceeds ctx remaining deadline", func(t *testing.T) {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Retry-After", "8")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("busy"))
+		}))
+		defer srv.Close()
+
+		c, err := NewClient(ClientConfig{
+			BaseURL:      srv.URL,
+			Model:        "m",
+			MaxRetries:   2,
+			RetryBackoff: time.Millisecond,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, err = c.Chat(ctx, ChatRequest{Messages: []Message{{Role: RoleUser, Content: "hi"}}})
+		if err == nil {
+			t.Fatal("expected error when Retry-After exceeds ctx remaining time")
+		}
+		if elapsed := time.Since(start); elapsed >= 120*time.Millisecond {
+			t.Fatalf("must abort promptly instead of waiting for deadline, elapsed=%v", elapsed)
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("calls = %d, want 1", calls.Load())
+		}
+	})
+}
+
+func TestClient_ResponseContentArrayAndReasoningFallback(t *testing.T) {
+	t.Run("content array joins text blocks and skips non-text", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"choices":[{
+					"finish_reason":"stop",
+					"message":{
+						"role":"assistant",
+						"content":[
+							{"type":"text","text":"你好，"},
+							{"type":"image_url","image_url":{"url":"https://example.com/a.png"}},
+							{"type":"text","text":"世界"}
+						],
+						"reasoning":"fallback thought"
+					}
+				}]
+			}`))
+		}))
+		defer srv.Close()
+
+		c, err := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m", MaxRetries: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := c.Chat(context.Background(), ChatRequest{Messages: []Message{{Role: RoleUser, Content: "hi"}}})
+		if err != nil {
+			t.Fatalf("Chat: %v", err)
+		}
+		if resp.Content != "你好，世界" {
+			t.Fatalf("Content = %q, want %q", resp.Content, "你好，世界")
+		}
+		if resp.ReasoningContent != "fallback thought" {
+			t.Fatalf("ReasoningContent = %q, want %q", resp.ReasoningContent, "fallback thought")
+		}
+	})
+
+	t.Run("reasoning_content wins over reasoning when both present", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"choices":[{
+					"finish_reason":"stop",
+					"message":{
+						"role":"assistant",
+						"content":"ok",
+						"reasoning_content":"primary thought",
+						"reasoning":"fallback thought"
+					}
+				}]
+			}`))
+		}))
+		defer srv.Close()
+
+		c, err := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m", MaxRetries: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := c.Chat(context.Background(), ChatRequest{Messages: []Message{{Role: RoleUser, Content: "hi"}}})
+		if err != nil {
+			t.Fatalf("Chat: %v", err)
+		}
+		if resp.ReasoningContent != "primary thought" {
+			t.Fatalf("ReasoningContent = %q, want %q", resp.ReasoningContent, "primary thought")
+		}
+	})
+}

@@ -104,6 +104,9 @@ type Chat struct {
 	OpenFileActivity func(step items.Step)
 	// OpenCompaction 在聊天中点击上下文压缩成功胶囊时调，用于在右侧工作区标签（或子页）展示压缩摘要。
 	OpenCompaction func(items.Item)
+	// SwitchFastGUIAndRetry 在 run_gui_task 失败且存在备用视觉端点时点击快捷按钮触发，
+	// 参数为目标备用端点 ID 与名称。
+	SwitchFastGUIAndRetry func(endpointID, endpointName string)
 	// WatchStepOutput 在展开态运行中命令步骤（或关联运行中可读后台命令的步骤）开始或停止看尾日志时调；没给时不订阅实时输出。
 	WatchStepOutput func(stepID string, watch bool)
 	// StepOutput 读取步骤 stepID 最近推来的实时输出（通常来自 conv.TaskOutput(stepID)）；没给时不显示实时尾日志块。

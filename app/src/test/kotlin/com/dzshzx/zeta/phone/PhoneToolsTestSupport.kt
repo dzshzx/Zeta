@@ -19,19 +19,31 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal class FakeAgentDisplay(
+internal open class FakeAgentDisplay(
     override val displayId: Int = 7,
     override val width: Int = 1080,
     override val height: Int = 2400,
     asleep: Boolean = false,
     var wakeResult: Boolean = true,
     var dieOnFailedWake: Boolean = false,
+    override val supportsRecycle: Boolean = false,
+    var clearTasksResult: Boolean = true,
     /** 真正睡下、醒来的时刻记在这里（和 [FakePhone.log] 共用一份时，看得出和 root 命令谁先谁后）。 */
     private val log: MutableList<String> = CopyOnWriteArrayList(),
 ) : AgentDisplay {
+    var clearTasksCalls = 0
+        private set
+
+    override fun clearTasks(): Boolean {
+        clearTasksCalls++
+        if (!alive || !supportsRecycle) return false
+        log += "clearTasks"
+        return clearTasksResult
+    }
+
     @Volatile
     override var alive: Boolean = true
-        private set
+        internal set
 
     private val _asleep = MutableStateFlow(asleep)
     override val asleep: StateFlow<Boolean> = _asleep
@@ -575,7 +587,7 @@ internal class FakeAudioStore(
     }
 }
 
-internal class FakeScreenObserver(
+internal open class FakeScreenObserver(
     var mainSize: PhoneTools.Screen = PhoneTools.Screen(1080, 2400),
     var displaySizes: Map<Int, PhoneTools.Screen> = emptyMap(),
     var apps: List<InstalledApps.Launcher> = emptyList(),
@@ -817,6 +829,7 @@ internal fun testPhoneTools(
     onChanged: () -> Unit = {},
     createDisplay: () -> AgentDisplay = { FakeAgentDisplay() },
     audio: AudioFocusGuard = AudioFocusGuard(shell, FakeAudioStore(), user = 0),
+    slowAppMemory: SlowA11yAppMemory = SlowA11yAppMemory(),
 ): PhoneTools {
     val effectiveMainInput =
         if (mainInput !== NoopInputInjector) mainInput else privileged ?: NoopInputInjector
@@ -840,5 +853,6 @@ internal fun testPhoneTools(
         hideOverlaysForCapture = hideOverlaysForCapture,
         createDisplay = createDisplay,
         audioProvider = { audio },
+        slowAppMemory = slowAppMemory,
     )
 }

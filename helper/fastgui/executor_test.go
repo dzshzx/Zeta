@@ -82,8 +82,8 @@ func TestDefaultSystemPrompt_NoCheatingOrOverfittingAndDisplayModes(t *testing.T
 				t.Fatalf("DefaultSystemPrompt(%q) contains banned token %q", mode, tok)
 			}
 		}
-		if !strings.Contains(p, "release_gui") {
-			t.Fatalf("DefaultSystemPrompt(%q) missing release_gui guidance", mode)
+		if strings.Contains(p, "务必先调用 release_gui") {
+			t.Fatalf("DefaultSystemPrompt(%q) must no longer require calling release_gui", mode)
 		}
 	}
 	if strings.Contains(DefaultSystemPrompt(DisplayAuto), `display: "main"`) {
@@ -97,27 +97,33 @@ func TestDefaultSystemPrompt_NoCheatingOrOverfittingAndDisplayModes(t *testing.T
 func TestFilterToolsAndEnforceMaxImageEdgeAndTimeouts(t *testing.T) {
 	all := sampleAllTools()
 
-	// Default lean GUI filter: 13 tools, excludes shell/screen_record/clock/device_info.
+	// Default lean GUI filter: 12 tools (release_gui hidden by default for auto-release).
 	lean := FilterTools(all, false, nil)
-	if len(lean) != 13 {
-		t.Fatalf("lean tool count = %d, want 13", len(lean))
+	if len(lean) != 12 {
+		t.Fatalf("lean tool count = %d, want 12", len(lean))
 	}
 	for _, td := range lean {
-		if td.Name == "shell" || td.Name == "screen_record" {
+		if td.Name == "shell" || td.Name == "screen_record" || td.Name == "release_gui" {
 			t.Fatalf("default lean filter must exclude %s", td.Name)
 		}
 	}
 
-	// Custom AllowTools with a GUI tool auto-retains release_gui even if omitted.
-	custom := FilterTools(all, false, []string{"open_app", "tap", "shell"})
+	// Custom AllowTools hides release_gui by default, and retains it only when IncludeReleaseGUI=true.
+	customDefault := FilterTools(all, false, []string{"open_app", "tap", "shell"})
+	for _, td := range customDefault {
+		if td.Name == "release_gui" {
+			t.Fatalf("custom AllowTools must hide release_gui by default")
+		}
+	}
+	customWithRelease := FilterToolsWithOptions(all, FilterOptions{AllowTools: []string{"open_app", "tap", "shell"}, IncludeReleaseGUI: true})
 	hasRelease := false
-	for _, td := range custom {
+	for _, td := range customWithRelease {
 		if td.Name == "release_gui" {
 			hasRelease = true
 		}
 	}
 	if !hasRelease {
-		t.Fatalf("custom AllowTools containing GUI tools must auto-retain release_gui")
+		t.Fatalf("custom AllowTools with IncludeReleaseGUI=true must retain release_gui")
 	}
 
 	// EnforceMaxImageEdge does not mutate caller map and clamps edge to 1056.
@@ -175,9 +181,9 @@ func TestExecutor_MultiTurnOrderingMalformedArgsSynthesisAndCleanup(t *testing.T
 				{"id":"call_2","type":"function","function":{"name":"tap","arguments":"{\"x\":100"}}
 			]}}]}`))
 		case 2:
-			// On last turn (MaxTurns=2), call release_gui -> executor MUST run 1 extra tool_choice="none" synthesis turn!
+			// On last turn (MaxTurns=2), call screen -> executor MUST release_gui automatically and run 1 extra tool_choice="none" synthesis turn!
 			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
-				{"id":"call_3","type":"function","function":{"name":"release_gui","arguments":"{}"}}
+				{"id":"call_3","type":"function","function":{"name":"screen","arguments":"{}"}}
 			]}}]}`))
 		case 3:
 			if body.ToolChoice != "none" && len(body.Tools) != 0 {
@@ -229,14 +235,14 @@ func TestExecutor_MultiTurnOrderingMalformedArgsSynthesisAndCleanup(t *testing.T
 		t.Fatalf("ToolErrors = %d, want 1 (malformed JSON args)", res.ToolErrors)
 	}
 	recorded := caller.recordedCalls()
-	if len(recorded) != 2 || recorded[0].name != "screen" || recorded[1].name != "release_gui" {
-		t.Fatalf("recorded MCP calls = %+v, want [screen release_gui]", recorded)
+	if len(recorded) != 3 || recorded[0].name != "screen" || recorded[1].name != "screen" || recorded[2].name != "release_gui" {
+		t.Fatalf("recorded MCP calls = %+v, want [screen screen release_gui]", recorded)
 	}
 	if recorded[0].args["observe_mode"] != "fast_vision" || recorded[0].args["image_max_edge"] != 1056 {
 		t.Fatalf("unexpected screen args: %+v", recorded[0].args)
 	}
-	if len(recorded[1].args) != 0 {
-		t.Fatalf("unexpected release_gui args: %+v", recorded[1].args)
+	if recorded[2].args["close_background"] != false {
+		t.Fatalf("unexpected auto release_gui args: %+v", recorded[2].args)
 	}
 
 	// Verify turn 2 request message ordering: assistant -> tool(call_1) -> tool(call_2) -> user(image + budget note)!
@@ -250,15 +256,15 @@ func TestExecutor_MultiTurnOrderingMalformedArgsSynthesisAndCleanup(t *testing.T
 	if m2[3].Role != RoleTool || m2[4].Role != RoleTool || m2[5].Role != RoleUser {
 		t.Fatalf("bad message order after multi-tool call: %s, %s, %s", m2[3].Role, m2[4].Role, m2[5].Role)
 	}
-	// Budget remaining == 1 reminder should be present before turn 2!
+	// Budget remaining == 1 reminder should be present before turn 2 (guiding final reply, no release_gui)!
 	foundWrapup := false
 	for _, p := range m2[5].Parts {
-		if strings.Contains(p.Text, "release_gui") {
+		if strings.Contains(p.Text, "最后 1 轮") && !strings.Contains(p.Text, "release_gui") {
 			foundWrapup = true
 		}
 	}
 	if !foundWrapup {
-		t.Fatalf("expected remaining==1 wrap-up reminder before turn 2")
+		t.Fatalf("expected remaining==1 wrap-up reminder without release_gui before turn 2: %+v", m2[5].Parts)
 	}
 }
 
@@ -1204,13 +1210,13 @@ func TestExecutor_HardEarlyStop_BlackScreenStallAndTreeChangedReset(t *testing.T
 
 		caller := &fakeMCPCaller{tools: sampleAllTools()}
 		client, _ := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m"})
-		exec := NewExecutor(client, caller, Config{MaxTurns: 5})
+		exec := NewExecutor(client, caller, Config{MaxTurns: 4})
 		res, err := exec.Run(context.Background(), "wait loop")
 		if err != nil {
 			t.Fatalf("Run: %v", err)
 		}
 		if res.Status != StatusMaxTurns {
-			t.Fatalf("soft anomaly (wait loop) must hit max_turns, NEVER blocked, got %+v", res)
+			t.Fatalf("3 guard-alert turns (<4) must hit max_turns, NOT blocked, got %+v", res)
 		}
 		if len(res.GuardTriggers) == 0 {
 			t.Fatalf("expected soft GuardWaitLoop alert recorded")
@@ -1219,8 +1225,8 @@ func TestExecutor_HardEarlyStop_BlackScreenStallAndTreeChangedReset(t *testing.T
 }
 
 func TestExecutor_ShowToUserEarlyStopAndDisplayMainPrompt(t *testing.T) {
-	if !strings.Contains(DefaultSystemPrompt(DisplayMain), "勿调用 show_to_user") {
-		t.Fatalf("DisplayMain system prompt must warn not to call show_to_user")
+	if !strings.Contains(DefaultSystemPrompt(DisplayMain), "request_user_action") {
+		t.Fatalf("DisplayMain system prompt must guide calling request_user_action")
 	}
 
 	var modelCalls atomic.Int32
@@ -1279,11 +1285,11 @@ func TestExecutor_ShowToUserEarlyStopAndDisplayMainPrompt(t *testing.T) {
 
 func TestExecutor_SkipReleaseOnSuccessClosedLoop(t *testing.T) {
 	p := DefaultSystemPromptFor(DisplayAuto, true)
-	if !strings.Contains(p, "严禁调用 release_gui") {
+	if !strings.Contains(p, "严禁在 run_steps 内夹带 release_gui") {
 		t.Fatalf("SkipReleaseOnSuccess prompt item 7 must forbid release_gui: %q", p)
 	}
-	if strings.Contains(BudgetWrapUpNoteFor(1, true), "立刻调用 release_gui") {
-		t.Fatalf("SkipReleaseOnSuccess wrap-up note must not ask to call release_gui: %q", BudgetWrapUpNoteFor(1, true))
+	if strings.Contains(BudgetWrapUpNoteFor(1, DefaultMaxTurns), "立刻调用 release_gui") {
+		t.Fatalf("wrap-up note must not ask to call release_gui: %q", BudgetWrapUpNoteFor(1, DefaultMaxTurns))
 	}
 
 	t.Run("blocks direct and run_steps release_gui and skips release on completed", func(t *testing.T) {
@@ -1387,19 +1393,22 @@ func TestExecutor_SkipReleaseOnSuccessClosedLoop(t *testing.T) {
 func TestFilterTools_ExtraToolsUnionAndHardExcludesRunGUITask(t *testing.T) {
 	all := append(sampleAllTools(), ToolDef{Name: "run_gui_task", Description: "recursive"})
 
-	// ExtraTools unions with DefaultGUITools (13 + shell + clock = 15) and hard-excludes run_gui_task.
+	// ExtraTools unions with DefaultGUITools (12 + shell + clock = 14, release_gui hidden by default) and hard-excludes run_gui_task.
 	withExtra := FilterToolsWithOptions(all, FilterOptions{
 		ExtraTools: []string{"shell", "clock", "run_gui_task"},
 	})
-	if len(withExtra) != 15 {
-		t.Fatalf("withExtra len = %d, want 15", len(withExtra))
+	if len(withExtra) != 14 {
+		t.Fatalf("withExtra len = %d, want 14", len(withExtra))
 	}
 	names := make(map[string]bool, len(withExtra))
 	for _, td := range withExtra {
 		names[td.Name] = true
 	}
-	if !names["shell"] || !names["clock"] || !names["screen"] || !names["release_gui"] {
+	if !names["shell"] || !names["clock"] || !names["screen"] {
 		t.Fatalf("missing expected tools in union: %+v", names)
+	}
+	if names["release_gui"] {
+		t.Fatalf("release_gui MUST be hidden by default")
 	}
 	if names["run_gui_task"] {
 		t.Fatalf("run_gui_task MUST be hard-excluded")
@@ -1860,4 +1869,274 @@ func TestExecutor_BlackScreenResetOnRunStepsOpenApp(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestV2Upgrade_AutoReleaseDisplayModeProtocolAndFinalScreenshot(t *testing.T) {
+	t.Run("default hides release_gui and auto-releases on completion", func(t *testing.T) {
+		var sawReleaseInSchema bool
+		turn := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Tools []OpenAITool `json:"tools"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for _, td := range body.Tools {
+				if td.Function.Name == "release_gui" {
+					sawReleaseInSchema = true
+				}
+			}
+			turn++
+			w.Header().Set("Content-Type", "application/json")
+			if turn == 1 {
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+					{"id":"c1","type":"function","function":{"name":"open_app","arguments":"{\"app\":\"Settings\"}"}}
+				]}}]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"完成任务"}}]}`))
+		}))
+		defer srv.Close()
+
+		caller := &fakeMCPCaller{tools: sampleAllTools()}
+		client, _ := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m"})
+		res, err := NewExecutor(client, caller, Config{MaxTurns: 5}).Run(context.Background(), "open settings")
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if sawReleaseInSchema {
+			t.Fatal("release_gui must be hidden from model schema by default")
+		}
+		if res.Status != StatusCompleted || !res.ReleasedGUI {
+			t.Fatalf("expected StatusCompleted with auto ReleasedGUI=true, got %+v", res)
+		}
+	})
+
+	t.Run("BudgetWrapUpNoteFor skips remaining==3 on short budget and omits release_gui", func(t *testing.T) {
+		if note := BudgetWrapUpNoteFor(3, 6); note != "" {
+			t.Fatalf("short budget (<8) must not emit wrap-up note at remaining==3, got %q", note)
+		}
+		if note := BudgetWrapUpNoteFor(3, 8); note == "" || strings.Contains(note, "release_gui") {
+			t.Fatalf("maxTurns>=8 remaining==3 note unexpected: %q", note)
+		}
+		if note := BudgetWrapUpNoteFor(1, 5); note == "" || strings.Contains(note, "release_gui") {
+			t.Fatalf("remaining==1 note must guide final answer without release_gui, got %q", note)
+		}
+	})
+
+	t.Run("DisplayAuto blocks display=main and treats already-on-main show_to_user error as StatusNeedsUser", func(t *testing.T) {
+		turn := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			turn++
+			w.Header().Set("Content-Type", "application/json")
+			switch turn {
+			case 1:
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+					{"id":"c1","type":"function","function":{"name":"open_app","arguments":"{\"app\":\"X\",\"display\":\"main\"}"}},
+					{"id":"c2","type":"function","function":{"name":"run_steps","arguments":"{\"steps\":[{\"op\":\"open_app\",\"app\":\"X\",\"display\":\"main\"}]}"}}
+				]}}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"需要扫码","tool_calls":[
+					{"id":"c3","type":"function","function":{"name":"show_to_user","arguments":"{\"reason\":\"请扫码登录\"}"}}
+				]}}]}`))
+			}
+		}))
+		defer srv.Close()
+
+		caller := &fakeMCPCaller{
+			tools: sampleAllTools(),
+			handler: func(ctx context.Context, name string, args map[string]any) (ToolResult, error) {
+				if name == "open_app" || name == "run_steps" {
+					t.Errorf("DisplayAuto must block display=main before calling MCP tool %s", name)
+				}
+				if name == "show_to_user" {
+					return ToolResult{IsError: true, Blocks: []ContentBlock{{Type: "text", Text: "现在没有后台屏幕，应用已在主屏"}}}, nil
+				}
+				return ToolResult{Blocks: []ContentBlock{{Type: "text", Text: "ok"}}}, nil
+			},
+		}
+		client, _ := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m"})
+		res, err := NewExecutor(client, caller, Config{DisplayMode: DisplayAuto, MaxTurns: 5}).Run(context.Background(), "auto test")
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if res.Status != StatusNeedsUser || !strings.Contains(res.Reply, "请扫码登录") {
+			t.Fatalf("expected StatusNeedsUser fallback on already-on-main error, got %+v", res)
+		}
+		if res.ToolErrors < 2 {
+			t.Fatalf("expected blocked display=main tool errors, got %d", res.ToolErrors)
+		}
+		if res.FinalScreenshot != nil {
+			t.Fatal("StatusNeedsUser MUST NEVER include FinalScreenshot")
+		}
+	})
+
+	t.Run("DisplayMain injects display=main, hides show_to_user, and handles local request_user_action", func(t *testing.T) {
+		var sawShowToUser, sawRequestUser bool
+		turn := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Tools []OpenAITool `json:"tools"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			for _, td := range body.Tools {
+				if td.Function.Name == "show_to_user" {
+					sawShowToUser = true
+				}
+				if td.Function.Name == "request_user_action" {
+					sawRequestUser = true
+				}
+			}
+			turn++
+			w.Header().Set("Content-Type", "application/json")
+			switch turn {
+			case 1:
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+					{"id":"","type":"function","function":{"name":"open_app","arguments":"{\"app\":\"Settings\"}"}}
+				]}}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+					{"id":"c2","type":"function","function":{"name":"request_user_action","arguments":"{\"reason\":\"请输入支付密码\"}"}}
+				]}}]}`))
+			}
+		}))
+		defer srv.Close()
+
+		var openDisplay string
+		caller := &fakeMCPCaller{
+			tools: sampleAllTools(),
+			handler: func(ctx context.Context, name string, args map[string]any) (ToolResult, error) {
+				if name == "request_user_action" {
+					t.Errorf("request_user_action MUST be intercepted locally without MCP RPC")
+				}
+				if name == "open_app" {
+					openDisplay, _ = args["display"].(string)
+				}
+				return ToolResult{Blocks: []ContentBlock{{Type: "text", Text: "opened"}}}, nil
+			},
+		}
+		client, _ := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m"})
+		res, err := NewExecutor(client, caller, Config{DisplayMode: DisplayMain, MaxTurns: 5}).Run(context.Background(), "main test")
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if sawShowToUser || !sawRequestUser {
+			t.Fatalf("DisplayMain schema wrong: show_to_user=%v request_user_action=%v", sawShowToUser, sawRequestUser)
+		}
+		if openDisplay != "main" {
+			t.Fatalf("DisplayMain must inject display=main, got %q", openDisplay)
+		}
+		if res.Status != StatusNeedsUser || !strings.Contains(res.Reply, "请输入支付密码") || !res.ReleasedGUI {
+			t.Fatalf("request_user_action unexpected result: %+v", res)
+		}
+	})
+
+	t.Run("synthesizes empty tool_call_id, warns on length truncation, invokes OnPhase, and attaches safe FinalScreenshot", func(t *testing.T) {
+		normalImg := makeRectImage(200, 400, color.RGBA{30, 30, 35, 255})
+		for y := 80; y < 260; y++ {
+			for x := 30; x < 170; x++ {
+				normalImg.SetRGBA(x, y, color.RGBA{220, 200, 180, 255})
+			}
+		}
+		safeB64 := base64.StdEncoding.EncodeToString(encodeTestPNG(t, normalImg))
+		blackB64 := base64.StdEncoding.EncodeToString(encodeTestPNG(t, makeRectImage(200, 400, color.RGBA{0, 0, 0, 255})))
+
+		var req2Msgs []Message
+		turn := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Messages []Message `json:"messages"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			turn++
+			if turn == 2 {
+				req2Msgs = body.Messages
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch turn {
+			case 1:
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+					{"id":"","type":"function","function":{"name":"screen","arguments":"{}"}}
+				]}}]}`))
+			case 2:
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+					{"id":"c-black","type":"function","function":{"name":"screen","arguments":"{}"}}
+				]}}]}`))
+			case 3:
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+					{"id":"c-pwd","type":"function","function":{"name":"screen","arguments":"{}"}}
+				]}}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":"部分截断结果"}}]}`))
+			}
+		}))
+		defer srv.Close()
+
+		screenN := 0
+		caller := &fakeMCPCaller{
+			tools: sampleAllTools(),
+			handler: func(ctx context.Context, name string, args map[string]any) (ToolResult, error) {
+				if name != "screen" {
+					return ToolResult{Blocks: []ContentBlock{{Type: "text", Text: "ok"}}}, nil
+				}
+				screenN++
+				switch screenN {
+				case 1:
+					return ToolResult{Blocks: []ContentBlock{
+						{Type: "text", Text: "main image_size=200x400"},
+						{Type: "image", MimeType: "image/png", Data: safeB64},
+					}}, nil
+				case 2:
+					return ToolResult{Blocks: []ContentBlock{
+						{Type: "text", Text: "main black"},
+						{Type: "image", MimeType: "image/png", Data: blackB64},
+					}}, nil
+				default:
+					return ToolResult{Blocks: []ContentBlock{
+						{Type: "text", Text: "[0] EditText 请输入密码 password"},
+						{Type: "image", MimeType: "image/png", Data: safeB64},
+					}}, nil
+				}
+			},
+		}
+
+		var phases []string
+		client, _ := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m"})
+		res, err := NewExecutor(client, caller, Config{
+			MaxTurns:              5,
+			ReturnFinalScreenshot: true,
+			OnPhase: func(turn, maxTurns int, phase, detail string) {
+				phases = append(phases, phase+":"+detail)
+			},
+		}).Run(context.Background(), "final screenshot")
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if len(req2Msgs) < 4 || req2Msgs[2].ToolCalls[0].ID == "" || req2Msgs[3].ToolCallID != req2Msgs[2].ToolCalls[0].ID {
+			t.Fatalf("empty tool_call_id must be synthesized consistently: %+v", req2Msgs)
+		}
+		if len(res.Warnings) == 0 || !strings.Contains(res.Warnings[0], "截断") {
+			t.Fatalf("finish_reason=length non-empty reply must record truncation warning: %+v", res.Warnings)
+		}
+		if res.FinalScreenshot == nil || res.FinalScreenshot.Data != safeB64 {
+			t.Fatalf("expected last non-blank non-password FinalScreenshot, got %+v", res.FinalScreenshot)
+		}
+		if len(phases) == 0 || phases[0] != "thinking:" || !strings.Contains(strings.Join(phases, ","), "tool:screen") {
+			t.Fatalf("OnPhase callbacks unexpected: %v", phases)
+		}
+	})
+
+	t.Run("ComputeToolTimeout supports run_steps conditional wait up to 15s and match/id poll budget", func(t *testing.T) {
+		got := ComputeToolTimeout("run_steps", map[string]any{
+			"steps": []any{
+				map[string]any{"op": "wait", "match": "完成", "timeout_ms": 15000},
+				map[string]any{"op": "tap", "match": "确定"},
+				map[string]any{"op": "type_text", "id": "com.x:id/input", "text": "abc"},
+				map[string]any{"op": "wait", "timeout_ms": 12000},
+			},
+		}, 10*time.Second, 90*time.Second)
+		// 15000 + 500 + 500 + 12000 + 550 + 10000 = 38550ms
+		if got < 38*time.Second || got > 90*time.Second {
+			t.Fatalf("ComputeToolTimeout(run_steps conditional wait + poll) = %v, want ~38.55s", got)
+		}
+	})
 }

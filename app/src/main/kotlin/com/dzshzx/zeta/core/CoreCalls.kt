@@ -175,6 +175,7 @@ data class FastGuiEndpointSaveParams(
     val reasoningEffort: String = "",
     val apiKey: String? = null,
     val activate: Boolean? = null,
+    val allowFailover: Boolean = false,
 )
 
 /** `system.test_fastgui` 的 RPC 返回结果。 */
@@ -182,6 +183,7 @@ data class FastGuiEndpointSaveParams(
 data class FastGuiTestReply(
     val ok: Boolean,
     val error: String = "",
+    val latencyMs: Long = 0L,
 )
 
 /** 写入主机 [backend] 的 FastGUI 顶层设置补丁（`system.set_settings`），返回最新整机配置。阻塞，别在主线程上调用。 */
@@ -216,6 +218,7 @@ fun HubBridge.saveFastGuiEndpoint(
         put("reasoning_effort", params.reasoningEffort)
         params.apiKey?.let { put("api_key", it) }
         params.activate?.let { put("activate", it) }
+        put("allow_failover", params.allowFailover)
     }
     val reply =
         callCore(backend, "system.save_fastgui_endpoint", jsonParams) as? JsonObject
@@ -266,6 +269,7 @@ fun HubBridge.testFastGui(
     return FastGuiTestReply(
         ok = reply.bool("ok") == true,
         error = reply.str("error").orEmpty(),
+        latencyMs = reply.long("latency_ms") ?: 0L,
     )
 }
 

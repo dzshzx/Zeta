@@ -246,4 +246,209 @@ class ConversationFocusTest {
         assertEquals(2, thoughtEvals)
         assertEquals(1, stepEvals)
     }
+
+    @Test
+    fun runGuiTaskPrioritizesLiveTurnHintAndCombinesSubstepWhenExecuting() {
+        val rt = newRuntime()
+        val conv = rt.conversations.current
+        val focus = conv.overlay!!
+        val phone = conv.phone
+
+        val thinkingHint = "第 3/45 轮 · 视觉模型思考中"
+        val stepThinking =
+            ToolStep(
+                id = "toolu-fg-hint",
+                name = "mcp__${PhoneTools.SERVER}__run_gui_task",
+                input = buildJsonObject { put("task", "查天气") },
+                status = ToolStatus.Running,
+                result = null,
+                look =
+                    ToolLook(
+                        icon = "sparkle",
+                        title = "手机操作：查天气",
+                        phoneTool = "run_gui_task",
+                        hint = thinkingHint,
+                    ),
+            )
+        conv.coreItems(listOf(WorkItem("w-hint", listOf(stepThinking))))
+        assertEquals(Step(thinkingHint, StepKind.PHONE), focus.stepInfo)
+
+        // Even if a stale substep lingers during HTTP thinking phase, hint wins.
+        phone.reportCall("stale-1", "tap", buildJsonObject { put("match", "旧按钮") })
+        idleMain()
+        assertEquals(Step(thinkingHint, StepKind.PHONE), focus.stepInfo)
+
+        // When hint indicates a tool phase (not thinking) and currentCall is live, combine turn
+        // prefix + call text.
+        conv.coreItems(
+            listOf(
+                WorkItem(
+                    "w-hint",
+                    listOf(
+                        stepThinking.copy(
+                            look = stepThinking.look.copy(hint = "第 4/45 轮 · 点按"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        phone.reportCall("live-2", "tap", buildJsonObject { put("match", "搜索") })
+        idleMain()
+        val liveCallText = phone.currentCall!!.text
+        assertEquals(Step("第 4/45 轮 · $liveCallText", StepKind.PHONE), focus.stepInfo)
+    }
+
+    @Test
+    fun needsUserDetectionAndQuickContinueSendResumeMessage() {
+        assertTrue(isRunGuiTaskNeedsUser("status: needs_user\nturns: 3\nreply:\n请输入验证码"))
+        assertTrue(!isRunGuiTaskNeedsUser("status: completed\nreply:\nstatus: needs_user"))
+        assertTrue(!isRunGuiTaskNeedsUser("status: error\nerror: boom"))
+        assertTrue(!isRunGuiTaskNeedsUser(null))
+
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val rt =
+            testRuntime(
+                app,
+                transport = transport,
+                attachHubBridge = true,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        rt.deviceSettings.useHost(Fixtures.workstation)
+        rt.conversations.renewBlank()
+        activeRuntime = rt
+        val conv = rt.conversations.current
+        val focus = conv.overlay!!
+
+        val needsUserStep =
+            ToolStep(
+                id = "toolu-fg-nu",
+                name = "mcp__${PhoneTools.SERVER}__run_gui_task",
+                input = JsonObject(emptyMap()),
+                status = ToolStatus.Success,
+                result = "status: needs_user\nturns: 2\nreply:\n请输入短信验证码",
+                look = ToolLook(icon = "sparkle", title = "手机操作", phoneTool = "run_gui_task"),
+            )
+        conv.coreItems(
+            listOf(
+                UserItem("u-1", "登录应用"),
+                WorkItem("w-nu", listOf(needsUserStep)),
+                AnswerItem("a-nu", "请先输入验证码。", streaming = false),
+            ),
+        )
+        assertTrue(focus.needsUserResume)
+
+        // Adding a new user turn clears needsUserResume.
+        conv.coreItems(
+            listOf(
+                UserItem("u-1", "登录应用"),
+                WorkItem("w-nu", listOf(needsUserStep)),
+                AnswerItem("a-nu", "请先输入验证码。", streaming = false),
+                UserItem("u-2", "已输入"),
+            ),
+        )
+        assertTrue(!focus.needsUserResume)
+
+        // Restore needs_user and verify resumeAfterNeedsUser sends expected prompt.
+        conv.coreItems(
+            listOf(
+                UserItem("u-1", "登录应用"),
+                WorkItem("w-nu", listOf(needsUserStep)),
+            ),
+        )
+        assertTrue(focus.needsUserResume)
+        focus.resumeAfterNeedsUser()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (transport.calls("chat.send").isEmpty() && System.currentTimeMillis() < deadline) {
+            idleMain()
+            Thread.sleep(20L)
+        }
+        val sent = transport.calls("chat.send")
+        assertTrue("应发出 chat.send，实际调用：${transport.calls("chat.send")}", sent.isNotEmpty())
+        assertTrue(
+            sent.last().params.toString().contains("我已完成手动操作，请继续"),
+        )
+    }
+
+    @Test
+    fun supplementDuringActiveRunGuiTaskForwardsMessageToConversationSend() {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val rt =
+            testRuntime(
+                app,
+                transport = transport,
+                attachHubBridge = true,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        rt.deviceSettings.useHost(Fixtures.workstation)
+        rt.conversations.renewBlank()
+        activeRuntime = rt
+        val conv = rt.conversations.current
+        val focus = conv.overlay!!
+
+        val runGuiStep =
+            ToolStep(
+                id = "toolu-fg-sup",
+                name = "mcp__${PhoneTools.SERVER}__run_gui_task",
+                input = buildJsonObject { put("task", "打开商城") },
+                status = ToolStatus.Running,
+                result = null,
+                look = ToolLook(icon = "sparkle", title = "手机操作", phoneTool = "run_gui_task"),
+            )
+        conv.coreItems(listOf(WorkItem("w-sup", listOf(runGuiStep))))
+        focus.supplement("改买红色的")
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (transport.calls("chat.send").isEmpty() && System.currentTimeMillis() < deadline) {
+            idleMain()
+            Thread.sleep(20L)
+        }
+        val sent = transport.calls("chat.send")
+        assertTrue("应发出 chat.send，实际调用：${transport.calls("chat.send")}", sent.isNotEmpty())
+        assertTrue(sent.last().params.toString().contains("改买红色的"))
+    }
+
+    @Test
+    fun leanStepsToolLookGuiFieldsDriveNeedsUserResumeWithEmptyResult() {
+        val parsed =
+            ToolLook.of(
+                buildJsonObject {
+                    put("icon", "sparkle")
+                    put("title", "手机操作")
+                    put("phone_tool", "run_gui_task")
+                    put("gui_needs_user", true)
+                    put("gui_standby_id", "ep-bak-9")
+                    put("gui_standby_name", "备用视觉端点")
+                },
+            )
+        assertTrue(parsed.guiNeedsUser)
+        assertEquals("ep-bak-9", parsed.guiStandbyId)
+        assertEquals("备用视觉端点", parsed.guiStandbyName)
+
+        val defaultLook = ToolLook.of(buildJsonObject { put("icon", "sparkle") })
+        assertTrue(!defaultLook.guiNeedsUser)
+        assertEquals("", defaultLook.guiStandbyId)
+        assertEquals("", defaultLook.guiStandbyName)
+
+        val rt = newRuntime()
+        val conv = rt.conversations.current
+        val focus = conv.overlay!!
+        val leanNeedsUserStep =
+            ToolStep(
+                id = "toolu-fg-lean-nu",
+                name = "mcp__${PhoneTools.SERVER}__run_gui_task",
+                input = JsonObject(emptyMap()),
+                status = ToolStatus.Success,
+                result = "",
+                look = parsed,
+            )
+        conv.coreItems(
+            listOf(
+                UserItem("u-lean-1", "登录应用"),
+                WorkItem("w-lean-nu", listOf(leanNeedsUserStep)),
+            ),
+        )
+        assertTrue("result 为空时 look.guiNeedsUser=true 仍须激活胶囊续跑", focus.latestRunGuiTaskNeedsUser)
+        assertTrue(focus.needsUserResume)
+    }
 }

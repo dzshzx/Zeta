@@ -215,4 +215,61 @@ class AccessibilityGuardTest {
         assertEquals(AccessibilityGuard.AppendResult.NoRoot, result)
         assertEquals(1, calls)
     }
+
+    @Test
+    fun enableWithPerformsZombieRebindWhenListedButDisconnected() {
+        val events = ArrayList<String>()
+        val ok =
+            AccessibilityGuard.enableWith(
+                why = "要用手机工具",
+                isConnected = { false },
+                isListed = { true },
+                remove = { reason -> events += "remove:$reason" },
+                append = { reason -> events += "append:$reason" },
+                awaitConnected = {
+                    events += "await"
+                    true
+                },
+            )
+        assertTrue(ok)
+        assertEquals(listOf("remove:僵尸重绑", "append:要用手机工具", "await"), events)
+    }
+
+    @Test
+    fun enableWithReturnsImmediatelyWhenListedAndConnected() {
+        val events = ArrayList<String>()
+        val ok =
+            AccessibilityGuard.enableWith(
+                why = "要用手机工具",
+                isConnected = { true },
+                isListed = { true },
+                remove = { events += "remove:$it" },
+                append = { events += "append:$it" },
+                awaitConnected = {
+                    events += "await"
+                    true
+                },
+            )
+        assertTrue(ok)
+        assertTrue("已连接时不应重复摘挂", events.isEmpty())
+    }
+
+    @Test
+    fun enableWithAppendsDirectlyWhenNotListed() {
+        val events = ArrayList<String>()
+        val ok =
+            AccessibilityGuard.enableWith(
+                why = "要用手机工具",
+                isConnected = { false },
+                isListed = { false },
+                remove = { events += "remove:$it" },
+                append = { reason -> events += "append:$reason" },
+                awaitConnected = {
+                    events += "await"
+                    false
+                },
+            )
+        assertFalse(ok)
+        assertEquals(listOf("append:要用手机工具", "await"), events)
+    }
 }

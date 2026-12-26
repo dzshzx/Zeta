@@ -61,6 +61,7 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.FastGuiSettingsPatch
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
@@ -87,6 +88,8 @@ import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.NoticeBlock
@@ -102,6 +105,7 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -146,6 +150,7 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.markdown.ThinkingTailWindow
 import com.dzshzx.zeta.ui.markdown.markdownToPlainText
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
+import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.tasks.TaskLabels
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -1335,11 +1340,46 @@ internal fun WorkStepRow(
             summary.title
         }
     val fileActivity = toolStep?.look?.fileActivity
+    val isFailedRunGui =
+        toolStep != null &&
+            toolStep.look.phoneTool == RUN_GUI_TASK &&
+            toolStep.status == ToolStatus.Failed
     val loadToolDetail =
-        expanded && (fileActivity == null || (toolStep.look.resultInDetail && !toolStep.running))
+        (expanded &&
+            (fileActivity == null || (toolStep.look.resultInDetail && !toolStep.running))) ||
+            (isFailedRunGui &&
+                toolStep.look.guiStandbyId.isBlank() &&
+                toolStep.result.isNullOrBlank() &&
+                toolStep.look.hasDetail)
     val toolDetailData =
         if (toolStep != null) rememberToolDetailData(toolStep, load = loadToolDetail) else null
     val detail = rememberWorkStepDetail(step, expanded, place, toolDetailData)
+    val standbyHint =
+        remember(
+            isFailedRunGui,
+            toolStep?.look?.guiStandbyId,
+            toolStep?.look?.guiStandbyName,
+            toolStep?.result,
+            toolDetailData?.text,
+        ) {
+            if (!isFailedRunGui) null
+            else {
+                val lookId = toolStep.look.guiStandbyId.trim()
+                if (lookId.isNotEmpty()) {
+                    FastGuiStandbyHint(
+                        id = lookId,
+                        name = toolStep.look.guiStandbyName.trim().ifEmpty { lookId },
+                    )
+                } else {
+                    parseFastGuiStandbyHint(toolStep.result)
+                        ?: parseFastGuiStandbyHint(toolDetailData?.text)
+                }
+            }
+        }
+    val stepConversation =
+        if (standbyHint != null) {
+            LocalToolDetailContext.current.takeIf { it.subagentId.isEmpty() }?.conversation
+        } else null
     val images = toolStep?.images.orEmpty()
     val filePath = toolStep?.filePath.orEmpty()
     val liveConversation =
@@ -1476,6 +1516,13 @@ internal fun WorkStepRow(
             if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id, place)
             images.forEach { image -> ChatImage(image) }
         }
+        if (standbyHint != null && stepConversation != null) {
+            FastGuiStandbyRetryAction(
+                conversation = stepConversation,
+                standby = standbyHint,
+                bodyStart = place.bodyStart,
+            )
+        }
         var everShowedTail by remember { mutableStateOf(showThinkingTail) }
         if (showThinkingTail && !everShowedTail) everShowedTail = true
         if (isLiveThinking || everShowedTail) {
@@ -1545,6 +1592,84 @@ private fun LiveCommandOutputSection(
         truncated = liveOutput.truncated,
         place = place,
     )
+}
+
+private const val RUN_GUI_TASK = "run_gui_task"
+
+/** 从 `run_gui_task` 失败结果文本中提取的显式备用端点信息。 */
+internal data class FastGuiStandbyHint(val id: String, val name: String)
+
+/**
+ * 解析 `run_gui_task` 失败输出中的 `standby_endpoint_id` 与 `standby_endpoint_name` 字段。 仅在存在非空
+ * `standby_endpoint_id` 时返回；名称缺失时回退为 ID。
+ */
+internal fun parseFastGuiStandbyHint(result: String?): FastGuiStandbyHint? {
+    if (result.isNullOrBlank()) return null
+    var id = ""
+    var name = ""
+    for (rawLine in result.lineSequence()) {
+        val line = rawLine.trim()
+        when {
+            line.startsWith("standby_endpoint_id:") -> {
+                id = line.removePrefix("standby_endpoint_id:").trim()
+            }
+            line.startsWith("standby_endpoint_name:") -> {
+                name = line.removePrefix("standby_endpoint_name:").trim()
+            }
+        }
+    }
+    if (id.isEmpty()) return null
+    return FastGuiStandbyHint(id = id, name = name.ifEmpty { id })
+}
+
+@Composable
+private fun FastGuiStandbyRetryAction(
+    conversation: Conversation,
+    standby: FastGuiStandbyHint,
+    bodyStart: Dp,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
+    var switching by remember(standby.id) { mutableStateOf(false) }
+    var switchError by remember(standby.id) { mutableStateOf<String?>(null) }
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(start = bodyStart, top = ZetaSpacing.Xs, bottom = ZetaSpacing.Sm),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
+    ) {
+        ActionPill(
+            text = Strings.chatFastGuiStandbyRetry(standby.name),
+            icon = MiuixSymbolIcons.Refresh,
+            enabled = !switching,
+            onClick = {
+                if (switching) return@ActionPill
+                switching = true
+                switchError = null
+                deviceSettings.saveFastGuiSettings(
+                    conversation.backend,
+                    FastGuiSettingsPatch(activeId = standby.id),
+                    bridge,
+                ) { result ->
+                    switching = false
+                    result
+                        .onSuccess {
+                            conversation.send(Strings.chatFastGuiStandbyRetryMessage(standby.name))
+                        }
+                        .onFailure { err ->
+                            switchError = err.problem()
+                        }
+                }
+            },
+        )
+        switchError?.let { msg ->
+            Text(
+                text = msg,
+                style = MiuixTheme.textStyles.footnote1,
+                color = statusTextColor(StatusTone.Error),
+            )
+        }
+    }
 }
 
 @Composable

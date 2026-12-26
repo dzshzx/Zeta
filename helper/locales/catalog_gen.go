@@ -9263,3 +9263,149 @@ func ErrFastGUIKeyUnavailable(name string) string {
 func (msgs Messages) ErrFastGUIKeyUnavailable(name string) string {
 	return Catalog.Format(msgs.locale, "errFastGUIKeyUnavailable", map[string]any{"name": name})
 }
+
+// FastGuiOutcomeCompleted says "已完成"
+// in the language the app shows.
+//
+// run_gui_task 折叠摘要状态：任务完成。
+func FastGuiOutcomeCompleted() string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeCompleted() })
+}
+
+// FastGuiOutcomeCompleted says "已完成"
+// in the language of msgs.
+//
+// run_gui_task 折叠摘要状态：任务完成。
+func (msgs Messages) FastGuiOutcomeCompleted() string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeCompleted", nil)
+}
+
+// FastGuiOutcomeNeedsUser says "需要用户操作"
+// in the language the app shows.
+//
+// run_gui_task 折叠摘要状态：需用户手动介入。
+func FastGuiOutcomeNeedsUser() string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeNeedsUser() })
+}
+
+// FastGuiOutcomeNeedsUser says "需要用户操作"
+// in the language of msgs.
+//
+// run_gui_task 折叠摘要状态：需用户手动介入。
+func (msgs Messages) FastGuiOutcomeNeedsUser() string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeNeedsUser", nil)
+}
+
+// FastGuiOutcomeBlocked says "已受阻"
+// in the language the app shows.
+//
+// run_gui_task 折叠摘要状态：操作受阻停止。
+func FastGuiOutcomeBlocked() string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeBlocked() })
+}
+
+// FastGuiOutcomeBlocked says "已受阻"
+// in the language of msgs.
+//
+// run_gui_task 折叠摘要状态：操作受阻停止。
+func (msgs Messages) FastGuiOutcomeBlocked() string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeBlocked", nil)
+}
+
+// FastGuiOutcomeMaxTurns says "已达轮次上限"
+// in the language the app shows.
+//
+// run_gui_task 折叠摘要状态：达到最大执行轮数。
+func FastGuiOutcomeMaxTurns() string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeMaxTurns() })
+}
+
+// FastGuiOutcomeMaxTurns says "已达轮次上限"
+// in the language of msgs.
+//
+// run_gui_task 折叠摘要状态：达到最大执行轮数。
+func (msgs Messages) FastGuiOutcomeMaxTurns() string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeMaxTurns", nil)
+}
+
+// FastGuiOutcomeInterruptedByUser says "已暂停（用户补充）"
+// in the language the app shows.
+//
+// run_gui_task 折叠摘要状态：用户插话补充后暂停回交。
+func FastGuiOutcomeInterruptedByUser() string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeInterruptedByUser() })
+}
+
+// FastGuiOutcomeInterruptedByUser says "已暂停（用户补充）"
+// in the language of msgs.
+//
+// run_gui_task 折叠摘要状态：用户插话补充后暂停回交。
+func (msgs Messages) FastGuiOutcomeInterruptedByUser() string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeInterruptedByUser", nil)
+}
+
+// FastGuiOutcomeCancelled says "已取消"
+// in the language the app shows.
+//
+// run_gui_task 折叠摘要状态：任务已取消。
+func FastGuiOutcomeCancelled() string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeCancelled() })
+}
+
+// FastGuiOutcomeCancelled says "已取消"
+// in the language of msgs.
+//
+// run_gui_task 折叠摘要状态：任务已取消。
+func (msgs Messages) FastGuiOutcomeCancelled() string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeCancelled", nil)
+}
+
+// FastGuiOutcomeError says "执行失败"
+// in the language the app shows.
+//
+// run_gui_task 折叠摘要状态：执行出错。
+func FastGuiOutcomeError() string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeError() })
+}
+
+// FastGuiOutcomeError says "执行失败"
+// in the language of msgs.
+//
+// run_gui_task 折叠摘要状态：执行出错。
+func (msgs Messages) FastGuiOutcomeError() string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeError", nil)
+}
+
+// FastGuiOutcomeFailover says "已降级"
+// in the language the app shows.
+//
+// run_gui_task
+// 折叠摘要标签：本次任务经自动故障转移至备用端点执行。
+func FastGuiOutcomeFailover() string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeFailover() })
+}
+
+// FastGuiOutcomeFailover says "已降级"
+// in the language of msgs.
+//
+// run_gui_task
+// 折叠摘要标签：本次任务经自动故障转移至备用端点执行。
+func (msgs Messages) FastGuiOutcomeFailover() string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeFailover", nil)
+}
+
+// FastGuiOutcomeTurns says "{count} 轮"
+// in the language the app shows.
+//
+// run_gui_task 折叠摘要轮次计数，count 是轮数。
+func FastGuiOutcomeTurns(count string) string {
+	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeTurns(count) })
+}
+
+// FastGuiOutcomeTurns says "{count} 轮"
+// in the language of msgs.
+//
+// run_gui_task 折叠摘要轮次计数，count 是轮数。
+func (msgs Messages) FastGuiOutcomeTurns(count string) string {
+	return Catalog.Format(msgs.locale, "fastGuiOutcomeTurns", map[string]any{"count": count})
+}

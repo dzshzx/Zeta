@@ -167,3 +167,55 @@ func TestSampleLumaAt_NRGBAPremultipliesAlpha(t *testing.T) {
 		t.Fatalf("NRGBA premultiplied luma = %d, want %d", got, want)
 	}
 }
+
+func TestIsBlankOrBlackImage_DetectsPureWhiteBlankScreen(t *testing.T) {
+	white := makeRectImage(400, 800, color.RGBA{255, 255, 255, 255})
+	// 加深色状态栏，确保忽略顶部状态栏后仍识别纯白内容区
+	for y := 0; y < 40; y++ {
+		for x := 0; x < 400; x++ {
+			white.SetRGBA(x, y, color.RGBA{10, 10, 10, 255})
+		}
+	}
+	blank, err := IsBlankOrBlackImage(encodeTestPNG(t, white))
+	if err != nil {
+		t.Fatalf("IsBlankOrBlackImage(white) err = %v", err)
+	}
+	if !blank {
+		t.Fatalf("expected pure white interior to be detected as blank")
+	}
+
+	// 白底上有明显卡片/文字内容时不得误判为空白
+	withContent := makeRectImage(400, 800, color.RGBA{255, 255, 255, 255})
+	for y := 200; y < 400; y++ {
+		for x := 80; x < 320; x++ {
+			withContent.SetRGBA(x, y, color.RGBA{40, 40, 40, 255})
+		}
+	}
+	blank2, err := IsBlankOrBlackImage(encodeTestPNG(t, withContent))
+	if err != nil || blank2 {
+		t.Fatalf("white background with UI card must not be blank: blank=%v err=%v", blank2, err)
+	}
+}
+
+func TestImageContentHash_BlockMeanResistsSinglePixelNoise(t *testing.T) {
+	base := makeRectImage(320, 640, color.RGBA{120, 120, 120, 255})
+	noisy := makeRectImage(320, 640, color.RGBA{120, 120, 120, 255})
+	// 在 8x16 区块中心点翻转单个像素（若仍是单点采样哈希必然变；区块均值哈希应保持一致）
+	x0, y0, x1, y1 := safeCropBounds(base.Bounds())
+	w, h := x1-x0, y1-y0
+	cx := x0 + (w)/(8*2)
+	cy := y0 + (h)/(16*2)
+	noisy.SetRGBA(cx, cy, color.RGBA{0, 0, 0, 255})
+
+	h1, err := ImageContentHash(encodeTestPNG(t, base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2, err := ImageContentHash(encodeTestPNG(t, noisy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1 != h2 {
+		t.Fatalf("block-mean hash should tolerate single-pixel jitter at block center: h1=%q h2=%q", h1, h2)
+	}
+}

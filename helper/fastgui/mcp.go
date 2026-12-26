@@ -41,21 +41,27 @@ var GUIEngagingTools = extendToolSet(coreGUITools, "screen_record")
 
 var imageEdgeTools = coreGUITools
 
-const recursiveToolName = "run_gui_task"
+const (
+	recursiveToolName     = "run_gui_task"
+	requestUserActionTool = "request_user_action"
+)
 
 // FilterOptions controls which MCP tools are exposed to the vision model.
 // run_gui_task is ALWAYS hard-excluded to prevent recursive invocation.
+// release_gui is hidden by default so Executor's defer releaseOnce() handles cleanup automatically.
 type FilterOptions struct {
 	AllowAll             bool
 	AllowTools           []string
 	ExtraTools           []string
 	SkipReleaseOnSuccess bool
+	IncludeReleaseGUI    bool
+	DisplayMode          DisplayMode
 }
 
 // FilterTools selects tools exposed to the model:
-// - allowAll=true exposes all discovered tools except run_gui_task;
-// - non-empty allowList exposes listed tools (plus any extraTools) and auto-retains release_gui if any GUI-engaging tool is included;
-// - otherwise exposes the lean 13-tool DefaultGUITools set unioned with extraTools.
+// - allowAll=true exposes all discovered tools except run_gui_task (and release_gui by default);
+// - non-empty allowList exposes listed tools (plus any extraTools);
+// - otherwise exposes the lean DefaultGUITools set unioned with extraTools (with release_gui hidden by default).
 // run_gui_task is always hard-excluded.
 func FilterTools(all []ToolDef, allowAll bool, allowList []string, extraTools ...string) []ToolDef {
 	return FilterToolsWithOptions(all, FilterOptions{
@@ -66,15 +72,22 @@ func FilterTools(all []ToolDef, allowAll bool, allowList []string, extraTools ..
 }
 
 // FilterToolsWithOptions selects tools exposed to the model according to opts.
-// run_gui_task is always hard-excluded; release_gui is excluded when SkipReleaseOnSuccess is true.
+// run_gui_task is always hard-excluded; release_gui is hidden unless IncludeReleaseGUI is true
+// (and SkipReleaseOnSuccess is false); show_to_user is hidden when DisplayMode is DisplayMain.
 func FilterToolsWithOptions(all []ToolDef, opts FilterOptions) []ToolDef {
+	hideRelease := opts.SkipReleaseOnSuccess || !opts.IncludeReleaseGUI
+	hideShowToUser := opts.DisplayMode == DisplayMain
+
 	if opts.AllowAll {
 		out := make([]ToolDef, 0, len(all))
 		for _, td := range all {
 			if td.Name == recursiveToolName {
 				continue
 			}
-			if opts.SkipReleaseOnSuccess && td.Name == "release_gui" {
+			if hideRelease && td.Name == "release_gui" {
+				continue
+			}
+			if hideShowToUser && td.Name == "show_to_user" {
 				continue
 			}
 			out = append(out, td)
@@ -106,7 +119,7 @@ func FilterToolsWithOptions(all []ToolDef, opts FilterOptions) []ToolDef {
 				needRelease = true
 			}
 		}
-		if needRelease && !opts.SkipReleaseOnSuccess {
+		if needRelease && !hideRelease {
 			allowed["release_gui"] = true
 		}
 	} else {
@@ -120,8 +133,11 @@ func FilterToolsWithOptions(all []ToolDef, opts FilterOptions) []ToolDef {
 	}
 
 	delete(allowed, recursiveToolName)
-	if opts.SkipReleaseOnSuccess {
+	if hideRelease {
 		delete(allowed, "release_gui")
+	}
+	if hideShowToUser {
+		delete(allowed, "show_to_user")
 	}
 
 	out := make([]ToolDef, 0, len(allowed))
@@ -131,6 +147,26 @@ func FilterToolsWithOptions(all []ToolDef, opts FilterOptions) []ToolDef {
 		}
 	}
 	return out
+}
+
+func requestUserActionToolDef() OpenAITool {
+	return OpenAITool{
+		Type: "function",
+		Function: OpenAIToolFunction{
+			Name:        requestUserActionTool,
+			Description: "请求用户在手机主屏手动完成操作（如验证码、登录、付款或敏感确认），调用后立即交回控制权。",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"reason": map[string]any{
+						"type":        "string",
+						"description": "需要用户手动操作的具体原因",
+					},
+				},
+				"required": []string{"reason"},
+			},
+		},
+	}
 }
 
 // ToOpenAITools converts MCP ToolDefs into OpenAI function tool definitions.
@@ -220,12 +256,19 @@ func ComputeToolTimeout(toolName string, args map[string]any, baseTimeout, maxTi
 				switch op {
 				case "wait":
 					ms := int64(300)
-					if v, ok := asInt64Clamped(step["duration_ms"], 3000); ok {
-						ms = clampInt64(v, 0, 3000)
-					} else if v, ok := asInt64Clamped(step["ms"], 3000); ok {
-						ms = clampInt64(v, 0, 3000)
+					const maxStepWaitMs = int64(15000)
+					if v, ok := asInt64Clamped(step["timeout_ms"], maxStepWaitMs); ok {
+						ms = clampInt64(v, 0, maxStepWaitMs)
+					} else if v, ok := asInt64Clamped(step["duration_ms"], maxStepWaitMs); ok {
+						ms = clampInt64(v, 0, maxStepWaitMs)
+					} else if v, ok := asInt64Clamped(step["ms"], maxStepWaitMs); ok {
+						ms = clampInt64(v, 0, maxStepWaitMs)
 					}
 					totalMs = satAddInt64(totalMs, ms)
+				case "tap", "type_text":
+					if hasNonEmptyStringArg(step, "match") || hasNonEmptyStringArg(step, "id") {
+						totalMs = satAddInt64(totalMs, 500)
+					}
 				case "long_press":
 					ms := int64(700)
 					if v, ok := asInt64Clamped(step["duration_ms"], 5000); ok {
@@ -265,6 +308,11 @@ func ComputeToolTimeout(toolName string, args map[string]any, baseTimeout, maxTi
 		}
 	}
 	return baseTimeout
+}
+
+func hasNonEmptyStringArg(m map[string]any, key string) bool {
+	s, ok := m[key].(string)
+	return ok && strings.TrimSpace(s) != ""
 }
 
 func stepOp(step map[string]any) string {

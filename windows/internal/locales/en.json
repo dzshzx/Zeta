@@ -1492,5 +1492,20 @@
   "harnesscfgFastGUIModelInvalid": "Enter a valid model name (no whitespace or control characters, up to {max} bytes)",
   "harnesscfgFastGUIAPIKeyInvalid": "API key cannot contain whitespace or control characters",
   "harnesscfgFastGUIEffortInvalid": "Invalid thinking effort; choose a value from the list",
-  "harnesscfgFastGUITestUnknownError": "Endpoint test failed"
+  "harnesscfgFastGUITestUnknownError": "Endpoint test failed",
+  "harnesscfgFastGUIAllowFailover": "Allow as automatic failover standby",
+  "harnesscfgFastGUIAllowFailoverNote": "Used only when the primary endpoint fails, in list order with clear notice (may incur standby endpoint cost); automatically switches back after cooldown",
+  "harnesscfgFastGUIAllowFailoverTag": "Failover allowed",
+  "harnesscfgFastGUIDuplicate": "Duplicate",
+  "harnesscfgFastGUIDuplicateItem": "Duplicate: {name}",
+  "harnesscfgFastGUIDuplicateName": "{name} Copy",
+  "harnesscfgFastGUINewChatHint": "If an open conversation doesn't pick up changes immediately, start a new conversation.",
+  "harnesscfgFastGUIPhoneMcpWarning": "zeta-phone-use is missing or outdated for some installed CLIs (including tool timeout settings), which may affect FastGUI",
+  "harnesscfgFastGUIPhoneMcpFix": "Install / Update",
+  "harnesscfgFastGUIPhoneMcpFixing": "Fixing…",
+  "harnesscfgFastGUITestOK": "Multimodal & tool probe passed",
+  "harnesscfgFastGUITestOKLatency": "Multimodal & tool probe passed · {ms} ms",
+  "harnesscfgFastGUISaved": "Saved",
+  "chatFastGUISwitchAndRetry": "Switch to \"{name}\" & retry",
+  "chatFastGUIRetryPrompt": "I have switched the FastGUI endpoint to \"{name}\". Please retry the failed phone task."
 }

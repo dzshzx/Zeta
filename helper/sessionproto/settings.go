@@ -74,6 +74,8 @@ type FastGUIEndpoint struct {
 	HasKey bool `json:"has_key,omitempty"`
 	// KeyRev 是无敏感单调密钥版本号（0 表示合法无密钥端点；>0 对应 fastgui-keys/<id>-v<key_rev>）。
 	KeyRev uint64 `json:"key_rev,omitempty"`
+	// AllowFailover 表示主用端点故障时是否允许自动降级到本端点，默认 false。
+	AllowFailover bool `json:"allow_failover,omitempty"`
 }
 
 // CoreSettings 是一台主机上 Zeta 核心统一持有的主机级设置快照（system.settings 应答与 system.settings 推送共用）。
@@ -183,6 +185,23 @@ func (s CoreSettings) FastGUIStandbyCount() int {
 		}
 	}
 	return count
+}
+
+// FastGUIFailoverEndpoints 按用户列表顺序返回除当前激活端点外、显式允许故障转移
+// （AllowFailover == true）且 BaseURL 与 Model 均非空的完整端点列表。
+func (s CoreSettings) FastGUIFailoverEndpoints() []FastGUIEndpoint {
+	activeID := strings.TrimSpace(s.FastGUIActiveID)
+	var out []FastGUIEndpoint
+	for _, ep := range s.FastGUIEndpoints {
+		if ep.ID == "" || ep.ID == activeID || !ep.AllowFailover {
+			continue
+		}
+		if strings.TrimSpace(ep.BaseURL) == "" || strings.TrimSpace(ep.Model) == "" {
+			continue
+		}
+		out = append(out, ep)
+	}
+	return out
 }
 
 // EffectiveFastGUIMaxTurns 返回生效的默认最大轮数（未设置或非法时回退 DefaultFastGUIMaxTurns）。

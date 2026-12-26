@@ -11439,7 +11439,7 @@
   "@settingsFastGuiEnable": {
     "description": "手机快速操作配置页总开关行标题。"
   },
-  "settingsFastGuiEnableFooter": "开启后，远程主机可经当前激活的 OpenAI 兼容视觉端点高速执行多步手机操作。",
+  "settingsFastGuiEnableFooter": "开启后，远程主机可经当前激活的 OpenAI 兼容视觉端点高速执行多步手机操作。已开启的对话如未即时生效，新建对话即可。",
   "@settingsFastGuiEnableFooter": {
     "description": "手机快速操作总开关分组底部说明。"
   },
@@ -11681,5 +11681,127 @@
   "settingsFastGuiEndpointMissing": "该端点配置已不存在",
   "@settingsFastGuiEndpointMissing": {
     "description": "编辑已有 FastGUI 端点时该端点已在主机侧被移除的提示文案。"
+  },
+  "settingsFastGuiAllowFailover": "允许作为自动故障转移备用",
+  "@settingsFastGuiAllowFailover": {
+    "description": "FastGUI 端点编辑子页中允许该端点作为自动故障转移备用的开关标题。"
+  },
+  "settingsFastGuiAllowFailoverFooter": "默认关闭。开启后，当主端点故障时核心可自动降级至该端点并继续执行；若该端点按量计费，可能产生额外费用。",
+  "@settingsFastGuiAllowFailoverFooter": {
+    "description": "允许自动故障转移备用开关底部的费用提醒说明。"
+  },
+  "settingsFastGuiAllowFailoverBadge": "允许故障转移",
+  "@settingsFastGuiAllowFailoverBadge": {
+    "description": "端点列表中已允许自动故障转移备用的摘要标签。"
+  },
+  "settingsFastGuiDuplicateEndpoint": "复制 {name}",
+  "@settingsFastGuiDuplicateEndpoint": {
+    "description": "端点配置列表行尾复制按钮的无障碍说明。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsFastGuiCopyName": "{name} 副本",
+  "@settingsFastGuiCopyName": {
+    "description": "复制端点后预填的新端点名称。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsFastGuiTestSuccessLatency": "连接成功 · {ms} ms",
+  "@settingsFastGuiTestSuccessLatency": {
+    "description": "端点测试连接成功且返回实测延迟时的提示文案。",
+    "placeholders": {
+      "ms": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsFastGuiMcpNeedsRepair": "检测到以下工具的手机控制组件（zeta-phone-use）未配置或已过期：{tools}",
+  "@settingsFastGuiMcpNeedsRepair": {
+    "description": "FastGUI 开启时检测到主机端 zeta-phone-use 未配置或未更新的顶部警告文案。",
+    "placeholders": {
+      "tools": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsFastGuiMcpRepair": "一键修复",
+  "@settingsFastGuiMcpRepair": {
+    "description": "FastGUI 顶部 MCP 警告下的一键修复按钮标题。"
+  },
+  "settingsFastGuiMcpRepairing": "正在修复…",
+  "@settingsFastGuiMcpRepairing": {
+    "description": "FastGUI 一键修复 MCP 组件进行中的按钮标题。"
+  },
+  "chatFastGuiStandbyRetry": "切换至「{name}」并重试",
+  "@chatFastGuiStandbyRetry": {
+    "description": "run_gui_task 失败且存在显式备用端点时卡片内的一键切换重试按钮文案。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chatFastGuiStandbyRetryMessage": "已切换至备用端点「{name}」，请重试刚才的手机操作",
+  "@chatFastGuiStandbyRetryMessage": {
+    "description": "一键切换至备用端点成功后自动发送到当前对话的提示消息。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "coreStepFastGuiThinking": "视觉模型思考中",
+  "@coreStepFastGuiThinking": {
+    "description": "FastGUI 视觉模型 HTTP 思考阶段的状态文案（与核心实时提示对齐）。"
+  },
+  "overlayNeedsUserContinue": "我已完成，继续",
+  "@overlayNeedsUserContinue": {
+    "description": "run_gui_task 返回 needs_user 时顶部胶囊上的快捷续跑按钮文案。"
+  },
+  "overlayNeedsUserContinueMessage": "我已完成手动操作，请继续",
+  "@overlayNeedsUserContinueMessage": {
+    "description": "点击胶囊「我已完成，继续」后直接发送给对话的续跑消息。"
+  },
+  "diagEnvLsposed": "LSPosed",
+  "@diagEnvLsposed": {
+    "description": "诊断页环境分组中 LSPosed 模块状态行标签。"
+  },
+  "diagEnvLsposedReady": "正常",
+  "@diagEnvLsposedReady": {
+    "description": "诊断页 LSPosed 模块状态正常时的文案。"
+  },
+  "diagEnvLsposedDrift": "版本漂移，需重启手机生效",
+  "@diagEnvLsposedDrift": {
+    "description": "诊断页 LSPosed 模块修订号与安装包不一致时的文案。"
+  },
+  "diagEnvLsposedSysUiRestarted": "SystemUI 已重启，需重启恢复超级岛",
+  "@diagEnvLsposedSysUiRestarted": {
+    "description": "诊断页 SystemUI 回执显示重启或启动周期变化时的文案。"
+  },
+  "diagEnvLsposedSysRestarted": "系统进程已重启，需重启手机生效",
+  "@diagEnvLsposedSysRestarted": {
+    "description": "诊断页 system_server 回执显示启动周期变化时的文案。"
+  },
+  "diagEnvLsposedNotLoaded": "未加载",
+  "@diagEnvLsposedNotLoaded": {
+    "description": "诊断页未读取到 LSPosed 回执时的文案。"
+  },
+  "diagEnvLsposedMixed": "系统服务：{sys} · SystemUI：{sysui}",
+  "@diagEnvLsposedMixed": {
+    "description": "诊断页 system_server 与 SystemUI 状态不一致时的组合摘要。",
+    "placeholders": {
+      "sys": {
+        "type": "String"
+      },
+      "sysui": {
+        "type": "String"
+      }
+    }
   }
 }

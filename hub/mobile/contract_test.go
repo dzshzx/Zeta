@@ -215,10 +215,11 @@ func TestJSONContractFixtures(t *testing.T) {
 					KeyRev:          2,
 				}
 				wantBackup := sessionproto.FastGUIEndpoint{
-					ID:      "ep-backup",
-					Name:    "本地备用",
-					BaseURL: "http://127.0.0.1:8000/v1",
-					Model:   "local-vision",
+					ID:            "ep-backup",
+					Name:          "本地备用",
+					BaseURL:       "http://127.0.0.1:8000/v1",
+					Model:         "local-vision",
+					AllowFailover: true,
 				}
 				if dev.FastGUIEndpoints[0] != wantPrimary || dev.FastGUIEndpoints[1] != wantBackup {
 					t.Fatalf("state_android.json FastGUIEndpoints 往返不匹配：got=%+v", dev.FastGUIEndpoints)
@@ -316,10 +317,11 @@ func androidState() State {
 						KeyRev:          2,
 					},
 					{
-						ID:      "ep-backup",
-						Name:    "本地备用",
-						BaseURL: "http://127.0.0.1:8000/v1",
-						Model:   "local-vision",
+						ID:            "ep-backup",
+						Name:          "本地备用",
+						BaseURL:       "http://127.0.0.1:8000/v1",
+						Model:         "local-vision",
+						AllowFailover: true,
 					},
 				},
 				FastGUIMaxTurns: 60,

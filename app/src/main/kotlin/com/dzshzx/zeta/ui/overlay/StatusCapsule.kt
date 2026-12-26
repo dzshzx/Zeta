@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dzshzx.zeta.core.NeedsUserQuickResume
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
@@ -112,6 +113,7 @@ import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.ZetaElevation
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -1094,6 +1096,17 @@ private fun CapsulePanel(
                 },
             )
         } else {
+            val resumeFocus = (focus as? NeedsUserQuickResume)?.takeIf { it.needsUserResume }
+            if (resumeFocus != null) {
+                ButtonBar(
+                    ButtonBarAction(
+                        Strings.overlayNeedsUserContinue(),
+                        role = ButtonRole.Primary,
+                        onClick = resumeFocus::resumeAfterNeedsUser,
+                    ),
+                    modifier = Modifier.padding(bottom = ZetaSpacing.Sm),
+                )
+            }
             ActionRow(
                 focus = focus,
                 docked = state.spot.docked,

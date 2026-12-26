@@ -4,12 +4,20 @@ import android.app.Application
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.chat.titleSaid
 import kotlin.concurrent.thread
+
+/** 当最近完成的 `run_gui_task` 处于 `status: needs_user` 时，为胶囊提供轻量快捷续跑能力（不改动 `phone/Overlay.kt` 公共接口）。 */
+internal interface NeedsUserQuickResume {
+    val needsUserResume: Boolean
+
+    fun resumeAfterNeedsUser()
+}
 
 /**
  * 顶部状态胶囊眼里的一个对话（[OverlayFocus]）：状态全取自对话和它的手机工具，自己不另存，所以都可观察。
@@ -24,7 +32,7 @@ internal class ConversationFocus(
     private val hasRoot: () -> Boolean,
     val conversation: Conversation,
     phone: PhoneTools,
-) : PhoneFocus(phone) {
+) : PhoneFocus(phone), NeedsUserQuickResume {
     private val finishing: String?
         get() = alerts.finishingText(this)
 
@@ -41,6 +49,13 @@ internal class ConversationFocus(
 
     private val stepState = derivedStateOf { currentStep() }
     private val thoughtState = derivedStateOf { currentThought() }
+    private val needsUserLatestState = derivedStateOf {
+        findLatestRunGuiTaskNeedsUser(conversation.messageRows)
+    }
+    private val needsUserResumeState = derivedStateOf {
+        needsUserLatestState.value &&
+            (!conversation.busy || finishing != null || phone.paused || phone.userControlling)
+    }
 
     override val step: String
         get() = stepState.value.text
@@ -51,6 +66,19 @@ internal class ConversationFocus(
 
     override val thought: String
         get() = thoughtState.value
+
+    internal val latestRunGuiTaskNeedsUser: Boolean
+        get() = needsUserLatestState.value
+
+    override val needsUserResume: Boolean
+        get() = needsUserResumeState.value
+
+    override fun resumeAfterNeedsUser() {
+        conversation.send(Strings.overlayNeedsUserContinueMessage())
+        if (conversation.busy && (phone.paused || phone.userControlling)) {
+            phone.cancelWaiting(PhoneTools.SUPPLEMENTED)
+        }
+    }
 
     /** 和聊天页的停止键一样；闸门（暂停、接管）在 interrupt 里一并放开，一轮已经结束时也放开。 */
     override fun stop() = conversation.interrupt()
@@ -121,7 +149,14 @@ internal class ConversationFocus(
         val phoneTool = step.look.phoneTool
         if (phoneTool == RUN_GUI_TASK) {
             val call = phone.currentCall
-            return Step(call?.text?.takeIf { it.isNotBlank() } ?: step.titleSaid(), StepKind.PHONE)
+            return Step(
+                formatRunGuiTaskStep(
+                    hint = step.look.hint,
+                    callText = call?.text,
+                    fallbackTitle = step.titleSaid(),
+                ),
+                StepKind.PHONE,
+            )
         }
         if (phoneTool.isNotEmpty()) {
             val call = phone.currentCall
@@ -154,4 +189,68 @@ internal class ConversationFocus(
         const val RUN_GUI_TASK = "run_gui_task"
         const val OPEN_FALLBACK_MS = 400L
     }
+}
+
+private val TURN_PREFIX_REGEX = Regex("""^(.+?\d+/\d+[^·]*)\s*·\s*(.+)$""")
+
+/**
+ * 组合 `run_gui_task` 的实时步骤文案：
+ * - 无 `hint` 时沿用子步 `callText` 或工具标题；
+ * - 处于视觉模型 HTTP 思考阶段时优先展示 `hint`，防止胶囊僵停在上一条动作；
+ * - 当 `hint` 携带轮次前缀且有活跃子步时组合为 `"<轮次> · <子步>"`。
+ */
+internal fun formatRunGuiTaskStep(
+    hint: String,
+    callText: String?,
+    fallbackTitle: String,
+): String {
+    val cleanHint = hint.trim()
+    val cleanCall = callText?.trim().orEmpty()
+    if (cleanHint.isEmpty()) return cleanCall.ifEmpty { fallbackTitle }
+    if (cleanCall.isEmpty()) return cleanHint
+    val sourceThinking = UiLanguage.within(UiLanguage.SOURCE) { Strings.coreStepFastGuiThinking() }
+    val localizedThinking = Strings.coreStepFastGuiThinking()
+    if (cleanHint.contains(sourceThinking) || cleanHint.contains(localizedThinking)) {
+        return cleanHint
+    }
+    val match = TURN_PREFIX_REGEX.matchEntire(cleanHint)
+    if (match != null) {
+        val turnPrefix = match.groupValues[1].trim()
+        if (turnPrefix.isNotEmpty()) return "$turnPrefix · $cleanCall"
+    }
+    return cleanHint
+}
+
+/** 判断 `run_gui_task` 结果文本的首段状态是否为 `status: needs_user`。 */
+internal fun isRunGuiTaskNeedsUser(result: String?): Boolean {
+    if (result.isNullOrBlank()) return false
+    for (rawLine in result.lineSequence()) {
+        val line = rawLine.trim()
+        if (line.isEmpty()) continue
+        if (line.startsWith("status:")) {
+            return line.removePrefix("status:").trim() == "needs_user"
+        }
+        break
+    }
+    return false
+}
+
+/** 从对话末尾回溯至最近一条用户消息，判断最近已结束的 `run_gui_task` 是否停在 `needs_user`。 */
+internal fun findLatestRunGuiTaskNeedsUser(items: List<ChatItem>): Boolean {
+    for (item in items.asReversed()) {
+        when (item) {
+            is UserItem -> return false
+            is WorkItem -> {
+                val lastGui =
+                    item.steps.asReversed().firstOrNull {
+                        it is ToolStep && it.look.phoneTool == "run_gui_task" && !it.running
+                    } as? ToolStep
+                if (lastGui != null) {
+                    return lastGui.look.guiNeedsUser || isRunGuiTaskNeedsUser(lastGui.result)
+                }
+            }
+            else -> Unit
+        }
+    }
+    return false
 }

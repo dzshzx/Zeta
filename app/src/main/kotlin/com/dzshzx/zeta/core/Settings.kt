@@ -136,9 +136,10 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
         )
 
     /**
-     * 为后台运行禁掉了音频焦点、还没恢复的应用（“包名=原来的设置”，见 AudioFocusGuard）。 同步写盘：先记下再改，改完马上被杀，下次启动也知道要改回什么。不要在界面线程上写。
+     * 为后台运行禁掉了音频焦点、还没恢复的应用（“包名=原来的设置”，见 AudioFocusGuard）。 异步落盘（`apply()`），进程被杀后由启动期
+     * `restoreLeftovers()` 兜底还原。
      */
-    var mutedApps: Set<String> by stringSet("mutedApps", commit = true)
+    var mutedApps: Set<String> by stringSet("mutedApps", commit = false)
 
     /** 发送新消息后将本轮提问停在视口顶部，回复向下自然展开而不强制贴底跟随（T-08）。 */
     var turnTopReading: Boolean by pref("turnTopReading", false)

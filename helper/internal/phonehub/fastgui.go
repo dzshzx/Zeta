@@ -25,27 +25,33 @@ const (
 	runGUITaskToolName = "run_gui_task"
 	minImageMaxEdge    = 320
 	maxImageMaxEdge    = 1568
+	maxLiveLogBytes    = 64 << 10
+	trimLiveLogBytes   = 48 << 10
 )
 
+const userSupplementNote = "用户发送了补充指令，已暂停当前手机快速操作并保留已完成步骤摘要，请立即结合用户最新消息决定继续或调整"
+
 type runGUITaskParams struct {
-	task          string
-	displayMode   fastgui.DisplayMode
-	releaseGUI    bool
-	maxTurns      int
-	extraTools    []string
-	allowAllTools bool
-	imageMaxEdge  int
+	task                  string
+	displayMode           fastgui.DisplayMode
+	releaseGUI            bool
+	maxTurns              int
+	extraTools            []string
+	allowAllTools         bool
+	imageMaxEdge          int
+	returnFinalScreenshot bool
 }
 
 func parseRunGUITaskParams(raw json.RawMessage) (runGUITaskParams, error) {
 	var in struct {
-		Task          string   `json:"task"`
-		Display       string   `json:"display"`
-		ReleaseGUI    *bool    `json:"release_gui"`
-		MaxTurns      int      `json:"max_turns"`
-		ExtraTools    []string `json:"extra_tools"`
-		AllowAllTools bool     `json:"allow_all_tools"`
-		ImageMaxEdge  int      `json:"image_max_edge"`
+		Task                  string   `json:"task"`
+		Display               string   `json:"display"`
+		ReleaseGUI            *bool    `json:"release_gui"`
+		MaxTurns              int      `json:"max_turns"`
+		ExtraTools            []string `json:"extra_tools"`
+		AllowAllTools         bool     `json:"allow_all_tools"`
+		ImageMaxEdge          int      `json:"image_max_edge"`
+		ReturnFinalScreenshot bool     `json:"return_final_screenshot"`
 	}
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, &in); err != nil {
@@ -92,14 +98,76 @@ func parseRunGUITaskParams(raw json.RawMessage) (runGUITaskParams, error) {
 	}
 
 	return runGUITaskParams{
-		task:          task,
-		displayMode:   mode,
-		releaseGUI:    releaseGUI,
-		maxTurns:      maxTurns,
-		extraTools:    in.ExtraTools,
-		allowAllTools: in.AllowAllTools,
-		imageMaxEdge:  imgEdge,
+		task:                  task,
+		displayMode:           mode,
+		releaseGUI:            releaseGUI,
+		maxTurns:              maxTurns,
+		extraTools:            in.ExtraTools,
+		allowAllTools:         in.AllowAllTools,
+		imageMaxEdge:          imgEdge,
+		returnFinalScreenshot: in.ReturnFinalScreenshot,
 	}, nil
+}
+
+var mainScreenGlobalKeys = map[string]bool{
+	"wake":           true,
+	"notifications":  true,
+	"quick_settings": true,
+}
+
+func isDisplayMain(args map[string]any) bool {
+	s, ok := args["display"].(string)
+	return ok && strings.EqualFold(strings.TrimSpace(s), "main")
+}
+
+func isGlobalMainKey(args map[string]any) bool {
+	s, ok := args["key"].(string)
+	return ok && mainScreenGlobalKeys[strings.ToLower(strings.TrimSpace(s))]
+}
+
+// touchesMainDisplay 报告外部原子手机工具调用是否显式触及物理主屏（绝不误伤后台虚拟屏操作）。
+func touchesMainDisplay(toolName string, args map[string]any) bool {
+	switch toolName {
+	case "show_to_user":
+		return true
+	case "open_app", "screen":
+		return isDisplayMain(args)
+	case "press_key":
+		return isGlobalMainKey(args)
+	case "run_steps":
+		rawSteps, ok := args["steps"].([]any)
+		if !ok {
+			return false
+		}
+		for _, item := range rawSteps {
+			step, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			op := ""
+			for _, k := range []string{"op", "action"} {
+				if v, ok := step[k].(string); ok {
+					if norm := strings.ToLower(strings.TrimSpace(v)); norm != "" {
+						op = norm
+						break
+					}
+				}
+			}
+			switch op {
+			case "show_to_user":
+				return true
+			case "open_app", "screen":
+				if isDisplayMain(step) {
+					return true
+				}
+			case "press_key":
+				if isGlobalMainKey(step) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // isGUIExclusiveTool 报告工具名是否属于需要与 run_gui_task 双向互斥的手机界面工具（GUIEngagingTools ∪ {"release_gui"}）。
@@ -166,7 +234,79 @@ type activeGUITask struct {
 	mu           sync.Mutex
 	callerGone   bool
 	abortReason  string
+	supplemented bool
+	finished     bool
 	hostCancelEv *conv.PhoneHostEvent
+	liveHint     string
+	liveLog      strings.Builder
+	liveDone     bool
+}
+
+func (t *activeGUITask) tryMarkSupplemented() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.hostCancelEv != nil || t.taskCtx.Err() != nil || t.finished {
+		return false
+	}
+	t.supplemented = true
+	return true
+}
+
+func (t *activeGUITask) markFinished() {
+	t.mu.Lock()
+	t.finished = true
+	t.mu.Unlock()
+}
+
+func (t *activeGUITask) isSupplemented() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.supplemented
+}
+
+func (t *activeGUITask) setLiveHint(hint string) (string, string, bool) {
+	t.mu.Lock()
+	t.liveHint = hint
+	out := t.liveLog.String()
+	done := t.liveDone
+	t.mu.Unlock()
+	return hint, out, done
+}
+
+func (t *activeGUITask) appendLiveLog(line string) (string, string, bool) {
+	t.mu.Lock()
+	t.liveLog.WriteString(line)
+	if t.liveLog.Len() > maxLiveLogBytes {
+		cur := t.liveLog.String()
+		cut := len(cur) - trimLiveLogBytes
+		if nl := strings.IndexByte(cur[cut:], '\n'); nl >= 0 {
+			cut += nl + 1
+		}
+		t.liveLog.Reset()
+		t.liveLog.WriteString(cur[cut:])
+	}
+	hint := t.liveHint
+	out := t.liveLog.String()
+	done := t.liveDone
+	t.mu.Unlock()
+	return hint, out, done
+}
+
+func (t *activeGUITask) markLiveDone(summaryLine string) string {
+	t.mu.Lock()
+	if summaryLine != "" {
+		t.liveLog.WriteString(summaryLine)
+	}
+	t.liveDone = true
+	out := t.liveLog.String()
+	t.mu.Unlock()
+	return out
+}
+
+func (t *activeGUITask) liveOutput() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.liveLog.String()
 }
 
 func (t *activeGUITask) recordHostCancel(ev conv.PhoneHostEvent) {
@@ -177,6 +317,7 @@ func (t *activeGUITask) recordHostCancel(ev conv.PhoneHostEvent) {
 		cp.Holders = nil
 	}
 	t.mu.Lock()
+	t.supplemented = false
 	t.hostCancelEv = &cp
 	t.mu.Unlock()
 }
@@ -225,21 +366,97 @@ func (t *activeGUITask) matchesCancelEvent(ev conv.PhoneHostEvent) bool {
 	return cancelEventMatches(ev, t.initialConvKey, t.hostKey, t.initialBinding.SessionID)
 }
 
-func mcpTextResultJSON(id json.RawMessage, text string, isError bool) json.RawMessage {
+func mcpGUITaskResultJSON(id json.RawMessage, text string, isError bool, status fastgui.RunStatus, finalShot *fastgui.ContentBlock) json.RawMessage {
+	content := []any{
+		map[string]any{
+			"type": "text",
+			"text": text,
+		},
+	}
+	// 严禁对登录/验证码/支付类 needs_user 附带截图。
+	if finalShot != nil && status != fastgui.StatusNeedsUser && finalShot.Data != "" {
+		mime := strings.TrimSpace(finalShot.MimeType)
+		if mime == "" {
+			mime = "image/png"
+		}
+		content = append(content, map[string]any{
+			"type":     "image",
+			"mimeType": mime,
+			"data":     finalShot.Data,
+		})
+	}
 	b, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      id,
 		"result": map[string]any{
 			"isError": isError,
-			"content": []any{
-				map[string]any{
-					"type": "text",
-					"text": text,
-				},
-			},
+			"content": content,
 		},
 	})
 	return json.RawMessage(b)
+}
+
+func mcpGUITaskToolReply(id json.RawMessage, text string, isError bool, status fastgui.RunStatus, finalShot *fastgui.ContentBlock) map[string]any {
+	return map[string]any{"response": mcpGUITaskResultJSON(id, text, isError, status, finalShot)}
+}
+
+func mcpTextResultJSON(id json.RawMessage, text string, isError bool) json.RawMessage {
+	return mcpGUITaskResultJSON(id, text, isError, "", nil)
+}
+
+// OnUserSupplement 在用户发送补充指令（胶囊「补充一句」或聊天框非打断发送）时，
+// 优雅中止同会话的活跃 run_gui_task：允许 defer release_gui 正常收尾，并以 isError=false 回交主 Agent。
+func (h *Hub) OnUserSupplement(ev conv.PhoneHostEvent) bool {
+	var (
+		taskCancels     []context.CancelFunc
+		internalCancels []*pendingCall
+	)
+	h.mu.Lock()
+	var matchedTaskIDs map[string]struct{}
+	for id, task := range h.guiTasks {
+		if task.matchesCancelEvent(ev) && task.tryMarkSupplemented() {
+			taskCancels = append(taskCancels, task.taskCancel)
+			if matchedTaskIDs == nil {
+				matchedTaskIDs = map[string]struct{}{}
+			}
+			matchedTaskIDs[id] = struct{}{}
+		}
+	}
+	if len(matchedTaskIDs) > 0 {
+		internalCancels = h.collectTaskInternalCancelsLocked(func(taskID string) bool {
+			_, ok := matchedTaskIDs[taskID]
+			return ok
+		})
+	}
+	h.mu.Unlock()
+
+	for _, cancel := range taskCancels {
+		cancel()
+	}
+	for _, p := range internalCancels {
+		p.cancelIfSent()
+	}
+	return len(taskCancels) > 0
+}
+
+// TaskOutput 返回指定对话当前活跃 run_gui_task 的托管步进日志；无活跃任务时 ok 为 false。
+func (h *Hub) TaskOutput(convKey string) (string, bool) {
+	if convKey == "" {
+		return "", false
+	}
+	h.mu.Lock()
+	var target *activeGUITask
+	for _, task := range h.guiTasks {
+		if task.initialConvKey == convKey {
+			target = task
+			break
+		}
+	}
+	h.mu.Unlock()
+	if target == nil {
+		return "", false
+	}
+	return target.liveOutput(), true
 }
 
 func mcpTextToolReply(id json.RawMessage, text string, isError bool) map[string]any {
@@ -309,8 +526,8 @@ func (h *Hub) handleRunGUITask(
 	}
 	h.clearWaiterLocked(waiter)
 
-	// 裁剪显式 extra_tools 中命中禁令或递归工具名并记告警。
-	cleanExtra, extraWarnings := sanitizeExtraTools(params.extraTools, target.hasBinding, target.binding)
+	// 裁剪显式 extra_tools 中命中禁令、递归或未知工具名并记告警。
+	cleanExtra, extraWarnings := sanitizeExtraTools(params.extraTools, target.hasBinding, target.binding, target.providerSnap.Tools)
 	params.extraTools = cleanExtra
 
 	effectiveMax := params.maxTurns
@@ -365,9 +582,21 @@ func (h *Hub) handleRunGUITask(
 	return core.Later, nil
 }
 
-func sanitizeExtraTools(raw []string, hasBinding bool, binding conv.PhoneBinding) (clean []string, warnings []string) {
+func sanitizeExtraTools(raw []string, hasBinding bool, binding conv.PhoneBinding, providerTools []json.RawMessage) (clean []string, warnings []string) {
 	if len(raw) == 0 {
 		return nil, nil
+	}
+	var known map[string]bool
+	if len(providerTools) > 0 {
+		known = make(map[string]bool, len(providerTools))
+		for _, rt := range providerTools {
+			var head struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(rt, &head) == nil && head.Name != "" {
+				known[head.Name] = true
+			}
+		}
 	}
 	seen := make(map[string]struct{}, len(raw))
 	for _, item := range raw {
@@ -386,9 +615,126 @@ func sanitizeExtraTools(raw []string, hasBinding bool, binding conv.PhoneBinding
 			warnings = append(warnings, fmt.Sprintf("已跳过被当前对话规则禁用的扩展工具：%s", name))
 			continue
 		}
+		if len(known) > 0 && !known[name] {
+			warnings = append(warnings, fmt.Sprintf("未在手机工具清单中找到扩展工具：%s（可能拼写有误或当前版本不支持）", name))
+			continue
+		}
 		clean = append(clean, name)
 	}
 	return clean, warnings
+}
+
+func phoneToolLabel(name string) string {
+	switch name {
+	case "screen":
+		return "观察屏幕"
+	case "tap":
+		return "点按"
+	case "long_press":
+		return "长按"
+	case "swipe":
+		return "滑动"
+	case "scroll":
+		return "滚动"
+	case "type_text":
+		return "输入文本"
+	case "press_key":
+		return "按键"
+	case "wait":
+		return "等待"
+	case "open_app":
+		return "打开应用"
+	case "run_steps":
+		return "批量操作"
+	case "show_to_user":
+		return "交给用户"
+	case "screen_record":
+		return "录屏"
+	case "release_gui":
+		return "释放控制"
+	case "clipboard":
+		return "剪贴板"
+	case "browser":
+		return "浏览器"
+	case "":
+		return "整理结果"
+	default:
+		return name
+	}
+}
+
+func formatPhaseHint(turn, maxTurns int, phase, detail string) string {
+	if turn <= 0 {
+		turn = 1
+	}
+	if maxTurns > 0 && turn > maxTurns {
+		turn = maxTurns
+	}
+	switch phase {
+	case "thinking":
+		return fmt.Sprintf("第 %d/%d 轮 · 视觉模型思考中", turn, maxTurns)
+	case "tool":
+		return fmt.Sprintf("第 %d/%d 轮 · %s", turn, maxTurns, phoneToolLabel(detail))
+	default:
+		if detail != "" {
+			return fmt.Sprintf("第 %d/%d 轮 · %s", turn, maxTurns, phoneToolLabel(detail))
+		}
+		return fmt.Sprintf("第 %d/%d 轮 · 执行中", turn, maxTurns)
+	}
+}
+
+func formatStepLogLine(ev fastgui.StepEvent, totalTurns int) string {
+	label := phoneToolLabel(ev.ToolName)
+	var b strings.Builder
+	fmt.Fprintf(&b, "[第 %d/%d 轮] %s（模型 %.1fs，工具 %.1fs", ev.Turn, totalTurns, label, ev.ModelDuration.Seconds(), ev.ToolDuration.Seconds())
+	if ev.IsError {
+		b.WriteString("，报错")
+	}
+	if ev.Guard != nil {
+		b.WriteString("，防卡死：")
+		b.WriteString(string(ev.Guard.Kind))
+	}
+	b.WriteString("）\n")
+	return b.String()
+}
+
+func logToken(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "-"
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if r <= ' ' || r == '=' {
+			b.WriteByte('_')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func logFastGUIDone(status fastgui.RunStatus, res fastgui.RunResult, failover bool) {
+	ep := res.EndpointID
+	if ep == "" {
+		ep = res.EndpointName
+	}
+	log.Printf(
+		"phonehub: fastgui_done status=%s endpoint=%s turns=%d wall_ms=%d model_ms=%d tool_ms=%d prompt_tok=%d cached_tok=%d comp_tok=%d reason_tok=%d tool_errors=%d guards=%d failover=%v",
+		logToken(string(status)),
+		logToken(ep),
+		res.Turns,
+		res.WallDuration.Milliseconds(),
+		res.ModelDuration.Milliseconds(),
+		res.ToolDuration.Milliseconds(),
+		res.Usage.PromptTokens,
+		res.Usage.CachedTokens,
+		res.Usage.CompletionTokens,
+		res.Usage.ReasoningTokens,
+		res.ToolErrors,
+		len(res.GuardTriggers),
+		failover,
+	)
 }
 
 func (h *Hub) runGUITask(task *activeGUITask) {
@@ -436,9 +782,30 @@ func (h *Hub) runGUITask(task *activeGUITask) {
 			h.mu.Unlock()
 		}
 
+		abortReason := task.getAbortReason()
+		supplemented := task.isSupplemented()
+		finalStatus := resolveGUITaskStatus(res.Status, abortReason, supplemented, runErr)
+		logFastGUIDone(finalStatus, res, res.FailoverFrom != "")
+
+		if h.onGUIProgress != nil && task.initialConvKey != "" {
+			doneLine := fmt.Sprintf("[结束] %s（共 %d 轮，耗时 %.1fs）\n", finalStatus, res.Turns, res.WallDuration.Seconds())
+			finalLog := task.markLiveDone(doneLine)
+			h.onGUIProgress(GUIProgressEvent{
+				ConvKey: task.initialConvKey,
+				HostKey: task.hostKey,
+				Output:  finalLog,
+				Done:    true,
+			})
+		}
+
+		var standbyID, standbyName string
+		if finalStatus == fastgui.StatusError && abortReason == "" && !errors.Is(runErr, fastgui.ErrBridgeTimeout) && h.standbyEndpoint != nil {
+			standbyID, standbyName = h.standbyEndpoint(res.EndpointID)
+		}
+
 		if task.caller != nil && !task.isCallerGone() {
-			text, isErr := formatGUITaskSummary(res, task.extraWarnings, task.getAbortReason(), runErr)
-			task.caller.Reply(task.replyID, mcpTextToolReply(task.mcpID, text, isErr), nil)
+			text, isErr := formatGUITaskSummary(res, task.extraWarnings, abortReason, supplemented, standbyID, standbyName, runErr)
+			task.caller.Reply(task.replyID, mcpGUITaskToolReply(task.mcpID, text, isErr, finalStatus, res.FinalScreenshot), nil)
 		}
 		h.guiWG.Done()
 	}()
@@ -453,8 +820,37 @@ func (h *Hub) runGUITask(task *activeGUITask) {
 		lastProgressTurn int
 		totalTurns       = task.effectiveMax
 	)
+	onPhase := func(turn, maxTurns int, phase, detail string) {
+		if maxTurns <= 0 {
+			maxTurns = totalTurns
+		}
+		hint := formatPhaseHint(turn, maxTurns, phase, detail)
+		_, out, done := task.setLiveHint(hint)
+		if h.onGUIProgress != nil && task.initialConvKey != "" && !done {
+			h.onGUIProgress(GUIProgressEvent{
+				ConvKey: task.initialConvKey,
+				HostKey: task.hostKey,
+				Hint:    hint,
+				Output:  out,
+				Done:    false,
+			})
+		}
+	}
 	onStep := func(ev fastgui.StepEvent) {
-		if ev.Turn <= 0 || task.caller == nil || task.isCallerGone() {
+		if ev.Turn <= 0 {
+			return
+		}
+		hint, out, done := task.appendLiveLog(formatStepLogLine(ev, totalTurns))
+		if h.onGUIProgress != nil && task.initialConvKey != "" && !done {
+			h.onGUIProgress(GUIProgressEvent{
+				ConvKey: task.initialConvKey,
+				HostKey: task.hostKey,
+				Hint:    hint,
+				Output:  out,
+				Done:    false,
+			})
+		}
+		if task.caller == nil || task.isCallerGone() {
 			return
 		}
 		progMu.Lock()
@@ -469,10 +865,7 @@ func (h *Hub) runGUITask(task *activeGUITask) {
 		if progress > totalTurns {
 			progress = totalTurns
 		}
-		msg := fmt.Sprintf("第 %d/%d 轮：整理结果", progress, totalTurns)
-		if ev.ToolName != "" {
-			msg = fmt.Sprintf("第 %d/%d 轮：%s", progress, totalTurns, ev.ToolName)
-		}
+		msg := fmt.Sprintf("第 %d/%d 轮：%s", progress, totalTurns, phoneToolLabel(ev.ToolName))
 		_ = task.caller.Send(map[string]any{
 			"type":     "zeta_progress",
 			"progress": progress,
@@ -482,39 +875,63 @@ func (h *Hub) runGUITask(task *activeGUITask) {
 	}
 
 	opts := fastgui.Config{
-		DisplayMode:          task.params.displayMode,
-		MaxTurns:             task.effectiveMax,
-		MaxImageEdge:         task.params.imageMaxEdge,
-		ExtraTools:           task.params.extraTools,
-		AllowAllTools:        task.params.allowAllTools,
-		SkipReleaseOnSuccess: !task.params.releaseGUI,
-		OnStep:               onStep,
+		DisplayMode:           task.params.displayMode,
+		MaxTurns:              task.effectiveMax,
+		MaxImageEdge:          task.params.imageMaxEdge,
+		ExtraTools:            task.params.extraTools,
+		AllowAllTools:         task.params.allowAllTools,
+		SkipReleaseOnSuccess:  !task.params.releaseGUI,
+		ReturnFinalScreenshot: task.params.returnFinalScreenshot,
+		OnPhase:               onPhase,
+		OnStep:                onStep,
 	}
 	res, runErr = h.fastGUI.Run(task.taskCtx, caller, task.params.task, opts)
+	task.markFinished()
 }
 
-func formatGUITaskSummary(res fastgui.RunResult, extraWarnings []string, abortReason string, runErr error) (string, bool) {
-	status := res.Status
+const statusInterruptedByUser fastgui.RunStatus = "interrupted_by_user"
+
+func resolveGUITaskStatus(status fastgui.RunStatus, abortReason string, supplemented bool, runErr error) fastgui.RunStatus {
+	if abortReason != "" {
+		return fastgui.StatusError
+	}
+	if supplemented && (status == fastgui.StatusCancelled || (status == "" && errors.Is(runErr, context.Canceled))) {
+		return statusInterruptedByUser
+	}
+	if status != "" {
+		return status
+	}
+	if runErr != nil {
+		if errors.Is(runErr, context.Canceled) {
+			return fastgui.StatusCancelled
+		}
+		return fastgui.StatusError
+	}
+	return fastgui.StatusCompleted
+}
+
+func joinInts(nums []int) string {
+	parts := make([]string, len(nums))
+	for i, n := range nums {
+		parts[i] = strconv.Itoa(n)
+	}
+	return strings.Join(parts, ",")
+}
+
+func formatGUITaskSummary(res fastgui.RunResult, extraWarnings []string, abortReason string, supplemented bool, standbyID, standbyName string, runErr error) (string, bool) {
+	status := resolveGUITaskStatus(res.Status, abortReason, supplemented, runErr)
+	isInterrupted := status == statusInterruptedByUser
 	errText := strings.TrimSpace(res.Error)
 	if abortReason != "" {
-		status = fastgui.StatusError
 		errText = abortReason
-	} else if status == "" {
-		if runErr != nil {
-			if errors.Is(runErr, context.Canceled) {
-				status = fastgui.StatusCancelled
-			} else {
-				status = fastgui.StatusError
-			}
-		} else {
-			status = fastgui.StatusCompleted
-		}
+	} else if isInterrupted {
+		errText = ""
 	}
 
-	isError := status == fastgui.StatusError || status == fastgui.StatusCancelled || runErr != nil
+	isError := status == fastgui.StatusError || status == fastgui.StatusCancelled || (runErr != nil && !isInterrupted)
 	if status == fastgui.StatusCancelled && errText == "" {
 		errText = "任务已取消"
-	} else if errText == "" && runErr != nil {
+	} else if !isInterrupted && errText == "" && runErr != nil {
 		errText = fastgui.FormatAPIError(runErr, "")
 	}
 
@@ -525,10 +942,48 @@ func formatGUITaskSummary(res fastgui.RunResult, extraWarnings []string, abortRe
 		b.WriteString("\nendpoint: ")
 		b.WriteString(ep)
 	}
+	if from := strings.TrimSpace(res.FailoverFrom); from != "" {
+		b.WriteString("\nfailover_from: ")
+		b.WriteString(from)
+	}
+	if sid := strings.TrimSpace(standbyID); sid != "" {
+		b.WriteString("\nstandby_endpoint_id: ")
+		b.WriteString(sid)
+		if sname := strings.TrimSpace(standbyName); sname != "" {
+			b.WriteString("\nstandby_endpoint_name: ")
+			b.WriteString(sname)
+		}
+	}
 	b.WriteString("\nturns: ")
 	b.WriteString(strconv.Itoa(res.Turns))
+	b.WriteString("\nwall_ms: ")
+	b.WriteString(strconv.FormatInt(res.WallDuration.Milliseconds(), 10))
+	b.WriteString("\nmodel_ms: ")
+	b.WriteString(strconv.FormatInt(res.ModelDuration.Milliseconds(), 10))
+	b.WriteString("\ntool_ms: ")
+	b.WriteString(strconv.FormatInt(res.ToolDuration.Milliseconds(), 10))
 	b.WriteString("\nreleased_gui: ")
 	b.WriteString(strconv.FormatBool(res.ReleasedGUI))
+
+	if from := strings.TrimSpace(res.FailoverFrom); from != "" {
+		b.WriteString("\nfailover_note: 主端点「")
+		b.WriteString(from)
+		b.WriteString("」故障，已自动降级")
+		if ep := strings.TrimSpace(res.EndpointName); ep != "" {
+			b.WriteString("至「")
+			b.WriteString(ep)
+			b.WriteString("」")
+		}
+		if reason := strings.TrimSpace(res.FailoverReason); reason != "" {
+			b.WriteString("（")
+			b.WriteString(reason)
+			b.WriteString("）")
+		}
+	}
+	if isInterrupted {
+		b.WriteString("\nnote: ")
+		b.WriteString(userSupplementNote)
+	}
 
 	if reply := strings.TrimSpace(res.Reply); reply != "" {
 		b.WriteString("\nreply:\n")
@@ -560,6 +1015,43 @@ func formatGUITaskSummary(res fastgui.RunResult, extraWarnings []string, abortRe
 			b.WriteString("\n- ")
 			b.WriteString(w)
 		}
+	}
+
+	if res.Usage.PromptTokens > 0 || res.Usage.CachedTokens > 0 || res.Usage.CompletionTokens > 0 || res.Usage.ReasoningTokens > 0 {
+		fmt.Fprintf(&b, "\nusage: prompt=%d cached=%d completion=%d reasoning=%d",
+			res.Usage.PromptTokens, res.Usage.CachedTokens, res.Usage.CompletionTokens, res.Usage.ReasoningTokens)
+	}
+	if len(res.Steps) > 0 {
+		b.WriteString("\nsteps:")
+		for _, st := range res.Steps {
+			tool := st.ToolName
+			if tool == "" {
+				tool = "reply"
+			}
+			fmt.Fprintf(&b, "\n- t%d %s model=%dms tool=%dms",
+				st.Turn, tool, st.ModelDuration.Milliseconds(), st.ToolDuration.Milliseconds())
+			if st.IsError {
+				b.WriteString(" error")
+			}
+			if st.Guard != nil {
+				b.WriteString(" guard=")
+				b.WriteString(string(st.Guard.Kind))
+			}
+		}
+	}
+	if len(res.GuardTriggers) > 0 {
+		b.WriteString("\nguard_triggers:")
+		for _, g := range res.GuardTriggers {
+			fmt.Fprintf(&b, "\n- t%d %s: %s", g.Turn, g.Kind, strings.TrimSpace(g.Message))
+		}
+	}
+	if len(res.BlackFrameTurns) > 0 {
+		b.WriteString("\nblack_frame_turns: ")
+		b.WriteString(joinInts(res.BlackFrameTurns))
+	}
+	if len(res.ANRDialogTurns) > 0 {
+		b.WriteString("\nanr_dialog_turns: ")
+		b.WriteString(joinInts(res.ANRDialogTurns))
 	}
 	return b.String(), isError
 }

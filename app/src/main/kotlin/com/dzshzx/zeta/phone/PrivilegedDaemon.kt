@@ -1,18 +1,26 @@
 package com.dzshzx.zeta.phone
 
+import android.content.Context
+import android.hardware.display.VirtualDisplay
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.system.Os
+import android.view.Surface
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.Base64
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 /**
@@ -220,7 +228,215 @@ object PrivilegedDaemon {
         )
     }
 
-    internal class ActionsCommandHandler(private val actions: PrivilegedActions) : CommandHandler {
+    internal interface VirtualDisplayController {
+        fun createDisplay(
+            authority: String,
+            token: String,
+            width: Int,
+            height: Int,
+            dpi: Int,
+            displayName: String,
+        ): Int
+
+        fun sleepDisplay(displayId: Int)
+
+        fun wakeDisplay(displayId: Int)
+
+        fun releaseDisplay(displayId: Int)
+
+        fun removeTasksOnDisplay(displayId: Int): Int
+
+        fun releaseAll()
+    }
+
+    /** 守护进程主 Looper 上的多虚拟屏托管器：每块屏独立 `appToken` 与 `Surface`，复用 [VdSurfaceProvider] 与 [VdHelper]。 */
+    internal class DaemonVirtualDisplayHost(
+        private val mainHandler: Handler,
+        private val systemContextProvider: () -> Context?,
+        private val actions: PrivilegedActions,
+    ) : VirtualDisplayController {
+        private class Entry(val display: VirtualDisplay, val surface: Surface)
+
+        private val displays = ConcurrentHashMap<Int, Entry>()
+
+        private fun <T> onMain(timeoutMs: Long = VD_OP_TIMEOUT_MS, block: () -> T): T {
+            if (Looper.myLooper() == mainHandler.looper) return block()
+            val future = CompletableFuture<T>()
+            if (
+                !mainHandler.post {
+                    try {
+                        future.complete(block())
+                    } catch (t: Throwable) {
+                        future.completeExceptionally(t)
+                    }
+                }
+            ) {
+                throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_RUNTIME,
+                    "main looper unavailable",
+                )
+            }
+            return try {
+                future.get(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (e: java.util.concurrent.ExecutionException) {
+                val cause = e.cause
+                if (cause is PrivilegedActions.ActionException) throw cause
+                throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_RUNTIME,
+                    "${cause?.javaClass?.simpleName}: ${cause?.message.orEmpty()}",
+                    cause,
+                )
+            } catch (e: java.util.concurrent.TimeoutException) {
+                throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_RUNTIME,
+                    "virtual display op timed out",
+                    e,
+                )
+            }
+        }
+
+        override fun createDisplay(
+            authority: String,
+            token: String,
+            width: Int,
+            height: Int,
+            dpi: Int,
+            displayName: String,
+        ): Int {
+            if (actions.currentUid() != PrivilegedActions.SYSTEM_UID) {
+                throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_PERM,
+                    "create_vd requires system uid",
+                )
+            }
+            val w = width.coerceIn(320, 4096)
+            val h = height.coerceIn(320, 4096)
+            val d = dpi.coerceIn(120, 960)
+            val name = displayName.trim().ifEmpty { VdHelper.NAME }
+            return onMain(VD_CREATE_TIMEOUT_MS) {
+                val surface =
+                    VdHelper.acquireSurface(authority, token)
+                        ?: throw PrivilegedActions.ActionException(
+                            PrivilegedActions.ERR_NO_SERVICE,
+                            "surface unavailable",
+                        )
+                var created: VirtualDisplay? = null
+                try {
+                    created =
+                        VdHelper.create(
+                            surface = surface,
+                            width = w,
+                            height = h,
+                            dpi = d,
+                            displayName = name,
+                            systemContext = systemContextProvider(),
+                        )
+                    val id = created.display.displayId
+                    val flags = created.display.flags
+                    if (
+                        id <= 0 ||
+                            (flags and VdHelper.REQUIRED_DISPLAY_FLAGS) !=
+                                VdHelper.REQUIRED_DISPLAY_FLAGS
+                    ) {
+                        throw PrivilegedActions.ActionException(
+                            PrivilegedActions.ERR_RUNTIME,
+                            "display $id flags=0x${Integer.toHexString(flags)} lacks trusted/own-focus/no-steal",
+                        )
+                    }
+                    VdHelper.hideIme(id)?.let { problem ->
+                        throw PrivilegedActions.ActionException(
+                            PrivilegedActions.ERR_RUNTIME,
+                            problem,
+                        )
+                    }
+                    VdHelper.lockPortrait(id, name)
+                    displays[id] = Entry(created, surface)
+                    id
+                } catch (t: Throwable) {
+                    runCatching { created?.release() }
+                    runCatching { surface.release() }
+                    throw t
+                }
+            }
+        }
+
+        override fun sleepDisplay(displayId: Int) {
+            if (displayId <= 0) {
+                throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_BAD_ARGS,
+                    "bad displayId $displayId",
+                )
+            }
+            onMain {
+                val entry =
+                    displays[displayId]
+                        ?: throw PrivilegedActions.ActionException(
+                            PrivilegedActions.ERR_NO_DISPLAY,
+                            "display $displayId not hosted",
+                        )
+                entry.display.setSurface(null)
+            }
+        }
+
+        override fun wakeDisplay(displayId: Int) {
+            if (displayId <= 0) {
+                throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_BAD_ARGS,
+                    "bad displayId $displayId",
+                )
+            }
+            onMain {
+                val entry =
+                    displays[displayId]
+                        ?: throw PrivilegedActions.ActionException(
+                            PrivilegedActions.ERR_NO_DISPLAY,
+                            "display $displayId not hosted",
+                        )
+                entry.display.setSurface(entry.surface)
+            }
+        }
+
+        override fun releaseDisplay(displayId: Int) {
+            if (displayId <= 0) return
+            onMain {
+                val entry = displays.remove(displayId) ?: return@onMain
+                runCatching { entry.display.release() }
+                runCatching { entry.surface.release() }
+            }
+        }
+
+        override fun removeTasksOnDisplay(displayId: Int): Int {
+            if (displayId <= 0) {
+                throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_BAD_ARGS,
+                    "refusing to remove tasks on display $displayId",
+                )
+            }
+            return actions.removeTasksOnDisplay(displayId)
+        }
+
+        override fun releaseAll() {
+            val entries = displays.values.toList()
+            displays.clear()
+            if (entries.isEmpty()) return
+            val releaseWork = {
+                for (entry in entries) {
+                    runCatching { entry.display.release() }
+                    runCatching { entry.surface.release() }
+                }
+            }
+            if (Looper.myLooper() == mainHandler.looper) {
+                releaseWork()
+            } else {
+                runCatching { onMain { releaseWork() } }.onFailure { releaseWork() }
+            }
+        }
+    }
+
+    internal class ActionsCommandHandler(
+        private val actions: PrivilegedActions,
+        private val vdController: VirtualDisplayController? = null,
+    ) : CommandHandler {
         override fun handle(lane: String, op: String, args: List<String>): CommandResultFrame =
             when (op) {
                 "ping" -> CommandResultFrame.Ok("pong")
@@ -409,6 +625,82 @@ object PrivilegedDaemon {
                     // 缩放、luma 与 JPEG/Base64 均已在 daemon-rpc 线程锁外完成，此处直接回载荷
                     CommandResultFrame.Ok(formatCaptureDisplayPayload(captured))
                 }
+                "create_vd" -> {
+                    val controller =
+                        vdController
+                            ?: throw PrivilegedActions.ActionException(
+                                PrivilegedActions.ERR_UNSUPPORTED,
+                                "virtual displays unavailable in this daemon",
+                            )
+                    val authority =
+                        args.getOrNull(0)?.takeIf { it.isNotEmpty() }
+                            ?: throw PrivilegedActions.ActionException(
+                                PrivilegedActions.ERR_BAD_ARGS,
+                                "create_vd missing authority",
+                            )
+                    val token =
+                        args.getOrNull(1)?.takeIf { it.isNotEmpty() }
+                            ?: throw PrivilegedActions.ActionException(
+                                PrivilegedActions.ERR_BAD_ARGS,
+                                "create_vd missing token",
+                            )
+                    val width = reqInt(args, 2, op)
+                    val height = reqInt(args, 3, op)
+                    val dpi = reqInt(args, 4, op)
+                    val displayName = decodeB64Opt(args, 5) ?: VdHelper.NAME
+                    val id =
+                        controller.createDisplay(authority, token, width, height, dpi, displayName)
+                    CommandResultFrame.Ok(id.toString())
+                }
+                "sleep_vd" -> {
+                    val controller =
+                        vdController
+                            ?: throw PrivilegedActions.ActionException(
+                                PrivilegedActions.ERR_UNSUPPORTED,
+                                "virtual displays unavailable in this daemon",
+                            )
+                    val displayId = reqInt(args, 0, op)
+                    controller.sleepDisplay(displayId)
+                    CommandResultFrame.Ok()
+                }
+                "wake_vd" -> {
+                    val controller =
+                        vdController
+                            ?: throw PrivilegedActions.ActionException(
+                                PrivilegedActions.ERR_UNSUPPORTED,
+                                "virtual displays unavailable in this daemon",
+                            )
+                    val displayId = reqInt(args, 0, op)
+                    controller.wakeDisplay(displayId)
+                    CommandResultFrame.Ok()
+                }
+                "release_vd" -> {
+                    val controller =
+                        vdController
+                            ?: throw PrivilegedActions.ActionException(
+                                PrivilegedActions.ERR_UNSUPPORTED,
+                                "virtual displays unavailable in this daemon",
+                            )
+                    val displayId = reqInt(args, 0, op)
+                    controller.releaseDisplay(displayId)
+                    CommandResultFrame.Ok()
+                }
+                "remove_tasks_on_display" -> {
+                    val displayId = reqInt(args, 0, op)
+                    if (displayId <= 0) {
+                        throw PrivilegedActions.ActionException(
+                            PrivilegedActions.ERR_BAD_ARGS,
+                            "refusing to remove tasks on display $displayId",
+                        )
+                    }
+                    val removed =
+                        if (vdController != null) {
+                            vdController.removeTasksOnDisplay(displayId)
+                        } else {
+                            actions.removeTasksOnDisplay(displayId)
+                        }
+                    CommandResultFrame.Ok(removed.toString())
+                }
                 else -> CommandResultFrame.Err(PrivilegedActions.ERR_UNSUPPORTED, "unknown op: $op")
             }
     }
@@ -447,18 +739,50 @@ object PrivilegedDaemon {
                 System.out.flush()
                 exitProcess(1)
             }
+            if (Looper.getMainLooper() == null) Looper.prepareMainLooper()
+            val mainHandler = Handler(Looper.getMainLooper())
+            var systemContext: Context? = null
+            if (uid == PrivilegedActions.SYSTEM_UID) {
+                systemContext =
+                    runCatching {
+                        val activityThread = Class.forName("android.app.ActivityThread")
+                        val thread = activityThread.getMethod("systemMain").invoke(null)
+                        activityThread.getMethod("getSystemContext").invoke(thread) as Context
+                    }
+                        .getOrNull()
+            }
             val actions = PrivilegedActions()
+            val vdHost =
+                if (uid == PrivilegedActions.SYSTEM_UID) {
+                    DaemonVirtualDisplayHost(
+                        mainHandler = mainHandler,
+                        systemContextProvider = { systemContext },
+                        actions = actions,
+                    )
+                } else {
+                    null
+                }
             val server =
                 Server(
                     input = System.`in`,
                     output = System.out,
-                    handler = ActionsCommandHandler(actions),
+                    handler = ActionsCommandHandler(actions, vdHost),
                     pid = Process.myPid(),
                     uid = uid,
                     idleTimeoutMs = idleTimeoutMs,
-                    onCleanup = actions::cancelActiveDown,
+                    onCleanup = {
+                        actions.cancelActiveDown()
+                        vdHost?.releaseAll()
+                    },
                 )
-            server.run()
+            thread(name = "daemon-server", isDaemon = true) {
+                try {
+                    server.run()
+                } finally {
+                    exitProcess(0)
+                }
+            }
+            Looper.loop()
             exitProcess(0)
         } catch (t: Throwable) {
             val cause = (t as? java.lang.reflect.InvocationTargetException)?.cause ?: t
@@ -526,4 +850,6 @@ object PrivilegedDaemon {
     private fun sanitizeLine(raw: String): String = raw.replace('\r', ' ').replace('\n', ' ').trim()
 
     private const val RPC_THREADS = 2
+    private const val VD_OP_TIMEOUT_MS = 5_000L
+    private const val VD_CREATE_TIMEOUT_MS = 10_000L
 }

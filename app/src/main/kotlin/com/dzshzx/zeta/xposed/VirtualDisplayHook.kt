@@ -2,21 +2,19 @@ package com.dzshzx.zeta.xposed
 
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.hardware.display.VirtualDisplayConfig
 import android.os.IBinder
 import android.os.SystemClock
 import android.view.Display
 import android.view.Surface
+import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.WmsExcludeConfig
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -133,14 +131,10 @@ internal object VirtualDisplayPolicy {
      */
     fun isTrustedCreatorUid(ownerUid: Int, moduleUid: Int): Boolean {
         if (ownerUid == SYSTEM_UID || ownerUid == ROOT_UID) return true
-        if (
-            !PackageIntegrityVerifier.isValidAppUid(ownerUid) ||
-                !PackageIntegrityVerifier.isValidAppUid(moduleUid)
-        ) {
+        if (!PackageIdentity.isValidAppUid(ownerUid) || !PackageIdentity.isValidAppUid(moduleUid)) {
             return false
         }
-        return PackageIntegrityVerifier.appIdOf(ownerUid) ==
-            PackageIntegrityVerifier.appIdOf(moduleUid)
+        return PackageIdentity.appIdOf(ownerUid) == PackageIdentity.appIdOf(moduleUid)
     }
 
     fun shouldResumeAfterHandoff(
@@ -598,7 +592,7 @@ internal object VirtualDisplaySignature {
  * 面向 `ActivityStarter.computeLaunchingTaskFlags()` 后置回调的托管虚拟屏去动画子模块（纯 JVM 可测）：
  * - 严禁 Hook `Transition.collect` / `collectExistenceChange`（`!isCollecting()` 时 `setNoAnimation` 必抛
  *   `IllegalStateException`）；
- * - 仅当目标屏命中本包 [ManagedDisplayRegistry] 且 `vd_no_anim_enabled` 热开关开启时， 设置 `mLaunchFlags |=
+ * - 仅当目标屏命中本包 [ManagedDisplayRegistry] 且去动画启用时，设置 `mLaunchFlags |=
  *   Intent.FLAG_ACTIVITY_NO_ANIMATION` 与 `mNoAnimation = true`；
  * - 主屏与非托管屏零触碰，兼容 AOSP Android 15–17 与 HyperOS 4 继承/扩展签名。
  */
@@ -887,67 +881,21 @@ internal class CachedDisplayIdAccessor(
     }
 }
 
-/** 虚拟屏增强模块的配置键定义（RemotePreferences 组 `zeta_xposed`）。 */
-internal object VirtualDisplayHookConfig {
-    const val PREFS_GROUP = WmsExcludeConfig.PREFS_GROUP
-    const val KEY_ENABLED = "vd_hook_enabled"
-    const val KEY_SCREEN_OFF_KEEP_ALIVE = "vd_screen_off_keep_alive"
-    const val KEY_NO_ANIM_ENABLED = WmsExcludeConfig.KEY_VD_NO_ANIM_ENABLED
-    const val DEFAULT_ENABLED = true
-    const val DEFAULT_SCREEN_OFF_KEEP_ALIVE = true
-    const val DEFAULT_NO_ANIM_ENABLED = WmsExcludeConfig.DEFAULT_VD_NO_ANIM_ENABLED
-}
-
 /**
  * 后台虚拟屏 system_server 增强模块（libxposed API 102，`system` 作用域，100% 净室实现）：
- * - 默认开启；支持 RemotePreferences 热开关即时卸载；
+ * - 默认常开；
  * - 全部 Hook 启用 `ExceptionMode.PROTECTIVE` + 连续 3 次异常自动熔断解绑并静默回落至 `VdHelper`；
  * - 全部框架内部回调走 `Invoker.Type.ORIGIN` + [ReentrancyGuard] 杜绝递归重入；
  * - 严格仅作用于 [AppVariant.virtualDisplayName] 名下的本包虚拟屏，绝不干扰系统或第三方虚拟屏。
  */
 internal object VirtualDisplayHook {
-    private val enabled = AtomicBoolean(VirtualDisplayHookConfig.DEFAULT_ENABLED)
-    private val screenOffKeepAlive =
-        AtomicBoolean(VirtualDisplayHookConfig.DEFAULT_SCREEN_OFF_KEEP_ALIVE)
-    private val noAnimEnabled = AtomicBoolean(VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED)
     private val reentrancy = ReentrancyGuard()
     private val allBreakers = ArrayList<HookCircuitBreaker>()
-    @Volatile private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     fun install(module: XposedModule, loader: ClassLoader, variant: AppVariant) {
         val log = ModuleLog(module, variant.virtualDisplayTag)
         try {
-            val prefs = runCatching {
-                module.getRemotePreferences(VirtualDisplayHookConfig.PREFS_GROUP)
-            }
-                .getOrNull()
-            enabled.set(
-                prefs?.getBoolean(
-                    VirtualDisplayHookConfig.KEY_ENABLED,
-                    VirtualDisplayHookConfig.DEFAULT_ENABLED,
-                ) ?: VirtualDisplayHookConfig.DEFAULT_ENABLED,
-            )
-            screenOffKeepAlive.set(
-                prefs?.getBoolean(
-                    VirtualDisplayHookConfig.KEY_SCREEN_OFF_KEEP_ALIVE,
-                    VirtualDisplayHookConfig.DEFAULT_SCREEN_OFF_KEEP_ALIVE,
-                ) ?: VirtualDisplayHookConfig.DEFAULT_SCREEN_OFF_KEEP_ALIVE,
-            )
-            noAnimEnabled.set(
-                prefs?.getBoolean(
-                    VirtualDisplayHookConfig.KEY_NO_ANIM_ENABLED,
-                    VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED,
-                ) ?: VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED,
-            )
-
             val registry = ManagedDisplayRegistry(variant.virtualDisplayName)
-            attachPrefsListener(prefs, registry, log)
-
-            if (!enabled.get()) {
-                log.info("未装：RemotePreferences 已关闭虚拟屏增强，静默沿用 VdHelper 路径")
-                return
-            }
-
             val probes = VirtualDisplaySignature.probe(loader)
             log.info(
                 "签名探测：${probes.joinToString("；") { "${it.subsystem}=${if (it.matched) "OK" else "SKIP"}(${it.detail})" }}",
@@ -1021,40 +969,6 @@ internal object VirtualDisplayHook {
         }
     }
 
-    private fun attachPrefsListener(
-        prefs: SharedPreferences?,
-        registry: ManagedDisplayRegistry,
-        log: ModuleLog,
-    ) {
-        if (prefs == null) return
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
-            when (key) {
-                VirtualDisplayHookConfig.KEY_ENABLED -> {
-                    val next = sp.getBoolean(key, VirtualDisplayHookConfig.DEFAULT_ENABLED)
-                    enabled.set(next)
-                    if (!next) {
-                        registry.clear()
-                        log.info("热关闭：已暂停虚拟屏增强并清空登记表，静默回落 VdHelper")
-                    } else {
-                        log.info("热开启：已恢复虚拟屏增强")
-                    }
-                }
-                VirtualDisplayHookConfig.KEY_SCREEN_OFF_KEEP_ALIVE -> {
-                    screenOffKeepAlive.set(
-                        sp.getBoolean(key, VirtualDisplayHookConfig.DEFAULT_SCREEN_OFF_KEEP_ALIVE),
-                    )
-                }
-                VirtualDisplayHookConfig.KEY_NO_ANIM_ENABLED -> {
-                    val next = sp.getBoolean(key, VirtualDisplayHookConfig.DEFAULT_NO_ANIM_ENABLED)
-                    noAnimEnabled.set(next)
-                    log.info("热切换虚拟屏去动画：enabled=$next")
-                }
-            }
-        }
-        prefListener = listener
-        runCatching { prefs.registerOnSharedPreferenceChangeListener(listener) }
-    }
-
     private fun uninstallAll() {
         val snapshot =
             synchronized(allBreakers) { allBreakers.toList().also { allBreakers.clear() } }
@@ -1089,10 +1003,9 @@ internal object VirtualDisplayHook {
         val contextField =
             StructuralMatcher.findField(dms, VirtualDisplaySignature.contextFieldQuery())
         val rawModuleUid = module.moduleApplicationInfo.uid
-        val rawModuleSourceDir = module.moduleApplicationInfo.sourceDir
         val resolvedModuleUid =
             AtomicInteger(
-                if (PackageIntegrityVerifier.isValidAppUid(rawModuleUid)) rawModuleUid else -1,
+                if (PackageIdentity.isValidAppUid(rawModuleUid)) rawModuleUid else -1,
             )
         val removeMethod =
             StructuralMatcher.findMethod(vda, VirtualDisplaySignature.removeDeviceQuery())
@@ -1107,8 +1020,13 @@ internal object VirtualDisplayHook {
                 .setId("${variant.packageName}.vd.track.create")
                 .intercept { chain ->
                     val result = chain.proceed()
-                    if (enabled.get() && !breaker.isTripped) {
+                    if (!breaker.isTripped) {
                         breaker.runGuarded(fallback = {}) {
+                            val ctx = runCatching {
+                                contextField?.get(chain.getThisObject()) as? Context
+                            }
+                                .getOrNull()
+                            if (ctx != null) writeSystemServerReceiptOnce(ctx, variant)
                             val displayId = (result as? Int) ?: Display.INVALID_DISPLAY
                             val config = chain.getArg(0) as? VirtualDisplayConfig
                             val name = config?.name
@@ -1134,20 +1052,16 @@ internal object VirtualDisplayHook {
                                 if (
                                     ownerUid != VirtualDisplayPolicy.SYSTEM_UID &&
                                         ownerUid != VirtualDisplayPolicy.ROOT_UID &&
-                                        !PackageIntegrityVerifier.isValidAppUid(effectiveModuleUid)
+                                        !PackageIdentity.isValidAppUid(effectiveModuleUid)
                                 ) {
-                                    val pm = runCatching {
-                                        (contextField?.get(chain.getThisObject()) as? Context)
-                                            ?.packageManager
-                                    }
-                                        .getOrNull()
+                                    val pm = ctx?.packageManager
                                     when (
                                         val booted =
-                                            PackageIntegrityVerifier.bootstrapInstalled(
+                                            PackageIdentity.bootstrapInstalled(
                                                 pm = pm,
                                                 packageName = variant.packageName,
                                                 moduleUid = rawModuleUid,
-                                                moduleSourceDir = rawModuleSourceDir,
+                                                expectedCertSha256 = BuildConfig.MODULE_CERT_SHA256,
                                             )
                                     ) {
                                         is SelfIdentityResult.Anchored -> {
@@ -1204,7 +1118,7 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.track.surface")
                     .intercept { chain ->
                         val result = chain.proceed()
-                        if (enabled.get() && !breaker.isTripped) {
+                        if (!breaker.isTripped) {
                             breaker.runGuarded(fallback = {}) {
                                 val token = chain.getArg(0)
                                 val surface = chain.getArg(1) as? Surface
@@ -1262,8 +1176,7 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.focus.no-steal")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
-                            return@intercept orig
+                        if (breaker.isTripped || registry.isEmpty()) return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val displayId = readDisplayId(displayIdField, chain.getThisObject())
                             VirtualDisplayPolicy.canStealTopFocus(
@@ -1285,8 +1198,7 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.focus.own")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
-                            return@intercept orig
+                        if (breaker.isTripped || registry.isEmpty()) return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val displayId = readDisplayId(displayIdField, chain.getThisObject())
                             VirtualDisplayPolicy.hasOwnFocus(
@@ -1325,8 +1237,7 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.ime.dc-policy")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
-                            return@intercept orig
+                        if (breaker.isTripped || registry.isEmpty()) return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val id = readDisplayId(dcIdField, chain.getThisObject())
                             VirtualDisplayPolicy.effectiveImePolicy(
@@ -1352,8 +1263,7 @@ internal object VirtualDisplayHook {
                     .intercept { chain ->
                         // 先放行原方法，完整保留 WMS 自身的权限校验（checkCallingPermission）
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
-                            return@intercept orig
+                        if (breaker.isTripped || registry.isEmpty()) return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val displayId = (chain.getArg(0) as? Int) ?: Display.INVALID_DISPLAY
                             VirtualDisplayPolicy.effectiveImePolicy(
@@ -1384,8 +1294,7 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.ime.imms-$idx")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (!enabled.get() || breaker.isTripped || registry.isEmpty())
-                            return@intercept orig
+                        if (breaker.isTripped || registry.isEmpty()) return@intercept orig
                         breaker.runGuarded(fallback = { orig }) {
                             val targetDisplayId =
                                 (chain.getArg(0) as? Int) ?: Display.INVALID_DISPLAY
@@ -1430,13 +1339,7 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.screenoff.should-sleep")
                     .intercept { chain ->
                         val orig = chain.proceed()
-                        if (
-                            !enabled.get() ||
-                                !screenOffKeepAlive.get() ||
-                                breaker.isTripped ||
-                                reentrancy.isActive ||
-                                registry.isEmpty()
-                        ) {
+                        if (breaker.isTripped || reentrancy.isActive || registry.isEmpty()) {
                             return@intercept orig
                         }
                         breaker.runGuarded(fallback = { orig }) {
@@ -1455,7 +1358,7 @@ internal object VirtualDisplayHook {
                             VirtualDisplayPolicy.effectiveShouldSleep(
                                 isManaged = true,
                                 hasSurface = hasSurface,
-                                screenOffKeepAlive = screenOffKeepAlive.get(),
+                                screenOffKeepAlive = true,
                                 hasRootTasks = hasTasks,
                                 originalShouldSleep = (orig as? Boolean) == true,
                             )
@@ -1482,12 +1385,7 @@ internal object VirtualDisplayHook {
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .setId("${variant.packageName}.vd.screenoff.state")
                     .intercept { chain ->
-                        if (
-                            !enabled.get() ||
-                                !screenOffKeepAlive.get() ||
-                                breaker.isTripped ||
-                                registry.isEmpty()
-                        ) {
+                        if (breaker.isTripped || registry.isEmpty()) {
                             return@intercept chain.proceed()
                         }
                         val nextArgs =
@@ -1503,7 +1401,7 @@ internal object VirtualDisplayHook {
                                     VirtualDisplayPolicy.effectiveDisplayState(
                                         isManaged = true,
                                         hasSurface = hasSurface,
-                                        screenOffKeepAlive = screenOffKeepAlive.get(),
+                                        screenOffKeepAlive = true,
                                         requestedState = requested,
                                     )
                                 if (effective == requested) return@runGuarded null
@@ -1577,10 +1475,7 @@ internal object VirtualDisplayHook {
                     .setId("${variant.packageName}.vd.handoff.move-$idx")
                     .intercept { chain ->
                         val active =
-                            enabled.get() &&
-                                !breaker.isTripped &&
-                                !reentrancy.isActive &&
-                                !registry.isEmpty()
+                            !breaker.isTripped && !reentrancy.isActive && !registry.isEmpty()
                         val targetDisplayId =
                             if (active) (chain.getArg(1) as? Int) ?: Display.INVALID_DISPLAY
                             else Display.INVALID_DISPLAY
@@ -1671,8 +1566,8 @@ internal object VirtualDisplayHook {
                             noAnim.onAfterComputeLaunchingTaskFlags(
                                 starter = chain.getThisObject(),
                                 registry = registry,
-                                hookEnabled = enabled.get(),
-                                noAnimEnabled = noAnimEnabled.get(),
+                                hookEnabled = true,
+                                noAnimEnabled = true,
                                 breaker = breaker,
                             )
                             result

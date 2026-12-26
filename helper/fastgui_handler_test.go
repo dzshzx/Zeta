@@ -199,13 +199,13 @@ func TestFastGUITestHandlerContextCancelAndDrain(t *testing.T) {
 	store := sysops.NewSettingsStore(filepath.Join(dir, "settings.json"), "", nil)
 
 	started := make(chan struct{}, 2)
-	h := newFastGUITestHandler(store, func(ctx context.Context, _ openaiclient.ClientConfig) error {
+	h := newFastGUITestHandler(store, func(ctx context.Context, _ openaiclient.ClientConfig) (fastgui.ProbeResult, error) {
 		select {
 		case started <- struct{}{}:
 		default:
 		}
 		<-ctx.Done()
-		return ctx.Err()
+		return fastgui.ProbeResult{}, ctx.Err()
 	})
 
 	// 1. Context 取消穿透
@@ -724,5 +724,57 @@ func TestFastGUICorruptSettingsPreservesConfigErrorAndGentleDegrade(t *testing.T
 	if got.MaxTurns != next.EffectiveFastGUIMaxTurns() || got.StandbyCount != next.FastGUIStandbyCount() {
 		t.Fatalf("syncFastGUIService must keep MaxTurns=%d StandbyCount=%d, got %+v",
 			next.EffectiveFastGUIMaxTurns(), next.FastGUIStandbyCount(), got)
+	}
+}
+
+func TestFastGUIOnChangeSyncsFailoverPool(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(5 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"OK"}}]}`))
+	}))
+	defer srv.Close()
+
+	e, c := startOneShots(t)
+	epA := result(c, "system.save_fastgui_endpoint",
+		`"name":"Main","base_url":`+quoted(srv.URL+"/v1")+`,"model":"m1","api_key":"k-main","activate":true`)
+	epAID := asString(epA["fastgui_active_id"])
+	epB := result(c, "system.save_fastgui_endpoint",
+		`"name":"Bak","base_url":`+quoted(srv.URL+"/v1")+`,"model":"m2","api_key":"k-bak","allow_failover":true`)
+	var bakID string
+	for _, raw := range asList(epB["fastgui_endpoints"]) {
+		ep := asObj(raw)
+		if asString(ep["name"]) == "Bak" {
+			bakID = asString(ep["id"])
+			if ep["allow_failover"] != true {
+				t.Fatalf("expected allow_failover=true persisted on Bak: %v", ep)
+			}
+		}
+	}
+	if epAID == "" || bakID == "" {
+		t.Fatalf("missing ids: main=%q bak=%q", epAID, bakID)
+	}
+
+	// 验证 readFastGUIServiceConfig 把备用池喂给 fastgui.Service
+	store := sysops.NewSettingsStore(e.Settings, e.Idle, e.DetectDefaultHarness)
+	sc := readFastGUIServiceConfig(store, nil)
+	if len(sc.FailoverEndpoints) != 1 || sc.FailoverEndpoints[0].EndpointID != bakID || sc.FailoverEndpoints[0].APIKey != "k-bak" {
+		t.Fatalf("readFastGUIServiceConfig failover pool unexpected: %+v", sc.FailoverEndpoints)
+	}
+
+	// 验证 system.test_fastgui 返回非零 latency_ms
+	testRes := result(c, "system.test_fastgui", `"endpoint_id":`+quoted(epAID))
+	if testRes["ok"] != true {
+		t.Fatalf("test_fastgui failed: %v", testRes)
+	}
+	var lat int64
+	switch v := testRes["latency_ms"].(type) {
+	case json.Number:
+		lat, _ = v.Int64()
+	case float64:
+		lat = int64(v)
+	}
+	if lat < 1 {
+		t.Fatalf("expected latency_ms >= 1 in test_fastgui reply, got %v", testRes)
 	}
 }

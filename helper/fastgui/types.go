@@ -42,20 +42,25 @@ const (
 
 // Default tuning constants locked by controlled ablation and red-team audits.
 const (
-	DefaultMaxTurns               = 45
-	DefaultCompactTrigger         = 12
-	DefaultKeepLastImages         = 3
-	DefaultKeepLastReasoning      = 6
-	DefaultMinReasoningPruneChars = 6000
-	DefaultMaxImageEdge           = 1056
-	DefaultMaxTokens              = openaiclient.DefaultMaxTokens
-	DefaultRequestTimeout         = openaiclient.DefaultRequestTimeout
-	DefaultProbeTimeout           = 40 * time.Second
-	DefaultProbeMaxTokens         = 1024
-	DefaultToolTimeout            = 30 * time.Second
-	DefaultMaxToolTimeout         = 90 * time.Second
-	DefaultMaxConsecutiveTimeouts = 2
-	DefaultReleaseTimeout         = 5 * time.Second
+	DefaultMaxTurns                    = 45
+	DefaultCompactTrigger              = 12
+	DefaultKeepLastImages              = 3
+	DefaultTreeCompactTrigger          = 10
+	DefaultKeepLastTrees               = 3
+	DefaultKeepLastReasoning           = 6
+	DefaultMinReasoningPruneChars      = 6000
+	DefaultMaxImageEdge                = 1056
+	DefaultMaxTokens                   = openaiclient.DefaultMaxTokens
+	DefaultRequestTimeout              = openaiclient.DefaultRequestTimeout
+	DefaultFastGUIRequestTimeout       = 60 * time.Second
+	DefaultFastGUIHighReasoningTimeout = 90 * time.Second
+	DefaultProbeTimeout                = 40 * time.Second
+	DefaultProbeMaxTokens              = 1024
+	DefaultToolTimeout                 = 30 * time.Second
+	DefaultMaxToolTimeout              = 90 * time.Second
+	DefaultMaxConsecutiveTimeouts      = 2
+	DefaultReleaseTimeout              = 5 * time.Second
+	DefaultFailoverCooldown            = 15 * time.Minute
 )
 
 // Sentinel errors returned by fastgui components.
@@ -213,11 +218,13 @@ type Config struct {
 	SkipReleaseOnSuccess   bool
 	// KeepReasoning controls whether assistant reasoning_content is retained across turns.
 	// When nil, defaults to DefaultKeepReasoning(client.ReasoningEffort()) (true unless "none").
-	KeepReasoning    *bool
-	DisableLoopGuard bool
-	EndpointName     string
-	StandbyCount     int
-	OnStep           func(StepEvent)
+	KeepReasoning         *bool
+	DisableLoopGuard      bool
+	EndpointName          string
+	StandbyCount          int
+	ReturnFinalScreenshot bool
+	OnPhase               func(turn, maxTurns int, phase, detail string)
+	OnStep                func(StepEvent)
 }
 
 func (c Config) withDefaults() Config {
@@ -267,9 +274,13 @@ func (c Config) withDefaults() Config {
 // RunResult summarizes a completed Executor.Run or Service.Run invocation.
 type RunResult struct {
 	Status              RunStatus     `json:"status"`
+	EndpointID          string        `json:"endpoint_id,omitempty"`
 	EndpointName        string        `json:"endpoint_name,omitempty"`
+	FailoverFrom        string        `json:"failover_from,omitempty"`
+	FailoverReason      string        `json:"failover_reason,omitempty"`
 	Reply               string        `json:"reply"`
 	LastObservation     string        `json:"last_observation,omitempty"`
+	FinalScreenshot     *ContentBlock `json:"final_screenshot,omitempty"`
 	Warnings            []string      `json:"warnings,omitempty"`
 	Error               string        `json:"error,omitempty"`
 	Turns               int           `json:"turns"`
@@ -281,6 +292,7 @@ type RunResult struct {
 	BlackFrameTurns     []int         `json:"black_frame_turns,omitempty"`
 	ANRDialogTurns      []int         `json:"anr_dialog_turns,omitempty"`
 	ImagePruneTurns     []int         `json:"image_prune_turns,omitempty"`
+	TreePruneTurns      []int         `json:"tree_prune_turns,omitempty"`
 	ReasoningPruneTurns []int         `json:"reasoning_prune_turns,omitempty"`
 	Usage               TokenUsage    `json:"usage"`
 	ModelDuration       time.Duration `json:"model_duration"`

@@ -33,6 +33,7 @@ type fastGUIState struct {
 	enabled      bool
 	maxTurnsText string
 	mainWorking  bool
+	mainSaved    bool
 	mainProblem  error
 	edit         fastGUIEndpointForm
 	askDelete    bool
@@ -55,6 +56,7 @@ type fastGUIEndpointForm struct {
 	origBaseURL      string
 	model            string
 	effort           string
+	allowFailover    bool
 	hasKey           bool
 	keyRev           uint64
 	apiKey           string
@@ -65,6 +67,7 @@ type fastGUIEndpointForm struct {
 	testSnapshot     fastGUIEditSnapshot
 	problem          error
 	testOK           bool
+	testLatencyMs    int64
 	testErr          error
 	originCacheValid bool
 	originCacheOrig  string
@@ -132,14 +135,14 @@ func (e *fastGUIEndpointForm) snapshot() fastGUIEditSnapshot {
 	}
 }
 
-func (e *fastGUIEndpointForm) validTestResult() (bool, error) {
+func (e *fastGUIEndpointForm) validTestResult() (bool, int64, error) {
 	if !e.testOK && e.testErr == nil {
-		return false, nil
+		return false, 0, nil
 	}
 	if e.snapshot() != e.testSnapshot {
-		return false, nil
+		return false, 0, nil
 	}
-	return e.testOK, e.testErr
+	return e.testOK, e.testLatencyMs, e.testErr
 }
 
 // fastGUIScalarKey 仅提取 Host.Group 所需的标量摘要键，避免把整份端点切片放进重绘键。
@@ -167,11 +170,31 @@ func fastGUISummaryText(cs sessionproto.CoreSettings) string {
 }
 
 func fastGUIEndpointSummary(ep sessionproto.FastGUIEndpoint) string {
-	return locales.HarnesscfgFastGUIEndpointSummary(
+	base := locales.HarnesscfgFastGUIEndpointSummary(
 		strings.TrimSpace(ep.BaseURL),
 		strings.TrimSpace(ep.Model),
 		FastGUIEffortLabel(ep.ReasoningEffort),
 	)
+	if ep.AllowFailover {
+		return base + " · " + locales.HarnesscfgFastGUIAllowFailoverTag()
+	}
+	return base
+}
+
+// fastGUIPhoneMcpWarning 报告开启 FastGUI 时主机上 zeta-phone-use 是否存在需安装或更新的问题（含工具超时过短）。
+func fastGUIPhoneMcpWarning(enabled bool, st *coreapi.PhoneMcpStatus) bool {
+	if !enabled || st == nil {
+		return false
+	}
+	if !st.BinaryReady {
+		return true
+	}
+	for _, it := range st.Harnesses {
+		if it.CLIInstalled && (!it.Configured || !it.UpToDate) {
+			return true
+		}
+	}
+	return false
 }
 
 type fastGUIEndpointsKey struct {
@@ -251,11 +274,6 @@ func (h *Host) openFastGUI() {
 	}
 }
 
-func (h *Host) closeFastGUI() {
-	h.fastGUITestSlot.Cancel()
-	h.fastGUI = fastGUIState{}
-}
-
 func (h *Host) openFastGUIEditor(ep *sessionproto.FastGUIEndpoint) {
 	f := &h.fastGUI
 	if !f.open || f.busy {
@@ -268,6 +286,7 @@ func (h *Host) openFastGUIEditor(ep *sessionproto.FastGUIEndpoint) {
 	}
 	h.fastGUITestSlot.Cancel()
 	f.mainProblem = nil
+	f.mainSaved = false
 	f.askDelete = false
 	f.view = fastGUIViewEdit
 	f.edit = fastGUIEndpointForm{}
@@ -278,8 +297,45 @@ func (h *Host) openFastGUIEditor(ep *sessionproto.FastGUIEndpoint) {
 		f.edit.origBaseURL = ep.BaseURL
 		f.edit.model = ep.Model
 		f.edit.effort = ep.ReasoningEffort
+		f.edit.allowFailover = ep.AllowFailover
 		f.edit.hasKey = ep.HasKey
 		f.edit.keyRev = ep.KeyRev
+	}
+	f.syncBusy()
+}
+
+func (h *Host) duplicateFastGUIEndpoint(ep sessionproto.FastGUIEndpoint) {
+	f := &h.fastGUI
+	if !f.open || f.busy {
+		return
+	}
+	if cs, ok := h.currentCoreSettings(); ok && len(cs.FastGUIEndpoints) >= sessionproto.MaxFastGUIEndpoints {
+		return
+	}
+	h.fastGUITestSlot.Cancel()
+	f.mainProblem = nil
+	f.mainSaved = false
+	f.askDelete = false
+	f.view = fastGUIViewEdit
+	dupName := locales.HarnesscfgFastGUIDuplicateName(strings.TrimSpace(ep.Name))
+	if r := []rune(dupName); len(r) > sessionproto.MaxFastGUIEndpointNameRunes {
+		suffix := []rune(locales.HarnesscfgFastGUIDuplicateName(""))
+		keep := sessionproto.MaxFastGUIEndpointNameRunes - len(suffix)
+		if keep < 0 {
+			keep = 0
+		}
+		orig := []rune(strings.TrimSpace(ep.Name))
+		if keep > len(orig) {
+			keep = len(orig)
+		}
+		dupName = strings.TrimSpace(string(orig[:keep])) + string(suffix)
+	}
+	f.edit = fastGUIEndpointForm{
+		name:          dupName,
+		baseURL:       ep.BaseURL,
+		model:         ep.Model,
+		effort:        ep.ReasoningEffort,
+		allowFailover: ep.AllowFailover,
 	}
 	f.syncBusy()
 }
@@ -297,6 +353,7 @@ func (h *Host) onFastGUIEditChanged() {
 	f := &h.fastGUI
 	e := &f.edit
 	e.testOK = false
+	e.testLatencyMs = 0
 	e.testErr = nil
 	e.problem = nil
 	if e.testing {
@@ -306,6 +363,37 @@ func (h *Host) onFastGUIEditChanged() {
 	}
 }
 
+func (h *Host) setFastGUIEnabled(next bool) {
+	f := &h.fastGUI
+	if !f.open || f.view != fastGUIViewMain || f.busy || h.core == nil {
+		return
+	}
+	prev := !next
+	if cs, ok := h.currentCoreSettings(); ok {
+		prev = cs.FastGUIEnabled
+	}
+	if prev == next {
+		return
+	}
+	f.enabled = next
+	f.mainProblem = nil
+	f.mainSaved = false
+	f.mainWorking = true
+	f.syncBusy()
+	enabled := next
+	core := h.core
+	h.applyCoreWrite(func(ctx context.Context) (sessionproto.CoreSettings, error) {
+		return core.SetSettings(ctx, sessionproto.CoreSettingsPatch{FastGUIEnabled: &enabled})
+	}, func(err error) {
+		f.mainWorking = false
+		f.syncBusy()
+		if err != nil {
+			f.enabled = prev
+			f.mainProblem = err
+		}
+	})
+}
+
 func (h *Host) saveFastGUIMain() {
 	f := &h.fastGUI
 	if !f.open || f.view != fastGUIViewMain || f.busy || h.core == nil {
@@ -313,17 +401,17 @@ func (h *Host) saveFastGUIMain() {
 	}
 	maxTurns, ok := parseFastGUIMaxTurns(f.maxTurnsText)
 	if !ok {
+		f.mainSaved = false
 		f.mainProblem = clientlocales.Err(func() string {
 			return locales.HarnesscfgFastGUIMaxTurnsInvalid(sessionproto.MinFastGUIMaxTurns, sessionproto.MaxFastGUIMaxTurns)
 		})
 		return
 	}
-	enabled := f.enabled
 	patch := sessionproto.CoreSettingsPatch{
-		FastGUIEnabled:  &enabled,
 		FastGUIMaxTurns: &maxTurns,
 	}
 	f.mainProblem = nil
+	f.mainSaved = false
 	f.mainWorking = true
 	f.syncBusy()
 	core := h.core
@@ -336,7 +424,7 @@ func (h *Host) saveFastGUIMain() {
 			f.mainProblem = err
 			return
 		}
-		h.closeFastGUI()
+		f.mainSaved = true
 	})
 }
 
@@ -414,9 +502,10 @@ func (h *Host) saveFastGUIEndpoint() {
 		Model:           model,
 		ReasoningEffort: effort,
 		APIKey:          e.apiKeyPatch(),
+		AllowFailover:   e.allowFailover,
 	}
 	h.fastGUITestSlot.Cancel()
-	e.testOK, e.testErr = false, nil
+	e.testOK, e.testLatencyMs, e.testErr = false, 0, nil
 	e.saving = true
 	f.syncBusy()
 	core := h.core
@@ -482,7 +571,7 @@ func (h *Host) runFastGUITest() {
 		return
 	}
 	e.problem = nil
-	e.testOK, e.testErr = false, nil
+	e.testOK, e.testLatencyMs, e.testErr = false, 0, nil
 	snap := e.snapshot()
 	e.testSnapshot = snap
 
@@ -521,20 +610,24 @@ func (h *Host) runFastGUITest() {
 			f.syncBusy()
 			if e.snapshot() != snap {
 				e.testOK = false
+				e.testLatencyMs = 0
 				e.testErr = nil
 				return
 			}
 			if err != nil {
 				e.testOK = false
+				e.testLatencyMs = 0
 				e.testErr = err
 				return
 			}
 			if res.OK {
 				e.testOK = true
+				e.testLatencyMs = res.LatencyMs
 				e.testErr = nil
 				return
 			}
 			e.testOK = false
+			e.testLatencyMs = 0
 			if msg := strings.TrimSpace(res.Error); msg != "" {
 				e.testErr = errors.New(msg)
 			} else {
@@ -548,35 +641,41 @@ func (h *Host) fastGUIDialog() {
 	c := ui.Current()
 	f := &h.fastGUI
 	type outerKey struct {
-		open        bool
-		view        fastGUIView
-		busy        bool
-		mainWorking bool
-		saving      bool
-		testing     bool
-		activeID    string
-		epKey       fastGUIEndpointsKey
-		editID      string
-		hasKey      bool
-		keyRev      uint64
-		clearKey    bool
-		effort      string
-		locale      string
+		open          bool
+		view          fastGUIView
+		busy          bool
+		enabled       bool
+		mainWorking   bool
+		phoneNeedsFix bool
+		phoneWorking  bool
+		saving        bool
+		testing       bool
+		activeID      string
+		epKey         fastGUIEndpointsKey
+		editID        string
+		hasKey        bool
+		keyRev        uint64
+		clearKey      bool
+		effort        string
+		locale        string
 	}
 	ui.DynamicOn(viewstate.Bind(func() outerKey {
 		k := outerKey{
-			open:        f.open,
-			view:        f.view,
-			busy:        f.busy,
-			mainWorking: f.mainWorking,
-			saving:      f.edit.saving,
-			testing:     f.edit.testing,
-			editID:      f.edit.endpointID,
-			hasKey:      f.edit.hasKey,
-			keyRev:      f.edit.keyRev,
-			clearKey:    f.edit.clearKey,
-			effort:      f.edit.effort,
-			locale:      c.Locale(),
+			open:          f.open,
+			view:          f.view,
+			busy:          f.busy,
+			enabled:       f.enabled,
+			mainWorking:   f.mainWorking,
+			phoneNeedsFix: fastGUIPhoneMcpWarning(f.enabled, h.phoneMcp),
+			phoneWorking:  h.phoneMcpWorking,
+			saving:        f.edit.saving,
+			testing:       f.edit.testing,
+			editID:        f.edit.endpointID,
+			hasKey:        f.edit.hasKey,
+			keyRev:        f.edit.keyRev,
+			clearKey:      f.edit.clearKey,
+			effort:        f.edit.effort,
+			locale:        c.Locale(),
 		}
 		if f.open && f.view == fastGUIViewMain {
 			cs, _ := h.currentCoreSettings()
@@ -620,9 +719,26 @@ func (h *Host) fastGUIMainFields() {
 	cs, _ := h.currentCoreSettings()
 
 	labeled(locales.HarnesscfgFastGUIEnabled(), func() {
-		widget.Switch(&f.enabled).Key("fastgui-enabled").Label(locales.HarnesscfgFastGUIEnabled()).Disabled(disabled).
-			OnChange(viewstate.Action(func() { f.mainProblem = nil }))
+		widget.SettingSwitch(func() bool { return f.enabled }, h.setFastGUIEnabled).
+			Key("fastgui-enabled").
+			Label(locales.HarnesscfgFastGUIEnabled()).
+			Disabled(disabled)
 	})
+	if fastGUIPhoneMcpWarning(f.enabled, h.phoneMcp) {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+			widget.Notice(locales.HarnesscfgFastGUIPhoneMcpWarning(), widget.Caution)
+			fixLabel := locales.HarnesscfgFastGUIPhoneMcpFix()
+			if h.phoneMcpWorking {
+				fixLabel = locales.HarnesscfgFastGUIPhoneMcpFixing()
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				widget.SmallButton(fixLabel).
+					Key("fastgui-fix-phone-mcp").
+					Disabled(disabled || h.phoneMcpWorking).
+					OnClick(viewstate.Action(func() { h.applyPhoneMcp(true) }))
+			})
+		})
+	}
 	widget.InputField(
 		"fastgui-max-turns",
 		&f.maxTurnsText,
@@ -630,9 +746,13 @@ func (h *Host) fastGUIMainFields() {
 		locales.HarnesscfgFastGUIMaxTurnsPlaceholder(sessionproto.DefaultFastGUIMaxTurns),
 		locales.HarnesscfgFastGUIMaxTurnsNote(sessionproto.MinFastGUIMaxTurns, sessionproto.MaxFastGUIMaxTurns, sessionproto.DefaultFastGUIMaxTurns),
 		1,
-	).Disabled(disabled).OnChange(viewstate.Action(func() { f.mainProblem = nil }))
+	).Disabled(disabled).OnChange(viewstate.Action(func() {
+		f.mainProblem = nil
+		f.mainSaved = false
+	}))
 
 	k := widget.Of()
+	atLimit := len(cs.FastGUIEndpoints) >= sessionproto.MaxFastGUIEndpoints
 	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 		widget.SectionHeading(locales.HarnesscfgFastGUIEndpoints())
 		widget.Card(func(l *widget.List) {
@@ -665,6 +785,11 @@ func (h *Host) fastGUIMainFields() {
 							}
 						})
 					}
+					widget.SmallButton(locales.HarnesscfgFastGUIDuplicate()).
+						Key("fastgui-duplicate:" + ep.ID).
+						Label(locales.HarnesscfgFastGUIDuplicateItem(ep.Name)).
+						Disabled(disabled || atLimit).
+						OnClick(viewstate.Action(func() { h.duplicateFastGUIEndpoint(ep) }))
 					widget.SmallButton(locales.CommonEdit()).
 						Key("fastgui-edit:" + ep.ID).
 						Label(locales.HarnesscfgFastGUIEditItem(ep.Name)).
@@ -672,7 +797,6 @@ func (h *Host) fastGUIMainFields() {
 						OnClick(viewstate.Action(func() { h.openFastGUIEditor(&ep) }))
 				})
 			}
-			atLimit := len(cs.FastGUIEndpoints) >= sessionproto.MaxFastGUIEndpoints
 			addRow := widget.Row{
 				Key:      "fastgui-ep-add",
 				Title:    locales.HarnesscfgFastGUIAddEndpoint(),
@@ -688,15 +812,20 @@ func (h *Host) fastGUIMainFields() {
 		}).Style(s.Width(s.Fill))
 	})
 
-	type problemKey struct {
+	widget.Footnote(locales.HarnesscfgFastGUINewChatHint())
+
+	type mainStatusKey struct {
 		err    errorKey
+		saved  bool
 		locale string
 	}
-	ui.DynamicOn(viewstate.Bind(func() problemKey {
-		return problemKey{err: errorKeyOf(f.mainProblem), locale: c.Locale()}
-	}), func(problemKey) {
+	ui.DynamicOn(viewstate.Bind(func() mainStatusKey {
+		return mainStatusKey{err: errorKeyOf(f.mainProblem), saved: f.mainSaved, locale: c.Locale()}
+	}), func(sk mainStatusKey) {
 		if f.mainProblem != nil {
 			problemText(f.mainProblem)
+		} else if sk.saved {
+			widget.Notice(locales.HarnesscfgFastGUISaved(), widget.Success)
 		}
 	})
 }
@@ -835,21 +964,34 @@ func (h *Host) fastGUIEditFields() {
 	})
 
 	type testResultKey struct {
-		ok     bool
-		err    errorKey
-		locale string
+		ok        bool
+		latencyMs int64
+		err       errorKey
+		locale    string
 	}
 	ui.DynamicOn(viewstate.Bind(func() testResultKey {
-		ok, err := e.validTestResult()
-		return testResultKey{ok: ok, err: errorKeyOf(err), locale: c.Locale()}
+		ok, latencyMs, err := e.validTestResult()
+		return testResultKey{ok: ok, latencyMs: latencyMs, err: errorKeyOf(err), locale: c.Locale()}
 	}), func(testResultKey) {
-		ok, err := e.validTestResult()
+		ok, latencyMs, err := e.validTestResult()
 		if ok {
-			widget.Notice(locales.HarnesscfgThinkingTranslateTestOK(), widget.Success)
+			if latencyMs > 0 {
+				widget.Notice(locales.HarnesscfgFastGUITestOKLatency(int(latencyMs)), widget.Success)
+			} else {
+				widget.Notice(locales.HarnesscfgFastGUITestOK(), widget.Success)
+			}
 		} else if err != nil {
 			widget.Notice(locales.HarnesscfgThinkingTranslateTestFailed(clientlocales.ErrorText(err)), widget.Failure)
 		}
 	})
+
+	labeled(locales.HarnesscfgFastGUIAllowFailover(), func() {
+		widget.Switch(&e.allowFailover).
+			Key("fastgui-ep-allow-failover").
+			Label(locales.HarnesscfgFastGUIAllowFailover()).
+			Disabled(disabled)
+	})
+	widget.Footnote(locales.HarnesscfgFastGUIAllowFailoverNote())
 
 	type problemKey struct {
 		err    errorKey

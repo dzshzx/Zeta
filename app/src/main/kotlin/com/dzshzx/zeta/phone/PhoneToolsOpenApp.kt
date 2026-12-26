@@ -562,27 +562,15 @@ internal fun PhoneTools.waitOpenReady(
     checkNotCancelled()
     // 严禁在 am start 后立刻轮询 service.topApp()：冷启阶段目标应用主线程未就绪会触发 Android 5000ms 无障碍 Binder 超时。
     // 纯靠 VirtualScreen 本地 SurfaceFlinger 帧计数等新画面到达并稳态后再碰无障碍：
-    // - 第一阶段：等待首个新帧（冷启给足 950ms，热启 50-150ms 即唤醒）；
-    // - 第二阶段：等开屏闪屏过渡到真实内容帧并静默 130ms（最长再等 1100ms）。
+    // 取消单帧到达后的二次 450–700ms 盲等，首帧稳态即返回。
     if (screen != null) {
-        val sawFirst =
-            screen.awaitFrameStable(
-                afterFrameCount = frameBefore,
-                quietMs = 130L,
-                initialWaitMs = 950L,
-                maxWaitMs = 1100L,
-            )
+        screen.awaitFrameStable(
+            afterFrameCount = frameBefore,
+            quietMs = 130L,
+            initialWaitMs = 950L,
+            maxWaitMs = 1100L,
+        )
         checkNotCancelled()
-        if (sawFirst && screen.frameCount - frameBefore <= 1L) {
-            // 只出了 1 帧往往是纯色开屏/过渡帧，再给一个短窗口等真实内容帧到达
-            screen.awaitFrameStable(
-                afterFrameCount = screen.frameCount,
-                quietMs = 150L,
-                initialWaitMs = 450L,
-                maxWaitMs = 700L,
-            )
-            checkNotCancelled()
-        }
         return
     }
     if (UiSettleTracker.isAttached) {

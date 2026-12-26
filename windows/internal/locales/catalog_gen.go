@@ -24244,3 +24244,253 @@ func HarnesscfgFastGUITestUnknownError() string {
 func (msgs Messages) HarnesscfgFastGUITestUnknownError() string {
 	return Catalog.Format(msgs.locale, "harnesscfgFastGUITestUnknownError", nil)
 }
+
+// HarnesscfgFastGUIAllowFailover says "允许作为自动故障转移备用"
+// in the language the app shows.
+//
+// FastGUI
+// 端点编辑弹窗里控制是否允许作为自动故障转移备用端点的开关标签。
+func HarnesscfgFastGUIAllowFailover() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIAllowFailover() })
+}
+
+// HarnesscfgFastGUIAllowFailover says "允许作为自动故障转移备用"
+// in the language of msgs.
+//
+// FastGUI
+// 端点编辑弹窗里控制是否允许作为自动故障转移备用端点的开关标签。
+func (msgs Messages) HarnesscfgFastGUIAllowFailover() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIAllowFailover", nil)
+}
+
+// HarnesscfgFastGUIAllowFailoverNote says "…"
+// in the language the app shows.
+//
+// FastGUI 自动故障转移备用开关下方的说明与费用提示。
+func HarnesscfgFastGUIAllowFailoverNote() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIAllowFailoverNote() })
+}
+
+// HarnesscfgFastGUIAllowFailoverNote says "…"
+// in the language of msgs.
+//
+// FastGUI 自动故障转移备用开关下方的说明与费用提示。
+func (msgs Messages) HarnesscfgFastGUIAllowFailoverNote() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIAllowFailoverNote", nil)
+}
+
+// HarnesscfgFastGUIAllowFailoverTag says "允许故障转移"
+// in the language the app shows.
+//
+// FastGUI
+// 端点列表摘要中标记该端点已开启自动故障转移备用的短标签。
+func HarnesscfgFastGUIAllowFailoverTag() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIAllowFailoverTag() })
+}
+
+// HarnesscfgFastGUIAllowFailoverTag says "允许故障转移"
+// in the language of msgs.
+//
+// FastGUI
+// 端点列表摘要中标记该端点已开启自动故障转移备用的短标签。
+func (msgs Messages) HarnesscfgFastGUIAllowFailoverTag() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIAllowFailoverTag", nil)
+}
+
+// HarnesscfgFastGUIDuplicate says "复制"
+// in the language the app shows.
+//
+// FastGUI 端点列表每行右侧复制该端点配置的按钮文字。
+func HarnesscfgFastGUIDuplicate() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIDuplicate() })
+}
+
+// HarnesscfgFastGUIDuplicate says "复制"
+// in the language of msgs.
+//
+// FastGUI 端点列表每行右侧复制该端点配置的按钮文字。
+func (msgs Messages) HarnesscfgFastGUIDuplicate() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIDuplicate", nil)
+}
+
+// HarnesscfgFastGUIDuplicateItem says "复制：{name}"
+// in the language the app shows.
+//
+// FastGUI 端点列表复制按钮的读屏标签。
+func HarnesscfgFastGUIDuplicateItem(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIDuplicateItem(name) })
+}
+
+// HarnesscfgFastGUIDuplicateItem says "复制：{name}"
+// in the language of msgs.
+//
+// FastGUI 端点列表复制按钮的读屏标签。
+func (msgs Messages) HarnesscfgFastGUIDuplicateItem(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIDuplicateItem", map[string]any{"name": name})
+}
+
+// HarnesscfgFastGUIDuplicateName says "{name} 副本"
+// in the language the app shows.
+//
+// 复制 FastGUI 端点后预填的新端点默认名称。
+func HarnesscfgFastGUIDuplicateName(name string) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIDuplicateName(name) })
+}
+
+// HarnesscfgFastGUIDuplicateName says "{name} 副本"
+// in the language of msgs.
+//
+// 复制 FastGUI 端点后预填的新端点默认名称。
+func (msgs Messages) HarnesscfgFastGUIDuplicateName(name string) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIDuplicateName", map[string]any{"name": name})
+}
+
+// HarnesscfgFastGUINewChatHint says "已开启的对话如未即时生效，新建对话即可"
+// in the language the app shows.
+//
+// FastGUI 设置主页底部的兜底提示。
+func HarnesscfgFastGUINewChatHint() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUINewChatHint() })
+}
+
+// HarnesscfgFastGUINewChatHint says "已开启的对话如未即时生效，新建对话即可"
+// in the language of msgs.
+//
+// FastGUI 设置主页底部的兜底提示。
+func (msgs Messages) HarnesscfgFastGUINewChatHint() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUINewChatHint", nil)
+}
+
+// HarnesscfgFastGUIPhoneMcpWarning says "部分已安装 CLI 的 zeta-phone-use 尚未配置或需要更新（含工具超时设置），可能影响 FastGUI …"
+// in the language the app shows.
+//
+// 开启 FastGUI 时检测到主机 zeta-phone-use
+// 未就绪或需更新的警告提示。
+func HarnesscfgFastGUIPhoneMcpWarning() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIPhoneMcpWarning() })
+}
+
+// HarnesscfgFastGUIPhoneMcpWarning says "部分已安装 CLI 的 zeta-phone-use 尚未配置或需要更新（含工具超时设置），可能影响 FastGUI …"
+// in the language of msgs.
+//
+// 开启 FastGUI 时检测到主机 zeta-phone-use
+// 未就绪或需更新的警告提示。
+func (msgs Messages) HarnesscfgFastGUIPhoneMcpWarning() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIPhoneMcpWarning", nil)
+}
+
+// HarnesscfgFastGUIPhoneMcpFix says "一键安装/更新"
+// in the language the app shows.
+//
+// FastGUI 设置页修复 zeta-phone-use 警告的快捷按钮。
+func HarnesscfgFastGUIPhoneMcpFix() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIPhoneMcpFix() })
+}
+
+// HarnesscfgFastGUIPhoneMcpFix says "一键安装/更新"
+// in the language of msgs.
+//
+// FastGUI 设置页修复 zeta-phone-use 警告的快捷按钮。
+func (msgs Messages) HarnesscfgFastGUIPhoneMcpFix() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIPhoneMcpFix", nil)
+}
+
+// HarnesscfgFastGUIPhoneMcpFixing says "正在修复…"
+// in the language the app shows.
+//
+// FastGUI 设置页一键安装/更新 zeta-phone-use
+// 进行中的按钮文字。
+func HarnesscfgFastGUIPhoneMcpFixing() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUIPhoneMcpFixing() })
+}
+
+// HarnesscfgFastGUIPhoneMcpFixing says "正在修复…"
+// in the language of msgs.
+//
+// FastGUI 设置页一键安装/更新 zeta-phone-use
+// 进行中的按钮文字。
+func (msgs Messages) HarnesscfgFastGUIPhoneMcpFixing() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUIPhoneMcpFixing", nil)
+}
+
+// HarnesscfgFastGUITestOK says "多模态与工具探活通过"
+// in the language the app shows.
+//
+// FastGUI 端点测试连接成功但未返回实测耗时时的提示。
+func HarnesscfgFastGUITestOK() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUITestOK() })
+}
+
+// HarnesscfgFastGUITestOK says "多模态与工具探活通过"
+// in the language of msgs.
+//
+// FastGUI 端点测试连接成功但未返回实测耗时时的提示。
+func (msgs Messages) HarnesscfgFastGUITestOK() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUITestOK", nil)
+}
+
+// HarnesscfgFastGUITestOKLatency says "多模态与工具探活通过 · {ms} ms"
+// in the language the app shows.
+//
+// FastGUI 端点测试连接成功且返回实测耗时时的提示。
+func HarnesscfgFastGUITestOKLatency(ms int) string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUITestOKLatency(ms) })
+}
+
+// HarnesscfgFastGUITestOKLatency says "多模态与工具探活通过 · {ms} ms"
+// in the language of msgs.
+//
+// FastGUI 端点测试连接成功且返回实测耗时时的提示。
+func (msgs Messages) HarnesscfgFastGUITestOKLatency(ms int) string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUITestOKLatency", map[string]any{"ms": ms})
+}
+
+// HarnesscfgFastGUISaved says "已保存"
+// in the language the app shows.
+//
+// FastGUI 设置页保存最大轮数后留在当前页的轻提示。
+func HarnesscfgFastGUISaved() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgFastGUISaved() })
+}
+
+// HarnesscfgFastGUISaved says "已保存"
+// in the language of msgs.
+//
+// FastGUI 设置页保存最大轮数后留在当前页的轻提示。
+func (msgs Messages) HarnesscfgFastGUISaved() string {
+	return Catalog.Format(msgs.locale, "harnesscfgFastGUISaved", nil)
+}
+
+// ChatFastGUISwitchAndRetry says "切换至「{name}」并重试"
+// in the language the app shows.
+//
+// 聊天中 run_gui_task
+// 失败卡片上的一键切换备用视觉端点并重试快捷按钮。
+func ChatFastGUISwitchAndRetry(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFastGUISwitchAndRetry(name) })
+}
+
+// ChatFastGUISwitchAndRetry says "切换至「{name}」并重试"
+// in the language of msgs.
+//
+// 聊天中 run_gui_task
+// 失败卡片上的一键切换备用视觉端点并重试快捷按钮。
+func (msgs Messages) ChatFastGUISwitchAndRetry(name string) string {
+	return Catalog.Format(msgs.locale, "chatFastGUISwitchAndRetry", map[string]any{"name": name})
+}
+
+// ChatFastGUIRetryPrompt says "我已将手机快速操作端点切换至「{name}」，请重新执行刚才失败的手机任务。"
+// in the language the app shows.
+//
+// 点击切换备用端点并重试后发送到当前对话的指令文本。
+func ChatFastGUIRetryPrompt(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ChatFastGUIRetryPrompt(name) })
+}
+
+// ChatFastGUIRetryPrompt says "我已将手机快速操作端点切换至「{name}」，请重新执行刚才失败的手机任务。"
+// in the language of msgs.
+//
+// 点击切换备用端点并重试后发送到当前对话的指令文本。
+func (msgs Messages) ChatFastGUIRetryPrompt(name string) string {
+	return Catalog.Format(msgs.locale, "chatFastGUIRetryPrompt", map[string]any{"name": name})
+}

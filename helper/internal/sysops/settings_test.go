@@ -1224,3 +1224,115 @@ func TestSettingsStoreFastGUIKeyMissingCrashConsistencyAndPrefixSafety(t *testin
 		}
 	})
 }
+
+func TestSettingsStoreFastGUIFailoverPoolAndCorruptBackupKeyIsolation(t *testing.T) {
+	t.Parallel()
+	strPtr := func(s string) *string { return &s }
+
+	dir := t.TempDir()
+	settingsPath := filepath.Join(dir, "settings.json")
+	keysDir := filepath.Join(dir, "fastgui-keys")
+	store := NewSettingsStore(settingsPath, "", nil)
+
+	// 1. 主端点（有密钥）
+	snap, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		Name:     "Primary",
+		BaseURL:  "https://primary.example.com/v1",
+		Model:    "m1",
+		APIKey:   strPtr("sk-primary"),
+		Activate: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	primaryID := snap.FastGUIActiveID
+
+	// 2. 备用 B1（AllowFailover=true，正常密钥）
+	snap, _, err = store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		Name:          "Backup OK",
+		BaseURL:       "https://b1.example.com/v1",
+		Model:         "m2",
+		APIKey:        strPtr("sk-backup-ok"),
+		AllowFailover: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1ID := snap.FastGUIEndpoints[1].ID
+
+	// 3. 备用 B2（AllowFailover=false，绝不能进故障转移池）
+	if _, _, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		Name:          "Backup Disabled",
+		BaseURL:       "https://b2.example.com/v1",
+		Model:         "m3",
+		APIKey:        strPtr("sk-backup-no"),
+		AllowFailover: false,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. 备用 B3（AllowFailover=true，密钥文件将被删坏）
+	snap, _, err = store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		Name:          "Backup CorruptKey",
+		BaseURL:       "https://b3.example.com/v1",
+		Model:         "m4",
+		APIKey:        strPtr("sk-backup-bad"),
+		AllowFailover: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b3ID := snap.FastGUIEndpoints[3].ID
+
+	// 5. 备用 B4（AllowFailover=true，合法无密钥）
+	snap, _, err = store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		Name:          "Backup Keyless",
+		BaseURL:       "http://127.0.0.1:11434/v1",
+		Model:         "m5",
+		AllowFailover: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b4ID := snap.FastGUIEndpoints[4].ID
+
+	// 启用总开关
+	enabled := true
+	if _, _, err := store.Update(sessionproto.CoreSettingsPatch{FastGUIEnabled: &enabled}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 删除 B3 的版本化密钥文件，验证仅跳过 B3，不反杀主用和其他备用
+	if err := os.Remove(filepath.Join(keysDir, b3ID+"-v1")); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := store.ReadFastGUIConfig()
+	if err != nil {
+		t.Fatalf("corrupt backup key must NOT fail ReadFastGUIConfig: %v", err)
+	}
+	if cfg.Active.ID != primaryID || cfg.APIKey != "sk-primary" {
+		t.Fatalf("primary config affected by backup key failure: %+v", cfg)
+	}
+	if len(cfg.Failover) != 2 {
+		t.Fatalf("Failover len = %d, want 2 (B1 and B4): %+v", len(cfg.Failover), cfg.Failover)
+	}
+	if cfg.Failover[0].Endpoint.ID != b1ID || cfg.Failover[0].APIKey != "sk-backup-ok" {
+		t.Fatalf("Failover[0] unexpected: %+v", cfg.Failover[0])
+	}
+	if cfg.Failover[1].Endpoint.ID != b4ID || cfg.Failover[1].APIKey != "" {
+		t.Fatalf("Failover[1] unexpected: %+v", cfg.Failover[1])
+	}
+
+	// 编辑 B1 关闭 AllowFailover 应返回 changed=true 并持久化
+	snap, changed, err := store.SaveFastGUIEndpoint(FastGUIEndpointInput{
+		EndpointID:    b1ID,
+		Name:          "Backup OK",
+		BaseURL:       "https://b1.example.com/v1",
+		Model:         "m2",
+		AllowFailover: false,
+	})
+	if err != nil || !changed || snap.FastGUIEndpoints[1].AllowFailover {
+		t.Fatalf("turning off AllowFailover failed: changed=%v err=%v ep=%+v", changed, err, snap.FastGUIEndpoints[1])
+	}
+}

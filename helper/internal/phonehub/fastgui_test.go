@@ -1,10 +1,13 @@
 package phonehub
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -141,7 +144,7 @@ func sendPhoneToolReply(t *testing.T, prov *testConn, reqID string, rpcID any, b
 			},
 		},
 	})
-	if ok, _ := prov.readMap(t)["ok"].(bool); !ok {
+	if ok, _ := prov.readReply(t, "rp-"+reqID)["ok"].(bool); !ok {
 		t.Fatalf("phone.reply failed for %s", reqID)
 	}
 }
@@ -275,7 +278,7 @@ func TestRunGUITaskEndToEndTextOnlyProgressMessageIDAndNonBlockingCore(t *testin
 
 	// 验证不阻塞 core.Server 读循环：立即在同一连接发 phone.tools 能立刻收到回包。
 	caller.send(t, map[string]any{"id": "ping-tools", "method": "phone.tools"})
-	toolsRep := caller.readMap(t)
+	toolsRep := caller.readReply(t, "ping-tools")
 	if toolsRep["id"] != "ping-tools" || toolsRep["ok"] != true {
 		t.Fatalf("core read loop blocked by run_gui_task: got %v", toolsRep)
 	}
@@ -1501,4 +1504,555 @@ func TestDecodeMCPToolResult(t *testing.T) {
 			t.Fatalf("expected rpc error, got %v", err)
 		}
 	})
+}
+
+func TestParseRunGUITaskParamsAndSanitizeExtraToolsWarnings(t *testing.T) {
+	p, err := parseRunGUITaskParams(json.RawMessage(`{"task":"检查设置","return_final_screenshot":true,"extra_tools":["notifications","typo_tool","release_gui"]}`))
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if !p.returnFinalScreenshot {
+		t.Fatal("expected returnFinalScreenshot=true")
+	}
+	pDefault, err := parseRunGUITaskParams(json.RawMessage(`{"task":"检查设置"}`))
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if pDefault.returnFinalScreenshot {
+		t.Fatal("expected returnFinalScreenshot default false")
+	}
+
+	rawTools := []json.RawMessage{
+		json.RawMessage(`{"name":"screen"}`),
+		json.RawMessage(`{"name":"notifications"}`),
+		json.RawMessage(`{"name":"clipboard"}`),
+	}
+	clean, warnings := sanitizeExtraTools(
+		[]string{"notifications", "clipboard", "typo_tool", "run_gui_task", "clipboard"},
+		true,
+		conv.PhoneBinding{Denied: map[string]bool{"clipboard": true}},
+		rawTools,
+	)
+	if len(clean) != 1 || clean[0] != "notifications" {
+		t.Fatalf("clean = %v, want [notifications]", clean)
+	}
+	if len(warnings) != 2 {
+		t.Fatalf("expected 2 warnings (denied + unknown), got %v", warnings)
+	}
+	joined := strings.Join(warnings, "\n")
+	if !strings.Contains(joined, "clipboard") || !strings.Contains(joined, "typo_tool") {
+		t.Fatalf("warnings missing expected names: %v", warnings)
+	}
+}
+
+func TestFormatGUITaskSummaryAndRedactedLog(t *testing.T) {
+	res := fastgui.RunResult{
+		Status:          fastgui.StatusCompleted,
+		EndpointID:      "ep-bak",
+		EndpointName:    "备用视觉",
+		FailoverFrom:    "主视觉",
+		FailoverReason:  "HTTP 429",
+		Reply:           "已完成操作",
+		Turns:           3,
+		ReleasedGUI:     true,
+		WallDuration:    18200 * time.Millisecond,
+		ModelDuration:   12000 * time.Millisecond,
+		ToolDuration:    6000 * time.Millisecond,
+		ToolErrors:      1,
+		Usage:           fastgui.TokenUsage{PromptTokens: 1200, CachedTokens: 800, CompletionTokens: 150, ReasoningTokens: 40},
+		BlackFrameTurns: []int{2},
+		ANRDialogTurns:  []int{3},
+		GuardTriggers: []fastgui.GuardAlert{
+			{Turn: 2, Kind: fastgui.GuardBlackScreen, Message: "检测到黑屏帧"},
+		},
+		Steps: []fastgui.StepEvent{
+			{Turn: 1, ToolName: "screen", ModelDuration: 4 * time.Second, ToolDuration: 2 * time.Second},
+			{Turn: 2, ToolName: "tap", ModelDuration: 4 * time.Second, ToolDuration: 2 * time.Second, IsError: true, Guard: &fastgui.GuardAlert{Turn: 2, Kind: fastgui.GuardBlackScreen}},
+		},
+	}
+
+	text, isErr := formatGUITaskSummary(res, []string{"已跳过未知工具：foo"}, "", false, "", "", nil)
+	if isErr {
+		t.Fatal("expected isError=false for completed failover")
+	}
+	for _, want := range []string{
+		"status: completed",
+		"endpoint: 备用视觉",
+		"failover_from: 主视觉",
+		"turns: 3",
+		"wall_ms: 18200",
+		"model_ms: 12000",
+		"tool_ms: 6000",
+		"released_gui: true",
+		"usage:",
+		"prompt=1200",
+		"cached=800",
+		"completion=150",
+		"reasoning=40",
+		"steps:",
+		"t1 screen",
+		"t2 tap",
+		"guard_triggers:",
+		"black_screen",
+		"black_frame_turns: 2",
+		"anr_dialog_turns: 3",
+		"已跳过未知工具：foo",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("summary missing %q:\n%s", want, text)
+		}
+	}
+
+	// 失败场景输出 standby_endpoint_id 与 standby_endpoint_name。
+	errRes := fastgui.RunResult{
+		Status:       fastgui.StatusError,
+		EndpointID:   "ep-main",
+		EndpointName: "主视觉",
+		Error:        "HTTP 503（服务不可用）",
+		Turns:        1,
+		ReleasedGUI:  true,
+	}
+	errText, errIsErr := formatGUITaskSummary(errRes, nil, "", false, "ep-bak", "备用视觉", nil)
+	if !errIsErr {
+		t.Fatal("expected isError=true")
+	}
+	if !strings.Contains(errText, "standby_endpoint_id: ep-bak") || !strings.Contains(errText, "standby_endpoint_name: 备用视觉") {
+		t.Fatalf("expected standby endpoint fields in error summary:\n%s", errText)
+	}
+
+	// 验证脱敏结构化日志不含任务正文/回复/观察文本/密钥。
+	var logBuf bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(origOut)
+	res.Reply = "TOP_SECRET_REPLY_TEXT"
+	res.LastObservation = "TOP_SECRET_OBS_TEXT"
+	logFastGUIDone(res.Status, res, true)
+	line := logBuf.String()
+	for _, want := range []string{"phonehub: fastgui_done", "status=completed", "endpoint=ep-bak", "turns=3", "wall_ms=18200", "model_ms=12000", "tool_ms=6000", "prompt_tok=1200", "cached_tok=800", "comp_tok=150", "reason_tok=40", "tool_errors=1", "guards=1", "failover=true"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("log missing %q: %s", want, line)
+		}
+	}
+	if strings.Contains(line, "TOP_SECRET") {
+		t.Fatalf("log leaked sensitive content: %s", line)
+	}
+}
+
+func TestRunGUITaskFinalScreenshotImageBlockAndNeedsUserSuppression(t *testing.T) {
+	// 1. 合法截图块在非 needs_user 时附加为 MCP image 内容块。
+	rawBlock := &fastgui.ContentBlock{
+		Type:     "image",
+		MimeType: "image/jpeg",
+		Data:     base64.StdEncoding.EncodeToString([]byte("fake-jpeg-bytes")),
+	}
+	respCompleted := mcpGUITaskResultJSON(json.RawMessage(`1`), "status: completed", false, fastgui.StatusCompleted, rawBlock)
+	var dec map[string]any
+	if err := json.Unmarshal(respCompleted, &dec); err != nil {
+		t.Fatal(err)
+	}
+	content := dec["result"].(map[string]any)["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("expected 2 content blocks (text+image), got %d: %v", len(content), content)
+	}
+	img := content[1].(map[string]any)
+	if img["type"] != "image" || img["mimeType"] != "image/jpeg" || img["data"] != rawBlock.Data {
+		t.Fatalf("unexpected image block: %v", img)
+	}
+
+	// 2. StatusNeedsUser 严禁附带截图。
+	respNeedsUser := mcpGUITaskResultJSON(json.RawMessage(`2`), "status: needs_user", false, fastgui.StatusNeedsUser, rawBlock)
+	var dec2 map[string]any
+	if err := json.Unmarshal(respNeedsUser, &dec2); err != nil {
+		t.Fatal(err)
+	}
+	content2 := dec2["result"].(map[string]any)["content"].([]any)
+	if len(content2) != 1 {
+		t.Fatalf("StatusNeedsUser must never attach image block, got %v", content2)
+	}
+}
+
+func TestRunGUITaskOnUserSupplementAndLiveProgress(t *testing.T) {
+	var firstTurnReady atomic.Bool
+	modelStarted := make(chan struct{}, 1)
+	modelSrv := startScriptedOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
+		if turn == 1 {
+			firstTurnReady.Store(true)
+			select {
+			case modelStarted <- struct{}{}:
+			default:
+			}
+			return openAIToolCallsResp(makeToolCall("c1", "tap", map[string]any{"x": 10, "y": 20}))
+		}
+		return openAITextResp("继续执行")
+	})
+
+	svc := fastgui.NewService(fastgui.ServiceConfig{
+		Enabled:      true,
+		EndpointID:   "ep-1",
+		EndpointName: "Vision Test",
+		BaseURL:      modelSrv.URL + "/v1",
+		Model:        "m1",
+		MaxTurns:     10,
+	})
+	var (
+		progMu sync.Mutex
+		progs  []GUIProgressEvent
+	)
+	hub := New(Options{
+		ZetaName: "zeta",
+		FastGUI:  svc,
+		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+			if hostKey == "hk-sup" {
+				return conv.PhoneBinding{ConvKey: "conv-sup", HostKey: "hk-sup", SessionID: "s-sup", Harness: "agy"}, true
+			}
+			return conv.PhoneBinding{}, false
+		},
+		OnGUIProgress: func(ev GUIProgressEvent) {
+			progMu.Lock()
+			progs = append(progs, ev)
+			progMu.Unlock()
+		},
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	prov := dialTestCore(t, p)
+	prov.send(t, map[string]any{"id": "reg", "method": "phone.register", "device_id": "d-sup", "tools": standardPhoneTools()})
+	prov.readMap(t)
+
+	// 提供端收到 tap 后触发 OnUserSupplement；收到 release_gui 正常回复。
+	releaseCalled := make(chan struct{}, 1)
+	go func() {
+		for {
+			_ = prov.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+			line, err := prov.br.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var m map[string]any
+			if json.Unmarshal(line, &m) != nil || m["type"] != "phone.call" {
+				continue
+			}
+			reqID := m["request_id"].(string)
+			msg := m["message"].(map[string]any)
+			params := msg["params"].(map[string]any)
+			toolName := params["name"].(string)
+			if toolName == "tap" {
+				// 验证运行中 TaskOutput 可读取。
+				if _, ok := hub.TaskOutput("conv-sup"); !ok {
+					t.Errorf("expected active TaskOutput while tap is in flight")
+				}
+				matched := hub.OnUserSupplement(conv.PhoneHostEvent{ConvKey: "conv-sup", HostKey: "hk-sup", SessionID: "s-sup"})
+				if !matched {
+					t.Errorf("expected OnUserSupplement to match active task")
+				}
+				continue
+			}
+			if toolName == "release_gui" {
+				select {
+				case releaseCalled <- struct{}{}:
+				default:
+				}
+			}
+			b, _ := json.Marshal(map[string]any{
+				"id":         "rp-" + reqID,
+				"method":     "phone.reply",
+				"request_id": reqID,
+				"response": map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg["id"],
+					"result":  map[string]any{"content": []any{map[string]any{"type": "text", "text": "released"}}},
+				},
+			})
+			_, _ = prov.c.Write(append(b, '\n'))
+		}
+	}()
+
+	caller := dialTestCore(t, p)
+	caller.send(t, map[string]any{
+		"id":        "call-sup",
+		"method":    "phone.call",
+		"host":      "zeta/hk-sup",
+		"device_id": "d-sup",
+		"message": map[string]any{
+			"jsonrpc": "2.0",
+			"id":      9,
+			"method":  "tools/call",
+			"params":  map[string]any{"name": "run_gui_task", "arguments": map[string]any{"task": "测试补充中止"}},
+		},
+	})
+
+	var final map[string]any
+	for {
+		m := caller.readMap(t)
+		if m["type"] == "zeta_progress" {
+			continue
+		}
+		final = m
+		break
+	}
+	text, isErr := extractMCPTextResult(t, final)
+	if isErr {
+		t.Fatalf("expected isError=false on user supplement abort, got:\n%s", text)
+	}
+	if !strings.Contains(text, "status: interrupted_by_user") || !strings.Contains(text, "用户发送了补充指令") {
+		t.Fatalf("unexpected supplement summary:\n%s", text)
+	}
+	select {
+	case <-releaseCalled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("expected defer release_gui to execute on user supplement abort")
+	}
+	progMu.Lock()
+	var sawThinking, sawTool, sawDone bool
+	for _, ev := range progs {
+		if strings.Contains(ev.Hint, "视觉模型思考中") {
+			sawThinking = true
+		}
+		if strings.Contains(ev.Hint, "点按") {
+			sawTool = true
+		}
+		if ev.Done {
+			sawDone = true
+		}
+	}
+	progMu.Unlock()
+	if !sawThinking || !sawTool || !sawDone {
+		t.Fatalf("expected thinking/tool/done progress events, got thinking=%v tool=%v done=%v", sawThinking, sawTool, sawDone)
+	}
+	if _, ok := hub.TaskOutput("conv-sup"); ok {
+		t.Fatal("expected TaskOutput cleared after task completion")
+	}
+}
+
+func TestResolveGUITaskStatusDoesNotOverwriteTerminalStates(t *testing.T) {
+	cases := []struct {
+		name         string
+		status       fastgui.RunStatus
+		abortReason  string
+		supplemented bool
+		runErr       error
+		wantStatus   fastgui.RunStatus
+		wantIsErr    bool
+		wantNote     bool
+	}{
+		{
+			name:         "completed-not-overwritten",
+			status:       fastgui.StatusCompleted,
+			supplemented: true,
+			wantStatus:   fastgui.StatusCompleted,
+			wantIsErr:    false,
+			wantNote:     false,
+		},
+		{
+			name:         "needs_user-not-overwritten",
+			status:       fastgui.StatusNeedsUser,
+			supplemented: true,
+			wantStatus:   fastgui.StatusNeedsUser,
+			wantIsErr:    false,
+			wantNote:     false,
+		},
+		{
+			name:         "error-not-overwritten",
+			status:       fastgui.StatusError,
+			supplemented: true,
+			runErr:       errors.New("boom"),
+			wantStatus:   fastgui.StatusError,
+			wantIsErr:    true,
+			wantNote:     false,
+		},
+		{
+			name:         "cancelled-becomes-interrupted",
+			status:       fastgui.StatusCancelled,
+			supplemented: true,
+			runErr:       context.Canceled,
+			wantStatus:   statusInterruptedByUser,
+			wantIsErr:    false,
+			wantNote:     true,
+		},
+		{
+			name:         "empty-status-with-context-canceled-becomes-interrupted",
+			status:       "",
+			supplemented: true,
+			runErr:       context.Canceled,
+			wantStatus:   statusInterruptedByUser,
+			wantIsErr:    false,
+			wantNote:     true,
+		},
+		{
+			name:         "host-abort-beats-supplement",
+			status:       fastgui.StatusCancelled,
+			abortReason:  "对话已切换",
+			supplemented: true,
+			runErr:       context.Canceled,
+			wantStatus:   fastgui.StatusError,
+			wantIsErr:    true,
+			wantNote:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := resolveGUITaskStatus(tc.status, tc.abortReason, tc.supplemented, tc.runErr)
+			if got != tc.wantStatus {
+				t.Fatalf("resolveGUITaskStatus = %q, want %q", got, tc.wantStatus)
+			}
+			text, isErr := formatGUITaskSummary(fastgui.RunResult{Status: tc.status}, nil, tc.abortReason, tc.supplemented, "", "", tc.runErr)
+			if isErr != tc.wantIsErr {
+				t.Fatalf("isErr = %v, want %v\n%s", isErr, tc.wantIsErr, text)
+			}
+			hasNote := strings.Contains(text, "note: "+userSupplementNote)
+			if hasNote != tc.wantNote {
+				t.Fatalf("hasNote = %v, want %v\n%s", hasNote, tc.wantNote, text)
+			}
+		})
+	}
+}
+
+func TestRunGUITaskOnCancelThenOnUserSupplementRace(t *testing.T) {
+	modelSrv := startScriptedOpenAIServer(t, func(turn int, body map[string]any) map[string]any {
+		if turn == 1 {
+			return openAIToolCallsResp(makeToolCall("c1", "tap", map[string]any{"x": 10, "y": 20}))
+		}
+		return openAITextResp("unreachable")
+	})
+
+	svc := fastgui.NewService(fastgui.ServiceConfig{
+		Enabled:      true,
+		EndpointID:   "ep-1",
+		EndpointName: "Vision Test",
+		BaseURL:      modelSrv.URL + "/v1",
+		Model:        "m1",
+		MaxTurns:     10,
+	})
+	hub := New(Options{
+		ZetaName: "zeta",
+		FastGUI:  svc,
+		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+			if hostKey == "hk-race" {
+				return conv.PhoneBinding{ConvKey: "conv-race", HostKey: "hk-race", SessionID: "s-race", Harness: "agy"}, true
+			}
+			return conv.PhoneBinding{}, false
+		},
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	prov := dialTestCore(t, p)
+	prov.send(t, map[string]any{"id": "reg", "method": "phone.register", "device_id": "d-race", "tools": standardPhoneTools()})
+	prov.readMap(t)
+
+	ev := conv.PhoneHostEvent{ConvKey: "conv-race", HostKey: "hk-race", SessionID: "s-race"}
+	var lateSupMatched atomic.Bool
+	lateSupChecked := make(chan struct{}, 1)
+	go func() {
+		for {
+			_ = prov.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+			line, err := prov.br.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var m map[string]any
+			if json.Unmarshal(line, &m) != nil || m["type"] != "phone.call" {
+				continue
+			}
+			reqID := m["request_id"].(string)
+			msg := m["message"].(map[string]any)
+			toolName := msg["params"].(map[string]any)["name"].(string)
+			if toolName == "tap" {
+				hub.OnCancel(ev)
+				continue
+			}
+			if toolName == "release_gui" {
+				// 此时任务已取消但仍在 h.guiTasks 中执行 defer release_gui 收尾。
+				lateSupMatched.Store(hub.OnUserSupplement(ev))
+				select {
+				case lateSupChecked <- struct{}{}:
+				default:
+				}
+			}
+			b, _ := json.Marshal(map[string]any{
+				"id":         "rp-" + reqID,
+				"method":     "phone.reply",
+				"request_id": reqID,
+				"response": map[string]any{
+					"jsonrpc": "2.0",
+					"id":      msg["id"],
+					"result":  map[string]any{"content": []any{map[string]any{"type": "text", "text": "released"}}},
+				},
+			})
+			_, _ = prov.c.Write(append(b, '\n'))
+		}
+	}()
+
+	caller := dialTestCore(t, p)
+	caller.send(t, map[string]any{
+		"id":        "call-race",
+		"method":    "phone.call",
+		"host":      "zeta/hk-race",
+		"device_id": "d-race",
+		"message": map[string]any{
+			"jsonrpc": "2.0",
+			"id":      11,
+			"method":  "tools/call",
+			"params":  map[string]any{"name": "run_gui_task", "arguments": map[string]any{"task": "测试取消竞态"}},
+		},
+	})
+
+	var final map[string]any
+	for {
+		m := caller.readMap(t)
+		if m["type"] == "zeta_progress" {
+			continue
+		}
+		final = m
+		break
+	}
+	<-lateSupChecked
+	if lateSupMatched.Load() {
+		t.Fatal("OnUserSupplement must return false after OnCancel")
+	}
+	text, isErr := extractMCPTextResult(t, final)
+	if !isErr || !strings.Contains(text, "status: cancelled") {
+		t.Fatalf("expected cancelled + isError=true after OnCancel then OnUserSupplement, got isErr=%v:\n%s", isErr, text)
+	}
+}
+
+func TestActiveGUITaskMarkFinishedAndCancelGuards(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	task := &activeGUITask{
+		taskCtx:    ctx,
+		taskCancel: cancel,
+	}
+
+	// 1. 正常 Run 返回后 markFinished，并发 OnUserSupplement（tryMarkSupplemented）必须拒绝。
+	task.markFinished()
+	if task.tryMarkSupplemented() {
+		t.Fatal("tryMarkSupplemented must return false after markFinished")
+	}
+	if task.isSupplemented() {
+		t.Fatal("supplemented must remain false after markFinished")
+	}
+
+	// 2. 先补充再被 OnCancel 抢占：recordHostCancel 清除 supplemented。
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	task2 := &activeGUITask{
+		taskCtx:    ctx2,
+		taskCancel: cancel2,
+	}
+	if !task2.tryMarkSupplemented() || !task2.isSupplemented() {
+		t.Fatal("expected initial tryMarkSupplemented to succeed")
+	}
+	task2.recordHostCancel(conv.PhoneHostEvent{ConvKey: "c1"})
+	if task2.isSupplemented() {
+		t.Fatal("recordHostCancel must clear supplemented")
+	}
+	if task2.tryMarkSupplemented() {
+		t.Fatal("tryMarkSupplemented must return false after recordHostCancel")
+	}
 }

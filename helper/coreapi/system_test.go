@@ -102,11 +102,12 @@ func TestSystemMethods(t *testing.T) {
 				ReasoningEffort: fgEffort,
 				APIKey:          &fgKey,
 				Activate:        true,
+				AllowFailover:   true,
 			})
 		},
 			"system.save_fastgui_endpoint",
-			`{"activate":true,"api_key":"sk-fg-secret","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b","name":"Primary","reasoning_effort":"low"}`,
-			`{"default_harness":"agy","auto_title":true,"idle_minutes":10,"fastgui_active_id":"fg-1","fastgui_endpoints":[{"id":"fg-1","name":"Primary","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b","reasoning_effort":"low","has_key":true,"key_rev":1}]}`,
+			`{"activate":true,"allow_failover":true,"api_key":"sk-fg-secret","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b","name":"Primary","reasoning_effort":"low"}`,
+			`{"default_harness":"agy","auto_title":true,"idle_minutes":10,"fastgui_active_id":"fg-1","fastgui_endpoints":[{"id":"fg-1","name":"Primary","base_url":"https://vision.example.com/v1","model":"qwen4-35b-a3b","reasoning_effort":"low","has_key":true,"key_rev":1,"allow_failover":true}]}`,
 			sessionproto.CoreSettings{
 				DefaultHarness:  "agy",
 				AutoTitle:       true,
@@ -120,6 +121,7 @@ func TestSystemMethods(t *testing.T) {
 					ReasoningEffort: "low",
 					HasKey:          true,
 					KeyRev:          1,
+					AllowFailover:   true,
 				}},
 			}},
 		{"SaveFastGUIEndpoint edit clear key", func(cl *Client) (any, error) {
@@ -167,8 +169,8 @@ func TestSystemMethods(t *testing.T) {
 		},
 			"system.test_fastgui",
 			`{"base_url":"https://vision.example.com/v1","endpoint_id":"fg-1","model":"qwen4-35b-a3b","reasoning_effort":"low"}`,
-			`{"ok":true}`,
-			FastGUITestResult{OK: true}},
+			`{"ok":true,"latency_ms":123}`,
+			FastGUITestResult{OK: true, LatencyMs: 123}},
 		{"TestFastGUI draft empty key", func(cl *Client) (any, error) {
 			return cl.TestFastGUI(ctx, FastGUITestRequest{
 				BaseURL: &fgBaseURL,

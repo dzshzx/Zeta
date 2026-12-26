@@ -1,6 +1,8 @@
 import groovy.json.JsonGenerator
 import groovy.json.JsonSlurper
 import java.io.ByteArrayOutputStream
+import java.security.KeyStore
+import java.security.MessageDigest
 import java.time.Duration
 import javax.inject.Inject
 import org.gradle.api.GradleException
@@ -57,6 +59,8 @@ android {
             abiFilters += "arm64-v8a"
         }
         buildConfigField("String", "RELEASE_CERT_SHA256", "\"$releaseCert\"")
+        buildConfigField("int", "XPOSED_REV", "2")
+        buildConfigField("String", "MODULE_CERT_SHA256", "\"$releaseCert\"")
         // 只给测试用的入口只在测试版里打开：应用内更新的调试覆盖（core/update/UpdateTrust.kt，清单地址、信任的证书）、
         // 经设置调短计时器（core/TestTimers.kt）、开新对话和打开主机页的启动参数（MainActivity.wantsNewChat、
         // SettingsLink.accept）。正式版里这是常量 false，这些分支被 R8 去掉，别的应用发来也不认
@@ -93,6 +97,26 @@ android {
         // 检查和单元测试也用它，装机的和测过的是同一份构建。默认同正式版开启 R8 裁剪优化并关闭 debuggable，
         // 保证测试版与正式版在混淆、内联与 ART 编译路径上完全一致；仅在显式设 ZETA_DEBUGGABLE=1 时保留可调试未裁剪构建供挂载调试器。
         debug {
+            val debugCertSha256 = runCatching {
+                val ksFile =
+                    signingConfigs.getByName("debug").storeFile?.takeIf { it.isFile }
+                        ?: file("${System.getProperty("user.home")}/.android/debug.keystore")
+                if (!ksFile.isFile) {
+                    ""
+                } else {
+                    val ks = KeyStore.getInstance(ksFile, "android".toCharArray())
+                    val certBytes = ks.getCertificate("androiddebugkey")?.encoded
+                    if (certBytes == null) {
+                        ""
+                    } else {
+                        MessageDigest.getInstance("SHA-256").digest(certBytes).joinToString("") {
+                            "%02x".format(it)
+                        }
+                    }
+                }
+            }
+                .getOrDefault("")
+            buildConfigField("String", "MODULE_CERT_SHA256", "\"$debugCertSha256\"")
             applicationIdSuffix = ".dev"
             resValue("string", "app_name", "Zeta 测试")
             buildConfigField("String", "APP_NAME", "\"Zeta 测试\"")

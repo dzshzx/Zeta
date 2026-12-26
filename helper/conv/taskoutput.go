@@ -148,6 +148,7 @@ func (c *Conversation) syncLiveOutputSteps() {
 			it.SetStepLiveOutput(s, false)
 		}
 		c.liveOutputActive, c.liveOutputRev, c.liveOutputBg = nil, nil, nil
+		c.phoneGUILive, c.phoneGUIHints = nil, nil
 		return
 	}
 
@@ -169,9 +170,18 @@ func (c *Conversation) syncLiveOutputSteps() {
 	}
 
 	sync := func(it *transcript.Item, s *transcript.Step) {
+		phoneLive := s.ID != "" && s.Status == transcript.ToolRunning && c.phoneGUILive[s.ID]
+		if !phoneLive && s.ID != "" && c.phoneGUILive[s.ID] {
+			delete(c.phoneGUILive, s.ID)
+			delete(c.phoneGUIHints, s.ID)
+		}
 		live := s.ID != "" &&
-			((s.Status == transcript.ToolRunning && transcript.IsCommandTool(s.Name)) || activeBg[s.ID])
-		it.SetStepLiveOutput(s, live)
+			((s.Status == transcript.ToolRunning && transcript.IsCommandTool(s.Name)) || activeBg[s.ID] || phoneLive)
+		if phoneLive {
+			it.SetStepLiveHint(s, c.phoneGUIHints[s.ID], true)
+		} else {
+			it.SetStepLiveOutput(s, live)
+		}
 		if live {
 			c.liveOutputActive[s] = it
 		} else {
@@ -218,6 +228,14 @@ func (c *Conversation) readTaskOutput(id string, w *taskOutputWatch) {
 	}
 	if !c.hasNonSilentTaskWatcher(w) {
 		stopTaskOutputTimer(w)
+		return
+	}
+	if c.isPhoneGUIStep(id) {
+		if text, ok := c.lookupPhoneTaskOutput(c.ID); ok {
+			c.publishTaskOutput(id, w, tasks.Output{Text: text})
+		} else if !c.stepRunning(id) {
+			w.settled = true
+		}
 		return
 	}
 	p := c.proc

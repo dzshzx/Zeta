@@ -3891,4 +3891,67 @@ object CoreStrings {
      * 出错应答：FastGUI 端点声明了密钥版本（key_rev > 0），但对应版本密钥文件缺失或不可读，name 是端点名称。
      */
     fun errFastGUIKeyUnavailable(name: String): String = catalog.say("errFastGUIKeyUnavailable", mapOf("name" to name))
+
+    /**
+     * 「已完成」
+     *
+     * run_gui_task 折叠摘要状态：任务完成。
+     */
+    fun fastGuiOutcomeCompleted(): String = catalog.say("fastGuiOutcomeCompleted")
+
+    /**
+     * 「需要用户操作」
+     *
+     * run_gui_task 折叠摘要状态：需用户手动介入。
+     */
+    fun fastGuiOutcomeNeedsUser(): String = catalog.say("fastGuiOutcomeNeedsUser")
+
+    /**
+     * 「已受阻」
+     *
+     * run_gui_task 折叠摘要状态：操作受阻停止。
+     */
+    fun fastGuiOutcomeBlocked(): String = catalog.say("fastGuiOutcomeBlocked")
+
+    /**
+     * 「已达轮次上限」
+     *
+     * run_gui_task 折叠摘要状态：达到最大执行轮数。
+     */
+    fun fastGuiOutcomeMaxTurns(): String = catalog.say("fastGuiOutcomeMaxTurns")
+
+    /**
+     * 「已暂停（用户补充）」
+     *
+     * run_gui_task 折叠摘要状态：用户插话补充后暂停回交。
+     */
+    fun fastGuiOutcomeInterruptedByUser(): String = catalog.say("fastGuiOutcomeInterruptedByUser")
+
+    /**
+     * 「已取消」
+     *
+     * run_gui_task 折叠摘要状态：任务已取消。
+     */
+    fun fastGuiOutcomeCancelled(): String = catalog.say("fastGuiOutcomeCancelled")
+
+    /**
+     * 「执行失败」
+     *
+     * run_gui_task 折叠摘要状态：执行出错。
+     */
+    fun fastGuiOutcomeError(): String = catalog.say("fastGuiOutcomeError")
+
+    /**
+     * 「已降级」
+     *
+     * run_gui_task 折叠摘要标签：本次任务经自动故障转移至备用端点执行。
+     */
+    fun fastGuiOutcomeFailover(): String = catalog.say("fastGuiOutcomeFailover")
+
+    /**
+     * 「{count} 轮」
+     *
+     * run_gui_task 折叠摘要轮次计数，count 是轮数。
+     */
+    fun fastGuiOutcomeTurns(count: String): String = catalog.say("fastGuiOutcomeTurns", mapOf("count" to count))
 }

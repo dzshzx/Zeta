@@ -500,3 +500,32 @@ func TestDecodeAndPreserveStepLive(t *testing.T) {
 		t.Fatalf("ApplyStepPatch 应保留 Step.Live：%+v err=%v", patched, err)
 	}
 }
+
+func TestDecodeRunGUITaskLookFields(t *testing.T) {
+	list, err := Decode([]byte(`[
+		{"kind":"work","id":"w1","steps":[
+			{"kind":"tool","id":"g1","name":"mcp__zeta-phone-use__run_gui_task","phone_tool":"run_gui_task","status":"success","gui_needs_user":true},
+			{"kind":"tool","id":"g2","name":"mcp__zeta-phone-use__run_gui_task","phone_tool":"run_gui_task","status":"failed","gui_standby_id":"ep-bak","gui_standby_name":"备用视觉"},
+			{"kind":"tool","id":"g3","name":"exec_command","status":"success"}
+		]}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := list[0].Steps
+	if !steps[0].GuiNeedsUser || steps[0].GuiStandbyID != "" || steps[0].GuiStandbyName != "" {
+		t.Fatalf("needs_user 解码不对：%+v", steps[0])
+	}
+	if steps[1].GuiNeedsUser || steps[1].GuiStandbyID != "ep-bak" || steps[1].GuiStandbyName != "备用视觉" {
+		t.Fatalf("standby 解码不对：%+v", steps[1])
+	}
+	raw, err := json.Marshal(steps[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"gui_needs_user", "gui_standby_id", "gui_standby_name"} {
+		if strings.Contains(string(raw), key) {
+			t.Fatalf("零值字段不应序列化 %s：%s", key, raw)
+		}
+	}
+}

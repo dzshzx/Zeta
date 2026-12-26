@@ -133,9 +133,14 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
                 scroll(screen, a, notes, fastVisionOverride = stickyFast)
             }
         }
-        "type_text" -> act(a) { screen, notes -> typeText(screen, a, notes) }
+        "type_text" ->
+            act(a, stickyVisionEligible = isPureCoordinateAction(a)) { screen, notes ->
+                typeText(screen, a, notes)
+            }
         "press_key" ->
-            act(a, visible = true) { _, notes -> pressKey(a.str("key").orEmpty(), notes) }
+            act(a, visible = true, stickyVisionEligible = true) { _, notes ->
+                pressKey(a.str("key").orEmpty(), notes)
+            }
         "wait" -> waitFor(a)
         "open_app" -> openApp(a)
         "show_to_user" -> showToUser(a)

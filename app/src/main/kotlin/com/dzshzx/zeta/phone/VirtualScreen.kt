@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorSpace
+import android.graphics.HardwareRenderer
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.RenderNode
 import android.hardware.HardwareBuffer
 import android.media.Image
 import android.media.ImageReader
@@ -69,6 +71,13 @@ interface AgentDisplay {
 
     /** 通过辅助进程的 system 身份（IActivityTaskManager）把任务栈移到目标屏幕；不支持时返回 false。 */
     fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean = false
+
+    /** 是否支持安全清场后放入回收池复用（仅常驻守护托管的虚拟屏为 true）。 */
+    val supportsRecycle: Boolean
+        get() = false
+
+    /** 清理本虚拟屏上的全部任务（严禁触碰主屏 0）。返回 true 表示已确认清场干净。 */
+    fun clearTasks(): Boolean = false
 
     /** 通过常驻 system 辅助进程直接注入点击（~2ms）；不支持时返回 [InjectOutcome.UNAVAILABLE] 走回落路径。 */
     fun injectTap(x: Int, y: Int, durationMs: Long = 30L): InjectOutcome = InjectOutcome.UNAVAILABLE
@@ -134,8 +143,12 @@ internal constructor(
     private val reader: ImageReader,
     private val worker: HandlerThread,
     private val handler: Handler,
-    private val process: Process,
-    private val acquireImage: () -> AcquiredImage?,
+    private val process: Process? = null,
+    private val acquireImage: () -> AcquiredImage? = {
+        reader.acquireLatestImage()?.let(::ReaderImage)
+    },
+    private val daemon: PrivilegedDaemonClient? = null,
+    private val gpuDownsampler: GpuDownsampler = HardwareRendererGpuDownsampler(),
 ) : AgentDisplay {
     internal constructor(
         displayId: Int,
@@ -154,7 +167,190 @@ internal constructor(
         handler = handler,
         process = process,
         acquireImage = { reader.acquireLatestImage()?.let(::ReaderImage) },
+        daemon = null,
     )
+
+    internal constructor(
+        displayId: Int,
+        width: Int,
+        height: Int,
+        reader: ImageReader,
+        worker: HandlerThread,
+        handler: Handler,
+        process: Process,
+        acquireImage: () -> AcquiredImage?,
+    ) : this(
+        displayId = displayId,
+        width = width,
+        height = height,
+        reader = reader,
+        worker = worker,
+        handler = handler,
+        process = process,
+        acquireImage = acquireImage,
+        daemon = null,
+    )
+
+    /** 进程内 GPU 降采样接口（默认由 [HardwareRendererGpuDownsampler] 实现，单测可注入替身）。 */
+    internal interface GpuDownsampler : AutoCloseable {
+        fun downsample(
+            src: Bitmap,
+            srcWidth: Int,
+            srcHeight: Int,
+            dstWidth: Int,
+            dstHeight: Int,
+        ): Bitmap?
+
+        override fun close() {}
+    }
+
+    /**
+     * 基于 `HardwareRenderer` + `RenderNode` 的进程内 GPU 降采样器： 按 `(dstWidth, dstHeight)` 缓存单个小尺寸
+     * `ImageReader` 与渲染器，严格在 `try/finally` 内关闭临时 `Image`/`HardwareBuffer`/`Bitmap`，避免反复重建 GL/Vulkan
+     * 上下文与 native 内存泄漏。
+     */
+    internal class HardwareRendererGpuDownsampler : GpuDownsampler {
+        private val lock = Any()
+        private var cachedW = 0
+        private var cachedH = 0
+        private var outReader: ImageReader? = null
+        private var renderer: HardwareRenderer? = null
+        private var node: RenderNode? = null
+
+        private fun ensureSessionLocked(
+            dstW: Int,
+            dstH: Int,
+        ): Triple<ImageReader, HardwareRenderer, RenderNode> {
+            val curReader = outReader
+            val curRenderer = renderer
+            val curNode = node
+            if (
+                curReader != null &&
+                    curRenderer != null &&
+                    curNode != null &&
+                    cachedW == dstW &&
+                    cachedH == dstH
+            ) {
+                return Triple(curReader, curRenderer, curNode)
+            }
+            closeLocked()
+            val freshReader = ImageReader.newInstance(dstW, dstH, PixelFormat.RGBA_8888, 2)
+            val freshRenderer = HardwareRenderer()
+            val freshNode = RenderNode("zeta-gpu-downsample")
+            try {
+                freshRenderer.setSurface(freshReader.surface)
+                freshRenderer.setOpaque(true)
+            } catch (t: Throwable) {
+                runCatching { freshRenderer.destroy() }
+                runCatching { freshReader.close() }
+                throw t
+            }
+            outReader = freshReader
+            renderer = freshRenderer
+            node = freshNode
+            cachedW = dstW
+            cachedH = dstH
+            return Triple(freshReader, freshRenderer, freshNode)
+        }
+
+        override fun downsample(
+            src: Bitmap,
+            srcWidth: Int,
+            srcHeight: Int,
+            dstWidth: Int,
+            dstHeight: Int,
+        ): Bitmap? =
+            synchronized(lock) {
+                var outImage: Image? = null
+                var hwBuf: HardwareBuffer? = null
+                var wrappedOut: Bitmap? = null
+                try {
+                    val (reader, hwRenderer, renderNode) = ensureSessionLocked(dstWidth, dstHeight)
+                    // 清理可能滞留的旧帧，保证读回的是本次 syncAndDraw 产物
+                    while (true) {
+                        val stale = runCatching { reader.acquireLatestImage() }.getOrNull() ?: break
+                        runCatching { stale.close() }
+                    }
+                    renderNode.setPosition(0, 0, dstWidth, dstHeight)
+                    val canvas = renderNode.beginRecording(dstWidth, dstHeight)
+                    try {
+                        canvas.drawBitmap(
+                            src,
+                            Rect(0, 0, srcWidth, srcHeight),
+                            Rect(0, 0, dstWidth, dstHeight),
+                            Paint(Paint.FILTER_BITMAP_FLAG),
+                        )
+                    } finally {
+                        renderNode.endRecording()
+                    }
+                    hwRenderer.setContentRoot(renderNode)
+                    val syncResult =
+                        hwRenderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+                    if (
+                        syncResult != HardwareRenderer.SYNC_OK &&
+                            syncResult != HardwareRenderer.SYNC_REDRAW_REQUESTED
+                    ) {
+                        closeLocked()
+                        return null
+                    }
+                    outImage = reader.acquireLatestImage() ?: return null
+                    hwBuf = runCatching { outImage.hardwareBuffer }.getOrNull()
+                    if (hwBuf != null) {
+                        wrappedOut =
+                            runCatching { Bitmap.wrapHardwareBuffer(hwBuf, SRGB) }.getOrNull()
+                        if (wrappedOut != null) {
+                            return wrappedOut.copy(Bitmap.Config.ARGB_8888, false)
+                        }
+                    }
+                    val copied = copyImagePlanes(outImage, dstWidth, dstHeight, null) ?: return null
+                    return if (copied.width == dstWidth && copied.height == dstHeight) {
+                        copied
+                    } else {
+                        try {
+                            Bitmap.createBitmap(
+                                copied,
+                                0,
+                                0,
+                                minOf(dstWidth, copied.width),
+                                minOf(dstHeight, copied.height),
+                            )
+                        } finally {
+                            copied.recycle()
+                        }
+                    }
+                } catch (_: Throwable) {
+                    closeLocked()
+                    return null
+                } finally {
+                    wrappedOut?.recycle()
+                    runCatching { hwBuf?.close() }
+                    runCatching { outImage?.close() }
+                }
+            }
+
+        private fun closeLocked() {
+            cachedW = 0
+            cachedH = 0
+            runCatching { renderer?.destroy() }
+            renderer = null
+            runCatching { outReader?.close() }
+            outReader = null
+            node = null
+        }
+
+        override fun close() = synchronized(lock) { closeLocked() }
+    }
+
+    @Volatile private var unregisterDaemonDeath: (() -> Unit)? = null
+
+    override val supportsRecycle: Boolean
+        get() = daemon != null
+
+    override fun clearTasks(): Boolean {
+        val d = daemon ?: return false
+        if (!alive || displayId <= 0) return false
+        return d.removeTasksOnDisplay(displayId) is RpcResult.Ok
+    }
 
     /** 给界面画的一帧。[bitmap] 可能比画面宽（行尾有对齐用的空白），只画左边 [width] 那一截。 */
     class Frame(val bitmap: Bitmap, val width: Int, val height: Int, val sequence: Long)
@@ -541,7 +737,10 @@ internal constructor(
         sleepWhenUnwatched = false
         if (!alive || _asleep.value) return
         val small = synchronized(lock) { captureSoftwareLocked()?.let(::shrinkBitmap) }
-        if (command("sleep") != VdHelper.ASLEEP) {
+        val slept =
+            if (daemon != null) daemon.sleepVirtualDisplay(displayId) is RpcResult.Ok
+            else command("sleep") == VdHelper.ASLEEP
+        if (!slept) {
             small?.recycle()
             return
         }
@@ -562,11 +761,13 @@ internal constructor(
     override fun moveTaskToDisplay(taskId: Int, targetDisplayId: Int): Boolean =
         commandLock.withLock {
             if (!alive) return false
-            command("move $taskId $targetDisplayId") == VdHelper.MOVED
+            if (daemon != null) daemon.moveTask(taskId, targetDisplayId) is RpcResult.Ok
+            else command("move $taskId $targetDisplayId") == VdHelper.MOVED
         }
 
     override fun injectTap(x: Int, y: Int, durationMs: Long): InjectOutcome = commandLock.withLock {
         if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        if (daemon != null) return daemon.injectTap(displayId, x, y, durationMs)
         commandOutcome("tap $x $y $durationMs", maxOf(WAKE_TIMEOUT_MS, durationMs + 1_500L))
     }
 
@@ -578,6 +779,7 @@ internal constructor(
         tapMs: Long,
     ): InjectOutcome = commandLock.withLock {
         if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        if (daemon != null) return daemon.injectMultiTap(displayId, x, y, count, gapMs, tapMs)
         val c = count.coerceIn(1, 10)
         val g = gapMs.coerceIn(10L, 500L)
         val t = tapMs.coerceIn(5L, 500L)
@@ -595,12 +797,16 @@ internal constructor(
         holdMs: Long,
     ): InjectOutcome = commandLock.withLock {
         if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        if (daemon != null) {
+            return daemon.injectSwipe(displayId, x1, y1, x2, y2, durationMs, pressMs, holdMs)
+        }
         val timeout = maxOf(WAKE_TIMEOUT_MS, durationMs + pressMs + holdMs + 1_500L)
         commandOutcome("swipe $x1 $y1 $x2 $y2 $durationMs $pressMs $holdMs", timeout)
     }
 
     override fun injectKey(keyCode: Int): InjectOutcome = commandLock.withLock {
         if (!alive || _asleep.value) return InjectOutcome.UNAVAILABLE
+        if (daemon != null) return daemon.injectKey(displayId, keyCode)
         commandOutcome("key $keyCode")
     }
 
@@ -609,6 +815,7 @@ internal constructor(
         if (text.isEmpty() || text.any { it.code < 32 || it.code > 126 }) {
             return InjectOutcome.UNAVAILABLE
         }
+        if (daemon != null) return daemon.injectTextAscii(displayId, text)
         val b64 = PrivilegedDaemon.encodeB64(text)
         commandOutcome("text_ascii $b64", maxOf(WAKE_TIMEOUT_MS, text.length * 15L + 1_500L))
     }
@@ -657,7 +864,10 @@ internal constructor(
         val fresh = CountDownLatch(1)
         frameWaiter = fresh
         try {
-            if (command("wake") != VdHelper.AWAKE) {
+            val woke =
+                if (daemon != null) daemon.wakeVirtualDisplay(displayId) is RpcResult.Ok
+                else command("wake") == VdHelper.AWAKE
+            if (!woke) {
                 onAsleep?.invoke()
                 return false
             }
@@ -676,10 +886,11 @@ internal constructor(
 
     private fun command(name: String, timeoutMs: Long = WAKE_TIMEOUT_MS): String? {
         if (!alive) return null
+        val proc = process ?: return null
         replies.clear()
         val sent = runCatching {
-            process.outputStream.write("$name\n".toByteArray())
-            process.outputStream.flush()
+            proc.outputStream.write("$name\n".toByteArray())
+            proc.outputStream.flush()
         }
             .isSuccess
         if (!sent) return null
@@ -693,10 +904,11 @@ internal constructor(
 
     private fun commandOutcome(name: String, timeoutMs: Long = WAKE_TIMEOUT_MS): InjectOutcome {
         if (!alive) return InjectOutcome.UNAVAILABLE
+        val proc = process ?: return InjectOutcome.UNAVAILABLE
         replies.clear()
         val sent = runCatching {
-            process.outputStream.write("$name\n".toByteArray())
-            process.outputStream.flush()
+            proc.outputStream.write("$name\n".toByteArray())
+            proc.outputStream.flush()
         }
             .isSuccess
         if (!sent) return InjectOutcome.UNAVAILABLE
@@ -747,25 +959,85 @@ internal constructor(
         return small
     }
 
-    /** 最近一帧的截图（正好是画面大小）。还没有画面、或在休眠时返回 null。低频路径走 wrap -> copy(ARGB_8888, false)。 */
-    fun capture(): Bitmap? =
-        synchronized(lock) {
-            val raw = captureSoftwareLocked() ?: return null
-            if (raw.width == width && raw.height == height) raw
-            else {
-                try {
-                    Bitmap.createBitmap(
-                        raw,
-                        0,
-                        0,
-                        minOf(width, raw.width),
-                        minOf(height, raw.height),
-                    )
-                } finally {
-                    raw.recycle()
+    /**
+     * 最近一帧的截图。当 [maxEdge] > 0 且小于画面长边时，优先在 GPU 侧经 [HardwareRenderer] + [RenderNode] 完成降采样，再仅回读小尺寸帧到
+     * CPU；硬件路径不可用或失败时自动回退原 CPU 缩放路径。 还没有画面、或在休眠时返回 null。
+     */
+    fun capture(maxEdge: Int = 0): Bitmap? {
+        val wantScale = maxEdge > 0 && maxOf(width, height) > maxEdge
+        val (dstW, dstH) =
+            if (wantScale) computeScaledSize(width, height, maxEdge) else (width to height)
+        val needDownsample = dstW < width || dstH < height
+        return synchronized(lock) {
+            if (needDownsample) {
+                tryGpuDownsampleLocked(dstW, dstH)?.let {
+                    return@synchronized it
+                }
+            }
+            val raw = captureSoftwareLocked() ?: return@synchronized null
+            val cropped =
+                if (raw.width == width && raw.height == height) raw
+                else {
+                    try {
+                        Bitmap.createBitmap(
+                            raw,
+                            0,
+                            0,
+                            minOf(width, raw.width),
+                            minOf(height, raw.height),
+                        )
+                    } finally {
+                        raw.recycle()
+                    }
+                }
+            if (!needDownsample) {
+                cropped
+            } else {
+                val (scaledW, scaledH) = computeScaledSize(cropped.width, cropped.height, maxEdge)
+                if (scaledW < cropped.width || scaledH < cropped.height) {
+                    try {
+                        Bitmap.createScaledBitmap(cropped, scaledW, scaledH, true).also {
+                            if (it !== cropped) cropped.recycle()
+                        }
+                    } catch (t: Throwable) {
+                        cropped.recycle()
+                        throw t
+                    }
+                } else {
+                    cropped
                 }
             }
         }
+    }
+
+    private fun tryGpuDownsampleLocked(dstW: Int, dstH: Int): Bitmap? {
+        val latestImg = latest
+        if (latestImg != null) {
+            val wrapped = runCatching { latestImg.wrapHardware() }.getOrNull()
+            if (wrapped != null) {
+                return try {
+                    val srcW = minOf(width, wrapped.width)
+                    val srcH = minOf(height, wrapped.height)
+                    runCatching {
+                        gpuDownsampler.downsample(wrapped, srcW, srcH, dstW, dstH)
+                    }
+                        .getOrNull()
+                } finally {
+                    wrapped.recycle()
+                    runCatching { latestImg.closeHardware() }
+                }
+            }
+        }
+        hardwareQueue.peekLast()?.let { held ->
+            val srcW = minOf(width, held.bitmap.width)
+            val srcH = minOf(height, held.bitmap.height)
+            return runCatching {
+                gpuDownsampler.downsample(held.bitmap, srcW, srcH, dstW, dstH)
+            }
+                .getOrNull()
+        }
+        return null
+    }
 
     private fun captureSoftwareLocked(): Bitmap? {
         latest?.let { image ->
@@ -795,20 +1067,34 @@ internal constructor(
     override fun close() = release()
 
     /** 释放虚拟屏（屏上的应用界面随之销毁）。可以重复调用。 */
-    fun release() {
+    fun release() = release(notifyDaemon = true)
+
+    internal fun release(notifyDaemon: Boolean) {
         synchronized(lock) {
             if (!alive) return
             alive = false
         }
         onGone = null
+        unregisterDaemonDeath?.let {
+            unregisterDaemonDeath = null
+            runCatching(it)
+        }
         replies.offer(VdHelper.ERROR + "released")
         frameWaiter?.countDown()
         synchronized(frameSignal) { frameSignal.notifyAll() }
-        runCatching {
-            process.outputStream.write("release\n".toByteArray())
-            process.outputStream.close()
+        if (notifyDaemon) {
+            daemon?.let { d ->
+                runCatching { d.releaseVirtualDisplay(displayId) }
+            }
         }
-        if (!runCatching { process.exitsWithin(2_000) }.getOrDefault(false)) RootExec.kill(process)
+        val proc = process
+        if (proc != null) {
+            runCatching {
+                proc.outputStream.write("release\n".toByteArray())
+                proc.outputStream.close()
+            }
+            if (!runCatching { proc.exitsWithin(2_000) }.getOrDefault(false)) RootExec.kill(proc)
+        }
         handler.post {
             synchronized(lock) {
                 latest?.close()
@@ -824,15 +1110,16 @@ internal constructor(
                 cachedWatchSpec = null
             }
             _frames.value = null
+            runCatching { gpuDownsampler.close() }
             runCatching { reader.close() }
             worker.quitSafely()
         }
     }
 
-    private fun onHelperExit() {
-        val callback = synchronized(lock) { if (alive) onGone else null } ?: return
-        release()
-        callback()
+    internal fun onHelperExit() {
+        val callback = synchronized(lock) { if (alive) onGone else null }
+        release(notifyDaemon = false)
+        callback?.invoke()
     }
 
     internal class StartupMonitor(
@@ -934,6 +1221,38 @@ internal constructor(
         }
 
         /**
+         * 托管守护路径与 `VdHelper` 回落路径的一次性 Surface token 分配与清理： 回落前必须先注销并重新申请全新 token，避免复用可能已被
+         * `VdSurfaceProvider.consume` 消费的旧 token。
+         */
+        internal fun <T> createWithSurfaceTokens(
+            hasDaemon: Boolean,
+            register: () -> String,
+            unregister: (String) -> Unit,
+            tryDaemon: (token: String) -> T?,
+            tryFallback: (token: String) -> T,
+        ): T {
+            val initialToken = register()
+            var initialUnregistered = false
+            var fallbackToken: String? = null
+            try {
+                if (hasDaemon) {
+                    tryDaemon(initialToken)?.let {
+                        return it
+                    }
+                    initialUnregistered = true
+                    unregister(initialToken)
+                    val freshToken = register()
+                    fallbackToken = freshToken
+                    return tryFallback(freshToken)
+                }
+                return tryFallback(initialToken)
+            } finally {
+                if (!initialUnregistered) unregister(initialToken)
+                fallbackToken?.let(unregister)
+            }
+        }
+
+        /**
          * 建一块 [width]×[height]、[dpi] 的后台屏幕。失败时抛出异常，message 是给人看的原因。 要 root；会阻塞一两秒（启动 su 和
          * app_process）。
          */
@@ -959,64 +1278,131 @@ internal constructor(
                 .getOrElse {
                     ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, MAX_IMAGES)
                 }
-            val token = VdSurfaceProvider.register(reader.surface)
             var process: Process? = null
             try {
-                val script =
-                    appProcess(
-                        context.applicationInfo.sourceDir,
-                        HELPER,
-                        listOf(
-                            VdSurfaceProvider.AUTHORITY,
-                            token,
-                            "$width",
-                            "$height",
-                            "$dpi",
-                            AppVariant.current.virtualDisplayName,
-                        ),
-                    )
                 val t0 = SystemClock.elapsedRealtime()
-                val started = RootExec.start(script)
-                val suMs = SystemClock.elapsedRealtime() - t0
-                process = started
-                val monitor = StartupMonitor(t0)
-                thread(name = "zeta-background-helper", isDaemon = true) {
-                    try {
-                        started.inputStream.bufferedReader().forEachLine(monitor::onLine)
-                    } catch (_: Throwable) {}
-                    monitor.ready.countDown()
-                    monitor.screen.get()?.onHelperExit()
+                val daemonClient = runCatching {
+                    PrivilegedDaemonClient.forContext(context)
                 }
-                monitor.ready.await(READY_TIMEOUT_SEC, TimeUnit.SECONDS)
-                val totalMs = SystemClock.elapsedRealtime() - t0
-                val stageSummary = monitor.stageSummary()
-                val id = monitor.displayId
-                if (id == null || id <= 0 || !started.isAlive) {
-                    val detail = monitor.errorDetail(suMs, totalMs, stageSummary)
-                    Log.w(
-                        TAG,
-                        "helper not ready: su ${suMs}ms, total ${totalMs}ms, alive ${started.isAlive}, display $id, stages=$stageSummary",
-                    )
-                    throw IllegalStateException(detail)
-                }
-                Log.i(
-                    TAG,
-                    "helper ready: display=$id su=${suMs}ms total=${totalMs}ms stages=$stageSummary",
+                    .getOrNull()
+                return createWithSurfaceTokens(
+                    hasDaemon = daemonClient != null,
+                    register = { VdSurfaceProvider.register(reader.surface) },
+                    unregister = VdSurfaceProvider::unregister,
+                    tryDaemon = { daemonToken ->
+                        val client = daemonClient ?: return@createWithSurfaceTokens null
+                        val vdRes =
+                            client.createVirtualDisplay(
+                                authority = VdSurfaceProvider.AUTHORITY,
+                                token = daemonToken,
+                                width = width,
+                                height = height,
+                                dpi = dpi,
+                                displayName = AppVariant.current.virtualDisplayName,
+                            )
+                        when (vdRes) {
+                            is RpcResult.Ok -> {
+                                val id = vdRes.payload.trim().toIntOrNull()
+                                if (id != null && id > 0) {
+                                    val created =
+                                        VirtualScreen(
+                                            displayId = id,
+                                            width = width,
+                                            height = height,
+                                            reader = reader,
+                                            worker = worker,
+                                            handler = handler,
+                                            process = null,
+                                            daemon = client,
+                                        )
+                                    created.unregisterDaemonDeath = client.addPrimaryDeathListener {
+                                        created.onHelperExit()
+                                    }
+                                    Log.i(
+                                        TAG,
+                                        "daemon vd ready: display=$id total=${SystemClock.elapsedRealtime() - t0}ms",
+                                    )
+                                    created
+                                } else {
+                                    null
+                                }
+                            }
+                            RpcResult.Uncertain -> throw IllegalStateException("创建后台屏幕超时或守护中断")
+                            is RpcResult.Err -> {
+                                if (
+                                    vdRes.code != PrivilegedActions.ERR_UNSUPPORTED &&
+                                        vdRes.code != PrivilegedActions.ERR_NO_SERVICE &&
+                                        vdRes.code != PrivilegedActions.ERR_PERM
+                                ) {
+                                    throw IllegalStateException(
+                                        vdRes.detail.ifBlank { vdRes.code },
+                                    )
+                                }
+                                Log.w(
+                                    TAG,
+                                    "daemon create_vd fallback to VdHelper: ${vdRes.code} ${vdRes.detail}",
+                                )
+                                null
+                            }
+                            RpcResult.Unavailable -> null
+                        }
+                    },
+                    tryFallback = { fallbackToken ->
+                        val script =
+                            appProcess(
+                                context.applicationInfo.sourceDir,
+                                HELPER,
+                                listOf(
+                                    VdSurfaceProvider.AUTHORITY,
+                                    fallbackToken,
+                                    "$width",
+                                    "$height",
+                                    "$dpi",
+                                    AppVariant.current.virtualDisplayName,
+                                ),
+                            )
+                        val started = RootExec.start(script)
+                        val suMs = SystemClock.elapsedRealtime() - t0
+                        process = started
+                        val monitor = StartupMonitor(t0)
+                        thread(name = "zeta-background-helper", isDaemon = true) {
+                            try {
+                                started.inputStream.bufferedReader().forEachLine(monitor::onLine)
+                            } catch (_: Throwable) {}
+                            monitor.ready.countDown()
+                            monitor.screen.get()?.onHelperExit()
+                        }
+                        monitor.ready.await(READY_TIMEOUT_SEC, TimeUnit.SECONDS)
+                        val totalMs = SystemClock.elapsedRealtime() - t0
+                        val stageSummary = monitor.stageSummary()
+                        val id = monitor.displayId
+                        if (id == null || id <= 0 || !started.isAlive) {
+                            val detail = monitor.errorDetail(suMs, totalMs, stageSummary)
+                            Log.w(
+                                TAG,
+                                "helper not ready: su ${suMs}ms, total ${totalMs}ms, alive ${started.isAlive}, display $id, stages=$stageSummary",
+                            )
+                            throw IllegalStateException(detail)
+                        }
+                        Log.i(
+                            TAG,
+                            "helper ready: display=$id su=${suMs}ms total=${totalMs}ms stages=$stageSummary",
+                        )
+                        val created =
+                            VirtualScreen(id, width, height, reader, worker, handler, started)
+                        monitor.screen.set(created)
+                        if (!started.isAlive) {
+                            created.release()
+                            throw IllegalStateException("辅助进程刚建好屏就退出了")
+                        }
+                        created
+                    },
                 )
-                val created = VirtualScreen(id, width, height, reader, worker, handler, started)
-                monitor.screen.set(created)
-                if (!started.isAlive) {
-                    created.release()
-                    throw IllegalStateException("辅助进程刚建好屏就退出了")
-                }
-                return created
             } catch (error: Throwable) {
                 process?.let { RootExec.kill(it) }
                 runCatching { reader.close() }
                 worker.quitSafely()
                 throw error
-            } finally {
-                VdSurfaceProvider.unregister(token)
             }
         }
     }

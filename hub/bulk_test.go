@@ -326,7 +326,7 @@ func TestFastGUITestCallerBulkTimeoutAndForwarding(t *testing.T) {
 		if c.Str("endpoint_id") == "ep-fail" {
 			return json.RawMessage(`{"ok":false,"error":"HTTP 401"}`), nil
 		}
-		return json.RawMessage(`{"ok":true}`), nil
+		return json.RawMessage(`{"ok":true,"latency_ms":245}`), nil
 	})
 
 	// 不可用/空/未知设备直接拒绝，不在 h.bulks 留脏键，不打开 bulk 连接
@@ -366,7 +366,7 @@ func TestFastGUITestCallerBulkTimeoutAndForwarding(t *testing.T) {
 			errs <- callErr
 			return
 		}
-		if !res.OK || res.Error != "" {
+		if !res.OK || res.Error != "" || res.LatencyMs != 245 {
 			errs <- fmt.Errorf("unexpected ok reply: %+v", res)
 		}
 	})

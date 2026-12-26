@@ -100,6 +100,7 @@ internal constructor(
     createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
     audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
     recordDelivery: RecordDelivery = RecordDelivery.Local,
+    internal val slowAppMemory: SlowA11yAppMemory = SlowA11yAppMemory(),
 ) : PhoneSession {
     constructor(
         context: Context,
@@ -916,6 +917,18 @@ internal constructor(
         if (grid != null) lastVisionGrid = grid
         lastImageBounds = bounds
         stickyVision = sticky
+    }
+
+    /** 滚后复用的最新无障碍窗口根节点（单次消费，并在 `act()` 的 `finally` 中兜底清空）。 */
+    @Volatile internal var pendingScrollRoots: Pair<Int, List<AccessibilityNodeInfo>>? = null
+
+    private val clipboardPrewarmed = AtomicBoolean(false)
+
+    /** 在首次需要非 ASCII 剪贴板粘贴输入时异步预热 `uid=2000` 伴生守护，避免纯读屏/点按任务提前拉起伴生进程。 */
+    internal fun prewarmClipboardForNonAsciiInput() {
+        if (clipboardPrewarmed.compareAndSet(false, true)) {
+            (privileged as? PrivilegedDaemonClient)?.prewarmClipboardAsync()
+        }
     }
 
     /** 这次调用看屏或动手了（工具线程上）。 */

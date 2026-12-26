@@ -40,18 +40,24 @@ func (e *Executor) shouldKeepReasoning() bool {
 // Run executes a single task end-to-end and guarantees release_gui cleanup via a non-canceled
 // trusted internal cleanup context whenever any GUI-engaging tool was attempted (skipping
 // release_gui only when SkipReleaseOnSuccess is true and the task completes normally).
-func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr error) {
+func (e *Executor) Run(ctx context.Context, task string) (RunResult, error) {
+	res, err, _ := e.run(ctx, task)
+	return res, err
+}
+
+func (e *Executor) run(ctx context.Context, task string) (res RunResult, retErr error, rawModelErr error) {
 	res.EndpointName = e.cfg.EndpointName
 	if e.client == nil || e.caller == nil {
 		res.Status = StatusError
 		res.Error = ErrEmptyConfig.Error()
-		return res, ErrEmptyConfig
+		return res, ErrEmptyConfig, nil
 	}
 
 	wallStart := time.Now()
 	guiTouched := false
 	recordingActive := false
 	releaseDone := false
+	var lastSafeScreenshot *ContentBlock
 
 	stopRecordingOnly := func() {
 		if !recordingActive {
@@ -80,6 +86,12 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 
 	defer func() {
 		res.WallDuration = time.Since(wallStart)
+		if res.Status == StatusNeedsUser {
+			res.FinalScreenshot = nil
+		} else if lastSafeScreenshot != nil && (e.cfg.ReturnFinalScreenshot || res.Status == StatusBlocked || res.Status == StatusMaxTurns) {
+			cp := *lastSafeScreenshot
+			res.FinalScreenshot = &cp
+		}
 		if res.Status == StatusCompleted && e.cfg.SkipReleaseOnSuccess {
 			stopRecordingOnly()
 			return
@@ -93,12 +105,12 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 	if err != nil {
 		if ctx.Err() != nil {
 			res.Status = StatusCancelled
-			return res, ctx.Err()
+			return res, ctx.Err(), nil
 		}
 		msg := sanitizeErrorSnippet(err.Error(), e.client.apiKey, maxErrorDetailRunes)
 		res.Status = StatusError
 		res.Error = msg
-		return res, errors.New(msg)
+		return res, errors.New(msg), nil
 	}
 
 	filtered := FilterToolsWithOptions(allTools, FilterOptions{
@@ -106,16 +118,20 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 		AllowTools:           e.cfg.AllowTools,
 		ExtraTools:           e.cfg.ExtraTools,
 		SkipReleaseOnSuccess: e.cfg.SkipReleaseOnSuccess,
+		DisplayMode:          e.cfg.DisplayMode,
 	})
-	allowedTools := make(map[string]bool, len(filtered))
+	allowedTools := make(map[string]bool, len(filtered)+1)
 	for _, t := range filtered {
 		allowedTools[t.Name] = true
 	}
 	delete(allowedTools, recursiveToolName)
-	if e.cfg.SkipReleaseOnSuccess {
-		delete(allowedTools, "release_gui")
-	}
+	delete(allowedTools, "release_gui")
 	tools := ToOpenAITools(filtered)
+	if e.cfg.DisplayMode == DisplayMain {
+		delete(allowedTools, "show_to_user")
+		allowedTools[requestUserActionTool] = true
+		tools = append(tools, requestUserActionToolDef())
+	}
 
 	sysPrompt := strings.TrimSpace(e.cfg.SystemPrompt)
 	if sysPrompt == "" {
@@ -150,21 +166,31 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 		}
 	}
 
+	emitPhase := func(turn int, phase, detail string) {
+		if e.cfg.OnPhase != nil {
+			e.cfg.OnPhase(turn, e.cfg.MaxTurns, phase, detail)
+		}
+	}
+
 	for turn := 1; turn <= e.cfg.MaxTurns; turn++ {
 		if err := ctx.Err(); err != nil {
 			res.Status = StatusCancelled
 			setLastObs()
-			return res, err
+			return res, err, nil
 		}
 
 		pStats := PruneHistory(msgs, pruneCfg)
 		if pStats.ArchivedImages > 0 {
 			res.ImagePruneTurns = append(res.ImagePruneTurns, turn)
 		}
+		if pStats.ArchivedTrees > 0 {
+			res.TreePruneTurns = append(res.TreePruneTurns, turn)
+		}
 		if pStats.PrunedReasoning > 0 {
 			res.ReasoningPruneTurns = append(res.ReasoningPruneTurns, turn)
 		}
 
+		emitPhase(turn, "thinking", "")
 		tModel := time.Now()
 		resp, err := e.client.Chat(ctx, ChatRequest{
 			Messages: msgs,
@@ -177,13 +203,13 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 			if ctx.Err() != nil {
 				res.Status = StatusCancelled
 				setLastObs()
-				return res, ctx.Err()
+				return res, ctx.Err(), nil
 			}
 			formatted := FormatEndpointFailure(err, e.client.apiKey, e.cfg.EndpointName, e.cfg.StandbyCount)
 			res.Status = StatusError
 			res.Error = formatted
 			setLastObs()
-			return res, errors.New(formatted)
+			return res, errors.New(formatted), err
 		}
 		res.Usage.Add(resp.Usage)
 
@@ -198,16 +224,28 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				// Final turn truncated to empty: break into unified max_turns synthesis rather than returning empty success.
 				break
 			}
+			if resp.FinishReason == "length" && trimmed != "" {
+				res.Warnings = append(res.Warnings, "模型输出因长度上限截断，结果可能不完整。")
+			}
 			res.Status = StatusCompleted
 			res.Reply = trimmed
 			e.emitStep(&res, StepEvent{Turn: turn, ModelDuration: modelDur})
-			return res, nil
+			return res, nil, nil
+		}
+
+		// Synthesize unique non-empty tool_call IDs to prevent next-turn HTTP 400 errors.
+		toolCalls := make([]ToolCall, len(resp.ToolCalls))
+		copy(toolCalls, resp.ToolCalls)
+		for i := range toolCalls {
+			if strings.TrimSpace(toolCalls[i].ID) == "" {
+				toolCalls[i].ID = fmt.Sprintf("call_t%d_%d", turn, i)
+			}
 		}
 
 		asst := Message{
 			Role:      RoleAssistant,
 			Content:   resp.Content,
-			ToolCalls: resp.ToolCalls,
+			ToolCalls: toolCalls,
 		}
 		if keepReasoning {
 			asst.ReasoningContent = resp.ReasoningContent
@@ -227,7 +265,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 		}
 
 		// Strictly append all role:"tool" replies before any role:"user" multimodal image/reminder message.
-		for idx, tc := range resp.ToolCalls {
+		for idx, tc := range toolCalls {
 			toolName := tc.Function.Name
 			res.ToolCalls++
 			appendToolError := func(msg string, toolDur time.Duration) {
@@ -267,8 +305,28 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				continue
 			}
 
+			// Pure host-side virtual tool in DisplayMain mode: immediately hand control back to user without RPC.
+			if e.cfg.DisplayMode == DisplayMain && toolName == requestUserActionTool {
+				e.emitStep(&res, StepEvent{
+					Turn:          turn,
+					ToolName:      toolName,
+					ModelDuration: firstCallDur(idx, modelDur),
+				})
+				res.Status = StatusNeedsUser
+				res.Reply = buildRequestUserActionReply(args, turnContent)
+				setLastObs()
+				releaseOnce()
+				return res, nil, nil
+			}
+
 			if e.cfg.SkipReleaseOnSuccess && runStepsHasOp(toolName, args, "release_gui") {
 				appendToolError(`tool "run_steps" cannot include "release_gui" when release_gui is disabled for this task`, 0)
+				continue
+			}
+
+			// DisplayAuto hard enforcement: reject explicit display="main" on open_app/screen/run_steps(open_app).
+			if e.cfg.DisplayMode != DisplayMain && hasDisplayMain(toolName, args) {
+				appendToolError("当前为后台虚拟屏模式，禁止传 display=\"main\"；如需交回主屏请调用 show_to_user", 0)
 				continue
 			}
 
@@ -283,8 +341,12 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 			}
 
 			patchedArgs := EnforceMaxImageEdge(toolName, args, e.cfg.MaxImageEdge)
+			if e.cfg.DisplayMode == DisplayMain {
+				patchedArgs = enforceDisplayMainArgs(toolName, patchedArgs)
+			}
 			callTimeout := ComputeToolTimeout(toolName, patchedArgs, e.cfg.ToolTimeout, e.cfg.MaxToolTimeout)
 			callCtx, callCancel := context.WithTimeout(withTurn(ctx, turn), callTimeout)
+			emitPhase(turn, "tool", toolName)
 			tTool := time.Now()
 			toolRes, callErr := e.caller.CallTool(callCtx, toolName, patchedArgs)
 			toolDur := time.Since(tTool)
@@ -296,7 +358,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 					res.ToolErrors++
 					res.Status = StatusCancelled
 					setLastObs()
-					return res, ctx.Err()
+					return res, ctx.Err(), nil
 				}
 				if errors.Is(callErr, context.DeadlineExceeded) {
 					consecutiveTimeouts++
@@ -306,7 +368,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 						res.Status = StatusError
 						res.Error = sanitizeErrorSnippet(timeoutErr.Error(), e.client.apiKey, maxErrorDetailRunes)
 						setLastObs()
-						return res, timeoutErr
+						return res, timeoutErr, nil
 					}
 				} else {
 					consecutiveTimeouts = 0
@@ -337,6 +399,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 
 			var texts []string
 			var latestImgBytes []byte
+			var latestImgBlock *ContentBlock
 			totalImgBytes := 0
 			for _, blk := range toolRes.Blocks {
 				switch blk.Type {
@@ -351,6 +414,8 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 							mime = "image/jpeg"
 						}
 						turnImages = append(turnImages, pendingImg{mime: mime, b64: blk.Data})
+						imgCopy := ContentBlock{Type: "image", MimeType: mime, Data: blk.Data}
+						latestImgBlock = &imgCopy
 						if raw, decErr := base64.StdEncoding.DecodeString(blk.Data); decErr == nil {
 							latestImgBytes = raw
 							totalImgBytes += len(raw)
@@ -368,9 +433,17 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				obsText = "ok"
 			}
 
-			// Successful show_to_user immediately hands control to the user: truncate remaining
-			// tool calls and main loop, release GUI overlay (close_background=false), skip synthesis.
-			if !toolRes.IsError && toolName == "show_to_user" {
+			// Update last safe screenshot only when non-black/non-white and not on a password-sensitive screen.
+			if latestImgBlock != nil && len(latestImgBytes) > 0 && !isSensitivePasswordObs(rawObsText) {
+				if b, w, _, imgErr := inspectImage(latestImgBytes); imgErr == nil && !b && !w {
+					cp := *latestImgBlock
+					lastSafeScreenshot = &cp
+				}
+			}
+
+			// Successful show_to_user (or fallback when phone reports already on main screen)
+			// immediately hands control to the user: truncate remaining tool calls and release GUI.
+			if toolName == "show_to_user" && (!toolRes.IsError || isAlreadyOnMainError(rawObsText)) {
 				e.emitStep(&res, StepEvent{
 					Turn:          turn,
 					ToolName:      toolName,
@@ -382,7 +455,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 				res.Reply = buildShowToUserReply(patchedArgs, turnContent, rawObsText)
 				setLastObs()
 				releaseOnce()
-				return res, nil
+				return res, nil, nil
 			}
 
 			msgs = append(msgs, Message{
@@ -436,7 +509,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 		remaining := e.cfg.MaxTurns - turn
 		wrapNote := ""
 		if blockedReason == "" {
-			wrapNote = BudgetWrapUpNoteFor(remaining, e.cfg.SkipReleaseOnSuccess)
+			wrapNote = BudgetWrapUpNoteFor(remaining, e.cfg.MaxTurns)
 		}
 
 		if len(turnImages) > 0 || len(turnAlerts) > 0 || wrapNote != "" {
@@ -480,7 +553,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 
 	if err := ctx.Err(); err != nil {
 		res.Status = StatusCancelled
-		return res, err
+		return res, err, nil
 	}
 
 	// Release screen control BEFORE running the final text-only synthesis turn so the device
@@ -488,13 +561,16 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 	releaseOnce()
 	if err := ctx.Err(); err != nil {
 		res.Status = StatusCancelled
-		return res, err
+		return res, err, nil
 	}
 
 	synthTurn := res.Turns + 1
 	pStats := PruneHistory(msgs, pruneCfg)
 	if pStats.ArchivedImages > 0 {
 		res.ImagePruneTurns = append(res.ImagePruneTurns, synthTurn)
+	}
+	if pStats.ArchivedTrees > 0 {
+		res.TreePruneTurns = append(res.TreePruneTurns, synthTurn)
 	}
 	if pStats.PrunedReasoning > 0 {
 		res.ReasoningPruneTurns = append(res.ReasoningPruneTurns, synthTurn)
@@ -506,6 +582,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 	}
 	appendUserText(&msgs, synthPrompt)
 
+	emitPhase(synthTurn, "thinking", "")
 	tModel := time.Now()
 	resp, err := e.client.Chat(ctx, ChatRequest{
 		Messages:   msgs,
@@ -519,10 +596,10 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 	if err != nil {
 		if ctx.Err() != nil {
 			res.Status = StatusCancelled
-			return res, ctx.Err()
+			return res, ctx.Err(), nil
 		}
 		res.Warnings = append(res.Warnings, "最终汇总生成失败（已降级返回已有信息）："+FormatAPIError(err, e.client.apiKey))
-		return res, nil
+		return res, nil, nil
 	}
 
 	res.Usage.Add(resp.Usage)
@@ -531,7 +608,112 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 	} else {
 		res.Warnings = append(res.Warnings, "最终汇总返回空内容（已降级返回已有信息）")
 	}
-	return res, nil
+	return res, nil, nil
+}
+
+func isDisplayMainValue(v any) bool {
+	s, ok := v.(string)
+	return ok && strings.EqualFold(strings.TrimSpace(s), "main")
+}
+
+func hasDisplayMain(toolName string, args map[string]any) bool {
+	switch toolName {
+	case "open_app", "screen":
+		return isDisplayMainValue(args["display"])
+	case "run_steps":
+		rawSteps, ok := args["steps"].([]any)
+		if !ok {
+			return false
+		}
+		for _, item := range rawSteps {
+			step, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if stepOp(step) == "open_app" && isDisplayMainValue(step["display"]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func enforceDisplayMainArgs(toolName string, args map[string]any) map[string]any {
+	switch toolName {
+	case "open_app", "screen":
+		out := make(map[string]any, len(args)+1)
+		for k, v := range args {
+			out[k] = v
+		}
+		out["display"] = "main"
+		return out
+	case "run_steps":
+		rawSteps, ok := args["steps"].([]any)
+		if !ok || len(rawSteps) == 0 {
+			return args
+		}
+		out := make(map[string]any, len(args))
+		for k, v := range args {
+			out[k] = v
+		}
+		copiedSteps := make([]any, len(rawSteps))
+		for i, item := range rawSteps {
+			step, ok := item.(map[string]any)
+			if !ok || stepOp(step) != "open_app" {
+				copiedSteps[i] = item
+				continue
+			}
+			sc := make(map[string]any, len(step)+1)
+			for k, v := range step {
+				sc[k] = v
+			}
+			sc["display"] = "main"
+			copiedSteps[i] = sc
+		}
+		out["steps"] = copiedSteps
+		return out
+	default:
+		return args
+	}
+}
+
+func isAlreadyOnMainError(obs string) bool {
+	return strings.Contains(obs, "现在没有后台屏幕") ||
+		strings.Contains(strings.ToLower(obs), "already on the main")
+}
+
+func isSensitivePasswordObs(obs string) bool {
+	if obs == "" {
+		return false
+	}
+	lower := strings.ToLower(obs)
+	return strings.Contains(lower, "password") ||
+		strings.Contains(lower, "passcode") ||
+		strings.Contains(obs, "密码") ||
+		strings.Contains(lower, "pin码")
+}
+
+func buildRequestUserActionReply(args map[string]any, assistantText string) string {
+	reason, _ := args["reason"].(string)
+	reason = strings.TrimSpace(reason)
+	assistantText = strings.TrimSpace(assistantText)
+
+	var b strings.Builder
+	b.WriteString("需要用户在主屏手动操作")
+	if reason != "" {
+		b.WriteString("：")
+		b.WriteString(reason)
+	} else if assistantText != "" {
+		b.WriteString("：")
+		b.WriteString(assistantText)
+	} else {
+		b.WriteString("。")
+	}
+	if reason != "" && assistantText != "" && !strings.Contains(reason, assistantText) {
+		b.WriteString("\n说明：")
+		b.WriteString(assistantText)
+	}
+	return b.String()
 }
 
 func buildShowToUserReply(args map[string]any, assistantText, toolObs string) string {

@@ -123,3 +123,63 @@ func TestPruneHistory_PrunesOldReasoningOnlyWhenAtOrAboveThreshold(t *testing.T)
 		t.Fatalf("remaining reasoning messages = %d, want 6", nonEmpty)
 	}
 }
+
+func TestPruneHistory_HighWatermarkControlTrees(t *testing.T) {
+	if DefaultMaxImageEdge != 1056 || DefaultCompactTrigger != 12 || DefaultKeepLastImages != 3 {
+		t.Fatalf("existing image defaults must remain unchanged")
+	}
+	if DefaultTreeCompactTrigger != 10 || DefaultKeepLastTrees != 3 {
+		t.Fatalf("unexpected tree defaults: trigger=%d keep=%d", DefaultTreeCompactTrigger, DefaultKeepLastTrees)
+	}
+
+	msgs := []Message{
+		{Role: RoleSystem, Content: "sys"},
+		{Role: RoleUser, Content: "task"},
+	}
+	// 添加 10 份控件树/长观测文本 tool 消息 + 2 份短确认 "ok"（不应被误归档）
+	for i := 0; i < 10; i++ {
+		content := "main app=com.example.demo\n[0] TextView item\n[1] Button ok"
+		if i == 1 {
+			// 纯长文本观测（无 [0] 行）同样应参与归档
+			content = "display=bg package=com.example.long\n" + strings.Repeat("长观测文本", 150)
+		}
+		msgs = append(msgs, Message{Role: RoleTool, ToolCallID: "t", Content: content})
+		if i == 0 || i == 5 {
+			msgs = append(msgs, Message{Role: RoleTool, ToolCallID: "short", Content: "ok"})
+		}
+	}
+
+	stats := PruneHistory(msgs, PruneConfig{})
+	if stats.ArchivedTrees != 7 {
+		t.Fatalf("ArchivedTrees = %d, want 7 (10 -> keep 3)", stats.ArchivedTrees)
+	}
+
+	// 检查最早一条已归档且保留首行包头信息，短消息 "ok" 未被修改，最新 3 条保留完整树
+	archivedCount := 0
+	for _, m := range msgs {
+		if m.Role != RoleTool {
+			continue
+		}
+		if m.Content == "ok" {
+			continue
+		}
+		if strings.HasPrefix(m.Content, ArchivedTreeNote) {
+			archivedCount++
+			if strings.Contains(m.Content, "[1] Button ok") || strings.Contains(m.Content, strings.Repeat("长观测文本", 20)) {
+				t.Fatalf("archived tree leaked full body: %q", m.Content)
+			}
+		}
+	}
+	if archivedCount != 7 {
+		t.Fatalf("archived tool messages = %d, want 7", archivedCount)
+	}
+	if !strings.Contains(msgs[2].Content, "com.example.demo") {
+		t.Fatalf("expected archived header to retain first-line package info, got %q", msgs[2].Content)
+	}
+
+	// 再次执行应为严格 no-op（不破坏 KV-cache 前缀）
+	stats2 := PruneHistory(msgs, PruneConfig{})
+	if stats2.ArchivedTrees != 0 {
+		t.Fatalf("expected no-op below tree watermark, got %+v", stats2)
+	}
+}

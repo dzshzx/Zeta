@@ -126,24 +126,31 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		busyMode = sessionproto.BusySendAfterStep
 	}
 	out := c.stage(text, m.Images, m.Files, busyMode)
-	c.deliverStaged(p, out, !wasBusy || clearCmd)
+	if c.deliverStaged(p, out, !wasBusy || clearCmd) && wasBusy && !clearCmd && busyMode == sessionproto.BusySendAfterStep && m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
+		c.supplementPhone()
+	}
 	if m.Mode == "" && !m.AllowAll && len(m.Rules) == 0 {
 		c.recordCommandUsage(text)
 	}
 	return nil
 }
 
-func (c *Conversation) deliverStaged(p *process, out *outgoing, immediate bool) {
+func (c *Conversation) deliverStaged(p *process, out *outgoing, immediate bool) bool {
 	switch {
 	case immediate:
 		c.deliver(p, out)
+		return true
 	case c.forkPending():
-		return
+		return false
 	case out.waitMode == sessionproto.BusySendInterrupt:
 		c.steer()
+		return false
 	case out.waitMode == sessionproto.BusySendAfterStep && !c.interruptRequested && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out):
 		c.deliver(p, out)
 		c.changed()
+		return true
+	default:
+		return false
 	}
 }
 
@@ -1138,6 +1145,14 @@ func (c *Conversation) stopTask(id string) {
 // taskOutput 读后台命令、监视器 id 输出的最后 8 KiB；应答到了从返回的通道里给出来（进程不在时马上给 nil）。
 func (c *Conversation) taskOutput(id string) <-chan answer {
 	out := make(chan answer, 1)
+	if c.isPhoneGUIStep(id) {
+		if text, ok := c.lookupPhoneTaskOutput(c.ID); ok {
+			out <- answer{v: tasks.Output{Text: text}}
+		} else {
+			out <- answer{}
+		}
+		return out
+	}
 	p := c.proc
 	if p == nil {
 		out <- answer{}

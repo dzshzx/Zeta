@@ -465,13 +465,21 @@ class FastGUITest {
                         })
                         return
 
-                    if not req.get("tools") and ("Reply with OK only." in system_text or user_text.strip() == "ping"):
+                    has_probe_image = any(
+                        isinstance(m.get("content"), list)
+                        and any(isinstance(p, dict) and p.get("type") == "image_url" for p in m["content"])
+                        for m in msgs
+                        if m.get("role") == "user"
+                    )
+                    if "Reply with OK only." in system_text and user_text.strip() == "ping":
                         record({
                             "route": route,
                             "kind": "probe",
                             "model": model,
                             "effort": effort,
                             "has_auth": bool(token),
+                            "has_image": has_probe_image,
+                            "has_tools": bool(req.get("tools")),
                             "ts": time.time(),
                         })
                         self.send_json(200, {
@@ -670,20 +678,40 @@ class FastGUITest {
                             zeta().checkable(true).hasDescendant(zeta().text(LABEL_ENABLE)),
                         )
                 }
-            if (sw.isChecked) sw.tap("关闭手机快速操作")
+            if (sw.isChecked) {
+                sw.tap("关闭手机快速操作")
+                waitUntil("总开关关闭即时生效", 8_000) {
+                    val cur =
+                        Device.ui.findObject(
+                            zeta().checkable(true).hasDescendant(zeta().text(LABEL_ENABLE)),
+                        )
+                    cur != null && !cur.isChecked
+                }
+            }
             val maxTurns = findFieldBelow(LABEL_MAX_TURNS)
             val currentMaxTurns = maxTurns.text.orEmpty().trim()
-            if (currentMaxTurns.isNotEmpty() && currentMaxTurns.all { it.isDigit() }) {
+            val clearedMaxTurns =
+                currentMaxTurns.isNotEmpty() && currentMaxTurns.all { it.isDigit() }
+            if (clearedMaxTurns) {
                 maxTurns.text = ""
-            }
-            val saveBtn = Device.ui.findObjects(zeta().desc(LABEL_SAVE)).lastOrNull { it.isEnabled }
-            if (saveBtn != null) {
-                saveBtn.tap("保存重置")
-                waitUntil("返回主机设置页并恢复已关闭", 8_000) {
-                    !fastGuiMainPageVisible() &&
-                        Device.ui.hasObject(zeta().text(LABEL_ENTRY)) &&
-                        Device.ui.hasObject(zeta().text(LABEL_OFF))
+                val saveBtn =
+                    Device.ui.findObjects(zeta().desc(LABEL_SAVE)).lastOrNull { it.isEnabled }
+                if (saveBtn != null) {
+                    saveBtn.tap("保存重置")
+                    waitUntil("远端已清除 fastgui_max_turns", 8_000) {
+                        val raw =
+                            RemoteHost.sh(
+                                "cat ${Device.q("${RemoteHost.home}/.config/zeta-dev/settings.json")} 2>/dev/null || true",
+                            )
+                        !raw.contains("\"fastgui_max_turns\"")
+                    }
                 }
+            }
+            Device.back()
+            waitUntil("返回主机设置页并恢复已关闭", 8_000) {
+                !fastGuiMainPageVisible() &&
+                    Device.ui.hasObject(zeta().text(LABEL_ENTRY)) &&
+                    Device.ui.hasObject(zeta().text(LABEL_OFF))
             }
             true
         } catch (_: Throwable) {
@@ -767,8 +795,18 @@ class FastGUITest {
         }
         scrollToText(LABEL_TEST).tap(LABEL_TEST)
         waitTestOutcomeText("测试连接成功") { list ->
-            list?.findObject(By.text(LABEL_TEST_OK)) ?: findTextInPage(LABEL_TEST_OK)
+            list?.findObject(By.textContains(LABEL_TEST_OK))
+                ?: findTextContainsInPage(LABEL_TEST_OK)
         }
+        assertTrue(
+            "探活请求应携带多模态图片与 dummy tool 声明",
+            mock.events().any {
+                it.optString("route") == "primary" &&
+                    it.optString("kind") == "probe" &&
+                    it.optBoolean("has_image") &&
+                    it.optBoolean("has_tools")
+            },
+        )
 
         tapTopSave("保存端点甲")
         waitEndpointEditorClosed("保存端点甲后关闭编辑子页")
@@ -784,7 +822,8 @@ class FastGUITest {
         setFieldText(LABEL_MODEL, EP_B_MODEL)
         scrollToText(LABEL_TEST).tap(LABEL_TEST)
         waitTestOutcomeText("端点乙测试连接成功") { list ->
-            list?.findObject(By.text(LABEL_TEST_OK)) ?: findTextInPage(LABEL_TEST_OK)
+            list?.findObject(By.textContains(LABEL_TEST_OK))
+                ?: findTextContainsInPage(LABEL_TEST_OK)
         }
         tapTopSave("保存端点乙")
         waitEndpointEditorClosed("保存端点乙后关闭编辑子页")
@@ -804,11 +843,26 @@ class FastGUITest {
             }
         if (!enableSwitch.isChecked) {
             enableSwitch.tap("开启总开关")
+            waitUntil("总开关开启即时生效", UI_MS) {
+                val cur =
+                    Device.ui.findObject(
+                        zeta().checkable(true).hasDescendant(zeta().text(LABEL_ENABLE)),
+                    )
+                cur != null && cur.isChecked
+            }
         }
         setFieldText(LABEL_MAX_TURNS, TEST_MAX_TURNS)
         Device.artifactScreenshot("FastGUITest-settings-configured.png")
 
-        tapTopSave("保存总开关与 MaxTurns")
+        tapTopSave("保存 MaxTurns")
+        waitUntil("保存 MaxTurns 后留在当前页且远端已持久化 $TEST_MAX_TURNS", UI_MS) {
+            fastGuiMainPageVisible() &&
+                RemoteHost.sh(
+                        "cat ${Device.q("${RemoteHost.home}/.config/zeta-dev/settings.json")} 2>/dev/null || true",
+                    )
+                    .contains("\"fastgui_max_turns\": $TEST_MAX_TURNS")
+        }
+        Device.back()
         waitUntil("返回主机设置页并显示「已开启 · 端点甲」摘要", UI_MS) {
             !fastGuiMainPageVisible() && Device.ui.hasObject(zeta().text("已开启 · $EP_A_NAME"))
         }

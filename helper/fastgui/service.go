@@ -3,24 +3,40 @@ package fastgui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-// ServiceConfig configures the managed FastGUI Service runtime state for the active endpoint.
-type ServiceConfig struct {
-	Enabled         bool
+// EndpointRuntimeConfig holds the runtime parameters for one explicit failover endpoint.
+type EndpointRuntimeConfig struct {
 	EndpointID      string
 	EndpointName    string
 	BaseURL         string
 	APIKey          string
 	Model           string
 	ReasoningEffort string
-	MaxTurns        int
-	StandbyCount    int
-	ConfigError     string
+}
+
+// ServiceConfig configures the managed FastGUI Service runtime state for the active endpoint
+// and its explicit failover pool.
+type ServiceConfig struct {
+	Enabled           bool
+	EndpointID        string
+	EndpointName      string
+	BaseURL           string
+	APIKey            string
+	Model             string
+	ReasoningEffort   string
+	MaxTurns          int
+	StandbyCount      int
+	ConfigError       string
+	FailoverEndpoints []EndpointRuntimeConfig
+	FailoverCooldown  time.Duration
+	Now               func() time.Time
 	// RequestTimeout, MaxRetries, RetryBackoff, and HTTPClient are optional overrides (primarily for tests).
 	RequestTimeout time.Duration
 	MaxRetries     int
@@ -28,28 +44,50 @@ type ServiceConfig struct {
 	HTTPClient     *http.Client
 }
 
+type failoverSlot struct {
+	cfg    EndpointRuntimeConfig
+	client *Client
+}
+
 // Service manages the active FastGUI model client with gentle hot-reload, master-switch
-// cancellation, and graceful draining. It structurally satisfies core.Drainer and Idle().
+// cancellation, graceful draining, and explicit 2B failover state machine.
+// It structurally satisfies core.Drainer and Idle().
 type Service struct {
-	mu        sync.Mutex
-	cfg       ServiceConfig
-	client    *Client
-	runCtx    context.Context
-	runCancel context.CancelFunc
-	drained   bool
-	active    int
-	wg        sync.WaitGroup
+	mu             sync.Mutex
+	cfg            ServiceConfig
+	client         *Client
+	failoverSlots  []failoverSlot
+	cfgGen         uint64
+	failoverIdx    int
+	cooldownUntil  time.Time
+	failoverReason string
+	runCtx         context.Context
+	runCancel      context.CancelFunc
+	drained        bool
+	active         int
+	wg             sync.WaitGroup
 }
 
 // NewService creates a managed FastGUI Service and applies cfg.
 func NewService(cfg ServiceConfig) *Service {
 	runCtx, runCancel := context.WithCancel(context.Background())
 	s := &Service{
-		runCtx:    runCtx,
-		runCancel: runCancel,
+		runCtx:      runCtx,
+		runCancel:   runCancel,
+		failoverIdx: -1,
 	}
 	_ = s.UpdateConfig(cfg)
 	return s
+}
+
+func normalizeEndpointRuntimeConfig(ep EndpointRuntimeConfig) EndpointRuntimeConfig {
+	ep.EndpointID = strings.TrimSpace(ep.EndpointID)
+	ep.EndpointName = strings.TrimSpace(ep.EndpointName)
+	ep.BaseURL = strings.TrimRight(strings.TrimSpace(ep.BaseURL), "/")
+	ep.APIKey = strings.TrimSpace(ep.APIKey)
+	ep.Model = strings.TrimSpace(ep.Model)
+	ep.ReasoningEffort = strings.TrimSpace(ep.ReasoningEffort)
+	return ep
 }
 
 func normalizeServiceConfig(cfg ServiceConfig) ServiceConfig {
@@ -66,7 +104,44 @@ func normalizeServiceConfig(cfg ServiceConfig) ServiceConfig {
 	if cfg.StandbyCount < 0 {
 		cfg.StandbyCount = 0
 	}
+	if cfg.FailoverCooldown < 0 {
+		cfg.FailoverCooldown = 0
+	}
+	if len(cfg.FailoverEndpoints) > 0 {
+		clean := make([]EndpointRuntimeConfig, 0, len(cfg.FailoverEndpoints))
+		for _, ep := range cfg.FailoverEndpoints {
+			ep = normalizeEndpointRuntimeConfig(ep)
+			if ep.BaseURL == "" || ep.Model == "" {
+				continue
+			}
+			if cfg.EndpointID != "" && ep.EndpointID == cfg.EndpointID {
+				continue
+			}
+			clean = append(clean, ep)
+		}
+		if len(clean) > 0 {
+			cfg.FailoverEndpoints = clean
+		} else {
+			cfg.FailoverEndpoints = nil
+		}
+	} else {
+		cfg.FailoverEndpoints = nil
+	}
 	return cfg
+}
+
+func (s *Service) nowTime(cfg ServiceConfig) time.Time {
+	if cfg.Now != nil {
+		return cfg.Now()
+	}
+	return time.Now()
+}
+
+func effectiveFailoverCooldown(cfg ServiceConfig) time.Duration {
+	if cfg.FailoverCooldown > 0 {
+		return cfg.FailoverCooldown
+	}
+	return DefaultFailoverCooldown
 }
 
 func buildServiceClient(cfg ServiceConfig) (*Client, error) {
@@ -86,6 +161,39 @@ func buildServiceClient(cfg ServiceConfig) (*Client, error) {
 	})
 }
 
+func buildFailoverSlots(cfg ServiceConfig) []failoverSlot {
+	if !cfg.Enabled || cfg.ConfigError != "" || len(cfg.FailoverEndpoints) == 0 {
+		return nil
+	}
+	slots := make([]failoverSlot, 0, len(cfg.FailoverEndpoints))
+	for _, ep := range cfg.FailoverEndpoints {
+		cl, err := NewClient(ClientConfig{
+			BaseURL:         ep.BaseURL,
+			APIKey:          ep.APIKey,
+			Model:           ep.Model,
+			ReasoningEffort: ep.ReasoningEffort,
+			MaxTokens:       DefaultMaxTokens,
+			RequestTimeout:  cfg.RequestTimeout,
+			MaxRetries:      cfg.MaxRetries,
+			RetryBackoff:    cfg.RetryBackoff,
+			HTTPClient:      cfg.HTTPClient,
+		})
+		if err != nil {
+			continue
+		}
+		slots = append(slots, failoverSlot{cfg: ep, client: cl})
+	}
+	return slots
+}
+
+func closeFailoverSlots(slots []failoverSlot) {
+	for _, sl := range slots {
+		if sl.client != nil {
+			sl.client.CloseIdleConnections()
+		}
+	}
+}
+
 func sameClientConfig(a, b ServiceConfig) bool {
 	return a.Enabled == b.Enabled &&
 		(a.ConfigError == "") == (b.ConfigError == "") &&
@@ -99,12 +207,34 @@ func sameClientConfig(a, b ServiceConfig) bool {
 		a.HTTPClient == b.HTTPClient
 }
 
+func sameFailoverConfig(a, b ServiceConfig) bool {
+	return a.Enabled == b.Enabled &&
+		(a.ConfigError == "") == (b.ConfigError == "") &&
+		a.RequestTimeout == b.RequestTimeout &&
+		a.MaxRetries == b.MaxRetries &&
+		a.RetryBackoff == b.RetryBackoff &&
+		a.HTTPClient == b.HTTPClient &&
+		slices.Equal(a.FailoverEndpoints, b.FailoverEndpoints)
+}
+
+func sameServiceConfig(a, b ServiceConfig) bool {
+	return sameClientConfig(a, b) &&
+		sameFailoverConfig(a, b) &&
+		a.EndpointID == b.EndpointID &&
+		a.EndpointName == b.EndpointName &&
+		a.MaxTurns == b.MaxTurns &&
+		a.StandbyCount == b.StandbyCount &&
+		a.ConfigError == b.ConfigError &&
+		a.FailoverCooldown == b.FailoverCooldown
+}
+
 // UpdateConfig hot-reloads the service configuration:
 //   - Metadata-only changes (EndpointID, EndpointName, MaxTurns, StandbyCount, or changing
 //     one non-empty ConfigError to another): update s.cfg in place while preserving the warm client pool.
 //   - Gentle hot-reload (Enabled stays true): builds the new client outside the lock,
 //     swaps s.cfg/s.client under lock without canceling in-flight tasks, and closes idle
 //     connections on the replaced client outside the lock.
+//   - Switching EndpointID or changing primary/failover endpoint config immediately resets failover state.
 //   - Disabling the master switch (Enabled: true -> false): cancels the single runCancel
 //     and creates a fresh runCtx/runCancel pair so re-enabling works cleanly.
 func (s *Service) UpdateConfig(raw ServiceConfig) error {
@@ -116,18 +246,35 @@ func (s *Service) UpdateConfig(raw ServiceConfig) error {
 		s.mu.Unlock()
 		return nil
 	}
-	if next == s.cfg && (s.client != nil) == wantClient {
+	if sameServiceConfig(s.cfg, next) && (s.client != nil) == wantClient {
+		s.cfg.Now = next.Now
 		s.mu.Unlock()
 		return nil
 	}
-	if sameClientConfig(s.cfg, next) && (s.client != nil) == wantClient {
+	primarySame := sameClientConfig(s.cfg, next) && (s.client != nil) == wantClient
+	failoverSame := sameFailoverConfig(s.cfg, next)
+	if primarySame && failoverSame {
+		if s.cfg.EndpointID != next.EndpointID {
+			s.failoverIdx = -1
+			s.cooldownUntil = time.Time{}
+			s.failoverReason = ""
+			s.cfgGen++
+		}
 		s.cfg = next
 		s.mu.Unlock()
 		return nil
 	}
 	s.mu.Unlock()
 
-	newClient, buildErr := buildServiceClient(next)
+	var newClient *Client
+	var buildErr error
+	if !primarySame {
+		newClient, buildErr = buildServiceClient(next)
+	}
+	var newSlots []failoverSlot
+	if !failoverSame {
+		newSlots = buildFailoverSlots(next)
+	}
 
 	s.mu.Lock()
 	if s.drained {
@@ -135,25 +282,34 @@ func (s *Service) UpdateConfig(raw ServiceConfig) error {
 		if newClient != nil {
 			newClient.CloseIdleConnections()
 		}
-		return buildErr
-	}
-	if sameClientConfig(s.cfg, next) && (s.client != nil) == (newClient != nil) {
-		s.cfg = next
-		s.mu.Unlock()
-		if newClient != nil {
-			newClient.CloseIdleConnections()
-		}
+		closeFailoverSlots(newSlots)
 		return buildErr
 	}
 
-	oldClient := s.client
+	resetFailover := s.cfg.EndpointID != next.EndpointID || !sameClientConfig(s.cfg, next) || !sameFailoverConfig(s.cfg, next)
+	var oldClient *Client
+	if !primarySame {
+		oldClient = s.client
+		s.client = newClient
+	}
+	var oldSlots []failoverSlot
+	if !failoverSame {
+		oldSlots = s.failoverSlots
+		s.failoverSlots = newSlots
+	}
+
 	var oldCancel context.CancelFunc
 	if s.cfg.Enabled && !next.Enabled {
 		oldCancel = s.runCancel
 		s.runCtx, s.runCancel = context.WithCancel(context.Background())
 	}
 	s.cfg = next
-	s.client = newClient
+	if resetFailover {
+		s.failoverIdx = -1
+		s.cooldownUntil = time.Time{}
+		s.failoverReason = ""
+		s.cfgGen++
+	}
 	s.mu.Unlock()
 
 	if oldCancel != nil {
@@ -162,12 +318,25 @@ func (s *Service) UpdateConfig(raw ServiceConfig) error {
 	if oldClient != nil && oldClient != newClient {
 		oldClient.CloseIdleConnections()
 	}
+	closeFailoverSlots(oldSlots)
 	return buildErr
 }
 
-// Run executes a single FastGUI task against the currently active client snapshot.
-// In-flight tasks keep using their local client across gentle hot-reloads and close
-// idle connections on exit if superseded.
+func formatFailoverWarning(backupName, primaryName, reason string) string {
+	bName := strings.TrimSpace(backupName)
+	if bName == "" {
+		bName = "备用端点"
+	}
+	pName := strings.TrimSpace(primaryName)
+	if pName == "" {
+		pName = "主用端点"
+	}
+	return fmt.Sprintf("已自动降级至备用端点「%s」（主端点「%s」故障：%s）", bName, pName, strings.TrimSpace(reason))
+}
+
+// Run executes a single FastGUI task against the currently active client snapshot with
+// explicit 2B failover support. In-flight tasks keep using their local client across gentle
+// hot-reloads and close idle connections on exit if superseded.
 func (s *Service) Run(ctx context.Context, caller MCPCaller, task string, opts Config) (RunResult, error) {
 	s.mu.Lock()
 	if s.drained {
@@ -200,20 +369,29 @@ func (s *Service) Run(ctx context.Context, caller MCPCaller, task string, opts C
 		return RunResult{Status: StatusCancelled, EndpointName: ep}, ctx.Err()
 	}
 
-	client := s.client
+	primaryClient := s.client
+	slots := make([]failoverSlot, len(s.failoverSlots))
+	copy(slots, s.failoverSlots)
 	svcCfg := s.cfg
+	startGen := s.cfgGen
 	runCtx := s.runCtx
+	now := s.nowTime(svcCfg)
+	inCooldown := s.failoverIdx >= 0 && s.failoverIdx < len(slots) && now.Before(s.cooldownUntil)
+	activeFailoverIdx := s.failoverIdx
+	activeFailoverReason := s.failoverReason
+	wasDegraded := s.failoverIdx >= 0
+
 	s.active++
 	s.wg.Add(1)
 	s.mu.Unlock()
 
 	defer func() {
 		s.mu.Lock()
-		superseded := s.client != client
+		superseded := s.client != primaryClient
 		s.active--
 		s.mu.Unlock()
-		if superseded && client != nil {
-			client.CloseIdleConnections()
+		if superseded && primaryClient != nil {
+			primaryClient.CloseIdleConnections()
 		}
 		s.wg.Done()
 	}()
@@ -231,14 +409,100 @@ func (s *Service) Run(ctx context.Context, caller MCPCaller, task string, opts C
 	if opts.MaxTurns <= 0 && svcCfg.MaxTurns > 0 {
 		opts.MaxTurns = svcCfg.MaxTurns
 	}
-	if opts.EndpointName == "" {
-		opts.EndpointName = svcCfg.EndpointName
-	}
 	if opts.StandbyCount <= 0 && svcCfg.StandbyCount > 0 {
 		opts.StandbyCount = svcCfg.StandbyCount
 	}
 
-	return NewExecutor(client, caller, opts).Run(taskCtx, task)
+	runOnSlot := func(slot failoverSlot, primaryReason string) (RunResult, error, error) {
+		slotOpts := opts
+		slotOpts.EndpointName = slot.cfg.EndpointName
+		res, err, rawErr := NewExecutor(slot.client, caller, slotOpts).run(taskCtx, task)
+		res.EndpointID = slot.cfg.EndpointID
+		res.EndpointName = slot.cfg.EndpointName
+		if err == nil {
+			res.FailoverFrom = svcCfg.EndpointName
+			res.FailoverReason = primaryReason
+			warn := formatFailoverWarning(slot.cfg.EndpointName, svcCfg.EndpointName, primaryReason)
+			res.Warnings = append([]string{warn}, res.Warnings...)
+		}
+		return res, err, rawErr
+	}
+
+	recordFailover := func(idx int, reason string) {
+		s.mu.Lock()
+		if s.cfgGen == startGen {
+			s.failoverIdx = idx
+			s.cooldownUntil = s.nowTime(svcCfg).Add(effectiveFailoverCooldown(svcCfg))
+			s.failoverReason = reason
+		}
+		s.mu.Unlock()
+	}
+
+	clearFailover := func() {
+		s.mu.Lock()
+		if s.cfgGen == startGen {
+			s.failoverIdx = -1
+			s.cooldownUntil = time.Time{}
+			s.failoverReason = ""
+		}
+		s.mu.Unlock()
+	}
+
+	// 冷却期内直接使用当前健康降级备用，同样写入醒目 Warnings。
+	if inCooldown {
+		res, err, rawErr := runOnSlot(slots[activeFailoverIdx], activeFailoverReason)
+		if err == nil || taskCtx.Err() != nil || !IsFailoverableError(rawErr) {
+			return res, err
+		}
+		// 若当前降级备用也发生可故障转移错误，继续尝试其余允许的备用端点。
+		for i, sl := range slots {
+			if i == activeFailoverIdx {
+				continue
+			}
+			fbRes, fbErr, fbRaw := runOnSlot(sl, activeFailoverReason)
+			if fbErr == nil {
+				recordFailover(i, activeFailoverReason)
+				return fbRes, nil
+			}
+			if taskCtx.Err() != nil || !IsFailoverableError(fbRaw) {
+				return fbRes, fbErr
+			}
+		}
+		return res, err
+	}
+
+	// 正常态或冷却到期：先尝试主用端点。
+	primaryOpts := opts
+	if primaryOpts.EndpointName == "" {
+		primaryOpts.EndpointName = svcCfg.EndpointName
+	}
+	res, err, rawErr := NewExecutor(primaryClient, caller, primaryOpts).run(taskCtx, task)
+	res.EndpointID = svcCfg.EndpointID
+	if res.EndpointName == "" {
+		res.EndpointName = svcCfg.EndpointName
+	}
+	if err == nil {
+		if wasDegraded {
+			clearFailover()
+		}
+		return res, nil
+	}
+	if taskCtx.Err() != nil || !IsFailoverableError(rawErr) || len(slots) == 0 {
+		return res, err
+	}
+
+	primaryReason := FormatAPIError(rawErr, svcCfg.APIKey)
+	for i, sl := range slots {
+		fbRes, fbErr, fbRaw := runOnSlot(sl, primaryReason)
+		if fbErr == nil {
+			recordFailover(i, primaryReason)
+			return fbRes, nil
+		}
+		if taskCtx.Err() != nil || !IsFailoverableError(fbRaw) {
+			return fbRes, fbErr
+		}
+	}
+	return res, err
 }
 
 // Drain cancels all in-flight tasks, rebuilds runCtx/runCancel, waits for every task
@@ -246,6 +510,7 @@ func (s *Service) Run(ctx context.Context, caller MCPCaller, task string, opts C
 func (s *Service) Drain() {
 	s.mu.Lock()
 	var oldClient *Client
+	var oldSlots []failoverSlot
 	var oldCancel context.CancelFunc
 	if !s.drained {
 		s.drained = true
@@ -253,6 +518,8 @@ func (s *Service) Drain() {
 		s.runCtx, s.runCancel = context.WithCancel(context.Background())
 		oldClient = s.client
 		s.client = nil
+		oldSlots = s.failoverSlots
+		s.failoverSlots = nil
 	}
 	s.mu.Unlock()
 
@@ -263,6 +530,7 @@ func (s *Service) Drain() {
 	if oldClient != nil {
 		oldClient.CloseIdleConnections()
 	}
+	closeFailoverSlots(oldSlots)
 }
 
 // Idle reports whether there are currently no in-flight FastGUI tasks.

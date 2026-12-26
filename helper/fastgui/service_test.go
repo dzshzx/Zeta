@@ -429,3 +429,146 @@ func TestService_MetadataOnlyUpdateReusesClientPool(t *testing.T) {
 		t.Fatalf("changing Model must rebuild *Client")
 	}
 }
+
+func TestService_FailoverStateMachineCooldownRecoveryAndReset(t *testing.T) {
+	var primaryStatus atomic.Int32
+	primaryStatus.Store(http.StatusTooManyRequests)
+	var primaryCalls, backupCalls atomic.Int32
+
+	primarySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		primaryCalls.Add(1)
+		st := int(primaryStatus.Load())
+		if st != http.StatusOK {
+			w.WriteHeader(st)
+			_, _ = w.Write([]byte(`{"error":{"message":"upstream error"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"from-primary"}}]}`))
+	}))
+	defer primarySrv.Close()
+
+	backupSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backupCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"from-backup"}}]}`))
+	}))
+	defer backupSrv.Close()
+
+	var nowMu sync.Mutex
+	curNow := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return curNow
+	}
+	advance := func(d time.Duration) {
+		nowMu.Lock()
+		curNow = curNow.Add(d)
+		nowMu.Unlock()
+	}
+
+	svc := NewService(ServiceConfig{
+		Enabled:          true,
+		EndpointID:       "ep-main",
+		EndpointName:     "主用A",
+		BaseURL:          primarySrv.URL,
+		APIKey:           "k-main",
+		Model:            "m-main",
+		MaxRetries:       -1,
+		FailoverCooldown: 15 * time.Minute,
+		Now:              nowFn,
+		FailoverEndpoints: []EndpointRuntimeConfig{
+			{EndpointID: "ep-bak", EndpointName: "备用B", BaseURL: backupSrv.URL, APIKey: "k-bak", Model: "m-bak"},
+		},
+	})
+	defer svc.Drain()
+	caller := &fakeMCPCaller{tools: sampleAllTools()}
+
+	// 1. 主用 429 -> 自动故障转移到备用 B 并进入 15 分钟冷却
+	res1, err := svc.Run(context.Background(), caller, "task1", Config{})
+	if err != nil {
+		t.Fatalf("task1 failover failed: %v", err)
+	}
+	if res1.Status != StatusCompleted || res1.Reply != "from-backup" {
+		t.Fatalf("task1 unexpected result: %+v", res1)
+	}
+	if res1.EndpointID != "ep-bak" || res1.EndpointName != "备用B" || res1.FailoverFrom != "主用A" || res1.FailoverReason == "" {
+		t.Fatalf("task1 failover metadata missing: %+v", res1)
+	}
+	if len(res1.Warnings) == 0 || !strings.Contains(res1.Warnings[0], "已自动降级至备用端点「备用B」（主端点「主用A」故障：") {
+		t.Fatalf("task1 missing prominent failover warning: %+v", res1.Warnings)
+	}
+	if primaryCalls.Load() != 1 || backupCalls.Load() != 1 {
+		t.Fatalf("calls after task1: primary=%d backup=%d, want 1/1", primaryCalls.Load(), backupCalls.Load())
+	}
+
+	// 2. 冷却期内新任务直接使用备用 B，不碰主用，且带醒目 Warnings
+	advance(5 * time.Minute)
+	res2, err := svc.Run(context.Background(), caller, "task2", Config{})
+	if err != nil || res2.Reply != "from-backup" || res2.EndpointName != "备用B" || len(res2.Warnings) == 0 {
+		t.Fatalf("task2 during cooldown unexpected: res=%+v err=%v", res2, err)
+	}
+	if primaryCalls.Load() != 1 || backupCalls.Load() != 2 {
+		t.Fatalf("cooldown must skip primary: primary=%d backup=%d, want 1/2", primaryCalls.Load(), backupCalls.Load())
+	}
+
+	// 3. 冷却到期后主用仍 503 -> 先尝试主用，失败后再次降级并顺延冷却
+	advance(11 * time.Minute)
+	primaryStatus.Store(http.StatusServiceUnavailable)
+	res3, err := svc.Run(context.Background(), caller, "task3", Config{})
+	if err != nil || res3.Reply != "from-backup" || res3.FailoverFrom != "主用A" {
+		t.Fatalf("task3 after cooldown expiry failed: res=%+v err=%v", res3, err)
+	}
+	if primaryCalls.Load() != 2 || backupCalls.Load() != 3 {
+		t.Fatalf("expiry must probe primary then failover: primary=%d backup=%d, want 2/3", primaryCalls.Load(), backupCalls.Load())
+	}
+
+	// 4. 再次到期且主用恢复 200 -> 自动退出降级态
+	advance(16 * time.Minute)
+	primaryStatus.Store(http.StatusOK)
+	res4, err := svc.Run(context.Background(), caller, "task4", Config{})
+	if err != nil || res4.Reply != "from-primary" || res4.EndpointName != "主用A" || res4.FailoverFrom != "" || len(res4.Warnings) != 0 {
+		t.Fatalf("task4 recovery unexpected: res=%+v err=%v", res4, err)
+	}
+	if primaryCalls.Load() != 3 || backupCalls.Load() != 3 {
+		t.Fatalf("calls after recovery: primary=%d backup=%d, want 3/3", primaryCalls.Load(), backupCalls.Load())
+	}
+
+	// 5. HTTP 400 参数错误与 context.Canceled 绝不故障转移
+	primaryStatus.Store(http.StatusBadRequest)
+	if _, err := svc.Run(context.Background(), caller, "task-400", Config{}); err == nil {
+		t.Fatal("expected 400 error")
+	}
+	if backupCalls.Load() != 3 {
+		t.Fatalf("HTTP 400 must NOT trigger failover, backupCalls=%d", backupCalls.Load())
+	}
+	primaryStatus.Store(http.StatusPaymentRequired)
+	res402, err := svc.Run(context.Background(), caller, "task-402", Config{})
+	if err != nil || res402.Reply != "from-backup" {
+		t.Fatalf("HTTP 402 should trigger failover: res=%+v err=%v", res402, err)
+	}
+
+	// 6. UpdateConfig 切换主端点 ID 立即重置冷却期
+	primaryStatus.Store(http.StatusOK)
+	if err := svc.UpdateConfig(ServiceConfig{
+		Enabled:          true,
+		EndpointID:       "ep-main-2",
+		EndpointName:     "主用A2",
+		BaseURL:          primarySrv.URL,
+		APIKey:           "k-main",
+		Model:            "m-main",
+		MaxRetries:       -1,
+		FailoverCooldown: 15 * time.Minute,
+		Now:              nowFn,
+		FailoverEndpoints: []EndpointRuntimeConfig{
+			{EndpointID: "ep-bak", EndpointName: "备用B", BaseURL: backupSrv.URL, APIKey: "k-bak", Model: "m-bak"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resReset, err := svc.Run(context.Background(), caller, "task-after-reset", Config{})
+	if err != nil || resReset.Reply != "from-primary" || resReset.FailoverFrom != "" {
+		t.Fatalf("UpdateConfig must reset failover cooldown immediately: res=%+v err=%v", resReset, err)
+	}
+}

@@ -24,6 +24,8 @@ import com.dzshzx.zeta.core.FastGuiEffortLevels
 import com.dzshzx.zeta.core.FastGuiEndpointSaveParams
 import com.dzshzx.zeta.core.FastGuiSettingsPatch
 import com.dzshzx.zeta.core.deleteFastGuiEndpoint
+import com.dzshzx.zeta.core.harness.PhoneMcpHarnessStatus
+import com.dzshzx.zeta.core.harness.PhoneMcpStatus
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
@@ -208,6 +210,50 @@ class FastGUISettingsTest : ComposeUiTest() {
             "https://vision.example.com/v1 · vision-35b · ${Strings.settingsFastGuiEffortDefault()}",
             fastGuiEndpointSummary(ep.copy(reasoningEffort = "")),
         )
+        assertEquals(
+            "https://vision.example.com/v1 · vision-35b · ${CoreStrings.effortLow()} · ${Strings.settingsFastGuiAllowFailoverBadge()}",
+            fastGuiEndpointSummary(ep.copy(allowFailover = true)),
+        )
+
+        // copyOf copies non-secret fields including allowFailover and appends copy suffix.
+        val copied = FastGuiEndpointDraft.copyOf(ep.copy(allowFailover = true))
+        assertEquals(Strings.settingsFastGuiCopyName("Primary"), copied.name)
+        assertEquals(ep.baseUrl, copied.baseUrl)
+        assertEquals(ep.model, copied.model)
+        assertEquals(ep.reasoningEffort, copied.reasoningEffort)
+        assertTrue(copied.allowFailover)
+        assertEquals("", copied.apiKey)
+        assertFalse(copied.clearApiKey)
+
+        // phoneMcpRepairTargets picks only installed CLIs that are unconfigured or outdated.
+        val mcp =
+            PhoneMcpStatus(
+                command = "zeta-phone-use",
+                binaryReady = true,
+                cachedTools = 10,
+                harnesses =
+                    listOf(
+                        PhoneMcpHarnessStatus(
+                            "codex",
+                            cliInstalled = true,
+                            configured = true,
+                            upToDate = false,
+                        ),
+                        PhoneMcpHarnessStatus(
+                            "agy",
+                            cliInstalled = true,
+                            configured = true,
+                            upToDate = true,
+                        ),
+                        PhoneMcpHarnessStatus(
+                            "claude",
+                            cliInstalled = false,
+                            configured = false,
+                            upToDate = false,
+                        ),
+                    ),
+            )
+        assertEquals(listOf("codex"), phoneMcpRepairTargets(mcp).map { it.harness })
     }
 
     @Test
@@ -261,7 +307,10 @@ class FastGUISettingsTest : ComposeUiTest() {
                 }
                 .onCore("system.test_fastgui") { params ->
                     seenTest.set(params)
-                    buildJsonObject { put("ok", true) }
+                    buildJsonObject {
+                        put("ok", true)
+                        put("latency_ms", 142L)
+                    }
                 }
         val bridge = testBridge(transport)
 
@@ -285,6 +334,7 @@ class FastGUISettingsTest : ComposeUiTest() {
                 model = "vision-35b",
                 reasoningEffort = "low",
                 apiKey = "sk-1",
+                allowFailover = true,
             ),
         )
         val created = checkNotNull(seenSaveCreate.get())
@@ -292,6 +342,7 @@ class FastGUISettingsTest : ComposeUiTest() {
         assertFalse(created.containsKey("endpoint_id"))
         assertEquals("Primary", (created["name"] as JsonPrimitive).content)
         assertEquals("low", (created["reasoning_effort"] as JsonPrimitive).content)
+        assertEquals("true", (created["allow_failover"] as JsonPrimitive).content)
 
         bridge.saveFastGuiEndpoint(
             "host-a",
@@ -302,12 +353,14 @@ class FastGUISettingsTest : ComposeUiTest() {
                 model = "vision-35b",
                 reasoningEffort = "",
                 apiKey = null,
+                allowFailover = false,
             ),
         )
         val edited = checkNotNull(seenSaveEdit.get())
         assertFalse(edited.containsKey("id"))
         assertEquals("ep-1", (edited["endpoint_id"] as JsonPrimitive).content)
         assertEquals("", (edited["reasoning_effort"] as JsonPrimitive).content)
+        assertEquals("false", (edited["allow_failover"] as JsonPrimitive).content)
         assertFalse(edited.containsKey("api_key"))
 
         val deleted = bridge.deleteFastGuiEndpoint("host-a", "ep-1")
@@ -326,6 +379,7 @@ class FastGUISettingsTest : ComposeUiTest() {
                 reasoningEffort = "low",
             )
         assertTrue(testReply.ok)
+        assertEquals(142L, testReply.latencyMs)
         val testParams = checkNotNull(seenTest.get())
         assertFalse(testParams.containsKey("id"))
         assertEquals("ep-1", (testParams["endpoint_id"] as JsonPrimitive).content)
@@ -458,21 +512,28 @@ class FastGUISettingsTest : ComposeUiTest() {
         }
         assertEquals("ep-2", (lastSetParams.get()!!["fastgui_active_id"] as JsonPrimitive).content)
 
-        // Invalid MaxTurns disables Save; valid MaxTurns enables Save and persists
+        // Invalid MaxTurns disables Save; valid MaxTurns enables Save and persists WITHOUT leaving
+        // page.
         replaceTaggedField(FastGuiTestTags.MAX_TURNS_FIELD, "201")
         compose.onNode(hasContentDescription(Strings.commonSave())).assertIsNotEnabled()
 
         replaceTaggedField(FastGuiTestTags.MAX_TURNS_FIELD, "60")
         compose.onNode(hasContentDescription(Strings.commonSave())).assertIsEnabled()
         compose.onNode(hasContentDescription(Strings.commonSave())).performClick()
-        advanceUi(500)
-        awaitNodes(hasText(Strings.settingsHostThisDevice()))
+        awaitUi {
+            runtime.deviceSettings.coreSettings(Fixtures.workstation.id)?.fastguiMaxTurns == 60
+        }
         assertEquals("60", (lastSetParams.get()!!["fastgui_max_turns"] as JsonPrimitive).content)
-        assertEquals(
-            60,
-            runtime.deviceSettings.coreSettings(Fixtures.workstation.id)?.fastguiMaxTurns,
-        )
-        compose.scrollListTo(Strings.settingsFastGuiOnSummary("Backup PayG")).assertExists()
+        // Must stay on FastGUIScreen with Save now disabled (clean).
+        compose.onNodeWithText(Strings.settingsFastGuiEnable()).assertExists()
+        compose.onNode(hasContentDescription(Strings.commonSave())).assertIsNotEnabled()
+
+        // Toggling enable switch saves immediately without needing Save button.
+        scrollTopListToTag(FastGuiTestTags.ENABLE_SWITCH).performClick()
+        awaitUi {
+            runtime.deviceSettings.coreSettings(Fixtures.workstation.id)?.fastguiEnabled == false
+        }
+        assertEquals("false", (lastSetParams.get()!!["fastgui_enabled"] as JsonPrimitive).content)
     }
 
     @Test
@@ -1300,5 +1361,154 @@ class FastGUISettingsTest : ComposeUiTest() {
         assertEquals("https://updated.example.com/v1", (saved["base_url"] as JsonPrimitive).content)
         assertEquals("vision-b", (saved["model"] as JsonPrimitive).content)
         assertEquals("high", (saved["reasoning_effort"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun mcpRepairNoticeDuplicateEndpointLatencyAndAllowFailoverSwitchWorkEndToEnd() {
+        val repaired = AtomicReference<JsonObject?>(null)
+        val savedEndpoint = AtomicReference<JsonObject?>(null)
+        var mcpUpToDate = false
+        val ep =
+            HubFastGuiEndpoint(
+                id = "ep-1",
+                name = "Primary",
+                baseUrl = "https://primary.example.com/v1",
+                model = "vision-a",
+                reasoningEffort = "low",
+                hasKey = true,
+                keyRev = 1L,
+                allowFailover = false,
+            )
+        fun mcpJson(): JsonObject = buildJsonObject {
+            put("command", "zeta-phone-use")
+            put("binaryReady", true)
+            put("cachedTools", 12)
+            put(
+                "harnesses",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("harness", "codex")
+                            put("cliInstalled", true)
+                            put("configured", true)
+                            put("upToDate", mcpUpToDate)
+                        },
+                    )
+                },
+            )
+        }
+        val transport =
+            InMemoryHubTransport()
+                .onCore("system.settings") {
+                    buildJsonObject {
+                        put("auto_title", true)
+                        put("idle_minutes", 10)
+                        put("fastgui_enabled", true)
+                        put("fastgui_active_id", "ep-1")
+                        put("fastgui_max_turns", 45)
+                        put(
+                            "fastgui_endpoints",
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("id", ep.id)
+                                        put("name", ep.name)
+                                        put("base_url", ep.baseUrl)
+                                        put("model", ep.model)
+                                        put("reasoning_effort", ep.reasoningEffort)
+                                        put("has_key", true)
+                                        put("key_rev", 1L)
+                                        put("allow_failover", false)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+                .onCore("config.phone_mcp.status") { mcpJson() }
+                .onCore("config.phone_mcp.install") { params ->
+                    repaired.set(params)
+                    mcpUpToDate = true
+                    mcpJson()
+                }
+                .onCore("system.test_fastgui") {
+                    buildJsonObject {
+                        put("ok", true)
+                        put("latency_ms", 235L)
+                    }
+                }
+                .onCore("system.save_fastgui_endpoint") { params ->
+                    savedEndpoint.set(params)
+                    buildJsonObject {
+                        put("auto_title", true)
+                        put("idle_minutes", 10)
+                        put("fastgui_enabled", true)
+                        put("fastgui_active_id", "ep-1")
+                        put("fastgui_endpoints", buildJsonArray {})
+                    }
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend =
+                    mapOf(
+                        Fixtures.workstation.id to
+                            HubDeviceCoreSettings(
+                                autoTitle = true,
+                                idleMinutes = 10,
+                                fastguiEnabled = true,
+                                fastguiActiveId = "ep-1",
+                                fastguiEndpoints = listOf(ep),
+                                fastguiMaxTurns = 45,
+                            ),
+                    ),
+            ),
+        )
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    FastGUIScreen(backend = Fixtures.workstation.id, onBack = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // MCP warning appears and one-click Repair calls config.phone_mcp.install and clears it.
+        awaitNodes(hasTestTag(FastGuiTestTags.MCP_REPAIR_BUTTON))
+        scrollTopListToTag(FastGuiTestTags.MCP_REPAIR_BUTTON).performClick()
+        awaitUi { repaired.get() != null }
+        awaitUi {
+            compose
+                .onAllNodes(hasTestTag(FastGuiTestTags.MCP_REPAIR_BUTTON))
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+
+        // Duplicate endpoint prefills name copy, baseUrl, model, effort without copying key.
+        scrollTopListTo(Strings.settingsFastGuiEndpointsGroup())
+        compose
+            .onNode(hasContentDescription(Strings.settingsFastGuiDuplicateEndpoint("Primary")))
+            .performClick()
+        advanceUi(500)
+        awaitNodes(hasText(Strings.settingsFastGuiCopyName("Primary")))
+
+        // Enable allowFailover switch, test connection shows latency 235 ms, and save sends
+        // allow_failover=true.
+        scrollTopListToTag(FastGuiTestTags.ALLOW_FAILOVER_SWITCH).performClick()
+        compose.waitForIdle()
+        scrollTopListTo(Strings.settingsFastGuiTest()).performClick()
+        awaitNodes(hasText(Strings.settingsFastGuiTestSuccessLatency("235")))
+        compose.onAllNodes(hasContentDescription(Strings.commonSave())).onLast().performClick()
+        awaitUi { savedEndpoint.get() != null }
+        val saved = checkNotNull(savedEndpoint.get())
+        assertFalse(saved.containsKey("endpoint_id"))
+        assertEquals(
+            Strings.settingsFastGuiCopyName("Primary"),
+            (saved["name"] as JsonPrimitive).content,
+        )
+        assertEquals("true", (saved["allow_failover"] as JsonPrimitive).content)
+        assertFalse(saved.containsKey("api_key"))
     }
 }

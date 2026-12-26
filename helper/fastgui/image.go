@@ -92,11 +92,11 @@ func decodeSafeCrop(raw []byte) (image.Image, image.Rectangle, error) {
 	return img, image.Rect(x0, y0, x1, y1), nil
 }
 
-func isBlankImage(img image.Image, crop image.Rectangle) bool {
+func classifyBlankImage(img image.Image, crop image.Rectangle) (isBlack, isWhite bool) {
 	w := crop.Dx()
 	h := crop.Dy()
 	if w <= 0 || h <= 0 {
-		return true
+		return true, false
 	}
 
 	const gridN = 32
@@ -128,7 +128,7 @@ func isBlankImage(img image.Image, crop image.Rectangle) bool {
 		}
 	}
 	if n == 0 {
-		return true
+		return true, false
 	}
 	mean := sum / float64(n)
 	variance := sumSq/float64(n) - mean*mean
@@ -136,7 +136,20 @@ func isBlankImage(img image.Image, crop image.Rectangle) bool {
 		variance = 0
 	}
 	stddev := math.Sqrt(variance)
-	return mean < 12.0 && stddev < 4.0 && (maxV-minV) <= 16
+	if stddev < 4.0 && (maxV-minV) <= 16 {
+		if mean < 12.0 {
+			return true, false
+		}
+		if mean > 243.0 {
+			return false, true
+		}
+	}
+	return false, false
+}
+
+func isBlankImage(img image.Image, crop image.Rectangle) bool {
+	isBlack, isWhite := classifyBlankImage(img, crop)
+	return isBlack || isWhite
 }
 
 func imageContentHash(img image.Image, crop image.Rectangle) (string, error) {
@@ -148,19 +161,50 @@ func imageContentHash(img image.Image, crop image.Rectangle) (string, error) {
 
 	const cols = 8
 	const rows = 16
+	const maxSamplesPerAxis = 8
 	var buf [cols * rows]byte
 	idx := 0
 	for r := 0; r < rows; r++ {
-		y := crop.Min.Y + ((r*2+1)*h)/(rows*2)
-		if y >= crop.Max.Y {
-			y = crop.Max.Y - 1
+		by0 := crop.Min.Y + (r*h)/rows
+		by1 := crop.Min.Y + ((r+1)*h)/rows
+		if by1 <= by0 {
+			by1 = by0 + 1
+		}
+		if by1 > crop.Max.Y {
+			by1 = crop.Max.Y
+		}
+		bh := by1 - by0
+		sy := (bh + maxSamplesPerAxis - 1) / maxSamplesPerAxis
+		if sy < 1 {
+			sy = 1
 		}
 		for c := 0; c < cols; c++ {
-			x := crop.Min.X + ((c*2+1)*w)/(cols*2)
-			if x >= crop.Max.X {
-				x = crop.Max.X - 1
+			bx0 := crop.Min.X + (c*w)/cols
+			bx1 := crop.Min.X + ((c+1)*w)/cols
+			if bx1 <= bx0 {
+				bx1 = bx0 + 1
 			}
-			buf[idx] = sampleLumaAt(img, x, y) >> 4
+			if bx1 > crop.Max.X {
+				bx1 = crop.Max.X
+			}
+			bw := bx1 - bx0
+			sx := (bw + maxSamplesPerAxis - 1) / maxSamplesPerAxis
+			if sx < 1 {
+				sx = 1
+			}
+			var sum uint32
+			var count uint32
+			for y := by0; y < by1; y += sy {
+				for x := bx0; x < bx1; x += sx {
+					sum += uint32(sampleLumaAt(img, x, y))
+					count++
+				}
+			}
+			var avg uint8
+			if count > 0 {
+				avg = uint8(sum / count)
+			}
+			buf[idx] = avg >> 4
 			idx++
 		}
 	}
@@ -168,17 +212,17 @@ func imageContentHash(img image.Image, crop image.Rectangle) (string, error) {
 	return hex.EncodeToString(sum[:8]), nil
 }
 
-// inspectImage decodes raw once and returns both blank/black detection and the interior perceptual hash.
-func inspectImage(raw []byte) (isBlack bool, hash string, err error) {
+// inspectImage decodes raw once and returns black/white blank detection and the interior block-mean hash.
+func inspectImage(raw []byte) (isBlack, isWhite bool, hash string, err error) {
 	img, crop, err := decodeSafeCrop(raw)
 	if err != nil {
-		return false, "", err
+		return false, false, "", err
 	}
-	isBlack = isBlankImage(img, crop)
+	isBlack, isWhite = classifyBlankImage(img, crop)
 	if h, hErr := imageContentHash(img, crop); hErr == nil {
 		hash = h
 	}
-	return isBlack, hash, nil
+	return isBlack, isWhite, hash, nil
 }
 
 // IsBlankOrBlackImage inspects the interior safe crop box Y in [7%, 93%), X in [4%, 96%)

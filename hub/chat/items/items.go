@@ -234,6 +234,10 @@ type Step struct {
 	FileActivity *FileActivity `json:"file_activity,omitempty"`
 	// FileActivityPreview：只读文件工具在步骤内联携带结果（Result != "" && !ResultInDetail）时由核心预解析的头尾预览（<=10 行）。
 	FileActivityPreview *FileActivityView `json:"file_activity_preview,omitempty"`
+	// GuiNeedsUser、GuiStandbyID、GuiStandbyName：run_gui_task 精简推送下保留的终态与备用视觉端点字段（对应 helper/transcript.Look）。
+	GuiNeedsUser   bool   `json:"gui_needs_user,omitempty"`
+	GuiStandbyID   string `json:"gui_standby_id,omitempty"`
+	GuiStandbyName string `json:"gui_standby_name,omitempty"`
 }
 
 // FileActivityKind 标识 5 类只读文件工具（stat 协议预留）。

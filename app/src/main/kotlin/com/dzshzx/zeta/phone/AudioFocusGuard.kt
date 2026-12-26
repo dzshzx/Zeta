@@ -175,6 +175,8 @@ internal class AudioFocusGuard(
     private val stateLock = Any()
 
     private var loaded: MutableMap<String, String>? = null
+    /** 内存缓存：记录近期确认不可改（policy skip）或已查询过原模式的包，避免重复 `appops_get` IPC。 */
+    private val skippedPolicyPackages = HashSet<String>()
 
     private class VirtualDisplayHook(
         val mainForeground: () -> String?,
@@ -220,15 +222,23 @@ internal class AudioFocusGuard(
         val records = records()
         if (packageName !in records) {
             if (mainForeground() == packageName) return MuteOutcome.SKIPPED_MAIN_FOREGROUND
+            if (packageName in skippedPolicyPackages) return MuteOutcome.SKIPPED_POLICY
             val getResult = backend.get(user, packageName, PrivilegedActions.OP_TAKE_AUDIO_FOCUS)
             val modes =
                 when (getResult) {
                     is AppOpsBackend.GetResult.Ok -> getResult.modes
-                    AppOpsBackend.GetResult.NoUid -> return MuteOutcome.SKIPPED_POLICY
+                    AppOpsBackend.GetResult.NoUid -> {
+                        skippedPolicyPackages += packageName
+                        return MuteOutcome.SKIPPED_POLICY
+                    }
                     AppOpsBackend.GetResult.TransientError -> return MuteOutcome.TRANSIENT_FAILURE
                 }
-            val original = originalMode(modes) ?: return MuteOutcome.SKIPPED_POLICY
-            // 先记下再改：改完马上被杀，下次启动也知道要改回什么
+            val original = originalMode(modes)
+            if (original == null) {
+                skippedPolicyPackages += packageName
+                return MuteOutcome.SKIPPED_POLICY
+            }
+            // 先记下再改：异步落盘，改完被杀由启动期 restoreLeftovers() 兜底
             records[packageName] = original
             save(records)
             if (!backend.set(user, packageName, PrivilegedActions.OP_TAKE_AUDIO_FOCUS, IGNORE)) {
@@ -244,6 +254,7 @@ internal class AudioFocusGuard(
     /** [packageName] 到了主屏上：不管为哪块后台屏幕改的，都改回去。同时清掉虚拟屏侧的同包缓存，下次回到虚拟屏时会重新静音。 */
     fun movedToMain(packageName: String): Unit =
         synchronized(lock) {
+            skippedPolicyPackages.remove(packageName)
             clearVirtualPackageLocked(packageName)
             if (packageName !in records()) return
             owners.remove(packageName)
@@ -256,6 +267,7 @@ internal class AudioFocusGuard(
             clearVirtualDisplayLocked(display)
             owners.values.forEach { it.remove(display) }
             owners.values.removeAll { it.isEmpty() }
+            if (owners.isEmpty()) skippedPolicyPackages.clear()
             restoreLeftoversLocked()
         }
 

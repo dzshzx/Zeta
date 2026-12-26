@@ -61,7 +61,7 @@ object VdHelper {
             (1 shl 16) // STEAL_TOP_FOCUS_DISABLED
 
     // Display.FLAG_TRUSTED | FLAG_OWN_FOCUS | FLAG_STEAL_TOP_FOCUS_DISABLED：少一个就不能保证不打扰主屏
-    private const val REQUIRED_DISPLAY_FLAGS = (1 shl 7) or (1 shl 11) or (1 shl 12)
+    internal const val REQUIRED_DISPLAY_FLAGS = (1 shl 7) or (1 shl 11) or (1 shl 12)
 
     private const val IME_POLICY_HIDE = 2
     private const val FIXED_TO_USER_ROTATION_ENABLED = 2
@@ -347,8 +347,12 @@ object VdHelper {
         surface = null
     }
 
-    /** 以 root 身份连上 Zeta 的 [VdSurfaceProvider]，凭 token 取回 Surface。 */
-    private fun acquireSurface(authority: String, token: String): Surface? {
+    /** 根据当前进程 UID 选择 [AttributionSource] 包名：`SYSTEM_UID(1000)` 在 AppOps 校验下必须传 `"android"`。 */
+    internal fun attributionPackageForUid(uid: Int): String =
+        if (uid == Process.SYSTEM_UID) "android" else "root"
+
+    /** 以 root/system 身份连上 Zeta 的 [VdSurfaceProvider]，凭 token 取回 Surface。 */
+    internal fun acquireSurface(authority: String, token: String): Surface? {
         val am =
             Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null)
                 ?: return null
@@ -369,8 +373,9 @@ object VdHelper {
                 Class.forName("android.content.IContentProvider").methods.firstOrNull {
                     it.name == "call" && it.parameterCount == 5
                 } ?: return null
+            val uid = Process.myUid()
             val attribution =
-                AttributionSource.Builder(Process.myUid()).setPackageName("root").build()
+                AttributionSource.Builder(uid).setPackageName(attributionPackageForUid(uid)).build()
             val reply =
                 call.invoke(provider, attribution, authority, VdSurfaceProvider.METHOD, token, null)
                     as? Bundle ?: return null
@@ -393,16 +398,21 @@ object VdHelper {
     internal fun resolveDisplayName(args: Array<String>): String =
         args.getOrNull(5)?.trim()?.takeIf { it.isNotEmpty() } ?: NAME
 
-    private fun create(
+    internal fun create(
         surface: Surface,
         width: Int,
         height: Int,
         dpi: Int,
         displayName: String = NAME,
+        systemContext: Context? = null,
     ): VirtualDisplay {
-        val activityThread = Class.forName("android.app.ActivityThread")
-        val thread = activityThread.getMethod("systemMain").invoke(null)
-        val context = activityThread.getMethod("getSystemContext").invoke(thread) as Context
+        val context =
+            systemContext
+                ?: run {
+                    val activityThread = Class.forName("android.app.ActivityThread")
+                    val thread = activityThread.getMethod("systemMain").invoke(null)
+                    activityThread.getMethod("getSystemContext").invoke(thread) as Context
+                }
         val config =
             VirtualDisplayConfig.Builder(displayName, width, height, dpi)
                 .setSurface(surface)
@@ -442,7 +452,7 @@ object VdHelper {
      * Surface，截图里整个应用横躺着。固定以后这类应用按系统的兼容方式在竖屏里留边显示。 做法同 `cmd window fixed-to-user-rotation -d <屏>
      * enabled` 加 `cmd window user-rotation -d <屏> lock 0`。 做不成不算建屏失败，只记一条日志。
      */
-    private fun lockPortrait(displayId: Int, displayName: String = NAME) {
+    internal fun lockPortrait(displayId: Int, displayName: String = NAME) {
         val failure =
             runCatching {
                 val wms = windowManager() ?: fail("no window manager")
@@ -471,7 +481,7 @@ object VdHelper {
     }
 
     /** 这块屏上不弹输入法，也不退到主屏去弹。刚建好的屏在窗口管理那边可能还没就绪，稍等重试几次。返回失败原因。 */
-    private fun hideIme(displayId: Int): String? {
+    internal fun hideIme(displayId: Int): String? {
         val wms = windowManager() ?: return "no window manager"
         val set =
             wms.javaClass.methods.firstOrNull {

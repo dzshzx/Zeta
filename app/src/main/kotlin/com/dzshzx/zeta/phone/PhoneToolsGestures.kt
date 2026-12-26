@@ -70,16 +70,20 @@ internal fun PhoneTools.act(
         } else {
             parseObserveMode(a)
         }
-    return observe(
-        screenshot = a.bool("screenshot") == true,
-        maxNodes = 60,
-        notes = notes,
-        before = before,
-        observeMode = mode,
-        imageMaxEdge = parseOptionalImageMaxEdge(a),
-        retryBlankTransition = visible && !before.isNullOrEmpty(),
-        checkVisionUnchanged = checkVisionUnchanged,
-    )
+    return try {
+        observe(
+            screenshot = a.bool("screenshot") == true,
+            maxNodes = 60,
+            notes = notes,
+            before = before,
+            observeMode = mode,
+            imageMaxEdge = parseOptionalImageMaxEdge(a),
+            retryBlankTransition = visible && !before.isNullOrEmpty(),
+            checkVisionUnchanged = checkVisionUnchanged,
+        )
+    } finally {
+        pendingScrollRoots = null
+    }
 }
 
 internal fun PhoneTools.isStickyFastVisionActive(
@@ -127,21 +131,34 @@ internal fun PhoneTools.fastSettleAfterAction(
     }
 }
 
-/** 当前屏幕上按文字、id 找控件。找不到抛 [Missing]；有几个一样好的时在 [notes] 里说一句，并说清用的是哪个。 */
+/** 当前屏幕上按文字、id 找控件。找不到时在 [locateGraceMs] 宽限内短轮询重查；超时抛 [Missing]。 */
 internal fun PhoneTools.locate(
     screen: Screen,
     selector: ControlSelector,
     purpose: ControlPurpose,
     notes: MutableList<String>,
+    locateGraceMs: Long = 0L,
 ): Seen {
     val targetDisplay = requireLiveDisplayId()
-    val roots =
+    var roots =
         observer.roots(targetDisplay, dropCache = true, enableIfOff = true)
             ?: throw Missing("无障碍服务没有开启，不能按文字或 id 找控件")
-    val found =
-        ScreenControls.find(roots, selector, purpose)
-            ?: throw Missing("当前屏幕上没有找到 ${selector.describe()} 的控件，这次没有执行。下面是现在的画面")
-    val control = found.control
+    var found = ScreenControls.find(roots, selector, purpose)
+    if (found == null && locateGraceMs > 0L) {
+        val start = clock()
+        while (found == null) {
+            val elapsed = clock() - start
+            if (elapsed >= locateGraceMs) break
+            checkNotCancelled()
+            sleep(minOf(LOCATE_POLL_MS, locateGraceMs - elapsed))
+            checkNotCancelled()
+            val liveDisplay = requireLiveDisplayId()
+            roots = observer.roots(liveDisplay, dropCache = true, enableIfOff = false) ?: break
+            found = ScreenControls.find(roots, selector, purpose)
+        }
+    }
+    val matched = found ?: throw Missing("当前屏幕上没有找到 ${selector.describe()} 的控件，这次没有执行。下面是现在的画面")
+    val control = matched.control
     val label =
         nodeLabel(control.node)?.let { "「$it」" }
             ?: control.node.viewIdResourceName?.substringAfterLast('/')?.let { "id=$it" }
@@ -149,7 +166,7 @@ internal fun PhoneTools.locate(
     val kind = control.node.className?.toString()?.substringAfterLast('.') ?: "View"
     notes +=
         "按 ${selector.describe()} 找到 $kind$label" +
-            if (found.ties > 1) "；共有 ${found.ties} 个一样对得上，用的是最靠前的，要别的就先 screen 再用 node" else ""
+            if (matched.ties > 1) "；共有 ${matched.ties} 个一样对得上，用的是最靠前的，要别的就先 screen 再用 node" else ""
     return Seen(control.node, control.bounds)
 }
 
@@ -158,6 +175,7 @@ internal fun PhoneTools.tap(
     a: JsonObject,
     longPressMs: Long?,
     notes: MutableList<String>,
+    locateGraceMs: Long = 0L,
 ): String? {
     val target =
         ControlTarget.parse(a, allowPoint = true, allowRect = longPressMs == null).let {
@@ -192,6 +210,7 @@ internal fun PhoneTools.tap(
                     target.selector,
                     if (longPressMs == null) ControlPurpose.TAP else ControlPurpose.LONG_PRESS,
                     notes,
+                    locateGraceMs = locateGraceMs,
                 )
             else -> null
         }?.let { reachable(it, touching = !canClick(it, longPressMs != null), notes) }
@@ -236,6 +255,7 @@ private fun PhoneTools.parseFallbackPoint(a: JsonObject, screen: Screen): Pair<I
 }
 
 private const val MIXED_TARGET_WARN_PX = 160
+private const val LOCATE_POLL_MS = 90L
 
 private fun canClick(item: Seen, longPress: Boolean): Boolean {
     val node = item.node ?: return false
@@ -246,10 +266,11 @@ internal fun PhoneTools.tapTimes(
     screen: Screen,
     a: JsonObject,
     notes: MutableList<String>,
+    locateGraceMs: Long = 0L,
 ): String? {
     val count = tapCount(a).let { it.value ?: return it.problem }
-    return if (count == 1) tap(screen, a, longPressMs = null, notes)
-    else multiTap(screen, a, count, notes)
+    return if (count == 1) tap(screen, a, longPressMs = null, notes, locateGraceMs)
+    else multiTap(screen, a, count, notes, locateGraceMs)
 }
 
 /**
@@ -261,6 +282,7 @@ private fun PhoneTools.multiTap(
     a: JsonObject,
     count: Int,
     notes: MutableList<String>,
+    locateGraceMs: Long = 0L,
 ): String? {
     val target =
         ControlTarget.parse(a, allowPoint = true, allowRect = true).let {
@@ -275,7 +297,13 @@ private fun PhoneTools.multiTap(
                     ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
             is ControlTarget.Find ->
                 reachable(
-                        locate(screen, target.selector, ControlPurpose.TAP, notes),
+                        locate(
+                            screen,
+                            target.selector,
+                            ControlPurpose.TAP,
+                            notes,
+                            locateGraceMs = locateGraceMs,
+                        ),
                         touching = true,
                         notes,
                     )

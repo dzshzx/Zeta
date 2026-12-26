@@ -599,10 +599,11 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 				KeyRev:          1,
 			},
 			{
-				ID:      "ep-2",
-				Name:    "Local",
-				BaseURL: "http://127.0.0.1:8000/v1",
-				Model:   "local-vision",
+				ID:            "ep-2",
+				Name:          "Local",
+				BaseURL:       "http://127.0.0.1:8000/v1",
+				Model:         "local-vision",
+				AllowFailover: true,
 			},
 		},
 		FastGUIMaxTurns: 60,
@@ -655,6 +656,12 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 			t.Fatalf("fastgui_endpoints[1] 零值键 %q 应省略：%v", omitted, ep1)
 		}
 	}
+	if _, exists := ep0["allow_failover"]; exists {
+		t.Fatalf("fastgui_endpoints[0] allow_failover=false 应省略：%v", ep0)
+	}
+	if ep1["allow_failover"] != true {
+		t.Fatalf("fastgui_endpoints[1] allow_failover 应为 true：%v", ep1)
+	}
 
 	// 防御克隆：修改返回 Device.FastGUIEndpoints 不得污染中枢缓存
 	dev.FastGUIEndpoints[0].Name = "Tampered"
@@ -679,8 +686,18 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 		t.Fatalf("FastGUIEndpoint KeyRev 递增应推送 Devices 增量：%+v", delta2)
 	}
 
+	// 仅切换 AllowFailover 必须推送 Devices 增量
+	snap2b := snap2.Clone()
+	snap2b.FastGUIEndpoints[0].AllowFailover = true
+	d.PushSettings(id, snap2b)
+	c.Do(func() {})
+	delta2b := dc.pull(t, c)
+	if delta2b.Devices == nil || len(*delta2b.Devices) != 1 || !(*delta2b.Devices)[0].FastGUIEndpoints[0].AllowFailover {
+		t.Fatalf("FastGUIEndpoint AllowFailover 变化应推送 Devices 增量：%+v", delta2b)
+	}
+
 	// 切换激活端点与清空端点列表均应推送增量
-	snap3 := snap2.Clone()
+	snap3 := snap2b.Clone()
 	snap3.FastGUIActiveID = ""
 	snap3.FastGUIEndpoints = nil
 	snap3.FastGUIEnabled = false
@@ -722,7 +739,7 @@ func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
 		FastGUIEnabled:  true,
 		FastGUIActiveID: "ep-a",
 		FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
-			{ID: "ep-a", Name: "Primary", BaseURL: "https://a.example.com/v1", Model: "m1", ReasoningEffort: "low", HasKey: true, KeyRev: 1},
+			{ID: "ep-a", Name: "Primary", BaseURL: "https://a.example.com/v1", Model: "m1", ReasoningEffort: "low", HasKey: true, KeyRev: 1, AllowFailover: true},
 		},
 		FastGUIMaxTurns: 45,
 	}
@@ -746,9 +763,13 @@ func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
 		settingsReadCount.Add(1)
 		return json.Marshal(current.Load().(sessionproto.CoreSettings))
 	})
+	var sawAllowFailover atomic.Bool
 	d.Handle("system.save_fastgui_endpoint", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
 		if req.Str("name") == "fail-me" {
 			return nil, errors.New("bad endpoint")
+		}
+		if v, ok := req.Params["allow_failover"].(bool); ok && v {
+			sawAllowFailover.Store(true)
 		}
 		if saveStarted != nil {
 			close(saveStarted)
@@ -790,17 +811,18 @@ func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
 		"backend": idB,
 		"method":  "system.save_fastgui_endpoint",
 		"params": map[string]any{
-			"name":     "Primary",
-			"base_url": "https://a.example.com/v1",
-			"model":    "m1",
-			"activate": true,
+			"name":           "Primary",
+			"base_url":       "https://a.example.com/v1",
+			"model":          "m1",
+			"activate":       true,
+			"allow_failover": true,
 		},
 	})
-	if saveReply["fastgui_active_id"] != "ep-a" {
-		t.Fatalf("save_fastgui_endpoint 返回异常：%v", saveReply)
+	if saveReply["fastgui_active_id"] != "ep-a" || !sawAllowFailover.Load() {
+		t.Fatalf("save_fastgui_endpoint 未透传 allow_failover 或返回异常：saw=%v reply=%v", sawAllowFailover.Load(), saveReply)
 	}
 	devB := device(t, c, idB)
-	if !devB.FastGUIEnabled || devB.FastGUIActiveID != "ep-a" || len(devB.FastGUIEndpoints) != 1 || devB.FastGUIEndpoints[0].ID != "ep-a" {
+	if !devB.FastGUIEnabled || devB.FastGUIActiveID != "ep-a" || len(devB.FastGUIEndpoints) != 1 || devB.FastGUIEndpoints[0].ID != "ep-a" || !devB.FastGUIEndpoints[0].AllowFailover {
 		t.Fatalf("save_fastgui_endpoint 后 Hub 未同步更新 Device B：%+v", devB)
 	}
 
@@ -964,7 +986,7 @@ func TestCoreForwardsFastGUITestViaBulkWith45sTimeout(t *testing.T) {
 		if req.Str("model") == "bad-model" {
 			return json.RawMessage(`{"ok":false,"error":"HTTP 404"}`), nil
 		}
-		return json.RawMessage(`{"ok":true}`), nil
+		return json.RawMessage(`{"ok":true,"latency_ms":187}`), nil
 	})
 
 	p := probeDevice(t, c, "me@box", "")
@@ -992,8 +1014,8 @@ func TestCoreForwardsFastGUITestViaBulkWith45sTimeout(t *testing.T) {
 			"reasoning_effort": "low",
 		},
 	})
-	if okRes["ok"] != true {
-		t.Fatalf("system.test_fastgui 成功应答异常：%v", okRes)
+	if okRes["ok"] != true || okRes["latency_ms"] != float64(187) {
+		t.Fatalf("system.test_fastgui 成功应答异常（应透传 latency_ms）：%v", okRes)
 	}
 	failRes := call[map[string]any](t, c, "core", map[string]any{
 		"backend": id,

@@ -459,3 +459,102 @@ internal class A11yReadExecutor(
         }
     }
 }
+
+/**
+ * 慢/自绘 App 无障碍探树记忆（纯 JVM 可测）： 记录 `(displayId, pkg)` 连续 [FAILURE_THRESHOLD] 次无障碍超时或空壳（无有效交互节点）， 自动启用
+ * [FAST_VISION_TTL_MS]（60s）`fast_vision` 快速通道跳过 700ms 探树； 切包、读到有效控件树或调用方显式指定 `observe_mode="tree"`
+ * 时立即失效。
+ */
+internal class SlowA11yAppMemory(
+    private val clockMs: () -> Long = { Math.floorDiv(System.nanoTime(), 1_000_000L) },
+    private val failureThreshold: Int = FAILURE_THRESHOLD,
+    private val ttlMs: Long = FAST_VISION_TTL_MS,
+) {
+    private data class Key(val displayId: Int, val pkg: String)
+
+    private class Entry(var consecutiveFailures: Int = 0, var fastVisionUntilMs: Long = 0L)
+
+    private val lock = Any()
+    private val entries = HashMap<Key, Entry>()
+    private val activePkgByDisplay = HashMap<Int, String>()
+
+    /** 检查当前 `(displayId, pkg)` 是否应跳过探树直接走 `fast_vision`。切包时自动失效旧包记录。 */
+    fun shouldUseFastVision(displayId: Int, pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        synchronized(lock) {
+            syncPackageLocked(displayId, pkg)
+            val entry = entries[Key(displayId, pkg)] ?: return false
+            val until = entry.fastVisionUntilMs
+            if (until == 0L) return false
+            if (until - clockMs() > 0L) return true
+            entry.fastVisionUntilMs = 0L
+            entry.consecutiveFailures = 0
+            return false
+        }
+    }
+
+    /** 记录一次无障碍超时或空壳；返回是否刚达到阈值并开启 `fast_vision` 快速通道。 */
+    fun recordFailure(displayId: Int, pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        synchronized(lock) {
+            syncPackageLocked(displayId, pkg)
+            val entry = entries.getOrPut(Key(displayId, pkg)) { Entry() }
+            entry.consecutiveFailures++
+            if (entry.consecutiveFailures >= failureThreshold) {
+                entry.fastVisionUntilMs = clockMs() + ttlMs
+                return true
+            }
+            return false
+        }
+    }
+
+    /** 记录一次健康控件树读取，立即清零失败计数与快速通道。 */
+    fun recordHealthy(displayId: Int, pkg: String?) {
+        if (pkg.isNullOrBlank()) return
+        synchronized(lock) {
+            syncPackageLocked(displayId, pkg)
+            entries.remove(Key(displayId, pkg))
+        }
+    }
+
+    /** 显式失效指定 `(displayId, pkg)` 或该屏全部记忆（例如 `observe_mode="tree"`）。 */
+    fun invalidate(displayId: Int, pkg: String? = null) {
+        synchronized(lock) {
+            if (pkg != null) {
+                entries.remove(Key(displayId, pkg))
+                if (activePkgByDisplay[displayId] == pkg) activePkgByDisplay.remove(displayId)
+            } else {
+                entries.keys.removeAll { it.displayId == displayId }
+                activePkgByDisplay.remove(displayId)
+            }
+        }
+    }
+
+    /** 切包通知：离开前台的旧包快速通道记忆立即失效。 */
+    fun onPackageChanged(displayId: Int, newPkg: String?) {
+        synchronized(lock) {
+            val prev = activePkgByDisplay[displayId]
+            if (prev != null && prev != newPkg) {
+                entries.remove(Key(displayId, prev))
+            }
+            if (newPkg.isNullOrBlank()) {
+                activePkgByDisplay.remove(displayId)
+            } else {
+                activePkgByDisplay[displayId] = newPkg
+            }
+        }
+    }
+
+    private fun syncPackageLocked(displayId: Int, pkg: String) {
+        val prev = activePkgByDisplay[displayId]
+        if (prev != null && prev != pkg) {
+            entries.remove(Key(displayId, prev))
+        }
+        activePkgByDisplay[displayId] = pkg
+    }
+
+    companion object {
+        const val FAILURE_THRESHOLD = 2
+        const val FAST_VISION_TTL_MS = 60_000L
+    }
+}

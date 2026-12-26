@@ -41,6 +41,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.NeedsUserQuickResume
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
@@ -1062,6 +1063,38 @@ class StatusCapsuleMotionTest : ComposeUiTest(motionScale = 1f) {
         }
         advanceUi(32)
         assertEquals("过期 touch 后脉冲应归零", 0f, latestPulse, 0.001f)
+    }
+
+    @Test
+    fun expandedCapsuleShowsQuickContinueButtonForNeedsUserAndInvokesCallback() {
+        Fixtures.readyRuntime(app)
+        var resumed = false
+        val focus =
+            object :
+                OverlayFocus by FakeOverlayFocus(OverlayPhase.FINISHED, step = "已完成", thought = ""),
+                NeedsUserQuickResume {
+                override val needsUserResume: Boolean = true
+
+                override fun resumeAfterNeedsUser() {
+                    resumed = true
+                }
+            }
+        val state =
+            CapsuleState().apply {
+                this.focus = focus
+                shown = true
+                expanded = true
+            }
+        compose.setContent {
+            ZetaTheme {
+                Box(Modifier.width(CapsuleLayout.capsuleWidth(true, false, 0f).dp)) {
+                    StatusCapsule(state, NoCapsuleControls)
+                }
+            }
+        }
+        advanceUi()
+        compose.onNodeWithText(Strings.overlayNeedsUserContinue()).assertExists().performClick()
+        assertTrue("点击「我已完成，继续」应触发 resumeAfterNeedsUser", resumed)
     }
 }
 

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.xposed
 
 import android.content.Context
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.XposedStatus
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Method
@@ -38,7 +39,7 @@ internal object FocusAuthHook {
     fun install(module: XposedModule, loader: ClassLoader, variant: AppVariant) {
         val log = ModuleLog(module, variant.islandTag)
         try {
-            if (installInto(module, loader, log, variant)) return
+            if (installInto(module, loader, log, variant, pluginContext = null)) return
             val factory = Class.forName(PLUGIN_FACTORY, false, loader)
             val methods = factory.declaredMethods.filter { it.name == "createPluginContext" }
             if (methods.isEmpty()) {
@@ -54,8 +55,10 @@ internal object FocusAuthHook {
                     )
                     .intercept { chain ->
                         val result = chain.proceed()
-                        (result as? Context)?.classLoader?.let {
-                            installInto(module, it, log, variant)
+                        (result as? Context)?.let { ctx ->
+                            ctx.classLoader?.let { cl ->
+                                installInto(module, cl, log, variant, pluginContext = ctx)
+                            }
                         }
                         result
                     }
@@ -71,11 +74,13 @@ internal object FocusAuthHook {
         loader: ClassLoader,
         log: ModuleLog,
         variant: AppVariant,
+        pluginContext: Context?,
     ): Boolean {
         if (loader in installed) return true
         if (runCatching { Class.forName(targets.first().first, false, loader) }.isFailure)
             return false
         installed += loader
+        var hookedCount = 0
         for ((className, name) in targets) {
             val type = runCatching { Class.forName(className, false, loader) }.getOrNull()
             val method = type?.let { pick(it, name) }
@@ -95,10 +100,27 @@ internal object FocusAuthHook {
                         true
                     } else chain.proceed()
                 }
+            hookedCount++
             log.info("装上了：${className.substringAfterLast('.')}.${method.describe()}")
+        }
+        if (hookedCount > 0) {
+            runCatching {
+                currentSystemUiContext(pluginContext)?.let { ctx ->
+                    writeXposedReceipt(ctx, XposedStatus.systemUiReceiptKey(variant))
+                }
+            }
         }
         return true
     }
+
+    private fun currentSystemUiContext(explicit: Context?): Context? =
+        explicit
+            ?: runCatching {
+                Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication")
+                    .invoke(null) as? Context
+            }
+                .getOrNull()
 
     /** `boolean name(String)`；同名的别的重载（比如三个参数的 checkSignatures）不拦。 */
     private fun pick(type: Class<*>, name: String): Method? =

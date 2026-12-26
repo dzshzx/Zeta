@@ -128,6 +128,7 @@ data class HubFastGuiEndpoint(
     val reasoningEffort: String = "",
     val hasKey: Boolean = false,
     val keyRev: Long = 0L,
+    val allowFailover: Boolean = false,
 ) {
     /** 该端点是否具备必需的 Base URL 与模型名称（API Key 可选以兼容无鉴权端点）。 */
     val complete: Boolean
@@ -197,6 +198,7 @@ internal fun CoreSettingsWire.toDomain(): HubDeviceCoreSettings =
                         reasoningEffort = ep.reasoningEffort,
                         hasKey = ep.hasKey,
                         keyRev = ep.keyRev,
+                        allowFailover = ep.allowFailover,
                     )
                 }
                 .distinctBy { it.id },

@@ -37,13 +37,14 @@ const (
 	defaultToolsFetchTimeout  = 800 * time.Millisecond
 	defaultHandoverRetryDelay = 150 * time.Millisecond
 	defaultCloseNotifyTimeout = 500 * time.Millisecond
+	defaultToolWatchInterval  = 1500 * time.Millisecond
 	maxJSONRPCLineBytes       = 16 << 20
 	maxSettingsReadBytes      = 1 << 20
 
-	fastGUIDelegationNote = "For multi-step on-screen phone UI tasks, delegate to `run_gui_task` (driven by the host's configured vision model; returns a text-only summary without screenshots). Use atomic phone tools directly for single-step queries, non-GUI tools (e.g. `shell`, `notifications`, `clipboard`), or when you need to inspect screenshots yourself."
+	fastGUIDelegationNote = "Priority: prefer system atomic tools (`edit_note`/`edit_calendar`/`clock`/`media`/`system_setting`), `app_tools`, `shell`, and `browser` first; delegate multi-step native App GUI operations to `run_gui_task` (driven by the host's configured vision model). `clipboard` is excluded from the vision model by default; pass `extra_tools: [\"clipboard\"]` when cross-app copy/paste is needed. Use atomic phone tools directly for single-step queries or when you need to inspect screenshots yourself."
 )
 
-var runGUITaskToolSchema = json.RawMessage(`{"name":"run_gui_task","description":"Delegate a multi-step on-screen phone UI task to the host's fast vision model. Returns a text-only structured summary (never screenshots). Use atomic tools directly for single-step checks, non-GUI tools (shell/notifications/clipboard), or when you must inspect screenshots yourself.","inputSchema":{"type":"object","properties":{"task":{"type":"string","description":"Clear natural-language goal and acceptance criteria for the phone GUI task."},"display":{"type":"string","enum":["auto","main"],"default":"auto","description":"Target display: 'auto' uses Zeta's background virtual display (default); 'main' operates on the foreground physical screen."},"release_gui":{"type":"boolean","default":true,"description":"Release GUI control on normal completion (default true)."},"max_turns":{"type":"integer","minimum":1,"maximum":200,"description":"Optional max vision-model turns (1..200; <=0 or omitted uses host default)."},"extra_tools":{"type":"array","items":{"type":"string"},"description":"Additional phone tool names unioned with the default 13 GUI tools."},"allow_all_tools":{"type":"boolean","default":false,"description":"Expose all phone tools (except run_gui_task) to the vision model."},"image_max_edge":{"type":"integer","minimum":320,"maximum":1568,"default":1056,"description":"Max screenshot edge in pixels (default 1056, clamped to 320..1568)."}},"required":["task"]}}`)
+var runGUITaskToolSchema = json.RawMessage(`{"name":"run_gui_task","description":"Delegate a multi-step native App GUI task to the host's fast vision model. Priority: use system atomic tools (edit_note/edit_calendar/clock/media/system_setting), app_tools, shell, or browser first; use run_gui_task for multi-step on-screen App operations. Note: clipboard is not exposed to the vision model by default—pass extra_tools: [\"clipboard\"] when cross-app paste is needed. Returns a structured summary (optional final screenshot via return_final_screenshot; never attached for needs_user).","inputSchema":{"type":"object","properties":{"task":{"type":"string","description":"Clear natural-language goal and acceptance criteria for the phone GUI task."},"display":{"type":"string","enum":["auto","main"],"default":"auto","description":"Target display: 'auto' uses Zeta's background virtual display (default); 'main' operates on the foreground physical screen."},"release_gui":{"type":"boolean","default":true,"description":"Release GUI control on normal completion (default true)."},"max_turns":{"type":"integer","minimum":1,"maximum":200,"description":"Optional max vision-model turns (1..200; <=0 or omitted uses host default)."},"extra_tools":{"type":"array","items":{"type":"string"},"description":"Additional phone tool names unioned with the default GUI tools. clipboard is excluded by default; include \"clipboard\" here when cross-app paste is needed."},"allow_all_tools":{"type":"boolean","default":false,"description":"Expose all phone tools (except run_gui_task) to the vision model."},"image_max_edge":{"type":"integer","minimum":320,"maximum":1568,"default":1056,"description":"Max screenshot edge in pixels (default 1056, clamped to 320..1568)."},"return_final_screenshot":{"type":"boolean","default":false,"description":"Optionally attach the final safe screenshot as an MCP image content block (default false; never attached for needs_user)."}},"required":["task"]}}`)
 
 // Options 是启动 zeta-phone-use 时的运行选项，便于单元测试注入环境变量、路径与重试时长。
 type Options struct {
@@ -55,6 +56,7 @@ type Options struct {
 	ToolsFetchTimeout  time.Duration
 	HandoverRetryDelay time.Duration
 	CloseNotifyTimeout time.Duration
+	ToolWatchInterval  time.Duration // 可选：settings/缓存文件变化检测周期，默认 1.5s
 	ClientKey          string
 	DeviceID           string // 可选：目标手机设备 ID；为空时读环境变量 ZETA_PHONE_DEVICE_ID
 }
@@ -82,6 +84,9 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	if opts.CloseNotifyTimeout <= 0 {
 		opts.CloseNotifyTimeout = defaultCloseNotifyTimeout
 	}
+	if opts.ToolWatchInterval <= 0 {
+		opts.ToolWatchInterval = defaultToolWatchInterval
+	}
 	if opts.ClientKey == "" {
 		opts.ClientKey = newClientKey()
 	}
@@ -104,6 +109,7 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		deviceCachePath = phonehub.DeviceCachePath(coreDir, deviceID)
 	}
 	zetaName := resolveZetaName(opts.Getenv, opts.Argv0, opts.Executable)
+	watchCtx, watchCancel := context.WithCancel(context.Background())
 	s := &server{
 		opts:            opts,
 		paths:           paths,
@@ -115,6 +121,8 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		hostEnv:         strings.TrimSpace(opts.Getenv("ZETA_HOST")),
 		stdout:          stdout,
 		inFlight:        map[string]*activeCall{},
+		watchCtx:        watchCtx,
+		watchCancel:     watchCancel,
 	}
 	// 结束 MCP 服务器时客户端可能直接发 SIGINT 而不先关 stdin：两种结束都要走收尾，手机端才知道这个客户端不会再来。
 	ctx, release := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -268,10 +276,14 @@ type server struct {
 	settingsSize   int64
 	settingsReady  bool
 
-	mu       sync.Mutex
-	inFlight map[string]*activeCall
-	stopped  bool
-	wg       sync.WaitGroup
+	mu                  sync.Mutex
+	inFlight            map[string]*activeCall
+	stopped             bool
+	watchCtx            context.Context
+	watchCancel         context.CancelFunc
+	watchStarted        bool
+	lastToolFingerprint string
+	wg                  sync.WaitGroup
 
 	usedAsExternal atomic.Bool
 }
@@ -357,20 +369,23 @@ func (s *server) handleInitialize(id json.RawMessage, params json.RawMessage) {
 	if proto == "" {
 		proto = defaultProtocolVersion
 	}
+	initialStat := s.watchFilesSnapshot()
 	cache, matched := s.loadToolCache()
 	instructions := cache.Instructions
 	if instructions == "" {
 		instructions = phonehub.DefaultInstructions
 	}
-	if hasBasic, _ := inspectGUITools(cache.Tools); matched && hasBasic && s.fastGUIReady() && !strings.Contains(instructions, "run_gui_task") {
+	tools, ready := s.exposedToolsWithCache(cache, matched)
+	if hasBasic, _ := inspectGUITools(cache.Tools); matched && hasBasic && ready && !strings.Contains(instructions, "run_gui_task") {
 		instructions = strings.TrimRight(instructions, "\n") + "\n" + fastGUIDelegationNote
 	}
+	s.setToolFingerprint(toolNamesFingerprint(tools))
 	s.writeJSON(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      id,
 		"result": map[string]any{
 			"protocolVersion": proto,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo": map[string]any{
 				"name":    phonehub.ServerName,
 				"version": s.opts.Version,
@@ -378,20 +393,120 @@ func (s *server) handleInitialize(id json.RawMessage, params json.RawMessage) {
 			"instructions": instructions,
 		},
 	})
+	s.startToolWatcher(initialStat)
 }
 
 func (s *server) handleToolsList(id json.RawMessage) {
 	cache, matched := s.loadToolCache()
-	tools := make([]json.RawMessage, len(cache.Tools), len(cache.Tools)+1)
-	copy(tools, cache.Tools)
-	if hasBasic, hasRunGUI := inspectGUITools(tools); matched && hasBasic && !hasRunGUI && s.fastGUIReady() {
-		tools = append(tools, runGUITaskToolSchema)
-	}
+	tools, _ := s.exposedToolsWithCache(cache, matched)
+	s.setToolFingerprint(toolNamesFingerprint(tools))
 	s.writeJSON(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      id,
 		"result":  map[string]any{"tools": tools},
 	})
+}
+
+func (s *server) exposedToolsWithCache(cache phonehub.ToolCache, matched bool) ([]json.RawMessage, bool) {
+	tools := make([]json.RawMessage, len(cache.Tools), len(cache.Tools)+1)
+	copy(tools, cache.Tools)
+	ready := s.fastGUIReady()
+	if hasBasic, hasRunGUI := inspectGUITools(tools); matched && hasBasic && !hasRunGUI && ready {
+		tools = append(tools, runGUITaskToolSchema)
+	}
+	return tools, ready
+}
+
+func toolNamesFingerprint(tools []json.RawMessage) string {
+	names := make([]string, 0, len(tools))
+	for _, raw := range tools {
+		var head struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(raw, &head) == nil && head.Name != "" {
+			names = append(names, head.Name)
+		}
+	}
+	return strings.Join(names, "\x00")
+}
+
+func (s *server) setToolFingerprint(fp string) {
+	s.mu.Lock()
+	s.lastToolFingerprint = fp
+	s.mu.Unlock()
+}
+
+func (s *server) watchFilesSnapshot() string {
+	var b strings.Builder
+	appendStat := func(p string) {
+		if p == "" {
+			return
+		}
+		b.WriteString(p)
+		if info, err := os.Stat(p); err == nil {
+			fmt.Fprintf(&b, ":%d:%d\n", info.ModTime().UnixNano(), info.Size())
+		} else {
+			b.WriteString(":missing\n")
+		}
+	}
+	appendStat(s.settingsPath)
+	for _, p := range phonehub.CacheCandidates(s.coreDir, s.deviceID) {
+		appendStat(p)
+	}
+	return b.String()
+}
+
+func (s *server) startToolWatcher(initialStat string) {
+	interval := s.opts.ToolWatchInterval
+	if interval <= 0 {
+		interval = defaultToolWatchInterval
+	}
+	s.mu.Lock()
+	if s.stopped || s.watchStarted || s.watchCtx == nil {
+		s.mu.Unlock()
+		return
+	}
+	s.watchStarted = true
+	s.wg.Add(1)
+	s.mu.Unlock()
+
+	lastStat := initialStat
+	go func() {
+		defer s.wg.Done()
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-s.watchCtx.Done():
+				return
+			case <-t.C:
+				curStat := s.watchFilesSnapshot()
+				if curStat == lastStat {
+					continue
+				}
+				lastStat = curStat
+				cache, matched := s.loadToolCache()
+				tools, _ := s.exposedToolsWithCache(cache, matched)
+				fp := toolNamesFingerprint(tools)
+				s.mu.Lock()
+				if s.stopped {
+					s.mu.Unlock()
+					return
+				}
+				changed := fp != s.lastToolFingerprint
+				if changed {
+					s.lastToolFingerprint = fp
+				}
+				s.mu.Unlock()
+				if changed {
+					s.writeJSON(map[string]any{
+						"jsonrpc": "2.0",
+						"method":  "notifications/tools/list_changed",
+					})
+				}
+			}
+		}
+	}()
 }
 
 func inspectGUITools(tools []json.RawMessage) (hasBasicGUI, hasRunGUITask bool) {
@@ -809,11 +924,15 @@ func (s *server) handleCancelled(params json.RawMessage) {
 func (s *server) stop() {
 	s.mu.Lock()
 	s.stopped = true
+	cancelWatch := s.watchCancel
 	calls := make([]*activeCall, 0, len(s.inFlight))
 	for _, ac := range s.inFlight {
 		calls = append(calls, ac)
 	}
 	s.mu.Unlock()
+	if cancelWatch != nil {
+		cancelWatch()
+	}
 	for _, ac := range calls {
 		ac.cancel()
 	}

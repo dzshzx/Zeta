@@ -1577,3 +1577,123 @@ func TestPhoneUseAndPhoneHubFastGUIEndToEndProgressZeroToken(t *testing.T) {
 		t.Fatalf("Run exit=%d", code)
 	}
 }
+
+func TestToolsListChangedHotRefreshAndSchemaV2(t *testing.T) {
+	coreDir := t.TempDir()
+	cachePath := phonehub.CachePath(coreDir)
+	origTools := []json.RawMessage{
+		json.RawMessage(`{"name":"screen","description":"Read screen"}`),
+		json.RawMessage(`{"name":"tap","description":"Tap control"}`),
+		json.RawMessage(`{"name":"release_gui","description":"Release GUI"}`),
+	}
+	if err := phonehub.WriteCache(cachePath, phonehub.ToolCache{
+		Tools:        origTools,
+		Instructions: "Base.",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	settingsPath := filepath.Join(t.TempDir(), "settings.json")
+	writeFastGUISettingsFile(t, settingsPath, false, "ep1", "https://api.example.com/v1", "m1")
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(Options{
+			Version:           "1.0",
+			SettingsPath:      settingsPath,
+			ToolWatchInterval: 20 * time.Millisecond,
+			Getenv: func(k string) string {
+				if k == core.DirEnv {
+					return coreDir
+				}
+				return ""
+			},
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+	br := bufio.NewReader(outR)
+
+	readLine := func(timeout time.Duration) (string, error) {
+		ch := make(chan struct {
+			line string
+			err  error
+		}, 1)
+		go func() {
+			l, e := br.ReadString('\n')
+			ch <- struct {
+				line string
+				err  error
+			}{l, e}
+		}()
+		select {
+		case r := <-ch:
+			return r.line, r.err
+		case <-time.After(timeout):
+			return "", context.DeadlineExceeded
+		}
+	}
+
+	// 1. initialize 必须声明 capabilities.tools.listChanged: true。
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":1,"method":"initialize"}`+"\n")
+	initLine, err := readLine(2 * time.Second)
+	if err != nil {
+		t.Fatalf("read initialize: %v", err)
+	}
+	var initResp map[string]any
+	if err := json.Unmarshal([]byte(initLine), &initResp); err != nil {
+		t.Fatal(err)
+	}
+	toolsCap := initResp["result"].(map[string]any)["capabilities"].(map[string]any)["tools"].(map[string]any)
+	if lc, _ := toolsCap["listChanged"].(bool); !lc {
+		t.Fatalf("expected capabilities.tools.listChanged=true, got %s", initLine)
+	}
+
+	// 2. 启用 FastGUI（工具指纹新增 run_gui_task），必须收到 notifications/tools/list_changed。
+	writeFastGUISettingsFile(t, settingsPath, true, "ep1", "https://api.example.com/v1", "m1")
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(settingsPath, future, future)
+
+	notif, err := readLine(2 * time.Second)
+	if err != nil {
+		t.Fatalf("expected notifications/tools/list_changed when enabling FastGUI, got err=%v", err)
+	}
+	if !strings.Contains(notif, `"notifications/tools/list_changed"`) {
+		t.Fatalf("unexpected notification: %s", notif)
+	}
+
+	// 3. 拉取 tools/list 校验新版 schema 与说明（优先级 + clipboard + return_final_screenshot）。
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`+"\n")
+	listLine, err := readLine(2 * time.Second)
+	if err != nil {
+		t.Fatalf("read tools/list: %v", err)
+	}
+	for _, want := range []string{"return_final_screenshot", "clipboard", "edit_note", "app_tools"} {
+		if !strings.Contains(listLine, want) {
+			t.Errorf("run_gui_task schema/description missing %q: %s", want, listLine)
+		}
+	}
+
+	// 4. 关闭 FastGUI（run_gui_task 消失），再次推送 notifications/tools/list_changed。
+	writeFastGUISettingsFile(t, settingsPath, false, "ep1", "https://api.example.com/v1", "m1")
+	future2 := future.Add(2 * time.Second)
+	_ = os.Chtimes(settingsPath, future2, future2)
+	notif2, err := readLine(2 * time.Second)
+	if err != nil {
+		t.Fatalf("expected notifications/tools/list_changed when disabling FastGUI, got err=%v", err)
+	}
+	if !strings.Contains(notif2, `"notifications/tools/list_changed"`) {
+		t.Fatalf("unexpected second notification: %s", notif2)
+	}
+
+	// 5. 关闭 stdin 应优雅退出无泄漏。
+	_ = inW.Close()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("Run exit=%d", code)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not exit promptly after EOF")
+	}
+}

@@ -1,11 +1,14 @@
 package transcript
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 const maxOutcomeRunes = 120
@@ -52,6 +55,11 @@ func (s *Step) outcomeAndExitCode() (string, *int) {
 	}
 	if s.Status == ToolRunning || s.ResultCode != "" || s.Result == "" {
 		return "", nil
+	}
+	if s.PhoneTool == "run_gui_task" {
+		if summary, ok := formatRunGUITaskOutcome(s.Result, failed); ok {
+			return summary, nil
+		}
 	}
 	if !failed && (s.Subagent || (!isShell && s.Act != ActSearch && s.Act != "")) {
 		return "", nil
@@ -171,4 +179,212 @@ func matchExitCodeLine(line string) (code int, ok, matched bool) {
 	}
 	code, err := strconv.Atoi(m[1])
 	return code, err == nil, true
+}
+
+type runGUITaskSummary struct {
+	status       string
+	endpoint     string
+	failoverFrom string
+	standbyID    string
+	standbyName  string
+	turns        int
+	wallMs       int64
+	errLine      string
+	noteLine     string
+	replyLine    string
+	obsLine      string
+}
+
+func parseRunGUITaskSummary(raw string) (runGUITaskSummary, bool) {
+	var info runGUITaskSummary
+	section := ""
+	for line := range strings.Lines(raw) {
+		trimmed := strings.TrimSpace(line)
+		if section == "reply" || section == "last_observation" {
+			if isGUITaskSectionHeader(trimmed) {
+				section = ""
+			} else if trimmed != "" {
+				if section == "reply" && info.replyLine == "" {
+					info.replyLine = cleanOutcomeLine(trimmed)
+				} else if section == "last_observation" && info.obsLine == "" {
+					info.obsLine = cleanOutcomeLine(trimmed)
+				}
+				continue
+			} else {
+				continue
+			}
+		}
+		if section != "" {
+			if isGUITaskSectionHeader(trimmed) {
+				section = ""
+			} else {
+				continue
+			}
+		}
+		switch {
+		case strings.HasPrefix(trimmed, "status:"):
+			info.status = strings.TrimSpace(strings.TrimPrefix(trimmed, "status:"))
+		case strings.HasPrefix(trimmed, "endpoint:"):
+			info.endpoint = strings.TrimSpace(strings.TrimPrefix(trimmed, "endpoint:"))
+		case strings.HasPrefix(trimmed, "failover_from:"):
+			info.failoverFrom = strings.TrimSpace(strings.TrimPrefix(trimmed, "failover_from:"))
+		case strings.HasPrefix(trimmed, "standby_endpoint_id:"):
+			if info.standbyID == "" {
+				info.standbyID = strings.TrimSpace(strings.TrimPrefix(trimmed, "standby_endpoint_id:"))
+			}
+		case strings.HasPrefix(trimmed, "standby_endpoint_name:"):
+			if info.standbyName == "" {
+				info.standbyName = strings.TrimSpace(strings.TrimPrefix(trimmed, "standby_endpoint_name:"))
+			}
+		case strings.HasPrefix(trimmed, "turns:"):
+			info.turns, _ = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, "turns:")))
+		case strings.HasPrefix(trimmed, "wall_ms:"):
+			info.wallMs, _ = strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(trimmed, "wall_ms:")), 10, 64)
+		case strings.HasPrefix(trimmed, "error:"):
+			info.errLine = cleanOutcomeLine(strings.TrimSpace(strings.TrimPrefix(trimmed, "error:")))
+		case strings.HasPrefix(trimmed, "note:"):
+			info.noteLine = cleanOutcomeLine(strings.TrimSpace(strings.TrimPrefix(trimmed, "note:")))
+		case trimmed == "reply:":
+			section = "reply"
+		case trimmed == "last_observation:":
+			section = "last_observation"
+		case isGUITaskSectionHeader(trimmed):
+			section = "other"
+		}
+	}
+	if info.status == "" {
+		return runGUITaskSummary{}, false
+	}
+	return info, true
+}
+
+// deriveRunGUITaskLook 将 run_gui_task 的终态与备用视觉端点提取到 Look 中，确保精简推送剥离 Result 后两端仍可直接消费。
+func (s *Step) deriveRunGUITaskLook() {
+	s.GuiNeedsUser = false
+	s.GuiStandbyID = ""
+	s.GuiStandbyName = ""
+	if s.PhoneTool != "run_gui_task" || s.Status == ToolRunning || s.ResultCode != "" || s.Result == "" {
+		return
+	}
+	info, ok := parseRunGUITaskSummary(s.Result)
+	if !ok {
+		return
+	}
+	if info.status == "needs_user" {
+		s.GuiNeedsUser = true
+	}
+	if s.Status == ToolFailed && info.standbyID != "" {
+		s.GuiStandbyID = info.standbyID
+		if info.standbyName != "" {
+			s.GuiStandbyName = info.standbyName
+		} else {
+			s.GuiStandbyName = info.standbyID
+		}
+	}
+}
+
+// formatRunGUITaskOutcome 解析 phonehub.formatGUITaskSummary 的结构化输出，
+// 为 run_gui_task 卡片生成干净的本地化折叠摘要，避免裸露 "status: completed"。
+func formatRunGUITaskOutcome(raw string, failed bool) (string, bool) {
+	info, ok := parseRunGUITaskSummary(raw)
+	if !ok {
+		return "", false
+	}
+	status := info.status
+	endpoint := info.endpoint
+	failoverFrom := info.failoverFrom
+	turns := info.turns
+	wallMs := info.wallMs
+	errLine := info.errLine
+	noteLine := info.noteLine
+	replyLine := info.replyLine
+	obsLine := info.obsLine
+
+	var statusLabel string
+	switch status {
+	case "completed":
+		statusLabel = locales.M("fastGuiOutcomeCompleted").In("")
+	case "needs_user":
+		statusLabel = locales.M("fastGuiOutcomeNeedsUser").In("")
+	case "blocked":
+		statusLabel = locales.M("fastGuiOutcomeBlocked").In("")
+	case "max_turns":
+		statusLabel = locales.M("fastGuiOutcomeMaxTurns").In("")
+	case "interrupted_by_user":
+		statusLabel = locales.M("fastGuiOutcomeInterruptedByUser").In("")
+	case "cancelled":
+		statusLabel = locales.M("fastGuiOutcomeCancelled").In("")
+	case "error":
+		statusLabel = locales.M("fastGuiOutcomeError").In("")
+	default:
+		if failed {
+			statusLabel = locales.M("fastGuiOutcomeError").In("")
+		} else {
+			statusLabel = status
+		}
+	}
+
+	meta := []string{statusLabel}
+	if failoverFrom != "" {
+		meta = append(meta, locales.M("fastGuiOutcomeFailover").In(""))
+	}
+	if turns > 0 {
+		meta = append(meta, locales.M("fastGuiOutcomeTurns", "count", turns).In(""))
+	}
+	if wallMs > 0 {
+		if wallMs >= 1000 {
+			meta = append(meta, fmt.Sprintf("%.1fs", float64(wallMs)/1000))
+		} else {
+			meta = append(meta, strconv.FormatInt(wallMs, 10)+"ms")
+		}
+	}
+	if endpoint != "" {
+		meta = append(meta, endpoint)
+	}
+
+	tail := ""
+	switch {
+	case status == "error" || status == "cancelled" || failed:
+		tail = errLine
+		if tail == "" {
+			tail = replyLine
+		}
+		if tail == "" {
+			tail = obsLine
+		}
+	case status == "interrupted_by_user":
+		tail = noteLine
+		if tail == "" {
+			tail = replyLine
+		}
+	default:
+		tail = replyLine
+		if tail == "" {
+			tail = obsLine
+		}
+		if tail == "" {
+			tail = errLine
+		}
+	}
+
+	out := strings.Join(meta, " · ")
+	if tail != "" {
+		out += " — " + tail
+	}
+	return clipOutcome(out), true
+}
+
+func isGUITaskSectionHeader(line string) bool {
+	switch line {
+	case "reply:", "last_observation:", "warnings:", "steps:", "guard_triggers:":
+		return true
+	}
+	return strings.HasPrefix(line, "usage:") ||
+		strings.HasPrefix(line, "black_frame_turns:") ||
+		strings.HasPrefix(line, "anr_dialog_turns:") ||
+		strings.HasPrefix(line, "failover_note:") ||
+		strings.HasPrefix(line, "standby_endpoint_id:") ||
+		strings.HasPrefix(line, "standby_endpoint_name:") ||
+		strings.HasPrefix(line, "error:") ||
+		strings.HasPrefix(line, "note:")
 }

@@ -554,5 +554,14 @@
   "errFastGUIOriginKeyRequired": "Cannot reuse the stored API key when changing the endpoint origin; provide a new key or pass an empty string to clear it",
   "errFastGUIEndpointNotFound": "This endpoint configuration does not exist or has been deleted",
   "errFastGUITooManyEndpoints": "Maximum number of endpoint configurations reached (up to {max})",
-  "errFastGUIKeyUnavailable": "The key file for endpoint \"{name}\" is missing or unreadable; re-enter the key or switch to another standby endpoint"
+  "errFastGUIKeyUnavailable": "The key file for endpoint \"{name}\" is missing or unreadable; re-enter the key or switch to another standby endpoint",
+  "fastGuiOutcomeCompleted": "Completed",
+  "fastGuiOutcomeNeedsUser": "Needs user action",
+  "fastGuiOutcomeBlocked": "Blocked",
+  "fastGuiOutcomeMaxTurns": "Max turns reached",
+  "fastGuiOutcomeInterruptedByUser": "Paused (user note)",
+  "fastGuiOutcomeCancelled": "Cancelled",
+  "fastGuiOutcomeError": "Failed",
+  "fastGuiOutcomeFailover": "Failover",
+  "fastGuiOutcomeTurns": "{count} turns"
 }

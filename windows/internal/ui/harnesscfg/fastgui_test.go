@@ -169,24 +169,35 @@ func TestHostFastGUIToggleAndMaxTurnsValidation(t *testing.T) {
 		}
 	}
 
-	// 边界值 1 + 开启总开关：校验通过并写入。
+	// 总开关切换即时保存（失败回滚，成功直接持久化且不关闭弹窗）。
+	failNextSave = true
 	f.press(zh.HarnesscfgFastGUIEnabled())
+	f.see("settings rejected")
+	if f.host.fastGUI.enabled || stored.FastGUIEnabled {
+		t.Fatalf("总开关即时保存失败时应回滚：ui=%v stored=%v", f.host.fastGUI.enabled, stored.FastGUIEnabled)
+	}
+	f.press(zh.HarnesscfgFastGUIEnabled())
+	f.refresh()
+	if !f.host.fastGUI.open || !stored.FastGUIEnabled {
+		t.Fatalf("总开关即时保存成功后应保持弹窗打开并立即生效：open=%v stored=%v", f.host.fastGUI.open, stored.FastGUIEnabled)
+	}
+	if len(setCalls) != 1 || setCalls[0]["fastgui_enabled"] != true {
+		t.Fatalf("总开关即时保存应只提交 fastgui_enabled：%+v", setCalls)
+	}
+
+	// 边界值 1：校验通过并写入，且保存后留在当前页不强退。
 	replaceTextField(f, zh.HarnesscfgFastGUIMaxTurns(), "1")
 	f.click(zh.CommonSave())
 	f.refresh()
-	if f.host.fastGUI.open {
-		t.Fatal("MaxTurns=1 保存成功后应关闭弹窗")
+	if !f.host.fastGUI.open || f.host.fastGUI.view != fastGUIViewMain {
+		t.Fatal("MaxTurns=1 保存成功后应留在当前主设置页")
 	}
 	if !stored.FastGUIEnabled || stored.FastGUIMaxTurns != 1 {
 		t.Fatalf("保存后状态不对：enabled=%v maxTurns=%d", stored.FastGUIEnabled, stored.FastGUIMaxTurns)
 	}
-	f.see(zh.HarnesscfgFastGUIOn("主端点"))
+	f.see(zh.HarnesscfgFastGUISaved())
 
-	// 边界值 200：先验保存失败保留草稿，再重试成功。
-	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgFastGUI()))
-	if got := f.fieldValue(zh.HarnesscfgFastGUIMaxTurns()); got != "1" {
-		t.Fatalf("重新打开应回显 1，实际 %q", got)
-	}
+	// 边界值 200：先验保存失败保留草稿，再重试成功（仍留在当前页）。
 	replaceTextField(f, zh.HarnesscfgFastGUIMaxTurns(), "200")
 	failNextSave = true
 	f.click(zh.CommonSave())
@@ -196,19 +207,20 @@ func TestHostFastGUIToggleAndMaxTurnsValidation(t *testing.T) {
 	}
 	f.click(zh.CommonSave())
 	f.refresh()
-	if f.host.fastGUI.open || stored.FastGUIMaxTurns != 200 {
-		t.Fatalf("重试保存 200 应成功：open=%v maxTurns=%d", f.host.fastGUI.open, stored.FastGUIMaxTurns)
+	if !f.host.fastGUI.open || stored.FastGUIMaxTurns != 200 {
+		t.Fatalf("重试保存 200 应成功并留在当前页：open=%v maxTurns=%d", f.host.fastGUI.open, stored.FastGUIMaxTurns)
 	}
 
-	// 留空存 0 + 关闭总开关。
-	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgFastGUI()))
-	f.press(zh.HarnesscfgFastGUIEnabled())
+	// 留空存 0 + 即时关闭总开关。
 	replaceTextField(f, zh.HarnesscfgFastGUIMaxTurns(), "")
 	f.click(zh.CommonSave())
 	f.refresh()
-	if f.host.fastGUI.open || stored.FastGUIEnabled || stored.FastGUIMaxTurns != 0 {
-		t.Fatalf("留空保存应存 0 并关闭开关：open=%v enabled=%v maxTurns=%d", f.host.fastGUI.open, stored.FastGUIEnabled, stored.FastGUIMaxTurns)
+	f.press(zh.HarnesscfgFastGUIEnabled())
+	f.refresh()
+	if stored.FastGUIEnabled || stored.FastGUIMaxTurns != 0 {
+		t.Fatalf("留空保存应存 0 并即时关闭开关：enabled=%v maxTurns=%d", stored.FastGUIEnabled, stored.FastGUIMaxTurns)
 	}
+	f.click(zh.CommonCancel())
 	f.see(zh.HarnesscfgFastGUIOff())
 }
 
@@ -665,7 +677,7 @@ func TestHostFastGUITestBusyMutexAndFieldEditDropsLateReply(t *testing.T) {
 	}
 	var testReqs []coreapi.FastGUITestRequest
 	coreFallbackCalls := 0
-	testReply := coreapi.FastGUITestResult{OK: true}
+	testReply := coreapi.FastGUITestResult{OK: true, LatencyMs: 312}
 
 	f := newMemFixture(t, Options{Harness: sessionproto.HarnessAgy})
 	t.Cleanup(func() { f.tt.SetLocale("") })
@@ -691,16 +703,16 @@ func TestHostFastGUITestBusyMutexAndFieldEditDropsLateReply(t *testing.T) {
 	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgFastGUI()))
 	f.press(zh.HarnesscfgFastGUIEditItem("主端点"))
 
-	// 1. 未绑定 FastGUITestCaller 时回退 core.TestFastGUI。
+	// 1. 未绑定 FastGUITestCaller 时回退 core.TestFastGUI（无耗时展示通用通过文案）。
 	f.click(zh.HarnesscfgThinkingTranslateTest())
-	f.see(zh.HarnesscfgThinkingTranslateTestOK())
+	f.see(zh.HarnesscfgFastGUITestOK())
 	if coreFallbackCalls != 1 {
 		t.Fatalf("未绑定调用器时应回退调用 1 次 system.test_fastgui，实际 %d 次", coreFallbackCalls)
 	}
 
 	// 2. 任一字段修改立即清空旧结果条（测 Model、Effort、ClearKey、Name）。
 	f.typeInto(zh.HarnesscfgThinkingTranslateModel(), "-v2")
-	if f.tt.HasText(zh.HarnesscfgThinkingTranslateTestOK()) {
+	if f.tt.HasText(zh.HarnesscfgFastGUITestOK()) {
 		t.Fatal("修改 Model 后应立即清除旧测试成功提示")
 	}
 
@@ -737,9 +749,9 @@ func TestHostFastGUITestBusyMutexAndFieldEditDropsLateReply(t *testing.T) {
 		t.Fatalf("busy 互斥期间不应排队额外请求，队列长度=%d", len(*q))
 	}
 
-	// 放行第 1 次试连，检查请求参数与成功结果。
+	// 放行第 1 次试连，检查请求参数与成功结果（含实测耗时 312 ms）。
 	f.drain(q)
-	f.see(zh.HarnesscfgThinkingTranslateTestOK())
+	f.see(zh.HarnesscfgFastGUITestOKLatency(312))
 	if len(testReqs) != 1 || testReqs[0].EndpointID != "ep-1" ||
 		testReqs[0].Model == nil || *testReqs[0].Model != "vision-1-v2" ||
 		testReqs[0].APIKey != nil ||
@@ -749,7 +761,7 @@ func TestHostFastGUITestBusyMutexAndFieldEditDropsLateReply(t *testing.T) {
 
 	// 切换思考强度下拉立即清旧结果。
 	f.pick(zh.HarnesscfgAgentEffort(), EffortLabel("high"))
-	if f.tt.HasText(zh.HarnesscfgThinkingTranslateTestOK()) {
+	if f.tt.HasText(zh.HarnesscfgFastGUITestOKLatency(312)) {
 		t.Fatal("修改思考强度后应立即清除旧测试结果")
 	}
 
@@ -765,9 +777,9 @@ func TestHostFastGUITestBusyMutexAndFieldEditDropsLateReply(t *testing.T) {
 	} {
 		f.click(zh.HarnesscfgThinkingTranslateTest())
 		f.drain(q)
-		f.see(zh.HarnesscfgThinkingTranslateTestOK())
+		f.see(zh.HarnesscfgFastGUITestOKLatency(312))
 		mutate.fn()
-		if f.tt.HasText(zh.HarnesscfgThinkingTranslateTestOK()) {
+		if f.tt.HasText(zh.HarnesscfgFastGUITestOKLatency(312)) {
 			t.Fatalf("修改 %s 后应立即清除旧测试结果", mutate.label)
 		}
 	}
@@ -776,14 +788,14 @@ func TestHostFastGUITestBusyMutexAndFieldEditDropsLateReply(t *testing.T) {
 	replaceTextField(f, zh.HarnesscfgThinkingTranslateBaseURL(), "https://api.example.com/v1")
 
 	// 3. 晚到回包丢弃验证 A：试连发出后触发字段变更回调，再到达的晚回包必须被丢弃。
-	testReply = coreapi.FastGUITestResult{OK: true}
+	testReply = coreapi.FastGUITestResult{OK: true, LatencyMs: 111}
 	f.click(zh.HarnesscfgThinkingTranslateTest())
 	lateA := take(t, q)
 	f.host.fastGUI.edit.model = "vision-changed-a"
 	f.host.onFastGUIEditChanged()
 	lateA()
 	f.refresh()
-	if f.host.fastGUI.edit.testing || f.host.fastGUI.busy || f.tt.HasText(zh.HarnesscfgThinkingTranslateTestOK()) {
+	if f.host.fastGUI.edit.testing || f.host.fastGUI.busy || f.tt.HasText(zh.HarnesscfgFastGUITestOKLatency(111)) {
 		t.Fatalf("改字段后晚到的试连成功回包必须被丢弃：testing=%v busy=%v", f.host.fastGUI.edit.testing, f.host.fastGUI.busy)
 	}
 
@@ -824,6 +836,8 @@ func TestHostFastGUIEndToEndPersistenceWithCoreServe(t *testing.T) {
 	f.press(zh.HarnesscfgFastGUIEnabled())
 	replaceTextField(f, zh.HarnesscfgFastGUIMaxTurns(), "60")
 	f.click(zh.CommonSave())
+	f.refresh()
+	f.click(zh.CommonCancel())
 	f.refresh()
 
 	// 验证 settings.json 持久化非敏感字段且绝不包含密钥明文，密钥单独落 0o600 版本文件。
@@ -879,12 +893,11 @@ func TestHostFastGUISaveDeleteSwitchFailuresRetainDraft(t *testing.T) {
 	zh := locales.In("zh-Hans")
 	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgFastGUI()))
 
-	// 1. 切换端点失败留在主视图并展示错误，同时不丢失总开关/MaxTurns草稿。
-	f.press(zh.HarnesscfgFastGUIEnabled())
+	// 1. 切换端点失败留在主视图并展示错误，同时不丢失 MaxTurns 草稿。
 	replaceTextField(f, zh.HarnesscfgFastGUIMaxTurns(), "30")
 	f.press("端点二")
 	f.see("switch rejected")
-	if !f.host.fastGUI.open || f.host.fastGUI.view != fastGUIViewMain || !f.host.fastGUI.enabled || f.host.fastGUI.maxTurnsText != "30" {
+	if !f.host.fastGUI.open || f.host.fastGUI.view != fastGUIViewMain || f.host.fastGUI.maxTurnsText != "30" {
 		t.Fatalf("切换失败不应关闭弹窗或丢草稿：%+v", f.host.fastGUI)
 	}
 
@@ -980,5 +993,124 @@ func TestHostFastGUIDeleteDialogStaysOnTopOnSyncGenAndRebuild(t *testing.T) {
 	}
 	if deleteCalls != 1 || f.host.fastGUI.view != fastGUIViewMain {
 		t.Fatalf("点击确认删除后应删除端点并返回主视图：calls=%d view=%v", deleteCalls, f.host.fastGUI.view)
+	}
+}
+
+func TestHostFastGUIAllowFailoverDuplicateAndPhoneMcpWarning(t *testing.T) {
+	stored := sessionproto.CoreSettings{
+		DefaultHarness:  sessionproto.HarnessAgy,
+		FastGUIEnabled:  true,
+		FastGUIActiveID: "ep-1",
+		FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
+			{
+				ID:              "ep-1",
+				Name:            "主视觉",
+				BaseURL:         "https://primary.example.com/v1",
+				Model:           "vision-pro",
+				ReasoningEffort: "low",
+				HasKey:          true,
+				KeyRev:          1,
+				AllowFailover:   false,
+			},
+		},
+	}
+	phoneStatus := coreapi.PhoneMcpStatus{
+		BinaryReady: true,
+		Harnesses: []coreapi.PhoneMcpHarnessStatus{
+			{Harness: sessionproto.HarnessCodex, CLIInstalled: true, Configured: true, UpToDate: false},
+		},
+	}
+	installCalls := 0
+	var lastSaveParams map[string]any
+
+	f := newMemFixture(t, Options{Harness: sessionproto.HarnessAgy})
+	t.Cleanup(func() { f.tt.SetLocale("") })
+	f.tt.SetLocale("zh-Hans")
+
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		switch method {
+		case "system.settings":
+			return stored.Clone(), true, nil
+		case "config.phone_mcp.status":
+			return phoneStatus, true, nil
+		case "config.phone_mcp.install":
+			installCalls++
+			phoneStatus.Harnesses[0].UpToDate = true
+			return phoneStatus, true, nil
+		case "system.save_fastgui_endpoint":
+			lastSaveParams = params
+			allow, _ := params["allow_failover"].(bool)
+			epID, _ := params["endpoint_id"].(string)
+			name, _ := params["name"].(string)
+			baseURL, _ := params["base_url"].(string)
+			model, _ := params["model"].(string)
+			effort, _ := params["reasoning_effort"].(string)
+			if epID == "" {
+				stored.FastGUIEndpoints = append(stored.FastGUIEndpoints, sessionproto.FastGUIEndpoint{
+					ID:              "ep-2",
+					Name:            name,
+					BaseURL:         baseURL,
+					Model:           model,
+					ReasoningEffort: effort,
+					AllowFailover:   allow,
+				})
+			} else {
+				for i := range stored.FastGUIEndpoints {
+					if stored.FastGUIEndpoints[i].ID == epID {
+						stored.FastGUIEndpoints[i].AllowFailover = allow
+					}
+				}
+			}
+			return stored.Clone(), true, nil
+		}
+		return nil, false, nil
+	})
+	f.host.Load()
+	f.refresh()
+
+	zh := locales.In("zh-Hans")
+	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgFastGUI()))
+
+	// 1. 兜底提示与 PhoneMcpStatus 警告 + 一键安装/更新按钮。
+	f.see(zh.HarnesscfgFastGUINewChatHint())
+	f.see(zh.HarnesscfgFastGUIPhoneMcpWarning(), zh.HarnesscfgFastGUIPhoneMcpFix())
+	f.click(zh.HarnesscfgFastGUIPhoneMcpFix())
+	f.refresh()
+	if installCalls != 1 {
+		t.Fatalf("点击一键修复应调用 1 次 config.phone_mcp.install，实际 %d 次", installCalls)
+	}
+	if f.tt.HasText(zh.HarnesscfgFastGUIPhoneMcpWarning()) {
+		t.Fatal("修复 zeta-phone-use 后警告应立即消失")
+	}
+
+	// 2. 编辑弹窗开启「允许作为自动故障转移备用」并保存，列表摘要展示「允许故障转移」。
+	f.press(zh.HarnesscfgFastGUIEditItem("主视觉"))
+	f.see(zh.HarnesscfgFastGUIAllowFailover(), zh.HarnesscfgFastGUIAllowFailoverNote())
+	f.press(zh.HarnesscfgFastGUIAllowFailover())
+	f.click(zh.CommonSave())
+	f.refresh()
+	if lastSaveParams["allow_failover"] != true || !stored.FastGUIEndpoints[0].AllowFailover {
+		t.Fatalf("保存端点应透传 allow_failover=true：params=%+v stored=%+v", lastSaveParams, stored.FastGUIEndpoints[0])
+	}
+	f.see(zh.HarnesscfgFastGUIAllowFailoverTag())
+
+	// 3. 点击「复制端点」进入新建草稿，预填字段且绝不复制密钥。
+	f.press(zh.HarnesscfgFastGUIDuplicateItem("主视觉"))
+	if f.host.fastGUI.view != fastGUIViewEdit || f.host.fastGUI.edit.endpointID != "" {
+		t.Fatalf("复制端点应进入新建视图且 endpointID 为空：%+v", f.host.fastGUI.edit)
+	}
+	e := f.host.fastGUI.edit
+	if e.name != zh.HarnesscfgFastGUIDuplicateName("主视觉") ||
+		e.baseURL != "https://primary.example.com/v1" ||
+		e.model != "vision-pro" ||
+		e.effort != "low" ||
+		!e.allowFailover ||
+		e.hasKey || e.keyRev != 0 || e.apiKey != "" {
+		t.Fatalf("复制端点预填字段或密钥隔离异常：%+v", e)
+	}
+	f.click(zh.CommonSave())
+	f.refresh()
+	if len(stored.FastGUIEndpoints) != 2 || stored.FastGUIEndpoints[1].Name != zh.HarnesscfgFastGUIDuplicateName("主视觉") || !stored.FastGUIEndpoints[1].AllowFailover {
+		t.Fatalf("保存复制端点失败：%+v", stored.FastGUIEndpoints)
 	}
 }

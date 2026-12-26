@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.xposed
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.database.ContentObserver
 import android.graphics.Rect
 import android.os.Binder
@@ -800,9 +799,7 @@ internal class WmsCaptureExcludeInterceptor(
     private val surfaceOps: SurfaceControlOps,
     private val breaker: HookCircuitBreaker,
     private val reentrancy: ReentrancyGuard = ReentrancyGuard(),
-    private val enabledProvider: () -> Boolean = {
-        WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED
-    },
+    private val enabledProvider: () -> Boolean = { true },
     private val callingPidProvider: () -> Int = { Binder.getCallingPid() },
     private val callingUidProvider: () -> Int = { Binder.getCallingUid() },
     private val registeredPidProvider: (wms: Any) -> Int?,
@@ -1042,67 +1039,16 @@ internal class WmsExcludeAckCoordinator(
  *   已装好、已启用、未熔断且匹配当前 `daemonPid`，热关闭或熔断时立即回写 `"0"`。
  */
 internal object WmsCaptureExcludeHook {
-    private val enabled = AtomicBoolean(WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED)
     private val reentrancy = ReentrancyGuard()
     private val loggedFirstApply = AtomicBoolean(false)
     private val loggedSkipReasons = ConcurrentHashMap.newKeySet<String>()
     private val observerRegistered = AtomicBoolean(false)
-    @Volatile private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
-    @Volatile private var activeBreaker: HookCircuitBreaker? = null
-    @Volatile private var activeAckSync: (() -> Unit)? = null
-    @Volatile private var activeHandlerRef: WeakReference<Handler>? = null
     @Volatile private var activeContextRef: WeakReference<Context>? = null
-
-    internal fun readPidFromPrefs(prefs: SharedPreferences?): Int? {
-        if (prefs == null) return null
-        val fromMap = runCatching { prefs.all[WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID] }.getOrNull()
-        when (fromMap) {
-            is Int -> return fromMap.takeIf { it > 0 }
-            is Long -> return fromMap.toInt().takeIf { it > 0 && it.toLong() == fromMap }
-            is String -> return WmsExcludeConfig.parsePidString(fromMap)
-        }
-        val intVal = runCatching {
-            prefs.getInt(WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID, -1)
-        }
-            .getOrDefault(-1)
-        if (intVal > 0) return intVal
-        val strVal = runCatching {
-            prefs.getString(WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID, null)
-        }
-            .getOrNull()
-        return WmsExcludeConfig.parsePidString(strVal)
-    }
-
-    internal fun resolveRegisteredPid(
-        prefs: SharedPreferences?,
-        securePidProvider: () -> String?,
-    ): Int? {
-        if (prefs != null) {
-            val hasKey = runCatching {
-                prefs.contains(WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID)
-            }
-                .getOrDefault(false)
-            if (hasKey) return readPidFromPrefs(prefs)
-        }
-        return WmsExcludeConfig.parsePidString(securePidProvider())
-    }
 
     fun install(module: XposedModule, loader: ClassLoader, variant: AppVariant) {
         val log = ModuleLog(module, WmsExcludeConfig.captureExcludeTag(variant))
         var breaker: HookCircuitBreaker? = null
         try {
-            val prefs = runCatching {
-                module.getRemotePreferences(WmsExcludeConfig.PREFS_GROUP)
-            }
-                .getOrNull()
-            enabled.set(
-                prefs?.getBoolean(
-                    WmsExcludeConfig.KEY_CAPTURE_EXCLUDE_ENABLED,
-                    WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED,
-                ) ?: WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED,
-            )
-            attachPrefsListener(prefs, log)
-
             val probe = WmsCaptureExcludeSignature.probe(loader)
             log.info(
                 "签名探测：${probe.subsystem}=${if (probe.matched) "OK" else "SKIP"}(${probe.detail})",
@@ -1154,10 +1100,12 @@ internal object WmsCaptureExcludeHook {
             val secureKey = WmsExcludeConfig.daemonPidSecureKey(variant)
             val ackSecureKey = WmsExcludeConfig.daemonPidAckSecureKey(variant)
             val registeredPidProvider: (Any) -> Int? = { wms ->
-                resolveRegisteredPid(prefs) {
-                    val context = runCatching { contextField?.get(wms) as? Context }.getOrNull()
-                    if (context == null) null
-                    else withSystemIdentity { readSecureString(context.contentResolver, secureKey) }
+                val context = runCatching { contextField?.get(wms) as? Context }.getOrNull()
+                if (context == null) null
+                else {
+                    WmsExcludeConfig.parsePidString(
+                        withSystemIdentity { readSecureString(context.contentResolver, secureKey) },
+                    )
                 }
             }
 
@@ -1165,14 +1113,14 @@ internal object WmsCaptureExcludeHook {
             val syncAckForContext: (Context) -> Unit = { ctx ->
                 val coordinator =
                     WmsExcludeAckCoordinator(
-                        enabledProvider = { enabled.get() },
+                        enabledProvider = { true },
                         isTrippedProvider = { createdBreaker.isTripped },
                         registeredPidProvider = {
-                            resolveRegisteredPid(prefs) {
+                            WmsExcludeConfig.parsePidString(
                                 withSystemIdentity {
                                     readSecureString(ctx.contentResolver, secureKey)
-                                }
-                            }
+                                },
+                            )
                         },
                         readAck = {
                             withSystemIdentity {
@@ -1203,8 +1151,6 @@ internal object WmsCaptureExcludeHook {
                     )
                 }
             breaker = createdBreaker
-            activeBreaker = createdBreaker
-            activeAckSync = syncAckNow
             loggedFirstApply.set(false)
             loggedSkipReasons.clear()
             observerRegistered.set(false)
@@ -1253,8 +1199,8 @@ internal object WmsCaptureExcludeHook {
                 val context =
                     runCatching { contextField?.get(wms) as? Context }.getOrNull() ?: return@ensure
                 activeContextRef = WeakReference(context)
+                writeSystemServerReceiptOnce(context, variant)
                 val handler = runCatching { handlerField?.get(wms) as? Handler }.getOrNull()
-                if (handler != null) activeHandlerRef = WeakReference(handler)
                 if (!observerRegistered.compareAndSet(false, true)) return@ensure
                 if (handler == null) {
                     observerRegistered.set(false)
@@ -1297,7 +1243,7 @@ internal object WmsCaptureExcludeHook {
                         surfaceOps = surfaceOps,
                         breaker = createdBreaker,
                         reentrancy = reentrancy,
-                        enabledProvider = { enabled.get() },
+                        enabledProvider = { true },
                         registeredPidProvider = registeredPidProvider,
                         myPidProvider = { Process.myPid() },
                         allowUnreadableProc = true,
@@ -1353,7 +1299,6 @@ internal object WmsCaptureExcludeHook {
 
             if (hookedDescriptions.isEmpty()) {
                 createdBreaker.unhookAll()
-                activeAckSync = null
                 log.info("没装：CaptureArgs 反射构造器不匹配")
                 return
             }
@@ -1386,37 +1331,7 @@ internal object WmsCaptureExcludeHook {
             }
         } catch (t: Throwable) {
             breaker?.unhookAll()
-            activeAckSync = null
             log.info("没装：安装异常已回滚（${t.javaClass.simpleName}: ${t.message}）")
-        }
-    }
-
-    private fun attachPrefsListener(prefs: SharedPreferences?, log: ModuleLog) {
-        if (prefs == null) return
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
-            when (key) {
-                WmsExcludeConfig.KEY_CAPTURE_EXCLUDE_ENABLED -> {
-                    val next = sp.getBoolean(key, WmsExcludeConfig.DEFAULT_CAPTURE_EXCLUDE_ENABLED)
-                    enabled.set(next)
-                    dispatchAckSync()
-                    log.info("热切换：wms_capture_exclude_enabled=$next")
-                }
-                WmsExcludeConfig.KEY_DAEMON_CAPTURE_PID -> dispatchAckSync()
-            }
-        }
-        prefListener = listener
-        try {
-            prefs.registerOnSharedPreferenceChangeListener(listener)
-        } catch (_: Throwable) {}
-    }
-
-    private fun dispatchAckSync() {
-        val sync = activeAckSync ?: return
-        val handler = activeHandlerRef?.get()
-        if (handler != null) {
-            handler.post(sync)
-        } else {
-            sync()
         }
     }
 }

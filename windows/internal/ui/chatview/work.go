@@ -409,6 +409,20 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 	if standalone || s.Running() {
 		ch.workRunning[row] = header
 	}
+	if s.Status == items.ToolFailed && ch.SwitchFastGUIAndRetry != nil && isRunGUITaskStep(s) {
+		if standby, ok := guiTaskStandby(s); ok {
+			left := float32(timelineInset)
+			if place == stepNested {
+				left = 0
+			}
+			switchFn := ch.SwitchFastGUIAndRetry
+			ui.Row().Style(style.Width(style.Fill), style.Padding(2, 0, 4, left), style.Align(style.Center)).Children(func() {
+				widget.SmallButton(locales.ChatFastGUISwitchAndRetry(standby.Name)).
+					Key("fastgui-retry:" + s.ID).
+					OnClick(viewstate.Action(func() { switchFn(standby.ID, standby.Name) }))
+			})
+		}
+	}
 	if fold == nil {
 		return
 	}

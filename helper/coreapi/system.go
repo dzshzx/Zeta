@@ -82,6 +82,7 @@ type SaveFastGUIEndpointRequest struct {
 	ReasoningEffort string  `json:"reasoning_effort,omitempty"`
 	APIKey          *string `json:"api_key,omitempty"`
 	Activate        bool    `json:"activate,omitempty"`
+	AllowFailover   bool    `json:"allow_failover,omitempty"`
 }
 
 // SaveFastGUIEndpoint 在远端主机新增或编辑单套 FastGUI 端点配置，返回最新 CoreSettings 并推送订阅客户端（system.save_fastgui_endpoint）。
@@ -102,6 +103,9 @@ func (cl *Client) SaveFastGUIEndpoint(ctx context.Context, req SaveFastGUIEndpoi
 	}
 	if req.Activate {
 		p["activate"] = true
+	}
+	if req.AllowFailover {
+		p["allow_failover"] = true
 	}
 	return get[sessionproto.CoreSettings](ctx, cl.c, "system.save_fastgui_endpoint", p)
 }
@@ -125,8 +129,9 @@ type FastGUITestRequest struct {
 
 // FastGUITestResult 是 system.test_fastgui 的应答。
 type FastGUITestResult struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	OK        bool   `json:"ok"`
+	Error     string `json:"error,omitempty"`
+	LatencyMs int64  `json:"latency_ms,omitempty"`
 }
 
 // TestFastGUI 在远端主机上测试 FastGUI 端点连通性与思考配置（system.test_fastgui）。

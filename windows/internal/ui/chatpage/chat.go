@@ -96,6 +96,8 @@ type chatPane struct {
 	}
 	// dialog 是聊天窗格上互斥的模态对话框状态（结束对话确认、启动项、工作目录选择，panedialog.go）。
 	dialog paneDialog
+	// fastGUIRetryBusy 防止双击 run_gui_task 失败卡片的切换备用端点并重试按钮。
+	fastGUIRetryBusy bool
 }
 
 func imageScopeFor(backend, convKey, subagentID string, sessionFn func() string) func(items.Image) string {
@@ -248,6 +250,49 @@ func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge 
 	return p
 }
 
+func (a *Page) switchFastGUIAndRetry(p *chatPane, endpointID, endpointName string) {
+	if p == nil || p.src == nil || a.hub == nil || endpointID == "" || p.fastGUIRetryBusy {
+		return
+	}
+	backend := p.src.Backend
+	r := a.hub.Remote(backend)
+	if a.hub.Off(backend) || r == nil {
+		a.toast = clientlocales.HubOffline(a.hub.Name(backend))
+		return
+	}
+	id := endpointID
+	name := strings.TrimSpace(endpointName)
+	if name == "" {
+		name = id
+	}
+	finishWrite := r.Settings.BeginWrite()
+	p.fastGUIRetryBusy = true
+	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
+		callCtx, cancel := context.WithTimeout(ctx, sessionproto.DefaultCoreCallTimeout)
+		defer cancel()
+		cs, err := r.Core.SetSettings(callCtx, sessionproto.CoreSettingsPatch{FastGUIActiveID: &id})
+		if err != nil {
+			return func() {
+				p.fastGUIRetryBusy = false
+				p.fail(err)
+			}
+		}
+		sendErr := a.hub.SendUser(ctx, conv, coreapi.Outgoing{Text: locales.ChatFastGUIRetryPrompt(name)})
+		return func() {
+			p.fastGUIRetryBusy = false
+			finishWrite(cs)
+			if sendErr != nil {
+				p.fail(sendErr)
+				return
+			}
+			p.list.ScrollToEnd()
+		}
+	}, func(err error) {
+		p.fastGUIRetryBusy = false
+		p.fail(err)
+	})
+}
+
 func (a *Page) leavePane(p *chatPane) {
 	if p == nil {
 		return
@@ -314,6 +359,7 @@ func (a *Page) Sync() {
 		p.list.OnOpenEmbed = func(embed sessionproto.WebEmbed) { a.openWebEmbed(p, embed) }
 		p.list.OpenFileActivity = func(step items.Step) { a.openFileActivity(p, step, "") }
 		p.list.OpenCompaction = func(it items.Item) { a.openCompaction(p, it) }
+		p.list.SwitchFastGUIAndRetry = func(id, name string) { a.switchFastGUIAndRetry(p, id, name) }
 		p.list.ResolveBase = func() (string, string) { return a.resolveBaseDirs(p) }
 		p.list.RenderMermaid = a.renderMermaidDiagram
 		p.list.NewSVGWebView = a.newSVGWebView

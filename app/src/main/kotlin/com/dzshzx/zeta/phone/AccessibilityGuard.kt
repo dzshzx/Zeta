@@ -139,10 +139,6 @@ object AccessibilityGuard {
     /** 本包的无障碍服务组件名。正式版和测试版各是各的，启用、停用都只动自己这一项。 */
     val SERVICE: String = AppVariant.current.component(ZetaAccessibilityService::class.java.name)
 
-    /** 供 LSPosed 可选无障碍守护（[com.dzshzx.zeta.xposed.AccessibilityGuardHook]）镜像同步武装态的 Secure 键名。 */
-    fun hookSecureKey(variant: AppVariant = AppVariant.current): String =
-        "zeta_a11y_guard_hook_${variant.linuxName}"
-
     /** 无障碍服务是否连着。 */
     val connected: Boolean
         get() = ZetaAccessibilityService.instance != null
@@ -307,15 +303,50 @@ object AccessibilityGuard {
         data class Failed(val reason: String) : AppendResult
     }
 
-    /** 用特权后端（Root 优先，无 Root 时走已授权 Shizuku）把 Zeta 的无障碍服务加进系统的启用列表（[append]），等它连上。返回是否连上了。在后台线程调用。 */
-    fun enable(context: Context, why: String = "要用手机工具"): Boolean {
-        if (connected) return true
-        append(context, why)
-        repeat(25) {
-            if (connected) return true
-            Thread.sleep(200)
-        }
-        return false
+    /**
+     * 用特权后端（Root 优先，无 Root 时走已授权 Shizuku）把 Zeta 的无障碍服务加进系统的启用列表（[append]），等它连上。
+     * 若列表已包含本包服务但未实际连上（僵尸态），先摘除再追加以触发系统重新绑定。返回是否连上了。在后台线程调用。
+     */
+    fun enable(context: Context, why: String = "要用手机工具"): Boolean =
+        enableWith(
+            why = why,
+            isConnected = { connected },
+            isListed = { AccessibilityList.contains(read(context), SERVICE) },
+            remove = { reason ->
+                remove(context, reason)
+                try {
+                    Thread.sleep(400)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            },
+            append = { reason -> append(context, reason) },
+            awaitConnected = {
+                var ok = false
+                repeat(25) {
+                    if (connected) {
+                        ok = true
+                        return@repeat
+                    }
+                    Thread.sleep(200)
+                }
+                ok
+            },
+        )
+
+    /** [enable] 的纯逻辑编排（便于 JVM 单测验证僵尸重绑分支）。 */
+    internal fun enableWith(
+        why: String,
+        isConnected: () -> Boolean,
+        isListed: () -> Boolean,
+        remove: (reason: String) -> Unit,
+        append: (reason: String) -> Unit,
+        awaitConnected: () -> Boolean,
+    ): Boolean {
+        if (isConnected()) return true
+        if (isListed()) remove("僵尸重绑")
+        append(why)
+        return awaitConnected()
     }
 
     /**
@@ -440,22 +471,11 @@ object AccessibilityGuard {
      * 经特权后端（Root 优先，无 Root 时走 Shizuku `Ready`）把本包的服务从启用列表里拿掉（Zeta 里的“关闭无障碍服务”，或者重新绑定前先拿掉）。
      * 之后不再守护，直到它下次被打开。别的服务原样保留，同样比较后写入。在后台线程调用。
      */
-    fun remove(context: Context?, why: String, disarmHook: Boolean = true) =
+    fun remove(context: Context?, why: String) =
         synchronized(lock) {
             val target = context ?: app
             if (target != null) setArmed(target, false)
             lastListed = false
-            // 若用户曾显式启用 LSPosed 无障碍守护，手动关闭时通过 Secure 键解除武装；自愈重绑时保留武装态
-            if (disarmHook) {
-                try {
-                    PrivilegedProcessLauncher.runPositionalScript(
-                        DISARM_HOOK_SCRIPT,
-                        hookSecureKey(),
-                        timeoutMs = 5_000L,
-                        context = target,
-                    )
-                } catch (_: Throwable) {}
-            }
             val removed =
                 removeWith(
                     service = SERVICE,
@@ -509,7 +529,6 @@ object AccessibilityGuard {
     private const val CHANGED = "changed:"
 
     internal const val ENABLE_MASTER_SCRIPT = "settings put secure accessibility_enabled 1"
-    internal const val DISARM_HOOK_SCRIPT = "settings put secure \"\$2\" 0 >/dev/null 2>&1 || true"
 
     /**
      * $2 算新值时依据的旧值，$3 新值，$4 为 1 时同时打开总开关。读到的和 $2 不一样就不写，报 `changed:<当前值>`。

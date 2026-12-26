@@ -197,3 +197,166 @@ func TestStructuredExitCode(t *testing.T) {
 		}
 	})
 }
+
+func TestRunGUITaskOutcomeFormatting(t *testing.T) {
+	cases := []struct {
+		name string
+		step Step
+		want string
+	}{
+		{
+			name: "已完成含轮次耗时端点与回复首行",
+			step: Step{
+				Status: ToolSuccess,
+				Look:   Look{PhoneTool: "run_gui_task"},
+				Result: "status: completed\nendpoint: 阿里云 Token Plan\nturns: 7\nwall_ms: 18200\nmodel_ms: 12000\ntool_ms: 6000\nreleased_gui: true\nreply:\n已打开微信并完成设置\n第二行详情\nusage: prompt=100 cached=50 completion=20 reasoning=0",
+			},
+			want: "已完成 · 7 轮 · 18.2s · 阿里云 Token Plan — 已打开微信并完成设置",
+		},
+		{
+			name: "自动降级标明已降级",
+			step: Step{
+				Status: ToolSuccess,
+				Look:   Look{PhoneTool: "run_gui_task"},
+				Result: "status: completed\nendpoint: 备用模型\nfailover_from: 主模型\nturns: 4\nwall_ms: 850\nreleased_gui: true\nreply:\n任务完成",
+			},
+			want: "已完成 · 已降级 · 4 轮 · 850ms · 备用模型 — 任务完成",
+		},
+		{
+			name: "失败优先展示错误摘要",
+			step: Step{
+				Status: ToolFailed,
+				Look:   Look{PhoneTool: "run_gui_task"},
+				Result: "status: error\nendpoint: 主模型\nturns: 2\nwall_ms: 3400\nreleased_gui: true\nerror: HTTP 429（请求过于频繁）\nlast_observation:\n首页",
+			},
+			want: "执行失败 · 2 轮 · 3.4s · 主模型 — HTTP 429（请求过于频繁）",
+		},
+		{
+			name: "用户补充中止显示中文状态",
+			step: Step{
+				Status: ToolSuccess,
+				Look:   Look{PhoneTool: "run_gui_task"},
+				Result: "status: interrupted_by_user\nendpoint: 主模型\nturns: 3\nwall_ms: 5100\nreleased_gui: true\nnote: 用户发送了补充指令，已暂停当前手机快速操作",
+			},
+			want: "已暂停（用户补充） · 3 轮 · 5.1s · 主模型 — 用户发送了补充指令，已暂停当前手机快速操作",
+		},
+		{
+			name: "需要用户操作",
+			step: Step{
+				Status: ToolSuccess,
+				Look:   Look{PhoneTool: "run_gui_task"},
+				Result: "status: needs_user\nturns: 5\nwall_ms: 9000\nreleased_gui: true\nreply:\n请输入验证码",
+			},
+			want: "需要用户操作 · 5 轮 · 9.0s — 请输入验证码",
+		},
+		{
+			name: "非结构化失败回退首行",
+			step: Step{
+				Status: ToolFailed,
+				Look:   Look{PhoneTool: "run_gui_task"},
+				Result: "当前会话已有手机界面操作正在进行，请等待完成后再调用。",
+			},
+			want: "当前会话已有手机界面操作正在进行，请等待完成后再调用。",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.step.outcome(); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunGUITaskLookFieldsAndLeanPreserve(t *testing.T) {
+	t.Run("needs_user sets GuiNeedsUser and survives LeanStepWith", func(t *testing.T) {
+		s := &Step{
+			Kind:   StepTool,
+			ID:     "g1",
+			Name:   "mcp__zeta-phone-use__run_gui_task",
+			Input:  []byte(`{"task":"登录"}`),
+			Status: ToolSuccess,
+			Result: "status: needs_user\nturns: 3\nwall_ms: 4200\nreply:\n请输入验证码",
+		}
+		s.derive()
+		if !s.GuiNeedsUser || s.GuiStandbyID != "" || s.GuiStandbyName != "" {
+			t.Fatalf("unexpected Look: %+v", s.Look)
+		}
+		lean := LeanStepWith(s, true, true)
+		if lean.Result != "" || !lean.GuiNeedsUser || lean.GuiStandbyID != "" || lean.GuiStandbyName != "" {
+			t.Fatalf("LeanStepWith lost GuiNeedsUser: result=%q look=%+v", lean.Result, lean.Look)
+		}
+
+		// 结果变更为 completed 时重置 GuiNeedsUser。
+		s.Result = "status: completed\nturns: 4\nreply:\n已登录"
+		s.deriveResult()
+		if s.GuiNeedsUser {
+			t.Fatalf("expected GuiNeedsUser reset to false, got %+v", s.Look)
+		}
+	})
+
+	t.Run("failed with standby populates ID and Name via deriveResult fast path", func(t *testing.T) {
+		s := &Step{
+			Kind:   StepTool,
+			ID:     "g2",
+			Name:   "mcp__zeta-phone-use__run_gui_task",
+			Input:  []byte(`{"task":"打开设置"}`),
+			Status: ToolRunning,
+		}
+		s.derive()
+		s.Status = ToolFailed
+		s.Result = "status: error\nendpoint: 主视觉\nstandby_endpoint_id: ep-bak\nstandby_endpoint_name: 备用视觉\nturns: 1\nerror: HTTP 502"
+		s.deriveResult()
+		if s.GuiStandbyID != "ep-bak" || s.GuiStandbyName != "备用视觉" || s.GuiNeedsUser {
+			t.Fatalf("unexpected standby Look: %+v", s.Look)
+		}
+		lean := LeanStepWith(s, true, true)
+		if lean.Result != "" || lean.GuiStandbyID != "ep-bak" || lean.GuiStandbyName != "备用视觉" {
+			t.Fatalf("LeanStepWith lost standby fields: result=%q look=%+v", lean.Result, lean.Look)
+		}
+	})
+
+	t.Run("failed standby missing name falls back to ID", func(t *testing.T) {
+		s := &Step{
+			Kind:   StepTool,
+			ID:     "g3",
+			Name:   "mcp__zeta-phone-use__run_gui_task",
+			Input:  []byte(`{"task":"t"}`),
+			Status: ToolFailed,
+			Result: "status: error\nstandby_endpoint_id: ep-only\nerror: timeout",
+		}
+		s.derive()
+		if s.GuiStandbyID != "ep-only" || s.GuiStandbyName != "ep-only" {
+			t.Fatalf("expected name fallback to ID, got %+v", s.Look)
+		}
+	})
+
+	t.Run("success with standby or non-run_gui_task stay zero", func(t *testing.T) {
+		okStep := &Step{
+			Kind:   StepTool,
+			ID:     "g4",
+			Name:   "mcp__zeta-phone-use__run_gui_task",
+			Input:  []byte(`{"task":"t"}`),
+			Status: ToolSuccess,
+			Result: "status: completed\nstandby_endpoint_id: ep-ignored\nstandby_endpoint_name: 忽略",
+		}
+		okStep.derive()
+		if okStep.GuiStandbyID != "" || okStep.GuiStandbyName != "" || okStep.GuiNeedsUser {
+			t.Fatalf("success step must not set standby fields: %+v", okStep.Look)
+		}
+
+		otherStep := &Step{
+			Kind:   StepTool,
+			ID:     "g5",
+			Name:   "exec_command",
+			Input:  []byte(`{"command":"cat x"}`),
+			Status: ToolFailed,
+			Result: "status: needs_user\nstandby_endpoint_id: ep-other\nstandby_endpoint_name: 其他",
+		}
+		otherStep.derive()
+		if otherStep.GuiNeedsUser || otherStep.GuiStandbyID != "" || otherStep.GuiStandbyName != "" {
+			t.Fatalf("non-run_gui_task must keep GUI Look fields zero: %+v", otherStep.Look)
+		}
+	})
+}

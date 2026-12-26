@@ -8398,5 +8398,95 @@
   "harnesscfgFastGUITestUnknownError": "端点探测未通过",
   "@harnesscfgFastGUITestUnknownError": {
     "description": "FastGUI 测试连接返回失败但未附带具体错误信息时的兜底提示。"
+  },
+  "harnesscfgFastGUIAllowFailover": "允许作为自动故障转移备用",
+  "@harnesscfgFastGUIAllowFailover": {
+    "description": "FastGUI 端点编辑弹窗里控制是否允许作为自动故障转移备用端点的开关标签。"
+  },
+  "harnesscfgFastGUIAllowFailoverNote": "仅主用端点异常时按列表顺序自动降级并醒目标注（可能产生备用端点费用），冷却后自动切回主用",
+  "@harnesscfgFastGUIAllowFailoverNote": {
+    "description": "FastGUI 自动故障转移备用开关下方的说明与费用提示。"
+  },
+  "harnesscfgFastGUIAllowFailoverTag": "允许故障转移",
+  "@harnesscfgFastGUIAllowFailoverTag": {
+    "description": "FastGUI 端点列表摘要中标记该端点已开启自动故障转移备用的短标签。"
+  },
+  "harnesscfgFastGUIDuplicate": "复制",
+  "@harnesscfgFastGUIDuplicate": {
+    "description": "FastGUI 端点列表每行右侧复制该端点配置的按钮文字。"
+  },
+  "harnesscfgFastGUIDuplicateItem": "复制：{name}",
+  "@harnesscfgFastGUIDuplicateItem": {
+    "description": "FastGUI 端点列表复制按钮的读屏标签。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "主视觉端点"
+      }
+    }
+  },
+  "harnesscfgFastGUIDuplicateName": "{name} 副本",
+  "@harnesscfgFastGUIDuplicateName": {
+    "description": "复制 FastGUI 端点后预填的新端点默认名称。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "主视觉端点"
+      }
+    }
+  },
+  "harnesscfgFastGUINewChatHint": "已开启的对话如未即时生效，新建对话即可",
+  "@harnesscfgFastGUINewChatHint": {
+    "description": "FastGUI 设置主页底部的兜底提示。"
+  },
+  "harnesscfgFastGUIPhoneMcpWarning": "部分已安装 CLI 的 zeta-phone-use 尚未配置或需要更新（含工具超时设置），可能影响 FastGUI 调用",
+  "@harnesscfgFastGUIPhoneMcpWarning": {
+    "description": "开启 FastGUI 时检测到主机 zeta-phone-use 未就绪或需更新的警告提示。"
+  },
+  "harnesscfgFastGUIPhoneMcpFix": "一键安装/更新",
+  "@harnesscfgFastGUIPhoneMcpFix": {
+    "description": "FastGUI 设置页修复 zeta-phone-use 警告的快捷按钮。"
+  },
+  "harnesscfgFastGUIPhoneMcpFixing": "正在修复…",
+  "@harnesscfgFastGUIPhoneMcpFixing": {
+    "description": "FastGUI 设置页一键安装/更新 zeta-phone-use 进行中的按钮文字。"
+  },
+  "harnesscfgFastGUITestOK": "多模态与工具探活通过",
+  "@harnesscfgFastGUITestOK": {
+    "description": "FastGUI 端点测试连接成功但未返回实测耗时时的提示。"
+  },
+  "harnesscfgFastGUITestOKLatency": "多模态与工具探活通过 · {ms} ms",
+  "@harnesscfgFastGUITestOKLatency": {
+    "description": "FastGUI 端点测试连接成功且返回实测耗时时的提示。",
+    "placeholders": {
+      "ms": {
+        "type": "int",
+        "example": "123"
+      }
+    }
+  },
+  "harnesscfgFastGUISaved": "已保存",
+  "@harnesscfgFastGUISaved": {
+    "description": "FastGUI 设置页保存最大轮数后留在当前页的轻提示。"
+  },
+  "chatFastGUISwitchAndRetry": "切换至「{name}」并重试",
+  "@chatFastGUISwitchAndRetry": {
+    "description": "聊天中 run_gui_task 失败卡片上的一键切换备用视觉端点并重试快捷按钮。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "本地备用"
+      }
+    }
+  },
+  "chatFastGUIRetryPrompt": "我已将手机快速操作端点切换至「{name}」，请重新执行刚才失败的手机任务。",
+  "@chatFastGUIRetryPrompt": {
+    "description": "点击切换备用端点并重试后发送到当前对话的指令文本。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "本地备用"
+      }
+    }
   }
 }
