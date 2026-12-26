@@ -119,7 +119,7 @@ func (ch *Chat) opensShown(e ui.Element, list []items.Image, index int, shown it
 			if hasImageMenu {
 				m.Separator()
 			}
-			CopyFilePathItem(m, copyPath)
+			CopyFilePathAndNameItems(m, copyPath)
 		}
 	})
 	open := ch.OpenImages

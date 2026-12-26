@@ -336,7 +336,7 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 		workHeader(header)
 	}
 	if path := s.Path; path != "" {
-		header.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) })
+		header.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathAndNameItems(m, path) })
 	}
 	header.Children(func() {
 		k := widget.Of()

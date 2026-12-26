@@ -37,6 +37,52 @@ class FileUrlPathTest {
     }
 
     @Test
+    fun extractsCopyableFileNameAndHidesInvalidOrRedundantPaths() {
+        assertEquals("main.go", copyableFileName("/home/u/proj/main.go"))
+        assertEquals("README.md", copyableFileName("/README.md"))
+        assertEquals("notes.md", copyableFileName("sub/dir/notes.md"))
+        assertEquals("Makefile", copyableFileName("./Makefile"))
+        assertEquals(".gitignore", copyableFileName("/home/u/.gitignore"))
+        assertEquals(
+            "zeta-task-05.land.log",
+            copyableFileName("/var/log/zeta-task-05.land.log"),
+        )
+        assertEquals("说明 (1).md", copyableFileName("/home/u/my dir/说明 (1).md"))
+        assertEquals("notes.md", copyableFileName("C:/Users/u/notes.md"))
+        assertEquals("notes.md", copyableFileName("""C:\Users\u\notes.md"""))
+        assertEquals("report.xlsx", copyableFileName("""C:\Users/u\dir/report.xlsx"""))
+        assertEquals("doc.txt", copyableFileName("//fileserver/share/doc.txt"))
+        assertEquals("doc.txt", copyableFileName("""\\fileserver\share\dir\doc.txt"""))
+        assertEquals("a.txt", copyableFileName("//wsl$/Ubuntu/a.txt"))
+        assertEquals("a.txt", copyableFileName("///a.txt"))
+
+        for (hidden in
+            listOf(
+                "",
+                "   ",
+                "README.md",
+                "/home/u/proj/",
+                """C:\Users\u\""",
+                "/",
+                """\""",
+                "C:",
+                "C:/",
+                """C:\""",
+                "//fileserver",
+                "//fileserver/share",
+                "//fileserver/share/",
+                """\\fileserver\share""",
+                "//wsl$/Ubuntu",
+                "/home/u/.",
+                "/home/u/..",
+                ".",
+                "..",
+            )) {
+            assertNull(hidden, copyableFileName(hidden))
+        }
+    }
+
+    @Test
     fun safeLinkUrlAllowsValidFileUrlsOnly() {
         assertEquals(
             "file:///home/u/proj/main.go#L10-L20",

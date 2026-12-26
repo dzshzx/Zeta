@@ -3,12 +3,14 @@ package chatpage
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -234,4 +236,59 @@ func TestWorkspaceFilesHTMLKeepsSessionUntilReplaced(t *testing.T) {
 	if _, destroyed := wv.snapshot(); destroyed != 1 || first.top().web.sess != nil {
 		t.Fatalf("被替换的网页资源未释放，销毁次数：%d", destroyed)
 	}
+}
+
+func TestWorkspaceFilesContextMenuSeparatesFilesAndFolders(t *testing.T) {
+	f, root := workspaceTestFiles(t)
+	p := f.app.pane
+	f.app.openWorkspace(p, wsFiles)
+	tester.Refresh(f.tt)
+	waitFor(t, f, func() bool { return f.shows("README.md") && f.shows("src") })
+
+	// 文件行提供「复制路径」后紧跟「复制文件名」
+	f.tt.SetClipboard("")
+	if err := f.tt.RightClick("README.md"); err != nil {
+		t.Fatalf("右键文件行 README.md：%v", err)
+	}
+	fileMenu := uitest.MenuItems(f.tt)
+	pathIdx := slices.Index(fileMenu, locales.ChatCopyFilePath())
+	nameIdx := slices.Index(fileMenu, locales.ChatCopyFileName())
+	if pathIdx < 0 || nameIdx != pathIdx+1 {
+		t.Fatalf("文件行右键菜单顺序错误：%q", fileMenu)
+	}
+	if err := uitest.ChooseMenuItem(f.tt, locales.ChatCopyFileName()); err != nil {
+		t.Fatal(err)
+	}
+	f.tt.Frame()
+	if got := f.tt.Clipboard(); got != "README.md" {
+		t.Fatalf("文件行复制文件名 = %q, want README.md", got)
+	}
+
+	// 目录行已知是目录，即使路径无尾随斜杠也仅提供「复制路径」
+	f.tt.SetClipboard("")
+	if err := f.tt.RightClick("src"); err != nil {
+		t.Fatalf("右键目录行 src：%v", err)
+	}
+	folderMenu := uitest.MenuItems(f.tt)
+	if !slices.Contains(folderMenu, locales.ChatCopyFilePath()) || slices.Contains(folderMenu, locales.ChatCopyFileName()) {
+		t.Fatalf("目录行右键菜单不应包含复制文件名：%q", folderMenu)
+	}
+	if err := uitest.ChooseMenuItem(f.tt, locales.ChatCopyFilePath()); err != nil {
+		t.Fatal(err)
+	}
+	f.tt.Frame()
+	if got := f.tt.Clipboard(); got != root+"/src" {
+		t.Fatalf("目录行复制路径 = %q, want %q", got, root+"/src")
+	}
+
+	// 工作区根路径头已知是目录，仅提供「复制路径」
+	f.tt.SetClipboard("")
+	if err := f.tt.RightClick(root); err != nil {
+		t.Fatalf("右键工作区根路径 %q：%v", root, err)
+	}
+	rootMenu := uitest.MenuItems(f.tt)
+	if !slices.Contains(rootMenu, locales.ChatCopyFilePath()) || slices.Contains(rootMenu, locales.ChatCopyFileName()) {
+		t.Fatalf("工作区根路径右键菜单不应包含复制文件名：%q", rootMenu)
+	}
+	uitest.CloseMenu(f.tt)
 }

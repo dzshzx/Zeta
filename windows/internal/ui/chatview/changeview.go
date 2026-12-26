@@ -355,7 +355,7 @@ func changeHeader(row ui.Element, v *changeView, open *ui.Signal[bool]) {
 	d := v.change
 	widget.Surface{Shape: widget.ShapeControl}.Paint(row).Style(style.Width(style.Fill), style.MinHeight(timelineRow), style.Gap(10), style.Align(style.Center), widget.PointerCursor()).FocusRingOffset(-2).Tooltip(d.Path)
 	if d.Path != "" {
-		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, d.Path) })
+		row.ContextMenu(func(m *ui.Menu) { CopyFilePathAndNameItems(m, d.Path) })
 	}
 	row.Children(func() {
 		ui.Icon(iconEdit).Style(style.Width(15), style.Height(15), style.TextColor(k.Tertiary), style.NoShrink(true))

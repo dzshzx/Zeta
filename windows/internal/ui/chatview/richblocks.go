@@ -746,7 +746,7 @@ func renderFileActionCard(card fileActionCard) {
 	k := widget.Of()
 	btn := ui.ButtonBase().Label(card.title).Description(card.subtitle).Tooltip(card.tooltip).
 		Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Align(s.Center), s.Margin(4, 0)).
-		ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, card.copyPath) })
+		ContextMenu(func(m *ui.Menu) { CopyFilePathAndNameItems(m, card.copyPath) })
 	widget.Surface{Shape: widget.ShapeRow, Fill: k.Card, Edge: k.Divider}.PaintInteractive(btn)
 	if card.onOpen != nil {
 		btn.OnClick(viewstate.Action(card.onOpen))

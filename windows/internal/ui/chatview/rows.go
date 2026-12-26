@@ -59,7 +59,13 @@ func fileChip(entry string) {
 		ic = FileIcon(name)
 	}
 	widget.FileChipSurface(k).Paint(ui.Row()).Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 10), s.MaxWidth(320)).
-		Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(m, path) }).Children(func() {
+		Tooltip(path).ContextMenu(func(m *ui.Menu) {
+		if folder {
+			CopyFilePathItem(m, path)
+		} else {
+			CopyFilePathAndNameItems(m, path)
+		}
+	}).Children(func() {
 		widget.FileChipIcon(ic, k.Secondary)
 		widget.FileChipName(name).Style(s.Shrink(1))
 	})

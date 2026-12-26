@@ -910,6 +910,8 @@
   "chatNoCode": "No complete code block in the loaded replies",
   "chatCopyFilePath": "Copy path",
   "chatFilePathCopied": "Path copied",
+  "chatCopyFileName": "Copy file name",
+  "chatFileNameCopied": "File name copied",
   "chatCopyLink": "Copy link",
   "chatLinkCopied": "Link copied",
   "chatWrapLines": "Wrap lines",

@@ -57,6 +57,7 @@ import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.copyableFileName
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalHubBridge
@@ -278,21 +279,30 @@ internal fun CopyPathMenu(
         return
     }
     val context = LocalContext.current
-    val label = Strings.chatCopyFilePath()
+    val pathLabel = Strings.chatCopyFilePath()
+    val fileName = remember(path) { copyableFileName(path) }
+    val fileNameLabel = Strings.chatCopyFileName()
     val entries =
-        remember(context, path, label) {
-            listOf(
-                MenuEntry(
-                    items =
-                        listOf(
-                            MenuItem(
-                                label,
-                                MiuixSymbolIcons.Copy,
-                                { copyText(context, "path", path) },
-                            ),
+        remember(context, path, pathLabel, fileName, fileNameLabel) {
+            val items = buildList {
+                add(
+                    MenuItem(
+                        pathLabel,
+                        MiuixSymbolIcons.Copy,
+                        { copyText(context, "path", path) },
+                    ),
+                )
+                if (fileName != null) {
+                    add(
+                        MenuItem(
+                            fileNameLabel,
+                            MiuixSymbolIcons.Copy,
+                            { copyText(context, "filename", fileName) },
                         ),
-                ),
-            )
+                    )
+                }
+            }
+            listOf(MenuEntry(items = items))
         }
     LongPressMenu(entries = entries, modifier = modifier, content = content)
 }

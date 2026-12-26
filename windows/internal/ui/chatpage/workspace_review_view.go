@@ -295,7 +295,7 @@ func (a *Page) reviewPatch(p *chatPane, t *workspaceTab) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.NoShrink(true), s.Align(s.Center), s.Gap(6), s.BorderColor(k.Divider), s.BorderWidth(1, 0)).Children(func() {
 		fullPath := r.absolute(file.Path)
 		title := workspacePathLabel(file.Path, k.Text).Tooltip(fullPath)
-		title.ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, fullPath) })
+		title.ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathAndNameItems(m, fullPath) })
 		if !file.Binary {
 			ui.Text("+"+strconv.Itoa(file.Added)).Style(s.TextColor(k.Success), s.FontSize(widget.SizeBodyXS), s.Font(widget.Mono), s.NoShrink(true)).Tooltip(locales.WsReviewAdded())
 			ui.Text("−"+strconv.Itoa(file.Deleted)).Style(s.TextColor(k.Error), s.FontSize(widget.SizeBodyXS), s.Font(widget.Mono), s.NoShrink(true)).Tooltip(locales.WsReviewDeleted())

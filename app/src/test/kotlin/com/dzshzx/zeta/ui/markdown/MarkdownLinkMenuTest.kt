@@ -99,6 +99,7 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         advanceUi(600)
 
         assertTrue("长按超链接不应触发打开链接", harness.openedUris.isEmpty())
+        compose.onNodeWithText(Strings.chatCopyFileName()).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatCopyLink()).assertIsDisplayed().performClick()
         advanceUi(500)
         assertEquals(url, harness.clipboardText())
@@ -138,9 +139,56 @@ class MarkdownLinkMenuTest : ComposeUiTest() {
         advanceUi(600)
 
         assertTrue("长按 file 链接不应触发打开链接", harness.openedUris.isEmpty())
-        compose.onNodeWithText(Strings.chatCopyFilePath()).assertIsDisplayed().performClick()
+        val pathNode = compose.onNodeWithText(Strings.chatCopyFilePath()).assertIsDisplayed()
+        val nameNode = compose.onNodeWithText(Strings.chatCopyFileName()).assertIsDisplayed()
+        assertTrue(
+            "菜单应保持复制路径在前、复制文件名在后",
+            pathNode.fetchSemanticsNode().boundsInRoot.top <
+                nameNode.fetchSemanticsNode().boundsInRoot.top,
+        )
+        pathNode.performClick()
         advanceUi(500)
         assertEquals("/home/u/proj/main.go", harness.clipboardText())
+    }
+
+    @Test
+    fun longPressFileLinkCopiesDecodedFileNameFromPathRatherThanLabel() {
+        val harness =
+            mountMarkdown(
+                "[Zeta-task...05.land.log](file:///var/log/Zeta-task-peer-after-05.land.log#L20)",
+            )
+
+        compose.onNodeWithText("Zeta-task...05.land.log").performTouchInput {
+            longClick(Offset(32f, 16f))
+        }
+        advanceUi(600)
+
+        assertTrue("长按 file 链接不应触发打开链接", harness.openedUris.isEmpty())
+        compose.onNodeWithText(Strings.chatCopyFileName()).assertIsDisplayed().performClick()
+        advanceUi(500)
+        assertEquals("Zeta-task-peer-after-05.land.log", harness.clipboardText())
+    }
+
+    @Test
+    fun longPressDirectoryAndUncRootFileLinksHideCopyFileName() {
+        val harness = mountMarkdown("[目录](file:///home/u/proj/) 与 [共享](file://fileserver/share)")
+        val node = compose.onNodeWithText("目录 与 共享")
+
+        node.performTouchInput { longClick(Offset(16f, 16f)) }
+        advanceUi(600)
+        compose.onNodeWithText(Strings.chatCopyFilePath()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatCopyFileName()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatCopyFilePath()).performClick()
+        advanceUi(500)
+        assertEquals("/home/u/proj/", harness.clipboardText())
+
+        node.performTouchInput { longClick(Offset(right - 16f, 16f)) }
+        advanceUi(600)
+        compose.onNodeWithText(Strings.chatCopyFilePath()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatCopyFileName()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatCopyFilePath()).performClick()
+        advanceUi(500)
+        assertEquals("//fileserver/share", harness.clipboardText())
     }
 
     @Test

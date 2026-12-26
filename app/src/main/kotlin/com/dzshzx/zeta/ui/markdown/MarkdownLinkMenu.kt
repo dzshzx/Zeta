@@ -29,6 +29,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import com.dzshzx.zeta.core.copyableFileName
 import com.dzshzx.zeta.core.fileUrlPath
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalClearTextSelection
@@ -45,6 +46,7 @@ import kotlin.math.floor
 
 private const val LINK_CLIP_LABEL = "link"
 private const val PATH_CLIP_LABEL = "path"
+private const val FILE_NAME_CLIP_LABEL = "filename"
 
 /** 命中超链接后的地址和该链接所在行的锚点矩形（控件局部像素坐标）。 */
 internal data class LinkHit(val url: String, val anchor: IntRect)
@@ -112,14 +114,42 @@ private fun LinkAnchoredMenu(hit: LinkHit, show: Boolean, onDismiss: () -> Unit)
     val context = LocalContext.current
     val density = LocalDensity.current
     val filePath = remember(hit.url) { fileUrlPath(hit.url) }
-    val label = if (filePath != null) Strings.chatCopyFilePath() else Strings.chatCopyLink()
+    val fileName = remember(filePath) { filePath?.let(::copyableFileName) }
+    val pathLabel = Strings.chatCopyFilePath()
+    val fileNameLabel = Strings.chatCopyFileName()
+    val linkLabel = Strings.chatCopyLink()
     val entries =
-        remember(context, hit.url, filePath, label) {
-            val copyAction = {
-                if (filePath != null) copyText(context, PATH_CLIP_LABEL, filePath)
-                else copyText(context, LINK_CLIP_LABEL, hit.url)
-            }
-            listOf(MenuEntry(items = listOf(MenuItem(label, MiuixSymbolIcons.Copy, copyAction))))
+        remember(context, hit.url, filePath, fileName, pathLabel, fileNameLabel, linkLabel) {
+            val items =
+                if (filePath != null) {
+                    buildList {
+                        add(
+                            MenuItem(
+                                pathLabel,
+                                MiuixSymbolIcons.Copy,
+                                onClick = { copyText(context, PATH_CLIP_LABEL, filePath) },
+                            ),
+                        )
+                        if (fileName != null) {
+                            add(
+                                MenuItem(
+                                    fileNameLabel,
+                                    MiuixSymbolIcons.Copy,
+                                    onClick = { copyText(context, FILE_NAME_CLIP_LABEL, fileName) },
+                                ),
+                            )
+                        }
+                    }
+                } else {
+                    listOf(
+                        MenuItem(
+                            linkLabel,
+                            MiuixSymbolIcons.Copy,
+                            onClick = { copyText(context, LINK_CLIP_LABEL, hit.url) },
+                        ),
+                    )
+                }
+            listOf(MenuEntry(items = items))
         }
     val widthDp = with(density) { hit.anchor.width.coerceAtLeast(1).toDp() }
     val heightDp = with(density) { hit.anchor.height.coerceAtLeast(1).toDp() }

@@ -65,9 +65,17 @@ func CopyFilePath(path string) {
 	copyWithToast(path, locales.ChatFilePathCopied())
 }
 
-// CopyFilePathItem 往右键菜单中加入「复制路径」项；path 为空时不添加。
+// CopyFilePathItem 往右键菜单中加入「复制路径」项（供工作区目录等已知目录场景）；path 为空时不添加。
 func CopyFilePathItem(m *ui.Menu, path string) {
 	copyMenuItem(m, locales.ChatCopyFilePath(), path, locales.ChatFilePathCopied())
+}
+
+// CopyFilePathAndNameItems 往右键菜单中加入「复制路径」，路径含可复制文件名时紧跟「复制文件名」；path 为空时不添加。
+func CopyFilePathAndNameItems(m *ui.Menu, path string) {
+	CopyFilePathItem(m, path)
+	if name := hostlink.CopyableFileName(path); name != "" {
+		copyMenuItem(m, locales.ChatCopyFileName(), name, locales.ChatFileNameCopied())
+	}
 }
 
 func copyWithToast(value, toast string) {
@@ -88,11 +96,15 @@ func copyMenuItem(m *ui.Menu, label, value, toast string) {
 	})
 }
 
-// MarkdownLinkMenu 构建 Markdown 超链接的右键菜单：file:// 链接提供「复制路径」，
+// MarkdownLinkMenu 构建 Markdown 超链接的右键菜单：file:// 链接提供「复制路径」与「复制文件名」，
 // 安全网址（http、https、mailto）与合法 conversation:// 链接提供「复制链接」，末尾保留文本的「复制」与「全选」。
 func MarkdownLinkMenu(m *ui.Menu, url string) {
 	if ft, ok := fileLinkTarget(url); ok {
-		CopyFilePathItem(m, ft.Path)
+		if rawPath, ok := hostlink.FileURLPath(url); ok && hostlink.CopyableFileName(rawPath) == "" {
+			CopyFilePathItem(m, ft.Path)
+		} else {
+			CopyFilePathAndNameItems(m, ft.Path)
+		}
 		m.Separator()
 	} else if link, ok := copyableLink(url); ok {
 		copyMenuItem(m, locales.ChatCopyLink(), link, locales.ChatLinkCopied())

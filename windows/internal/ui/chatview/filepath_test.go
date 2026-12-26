@@ -159,8 +159,8 @@ func TestConversationLinkAndThoughtRenderedText(t *testing.T) {
 	}
 }
 
-// 右键点击回答里的超链接时，https/mailto/conversation 链接提供「复制链接」，file:// 链接提供「复制路径」，
-// 危险协议链接不提供复制项；菜单均保留文本的复制与全选。
+// 右键点击回答里的超链接时，https/mailto/conversation 链接提供「复制链接」，file:// 链接提供「复制路径」与「复制文件名」，
+// 目录或根路径隐藏「复制文件名」，危险协议链接不提供复制项；菜单均保留文本的复制与全选。
 func TestMarkdownLinkContextMenu(t *testing.T) {
 	const targetID = "11112222-aaaa-bbbb-cccc-1234567890ab"
 	const docURL = "https://example.com/docs/monthly-report"
@@ -169,7 +169,7 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 	ch.SetItems([]items.Item{{
 		Kind: items.Answer,
 		ID:   "a-menu",
-		Text: "查看 [月报文档](" + docURL + ")、[邮件](" + mailURL + ")、[会话](conversation://" + targetID + ")、[源码](file:///home/u/proj/main.go#L10) 与 [脚本](javascript:alert(1))。",
+		Text: "查看 [月报文档](" + docURL + ")、[邮件](" + mailURL + ")、[会话](conversation://" + targetID + ")、[源码](file:///home/u/proj/main.go#L10)、[目录](file:///home/u/proj/) 与 [脚本](javascript:alert(1))。",
 	}})
 	tt := newTester(t, ch, 800, 500, false)
 	tt.Frame()
@@ -183,11 +183,20 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 		{"邮件", locales.ChatCopyLink(), mailURL},
 		{"会话", locales.ChatCopyLink(), "conversation://" + targetID},
 		{"源码", locales.ChatCopyFilePath(), "/home/u/proj/main.go"},
+		{"源码", locales.ChatCopyFileName(), "main.go"},
 	} {
 		tt.SetClipboard("")
 		tt.RightClickAt(linkCenter(t, tt, tc.label))
-		if got := uitest.MenuItems(tt); !slices.Contains(got, tc.menuItem) {
-			t.Fatalf("右键 %s 菜单 = %q，缺少 %q", tc.label, got, tc.menuItem)
+		gotItems := uitest.MenuItems(tt)
+		if !slices.Contains(gotItems, tc.menuItem) {
+			t.Fatalf("右键 %s 菜单 = %q，缺少 %q", tc.label, gotItems, tc.menuItem)
+		}
+		if tc.label == "源码" {
+			pathIdx := slices.Index(gotItems, locales.ChatCopyFilePath())
+			nameIdx := slices.Index(gotItems, locales.ChatCopyFileName())
+			if pathIdx < 0 || nameIdx != pathIdx+1 {
+				t.Fatalf("file:// 链接菜单顺序错误（期望复制路径后紧跟复制文件名）：%q", gotItems)
+			}
 		}
 		if err := uitest.ChooseMenuItem(tt, tc.menuItem); err != nil {
 			t.Fatalf("选择 %s 的 %q 失败：%v", tc.label, tc.menuItem, err)
@@ -197,8 +206,14 @@ func TestMarkdownLinkContextMenu(t *testing.T) {
 		}
 	}
 
+	tt.RightClickAt(linkCenter(t, tt, "目录"))
+	if got := uitest.MenuItems(tt); !slices.Contains(got, locales.ChatCopyFilePath()) || slices.Contains(got, locales.ChatCopyFileName()) {
+		t.Fatalf("尾随斜杠目录链接应仅提供复制路径：%q", got)
+	}
+	tt.CloseMenu()
+
 	tt.RightClickAt(linkCenter(t, tt, "脚本"))
-	if got := uitest.MenuItems(tt); slices.Contains(got, locales.ChatCopyLink()) || slices.Contains(got, locales.ChatCopyFilePath()) {
+	if got := uitest.MenuItems(tt); slices.Contains(got, locales.ChatCopyLink()) || slices.Contains(got, locales.ChatCopyFilePath()) || slices.Contains(got, locales.ChatCopyFileName()) {
 		t.Fatalf("危险协议链接不应提供复制项：%q", got)
 	}
 	tt.CloseMenu()
@@ -237,7 +252,20 @@ func TestSentAttachmentCopiesOriginalPath(t *testing.T) {
 	if got := tt.Clipboard(); got != path {
 		t.Fatalf("复制结果为 %q", got)
 	}
-	uitest.Menu(t, tt, "docs", "复制路径")
+	uitest.Menu(t, tt, name, locales.ChatCopyFileName())
+	if got := tt.Clipboard(); got != name {
+		t.Fatalf("附件芯片复制文件名 = %q, want %q", got, name)
+	}
+	if err := tt.RightClick("docs"); err != nil {
+		t.Fatalf("右键 docs：%v", err)
+	}
+	if got := uitest.MenuItems(tt); !slices.Contains(got, locales.ChatCopyFilePath()) || slices.Contains(got, locales.ChatCopyFileName()) {
+		t.Fatalf("文件夹附件芯片不应提供复制文件名：%q", got)
+	}
+	if err := uitest.ChooseMenuItem(tt, locales.ChatCopyFilePath()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if got := tt.Clipboard(); got != "/workspace/docs/" {
 		t.Fatalf("文件夹路径 %q", got)
 	}

@@ -50,3 +50,36 @@ func FileURLPath(raw string) (string, bool) {
 func isASCIILetter(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
+
+// CopyableFileName 从主机文件路径提取适合「复制文件名」的最后一段文件名（保留扩展名）。
+// 同时识别 / 与 \；路径为空、以分隔符结尾、为根目录/盘符根/UNC 共享根、末段为 . 或 ..、
+// 或不含目录前缀（文件名与原路径相同）时返回空串，由调用方隐藏「复制文件名」菜单项。
+func CopyableFileName(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	norm := strings.ReplaceAll(path, "\\", "/")
+	if strings.HasSuffix(norm, "/") {
+		return ""
+	}
+	if strings.HasPrefix(norm, "//") && (len(norm) == 2 || norm[2] != '/') {
+		parts := 0
+		for _, seg := range strings.Split(norm[2:], "/") {
+			if seg != "" {
+				parts++
+			}
+		}
+		if parts < 3 {
+			return ""
+		}
+	}
+	slash := strings.LastIndexByte(norm, '/')
+	if slash < 0 {
+		return ""
+	}
+	name := norm[slash+1:]
+	if strings.TrimSpace(name) == "" || name == "." || name == ".." {
+		return ""
+	}
+	return name
+}

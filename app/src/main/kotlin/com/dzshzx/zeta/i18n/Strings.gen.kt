@@ -225,6 +225,13 @@ object Strings {
     fun chatCopyFilePath(): String = catalog.say("chatCopyFilePath")
 
     /**
+     * 「复制文件名」
+     *
+     * 文件链接、文件改动卡片、读写文件步骤、对话产物和预览页菜单里复制文件名的菜单项。
+     */
+    fun chatCopyFileName(): String = catalog.say("chatCopyFileName")
+
+    /**
      * 「查看完整 Diff」
      *
      * 文件改动卡片底部蓝字入口：打开整页查看完整改动对比。

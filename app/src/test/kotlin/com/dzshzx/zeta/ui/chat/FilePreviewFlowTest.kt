@@ -189,7 +189,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
         advanceUi(400)
         assertEquals(listOf(FileLinkTarget("/srv/out/report.xlsx")), openedFiles)
 
-        // 长按仍保留复制路径而不触发打开
+        // 长按仍保留复制路径与复制文件名而不触发打开
         compose.onNodeWithText("查看表格").performTouchInput { longClick(Offset(28f, 16f)) }
         awaitNodes(hasText(Strings.chatCopyFilePath()))
         compose.onNodeWithText(Strings.chatCopyFilePath()).performClick()
@@ -198,6 +198,16 @@ class FilePreviewFlowTest : ComposeUiTest() {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(
             "/srv/out/report.xlsx",
+            cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString(),
+        )
+
+        compose.onNodeWithText("查看表格").performTouchInput { longClick(Offset(28f, 16f)) }
+        awaitNodes(hasText(Strings.chatCopyFileName()))
+        compose.onNodeWithText(Strings.chatCopyFileName()).performClick()
+        advanceUi(400)
+        assertEquals(1, openedFiles.size)
+        assertEquals(
+            "report.xlsx",
             cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString(),
         )
     }
@@ -285,6 +295,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
         advanceUi()
         compose.onNodeWithText(Strings.chatCopyFilePath()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatCopyFileName()).assertDoesNotExist()
         compose.onNodeWithText(Strings.markdownCopyAll()).assertIsDisplayed()
     }
 

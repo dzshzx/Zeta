@@ -378,7 +378,7 @@ func (a *Page) artifactDocCard(p *chatPane, art coreapi.ArtifactInfo) ui.Element
 		})
 		open := ui.ButtonBase().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).Label(art.Name).FocusRingOffset(-2)
 		if art.Path != "" {
-			open.Tooltip(art.Path).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, art.Path) })
+			open.Tooltip(art.Path).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathAndNameItems(m, art.Path) })
 		}
 		paintRowState(k, open)
 		open.OnClick(viewstate.Action(func() { a.openArtifact(p, art) }))
@@ -397,7 +397,7 @@ func (a *Page) artifactOthers(p *chatPane, others []coreapi.ArtifactInfo) {
 			var chip ui.Element
 			if art.Path != "" {
 				btn := ui.ButtonBase().Key(art.Name).Label(art.Name).Tooltip(art.Path).
-					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(m, art.Path) })
+					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathAndNameItems(m, art.Path) })
 				btn.OnClick(viewstate.Action(func() {
 					if art.Kind == coreapi.ArtifactArchive || art.Kind == coreapi.ArtifactAudio || art.Kind == coreapi.ArtifactVideo {
 						a.openArtifact(p, art)

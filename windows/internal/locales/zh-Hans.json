@@ -5186,6 +5186,14 @@
   "@chatFilePathCopied": {
     "description": "复制文件路径或点击文件链接复制路径后的 toast 提示。"
   },
+  "chatCopyFileName": "复制文件名",
+  "@chatCopyFileName": {
+    "description": "文件链接、文件改动卡片、读写文件步骤、对话产物和文件树右键菜单里复制文件名的菜单项。"
+  },
+  "chatFileNameCopied": "已复制文件名",
+  "@chatFileNameCopied": {
+    "description": "复制文件名后的 toast 提示。"
+  },
   "chatCopyLink": "复制链接",
   "@chatCopyLink": {
     "description": "回答、思考、文档等 Markdown 里的超链接右键菜单：把链接地址复制到剪贴板。"

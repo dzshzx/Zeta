@@ -111,6 +111,10 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	if got := f.tt.Clipboard(); got != "/brain/s1/trace.perfetto" {
 		t.Fatalf("不可预览产物右键复制路径 = %q", got)
 	}
+	f.menu(t, "trace.perfetto", locales.ChatCopyFileName())
+	if got := f.tt.Clipboard(); got != "trace.perfetto" {
+		t.Fatalf("不可预览产物右键复制文件名 = %q", got)
+	}
 	f.click(t, "trace.perfetto")
 	f.see(t, locales.PreviewDownloadTitle(), "/brain/s1/trace.perfetto", "2.31 MB", locales.PreviewSaveAs(), locales.PreviewOpenDirect())
 	f.click(t, locales.CommonCancel())

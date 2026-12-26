@@ -317,7 +317,7 @@ func (a *Page) archiveTreeRow(p *chatPane, ar *archivePreview, r archiveRow, act
 				a.downloadArchiveEntryFile(p, ar.backend, ar.path, r.entry.Path, r.name, r.entry.Size)
 			}))
 			m.Separator()
-			chatview.CopyFilePathItem(m, r.path)
+			chatview.CopyFilePathAndNameItems(m, r.path)
 		}
 	}
 	var meta string

@@ -28,6 +28,25 @@ data class FileLinkTarget(
 internal fun fileUrlPath(raw: String): String? = parseFileLinkTarget(raw)?.path
 
 /**
+ * 从主机文件路径提取适合「复制文件名」的最后一段文件名（保留扩展名）。同时识别 `/` 与 `\`；路径为空、以分隔符结尾、为根目录/盘符根/UNC 共享根、末段为 `.` 或
+ * `..`、或不含目录前缀（文件名与原路径相同）时返回 null，由调用方隐藏「复制文件名」菜单项。逻辑同 Go 侧 `hostlink.CopyableFileName`。
+ */
+internal fun copyableFileName(path: String): String? {
+    if (path.isBlank()) return null
+    val norm = path.replace('\\', '/')
+    if (norm.endsWith('/')) return null
+    if (norm.startsWith("//") && (norm.length == 2 || norm[2] != '/')) {
+        val parts = norm.substring(2).split('/').count { it.isNotEmpty() }
+        if (parts < 3) return null
+    }
+    val slash = norm.lastIndexOf('/')
+    if (slash < 0) return null
+    val name = norm.substring(slash + 1)
+    if (name.isBlank() || name == "." || name == "..") return null
+    return name
+}
+
+/**
  * 把 `file://` 链接解析为 [FileLinkTarget]：保留并规整 `#Lstart`、`#Lstart-Lend`、`#LstartCcol-LendCcol` 以及路径尾部
  * `:line`/`:line:col`/`:line-end` 行号范围（1-based 闭区间，非法行号忽略，结束行小于起始行时收紧到起始行）。
  */

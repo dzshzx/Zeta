@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import com.dzshzx.zeta.core.copyableFileName
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.FileExporter
 import com.dzshzx.zeta.ui.components.copyText
@@ -37,6 +38,13 @@ internal class FilePreviewMenuScope(
                 Strings.chatCopyFilePath(),
                 MiuixSymbolIcons.Copy,
                 onClick = { copyText(clipboardContext, "path", path) },
+            )
+        val fileName = copyableFileName(path) ?: return
+        items +=
+            MenuItem(
+                Strings.chatCopyFileName(),
+                MiuixSymbolIcons.Copy,
+                onClick = { copyText(clipboardContext, "filename", fileName) },
             )
     }
 

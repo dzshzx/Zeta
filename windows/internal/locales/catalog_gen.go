@@ -14751,6 +14751,38 @@ func (msgs Messages) ChatFilePathCopied() string {
 	return Catalog.Format(msgs.locale, "chatFilePathCopied", nil)
 }
 
+// ChatCopyFileName says "复制文件名"
+// in the language the app shows.
+//
+// 文件链接、文件改动卡片、读写文件步骤、对话产物和文件树右键菜单里复制文件名的菜单项。
+func ChatCopyFileName() string {
+	return i18n.Say(func(l string) string { return In(l).ChatCopyFileName() })
+}
+
+// ChatCopyFileName says "复制文件名"
+// in the language of msgs.
+//
+// 文件链接、文件改动卡片、读写文件步骤、对话产物和文件树右键菜单里复制文件名的菜单项。
+func (msgs Messages) ChatCopyFileName() string {
+	return Catalog.Format(msgs.locale, "chatCopyFileName", nil)
+}
+
+// ChatFileNameCopied says "已复制文件名"
+// in the language the app shows.
+//
+// 复制文件名后的 toast 提示。
+func ChatFileNameCopied() string {
+	return i18n.Say(func(l string) string { return In(l).ChatFileNameCopied() })
+}
+
+// ChatFileNameCopied says "已复制文件名"
+// in the language of msgs.
+//
+// 复制文件名后的 toast 提示。
+func (msgs Messages) ChatFileNameCopied() string {
+	return Catalog.Format(msgs.locale, "chatFileNameCopied", nil)
+}
+
 // ChatCopyLink says "复制链接"
 // in the language the app shows.
 //

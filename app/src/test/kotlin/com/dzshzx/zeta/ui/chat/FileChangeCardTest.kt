@@ -3,10 +3,12 @@ package com.dzshzx.zeta.ui.chat
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
@@ -15,8 +17,10 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
+import top.yukonga.miuix.kmp.basic.Scaffold
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FileChangeCardTest : ComposeUiTest() {
@@ -178,5 +182,67 @@ class FileChangeCardTest : ComposeUiTest() {
         compose.onNodeWithText("11 -", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("12 -", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText("⋯").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun copyPathMenuOffersCopyFileNameAfterCopyPath() {
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val nestedDiff =
+            FileDiff(created = false, path = "app/src/main/Demo.kt", hunks = emptyList())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) { Scaffold { FileChangeCard(diff = nestedDiff) } }
+        }
+        advanceUi(300)
+
+        compose.onNodeWithText("app/src/main/Demo.kt").performTouchInput { longClick() }
+        advanceUi(600)
+        val pathNode = compose.onNodeWithText(Strings.chatCopyFilePath()).assertIsDisplayed()
+        val nameNode = compose.onNodeWithText(Strings.chatCopyFileName()).assertIsDisplayed()
+        assertTrue(
+            pathNode.fetchSemanticsNode().boundsInRoot.top <
+                nameNode.fetchSemanticsNode().boundsInRoot.top,
+        )
+        nameNode.performClick()
+        advanceUi(500)
+        assertEquals("Demo.kt", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    fun copyPathMenuHidesCopyFileNameForBareFileName() {
+        val bareDiff = FileDiff(created = false, path = "README.md", hunks = emptyList())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) { Scaffold { FileChangeCard(diff = bareDiff) } }
+        }
+        advanceUi(300)
+
+        compose.onNodeWithText("README.md").performTouchInput { longClick() }
+        advanceUi(600)
+        compose.onNodeWithText(Strings.chatCopyFilePath()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatCopyFileName()).assertDoesNotExist()
+    }
+
+    @Test
+    fun diffPreviewMenuCopiesFileNameAfterCopyPath() {
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val diff = FileDiff(created = false, path = "src/PureDelete.kt", hunks = emptyList())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) { DiffPreviewPage(diff = diff, onBack = {}) }
+        }
+        advanceUi(300)
+
+        compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
+        advanceUi(500)
+        val pathNode = compose.onNodeWithText(Strings.chatCopyFilePath()).assertIsDisplayed()
+        val nameNode = compose.onNodeWithText(Strings.chatCopyFileName()).assertIsDisplayed()
+        assertTrue(
+            pathNode.fetchSemanticsNode().boundsInRoot.top <
+                nameNode.fetchSemanticsNode().boundsInRoot.top,
+        )
+        nameNode.performClick()
+        advanceUi(500)
+        assertEquals("PureDelete.kt", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
 }

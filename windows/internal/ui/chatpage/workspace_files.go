@@ -278,7 +278,11 @@ func (a *Page) workspaceTreeRow(p *chatPane, t *workspaceTab, r workspaceFileRow
 				m.Item(locales.WsFileTab()).OnClick(viewstate.Action(func() { t.files.selected = r.file; t.files.revision++; a.workspaceFile(p, r.file, 0, false) }))
 				m.Separator()
 			}
-			chatview.CopyFilePathItem(m, r.file)
+			if r.folder {
+				chatview.CopyFilePathItem(m, r.file)
+			} else {
+				chatview.CopyFilePathAndNameItems(m, r.file)
+			}
 		}
 	}
 	indent := min(r.depth, 9) * 14
