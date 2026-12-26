@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Typeface
 import android.util.Log
+import androidx.collection.LruCache
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -107,10 +109,37 @@ internal object MathFonts {
             ?: Typeface.DEFAULT
 }
 
+private const val MATH_PAINTER_CACHE_MAX_ENTRIES = 128
+
+private data class MathPainterKey(
+    val layout: MathLayout,
+    val fontPxBits: Int,
+    val inkValue: ULong,
+)
+
+private val mathPainterCache = LruCache<MathPainterKey, MathPainter>(MATH_PAINTER_CACHE_MAX_ENTRIES)
+
+/** 仅在 KaTeX 字体就绪（[MathFonts.ready]）时读写进程级 LRU 缓存，避免提前把系统默认字体永久缓存。 */
+internal fun cachedMathPainter(layout: MathLayout, fontPx: Float, ink: Color): MathPainter {
+    if (!MathFonts.ready) return MathPainter(layout, fontPx, ink)
+    val key = MathPainterKey(layout, fontPx.toRawBits(), ink.value)
+    mathPainterCache[key]?.let {
+        return it
+    }
+    return MathPainter(layout, fontPx, ink).also { mathPainterCache.put(key, it) }
+}
+
+internal fun mathPainterCacheSizeForTest(): Int = mathPainterCache.size()
+
+internal fun resetMathPainterCacheForTest() {
+    mathPainterCache.evictAll()
+}
+
 /**
  * 按某个字号和颜色画一个排好的公式。尺寸以像素计：[ascent] 是基线以上、[descent] 是基线以下（各含 RaTeX 防裁切的 1px）， [width]
  * 是宽。没有显示列表（测试里的假引擎）时只占位不画。
  */
+@Immutable
 internal class MathPainter(layout: MathLayout, fontPx: Float, ink: Color) {
     private val list = layout.displayList
     private val bleed = if (list != null && list.items.isNotEmpty()) 1f else 0f

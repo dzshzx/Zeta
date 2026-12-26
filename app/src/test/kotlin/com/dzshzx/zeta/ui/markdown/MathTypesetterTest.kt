@@ -1,8 +1,10 @@
 package com.dzshzx.zeta.ui.markdown
 
+import androidx.compose.ui.graphics.Color
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -43,5 +45,15 @@ class MathTypesetterTest {
         MathTypesetter.layout(long, display = false)
         MathTypesetter.layout(long, display = false)
         assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun mathPainterCacheSkipsWhenFontsNotReady() {
+        resetMathPainterCacheForTest()
+        assertFalse("单测初始态 KaTeX 字体尚未就绪", MathFonts.ready)
+        val layout = MathLayout(2f, 1f, 0.5f)
+        cachedMathPainter(layout, fontPx = 42f, ink = Color.Black)
+        cachedMathPainter(layout, fontPx = 42f, ink = Color.Black)
+        assertEquals("MathFonts.ready == false 时禁止写入缓存以防污染默认字体", 0, mathPainterCacheSizeForTest())
     }
 }

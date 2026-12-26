@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
-	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -80,7 +79,7 @@ func (ch *Chat) answerBlock(it items.Item, row int) {
 			rewriteStream := it.RenderedText == ""
 			ui.Show(func() bool { return strings.TrimSpace(src.Get()) == "" }, typingDots, func() {
 				ch.answerContent(func() ui.Element {
-					return markdown.Stream(func() string { return mathtex.Source(ch.prepareDisplay(src.Get(), rewriteStream)) }, false, &ch.answer).Style(s.Width(s.Fill))
+					return markdown.Stream(ch.streamPreparedSource(src, rewriteStream), false, &ch.answer).Style(s.Width(s.Fill))
 				})
 				ch.answerImages(it.AnswerImages)
 			})
@@ -88,7 +87,7 @@ func (ch *Chat) answerBlock(it items.Item, row int) {
 		}
 		if strings.TrimSpace(shown.Text) != "" {
 			ch.answerContent(func() ui.Element {
-				md := markdown.View(mathtex.Source(ch.prepareDisplay(ch.answerSource(shown), false)), &ch.answer)
+				md := markdown.View(ch.preparedMarkdownFor(it.ID, ch.answerSource(shown), false), &ch.answer)
 				ch.scrollToMatch(md, it.ID)
 				return md.Style(s.Width(s.Fill))
 			})
@@ -121,9 +120,9 @@ func (ch *Chat) thoughtBlock(it items.Item, row int) {
 			if it.Streaming {
 				src := ch.streamSource(it)
 				rewriteStream := it.RenderedText == ""
-				return markdown.Stream(func() string { return mathtex.Source(ch.prepareDisplay(src.Get(), rewriteStream)) }, false, &ch.answer).Style(s.Width(s.Fill))
+				return markdown.Stream(ch.streamPreparedSource(src, rewriteStream), false, &ch.answer).Style(s.Width(s.Fill))
 			}
-			md := markdown.View(mathtex.Source(ch.prepareDisplay(ch.answerSource(shown), false)), &ch.answer)
+			md := markdown.View(ch.preparedMarkdownFor(it.ID, ch.answerSource(shown), false), &ch.answer)
 			ch.scrollToMatch(md, it.ID)
 			return md.Style(s.Width(s.Fill))
 		})

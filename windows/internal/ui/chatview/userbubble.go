@@ -131,8 +131,16 @@ func (ch *Chat) formattedPrompt(it items.Item, long bool) string {
 	if matches, _ := ch.find.matchesIn(it.ID); len(matches) > 0 {
 		return ""
 	}
-	if t := ch.FormatPrompt(it.Text); t.Len() > 0 {
-		return t.Markdown()
+	if e, ok := ch.promptCache[it.ID]; ok && e.text == it.Text {
+		return e.formatted
 	}
-	return ""
+	var out string
+	if t := ch.FormatPrompt(it.Text); t.Len() > 0 {
+		out = t.Markdown()
+	}
+	if ch.promptCache == nil {
+		ch.promptCache = map[string]promptCacheEntry{}
+	}
+	ch.promptCache[it.ID] = promptCacheEntry{text: it.Text, formatted: out}
+	return out
 }

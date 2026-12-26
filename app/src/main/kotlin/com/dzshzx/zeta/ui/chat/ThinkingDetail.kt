@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -33,6 +34,7 @@ import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberHostCoreSettings
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -40,7 +42,6 @@ import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 
 @Immutable
 internal data class ThinkingControlSpec(
@@ -252,8 +253,12 @@ internal fun ThinkingTranslateControl(
             modifier =
                 modifier
                     .heightIn(min = FoldHeaderLevel.Step.minHeight)
-                    .squircleClip(ZetaCorner.Control)
-                    .clickable(role = Role.Button, onClick = onClick)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = rememberSquircleIndication(ZetaCorner.Control),
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
                     .padding(horizontal = ZetaSpacing.Sm),
             contentAlignment = Alignment.Center,
         ) {

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import android.content.Context
 import android.text.format.DateFormat
 import android.webkit.WebView
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +48,7 @@ import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.setup.ConfigNotice
 import com.dzshzx.zeta.ui.setup.ConfigNoticeDialog
@@ -267,7 +269,7 @@ private fun StoragePage(
                 kindItems(StorageGroup.Zeta, view, onAsk)
             }
         }
-        item(key = "projects") { ProjectsGroup(view, onOpenProject, onRefresh) }
+        projectsGroup(view, onOpenProject, onRefresh)
         item(key = "agy") {
             PreferenceGroup(title = StorageGroup.Agy.title) {
                 kindItems(StorageGroup.Agy, view, onAsk)
@@ -342,14 +344,14 @@ private fun SpaceGroup(view: StorageView) {
 private fun phoneSpaceText(phone: Pair<Long, Long>): String =
     if (phone.second > 0) Storage.size(phone.first) + " / " + Storage.size(phone.second) else "—"
 
-@Composable
-private fun ProjectsGroup(
+private fun LazyListScope.projectsGroup(
     view: StorageView,
     onOpenProject: (ProjectUsage) -> Unit,
     onRefresh: () -> Unit,
 ) {
     val report = view.report
-    PreferenceGroup(
+    cardListGroup(
+        key = "projects",
         title =
             Strings.settingsStorageSessions() +
                 (report?.let { " · " + Storage.size(it.projectBytes) } ?: ""),
@@ -357,29 +359,33 @@ private fun ProjectsGroup(
     ) {
         when {
             !view.ready ->
-                item {
+                item(key = "needs-host") {
                     EmptyRow(Strings.settingsStorageNeedsHost())
                 }
             report == null && view.scanFailed ->
-                item { ErrorRow(Strings.settingsStorageCountFailed(), onRetry = onRefresh) }
-            report == null -> item { LoadingRow() }
+                item(key = "failed") {
+                    ErrorRow(Strings.settingsStorageCountFailed(), onRetry = onRefresh)
+                }
+            report == null -> item(key = "loading") { LoadingRow() }
             report.projects.isEmpty() ->
-                item {
+                item(key = "empty") {
                     EmptyRow(Strings.settingsStorageNoSessions())
                 }
             else ->
-                report.projects.forEach { entry ->
-                    item(key = entry.dir) {
-                        ArrowPreference(
-                            title = entry.label,
-                            summary =
-                                if (entry.group == StorageGroup.Agy)
-                                    Strings.settingsStorageAgySessionsSummary(entry.sessions)
-                                else Strings.settingsStorageSessionCount(entry.sessions),
-                            endActions = { PreferenceValue(Storage.size(entry.bytes)) },
-                            onClick = { onOpenProject(entry) },
-                        )
-                    }
+                items(
+                    report.projects,
+                    key = { _, entry -> entry.dir },
+                    contentType = { _, _ -> "storage_project" },
+                ) { _, entry ->
+                    ArrowPreference(
+                        title = entry.label,
+                        summary =
+                            if (entry.group == StorageGroup.Agy)
+                                Strings.settingsStorageAgySessionsSummary(entry.sessions)
+                            else Strings.settingsStorageSessionCount(entry.sessions),
+                        endActions = { PreferenceValue(Storage.size(entry.bytes)) },
+                        onClick = { onOpenProject(entry) },
+                    )
                 }
         }
     }
@@ -472,35 +478,36 @@ internal fun ProjectSessionsPage(
         title = label.trimEnd('/').substringAfterLast('/').ifBlank { label },
         onBack = onBack,
     ) {
-        item(key = "sessions") {
-            PreferenceGroup(
-                title =
-                    "$headerPath · ${Strings.settingsStorageSessionCount(project.sessions)} · ${Storage.size(project.bytes)}",
-                footer =
-                    if (agy) Strings.settingsStorageAgyProjectFooter()
-                    else Strings.settingsStorageProjectFooter(),
-            ) {
-                when {
-                    failed ->
-                        item {
-                            ErrorRow(Strings.settingsStorageCountFailed(), onRetry = onRetry)
-                        }
-                    sessions == null ->
-                        item {
-                            LoadingRow()
-                        }
-                    sessions.isEmpty() ->
-                        item {
-                            EmptyRow(Strings.settingsStorageProjectEmpty())
-                        }
-                    else ->
-                        sessions.forEach { usage ->
-                            val summary = summaries[usage.id]
-                            item(key = usage.id) {
-                                SessionUsageRow(usage, summary, dateFormat) { onOpen(usage) }
-                            }
-                        }
-                }
+        cardListGroup(
+            key = "sessions",
+            title =
+                "$headerPath · ${Strings.settingsStorageSessionCount(project.sessions)} · ${Storage.size(project.bytes)}",
+            footer =
+                if (agy) Strings.settingsStorageAgyProjectFooter()
+                else Strings.settingsStorageProjectFooter(),
+        ) {
+            when {
+                failed ->
+                    item(key = "failed") {
+                        ErrorRow(Strings.settingsStorageCountFailed(), onRetry = onRetry)
+                    }
+                sessions == null ->
+                    item(key = "loading") {
+                        LoadingRow()
+                    }
+                sessions.isEmpty() ->
+                    item(key = "empty") {
+                        EmptyRow(Strings.settingsStorageProjectEmpty())
+                    }
+                else ->
+                    items(
+                        sessions,
+                        key = { _, usage -> usage.id },
+                        contentType = { _, _ -> "storage_session" },
+                    ) { _, usage ->
+                        val summary = summaries[usage.id]
+                        SessionUsageRow(usage, summary, dateFormat) { onOpen(usage) }
+                    }
             }
         }
         if (rest > 0) {

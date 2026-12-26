@@ -68,4 +68,10 @@ if [[ $device == emu ]]; then
   tools/emu start
 fi
 zeta_install_apk "$device" "$serial" "$pkg" "$APK" "$allow_downgrade"
+# 仅对真机或显式开启 ZETA_COMPILE_PROFILE=1 时异步触发 speed-profile 预编译，避免拖慢模拟器与 devicetest。
+if [[ $device == phone || ${ZETA_COMPILE_PROFILE:-0} == 1 ]]; then
+  zeta_adb_root_shell "$device" "$serial" \
+    "(cmd package compile -m speed-profile $(zeta_sh_quote "$pkg") </dev/null >/dev/null 2>&1 || true) </dev/null >/dev/null 2>&1 &" \
+    </dev/null >/dev/null 2>&1 || true
+fi
 [[ $variant == dev ]] || echo "正式版已是 $(basename "$APK" .apk)"

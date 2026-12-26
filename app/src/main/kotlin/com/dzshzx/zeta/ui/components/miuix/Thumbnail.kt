@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -20,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ThumbnailCorner = ZetaCorner.Nested
@@ -47,7 +48,8 @@ fun Thumbnail(
         Box(
             modifier =
                 Modifier.size(size)
-                    .squircleSurface(colors.tonalFill, ThumbnailCorner)
+                    .clip(rememberSquircleShape(ThumbnailCorner))
+                    .background(colors.tonalFill)
                     .then(
                         if (onClick != null) {
                             Modifier.clickable(

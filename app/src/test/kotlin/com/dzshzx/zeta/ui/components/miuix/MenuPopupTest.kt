@@ -183,4 +183,118 @@ class MenuPopupTest : ComposeUiTest() {
             afterItem.top > beforeItem.top + 80.dp,
         )
     }
+
+    @Test
+    fun lazyAnchoredMenuSkipsEntriesUntilOpenedAndUnmountsAfterExit() {
+        var show by mutableStateOf(false)
+        var buildCount = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 200.dp)) {
+                            Box(Modifier.size(width = 120.dp, height = 36.dp).testTag("anchor"))
+                            AnchoredMenu(
+                                show = show,
+                                entries = {
+                                    buildCount++
+                                    listOf(MenuEntry(listOf(MenuItem("延迟项", onClick = {}))))
+                                },
+                                onDismiss = { show = false },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("未打开前不应求值延迟 entries()", 0, buildCount)
+        assertEquals("未打开前不应挂载弹层节点", 0, placed("延迟项"))
+
+        show = true
+        advanceUi(600)
+        assertTrue("打开后应求值延迟 entries()", buildCount >= 1)
+        assertEquals("打开后应显示菜单项", 1, placed("延迟项"))
+
+        show = false
+        advanceUi(400)
+        assertEquals("退场结束后应卸载弹层节点", 0, placed("延迟项"))
+    }
+
+    @Test
+    fun anchoredMenuReentryDuringExitRecovers() {
+        var show by mutableStateOf(false)
+        var clicks = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 200.dp)) {
+                            Box(Modifier.size(width = 120.dp, height = 36.dp))
+                            AnchoredMenu(
+                                show = show,
+                                entries =
+                                    listOf(
+                                        MenuEntry(
+                                            listOf(MenuItem("重入项", onClick = { clicks++ })),
+                                        ),
+                                    ),
+                                onDismiss = { show = false },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        show = true
+        advanceUi(500)
+        assertEquals(1, placed("重入项"))
+
+        // 开始退场，但在 140ms 退场结束前重新打开
+        show = false
+        advanceUi(48)
+        show = true
+        advanceUi(600)
+        assertEquals("退场中途重入后菜单应保持挂载且可见", 1, placed("重入项"))
+        compose.onNodeWithText("重入项").performClick()
+        advanceUi(400)
+        assertEquals("重入后点击菜单项应正常触发回调", 1, clicks)
+    }
+
+    @Test
+    fun coverAnchorMenuMatchesAnchorWidth() {
+        var show by mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Scaffold {
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 200.dp)) {
+                            Box(Modifier.size(width = 240.dp, height = 36.dp).testTag("anchor"))
+                            AnchoredMenu(
+                                show = show,
+                                entries = listOf(MenuEntry(listOf(MenuItem("覆盖项", onClick = {})))),
+                                onDismiss = { show = false },
+                                coverAnchor = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        show = true
+        advanceUi(600)
+        val anchor = compose.onNodeWithTag("anchor").getBoundsInRoot()
+        val menu = compose.onNodeWithText("覆盖项").getBoundsInRoot()
+        val anchorWidth = (anchor.right - anchor.left).value
+        val menuWidth = (menu.right - menu.left).value
+        assertTrue(
+            "coverAnchor=true 时菜单宽度应至少覆盖锚点宽度 (anchor=$anchorWidth, menu=$menuWidth)",
+            menuWidth >= anchorWidth - 2f,
+        )
+    }
 }

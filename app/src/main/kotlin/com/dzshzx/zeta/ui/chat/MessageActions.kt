@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -39,7 +39,6 @@ import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
@@ -53,12 +52,12 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.markdownToPlainText
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -67,6 +66,12 @@ class TurnIndex(list: List<Turn>) {
     val byLast: Map<String, Turn> =
         list.mapNotNull { turn -> turn.user.roundLast?.let { it to turn } }.toMap()
     val last: Turn? = list.lastOrNull()
+}
+
+/** 稳定引用的 [TurnIndex] 持有者：新消息推进 `roundLast` 时仅通知实际变化的历史/当轮 `itemId` 订阅者。 */
+@Stable
+class TurnIndexHolder(initial: TurnIndex) {
+    var value by mutableStateOf(initial)
 }
 
 @Immutable
@@ -80,9 +85,26 @@ internal fun rememberTurnStatsData(
     itemId: String,
     turns: TurnIndex,
     conversation: Conversation,
+): TurnStatsData? = rememberTurnStatsDataForTurn(turns.byLast[itemId], conversation)
+
+@Composable
+internal fun rememberTurnStatsData(
+    itemId: String,
+    turnsHolder: TurnIndexHolder,
+    conversation: Conversation,
 ): TurnStatsData? {
-    val turn = turns.byLast[itemId] ?: return null
-    val key = turn.user.turnId ?: turn.user.id
+    val turn by
+        remember(itemId, turnsHolder) { derivedStateOf { turnsHolder.value.byLast[itemId] } }
+    return rememberTurnStatsDataForTurn(turn, conversation)
+}
+
+@Composable
+private fun rememberTurnStatsDataForTurn(
+    turn: Turn?,
+    conversation: Conversation,
+): TurnStatsData? {
+    val target = turn ?: return null
+    val key = target.user.turnId ?: target.user.id
     val data =
         remember(key, conversation) {
             derivedStateOf {
@@ -135,15 +157,22 @@ internal fun TurnStatsPill(
 ) {
     val colors = MiuixTheme.colorScheme
     val tint = colors.onSurfaceVariantSummary.copy(alpha = 0.78f)
-    val fill = if (active) colors.onBackground.copy(alpha = 0.06f) else Color.Transparent
+    val bgMod =
+        if (active) {
+            Modifier.squircleBackground(colors.onBackground.copy(alpha = 0.06f), ZetaCorner.Control)
+        } else {
+            Modifier
+        }
     val stateLabel = if (active) Strings.chatCollapse() else Strings.chatExpand()
     Row(
         modifier =
             modifier
                 .heightIn(min = 32.dp)
-                .squircleSurface(fill, ZetaCorner.Control)
+                .then(bgMod)
                 .semantics { stateDescription = stateLabel }
                 .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberSquircleIndication(ZetaCorner.Control),
                     role = Role.Button,
                     onClickLabel = Strings.composerTurnStatsAction(),
                     onClick = onClick,
@@ -269,8 +298,12 @@ private fun TurnStatsPopoverContent(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 36.dp)
-                .squircleClip(ZetaCorner.Control)
-                .clickable(role = Role.Button, onClick = onOpenUsage)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberSquircleIndication(ZetaCorner.Control),
+                    role = Role.Button,
+                    onClick = onOpenUsage,
+                )
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -302,6 +335,11 @@ class MessageActions(
     fun branch(turn: Turn) = conversations.branch(turn.user.id)
 }
 
+private data class TurnActionButtonState(
+    val busy: Boolean,
+    val enabled: Boolean,
+)
+
 /** 挂在 [itemId] 下面的那一轮的操作键（分支）；[itemId] 不是哪一轮的最后一项时什么都不画。最后一轮还在进行时不出现；不可操作时变灰。 */
 @Composable
 fun TurnActionButtons(
@@ -311,13 +349,49 @@ fun TurnActionButtons(
     actions: MessageActions,
 ) {
     val turn = turns.byLast[itemId] ?: return
-    val busy = whileStarted { conversation.busy }
-    if (turn === turns.last && busy) return
-    val enabled = whileStarted {
-        !conversation.busy && !conversation.loadingHistory && !conversation.blockedByExternal
+    if (!turn.user.forkable) return
+    val state = whileStarted {
+        TurnActionButtonState(
+            busy = conversation.busy,
+            enabled =
+                !conversation.busy &&
+                    !conversation.loadingHistory &&
+                    !conversation.blockedByExternal,
+        )
     }
-    if (turn.user.forkable) {
-        ActionButton(ZetaIcons.Branch, Strings.composerBranch(), enabled) { actions.branch(turn) }
+    if (turn === turns.last && state.busy) return
+    ActionButton(ZetaIcons.Branch, Strings.composerBranch(), state.enabled) { actions.branch(turn) }
+}
+
+@Composable
+fun TurnActionButtons(
+    itemId: String,
+    turnsHolder: TurnIndexHolder,
+    conversation: Conversation,
+    actions: MessageActions,
+) {
+    val turn by
+        remember(itemId, turnsHolder) { derivedStateOf { turnsHolder.value.byLast[itemId] } }
+    val currentTurn = turn ?: return
+    if (!currentTurn.user.forkable) return
+    val isLast by
+        remember(itemId, turnsHolder) {
+            derivedStateOf {
+                turnsHolder.value.last?.user?.id == turnsHolder.value.byLast[itemId]?.user?.id
+            }
+        }
+    val state = whileStarted {
+        TurnActionButtonState(
+            busy = conversation.busy,
+            enabled =
+                !conversation.busy &&
+                    !conversation.loadingHistory &&
+                    !conversation.blockedByExternal,
+        )
+    }
+    if (isLast && state.busy) return
+    ActionButton(ZetaIcons.Branch, Strings.composerBranch(), state.enabled) {
+        actions.branch(currentTurn)
     }
 }
 
@@ -371,6 +445,37 @@ fun TurnActionRow(
 }
 
 @Composable
+fun TurnActionRow(
+    itemId: String,
+    turnsHolder: TurnIndexHolder,
+    conversation: Conversation,
+    actions: MessageActions,
+    onOpenUsage: () -> Unit,
+    bottomMarginPx: () -> Int = { 0 },
+) {
+    val isTurnLast by
+        remember(itemId, turnsHolder) { derivedStateOf { itemId in turnsHolder.value.byLast } }
+    if (!isTurnLast) return
+    val inset = LocalChatItemInsets.current.text
+    val statsData = rememberTurnStatsData(itemId, turnsHolder, conversation)
+    ChatActionBar(
+        modifier = Modifier.padding(start = inset, end = inset, top = 2.dp, bottom = 4.dp),
+        trailing =
+            statsData?.let {
+                {
+                    TurnStatsButton(
+                        data = it,
+                        onOpenUsage = onOpenUsage,
+                        bottomMarginPx = bottomMarginPx,
+                    )
+                }
+            },
+    ) {
+        TurnActionButtons(itemId, turnsHolder, conversation, actions)
+    }
+}
+
+@Composable
 internal fun MessageCopyMoreButton(
     text: String,
     onSelectText: (() -> Unit)?,
@@ -378,35 +483,7 @@ internal fun MessageCopyMoreButton(
     bottomMarginPx: () -> Int = { 0 },
 ) {
     val context = LocalContext.current
-    val lang = UiLanguage.current
     var open by remember { mutableStateOf(false) }
-    val entries =
-        remember(text, onSelectText, context, lang) {
-            listOf(
-                MenuEntry(
-                    items =
-                        listOfNotNull(
-                            MenuItem(
-                                text = Strings.chatCopyPlainText(),
-                                icon = MiuixSymbolIcons.Copy,
-                                onClick = { copyText(context, "text", markdownToPlainText(text)) },
-                            ),
-                            MenuItem(
-                                text = Strings.chatCopyMarkdown(),
-                                icon = MiuixSymbolIcons.Copy,
-                                onClick = { copyText(context, "text", text) },
-                            ),
-                            onSelectText?.let { openSheet ->
-                                MenuItem(
-                                    text = Strings.chatSelectText(),
-                                    icon = MiuixSymbolIcons.SelectAll,
-                                    onClick = openSheet,
-                                )
-                            },
-                        ),
-                ),
-            )
-        }
     Box(modifier = modifier) {
         FlatIconButton(
             icon = MiuixSymbolIcons.More,
@@ -418,7 +495,34 @@ internal fun MessageCopyMoreButton(
         }
         AnchoredMenu(
             show = open,
-            entries = entries,
+            entries = {
+                listOf(
+                    MenuEntry(
+                        items =
+                            listOfNotNull(
+                                MenuItem(
+                                    text = Strings.chatCopyPlainText(),
+                                    icon = MiuixSymbolIcons.Copy,
+                                    onClick = {
+                                        copyText(context, "text", markdownToPlainText(text))
+                                    },
+                                ),
+                                MenuItem(
+                                    text = Strings.chatCopyMarkdown(),
+                                    icon = MiuixSymbolIcons.Copy,
+                                    onClick = { copyText(context, "text", text) },
+                                ),
+                                onSelectText?.let { openSheet ->
+                                    MenuItem(
+                                        text = Strings.chatSelectText(),
+                                        icon = MiuixSymbolIcons.SelectAll,
+                                        onClick = openSheet,
+                                    )
+                                },
+                            ),
+                    ),
+                )
+            },
             onDismiss = { open = false },
             bottomMarginPx = bottomMarginPx,
         )

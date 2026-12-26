@@ -8,14 +8,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyScopeMarker
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -144,17 +147,31 @@ fun LazyListScope.cardListGroup(
     }
 }
 
+private val TopSquircleShape: Shape =
+    SquircleOutlineShape(CardDefaults.CornerRadius, CardDefaults.CornerRadius, 0.dp, 0.dp)
+private val BottomSquircleShape: Shape =
+    SquircleOutlineShape(0.dp, 0.dp, CardDefaults.CornerRadius, CardDefaults.CornerRadius)
+private val SingleSquircleShape: Shape = SquircleOutlineShape(CardDefaults.CornerRadius)
+
+private val TopRoundedShape: Shape =
+    RoundedCornerShape(topStart = CardDefaults.CornerRadius, topEnd = CardDefaults.CornerRadius)
+private val BottomRoundedShape: Shape =
+    RoundedCornerShape(
+        bottomEnd = CardDefaults.CornerRadius,
+        bottomStart = CardDefaults.CornerRadius,
+    )
+private val SingleRoundedShape: Shape = RoundedCornerShape(CardDefaults.CornerRadius)
+
 @Composable
 private fun segmentSurface(first: Boolean, last: Boolean): Modifier {
     val color = MiuixTheme.colorScheme.surfaceContainer
     if (!first && !last) return Modifier.background(color)
-    val top = if (first) CardDefaults.CornerRadius else 0.dp
-    val bottom = if (last) CardDefaults.CornerRadius else 0.dp
-    return Modifier.squircleSurface(
-        color = color,
-        topStart = top,
-        topEnd = top,
-        bottomEnd = bottom,
-        bottomStart = bottom,
-    )
+    val squircle = LocalSquircleEnabled.current
+    val shape =
+        when {
+            first && last -> if (squircle) SingleSquircleShape else SingleRoundedShape
+            first -> if (squircle) TopSquircleShape else TopRoundedShape
+            else -> if (squircle) BottomSquircleShape else BottomRoundedShape
+        }
+    return Modifier.clip(shape).background(color)
 }

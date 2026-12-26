@@ -151,8 +151,18 @@ func (a *Page) swarmPage(p *chatPane, v *swarmView) {
 		} else {
 			widget.HeaderSubtitle(title, head.Subtitle(c.Locale()), func() { a.back(p) }, right)
 		}
-		if v.highlightSeq > 0 && a.now().Before(v.highlightUntil) {
-			ui.OnCleanup(c.After(v.highlightUntil.Sub(a.now()), viewstate.Refresh))
+		if v.highlightSeq > 0 {
+			seq := v.highlightSeq
+			left := v.highlightUntil.Sub(a.now())
+			if left <= 0 {
+				v.highlightSeq = 0
+			} else {
+				ui.OnCleanup(c.After(left, viewstate.Action(func() {
+					if v.highlightSeq == seq {
+						v.highlightSeq = 0
+					}
+				})))
+			}
 		}
 	})
 	k := widget.Of()

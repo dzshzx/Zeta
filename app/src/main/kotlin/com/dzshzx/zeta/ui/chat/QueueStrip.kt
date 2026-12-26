@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -49,10 +50,10 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val Whitespace = Regex("\\s+")
@@ -188,10 +189,11 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
     val multiple = count > 1
     Row(
         modifier =
-            Modifier.squircleClip(ZetaCorner.Control)
-                .then(
+            Modifier.then(
                     if (multiple)
                         Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = rememberSquircleIndication(ZetaCorner.Control),
                             role = Role.Button,
                             onClickLabel =
                                 if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
@@ -256,10 +258,11 @@ private fun Preview(
     Box(
         modifier =
             modifier
-                .squircleClip(ZetaCorner.Control)
                 .then(
                     if (onClick != null)
                         Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = rememberSquircleIndication(ZetaCorner.Control),
                             role = Role.Button,
                             onClickLabel = Strings.chatRecallToInput(),
                             onClick = onClick,

@@ -580,7 +580,7 @@ func (a *Page) inspectorTaskItem(p *chatPane, t tasks.Task) {
 	if detail == "" {
 		detail = taskKind(t)
 	}
-	elapsed := a.formatElapsedSince(t.StartedAt)
+	elapsed := a.elapsedClockSince(t.StartedAt)
 	b := ui.ButtonBase().Key("inspector-task/"+t.ID).Label(title).Style(style.Width(style.Fill), style.Padding(4, 6), style.Margin(-4, -6)).FocusRingOffset(-2)
 	widget.Surface{Shape: widget.ShapeCompact}.PaintInteractive(b)
 	b.Children(func() {
@@ -588,7 +588,7 @@ func (a *Page) inspectorTaskItem(p *chatPane, t tasks.Task) {
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				widget.SpinnerColored(widget.StatusColor(k, widget.StatusRunning)).Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
 				widget.CompactTitle(title, widget.WeightItemTitle)
-				if elapsed != "" {
+				if elapsed != nil {
 					widget.NumericMeta(elapsed, k.Secondary).Style(style.Font(widget.Mono))
 				}
 			})
@@ -624,19 +624,18 @@ func inspectorJumpRow(key, label string, onClick func()) {
 	})
 }
 
-func (a *Page) formatElapsedSince(startedAt int64) string {
-	c := ui.Current()
+// elapsedClockSince 以局部 ui.Signal 每秒推进已执行耗时文案，不触发全窗 viewstate.Refresh。
+func (a *Page) elapsedClockSince(startedAt int64) func() string {
 	if startedAt <= 0 {
-		return ""
+		return nil
 	}
-	return tasks.FormatElapsedIn(c.Locale(), a.tickSince(startedAt))
-}
-
-func (a *Page) tickSince(startedAt int64) int64 {
-	c := ui.Current()
+	locale := ui.Current().Locale()
 	ms := max(a.now().UnixMilli()-startedAt, 0)
-	ui.OnCleanup(c.After(time.Second-time.Duration(ms%1000)*time.Millisecond, viewstate.Refresh))
-	return ms
+	first := time.Second - time.Duration(ms%1000)*time.Millisecond
+	clock := a.agentClockAfter(first, time.Second)
+	return func() string {
+		return tasks.FormatElapsedIn(locale, max(clock().UnixMilli()-startedAt, 0))
+	}
 }
 
 func todoPositionCount(l []sessionproto.Todo) int {

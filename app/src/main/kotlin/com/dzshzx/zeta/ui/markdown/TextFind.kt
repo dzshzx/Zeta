@@ -17,11 +17,16 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import com.dzshzx.zeta.ui.components.INLINE_CODE_BREAK
+import com.dzshzx.zeta.ui.components.INLINE_CODE_PAD
+import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.inlineCodeSyntheticMask
+import com.dzshzx.zeta.ui.components.inlineCodeHasLeadingBreak
+import com.dzshzx.zeta.ui.components.inlineCodeHasPads
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.textHighlight
+import java.util.Arrays
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 页面内查找：给正文加高亮。由聊天页提供，Markdown 文字块和提问气泡读取。 */
@@ -150,22 +155,77 @@ internal fun AnnotatedString.findOccurrencesMapped(query: String): List<FindHit>
 
 private fun AnnotatedString.buildSearchableText(needOffsets: Boolean): SearchableText {
     val inline = getStringAnnotations(InlineContentTag, 0, length)
-    val skipMarks = inlineCodeSyntheticMask()
-    if (inline.isEmpty() && skipMarks == null) return SearchableText(text, sourceOffsets = null)
+    val codeRanges = getStringAnnotations(INLINE_CODE_TAG, 0, length)
+    val hasCodeSynthetic = codeRanges.any {
+        inlineCodeHasPads(it.item) || inlineCodeHasLeadingBreak(it.item)
+    }
+    if (inline.isEmpty() && !hasCodeSynthetic) return SearchableText(text, sourceOffsets = null)
 
     val chars = text.toCharArray()
-    for (range in inline) chars.fill(UNSEARCHABLE, range.start, range.end)
-    if (skipMarks == null) return SearchableText(String(chars), sourceOffsets = null)
+    for (range in inline) {
+        val start = range.start.coerceAtLeast(0)
+        val end = range.end.coerceAtMost(chars.size)
+        if (start < end) chars.fill(UNSEARCHABLE, start, end)
+    }
+    if (!hasCodeSynthetic) return SearchableText(String(chars), sourceOffsets = null)
 
-    val offsets = if (needOffsets) IntArray(length) else null
+    // 只记录合成字符下标（最多 3 * codeRanges.size），避免分配整段 BooleanArray(length)。
+    val skips = IntArray(codeRanges.size * 3)
+    var skipCount = 0
+    var sorted = true
+    var last = -1
+    for (range in codeRanges) {
+        val start = range.start
+        val end = range.end
+        if (
+            inlineCodeHasLeadingBreak(range.item) &&
+                start in 1..chars.size &&
+                text[start - 1] == INLINE_CODE_BREAK
+        ) {
+            val idx = start - 1
+            if (idx < last) sorted = false
+            last = idx
+            skips[skipCount++] = idx
+        }
+        if (inlineCodeHasPads(range.item) && start >= 0 && end <= chars.size && end - start >= 2) {
+            if (text[start] == INLINE_CODE_PAD) {
+                if (start < last) sorted = false
+                last = start
+                skips[skipCount++] = start
+            }
+            val right = end - 1
+            if (text[right] == INLINE_CODE_PAD) {
+                if (right < last) sorted = false
+                last = right
+                skips[skipCount++] = right
+            }
+        }
+    }
+    if (skipCount == 0) return SearchableText(String(chars), sourceOffsets = null)
+    if (!sorted) Arrays.sort(skips, 0, skipCount)
+    var uniqueSkips = 0
+    var prev = -1
+    for (k in 0 until skipCount) {
+        val idx = skips[k]
+        if (idx != prev) {
+            skips[uniqueSkips++] = idx
+            prev = idx
+        }
+    }
+
+    val offsets = if (needOffsets) IntArray(chars.size - uniqueSkips) else null
     var kept = 0
+    var skipPos = 0
     for (i in chars.indices) {
-        if (skipMarks[i]) continue
+        if (skipPos < uniqueSkips && skips[skipPos] == i) {
+            skipPos++
+            continue
+        }
         chars[kept] = chars[i]
         offsets?.set(kept, i)
         kept++
     }
-    return SearchableText(chars.concatToString(0, kept), offsets?.copyOf(kept))
+    return SearchableText(chars.concatToString(0, kept), offsets)
 }
 
 @Composable
@@ -231,18 +291,28 @@ fun FindableText(
                 place[1] = it
                 report()
             }
+    val layoutCallback: ((TextLayoutResult) -> Unit)? =
+        when {
+            place == null && onTextLayout == null && backdrop == null -> null
+            place == null && onTextLayout == null && backdrop != null ->
+                remember(backdrop) { backdrop::onTextLayout }
+            else ->
+                remember(place, backdrop, onTextLayout, current, finder) {
+                    { result: TextLayoutResult ->
+                        place?.set(0, result)
+                        backdrop?.onTextLayout(result)
+                        onTextLayout?.invoke(result)
+                        report()
+                    }
+                }
+        }
     SelectableText(
         text = shown,
         modifier = positioned.inlineCodeBackdrop(backdrop),
         color = color,
         softWrap = softWrap,
         inlineContent = inlineContent,
-        onTextLayout = {
-            place?.set(0, it)
-            backdrop?.onTextLayout(it)
-            onTextLayout?.invoke(it)
-            report()
-        },
+        onTextLayout = layoutCallback,
         style = style,
     )
 }

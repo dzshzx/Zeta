@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -178,6 +180,7 @@ internal fun rememberDiffContextExpander(
     }
 }
 
+@Stable
 internal class DiffContextExpander(
     val canLoad: Boolean,
     private val loadLines: suspend () -> List<String>?,
@@ -279,23 +282,23 @@ internal fun CopyPathMenu(
         return
     }
     val context = LocalContext.current
-    val pathLabel = Strings.chatCopyFilePath()
-    val fileName = remember(path) { copyableFileName(path) }
-    val fileNameLabel = Strings.chatCopyFileName()
-    val entries =
-        remember(context, path, pathLabel, fileName, fileNameLabel) {
+    val latestPath by rememberUpdatedState(path)
+    LongPressMenu(
+        entries = {
+            val currentPath = latestPath
+            val fileName = copyableFileName(currentPath)
             val items = buildList {
                 add(
                     MenuItem(
-                        pathLabel,
+                        Strings.chatCopyFilePath(),
                         MiuixSymbolIcons.Copy,
-                        { copyText(context, "path", path) },
+                        { copyText(context, "path", currentPath) },
                     ),
                 )
                 if (fileName != null) {
                     add(
                         MenuItem(
-                            fileNameLabel,
+                            Strings.chatCopyFileName(),
                             MiuixSymbolIcons.Copy,
                             { copyText(context, "filename", fileName) },
                         ),
@@ -303,8 +306,11 @@ internal fun CopyPathMenu(
                 }
             }
             listOf(MenuEntry(items = items))
-        }
-    LongPressMenu(entries = entries, modifier = modifier, content = content)
+        },
+        modifier = modifier,
+        enabled = path.isNotBlank(),
+        content = content,
+    )
 }
 
 @Composable

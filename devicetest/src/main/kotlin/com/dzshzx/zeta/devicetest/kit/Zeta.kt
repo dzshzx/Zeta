@@ -142,7 +142,15 @@ object Zeta {
     fun send(text: String) {
         composer().text = text
         waitUntil("输入框里是「$text」", 5_000) { Device.ui.hasObject(inputBox().text(text)) }
-        waitFor("发送键就绪可点", 15_000) { sendKey() }.tap("发送")
+        // 冷启动刚进页时导航栏边衬可能仍在渐进抬升，等发送键坐标连续两次停稳后再点，避免点击落到按钮移动前的旧位置。
+        tapSettled(
+            what = "发送",
+            timeoutMs = 15_000,
+            pollMs = 250,
+            key = { it.visibleBounds },
+            accept = { !it.isEmpty },
+            find = ::sendKey,
+        )
         waitUntil("输入框清空（发出去了）", 10_000) { !Device.ui.hasObject(inputBox().text(text)) }
     }
 

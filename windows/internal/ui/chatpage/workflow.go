@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -118,26 +119,42 @@ func (a *Page) workflowStop(p *chatPane, page chat.WorkflowPage) func() {
 func (a *Page) workflowSummary(page chat.WorkflowPage) {
 	c := ui.Current()
 	k := widget.Of()
+	locale := c.Locale()
 	type part struct {
-		text  string
-		color s.Color
+		text   string
+		textFn func() string
+		color  s.Color
 	}
 	var parts []part
 	add := func(text string, color s.Color) {
 		if text != "" {
-			parts = append(parts, part{text, color})
+			parts = append(parts, part{text: text, color: color})
 		}
 	}
 	switch page.Mark {
 	case chat.WorkflowFailed:
-		add(page.Mark.Text(c.Locale()), k.Error)
+		add(page.Mark.Text(locale), k.Error)
 	case chat.WorkflowStopped:
-		add(page.Mark.Text(c.Locale()), k.Secondary)
+		add(page.Mark.Text(locale), k.Secondary)
 	}
 	add(page.Summary, k.Secondary)
 	add(page.Failures, k.Error)
-	if ms := a.runElapsed(page.WorkflowRun); ms > 0 {
-		add(locales.WorkflowElapsed(tasks.FormatElapsedIn(c.Locale(), ms)), k.Secondary)
+	if r := page.WorkflowRun; r.StartedAt > 0 && (r.EndedAt > 0 || r.Running()) {
+		if r.EndedAt > 0 {
+			if ms := max(r.EndedAt-r.StartedAt, 0); ms > 0 {
+				add(locales.WorkflowElapsed(tasks.FormatElapsedIn(locale, ms)), k.Secondary)
+			}
+		} else {
+			ms := max(a.now().UnixMilli()-r.StartedAt, 0)
+			first := time.Second - time.Duration(ms%1000)*time.Millisecond
+			clock := a.agentClockAfter(first, time.Second)
+			parts = append(parts, part{
+				textFn: func() string {
+					return locales.WorkflowElapsed(tasks.FormatElapsedIn(locale, max(clock().UnixMilli()-r.StartedAt, 0)))
+				},
+				color: k.Secondary,
+			})
+		}
 	}
 	add(page.Tokens, k.Secondary)
 
@@ -153,7 +170,11 @@ func (a *Page) workflowSummary(page chat.WorkflowPage) {
 					if i > 0 {
 						ui.Text(" · ").Key("sep" + strconv.Itoa(i))
 					}
-					ui.Text(pt.text).Key(i).Style(s.TextColor(pt.color))
+					if pt.textFn != nil {
+						ui.Text(pt.textFn).Key(i).Style(s.TextColor(pt.color))
+					} else {
+						ui.Text(pt.text).Key(i).Style(s.TextColor(pt.color))
+					}
 				}
 			}).Style(s.FontSize(widget.SizeBodyS), s.FontFeatures("tnum"), s.TextColor(k.Secondary))
 		})

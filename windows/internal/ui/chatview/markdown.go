@@ -110,6 +110,7 @@ type Document struct {
 	opts         markdown.Options
 	theme        markdown.Theme
 	wrapFallback bool
+	prepared     *preparedDisplayCache
 }
 
 func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(string), openAt func(string, int, int), openConversation func(string)) {
@@ -124,7 +125,7 @@ func openDocumentLink(view *markdown.ViewElement, raw string, openFile func(stri
 
 // NewDocument 建一个。
 func NewDocument() *Document {
-	d := &Document{wrapFallback: true, MermaidCache: NewMermaidCache(0)}
+	d := &Document{wrapFallback: true, MermaidCache: NewMermaidCache(0), prepared: newPreparedDisplayCache(0, 0)}
 	d.opts.Theme = &d.theme
 	codeHandler := CodeBlockHandler(&d.opts, d.wrapLines, d.setWrapLines)
 	d.opts.CodeBlock = codeHandler
@@ -143,11 +144,12 @@ func NewDocument() *Document {
 		})
 	}
 	installRichCodeBlocks(&d.opts, richBlockHooks{
-		opts:         &d.opts,
-		fallbackCode: codeHandler,
-		getWrap:      d.wrapLines,
-		setWrap:      d.setWrapLines,
-		resolveBase:  d.resolveBase,
+		opts:           &d.opts,
+		fallbackCode:   codeHandler,
+		getWrap:        d.wrapLines,
+		setWrap:        d.setWrapLines,
+		resolveBase:    d.resolveBase,
+		prepareDisplay: d.preparedMarkdown,
 		onOpenFile: func(p string) {
 			if d.OnOpenFile != nil {
 				d.OnOpenFile(p)
@@ -203,6 +205,15 @@ func (d *Document) setWrapLines(on bool) {
 	}
 }
 
+func (d *Document) preparedMarkdown(src, cwd, home string, streaming bool) string {
+	if d.prepared == nil {
+		d.prepared = newPreparedDisplayCache(0, 0)
+	}
+	return d.prepared.getOrCompute("", src, cwd, home, streaming, func() string {
+		return mathtex.Source(prepareMarkdownDisplay(src, cwd, home, streaming))
+	})
+}
+
 // View 排 text，使用当前窗口配色，代码块订阅全局 WrapLines；file:// 链接点击复制路径，其余交给系统打开。
 func (d *Document) View(text string) ui.Element {
 	var view *markdown.ViewElement
@@ -217,7 +228,7 @@ func (d *Document) View(text string) ui.Element {
 		styleMarkdown(&d.theme, nil)
 	}
 	cwd, home := d.resolveBase()
-	view = markdown.View(mathtex.Source(prepareMarkdownDisplay(text, cwd, home, false)), &d.opts)
+	view = markdown.View(d.preparedMarkdown(text, cwd, home, false), &d.opts)
 	return view.Element
 }
 

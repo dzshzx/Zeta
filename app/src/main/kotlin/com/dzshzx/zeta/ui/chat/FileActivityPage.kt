@@ -519,7 +519,7 @@ private fun FileActivityListPageBody(
             key = { index, _ -> index },
             contentType = { _, _ -> "file_list_line" },
         ) { index, line ->
-            val link = line.toFileLinkTarget()
+            val link = remember(line) { line.toFileLinkTarget() }
             val clickableMod =
                 if (link != null && onOpenLink != null) {
                     Modifier.clickable(role = Role.Button) {

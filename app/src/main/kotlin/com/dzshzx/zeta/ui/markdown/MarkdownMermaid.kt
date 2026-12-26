@@ -185,13 +185,18 @@ internal object MermaidEngine {
         }
     }
 
+    private val sha256Local =
+        object : ThreadLocal<MessageDigest>() {
+            override fun initialValue(): MessageDigest = MessageDigest.getInstance("SHA-256")
+        }
+
     fun cacheKey(
         code: String,
         dark: Boolean,
         backgroundArgb: Int = android.graphics.Color.WHITE,
         edgePx: Int = MAX_RASTER_EDGE_PX,
     ): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+        val digest = sha256Local.get()!!.apply { reset() }
         digest.update(if (dark) 1 else 0)
         digest.update((backgroundArgb ushr 24).toByte())
         digest.update((backgroundArgb ushr 16).toByte())
@@ -204,6 +209,9 @@ internal object MermaidEngine {
         digest.update(code.toByteArray(Charsets.UTF_8))
         return "mermaid:" + digest.digest().toHexString()
     }
+
+    internal fun cachedByKey(key: String): MermaidRenderResult? =
+        if (overrideRenderer != null) null else cache.get(key)
 
     /** 已经渲染过的图，没有时为 null；供界面首帧直接显示。 */
     fun cached(
@@ -221,6 +229,7 @@ internal object MermaidEngine {
         dark: Boolean,
         backgroundArgb: Int = android.graphics.Color.WHITE,
         edgePx: Int = MAX_RASTER_EDGE_PX,
+        precomputedKey: String? = null,
     ): MermaidRenderResult {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return MermaidRenderResult.Failed("empty")
@@ -228,7 +237,9 @@ internal object MermaidEngine {
             return it.render(context, trimmed, dark)
         }
         val clampedEdge = edgePx.coerceIn(MIN_RASTER_EDGE_PX, MAX_RASTER_EDGE_PX)
-        val key = cacheKey(trimmed, dark, backgroundArgb, clampedEdge)
+        val key =
+            if (precomputedKey != null && clampedEdge == edgePx) precomputedKey
+            else cacheKey(trimmed, dark, backgroundArgb, clampedEdge)
         cache.get(key)?.let {
             return it
         }
@@ -595,23 +606,39 @@ internal fun MermaidBlockView(
             if (containerWidthPx > 0) containerWidthPx else fallbackWidthPx,
         )
 
+    val trimmedCode = remember(block.code) { block.code.trim() }
+    val clampedEdgePx =
+        rasterEdgePx.coerceIn(MermaidEngine.MIN_RASTER_EDGE_PX, MermaidEngine.MAX_RASTER_EDGE_PX)
+    val cacheKey =
+        remember(trimmedCode, dark, bgArgb, clampedEdgePx) {
+            MermaidEngine.cacheKey(trimmedCode, dark, bgArgb, clampedEdgePx)
+        }
     val cached =
-        remember(block.code, dark, bgArgb, rasterEdgePx) {
-            MermaidEngine.cached(block.code, dark, bgArgb, rasterEdgePx)
+        remember(cacheKey, MermaidEngine.overrideRenderer) {
+            MermaidEngine.cachedByKey(cacheKey)
         }
-    val rendered by
-        produceState<MermaidRenderResult>(
-            MermaidRenderResult.Loading,
-            block.code,
-            dark,
-            bgArgb,
-            rasterEdgePx,
-        ) {
-            if (cached != null) return@produceState
-            value = MermaidRenderResult.Loading
-            value = MermaidEngine.render(context, block.code, dark, bgArgb, rasterEdgePx)
-        }
-    val renderState = cached ?: rendered
+    val renderState =
+        cached
+            ?: produceState<MermaidRenderResult>(
+                    MermaidRenderResult.Loading,
+                    cacheKey,
+                    trimmedCode,
+                    dark,
+                    bgArgb,
+                    clampedEdgePx,
+                ) {
+                    value = MermaidRenderResult.Loading
+                    value =
+                        MermaidEngine.render(
+                            context = context,
+                            code = trimmedCode,
+                            dark = dark,
+                            backgroundArgb = bgArgb,
+                            edgePx = clampedEdgePx,
+                            precomputedKey = cacheKey,
+                        )
+                }
+                .value
 
     // 语法错误或无法渲染时优雅回退为源码框
     if (renderState is MermaidRenderResult.Failed) {

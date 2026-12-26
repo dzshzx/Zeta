@@ -253,22 +253,19 @@ func (a *Page) chatSubpage(p *chatPane) bool {
 // 任务列表下面的说明是 locales.TasksListFooter。桌面版的列表不留清除已结束的按钮：结束了的由核心留最近 20 个。
 
 func (a *Page) taskListPage(p *chatPane) {
-	c := ui.Current()
 	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
 	widget.Header(locales.TasksTitle(), func() { a.back(p) })
 	widget.Body("tasks", func() {
 		ui.DynamicOn(viewstate.Changes(), func(uint64) {
-			if a.chatTasksBody(p, a.chatTitle(p)) {
-				ui.OnCleanup(c.After(time.Second, viewstate.Refresh))
-			}
+			a.chatTasksBody(p, a.chatTitle(p))
 		})
 	})
 }
 
-func (a *Page) chatTasksBody(p *chatPane, groupTitle string) (running bool) {
+func (a *Page) chatTasksBody(p *chatPane, groupTitle string) {
 	if p == nil {
 		noTasks()
-		return false
+		return
 	}
 	hasTree := hasAgentTreeEntry(p.state)
 	hasSwarm := chat.HasSwarmBoard(p.state.Swarm)
@@ -288,12 +285,11 @@ func (a *Page) chatTasksBody(p *chatPane, groupTitle string) (running bool) {
 		if !agents.any() && !hasTree && !hasSwarm && len(p.crews.runs) == 0 {
 			noTasks()
 		}
-		return false
+		return
 	}
 	widget.Group(groupTitle, locales.TasksListFooter(), func(l *widget.List) {
-		running = a.taskRows(l, p, list)
+		a.taskRows(l, p, list)
 	})
-	return running
 }
 
 func noTasks() {
@@ -302,17 +298,22 @@ func noTasks() {
 	})
 }
 
-// taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页与工作区任务页共用）；返回有没有在跑的。
-// 子代理单独在 agentPanelList 中列出。
-func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running bool) {
+// taskRows 是一个对话的后台任务，一行一个，点一个看详情（这个对话的列表页与工作区任务页共用）。
+// 运行中任务共用同一个局部时钟驱动耗时文案，不触发全窗 viewstate.Refresh。
+func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) {
+	var clock func() time.Time
+	for _, t := range list {
+		if t.Running() {
+			clock = a.agentClock(time.Second)
+			break
+		}
+	}
 	now := a.now().UnixMilli()
 	for _, t := range list {
-		running = running || t.Running()
 		state, stateTone := taskState(t.State, t.Stopping)
 		row := widget.Row{
 			Key:             t.ID,
 			Title:           taskTitle(t),
-			Summary:         taskSummary(t, now),
 			SummaryMaxLines: 2,
 			Arrow:           true,
 			End: func() {
@@ -320,9 +321,14 @@ func (a *Page) taskRows(l *widget.List, p *chatPane, list []tasks.Task) (running
 			},
 			OnClick: func() { a.openTask(p, t) },
 		}
+		if t.Running() && clock != nil {
+			task := t
+			row.SummaryFn = func() string { return taskSummary(task, clock().UnixMilli()) }
+		} else {
+			row.Summary = taskSummary(t, now)
+		}
 		l.Row(row)
 	}
-	return running
 }
 
 func findTask(s chat.State, id string) (tasks.Task, bool) {
@@ -335,7 +341,6 @@ func findTask(s chat.State, id string) (tasks.Task, bool) {
 }
 
 func (a *Page) taskPage(p *chatPane, v *taskView) {
-	c := ui.Current()
 	ui.Shortcut(0, ui.KeyEscape, viewstate.Action(func() { a.back(p) }))
 	title := func() string {
 		if t, ok := findTask(p.state, v.id); ok {
@@ -374,9 +379,6 @@ func (a *Page) taskPage(p *chatPane, v *taskView) {
 			if v.watching {
 				a.outputBlock(p, v)
 			}
-			if t.Running() {
-				ui.OnCleanup(c.After(time.Second, viewstate.Refresh))
-			}
 		})
 	})
 }
@@ -403,12 +405,17 @@ func (a *Page) taskInfo(p *chatPane, t tasks.Task) {
 }
 
 func (a *Page) elapsedRow(l *widget.List, t tasks.Task) {
-	c := ui.Current()
-	elapsed := locales.TasksElapsedDone()
+	locale := ui.Current().Locale()
 	if t.Running() {
-		elapsed = locales.TasksElapsedRunning()
+		clock := a.agentClock(time.Second)
+		task := t
+		l.Row(widget.Row{
+			Title:   locales.TasksElapsedRunning(),
+			ValueFn: func() string { return tasks.FormatElapsedIn(locale, task.ElapsedMs(clock().UnixMilli())) },
+		})
+		return
 	}
-	l.Row(widget.Row{Title: elapsed, Value: tasks.FormatElapsedIn(c.Locale(), t.ElapsedMs(a.now().UnixMilli()))})
+	l.Row(widget.Row{Title: locales.TasksElapsedDone(), Value: tasks.FormatElapsedIn(locale, t.ElapsedMs(a.now().UnixMilli()))})
 }
 
 func (a *Page) ownerAndStopRows(l *widget.List, p *chatPane, t tasks.Task) {

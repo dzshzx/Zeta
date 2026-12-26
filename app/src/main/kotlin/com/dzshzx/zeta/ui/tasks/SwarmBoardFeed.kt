@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -209,13 +211,21 @@ private fun SwarmPostCard(
     onLocateSeq: (Int) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val targetBg = if (highlighted) colors.primary.copy(alpha = 0.14f) else cardSurfaceColor()
-    val containerColor by
-        animateColorAsState(
-            targetValue = targetBg,
-            animationSpec = ZetaMotion.effectsStandard(),
-            label = "swarm-post-bg",
-        )
+    var everHighlighted by remember { mutableStateOf(highlighted) }
+    if (highlighted) everHighlighted = true
+    val containerColor =
+        if (everHighlighted) {
+            val animated by
+                animateColorAsState(
+                    targetValue =
+                        if (highlighted) colors.primary.copy(alpha = 0.14f) else cardSurfaceColor(),
+                    animationSpec = ZetaMotion.effectsStandard(),
+                    label = "swarm-post-bg",
+                )
+            animated
+        } else {
+            cardSurfaceColor()
+        }
     val isBrief = msg.kind.equals("brief", ignoreCase = true)
 
     Box(

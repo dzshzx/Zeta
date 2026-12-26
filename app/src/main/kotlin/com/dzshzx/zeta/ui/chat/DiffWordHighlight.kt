@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.collection.LruCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -15,8 +16,64 @@ private const val MAX_WORD_DIFF_LINE_CHARS = 1_000
 private const val MAX_WORD_DIFF_TOKENS = 256
 private const val MIN_PAIR_SIMILARITY_UNEQUAL = 0.45f
 private const val MIN_PAIR_SIMILARITY_EQUAL = 0.25f
+private const val DIFF_HUNK_CACHE_BUDGET_BYTES = 2 * 1024 * 1024
+private const val DIFF_HUNK_CACHE_MIN_WEIGHT = 256
 
-private data class WordToken(val start: Int, val end: Int, val text: String)
+private data class WordToken(
+    val start: Int,
+    val end: Int,
+    val text: String,
+    val nonBlankWeight: Int,
+)
+
+private class DiffHunkCacheKey(
+    val filePath: String,
+    val maxLineChars: Int,
+    val kinds: ByteArray,
+    val rawTexts: Array<String>,
+) {
+    private val cachedHash: Int = run {
+        var h = filePath.hashCode()
+        h = 31 * h + maxLineChars
+        h = 31 * h + kinds.contentHashCode()
+        h = 31 * h + rawTexts.contentHashCode()
+        h
+    }
+
+    override fun hashCode(): Int = cachedHash
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is DiffHunkCacheKey) return false
+        return cachedHash == other.cachedHash &&
+            maxLineChars == other.maxLineChars &&
+            filePath == other.filePath &&
+            kinds.contentEquals(other.kinds) &&
+            rawTexts.contentEquals(other.rawTexts)
+    }
+}
+
+private class CachedDiffHunkAnalysis(
+    val displayTexts: List<String>,
+    val syntaxByLine: Array<List<SyntaxSpan>>,
+    val wordDiffRanges: Array<List<IntRange>>,
+    val approxBytes: Int,
+)
+
+private val diffHunkCache =
+    object : LruCache<DiffHunkCacheKey, CachedDiffHunkAnalysis>(DIFF_HUNK_CACHE_BUDGET_BYTES) {
+        override fun sizeOf(key: DiffHunkCacheKey, value: CachedDiffHunkAnalysis): Int =
+            maxOf(value.approxBytes, DIFF_HUNK_CACHE_MIN_WEIGHT)
+    }
+
+private val diffHunkCacheHitCounter = java.util.concurrent.atomic.AtomicLong(0L)
+
+internal fun diffHunkCacheHitCountForTest(): Long = diffHunkCacheHitCounter.get()
+
+internal fun resetDiffHunkCacheForTest() {
+    diffHunkCache.evictAll()
+    diffHunkCacheHitCounter.set(0L)
+}
 
 /**
  * 两阶段 Diff 行渲染管线：
@@ -34,13 +91,10 @@ internal fun highlightDiffHunkLines(
     maxLineChars: Int = 400,
 ): List<AnnotatedString> {
     if (lines.isEmpty()) return emptyList()
-    val displayTexts = List(lines.size) { displayLine(lines[it].text, maxLineChars) }
-
-    // 阶段 1：分别对旧侧/新侧语义分词
-    val syntaxByLine = computeSideAwareSyntaxSpans(lines, displayTexts, filePath)
-
-    // 阶段 2：相邻 Removed + Added 块词级行内 Diff
-    val wordDiffRanges = computeHunkWordDiffRanges(lines, displayTexts)
+    val analysis = analyzeDiffHunk(lines, filePath, maxLineChars)
+    val displayTexts = analysis.displayTexts
+    val syntaxByLine = analysis.syntaxByLine
+    val wordDiffRanges = analysis.wordDiffRanges
 
     return List(lines.size) { idx ->
         val text = displayTexts[idx]
@@ -78,6 +132,37 @@ internal fun highlightDiffHunkLines(
             }
         }
     }
+}
+
+private fun analyzeDiffHunk(
+    lines: List<DiffLine>,
+    filePath: String,
+    maxLineChars: Int,
+): CachedDiffHunkAnalysis {
+    val key =
+        DiffHunkCacheKey(
+            filePath = filePath,
+            maxLineChars = maxLineChars,
+            kinds = ByteArray(lines.size) { lines[it].kind.ordinal.toByte() },
+            rawTexts = Array(lines.size) { lines[it].text },
+        )
+    diffHunkCache[key]?.let {
+        diffHunkCacheHitCounter.incrementAndGet()
+        return it
+    }
+    val displayTexts = List(lines.size) { displayLine(lines[it].text, maxLineChars) }
+    // 阶段 1：分别对旧侧/新侧语义分词
+    val syntaxByLine = computeSideAwareSyntaxSpans(lines, displayTexts, filePath)
+    // 阶段 2：相邻 Removed + Added 块词级行内 Diff
+    val wordDiffRanges = computeHunkWordDiffRanges(lines, displayTexts)
+    var approxBytes = filePath.length * 2 + lines.size * 32
+    for (i in lines.indices) {
+        approxBytes +=
+            displayTexts[i].length * 2 + syntaxByLine[i].size * 16 + wordDiffRanges[i].size * 16
+    }
+    val result = CachedDiffHunkAnalysis(displayTexts, syntaxByLine, wordDiffRanges, approxBytes)
+    diffHunkCache.put(key, result)
+    return result
 }
 
 private fun computeSideAwareSyntaxSpans(
@@ -193,7 +278,6 @@ internal fun computeHunkWordDiffRanges(
                 val rTok = remTokenized[r] ?: continue
                 var bestAdd = -1
                 var bestSim = MIN_PAIR_SIMILARITY_UNEQUAL
-                var bestRanges: Pair<List<IntRange>, List<IntRange>>? = null
                 for (a in nextAdd until addCount) {
                     val aTok = addTokenized[a] ?: continue
                     val match =
@@ -201,15 +285,22 @@ internal fun computeHunkWordDiffRanges(
                             rTok,
                             aTok,
                             minSimilarity = bestSim,
-                            computeRanges = true,
+                            computeRanges = false,
                         )
                     if (match != null) {
                         bestSim = match.similarity
                         bestAdd = a
-                        bestRanges = match.ranges
                     }
                 }
                 if (bestAdd >= 0) {
+                    val bestRanges =
+                        matchTokenizedLines(
+                                rTok,
+                                addTokenized[bestAdd]!!,
+                                minSimilarity = bestSim,
+                                computeRanges = true,
+                            )
+                            ?.ranges
                     if (bestRanges != null) {
                         out[remStart + r] = bestRanges.first
                         out[addStart + bestAdd] = bestRanges.second
@@ -254,15 +345,23 @@ private fun matchTokenizedLines(
     }
     val denom = oldLine.nonBlankCount + newLine.nonBlankCount
     if (denom == 0) return null
+    // 长度上界早退剪枝：用严格 < 保持与原判定 (>= 胜出覆盖) 完全一致
+    val minNonBlank = minOf(oldLine.nonBlankCount, newLine.nonBlankCount)
+    if ((2f * minNonBlank) / denom.toFloat() < minSimilarity) return null
+    if (!computeRanges) {
+        val commonChars = computeTokenLcsCommonChars(oldLine.tokens, newLine.tokens)
+        val similarity = (2f * commonChars) / denom.toFloat()
+        return if (similarity < minSimilarity) null
+        else WordDiffMatch(similarity = similarity, ranges = null)
+    }
+
     val lcs = computeTokenLcs(oldLine.tokens, newLine.tokens)
     var commonChars = 0
     for (pair in lcs) {
-        val tok = oldLine.tokens[pair.first]
-        if (!tok.text.isBlank()) commonChars += tok.end - tok.start
+        commonChars += oldLine.tokens[pair.first].nonBlankWeight
     }
     val similarity = (2f * commonChars) / denom.toFloat()
     if (similarity < minSimilarity) return null
-    if (!computeRanges) return WordDiffMatch(similarity = similarity, ranges = null)
 
     val matchedOld = BooleanArray(oldLine.tokens.size)
     val matchedNew = BooleanArray(newLine.tokens.size)
@@ -309,7 +408,7 @@ private fun tokenizeWords(line: String): List<WordToken> {
                     if (!Character.isLetterOrDigit(nCp) && nCp != '_'.code) break
                     i += nStep
                 }
-                out += WordToken(start, i, line.substring(start, i))
+                out += WordToken(start, i, line.substring(start, i), i - start)
             }
             Character.isWhitespace(cp) || Character.isSpaceChar(cp) -> {
                 val start = i
@@ -323,15 +422,79 @@ private fun tokenizeWords(line: String): List<WordToken> {
                     if (!Character.isWhitespace(nCp) && !Character.isSpaceChar(nCp)) break
                     i += nStep
                 }
-                out += WordToken(start, i, line.substring(start, i))
+                out += WordToken(start, i, line.substring(start, i), 0)
             }
             else -> {
-                out += WordToken(i, i + step, line.substring(i, i + step))
+                val tokText = line.substring(i, i + step)
+                out +=
+                    WordToken(
+                        i,
+                        i + step,
+                        tokText,
+                        if (tokText.isBlank()) 0 else step,
+                    )
                 i += step
             }
         }
     }
     return out
+}
+
+/** 1D 双行滚动 DP 仅计算 LCS 非空白字符总长，按与 [computeTokenLcs] 回溯完全一致的 tie-breaking（>= 优先 i++）累加。 */
+private fun computeTokenLcsCommonChars(
+    a: List<WordToken>,
+    b: List<WordToken>,
+): Int {
+    val m = a.size
+    val n = b.size
+    var prefix = 0
+    var commonChars = 0
+    while (prefix < m && prefix < n && a[prefix].text == b[prefix].text) {
+        commonChars += a[prefix].nonBlankWeight
+        prefix++
+    }
+    var suffix = 0
+    while (
+        suffix < (m - prefix) &&
+            suffix < (n - prefix) &&
+            a[m - 1 - suffix].text == b[n - 1 - suffix].text
+    ) {
+        commonChars += a[m - 1 - suffix].nonBlankWeight
+        suffix++
+    }
+    val midM = m - prefix - suffix
+    val midN = n - prefix - suffix
+    if (midM > 0 && midN > 0) {
+        var prevLen = IntArray(midN + 1)
+        var currLen = IntArray(midN + 1)
+        var prevChars = IntArray(midN + 1)
+        var currChars = IntArray(midN + 1)
+        for (i in midM - 1 downTo 0) {
+            val aTok = a[prefix + i]
+            val at = aTok.text
+            val aw = aTok.nonBlankWeight
+            for (j in midN - 1 downTo 0) {
+                if (at == b[prefix + j].text) {
+                    currLen[j] = prevLen[j + 1] + 1
+                    currChars[j] = prevChars[j + 1] + aw
+                } else if (prevLen[j] >= currLen[j + 1]) {
+                    currLen[j] = prevLen[j]
+                    currChars[j] = prevChars[j]
+                } else {
+                    currLen[j] = currLen[j + 1]
+                    currChars[j] = currChars[j + 1]
+                }
+            }
+            val tmpLen = prevLen
+            prevLen = currLen
+            currLen = tmpLen
+            val tmpChars = prevChars
+            prevChars = currChars
+            currChars = tmpChars
+        }
+        commonChars += prevChars[0]
+    }
+    return commonChars
 }
 
 private fun computeTokenLcs(

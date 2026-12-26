@@ -18,13 +18,25 @@ import java.io.File
 internal object UpdateInstaller {
     /**
      * $2 APK，$3 它的字节数，$4 本应用的界面组件，$5 屏幕编号。APK 经管道交给 pm（同 tools/install.sh 的 `pm install -S`），
-     * 装好后在原来那块屏幕上重新打开 Zeta：pm 换包时结束的是本应用，这段在 root 的进程里，照样做完。
+     * 装好后在原来那块屏幕上重新打开 Zeta：pm 换包时结束的是本应用，这段在 root 的进程里，照样做完； 并在后台非阻塞子 shell 里触发 Baseline Profile
+     * 落盘与 `speed-profile` 预编译，不拖慢界面恢复也不影响安装结果。
      */
-    private val ROOT_INSTALL =
+    internal val ROOT_INSTALL =
         """
         out=${'$'}(cat "${'$'}2" | pm install -r -S "${'$'}3" 2>&1)
         case "${'$'}out" in
-          *Success*) rm -f "${'$'}2"; am start --display "${'$'}5" -n "${'$'}4" >/dev/null 2>&1; echo Success ;;
+          *Success*)
+            rm -f "${'$'}2"
+            am start --display "${'$'}5" -n "${'$'}4" >/dev/null 2>&1
+            pkg=${'$'}{4%%/*}
+            case "${'$'}pkg" in
+              ''|*[!A-Za-z0-9_.]*) ;;
+              *)
+                (sleep 2; am broadcast -a androidx.profileinstaller.action.INSTALL_PROFILE "${'$'}pkg/androidx.profileinstaller.ProfileInstallReceiver" </dev/null >/dev/null 2>&1 || true; cmd package compile -m speed-profile "${'$'}pkg" </dev/null >/dev/null 2>&1 || true) </dev/null >/dev/null 2>&1 &
+                ;;
+            esac
+            echo Success
+            ;;
           *) printf '%s\n' "${'$'}out"; exit 1 ;;
         esac
         """

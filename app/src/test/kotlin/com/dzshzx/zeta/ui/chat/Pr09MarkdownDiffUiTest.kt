@@ -141,6 +141,88 @@ class Pr09MarkdownDiffUiTest : ComposeUiTest() {
     }
 
     @Test
+    fun diffWordHighlightCacheHitsAcrossPalettesAndUnequalPairingMatchesReference() {
+        resetDiffHunkCacheForTest()
+        val lines =
+            listOf(
+                DiffLine(DiffKind.Context, "fun compute(a: Int, b: Int): Int {", 1, 1),
+                DiffLine(DiffKind.Removed, "    val alpha = foo(a, b) + 1", oldLine = 2),
+                DiffLine(DiffKind.Removed, "    val tempUnused = 999", oldLine = 3),
+                DiffLine(DiffKind.Added, "    val alpha = bar(a, b) + 2", newLine = 2),
+                DiffLine(DiffKind.Added, "    val extra = computeExtra()", newLine = 3),
+                DiffLine(DiffKind.Added, "    val beta = alpha * 3", newLine = 4),
+                DiffLine(DiffKind.Context, "}", 4, 5),
+            )
+        val first =
+            highlightDiffHunkLines(
+                lines = lines,
+                filePath = "src/Compute.kt",
+                syntaxPalette = testSyntaxPalette,
+                diffPalette = testDiffPalette,
+            )
+        assertEquals(0L, diffHunkCacheHitCountForTest())
+
+        // 相同内容换用另一套配色仍应命中主题解耦 LRU 缓存，且输出应用新配色
+        val altDiffPalette =
+            DiffPalette(
+                added = testDiffPalette.added,
+                removed = testDiffPalette.removed,
+                addedBackground = testDiffPalette.addedBackground,
+                removedBackground = testDiffPalette.removedBackground,
+                addedWordBackground = Color(0x6600AA00),
+                removedWordBackground = Color(0x66AA0000),
+                number = testDiffPalette.number,
+                text = testDiffPalette.text,
+                gap = testDiffPalette.gap,
+            )
+        val second =
+            highlightDiffHunkLines(
+                lines = lines,
+                filePath = "src/Compute.kt",
+                syntaxPalette = testSyntaxPalette,
+                diffPalette = altDiffPalette,
+            )
+        assertEquals(1L, diffHunkCacheHitCountForTest())
+        assertEquals(first.map { it.text }, second.map { it.text })
+
+        val addedRange =
+            second[3].spanStyles.filter { it.item.background == altDiffPalette.addedWordBackground }
+        val removedRange =
+            second[1].spanStyles.filter {
+                it.item.background == altDiffPalette.removedWordBackground
+            }
+        assertTrue(
+            "胜出配对行 foo/bar 与 1/2 应有词级底色",
+            removedRange.isNotEmpty() && addedRange.isNotEmpty(),
+        )
+        assertTrue(
+            "removed 行 foo 应命中词级底色",
+            removedRange.any { second[1].text.substring(it.start, it.end).contains("foo") },
+        )
+        assertTrue(
+            "added 行 bar 应命中词级底色",
+            addedRange.any { second[3].text.substring(it.start, it.end).contains("bar") },
+        )
+    }
+
+    @Test
+    fun diffWordHighlightUnequalBlockTieBreakMatchesOriginal2DExpectation() {
+        // 两条候选新增行与旧行相似度完全相同（各改一个等长词），按原算法 (>= 胜出覆盖) 应匹配后者
+        val lines =
+            listOf(
+                DiffLine(DiffKind.Removed, "    val result = callOne(x, y)", oldLine = 1),
+                DiffLine(DiffKind.Added, "    val result = callTwo(x, y)", newLine = 1),
+                DiffLine(DiffKind.Added, "    val result = callSix(x, y)", newLine = 2),
+            )
+        val ranges = computeHunkWordDiffRanges(lines)
+        assertTrue("旧行应产出词级差异区间", ranges[0].isNotEmpty())
+        assertTrue("较早的等相似度候选行不应被配对", ranges[1].isEmpty())
+        assertTrue("较晚的等相似度候选行应按原 >= 规则胜出", ranges[2].isNotEmpty())
+        val changedInWinner = ranges[2].joinToString("|") { lines[2].text.substring(it) }
+        assertEquals("callSix", changedInWinner)
+    }
+
+    @Test
     fun hunkGapExpandsInStepsAndFlushesWhenUnderThreshold() {
         val h1 = DiffHunk(listOf(DiffLine(DiffKind.Context, "line 1", oldLine = 1, newLine = 1)))
         val h2 = DiffHunk(listOf(DiffLine(DiffKind.Context, "line 42", oldLine = 42, newLine = 42)))

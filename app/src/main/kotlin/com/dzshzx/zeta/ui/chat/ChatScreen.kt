@@ -984,6 +984,10 @@ private fun ConversationMessagesLayer(
     DiscardFinishedMarkdownStates(markdownCache, items)
     val turnList = remember(items) { userTurns(items) }
     val turns = remember(turnList) { TurnIndex(turnList) }
+    val turnsHolder = remember(conversation) { TurnIndexHolder(turns) }
+    SideEffect {
+        if (turnsHolder.value !== turns) turnsHolder.value = turns
+    }
     val shown = items
     val leading = if (whileStarted { conversation.earlier != null }) 1 else 0
     KeepReadingPosition(listState, shown.firstOrNull()?.id) { key ->
@@ -1002,7 +1006,7 @@ private fun ConversationMessagesLayer(
     val rows =
         remember(
             conversation,
-            turns,
+            turnsHolder,
             actions,
             find,
             prompts,
@@ -1014,7 +1018,7 @@ private fun ConversationMessagesLayer(
         ) {
             ChatRows(
                 conversation,
-                turns,
+                turnsHolder,
                 actions,
                 find,
                 prompts,

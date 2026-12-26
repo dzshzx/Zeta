@@ -23,9 +23,9 @@ import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.HorizontalDivider
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.ZetaCard
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -81,7 +81,7 @@ internal fun LazyListScope.swarmOverviewItems(
 
 @Composable
 private fun SwarmCoordinatorCard(lineup: SwarmLineup, onOpenConversation: () -> Unit) {
-    Card(
+    ZetaCard(
         Modifier.fillMaxWidth()
             .padding(horizontal = CardGroupHorizontalPadding)
             .padding(bottom = 4.dp),

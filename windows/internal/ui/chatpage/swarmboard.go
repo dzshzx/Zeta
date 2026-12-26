@@ -211,7 +211,7 @@ func (a *Page) swarmMessagesStream(p *chatPane, v *swarmView, board func() chat.
 	scroll := ui.NewScrollState()
 	list := ui.List(rows, func(r swarmMessageRow) string { return r.key }, func(r swarmMessageRow, _ ui.ListRow) {
 		widget.PageColumn().Children(func() {
-			ui.DynamicOn(viewstate.Bind(func() bool { return r.msg.Seq > 0 && r.msg.Seq == v.highlightSeq && a.now().Before(v.highlightUntil) }), func(bool) {
+			ui.DynamicOn(viewstate.Bind(func() bool { return r.msg.Seq > 0 && r.msg.Seq == v.highlightSeq }), func(bool) {
 				a.swarmMessageCard(p, v, r.msg, r.index)
 			})
 			if r.omitted > 0 {
@@ -271,7 +271,7 @@ func (a *Page) swarmLoadEarlierButton(p *chatPane, v *swarmView, omitted int) {
 func (a *Page) swarmMessageCard(p *chatPane, v *swarmView, m chat.SwarmBoardMessage, i int) {
 	k := widget.Of()
 	surface := widget.CardSurface(k)
-	if m.Seq > 0 && m.Seq == v.highlightSeq && a.now().Before(v.highlightUntil) {
+	if m.Seq > 0 && m.Seq == v.highlightSeq {
 		surface.Fill = widget.StatusFill(k, widget.StatusRunning)
 	}
 	key := strconv.Itoa(m.Seq)

@@ -7,6 +7,7 @@ import com.dzshzx.zeta.devicetest.kit.RemoteHost
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.tap
+import com.dzshzx.zeta.devicetest.kit.tapSettled
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import com.dzshzx.zeta.devicetest.kit.within
@@ -57,7 +58,15 @@ class ComposerCameraTest {
         Zeta.composer()
         assertFalse("开始时输入栏里已经有照片（上个测试留下的）", Device.ui.hasObject(thumbnail()))
 
-        waitFor("输入栏的 + 号", 10_000) { Device.ui.findObject(zeta().desc("添加附件")) }.tap("+ 号")
+        tapSettled(
+            what = "+ 号",
+            timeoutMs = 10_000,
+            pollMs = 250,
+            key = { it.visibleBounds },
+            accept = { !it.isEmpty },
+        ) {
+            Device.ui.findObject(zeta().desc("添加附件"))
+        }
         waitFor("附件菜单里的「拍照」", 5_000) { Device.ui.findObject(zeta().text("拍照")) }.tap("拍照")
         val shutter =
             waitFor("点了「拍照」相机打开（快门）", 20_000) {

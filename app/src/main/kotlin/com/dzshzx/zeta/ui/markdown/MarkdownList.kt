@@ -335,13 +335,18 @@ internal fun ListItemRow(
     val markerModifier = markerVisibility(item, scope.reveal)
     val gaps = if (list.loose) BlockGaps.Normal else BlockGaps.Compact
     val isOrdered = list.ordered && item.checked == null
-    val orderedStyle =
-        remember(style.orderedMarker) {
-            style.orderedMarker.copy(lineHeight = TextUnit.Unspecified)
-        }
     val target =
         remember(item.blocks, scope.quoteDepth, style) {
             resolveFirstLineTarget(item.blocks, scope.quoteDepth, style)
+        }
+    val needsOrderedStyle = list.ordered || target is FirstLineTarget.Rule
+    val orderedStyle =
+        if (needsOrderedStyle) {
+            remember(style.orderedMarker) {
+                style.orderedMarker.copy(lineHeight = TextUnit.Unspecified)
+            }
+        } else {
+            style.orderedMarker
         }
     val targetStyle =
         when (target) {

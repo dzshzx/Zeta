@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -72,6 +73,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import com.dzshzx.zeta.ui.components.rememberRetained
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +86,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class AskSavePrompt(val path: String, val reason: String, val off: Boolean)
@@ -602,8 +603,9 @@ private fun PathInputBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier =
-                            Modifier.squircleClip(ZetaCorner.Control)
-                                .clickable(
+                            Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = rememberSquircleIndication(ZetaCorner.Control),
                                     enabled = enabled,
                                     role = Role.Button,
                                     onClick = onSubmit,

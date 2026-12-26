@@ -254,19 +254,33 @@ private fun SessionPaneBody(
     )
 
     val rows =
-        RowContext(
-            currentSessionId = currentSessionId,
-            flash = revealState.flash,
-            statusOf = statusOf,
-            drafts = drafts,
-            sessionList = sessionList,
-            conversations = conversations,
-            pins = pins,
-            highlight = needle,
-            mode = flow.mode,
-            reorderState = reorderState,
-            actions = actions,
-        )
+        remember(
+            currentSessionId,
+            revealState.flash,
+            statusOf,
+            drafts,
+            sessionList,
+            conversations,
+            pins,
+            needle,
+            flow.mode,
+            reorderState,
+            actions,
+        ) {
+            RowContext(
+                currentSessionId = currentSessionId,
+                flash = revealState.flash,
+                statusOf = statusOf,
+                drafts = drafts,
+                sessionList = sessionList,
+                conversations = conversations,
+                pins = pins,
+                highlight = needle,
+                mode = flow.mode,
+                reorderState = reorderState,
+                actions = actions,
+            )
+        }
 
     val fadeColor = paneBaseColor()
     val density = LocalDensity.current

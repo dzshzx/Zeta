@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleShape
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.tonalFill
 import java.io.File
@@ -73,7 +74,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -469,7 +469,7 @@ private fun NativeMediaPlayerView(
                 Box(
                     modifier =
                         Modifier.aspectRatio(videoRatio)
-                            .squircleClip(ZetaCorner.Card)
+                            .clip(rememberSquircleShape(ZetaCorner.Card))
                             .background(colors.tonalFill)
                             .clickable(
                                 enabled = prepared,

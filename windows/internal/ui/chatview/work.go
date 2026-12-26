@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat/items"
-	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -43,6 +42,58 @@ const (
 	mergedPreview = 3
 )
 
+type workTimelineEntry struct {
+	stepCount int
+	rows      []items.Row
+}
+
+type workSummaryEntry struct {
+	stepCount int
+	locale    string
+	text      string
+}
+
+func workHasRunningStep(steps []items.Step) bool {
+	for i := range steps {
+		if steps[i].Running() {
+			return true
+		}
+	}
+	return false
+}
+
+func (ch *Chat) workTimeline(itemID string, steps []items.Step) []items.Row {
+	if itemID != "" {
+		if e, ok := ch.workTimelines[itemID]; ok && e.stepCount == len(steps) {
+			return e.rows
+		}
+	}
+	rows := items.Timeline(steps)
+	if itemID != "" {
+		if ch.workTimelines == nil {
+			ch.workTimelines = map[string]workTimelineEntry{}
+		}
+		ch.workTimelines[itemID] = workTimelineEntry{stepCount: len(steps), rows: rows}
+	}
+	return rows
+}
+
+func (ch *Chat) workSummary(itemID string, steps []items.Step, locale string) string {
+	if itemID != "" {
+		if e, ok := ch.workSummaries[itemID]; ok && e.stepCount == len(steps) && e.locale == locale {
+			return e.text
+		}
+	}
+	text := items.Summary(steps, locale)
+	if itemID != "" {
+		if ch.workSummaries == nil {
+			ch.workSummaries = map[string]workSummaryEntry{}
+		}
+		ch.workSummaries[itemID] = workSummaryEntry{stepCount: len(steps), locale: locale, text: text}
+	}
+	return text
+}
+
 // workGroup 画一组连续的思考与工具调用，不画外框：仅含 1 步时直接是那一步；含多步时默认折叠成左对齐的一行摘要
 // （下面露出改了哪些文件），展开后是时间轴，摘要行整行吸顶。
 func (ch *Chat) workGroup(it items.Item, row int) {
@@ -66,18 +117,18 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 				lead = iconThinking
 			}
 			stepLeadIcon(lead, running != nil && !ch.WaitingPrompt, k.Tertiary)
-			stepTitleText(func() string { return workTitle(it.Steps, tools, running, c.Locale(), !open.Get()) }).Style(style.TextColor(k.Tertiary))
+			stepTitleText(func() string { return ch.workTitle(it.ID, it.Steps, tools, running, c.Locale(), !open.Get()) }).Style(style.TextColor(k.Tertiary))
 			ch.runningStepElapsed(running)
 			widget.FoldChevron(open.Get, 16)
 		})
 		ui.Show(func() bool { return !open.Get() }, func() {
 			ch.workRunning[row] = trig
 			ch.collapsedThinking(it.Steps, tools, running, open)
-			ch.collapsedChanges(it.Steps, open)
+			ch.collapsedChanges(it.ID, it.Steps, open)
 		})
 		p.Panel(func(panel ui.Element) {
 			panel.Style(style.Width(style.Fill), style.Padding(0, 0, 6, 0))
-			rows := items.Timeline(it.Steps)
+			rows := ch.workTimeline(it.ID, it.Steps)
 			for i, r := range rows {
 				ui.Column().Key(r.ID()).Style(style.Width(style.Fill), style.Position(style.Relative)).Children(func() {
 					timelineRailLine(true, i < len(rows)-1)
@@ -277,7 +328,7 @@ func (ch *Chat) stepImages(images []items.Image) {
 	}
 }
 
-func workTitle(steps []items.Step, tools int, running *items.Step, locale string, collapsed bool) string {
+func (ch *Chat) workTitle(itemID string, steps []items.Step, tools int, running *items.Step, locale string, collapsed bool) string {
 	switch {
 	case running != nil && running.Kind == items.Tool:
 		return locales.ChatWorkRunningStep(tools, lookOf(*running, locale).title)
@@ -289,7 +340,7 @@ func workTitle(steps []items.Step, tools int, running *items.Step, locale string
 	case running != nil:
 		return locales.ChatThinking()
 	case tools > 0:
-		return items.Summary(steps, locale)
+		return ch.workSummary(itemID, steps, locale)
 	}
 	return locales.ChatThinkingDone()
 }
@@ -474,21 +525,22 @@ func (ch *Chat) liveStepOutputView(s items.Step) {
 		truncated bool
 		wrap      bool
 	}
+	wrap := viewstate.Bind(ch.wrapLines)
 	ui.DynamicOn(func() outKey {
 		if ch.StepOutputRevision != nil {
 			ch.StepOutputRevision()
 		}
 		out, ok := ch.StepOutput(s.ID)
 		if !ok || out.Error != "" {
-			return outKey{wrap: ch.wrapLines()}
+			return outKey{wrap: wrap()}
 		}
 		text := strings.TrimRight(out.Text, " \t\r\n")
-		return outKey{text: text, total: out.TotalBytes, truncated: out.Truncated, wrap: ch.wrapLines()}
+		return outKey{text: text, total: out.TotalBytes, truncated: out.Truncated, wrap: wrap()}
 	}, func(v outKey) {
 		if v.text == "" {
 			return
 		}
-		ch.liveStepOutputBlock(v.text, v.total, v.truncated)
+		ch.liveStepOutputBlock(v.text, v.total, v.truncated, v.wrap)
 	})
 }
 
@@ -567,9 +619,9 @@ func OutputHeader(total int64, truncated bool) string {
 	return locales.TasksOutputSize(attach.FormatBytes(total))
 }
 
-func (ch *Chat) outputBlock(key string, render func() ui.Element) {
+func (ch *Chat) outputBlockWrap(key string, wrapped bool, render func() ui.Element) {
 	k := widget.Of()
-	if ch.wrapLines() {
+	if wrapped {
 		ch.SelectableContent(func() ui.Element {
 			return widget.OutputSurface(k).Paint(ui.Box()).Style(style.Width(style.Fill), style.Overflow(style.Clip), style.Padding(8, 10)).Selectable().Children(func() {
 				render().Style(style.Width(style.Fill))
@@ -584,11 +636,11 @@ func (ch *Chat) outputBlock(key string, render func() ui.Element) {
 	})
 }
 
-func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated bool) {
+func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated, wrapped bool) {
 	k := widget.Of()
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4), style.Margin(2, 0, 0, 0)).Children(func() {
 		ui.Text(OutputHeader(total, truncated)).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
-		ch.outputBlock("step-live-output", func() ui.Element {
+		ch.outputBlockWrap("step-live-output", wrapped, func() ui.Element {
 			return widget.OutputText(text)
 		})
 	})
@@ -957,7 +1009,7 @@ func stepBody(s items.Step, locale string) string {
 func (ch *Chat) stepDetailView(s items.Step, detail string) {
 	if s.Kind == items.Thinking {
 		ch.SelectableContent(func() ui.Element {
-			return markdown.View(mathtex.Source(ch.prepareDisplay(detail, false)), &ch.thinking).Style(style.Width(style.Fill))
+			return markdown.View(ch.preparedMarkdownFor(s.ID, detail, false), &ch.thinking).Style(style.Width(style.Fill))
 		})
 		return
 	}
@@ -1071,8 +1123,10 @@ func formatCompactTokens(n int64) string {
 
 func (ch *Chat) stepDetailText(detail string) {
 	k := widget.Of()
-	ch.outputBlock("step-detail", func() ui.Element {
-		return widget.OutputText(detail).Style(style.LineHeight(1.2), style.TextColor(k.Secondary))
+	ui.DynamicOn(viewstate.Bind(ch.wrapLines), func(wrapped bool) {
+		ch.outputBlockWrap("step-detail", wrapped, func() ui.Element {
+			return widget.OutputText(detail).Style(style.LineHeight(1.2), style.TextColor(k.Secondary))
+		})
 	})
 }
 

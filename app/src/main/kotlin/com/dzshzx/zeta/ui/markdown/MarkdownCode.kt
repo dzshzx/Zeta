@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +65,8 @@ private const val CODE_PREVIEW_LINES = 16
 private const val CODE_PREVIEW_CHARS = 1_400
 
 internal const val CODE_LINE_GUTTER_TAG = "code_line_gutter"
+
+@Immutable private class CodeLineStarts(val offsets: IntArray)
 
 @Composable
 internal fun NestedCodeCardHeader(
@@ -155,8 +158,9 @@ internal fun CodeBlockView(
                 )
             }
         }
-    val lineStarts = remember(displayed.code) { logicalLineStartOffsets(displayed.code) }
-    val lineCount = lineStarts.size
+    val lineStarts =
+        remember(displayed.code) { CodeLineStarts(logicalLineStartOffsets(displayed.code)) }
+    val lineCount = lineStarts.offsets.size
     val showGutter = lineCount > 0
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer(cacheSize = 12)
@@ -302,7 +306,7 @@ private fun CodeBlockBody(
     scope: MarkdownScope,
     softWrap: Boolean,
     showGutter: Boolean,
-    lineStarts: IntArray,
+    lineStarts: CodeLineStarts,
     textLayout: TextLayoutResult?,
     textLength: Int,
     numberStyle: TextStyle,
@@ -378,7 +382,7 @@ private fun CodeBlockBody(
  */
 @Composable
 private fun CodeLineGutter(
-    lineStarts: IntArray,
+    lineStarts: CodeLineStarts,
     textLayout: TextLayoutResult?,
     textLength: Int,
     numberStyle: TextStyle,
@@ -422,7 +426,8 @@ private fun CodeLineGutter(
                             )
                             val layout = textLayout ?: return@onDrawBehind
                             val layoutLength = layout.layoutInput.text.length
-                            if (layout.lineCount <= 0 || lineStarts.isEmpty()) return@onDrawBehind
+                            val offsets = lineStarts.offsets
+                            if (layout.lineCount <= 0 || offsets.isEmpty()) return@onDrawBehind
                             val hasClip = drawContext.canvas.nativeCanvas.getClipBounds(clipBounds)
                             val clipTop = if (hasClip) clipBounds.top.toFloat() else 0f
                             val clipBottom =
@@ -433,11 +438,11 @@ private fun CodeLineGutter(
                                     (clipTop - topOffset).coerceAtLeast(0f),
                                 )
                             val firstCharOffset = layout.getLineStart(firstVisualLine)
-                            val search = lineStarts.binarySearch(firstCharOffset)
+                            val search = offsets.binarySearch(firstCharOffset)
                             val startIndex =
                                 if (search >= 0) search else (search.inv() - 1).coerceAtLeast(0)
-                            for (i in startIndex until lineStarts.size) {
-                                val charOffset = lineStarts[i]
+                            for (i in startIndex until offsets.size) {
+                                val charOffset = offsets[i]
                                 val visualLine =
                                     when {
                                         textLength == 0 -> 0

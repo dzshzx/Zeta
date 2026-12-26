@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
+import androidx.collection.LruCache
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,7 +41,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.ZetaStroke
@@ -51,11 +55,11 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleShape
 import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val MinColumn = 72.dp
@@ -75,6 +79,75 @@ private const val TABLE_WIDTH_SAMPLE_THRESHOLD_ROWS = 40
 private const val TABLE_WIDTH_SAMPLE_ROWS = 24
 private const val TABLE_ACTION_MIN_COLS = 4
 private const val TABLE_ACTION_MIN_ROWS = 4
+private const val TABLE_WIDTH_CACHE_MAX_ENTRIES = 128
+
+internal data class TableColumnWidthsKey(
+    val tableStart: Int,
+    val contentHash: Int,
+    val columnCount: Int,
+    val displayedRowCount: Int,
+    val availableWidthPx: Int,
+    val densityBits: Int,
+    val fontScaleBits: Int,
+    val cellFontSizeKey: Long,
+    val cellLineHeightKey: Long,
+    val cellFontFamily: Any?,
+    val headerFontSizeKey: Long,
+    val headerLineHeightKey: Long,
+    val headerFontFamily: Any?,
+    val headerFontWeight: Int,
+)
+
+private val tableColumnWidthsCache =
+    LruCache<TableColumnWidthsKey, IntArray>(TABLE_WIDTH_CACHE_MAX_ENTRIES)
+
+private fun TextUnit.metricsKey(): Long =
+    (if (isSpecified) value.toRawBits().toLong() else -1L) * 4L +
+        when {
+            isSp -> 1L
+            isEm -> 2L
+            else -> 0L
+        }
+
+internal fun tableColumnWidthsCacheKey(
+    table: MarkdownTable,
+    contentHash: Int,
+    displayedRowCount: Int,
+    availableWidthPx: Int,
+    density: Float,
+    fontScale: Float,
+    cellStyle: TextStyle,
+    headerStyle: TextStyle,
+): TableColumnWidthsKey =
+    TableColumnWidthsKey(
+        tableStart = table.start,
+        contentHash = contentHash,
+        columnCount = table.header.size,
+        displayedRowCount = displayedRowCount,
+        availableWidthPx = availableWidthPx,
+        densityBits = density.toRawBits(),
+        fontScaleBits = fontScale.toRawBits(),
+        cellFontSizeKey = cellStyle.fontSize.metricsKey(),
+        cellLineHeightKey = cellStyle.lineHeight.metricsKey(),
+        cellFontFamily = cellStyle.fontFamily,
+        headerFontSizeKey = headerStyle.fontSize.metricsKey(),
+        headerLineHeightKey = headerStyle.lineHeight.metricsKey(),
+        headerFontFamily = headerStyle.fontFamily,
+        headerFontWeight = headerStyle.fontWeight?.weight ?: 0,
+    )
+
+private fun tableContentHash(
+    header: List<MarkdownTableCell>,
+    rows: List<List<MarkdownTableCell>>,
+): Int {
+    var h = 17
+    for (cell in header) h = 31 * h + cell.text.text.hashCode()
+    for (row in rows) {
+        h = 31 * h + row.size
+        for (cell in row) h = 31 * h + cell.text.text.hashCode()
+    }
+    return h
+}
 
 /** 将 Markdown 表格导出为 RFC-4180 规范的 CSV 文本。 */
 fun markdownTableToCsv(table: MarkdownTable): String {
@@ -201,6 +274,18 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
         remember(table, fold.open) {
             if (fold.open) table.rows else table.rows.subList(0, TABLE_PREVIEW_ROWS)
         }
+    val displayedContentHash =
+        remember(table, displayedRows) { tableContentHash(table.header, displayedRows) }
+    val columnCount = table.header.size
+    val alignments = table.alignments
+    val headerStyles =
+        remember(style.tableHeader, alignments, columnCount) {
+            Array(columnCount) { column -> style.tableHeader.aligned(alignments, column) }
+        }
+    val cellStyles =
+        remember(style.table, alignments, columnCount) {
+            Array(columnCount) { column -> style.table.aligned(alignments, column) }
+        }
     val scroll = rememberScrollState()
     val overflowing by
         remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
@@ -221,20 +306,26 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
             ) {
                 TableLayout(
                     table = table,
+                    displayedRowCount = displayedRows.size,
+                    contentHash = displayedContentHash,
+                    cellStyle = style.table,
+                    headerStyle = style.tableHeader,
                     available = available,
                     grid = grid,
                     modifier =
                         Modifier.squircleBorder(Hairline, hairline, TableCorner)
-                            .squircleClip(TableCorner)
+                            .clip(rememberSquircleShape(TableCorner))
                             .drawBehind { drawGrid(grid, header, hairline) },
                 ) {
-                    val alignments = table.alignments
                     table.header.forEachIndexed { column, cell ->
-                        Cell(cell, style.tableHeader.aligned(alignments, column), scope)
+                        Cell(cell, headerStyles[column], scope)
                     }
                     for (row in displayedRows) {
                         row.forEachIndexed { column, cell ->
-                            Cell(cell, style.table.aligned(alignments, column), scope)
+                            val cellStyle =
+                                if (column < cellStyles.size) cellStyles[column]
+                                else style.table.aligned(alignments, column)
+                            Cell(cell, cellStyle, scope)
                         }
                     }
                 }
@@ -354,6 +445,10 @@ private fun Cell(cell: MarkdownTableCell, style: TextStyle, scope: MarkdownScope
 @Composable
 private fun TableLayout(
     table: MarkdownTable,
+    displayedRowCount: Int,
+    contentHash: Int,
+    cellStyle: TextStyle,
+    headerStyle: TextStyle,
     available: Int,
     grid: TableGrid,
     modifier: Modifier,
@@ -361,7 +456,18 @@ private fun TableLayout(
 ) {
     val columnCount = table.header.size
     Layout(content, modifier) { measurables, _ ->
-        measureTable(measurables, columnCount, available, grid)
+        val cacheKey =
+            tableColumnWidthsCacheKey(
+                table = table,
+                contentHash = contentHash,
+                displayedRowCount = displayedRowCount,
+                availableWidthPx = available,
+                density = density,
+                fontScale = fontScale,
+                cellStyle = cellStyle,
+                headerStyle = headerStyle,
+            )
+        measureTable(measurables, columnCount, available, cacheKey, grid)
     }
 }
 
@@ -369,10 +475,15 @@ private fun MeasureScope.measureTable(
     measurables: List<Measurable>,
     columnCount: Int,
     available: Int,
+    cacheKey: TableColumnWidthsKey,
     grid: TableGrid,
 ): MeasureResult {
     if (columnCount == 0 || measurables.isEmpty()) return layout(0, 0) {}
-    val widths = columnWidths(measurables, columnCount, available)
+    val widths =
+        tableColumnWidthsCache[cacheKey]?.takeIf { it.size == columnCount }
+            ?: columnWidths(measurables, columnCount, available).also {
+                tableColumnWidthsCache.put(cacheKey, it)
+            }
     val placeables = measurables.mapIndexed { index, measurable ->
         measurable.measure(Constraints.fixedWidth(widths[index % columnCount]))
     }

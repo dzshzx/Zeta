@@ -4,6 +4,7 @@
 package chatview
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -56,6 +58,8 @@ type Chat struct {
 	Records func(it items.Item) (items.Item, []Record)
 	// RecordsRevision 在工作流、协同队伍等记录的归属或状态改变时更新。
 	RecordsRevision func() uint64
+	// RecordVersion 可选：按工作组条目 ID 返回其关联协同/工作流记录的版本号，避免无关记录变更重建所有工作组。
+	RecordVersion func(itemID string) uint64
 	// OpenConversation：给了时，回答或思考里点击了 conversation://<id> 链接，传给它验证并在当前主机打开该会话。
 	OpenConversation func(sessionID string)
 	// HarnessShort 把工具标识转成短名（如跨 CLI 对等消息卡片显示对方来源工具）；没给时只显示对话名。
@@ -193,10 +197,22 @@ type Chat struct {
 	hidden *ui.Signal[string]
 	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
 	marks map[string]*widget.MarkdownCache
+	// promptCache 按条目 id 缓存用户消息 Markdown 预处理文本。
+	promptCache map[string]promptCacheEntry
+	// prepared 有界 LRU 缓存已完成嵌入/媒体改写与 LaTeX 归一化的 Markdown 正文。
+	prepared *preparedDisplayCache
+	// workTimelines / workSummaries 按工作组条目 id 缓存时间线与摘要文案。
+	workTimelines map[string]workTimelineEntry
+	workSummaries map[string]workSummaryEntry
 	// find 是对话内查找（find.go）。
 	find finder
 	// wrapFallback 是未提供 WrapLines 回调时的回退折行状态（默认 true）。
 	wrapFallback bool
+}
+
+type promptCacheEntry struct {
+	text      string
+	formatted string
 }
 
 type thinkingProgressState struct {
@@ -211,7 +227,10 @@ const loadAhead = 3
 func New() *Chat {
 	ch := &Chat{open: map[string]*ui.Signal[bool]{}, changes: map[string]*changeView{}, extraChanges: map[string][]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
 		details: map[string]detailText{}, toolDetails: map[string]*DetailEntry{}, toolDetailsFull: map[string]*DetailEntry{}, outputWatchRefs: map[string]int{}, outputWatchActive: map[string]bool{},
-		marks: map[string]*widget.MarkdownCache{}, MermaidCache: NewMermaidCache(0), fallbackImages: NewImageStore(0),
+		marks: map[string]*widget.MarkdownCache{}, promptCache: map[string]promptCacheEntry{},
+		prepared:      newPreparedDisplayCache(0, 0),
+		workTimelines: map[string]workTimelineEntry{}, workSummaries: map[string]workSummaryEntry{},
+		MermaidCache: NewMermaidCache(0), fallbackImages: NewImageStore(0),
 		fallbackThinkingTranslations: NewThinkingTranslateStore(0, 0), thinkingTranslateOwner: nextThinkingTranslateOwner(),
 		thinkingTranslateRev: ui.NewSignal(uint64(0)), thinkingOriginal: map[string]*ui.Signal[bool]{},
 		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{}, thinkingProgress: map[string]thinkingProgressState{},
@@ -278,9 +297,10 @@ func New() *Chat {
 		return ch.RenderMermaid(code, dark)
 	}
 	baseHooks := richBlockHooks{
-		getWrap:     ch.wrapLines,
-		setWrap:     ch.setWrapLines,
-		resolveBase: ch.resolveBase,
+		getWrap:        ch.wrapLines,
+		setWrap:        ch.setWrapLines,
+		resolveBase:    ch.resolveBase,
+		prepareDisplay: ch.preparedMarkdown,
 		onOpenFile: func(p string) {
 			if ch.OnOpenFile != nil {
 				ch.OnOpenFile(p)
@@ -340,9 +360,44 @@ func (ch *Chat) resolveBase() (string, string) {
 	return "", ""
 }
 
-func (ch *Chat) prepareDisplay(src string, streaming bool) string {
+func (ch *Chat) preparedMarkdown(src, cwd, home string, streaming bool) string {
+	if ch.prepared == nil {
+		ch.prepared = newPreparedDisplayCache(0, 0)
+	}
+	return ch.prepared.getOrCompute("", src, cwd, home, streaming, func() string {
+		return mathtex.Source(prepareMarkdownDisplay(src, cwd, home, streaming))
+	})
+}
+
+func (ch *Chat) preparedMarkdownFor(owner, src string, streaming bool) string {
 	cwd, home := ch.resolveBase()
-	return prepareMarkdownDisplay(src, cwd, home, streaming)
+	if ch.prepared == nil {
+		ch.prepared = newPreparedDisplayCache(0, 0)
+	}
+	return ch.prepared.getOrCompute(owner, src, cwd, home, streaming, func() string {
+		return mathtex.Source(prepareMarkdownDisplay(src, cwd, home, streaming))
+	})
+}
+
+// streamPreparedSource 为流式渲染缓存最近一次 (原文, cwd, home, 输出)，避免同输入重复执行正则与 mathtex.Source。
+func (ch *Chat) streamPreparedSource(src *ui.Signal[string], rewrite bool) func() string {
+	var (
+		hasCache bool
+		lastRaw  string
+		lastCwd  string
+		lastHome string
+		lastOut  string
+	)
+	return func() string {
+		raw := src.Get()
+		cwd, home := ch.resolveBase()
+		if hasCache && raw == lastRaw && cwd == lastCwd && home == lastHome {
+			return lastOut
+		}
+		out := mathtex.Source(prepareMarkdownDisplay(raw, cwd, home, rewrite))
+		hasCache, lastRaw, lastCwd, lastHome, lastOut = true, raw, cwd, home, out
+		return out
+	}
 }
 
 // Items 返回现在显示的条目。
@@ -362,8 +417,9 @@ func (ch *Chat) setWrapLines(on bool) {
 	}
 }
 
-// SetItems 整份换掉条目（打开会话、重新取了一份时）。折叠卡展开与否按 id 留着。
+// SetItems 整份换掉条目（打开会话、重新取了一份时）。折叠卡展开与否与未变更条目的缓存按 id 留着。
 func (ch *Chat) SetItems(list []items.Item) {
+	ch.retainCachesFor(ch.items, list)
 	ch.items = list
 	for _, it := range list {
 		ch.syncWorkExpandState(it)
@@ -388,12 +444,80 @@ func (ch *Chat) SetItems(list []items.Item) {
 	}
 	ch.indexRounds()
 	ch.find.dirty = true
-	clear(ch.changes)
-	clear(ch.extraChanges)
-	clear(ch.details)
-	clear(ch.marks)
-	clear(ch.turns.titles)
 	ch.changed()
+}
+
+// retainCachesFor 在整份替换条目时，保留未变更条目的缓存，仅清理已删除或变化的条目与步骤。
+func (ch *Chat) retainCachesFor(prev, next []items.Item) {
+	if len(prev) == 0 && len(next) == 0 {
+		return
+	}
+	oldByID := make(map[string]items.Item, len(prev))
+	for _, it := range prev {
+		oldByID[it.ID] = it
+	}
+	keepPrepared := make(map[string]struct{}, len(next))
+	keepText := make(map[string]struct{}, len(next))
+	keepWork := make(map[string]struct{})
+	keepSteps := make(map[string]struct{})
+	for _, newIt := range next {
+		oldIt, ok := oldByID[newIt.ID]
+		if !ok {
+			continue
+		}
+		if oldIt.Kind == newIt.Kind && oldIt.Text == newIt.Text && oldIt.Peer == newIt.Peer && oldIt.RenderedText == newIt.RenderedText {
+			keepText[newIt.ID] = struct{}{}
+			keepPrepared[newIt.ID] = struct{}{}
+		}
+		if oldIt.Kind != items.Work || newIt.Kind != items.Work {
+			continue
+		}
+		oldSteps := make(map[string]items.Step, len(oldIt.Steps))
+		for _, os := range oldIt.Steps {
+			oldSteps[os.ID] = os
+		}
+		allSame := len(oldIt.Steps) == len(newIt.Steps)
+		for i, ns := range newIt.Steps {
+			os, exists := oldSteps[ns.ID]
+			same := exists && os.Kind == ns.Kind && os.Name == ns.Name && os.Icon == ns.Icon && os.Status == ns.Status &&
+				os.Text == ns.Text && bytes.Equal(os.Input, ns.Input) && os.Result == ns.Result &&
+				os.Path == ns.Path && os.Title == ns.Title && os.DetailVer == ns.DetailVer &&
+				os.StartedAt == ns.StartedAt && os.EndedAt == ns.EndedAt && os.Thinking == ns.Thinking &&
+				os.ExitCode == ns.ExitCode && os.Diff == ns.Diff && len(os.Diffs) == len(ns.Diffs) &&
+				(len(ns.Diffs) == 0 || &os.Diffs[0] == &ns.Diffs[0])
+			if same {
+				keepSteps[ns.ID] = struct{}{}
+				if ns.Kind == items.Thinking {
+					keepPrepared[ns.ID] = struct{}{}
+				}
+			} else {
+				allSame = false
+			}
+			if allSame && oldIt.Steps[i].ID != ns.ID {
+				allSame = false
+			}
+		}
+		if allSame {
+			keepWork[newIt.ID] = struct{}{}
+		}
+	}
+	dropNotIn(ch.marks, keepText)
+	dropNotIn(ch.promptCache, keepText)
+	dropNotIn(ch.turns.titles, keepText)
+	dropNotIn(ch.workTimelines, keepWork)
+	dropNotIn(ch.workSummaries, keepWork)
+	dropNotIn(ch.changes, keepSteps)
+	dropNotIn(ch.extraChanges, keepSteps)
+	dropNotIn(ch.details, keepSteps)
+	ch.prepared.retainOwners(keepPrepared)
+}
+
+func dropNotIn[V any](m map[string]V, keep map[string]struct{}) {
+	for id := range m {
+		if _, ok := keep[id]; !ok {
+			delete(m, id)
+		}
+	}
 }
 
 // Splice 把从下标 at 起的 remove 项换成 add（serve 推来的增量）。越界时返回错误、不改列表：本地和推送对不上了，
@@ -467,6 +591,8 @@ func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
 		}
 	}
 	ch.syncWorkExpandState(next[at])
+	delete(ch.workTimelines, next[at].ID)
+	delete(ch.workSummaries, next[at].ID)
 	ch.find.dirty = true
 	ch.items = next
 	ch.changed()
@@ -475,7 +601,11 @@ func (ch *Chat) PatchSteps(at int, sp items.StepPatch) error {
 
 func (ch *Chat) forget(it items.Item) {
 	delete(ch.marks, it.ID)
+	delete(ch.promptCache, it.ID)
 	delete(ch.turns.titles, it.ID)
+	delete(ch.workTimelines, it.ID)
+	delete(ch.workSummaries, it.ID)
+	ch.prepared.invalidateOwner(it.ID)
 	for _, s := range it.Steps {
 		ch.forgetStep(s)
 	}
@@ -485,6 +615,7 @@ func (ch *Chat) forgetStep(s items.Step) {
 	delete(ch.changes, s.ID)
 	delete(ch.extraChanges, s.ID)
 	delete(ch.details, s.ID)
+	ch.prepared.invalidateOwner(s.ID)
 	if !s.Running() {
 		delete(ch.thinkingProgress, s.ID)
 	}
@@ -605,15 +736,20 @@ func (ch *Chat) view(empty func()) ui.Element {
 			return slots
 		}
 	}
+	// 每次条目修订至多执行一次 refind，避免在每行 DynamicOn 闭包里重复调用。
+	findRev := ui.NewMemo(func() uint64 {
+		rev := ch.revision.Get()
+		ch.refind()
+		return rev
+	})
 	key := func(it items.Item) string { return it.ID }
 	list := ui.List(rows, key, func(it items.Item, r ui.ListRow) {
 		col := chatColumn()
 		message := func(it items.Item) {
 			ch.noteRow(it.ID, col)
 			ui.DynamicOn(func() rowView {
-				ch.revision.Get()
+				findRev.Get()
 				window()
-				ch.refind()
 				v := ch.rowView(it.ID, r.Index(), shown.Get())
 				v.dark = dark()
 				return v
@@ -686,24 +822,34 @@ func (ch *Chat) view(empty func()) ui.Element {
 }
 
 // rowView 记下同一条记录的内容之外会改变该行的状态。虚拟列表负责更新内容，其他行的流式文字不会重建这一行。
+// 折行设置（wrap）已由各代码块/Diff/实时输出/工具详情局部订阅，不再因折行切换拆掉整行。
 type rowView struct {
-	row, matches, current, later        int
-	valid, last, editing, waiting, wrap bool
-	dark                                bool
-	roundLast                           string
-	records                             uint64
-	query                               string
-	earlier                             Earlier
+	row, matches, current, later int
+	valid, last, editing         bool
+	waiting, dark                bool
+	roundLast                    string
+	records                      uint64
+	query                        string
+	earlier                      Earlier
 }
 
 func (ch *Chat) rowView(id string, row, shown int) rowView {
 	if row < 0 || row >= shown || ch.items[row].ID != id {
 		return rowView{}
 	}
+	it := ch.items[row]
 	matches, cur := ch.find.matchesIn(id)
-	v := rowView{row: row, valid: true, last: row == shown-1, editing: id == ch.Editing, waiting: ch.WaitingPrompt, wrap: ch.wrapLines(), matches: len(matches), current: cur}
-	if ch.items[row].Kind == items.Work && ch.RecordsRevision != nil {
-		v.records = ch.RecordsRevision()
+	v := rowView{row: row, valid: true, last: row == shown-1, editing: id == ch.Editing, matches: len(matches), current: cur}
+	if it.Kind == items.Work {
+		if workHasRunningStep(it.Steps) {
+			v.waiting = ch.WaitingPrompt
+		}
+		switch {
+		case ch.RecordVersion != nil:
+			v.records = ch.RecordVersion(id)
+		case ch.RecordsRevision != nil:
+			v.records = ch.RecordsRevision()
+		}
 	}
 	if len(matches) > 0 {
 		v.query = ch.find.query

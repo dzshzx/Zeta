@@ -3,7 +3,9 @@ package chatpage
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -25,6 +27,8 @@ type paneCrews struct {
 	active   []chat.WorkflowRun // runs 里还在跑的，新的在前
 	crew     *chat.SwarmCrew
 	revision uint64 // 聊天里的工作记录按这一版更新。
+	groupRev map[string]uint64
+	groupSig map[string]string
 	key      crewsKey
 	groups   map[string]chat.CrewGroup
 	// openRuns、openCrew：输入框上方的固定条展开着。
@@ -44,18 +48,85 @@ type crewsKey struct {
 func (w *paneCrews) sync(conv *chat.Conversation, u chat.Update, lang string) {
 	w.groups = u.CrewRecords
 	key := crewsKey{conv, u.Revs.Tasks, u.Revs.AgentTree, u.Revs.Swarm, lang, u.State.Harness, u.State.Process, u.State.TurnStartedAt, u.State.CanQuerySubagents(), u.State.AgentControl}
-	if w.key == key {
-		return
-	}
-	w.revision++
-	w.agents = buildAgentPanel(u.State)
-	w.key, w.runs, w.crew = key, u.State.WorkflowRuns(lang), u.State.SwarmCrew(lang)
-	w.active = nil
-	for _, r := range w.runs {
-		if r.Running() {
-			w.active = append(w.active, r)
+	if w.key != key {
+		w.revision++
+		w.agents = buildAgentPanel(u.State)
+		w.key, w.runs, w.crew = key, u.State.WorkflowRuns(lang), u.State.SwarmCrew(lang)
+		w.active = nil
+		for _, r := range w.runs {
+			if r.Running() {
+				w.active = append(w.active, r)
+			}
 		}
 	}
+	w.syncGroupRevs()
+}
+
+// syncGroupRevs 按工作组条目 ID 精细维护版本号，避免任意协同/工作流变化导致无关工作组整组重建。
+func (w *paneCrews) syncGroupRevs() {
+	if len(w.groups) == 0 && len(w.groupRev) == 0 {
+		return
+	}
+	nextSig := make(map[string]string, len(w.groups))
+	for id, g := range w.groups {
+		sig := w.groupSignature(g)
+		nextSig[id] = sig
+		if w.groupSig[id] != sig || w.groupRev[id] == 0 {
+			if w.groupRev == nil {
+				w.groupRev = map[string]uint64{}
+			}
+			w.revision++
+			w.groupRev[id] = w.revision
+		}
+	}
+	for id := range w.groupRev {
+		if _, ok := nextSig[id]; !ok {
+			delete(w.groupRev, id)
+		}
+	}
+	w.groupSig = nextSig
+}
+
+func (w *paneCrews) groupSignature(g chat.CrewGroup) string {
+	var b []byte
+	for _, id := range g.Workflows {
+		b = append(b, 'w', ':')
+		b = append(b, id...)
+		for _, r := range w.runs {
+			if r.ID == id {
+				b = append(b, '=')
+				b = append(b, r.Title...)
+				b = append(b, '|')
+				b = append(b, r.Record...)
+				break
+			}
+		}
+		b = append(b, ';')
+	}
+	if g.Swarm && w.crew != nil {
+		b = append(b, 's', ':')
+		b = append(b, w.crew.Title...)
+		b = append(b, '|')
+		b = append(b, w.crew.Record...)
+		b = append(b, ';')
+	}
+	if len(g.Hidden) > 0 {
+		sorted := slices.Clone(g.Hidden)
+		slices.Sort(sorted)
+		b = append(b, 'h', ':')
+		for _, h := range sorted {
+			b = append(b, h...)
+			b = append(b, ',')
+		}
+	}
+	return string(b)
+}
+
+func (w *paneCrews) recordVersion(itemID string) uint64 {
+	if w.groupRev == nil {
+		return 0
+	}
+	return w.groupRev[itemID]
 }
 
 func (w *paneCrews) live() *chat.SwarmCrew {
@@ -92,7 +163,7 @@ func (a *Page) crewCards(p *chatPane) {
 	c := ui.Current()
 	for _, r := range p.crews.active {
 		dividerSection("workflow/"+r.ID, func() {
-			crewHeader(widget.IconFlow, r.Title, a.runClock(r), nil)
+			crewHeaderClock(widget.IconFlow, r.Title, a.runClockFn(r), nil)
 			a.workflowProgress(p, r)
 		})
 	}
@@ -117,11 +188,7 @@ func (a *Page) crewDock(p *chatPane) []func() {
 	if runs := p.crews.active; len(runs) > 0 {
 		out = append(out, func() {
 			ui.Column().Key("dock-workflow").Style(style.Width(style.Fill)).Children(func() {
-				type state struct {
-					open   bool
-					second int64
-				}
-				chatBranch(func() state { return state{p.crews.openRuns, a.now().Unix()} }, func() { a.workflowDock(p, runs) })
+				chatBranch(func() bool { return p.crews.openRuns }, func() { a.workflowDock(p, runs) })
 			})
 		})
 	}
@@ -145,7 +212,7 @@ func (a *Page) workflowDock(p *chatPane, runs []chat.WorkflowRun) {
 					ui.Divider()
 					fold = nil // 收起是整段一起的，箭头只在第一行
 				}
-				crewHeader(widget.IconFlow, r.Title, a.runClock(r), fold)
+				crewHeaderClock(widget.IconFlow, r.Title, a.runClockFn(r), fold)
 				a.workflowProgress(p, r)
 			})
 		}
@@ -215,6 +282,14 @@ func foldButton(label string, open *bool) ui.Element {
 }
 
 func crewHeader(icon *ui.SVG, title, end string, open *bool) {
+	var endFn func() string
+	if end != "" {
+		endFn = func() string { return end }
+	}
+	crewHeaderClock(icon, title, endFn, open)
+}
+
+func crewHeaderClock(icon *ui.SVG, title string, end func() string, open *bool) {
 	k := widget.Of()
 	var row ui.Element
 	if open != nil {
@@ -225,7 +300,7 @@ func crewHeader(icon *ui.SVG, title, end string, open *bool) {
 	row.Style(style.MinHeight(38), style.Gap(8)).Children(func() {
 		ui.Icon(icon).Style(style.Width(16), style.Height(16), style.TextColor(k.Secondary), style.NoShrink(true))
 		ui.Text(title).Style(style.FontSize(widget.SizeBodyS), style.FontWeight(style.Weight(widget.WeightSectionTitle)), style.TextColor(k.Text), style.MaxLines(2), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
-		if end != "" {
+		if end != nil {
 			widget.NumericMeta(end, k.Secondary)
 		}
 		if open != nil {
@@ -234,8 +309,7 @@ func crewHeader(icon *ui.SVG, title, end string, open *bool) {
 	})
 }
 
-func (a *Page) runClock(r chat.WorkflowRun) string {
-	ms := a.runElapsed(r)
+func formatRunClockMs(ms int64) string {
 	if ms <= 0 {
 		return ""
 	}
@@ -246,16 +320,26 @@ func (a *Page) runClock(r chat.WorkflowRun) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-func (a *Page) runElapsed(r chat.WorkflowRun) int64 {
+// runClockFn 对运行中的工作流以局部 ui.Signal 计时，不触发全窗 viewstate.Refresh。
+func (a *Page) runClockFn(r chat.WorkflowRun) func() string {
 	switch {
 	case r.StartedAt <= 0:
-		return 0
+		return nil
 	case r.EndedAt > 0:
-		return max(r.EndedAt-r.StartedAt, 0)
+		text := formatRunClockMs(max(r.EndedAt-r.StartedAt, 0))
+		if text == "" {
+			return nil
+		}
+		return func() string { return text }
 	case !r.Running():
-		return 0
+		return nil
 	}
-	return a.tickSince(r.StartedAt)
+	ms := max(a.now().UnixMilli()-r.StartedAt, 0)
+	first := time.Second - time.Duration(ms%1000)*time.Millisecond
+	clock := a.agentClockAfter(first, time.Second)
+	return func() string {
+		return formatRunClockMs(max(clock().UnixMilli()-r.StartedAt, 0))
+	}
 }
 
 const (

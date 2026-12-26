@@ -51,13 +51,13 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.UnavailablePage
+import com.dzshzx.zeta.ui.components.miuix.ZetaCard
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
 import com.dzshzx.zeta.ui.components.whileStarted
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -191,7 +191,7 @@ internal fun WorkflowPageView(
 @Composable
 private fun WorkflowSummaryCard(run: WorkflowRun) {
     val colors = MiuixTheme.colorScheme
-    Card(
+    ZetaCard(
         Modifier.fillMaxWidth()
             .padding(horizontal = CardGroupHorizontalPadding)
             .padding(top = 4.dp, bottom = 8.dp),

@@ -2,6 +2,8 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -182,5 +184,66 @@ class ConversationFocusTest {
         phone.reportCall("toolu-tap-1", "tap", buildJsonObject { put("match", "确认") })
         idleMain()
         assertEquals(Step(phone.currentCall!!.text, StepKind.PHONE), focus.stepInfo)
+    }
+
+    @Test
+    fun thinkingTextAppendWithoutPreviewChangeDoesNotRecomputeFocusSnapshots() {
+        val rt = newRuntime()
+        val conv = rt.conversations.current
+        val focus = conv.overlay!!
+
+        var stepEvals = 0
+        var thoughtEvals = 0
+        val observedStep = derivedStateOf {
+            stepEvals++
+            focus.stepInfo
+        }
+        val observedThought = derivedStateOf {
+            thoughtEvals++
+            focus.thought
+        }
+
+        val initial =
+            ThinkingStep(
+                id = "th-iso-1",
+                text = "第一段思考内容",
+                running = true,
+                seconds = null,
+                preview = "分析问题",
+            )
+        conv.coreItems(listOf(WorkItem("w-iso", listOf(initial))))
+        Snapshot.sendApplyNotifications()
+
+        assertEquals(StepKind.THINKING, observedStep.value.kind)
+        assertEquals("分析问题", observedThought.value)
+        assertEquals("分析问题", conv.activeThinkingPreview)
+        assertEquals(1, stepEvals)
+        assertEquals(1, thoughtEvals)
+
+        // 思考正文持续追加但 preview 未变化：focus.stepInfo 与 focus.thought 均不重算
+        conv.coreItems(
+            listOf(WorkItem("w-iso", listOf(initial.copy(text = "第一段思考内容，继续追加细节")))),
+        )
+        Snapshot.sendApplyNotifications()
+        assertEquals(StepKind.THINKING, observedStep.value.kind)
+        assertEquals("分析问题", observedThought.value)
+        assertEquals(1, stepEvals)
+        assertEquals(1, thoughtEvals)
+
+        // preview 变化时：currentThought 实时更新，而 currentStep 仍不重算
+        conv.coreItems(
+            listOf(
+                WorkItem(
+                    "w-iso",
+                    listOf(initial.copy(text = "第一段思考内容，继续追加细节，准备修复", preview = "定位根因")),
+                ),
+            ),
+        )
+        Snapshot.sendApplyNotifications()
+        assertEquals("定位根因", conv.activeThinkingPreview)
+        assertEquals("定位根因", observedThought.value)
+        assertEquals(StepKind.THINKING, observedStep.value.kind)
+        assertEquals(2, thoughtEvals)
+        assertEquals(1, stepEvals)
     }
 }

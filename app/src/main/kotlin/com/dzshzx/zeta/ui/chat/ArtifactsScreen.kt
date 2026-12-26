@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -101,12 +102,14 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextTag
+import com.dzshzx.zeta.ui.components.miuix.ZetaCard
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleShape
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
@@ -128,10 +131,8 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -379,7 +380,7 @@ private fun ArtifactImageCard(
         Box(
             modifier =
                 Modifier.fillMaxSize()
-                    .squircleClip(ZetaCorner.Card)
+                    .clip(rememberSquircleShape(ZetaCorner.Card))
                     .background(colors.tonalFill)
                     .clickable(role = Role.Button, onClick = onOpen),
             contentAlignment = Alignment.Center,
@@ -1165,7 +1166,7 @@ private fun NoWrapDocumentFrame(scope: MiuixPageContentScope, content: @Composab
                     bottom = page.calculateBottomPadding() + 12.dp,
                 ),
     ) {
-        Card(modifier = Modifier.fillMaxSize()) { content() }
+        ZetaCard(modifier = Modifier.fillMaxSize()) { content() }
     }
 }
 

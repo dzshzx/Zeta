@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val PickerRowBleed = 8.dp
@@ -53,8 +54,12 @@ fun PickerRow(
             modifier
                 .fillMaxWidth()
                 .bleed(PickerRowBleed)
-                .squircleClip(ZetaCorner.Nested)
-                .clickable(role = Role.Button, onClick = onClick)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberSquircleIndication(ZetaCorner.Nested),
+                    role = Role.Button,
+                    onClick = onClick,
+                )
                 .padding(horizontal = PickerRowBleed, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

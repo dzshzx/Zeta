@@ -210,6 +210,7 @@ internal fun Notification.Builder.applySilent(silent: Boolean): Notification.Bui
  */
 class AgentService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private var channelsEnsured = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -217,6 +218,7 @@ class AgentService : Service() {
         super.onCreate()
         instance = this
         Notifier.ensureChannels(this)
+        channelsEnsured = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -277,10 +279,13 @@ class AgentService : Service() {
     }
 
     internal fun notification(state: StatusNotice): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        val neededChannel =
-            if (state.focus != null) Notifier.CHANNEL_ALERT else Notifier.CHANNEL_SERVICE
-        if (manager.getNotificationChannel(neededChannel) == null) Notifier.ensureChannels(this)
+        if (!channelsEnsured) {
+            val manager = getSystemService(NotificationManager::class.java)
+            val neededChannel =
+                if (state.focus != null) Notifier.CHANNEL_ALERT else Notifier.CHANNEL_SERVICE
+            if (manager.getNotificationChannel(neededChannel) == null) Notifier.ensureChannels(this)
+            channelsEnsured = true
+        }
         return when (val focus = state.focus) {
             is AgentFocus.Waiting -> waitingNotification(focus)
             is AgentFocus.Progress -> progressNotification(focus)

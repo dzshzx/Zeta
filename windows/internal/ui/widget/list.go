@@ -184,12 +184,15 @@ type Row struct {
 	// Title 是标题（14），Summary 是下面一行小字（13，次要文字色；SummaryColor 不是零值时用它，像出错原因用 Error）。
 	// SummarySpans 非空时替代纯文本 Summary，供副标题混排等宽命令片段等富文本使用。
 	Title, Summary string
-	SummarySpans   []ui.Span
-	SummaryColor   s.Color
+	// SummaryFn / ValueFn 非空时以响应式文案函数绘制，供运行耗时等局部刷新使用，避免每秒触发整窗重绘。
+	SummaryFn    func() string
+	SummarySpans []ui.Span
+	SummaryColor s.Color
 	// SummaryMaxLines 限制副标题最多显示几行；0 表示不限行，>0 时超出以省略号截断。
 	SummaryMaxLines int
 	// Value 是右边的值（14，淡）。
-	Value string
+	Value   string
+	ValueFn func() string
 	// Tag 是右边一个中性的小标签（Tag，如「默认」），在 Value 前面。
 	Tag string
 	// Arrow：右边画箭头（点进下一页）。
@@ -242,12 +245,14 @@ func (l *List) Row(r Row) ui.Element {
 			ui.Icon(r.Icon).Style(s.Width(20), s.Height(20), s.TextColor(k.Secondary), s.NoShrink(true))
 		}
 		r.texts(k)
-		if r.Tag != "" || r.Value != "" || r.End != nil || r.Arrow {
+		if r.Tag != "" || r.Value != "" || r.ValueFn != nil || r.End != nil || r.Arrow {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(func() {
 				if r.Tag != "" {
 					Tag(r.Tag, StatusNeutral)
 				}
-				if r.Value != "" {
+				if r.ValueFn != nil {
+					ui.Text(r.ValueFn).Style(s.FontSize(SizeBodyM), s.TextColor(k.Tertiary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+				} else if r.Value != "" {
 					ui.Text(r.Value).Style(s.FontSize(SizeBodyM), s.TextColor(k.Tertiary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
 				}
 				if r.End != nil {
@@ -273,11 +278,14 @@ func (r Row) texts(k *Colors) {
 	}
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 		ui.Text(r.Title).Style(s.FontSize(SizeBodyM), s.TextColor(title), s.SingleLine(true), s.Ellipsis("…"))
-		if len(r.SummarySpans) > 0 || r.Summary != "" {
+		if len(r.SummarySpans) > 0 || r.SummaryFn != nil || r.Summary != "" {
 			var sub ui.Element
-			if len(r.SummarySpans) > 0 {
+			switch {
+			case len(r.SummarySpans) > 0:
 				sub = ui.Spans(r.SummarySpans)
-			} else {
+			case r.SummaryFn != nil:
+				sub = ui.Text(r.SummaryFn)
+			default:
 				sub = ui.Text(r.Summary)
 			}
 			sub.Style(s.FontSize(SizeBodyS), s.TextColor(summary))

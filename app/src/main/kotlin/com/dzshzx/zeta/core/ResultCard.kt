@@ -21,7 +21,7 @@ internal constructor(
     val title: String
         get() = conversation.title
 
-    private val outcome = derivedStateOf { ResultCardPolicy.outcome(conversation.items) }
+    private val outcome = derivedStateOf { ResultCardPolicy.outcome(conversation.listItems) }
 
     /** 这一轮的最终回答（Markdown）；出错结束时是那条错误。 */
     val text: String

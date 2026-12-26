@@ -1,8 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,10 +66,8 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
-import com.dzshzx.zeta.ui.components.sweeping
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class WorkInk(
@@ -75,7 +77,6 @@ class WorkInk(
     val icon: Color,
     val title: Color,
     val active: Color,
-    val sweep: Color,
     val rail: Color,
     val chevron: Color,
 )
@@ -93,7 +94,6 @@ fun rememberWorkInk(): WorkInk {
             icon = ink.copy(alpha = if (dark) 0.46f else 0.40f),
             title = ink.copy(alpha = if (dark) 0.88f else 0.84f),
             active = ink.copy(alpha = if (dark) 0.72f else 0.68f),
-            sweep = ink,
             rail = ink.copy(alpha = if (dark) 0.12f else 0.085f),
             chevron = ink.copy(alpha = if (dark) 0.34f else 0.30f),
         )
@@ -151,19 +151,26 @@ fun FoldBlock(
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         header()
-        AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            CompositionLocalProvider(LocalStepRailHost provides null) {
-                Column(
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(
-                                start = bodyStart,
-                                end = level.inset,
-                                bottom = level.bodyBottom,
-                            ),
-                    verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
-                    content = content,
-                )
+        val initialExpanded = remember { open }
+        var everOpened by remember { mutableStateOf(open) }
+        if (open && !everOpened) everOpened = true
+        if (open || everOpened) {
+            val visibleState = remember { MutableTransitionState(initialExpanded) }
+            visibleState.targetState = open
+            AnimatedVisibility(visibleState = visibleState, enter = FoldEnter, exit = FoldExit) {
+                CompositionLocalProvider(LocalStepRailHost provides null) {
+                    Column(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(
+                                    start = bodyStart,
+                                    end = level.inset,
+                                    bottom = level.bodyBottom,
+                                ),
+                        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
+                        content = content,
+                    )
+                }
             }
         }
     }
@@ -205,9 +212,14 @@ fun FoldHeaderRow(
         when {
             onClick == null -> Modifier
             level == FoldHeaderLevel.Step ->
-                Modifier.squircleClip(ZetaCorner.Control)
-                    .then(stateSemantics)
-                    .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+                Modifier.then(stateSemantics)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = rememberSquircleIndication(ZetaCorner.Control),
+                        role = Role.Button,
+                        onClickLabel = label,
+                        onClick = onClick,
+                    )
             else ->
                 Modifier.then(stateSemantics)
                     .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
@@ -324,7 +336,6 @@ fun FoldHeaderRow(
             color = titleColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.sweeping(active, ink.sweep),
         )
     }
 }

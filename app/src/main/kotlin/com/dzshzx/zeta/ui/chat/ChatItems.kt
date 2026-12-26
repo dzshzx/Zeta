@@ -2,11 +2,13 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,9 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ChatItem
@@ -74,7 +73,6 @@ import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.ToolTerminalBlock
 import com.dzshzx.zeta.core.UserItem
-import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.collapsedTextPreview
@@ -118,15 +116,16 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.miuix.TextOverflowFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
+import com.dzshzx.zeta.ui.components.miuix.ZetaCard
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import com.dzshzx.zeta.ui.components.miuix.rememberTextOverflowFoldState
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
-import com.dzshzx.zeta.ui.components.nextSecondDelayMs
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -148,11 +147,8 @@ import com.dzshzx.zeta.ui.markdown.ThinkingTailWindow
 import com.dzshzx.zeta.ui.markdown.markdownToPlainText
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.tasks.TaskLabels
-import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 聊天条目与子代理页共享的水平缩进契约：[text] 是正文、气泡与普通提示留白，[card] 是卡片外缘留白。 */
@@ -238,21 +234,10 @@ private fun PeerMessage(
     onExpandText: (() -> Unit)?,
 ) {
     val context = LocalContext.current
-    val lang = UiLanguage.current
     val selectText = LocalSelectText.current
     val text by rememberUpdatedState(item.text)
     val openSelect by rememberUpdatedState(selectText)
-    val menu =
-        remember(selectText != null, context, lang) {
-            userMenuEntries(
-                onCopy = { copyText(context, "text", text) },
-                onCopyPlain = { copyText(context, "text", markdownToPlainText(text)) },
-                onSelectText = selectText?.let { ({ openSelect?.invoke(text) }) },
-                onSave = null,
-                onEdit = null,
-                onDelete = null,
-            )
-        }
+    val hasText = item.text.isNotEmpty()
     val (previewRaw, truncated) =
         remember(item.text) { collapsedTextPreview(item.text, PeerCollapsedLines) }
     val query = LocalTextFinder.current?.query.orEmpty()
@@ -271,12 +256,24 @@ private fun PeerMessage(
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.End,
     ) {
-        LongPressMenu(entries = menu) {
-            Card(
+        LongPressMenu(
+            entries = {
+                userMenuEntries(
+                    onCopy = { copyText(context, "text", text) },
+                    onCopyPlain = { copyText(context, "text", markdownToPlainText(text)) },
+                    onSelectText = openSelect?.let { select -> ({ select(text) }) },
+                    onSave = null,
+                    onEdit = null,
+                    onDelete = null,
+                )
+            },
+            enabled = hasText,
+        ) {
+            ZetaCard(
                 modifier =
                     Modifier.widthIn(max = 316.dp)
                         .width(IntrinsicSize.Max)
-                        .animateContentSize(FoldResize),
+                        .then(if (canToggle) Modifier.animateContentSize(FoldResize) else Modifier),
             ) {
                 val peerTitle = peerSenderTitle(peer, item.peerHarness)
                 val openConversation = LocalOpenConversationLink.current
@@ -377,7 +374,6 @@ private fun OwnUserBubble(
     collapsedLines: Int,
 ) {
     val context = LocalContext.current
-    val lang = UiLanguage.current
     val selectText = LocalSelectText.current
     val text by rememberUpdatedState(item.text)
     val edit by rememberUpdatedState(onEdit)
@@ -386,28 +382,7 @@ private fun OwnUserBubble(
     val openSelect by rememberUpdatedState(selectText)
     val hasText = item.text.isNotEmpty()
     val canSave = onSave != null && item.text.isNotBlank()
-    val menu =
-        remember(
-            hasText,
-            selectText != null,
-            onEdit != null,
-            onDelete != null,
-            canSave,
-            context,
-            lang,
-        ) {
-            userMenuEntries(
-                onCopy = if (hasText) ({ copyText(context, "text", text) }) else null,
-                onCopyPlain =
-                    if (hasText) ({ copyText(context, "text", markdownToPlainText(text)) })
-                    else null,
-                onSelectText =
-                    if (hasText && selectText != null) ({ openSelect?.invoke(text) }) else null,
-                onSave = if (canSave) ({ save?.invoke() }) else null,
-                onEdit = if (onEdit != null) ({ edit?.invoke() }) else null,
-                onDelete = if (onDelete != null) ({ delete?.invoke() }) else null,
-            )
-        }
+    val hasMenu = hasText || canSave || onEdit != null || onDelete != null
     Column(
         modifier =
             modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
@@ -417,7 +392,22 @@ private fun OwnUserBubble(
             remember(item.files, item.images) {
                 item.files.withoutImageFiles(item.images.take(UserThumbnailMax).map { it.original })
             }
-        LongPressMenu(entries = menu) {
+        LongPressMenu(
+            entries = {
+                userMenuEntries(
+                    onCopy = if (hasText) ({ copyText(context, "text", text) }) else null,
+                    onCopyPlain =
+                        if (hasText) ({ copyText(context, "text", markdownToPlainText(text)) })
+                        else null,
+                    onSelectText =
+                        if (hasText && openSelect != null) ({ openSelect?.invoke(text) }) else null,
+                    onSave = if (canSave) ({ save?.invoke() }) else null,
+                    onEdit = if (edit != null) ({ edit?.invoke() }) else null,
+                    onDelete = if (delete != null) ({ delete?.invoke() }) else null,
+                )
+            },
+            enabled = hasMenu,
+        ) {
             OwnUserContent(item, files, editing, onExpandText, collapsedLines)
         }
     }
@@ -492,7 +482,7 @@ private fun UserTextBubble(
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     UserBubbleContainer(editing = editing) {
         val style = ZetaType.Body
-        if (onExpandText == null) {
+        if (onExpandText == null || isGuaranteedShortSingleLine(item.text, collapsedLines)) {
             UserTextChunks(item, answer, style, colors.onBackground)
             return@UserBubbleContainer
         }
@@ -559,6 +549,18 @@ private fun UserTextChunks(
             )
         }
     }
+}
+
+private fun isGuaranteedShortSingleLine(text: String, collapsedLines: Int): Boolean {
+    if (collapsedLines < DefaultUserCollapsedLines || text.length >= 80) return false
+    var weight = 0
+    for (i in 0 until text.length) {
+        val ch = text[i]
+        if (ch == '\n' || ch == '\r') return false
+        weight += if (ch.code > 0x7F) 2 else 1
+        if (weight >= 80) return false
+    }
+    return true
 }
 
 private fun userMenuEntries(
@@ -768,15 +770,11 @@ internal fun AnswerActionRow(
     trailing: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier,
-        enter = AnswerActionsEnter,
-        exit = AnswerActionsExit,
-    ) {
+    val animateVisibility = remember { mutableStateOf(!visible) }
+    val bar: @Composable (Modifier) -> Unit = { barModifier ->
         val selectText = LocalSelectText.current
         ChatActionBar(
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = barModifier.padding(top = 6.dp),
             trailing = trailing,
         ) {
             CopyIconButton(
@@ -790,6 +788,18 @@ internal fun AnswerActionRow(
                 bottomMarginPx = bottomMarginPx,
             )
             actions?.invoke()
+        }
+    }
+    if (!animateVisibility.value) {
+        if (visible) bar(modifier)
+    } else {
+        AnimatedVisibility(
+            visible = visible,
+            modifier = modifier,
+            enter = AnswerActionsEnter,
+            exit = AnswerActionsExit,
+        ) {
+            bar(Modifier)
         }
     }
 }
@@ -916,7 +926,7 @@ fun WorkCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    ZetaCard(modifier = modifier.fillMaxWidth()) {
         FoldBlock(
             open = expanded,
             level = FoldHeaderLevel.Card,
@@ -933,6 +943,35 @@ fun WorkCard(
  * [onOpenSubagent] 时，点启动步骤进入子代理页；带图的启动步骤原地展开，进入子代理的链接放在详情里。 [live]
  * 是这一轮还停在这一组（它是对话的最后一项、回合没结束）：运行中思考在收起态会露出最近 3 行活体尾窗，点标题或尾窗展开全文。
  */
+private class WorkGroupStats(
+    val running: WorkStep?,
+    val toolCount: Int,
+    val failedCount: Int,
+    val expandable: Boolean,
+)
+
+private fun computeWorkGroupStats(steps: List<WorkStep>): WorkGroupStats {
+    var running: WorkStep? = null
+    var toolCount = 0
+    var failedCount = 0
+    var hasThinkingText = false
+    for (step in steps) {
+        if (step.running) running = step
+        if (step is ToolStep) {
+            toolCount++
+            if (step.status == ToolStatus.Failed) failedCount++
+        } else if (!hasThinkingText && step is ThinkingStep && step.text.isNotBlank()) {
+            hasThinkingText = true
+        }
+    }
+    return WorkGroupStats(
+        running = running,
+        toolCount = toolCount,
+        failedCount = failedCount,
+        expandable = toolCount > 0 || running != null || hasThinkingText,
+    )
+}
+
 @Composable
 fun WorkGroup(
     item: WorkItem,
@@ -942,20 +981,11 @@ fun WorkGroup(
     liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
     live: () -> Boolean = { false },
 ) {
-    var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
     val folds = rememberWorkFolds(item.id)
     val prevStepCount = remember(item.id) { intArrayOf(item.steps.size) }
-    val migrateOpen =
-        prevStepCount[0] == 1 && item.steps.size > 1 && folds.isOpen(item.steps.first().id)
-    val groupExpanded = expanded || migrateOpen
-    SideEffect {
-        if (migrateOpen && !expanded) {
-            expanded = true
-        }
-        prevStepCount[0] = item.steps.size
-    }
     val singleStep = item.steps.singleOrNull()
     if (singleStep != null) {
+        SideEffect { prevStepCount[0] = 1 }
         Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp)) {
             WorkStepRow(
                 step = singleStep,
@@ -969,14 +999,27 @@ fun WorkGroup(
         }
         return
     }
-    val running = item.steps.lastOrNull { it.running }
-    val toolCount = item.steps.count { it is ToolStep }
-    val expandable =
-        toolCount > 0 ||
-            running != null ||
-            item.steps.any { it is ThinkingStep && it.text.isNotBlank() }
+    val migrateOpen = prevStepCount[0] == 1 && folds.isOpen(item.steps.first().id)
+    var expanded by rememberSaveable(item.id) { mutableStateOf(migrateOpen) }
+    val groupExpanded = expanded || migrateOpen
+    SideEffect {
+        if (migrateOpen && !expanded) {
+            expanded = true
+        }
+        prevStepCount[0] = item.steps.size
+    }
+    val stats = remember(item.steps) { computeWorkGroupStats(item.steps) }
+    val running = stats.running
+    val toolCount = stats.toolCount
+    val expandable = stats.expandable
     val open = expandable && groupExpanded
-    val liveThinkingStep = (running as? ThinkingStep)?.takeIf { live() }
+    val lang = UiLanguage.current
+    val summary =
+        remember(item.steps.size, toolCount, stats.failedCount, lang) {
+            workSummarySaid(item.steps.size, toolCount, stats.failedCount)
+        }
+    val isLive = live()
+    val liveThinkingStep = (running as? ThinkingStep)?.takeIf { isLive }
     val hasLiveThinkingText =
         liveThinkingStep != null && rememberHasThinkingText(liveThinkingStep, liveThinking)
     val showLiveThinkingPreview = !open && hasLiveThinkingText
@@ -985,10 +1028,10 @@ fun WorkGroup(
         WorkSummaryRow(
             title =
                 if (open) {
-                    workSummarySaid(item.steps)
+                    summary
                 } else {
                     rememberWorkGroupTitle(
-                        steps = item.steps,
+                        summary = summary,
                         running = running,
                         toolCount = toolCount,
                         showLiveThinkingPreview = showLiveThinkingPreview,
@@ -1006,42 +1049,60 @@ fun WorkGroup(
             onToggle = { expanded = !groupExpanded },
             liveThinking = liveThinking,
         )
-        AnimatedVisibility(
-            visible = showLiveThinkingPreview,
-            enter = FoldEnter,
-            exit = FoldExit,
-        ) {
-            val shownLiveStep =
-                rememberRetained(liveThinkingStep.takeIf { showLiveThinkingPreview })
-            if (shownLiveStep != null) {
-                ThinkingTailPreview(
-                    step = shownLiveStep,
-                    liveThinking = liveThinking,
-                    backdrop = baseSurfaceColor(),
-                    bodyStart = TimelineInset,
-                    onClick = {
-                        folds.set(shownLiveStep.id, true)
-                        expanded = true
-                    },
-                )
-            }
-        }
-        AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            val workDiffs = remember(item.steps) { collectWorkItemDiffs(item.steps) }
-            Column(Modifier.fillMaxWidth()) {
-                if (workDiffs.size >= 2) {
-                    MultiFileDiffSummaryRow(
-                        diffs = workDiffs,
-                        modifier = Modifier.padding(start = TimelineInset, bottom = 6.dp),
+        var everShowedTail by remember { mutableStateOf(showLiveThinkingPreview) }
+        if (showLiveThinkingPreview && !everShowedTail) everShowedTail = true
+        if (isLive || running != null || everShowedTail) {
+            val initialTailShown = remember { showLiveThinkingPreview }
+            val tailVisibleState = remember { MutableTransitionState(initialTailShown) }
+            tailVisibleState.targetState = showLiveThinkingPreview
+            AnimatedVisibility(
+                visibleState = tailVisibleState,
+                enter = FoldEnter,
+                exit = FoldExit,
+            ) {
+                val shownLiveStep =
+                    rememberRetained(liveThinkingStep.takeIf { showLiveThinkingPreview })
+                if (shownLiveStep != null) {
+                    ThinkingTailPreview(
+                        step = shownLiveStep,
+                        liveThinking = liveThinking,
+                        backdrop = baseSurfaceColor(),
+                        bodyStart = TimelineInset,
+                        onClick = {
+                            folds.set(shownLiveStep.id, true)
+                            expanded = true
+                        },
                     )
                 }
-                WorkTimeline(
-                    item.steps,
-                    folds,
-                    onOpenSubagent,
-                    liveThinking,
-                    live = live,
-                )
+            }
+        }
+        val initialOpen = remember { open }
+        var everOpened by remember { mutableStateOf(open) }
+        if (open && !everOpened) everOpened = true
+        if (open || everOpened) {
+            val timelineVisibleState = remember { MutableTransitionState(initialOpen) }
+            timelineVisibleState.targetState = open
+            AnimatedVisibility(
+                visibleState = timelineVisibleState,
+                enter = FoldEnter,
+                exit = FoldExit,
+            ) {
+                val workDiffs = remember(item.steps) { collectWorkItemDiffs(item.steps) }
+                Column(Modifier.fillMaxWidth()) {
+                    if (workDiffs.size >= 2) {
+                        MultiFileDiffSummaryRow(
+                            diffs = workDiffs,
+                            modifier = Modifier.padding(start = TimelineInset, bottom = 6.dp),
+                        )
+                    }
+                    WorkTimeline(
+                        item.steps,
+                        folds,
+                        onOpenSubagent,
+                        liveThinking,
+                        live = live,
+                    )
+                }
             }
         }
     }
@@ -1145,33 +1206,12 @@ internal fun rememberThinkingStalled(
     liveText: () -> String,
     paused: Boolean,
 ): ThinkingStall? {
-    if (!step.running || paused) return null
+    if (!step.running || paused || !LocalIndicatorsActive.current) return null
     val currentLiveText by rememberUpdatedState(liveText)
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val active = LocalIndicatorsActive.current
-    val tracker =
-        remember(step.id) {
-            ThinkingProgressTracker(trimmedLength(currentLiveText()), WallClock.millis())
-        }
-    var stall by remember(step.id) { mutableStateOf<ThinkingStall?>(null) }
-    LaunchedEffect(step.id, lifecycle, active) {
-        if (!active) {
-            stall = null
-            return@LaunchedEffect
-        }
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val initNow = WallClock.millis()
-            stall = computeThinkingStall(tracker, trimmedLength(currentLiveText()), initNow)
-            var lastTickNow = initNow
-            while (true) {
-                delay(nextSecondDelayMs(lastTickNow))
-                val now = WallClock.millis()
-                lastTickNow = now
-                stall = computeThinkingStall(tracker, trimmedLength(currentLiveText()), now)
-            }
-        }
-    }
-    return stall
+    val now = rememberNow()
+    val textLen = trimmedLength(currentLiveText())
+    val tracker = remember(step.id) { ThinkingProgressTracker(textLen, now) }
+    return computeThinkingStall(tracker, textLen, now)
 }
 
 internal fun thinkingStalledLabel(stalledSeconds: Int, hasText: Boolean): String =
@@ -1216,7 +1256,7 @@ private fun rememberLiveThinkingPreview(
 
 @Composable
 private fun rememberWorkGroupTitle(
-    steps: List<WorkStep>,
+    summary: String,
     running: WorkStep?,
     toolCount: Int,
     showLiveThinkingPreview: Boolean,
@@ -1232,7 +1272,7 @@ private fun rememberWorkGroupTitle(
                     Strings.chatThinking()
                 }
             }
-        else -> workSummarySaid(steps)
+        else -> summary
     }
 
 fun workIcon(running: WorkStep?): ImageVector =
@@ -1280,10 +1320,14 @@ internal fun WorkStepRow(
     }
     val hasThinkingText =
         thinkingStep != null && rememberHasThinkingText(thinkingStep, liveThinking)
-    val showThinkingTail =
-        thinkingStep != null && thinkingStep.running && !expanded && live() && hasThinkingText
+    val isLiveThinking = thinkingStep != null && thinkingStep.running && live()
+    val showThinkingTail = isLiveThinking && !expanded && hasThinkingText
     val subagent = if (toolStep != null && toolStep.subagent) onOpenSubagent else null
-    val summary = stepSummary(step, place, hasThinkingText)
+    val lang = UiLanguage.current
+    val summary =
+        remember(step, place, hasThinkingText, lang) {
+            stepSummary(step, place, hasThinkingText)
+        }
     val headerTitle =
         if (thinkingStep != null && thinkingStep.running && !expanded && !showThinkingTail) {
             rememberLiveThinkingPreview(thinkingStep, liveThinking).ifEmpty { summary.title }
@@ -1433,20 +1477,27 @@ internal fun WorkStepRow(
             if (liveConversation != null) LiveCommandOutputSection(liveConversation, step.id, place)
             images.forEach { image -> ChatImage(image) }
         }
-        AnimatedVisibility(
-            visible = showThinkingTail,
-            enter = FoldEnter,
-            exit = FoldExit,
-        ) {
-            val shownLiveStep = rememberRetained(thinkingStep.takeIf { showThinkingTail })
-            if (shownLiveStep != null) {
-                ThinkingTailPreview(
-                    step = shownLiveStep,
-                    liveThinking = liveThinking,
-                    backdrop = place.backdrop(),
-                    bodyStart = place.bodyStart,
-                    onClick = { onExpandedChange(true) },
-                )
+        var everShowedTail by remember { mutableStateOf(showThinkingTail) }
+        if (showThinkingTail && !everShowedTail) everShowedTail = true
+        if (isLiveThinking || everShowedTail) {
+            val initialTailShown = remember { showThinkingTail }
+            val tailVisibleState = remember { MutableTransitionState(initialTailShown) }
+            tailVisibleState.targetState = showThinkingTail
+            AnimatedVisibility(
+                visibleState = tailVisibleState,
+                enter = FoldEnter,
+                exit = FoldExit,
+            ) {
+                val shownLiveStep = rememberRetained(thinkingStep.takeIf { showThinkingTail })
+                if (shownLiveStep != null) {
+                    ThinkingTailPreview(
+                        step = shownLiveStep,
+                        liveThinking = liveThinking,
+                        backdrop = place.backdrop(),
+                        bodyStart = place.bodyStart,
+                        onClick = { onExpandedChange(true) },
+                    )
+                }
             }
         }
     }
@@ -1635,15 +1686,18 @@ private fun WorkStepHeaderRow(
 ) {
     val tool = step as? ToolStep
     val outcome = tool?.outcomeSaid().orEmpty()
+    val filePath = tool?.filePath.orEmpty()
+    val lang = UiLanguage.current
     val stall = rememberRunningThinkingStall(step, liveThinking)
-    val shownTitle =
-        resolveThinkingStallTitle(stall, place.stepTitle(title, tool?.filePath.orEmpty()))
+    val baseTitle = remember(place, title, filePath, lang) { place.stepTitle(title, filePath) }
+    val shownTitle = resolveThinkingStallTitle(stall, baseTitle)
+    val hint = remember(place, tool, lang) { tool?.let(place::stepHint).orEmpty() }
     val headerRow: @Composable (Modifier, Boolean) -> Unit = { rowModifier, fillWidth ->
         FoldHeaderRow(
             icon = summary.icon.takeIf { place != StepPlace.Nested },
             title = shownTitle,
-            hint = tool?.let(place::stepHint).orEmpty(),
-            hintFromEnd = outcome.isEmpty() && !tool?.filePath.isNullOrEmpty(),
+            hint = hint,
+            hintFromEnd = outcome.isEmpty() && filePath.isNotEmpty(),
             hintMono = tool?.look?.act == "run" && tool.resultCode.isEmpty(),
             halo = place == StepPlace.Timeline && step.highlighted(),
             bullet = place == StepPlace.Nested,
@@ -1689,22 +1743,28 @@ private fun WorkStepHeaderRow(
     }
     if (step is ThinkingStep) {
         val hasThinkingControl = thinkingControl != null
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            headerRow(
-                Modifier.weight(1f, fill = !hasThinkingControl),
-                !hasThinkingControl,
-            )
-            AnimatedVisibility(
-                visible = hasThinkingControl,
-                enter = fadeIn(ZetaMotion.EffectsFast),
-                exit = fadeOut(ZetaMotion.EffectsFast),
+        var everHadControl by remember { mutableStateOf(hasThinkingControl) }
+        if (hasThinkingControl && !everHadControl) everHadControl = true
+        if (!hasThinkingControl && !expanded && !everHadControl) {
+            headerRow(Modifier, true)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                val retainedControl = rememberRetained(thinkingControl)
-                if (retainedControl != null) {
-                    ThinkingTranslateControl(retainedControl)
+                headerRow(
+                    Modifier.weight(1f, fill = !hasThinkingControl),
+                    !hasThinkingControl,
+                )
+                AnimatedVisibility(
+                    visible = hasThinkingControl,
+                    enter = fadeIn(ZetaMotion.EffectsFast),
+                    exit = fadeOut(ZetaMotion.EffectsFast),
+                ) {
+                    val retainedControl = rememberRetained(thinkingControl)
+                    if (retainedControl != null) {
+                        ThinkingTranslateControl(retainedControl)
+                    }
                 }
             }
         }
@@ -1829,8 +1889,9 @@ private fun ThinkingTailPreview(
     Box(
         Modifier.fillMaxWidth()
             .padding(start = bodyStart, top = 2.dp, bottom = 6.dp)
-            .squircleClip(ZetaCorner.Control)
             .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = rememberSquircleIndication(ZetaCorner.Control),
                 role = Role.Button,
                 onClickLabel = Strings.chatExpand(),
                 onClick = onClick,

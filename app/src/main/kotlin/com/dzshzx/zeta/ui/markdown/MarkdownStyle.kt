@@ -28,11 +28,11 @@ enum class MarkdownTone {
 }
 
 /** 提示块一种的配色：[accent] 画底、边和图标，[title] 写标题字。 */
-@Immutable internal class AlertColors(val accent: Color, val title: Color)
+@Immutable internal data class AlertColors(val accent: Color, val title: Color)
 
 /** 一种语气在当前主题下的整套 Markdown 样式。文字样式里已经带好颜色。间距里以 sp 计的随系统字体缩放，以 dp 计的不随。 */
 @Immutable
-class MarkdownStyle
+data class MarkdownStyle
 internal constructor(
     val tone: MarkdownTone,
     val inline: MarkdownInlineStyle,
@@ -62,7 +62,7 @@ internal constructor(
 }
 
 @Immutable
-internal class ListMetrics(
+internal data class ListMetrics(
     val looseItemGap: Float,
     val blockItemGap: Float,
     val tightItemGap: Float,

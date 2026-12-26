@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -110,7 +111,7 @@ fun MonoBlock(
         ) {
             TextSelectionContainer(Modifier.fillMaxWidth(), scrollsInternally = true) {
                 SelectableText(
-                    text = clipMonoBlockText(text, tail),
+                    text = remember(text, tail) { clipMonoBlockText(text, tail) },
                     style = textStyle,
                     color = textColor,
                     softWrap = wrap,

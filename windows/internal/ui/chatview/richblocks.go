@@ -42,6 +42,141 @@ type mediaBlockPayload struct {
 
 var mdImageInlineRe = regexp.MustCompile(`!\[([^\]]*)\]\((<[^>\r\n]+>|[^)\s\r\n]+)(?:\s+"[^"]*")?\)`)
 
+// mediaExtHints 覆盖 sessionproto.MediaKindByExt 识别的全部音视频扩展名（统一小写），
+// 以及 URL 编码的点号 "%2e"，用于不含音视频时跳过整段正则扫描。
+var mediaExtHints = []string{
+	".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus", ".weba",
+	".mp4", ".webm", ".mov", ".m4v", ".mkv", ".ogv", ".3gp",
+	"%2e",
+}
+
+func mayContainMediaExt(src string) bool {
+	if !strings.ContainsAny(src, ".%") {
+		return false
+	}
+	lower := strings.ToLower(src)
+	for _, ext := range mediaExtHints {
+		if strings.Contains(lower, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+const (
+	defaultPreparedMaxEntries = 256
+	defaultPreparedMaxBytes   = 4 << 20 // 4 MiB
+)
+
+type preparedDisplayKey struct {
+	text      string
+	cwd       string
+	home      string
+	streaming bool
+}
+
+type preparedDisplayItem struct {
+	key    preparedDisplayKey
+	output string
+	bytes  int
+}
+
+// preparedDisplayCache 有界 LRU 缓存已完成嵌入/媒体改写与 LaTeX 归一化的 Markdown 文本。
+// 仅在界面线程访问；按 (原文, cwd, home, streaming) 键入并记录所属条目以便精准失效。
+type preparedDisplayCache struct {
+	maxEntries int
+	maxBytes   int
+	bytes      int
+	order      list.List
+	entries    map[preparedDisplayKey]*list.Element
+	byOwner    map[string]preparedDisplayKey
+	misses     int
+}
+
+func newPreparedDisplayCache(maxEntries, maxBytes int) *preparedDisplayCache {
+	if maxEntries <= 0 {
+		maxEntries = defaultPreparedMaxEntries
+	}
+	if maxBytes <= 0 {
+		maxBytes = defaultPreparedMaxBytes
+	}
+	return &preparedDisplayCache{
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
+		entries:    map[preparedDisplayKey]*list.Element{},
+		byOwner:    map[string]preparedDisplayKey{},
+	}
+}
+
+func (c *preparedDisplayCache) getOrCompute(owner, src, cwd, home string, streaming bool, compute func() string) string {
+	if c == nil {
+		return compute()
+	}
+	key := preparedDisplayKey{text: src, cwd: cwd, home: home, streaming: streaming}
+	if el, ok := c.entries[key]; ok {
+		c.order.MoveToFront(el)
+		if owner != "" {
+			c.byOwner[owner] = key
+		}
+		return el.Value.(*preparedDisplayItem).output
+	}
+	c.misses++
+	out := compute()
+	size := len(src) + len(out)
+	if size <= c.maxBytes {
+		for len(c.entries) >= c.maxEntries || (c.bytes+size > c.maxBytes && c.order.Len() > 0) {
+			back := c.order.Back()
+			if back == nil {
+				break
+			}
+			c.removeElement(back)
+		}
+		item := &preparedDisplayItem{key: key, output: out, bytes: size}
+		c.entries[key] = c.order.PushFront(item)
+		c.bytes += size
+		if owner != "" {
+			c.byOwner[owner] = key
+		}
+	}
+	return out
+}
+
+func (c *preparedDisplayCache) invalidateOwner(owner string) {
+	if c == nil || owner == "" {
+		return
+	}
+	key, ok := c.byOwner[owner]
+	if !ok {
+		return
+	}
+	delete(c.byOwner, owner)
+	if el, exists := c.entries[key]; exists {
+		c.removeElement(el)
+	}
+}
+
+func (c *preparedDisplayCache) retainOwners(keep map[string]struct{}) {
+	if c == nil {
+		return
+	}
+	for owner, key := range c.byOwner {
+		if _, ok := keep[owner]; ok {
+			continue
+		}
+		delete(c.byOwner, owner)
+		if el, exists := c.entries[key]; exists {
+			c.removeElement(el)
+		}
+	}
+}
+
+func (c *preparedDisplayCache) removeElement(el *list.Element) {
+	c.order.Remove(el)
+	item := el.Value.(*preparedDisplayItem)
+	delete(c.entries, item.key)
+	c.bytes -= item.bytes
+}
+
 // prepareMarkdownDisplay 在送入 mygo Markdown 解析器之前，将交互式小网页标记与本地音视频图片转为专用展示块；
 // 流式未定稿阶段同时执行文件链接改写，并隐藏尾部尚未闭合的嵌入标记，避免源码闪烁。
 func prepareMarkdownDisplay(src, cwd, home string, streaming bool) string {
@@ -54,7 +189,7 @@ func prepareMarkdownDisplay(src, cwd, home string, streaming bool) string {
 	} else {
 		src = sessionproto.NormalizeWebEmbeds(src, cwd, home)
 	}
-	hasMedia := strings.Contains(src, "![")
+	hasMedia := strings.Contains(src, "![") && mayContainMediaExt(src)
 	if !hasMedia && !sessionproto.HasAgentEmbed(src) {
 		return src
 	}
@@ -88,6 +223,9 @@ var (
 // imageOnlyLines 收集顶格写、整行只有图片的行：只有这些行里的音视频能换成卡片，别处（表格、列表、句子、链接里）插进
 // 一个代码块会把原来的排版拆散。
 func imageOnlyLines(src string) map[string]bool {
+	if !mayContainMediaExt(src) {
+		return nil
+	}
 	own := map[string]bool{}
 	for line := range strings.SplitSeq(src, "\n") {
 		if strings.HasPrefix(line, "![") && mdImageOnlyLineRe.MatchString(line) {
@@ -454,6 +592,7 @@ type richBlockHooks struct {
 	getWrap         func() bool
 	setWrap         func(bool)
 	resolveBase     func() (string, string)
+	prepareDisplay  func(src, cwd, home string, streaming bool) string
 	onOpenFile      func(string)
 	onOpenEmbed     func(sessionproto.WebEmbed)
 	hasMermaid      func() bool
@@ -679,7 +818,12 @@ func renderCarouselBlock(b *markdown.CodeBlockView, h richBlockHooks) {
 		if h.resolveBase != nil {
 			cwd, home = h.resolveBase()
 		}
-		slideSrc := mathtex.Source(prepareMarkdownDisplay(st.slide, cwd, home, false))
+		var slideSrc string
+		if h.prepareDisplay != nil {
+			slideSrc = h.prepareDisplay(st.slide, cwd, home, false)
+		} else {
+			slideSrc = mathtex.Source(prepareMarkdownDisplay(st.slide, cwd, home, false))
+		}
 
 		card := widget.CardSurface(k).Paint(ui.Column()).Style(s.AlignSelf(s.Stretch), s.Overflow(s.Clip), s.Margin(4, 0, 4, 0))
 		card.Role(ui.RoleGroup).Label(locales.PreviewCarouselPage(idx+1, st.count))

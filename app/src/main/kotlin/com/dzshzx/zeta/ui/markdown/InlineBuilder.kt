@@ -113,13 +113,47 @@ private class InlineEmitter(private val context: InlineContext) {
 
     private fun flush() {
         if (pending.isEmpty()) return
-        val decoded = decodeText(pending.toString())
+        var needsDecode = false
+        var maybeFileLine = false
+        var seenDotOrSlash = false
+        val len = pending.length
+        for (i in 0 until len) {
+            val c = pending[i]
+            when {
+                c == '\\' || c == '&' -> needsDecode = true
+                c == '.' || c == '/' -> seenDotOrSlash = true
+                c == ':' && seenDotOrSlash && i + 1 < len && pending[i + 1] in '0'..'9' ->
+                    maybeFileLine = true
+            }
+        }
+        if (!needsDecode && !(linkNesting == 0 && maybeFileLine)) {
+            out.append(pending)
+            pending.setLength(0)
+            return
+        }
+        val decoded = if (needsDecode) decodeText(pending.toString()) else pending.toString()
         pending.setLength(0)
-        if (linkNesting == 0 && ':' in decoded) {
+        if (
+            linkNesting == 0 && (if (needsDecode) hasPotentialFileLine(decoded) else maybeFileLine)
+        ) {
             appendTextWithBareFileLinks(decoded)
         } else {
             out.append(decoded)
         }
+    }
+
+    private fun hasPotentialFileLine(text: CharSequence): Boolean {
+        var seenDotOrSlash = false
+        val len = text.length
+        for (i in 0 until len) {
+            val c = text[i]
+            if (c == '.' || c == '/') {
+                seenDotOrSlash = true
+            } else if (c == ':' && seenDotOrSlash && i + 1 < len && text[i + 1] in '0'..'9') {
+                return true
+            }
+        }
+        return false
     }
 
     private fun appendTextWithBareFileLinks(decoded: String) {

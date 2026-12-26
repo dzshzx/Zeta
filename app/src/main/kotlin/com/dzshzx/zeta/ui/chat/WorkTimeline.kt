@@ -38,6 +38,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.CoreStrings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
@@ -163,15 +164,24 @@ internal fun TimelineRow.elapsedMs(now: Long): Long {
 
 /** 整组做完后的一行摘要：想了几次、调了几个工具、失败几个，没有的不写。 */
 internal fun workSummarySaid(steps: List<WorkStep>): String {
-    val tools = steps.count { it is ToolStep }
-    val failed = steps.count { it is ToolStep && it.status == ToolStatus.Failed }
-    return listOfNotNull(
-            (steps.size - tools).takeIf { it > 0 }?.let { CoreStrings.chatSummaryThinking(it) },
+    var tools = 0
+    var failed = 0
+    for (step in steps) {
+        if (step is ToolStep) {
+            tools++
+            if (step.status == ToolStatus.Failed) failed++
+        }
+    }
+    return workSummarySaid(steps.size, tools, failed)
+}
+
+internal fun workSummarySaid(total: Int, tools: Int, failed: Int): String =
+    listOfNotNull(
+            (total - tools).takeIf { it > 0 }?.let { CoreStrings.chatSummaryThinking(it) },
             tools.takeIf { it > 0 }?.let { CoreStrings.chatSummaryTools(it) },
             failed.takeIf { it > 0 }?.let { CoreStrings.chatSummaryFailed(it) },
         )
         .joinToString(" · ")
-}
 
 internal fun pathName(path: String): String = path.trimEnd('/').substringAfterLast('/')
 
@@ -517,13 +527,15 @@ private fun MergedStepRow(
             failed > 0 -> CoreStrings.chatSummaryFailed(failed)
             else -> ""
         }
+    val lang = UiLanguage.current
+    val title = remember(row, lang) { row.titleSaid() }
     FoldBlock(
         open = open,
         bodyStart = StepPlace.Timeline.bodyStart,
         header = {
             FoldHeaderRow(
                 icon = (row.steps.first() as ToolStep).look.iconVector(),
-                title = row.titleSaid(),
+                title = title,
                 expanded = open,
                 onClick = { folds.setRow(row, !open) },
                 level = FoldHeaderLevel.Step,

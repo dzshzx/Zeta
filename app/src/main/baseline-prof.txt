@@ -1,0 +1,63 @@
+# Zeta Baseline Profile（HRF 规则，随 APK 打包为 assets/dexopt/baseline.prof）。
+# 覆盖冷启动、对话列表滑动、Markdown 解析与渲染、行内代码、Miuix 超椭圆绘制与流式增量更新热路径，
+# 供首次安装后的 ProfileInstaller 与 Root 安装后异步 `cmd package compile -m speed-profile` 使用。
+
+# 应用入口与核心壳层
+Lcom/dzshzx/zeta/ZetaApp*;
+HSPLcom/dzshzx/zeta/ZetaApp*;->**(**)**
+Lcom/dzshzx/zeta/ui/*;
+HSPLcom/dzshzx/zeta/ui/*;->**(**)**
+Lcom/dzshzx/zeta/ui/app/**;
+HSPLcom/dzshzx/zeta/ui/app/**;->**(**)**
+Lcom/dzshzx/zeta/ui/layout/**;
+HSPLcom/dzshzx/zeta/ui/layout/**;->**(**)**
+Lcom/dzshzx/zeta/i18n/**;
+HSPLcom/dzshzx/zeta/i18n/**;->**(**)**
+
+# 对话主列表、Markdown 渲染、通用组件与会话侧栏（滑动核心热路径）
+Lcom/dzshzx/zeta/ui/chat/**;
+HSPLcom/dzshzx/zeta/ui/chat/**;->**(**)**
+Lcom/dzshzx/zeta/ui/markdown/**;
+HSPLcom/dzshzx/zeta/ui/markdown/**;->**(**)**
+Lcom/dzshzx/zeta/ui/components/**;
+HSPLcom/dzshzx/zeta/ui/components/**;->**(**)**
+Lcom/dzshzx/zeta/ui/pane/**;
+HSPLcom/dzshzx/zeta/ui/pane/**;->**(**)**
+
+# 流式接收、会话状态模型与中枢通信
+Lcom/dzshzx/zeta/core/Conversation*;
+HSPLcom/dzshzx/zeta/core/Conversation*;->**(**)**
+Lcom/dzshzx/zeta/core/Chat*;
+HSPLcom/dzshzx/zeta/core/Chat*;->**(**)**
+Lcom/dzshzx/zeta/core/ResultCard*;
+HSPLcom/dzshzx/zeta/core/ResultCard*;->**(**)**
+Lcom/dzshzx/zeta/core/hub/**;
+HSPLcom/dzshzx/zeta/core/hub/**;->**(**)**
+Lcom/dzshzx/zeta/core/conv/**;
+HSPLcom/dzshzx/zeta/core/conv/**;->**(**)**
+
+# Miuix 组件与超椭圆渲染（库自身未内置 baseline-prof）
+Ltop/yukonga/miuix/kmp/basic/**;
+HSPLtop/yukonga/miuix/kmp/basic/**;->**(**)**
+Ltop/yukonga/miuix/kmp/theme/**;
+HSPLtop/yukonga/miuix/kmp/theme/**;->**(**)**
+Ltop/yukonga/miuix/kmp/utils/**;
+HSPLtop/yukonga/miuix/kmp/utils/**;->**(**)**
+
+# JetBrains Markdown 解析器（库自身未内置 baseline-prof）
+Lorg/intellij/markdown/ast/**;
+HSPLorg/intellij/markdown/ast/**;->**(**)**
+Lorg/intellij/markdown/flavours/**;
+HSPLorg/intellij/markdown/flavours/**;->**(**)**
+Lorg/intellij/markdown/lexer/**;
+HSPLorg/intellij/markdown/lexer/**;->**(**)**
+Lorg/intellij/markdown/parser/**;
+HSPLorg/intellij/markdown/parser/**;->**(**)**
+
+# Compose 列表滑动与文本排版热路径补充
+Landroidx/compose/foundation/lazy/**;
+HSPLandroidx/compose/foundation/lazy/**;->**(**)**
+Landroidx/compose/foundation/text/**;
+HSPLandroidx/compose/foundation/text/**;->**(**)**
+Landroidx/compose/ui/text/**;
+HSPLandroidx/compose/ui/text/**;->**(**)**

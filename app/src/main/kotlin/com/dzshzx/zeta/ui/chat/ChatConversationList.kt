@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.MarkdownDocument
+import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.ProvideMarkdownLinks
@@ -75,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 private const val IdleHintSeconds = 15
@@ -82,11 +84,12 @@ private const val WaitingRowKey = "chat_waiting"
 internal const val TurnTopSpacerKey = "chat_turn_top_spacer"
 private const val MainChatUserCollapsedLines = 12
 internal const val VIRTUALIZE_CHAT_MIN_BLOCKS = 4
+private val AlwaysFalse: () -> Boolean = { false }
 
 @Stable
 internal class ChatRows(
     val conversation: Conversation,
-    val turns: TurnIndex,
+    val turns: TurnIndexHolder,
     val actions: MessageActions,
     val find: ChatFindState,
     val prompts: PromptsUi,
@@ -102,7 +105,7 @@ internal class ChatRows(
  * blockOffset)` / `LazyColumn` 条目键 ↔ 真实 `LazyColumn` 下标。
  */
 @Immutable
-internal class FlattenedChatIndex(
+internal data class FlattenedChatIndex(
     val totalItems: Int,
     private val keyToIndex: Map<Any, Int>,
     private val itemFirstIndex: Map<String, Int>,
@@ -147,10 +150,51 @@ internal class FlattenedChatIndexHolder {
 }
 
 @Immutable
-internal class FlattenedChatPlan(
+internal data class FlattenedChatPlan(
     val virtualizedById: Map<String, VirtualizedMarkdownBlocks>,
+    val activeVirtualizedById: Map<String, VirtualizedMarkdownBlocks> = emptyMap(),
     val index: FlattenedChatIndex,
+) {
+    fun virtualizedFor(id: String): VirtualizedMarkdownBlocks? =
+        activeVirtualizedById[id] ?: virtualizedById[id]
+
+    fun isVirtualized(id: Any): Boolean =
+        id is String && (id in activeVirtualizedById || id in virtualizedById)
+
+    fun totalVirtualizedBlocks(): Int {
+        var count = 0
+        for ((id, blocks) in virtualizedById) {
+            if (id !in activeVirtualizedById) count += blocks.entries.size
+        }
+        for (blocks in activeVirtualizedById.values) {
+            count += blocks.entries.size
+        }
+        return count
+    }
+}
+
+private class ActiveVirtualizedHolder(
+    var value: Map<String, VirtualizedMarkdownBlocks> = emptyMap(),
 )
+
+internal class ParsedStaticDoc(
+    val text: String,
+    val inlineStyle: MarkdownInlineStyle,
+    val document: MarkdownDocument,
+)
+
+internal fun isParsedStaticDocFresh(
+    cached: ParsedStaticDoc?,
+    text: String,
+    inlineStyle: MarkdownInlineStyle,
+): Boolean = cached != null && cached.text == text && cached.inlineStyle == inlineStyle
+
+internal fun resolveStaticMarkdownDocument(
+    text: String,
+    inlineStyle: MarkdownInlineStyle,
+    globalCached: MarkdownDocument?,
+    localCached: ParsedStaticDoc?,
+): MarkdownDocument? = globalCached ?: localCached?.takeIf { it.text == text }?.document
 
 private class VirtualizedCacheEntry(
     val document: MarkdownDocument,
@@ -164,13 +208,14 @@ internal fun buildFlattenedChatPlan(
     shown: List<ChatItem>,
     leading: Int,
     virtualizedById: Map<String, VirtualizedMarkdownBlocks>,
+    activeVirtualizedById: Map<String, VirtualizedMarkdownBlocks> = emptyMap(),
 ): FlattenedChatPlan {
     val keyToIndex = HashMap<Any, Int>(shown.size * 2)
     val itemFirstIndex = HashMap<String, Int>(shown.size)
     val itemBlockOffsets = HashMap<String, List<Pair<Int, Int>>>()
     var cursor = leading
     for (item in shown) {
-        val blocks = virtualizedById[item.id]
+        val blocks = activeVirtualizedById[item.id] ?: virtualizedById[item.id]
         if (blocks != null && (item is AnswerItem || item is ThoughtItem)) {
             itemFirstIndex[item.id] = cursor
             keyToIndex[item.id] = cursor
@@ -192,6 +237,7 @@ internal fun buildFlattenedChatPlan(
     }
     return FlattenedChatPlan(
         virtualizedById = virtualizedById,
+        activeVirtualizedById = activeVirtualizedById,
         index = FlattenedChatIndex(cursor, keyToIndex, itemFirstIndex, itemBlockOffsets),
     )
 }
@@ -326,20 +372,63 @@ private class BottomAnchorTracker {
     var lastFirstItemId: String? = null
     var lastParsedStaticVersion: Int = 0
     var lastVirtualizedBlocks: Int = 0
+    var lastStaticVirtualizedIds: Set<String> = emptySet()
+    var lastActiveVirtualizedIds: Set<String> = emptySet()
 }
 
-private fun looksLikeMultiBlockMarkdown(text: String): Boolean {
+internal fun looksLikeMultiBlockMarkdown(text: String): Boolean {
     if (text.length < 120) return false
-    var breaks = 0
+    var blocks = 0
+    val threshold = VIRTUALIZE_CHAT_MIN_BLOCKS - 1
     var i = 0
-    while (i < text.length - 1) {
-        if (text[i] == '\n' && text[i + 1] == '\n') {
-            breaks++
-            if (breaks >= VIRTUALIZE_CHAT_MIN_BLOCKS - 1) return true
-            i += 2
-        } else {
-            i++
+    val n = text.length
+    var lineStart = true
+    var prevBlank = false
+    while (i < n) {
+        if (lineStart) {
+            var p = i
+            while (p < n && (text[p] == ' ' || text[p] == '\t')) p++
+            if (p >= n || text[p] == '\n') {
+                if (!prevBlank && i > 0) {
+                    blocks++
+                    if (blocks >= threshold) return true
+                }
+                prevBlank = true
+                if (p < n) i = p + 1 else break
+                lineStart = true
+                continue
+            }
+            prevBlank = false
+            val first = text[p]
+            val isStructure =
+                when (first) {
+                    '-',
+                    '*',
+                    '+' -> p + 1 < n && text[p + 1] == ' '
+                    '#' -> {
+                        var h = p
+                        while (h < n && text[h] == '#') h++
+                        h - p in 1..6 && h < n && text[h] == ' '
+                    }
+                    '`' -> p + 2 < n && text[p + 1] == '`' && text[p + 2] == '`'
+                    in '0'..'9' -> {
+                        var d = p
+                        while (d < n && text[d] in '0'..'9') d++
+                        d > p && d + 1 < n && text[d] == '.' && text[d + 1] == ' '
+                    }
+                    else -> false
+                }
+            if (isStructure) {
+                blocks++
+                if (blocks >= threshold) return true
+            }
+            lineStart = false
+            i = p
         }
+        if (text[i] == '\n') {
+            lineStart = true
+        }
+        i++
     }
     return false
 }
@@ -377,64 +466,84 @@ private fun ConversationList(
     val earlierState = whileStarted { conversation.earlierState }
     val answerStyle = rememberMarkdownStyle(MarkdownTone.Answer)
     val revealCompleted = remember(conversation) { mutableStateMapOf<String, Boolean>() }
-    val parsedStaticDocs =
-        remember(conversation, answerStyle.inline) {
-            mutableMapOf<String, Pair<String, MarkdownDocument>>()
-        }
-    var parsedStaticVersion by remember(conversation, answerStyle.inline) { mutableIntStateOf(0) }
+    val parsedStaticDocs = remember(conversation) { mutableMapOf<String, ParsedStaticDoc>() }
+    var parsedStaticVersion by remember(conversation) { mutableIntStateOf(0) }
     val virtualizedCache = remember(conversation) { HashMap<String, VirtualizedCacheEntry>() }
     var hasListSelection by remember(conversation) { mutableStateOf(false) }
 
     // 挂载正在流式输出或逐字显现收尾中的消息驱动于 LazyColumn 外侧，保证块滚出视口时不卸载流式状态。
-    val streamingItems = shown.mapIndexedNotNull { index, item ->
-        val activeStreaming =
-            when (item) {
-                is AnswerItem -> item.streaming || rows.markdownCache.states.containsKey(item.id)
-                is ThoughtItem -> item.streaming || rows.markdownCache.states.containsKey(item.id)
-                else -> false
+    val cacheStates = rows.markdownCache.states
+    val streamingItems =
+        remember(shown, cacheStates.size) {
+            shown.mapIndexedNotNull { index, item ->
+                val activeStreaming =
+                    when (item) {
+                        is AnswerItem -> item.streaming || cacheStates.containsKey(item.id)
+                        is ThoughtItem -> item.streaming || cacheStates.containsKey(item.id)
+                        else -> false
+                    }
+                if (activeStreaming) index to item else null
             }
-        if (activeStreaming) index to item else null
-    }
-    val activeStreamingIds = HashSet<String>(streamingItems.size)
+        }
+    val activeStreamingIds by
+        remember(streamingItems, hasListSelection, revealCompleted) {
+            derivedStateOf {
+                if (streamingItems.isEmpty()) {
+                    emptySet()
+                } else {
+                    val out = HashSet<String>(streamingItems.size)
+                    for ((_, item) in streamingItems) {
+                        val id = item.id
+                        val streaming =
+                            when (item) {
+                                is AnswerItem -> item.streaming
+                                is ThoughtItem -> item.streaming
+                                else -> false
+                            }
+                        if (streaming || revealCompleted[id] != true || hasListSelection) {
+                            out += id
+                        }
+                    }
+                    if (out.isEmpty()) emptySet() else out
+                }
+            }
+        }
     for ((index, item) in streamingItems) {
         val id = item.id
+        if (id !in activeStreamingIds) continue
         val streaming =
             when (item) {
                 is AnswerItem -> item.streaming
                 is ThoughtItem -> item.streaming
                 else -> false
             }
-        val useStreaming = streaming || revealCompleted[id] != true || hasListSelection
-        if (useStreaming) {
-            activeStreamingIds += id
-            val state = rows.markdownCache.getOrCreate(id)
-            key(id) {
-                val displayText =
-                    when (item) {
-                        is AnswerItem -> item.displayText
-                        is ThoughtItem -> item.displayText
-                        else -> ""
+        val state = rows.markdownCache.getOrCreate(id)
+        key(id) {
+            val displayText =
+                when (item) {
+                    is AnswerItem -> item.displayText
+                    is ThoughtItem -> item.displayText
+                    else -> ""
+                }
+            val contentProvider: () -> String =
+                when {
+                    item is AnswerItem && item.streaming -> {
+                        { conversation.liveRow(index, item).displayText }
                     }
-                val contentProvider: () -> String =
-                    when {
-                        item is AnswerItem && item.streaming -> {
-                            { conversation.liveRow(index, item).displayText }
-                        }
-                        item is ThoughtItem && item.streaming -> {
-                            { conversation.liveRow(index, item).displayText }
-                        }
-                        else -> {
-                            { displayText }
-                        }
+                    item is ThoughtItem && item.streaming -> {
+                        { conversation.liveRow(index, item).displayText }
                     }
-                StreamingMarkdownDriver(
-                    state = state,
-                    contentProvider = contentProvider,
-                    isStreaming = streaming,
-                    tone = MarkdownTone.Answer,
-                    onRevealCompleteChange = { complete -> revealCompleted[id] = complete },
-                )
-            }
+                    else -> {
+                        { displayText }
+                    }
+                }
+            StreamingMarkdownDriver(
+                state = state,
+                contentProvider = contentProvider,
+                isStreaming = streaming,
+                tone = MarkdownTone.Answer,
+                onRevealCompleteChange = { complete -> revealCompleted[id] = complete },
+            )
         }
     }
 
@@ -445,7 +554,7 @@ private fun ConversationList(
         remember(shown, answerStyle.inline, activeStreamingIds) {
             collectPendingStaticVirtualize(shown, activeStreamingIds) { id, text ->
                 staticMarkdownDocumentCache.get(text, answerStyle.inline) != null ||
-                    parsedStaticDocs[id]?.first == text
+                    isParsedStaticDocFresh(parsedStaticDocs[id], text, answerStyle.inline)
             }
         }
     if (pendingStaticVirtualize.isNotEmpty()) {
@@ -456,12 +565,13 @@ private fun ConversationList(
             try {
                 for ((index, entry) in pendingStaticVirtualize.withIndex()) {
                     val (id, text) = entry
+                    val isThemeRefresh = parsedStaticDocs[id]?.text == text
                     val doc =
                         staticMarkdownDocumentCache.get(text, answerStyle.inline)
                             ?: withContext(Dispatchers.Default) {
                                 parseStaticDocument(text, answerStyle.inline)
                             }
-                    parsedStaticDocs[id] = text to doc
+                    parsedStaticDocs[id] = ParsedStaticDoc(text, answerStyle.inline, doc)
                     pendingPublish++
                     val isLast = index == pendingStaticVirtualize.lastIndex
                     val elapsedMs = (System.nanoTime() - batchStartNs) / 1_000_000L
@@ -471,6 +581,10 @@ private fun ConversationList(
                             pendingPublish >= 6 ||
                             elapsedMs >= 24L
                     ) {
+                        // 首批尾 2 条与主题配色刷新立即生效；后续离屏新条目避开甩滑窗口再提交。
+                        if (!isThemeRefresh && index > firstTailFlushIndex) {
+                            snapshotFlow { listState.isScrollInProgress }.first { !it }
+                        }
                         parsedStaticVersion++
                         pendingPublish = 0
                         batchStartNs = System.nanoTime()
@@ -485,6 +599,8 @@ private fun ConversationList(
     }
 
     // 静态历史消息虚拟化映射与流式帧解耦：仅随消息列表、样式、活跃流式集合或异步解析版本号变化重算。
+    // 切换深浅色时 answerStyle.inline 变化但文本与块结构不变，继续沿用同文本旧文档兜底直到新配色解析完成，
+    // 避免列表项瞬间坍缩引起滚动位置跳动。
     val staticVirtualizedById =
         remember(shown, answerStyle, activeStreamingIds, parsedStaticVersion) {
             val result = HashMap<String, VirtualizedMarkdownBlocks>()
@@ -497,9 +613,12 @@ private fun ConversationList(
                 val text =
                     if (item is AnswerItem) item.displayText else (item as ThoughtItem).displayText
                 val doc =
-                    staticMarkdownDocumentCache.get(text, answerStyle.inline)
-                        ?: parsedStaticDocs[id]?.takeIf { it.first == text }?.second
-                        ?: continue
+                    resolveStaticMarkdownDocument(
+                        text = text,
+                        inlineStyle = answerStyle.inline,
+                        globalCached = staticMarkdownDocumentCache.get(text, answerStyle.inline),
+                        localCached = parsedStaticDocs[id],
+                    ) ?: continue
                 val cached = virtualizedCache[id]
                 val blocks =
                     if (
@@ -532,12 +651,30 @@ private fun ConversationList(
             result
         }
 
-    // 流式帧仅合并 0–1 个活跃条目，避免每次 snapshot 变化都重新扫描历史长消息。
-    val virtualizedById =
+    // 流式帧仅单独维护 0–1 个活跃条目，避免每次重组拷贝整张历史 HashMap；
+    // 离屏滚动中暂缓读取新 snapshot，滚动停下或重新贴底时立即合入最新 snapshot。
+    val deferActiveSnapshots by
+        remember(follow, listState) {
+            derivedStateOf { !follow.following && listState.isScrollInProgress }
+        }
+    val activeVirtualizedHolder = remember(conversation) { ActiveVirtualizedHolder() }
+    val activeStreamingVirtualized: Map<String, VirtualizedMarkdownBlocks> =
         if (activeStreamingIds.isEmpty()) {
-            staticVirtualizedById
+            activeVirtualizedHolder.value = emptyMap()
+            emptyMap()
+        } else if (deferActiveSnapshots) {
+            val prev = activeVirtualizedHolder.value
+            if (prev.keys.all { it in activeStreamingIds }) {
+                prev
+            } else {
+                prev
+                    .filterKeys { it in activeStreamingIds }
+                    .also {
+                        activeVirtualizedHolder.value = it
+                    }
+            }
         } else {
-            val merged = HashMap<String, VirtualizedMarkdownBlocks>(staticVirtualizedById)
+            val next = HashMap<String, VirtualizedMarkdownBlocks>(activeStreamingIds.size)
             for (id in activeStreamingIds) {
                 val state = rows.markdownCache.states[id] ?: continue
                 val snapshot = state.snapshot ?: continue
@@ -564,27 +701,41 @@ private fun ConversationList(
                                     VirtualizedCacheEntry(doc, answerStyle, reveal, it)
                             }
                     }
-                if (blocks != null) merged[id] = blocks
+                if (blocks != null) next[id] = blocks
             }
-            merged
+            val prev = activeVirtualizedHolder.value
+            val same = next.size == prev.size && next.all { (id, blocks) -> prev[id] === blocks }
+            if (same) {
+                prev
+            } else {
+                (if (next.isEmpty()) emptyMap() else next).also {
+                    activeVirtualizedHolder.value = it
+                }
+            }
         }
     val leading = if (earlier != null) 1 else 0
     val plan =
-        remember(shown, leading, virtualizedById) {
-            buildFlattenedChatPlan(shown, leading, virtualizedById)
+        remember(shown, leading, staticVirtualizedById, activeStreamingVirtualized) {
+            buildFlattenedChatPlan(
+                shown = shown,
+                leading = leading,
+                virtualizedById = staticVirtualizedById,
+                activeVirtualizedById = activeStreamingVirtualized,
+            )
         }
-    val totalVirtualizedBlocks =
-        remember(plan.virtualizedById) { plan.virtualizedById.values.sumOf { it.entries.size } }
+    val totalVirtualizedBlocks = remember(plan) { plan.totalVirtualizedBlocks() }
     indexHolder?.current = plan.index
     val anchorTracker = remember(conversation, listState) { BottomAnchorTracker() }
     val tailCount = plan.index.totalItems + (if (waiting) 1 else 0)
     // 历史会话首次挂载及静态 Markdown 块级裂变扩展时，在排版前同步锚到最新末项底端，
     // 避免末条消息从 answerId 裂变为 answerId:b:* 后丢失锚点先露一帧对话中段再被拽回底部；
-    // 同时统计合并后的总虚拟化块数并结合 parsedStaticVersion，避免流式结束 handoff 切入静态时误触发多余重测。
+    // 停滑状态下若首可见项自身刚从非虚拟化切入虚拟化，精确请求保位滚动，其余情况不调 requestScrollToItem 保留预取窗。
     SideEffect {
         val wasAnchored = anchorTracker.initialAnchored
         val firstId = shown.firstOrNull()?.id
         val sameHeadItem = anchorTracker.lastFirstItemId == firstId
+        val prevStaticIds = anchorTracker.lastStaticVirtualizedIds
+        val prevActiveIds = anchorTracker.lastActiveVirtualizedIds
         val shouldAnchor =
             shouldReanchorTailBeforeLayout(
                 initialAnchored = wasAnchored,
@@ -605,14 +756,43 @@ private fun ConversationList(
                 hasSelection = hasListSelection,
                 hasTurnTopAnchor = turnTopAnchorUserId != null,
             )
+        val anchorItem =
+            if (
+                !shouldAnchor &&
+                    !follow.shouldPinNow() &&
+                    !listState.isScrollInProgress &&
+                    (prevStaticIds !== staticVirtualizedById.keys ||
+                        prevActiveIds !== activeStreamingVirtualized.keys)
+            ) {
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key != EarlierRowKey }
+            } else {
+                null
+            }
+        val anchorKey = anchorItem?.key
+        val anchorIndex =
+            if (
+                anchorItem != null &&
+                    anchorKey is String &&
+                    anchorKey !in prevStaticIds &&
+                    anchorKey !in prevActiveIds &&
+                    plan.isVirtualized(anchorKey)
+            ) {
+                plan.index.indexOfKey(anchorKey)
+            } else {
+                -1
+            }
         if (!wasAnchored && tailCount > 0) {
             anchorTracker.initialAnchored = true
         }
         anchorTracker.lastFirstItemId = firstId
         anchorTracker.lastParsedStaticVersion = parsedStaticVersion
         anchorTracker.lastVirtualizedBlocks = totalVirtualizedBlocks
+        anchorTracker.lastStaticVirtualizedIds = staticVirtualizedById.keys
+        anchorTracker.lastActiveVirtualizedIds = activeStreamingVirtualized.keys
         if (shouldAnchor) {
             listState.requestScrollToItem(tailCount - 1, ScrollToEndOffset)
+        } else if (anchorIndex >= 0 && anchorItem != null) {
+            listState.requestScrollToItem(anchorIndex, (-anchorItem.offset).coerceAtLeast(0))
         }
     }
     val inset = LocalChatItemInsets.current.text
@@ -786,7 +966,7 @@ internal fun LazyListScope.chatMessageItems(
     activeStreamingIds: Set<String> = emptySet(),
 ) {
     shown.forEachIndexed { index, item ->
-        val virtualized = plan.virtualizedById[item.id]
+        val virtualized = plan.virtualizedFor(item.id)
         if (virtualized != null && item is AnswerItem) {
             markdownItems(
                 blocks = virtualized,
@@ -968,11 +1148,16 @@ private fun ChatRow(
     val actions = rows.actions
     when (item) {
         is UserItem -> {
+            val onSave =
+                if (item.text.isNotBlank()) {
+                    remember(rows.prompts, item.text) { { rows.prompts.saveMessage(item.text) } }
+                } else {
+                    null
+                }
             DisableTextSelection {
                 UserBubble(
                     item,
-                    onSave =
-                        { rows.prompts.saveMessage(item.text) }.takeIf { item.text.isNotBlank() },
+                    onSave = onSave,
                     onExpandText = onExpandUser,
                     collapsedLines = MainChatUserCollapsedLines,
                 )
@@ -1046,9 +1231,7 @@ private fun ChatRow(
                     if (visible.steps.isNotEmpty()) {
                         val live: () -> Boolean =
                             if (isLastShown) remember(conversation) { { conversation.busy } }
-                            else {
-                                { false }
-                            }
+                            else AlwaysFalse
                         WorkGroup(
                             visible,
                             onOpenSubagent = rows.openSubagent,

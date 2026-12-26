@@ -257,7 +257,8 @@ private fun SidePaneDrawer(
             }
         },
         content = {
-            CompositionLocalProvider(LocalSidePaneProgress provides drawer::progress) {
+            val progressProvider = remember(drawer) { { drawer.progress() } }
+            CompositionLocalProvider(LocalSidePaneProgress provides progressProvider) {
                 ChatStage(revealed, dismiss, content)
             }
         },

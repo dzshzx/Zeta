@@ -59,28 +59,46 @@ func parseCSVTable(name, text string) *csvTable {
 	return buildCSVTable(all, maxCols)
 }
 
+func cleanOneLineCell(text string) string {
+	if !strings.ContainsAny(text, "\r\n") {
+		return text
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", " "), "\n", " ")
+}
+
 func buildCSVTable(all [][]string, maxCols int) *csvTable {
 	t := &csvTable{scrollX: ui.NewScrollState()}
 	if len(all) == 0 || maxCols == 0 {
 		return t
 	}
-	t.headers = make([]string, maxCols)
-	copy(t.headers, all[0])
-	t.rows = make([]csvRowItem, 0, max(0, len(all)-1))
-	for i := 1; i < len(all); i++ {
-		t.rows = append(t.rows, csvRowItem{index: i, cells: all[i]})
-	}
 	t.colWidths = make([]float32, maxCols)
 	for c := range maxCols {
-		w := estimateCellWidth(t.headers[c])
-		limit := min(len(t.rows), csvSampleRows)
+		var h string
+		if c < len(all[0]) {
+			h = all[0][c]
+		}
+		w := estimateCellWidth(h)
+		limit := min(len(all)-1, csvSampleRows)
 		for i := range limit {
-			if cells := t.rows[i].cells; c < len(cells) {
+			if cells := all[i+1]; c < len(cells) {
 				w = max(w, estimateCellWidth(cells[c]))
 			}
 		}
 		t.colWidths[c] = min(max(w, csvMinColWidth), csvMaxColWidth)
 		t.totalWidth += t.colWidths[c]
+	}
+	t.headers = make([]string, maxCols)
+	for i, h := range all[0] {
+		t.headers[i] = cleanOneLineCell(h)
+	}
+	t.rows = make([]csvRowItem, 0, max(0, len(all)-1))
+	for i := 1; i < len(all); i++ {
+		raw := all[i]
+		cells := make([]string, len(raw))
+		for j, v := range raw {
+			cells[j] = cleanOneLineCell(v)
+		}
+		t.rows = append(t.rows, csvRowItem{index: i, cells: cells})
 	}
 	return t
 }
@@ -175,8 +193,7 @@ func csvCell(text string, width float32, leftBorder, header bool) {
 		cell.Style(style.BorderWidth(0, 0, 0, 1), style.BorderColor(k.Divider))
 	}
 	cell.Children(func() {
-		oneLine := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", " "), "\n", " ")
-		txt := ui.Text(oneLine).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
+		txt := ui.Text(text).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Text), style.MaxLines(1), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
 		if header {
 			txt.Style(style.FontWeight(style.Weight(widget.WeightItemTitle)))
 		} else {

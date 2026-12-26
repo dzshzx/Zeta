@@ -1,14 +1,15 @@
 package com.dzshzx.zeta.ui.markdown
 
+import android.content.ComponentCallbacks2
 import androidx.collection.LruCache
 import java.lang.ref.WeakReference
 
 /**
  * 已完成文档的进程级缓存：按（原文，解析时用的行内样式）找文档，最近最少使用的先淘汰，界面线程查、后台线程存都安全。
  *
- * 容量按原文字符数计：总预算 [BUDGET] 字符，每条至少按预算的 1/96 计重（短文档最多存约 96 条）；超过 [MAX_ENTRY] 字符的文档不进缓存，
- * 免得一份巨型回复挤掉整批小文档。另保留分层的有界流式交接槽（[completeHandoffs] 与 [incompleteHandoffs]），owner 用弱引用去重， 避免强引用已回收的
- * [StreamingMarkdownState]。
+ * 容量按原文字符数与块数计重：总预算 [BUDGET]，每条按 `max(原文字符数 + 块数 * 128, MIN_WEIGHT)` 计重（短文档硬顶 512 条）； 超过
+ * [MAX_ENTRY] 字符的文档不进缓存，免得一份巨型回复挤掉整批小文档。另保留分层的有界流式交接槽（[completeHandoffs] 与
+ * [incompleteHandoffs]），owner 用弱引用去重， 避免强引用已回收的 [StreamingMarkdownState]。
  */
 class StaticMarkdownDocumentCache internal constructor() {
     private data class Key(val content: String, val style: MarkdownInlineStyle)
@@ -20,7 +21,7 @@ class StaticMarkdownDocumentCache internal constructor() {
     private val cache =
         object : LruCache<Key, MarkdownDocument>(BUDGET) {
             override fun sizeOf(key: Key, value: MarkdownDocument): Int =
-                maxOf(key.content.length, MIN_WEIGHT)
+                maxOf(key.content.length + value.blocks.size * BLOCK_WEIGHT, MIN_WEIGHT)
         }
 
     // 超 MAX_ENTRY 的终态交接与未完成流式交接分槽保存，防止高频未完成快照把超大终态回答挤出交接区。
@@ -75,6 +76,23 @@ class StaticMarkdownDocumentCache internal constructor() {
         cache.put(Key(content, style), document)
     }
 
+    fun onTrimMemory(level: Int) {
+        if (
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
+            trimForLowMemory()
+        }
+    }
+
+    internal fun trimForLowMemory() {
+        cache.trimToSize(BUDGET / 4)
+    }
+
+    internal fun cachedSizeForTest(): Int = cache.size()
+
+    internal fun cachedEntryCountForTest(): Int = cache.snapshot().size
+
     private fun findIn(
         deque: ArrayDeque<HandoffEntry>,
         content: String,
@@ -113,8 +131,9 @@ class StaticMarkdownDocumentCache internal constructor() {
     }
 
     private companion object {
-        const val BUDGET = 512 * 1024
-        const val MIN_WEIGHT = BUDGET / 96
+        const val BUDGET = 1024 * 1024
+        const val MIN_WEIGHT = 2048
+        const val BLOCK_WEIGHT = 128
         const val MAX_ENTRY = 128 * 1024
         const val MAX_COMPLETE_HANDOFFS = 2
         const val MAX_INCOMPLETE_HANDOFFS = 4

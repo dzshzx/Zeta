@@ -8,7 +8,7 @@ import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.focusedWindow
 import com.dzshzx.zeta.devicetest.kit.turn
-import com.dzshzx.zeta.devicetest.kit.waitFor
+import com.dzshzx.zeta.devicetest.kit.waitSettled
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -45,7 +45,15 @@ class ResultCardTest {
             "ZetaResultCard",
             Zeta.focusedWindow(),
         )
-        waitFor("结果卡片的完成按钮", 10_000) { Nodes.matching("^完成$|^Done$").firstOrNull() }.tap()
+        waitSettled(
+                "结果卡片的完成按钮",
+                10_000,
+                pollMs = 200,
+                key = { it.x to it.y },
+            ) {
+                Nodes.matching("^完成$|^Done$").firstOrNull()
+            }
+            .tap()
         waitUntil("点完成后结果卡片收起", 10_000) { !Zeta.hasWindow("ZetaResultCard") }
     }
 }

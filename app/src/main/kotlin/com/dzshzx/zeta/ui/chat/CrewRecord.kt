@@ -21,8 +21,8 @@ import com.dzshzx.zeta.core.conv.CrewGroup
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.ZetaCard
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -50,7 +50,7 @@ private fun CrewRecordRow(
     ongoing: Boolean,
     onClick: () -> Unit,
 ) {
-    Card(
+    ZetaCard(
         Modifier.fillMaxWidth()
             .padding(horizontal = LocalChatItemInsets.current.card, vertical = 4.dp),
     ) {

@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,9 +70,12 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentAvatar
+import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -82,7 +89,7 @@ import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -95,6 +102,7 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.disabledButton
+import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -110,9 +118,14 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.VerticalScrollBar
+import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val SubagentItemInsets =
+    ChatItemInsets(text = CardTextInset, card = CardGroupHorizontalPadding)
 
 /**
  * 子代理查看页：聊天里点开发起子代理的那一步、后台任务面板里点子代理进来。[conversationKey] 是所在对话的 key， [toolUseId]
@@ -331,9 +344,10 @@ fun SubagentPage(
             it.peer == null && it.text == prompt && prompt.isNotBlank()
         }
     DiscardFinishedMarkdownStates(markdownCache, items)
-    val subagentInsets = ChatItemInsets(text = CardTextInset, card = CardGroupHorizontalPadding)
-    CompositionLocalProvider(LocalChatItemInsets provides subagentInsets) {
-        MiuixPage(
+    val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    var hasListSelection by remember { mutableStateOf(false) }
+    CompositionLocalProvider(LocalChatItemInsets provides SubagentItemInsets) {
+        MiuixPageScaffold(
             title = title,
             titleContent = {
                 Row(
@@ -390,10 +404,59 @@ fun SubagentPage(
                 } else {
                     null
                 },
-            listState = listState,
-            listModifier = Modifier.followBottom(follow, listState),
-            onSelectionChange = follow::onSelectionChange,
-            dialogs = {
+            isContentScrolled = scrolled,
+        ) { scope ->
+            Box(Modifier.fillMaxSize()) {
+                ProvideSelectionScrollViewport(
+                    scrollable = listState,
+                    contentPadding = scope.contentPadding,
+                    onSelectionChange = follow::onSelectionChange,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    TextSelectionContainer(
+                        modifier = Modifier.fillMaxSize(),
+                        scrollsInternally = true,
+                        onHasSelectionChange = { hasListSelection = it },
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.miuixPageScroll().followBottom(follow, listState),
+                            contentPadding = scope.contentPadding,
+                        ) {
+                            subagentErrorText(log, task)?.let { error ->
+                                textBlock("error", error, title = Strings.tasksError())
+                            }
+                            if (prompt.isNotBlank()) {
+                                item(key = "prompt") {
+                                    DisableTextSelection {
+                                        val message = promptInLog ?: UserItem("prompt", prompt)
+                                        UserBubble(message, onExpandText = follow::pause)
+                                    }
+                                }
+                            }
+                            subagentStepsContent(
+                                log = log,
+                                items =
+                                    if (promptInLog != null) items.subList(1, items.size)
+                                    else items,
+                                indexOffset = if (promptInLog != null) 1 else 0,
+                                markdownCache = markdownCache,
+                                onOpenSubagent = onOpenSubagent,
+                                onExpandUser = follow::pause,
+                                onRetry = onRetry,
+                                liveThinking = liveThinking,
+                                liveItemText = liveItemText,
+                                externalSelectionActive = hasListSelection,
+                            )
+                            item(key = "miuix_page_tail") { Spacer(Modifier.height(32.dp)) }
+                        }
+                    }
+                }
+                VerticalScrollBar(
+                    adapter = rememberScrollBarAdapter(listState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    trackPadding = scope.contentPadding,
+                )
                 PageBottomSheet(
                     show = showDetails,
                     title = Strings.chatSubagent(),
@@ -428,28 +491,7 @@ fun SubagentPage(
                 if (previewHost != null && !previewHost.hasVisibleOverlay) {
                     FilePreviewDialogs(previewHost)
                 }
-            },
-        ) {
-            subagentErrorText(log, task)?.let { error ->
-                textBlock("error", error, title = Strings.tasksError())
             }
-            if (prompt.isNotBlank()) {
-                item(key = "prompt") {
-                    val message = promptInLog ?: UserItem("prompt", prompt)
-                    UserBubble(message, onExpandText = follow::pause)
-                }
-            }
-            subagentStepsContent(
-                log = log,
-                items = if (promptInLog != null) items.subList(1, items.size) else items,
-                indexOffset = if (promptInLog != null) 1 else 0,
-                markdownCache = markdownCache,
-                onOpenSubagent = onOpenSubagent,
-                onExpandUser = follow::pause,
-                onRetry = onRetry,
-                liveThinking = liveThinking,
-                liveItemText = liveItemText,
-            )
         }
     }
 }
@@ -484,7 +526,7 @@ private fun SubagentFollowUpBar(
             modifier
                 .fillMaxWidth()
                 .padding(horizontal = CardGroupHorizontalPadding, vertical = ZetaSpacing.Sm)
-                .squircleSurface(
+                .squircleBackground(
                     color = SolidSurface.capsuleFill(),
                     cornerRadius = ZetaCorner.Card,
                 )
@@ -626,6 +668,7 @@ private fun LazyListScope.subagentStepsContent(
     onRetry: (() -> Unit)?,
     liveThinking: ((String, ThinkingStep) -> ThinkingStep)?,
     liveItemText: ((Int, ChatItem) -> String)?,
+    externalSelectionActive: Boolean,
 ) {
     if (log.skipped > 0) {
         item(key = "skipped") {
@@ -635,13 +678,14 @@ private fun LazyListScope.subagentStepsContent(
                     Strings.chatEarlierNotLoaded(log.skipped),
                     error = false,
                 ),
+                wrapSelection = false,
             )
         }
     }
     val tail = log.state == SubagentState.Running && !isTailProducing(items.lastOrNull())
     val count = items.size + if (tail) 1 else 0
     if (count == 0 && log.state != SubagentState.Loading) {
-        item(key = "empty") { NoSteps(log, onRetry) }
+        item(key = "empty") { DisableTextSelection { NoSteps(log, onRetry) } }
     }
     itemsIndexed(
         items,
@@ -658,14 +702,17 @@ private fun LazyListScope.subagentStepsContent(
             onExpandUser = onExpandUser,
             liveThinking = liveThinking,
             liveItemText = liveItemText,
+            externalSelectionActive = externalSelectionActive,
         )
     }
     if (tail) {
         item(key = "working") {
-            TypingRow(
-                inset = LocalChatItemInsets.current.text,
-                contentDescription = Strings.chatWorking(),
-            )
+            DisableTextSelection {
+                TypingRow(
+                    inset = LocalChatItemInsets.current.text,
+                    contentDescription = Strings.chatWorking(),
+                )
+            }
         }
     }
 }
@@ -847,6 +894,7 @@ private fun SubagentStep(
     onExpandUser: () -> Unit,
     liveThinking: ((String, ThinkingStep) -> ThinkingStep)?,
     liveItemText: ((Int, ChatItem) -> String)?,
+    externalSelectionActive: Boolean,
 ) {
     if (index == 0) Spacer(Modifier.height(10.dp))
     when (item) {
@@ -858,6 +906,8 @@ private fun SubagentStep(
                     if (item.streaming && liveItemText != null) {
                         { liveItemText(realIndex, item) }
                     } else null,
+                wrapSelection = false,
+                externalSelectionActive = externalSelectionActive,
             )
         is ThoughtItem ->
             ThoughtBlock(
@@ -867,19 +917,23 @@ private fun SubagentStep(
                     if (item.streaming && liveItemText != null) {
                         { liveItemText(realIndex, item) }
                     } else null,
+                wrapSelection = false,
+                externalSelectionActive = externalSelectionActive,
             )
         is WorkItem -> {
-            val stepLiveThinking = liveThinking?.let { reader ->
-                remember(reader, item.id) { { step: ThinkingStep -> reader(item.id, step) } }
+            DisableTextSelection {
+                val stepLiveThinking = liveThinking?.let { reader ->
+                    remember(reader, item.id) { { step: ThinkingStep -> reader(item.id, step) } }
+                }
+                WorkGroup(
+                    item,
+                    onOpenSubagent = onOpenSubagent,
+                    liveThinking = stepLiveThinking,
+                )
             }
-            WorkGroup(
-                item,
-                onOpenSubagent = onOpenSubagent,
-                liveThinking = stepLiveThinking,
-            )
         }
-        is UserItem -> UserBubble(item, onExpandText = onExpandUser)
-        is NoticeItem -> NoticeRow(item)
+        is UserItem -> DisableTextSelection { UserBubble(item, onExpandText = onExpandUser) }
+        is NoticeItem -> NoticeRow(item, wrapSelection = false)
     }
     if (index == count - 1) Spacer(Modifier.height(10.dp))
 }

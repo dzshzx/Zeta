@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components
 import android.graphics.Rect as AndroidRect
 import android.graphics.Typeface
 import android.os.LocaleList
+import androidx.collection.LruCache
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -59,9 +60,43 @@ internal val InlineCodeFont =
 private val InlineCodePadStyle =
     SpanStyle(fontFamily = FontFamily.Default, fontSize = 1.05.em, letterSpacing = 0.sp)
 
-private const val INLINE_CODE_PAD = '\u00A0'
-private const val BREAK_OPPORTUNITY = '\u200B'
-private const val INLINE_CODE_SYNTHETIC_TAG = "zeta.inlineCodeSynthetic"
+internal const val INLINE_CODE_PAD = '\u00A0'
+internal const val INLINE_CODE_BREAK = '\u200B'
+
+private const val TAG_PADS = "p"
+private const val TAG_BREAK = "b"
+private const val INLINE_CODE_FONT_CACHE_LIMIT = 32
+
+private val inlineCodeFontCache =
+    object : LruCache<Long, SpanStyle>(INLINE_CODE_FONT_CACHE_LIMIT) {
+        override fun create(key: Long): SpanStyle =
+            InlineCodeFont.copy(color = Color(key.toULong()))
+    }
+
+private fun inlineCodeFontFor(color: Color): SpanStyle =
+    if (color == Color.Unspecified) InlineCodeFont
+    else inlineCodeFontCache[color.value.toLong()] ?: InlineCodeFont.copy(color = color)
+
+private fun encodeInlineCodeTag(hasLeadingBreak: Boolean, fill: Color): String {
+    val prefix = if (hasLeadingBreak) TAG_BREAK else TAG_PADS
+    return if (fill.isSpecified) "$prefix:${fill.value}" else prefix
+}
+
+internal fun inlineCodeHasPads(item: String): Boolean =
+    (item.length == 1 || (item.length >= 2 && item[1] == ':')) && (item[0] == 'p' || item[0] == 'b')
+
+internal fun inlineCodeHasLeadingBreak(item: String): Boolean =
+    (item.length == 1 || (item.length >= 2 && item[1] == ':')) && item[0] == 'b'
+
+internal fun decodeInlineCodeFill(item: String): Color {
+    if (item.isEmpty()) return Color.Unspecified
+    val c0 = item[0]
+    if (c0 == 'p' || c0 == 'b') {
+        if (item.length <= 2 || item[1] != ':') return Color.Unspecified
+        return item.substring(2).toULongOrNull()?.let(::Color) ?: Color.Unspecified
+    }
+    return item.toULongOrNull()?.let(::Color) ?: Color.Unspecified
+}
 
 /**
  * 写入一段行内代码：等宽小一号字，前后各一个不间断空格撑出底块左右对称的留白，整段带上 [INLINE_CODE_TAG] 注解。 [color] 为 [Color.Unspecified]
@@ -72,7 +107,7 @@ fun AnnotatedString.Builder.withInlineCode(
     content: AnnotatedString.Builder.() -> Unit,
 ) {
     withInlineBlock(
-        InlineCodeFont.copy(color = color),
+        inlineCodeFontFor(color),
         content = content,
     )
 }
@@ -84,33 +119,15 @@ fun AnnotatedString.Builder.withInlineBlock(
     content: AnnotatedString.Builder.() -> Unit,
 ) {
     // 不间断空格（U+00A0）属 UAX #14 GL 类，会和前文顿号/汉字粘连；前面补零宽空格允许在前导留白之前换行，但不拆开留白与代码本身。
-    if (length > 0) {
-        val breakStart = length
-        append(BREAK_OPPORTUNITY)
-        addStringAnnotation(INLINE_CODE_SYNTHETIC_TAG, "", breakStart, length)
+    val hasLeadingBreak = length > 0
+    if (hasLeadingBreak) {
+        append(INLINE_CODE_BREAK)
     }
-    pushStringAnnotation(INLINE_CODE_TAG, if (fill.isSpecified) fill.value.toString() else "")
-    val leftPadStart = length
+    pushStringAnnotation(INLINE_CODE_TAG, encodeInlineCodeTag(hasLeadingBreak, fill))
     withStyle(InlineCodePadStyle) { append(INLINE_CODE_PAD) }
-    addStringAnnotation(INLINE_CODE_SYNTHETIC_TAG, "", leftPadStart, length)
     withStyle(style) { content() }
-    val rightPadStart = length
     withStyle(InlineCodePadStyle) { append(INLINE_CODE_PAD) }
-    addStringAnnotation(INLINE_CODE_SYNTHETIC_TAG, "", rightPadStart, length)
     pop()
-}
-
-/** 返回由 [withInlineBlock] 写入的合成断行点与两端留白偏移掩码；不含任何合成字符时返回 null。 */
-internal fun AnnotatedString.inlineCodeSyntheticMask(): BooleanArray? {
-    val synthetic = getStringAnnotations(INLINE_CODE_SYNTHETIC_TAG, 0, length)
-    if (synthetic.isEmpty()) return null
-    val marks = BooleanArray(length)
-    for (range in synthetic) {
-        val start = range.start.coerceAtLeast(0)
-        val end = range.end.coerceAtMost(length)
-        if (start < end) marks.fill(true, start, end)
-    }
-    return marks
 }
 
 /**
@@ -365,8 +382,8 @@ internal fun prepareInlineCode(
         resolveTypeface(baseFontFamily, baseFontWeight, baseFontStyle, baseFontSynthesis)
     val localeTags =
         baseStyle.localeList?.toTagsString() ?: LocaleList.getDefault().toLanguageTags()
+    val rawText = layout.layoutInput.text.text
     val minHalfGapPx = MIN_HALF_GAP_DP * density.density
-    val syntheticMask = annotated.inlineCodeSyntheticMask()
     val metricSpans = collectMetricSpans(annotated.spanStyles)
     val active = ArrayList<IndexedMetricSpan>(4)
     val covering = ArrayList<IndexedMetricSpan>(4)
@@ -377,16 +394,16 @@ internal fun prepareInlineCode(
     val prepared =
         Array(sortedRanges.size) { i ->
             val range = sortedRanges[i]
-            val fill = range.item.toULongOrNull()?.let(::Color) ?: Color.Unspecified
+            val fill = decodeInlineCodeFill(range.item)
             val start = range.start.coerceAtMost(textLen)
             val end = minOf(range.end, textLen)
             if (end < prevEnd) monotonicEnds = false
             prevEnd = end
             val hasPads =
                 end - start > 2 &&
-                    syntheticMask != null &&
-                    syntheticMask[start] &&
-                    syntheticMask[end - 1]
+                    inlineCodeHasPads(range.item) &&
+                    rawText[start] == INLINE_CODE_PAD &&
+                    rawText[end - 1] == INLINE_CODE_PAD
             val innerStart = if (hasPads) start + 1 else start
             val innerEnd = if (hasPads) end - 1 else end
             if (innerStart < prevInnerStart) {

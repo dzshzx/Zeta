@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.pane
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -34,9 +36,9 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 fun allSelected(selected: Set<String>, scope: List<SessionSummary>): Boolean =
@@ -236,8 +238,13 @@ private fun SelectionActionItem(item: SelectionBarItem, modifier: Modifier = Mod
         modifier =
             modifier
                 .heightIn(min = 48.dp)
-                .squircleClip(ZetaCorner.Panel)
-                .clickable(enabled = item.enabled, role = Role.Button, onClick = item.onClick)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberSquircleIndication(ZetaCorner.Panel),
+                    enabled = item.enabled,
+                    role = Role.Button,
+                    onClick = item.onClick,
+                )
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),

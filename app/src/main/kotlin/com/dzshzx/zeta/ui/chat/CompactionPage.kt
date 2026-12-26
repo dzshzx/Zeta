@@ -36,11 +36,11 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
+import com.dzshzx.zeta.ui.components.miuix.ZetaCard
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -226,7 +226,7 @@ private fun CompactionStatsCard(
     metadata: CompactionMetadata,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier.fillMaxWidth(), insideMargin = CompactionCardPadding) {
+    ZetaCard(modifier = modifier.fillMaxWidth(), insideMargin = CompactionCardPadding) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             compactionTriggerLabel(metadata.trigger)?.let { triggerLabel ->
                 StatLine(Strings.compactionTrigger(), triggerLabel)
@@ -259,7 +259,7 @@ private fun CompactionSummaryFallback(
     state: CompactionSummaryState,
     onRetry: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), insideMargin = CompactionCardPadding) {
+    ZetaCard(modifier = Modifier.fillMaxWidth(), insideMargin = CompactionCardPadding) {
         when {
             !hasSummary -> SmallNote(Strings.compactionSummaryUnavailable())
             state is CompactionSummaryState.Loading ->

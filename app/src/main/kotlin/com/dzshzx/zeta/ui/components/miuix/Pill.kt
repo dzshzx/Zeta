@@ -45,7 +45,7 @@ import com.dzshzx.zeta.ui.components.tintFill
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val PillHeight = 32.dp
@@ -300,7 +300,7 @@ private fun TagLabel(
         modifier =
             modifier
                 .heightIn(min = if (inline) 19.dp else TagHeight)
-                .squircleSurface(fill, corner)
+                .squircleBackground(fill, corner)
                 .padding(horizontal = 6.dp, vertical = if (inline) 0.dp else 2.dp),
         contentAlignment = Alignment.Center,
     ) {

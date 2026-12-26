@@ -19,13 +19,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -283,34 +278,6 @@ fun pingPong(elapsed: Long, halfMs: Int, from: Float, to: Float, delayMs: Int = 
     val c = (elapsed - delayMs).mod(2L * halfMs).toFloat() / halfMs
     val t = FastOutSlowInEasing.transform(if (c < 1f) c else 2f - c)
     return from + (to - from) * t
-}
-
-private const val SweepMs = 1_600
-
-/**
- * 一行文字上自左向右扫过的高光 [highlight]，表示这件事正在进行；只给单行文字用，离屏层就这一行大。同屏几行同相位，跟慢速共用时钟（10 fps）走，不把整窗时钟拉高到 20 fps。
- */
-@Composable
-fun Modifier.sweeping(active: Boolean, highlight: Color): Modifier {
-    if (!active) return this
-    val clock = rememberIndicatorClock(IndicatorPace.Slow)
-    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val half = maxOf(size.width * 0.3f, 64.dp.toPx())
-            val progress = (clock.value % SweepMs) / SweepMs.toFloat()
-            val center = -half + (size.width + 2 * half) * progress
-            drawRect(
-                Brush.horizontalGradient(
-                    0f to Color.Transparent,
-                    0.5f to highlight,
-                    1f to Color.Transparent,
-                    startX = center - half,
-                    endX = center + half,
-                ),
-                blendMode = BlendMode.SrcAtop,
-            )
-        }
 }
 
 /**

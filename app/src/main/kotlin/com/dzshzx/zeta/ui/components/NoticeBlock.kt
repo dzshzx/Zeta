@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -22,10 +24,11 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleShape
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -33,19 +36,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 底和边按 [tintFill] 换算，出错的红和警告的橙轻重一样。深色下淡底叠在分组卡的深灰上：纯黑的页面上直接铺半透明色会比旁边的卡片还暗，像个窟窿。
  */
 @Composable
-fun Modifier.noticeSurface(accent: Color, cornerRadius: Dp): Modifier {
+fun Modifier.noticeSurface(accent: Color, cornerRadius: Dp, clip: Boolean = false): Modifier {
     val colors = MiuixTheme.colorScheme
     val isDark = colors.isDark
     val tint = colors.tintFill(accent, if (isDark) 0.10f else 0.055f)
-    return squircleSurface(
-            color = if (isDark) tint.compositeOver(cardSurfaceColor()) else tint,
-            cornerRadius = cornerRadius,
-        )
-        .squircleBorder(
-            width = ZetaStroke.Hairline,
-            color = colors.tintFill(accent, 0.20f),
-            cornerRadius = cornerRadius,
-        )
+    val bg = if (isDark) tint.compositeOver(cardSurfaceColor()) else tint
+    val bgMod =
+        if (clip) clip(rememberSquircleShape(cornerRadius)).background(bg)
+        else squircleBackground(color = bg, cornerRadius = cornerRadius)
+    return bgMod.squircleBorder(
+        width = ZetaStroke.Hairline,
+        color = colors.tintFill(accent, 0.20f),
+        cornerRadius = cornerRadius,
+    )
 }
 
 /**
@@ -87,7 +90,12 @@ fun NoticeBlock(
                 .fillMaxWidth()
                 .then(
                     if (plain) Modifier.cardSurface()
-                    else Modifier.noticeSurface(statusColor(tone), CardDefaults.CornerRadius),
+                    else
+                        Modifier.noticeSurface(
+                            statusColor(tone),
+                            CardDefaults.CornerRadius,
+                            clip = onClick != null,
+                        ),
                 )
                 .then(
                     if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)

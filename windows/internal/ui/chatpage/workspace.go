@@ -3,7 +3,6 @@ package chatpage
 import (
 	"cmp"
 	"slices"
-	"time"
 
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -417,13 +416,10 @@ func (a *Page) workspaceBody(p *chatPane, t *workspaceTab) {
 }
 
 func (a *Page) workspaceTasksBody(p *chatPane) {
-	c := ui.Current()
 	widget.ScrollPage().Children(func() {
 		ui.Column().Style(style.Width(style.Fill)).Children(func() {
 			ui.DynamicOn(viewstate.Changes(), func(uint64) {
-				if a.chatTasksBody(p, a.chatTitle(p)) {
-					ui.OnCleanup(c.After(time.Second, viewstate.Refresh))
-				}
+				a.chatTasksBody(p, a.chatTitle(p))
 			})
 		})
 	})

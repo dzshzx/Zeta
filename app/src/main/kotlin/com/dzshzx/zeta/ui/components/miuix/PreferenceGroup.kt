@@ -24,7 +24,6 @@ import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -74,7 +73,7 @@ fun PreferenceGroup(
         if (inPanel) {
             SheetSectionCard { PreferenceRows(rows) }
         } else {
-            Card { PreferenceRows(rows) }
+            ZetaCard { PreferenceRows(rows) }
         }
     }
 }

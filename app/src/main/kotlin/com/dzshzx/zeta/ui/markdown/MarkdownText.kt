@@ -39,10 +39,19 @@ internal fun MarkdownTextView(
     val inlineContent = rememberInlineMath(block, style, scope.style, mathMaxWidth)
     val reveal = scope.reveal
     MarkdownLinkMenuHost(text = block.text, modifier = modifier) { bodyModifier, onLinkLayout ->
-        val mergedLayout: (TextLayoutResult) -> Unit = {
-            onLinkLayout?.invoke(it)
-            onTextLayout?.invoke(it)
-        }
+        val mergedLayout: ((TextLayoutResult) -> Unit)? =
+            remember(onLinkLayout, onTextLayout) {
+                when {
+                    onLinkLayout == null -> onTextLayout
+                    onTextLayout == null -> onLinkLayout
+                    else -> {
+                        { result ->
+                            onLinkLayout(result)
+                            onTextLayout(result)
+                        }
+                    }
+                }
+            }
         if (reveal == null) {
             FindableText(
                 text = block.text,

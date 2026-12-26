@@ -53,23 +53,82 @@ fun LongPressMenu(
     content: @Composable () -> Unit,
 ) {
     val active = enabled && LocalLongPressMenuEnabled.current
+    val nonEmpty = remember(entries) { entries.filter { it.items.isNotEmpty() } }
+    val canShow = active && nonEmpty.isNotEmpty()
+    LongPressMenuHost(
+        canShow = canShow,
+        resolveEntries = { nonEmpty },
+        modifier = modifier,
+        drag = drag,
+        content = content,
+    )
+}
+
+/** 延迟构造菜单项的 [LongPressMenu]：未长按打开前不调用 [entries]，不挂载弹层；若求值后为空则安全忽略。 */
+@Composable
+fun LongPressMenu(
+    entries: () -> List<MenuEntry>,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    drag: LongPressDragHandler? = null,
+    content: @Composable () -> Unit,
+) {
+    val canShow = enabled && LocalLongPressMenuEnabled.current
+    val latestEntries by rememberUpdatedState(entries)
+    LongPressMenuHost(
+        canShow = canShow,
+        resolveEntries = { latestEntries().filter { it.items.isNotEmpty() } },
+        modifier = modifier,
+        drag = drag,
+        content = content,
+    )
+}
+
+@Composable
+private fun LongPressMenuHost(
+    canShow: Boolean,
+    resolveEntries: () -> List<MenuEntry>,
+    modifier: Modifier = Modifier,
+    drag: LongPressDragHandler? = null,
+    content: @Composable () -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
+    var menuMounted by remember { mutableStateOf(false) }
+    var resolvedEntries by remember { mutableStateOf<List<MenuEntry>>(emptyList()) }
     val hapticState = rememberUpdatedState(LocalHapticFeedback.current)
     val clearSelectionState = rememberUpdatedState(LocalClearTextSelection.current)
     val selectionBlockerState = rememberUpdatedState(LocalSelectionLongPressBlocker.current)
+    val latestResolve = rememberUpdatedState(resolveEntries)
     val dragState = rememberUpdatedState(drag)
+    val tryOpen =
+        remember(hapticState, clearSelectionState, selectionBlockerState, latestResolve) {
+            { pointerId: Long?, longPress: Boolean ->
+                val items = latestResolve.value()
+                if (items.isEmpty()) {
+                    false
+                } else {
+                    if (longPress && pointerId != null) {
+                        selectionBlockerState.value?.block(pointerId)
+                    }
+                    clearSelectionState.value?.invoke()
+                    if (longPress) {
+                        hapticState.value.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    resolvedEntries = items
+                    menuMounted = true
+                    expanded = true
+                    true
+                }
+            }
+        }
     val onOpen =
-        remember(hapticState, clearSelectionState, selectionBlockerState) {
+        remember(tryOpen) {
             { pointerId: Long, longPress: Boolean ->
-                if (longPress) selectionBlockerState.value?.block(pointerId)
-                clearSelectionState.value?.invoke()
-                if (longPress) hapticState.value.performHapticFeedback(HapticFeedbackType.LongPress)
-                expanded = true
+                tryOpen(pointerId, longPress)
+                Unit
             }
         }
     val onDismiss = remember { { expanded = false } }
-    val nonEmpty = remember(entries) { entries.filter { it.items.isNotEmpty() } }
-    val canShow = active && nonEmpty.isNotEmpty()
     if (expanded && !canShow) {
         LaunchedEffect(Unit) { expanded = false }
     }
@@ -88,8 +147,7 @@ fun LongPressMenu(
                         customActions =
                             listOf(
                                 CustomAccessibilityAction(moreActionsLabel) {
-                                    expanded = true
-                                    true
+                                    tryOpen(null, false)
                                 },
                             )
                     }
@@ -100,8 +158,18 @@ fun LongPressMenu(
         propagateMinConstraints = true,
     ) {
         content()
-        if (canShow) {
-            AnchoredMenu(show = expanded, entries = nonEmpty, onDismiss = onDismiss)
+        if (menuMounted) {
+            anchoredMenu(
+                show = expanded,
+                entries = resolvedEntries,
+                onDismiss = onDismiss,
+                alignEnd = false,
+                onDismissFinished = {
+                    menuMounted = false
+                    resolvedEntries = emptyList()
+                },
+                animateInitialOpen = true,
+            )
         }
     }
 }

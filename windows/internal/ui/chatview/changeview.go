@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/viewstate"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -210,7 +211,7 @@ func HunkGap(sep ui.Element, text string) ui.Element {
 
 func (ch *Chat) editOpen(id string) *ui.Signal[bool] { return ch.flag("edit:"+id, false) }
 
-func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool]) {
+func (ch *Chat) collapsedChanges(itemID string, steps []items.Step, groupOpen *ui.Signal[bool]) {
 	var shown []items.Step
 	count := 0
 	for _, s := range steps {
@@ -234,7 +235,7 @@ func (ch *Chat) collapsedChanges(steps []items.Step, groupOpen *ui.Signal[bool])
 		if count > collapsedCards {
 			widget.MutedTextButton(locales.ChatMoreChanges(count - collapsedCards)).Style(style.AlignSelf(style.Start)).OnClick(func() {
 				// 点它是要看其余的改动：把时间轴上合并的改文件行也一并点开。
-				for _, r := range items.Timeline(steps) {
+				for _, r := range ch.workTimeline(itemID, steps) {
 					if r.Merged() && (r.Steps[0].Diff != nil || len(r.Steps[0].Diffs) > 0) {
 						ch.flag("rows:"+r.ID(), false).Set(true)
 						ch.flag("more:"+r.ID(), false).Set(true)
@@ -290,7 +291,9 @@ func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 			}
 			ui.Text(note).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(8, 10))
 		} else {
-			changeBody(v, ch.wrapLines())
+			ui.DynamicOn(viewstate.Bind(ch.wrapLines), func(wrap bool) {
+				changeBody(v, wrap)
+			})
 		}
 		ch.stepImages(s.Images)
 	}

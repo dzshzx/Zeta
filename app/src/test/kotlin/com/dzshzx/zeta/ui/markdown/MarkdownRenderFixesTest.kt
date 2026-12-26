@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
@@ -39,6 +40,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -62,10 +64,15 @@ import com.dzshzx.zeta.ui.chat.FindSegment
 import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.decodeInlineCodeFill
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.inlineCodeBlocks
+import com.dzshzx.zeta.ui.components.inlineCodeHasLeadingBreak
+import com.dzshzx.zeta.ui.components.inlineCodeHasPads
+import com.dzshzx.zeta.ui.components.markInlineCode
 import com.dzshzx.zeta.ui.components.pxPlaceholder
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.withInlineBlock
 import com.dzshzx.zeta.ui.components.withInlineCode
 import io.ratex.DisplayList
 import kotlin.random.Random
@@ -558,6 +565,46 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         val adjHit = adjacent.findOccurrencesMapped("foobar").single()
         assertEquals('f', adjacent.text[adjHit.range.first])
         assertEquals('r', adjacent.text[adjHit.range.last])
+    }
+
+    @Test
+    fun inlineCodeTagEncodingPreservesRealNbspAndZwspInTextFind() {
+        val fillColor = Color(0xFF112233)
+        val built = buildAnnotatedString {
+            withInlineCode { append("first") }
+            append("a\u00A0b\u200Bc")
+            withInlineBlock(SpanStyle(), fill = fillColor) { append("seq\u00A01") }
+            append(" ")
+            val markStart = length
+            append("marked")
+            markInlineCode(markStart, length)
+        }
+        val annotations = built.getStringAnnotations(INLINE_CODE_TAG, 0, built.length)
+        assertEquals(3, annotations.size)
+        assertEquals("p", annotations[0].item)
+        assertEquals("b:${fillColor.value}", annotations[1].item)
+        assertEquals("", annotations[2].item)
+
+        // 兼容旧格式与新编码解码
+        assertTrue(inlineCodeHasPads("p"))
+        assertTrue(!inlineCodeHasLeadingBreak("p"))
+        assertEquals(Color.Unspecified, decodeInlineCodeFill("p"))
+        assertTrue(inlineCodeHasPads("b"))
+        assertTrue(inlineCodeHasLeadingBreak("b"))
+        assertEquals(Color.Unspecified, decodeInlineCodeFill("b"))
+        assertEquals(fillColor, decodeInlineCodeFill("b:${fillColor.value}"))
+        assertTrue(!inlineCodeHasPads(""))
+        assertTrue(!inlineCodeHasLeadingBreak(""))
+        assertEquals(Color.Unspecified, decodeInlineCodeFill(""))
+        assertTrue(!inlineCodeHasPads(fillColor.value.toString()))
+        assertEquals(fillColor, decodeInlineCodeFill(fillColor.value.toString()))
+
+        // TextFind 只剥离合成断行点与两端留白，不误伤正文与代码内真实存在的 \u00A0 / \u200B。
+        assertEquals("firsta\u00A0b\u200Bcseq\u00A01 marked", built.searchableText())
+        val proseHit = built.findOccurrencesMapped("a\u00A0b\u200Bc").single()
+        assertEquals("a\u00A0b\u200Bc", built.text.substring(proseHit.range))
+        val innerHit = built.findOccurrencesMapped("seq\u00A01").single()
+        assertEquals("seq\u00A01", built.text.substring(innerHit.range))
     }
 
     @Test
@@ -1102,6 +1149,128 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
             compose.onNodeWithText("引用块列表项").firstLineBaselineInRoot(),
             compose.onNodeWithText("3.").firstLineBaselineInRoot(),
             1f,
+        )
+    }
+
+    @Test
+    fun tableColumnWidthsCacheKeySeparatesFoldedAndExpandedStatesAndMetrics() {
+        val header =
+            listOf(
+                MarkdownTableCell(0, AnnotatedString("Col1"), emptyList()),
+                MarkdownTableCell(5, AnnotatedString("Col2"), emptyList()),
+            )
+        val rows =
+            (1..12).map { i ->
+                listOf(
+                    MarkdownTableCell(i * 10, AnnotatedString("r${i}a"), emptyList()),
+                    MarkdownTableCell(i * 10 + 5, AnnotatedString("r${i}b"), emptyList()),
+                )
+            }
+        val table =
+            MarkdownTable(
+                start = 0,
+                alignments = listOf(MarkdownColumnAlign.Start, MarkdownColumnAlign.End),
+                header = header,
+                rows = rows,
+            )
+        val cellStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
+        val headerStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
+        val foldedKey =
+            tableColumnWidthsCacheKey(
+                table = table,
+                contentHash = 100,
+                displayedRowCount = 8,
+                availableWidthPx = 1080,
+                density = 3f,
+                fontScale = 1f,
+                cellStyle = cellStyle,
+                headerStyle = headerStyle,
+            )
+        val expandedKey =
+            tableColumnWidthsCacheKey(
+                table = table,
+                contentHash = 100,
+                displayedRowCount = 12,
+                availableWidthPx = 1080,
+                density = 3f,
+                fontScale = 1f,
+                cellStyle = cellStyle,
+                headerStyle = headerStyle,
+            )
+        val resizedKey =
+            tableColumnWidthsCacheKey(
+                table = table,
+                contentHash = 100,
+                displayedRowCount = 8,
+                availableWidthPx = 720,
+                density = 3f,
+                fontScale = 1f,
+                cellStyle = cellStyle,
+                headerStyle = headerStyle,
+            )
+        val fontScaledKey =
+            tableColumnWidthsCacheKey(
+                table = table,
+                contentHash = 100,
+                displayedRowCount = 8,
+                availableWidthPx = 1080,
+                density = 3f,
+                fontScale = 1.3f,
+                cellStyle = cellStyle,
+                headerStyle = headerStyle,
+            )
+        val fontSizeChangedKey =
+            tableColumnWidthsCacheKey(
+                table = table,
+                contentHash = 100,
+                displayedRowCount = 8,
+                availableWidthPx = 1080,
+                density = 3f,
+                fontScale = 1f,
+                cellStyle = cellStyle.copy(fontSize = 16.sp),
+                headerStyle = headerStyle,
+            )
+        assertTrue("折叠 8 行与展开 12 行缓存键必须不同", foldedKey != expandedKey)
+        assertTrue("不同可用宽度缓存键必须不同", foldedKey != resizedKey)
+        assertTrue("不同 fontScale 缓存键必须不同", foldedKey != fontScaledKey)
+        assertTrue("不同字号缓存键必须不同", foldedKey != fontSizeChangedKey)
+    }
+
+    @Test
+    fun mermaidCacheKeyMatchesReferenceSha256() {
+        fun referenceKey(code: String, dark: Boolean, bgArgb: Int, edgePx: Int): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            digest.update(if (dark) 1 else 0)
+            digest.update((bgArgb ushr 24).toByte())
+            digest.update((bgArgb ushr 16).toByte())
+            digest.update((bgArgb ushr 8).toByte())
+            digest.update(bgArgb.toByte())
+            if (edgePx != MermaidEngine.MAX_RASTER_EDGE_PX) {
+                digest.update((edgePx ushr 8).toByte())
+                digest.update(edgePx.toByte())
+            }
+            digest.update(code.toByteArray(Charsets.UTF_8))
+            return "mermaid:" + digest.digest().joinToString("") { "%02x".format(it) }
+        }
+        val code = "graph TD\nA[Start] --> B[End]"
+        val bg = 0xFF181A1F.toInt()
+        assertEquals(
+            referenceKey(code, dark = true, bgArgb = bg, edgePx = MermaidEngine.MAX_RASTER_EDGE_PX),
+            MermaidEngine.cacheKey(code, dark = true, backgroundArgb = bg),
+        )
+        assertEquals(
+            referenceKey(code, dark = false, bgArgb = AndroidColor.WHITE, edgePx = 1440),
+            MermaidEngine.cacheKey(
+                code,
+                dark = false,
+                backgroundArgb = AndroidColor.WHITE,
+                edgePx = 1440,
+            ),
+        )
+        // 连续调用复用 ThreadLocal MessageDigest 不应残留上一次摘要状态
+        assertEquals(
+            referenceKey(code, dark = true, bgArgb = bg, edgePx = MermaidEngine.MAX_RASTER_EDGE_PX),
+            MermaidEngine.cacheKey(code, dark = true, backgroundArgb = bg),
         )
     }
 

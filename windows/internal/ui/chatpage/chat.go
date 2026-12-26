@@ -299,6 +299,7 @@ func (a *Page) Sync() {
 		p.list.StepOutputRevision = viewstate.Bind(func() uint64 { return p.revs.TaskOutput })
 		p.list.Records = func(it items.Item) (items.Item, []chatview.Record) { return a.records(p, it) }
 		p.list.RecordsRevision = func() uint64 { return p.crews.revision }
+		p.list.RecordVersion = p.crews.recordVersion
 		p.list.OpenConversation = func(id string) { a.openConversationLink(p, id) }
 		p.list.HarnessShort = func(h string) string {
 			if info, ok := sessionproto.FindHarness(a.hub.Harnesses(p.src.Backend), h); ok {

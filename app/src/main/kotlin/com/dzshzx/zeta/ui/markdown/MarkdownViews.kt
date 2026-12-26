@@ -56,6 +56,7 @@ private const val STATIC_COLLAPSE_MIN_BLOCKS = 60
 private const val STATIC_COLLAPSE_PREVIEW_BLOCKS = 24
 private const val LAZY_PLACEHOLDER_MAX_CHARS = 2_000
 private const val LAZY_PLACEHOLDER_MAX_LINES = 24
+private const val VIRTUALIZE_LIST_MIN_ENTRIES = 6
 
 @Composable
 fun StaticMarkdown(
@@ -162,9 +163,13 @@ private fun rememberVirtualizedMarkdown(
     minBlocks: Int = 1,
 ): VirtualizedMarkdownBlocks? {
     val document = rememberStaticDocument(content, style.inline) ?: return null
-    if (document.blocks.size < minBlocks) return null
-    val scope = remember(style) { MarkdownScope(style, null) }
+    val hasList = remember(document) { document.blocks.any { it is MarkdownList } }
+    if (!hasList && document.blocks.size < minBlocks) return null
     val entries = remember(document, style) { lazyEntries(document, style) }
+    if (document.blocks.size < minBlocks && entries.size < VIRTUALIZE_LIST_MIN_ENTRIES) {
+        return null
+    }
+    val scope = remember(style) { MarkdownScope(style, null) }
     return remember(entries, scope) { VirtualizedMarkdownBlocks(entries, scope) }
 }
 
@@ -175,9 +180,13 @@ internal fun buildVirtualizedMarkdown(
     reveal: RevealCoordinator? = null,
     minBlocks: Int = 4,
 ): VirtualizedMarkdownBlocks? {
-    if (document.blocks.size < minBlocks) return null
-    val scope = MarkdownScope(style, reveal)
+    val hasList = document.blocks.any { it is MarkdownList }
+    if (!hasList && document.blocks.size < minBlocks) return null
     val entries = lazyEntries(document, style)
+    if (document.blocks.size < minBlocks && entries.size < VIRTUALIZE_LIST_MIN_ENTRIES) {
+        return null
+    }
+    val scope = MarkdownScope(style, reveal)
     return VirtualizedMarkdownBlocks(entries, scope)
 }
 
@@ -195,7 +204,7 @@ fun LazyListScope.markdownItems(
             val entry = entries[idx]
             if (keyPrefix.isEmpty()) entry.key else "$keyPrefix:${entry.key}"
         },
-        contentType = { idx -> "md:${entries[idx].contentType}" },
+        contentType = { idx -> entries[idx].contentType },
     ) { idx ->
         val entry = entries[idx]
         val nextStart = entries.getOrNull(idx + 1)?.startOffset
@@ -587,6 +596,7 @@ private fun rememberStaticDocument(
     return cached ?: parsed ?: handoff?.document
 }
 
+@Immutable
 internal class LazyMarkdownEntry(
     val key: String,
     val startOffset: Int,
@@ -596,8 +606,24 @@ internal class LazyMarkdownEntry(
     val gapSp: Float,
     val gapDp: Dp?,
 ) {
-    val contentType: String
-        get() = block?.let { it::class.simpleName ?: "Block" } ?: "ListItem"
+    val contentType: String =
+        when (block) {
+            null -> "md:ListItem"
+            is MarkdownParagraph -> "md:Paragraph"
+            is MarkdownHeading -> "md:Heading"
+            is MarkdownCodeBlock -> "md:CodeBlock"
+            is MarkdownTableCell -> "md:TableCell"
+            is MarkdownQuote -> "md:Quote"
+            is MarkdownAlert -> "md:Alert"
+            is MarkdownList -> "md:List"
+            is MarkdownTable -> "md:Table"
+            is MarkdownMath -> "md:Math"
+            is MarkdownRule -> "md:Rule"
+            is MarkdownCarousel -> "md:Carousel"
+            is MarkdownImageBlock -> "md:ImageBlock"
+            is MarkdownMediaBlock -> "md:MediaBlock"
+            is MarkdownEmbedBlock -> "md:EmbedBlock"
+        }
 }
 
 private fun lazyEntries(
@@ -648,23 +674,34 @@ private fun LazyEntryView(
     nextEntryStart: Int? = null,
 ) {
     val reveal = scope.reveal
-    val activeReveal by
-        remember(reveal, entry.startOffset, nextEntryStart) {
-            derivedStateOf {
-                reveal != null && reveal.isBlockActivelyRevealing(entry.startOffset, nextEntryStart)
-            }
-        }
     val entryModifier =
-        if (activeReveal) modifier.fillMaxWidth().graphicsLayer() else modifier.fillMaxWidth()
-    Column(entryModifier) {
-        entry.gapDp?.let { Spacer(Modifier.height(it)) }
-        GapSpacer(entry.gapSp)
-        val block = entry.block
-        val list = entry.list
-        val item = entry.item
+        if (reveal == null) {
+            modifier.fillMaxWidth()
+        } else {
+            val activeReveal by
+                remember(reveal, entry.startOffset, nextEntryStart) {
+                    derivedStateOf {
+                        reveal.isBlockActivelyRevealing(entry.startOffset, nextEntryStart)
+                    }
+                }
+            if (activeReveal) modifier.fillMaxWidth().graphicsLayer() else modifier.fillMaxWidth()
+        }
+    val block = entry.block
+    val list = entry.list
+    val item = entry.item
+    if (entry.gapDp == null && entry.gapSp == 0f) {
         when {
-            block != null -> MarkdownBlockView(block, scope)
-            list != null && item != null -> ListItemRow(list, item, scope)
+            block != null -> MarkdownBlockView(block, scope, entryModifier)
+            list != null && item != null -> ListItemRow(list, item, scope, entryModifier)
+        }
+    } else {
+        Column(entryModifier) {
+            entry.gapDp?.let { Spacer(Modifier.height(it)) }
+            GapSpacer(entry.gapSp)
+            when {
+                block != null -> MarkdownBlockView(block, scope)
+                list != null && item != null -> ListItemRow(list, item, scope)
+            }
         }
     }
 }

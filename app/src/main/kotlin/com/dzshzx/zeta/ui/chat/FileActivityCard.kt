@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,10 +51,10 @@ import com.dzshzx.zeta.ui.components.miuix.WorkCardFooterPadding
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val FILE_ACTIVITY_PREVIEW_MAX = 10
@@ -841,9 +842,13 @@ internal fun FileActivityHeader(
             Box(
                 modifier =
                     Modifier.size(28.dp)
-                        .squircleClip(ZetaCorner.Control)
                         .semantics { contentDescription = Strings.fileActivityOpenFile() }
-                        .clickable(role = Role.Button, onClick = onOpenFile),
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = rememberSquircleIndication(ZetaCorner.Control),
+                            role = Role.Button,
+                            onClick = onOpenFile,
+                        ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

@@ -61,36 +61,33 @@ func (a *Page) dockTray(p *chatPane) {
 }
 
 func (a *Page) streamStatus(p *chatPane, header bool) {
-	type summary struct {
+	type activityState struct {
 		activity chat.TurnActivity
 		last     int64
 		prompts  int
 	}
-	ui.DynamicOn(viewstate.Bind(func() summary {
+	// TurnActivity 只随会话状态与列表修订重算，避免滚动像素变化触发全量条目扫描。
+	actMemo := ui.NewMemo(viewstate.Bind(func() activityState {
 		if !p.state.Busy || header != (p.list.ShownRows() == 0) {
-			return summary{}
+			return activityState{}
 		}
 		act := p.state.TurnActivity(p.list.Items(), ui.Current().Locale())
-		if shouldSuppressStreamStatus(p, act) {
-			return summary{}
+		if act.Kind == chat.TurnPrompt && len(p.state.Prompts) > 0 {
+			return activityState{}
 		}
-		return summary{act, p.state.LastActivity, len(p.state.Prompts)}
-	}), func(s summary) {
+		return activityState{act, p.state.LastActivity, len(p.state.Prompts)}
+	}))
+	ui.DynamicOn(func() activityState {
+		s := actMemo.Get()
+		if s.activity.Target == chat.TurnTargetWork && p.list.WorkRunningVisible(s.activity.WorkRow) {
+			return activityState{}
+		}
+		return s
+	}, func(s activityState) {
 		if s.activity.Kind != "" {
 			a.turnStreamStatus(p, s.activity)
 		}
 	})
-}
-
-// shouldSuppressStreamStatus 避免在对话流末尾重复播报：底部已弹出确认卡片或列表末尾运行中的工作组卡片已在可视区内时不重复展示。
-func shouldSuppressStreamStatus(p *chatPane, act chat.TurnActivity) bool {
-	if act.Kind == chat.TurnPrompt && len(p.state.Prompts) > 0 {
-		return true
-	}
-	if act.Target == chat.TurnTargetWork && p.list.WorkRunningVisible(act.WorkRow) {
-		return true
-	}
-	return false
 }
 
 func (a *Page) turnStreamStatus(p *chatPane, act chat.TurnActivity) {

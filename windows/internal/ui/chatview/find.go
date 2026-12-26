@@ -38,6 +38,8 @@ type finder struct {
 	texts map[string]*findText
 	// extracted 是给条目切过几次能查的段（解析回答的 Markdown，对话长时费工夫）：没在查找时不切，原文没变的不重切。
 	extracted int
+	// refindCalls 记录 refind 实际重算命中的次数，供测试校验不会按行重复执行。
+	refindCalls int
 }
 
 // findText 是一个条目能查的文字：src 是它的原文，segments 是切好的段。mark 是上次标好命中的原文（回答用），
@@ -122,6 +124,7 @@ func (ch *Chat) refind() {
 		return
 	}
 	f.dirty = false
+	f.refindCalls++
 	if f.texts == nil {
 		f.texts = map[string]*findText{}
 	}

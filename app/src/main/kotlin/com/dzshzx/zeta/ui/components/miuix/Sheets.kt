@@ -4,6 +4,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -63,7 +65,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
 import top.yukonga.miuix.kmp.layout.BottomSheetSurfaceScope
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
@@ -507,10 +508,7 @@ private fun SheetBody(
     }
 }
 
-/**
- * 面板（[PageBottomSheet]、[PageDialog]）内分组卡片：面板内卡底色（[SolidSurface.panelCardColor]）+ 原生
- * `squircleSurface`。
- */
+/** 面板（[PageBottomSheet]、[PageDialog]）内分组卡片：面板内卡底色（[SolidSurface.panelCardColor]）+ 零离屏超椭圆裁切。 */
 @Composable
 fun SheetSectionCard(
     modifier: Modifier = Modifier,
@@ -524,7 +522,8 @@ fun SheetSectionCard(
     Column(
         modifier
             .fillMaxWidth()
-            .squircleSurface(SolidSurface.panelCardColor(), cornerRadius)
+            .clip(rememberSquircleShape(cornerRadius))
+            .background(SolidSurface.panelCardColor())
             .padding(insideMargin),
     ) {
         CompositionLocalProvider(

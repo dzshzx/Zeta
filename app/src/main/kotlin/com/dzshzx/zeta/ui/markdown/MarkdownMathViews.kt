@@ -108,7 +108,8 @@ internal fun rememberInlineMath(
             )
             .value as? Typeface
     val localeTags = rememberEffectiveLocaleTags(style)
-    return remember(block, style, markdown, limit, density, typeface, localeTags) {
+    val fontsReady = MathFonts.ready
+    return remember(block, style, markdown, limit, density, typeface, localeTags, fontsReady) {
         val textPx =
             with(density) { style.fontSize.takeIf { it.isSpecified }?.toPx() ?: 16.sp.toPx() }
         val center = measureTextLineMetrics(typeface, textPx, localeTags).fontMetricsCenter
@@ -170,7 +171,7 @@ private fun inlineMathContent(
             scrolls = true
         }
     }
-    val painter = MathPainter(math.layout, fontPx, ink)
+    val painter = cachedMathPainter(math.layout, fontPx, ink)
     val half = max(painter.ascent + center, painter.descent - center)
     val height = 2f * half + EXTRA_HEIGHT_PX
     val baseline = height / 2f - center
@@ -220,8 +221,11 @@ internal fun BlockMathView(
     val density = LocalDensity.current
     val size = if (scope.quoteDepth > 0) style.quoteMathSize else style.mathSize
     val fontPx = with(density) { size.toPx() }
+    val fontsReady = MathFonts.ready
     val painter =
-        remember(layout, fontPx, style.textColor) { MathPainter(layout, fontPx, style.textColor) }
+        remember(layout, fontPx, style.textColor, fontsReady) {
+            cachedMathPainter(layout, fontPx, style.textColor)
+        }
     val height = ceil(painter.ascent + painter.descent)
     val text = remember(block.source) { blockMathText(block.source) }
     val inline =

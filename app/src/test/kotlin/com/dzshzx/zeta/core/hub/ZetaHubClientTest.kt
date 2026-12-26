@@ -90,6 +90,7 @@ class ZetaHubClientTest {
         exitWaitMs: Long = 100L,
         destroyWaitMs: Long = 100L,
         exitApp: (HubExit) -> Unit = { appExits.add(it) },
+        deltaThrottleMs: Long = 0L,
         program: () -> File = ::hubBinary,
     ): ZetaHubClient =
         ZetaHubClient(
@@ -103,6 +104,7 @@ class ZetaHubClientTest {
                 exitWaitMs = exitWaitMs,
                 destroyWaitMs = destroyWaitMs,
                 exitApp = exitApp,
+                deltaThrottleMs = deltaThrottleMs,
                 program = program,
             )
             .also(clients::add)
@@ -2269,5 +2271,143 @@ class ZetaHubClientTest {
         assertEquals("SHA256:testfp", ok.info.fingerprint)
         assertEquals("ssh-ed25519", ok.info.algorithm)
         assertEquals(0, client.pendingRequestCount())
+    }
+
+    @Test
+    fun deltaThrottleCoalescesRapidChangedPushes() {
+        val latestFile = File(tempDir, "throttle-latest.seq")
+        val script =
+            File(tempDir, "throttle-coalesce-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo 1 > "${latestFile.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"warmup"'*)
+                          echo 2 > "${latestFile.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"changed","seq":2}' ;;
+                        *'"call":"burst"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          i=3
+                          while [ "${'$'}i" -le 10 ]; do
+                            echo "${'$'}i" > "${latestFile.path}"
+                            echo '{"type":"changed","seq":'${'$'}i'}'
+                            i=$((i + 1))
+                            sleep 0.005
+                          done ;;
+                        *'"call":"state.delta"'*)
+                          cur=$(cat "${latestFile.path}")
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}cur',"base_seq":1}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient(deltaThrottleMs = 80L) { script }
+        val deltas = CopyOnWriteArrayList<Long>()
+        client.addDeltaListener { deltas.add(it.seq) }
+        client.start()
+
+        client.call("warmup")
+        assertTrue("首个 changed 应立即送达", waitUntil(5) { client.stateSeq == 2L })
+        val afterWarmup = deltas.size
+
+        client.call("burst")
+        assertTrue("最终 seq 应对齐到 10", waitUntil(5) { client.stateSeq == 10L })
+        val burstPulls = deltas.size - afterWarmup
+        assertTrue(
+            "高频 8 次 changed 应被节流合并（实际拉取 $burstPulls 次：$deltas）",
+            burstPulls in 1..4,
+        )
+        assertEquals(10L, deltas.last())
+    }
+
+    @Test
+    fun deltaThrottleWakesImmediatelyOnEventAndSnapshot() {
+        val latestFile = File(tempDir, "wake-latest.seq")
+        val script =
+            File(tempDir, "throttle-wake-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo 1 > "${latestFile.path}"
+                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"changed2"'*)
+                          echo 2 > "${latestFile.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"changed","seq":2}' ;;
+                        *'"call":"changed3"'*)
+                          echo 3 > "${latestFile.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"changed","seq":3}' ;;
+                        *'"call":"event4"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"event","seq":4,"event":{"type":"turnFinished","conv_id":"c1","backend":"local"}}' ;;
+                        *'"call":"changed5"'*)
+                          echo 5 > "${latestFile.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"changed","seq":5}' ;;
+                        *'"call":"state.delta"'*'"since":0'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":6,"base_seq":0,"full":true,"cursor":"c-6","state":{"seq":6,"foreground_conv_id":"","conversations":[]}}}' ;;
+                        *'"call":"state.delta"'*)
+                          cur=$(cat "${latestFile.path}")
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}cur',"base_seq":1}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient(deltaThrottleMs = 500L) { script }
+        val timeline = CopyOnWriteArrayList<String>()
+        val eventDelivered = LinkedBlockingQueue<String>()
+        val fullDelivered = LinkedBlockingQueue<Long>()
+        client.addDeltaListener { delta ->
+            timeline += if (delta.full) "full:${delta.seq}" else "delta:${delta.seq}"
+            if (delta.full) fullDelivered.add(delta.seq)
+        }
+        client.addEventListener { ev ->
+            val tag = "event:${ev.seq}"
+            timeline += tag
+            eventDelivered.add(tag)
+        }
+        client.start()
+
+        client.call("changed2")
+        assertTrue(waitUntil(5) { client.stateSeq == 2L })
+        timeline.clear()
+
+        // 进入 500ms 节流等待期后推送 event(seq=4)
+        client.call("changed3")
+        Thread.sleep(30L)
+        val eventSentNs = System.nanoTime()
+        client.call("event4")
+        assertEquals("event:4", eventDelivered.poll(5, TimeUnit.SECONDS))
+        val eventElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - eventSentNs)
+        assertTrue("event 必须立即唤醒节流等待（实际耗时 ${eventElapsedMs}ms）", eventElapsedMs < 250L)
+        assertEquals("delta(3) 必须严格先于 event(4) 送达", listOf("delta:3", "event:4"), timeline.toList())
+
+        // 再次进入 500ms 节流等待期后调用 requestSnapshot()
+        client.call("changed5")
+        Thread.sleep(30L)
+        val snapSentNs = System.nanoTime()
+        client.requestSnapshot()
+        assertEquals(6L, fullDelivered.poll(5, TimeUnit.SECONDS))
+        val snapElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - snapSentNs)
+        assertTrue("requestSnapshot 必须立即唤醒节流等待（实际耗时 ${snapElapsedMs}ms）", snapElapsedMs < 250L)
     }
 }

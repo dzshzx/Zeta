@@ -96,7 +96,7 @@ import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
 import top.yukonga.miuix.kmp.basic.TooltipBox
 import top.yukonga.miuix.kmp.basic.TooltipDefaults
 import top.yukonga.miuix.kmp.basic.rememberTooltipState
-import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 
@@ -129,6 +129,24 @@ fun BoxScope.AnchoredMenu(
         show,
         entries,
         onDismiss,
+        alignEnd = false,
+        coverAnchor = coverAnchor,
+        bottomMarginPx = bottomMarginPx,
+    )
+
+/** 延迟构造菜单项的锚点下拉菜单：未打开（`show == false`）时不调用 [entries]、不挂载弹层。 */
+@Composable
+fun BoxScope.AnchoredMenu(
+    show: Boolean,
+    entries: () -> List<MenuEntry>,
+    onDismiss: () -> Unit,
+    coverAnchor: Boolean = false,
+    bottomMarginPx: () -> Int = { 0 },
+) =
+    anchoredMenu(
+        show = show,
+        entries = entries,
+        onDismiss = onDismiss,
         alignEnd = false,
         coverAnchor = coverAnchor,
         bottomMarginPx = bottomMarginPx,
@@ -193,6 +211,8 @@ fun BoxScope.AnchoredCardPopup(
     }
 }
 
+private class LazyEntriesHolder(var groups: List<MenuEntry> = emptyList())
+
 @Composable
 internal fun BoxScope.anchoredMenu(
     show: Boolean,
@@ -203,19 +223,81 @@ internal fun BoxScope.anchoredMenu(
     bottomMarginPx: () -> Int = { 0 },
     onDismissFinished: (() -> Unit)? = null,
     onPicked: () -> Unit = {},
+    animateInitialOpen: Boolean = false,
 ) {
     val groups = remember(entries) { entries.filter { it.items.isNotEmpty() } }
+    anchoredMenuCore(
+        show = show,
+        resolveGroups = { groups },
+        onDismiss = onDismiss,
+        alignEnd = alignEnd,
+        coverAnchor = coverAnchor,
+        bottomMarginPx = bottomMarginPx,
+        onDismissFinished = onDismissFinished,
+        onPicked = onPicked,
+        animateInitialOpen = animateInitialOpen,
+    )
+}
+
+@Composable
+internal fun BoxScope.anchoredMenu(
+    show: Boolean,
+    entries: () -> List<MenuEntry>,
+    onDismiss: () -> Unit,
+    alignEnd: Boolean,
+    coverAnchor: Boolean = false,
+    bottomMarginPx: () -> Int = { 0 },
+    onDismissFinished: (() -> Unit)? = null,
+    onPicked: () -> Unit = {},
+) {
+    val holder = remember { LazyEntriesHolder() }
+    anchoredMenuCore(
+        show = show,
+        resolveGroups = {
+            if (show) entries().filter { it.items.isNotEmpty() }.also { holder.groups = it }
+            else holder.groups
+        },
+        onDismiss = onDismiss,
+        alignEnd = alignEnd,
+        coverAnchor = coverAnchor,
+        bottomMarginPx = bottomMarginPx,
+        onDismissFinished = {
+            holder.groups = emptyList()
+            onDismissFinished?.invoke()
+        },
+        onPicked = onPicked,
+    )
+}
+
+@Composable
+private fun BoxScope.anchoredMenuCore(
+    show: Boolean,
+    resolveGroups: () -> List<MenuEntry>,
+    onDismiss: () -> Unit,
+    alignEnd: Boolean,
+    coverAnchor: Boolean = false,
+    bottomMarginPx: () -> Int = { 0 },
+    onDismissFinished: (() -> Unit)? = null,
+    onPicked: () -> Unit = {},
+    animateInitialOpen: Boolean = false,
+) {
+    val groups = resolveGroups()
     var openChild by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val coordsHolder = remember { AnchorCoordsHolder() }
     var anchorBounds by remember(show) { mutableStateOf(coordsHolder.currentBounds()) }
     var anchorWidthPx by remember { mutableIntStateOf(0) }
     val latestShow by rememberUpdatedState(show)
-    LaunchedEffect(show) { if (!show) openChild = null }
+    if (show || openChild != null) {
+        LaunchedEffect(show) { if (!show) openChild = null }
+    }
     Box(
         Modifier.matchParentSize()
             .onPlaced { coords ->
                 coordsHolder.coords = coords
                 if (coverAnchor) anchorWidthPx = coords.size.width
+                if (show && anchorBounds == IntRect.Zero && coords.isAttached) {
+                    anchorBounds = coordsHolder.currentBounds()
+                }
             }
             .then(
                 if (show) {
@@ -268,6 +350,7 @@ internal fun BoxScope.anchoredMenu(
         },
         minWidth = minWidth,
         maxHeight = maxHeight,
+        animateInitialOpen = animateInitialOpen,
     ) {
         MenuPanel(
             minWidth = minWidth,
@@ -320,10 +403,16 @@ private fun AnchoredPopupOverlay(
     onDismissFinished: (() -> Unit)? = null,
     minWidth: Dp = MenuMinWidth,
     maxHeight: Dp = MenuMaxHeight,
+    animateInitialOpen: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val hostVisible = remember { mutableStateOf(show) }
-    val progress = remember { Animatable(if (show) 1f else 0f) }
+    var mounted by remember { mutableStateOf(show) }
+    var startExpanded by remember { mutableStateOf(show && !animateInitialOpen) }
+    if (show && !mounted) mounted = true
+    if (!mounted) return
+
+    val hostVisible = remember { mutableStateOf(true) }
+    val progress = remember { Animatable(if (startExpanded) 1f else 0f) }
     val latestDismiss by rememberUpdatedState(onDismissRequest)
     val latestDismissFinished by rememberUpdatedState(onDismissFinished)
     val latestAnchorBounds by rememberUpdatedState(anchorBounds)
@@ -333,9 +422,11 @@ private fun AnchoredPopupOverlay(
         if (show) {
             hostVisible.value = true
             progress.animateTo(1f, ZetaMotion.SpatialSnappy)
-        } else if (hostVisible.value) {
+        } else {
             progress.animateTo(0f, ZetaMotion.effectsTweenFast())
+            startExpanded = false
             hostVisible.value = false
+            mounted = false
             latestDismissFinished?.invoke()
         }
     }
@@ -856,7 +947,7 @@ fun DropdownPill(
                     elevation = FloatingCapsuleShadow,
                 )
             cornerRadius == null -> Modifier.clip(CircleShape).background(scheme.tonalFill)
-            else -> Modifier.squircleSurface(scheme.tonalFill, cornerRadius)
+            else -> Modifier.squircleBackground(scheme.tonalFill, cornerRadius)
         }
     val click =
         when {

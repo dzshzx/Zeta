@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -60,6 +59,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
+import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -218,9 +218,7 @@ private fun SessionRow(
     val menu = remember(session, pinned) { sessionMenu(session, pinned) { currentActions } }
     val highlighted = if (selecting) checked else selected
     val showPin = showPinMark && pinned && !selecting
-    val surfaceModifier =
-        if (highlighted) Modifier.cardSurface(paneCardColor())
-        else Modifier.cardSurface(Color.Transparent)
+    val surfaceModifier = if (highlighted) Modifier.cardSurface(paneCardColor()) else Modifier
     val a11yReorder = rememberReorderSemantics(moveUp, moveDown)
     val rowStateDesc =
         listOfNotNull(
@@ -239,7 +237,7 @@ private fun SessionRow(
             }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = LocalIndication.current,
+                indication = rememberSquircleIndication(CardDefaults.CornerRadius),
                 role = if (selecting) Role.Checkbox else Role.Button,
                 onClick = { rowClick(session, selecting, actions) },
                 onLongClick =

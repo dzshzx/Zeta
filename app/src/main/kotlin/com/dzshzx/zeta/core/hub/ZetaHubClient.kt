@@ -88,6 +88,7 @@ class ZetaHubClient(
     private val exitWaitMs: Long = EXIT_WAIT_MS,
     private val destroyWaitMs: Long = DESTROY_WAIT_MS,
     private val exitApp: (HubExit) -> Unit = { endAppProcess() },
+    private val deltaThrottleMs: Long = DEFAULT_DELTA_THROTTLE_MS,
     private val program: () -> File,
 ) : SshBridge, HubTransport {
     /** 观察 `zeta-hub` 子进程启动成功与启动失败。 */
@@ -107,13 +108,14 @@ class ZetaHubClient(
     private val shutdownLatch = CountDownLatch(1)
     private val ids = AtomicLong(0L)
 
-    private val pushLock = Any()
+    private val pushLock = Object()
     private var syncedSeq: Long = 0L
     private var syncedCursor: String? = null
     private var latestChangedSeq: Long = 0L
     private var snapshotRequested: Boolean = false
     private var deltaStalled: Boolean = false
     private var pushScheduled: Boolean = false
+    private var lastDeltaDeliveredNs: Long = 0L
     private var eventArrivalSeq: Long = 0L
     private val pendingEvents =
         PriorityQueue<QueuedEvent>(compareBy({ eventSortSeq(it.event.seq) }, { it.arrival }))
@@ -309,6 +311,7 @@ class ZetaHubClient(
         synchronized(pushLock) {
             snapshotRequested = true
             deltaStalled = false
+            pushLock.notifyAll()
         }
         schedulePushDrain()
     }
@@ -470,6 +473,7 @@ class ZetaHubClient(
     override fun shutdown() {
         if (!closed.compareAndSet(false, true)) return
         shutdownLatch.countDown()
+        synchronized(pushLock) { pushLock.notifyAll() }
         val existing = synchronized(stateLock) { child.also { child = null } }
         existing?.stopGracefully()
         callbackPool.shutdownNow()
@@ -687,6 +691,7 @@ class ZetaHubClient(
                     null
                 }
             }
+        synchronized(pushLock) { pushLock.notifyAll() }
         if (closed.get()) return
         if (mismatch != null) {
             completeProtocolMismatch(exit, mismatch)
@@ -813,6 +818,7 @@ class ZetaHubClient(
     private fun onEventPushed(event: HubEvent) {
         synchronized(pushLock) {
             pendingEvents.add(QueuedEvent(event, ++eventArrivalSeq))
+            pushLock.notifyAll()
         }
         schedulePushDrain()
     }
@@ -894,7 +900,52 @@ class ZetaHubClient(
         return true
     }
 
+    private enum class ThrottleOutcome {
+        Proceed,
+        SnapshotRequested,
+        Abort,
+    }
+
+    /** 上游条件节流等待：仅在无快照请求、无待派发事件且距上次增量送达不足 [deltaThrottleMs] 时短睡，避免高频流式推送风暴。 */
+    private fun awaitDeltaThrottle(active: Child): ThrottleOutcome {
+        if (deltaThrottleMs <= 0L) return ThrottleOutcome.Proceed
+        synchronized(pushLock) {
+            if (snapshotRequested) return ThrottleOutcome.SnapshotRequested
+            if (closed.get() || !active.alive) return ThrottleOutcome.Abort
+            if (lastDeltaDeliveredNs <= 0L) return ThrottleOutcome.Proceed
+            while (
+                !closed.get() &&
+                    active.alive &&
+                    !snapshotRequested &&
+                    pendingEvents.isEmpty() &&
+                    !deltaStalled &&
+                    latestChangedSeq > syncedSeq
+            ) {
+                val elapsedMs =
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastDeltaDeliveredNs)
+                val remainingMs = deltaThrottleMs - elapsedMs
+                if (remainingMs <= 0L) break
+                try {
+                    pushLock.wait(remainingMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return ThrottleOutcome.Abort
+                }
+            }
+            if (snapshotRequested) return ThrottleOutcome.SnapshotRequested
+            if (closed.get() || !active.alive) return ThrottleOutcome.Abort
+            return ThrottleOutcome.Proceed
+        }
+    }
+
     private fun tryPullDelta(active: Child): Boolean {
+        val pending = synchronized(pushLock) { !deltaStalled && latestChangedSeq > syncedSeq }
+        if (!pending) return false
+        when (awaitDeltaThrottle(active)) {
+            ThrottleOutcome.SnapshotRequested -> return true
+            ThrottleOutcome.Abort -> return false
+            ThrottleOutcome.Proceed -> Unit
+        }
         val (since, cursor) =
             synchronized(pushLock) {
                 if (deltaStalled || latestChangedSeq <= syncedSeq) return false
@@ -907,6 +958,7 @@ class ZetaHubClient(
         }
         recordSyncedDelta(delta)
         dispatchDelta(delta)
+        synchronized(pushLock) { lastDeltaDeliveredNs = System.nanoTime() }
         if (delta.seq <= since) {
             synchronized(pushLock) { deltaStalled = true }
         }
@@ -1636,6 +1688,9 @@ class ZetaHubClient(
 
         /** 默认控制命令（`drop_all`/`drop_key`/`parse_key`）超时时间（毫秒）。 */
         const val DEFAULT_CONTROL_TIMEOUT_MS = 15_000L
+
+        /** 默认增量状态拉取合帧节流窗口（毫秒，对齐约 60Hz 单帧）；紧急事件与快照请求会立即唤醒跳过等待。 */
+        const val DEFAULT_DELTA_THROTTLE_MS = 16L
 
         /** 获取主机公钥（`hostkey.fetch`）最多等多久：仅完成 DNS 与 SSH 握手，不认证、不跑探测脚本。 */
         const val FETCH_HOST_KEY_TIMEOUT_MS = DEFAULT_CALL_TIMEOUT_MS

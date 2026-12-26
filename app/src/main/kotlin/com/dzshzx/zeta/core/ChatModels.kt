@@ -62,7 +62,7 @@ sealed interface ImageRef {
 
 /** 数据就在手边：刚发出的附件、实时收到的工具结果、data: 地址。 */
 @Immutable
-class InlineImage(
+data class InlineImage(
     override val key: String,
     val base64: String,
     override val original: String? = null,

@@ -21,6 +21,10 @@ class ShapeSourcesTest {
 
     private val revealOffscreenLayer = Regex("""\bsaveLayer(?:Alpha)?\b""")
 
+    private val legacySquircleModifiers = Regex("""\b(squircleSurface|squircleClip)\b""")
+
+    private val miuixCardImport = Regex("""^import top\.yukonga\.miuix\.kmp\.basic\.Card\b""")
+
     @Test
     fun noMiuixGlassOrBackdropSamplingInAppSources() =
         assertEquals(
@@ -67,5 +71,21 @@ class ShapeSourcesTest {
             "流式逐字显现走整字素单次裁剪，禁止在 markdown 显现修饰符分配 saveLayer / saveLayerAlpha",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin/com/dzshzx/zeta/ui/markdown", revealOffscreenLayer),
+        )
+
+    @Test
+    fun noLegacySquircleModifiersInAppSources() =
+        assertEquals(
+            "全仓禁止使用离屏 squircleSurface / squircleClip，改用 squircleBackground / clip(rememberSquircleShape(...)) / rememberSquircleIndication",
+            emptyList<String>(),
+            sourcesMatching("src/main/kotlin", legacySquircleModifiers),
+        )
+
+    @Test
+    fun noMiuixCardImportInAppSources() =
+        assertEquals(
+            "全仓禁止直接导入离屏 Miuix Card，改用零离屏 ZetaCard",
+            emptyList<String>(),
+            sourcesMatching("src/main/kotlin", miuixCardImport),
         )
 }

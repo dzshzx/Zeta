@@ -90,8 +90,9 @@ internal fun MarkdownLinkMenuHost(
             }
         }
     val onDismiss = remember { { showMenu = false } }
-    LaunchedEffect(activeMenu?.seq) {
-        if (activeMenu != null) {
+    val currentMenu = activeMenu
+    if (currentMenu != null) {
+        LaunchedEffect(currentMenu.seq) {
             withFrameNanos {}
             showMenu = true
         }
@@ -101,7 +102,7 @@ internal fun MarkdownLinkMenuHost(
         propagateMinConstraints = true,
     ) {
         content(Modifier) { layoutHolder.value = it }
-        activeMenu?.let { current ->
+        currentMenu?.let { current ->
             Box(Modifier.matchParentSize()) {
                 key(current.seq) { LinkAnchoredMenu(current.hit, showMenu, onDismiss) }
             }

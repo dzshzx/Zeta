@@ -39,6 +39,11 @@ object ZetaMotion {
     val EffectsFast: FiniteAnimationSpec<Float> =
         folmeSpring(damping = EffectsFastDamping, response = EffectsFastResponse)
 
+    /** 超椭圆按压反馈（对齐 Miuix 压暗手感）：快进慢出。 */
+    val PressEnter: FiniteAnimationSpec<Float> = folmeSpring(damping = 0.99f, response = 0.15f)
+
+    val PressExit: FiniteAnimationSpec<Float> = folmeSpring(damping = 0.99f, response = 0.30f)
+
     /** 悬浮状态胶囊松手归位弹簧（`WindowManager` 窗口坐标驱动）。 */
     val WindowLandSpring: FloatSpringSpec =
         FloatSpringSpec(dampingRatio = 0.84f, stiffness = 460f, visibilityThreshold = 0.5f)

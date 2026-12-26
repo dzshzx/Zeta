@@ -97,7 +97,7 @@ internal class ConversationFocus(
         conversation.status?.let {
             return Step(it, StepKind.STATUS)
         }
-        return when (val last = conversation.items.lastOrNull()) {
+        return when (val last = conversation.messageRows.lastOrNull()) {
             is AnswerItem ->
                 if (last.streaming) Step(Strings.coreStepAnswering(), StepKind.ANSWERING)
                 else thinking()
@@ -145,9 +145,7 @@ internal class ConversationFocus(
                 conversation.pending != null
         )
             return ""
-        val work = conversation.items.lastOrNull() as? WorkItem ?: return ""
-        val thinking = work.steps.lastOrNull { it.running } as? ThinkingStep ?: return ""
-        return thinking.preview
+        return conversation.activeThinkingPreview
     }
 
     private companion object {

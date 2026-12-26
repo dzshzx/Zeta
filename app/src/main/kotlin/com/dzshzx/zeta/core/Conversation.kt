@@ -175,6 +175,10 @@ class Conversation(
     internal fun liveThinking(workId: String, step: ThinkingStep): ThinkingStep =
         slots.viewItems.findThinking(workId, step.id) ?: step
 
+    /** 末尾运行中思考步的折叠预览，供胶囊/状态条隔离思考正文高频追加。 */
+    internal val activeThinkingPreview: String
+        get() = slots.activeThinkingPreview
+
     /** 有没有条目。只在空和非空之间翻转时变：界面上只看有没有的地方读它，不随流式回答的每次更新重组。 */
     val hasItems by derivedStateOf {
         slots.messageRows.isNotEmpty() || slots.localNotices.isNotEmpty()
@@ -1171,6 +1175,8 @@ class Conversation(
             mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())
         var messageRows by
             mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())
+        var activeThinkingPreview by
+            mutableStateOf(extractActiveThinkingPreview(initial.view.items))
         var localNotices by mutableStateOf(initial.localNotices)
         var localRecalled by mutableStateOf(initial.localRecalled)
 
@@ -1249,6 +1255,9 @@ class Conversation(
             val items = next.view.items
             if (items !== before.view.items) {
                 viewItems = items
+                setIfChanged(activeThinkingPreview, extractActiveThinkingPreview(items)) {
+                    activeThinkingPreview = it
+                }
                 if (!isNonBlankThinkingTextUpdateOnly(listItems, items)) {
                     listItems = items
                     if (!items.isStreamingTextOnlySince(messageRows)) messageRows = items
@@ -1375,6 +1384,13 @@ private fun List<ChatItem>.findWorkItem(workId: String): WorkItem? {
 private fun List<ChatItem>.findThinking(workId: String, stepId: String): ThinkingStep? =
     findWorkItem(workId)?.steps?.lastOrNull { it is ThinkingStep && it.id == stepId }
         as? ThinkingStep
+
+private fun extractActiveThinkingPreview(items: List<ChatItem>): String =
+    (items.lastOrNull() as? WorkItem)
+        ?.steps
+        ?.lastOrNull { it.running }
+        ?.let { (it as? ThinkingStep)?.preview }
+        .orEmpty()
 
 private enum class SubagentChange {
     Unchanged,
