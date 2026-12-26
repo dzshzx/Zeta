@@ -72,11 +72,7 @@ internal fun HostCpuSection(host: String, cpu: HostCpu?) {
             foregroundColor = statusColor(cpuLoadTone(percent)),
         )
         Spacer(Modifier.height(8.dp))
-        SmallNote(
-            Strings.chatCpuUsage(percent, cpu.cores) +
-                "\n" +
-                Strings.chatCpuRefreshNote((HOST_CPU_POLL_MS / 1000).toInt()),
-        )
+        SmallNote(Strings.chatCpuUsage(percent, cpu.cores))
     } else {
         val reading = if (cpu == null) Strings.chatCpuNotRead() else Strings.chatCpuNoAccess()
         SmallNote(reading)

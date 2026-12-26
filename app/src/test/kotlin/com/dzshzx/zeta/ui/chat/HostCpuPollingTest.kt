@@ -1,10 +1,12 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ContextLevel
@@ -15,6 +17,7 @@ import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
@@ -134,5 +137,40 @@ class HostCpuPollingTest : ComposeUiTest() {
 
         // 流式更新 usage 在关闭态不应触发任何额外 system.cpu 轮询
         compose.onAllNodes(hasText(Strings.chatDeviceLoad())).assertCountEquals(1)
+    }
+
+    @Test
+    fun hostCpuSectionRendersConciseCopyWithoutVerboseExplanation() {
+        UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals("CPU 80% · 18 核", Strings.chatCpuUsage(80, 18))
+            assertEquals("暂未获取到数据", Strings.chatCpuNotRead())
+            assertEquals("无法读取主机 CPU", Strings.chatCpuNoAccess())
+        }
+        UiLanguage.within(UiLanguage.ENGLISH) {
+            assertEquals("CPU 80% · 18 cores", Strings.chatCpuUsage(80, 18))
+            assertEquals("CPU 80% · 1 core", Strings.chatCpuUsage(80, 1))
+            assertEquals("No reading yet", Strings.chatCpuNotRead())
+            assertEquals("Unable to read host CPU", Strings.chatCpuNoAccess())
+        }
+
+        val cpuState = mutableStateOf<HostCpu?>(HostCpu(percent = 80, cores = 18))
+        compose.setContent {
+            ZetaTheme {
+                Column { HostCpuSection(host = "CpuHost", cpu = cpuState.value) }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatDeviceLoad()).assertExists()
+        compose.onNodeWithText("CpuHost").assertExists()
+        compose.onNodeWithText(Strings.chatCpuUsage(80, 18)).assertExists()
+        compose.onAllNodes(hasText("/proc/stat", substring = true)).assertCountEquals(0)
+
+        compose.runOnUiThread { cpuState.value = null }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatCpuNotRead()).assertExists()
+
+        compose.runOnUiThread { cpuState.value = HostCpu(percent = null, cores = 18) }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatCpuNoAccess()).assertExists()
     }
 }

@@ -472,15 +472,15 @@
   "@chatDeviceLoad": {
     "description": "用量面板顶部远程主机 CPU 负载区块的标题。"
   },
-  "chatCpuNotRead": "尚未获取到数据（对话未连接，或主机上的 Zeta 服务尚未更新）。",
+  "chatCpuNotRead": "暂未获取到数据",
   "@chatCpuNotRead": {
     "description": "负载区块：还没有读数。"
   },
-  "chatCpuNoAccess": "主机未允许读取 CPU 计数（/proc/stat）。",
+  "chatCpuNoAccess": "无法读取主机 CPU",
   "@chatCpuNoAccess": {
     "description": "负载区块：读不到 CPU 计数。"
   },
-  "chatCpuUsage": "CPU 使用率 {percent}%（{cores} 核平均）。",
+  "chatCpuUsage": "CPU {percent}% · {cores} 核",
   "@chatCpuUsage": {
     "description": "负载区块：使用率和核数。",
     "placeholders": {
@@ -488,15 +488,6 @@
         "type": "int"
       },
       "cores": {
-        "type": "int"
-      }
-    }
-  },
-  "chatCpuRefreshNote": "统计整机所有进程的 CPU 使用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲），展开此面板时每 {seconds} 秒刷新一次。",
-  "@chatCpuRefreshNote": {
-    "description": "用量面板设备负载区块的刷新说明。",
-    "placeholders": {
-      "seconds": {
         "type": "int"
       }
     }

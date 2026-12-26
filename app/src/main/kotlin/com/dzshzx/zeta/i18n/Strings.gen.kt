@@ -596,32 +596,25 @@ object Strings {
     fun chatDeviceLoad(): String = catalog.say("chatDeviceLoad")
 
     /**
-     * 「尚未获取到数据（对话未连接，或主机上的 Zeta 服务尚未更新）。」
+     * 「暂未获取到数据」
      *
      * 负载区块：还没有读数。
      */
     fun chatCpuNotRead(): String = catalog.say("chatCpuNotRead")
 
     /**
-     * 「主机未允许读取 CPU 计数（/proc/stat）。」
+     * 「无法读取主机 CPU」
      *
      * 负载区块：读不到 CPU 计数。
      */
     fun chatCpuNoAccess(): String = catalog.say("chatCpuNoAccess")
 
     /**
-     * 「CPU 使用率 {percent}%（{cores} 核平均）。」
+     * 「CPU {percent}% · {cores} 核」
      *
      * 负载区块：使用率和核数。
      */
     fun chatCpuUsage(percent: Int, cores: Int): String = catalog.say("chatCpuUsage", mapOf("percent" to percent, "cores" to cores))
-
-    /**
-     * 「统计整机所有进程的 CPU 使用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲），展开此面板时每 {seconds} 秒刷新一次。」
-     *
-     * 用量面板设备负载区块的刷新说明。
-     */
-    fun chatCpuRefreshNote(seconds: Int): String = catalog.say("chatCpuRefreshNote", mapOf("seconds" to seconds))
 
     /**
      * 「子代理」
