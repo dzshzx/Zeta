@@ -126,7 +126,6 @@ type Conversation struct {
 	liveOutputActive       map[*transcript.Step]*transcript.Item
 	liveOutputRev          map[*transcript.Item]int
 	liveOutputBg           map[string]bool
-	phoneGUILive           map[string]bool
 	phoneGUIHints          map[string]string
 
 	model              *string // 这个对话指定的模型；nil 是不指定

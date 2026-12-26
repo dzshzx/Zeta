@@ -28,7 +28,9 @@ type Conversations struct {
 
 // PhoneHooks 把对话里的手机事件回调转给核心层的 phonehub。
 type PhoneHooks struct {
-	Cancel func(conv.PhoneHostEvent)
+	Cancel     func(conv.PhoneHostEvent)
+	Supplement func(conv.PhoneHostEvent) bool
+	TaskOutput func(convKey string) (string, bool)
 }
 
 func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *sysops.SettingsStore, phone PhoneHooks) *Conversations {
@@ -112,11 +114,13 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			},
 		},
 		Coord: conv.SessionCoord{
-			Occupant:       e.Occupancy,
-			HandoffContext: e.HandOffContext,
-			ClientDevice:   h.device,
-			ClientLang:     h.lang,
-			PhoneCancel:    phone.Cancel,
+			Occupant:        e.Occupancy,
+			HandoffContext:  e.HandOffContext,
+			ClientDevice:    h.device,
+			ClientLang:      h.lang,
+			PhoneCancel:     phone.Cancel,
+			PhoneSupplement: phone.Supplement,
+			PhoneTaskOutput: phone.TaskOutput,
 		},
 		Settings: func() sessionproto.CoreSettings {
 			if coreSettings != nil {

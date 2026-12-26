@@ -21,21 +21,43 @@ private fun PhoneTools.pause(ms: Long) {
     checkNotCancelled()
 }
 
-/** 干等一会儿，或者等某个控件出现 / 消失、某个应用到最前面，然后交回新画面。等不到算失败（附上画面）。 用户在等的时候暂停、接管或在后台屏幕上动了手，就不再等。 */
-internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
-    val request = WaitRequest.parse(a).let { it.value ?: return toolFailure(it.problem.orEmpty()) }
+internal sealed interface WaitOutcome {
+    val summary: String
+
+    data class Matched(override val summary: String) : WaitOutcome
+
+    data class Timeout(override val summary: String) : WaitOutcome
+
+    data class Interrupted(val reason: String, override val summary: String) : WaitOutcome
+
+    /** [abortMessage] 非空时供 `run_steps` 拼装步骤失败原因并继续回传实况画面；为空时表示屏幕/目标不可用须立刻返回 [failure]。 */
+    data class Fatal(val failure: JsonObject, val abortMessage: String? = null) : WaitOutcome {
+        override val summary: String
+            get() = abortMessage.orEmpty()
+    }
+}
+
+/** 共享条件等待轮询循环：通过 [pause] 释放 [lock] 响应取消/用户手势，供 `waitFor()` 与 `run_steps` 复用。 */
+internal fun PhoneTools.awaitWait(request: WaitRequest, pollMs: Long): WaitOutcome {
     readyFailure()?.let {
-        return it
+        return WaitOutcome.Fatal(it)
     }
     val packageName =
         (request as? WaitRequest.App)?.let {
-            resolvePackage(it.app) ?: return toolFailure("没有找到应用“${it.app}”，可以用 find_apps 查一下")
+            resolvePackage(it.app)
+                ?: run {
+                    val msg = "没有找到应用“${it.app}”，可以用 find_apps 查一下"
+                    return WaitOutcome.Fatal(toolFailure(msg), abortMessage = msg)
+                }
         }
     var initialRoots: List<AccessibilityNodeInfo>? =
         if (request !is WaitRequest.Control) null
         else
             observer.roots(display, dropCache = false, enableIfOff = true)
-                ?: return toolFailure("无障碍服务没有开启，等不了屏幕上的变化")
+                ?: run {
+                    val msg = "无障碍服务没有开启，等不了屏幕上的变化"
+                    return WaitOutcome.Fatal(toolFailure(msg), abortMessage = msg)
+                }
     val limit =
         when (request) {
             is WaitRequest.Time -> request.ms
@@ -53,14 +75,31 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
         if (met || elapsed >= limit) break
         stopped = waitInterrupted()
         if (stopped != null) break
-        pause(minOf(WAIT_POLL_MS, limit - elapsed))
+        pause(minOf(pollMs, limit - elapsed))
         lostAgentDisplayUnavailable()?.let {
-            return it
+            return WaitOutcome.Fatal(it)
         }
     }
     checkNotCancelled()
     val seconds = "%.1f".format(java.util.Locale.ROOT, (clock() - start) / 1000.0)
     val summary = waitSummary(request, met, seconds, packageName)
+    return when {
+        stopped != null -> WaitOutcome.Interrupted(stopped, summary)
+        met -> WaitOutcome.Matched(summary)
+        else -> WaitOutcome.Timeout(summary)
+    }
+}
+
+/** 干等一会儿，或者等某个控件出现 / 消失、某个应用到最前面，然后交回新画面。等不到算失败（附上画面）。 用户在等的时候暂停、接管或在后台屏幕上动了手，就不再等。 */
+internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
+    val request = WaitRequest.parse(a).let { it.value ?: return toolFailure(it.problem.orEmpty()) }
+    val outcome = awaitWait(request, WAIT_POLL_MS)
+    if (outcome is WaitOutcome.Fatal) return outcome.failure
+    val notes =
+        when (outcome) {
+            is WaitOutcome.Interrupted -> listOf(outcome.summary, outcome.reason)
+            else -> listOf(outcome.summary)
+        }
     val observeMode =
         if (isStickyFastVisionActive(display, a, request is WaitRequest.Time)) {
             ObserveMode.FAST_VISION
@@ -71,11 +110,11 @@ internal fun PhoneTools.waitFor(a: JsonObject): JsonObject {
         observe(
             screenshot = a.bool("screenshot") == true,
             maxNodes = 60,
-            notes = listOfNotNull(summary, stopped),
+            notes = notes,
             observeMode = observeMode,
             imageMaxEdge = parseOptionalImageMaxEdge(a),
         )
-    return if (met || request is WaitRequest.Time) seen
+    return if (outcome is WaitOutcome.Matched || request is WaitRequest.Time) seen
     else JsonObject(seen + ("isError" to JsonPrimitive(true)))
 }
 

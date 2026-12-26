@@ -1810,9 +1810,15 @@ func TestRunGUITaskOnUserSupplementAndLiveProgress(t *testing.T) {
 	for _, ev := range progs {
 		if strings.Contains(ev.Hint, "视觉模型思考中") {
 			sawThinking = true
+			if ev.Output != "" {
+				t.Errorf("phase tick event must not copy liveLog into Output, got %q", ev.Output)
+			}
 		}
 		if strings.Contains(ev.Hint, "点按") {
 			sawTool = true
+			if ev.Output != "" {
+				t.Errorf("phase tick event must not copy liveLog into Output, got %q", ev.Output)
+			}
 		}
 		if ev.Done {
 			sawDone = true

@@ -194,44 +194,6 @@ type PhoneGUIProgress struct {
 	Done    bool
 }
 
-// SetPhoneSupplement 注入用户补充指令优雅中止活跃 run_gui_task 的回调（并发安全）。
-func (m *Manager) SetPhoneSupplement(fn func(PhoneHostEvent) bool) {
-	if fn == nil {
-		m.phoneSupplement.Store(nil)
-		return
-	}
-	m.phoneSupplement.Store(&fn)
-}
-
-// SetPhoneTaskOutput 注入读取活跃 run_gui_task 托管步进日志的回调（并发安全）。
-func (m *Manager) SetPhoneTaskOutput(fn func(convKey string) (string, bool)) {
-	if fn == nil {
-		m.phoneTaskOutput.Store(nil)
-		return
-	}
-	m.phoneTaskOutput.Store(&fn)
-}
-
-func (m *Manager) phoneSupplementFn() func(PhoneHostEvent) bool {
-	if m == nil {
-		return nil
-	}
-	if p := m.phoneSupplement.Load(); p != nil {
-		return *p
-	}
-	return nil
-}
-
-func (m *Manager) phoneTaskOutputFn() func(string) (string, bool) {
-	if m == nil {
-		return nil
-	}
-	if p := m.phoneTaskOutput.Load(); p != nil {
-		return *p
-	}
-	return nil
-}
-
 // UpdatePhoneGUIProgress 把 phonehub 推送的 run_gui_task 实时进度异步投递给对应对话。
 func (m *Manager) UpdatePhoneGUIProgress(ev PhoneGUIProgress) {
 	if m == nil || ev.ConvKey == "" {
@@ -257,18 +219,11 @@ func (m *Manager) UpdatePhoneGUIProgress(ev PhoneGUIProgress) {
 func (c *Conversation) supplementPhone() {
 	if fn := c.deps.Coord.PhoneSupplement; fn != nil {
 		fn(c.phoneHostEvent())
-		return
-	}
-	if fn := c.mgr.phoneSupplementFn(); fn != nil {
-		fn(c.phoneHostEvent())
 	}
 }
 
 func (c *Conversation) lookupPhoneTaskOutput(convKey string) (string, bool) {
 	if fn := c.deps.Coord.PhoneTaskOutput; fn != nil {
-		return fn(convKey)
-	}
-	if fn := c.mgr.phoneTaskOutputFn(); fn != nil {
 		return fn(convKey)
 	}
 	return "", false
@@ -278,7 +233,7 @@ func (c *Conversation) isPhoneGUIStep(id string) bool {
 	if id == "" {
 		return false
 	}
-	if c.phoneGUILive[id] {
+	if _, ok := c.phoneGUIHints[id]; ok {
 		return true
 	}
 	if c.r == nil {
@@ -288,7 +243,7 @@ func (c *Conversation) isPhoneGUIStep(id string) bool {
 	return ok && s.Look.PhoneTool == "run_gui_task"
 }
 
-func findPhoneGUITaskStep(items []*transcript.Item, tracked map[string]bool, wantRunning bool) (*transcript.Item, *transcript.Step) {
+func findPhoneGUITaskStep(items []*transcript.Item, tracked map[string]string, wantRunning bool) (*transcript.Item, *transcript.Step) {
 	for i := len(items) - 1; i >= 0; i-- {
 		it := items[i]
 		if it.Kind != transcript.KindWork {
@@ -305,8 +260,10 @@ func findPhoneGUITaskStep(items []*transcript.Item, tracked map[string]bool, wan
 				}
 				continue
 			}
-			if s.ID != "" && tracked[s.ID] {
-				return it, s
+			if s.ID != "" {
+				if _, ok := tracked[s.ID]; ok {
+					return it, s
+				}
 			}
 		}
 	}
@@ -317,15 +274,14 @@ func (c *Conversation) applyPhoneGUIProgress(ev PhoneGUIProgress) {
 	if c.r == nil {
 		return
 	}
-	it, s := findPhoneGUITaskStep(c.r.Items, c.phoneGUILive, true)
-	if s == nil && ev.Done && len(c.phoneGUILive) > 0 {
-		it, s = findPhoneGUITaskStep(c.r.Items, c.phoneGUILive, false)
+	it, s := findPhoneGUITaskStep(c.r.Items, c.phoneGUIHints, true)
+	if s == nil && ev.Done && len(c.phoneGUIHints) > 0 {
+		it, s = findPhoneGUITaskStep(c.r.Items, c.phoneGUIHints, false)
 	}
 	if s == nil || s.ID == "" {
 		return
 	}
 	if ev.Done {
-		delete(c.phoneGUILive, s.ID)
 		delete(c.phoneGUIHints, s.ID)
 		if it.SetStepLiveHint(s, "", false) {
 			c.changed()
@@ -340,17 +296,15 @@ func (c *Conversation) applyPhoneGUIProgress(ev PhoneGUIProgress) {
 		return
 	}
 
-	if c.phoneGUILive == nil {
-		c.phoneGUILive = map[string]bool{}
-	}
 	if c.phoneGUIHints == nil {
 		c.phoneGUIHints = map[string]string{}
 	}
-	c.phoneGUILive[s.ID] = true
-	if ev.Hint != "" {
-		c.phoneGUIHints[s.ID] = ev.Hint
-	}
+	// 无 Hint 时也写入 ""，直接以键存在标记活跃托管状态。
 	hint := c.phoneGUIHints[s.ID]
+	if ev.Hint != "" {
+		hint = ev.Hint
+	}
+	c.phoneGUIHints[s.ID] = hint
 	if it.SetStepLiveHint(s, hint, true) {
 		c.changed()
 	}

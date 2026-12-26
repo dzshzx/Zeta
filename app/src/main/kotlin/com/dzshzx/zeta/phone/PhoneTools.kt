@@ -919,9 +919,6 @@ internal constructor(
         stickyVision = sticky
     }
 
-    /** 滚后复用的最新无障碍窗口根节点（单次消费，并在 `act()` 的 `finally` 中兜底清空）。 */
-    @Volatile internal var pendingScrollRoots: Pair<Int, List<AccessibilityNodeInfo>>? = null
-
     private val clipboardPrewarmed = AtomicBoolean(false)
 
     /** 在首次需要非 ASCII 剪贴板粘贴输入时异步预热 `uid=2000` 伴生守护，避免纯读屏/点按任务提前拉起伴生进程。 */

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.phone
 
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.bool
@@ -127,10 +128,17 @@ private fun PhoneTools.screenTool(name: String, a: JsonObject): JsonObject =
         "scroll" -> {
             val unsetTarget = isPureCoordinateAction(a)
             val stickyFast = isStickyFastVisionActive(display, a, unsetTarget)
-            act(a, settleMs = 0, checkVisionUnchanged = true, stickyVisionEligible = unsetTarget) {
-                screen,
-                notes ->
-                scroll(screen, a, notes, fastVisionOverride = stickyFast)
+            var afterRoots: Pair<Int, List<AccessibilityNodeInfo>>? = null
+            act(
+                a,
+                settleMs = 0,
+                checkVisionUnchanged = true,
+                stickyVisionEligible = unsetTarget,
+                reusedRootsProvider = { afterRoots },
+            ) { screen, notes ->
+                val out = scroll(screen, a, notes, fastVisionOverride = stickyFast)
+                afterRoots = out.afterRoots
+                out.error
             }
         }
         "type_text" ->

@@ -1145,7 +1145,7 @@ class WmsCaptureExcludeHookTest {
     }
 
     @Test
-    fun disabledToggleAndEmptyOverlayDisplayPassThroughCleanly() {
+    fun emptyOverlayDisplayPassesThroughAndResetsBreakerStreak() {
         val overlay = FakeSurfaceControl("zeta-capsule")
         val wms =
             FakeWms(
@@ -1173,7 +1173,6 @@ class WmsCaptureExcludeHookTest {
         val rewriter = CaptureArgsRewriter.create(FakeAndroid17CaptureArgs::class.java)!!
         val scOps = FakeSurfaceControlOps()
         val breaker = HookCircuitBreaker("WmsCaptureExclude")
-        var enabled = false
 
         val interceptor =
             WmsCaptureExcludeInterceptor(
@@ -1182,7 +1181,6 @@ class WmsCaptureExcludeHookTest {
                 windowCollector = collector,
                 surfaceOps = scOps,
                 breaker = breaker,
-                enabledProvider = { enabled },
                 callingPidProvider = { 4242 },
                 callingUidProvider = { 1000 },
                 registeredPidProvider = { 4242 },
@@ -1190,19 +1188,9 @@ class WmsCaptureExcludeHookTest {
             )
 
         var origCount = 0
-        // Toggle off -> straight pass-through
-        interceptor.intercept(
-            wms = wms,
-            rawArgs = arrayOf(0, FakeAndroid17CaptureArgs.Builder().build(), Any()),
-            proceedOriginal = { origCount++ },
-            proceedModified = { fail("disabled hook must pass through") },
-        )
-
-        // Toggle on, but display 5 has 0 overlays -> straight pass-through and resets breaker
-        // streak
+        // Display 5 has 0 overlays -> straight pass-through and resets breaker streak
         breaker.recordFailure(RuntimeException("prior transient error"))
         assertEquals(1, breaker.consecutiveErrors)
-        enabled = true
         interceptor.intercept(
             wms = wms,
             rawArgs = arrayOf(5, FakeAndroid17CaptureArgs.Builder().build(), Any()),
@@ -1210,15 +1198,14 @@ class WmsCaptureExcludeHookTest {
             proceedModified = { fail("display with zero overlays should pass through untouched") },
         )
 
-        assertEquals(2, origCount)
+        assertEquals(1, origCount)
         assertEquals(0, breaker.consecutiveErrors)
         assertTrue(scOps.createdClones.isEmpty())
         assertEquals(0, overlay.releaseCount)
     }
 
     @Test
-    fun ackCoordinatorSyncsLiveAckResetsOnDisableOrTripAndHandlesClientResetToZero() {
-        var enabled = true
+    fun ackCoordinatorSyncsLiveAckResetsOnTripAndHandlesClientResetToZero() {
         var tripped = false
         var registeredPid: Int? = 4242
         var liveAck: String? = "0"
@@ -1226,7 +1213,6 @@ class WmsCaptureExcludeHookTest {
 
         val coordinator =
             WmsExcludeAckCoordinator(
-                enabledProvider = { enabled },
                 isTrippedProvider = { tripped },
                 registeredPidProvider = { registeredPid },
                 readAck = { liveAck },
@@ -1249,14 +1235,7 @@ class WmsCaptureExcludeHookTest {
         assertEquals("4242", coordinator.syncAckPid())
         assertEquals(listOf("4242", "4242"), writes)
 
-        // Toggle off -> clears ACK to "0"
-        enabled = false
-        assertEquals("0", coordinator.syncAckPid())
-        assertEquals("0", liveAck)
-
-        // Re-enable, then circuit breaker trips -> clears ACK to "0"
-        enabled = true
-        assertEquals("4242", coordinator.syncAckPid())
+        // Circuit breaker trips -> clears ACK to "0"
         tripped = true
         assertEquals("0", coordinator.syncAckPid())
         assertEquals("0", liveAck)
@@ -1265,7 +1244,7 @@ class WmsCaptureExcludeHookTest {
         tripped = false
         registeredPid = null
         assertEquals("0", coordinator.syncAckPid())
-        assertEquals(listOf("4242", "4242", "0", "4242", "0"), writes)
+        assertEquals(listOf("4242", "4242", "0"), writes)
     }
 
     // ── HyperOS 4.0 getCaptureArgs OEM overwrite + mIsCastMode + unreadable /proc fallback ──

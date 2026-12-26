@@ -437,6 +437,13 @@ object PrivilegedDaemon {
         private val actions: PrivilegedActions,
         private val vdController: VirtualDisplayController? = null,
     ) : CommandHandler {
+        private fun requireVdController(): VirtualDisplayController =
+            vdController
+                ?: throw PrivilegedActions.ActionException(
+                    PrivilegedActions.ERR_UNSUPPORTED,
+                    "virtual displays unavailable in this daemon",
+                )
+
         override fun handle(lane: String, op: String, args: List<String>): CommandResultFrame =
             when (op) {
                 "ping" -> CommandResultFrame.Ok("pong")
@@ -626,12 +633,7 @@ object PrivilegedDaemon {
                     CommandResultFrame.Ok(formatCaptureDisplayPayload(captured))
                 }
                 "create_vd" -> {
-                    val controller =
-                        vdController
-                            ?: throw PrivilegedActions.ActionException(
-                                PrivilegedActions.ERR_UNSUPPORTED,
-                                "virtual displays unavailable in this daemon",
-                            )
+                    val controller = requireVdController()
                     val authority =
                         args.getOrNull(0)?.takeIf { it.isNotEmpty() }
                             ?: throw PrivilegedActions.ActionException(
@@ -653,34 +655,19 @@ object PrivilegedDaemon {
                     CommandResultFrame.Ok(id.toString())
                 }
                 "sleep_vd" -> {
-                    val controller =
-                        vdController
-                            ?: throw PrivilegedActions.ActionException(
-                                PrivilegedActions.ERR_UNSUPPORTED,
-                                "virtual displays unavailable in this daemon",
-                            )
+                    val controller = requireVdController()
                     val displayId = reqInt(args, 0, op)
                     controller.sleepDisplay(displayId)
                     CommandResultFrame.Ok()
                 }
                 "wake_vd" -> {
-                    val controller =
-                        vdController
-                            ?: throw PrivilegedActions.ActionException(
-                                PrivilegedActions.ERR_UNSUPPORTED,
-                                "virtual displays unavailable in this daemon",
-                            )
+                    val controller = requireVdController()
                     val displayId = reqInt(args, 0, op)
                     controller.wakeDisplay(displayId)
                     CommandResultFrame.Ok()
                 }
                 "release_vd" -> {
-                    val controller =
-                        vdController
-                            ?: throw PrivilegedActions.ActionException(
-                                PrivilegedActions.ERR_UNSUPPORTED,
-                                "virtual displays unavailable in this daemon",
-                            )
+                    val controller = requireVdController()
                     val displayId = reqInt(args, 0, op)
                     controller.releaseDisplay(displayId)
                     CommandResultFrame.Ok()

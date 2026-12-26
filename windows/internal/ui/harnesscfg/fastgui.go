@@ -30,7 +30,6 @@ type fastGUIState struct {
 	open         bool
 	view         fastGUIView
 	busy         bool
-	enabled      bool
 	maxTurnsText string
 	mainWorking  bool
 	mainSaved    bool
@@ -269,19 +268,18 @@ func (h *Host) openFastGUI() {
 	h.fastGUI = fastGUIState{
 		open:         true,
 		view:         fastGUIViewMain,
-		enabled:      cs.FastGUIEnabled,
 		maxTurnsText: maxTurnsText,
 	}
 }
 
-func (h *Host) openFastGUIEditor(ep *sessionproto.FastGUIEndpoint) {
+func (h *Host) enterFastGUIEditor(checkLimit bool) bool {
 	f := &h.fastGUI
 	if !f.open || f.busy {
-		return
+		return false
 	}
-	if ep == nil {
+	if checkLimit {
 		if cs, ok := h.currentCoreSettings(); ok && len(cs.FastGUIEndpoints) >= sessionproto.MaxFastGUIEndpoints {
-			return
+			return false
 		}
 	}
 	h.fastGUITestSlot.Cancel()
@@ -289,6 +287,14 @@ func (h *Host) openFastGUIEditor(ep *sessionproto.FastGUIEndpoint) {
 	f.mainSaved = false
 	f.askDelete = false
 	f.view = fastGUIViewEdit
+	return true
+}
+
+func (h *Host) openFastGUIEditor(ep *sessionproto.FastGUIEndpoint) {
+	if !h.enterFastGUIEditor(ep == nil) {
+		return
+	}
+	f := &h.fastGUI
 	f.edit = fastGUIEndpointForm{}
 	if ep != nil {
 		f.edit.endpointID = ep.ID
@@ -305,18 +311,10 @@ func (h *Host) openFastGUIEditor(ep *sessionproto.FastGUIEndpoint) {
 }
 
 func (h *Host) duplicateFastGUIEndpoint(ep sessionproto.FastGUIEndpoint) {
+	if !h.enterFastGUIEditor(true) {
+		return
+	}
 	f := &h.fastGUI
-	if !f.open || f.busy {
-		return
-	}
-	if cs, ok := h.currentCoreSettings(); ok && len(cs.FastGUIEndpoints) >= sessionproto.MaxFastGUIEndpoints {
-		return
-	}
-	h.fastGUITestSlot.Cancel()
-	f.mainProblem = nil
-	f.mainSaved = false
-	f.askDelete = false
-	f.view = fastGUIViewEdit
 	dupName := locales.HarnesscfgFastGUIDuplicateName(strings.TrimSpace(ep.Name))
 	if r := []rune(dupName); len(r) > sessionproto.MaxFastGUIEndpointNameRunes {
 		suffix := []rune(locales.HarnesscfgFastGUIDuplicateName(""))
@@ -375,7 +373,6 @@ func (h *Host) setFastGUIEnabled(next bool) {
 	if prev == next {
 		return
 	}
-	f.enabled = next
 	f.mainProblem = nil
 	f.mainSaved = false
 	f.mainWorking = true
@@ -388,7 +385,6 @@ func (h *Host) setFastGUIEnabled(next bool) {
 		f.mainWorking = false
 		f.syncBusy()
 		if err != nil {
-			f.enabled = prev
 			f.mainProblem = err
 		}
 	})
@@ -644,7 +640,6 @@ func (h *Host) fastGUIDialog() {
 		open          bool
 		view          fastGUIView
 		busy          bool
-		enabled       bool
 		mainWorking   bool
 		phoneNeedsFix bool
 		phoneWorking  bool
@@ -660,13 +655,13 @@ func (h *Host) fastGUIDialog() {
 		locale        string
 	}
 	ui.DynamicOn(viewstate.Bind(func() outerKey {
+		cs, _ := h.currentCoreSettings()
 		k := outerKey{
 			open:          f.open,
 			view:          f.view,
 			busy:          f.busy,
-			enabled:       f.enabled,
 			mainWorking:   f.mainWorking,
-			phoneNeedsFix: fastGUIPhoneMcpWarning(f.enabled, h.phoneMcp),
+			phoneNeedsFix: fastGUIPhoneMcpWarning(cs.FastGUIEnabled, h.phoneMcp),
 			phoneWorking:  h.phoneMcpWorking,
 			saving:        f.edit.saving,
 			testing:       f.edit.testing,
@@ -678,7 +673,6 @@ func (h *Host) fastGUIDialog() {
 			locale:        c.Locale(),
 		}
 		if f.open && f.view == fastGUIViewMain {
-			cs, _ := h.currentCoreSettings()
 			k.activeID = cs.FastGUIActiveID
 			k.epKey = makeFastGUIEndpointsKey(cs.FastGUIEndpoints)
 		}
@@ -719,12 +713,15 @@ func (h *Host) fastGUIMainFields() {
 	cs, _ := h.currentCoreSettings()
 
 	labeled(locales.HarnesscfgFastGUIEnabled(), func() {
-		widget.SettingSwitch(func() bool { return f.enabled }, h.setFastGUIEnabled).
+		widget.SettingSwitch(func() bool {
+			cur, _ := h.currentCoreSettings()
+			return cur.FastGUIEnabled
+		}, h.setFastGUIEnabled).
 			Key("fastgui-enabled").
 			Label(locales.HarnesscfgFastGUIEnabled()).
 			Disabled(disabled)
 	})
-	if fastGUIPhoneMcpWarning(f.enabled, h.phoneMcp) {
+	if fastGUIPhoneMcpWarning(cs.FastGUIEnabled, h.phoneMcp) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 			widget.Notice(locales.HarnesscfgFastGUIPhoneMcpWarning(), widget.Caution)
 			fixLabel := locales.HarnesscfgFastGUIPhoneMcpFix()

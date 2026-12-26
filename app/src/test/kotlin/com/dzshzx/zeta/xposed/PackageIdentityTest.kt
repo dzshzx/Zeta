@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.xposed
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,93 +9,6 @@ class PackageIdentityTest {
     private val devPkg = "com.dzshzx.zeta.dev"
     private val cert = PackageIdentity.sha256Hex("zeta-signing-cert-v1".toByteArray())
     private val tamperedCert = PackageIdentity.sha256Hex("attacker-signing-cert".toByteArray())
-
-    @Test
-    fun verifyValidatesPackageNameAppIdAndCertDigestWithoutSourceDir() {
-        assertEquals(64, cert.length)
-
-        // 同用户与多用户同 appId（user 0 uid 10234 与 user 10 uid 1010234）均通过
-        assertTrue(
-            PackageIdentity.verify(
-                packageName = releasePkg,
-                expectedPackage = releasePkg,
-                installedUid = 10_234,
-                expectedUid = 10_234,
-                installedCertDigests = setOf(cert),
-                expectedCertDigests = setOf(cert),
-            ),
-        )
-        assertTrue(
-            PackageIdentity.verify(
-                packageName = releasePkg,
-                expectedPackage = releasePkg,
-                installedUid = 1_010_234,
-                expectedUid = 10_234,
-                installedCertDigests = setOf(cert),
-                expectedCertDigests = setOf(cert),
-            ),
-        )
-
-        // 换签拒绝
-        assertFalse(
-            PackageIdentity.verify(
-                packageName = releasePkg,
-                expectedPackage = releasePkg,
-                installedUid = 10_234,
-                expectedUid = 10_234,
-                installedCertDigests = setOf(tamperedCert),
-                expectedCertDigests = setOf(cert),
-            ),
-        )
-
-        // appId 不匹配拒绝
-        assertFalse(
-            PackageIdentity.verify(
-                packageName = releasePkg,
-                expectedPackage = releasePkg,
-                installedUid = 10_999,
-                expectedUid = 10_234,
-                installedCertDigests = setOf(cert),
-                expectedCertDigests = setOf(cert),
-            ),
-        )
-
-        // 包名不匹配拒绝
-        assertFalse(
-            PackageIdentity.verify(
-                packageName = devPkg,
-                expectedPackage = releasePkg,
-                installedUid = 10_234,
-                expectedUid = 10_234,
-                installedCertDigests = setOf(cert),
-                expectedCertDigests = setOf(cert),
-            ),
-        )
-
-        // 期望证书集为空拒绝
-        assertFalse(
-            PackageIdentity.verify(
-                packageName = releasePkg,
-                expectedPackage = releasePkg,
-                installedUid = 10_234,
-                expectedUid = 10_234,
-                installedCertDigests = setOf(cert),
-                expectedCertDigests = emptySet(),
-            ),
-        )
-
-        // 非法 UID（< 10_000）拒绝
-        assertFalse(
-            PackageIdentity.verify(
-                packageName = releasePkg,
-                expectedPackage = releasePkg,
-                installedUid = 10_234,
-                expectedUid = 0,
-                installedCertDigests = setOf(cert),
-                expectedCertDigests = setOf(cert),
-            ),
-        )
-    }
 
     @Test
     fun bootstrapIdentityAnchorsWhenLsposedPassesZeroUidWithCompiledCertSha256() {

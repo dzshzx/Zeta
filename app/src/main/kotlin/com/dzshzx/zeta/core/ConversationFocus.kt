@@ -12,6 +12,8 @@ import com.dzshzx.zeta.ui.MainActivity
 import com.dzshzx.zeta.ui.chat.titleSaid
 import kotlin.concurrent.thread
 
+internal const val RUN_GUI_TASK = "run_gui_task"
+
 /** 当最近完成的 `run_gui_task` 处于 `status: needs_user` 时，为胶囊提供轻量快捷续跑能力（不改动 `phone/Overlay.kt` 公共接口）。 */
 internal interface NeedsUserQuickResume {
     val needsUserResume: Boolean
@@ -186,7 +188,6 @@ internal class ConversationFocus(
     private companion object {
         fun thinking() = Step(Strings.coreStepThinking(), StepKind.THINKING)
 
-        const val RUN_GUI_TASK = "run_gui_task"
         const val OPEN_FALLBACK_MS = 400L
     }
 }
@@ -243,7 +244,7 @@ internal fun findLatestRunGuiTaskNeedsUser(items: List<ChatItem>): Boolean {
             is WorkItem -> {
                 val lastGui =
                     item.steps.asReversed().firstOrNull {
-                        it is ToolStep && it.look.phoneTool == "run_gui_task" && !it.running
+                        it is ToolStep && it.look.phoneTool == RUN_GUI_TASK && !it.running
                     } as? ToolStep
                 if (lastGui != null) {
                     return lastGui.look.guiNeedsUser || isRunGuiTaskNeedsUser(lastGui.result)

@@ -799,7 +799,6 @@ internal class WmsCaptureExcludeInterceptor(
     private val surfaceOps: SurfaceControlOps,
     private val breaker: HookCircuitBreaker,
     private val reentrancy: ReentrancyGuard = ReentrancyGuard(),
-    private val enabledProvider: () -> Boolean = { true },
     private val callingPidProvider: () -> Int = { Binder.getCallingPid() },
     private val callingUidProvider: () -> Int = { Binder.getCallingUid() },
     private val registeredPidProvider: (wms: Any) -> Int?,
@@ -847,13 +846,7 @@ internal class WmsCaptureExcludeInterceptor(
         proceedOriginal: () -> Any?,
         proceedModified: (Array<Any?>) -> Any?,
     ): Any? {
-        if (
-            !enabledProvider() ||
-                breaker.isTripped ||
-                reentrancy.isActive ||
-                wms == null ||
-                rawArgs.size < 3
-        ) {
+        if (breaker.isTripped || reentrancy.isActive || wms == null || rawArgs.size < 3) {
             return proceedOriginal()
         }
         val callingUid = callingUidProvider()
@@ -1008,7 +1001,6 @@ internal class WmsCaptureExcludeInterceptor(
  * ACK write.
  */
 internal class WmsExcludeAckCoordinator(
-    private val enabledProvider: () -> Boolean,
     private val isTrippedProvider: () -> Boolean,
     private val registeredPidProvider: () -> Int?,
     private val readAck: () -> String?,
@@ -1016,7 +1008,7 @@ internal class WmsExcludeAckCoordinator(
 ) {
     fun syncAckPid(): String {
         val target =
-            if (enabledProvider() && !isTrippedProvider()) {
+            if (!isTrippedProvider()) {
                 (registeredPidProvider() ?: 0).coerceAtLeast(0).toString()
             } else {
                 "0"
@@ -1113,7 +1105,6 @@ internal object WmsCaptureExcludeHook {
             val syncAckForContext: (Context) -> Unit = { ctx ->
                 val coordinator =
                     WmsExcludeAckCoordinator(
-                        enabledProvider = { true },
                         isTrippedProvider = { createdBreaker.isTripped },
                         registeredPidProvider = {
                             WmsExcludeConfig.parsePidString(
@@ -1243,7 +1234,6 @@ internal object WmsCaptureExcludeHook {
                         surfaceOps = surfaceOps,
                         breaker = createdBreaker,
                         reentrancy = reentrancy,
-                        enabledProvider = { true },
                         registeredPidProvider = registeredPidProvider,
                         myPidProvider = { Process.myPid() },
                         allowUnreadableProc = true,

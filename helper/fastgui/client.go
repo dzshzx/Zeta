@@ -8,7 +8,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -112,12 +111,6 @@ func classifyProbeError(err error, secret string) error {
 	formatted := FormatAPIError(err, secret)
 	var apiErr *openaiclient.APIStatusError
 	if errors.As(err, &apiErr) {
-		if apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden {
-			if strings.Contains(formatted, "鉴权") || strings.Contains(formatted, "权限") {
-				return errors.New(formatted)
-			}
-			return errors.New("鉴权失败：" + formatted)
-		}
 		lower := strings.ToLower(apiErr.Body)
 		if strings.Contains(lower, "image_url") ||
 			strings.Contains(lower, "multimodal") ||

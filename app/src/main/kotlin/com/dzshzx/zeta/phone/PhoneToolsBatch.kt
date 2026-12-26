@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.phone
 
+import android.view.accessibility.AccessibilityNodeInfo
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
@@ -58,168 +59,136 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
     var lastFrameBefore = screenRef?.frameCount ?: 0L
     var lastSettleToken: SettleToken? = null
     var lastActionVisible = false
+    var lastAfterRoots: Pair<Int, List<AccessibilityNodeInfo>>? = null
     var anchorApp = if (abortOnWindowChange) currentTopPackage() else null
 
-    try {
-        for ((idx, step) in steps.withIndex()) {
-            checkNotCancelled()
-            // 每步执行前清理上一步可能留下的滚动树，仅当末步为 scroll 且正常完成时末尾 observe() 才复用
-            pendingScrollRoots = null
-            val op = resolveStepOp(step)
-            if (op.isEmpty()) {
-                abortReason =
-                    "steps[$idx] 缺少 op（open_app|tap|long_press|swipe|scroll|type_text|press_key|wait|release_gui）"
+    for ((idx, step) in steps.withIndex()) {
+        checkNotCancelled()
+        // 仅当末步为 scroll 且正常完成时，末尾 observe() 才显式复用本次返回的滚后根节点
+        lastAfterRoots = null
+        val op = resolveStepOp(step)
+        if (op.isEmpty()) {
+            abortReason =
+                "steps[$idx] 缺少 op（open_app|tap|long_press|swipe|scroll|type_text|press_key|wait|release_gui）"
+            break
+        }
+        val nextOp = steps.getOrNull(idx + 1)?.let(::resolveStepOp)
+
+        if (op == "release_gui") {
+            val closeBg = step.bool("close_background") == true
+            val relRes = releaseGui(closeBackground = closeBg)
+            executed++
+            releasedGui = true
+            notes += "已连续执行 $executed/${steps.size} 步并释放屏幕"
+            if (idx == steps.lastIndex) {
+                return withBatchNotes(relRes, notes)
+            }
+            continue
+        }
+
+        if (op == "open_app") {
+            val normalized = normalizeOpenStep(step)
+            val res = openApp(normalized)
+            if (res.bool("isError") == true) {
+                abortReason = "steps[$idx](open_app) 失败：${extractFirstText(res)}"
                 break
             }
-            val nextOp = steps.getOrNull(idx + 1)?.let(::resolveStepOp)
+            executed++
+            if (abortOnWindowChange) anchorApp = currentTopPackage()
+            lastActionVisible = true
+            continue
+        }
 
-            if (op == "release_gui") {
-                val closeBg = step.bool("close_background") == true
-                val relRes = releaseGui(closeBackground = closeBg)
-                executed++
-                releasedGui = true
-                notes += "已连续执行 $executed/${steps.size} 步并释放屏幕"
-                if (idx == steps.lastIndex) {
-                    return withBatchNotes(relRes, notes)
-                }
-                continue
-            }
-
-            if (op == "open_app") {
-                val normalized = normalizeOpenStep(step)
-                val res = openApp(normalized)
-                if (res.bool("isError") == true) {
-                    abortReason = "steps[$idx](open_app) 失败：${extractFirstText(res)}"
+        if (op == "wait") {
+            val hasCondition =
+                step["match"] != null ||
+                    step["id"] != null ||
+                    step["app"] != null ||
+                    step["gone"] != null
+            if (hasCondition) {
+                val parsed = WaitRequest.parse(step)
+                val waitReq = parsed.value
+                if (waitReq == null) {
+                    abortReason = "steps[$idx](wait) 失败：${parsed.problem.orEmpty()}"
                     break
                 }
-                executed++
-                if (abortOnWindowChange) anchorApp = currentTopPackage()
-                lastActionVisible = true
-                continue
-            }
-
-            if (op == "wait") {
-                val hasCondition =
-                    step["match"] != null ||
-                        step["id"] != null ||
-                        step["app"] != null ||
-                        step["gone"] != null
-                if (hasCondition) {
-                    val parsed = WaitRequest.parse(step)
-                    val waitReq = parsed.value
-                    if (waitReq == null) {
-                        abortReason = "steps[$idx](wait) 失败：${parsed.problem.orEmpty()}"
+                when (val outcome = awaitWait(waitReq, BATCH_WAIT_POLL_MS)) {
+                    is WaitOutcome.Matched -> Unit
+                    is WaitOutcome.Timeout -> {
+                        abortReason = "steps[$idx](wait) 中止：${outcome.summary}"
                         break
                     }
-                    readyFailure()?.let {
-                        return it
-                    }
-                    val packageName =
-                        (waitReq as? WaitRequest.App)?.let { appReq ->
-                            resolvePackage(appReq.app)
-                                ?: run {
-                                    abortReason =
-                                        "steps[$idx](wait) 失败：没有找到应用“${appReq.app}”，可以用 find_apps 查一下"
-                                    null
-                                }
-                        }
-                    if (waitReq is WaitRequest.App && packageName == null) break
-                    val limit =
-                        when (waitReq) {
-                            is WaitRequest.Time -> waitReq.ms
-                            is WaitRequest.Control -> waitReq.timeoutMs
-                            is WaitRequest.App -> waitReq.timeoutMs
-                        }
-                    var initialRoots =
-                        if (waitReq is WaitRequest.Control) {
-                            observer.roots(display, dropCache = false, enableIfOff = true)
-                                ?: run {
-                                    abortReason = "steps[$idx](wait) 失败：无障碍服务没有开启，等不了屏幕上的变化"
-                                    break
-                                }
-                        } else null
-                    val start = clock()
-                    var met = false
-                    var stopped: String? = null
-                    while (true) {
-                        checkNotCancelled()
-                        val preloaded = initialRoots.also { initialRoots = null }
-                        met = waitMet(waitReq, packageName, preloaded)
-                        val elapsed = clock() - start
-                        if (met || elapsed >= limit) break
-                        stopped = waitInterrupted()
-                        if (stopped != null) break
-                        sleep(minOf(BATCH_WAIT_POLL_MS, limit - elapsed))
-                        lostAgentDisplayUnavailable()?.let {
-                            return it
-                        }
-                    }
-                    if (!met || stopped != null) {
-                        val secs = "%.1f".format(java.util.Locale.ROOT, (clock() - start) / 1000.0)
-                        abortReason =
-                            "steps[$idx](wait) 中止：${stopped ?: waitSummary(waitReq, met = false, secs, packageName)}"
+                    is WaitOutcome.Interrupted -> {
+                        abortReason = "steps[$idx](wait) 中止：${outcome.reason}"
                         break
                     }
-                } else {
-                    val ms =
-                        (step.int("duration_ms") ?: step.int("ms") ?: 300)
-                            .coerceIn(50, MAX_BATCH_WAIT_MS)
-                            .toLong()
-                    sleep(ms)
+                    is WaitOutcome.Fatal -> {
+                        val msg = outcome.abortMessage ?: return outcome.failure
+                        abortReason = "steps[$idx](wait) 失败：$msg"
+                        break
+                    }
                 }
-                executed++
-                // 末尾刚做过显式等待，无需再叠加一次动作静默等待
-                lastSettleToken = null
-                continue
+            } else {
+                val ms =
+                    (step.int("duration_ms") ?: step.int("ms") ?: 300)
+                        .coerceIn(50, MAX_BATCH_WAIT_MS)
+                        .toLong()
+                sleep(ms)
             }
+            executed++
+            // 末尾刚做过显式等待，无需再叠加一次动作静默等待
+            lastSettleToken = null
+            continue
+        }
 
-            readyFailure()?.let {
-                return it
+        readyFailure()?.let {
+            return it
+        }
+        val pinned = pinTargetForAction()
+        val screen =
+            pinned.screen?.let { bound ->
+                ensureTargetAlive(pinned)
+                Screen(bound.width, bound.height)
             }
-            val pinned = pinTargetForAction()
-            val screen =
-                pinned.screen?.let { bound ->
-                    ensureTargetAlive(pinned)
-                    Screen(bound.width, bound.height)
-                }
-                    ?: screen()
-                    ?: return lostAgentDisplayUnavailable()
-                        ?: toolFailure("找不到编号为 ${pinned.displayId} 的屏幕")
+                ?: screen()
+                ?: return lostAgentDisplayUnavailable()
+                    ?: toolFailure("找不到编号为 ${pinned.displayId} 的屏幕")
 
-            if (abortOnWindowChange && idx > 0) {
-                val nowApp = currentTopPackage()
-                if (anchorApp != null && nowApp != null && nowApp != anchorApp) {
-                    abortReason = "在 steps[$idx]($op) 前检测到顶层应用变化（$anchorApp -> $nowApp），已提前中止"
-                    break
-                }
+        if (abortOnWindowChange && idx > 0) {
+            val nowApp = currentTopPackage()
+            if (anchorApp != null && nowApp != null && nowApp != anchorApp) {
+                abortReason = "在 steps[$idx]($op) 前检测到顶层应用变化（$anchorApp -> $nowApp），已提前中止"
+                break
             }
+        }
 
-            val frameBefore = pinned.screen?.frameCount ?: 0L
-            val settleToken = UiSettleTracker.beginAction(pinned.displayId)
-            val stepNotes = ArrayList<String>()
-            val effectiveStep = withInheritedCoordinateSpace(step, defaultCoordSpace)
-            val err: String? =
-                try {
-                    when (op) {
-                        "tap" ->
-                            tapTimes(
-                                screen,
-                                effectiveStep,
-                                stepNotes,
-                                locateGraceMs = BATCH_LOCATE_GRACE_MS,
-                            )
-                        "long_press" ->
-                            tap(
-                                screen,
-                                effectiveStep,
-                                longPressMs =
-                                    (effectiveStep.int("duration_ms") ?: 700)
-                                        .coerceIn(300, 5000)
-                                        .toLong(),
-                                stepNotes,
-                            )
-                        "swipe" -> swipe(screen, effectiveStep)
-                        "scroll" ->
+        val frameBefore = pinned.screen?.frameCount ?: 0L
+        val settleToken = UiSettleTracker.beginAction(pinned.displayId)
+        val stepNotes = ArrayList<String>()
+        val effectiveStep = withInheritedCoordinateSpace(step, defaultCoordSpace)
+        val err: String? =
+            try {
+                when (op) {
+                    "tap" ->
+                        tapTimes(
+                            screen,
+                            effectiveStep,
+                            stepNotes,
+                            locateGraceMs = BATCH_LOCATE_GRACE_MS,
+                        )
+                    "long_press" ->
+                        tap(
+                            screen,
+                            effectiveStep,
+                            longPressMs =
+                                (effectiveStep.int("duration_ms") ?: 700)
+                                    .coerceIn(300, 5000)
+                                    .toLong(),
+                            stepNotes,
+                        )
+                    "swipe" -> swipe(screen, effectiveStep)
+                    "scroll" -> {
+                        val out =
                             scroll(
                                 screen,
                                 effectiveStep,
@@ -230,115 +199,115 @@ internal fun PhoneTools.runSteps(a: JsonObject): JsonObject {
                                             isStickyFastVisionActive(pinned.displayId, a, true)),
                                 settleAfterFastVision = false,
                             )
-                        "type_text" ->
-                            typeText(
-                                screen,
-                                effectiveStep,
-                                stepNotes,
-                                locateGraceMs = BATCH_LOCATE_GRACE_MS,
-                            )
-                        "press_key" -> {
-                            val key = effectiveStep.str("key").orEmpty()
-                            if (key.lowercase() in PhoneTools.GLOBAL_KEYS) touchedGlobalKey = true
-                            pressKey(key, stepNotes)
-                        }
-                        else -> "steps[$idx] 不支持的 op：$op"
+                        if (out.error == null) lastAfterRoots = out.afterRoots
+                        out.error
                     }
-                } catch (missing: Missing) {
-                    missing.message ?: "未找到目标控件"
-                }
-
-            if (stepNotes.isNotEmpty()) {
-                notes += stepNotes
-            }
-
-            if (err != null) {
-                abortReason = "steps[$idx]($op) 中止：$err"
-                break
-            }
-
-            executed++
-            lastFrameBefore = frameBefore
-            lastSettleToken = settleToken
-            lastActionVisible = op in VISIBLE_STEP_OPS
-
-            // 非末步仅做轻量步间等待；下一步是 type_text 时只短让出 50ms，由 typeText 自身动态轮询焦点（最长 800ms）
-            if (idx < steps.lastIndex) {
-                when {
-                    nextOp == "type_text" -> sleep(50L)
-                    nextOp == "release_gui" -> if (stepDelayMs > 0) sleep(minOf(stepDelayMs, 50L))
-                    op == "scroll" || op == "swipe" -> {
-                        val bg = pinned.screen
-                        if (bg != null) {
-                            bg.awaitFrameStable(
-                                afterFrameCount = frameBefore,
-                                quietMs = 90L,
-                                initialWaitMs = 120L,
-                                maxWaitMs = 350L,
-                            )
-                        } else if (stepDelayMs > 0) {
-                            sleep(maxOf(stepDelayMs, 120L))
-                        }
+                    "type_text" ->
+                        typeText(
+                            screen,
+                            effectiveStep,
+                            stepNotes,
+                            locateGraceMs = BATCH_LOCATE_GRACE_MS,
+                        )
+                    "press_key" -> {
+                        val key = effectiveStep.str("key").orEmpty()
+                        if (key.lowercase() in PhoneTools.GLOBAL_KEYS) touchedGlobalKey = true
+                        pressKey(key, stepNotes)
                     }
-                    stepDelayMs > 0 -> sleep(stepDelayMs)
+                    else -> "steps[$idx] 不支持的 op：$op"
                 }
+            } catch (missing: Missing) {
+                missing.message ?: "未找到目标控件"
             }
+
+        if (stepNotes.isNotEmpty()) {
+            notes += stepNotes
         }
 
-        if (releasedGui) {
-            return toolText(notes.joinToString("\n"))
+        if (err != null) {
+            abortReason = "steps[$idx]($op) 中止：$err"
+            break
         }
-        checkNotCancelled()
 
-        postActingOnMain(
-            onMain = !onAgentDisplay || touchedGlobalKey,
-            expectedReleaseSeq = startReleaseSeq,
-        )
+        executed++
+        lastFrameBefore = frameBefore
+        lastSettleToken = settleToken
+        lastActionVisible = op in VISIBLE_STEP_OPS
 
-        if (abortReason != null) {
-            notes += "已执行 $executed/${steps.size} 步，$abortReason"
-        } else {
-            notes += "已连续执行 $executed/${steps.size} 步"
-            val tok = lastSettleToken
-            if (tok != null) {
-                val pinned = runCatching { pinTargetForAction() }.getOrNull()
-                if (pinned != null) {
-                    fastSettleAfterAction(
-                        pinned,
-                        lastFrameBefore,
-                        tok,
-                        fallbackMs = 250L,
-                        maxWaitMs = 550L,
-                    )
+        // 非末步仅做轻量步间等待；下一步是 type_text 时只短让出 50ms，由 typeText 自身动态轮询焦点（最长 800ms）
+        if (idx < steps.lastIndex) {
+            when {
+                nextOp == "type_text" -> sleep(50L)
+                nextOp == "release_gui" -> if (stepDelayMs > 0) sleep(minOf(stepDelayMs, 50L))
+                op == "scroll" || op == "swipe" -> {
+                    val bg = pinned.screen
+                    if (bg != null) {
+                        bg.awaitFrameStable(
+                            afterFrameCount = frameBefore,
+                            quietMs = 90L,
+                            initialWaitMs = 120L,
+                            maxWaitMs = 350L,
+                        )
+                    } else if (stepDelayMs > 0) {
+                        sleep(maxOf(stepDelayMs, 120L))
+                    }
                 }
+                stepDelayMs > 0 -> sleep(stepDelayMs)
             }
         }
-
-        val finalObserveMode =
-            if (
-                abortReason == null &&
-                    stickyFastBatch &&
-                    isStickyFastVisionActive(display, a, allStepsStickyEligible)
-            ) {
-                ObserveMode.FAST_VISION
-            } else {
-                mode
-            }
-        val seen =
-            observe(
-                screenshot = a.bool("screenshot") == true,
-                maxNodes = 60,
-                notes = notes,
-                observeMode = finalObserveMode,
-                imageMaxEdge = imageMaxEdge,
-                retryBlankTransition = lastActionVisible && abortReason == null,
-                checkVisionUnchanged = lastActionVisible && abortReason == null,
-            )
-        return if (abortReason == null) seen
-        else JsonObject(seen + ("isError" to JsonPrimitive(true)))
-    } finally {
-        pendingScrollRoots = null
     }
+
+    if (releasedGui) {
+        return toolText(notes.joinToString("\n"))
+    }
+    checkNotCancelled()
+
+    postActingOnMain(
+        onMain = !onAgentDisplay || touchedGlobalKey,
+        expectedReleaseSeq = startReleaseSeq,
+    )
+
+    if (abortReason != null) {
+        notes += "已执行 $executed/${steps.size} 步，$abortReason"
+    } else {
+        notes += "已连续执行 $executed/${steps.size} 步"
+        val tok = lastSettleToken
+        if (tok != null) {
+            val pinned = runCatching { pinTargetForAction() }.getOrNull()
+            if (pinned != null) {
+                fastSettleAfterAction(
+                    pinned,
+                    lastFrameBefore,
+                    tok,
+                    fallbackMs = 250L,
+                    maxWaitMs = 550L,
+                )
+            }
+        }
+    }
+
+    val finalObserveMode =
+        if (
+            abortReason == null &&
+                stickyFastBatch &&
+                isStickyFastVisionActive(display, a, allStepsStickyEligible)
+        ) {
+            ObserveMode.FAST_VISION
+        } else {
+            mode
+        }
+    val seen =
+        observe(
+            screenshot = a.bool("screenshot") == true,
+            maxNodes = 60,
+            notes = notes,
+            observeMode = finalObserveMode,
+            imageMaxEdge = imageMaxEdge,
+            retryBlankTransition = lastActionVisible && abortReason == null,
+            checkVisionUnchanged = lastActionVisible && abortReason == null,
+            reusedRoots = if (abortReason == null) lastAfterRoots else null,
+        )
+    return if (abortReason == null) seen else JsonObject(seen + ("isError" to JsonPrimitive(true)))
 }
 
 /**

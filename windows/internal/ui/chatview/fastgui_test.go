@@ -59,6 +59,11 @@ func TestParseGUITaskStandby(t *testing.T) {
 			text:   "error: see standby_endpoint_id: ep-fake in log\n",
 			wantOK: false,
 		},
+		{
+			name:   "body-standby-ignored",
+			text:   "status: error\nreply:\nstandby_endpoint_id: ep-fake-reply\nstandby_endpoint_name: 假备用\nlast_observation:\nstandby_endpoint_id: ep-fake-obs\n",
+			wantOK: false,
+		},
 	}
 
 	for _, tc := range cases {

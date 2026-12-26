@@ -38,25 +38,6 @@ internal object PackageIdentity {
         return digest.joinToString("") { b -> String.format(Locale.ROOT, "%02x", b) }
     }
 
-    fun verify(
-        packageName: String,
-        expectedPackage: String,
-        installedUid: Int,
-        expectedUid: Int,
-        installedCertDigests: Set<String>,
-        expectedCertDigests: Set<String>,
-    ): Boolean {
-        if (packageName != expectedPackage) return false
-        if (!isValidAppUid(expectedUid) || !isValidAppUid(installedUid)) return false
-        if (appIdOf(installedUid) != appIdOf(expectedUid)) return false
-        val normalizedInstalled =
-            installedCertDigests.mapTo(HashSet()) { it.trim().lowercase(Locale.ROOT) }
-        val normalizedExpected =
-            expectedCertDigests.mapTo(HashSet()) { it.trim().lowercase(Locale.ROOT) }
-        if (normalizedExpected.isEmpty() || normalizedInstalled.isEmpty()) return false
-        return normalizedInstalled.any { it in normalizedExpected }
-    }
-
     /**
      * 首次锚定本包真实应用 UID 与签名指纹：
      * - 必查 `packageName == expectedPackage` 且 `isValidAppUid(installedUid)`；

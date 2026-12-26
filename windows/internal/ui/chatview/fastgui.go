@@ -3,6 +3,7 @@ package chatview
 import (
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
@@ -12,32 +13,12 @@ type StandbyEndpoint struct {
 	Name string
 }
 
-// ParseGUITaskStandby 从 run_gui_task 的失败结果文本中解析 standby_endpoint_id 与 standby_endpoint_name。
-// 仅当存在独立的非空 standby_endpoint_id 行时返回 ok=true；名称缺失时回退为 ID。
+// ParseGUITaskStandby 复用核心 transcript.ParseRunGUITaskStandby 解析备用视觉模型端点。
+// 仅当结果头部存在非空 standby_endpoint_id 行时返回 ok=true；名称缺失时回退为 ID。
 func ParseGUITaskStandby(text string) (StandbyEndpoint, bool) {
-	if text == "" {
+	id, name, ok := transcript.ParseRunGUITaskStandby(text)
+	if !ok {
 		return StandbyEndpoint{}, false
-	}
-	var id, name string
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if val, ok := strings.CutPrefix(line, "standby_endpoint_id:"); ok {
-			if id == "" {
-				id = strings.TrimSpace(val)
-			}
-			continue
-		}
-		if val, ok := strings.CutPrefix(line, "standby_endpoint_name:"); ok {
-			if name == "" {
-				name = strings.TrimSpace(val)
-			}
-		}
-	}
-	if id == "" {
-		return StandbyEndpoint{}, false
-	}
-	if name == "" {
-		name = id
 	}
 	return StandbyEndpoint{ID: id, Name: name}, true
 }

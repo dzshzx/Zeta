@@ -315,7 +315,6 @@ internal class AgentDisplaySlot(
     private val currentRef = AtomicReference<AgentDisplay?>(null)
     private val trackingLock = Any()
     private var releaseEpoch = 0L
-    private val displayListenerLock = Any()
     private var displayListener: DisplayManager.DisplayListener? = null
 
     /** 由 [PhoneHost] 挂载：新建虚拟屏前优先从休眠回收池领用（已清场并唤醒）。 */

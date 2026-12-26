@@ -173,8 +173,8 @@ func TestHostFastGUIToggleAndMaxTurnsValidation(t *testing.T) {
 	failNextSave = true
 	f.press(zh.HarnesscfgFastGUIEnabled())
 	f.see("settings rejected")
-	if f.host.fastGUI.enabled || stored.FastGUIEnabled {
-		t.Fatalf("总开关即时保存失败时应回滚：ui=%v stored=%v", f.host.fastGUI.enabled, stored.FastGUIEnabled)
+	if cur, _ := f.host.currentCoreSettings(); cur.FastGUIEnabled || stored.FastGUIEnabled {
+		t.Fatalf("总开关即时保存失败时应保持关闭：ui=%v stored=%v", cur.FastGUIEnabled, stored.FastGUIEnabled)
 	}
 	f.press(zh.HarnesscfgFastGUIEnabled())
 	f.refresh()

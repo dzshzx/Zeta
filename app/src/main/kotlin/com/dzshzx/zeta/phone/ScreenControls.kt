@@ -257,26 +257,20 @@ internal object ScreenControls {
         var lastRefreshOk = true
         var lastFetchedRoots: List<AccessibilityNodeInfo>? = null
         // 容器自己要重新取一次，才看得到新加进来的子控件；refresh() 返回 false 说明容器节点失效，回退重采整屏并按容器范围裁剪
-        val snapshot = { isAfter: Boolean ->
+        fun snapshot(isAfter: Boolean): List<Anchor> {
             if (container != null) {
                 val refreshed = runCatching { container.refresh() }.getOrDefault(false)
                 lastRefreshOk = refreshed
-                if (refreshed) {
-                    anchors(listOf(container))
-                } else {
-                    val fetched =
-                        if (isAfter && afterRootsProvider != null) afterRootsProvider()
-                        else if (!isAfter && beforeRoots != null) beforeRoots else roots()
-                    if (isAfter) lastFetchedRoots = fetched
-                    anchors(fetched, clip = containerBox)
-                }
-            } else {
-                val fetched =
-                    if (isAfter && afterRootsProvider != null) afterRootsProvider()
-                    else if (!isAfter && beforeRoots != null) beforeRoots else roots()
-                if (isAfter) lastFetchedRoots = fetched
-                anchors(fetched)
+                if (refreshed) return anchors(listOf(container))
             }
+            val fetched =
+                when {
+                    isAfter && afterRootsProvider != null -> afterRootsProvider()
+                    !isAfter && beforeRoots != null -> beforeRoots
+                    else -> roots()
+                }
+            if (isAfter) lastFetchedRoots = fetched
+            return anchors(fetched, clip = containerBox)
         }
         val before = snapshot(false)
         val tracking =

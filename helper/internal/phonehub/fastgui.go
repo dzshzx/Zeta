@@ -125,46 +125,43 @@ func isGlobalMainKey(args map[string]any) bool {
 	return ok && mainScreenGlobalKeys[strings.ToLower(strings.TrimSpace(s))]
 }
 
-// touchesMainDisplay 报告外部原子手机工具调用是否显式触及物理主屏（绝不误伤后台虚拟屏操作）。
-func touchesMainDisplay(toolName string, args map[string]any) bool {
-	switch toolName {
+func singleToolTouchesMain(op string, args map[string]any) bool {
+	switch op {
 	case "show_to_user":
 		return true
 	case "open_app", "screen":
 		return isDisplayMain(args)
 	case "press_key":
 		return isGlobalMainKey(args)
-	case "run_steps":
-		rawSteps, ok := args["steps"].([]any)
+	}
+	return false
+}
+
+// touchesMainDisplay 报告外部原子手机工具调用是否显式触及物理主屏（绝不误伤后台虚拟屏操作）。
+func touchesMainDisplay(toolName string, args map[string]any) bool {
+	if toolName != "run_steps" {
+		return singleToolTouchesMain(toolName, args)
+	}
+	rawSteps, ok := args["steps"].([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range rawSteps {
+		step, ok := item.(map[string]any)
 		if !ok {
-			return false
+			continue
 		}
-		for _, item := range rawSteps {
-			step, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			op := ""
-			for _, k := range []string{"op", "action"} {
-				if v, ok := step[k].(string); ok {
-					if norm := strings.ToLower(strings.TrimSpace(v)); norm != "" {
-						op = norm
-						break
-					}
+		op := ""
+		for _, k := range []string{"op", "action"} {
+			if v, ok := step[k].(string); ok {
+				if norm := strings.ToLower(strings.TrimSpace(v)); norm != "" {
+					op = norm
+					break
 				}
 			}
-			switch op {
-			case "show_to_user":
-				return true
-			case "open_app", "screen":
-				if isDisplayMain(step) {
-					return true
-				}
-			case "press_key":
-				if isGlobalMainKey(step) {
-					return true
-				}
-			}
+		}
+		if singleToolTouchesMain(op, step) {
+			return true
 		}
 	}
 	return false
@@ -264,13 +261,12 @@ func (t *activeGUITask) isSupplemented() bool {
 	return t.supplemented
 }
 
-func (t *activeGUITask) setLiveHint(hint string) (string, string, bool) {
+func (t *activeGUITask) setLiveHint(hint string) (string, bool) {
 	t.mu.Lock()
 	t.liveHint = hint
-	out := t.liveLog.String()
 	done := t.liveDone
 	t.mu.Unlock()
-	return hint, out, done
+	return hint, done
 }
 
 func (t *activeGUITask) appendLiveLog(line string) (string, string, bool) {
@@ -404,23 +400,20 @@ func mcpTextResultJSON(id json.RawMessage, text string, isError bool) json.RawMe
 	return mcpGUITaskResultJSON(id, text, isError, "", nil)
 }
 
-// OnUserSupplement 在用户发送补充指令（胶囊「补充一句」或聊天框非打断发送）时，
-// 优雅中止同会话的活跃 run_gui_task：允许 defer release_gui 正常收尾，并以 isError=false 回交主 Agent。
-func (h *Hub) OnUserSupplement(ev conv.PhoneHostEvent) bool {
-	var (
-		taskCancels     []context.CancelFunc
-		internalCancels []*pendingCall
-	)
-	h.mu.Lock()
+func (h *Hub) collectMatchingGUITasksLocked(ev conv.PhoneHostEvent, mark func(*activeGUITask) bool) (taskCancels []context.CancelFunc, internalCancels []*pendingCall) {
 	var matchedTaskIDs map[string]struct{}
 	for id, task := range h.guiTasks {
-		if task.matchesCancelEvent(ev) && task.tryMarkSupplemented() {
-			taskCancels = append(taskCancels, task.taskCancel)
-			if matchedTaskIDs == nil {
-				matchedTaskIDs = map[string]struct{}{}
-			}
-			matchedTaskIDs[id] = struct{}{}
+		if !task.matchesCancelEvent(ev) {
+			continue
 		}
+		if mark != nil && !mark(task) {
+			continue
+		}
+		taskCancels = append(taskCancels, task.taskCancel)
+		if matchedTaskIDs == nil {
+			matchedTaskIDs = map[string]struct{}{}
+		}
+		matchedTaskIDs[id] = struct{}{}
 	}
 	if len(matchedTaskIDs) > 0 {
 		internalCancels = h.collectTaskInternalCancelsLocked(func(taskID string) bool {
@@ -428,14 +421,26 @@ func (h *Hub) OnUserSupplement(ev conv.PhoneHostEvent) bool {
 			return ok
 		})
 	}
-	h.mu.Unlock()
+	return taskCancels, internalCancels
+}
 
+func cancelGUITasks(taskCancels []context.CancelFunc, internalCancels []*pendingCall) {
 	for _, cancel := range taskCancels {
 		cancel()
 	}
 	for _, p := range internalCancels {
 		p.cancelIfSent()
 	}
+}
+
+// OnUserSupplement 在用户发送补充指令（胶囊「补充一句」或聊天框非打断发送）时，
+// 优雅中止同会话的活跃 run_gui_task：允许 defer release_gui 正常收尾，并以 isError=false 回交主 Agent。
+func (h *Hub) OnUserSupplement(ev conv.PhoneHostEvent) bool {
+	h.mu.Lock()
+	taskCancels, internalCancels := h.collectMatchingGUITasksLocked(ev, (*activeGUITask).tryMarkSupplemented)
+	h.mu.Unlock()
+
+	cancelGUITasks(taskCancels, internalCancels)
 	return len(taskCancels) > 0
 }
 
@@ -824,14 +829,12 @@ func (h *Hub) runGUITask(task *activeGUITask) {
 		if maxTurns <= 0 {
 			maxTurns = totalTurns
 		}
-		hint := formatPhaseHint(turn, maxTurns, phase, detail)
-		_, out, done := task.setLiveHint(hint)
+		hint, done := task.setLiveHint(formatPhaseHint(turn, maxTurns, phase, detail))
 		if h.onGUIProgress != nil && task.initialConvKey != "" && !done {
 			h.onGUIProgress(GUIProgressEvent{
 				ConvKey: task.initialConvKey,
 				HostKey: task.hostKey,
 				Hint:    hint,
-				Output:  out,
 				Done:    false,
 			})
 		}

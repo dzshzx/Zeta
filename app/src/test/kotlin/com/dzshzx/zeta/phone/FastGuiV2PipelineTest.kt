@@ -783,9 +783,22 @@ class FastGuiV2PipelineTest {
         assertFalse(toolTextOf(reply), toolIsError(reply))
         assertEquals("[scroll, tap] 不得复用第 0 步过期 roots", 0, reusedSnapshots.get())
         assertTrue("[scroll, tap] 末尾 observe() 必须重新采集新树", freshSnapshots.get() >= 1)
-        assertEquals("run_steps 结束后 pendingScrollRoots 必须为 null", null, phone.pendingScrollRoots)
+        val freshAfterTapBatch = freshSnapshots.get()
+        val afterTapScreen =
+            phone.handle(
+                mcpToolCall(
+                    "screen",
+                    buildJsonObject { put("observe_mode", "tree") },
+                ),
+            )
+        assertFalse(toolTextOf(afterTapScreen), toolIsError(afterTapScreen))
+        assertEquals("[scroll, tap] 后的 screen 不得复用过期 roots", 0, reusedSnapshots.get())
+        assertTrue(
+            "[scroll, tap] 后的 screen 必须重新采集新树",
+            freshSnapshots.get() > freshAfterTapBatch,
+        )
 
-        // 2. [scroll, tap(missing)] 失败中止后也不得泄漏 pendingScrollRoots
+        // 2. [scroll, tap(missing)] 失败中止后，后续 screen 也不得复用过期 roots
         val missReply =
             phone.handle(
                 mcpToolCall(
@@ -806,13 +819,26 @@ class FastGuiV2PipelineTest {
                 ),
             )
         assertTrue(toolIsError(missReply))
+        val freshAfterMissBatch = freshSnapshots.get()
+        val afterMissScreen =
+            phone.handle(
+                mcpToolCall(
+                    "screen",
+                    buildJsonObject { put("observe_mode", "tree") },
+                ),
+            )
+        assertFalse(toolTextOf(afterMissScreen), toolIsError(afterMissScreen))
         assertEquals(
-            "[scroll, tap(missing)] 结束后 pendingScrollRoots 必须为 null",
-            null,
-            phone.pendingScrollRoots,
+            "[scroll, tap(missing)] 后的 screen 不得复用过期 roots",
+            0,
+            reusedSnapshots.get(),
+        )
+        assertTrue(
+            "[scroll, tap(missing)] 后的 screen 必须重新采集新树",
+            freshSnapshots.get() > freshAfterMissBatch,
         )
 
-        // 3. [scroll, release_gui] 提前返回后不得泄漏 pendingScrollRoots
+        // 3. [scroll, release_gui] 提前返回后，后续 screen 也不得复用过期 roots
         val relReply =
             phone.handle(
                 mcpToolCall(
@@ -832,10 +858,26 @@ class FastGuiV2PipelineTest {
                 ),
             )
         assertFalse(toolTextOf(relReply), toolIsError(relReply))
+        val freshAfterRelBatch = freshSnapshots.get()
+        val afterRelScreen =
+            phone.handle(
+                mcpToolCall(
+                    "screen",
+                    buildJsonObject {
+                        put("display", "background")
+                        put("observe_mode", "tree")
+                    },
+                ),
+            )
+        assertFalse(toolTextOf(afterRelScreen), toolIsError(afterRelScreen))
         assertEquals(
-            "[scroll, release_gui] 返回后 pendingScrollRoots 必须为 null",
-            null,
-            phone.pendingScrollRoots,
+            "[scroll, release_gui] 后的 screen 不得复用过期 roots",
+            0,
+            reusedSnapshots.get(),
+        )
+        assertTrue(
+            "[scroll, release_gui] 后的 screen 必须重新采集新树",
+            freshSnapshots.get() > freshAfterRelBatch,
         )
     }
 

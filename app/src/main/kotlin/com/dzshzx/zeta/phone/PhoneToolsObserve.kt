@@ -376,17 +376,12 @@ private fun PhoneTools.describe(
     obsEpoch: Long,
     retryBudgetMs: Long = BLANK_RETRY_MS,
     singleRetry: Boolean = true,
+    reusedRoots: Pair<Int, List<AccessibilityNodeInfo>>? = null,
 ): Described {
     val targetDisplay = requireLiveDisplayId()
-    val reusedRoots =
-        pendingScrollRoots
-            ?.takeIf { it.first == targetDisplay }
-            ?.also {
-                pendingScrollRoots = null
-            }
-            ?.second
+    val validReusedRoots = reusedRoots?.takeIf { it.first == targetDisplay }?.second
     var result =
-        reusedRoots
+        validReusedRoots
             ?.let { observer.snapshotFromRoots(targetDisplay, screen, maxNodes, it) }
             ?.let(SnapshotResult::Ready) ?: observer.snapshotResult(targetDisplay, screen, maxNodes)
     checkNotCancelled()
@@ -549,6 +544,7 @@ internal fun PhoneTools.observe(
     imageMaxEdge: Int? = null,
     retryBlankTransition: Boolean = false,
     checkVisionUnchanged: Boolean = false,
+    reusedRoots: Pair<Int, List<AccessibilityNodeInfo>>? = null,
 ): JsonObject {
     val woke = slot.takeWokeNote()
     lostAgentDisplayUnavailable(woke + notes)?.let {
@@ -566,21 +562,6 @@ internal fun PhoneTools.observe(
             ?: return lostAgentDisplayUnavailable(woke + notes)
                 ?: toolFailure("找不到编号为 $display 的屏幕")
     val targetDisplay = display
-    val frontPkg = observer.foregroundApp(targetDisplay)?.substringBefore('/')
-    if (observeMode == ObserveMode.TREE) {
-        slowAppMemory.invalidate(targetDisplay, frontPkg)
-    } else if (
-        observeMode == ObserveMode.AUTO &&
-            !screenshot &&
-            slowAppMemory.shouldUseFastVision(targetDisplay, frontPkg)
-    ) {
-        return observeFastVision(
-            screen = screen,
-            notes = woke + notes,
-            maxEdge = (imageMaxEdge ?: FAST_VISION_MAX_EDGE).coerceIn(320, 1568),
-            checkUnchanged = checkVisionUnchanged,
-        )
-    }
     if (observeMode == ObserveMode.FAST_VISION) {
         return observeFastVision(
             screen = screen,
@@ -588,6 +569,30 @@ internal fun PhoneTools.observe(
             maxEdge = (imageMaxEdge ?: FAST_VISION_MAX_EDGE).coerceIn(320, 1568),
             checkUnchanged = checkVisionUnchanged,
         )
+    }
+    var front: String? = null
+    var frontFetched = false
+    fun fetchFront(): String? {
+        if (!frontFetched) {
+            front = observer.foregroundApp(targetDisplay)
+            frontFetched = true
+        }
+        return front
+    }
+    if (observeMode == ObserveMode.TREE) {
+        slowAppMemory.invalidate(targetDisplay, fetchFront()?.substringBefore('/'))
+    } else if (observeMode == ObserveMode.AUTO && !screenshot) {
+        val preFront = fetchFront()
+        if (slowAppMemory.shouldUseFastVision(targetDisplay, preFront?.substringBefore('/'))) {
+            return observeFastVision(
+                screen = screen,
+                notes = woke + notes,
+                maxEdge = (imageMaxEdge ?: FAST_VISION_MAX_EDGE).coerceIn(320, 1568),
+                checkUnchanged = checkVisionUnchanged,
+                prefetchedFront = preFront,
+                hasPrefetchedFront = true,
+            )
+        }
     }
     // 非纯视觉观测路径清空旧视觉网格基线与粘性视觉状态，防止跨模式误报画面未变化或误粘连
     lastVisionGrid = null
@@ -609,6 +614,7 @@ internal fun PhoneTools.observe(
                 retryBudgetMs =
                     if (allowAutoScreenshotFallback) BLANK_RETRY_MS else TRANSITION_BLANK_RETRY_MS,
                 singleRetry = allowAutoScreenshotFallback,
+                reusedRoots = reusedRoots,
             )
         } catch (unavailable: DisplayUnavailableException) {
             return CanvasRouter.displayUnavailableFailure(
@@ -620,7 +626,7 @@ internal fun PhoneTools.observe(
     lostAgentDisplayUnavailable(woke + notes)?.let {
         return it
     }
-    val memPkg = seen.topPkg ?: frontPkg
+    val memPkg = seen.topPkg ?: fetchFront()?.substringBefore('/')
     if (seen.timedOut || (seen.readable && seen.blank)) {
         slowAppMemory.recordFailure(targetDisplay, memPkg)
     } else if (seen.readable && !seen.blank) {
@@ -710,12 +716,14 @@ private fun PhoneTools.observeFastVision(
     notes: List<String>,
     maxEdge: Int,
     checkUnchanged: Boolean,
+    prefetchedFront: String? = null,
+    hasPrefetchedFront: Boolean = false,
 ): JsonObject {
     val targetDisplay = requireLiveDisplayId()
     val startReleaseSeq = expectedReleaseSeqForCurrentCall()
     invalidateTreeObservations()
     val obsEpoch = observationEpoch.get()
-    val front = observer.foregroundApp(targetDisplay)
+    val front = if (hasPrefetchedFront) prefetchedFront else observer.foregroundApp(targetDisplay)
     val frontPkg = front?.substringBefore('/')
     if (onAgentDisplay && frontPkg != "com.android.systemui") onObservedForeground(frontPkg)
     val ime = observer.imeShown(targetDisplay)

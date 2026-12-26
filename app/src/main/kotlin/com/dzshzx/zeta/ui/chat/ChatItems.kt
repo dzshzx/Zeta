@@ -66,6 +66,7 @@ import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.core.RUN_GUI_TASK
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.ToolDetailData
@@ -1345,12 +1346,7 @@ internal fun WorkStepRow(
             toolStep.look.phoneTool == RUN_GUI_TASK &&
             toolStep.status == ToolStatus.Failed
     val loadToolDetail =
-        (expanded &&
-            (fileActivity == null || (toolStep.look.resultInDetail && !toolStep.running))) ||
-            (isFailedRunGui &&
-                toolStep.look.guiStandbyId.isBlank() &&
-                toolStep.result.isNullOrBlank() &&
-                toolStep.look.hasDetail)
+        expanded && (fileActivity == null || (toolStep.look.resultInDetail && !toolStep.running))
     val toolDetailData =
         if (toolStep != null) rememberToolDetailData(toolStep, load = loadToolDetail) else null
     val detail = rememberWorkStepDetail(step, expanded, place, toolDetailData)
@@ -1594,14 +1590,25 @@ private fun LiveCommandOutputSection(
     )
 }
 
-private const val RUN_GUI_TASK = "run_gui_task"
-
 /** 从 `run_gui_task` 失败结果文本中提取的显式备用端点信息。 */
 internal data class FastGuiStandbyHint(val id: String, val name: String)
 
+private val FAST_GUI_BODY_SECTION_PREFIXES =
+    arrayOf(
+        "reply:",
+        "last_observation:",
+        "error:",
+        "warnings:",
+        "steps:",
+        "guard_triggers:",
+        "usage:",
+        "black_frame_turns:",
+        "anr_dialog_turns:",
+    )
+
 /**
- * 解析 `run_gui_task` 失败输出中的 `standby_endpoint_id` 与 `standby_endpoint_name` 字段。 仅在存在非空
- * `standby_endpoint_id` 时返回；名称缺失时回退为 ID。
+ * 仅从 `run_gui_task` 失败输出的头部字段中解析 `standby_endpoint_id` 与 `standby_endpoint_name`。
+ * 遇到正文或尾部节标题时立即停止，防止引用内容误触发备用端点切换。仅在存在非空 `standby_endpoint_id` 时返回；名称缺失时回退为 ID。
  */
 internal fun parseFastGuiStandbyHint(result: String?): FastGuiStandbyHint? {
     if (result.isNullOrBlank()) return null
@@ -1609,6 +1616,7 @@ internal fun parseFastGuiStandbyHint(result: String?): FastGuiStandbyHint? {
     var name = ""
     for (rawLine in result.lineSequence()) {
         val line = rawLine.trim()
+        if (FAST_GUI_BODY_SECTION_PREFIXES.any { line.startsWith(it) }) break
         when {
             line.startsWith("standby_endpoint_id:") -> {
                 id = line.removePrefix("standby_endpoint_id:").trim()

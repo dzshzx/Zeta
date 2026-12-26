@@ -144,15 +144,12 @@ func effectiveFailoverCooldown(cfg ServiceConfig) time.Duration {
 	return DefaultFailoverCooldown
 }
 
-func buildServiceClient(cfg ServiceConfig) (*Client, error) {
-	if !cfg.Enabled || cfg.ConfigError != "" || cfg.BaseURL == "" || cfg.Model == "" {
-		return nil, nil
-	}
+func buildEndpointClient(ep EndpointRuntimeConfig, cfg ServiceConfig) (*Client, error) {
 	return NewClient(ClientConfig{
-		BaseURL:         cfg.BaseURL,
-		APIKey:          cfg.APIKey,
-		Model:           cfg.Model,
-		ReasoningEffort: cfg.ReasoningEffort,
+		BaseURL:         ep.BaseURL,
+		APIKey:          ep.APIKey,
+		Model:           ep.Model,
+		ReasoningEffort: ep.ReasoningEffort,
 		MaxTokens:       DefaultMaxTokens,
 		RequestTimeout:  cfg.RequestTimeout,
 		MaxRetries:      cfg.MaxRetries,
@@ -161,23 +158,27 @@ func buildServiceClient(cfg ServiceConfig) (*Client, error) {
 	})
 }
 
+func buildServiceClient(cfg ServiceConfig) (*Client, error) {
+	if !cfg.Enabled || cfg.ConfigError != "" || cfg.BaseURL == "" || cfg.Model == "" {
+		return nil, nil
+	}
+	return buildEndpointClient(EndpointRuntimeConfig{
+		EndpointID:      cfg.EndpointID,
+		EndpointName:    cfg.EndpointName,
+		BaseURL:         cfg.BaseURL,
+		APIKey:          cfg.APIKey,
+		Model:           cfg.Model,
+		ReasoningEffort: cfg.ReasoningEffort,
+	}, cfg)
+}
+
 func buildFailoverSlots(cfg ServiceConfig) []failoverSlot {
 	if !cfg.Enabled || cfg.ConfigError != "" || len(cfg.FailoverEndpoints) == 0 {
 		return nil
 	}
 	slots := make([]failoverSlot, 0, len(cfg.FailoverEndpoints))
 	for _, ep := range cfg.FailoverEndpoints {
-		cl, err := NewClient(ClientConfig{
-			BaseURL:         ep.BaseURL,
-			APIKey:          ep.APIKey,
-			Model:           ep.Model,
-			ReasoningEffort: ep.ReasoningEffort,
-			MaxTokens:       DefaultMaxTokens,
-			RequestTimeout:  cfg.RequestTimeout,
-			MaxRetries:      cfg.MaxRetries,
-			RetryBackoff:    cfg.RetryBackoff,
-			HTTPClient:      cfg.HTTPClient,
-		})
+		cl, err := buildEndpointClient(ep, cfg)
 		if err != nil {
 			continue
 		}
@@ -448,6 +449,23 @@ func (s *Service) Run(ctx context.Context, caller MCPCaller, task string, opts C
 		s.mu.Unlock()
 	}
 
+	tryFailoverSlots := func(skipIdx int, reason string) (RunResult, error, bool) {
+		for i, sl := range slots {
+			if i == skipIdx {
+				continue
+			}
+			fbRes, fbErr, fbRaw := runOnSlot(sl, reason)
+			if fbErr == nil {
+				recordFailover(i, reason)
+				return fbRes, nil, true
+			}
+			if taskCtx.Err() != nil || !IsFailoverableError(fbRaw) {
+				return fbRes, fbErr, true
+			}
+		}
+		return RunResult{}, nil, false
+	}
+
 	// 冷却期内直接使用当前健康降级备用，同样写入醒目 Warnings。
 	if inCooldown {
 		res, err, rawErr := runOnSlot(slots[activeFailoverIdx], activeFailoverReason)
@@ -455,18 +473,8 @@ func (s *Service) Run(ctx context.Context, caller MCPCaller, task string, opts C
 			return res, err
 		}
 		// 若当前降级备用也发生可故障转移错误，继续尝试其余允许的备用端点。
-		for i, sl := range slots {
-			if i == activeFailoverIdx {
-				continue
-			}
-			fbRes, fbErr, fbRaw := runOnSlot(sl, activeFailoverReason)
-			if fbErr == nil {
-				recordFailover(i, activeFailoverReason)
-				return fbRes, nil
-			}
-			if taskCtx.Err() != nil || !IsFailoverableError(fbRaw) {
-				return fbRes, fbErr
-			}
+		if fbRes, fbErr, handled := tryFailoverSlots(activeFailoverIdx, activeFailoverReason); handled {
+			return fbRes, fbErr
 		}
 		return res, err
 	}
@@ -492,15 +500,8 @@ func (s *Service) Run(ctx context.Context, caller MCPCaller, task string, opts C
 	}
 
 	primaryReason := FormatAPIError(rawErr, svcCfg.APIKey)
-	for i, sl := range slots {
-		fbRes, fbErr, fbRaw := runOnSlot(sl, primaryReason)
-		if fbErr == nil {
-			recordFailover(i, primaryReason)
-			return fbRes, nil
-		}
-		if taskCtx.Err() != nil || !IsFailoverableError(fbRaw) {
-			return fbRes, fbErr
-		}
+	if fbRes, fbErr, handled := tryFailoverSlots(-1, primaryReason); handled {
+		return fbRes, fbErr
 	}
 	return res, err
 }

@@ -24,6 +24,8 @@ internal fun PhoneTools.act(
     checkVisionUnchanged: Boolean = visible,
     /** 纯坐标手势（swipe / 坐标 tap / 无目标 scroll）在同应用 fast_vision 流中省略 observe_mode 时自动沿用 fast_vision。 */
     stickyVisionEligible: Boolean = false,
+    /** 动作成功后显式交给末尾 `observe()` 的单次复用根节点，避免通过可变成员字段传递。 */
+    reusedRootsProvider: () -> Pair<Int, List<AccessibilityNodeInfo>>? = { null },
     action: (Screen, MutableList<String>) -> String?,
 ): JsonObject {
     readyFailure()?.let {
@@ -70,20 +72,17 @@ internal fun PhoneTools.act(
         } else {
             parseObserveMode(a)
         }
-    return try {
-        observe(
-            screenshot = a.bool("screenshot") == true,
-            maxNodes = 60,
-            notes = notes,
-            before = before,
-            observeMode = mode,
-            imageMaxEdge = parseOptionalImageMaxEdge(a),
-            retryBlankTransition = visible && !before.isNullOrEmpty(),
-            checkVisionUnchanged = checkVisionUnchanged,
-        )
-    } finally {
-        pendingScrollRoots = null
-    }
+    return observe(
+        screenshot = a.bool("screenshot") == true,
+        maxNodes = 60,
+        notes = notes,
+        before = before,
+        observeMode = mode,
+        imageMaxEdge = parseOptionalImageMaxEdge(a),
+        retryBlankTransition = visible && !before.isNullOrEmpty(),
+        checkVisionUnchanged = checkVisionUnchanged,
+        reusedRoots = reusedRootsProvider(),
+    )
 }
 
 internal fun PhoneTools.isStickyFastVisionActive(

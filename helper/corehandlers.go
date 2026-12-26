@@ -82,10 +82,10 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 		},
 	})
 	convs = sessions.NewConversations(e, quota, coreSettings, sessions.PhoneHooks{
-		Cancel: phone.OnCancel,
+		Cancel:     phone.OnCancel,
+		Supplement: phone.OnUserSupplement,
+		TaskOutput: phone.TaskOutput,
 	})
-	convs.Manager.SetPhoneSupplement(phone.OnUserSupplement)
-	convs.Manager.SetPhoneTaskOutput(phone.TaskOutput)
 	m.Handle("conv.", convs)
 	m.Handle("phone.", phone)
 	m.HandleAsync("peer.", newPeerHub(e, convs.Manager))

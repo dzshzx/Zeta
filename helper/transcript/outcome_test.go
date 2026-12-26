@@ -360,3 +360,57 @@ func TestRunGUITaskLookFieldsAndLeanPreserve(t *testing.T) {
 		}
 	})
 }
+
+func TestParseRunGUITaskSummaryIgnoresHeaderKeysInBody(t *testing.T) {
+	raw := strings.Join([]string{
+		"status: error",
+		"endpoint: 主视觉",
+		"turns: 2",
+		"reply:",
+		"standby_endpoint_id: ep-fake-in-reply",
+		"standby_endpoint_name: 假备用",
+		"note: fake note in reply",
+		"error: HTTP 502",
+		"last_observation:",
+		"standby_endpoint_id: ep-fake-in-obs",
+		"note: fake note in obs",
+	}, "\n")
+
+	info, ok := parseRunGUITaskSummary(raw)
+	if !ok {
+		t.Fatal("expected summary parsed")
+	}
+	if info.standbyID != "" || info.standbyName != "" || info.noteLine != "" {
+		t.Fatalf("header keys inside body must not populate header fields: %+v", info)
+	}
+	if info.replyLine != "standby_endpoint_id: ep-fake-in-reply" {
+		t.Fatalf("reply body truncated unexpectedly: replyLine=%q", info.replyLine)
+	}
+	if info.obsLine != "standby_endpoint_id: ep-fake-in-obs" {
+		t.Fatalf("last_observation body truncated unexpectedly: obsLine=%q", info.obsLine)
+	}
+	if info.errLine != "HTTP 502" {
+		t.Fatalf("expected errLine parsed, got %q", info.errLine)
+	}
+
+	s := &Step{
+		Kind:   StepTool,
+		ID:     "g-body",
+		Name:   "mcp__zeta-phone-use__run_gui_task",
+		Input:  []byte(`{"task":"t"}`),
+		Status: ToolFailed,
+		Result: raw,
+	}
+	s.derive()
+	if s.GuiStandbyID != "" || s.GuiStandbyName != "" {
+		t.Fatalf("body standby line must not populate Look standby fields: %+v", s.Look)
+	}
+	if id, name, ok := ParseRunGUITaskStandby(raw); ok || id != "" || name != "" {
+		t.Fatalf("ParseRunGUITaskStandby must ignore body lines, got (%q, %q, %v)", id, name, ok)
+	}
+
+	valid := "status: error\nstandby_endpoint_id: ep-real\nreply:\nstandby_endpoint_id: ep-body\n"
+	if id, name, ok := ParseRunGUITaskStandby(valid); !ok || id != "ep-real" || name != "ep-real" {
+		t.Fatalf("expected header standby with ID fallback, got (%q, %q, %v)", id, name, ok)
+	}
+}

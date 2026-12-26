@@ -497,27 +497,14 @@ func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
 
 	h.mu.Lock()
 	provs = h.allProvidersLocked()
-	var matchedTaskIDs map[string]struct{}
-	for id, task := range h.guiTasks {
-		if task.matchesCancelEvent(ev) {
-			task.recordHostCancel(ev)
-			taskCancels = append(taskCancels, task.taskCancel)
-			if matchedTaskIDs == nil {
-				matchedTaskIDs = map[string]struct{}{}
-			}
-			matchedTaskIDs[id] = struct{}{}
-			if skipBroadcast == nil {
-				skipBroadcast = map[*core.Client]bool{}
-			}
-			skipBroadcast[task.provider] = true
+	taskCancels, internalCancels = h.collectMatchingGUITasksLocked(ev, func(task *activeGUITask) bool {
+		task.recordHostCancel(ev)
+		if skipBroadcast == nil {
+			skipBroadcast = map[*core.Client]bool{}
 		}
-	}
-	if len(matchedTaskIDs) > 0 {
-		internalCancels = h.collectTaskInternalCancelsLocked(func(taskID string) bool {
-			_, ok := matchedTaskIDs[taskID]
-			return ok
-		})
-	}
+		skipBroadcast[task.provider] = true
+		return true
+	})
 	for _, p := range h.pending {
 		if p.caller == nil || p.provider == nil || h.clientDevice[p.provider] == "" {
 			continue
@@ -531,12 +518,7 @@ func (h *Hub) OnCancel(ev conv.PhoneHostEvent) {
 	}
 	h.mu.Unlock()
 
-	for _, cancel := range taskCancels {
-		cancel()
-	}
-	for _, p := range internalCancels {
-		p.cancelIfSent()
-	}
+	cancelGUITasks(taskCancels, internalCancels)
 	for _, ec := range extCancels {
 		ec.call.cancelIfSentWithConv(ec.conv)
 	}

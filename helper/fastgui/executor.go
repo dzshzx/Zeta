@@ -433,14 +433,6 @@ func (e *Executor) run(ctx context.Context, task string) (res RunResult, retErr 
 				obsText = "ok"
 			}
 
-			// Update last safe screenshot only when non-black/non-white and not on a password-sensitive screen.
-			if latestImgBlock != nil && len(latestImgBytes) > 0 && !isSensitivePasswordObs(rawObsText) {
-				if b, w, _, imgErr := inspectImage(latestImgBytes); imgErr == nil && !b && !w {
-					cp := *latestImgBlock
-					lastSafeScreenshot = &cp
-				}
-			}
-
 			// Successful show_to_user (or fallback when phone reports already on main screen)
 			// immediately hands control to the user: truncate remaining tool calls and release GUI.
 			if toolName == "show_to_user" && (!toolRes.IsError || isAlreadyOnMainError(rawObsText)) {
@@ -465,9 +457,10 @@ func (e *Executor) run(ctx context.Context, task string) (res RunResult, retErr 
 			})
 
 			hasValidTree := !toolRes.IsError && looksLikeControlTree(obsText)
+			var obs ObserveResult
 			var stepGuard *GuardAlert
 			if guard != nil {
-				detail := guard.ObserveDetail(TurnObservation{
+				obs = guard.ObserveDetail(TurnObservation{
 					Turn:         turn,
 					ToolName:     toolName,
 					Args:         patchedArgs,
@@ -476,16 +469,33 @@ func (e *Executor) run(ctx context.Context, task string) (res RunResult, retErr 
 					HasValidTree: hasValidTree,
 					IsError:      toolRes.IsError,
 				})
-				if detail.IsANR {
+				if obs.IsANR {
 					res.ANRDialogTurns = append(res.ANRDialogTurns, turn)
 				}
-				if detail.IsBlack {
+				if obs.IsBlack {
 					res.BlackFrameTurns = append(res.BlackFrameTurns, turn)
 				}
-				if detail.Alert != nil {
-					stepGuard = detail.Alert
-					res.GuardTriggers = append(res.GuardTriggers, *detail.Alert)
-					turnAlerts = append(turnAlerts, *detail.Alert)
+				if obs.Alert != nil {
+					stepGuard = obs.Alert
+					res.GuardTriggers = append(res.GuardTriggers, *obs.Alert)
+					turnAlerts = append(turnAlerts, *obs.Alert)
+				}
+			}
+
+			// Update last safe screenshot only when non-black/non-white and not on a password-sensitive screen.
+			// Reuse ObserveDetail's blank check when available; fall back to decodeSafeCrop+classifyBlankImage
+			// (skipping unused perceptual hashing) when LoopGuard is disabled or did not inspect the image.
+			if latestImgBlock != nil && len(latestImgBytes) > 0 && !isSensitivePasswordObs(rawObsText) {
+				isSafe := false
+				if obs.ImageChecked {
+					isSafe = !obs.IsRawBlank
+				} else if img, crop, imgErr := decodeSafeCrop(latestImgBytes); imgErr == nil {
+					b, w := classifyBlankImage(img, crop)
+					isSafe = !b && !w
+				}
+				if isSafe {
+					cp := *latestImgBlock
+					lastSafeScreenshot = &cp
 				}
 			}
 

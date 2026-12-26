@@ -148,7 +148,7 @@ func (c *Conversation) syncLiveOutputSteps() {
 			it.SetStepLiveOutput(s, false)
 		}
 		c.liveOutputActive, c.liveOutputRev, c.liveOutputBg = nil, nil, nil
-		c.phoneGUILive, c.phoneGUIHints = nil, nil
+		c.phoneGUIHints = nil
 		return
 	}
 
@@ -170,15 +170,15 @@ func (c *Conversation) syncLiveOutputSteps() {
 	}
 
 	sync := func(it *transcript.Item, s *transcript.Step) {
-		phoneLive := s.ID != "" && s.Status == transcript.ToolRunning && c.phoneGUILive[s.ID]
-		if !phoneLive && s.ID != "" && c.phoneGUILive[s.ID] {
-			delete(c.phoneGUILive, s.ID)
+		hint, tracked := c.phoneGUIHints[s.ID]
+		phoneLive := s.ID != "" && s.Status == transcript.ToolRunning && tracked
+		if !phoneLive && s.ID != "" && tracked {
 			delete(c.phoneGUIHints, s.ID)
 		}
 		live := s.ID != "" &&
 			((s.Status == transcript.ToolRunning && transcript.IsCommandTool(s.Name)) || activeBg[s.ID] || phoneLive)
 		if phoneLive {
-			it.SetStepLiveHint(s, c.phoneGUIHints[s.ID], true)
+			it.SetStepLiveHint(s, hint, true)
 		} else {
 			it.SetStepLiveOutput(s, live)
 		}

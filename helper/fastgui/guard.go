@@ -136,10 +136,12 @@ func obsTextHash(text string) string {
 
 // ObserveResult carries per-turn Guard findings along with decoded frame/ANR flags.
 type ObserveResult struct {
-	Alert       *GuardAlert
-	IsBlack     bool
-	IsANR       bool
-	TreeChanged bool
+	Alert        *GuardAlert
+	IsBlack      bool
+	IsANR        bool
+	TreeChanged  bool
+	ImageChecked bool
+	IsRawBlank   bool
 }
 
 // Observe updates LoopGuard state with the latest turn outcome and returns any stuck alert.
@@ -195,6 +197,8 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 	var imgHash string
 	hasImg := len(ev.ImageBytes) > 0
 	isBlack := false
+	imageChecked := false
+	isRawBlank := false
 	isANR := IsANRDialogText(ev.ObsText)
 	if isANR {
 		g.turnSawANR = true
@@ -202,6 +206,8 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 	if hasImg {
 		prevImgHash := g.lastImgHash
 		if rawBlack, rawWhite, h, err := inspectImage(ev.ImageBytes); err == nil {
+			imageChecked = true
+			isRawBlank = rawBlack || rawWhite
 			// 纯黑无条件视为异常帧；纯白仅在无有效控件树变化时视为加载/空白异常（防误杀白底极简页）。
 			isBlack = rawBlack || (rawWhite && !treeChanged)
 			imgHash = h
@@ -257,7 +263,13 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		g.window = g.window[:n]
 	}
 
-	res := ObserveResult{IsBlack: isBlack, IsANR: isANR, TreeChanged: treeChanged}
+	res := ObserveResult{
+		IsBlack:      isBlack,
+		IsANR:        isANR,
+		TreeChanged:  treeChanged,
+		ImageChecked: imageChecked,
+		IsRawBlank:   isRawBlank,
+	}
 	finalize := func(alert *GuardAlert) ObserveResult {
 		if alert != nil {
 			g.turnGuardAlertFired = true

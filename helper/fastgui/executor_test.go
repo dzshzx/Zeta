@@ -2125,6 +2125,132 @@ func TestV2Upgrade_AutoReleaseDisplayModeProtocolAndFinalScreenshot(t *testing.T
 		}
 	})
 
+	t.Run("FinalScreenshot handles safe and blank frames with and without LoopGuard", func(t *testing.T) {
+		normalImg := makeRectImage(200, 400, color.RGBA{30, 30, 35, 255})
+		for y := 80; y < 260; y++ {
+			for x := 30; x < 170; x++ {
+				normalImg.SetRGBA(x, y, color.RGBA{220, 200, 180, 255})
+			}
+		}
+		safeB64 := base64.StdEncoding.EncodeToString(encodeTestPNG(t, normalImg))
+		blackB64 := base64.StdEncoding.EncodeToString(encodeTestPNG(t, makeRectImage(200, 400, color.RGBA{0, 0, 0, 255})))
+		whiteB64 := base64.StdEncoding.EncodeToString(encodeTestPNG(t, makeRectImage(200, 400, color.RGBA{255, 255, 255, 255})))
+
+		for _, tc := range []struct {
+			name             string
+			disableLoopGuard bool
+			frames           []struct {
+				text string
+				b64  string
+			}
+			wantB64 string
+		}{
+			{
+				name:             "guard enabled keeps safe frame over black white and password",
+				disableLoopGuard: false,
+				frames: []struct {
+					text string
+					b64  string
+				}{
+					{"[0] TextView A", safeB64},
+					{"[0] TextView B", blackB64},
+					{"[0] TextView C", whiteB64},
+					{"[0] EditText 请输入密码", safeB64},
+				},
+				wantB64: safeB64,
+			},
+			{
+				name:             "guard disabled keeps safe frame over black white and password",
+				disableLoopGuard: true,
+				frames: []struct {
+					text string
+					b64  string
+				}{
+					{"[0] TextView A", safeB64},
+					{"[0] TextView B", blackB64},
+					{"[0] TextView C", whiteB64},
+					{"[0] EditText 请输入密码", safeB64},
+				},
+				wantB64: safeB64,
+			},
+			{
+				name:             "guard enabled returns nil when only blank frames seen",
+				disableLoopGuard: false,
+				frames: []struct {
+					text string
+					b64  string
+				}{
+					{"[0] TextView A", blackB64},
+					{"[0] TextView B", whiteB64},
+				},
+				wantB64: "",
+			},
+			{
+				name:             "guard disabled returns nil when only blank frames seen",
+				disableLoopGuard: true,
+				frames: []struct {
+					text string
+					b64  string
+				}{
+					{"[0] TextView A", blackB64},
+					{"[0] TextView B", whiteB64},
+				},
+				wantB64: "",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				turn := 0
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					turn++
+					w.Header().Set("Content-Type", "application/json")
+					if turn <= len(tc.frames) {
+						_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+							{"id":"c1","type":"function","function":{"name":"screen","arguments":"{}"}}
+						]}}]}`))
+						return
+					}
+					_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"done"}}]}`))
+				}))
+				defer srv.Close()
+
+				screenN := 0
+				caller := &fakeMCPCaller{
+					tools: sampleAllTools(),
+					handler: func(ctx context.Context, name string, args map[string]any) (ToolResult, error) {
+						if name != "screen" {
+							return ToolResult{Blocks: []ContentBlock{{Type: "text", Text: "ok"}}}, nil
+						}
+						f := tc.frames[screenN]
+						screenN++
+						return ToolResult{Blocks: []ContentBlock{
+							{Type: "text", Text: f.text},
+							{Type: "image", MimeType: "image/png", Data: f.b64},
+						}}, nil
+					},
+				}
+
+				client, _ := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m"})
+				res, err := NewExecutor(client, caller, Config{
+					MaxTurns:              len(tc.frames) + 2,
+					DisableLoopGuard:      tc.disableLoopGuard,
+					ReturnFinalScreenshot: true,
+				}).Run(context.Background(), "final screenshot guard matrix")
+				if err != nil {
+					t.Fatalf("Run: %v", err)
+				}
+				if tc.wantB64 == "" {
+					if res.FinalScreenshot != nil {
+						t.Fatalf("expected nil FinalScreenshot, got %+v", res.FinalScreenshot)
+					}
+					return
+				}
+				if res.FinalScreenshot == nil || res.FinalScreenshot.Data != tc.wantB64 {
+					t.Fatalf("expected FinalScreenshot data match, got %+v", res.FinalScreenshot)
+				}
+			})
+		}
+	})
+
 	t.Run("ComputeToolTimeout supports run_steps conditional wait up to 15s and match/id poll budget", func(t *testing.T) {
 		got := ComputeToolTimeout("run_steps", map[string]any{
 			"steps": []any{

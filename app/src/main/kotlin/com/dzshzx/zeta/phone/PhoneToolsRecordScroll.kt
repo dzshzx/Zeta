@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.phone
 
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.int
@@ -26,6 +27,11 @@ internal fun PhoneTools.record(a: JsonObject): JsonObject {
     return recorder.start(target, a.int("time_limit_seconds"))
 }
 
+internal class ScrollOutcome(
+    val error: String? = null,
+    val afterRoots: Pair<Int, List<AccessibilityNodeInfo>>? = null,
+)
+
 /**
  * 按内容方向滚动（down 露出下面的内容）：给了 node、match 或 id 就滚那个控件所在的列表，否则滚屏上的主列表。 滚完核对有没有真的动、动了多少、到没到头，写进 [notes]。
  */
@@ -35,11 +41,17 @@ internal fun PhoneTools.scroll(
     notes: MutableList<String>,
     fastVisionOverride: Boolean = false,
     settleAfterFastVision: Boolean = true,
-): String? {
+): ScrollOutcome {
     val direction =
-        ScrollDirection.parse(a.str("direction")) ?: return "direction 要是 up、down、left 或 right"
-    val amount = ScrollAmount.parse(a.str("amount")) ?: return "amount 只能是 page 或 small"
-    val target = ControlTarget.parse(a, allowPoint = false).let { it.value ?: return it.problem }
+        ScrollDirection.parse(a.str("direction"))
+            ?: return ScrollOutcome(error = "direction 要是 up、down、left 或 right")
+    val amount =
+        ScrollAmount.parse(a.str("amount"))
+            ?: return ScrollOutcome(error = "amount 只能是 page 或 small")
+    val target =
+        ControlTarget.parse(a, allowPoint = false).let {
+            it.value ?: return ScrollOutcome(error = it.problem)
+        }
     val targetDisplay = requireLiveDisplayId()
     val whole = Box(0, 0, screen.width, screen.height)
     // fast_vision（含 run_steps 顶层透传）且未指定控件目标时走零无障碍树直滑快车道：绕开 ANR 应用的 roots() 级联超时
@@ -48,7 +60,8 @@ internal fun PhoneTools.scroll(
             target == ControlTarget.Unset
     ) {
         val stroke =
-            ScrollPlan.stroke(whole.inset(0.1f, 0.15f), direction, amount) ?: return "可滚动的区域太小，滑不动"
+            ScrollPlan.stroke(whole.inset(0.1f, 0.15f), direction, amount)
+                ?: return ScrollOutcome(error = "可滚动的区域太小，滑不动")
         val settleState =
             if (settleAfterFastVision) {
                 val pinned = pinTargetForAction()
@@ -60,7 +73,7 @@ internal fun PhoneTools.scroll(
             } else null
         drag(screen, stroke, GestureMotionSpec.DEFAULT_SCROLL_ACTION_MS, holdMs = SCROLL_HOLD_MS)
             ?.let {
-                return it
+                return ScrollOutcome(error = it)
             }
         // 单步 scroll 在 PhoneToolsDispatch 中 settleMs=0 需显式等落定；run_steps 已有步间/末步等待时不重复 settle
         if (settleState != null) {
@@ -73,11 +86,11 @@ internal fun PhoneTools.scroll(
             )
         }
         notes += "已${direction.word}滑动"
-        return null
+        return ScrollOutcome()
     }
     val roots =
         observer.roots(targetDisplay, dropCache = true, enableIfOff = true)
-            ?: return "无障碍服务没有开启，滚动以后核对不了；可以先用 swipe"
+            ?: return ScrollOutcome(error = "无障碍服务没有开启，滚动以后核对不了；可以先用 swipe")
     val container =
         when (target) {
             is ControlTarget.Index,
@@ -89,7 +102,10 @@ internal fun PhoneTools.scroll(
                             notes += "当前无控件树编号，已改为滚动主列表；视觉模式下 scroll 可省略 node"
                             null
                         } else {
-                            resolved ?: return "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕"
+                            resolved
+                                ?: return ScrollOutcome(
+                                    error = "没有编号 ${target.index} 的控件，先用 screen 重新看一下屏幕",
+                                )
                         }
                     } else
                         locate(
@@ -162,12 +178,9 @@ internal fun PhoneTools.scroll(
         ) { stroke, ms ->
             drag(screen, stroke, ms, holdMs = SCROLL_HOLD_MS) == null
         }
-    if (report == null) return problem ?: "滚动失败"
-    report.afterRoots?.let { fetched ->
-        pendingScrollRoots = liveDisplayAfter to fetched
-    }
+    if (report == null) return ScrollOutcome(error = problem ?: "滚动失败")
     notes += scrollSummary(report.result, report.atEnd, direction)
-    return null
+    return ScrollOutcome(afterRoots = report.afterRoots?.let { liveDisplayAfter to it })
 }
 
 private const val SCROLL_HOLD_MS = 150L

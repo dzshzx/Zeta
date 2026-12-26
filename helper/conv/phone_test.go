@@ -45,14 +45,14 @@ func TestConvSendTriggersPhoneSupplementAndLiveProgress(t *testing.T) {
 	liveLog.Store("[第 1/10 轮] 观察屏幕\n")
 
 	h := newHarness(t)
-	h.m.SetPhoneSupplement(func(ev PhoneHostEvent) bool {
+	h.m.deps.Coord.PhoneSupplement = func(ev PhoneHostEvent) bool {
 		supplements.Add(1)
 		return true
-	})
-	h.m.SetPhoneTaskOutput(func(convKey string) (string, bool) {
+	}
+	h.m.deps.Coord.PhoneTaskOutput = func(convKey string) (string, bool) {
 		v, _ := liveLog.Load().(string)
 		return v, true
-	})
+	}
 
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	// 1. 空闲发送不触发补充中止。
@@ -85,11 +85,10 @@ func TestConvSendTriggersPhoneSupplementAndLiveProgress(t *testing.T) {
 		t.Fatalf("unattended send must not trigger PhoneSupplement, got %d", supplements.Load())
 	}
 
-	// 4. 推送实时进度更新 Look.Hint + Look.LiveOutput，并走托管日志（绝不发 CLI get_task_output）。
+	// 4. 推送初始无 Hint 进度时也以键存在标记活跃托管，随后有 Hint 进度更新 Look.Hint + Look.LiveOutput。
 	h.m.UpdatePhoneGUIProgress(PhoneGUIProgress{
 		ConvKey: c.ID,
-		Hint:    "第 2/10 轮 · 点按",
-		Output:  "[第 1/10 轮] 观察屏幕\n[第 2/10 轮] 点按\n",
+		Output:  "[第 1/10 轮] 观察屏幕\n",
 	})
 	h.settle(c)
 
@@ -104,6 +103,26 @@ func TestConvSendTriggersPhoneSupplementAndLiveProgress(t *testing.T) {
 		return hint, live
 	}
 	hint, live := stepState()
+	if hint != "" || !live {
+		t.Fatalf("expected empty hint & live=true on initial progress, got hint=%q live=%v", hint, live)
+	}
+	var tracked bool
+	_, _ = c.Call(func() (any, error) {
+		_, tracked = c.phoneGUIHints["gui-1"]
+		return nil, nil
+	})
+	if !tracked {
+		t.Fatal("expected phoneGUIHints key present even when initial Hint is empty")
+	}
+
+	h.m.UpdatePhoneGUIProgress(PhoneGUIProgress{
+		ConvKey: c.ID,
+		Hint:    "第 2/10 轮 · 点按",
+		Output:  "[第 1/10 轮] 观察屏幕\n[第 2/10 轮] 点按\n",
+	})
+	h.settle(c)
+
+	hint, live = stepState()
 	if hint != "第 2/10 轮 · 点按" || !live {
 		t.Fatalf("expected hint & live=true, got hint=%q live=%v", hint, live)
 	}
@@ -148,10 +167,10 @@ func TestConvSendSupplementOnlyOnImmediateAfterStep(t *testing.T) {
 	t.Run("after_turn_does_not_supplement", func(t *testing.T) {
 		var supplements atomic.Int32
 		h := newHarness(t)
-		h.m.SetPhoneSupplement(func(ev PhoneHostEvent) bool {
+		h.m.deps.Coord.PhoneSupplement = func(ev PhoneHostEvent) bool {
 			supplements.Add(1)
 			return true
-		})
+		}
 		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "任务"})
 		c, l := h.conv(1, "a"), h.link(0)
@@ -166,10 +185,10 @@ func TestConvSendSupplementOnlyOnImmediateAfterStep(t *testing.T) {
 	t.Run("held_after_step_does_not_supplement", func(t *testing.T) {
 		var supplements atomic.Int32
 		h := newHarness(t)
-		h.m.SetPhoneSupplement(func(ev PhoneHostEvent) bool {
+		h.m.deps.Coord.PhoneSupplement = func(ev PhoneHostEvent) bool {
 			supplements.Add(1)
 			return true
-		})
+		}
 		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "任务"})
 		c, l := h.conv(1, "a"), h.link(0)
@@ -195,7 +214,14 @@ func TestConvSendSupplementOnlyOnImmediateAfterStep(t *testing.T) {
 	})
 
 	t.Run("immediate_after_step_supplements_after_delivery", func(t *testing.T) {
+		var onSup func(PhoneHostEvent) bool
 		h := newHarness(t)
+		h.m.deps.Coord.PhoneSupplement = func(ev PhoneHostEvent) bool {
+			if onSup != nil {
+				return onSup(ev)
+			}
+			return false
+		}
 		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "任务"})
 		c, l := h.conv(1, "a"), h.link(0)
@@ -203,12 +229,12 @@ func TestConvSendSupplementOnlyOnImmediateAfterStep(t *testing.T) {
 
 		deliveredBeforeSupplement := false
 		var supplements atomic.Int32
-		h.m.SetPhoneSupplement(func(ev PhoneHostEvent) bool {
+		onSup = func(ev PhoneHostEvent) bool {
 			supplements.Add(1)
 			// 此时补充消息必须已经写入子进程 stdin。
 			deliveredBeforeSupplement = len(l.lines("user")) == 2
 			return true
-		})
+		}
 
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "立刻补充", "busy_mode": sessionproto.BusySendAfterStep})
 		if supplements.Load() != 1 {
