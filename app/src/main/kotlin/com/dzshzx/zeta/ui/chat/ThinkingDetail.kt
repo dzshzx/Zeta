@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,14 +35,12 @@ import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberHostCoreSettings
-import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
 internal data class ThinkingControlSpec(
@@ -223,8 +220,7 @@ private fun resolveThinkingControl(
 /**
  * 紧邻思考块标题折角右侧的独立翻译控件：
  * - 外层透明命中区铺满 [FoldHeaderLevel.Step.minHeight]，不撑高标题行且与左侧折叠点击区隔离；
- * - 可点态使用低噪微底色胶囊（`squircleClip + background(tonalFill)` 避开离屏层）；
- * - 不可点的「正在翻译…」加载态去底色，退为纯弱灰文字。
+ * - 无底色或边框包裹，可点态与加载态保持统一左缘留白，仅以字重和中性灰度层次区分可点与不可点状态。
  */
 @Composable
 internal fun ThinkingTranslateControl(
@@ -240,7 +236,7 @@ internal fun ThinkingTranslateControl(
             modifier =
                 modifier
                     .heightIn(min = FoldHeaderLevel.Step.minHeight)
-                    .padding(horizontal = ZetaSpacing.Xs),
+                    .padding(horizontal = ZetaSpacing.Sm),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -258,24 +254,16 @@ internal fun ThinkingTranslateControl(
                     .heightIn(min = FoldHeaderLevel.Step.minHeight)
                     .squircleClip(ZetaCorner.Control)
                     .clickable(role = Role.Button, onClick = onClick)
-                    .padding(horizontal = ZetaSpacing.Xs),
+                    .padding(horizontal = ZetaSpacing.Sm),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier =
-                    Modifier.squircleClip(ZetaCorner.Compact)
-                        .background(MiuixTheme.colorScheme.tonalFill)
-                        .padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Xxs),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = spec.label,
-                    style = labelStyle,
-                    color = ink.muted,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+            Text(
+                text = spec.label,
+                style = labelStyle,
+                color = ink.muted,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
