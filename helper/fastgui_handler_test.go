@@ -17,6 +17,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/fastgui"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/openaiclient"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -671,5 +672,51 @@ func TestFastGUIServiceInitSyncAndMuxDrain(t *testing.T) {
 	}
 	if !h.Idle() {
 		t.Fatal("core handler Idle() must be true after Drain")
+	}
+}
+
+func TestFastGUICorruptSettingsPreservesConfigErrorAndGentleDegrade(t *testing.T) {
+	dir := t.TempDir()
+	settingsPath := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte("{corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := sysops.NewSettingsStore(settingsPath, "", nil)
+
+	// 1. 启动路径 newFastGUIService 遇到 settings.json 损坏时必须透出 ConfigError
+	initSvc := newFastGUIService(store)
+	if initSvc.Config().ConfigError == "" {
+		t.Fatalf("newFastGUIService must surface ConfigError when settings.json is unreadable, got %+v", initSvc.Config())
+	}
+
+	// 2. 热更新路径 syncFastGUIService 在已知 next.FastGUIEnabled==true 且读盘失败时，
+	//    必须保留 Enabled=true、MaxTurns/StandbyCount 与 ConfigError，且不得取消在途任务。
+	liveSvc := fastgui.NewService(fastgui.ServiceConfig{
+		Enabled:      true,
+		EndpointID:   "ep-live",
+		EndpointName: "Live",
+		BaseURL:      "http://127.0.0.1:1/v1",
+		Model:        "m1",
+	})
+	next := sessionproto.CoreSettings{
+		FastGUIEnabled:  true,
+		FastGUIMaxTurns: 33,
+		FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
+			{ID: "ep-live", Name: "Live", BaseURL: "http://127.0.0.1:1/v1", Model: "m1"},
+			{ID: "ep-b", Name: "Standby", BaseURL: "http://127.0.0.1:2/v1", Model: "m2"},
+		},
+		FastGUIActiveID: "ep-live",
+	}
+	syncFastGUIService(store, liveSvc, next)
+	got := liveSvc.Config()
+	if !got.Enabled {
+		t.Fatalf("syncFastGUIService must keep Enabled=true on settings read error, got %+v", got)
+	}
+	if got.ConfigError == "" {
+		t.Fatalf("syncFastGUIService must preserve ConfigError on settings read error, got %+v", got)
+	}
+	if got.MaxTurns != next.EffectiveFastGUIMaxTurns() || got.StandbyCount != next.FastGUIStandbyCount() {
+		t.Fatalf("syncFastGUIService must keep MaxTurns=%d StandbyCount=%d, got %+v",
+			next.EffectiveFastGUIMaxTurns(), next.FastGUIStandbyCount(), got)
 	}
 }

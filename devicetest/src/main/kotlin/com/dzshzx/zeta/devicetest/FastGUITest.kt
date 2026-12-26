@@ -255,19 +255,14 @@ class FastGUITest {
         }
     }
 
-    private fun diagEventsLineCount(): Int =
-        Device.run(
-                "wc -l < ${Device.q("${Zeta.DATA}/files/diag/events.jsonl")} 2>/dev/null || echo 0",
-            )
-            .out
-            .trim()
-            .toIntOrNull() ?: 0
+    private fun diagEventsSinceMs(sinceMs: Long): List<String> =
+        Zeta.events(200).lines().mapNotNull { line ->
+            val e = runCatching { JSONObject(line) }.getOrNull() ?: return@mapNotNull null
+            if (e.optLong("t") >= sinceMs) line else null
+        }
 
-    private fun diagEventsSince(startLine: Int): String =
-        Device.run(
-                "tail -n +${startLine + 1} ${Device.q("${Zeta.DATA}/files/diag/events.jsonl")} 2>/dev/null || true",
-            )
-            .out
+    private fun diagLogcatSinceSec(sinceSec: Long): String =
+        Device.run("logcat -d -t '${sinceSec}.000' -s Zeta 2>/dev/null || true").out
 
     /** 定位最顶层页面内字段标题 [title] 正下方最近的输入框（若已映射 [tag] 为资源标识则优先命中），避免多页嵌套与滚屏错位。 */
     private fun findFieldBelow(title: String, tag: String): UiObject2 {
@@ -623,18 +618,21 @@ class FastGUITest {
 
             srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
             port = srv.server_address[1]
-            with open(sys.argv[1], "w", encoding="utf-8") as f:
-                f.write(str(port))
             with open(sys.argv[2], "w", encoding="utf-8") as f:
                 f.write(str(os.getpid()))
+            tmp_port = sys.argv[1] + ".tmp"
+            with open(tmp_port, "w", encoding="utf-8") as f:
+                f.write(str(port))
+            os.replace(tmp_port, sys.argv[1])
             srv.serve_forever()
             """
                 .trimIndent()
         RemoteHost.writeFile(scriptPath, serverPy.toByteArray())
         RemoteHost.sh(
             """
-            rm -f ${Device.q(portFile)} ${Device.q(pidFile)} ${Device.q(eventsFile)}
+            rm -f ${Device.q(portFile)} ${Device.q("$portFile.tmp")} ${Device.q(pidFile)} ${Device.q(eventsFile)}
             nohup python3 ${Device.q(scriptPath)} ${Device.q(portFile)} ${Device.q(pidFile)} ${Device.q(eventsFile)} >/dev/null 2>&1 &
+            echo $! > ${Device.q(pidFile)}
             for i in $(seq 1 50); do
               [ -s ${Device.q(portFile)} ] && break
               sleep 0.1
@@ -661,16 +659,22 @@ class FastGUITest {
         val hadSettings = "$backupBase/settings.json.had"
         val backupKeys = "$backupBase/fastgui-keys.bak"
         val hadKeys = "$backupBase/fastgui-keys.had"
+        val pidFile = mock?.pidFile ?: "$backupBase/pid"
         val killCmd =
-            mock?.let {
-                """
-                if [ -f ${Device.q(it.pidFile)} ]; then
-                  pid=$(cat ${Device.q(it.pidFile)})
-                  kill "${'$'}pid" 2>/dev/null || true
-                fi
-                """
-                    .trimIndent()
-            } ?: ":"
+            """
+            if [ -f ${Device.q(pidFile)} ]; then
+              pid=${'$'}(cat ${Device.q(pidFile)})
+              if [ -n "${'$'}pid" ]; then
+                kill "${'$'}pid" 2>/dev/null || true
+                for i in 1 2 3 4 5; do
+                  kill -0 "${'$'}pid" 2>/dev/null || break
+                  sleep 0.1
+                done
+                kill -9 "${'$'}pid" 2>/dev/null || true
+              fi
+            fi
+            """
+                .trimIndent()
         RemoteHost.run(
             """
             $killCmd
@@ -1058,7 +1062,8 @@ class FastGUITest {
 
     /** 链路 2 ②：中途取消穿透 + 零泄漏 `bridgedInFlight`/`phoneInFlight` + 兜底 `release_gui` 收尾 + 活体健康复验。 */
     private fun runCancelPenetrationFlow(mock: MockServer, log: FakeLog) {
-        val diagLineBefore = diagEventsLineCount()
+        val diagSinceMs = System.currentTimeMillis()
+        val diagSinceSec = Device.sh("date +%s").trim().toLongOrNull() ?: (diagSinceMs / 1000L)
         Zeta.send("fastgui-run-cancel")
 
         // 等到 mock 下发 25s 阻塞 wait，再展开 SideMini 确证手机侧 PhoneTools.waitFor(25s) 已真正阻塞后收起
@@ -1069,7 +1074,11 @@ class FastGUITest {
                 }
         }
         verifyCapsuleLiveStepAndCollapse(expectedStep = "等待 25 秒")
-        assertTrue("取消测试前系统设置仍须运行在后台虚拟屏", 0 !in Zeta.displaysWith("$SETTINGS_APP/"))
+        val cancelBgDisplays = Zeta.displaysWith("$SETTINGS_APP/")
+        assertTrue(
+            "取消测试前系统设置仍须运行在后台虚拟屏：开在屏 $cancelBgDisplays",
+            cancelBgDisplays.isNotEmpty() && 0 !in cancelBgDisplays,
+        )
         assertTrue("取消测试前 Zeta 应留在主屏前台", Zeta.resumed())
 
         val cancelStartedAt = SystemClock.uptimeMillis()
@@ -1102,11 +1111,15 @@ class FastGUITest {
         }
         waitUntil("中途取消后音频焦点归还", UI_MS, seen = ::audioFocus) { !audioFocusIgnored() }
 
-        // 回发回包与零泄漏核对：仅校验本阶段新增诊断日志（防前序用例旧日志误报）、远端模型未继续推进、紧接健康复验立即可用
-        val newDiagEvents = diagEventsSince(diagLineBefore)
+        // 回发回包与零泄漏核对：按时间戳过滤诊断日志并同步复核 logcat（防前序用例旧日志误报与压缩丢行）、远端模型未继续推进
+        val newDiagEvents = diagEventsSinceMs(diagSinceMs).joinToString("\n")
+        val newLogcat = diagLogcatSinceSec(diagSinceSec)
         assertFalse(
-            "取消后 HubPhoneBridge 回发 phone.reply 不得失败（防 phoneInFlight 泄漏）：$newDiagEvents",
-            newDiagEvents.contains("回送 phone.reply 失败") || newDiagEvents.contains("手机工具调度失败"),
+            "取消后 HubPhoneBridge 回发 phone.reply 不得失败（防 phoneInFlight 泄漏）：events=$newDiagEvents logcat=$newLogcat",
+            newDiagEvents.contains("回送 phone.reply 失败") ||
+                newDiagEvents.contains("手机工具调度失败") ||
+                newLogcat.contains("回送 phone.reply 失败") ||
+                newLogcat.contains("手机工具调度失败"),
         )
         val postCancelAdvance =
             mock.events().filter {
@@ -1132,6 +1145,13 @@ class FastGUITest {
         waitUntil("健康复验结束后助手回复到达", UI_MS) {
             Device.ui.hasObject(zeta().textContains(HEALTH_DONE_TEXT))
         }
+        // Turn 3 完成后再复核一次 events.jsonl 以覆盖异步落盘窗口
+        val settledDiagEvents = diagEventsSinceMs(diagSinceMs).joinToString("\n")
+        assertFalse(
+            "取消及健康复验窗口内 HubPhoneBridge 回发 phone.reply 不得失败：$settledDiagEvents",
+            settledDiagEvents.contains("回送 phone.reply 失败") ||
+                settledDiagEvents.contains("手机工具调度失败"),
+        )
     }
 
     @Test

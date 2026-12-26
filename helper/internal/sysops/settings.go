@@ -231,7 +231,7 @@ func (s *SettingsStore) ReadFastGUIConfig() (FastGUIConfig, error) {
 		MaxTurns:     snap.EffectiveFastGUIMaxTurns(),
 		StandbyCount: snap.FastGUIStandbyCount(),
 	}
-	if hasActive && activeHasRev && activeKeyErr != nil {
+	if cfg.Enabled && hasActive && activeHasRev && activeKeyErr != nil {
 		log.Printf("读取激活 FastGUI 端点 %q 密钥文件（v%d）失败：%v", active.ID, active.KeyRev, activeKeyErr)
 		return cfg, locales.Err("errFastGUIKeyUnavailable", "name", activeName)
 	}

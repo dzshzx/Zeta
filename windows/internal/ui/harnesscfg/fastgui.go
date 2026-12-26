@@ -573,7 +573,6 @@ func (h *Host) fastGUIDialog() {
 		keyRev      uint64
 		clearKey    bool
 		effort      string
-		syncGen     uint64
 		locale      string
 	}
 	ui.DynamicOn(viewstate.Bind(func() outerKey {
@@ -590,7 +589,6 @@ func (h *Host) fastGUIDialog() {
 			keyRev:      f.edit.keyRev,
 			clearKey:    f.edit.clearKey,
 			effort:      f.edit.effort,
-			syncGen:     h.syncGen,
 			locale:      c.Locale(),
 		}
 		if f.open && f.view == fastGUIViewMain {
@@ -624,8 +622,8 @@ func (h *Host) fastGUIDialog() {
 				h.fastGUIMainButtons()
 			}
 		})
+		h.fastGUIDeleteDialog()
 	})
-	h.fastGUIDeleteDialog()
 }
 
 func (h *Host) fastGUIMainFields() {

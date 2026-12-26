@@ -345,3 +345,216 @@ func TestLoopGuard_TreeChangedNotOverwrittenByImageHash(t *testing.T) {
 		t.Fatalf("expected TreeChanged=false when text did not change even though image changed, got %+v", r3)
 	}
 }
+
+func TestLoopGuard_NonTreeAndErrorDoNotOverwriteLastTreeHash(t *testing.T) {
+	blackRaw := encodeTestPNG(t, makeRectImage(400, 800, color.RGBA{0, 0, 0, 255}))
+	normalRaw := encodeTestPNG(t, makeRectImage(400, 800, color.RGBA{40, 100, 180, 255}))
+	const staticTree = "[0] TextView Static Page"
+
+	// 场景 1：fast_vision 黑图与完全相同静态树交替，不得误置 TreeChanged 或清零 sameImgStreak。
+	g1 := NewLoopGuard()
+	r1 := g1.ObserveDetail(TurnObservation{
+		Turn:         1,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "tree"},
+		ObsText:      staticTree,
+		HasValidTree: true,
+	})
+	if r1.TreeChanged {
+		t.Fatalf("turn 1: first tree observation must have TreeChanged=false")
+	}
+	_ = g1.ObserveDetail(TurnObservation{
+		Turn:       2,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main image_size=400x800",
+		ImageBytes: blackRaw,
+	})
+	r3 := g1.ObserveDetail(TurnObservation{
+		Turn:         3,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "tree"},
+		ObsText:      staticTree,
+		HasValidTree: true,
+	})
+	if r3.TreeChanged {
+		t.Fatalf("turn 3: unchanged static tree after non-tree vision turn must have TreeChanged=false")
+	}
+	if g1.sameImgStreak != 1 {
+		t.Fatalf("turn 3: sameImgStreak = %d, want 1 (must not reset on unchanged tree)", g1.sameImgStreak)
+	}
+	r4 := g1.ObserveDetail(TurnObservation{
+		Turn:       4,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main image_size=400x800",
+		ImageBytes: blackRaw,
+	})
+	if r4.Alert == nil || r4.Alert.Kind != GuardBlackScreen {
+		t.Fatalf("turn 4: expected GuardBlackScreen, got %+v", r4.Alert)
+	}
+	r5 := g1.ObserveDetail(TurnObservation{
+		Turn:         5,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "tree"},
+		ObsText:      staticTree,
+		HasValidTree: true,
+	})
+	if r5.TreeChanged {
+		t.Fatalf("turn 5: unchanged static tree must have TreeChanged=false")
+	}
+	if g1.sameImgStreak != 2 {
+		t.Fatalf("turn 5: sameImgStreak = %d, want 2", g1.sameImgStreak)
+	}
+	_ = g1.ObserveDetail(TurnObservation{
+		Turn:       6,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main image_size=400x800",
+		ImageBytes: blackRaw,
+	})
+	if g1.sameImgStreak != 3 {
+		t.Fatalf("turn 6: sameImgStreak = %d, want 3", g1.sameImgStreak)
+	}
+
+	// 场景 2：非黑相同截图与静态树交替，夹入报错 tap，仍须触发 GuardRepeatOrUnchanged 且不误置 TreeChanged。
+	g2 := NewLoopGuard()
+	_ = g2.ObserveDetail(TurnObservation{
+		Turn:         1,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "tree"},
+		ObsText:      staticTree,
+		HasValidTree: true,
+	})
+	_ = g2.ObserveDetail(TurnObservation{
+		Turn:       2,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main image_size=400x800",
+		ImageBytes: normalRaw,
+	})
+	_ = g2.ObserveDetail(TurnObservation{
+		Turn:       3,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main image_size=400x800",
+		ImageBytes: normalRaw,
+	})
+	_ = g2.ObserveDetail(TurnObservation{
+		Turn:     4,
+		ToolName: "tap",
+		Args:     map[string]any{"node": 9},
+		ObsText:  "error: stale node",
+		IsError:  true,
+	})
+	r5b := g2.ObserveDetail(TurnObservation{
+		Turn:         5,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "tree"},
+		ObsText:      staticTree,
+		HasValidTree: true,
+	})
+	if r5b.TreeChanged {
+		t.Fatalf("scene 2 turn 5: unchanged static tree after error tap must have TreeChanged=false")
+	}
+	if g2.sameImgStreak != 2 {
+		t.Fatalf("scene 2 turn 5: sameImgStreak = %d, want 2", g2.sameImgStreak)
+	}
+	r6b := g2.ObserveDetail(TurnObservation{
+		Turn:       6,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main image_size=400x800",
+		ImageBytes: normalRaw,
+	})
+	if r6b.Alert == nil || r6b.Alert.Kind != GuardRepeatOrUnchanged {
+		t.Fatalf("scene 2 turn 6: expected GuardRepeatOrUnchanged, got %+v", r6b.Alert)
+	}
+}
+
+func TestLoopGuard_RunStepsOpenAppResetsBlackStreakAndTreeHash(t *testing.T) {
+	blackRaw := encodeTestPNG(t, makeRectImage(400, 800, color.RGBA{0, 0, 0, 255}))
+	const oldTree = "[0] TextView OldApp"
+
+	g := NewLoopGuard()
+	_ = g.ObserveDetail(TurnObservation{
+		Turn:         1,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "tree"},
+		ObsText:      oldTree,
+		HasValidTree: true,
+	})
+	_ = g.ObserveDetail(TurnObservation{
+		Turn:       2,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main",
+		ImageBytes: blackRaw,
+	})
+	// 失败的 run_steps(open_app) 不得重置 blackImgStreak 或 lastTreeHash。
+	_ = g.ObserveDetail(TurnObservation{
+		Turn:     3,
+		ToolName: "run_steps",
+		Args: map[string]any{
+			"steps": []any{map[string]any{"op": "open_app", "app": "Missing"}},
+		},
+		ObsText: "failed to open app",
+		IsError: true,
+	})
+	if g.blackImgStreak != 1 {
+		t.Fatalf("failed run_steps(open_app) must keep blackImgStreak=1, got %d", g.blackImgStreak)
+	}
+	// 成功的 run_steps(open_app)（末步无新树）必须重置 blackImgStreak、sameImgStreak 与 lastTreeHash。
+	_ = g.ObserveDetail(TurnObservation{
+		Turn:     4,
+		ToolName: "run_steps",
+		Args: map[string]any{
+			"steps": []any{map[string]any{"op": "open_app", "app": "Other"}},
+		},
+		ObsText: "steps ok",
+	})
+	if g.blackImgStreak != 0 || g.sameImgStreak != 0 || g.lastImgHash != "" {
+		t.Fatalf("run_steps(open_app) must reset streaks: black=%d same=%d img=%q", g.blackImgStreak, g.sameImgStreak, g.lastImgHash)
+	}
+	r5 := g.ObserveDetail(TurnObservation{
+		Turn:       5,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main",
+		ImageBytes: blackRaw,
+	})
+	if r5.Alert != nil && r5.Alert.Kind == GuardBlackScreen {
+		t.Fatalf("expected no GuardBlackScreen immediately after run_steps(open_app), got %+v", r5.Alert)
+	}
+	// 因为 lastTreeHash 已随切应用清零，且 lastObsHash 非空，首次有效树（即使文本同 oldTree）也应报 TreeChanged=true。
+	r6 := g.ObserveDetail(TurnObservation{
+		Turn:         6,
+		ToolName:     "screen",
+		Args:         map[string]any{"observe_mode": "tree"},
+		ObsText:      oldTree,
+		HasValidTree: true,
+	})
+	if !r6.TreeChanged {
+		t.Fatalf("expected first valid tree after run_steps(open_app) to report TreeChanged=true")
+	}
+
+	// 兼容 legacy action 字段（含大小写与空白）。
+	_ = g.ObserveDetail(TurnObservation{
+		Turn:       7,
+		ToolName:   "screen",
+		Args:       map[string]any{"observe_mode": "fast_vision"},
+		ObsText:    "main",
+		ImageBytes: blackRaw,
+	})
+	_ = g.ObserveDetail(TurnObservation{
+		Turn:     8,
+		ToolName: "run_steps",
+		Args: map[string]any{
+			"steps": []any{map[string]any{"action": " OPEN_APP ", "app": "Third"}},
+		},
+		ObsText: "steps ok",
+	})
+	if g.blackImgStreak != 0 || g.sameImgStreak != 0 || g.lastImgHash != "" {
+		t.Fatalf("run_steps(action=OPEN_APP) must reset streaks: black=%d same=%d img=%q", g.blackImgStreak, g.sameImgStreak, g.lastImgHash)
+	}
+}

@@ -1302,3 +1302,171 @@ func TestRunGUITaskParamClampingSynthesisProgressClampAndFailureGuidance(t *test
 		t.Fatalf("unexpected clamped params: %+v err=%v", pHigh, err)
 	}
 }
+
+func TestRunGUITaskOnCancelSendsDeferredSessionCancelAfterReleaseGUI(t *testing.T) {
+	srv := startScriptedOpenAIServer(t, func(turn int, _ map[string]any) map[string]any {
+		switch turn {
+		case 1:
+			return openAIToolCallsResp(makeToolCall("tc1", "screen", map[string]any{}))
+		default:
+			return openAIToolCallsResp(makeToolCall("tc2", "wait", map[string]any{"duration_ms": 5000}))
+		}
+	})
+	svc := fastgui.NewService(fastgui.ServiceConfig{
+		Enabled:      true,
+		EndpointID:   "ep1",
+		EndpointName: "Vision",
+		BaseURL:      srv.URL + "/v1",
+		Model:        "m1",
+	})
+	hub := New(Options{
+		ZetaName: "zeta",
+		FastGUI:  svc,
+		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+			if hostKey == "hk-defer-cancel" {
+				return conv.PhoneBinding{
+					ConvKey:   "conv-defer-cancel",
+					HostKey:   "hk-defer-cancel",
+					SessionID: "sess-defer-cancel",
+					Harness:   "agy",
+				}, true
+			}
+			return conv.PhoneBinding{}, false
+		},
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	prov := dialTestCore(t, p)
+	prov.send(t, map[string]any{
+		"id":        "r1",
+		"method":    "phone.register",
+		"device_id": "d-defer",
+		"tools":     standardPhoneTools(),
+	})
+	if ok, _ := prov.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register failed")
+	}
+	hub.mu.Lock()
+	provID := int(hub.resolveClientLocked("d-defer").ID())
+	hub.mu.Unlock()
+
+	caller := dialTestCore(t, p)
+	caller.send(t, map[string]any{
+		"id":        "g-defer",
+		"method":    "phone.call",
+		"host":      "zeta/hk-defer-cancel",
+		"device_id": "d-defer",
+		"message":   map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "run_gui_task", "arguments": map[string]any{"task": "wait and cancel"}}},
+	})
+	req1, _, _, _, rpcID1 := parsePushedToolCall(t, prov.readMap(t))
+	sendPhoneToolReply(t, prov, req1, rpcID1, []map[string]any{{"type": "text", "text": "[0] Ready"}}, false)
+	reqWait, _, _, _, _ := parsePushedToolCall(t, prov.readMap(t))
+
+	hub.OnCancel(conv.PhoneHostEvent{
+		ConvKey:   "conv-defer-cancel",
+		HostKey:   "hk-defer-cancel",
+		SessionID: "sess-defer-cancel",
+		Harness:   "agy",
+		Holders:   map[int]string{provID: "conv-defer-holder"},
+	})
+
+	var relReqID string
+	var relRPCID any
+	for relReqID == "" {
+		msg := prov.readMap(t)
+		switch msg["type"] {
+		case "phone.cancel":
+			if msg["request_id"] == nil {
+				t.Fatalf("session-level phone.cancel must not arrive before release_gui completes, got %v", msg)
+			}
+			if msg["request_id"] != reqWait {
+				t.Fatalf("unexpected request_id in cancel: %v", msg)
+			}
+		case "phone.call":
+			rid, tn, _, _, rpcid := parsePushedToolCall(t, msg)
+			if tn == "release_gui" {
+				relReqID = rid
+				relRPCID = rpcid
+			}
+		}
+	}
+	sendPhoneToolReply(t, prov, relReqID, relRPCID, []map[string]any{{"type": "text", "text": "released"}}, false)
+
+	// release_gui 完成后，runGUITask 的 defer 必须补发一次无 request_id 的会话级 phone.cancel。
+	_ = prov.c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	deferCancel := prov.readMap(t)
+	if deferCancel["type"] != "phone.cancel" {
+		t.Fatalf("expected deferred session phone.cancel after release_gui, got %v", deferCancel)
+	}
+	if _, hasReq := deferCancel["request_id"]; hasReq {
+		t.Fatalf("deferred session phone.cancel must omit request_id, got %v", deferCancel)
+	}
+	if deferCancel["conv_key"] != "conv-defer-cancel" || deferCancel["conv"] != "conv-defer-holder" || deferCancel["harness"] != "agy" {
+		t.Fatalf("unexpected deferred session phone.cancel payload: %v", deferCancel)
+	}
+}
+
+func TestRunGUITaskProviderSwitchBindingLossOrConvChange(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		secondOK  bool
+		secondKey string
+	}{
+		{name: "binding lost", secondOK: false},
+		{name: "convKey switched", secondOK: true, secondKey: "conv-b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := fastgui.NewService(fastgui.ServiceConfig{
+				Enabled:      true,
+				EndpointID:   "ep1",
+				EndpointName: "Vision",
+				BaseURL:      "http://127.0.0.1:1/v1",
+				Model:        "m1",
+			})
+			var prov2 *testConn
+			var calls atomic.Int32
+			hub := New(Options{
+				ZetaName: "zeta",
+				FastGUI:  svc,
+				Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+					if calls.Add(1) == 1 {
+						prov2.send(t, map[string]any{"id": "r2", "method": "phone.register", "device_id": "d-fg-c6", "tools": standardPhoneTools()})
+						prov2.readMap(t)
+						return conv.PhoneBinding{ConvKey: "conv-a", HostKey: hostKey, SessionID: "s1", Harness: "agy"}, true
+					}
+					if !tc.secondOK {
+						return conv.PhoneBinding{}, false
+					}
+					return conv.PhoneBinding{ConvKey: tc.secondKey, HostKey: hostKey, SessionID: "s2", Harness: "agy"}, true
+				},
+			})
+			var mux core.Mux
+			mux.Handle("phone.", hub)
+			p, _, _ := startTestCore(t, &mux, time.Minute)
+			prov1 := dialTestCore(t, p)
+			prov1.send(t, map[string]any{"id": "r1", "method": "phone.register", "device_id": "d-fg-c6", "tools": standardPhoneTools()})
+			prov1.readMap(t)
+			prov2 = dialTestCore(t, p)
+
+			waiter := &wakeWaiter{wantDeviceID: "d-fg-c6"}
+			hub.mu.Lock()
+			hub.dispatchingWaiters[waiter] = struct{}{}
+			hub.mu.Unlock()
+
+			msg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_gui_task","arguments":{"task":"do something"}}}`)
+			_, err := hub.dispatchCallForWaiter(nil, json.RawMessage(`"g1"`), "zeta/hk-fg-c6", "ck", "d-fg-c6", msg, false, waiter)
+			if err == nil || !strings.Contains(err.Error(), "所属对话已结束或切换") {
+				t.Fatalf("expected abort error on %s, got err=%v", tc.name, err)
+			}
+			hub.mu.Lock()
+			_, stillWaiting := hub.dispatchingWaiters[waiter]
+			activeTasks := len(hub.guiTasks)
+			hub.mu.Unlock()
+			if stillWaiting || activeTasks != 0 {
+				t.Fatalf("must clean up waiter and start no task: stillWaiting=%v activeTasks=%d", stillWaiting, activeTasks)
+			}
+		})
+	}
+}

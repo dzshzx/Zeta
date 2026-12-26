@@ -57,6 +57,7 @@ import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
@@ -133,7 +134,7 @@ internal data class FastGuiEndpointDraft(
     val baseUrl: String = "",
     val model: String = "",
     val reasoningEffort: String = "",
-    val apiKey: String = "",
+    @Transient val apiKey: String = "",
     val clearApiKey: Boolean = false,
 ) {
     fun normalizedName(): String = name.trim()
@@ -634,17 +635,6 @@ internal fun FastGuiEndpointEditorScreen(
             mutableStateOf(effectiveOriginal != null || !isEditingExisting)
         }
 
-    LaunchedEffect(effectiveOriginal, initialBound) {
-        if (!initialBound && effectiveOriginal != null) {
-            val loaded = FastGuiEndpointDraft.of(effectiveOriginal)
-            initial = loaded
-            if (draft == FastGuiEndpointDraft()) {
-                draft = loaded
-            }
-            initialBound = true
-        }
-    }
-
     var saving by remember(editorKey) { mutableStateOf(false) }
     var deleting by remember(editorKey) { mutableStateOf(false) }
     var testing by remember(editorKey) { mutableStateOf(false) }
@@ -654,6 +644,26 @@ internal fun FastGuiEndpointEditorScreen(
     var testToken by remember(editorKey) { mutableIntStateOf(0) }
     val alive = remember { AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { alive.set(false) } }
+
+    LaunchedEffect(effectiveOriginal, initialBound) {
+        val currentOriginal = effectiveOriginal ?: return@LaunchedEffect
+        val loaded = FastGuiEndpointDraft.of(currentOriginal)
+        if (!initialBound) {
+            initial = loaded
+            if (draft == FastGuiEndpointDraft()) {
+                draft = loaded
+            }
+            initialBound = true
+        } else if (!deletedLocally && draft == initial && !saving && !deleting) {
+            if (loaded != draft) {
+                testOutcome = null
+                testToken++
+                testing = false
+            }
+            initial = loaded
+            draft = loaded
+        }
+    }
 
     if (isMissingOriginal) {
         UnavailablePage(

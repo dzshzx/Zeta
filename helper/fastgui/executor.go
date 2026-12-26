@@ -381,7 +381,7 @@ func (e *Executor) Run(ctx context.Context, task string) (res RunResult, retErr 
 			if !toolRes.IsError && (toolName == "release_gui" || runStepsEndsWithRelease(toolName, patchedArgs)) {
 				res.ReleasedGUI = true
 			}
-			if !toolRes.IsError && toolName == "open_app" {
+			if !toolRes.IsError && (toolName == "open_app" || runStepsHasOp(toolName, patchedArgs, "open_app")) {
 				turnOpenedApp = true
 			}
 

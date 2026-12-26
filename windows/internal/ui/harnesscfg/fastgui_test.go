@@ -904,3 +904,81 @@ func TestHostFastGUISaveDeleteSwitchFailuresRetainDraft(t *testing.T) {
 		t.Fatalf("删除端点失败应留在编辑视图并清除 busy：view=%v deleting=%v busy=%v", f.host.fastGUI.view, f.host.fastGUI.deleting, f.host.fastGUI.busy)
 	}
 }
+
+func TestHostFastGUIDeleteDialogStaysOnTopOnSyncGenAndRebuild(t *testing.T) {
+	stored := sessionproto.CoreSettings{
+		DefaultHarness:  sessionproto.HarnessAgy,
+		NextSuggestion:  false,
+		FastGUIActiveID: "ep-1",
+		FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
+			{ID: "ep-1", Name: "端点一", BaseURL: "https://one.example.com/v1", Model: "vision-1"},
+		},
+	}
+	deleteCalls := 0
+	nextSuggestion := true
+
+	f := newMemFixture(t, Options{Harness: sessionproto.HarnessAgy})
+	t.Cleanup(func() { f.tt.SetLocale("") })
+	f.tt.SetLocale("zh-Hans")
+
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		switch method {
+		case "system.settings":
+			return stored.Clone(), true, nil
+		case "system.set_settings":
+			if v, ok := params["next_suggestion"].(bool); ok {
+				stored.NextSuggestion = v
+			}
+			return stored.Clone(), true, nil
+		case "system.delete_fastgui_endpoint":
+			deleteCalls++
+			stored.FastGUIEndpoints = nil
+			stored.FastGUIActiveID = ""
+			return stored.Clone(), true, nil
+		}
+		return nil, false, nil
+	})
+	f.host.Load()
+	f.refresh()
+
+	zh := locales.In("zh-Hans")
+	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgFastGUI()))
+	f.press(zh.HarnesscfgFastGUIEditItem("端点一"))
+
+	// 场景 1：删除确认框打开期间，其他主机设置的 applyCoreWrite 完成并递增 h.syncGen。
+	q := f.queued()
+	f.host.applySettings(&f.host.nextSuggestionWorking, sessionproto.CoreSettingsPatch{NextSuggestion: &nextSuggestion})
+	f.click(zh.CommonDelete())
+	f.see(zh.HarnesscfgFastGUIDeleteTitle("端点一"))
+	if !f.host.fastGUI.askDelete || !f.host.fastGUI.busy {
+		t.Fatalf("打开删除确认框后应处于 askDelete+busy：askDelete=%v busy=%v", f.host.fastGUI.askDelete, f.host.fastGUI.busy)
+	}
+	f.drain(q)
+	f.refresh()
+
+	clickLastEnabledButton(f, zh.CommonCancel())
+	if f.host.fastGUI.askDelete || f.host.fastGUI.busy {
+		t.Fatalf("其他设置写回递增 syncGen 后，删除确认框的取消按钮应仍可点击并恢复非 busy：askDelete=%v busy=%v", f.host.fastGUI.askDelete, f.host.fastGUI.busy)
+	}
+	if deleteCalls != 0 || f.host.fastGUI.view != fastGUIViewEdit {
+		t.Fatalf("取消删除不应发出删除请求或离开编辑视图：calls=%d view=%v", deleteCalls, f.host.fastGUI.view)
+	}
+
+	// 场景 2：删除确认框打开期间，外层 outerKey 的其他字段变化触发 FormDialog 重建。
+	f.click(zh.CommonDelete())
+	f.see(zh.HarnesscfgFastGUIDeleteTitle("端点一"))
+	f.host.fastGUI.edit.keyRev++
+	f.refresh()
+
+	clickLastEnabledButton(f, zh.CommonDelete())
+	if f.host.fastGUI.askDelete || !f.host.fastGUI.deleting {
+		t.Fatalf("外层 FormDialog 重建后，点击删除确认框的删除按钮应关闭确认框并开始删除：askDelete=%v deleting=%v", f.host.fastGUI.askDelete, f.host.fastGUI.deleting)
+	}
+	f.drain(q)
+	if f.host.fastGUI.askDelete || f.host.fastGUI.busy {
+		t.Fatalf("删除完成后应恢复非 busy：askDelete=%v busy=%v", f.host.fastGUI.askDelete, f.host.fastGUI.busy)
+	}
+	if deleteCalls != 1 || f.host.fastGUI.view != fastGUIViewMain {
+		t.Fatalf("点击确认删除后应删除端点并返回主视图：calls=%d view=%v", deleteCalls, f.host.fastGUI.view)
+	}
+}

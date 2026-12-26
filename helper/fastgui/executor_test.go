@@ -1734,3 +1734,142 @@ func TestExecutor_ShowToUserErrorContinuesAndLastTurnContentPreservedAcrossEmpty
 		t.Fatalf("expected lastTurnContent preserved across empty turn 2, got %q", res.Reply)
 	}
 }
+
+func TestExecutor_HardEarlyStop_BlackScreenAlternatingWithStaticTreeAndErrorTap(t *testing.T) {
+	blackRaw := encodeTestPNG(t, makeRectImage(400, 800, color.RGBA{0, 0, 0, 255}))
+	blackB64 := base64.StdEncoding.EncodeToString(blackRaw)
+	const staticTree = "[0] TextView Static Page"
+
+	turn := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ToolChoice any `json:"tool_choice"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		turn++
+		w.Header().Set("Content-Type", "application/json")
+		if body.ToolChoice == "none" {
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"blocked despite alternating static tree and error tap"}}]}`))
+			return
+		}
+		switch turn {
+		case 1, 3, 6:
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+				{"id":"c1","type":"function","function":{"name":"screen","arguments":"{\"observe_mode\":\"tree\"}"}}
+			]}}]}`))
+		case 5:
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+				{"id":"c1","type":"function","function":{"name":"tap","arguments":"{\"node\":9}"}}
+			]}}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+				{"id":"c1","type":"function","function":{"name":"screen","arguments":"{\"observe_mode\":\"fast_vision\"}"}}
+			]}}]}`))
+		}
+	}))
+	defer srv.Close()
+
+	caller := &fakeMCPCaller{
+		tools: sampleAllTools(),
+		handler: func(ctx context.Context, name string, args map[string]any) (ToolResult, error) {
+			if name == "release_gui" {
+				return ToolResult{Blocks: []ContentBlock{{Type: "text", Text: "released"}}}, nil
+			}
+			if name == "tap" {
+				return ToolResult{IsError: true, Blocks: []ContentBlock{{Type: "text", Text: "error: stale node"}}}, nil
+			}
+			if args["observe_mode"] == "tree" {
+				return ToolResult{Blocks: []ContentBlock{{Type: "text", Text: staticTree}}}, nil
+			}
+			return ToolResult{Blocks: []ContentBlock{
+				{Type: "text", Text: "main image_size=400x800"},
+				{Type: "image", MimeType: "image/png", Data: blackB64},
+			}}, nil
+		},
+	}
+
+	client, _ := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m"})
+	exec := NewExecutor(client, caller, Config{MaxTurns: 10})
+	res, err := exec.Run(context.Background(), "stuck on static tree and black screen")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusBlocked {
+		t.Fatalf("Status = %q, want blocked", res.Status)
+	}
+	// Turn 1: static tree T; Turn 2: black #1; Turn 3: static tree T; Turn 4: black #2 (armed);
+	// Turn 5: error tap (stall=1); Turn 6: static tree T (stall=2 -> blocked); Turn 7: synthesis.
+	if res.Turns != 7 {
+		t.Fatalf("Turns = %d, want 7 (6 turns + 1 synthesis)", res.Turns)
+	}
+}
+
+func TestExecutor_BlackScreenResetOnRunStepsOpenApp(t *testing.T) {
+	blackRaw := encodeTestPNG(t, makeRectImage(400, 800, color.RGBA{0, 0, 0, 255}))
+	blackB64 := base64.StdEncoding.EncodeToString(blackRaw)
+
+	cases := []struct {
+		name string
+		step string
+	}{
+		{name: "op open_app", step: `{"op":"open_app","app":"FallbackApp"}`},
+		{name: "action OPEN_APP", step: `{"action":" OPEN_APP ","app":"FallbackApp"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			turn := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				turn++
+				w.Header().Set("Content-Type", "application/json")
+				switch turn {
+				case 1, 2, 3:
+					_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"","tool_calls":[
+						{"id":"c1","type":"function","function":{"name":"screen","arguments":"{\"observe_mode\":\"fast_vision\"}"}}
+					]}}]}`))
+				case 4:
+					argsJSON, _ := json.Marshal(map[string]any{"steps": []json.RawMessage{json.RawMessage(tc.step)}})
+					payload, _ := json.Marshal(map[string]any{
+						"choices": []any{map[string]any{
+							"finish_reason": "tool_calls",
+							"message": map[string]any{
+								"role":    "assistant",
+								"content": "",
+								"tool_calls": []any{map[string]any{
+									"id":   "c1",
+									"type": "function",
+									"function": map[string]any{
+										"name":      "run_steps",
+										"arguments": string(argsJSON),
+									},
+								}},
+							},
+						}},
+					})
+					_, _ = w.Write(payload)
+				default:
+					_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"switched via run_steps"}}]}`))
+				}
+			}))
+			defer srv.Close()
+
+			caller := &fakeMCPCaller{
+				tools: sampleAllTools(),
+				handler: func(ctx context.Context, name string, args map[string]any) (ToolResult, error) {
+					if name == "screen" {
+						return ToolResult{Blocks: []ContentBlock{
+							{Type: "text", Text: "main"},
+							{Type: "image", MimeType: "image/png", Data: blackB64},
+						}}, nil
+					}
+					return ToolResult{Blocks: []ContentBlock{{Type: "text", Text: "steps completed"}}}, nil
+				},
+			}
+			client, _ := NewClient(ClientConfig{BaseURL: srv.URL, Model: "m"})
+			exec := NewExecutor(client, caller, Config{MaxTurns: 8})
+			res, err := exec.Run(context.Background(), "switch app with run_steps")
+			if err != nil || res.Status != StatusCompleted || res.Reply != "switched via run_steps" {
+				t.Fatalf("expected run_steps(%s) to reset black-screen block, got res=%+v err=%v", tc.name, res, err)
+			}
+		})
+	}
+}

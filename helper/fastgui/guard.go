@@ -32,6 +32,7 @@ type LoopGuard struct {
 	lastActionSig  string
 	sameActionCnt  int
 	lastObsHash    string
+	lastTreeHash   string
 	lastImgHash    string
 	sameImgStreak  int
 	blackImgStreak int
@@ -140,19 +141,33 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 	sig := actionSignature(ev.ToolName, ev.Args)
 	obsH := obsTextHash(ev.ObsText)
 	obsChanged := g.lastObsHash != "" && obsH != g.lastObsHash
-	textObsChanged := obsChanged
 
 	// App switch clears black-screen streak and history window cleanly, while preserving
 	// lastActionSig/sameActionCnt so repeating the exact same open_app still trips GuardRepeatAction.
-	if !ev.IsError && (ev.ToolName == "open_app" || ev.ToolName == "show_to_user") {
+	switchedApp := !ev.IsError && (ev.ToolName == "open_app" || ev.ToolName == "show_to_user" || runStepsHasOp(ev.ToolName, ev.Args, "open_app"))
+	if switchedApp {
 		g.blackImgStreak = 0
 		g.sameImgStreak = 0
 		g.lastImgHash = ""
 		clear(g.window)
 		g.window = g.window[:0]
 		g.lastObsHash = ""
+		g.lastTreeHash = ""
 		obsChanged = false
-		textObsChanged = false
+	}
+
+	// Track control-tree changes independently from non-tree/error observations so alternating
+	// fast_vision frames or failed tool calls cannot fabricate TreeChanged=true.
+	treeChanged := false
+	if !ev.IsError && ev.HasValidTree {
+		if !switchedApp {
+			if g.lastTreeHash != "" {
+				treeChanged = obsH != g.lastTreeHash
+			} else if g.lastObsHash != "" {
+				treeChanged = true
+			}
+		}
+		g.lastTreeHash = obsH
 	}
 
 	var imgHash string
@@ -187,7 +202,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		// Text-only turn:
 		// 1) NEVER reset blackImgStreak here (so alternating fast_vision + tree cannot hide black frames!).
 		// 2) Reset sameImgStreak when a valid changing tree is observed (prevents stale image-streak false spam!).
-		if !ev.IsError && ev.HasValidTree && obsChanged {
+		if !ev.IsError && ev.HasValidTree && treeChanged {
 			g.sameImgStreak = 0
 			g.lastImgHash = ""
 		}
@@ -199,7 +214,9 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		g.lastActionSig = sig
 		g.sameActionCnt = 1
 	}
-	g.lastObsHash = obsH
+	if !ev.IsError {
+		g.lastObsHash = obsH
+	}
 
 	g.window = append(g.window, windowEntry{
 		sig:     sig,
@@ -212,7 +229,7 @@ func (g *LoopGuard) ObserveDetail(ev TurnObservation) ObserveResult {
 		g.window = g.window[:n]
 	}
 
-	res := ObserveResult{IsBlack: isBlack, IsANR: isANR, TreeChanged: textObsChanged}
+	res := ObserveResult{IsBlack: isBlack, IsANR: isANR, TreeChanged: treeChanged}
 
 	// Priority 1: Android ANR dialog.
 	if isANR {

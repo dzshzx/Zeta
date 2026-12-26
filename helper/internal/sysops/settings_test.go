@@ -1025,6 +1025,17 @@ func TestSettingsStoreFastGUIKeyMissingCrashConsistencyAndPrefixSafety(t *testin
 			t.Fatal(err)
 		}
 
+		// 关闭状态下（FastGUIEnabled=false），旧激活端点缺密钥不应导致 ReadFastGUIConfig 报错
+		if cfgDisabled, err := store.ReadFastGUIConfig(); err != nil || cfgDisabled.Enabled {
+			t.Fatalf("disabled FastGUI must not fail ReadFastGUIConfig for missing old key: cfg=%+v err=%v", cfgDisabled, err)
+		}
+
+		// 开启总开关后，ReadSnapshot 仍仅降级激活条目 HasKey=false，备用条目仍 HasKey=true
+		on := true
+		if _, _, err := store.Update(sessionproto.CoreSettingsPatch{FastGUIEnabled: &on}); err != nil {
+			t.Fatal(err)
+		}
+
 		// ReadSnapshot 不失败，仅降级激活条目 HasKey=false，备用条目仍 HasKey=true
 		snap, keyErr, err := store.ReadSnapshot()
 		if err != nil || keyErr != nil {
@@ -1037,7 +1048,7 @@ func TestSettingsStoreFastGUIKeyMissingCrashConsistencyAndPrefixSafety(t *testin
 			t.Fatalf("unrelated standby endpoint should stay HasKey=true: %+v", snap.FastGUIEndpoints[1])
 		}
 
-		// ReadFastGUIConfig 对缺失密钥的激活端点必须 fail-closed
+		// 开启状态下，ReadFastGUIConfig 对缺失密钥的激活端点必须 fail-closed
 		if _, err := store.ReadFastGUIConfig(); err == nil {
 			t.Fatal("ReadFastGUIConfig must fail-closed when active endpoint key file is missing")
 		}

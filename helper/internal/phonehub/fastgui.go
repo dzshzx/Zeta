@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -184,9 +185,33 @@ type activeGUITask struct {
 	taskCancel context.CancelFunc
 	stopLink   func() bool
 
-	mu          sync.Mutex
-	callerGone  bool
-	abortReason string
+	mu           sync.Mutex
+	callerGone   bool
+	abortReason  string
+	hostCancelEv *conv.PhoneHostEvent
+}
+
+func (t *activeGUITask) recordHostCancel(ev conv.PhoneHostEvent) {
+	cp := ev
+	if len(ev.Holders) > 0 {
+		cp.Holders = maps.Clone(ev.Holders)
+	} else {
+		cp.Holders = nil
+	}
+	t.mu.Lock()
+	t.hostCancelEv = &cp
+	t.mu.Unlock()
+}
+
+func (t *activeGUITask) takeHostCancel() (conv.PhoneHostEvent, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.hostCancelEv == nil {
+		return conv.PhoneHostEvent{}, false
+	}
+	ev := *t.hostCancelEv
+	t.hostCancelEv = nil
+	return ev, true
 }
 
 func (t *activeGUITask) markCallerGone() {
@@ -324,11 +349,25 @@ func (h *Hub) handleRunGUITask(
 	fixedSlot := h.clientDevice[fixedProv]
 	providerSnap := dp.snapshot
 
-	// 若 lookup 之后提供端发生切换，解锁按固定提供端刷新一次 binding，并重新校验固定提供端与权限。
+	// 若 lookup 之后提供端发生切换，解锁按固定提供端刷新一次 binding，并重新校验对话归属、固定提供端与权限。
 	if hasBinding && int(fixedProv.ID()) != provID && h.lookup != nil {
+		prevConvKey := binding.ConvKey
 		h.mu.Unlock()
 		binding, hasBinding = h.lookup(hostKey, int(fixedProv.ID()))
-		if hasBinding && binding.IsDenied(runGUITaskToolName) {
+		if !hasBinding || (prevConvKey != "" && binding.ConvKey != prevConvKey) {
+			if waiter != nil {
+				h.mu.Lock()
+				delete(h.dispatchingWaiters, waiter)
+				h.mu.Unlock()
+			}
+			return nil, errors.New("所属对话已结束或切换，已中止手机操作")
+		}
+		if binding.IsDenied(runGUITaskToolName) {
+			if waiter != nil {
+				h.mu.Lock()
+				delete(h.dispatchingWaiters, waiter)
+				h.mu.Unlock()
+			}
 			return map[string]any{
 				"response": json.RawMessage(deniedToolCallReply(mcpID, runGUITaskToolName)),
 			}, nil
@@ -490,7 +529,15 @@ func (h *Hub) runGUITask(task *activeGUITask) {
 			delete(h.mainDisplayTasks, task.deviceSlot)
 		}
 		delete(h.guiTasks, task.id)
+		provOnline := task.provider != nil && h.providers[task.deviceSlot] != nil && h.providers[task.deviceSlot].client == task.provider
 		h.mu.Unlock()
+
+		// 任务（含兜底 release_gui）结束后补发被 OnCancel 延后的会话级无 request_id phone.cancel，复位手机端闸门。
+		if provOnline {
+			if ev, ok := task.takeHostCancel(); ok {
+				_ = task.provider.Send(buildSessionCancelMsg(ev, task.provider))
+			}
+		}
 
 		if task.caller != nil && !task.isCallerGone() {
 			text, isErr := formatGUITaskSummary(res, task.extraWarnings, task.getAbortReason(), runErr)

@@ -434,6 +434,11 @@ func syncFastGUIService(store *sysops.SettingsStore, svc *fastgui.Service, next 
 		return
 	}
 	sc := readFastGUIServiceConfig(store)
+	if sc.ConfigError != "" && !sc.Enabled {
+		sc.Enabled = true
+		sc.MaxTurns = next.EffectiveFastGUIMaxTurns()
+		sc.StandbyCount = next.FastGUIStandbyCount()
+	}
 	if err := svc.UpdateConfig(sc); err != nil {
 		msg := fastgui.FormatAPIError(err, sc.APIKey)
 		log.Printf("热更新 FastGUI 服务失败：%v", msg)
@@ -461,14 +466,16 @@ func readFastGUIServiceConfig(store *sysops.SettingsStore) fastgui.ServiceConfig
 		sc.ReasoningEffort = cfg.Active.ReasoningEffort
 	}
 	if err != nil {
-		errText := locales.Said(err, "")
-		log.Printf("读取 FastGUI 配置失败：%v", sanitizeThinkingError(errText))
+		errText := sanitizeThinkingError(locales.Said(err, ""), cfg.APIKey)
+		log.Printf("读取 FastGUI 配置失败：%v", errText)
 		if cfg.Enabled {
 			if cfg.StandbyCount > 0 {
 				sc.ConfigError = errText + " 请去主机设置 → 手机快速操作切换备用端点。"
 			} else {
 				sc.ConfigError = errText + " 请前往主机设置 → 手机快速操作检查或添加备用配置。"
 			}
+		} else {
+			sc.ConfigError = errText
 		}
 	}
 	return sc

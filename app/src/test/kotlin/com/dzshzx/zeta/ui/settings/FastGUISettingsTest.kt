@@ -38,6 +38,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.SaverJson
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -1102,5 +1103,202 @@ class FastGUISettingsTest : ComposeUiTest() {
         val saved = checkNotNull(lastSaveParams.get())
         assertEquals("ep-1", (saved["endpoint_id"] as JsonPrimitive).content)
         assertEquals("Cold Restored Via Main", (saved["name"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun endpointDraftDoesNotSerializeApiKeyIntoSavedInstanceStateBundle() {
+        val secret = "sk-secret-bundle-test"
+        val draft =
+            FastGuiEndpointDraft(
+                name = "Primary",
+                baseUrl = "https://primary.example.com/v1",
+                model = "vision-a",
+                reasoningEffort = "low",
+                apiKey = secret,
+                clearApiKey = true,
+            )
+        val encoded = SaverJson.encodeToString(draft)
+        assertFalse("savedInstanceState 序列化结果不得包含明文 apiKey：$encoded", encoded.contains(secret))
+        assertFalse("savedInstanceState 序列化结果不得包含 apiKey 字段：$encoded", encoded.contains("apiKey"))
+        val decoded = SaverJson.decodeFromString<FastGuiEndpointDraft>(encoded)
+        assertEquals("", decoded.apiKey)
+        assertEquals("Primary", decoded.name)
+        assertEquals("https://primary.example.com/v1", decoded.baseUrl)
+        assertEquals("vision-a", decoded.model)
+        assertEquals("low", decoded.reasoningEffort)
+        assertTrue(decoded.clearApiKey)
+
+        // End-to-end StateRestorationTester: secret typed after changing origin must NOT survive
+        // restore, and origin-changed guard must re-engage and disable Save.
+        val ep =
+            HubFastGuiEndpoint(
+                id = "ep-1",
+                name = "Primary",
+                baseUrl = "https://primary.example.com/v1",
+                model = "vision-a",
+                reasoningEffort = "low",
+                hasKey = true,
+                keyRev = 1L,
+            )
+        val runtime = Fixtures.readyRuntime(app, transport = InMemoryHubTransport())
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend =
+                    mapOf(
+                        Fixtures.workstation.id to
+                            HubDeviceCoreSettings(
+                                autoTitle = true,
+                                idleMinutes = 10,
+                                fastguiEnabled = true,
+                                fastguiActiveId = "ep-1",
+                                fastguiEndpoints = listOf(ep),
+                            ),
+                    ),
+            ),
+        )
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    FastGuiEndpointEditorScreen(
+                        backend = Fixtures.workstation.id,
+                        endpointId = "ep-1",
+                        original = ep,
+                        isActive = true,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        replaceTaggedField(FastGuiTestTags.BASE_URL_FIELD, "https://other.example.com/v1")
+        replaceTaggedField(FastGuiTestTags.API_KEY_FIELD, secret)
+        compose.onNode(hasContentDescription(Strings.commonSave())).assertIsEnabled()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        // Secret must not be echoed back, origin warning must re-appear, Save must be disabled.
+        assertTrue(
+            compose.onAllNodes(hasText(secret)).fetchSemanticsNodes().isEmpty(),
+        )
+        scrollTopListTo(Strings.settingsFastGuiOriginChangedWarning()).assertExists()
+        compose.onNode(hasContentDescription(Strings.commonSave())).assertIsNotEnabled()
+    }
+
+    @Test
+    fun cleanEndpointEditorResyncsRemoteUpdatesWithoutFalseOriginWarning() {
+        val lastSaveParams = AtomicReference<JsonObject?>(null)
+        val epInitial =
+            HubFastGuiEndpoint(
+                id = "ep-1",
+                name = "Primary",
+                baseUrl = "https://primary.example.com/v1",
+                model = "vision-a",
+                reasoningEffort = "low",
+                hasKey = true,
+                keyRev = 1L,
+            )
+        val epRemoteUpdated =
+            epInitial.copy(
+                baseUrl = "https://updated.example.com/v1",
+                model = "vision-b",
+                reasoningEffort = "high",
+            )
+        val transport =
+            InMemoryHubTransport().onCore("system.save_fastgui_endpoint") { params ->
+                lastSaveParams.set(params)
+                buildJsonObject {
+                    put("auto_title", true)
+                    put("idle_minutes", 10)
+                    put("fastgui_enabled", true)
+                    put("fastgui_active_id", "ep-1")
+                    put(
+                        "fastgui_endpoints",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("id", "ep-1")
+                                    put("name", (params["name"] as JsonPrimitive).content)
+                                    put("base_url", (params["base_url"] as JsonPrimitive).content)
+                                    put("model", (params["model"] as JsonPrimitive).content)
+                                    put(
+                                        "reasoning_effort",
+                                        (params["reasoning_effort"] as JsonPrimitive).content,
+                                    )
+                                    put("has_key", true)
+                                    put("key_rev", 1L)
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend =
+                    mapOf(
+                        Fixtures.workstation.id to
+                            HubDeviceCoreSettings(
+                                autoTitle = true,
+                                idleMinutes = 10,
+                                fastguiEnabled = true,
+                                fastguiActiveId = "ep-1",
+                                fastguiEndpoints = listOf(epInitial),
+                            ),
+                    ),
+            ),
+        )
+
+        var currentOriginal by mutableStateOf(epInitial)
+        var backed = false
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    FastGuiEndpointEditorScreen(
+                        backend = Fixtures.workstation.id,
+                        endpointId = "ep-1",
+                        original = currentOriginal,
+                        isActive = true,
+                        onBack = { backed = true },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // Remote pushes updated baseUrl / model / reasoningEffort while form is still clean.
+        compose.runOnIdle { currentOriginal = epRemoteUpdated }
+        compose.waitForIdle()
+
+        scrollTopListTo("https://updated.example.com/v1").assertExists()
+        scrollTopListTo("vision-b").assertExists()
+        scrollTopListTo(CoreStrings.effortHigh()).assertExists()
+        assertTrue(
+            compose
+                .onAllNodes(hasText(Strings.settingsFastGuiOriginChangedWarning()))
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        compose.onNode(hasContentDescription(Strings.commonSave())).assertIsNotEnabled()
+
+        // Edit only name and save: must submit latest remote baseUrl / model / reasoningEffort.
+        replaceTaggedField(FastGuiTestTags.NAME_FIELD, "Primary Renamed")
+        compose.onNode(hasContentDescription(Strings.commonSave())).assertIsEnabled()
+        compose.onNode(hasContentDescription(Strings.commonSave())).performClick()
+        awaitUi { backed }
+
+        val saved = checkNotNull(lastSaveParams.get())
+        assertEquals("ep-1", (saved["endpoint_id"] as JsonPrimitive).content)
+        assertEquals("Primary Renamed", (saved["name"] as JsonPrimitive).content)
+        assertEquals("https://updated.example.com/v1", (saved["base_url"] as JsonPrimitive).content)
+        assertEquals("vision-b", (saved["model"] as JsonPrimitive).content)
+        assertEquals("high", (saved["reasoning_effort"] as JsonPrimitive).content)
     }
 }

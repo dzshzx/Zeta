@@ -7,6 +7,7 @@ import (
 	"net"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -722,4 +723,407 @@ func TestPhoneHubDistinctPunctuationDeviceIDs(t *testing.T) {
 	assertToolsResp(t, caller.readMap(t), false, "tool_dot", "instr-dot")
 	caller.send(t, map[string]any{"id": "tplain-live", "method": "phone.tools", "device_id": "dev1"})
 	assertToolsResp(t, caller.readMap(t), true, "tool_plain", "instr-plain")
+}
+
+// --- 回归测试：C4 / C5 / S2-1 / C6 ---
+
+func TestDispatchCallDrainingRecheckAfterWakeEnqueue(t *testing.T) {
+	var hub *Hub
+	var prov *testConn
+	var wakeCfgCalled atomic.Bool
+
+	hub = New(Options{
+		ZetaName: "zeta",
+		WakeConfig: func() WakeConfig {
+			if wakeCfgCalled.CompareAndSwap(false, true) {
+				// 模拟解锁读取唤醒配置期间：核心开始排空且提供端恰好上线。
+				hub.mu.Lock()
+				hub.draining = true
+				hub.mu.Unlock()
+			}
+			return WakeConfig{Command: "echo wake", TimeoutSeconds: 5}
+		},
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+	_ = prov
+
+	waiter := &wakeWaiter{wantDeviceID: "d-wake"}
+	hub.mu.Lock()
+	hub.dispatchingWaiters[waiter] = struct{}{}
+	hub.mu.Unlock()
+
+	msg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"screen"}}`)
+	_, err := hub.dispatchCallForWaiter(nil, json.RawMessage(`"c1"`), "", "ck", "d-wake", msg, true, waiter)
+	if err == nil || !strings.Contains(err.Error(), "核心正在退出") {
+		t.Fatalf("expected draining abort error after tryEnqueueWake returns false, got err=%v", err)
+	}
+	hub.mu.Lock()
+	_, stillWaiting := hub.dispatchingWaiters[waiter]
+	hub.mu.Unlock()
+	if stillWaiting {
+		t.Fatal("waiter must be removed from dispatchingWaiters on draining abort")
+	}
+	_ = p
+}
+
+func TestDispatchCallDrainingRecheckAfterLookupSwitch(t *testing.T) {
+	var hub *Hub
+	var prov2 *testConn
+	var calls atomic.Int32
+
+	hub = New(Options{
+		ZetaName: "zeta",
+		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+			n := calls.Add(1)
+			if n == 1 {
+				// 在首次 lookup 期间切换提供端（触发重查分支）。
+				prov2.send(t, map[string]any{
+					"id":        "r2",
+					"method":    "phone.register",
+					"device_id": "d-sw",
+					"tools":     []map[string]any{{"name": "screen"}},
+				})
+				if ok, _ := prov2.readMap(t)["ok"].(bool); !ok {
+					t.Errorf("prov2 register failed")
+				}
+				return conv.PhoneBinding{ConvKey: "c1", HostKey: hostKey, SessionID: "s1", Harness: "agy"}, true
+			}
+			// 在第二次 lookup 返回前进入排空态。
+			hub.mu.Lock()
+			hub.draining = true
+			hub.mu.Unlock()
+			return conv.PhoneBinding{ConvKey: "c1", HostKey: hostKey, SessionID: "s1", Harness: "agy"}, true
+		},
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	prov1 := dialTestCore(t, p)
+	prov1.send(t, map[string]any{
+		"id":        "r1",
+		"method":    "phone.register",
+		"device_id": "d-sw",
+		"tools":     []map[string]any{{"name": "screen"}},
+	})
+	if ok, _ := prov1.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("prov1 register failed")
+	}
+	prov2 = dialTestCore(t, p)
+
+	waiter := &wakeWaiter{wantDeviceID: "d-sw"}
+	hub.mu.Lock()
+	hub.dispatchingWaiters[waiter] = struct{}{}
+	hub.mu.Unlock()
+
+	msg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"screen"}}`)
+	_, err := hub.dispatchCallForWaiter(nil, json.RawMessage(`"c1"`), "zeta/hk-sw", "ck", "d-sw", msg, false, waiter)
+	if err == nil || !strings.Contains(err.Error(), "核心正在退出") {
+		t.Fatalf("expected draining abort error after lookup relock, got err=%v", err)
+	}
+	hub.mu.Lock()
+	_, stillWaiting := hub.dispatchingWaiters[waiter]
+	hub.mu.Unlock()
+	if stillWaiting {
+		t.Fatal("waiter must be removed from dispatchingWaiters on draining abort")
+	}
+}
+
+func TestExternalPendingCallSerializesCancelAndSend(t *testing.T) {
+	hub := New(Options{ZetaName: "zeta"})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	prov := dialTestCore(t, p)
+	prov.send(t, map[string]any{
+		"id":        "r1",
+		"method":    "phone.register",
+		"device_id": "d-c5",
+		"tools":     []map[string]any{{"name": "screen"}},
+	})
+	if ok, _ := prov.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register failed")
+	}
+
+	hub.mu.Lock()
+	provClient := hub.resolveClientLocked("d-c5")
+	if provClient == nil {
+		hub.mu.Unlock()
+		t.Fatal("provider client not registered")
+	}
+	// 子用例 1：OnCancel 遇到尚未发送（sent == false）的外部 pendingCall 时不得下发 phone.cancel{request_id}，且应置 canceled=true。
+	call1 := &pendingCall{
+		reqID:     "req-unsent-oncancel",
+		caller:    &core.Client{},
+		provider:  provClient,
+		convKey:   "c-c5",
+		hostKey:   "hk-c5",
+		sessionID: "sess-c5",
+	}
+	hub.pending[call1.reqID] = call1
+	hub.mu.Unlock()
+
+	hub.OnCancel(conv.PhoneHostEvent{
+		ConvKey:   "c-c5",
+		HostKey:   "hk-c5",
+		SessionID: "sess-c5",
+		Harness:   "agy",
+		Holders:   map[int]string{int(provClient.ID()): "conv-override"},
+	})
+	// 应仅收到会话级无 request_id 的 phone.cancel（S2-1），绝不得收到带 request_id=req-unsent-oncancel 的取消。
+	msg := prov.readMap(t)
+	if msg["type"] != "phone.cancel" {
+		t.Fatalf("expected phone.cancel, got %v", msg)
+	}
+	if _, hasReq := msg["request_id"]; hasReq {
+		t.Fatalf("unsent external pendingCall must not emit phone.cancel with request_id, got %v", msg)
+	}
+	call1.sendMu.Lock()
+	canceled1 := call1.canceled
+	call1.sendMu.Unlock()
+	if !canceled1 {
+		t.Fatal("OnCancel must mark unsent external pendingCall as canceled")
+	}
+
+	// 子用例 2：Gone 遇到尚未发送（sent == false）的外部 pendingCall 时不得下发 phone.cancel{request_id}，且应置 canceled=true。
+	fakeCaller := &core.Client{}
+	hub.mu.Lock()
+	delete(hub.pending, call1.reqID)
+	call2 := &pendingCall{
+		reqID:    "req-unsent-gone",
+		caller:   fakeCaller,
+		provider: provClient,
+		convKey:  "c-c5-gone",
+	}
+	hub.pending[call2.reqID] = call2
+	hub.mu.Unlock()
+
+	hub.Gone(fakeCaller)
+	_ = prov.c.SetReadDeadline(time.Now().Add(120 * time.Millisecond))
+	if stray, err := prov.br.ReadBytes('\n'); err == nil {
+		t.Fatalf("unsent external pendingCall must not emit phone.cancel on Gone, got %s", stray)
+	}
+	call2.sendMu.Lock()
+	canceled2 := call2.canceled
+	call2.sendMu.Unlock()
+	if !canceled2 {
+		t.Fatal("Gone must mark unsent external pendingCall as canceled")
+	}
+
+	// 子用例 3：cancelIfSentWithConv 对 sent==true 只发送一次且支持 conv 覆盖。
+	call3 := &pendingCall{
+		reqID:    "req-sent-once",
+		caller:   fakeCaller,
+		provider: provClient,
+		conv:     "conv-old",
+		convKey:  "c-c5-sent",
+		sent:     true,
+	}
+	if !call3.cancelIfSentWithConv("conv-new") {
+		t.Fatal("expected first cancelIfSentWithConv to send")
+	}
+	if call3.cancelIfSentWithConv("conv-new") {
+		t.Fatal("expected second cancelIfSentWithConv to be a no-op")
+	}
+	m3 := prov.readMap(t)
+	if m3["type"] != "phone.cancel" || m3["request_id"] != "req-sent-once" || m3["conv"] != "conv-new" {
+		t.Fatalf("unexpected cancelIfSentWithConv push: %v", m3)
+	}
+}
+
+func TestOnCancelExternalPendingStillBroadcastsSessionCancel(t *testing.T) {
+	hub := New(Options{
+		ZetaName: "zeta",
+		Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+			if hostKey == "hk-s2" {
+				return conv.PhoneBinding{
+					ConvKey:   "c-s2",
+					HostKey:   "hk-s2",
+					SessionID: "sess-s2",
+					Harness:   "agy",
+				}, true
+			}
+			return conv.PhoneBinding{}, false
+		},
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	prov := dialTestCore(t, p)
+	prov.send(t, map[string]any{
+		"id":        "r1",
+		"method":    "phone.register",
+		"device_id": "d-s2",
+		"tools":     []map[string]any{{"name": "screen"}},
+	})
+	if ok, _ := prov.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register failed")
+	}
+
+	caller := dialTestCore(t, p)
+	caller.send(t, map[string]any{
+		"id":        "call-s2",
+		"method":    "phone.call",
+		"host":      "zeta/hk-s2",
+		"device_id": "d-s2",
+		"message":   map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "screen"}},
+	})
+	callPush := prov.readMap(t)
+	reqID, _ := callPush["request_id"].(string)
+	if callPush["type"] != "phone.call" || reqID == "" {
+		t.Fatalf("expected phone.call, got %v", callPush)
+	}
+
+	hub.mu.Lock()
+	provID := int(hub.resolveClientLocked("d-s2").ID())
+	hub.mu.Unlock()
+
+	hub.OnCancel(conv.PhoneHostEvent{
+		ConvKey:   "c-s2",
+		HostKey:   "hk-s2",
+		SessionID: "sess-s2",
+		Harness:   "agy",
+		Holders:   map[int]string{provID: "conv-s2-holder"},
+	})
+
+	// 必须同时收到：1) 定向 phone.cancel{request_id}；2) 会话级无 request_id 的 phone.cancel。
+	m1 := prov.readMap(t)
+	m2 := prov.readMap(t)
+	var sawDirected, sawSession bool
+	for _, m := range []map[string]any{m1, m2} {
+		if m["type"] != "phone.cancel" {
+			t.Fatalf("expected phone.cancel, got %v", m)
+		}
+		if rid, has := m["request_id"]; has {
+			if rid != reqID || m["conv"] != "conv-s2-holder" {
+				t.Fatalf("unexpected directed cancel: %v", m)
+			}
+			sawDirected = true
+		} else {
+			if m["conv_key"] != "c-s2" || m["conv"] != "conv-s2-holder" {
+				t.Fatalf("unexpected session cancel: %v", m)
+			}
+			sawSession = true
+		}
+	}
+	if !sawDirected || !sawSession {
+		t.Fatalf("must receive both directed and session cancel: sawDirected=%v sawSession=%v (%v, %v)", sawDirected, sawSession, m1, m2)
+	}
+}
+
+func TestDispatchCallProviderSwitchBindingLossOrDeny(t *testing.T) {
+	t.Run("binding lost", func(t *testing.T) {
+		var prov2 *testConn
+		var calls atomic.Int32
+		hub := New(Options{
+			ZetaName: "zeta",
+			Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+				if calls.Add(1) == 1 {
+					prov2.send(t, map[string]any{"id": "r2", "method": "phone.register", "device_id": "d-c6", "tools": []map[string]any{{"name": "screen"}}})
+					prov2.readMap(t)
+					return conv.PhoneBinding{ConvKey: "c-orig", HostKey: hostKey, SessionID: "s1", Harness: "agy"}, true
+				}
+				return conv.PhoneBinding{}, false
+			},
+		})
+		var mux core.Mux
+		mux.Handle("phone.", hub)
+		p, _, _ := startTestCore(t, &mux, time.Minute)
+		prov1 := dialTestCore(t, p)
+		prov1.send(t, map[string]any{"id": "r1", "method": "phone.register", "device_id": "d-c6", "tools": []map[string]any{{"name": "screen"}}})
+		prov1.readMap(t)
+		prov2 = dialTestCore(t, p)
+
+		waiter := &wakeWaiter{wantDeviceID: "d-c6"}
+		hub.mu.Lock()
+		hub.dispatchingWaiters[waiter] = struct{}{}
+		hub.mu.Unlock()
+		msg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"screen"}}`)
+		_, err := hub.dispatchCallForWaiter(nil, json.RawMessage(`"c1"`), "zeta/hk-c6", "ck", "d-c6", msg, false, waiter)
+		if err == nil || !strings.Contains(err.Error(), "所属对话已结束或切换") {
+			t.Fatalf("expected binding-lost abort error, got err=%v", err)
+		}
+		hub.mu.Lock()
+		_, stillWaiting := hub.dispatchingWaiters[waiter]
+		hub.mu.Unlock()
+		if stillWaiting {
+			t.Fatal("waiter must be cleaned up on binding loss")
+		}
+	})
+
+	t.Run("convKey switched", func(t *testing.T) {
+		var prov2 *testConn
+		var calls atomic.Int32
+		hub := New(Options{
+			ZetaName: "zeta",
+			Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+				if calls.Add(1) == 1 {
+					prov2.send(t, map[string]any{"id": "r2", "method": "phone.register", "device_id": "d-c6", "tools": []map[string]any{{"name": "screen"}}})
+					prov2.readMap(t)
+					return conv.PhoneBinding{ConvKey: "c-orig", HostKey: hostKey, SessionID: "s1", Harness: "agy"}, true
+				}
+				return conv.PhoneBinding{ConvKey: "c-other", HostKey: hostKey, SessionID: "s2", Harness: "agy"}, true
+			},
+		})
+		var mux core.Mux
+		mux.Handle("phone.", hub)
+		p, _, _ := startTestCore(t, &mux, time.Minute)
+		prov1 := dialTestCore(t, p)
+		prov1.send(t, map[string]any{"id": "r1", "method": "phone.register", "device_id": "d-c6", "tools": []map[string]any{{"name": "screen"}}})
+		prov1.readMap(t)
+		prov2 = dialTestCore(t, p)
+
+		msg := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"screen"}}`)
+		_, err := hub.dispatchCallForWaiter(nil, json.RawMessage(`"c1"`), "zeta/hk-c6", "ck", "d-c6", msg, false, nil)
+		if err == nil || !strings.Contains(err.Error(), "所属对话已结束或切换") {
+			t.Fatalf("expected conv-switched abort error, got err=%v", err)
+		}
+	})
+
+	t.Run("updated binding denies tool", func(t *testing.T) {
+		var prov2 *testConn
+		var calls atomic.Int32
+		hub := New(Options{
+			ZetaName: "zeta",
+			Lookup: func(hostKey string, providerClient int) (conv.PhoneBinding, bool) {
+				if calls.Add(1) == 1 {
+					prov2.send(t, map[string]any{"id": "r2", "method": "phone.register", "device_id": "d-c6", "tools": []map[string]any{{"name": "tap"}}})
+					prov2.readMap(t)
+					return conv.PhoneBinding{ConvKey: "c-orig", HostKey: hostKey, SessionID: "s1", Harness: "agy"}, true
+				}
+				return conv.PhoneBinding{
+					ConvKey:   "c-orig",
+					HostKey:   hostKey,
+					SessionID: "s1",
+					Harness:   "agy",
+					Denied:    map[string]bool{"tap": true},
+				}, true
+			},
+		})
+		var mux core.Mux
+		mux.Handle("phone.", hub)
+		p, _, _ := startTestCore(t, &mux, time.Minute)
+		prov1 := dialTestCore(t, p)
+		prov1.send(t, map[string]any{"id": "r1", "method": "phone.register", "device_id": "d-c6", "tools": []map[string]any{{"name": "tap"}}})
+		prov1.readMap(t)
+		prov2 = dialTestCore(t, p)
+
+		msg := json.RawMessage(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"run_steps","arguments":{"steps":[{"op":"tap","x":1,"y":2}]}}}`)
+		res, err := hub.dispatchCallForWaiter(nil, json.RawMessage(`"c1"`), "zeta/hk-c6", "ck", "d-c6", msg, false, nil)
+		if err != nil {
+			t.Fatalf("expected denied tool reply, got err=%v", err)
+		}
+		m, ok := res.(map[string]any)
+		if !ok {
+			t.Fatalf("expected map response, got %T %v", res, res)
+		}
+		raw, _ := m["response"].(json.RawMessage)
+		if !strings.Contains(string(raw), "disabled during unattended runs") {
+			t.Fatalf("expected deniedToolCallReply, got %s", raw)
+		}
+	})
 }
