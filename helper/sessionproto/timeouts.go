@@ -14,7 +14,7 @@ const (
 	// CLIActionTimeout 是安装或更新 CLI（agy/codex install、update）的超时（核心端自身上限 5 分钟）。
 	CLIActionTimeout = 6 * time.Minute
 	// ThinkingTranslateTimeout 是思维链翻译与端点连通性测试（serve[bulk]）的单次请求超时。
-	ThinkingTranslateTimeout = 30 * time.Second
+	ThinkingTranslateTimeout = 45 * time.Second
 	// FastGUITestTimeout 是 FastGUI 端点连通性测试（system.test_fastgui，经 serve[bulk]）的单次请求超时。
 	FastGUITestTimeout = 45 * time.Second
 )

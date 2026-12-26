@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -34,6 +36,7 @@ class ThinkingTranslationTest {
         model: String = "gpt-4o-mini",
         keyRev: Long = 1L,
         text: String = "Let us think step by step about the architecture.",
+        reasoningEffort: String = "",
     ): ThinkingTranslationKey =
         ThinkingTranslationKey(
             backend = backend,
@@ -42,6 +45,7 @@ class ThinkingTranslationTest {
             model = model,
             keyRev = keyRev,
             contentHash = ThinkingTranslationStore.hashContent(text),
+            reasoningEffort = reasoningEffort,
         )
 
     private fun testBridge(transport: InMemoryHubTransport): HubBridge =
@@ -87,8 +91,10 @@ class ThinkingTranslationTest {
     @Test
     fun defaultBoundsMatchSpec() {
         val store = ThinkingTranslationStore(publish = { it() })
-        assertEquals(256, store.maxEntries)
+        assertEquals(2048, store.maxEntries)
         assertEquals(4L * 1024L * 1024L, store.maxBytes)
+        assertEquals(2, ThinkingTranslationStore.DEFAULT_MAX_BLOCK_CONCURRENT)
+        assertEquals(24_000, ThinkingTranslationStore.DEFAULT_MAX_AUTO_RUNES)
     }
 
     @Test
@@ -193,6 +199,44 @@ class ThinkingTranslationTest {
             base.copy(thinkingTranslateModel = "gpt-4.1-mini", thinkingTranslateKeyRev = 2L),
         )
         assertEquals(0, store.entryCount)
+
+        // Changing reasoningEffort cancels in-flight, clears cache and resets step showOriginal.
+        val effortBase =
+            base.copy(
+                thinkingTranslateModel = "gpt-4.1-mini",
+                thinkingTranslateKeyRev = 2L,
+                thinkingTranslateReasoningEffort = "none",
+            )
+        store.reconcileHostSettings("host-a", effortBase)
+        val effortCached =
+            makeKey(
+                backend = "host-a",
+                model = "gpt-4.1-mini",
+                keyRev = 2L,
+                text = "effort-cached",
+                reasoningEffort = "none",
+            )
+        store.putForTest(effortCached, ThinkingTranslationState.Translated("无思考译文"))
+        store.toggleStepShowOriginal("host-a", "step-1")
+        assertTrue(store.isStepShowingOriginal("host-a", "step-1"))
+        val effortInFlight =
+            makeKey(
+                backend = "host-a",
+                model = "gpt-4.1-mini",
+                keyRev = 2L,
+                text = "effort-inflight",
+                reasoningEffort = "none",
+            )
+        store.requestAuto(effortInFlight, "effort-inflight", bridge)
+        assertEquals(1, store.inFlightCount)
+
+        store.reconcileHostSettings(
+            "host-a",
+            effortBase.copy(thinkingTranslateReasoningEffort = "low"),
+        )
+        assertEquals(0, store.inFlightCount)
+        assertEquals(0, store.entryCount)
+        assertFalse(store.isStepShowingOriginal("host-a", "step-1"))
     }
 
     @Test
@@ -322,6 +366,10 @@ class ThinkingTranslationTest {
                         (params["thinking_translate_model"] as JsonPrimitive).content,
                     )
                     assertEquals(
+                        "none",
+                        (params["thinking_translate_reasoning_effort"] as JsonPrimitive).content,
+                    )
+                    assertEquals(
                         "",
                         (params["thinking_translate_api_key"] as JsonPrimitive).content,
                     )
@@ -331,6 +379,7 @@ class ThinkingTranslationTest {
                         put("thinking_translate_enabled", true)
                         put("thinking_translate_base_url", "https://api.example.com/v1")
                         put("thinking_translate_model", "gpt-4o-mini")
+                        put("thinking_translate_reasoning_effort", "none")
                         put("thinking_translate_has_key", false)
                         put("thinking_translate_key_rev", 3L)
                     }
@@ -341,14 +390,35 @@ class ThinkingTranslationTest {
         assertEquals("translated", tr.status)
         assertEquals("你好思考", tr.translation)
 
-        val testReply =
+        val testReplyOmitted =
             bridge.testThinkingTranslate(
                 backend = "host-a",
                 baseUrl = "https://api.example.com/v1",
                 apiKey = null,
                 model = "gpt-4o-mini",
+                reasoningEffort = null,
             )
-        assertTrue(testReply.ok)
+        assertTrue(testReplyOmitted.ok)
+
+        val testReplyEmpty =
+            bridge.testThinkingTranslate(
+                backend = "host-a",
+                baseUrl = "https://api.example.com/v1",
+                apiKey = null,
+                model = "gpt-4o-mini",
+                reasoningEffort = "",
+            )
+        assertTrue(testReplyEmpty.ok)
+
+        val testReplyNone =
+            bridge.testThinkingTranslate(
+                backend = "host-a",
+                baseUrl = "https://api.example.com/v1",
+                apiKey = null,
+                model = "gpt-4o-mini",
+                reasoningEffort = "none",
+            )
+        assertTrue(testReplyNone.ok)
 
         val updated =
             bridge.setThinkingTranslateSettings(
@@ -357,10 +427,12 @@ class ThinkingTranslationTest {
                     enabled = true,
                     baseUrl = "https://api.example.com/v1",
                     model = "gpt-4o-mini",
+                    reasoningEffort = "none",
                     apiKey = "",
                 ),
             )
         assertTrue(updated.thinkingTranslateReady)
+        assertEquals("none", updated.thinkingTranslateReasoningEffort)
         assertFalse(updated.thinkingTranslateHasKey)
         assertEquals(3L, updated.thinkingTranslateKeyRev)
 
@@ -368,12 +440,19 @@ class ThinkingTranslationTest {
         val translateCall = coreCalls.first {
             (it.params["method"] as JsonPrimitive).content == "system.translate_thinking"
         }
-        val testCall = coreCalls.first {
+        val testCalls = coreCalls.filter {
             (it.params["method"] as JsonPrimitive).content == "system.test_thinking_translate"
         }
+        assertEquals(3, testCalls.size)
+        val firstTestParams = testCalls[0].params["params"]!!.jsonObject
+        val secondTestParams = testCalls[1].params["params"]!!.jsonObject
+        val thirdTestParams = testCalls[2].params["params"]!!.jsonObject
+        assertFalse(firstTestParams.containsKey("reasoning_effort"))
+        assertEquals("", (secondTestParams["reasoning_effort"] as JsonPrimitive).content)
+        assertEquals("none", (thirdTestParams["reasoning_effort"] as JsonPrimitive).content)
         assertEquals(THINKING_TRANSLATE_TIMEOUT_MS, translateCall.timeoutMs)
-        assertEquals(THINKING_TRANSLATE_TIMEOUT_MS, testCall.timeoutMs)
-        assertEquals(35_000L, THINKING_TRANSLATE_TIMEOUT_MS)
+        assertEquals(THINKING_TRANSLATE_TIMEOUT_MS, testCalls[0].timeoutMs)
+        assertEquals(50_000L, THINKING_TRANSLATE_TIMEOUT_MS)
     }
 
     @Test
@@ -444,6 +523,33 @@ class ThinkingTranslationTest {
         assertTrue(sameOriginDraft.canTest(savedBase, savedHasKey = true))
         assertNull(sameOriginDraft.toSetPatch().apiKey)
         assertNull(sameOriginDraft.toTestApiKey())
+
+        // Reasoning effort validation: allows "", none, low, medium, high, xhigh; rejects max.
+        for (effort in listOf("", "none", "low", "medium", "high", "xhigh")) {
+            assertTrue(
+                "should allow effort=$effort",
+                ThinkingTranslateDraft.validReasoningEffort(effort),
+            )
+            assertNull(
+                sameOriginDraft
+                    .copy(reasoningEffort = effort)
+                    .problem(savedBase, savedHasKey = true),
+            )
+            assertTrue(
+                sameOriginDraft
+                    .copy(reasoningEffort = effort)
+                    .canTest(savedBase, savedHasKey = true),
+            )
+        }
+        assertFalse(ThinkingTranslateDraft.validReasoningEffort("max"))
+        assertFalse(ThinkingTranslateDraft.validReasoningEffort("turbo"))
+        assertEquals(
+            Strings.settingsThinkingTranslateErrEffortInvalid(),
+            sameOriginDraft.copy(reasoningEffort = "max").problem(savedBase, savedHasKey = true),
+        )
+        assertFalse(
+            sameOriginDraft.copy(reasoningEffort = "max").canTest(savedBase, savedHasKey = true),
+        )
     }
 
     @Test
@@ -467,6 +573,7 @@ class ThinkingTranslationTest {
                           "thinking_translate_enabled": true,
                           "thinking_translate_base_url": "https://api.example.com/v1",
                           "thinking_translate_model": "gpt-4o-mini",
+                          "thinking_translate_reasoning_effort": "none",
                           "thinking_translate_has_key": true,
                           "thinking_translate_key_rev": 7,
                           "settings_ready": true
@@ -483,6 +590,7 @@ class ThinkingTranslationTest {
         assertTrue(cs!!.thinkingTranslateEnabled)
         assertEquals("https://api.example.com/v1", cs.thinkingTranslateBaseUrl)
         assertEquals("gpt-4o-mini", cs.thinkingTranslateModel)
+        assertEquals("none", cs.thinkingTranslateReasoningEffort)
         assertTrue(cs.thinkingTranslateHasKey)
         assertEquals(7L, cs.thinkingTranslateKeyRev)
         assertTrue(cs.thinkingTranslateReady)
@@ -682,5 +790,149 @@ class ThinkingTranslationTest {
             next()
         }
         assertEquals(ThinkingTranslationState.Idle, uiState2.value)
+    }
+
+    @Test
+    fun driveSegmentsRespectsMaxConcurrencyAndStopsDispatchOnCancel() = runBlocking {
+        val transport = InMemoryHubTransport()
+        val bridge = testBridge(transport)
+        val active = AtomicInteger(0)
+        val maxActive = AtomicInteger(0)
+        val startedTexts = mutableListOf<String>()
+        val firstTwoStarted = CountDownLatch(2)
+        val releaseFirstTwo = CountDownLatch(1)
+        val store =
+            ThinkingTranslationStore(
+                ioDispatcher = Dispatchers.IO,
+                publish = { it() },
+                translateCall = { _, _, text, _, _ ->
+                    synchronized(startedTexts) { startedTexts.add(text) }
+                    val cur = active.incrementAndGet()
+                    maxActive.accumulateAndGet(cur, ::maxOf)
+                    if (text == "seg-0" || text == "seg-1") {
+                        firstTwoStarted.countDown()
+                        releaseFirstTwo.await(5, TimeUnit.SECONDS)
+                    }
+                    active.decrementAndGet()
+                    ThinkingTranslateReply("translated", "tr-$text")
+                },
+            )
+        val requests =
+            (0 until 5).map { i -> ThinkingSegmentRequest(makeKey(text = "seg-$i"), "seg-$i") }
+
+        val driver =
+            launch(Dispatchers.Default) {
+                store.driveSegments(requests, manual = false, bridge = bridge, maxConcurrent = 2)
+            }
+        assertTrue(firstTwoStarted.await(5, TimeUnit.SECONDS))
+        Thread.sleep(100)
+        assertEquals(2, maxActive.get())
+        assertEquals(2, startedTexts.size)
+
+        // Cancel the driver queue (simulating collapse / leaving / backgrounding).
+        driver.cancel()
+        driver.join()
+
+        // Release the 2 in-flight singleflight requests; segments 2..4 must NEVER be dispatched.
+        releaseFirstTwo.countDown()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (store.inFlightCount > 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertEquals(2, startedTexts.size)
+        assertEquals(
+            ThinkingTranslationState.Translated("tr-seg-0"),
+            store.peekState(requests[0].key),
+        )
+        assertEquals(
+            ThinkingTranslationState.Translated("tr-seg-1"),
+            store.peekState(requests[1].key),
+        )
+        assertEquals(ThinkingTranslationState.Idle, store.peekState(requests[2].key))
+    }
+
+    @Test
+    fun driveSegmentsRetryOnlyFailedSkipsTranslatedSegments() = runBlocking {
+        val transport = InMemoryHubTransport()
+        val bridge = testBridge(transport)
+        val called = mutableListOf<String>()
+        val store =
+            ThinkingTranslationStore(
+                ioDispatcher = Dispatchers.Unconfined,
+                publish = { it() },
+                translateCall = { _, _, text, _, manual ->
+                    assertTrue(manual)
+                    called.add(text)
+                    ThinkingTranslateReply("translated", "fixed-$text")
+                },
+            )
+        val k0 = makeKey(text = "ok-seg")
+        val k1 = makeKey(text = "failed-seg")
+        val k2 = makeKey(text = "idle-seg")
+        store.putForTest(k0, ThinkingTranslationState.Translated("already-ok"))
+        store.putForTest(k1, ThinkingTranslationState.Failed(manual = false))
+
+        store.driveSegments(
+            requests =
+                listOf(
+                    ThinkingSegmentRequest(k0, "ok-seg"),
+                    ThinkingSegmentRequest(k1, "failed-seg"),
+                    ThinkingSegmentRequest(k2, "idle-seg"),
+                ),
+            manual = true,
+            bridge = bridge,
+            retryOnlyFailed = true,
+        )
+        assertEquals(listOf("failed-seg"), called)
+        assertEquals(ThinkingTranslationState.Translated("already-ok"), store.peekState(k0))
+        assertEquals(ThinkingTranslationState.Translated("fixed-failed-seg"), store.peekState(k1))
+        assertEquals(ThinkingTranslationState.Idle, store.peekState(k2))
+    }
+
+    @Test
+    fun assignThinkingAutoBudgetUsesUnicodeCodePointsAndCapsAt24k() {
+        val segs =
+            listOf(
+                ThinkingSegment(
+                    text = "😀".repeat(12_000),
+                    separator = "\n\n",
+                    passthrough = false,
+                    open = false,
+                ),
+                ThinkingSegment(
+                    text = "```go\nval a = 1\n```",
+                    separator = "\n\n",
+                    passthrough = true,
+                    open = false,
+                ),
+                ThinkingSegment(
+                    text = "😀".repeat(12_000),
+                    separator = "\n\n",
+                    passthrough = false,
+                    open = false,
+                ),
+                ThinkingSegment(
+                    text = "tail overflow segment",
+                    separator = "\n\n",
+                    passthrough = false,
+                    open = false,
+                ),
+                ThinkingSegment(
+                    text = "open streaming",
+                    separator = "",
+                    passthrough = false,
+                    open = true,
+                ),
+            )
+        val budgeted = assignThinkingAutoBudget(segs, maxAutoRunes = 24_000)
+        assertEquals(3, budgeted.size)
+        assertTrue(budgeted[0].withinAutoBudget)
+        assertEquals(0, budgeted[0].segmentIndex)
+        assertEquals(12_000, budgeted[0].runes)
+        assertTrue(budgeted[1].withinAutoBudget)
+        assertEquals(2, budgeted[1].segmentIndex)
+        assertEquals(12_000, budgeted[1].runes)
+        assertFalse(budgeted[2].withinAutoBudget)
+        assertEquals(3, budgeted[2].segmentIndex)
     }
 }

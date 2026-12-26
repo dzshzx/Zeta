@@ -167,6 +167,7 @@ rules=(
   "$P/ui/chat/WorkTimeline.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/chat/FileActivityCard.kt|local-chat chat-motion-and-keyboard"
   "$P/ui/chat/FilePreviewHost.kt|local-chat chat-motion-and-keyboard"
+  "$P/core/ThinkingSegmenter.kt|local-chat thinking-translate"
   "$P/core/ThinkingTranslation.kt|local-chat thinking-translate fast-gui"
   "$P/core/EffortLevels.kt|$main fast-gui"
   "$P/core/DeviceSettingsStore.kt|$main thinking-translate fast-gui"
@@ -187,6 +188,7 @@ rules=(
   "$P/ui/*|local-chat"
   # 手机快速操作（FastGUI）引擎、协议设置与中枢路由
   "helper/fastgui/*|$main fast-gui"
+  "helper/thinktranslate/*|$main thinking-translate"
   "helper/internal/phonehub/*|$main fast-gui"
   "helper/internal/phoneuse/*|$main fast-gui"
   "helper/internal/sysops/settings.go|$main thinking-translate fast-gui"

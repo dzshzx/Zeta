@@ -15156,6 +15156,13 @@ object Strings {
     fun chatThinkingTranslate(): String = catalog.say("chatThinkingTranslate")
 
     /**
+     * 「继续翻译」
+     *
+     * 展开的思考块超出自动翻译上限后，手动续翻剩余未译段落的轻量按钮。
+     */
+    fun chatThinkingContinueTranslate(): String = catalog.say("chatThinkingContinueTranslate")
+
+    /**
      * 「重试」
      *
      * 思考块翻译失败静默回退原文后，手动重新尝试翻译的轻量按钮。
@@ -15296,6 +15303,27 @@ object Strings {
     fun settingsThinkingTranslateModelFooter(): String = catalog.say("settingsThinkingTranslateModelFooter")
 
     /**
+     * 「思考强度」
+     *
+     * 思维链翻译配置页思考强度下拉项标题。
+     */
+    fun settingsThinkingTranslateReasoningEffort(): String = catalog.say("settingsThinkingTranslateReasoningEffort")
+
+    /**
+     * 「留作「跟随默认」时不传思考强度参数；默认开启思考的模型可手动设为「不思考」或更低档位以加快翻译。」
+     *
+     * 思维链翻译配置页思考强度分组底部说明。
+     */
+    fun settingsThinkingTranslateReasoningEffortFooter(): String = catalog.say("settingsThinkingTranslateReasoningEffortFooter")
+
+    /**
+     * 「跟随默认」
+     *
+     * 思维链翻译思考强度不显式指定（空串）时的选项显示名。
+     */
+    fun settingsThinkingTranslateEffortDefault(): String = catalog.say("settingsThinkingTranslateEffortDefault")
+
+    /**
      * 「测试连接」
      *
      * 思维链翻译配置页测试当前表单配置连通性的按钮标题。
@@ -15371,6 +15399,13 @@ object Strings {
      * API Key 含非法空白或控制字符时的校验提示。
      */
     fun settingsThinkingTranslateErrKeyInvalid(): String = catalog.say("settingsThinkingTranslateErrKeyInvalid")
+
+    /**
+     * 「不支持的思考强度档位」
+     *
+     * 思维链翻译思考强度取值不在允许列表时的校验提示。
+     */
+    fun settingsThinkingTranslateErrEffortInvalid(): String = catalog.say("settingsThinkingTranslateErrEffortInvalid")
 
     /**
      * 「手机快速操作（FastGUI）」

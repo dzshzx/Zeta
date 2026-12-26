@@ -46,6 +46,9 @@ func TestHostThinkingTranslateSettingsSaveAndTestConnection(t *testing.T) {
 			if v, ok := params["thinking_translate_model"].(string); ok {
 				stored.ThinkingTranslateModel = v
 			}
+			if v, ok := params["thinking_translate_reasoning_effort"].(string); ok {
+				stored.ThinkingTranslateReasoningEffort = v
+			}
 			if v, ok := params["thinking_translate_api_key"].(string); ok {
 				if v == "" {
 					if stored.ThinkingTranslateHasKey {
@@ -77,7 +80,7 @@ func TestHostThinkingTranslateSettingsSaveAndTestConnection(t *testing.T) {
 	// 1. 入口行可见且初始为「未开启」。
 	f.see(zh.HarnesscfgThinkingTranslate(), zh.HarnesscfgThinkingTranslateOff())
 
-	// 2. 点开表单弹窗，校验 4 项、轻量非推理模型提示与测试连接按钮。
+	// 2. 点开表单弹窗，校验配置项、轻量非推理模型提示、思考强度下拉（剔除 max）与测试连接按钮。
 	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgThinkingTranslate()))
 	f.see(
 		zh.HarnesscfgThinkingTranslateEnabled(),
@@ -85,8 +88,18 @@ func TestHostThinkingTranslateSettingsSaveAndTestConnection(t *testing.T) {
 		zh.HarnesscfgThinkingTranslateAPIKey(),
 		zh.HarnesscfgThinkingTranslateModel(),
 		zh.HarnesscfgThinkingTranslateModelNote(),
+		zh.HarnesscfgAgentEffort(),
+		zh.HarnesscfgThinkingTranslateReasoningEffortNote(),
 		zh.HarnesscfgThinkingTranslateTest(),
 	)
+	f.press(zh.HarnesscfgAgentEffort())
+	f.see(zh.HarnesscfgFastGUIEffortDefault(), EffortLabel("none"), EffortLabel("low"), EffortLabel("medium"), EffortLabel("high"), EffortLabel("xhigh"))
+	if f.tt.HasText(EffortLabel("max")) {
+		t.Fatalf("思维链翻译思考强度下拉绝不能包含 %q", EffortLabel("max"))
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.refresh()
+	f.pick(zh.HarnesscfgAgentEffort(), EffortLabel("none"))
 
 	// 3. 空配置点测试连接：拦截提示且不发请求，切英文后报错即时更新。
 	f.click(zh.HarnesscfgThinkingTranslateTest())
@@ -112,7 +125,8 @@ func TestHostThinkingTranslateSettingsSaveAndTestConnection(t *testing.T) {
 	}
 	if len(testReqs) != 1 || testReqs[0].BaseURL == nil || *testReqs[0].BaseURL != "https://api.example.com/v1" ||
 		testReqs[0].APIKey == nil || *testReqs[0].APIKey != "sk-secret-123" ||
-		testReqs[0].Model == nil || *testReqs[0].Model != "gpt-4o-mini" {
+		testReqs[0].Model == nil || *testReqs[0].Model != "gpt-4o-mini" ||
+		testReqs[0].ReasoningEffort == nil || *testReqs[0].ReasoningEffort != "none" {
 		t.Fatalf("测试连接入参不对：%+v", testReqs)
 	}
 
@@ -133,17 +147,29 @@ func TestHostThinkingTranslateSettingsSaveAndTestConnection(t *testing.T) {
 	if got, _ := lastSetParams["thinking_translate_api_key"].(string); got != "sk-secret-123" {
 		t.Fatalf("未写入 thinking_translate_api_key：%+v", lastSetParams)
 	}
+	if got, ok := lastSetParams["thinking_translate_reasoning_effort"].(string); !ok || got != "none" {
+		t.Fatalf("未写入 thinking_translate_reasoning_effort=none：%+v", lastSetParams)
+	}
 	f.see(zh.HarnesscfgThinkingTranslateOn("gpt-4o-mini"))
 
-	// 6. 重新打开弹窗：不回显已存密钥原文，显示「留空则保持不变」与「清除已存密钥」。
+	// 6. 重新打开弹窗：不回显已存密钥原文，显示「留空则保持不变」与「清除已存密钥」，且回显已存思考强度。
 	f.press(zh.HarnesscfgOpenEntry(zh.HarnesscfgThinkingTranslate()))
 	if f.tt.HasText("sk-secret-123") {
 		t.Fatal("已存 API Key 绝不能回显明文")
+	}
+	if f.host.translateForm.reasoningEffort != "none" {
+		t.Fatalf("重开弹窗应回显已存思考强度 none，实际 %q", f.host.translateForm.reasoningEffort)
 	}
 	if keyField, ok := f.tt.AccessByRole(ui.RoleTextField, zh.HarnesscfgThinkingTranslateAPIKey()); !ok || keyField.Value != "" {
 		t.Fatalf("API Key 输入框应为空，实际 ok=%v val=%q", ok, keyField.Value)
 	}
 	f.see(zh.HarnesscfgThinkingTranslateClearKey())
+	// 切回「跟随默认」（""）并测试连接：必须显式透传非 nil 空串以覆盖主机已存值。
+	f.pick(zh.HarnesscfgAgentEffort(), zh.HarnesscfgFastGUIEffortDefault())
+	f.click(zh.HarnesscfgThinkingTranslateTest())
+	if len(testReqs) != 3 || testReqs[2].ReasoningEffort == nil || *testReqs[2].ReasoningEffort != "" {
+		t.Fatalf("切回跟随默认后试连应显式发送空串 ReasoningEffort：%+v", testReqs)
+	}
 
 	// 7. 更改 Base URL 到不同源站且未填新密钥/未清除：展示警告并拦截保存与试连。
 	f.host.translateForm.baseURL = "https://other.example.org/v1"

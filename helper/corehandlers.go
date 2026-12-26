@@ -83,6 +83,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 		if prev.ThinkingTranslateEnabled == next.ThinkingTranslateEnabled &&
 			prev.ThinkingTranslateBaseURL == next.ThinkingTranslateBaseURL &&
 			prev.ThinkingTranslateModel == next.ThinkingTranslateModel &&
+			prev.ThinkingTranslateReasoningEffort == next.ThinkingTranslateReasoningEffort &&
 			prev.ThinkingTranslateHasKey == next.ThinkingTranslateHasKey &&
 			prev.ThinkingTranslateKeyRev == next.ThinkingTranslateKeyRev {
 			return
@@ -222,10 +223,11 @@ func newThinkingTranslateService(store *sysops.SettingsStore) *thinktranslate.Se
 		return thinktranslate.NewService(thinktranslate.Config{})
 	}
 	return thinktranslate.NewService(thinktranslate.Config{
-		Enabled: snap.ThinkingTranslateEnabled,
-		BaseURL: snap.ThinkingTranslateBaseURL,
-		APIKey:  apiKey,
-		Model:   snap.ThinkingTranslateModel,
+		Enabled:         snap.ThinkingTranslateEnabled,
+		BaseURL:         snap.ThinkingTranslateBaseURL,
+		APIKey:          apiKey,
+		Model:           snap.ThinkingTranslateModel,
+		ReasoningEffort: snap.ThinkingTranslateReasoningEffort,
 	})
 }
 
@@ -236,9 +238,10 @@ func syncThinkingTranslateService(store *sysops.SettingsStore, svc *thinktransla
 	// 关闭开关或无密钥时直接按已提交快照更新，避免二次读密钥文件失败导致运行态与已广播状态失步。
 	if !snap.ThinkingTranslateEnabled || !snap.ThinkingTranslateHasKey {
 		if err := svc.UpdateConfig(thinktranslate.Config{
-			Enabled: snap.ThinkingTranslateEnabled,
-			BaseURL: snap.ThinkingTranslateBaseURL,
-			Model:   snap.ThinkingTranslateModel,
+			Enabled:         snap.ThinkingTranslateEnabled,
+			BaseURL:         snap.ThinkingTranslateBaseURL,
+			Model:           snap.ThinkingTranslateModel,
+			ReasoningEffort: snap.ThinkingTranslateReasoningEffort,
 		}); err != nil {
 			log.Printf("热更新思维链翻译服务失败，已停用翻译服务：%v", sanitizeThinkingError(err.Error()))
 			_ = svc.UpdateConfig(thinktranslate.Config{})
@@ -256,10 +259,11 @@ func syncThinkingTranslateService(store *sysops.SettingsStore, svc *thinktransla
 		return
 	}
 	if err := svc.UpdateConfig(thinktranslate.Config{
-		Enabled: latestSnap.ThinkingTranslateEnabled,
-		BaseURL: latestSnap.ThinkingTranslateBaseURL,
-		APIKey:  apiKey,
-		Model:   latestSnap.ThinkingTranslateModel,
+		Enabled:         latestSnap.ThinkingTranslateEnabled,
+		BaseURL:         latestSnap.ThinkingTranslateBaseURL,
+		APIKey:          apiKey,
+		Model:           latestSnap.ThinkingTranslateModel,
+		ReasoningEffort: latestSnap.ThinkingTranslateReasoningEffort,
 	}); err != nil {
 		log.Printf("热更新思维链翻译服务失败，已停用翻译服务：%v", sanitizeThinkingError(err.Error(), apiKey))
 		_ = svc.UpdateConfig(thinktranslate.Config{})
@@ -338,15 +342,24 @@ func (h *thinkingTranslateHandler) handleTest(ctx context.Context, raw json.RawM
 			return nil, errors.New("bad params: " + err.Error())
 		}
 	}
-	var storedBaseURL, storedModel, storedKey string
-	if p.BaseURL == nil || p.Model == nil || p.APIKey == nil {
+	var storedBaseURL, storedModel, storedEffort, storedKey string
+	if p.APIKey == nil {
 		storedSnap, key, err := h.store.ReadThinkingTranslateConfig()
 		if err != nil {
 			return coreapi.ThinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error())}, nil
 		}
 		storedBaseURL = strings.TrimSpace(storedSnap.ThinkingTranslateBaseURL)
 		storedModel = strings.TrimSpace(storedSnap.ThinkingTranslateModel)
+		storedEffort = strings.TrimSpace(storedSnap.ThinkingTranslateReasoningEffort)
 		storedKey = key
+	} else if p.BaseURL == nil || p.Model == nil || p.ReasoningEffort == nil {
+		storedSnap, _, err := h.store.ReadSnapshot()
+		if err != nil {
+			return coreapi.ThinkingTranslateTestResult{OK: false, Error: sanitizeThinkingError(err.Error())}, nil
+		}
+		storedBaseURL = strings.TrimSpace(storedSnap.ThinkingTranslateBaseURL)
+		storedModel = strings.TrimSpace(storedSnap.ThinkingTranslateModel)
+		storedEffort = strings.TrimSpace(storedSnap.ThinkingTranslateReasoningEffort)
 	}
 	baseURL := storedBaseURL
 	if p.BaseURL != nil {
@@ -356,8 +369,15 @@ func (h *thinkingTranslateHandler) handleTest(ctx context.Context, raw json.RawM
 	if p.Model != nil {
 		model = strings.TrimSpace(*p.Model)
 	}
+	effort := storedEffort
+	if p.ReasoningEffort != nil {
+		effort = strings.TrimSpace(*p.ReasoningEffort)
+	}
 	if err := sysops.ValidateThinkingTranslateEndpoint(baseURL, model, false); err != nil {
 		return nil, err
+	}
+	if !sessionproto.ValidOpenAIReasoningEffort(effort) {
+		return nil, locales.Err("errFastGUIReasoningEffort")
 	}
 
 	var apiKey string
@@ -379,9 +399,10 @@ func (h *thinkingTranslateHandler) handleTest(ctx context.Context, raw json.RawM
 		probeFn = thinktranslate.Probe
 	}
 	if err := probeFn(ctx, thinktranslate.Config{
-		BaseURL: baseURL,
-		APIKey:  apiKey,
-		Model:   model,
+		BaseURL:         baseURL,
+		APIKey:          apiKey,
+		Model:           model,
+		ReasoningEffort: effort,
 	}); err != nil {
 		return coreapi.ThinkingTranslateTestResult{
 			OK:    false,

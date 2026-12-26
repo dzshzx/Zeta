@@ -34,9 +34,9 @@ func waitCond(t *testing.T, tt uiTesterFrame, cond func() bool, msg string) {
 }
 
 func TestThinkingTranslateStoreLRUDualBoundsAndInvalidation(t *testing.T) {
-	// 1. 默认上限 256 条 / 4 MiB。
+	// 1. 默认上限 2048 条 / 4 MiB（与 helper/thinktranslate 对齐）。
 	def := NewThinkingTranslateStore(0, 0)
-	if def.MaxEntries() != 256 || def.MaxBytes() != 4<<20 {
+	if def.MaxEntries() != 2048 || def.MaxBytes() != 4<<20 {
 		t.Fatalf("默认缓存上限不对：entries=%d bytes=%d", def.MaxEntries(), def.MaxBytes())
 	}
 
@@ -319,14 +319,14 @@ func TestThinkingTranslateCollapsedZeroRequestsAndLiveVsHistoryGating(t *testing
 	}
 	mu.Unlock()
 
-	// 5. 进行中的思考步展开不触发翻译。
+	// 5. 进行中的思考步展开：仅未闭合尾段时不发请求（零浪费）。
 	uitest.Click(t, tt, runningText)
 	tt.Frame()
 	mu.Lock()
 	gotCalls = len(calls)
 	mu.Unlock()
 	if gotCalls != 2 {
-		t.Fatalf("进行中思考步展开不应触发翻译，实际调用 %d 次", gotCalls)
+		t.Fatalf("仅含未闭合尾段的进行中思考步展开不应触发翻译，实际调用 %d 次", gotCalls)
 	}
 }
 
@@ -1002,5 +1002,533 @@ func TestThinkingTranslateAttemptListNoStaleDuplicatesOnDeleteAndRetry(t *testin
 	}
 	if got := store.attemptStateLocked(k0); got != ThinkingTranslateSkipped {
 		t.Fatalf("更新/重试移至队尾的 k0 不应被提前淘汰，实际 %v", got)
+	}
+}
+
+func makeProseParagraph(label string, minLen int) string {
+	base := "Thinking paragraph " + label + " analyzing the streaming translation pipeline and prefix stability. "
+	var out string
+	for len(out) < minLen {
+		out += base
+	}
+	return out[:minLen]
+}
+
+func TestThinkingTranslateReasoningEffortKeyAndInvalidation(t *testing.T) {
+	store := NewThinkingTranslateStore(32, 1<<20)
+	cfgA := ThinkingTranslateConfig{
+		Backend:         "host-a",
+		Enabled:         true,
+		BaseURL:         "https://a.example/v1",
+		Model:           "m1",
+		ReasoningEffort: "low",
+		KeyRev:          1,
+	}
+	cfgB := ThinkingTranslateConfig{
+		Backend:         "host-b",
+		Enabled:         true,
+		BaseURL:         "https://b.example/v1",
+		Model:           "m1",
+		ReasoningEffort: "low",
+		KeyRev:          1,
+	}
+	okCall := func(_ context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "tr:" + text}, nil
+	}
+	store.Start(context.Background(), 1, cfgA, "zh-Hans", "seg-effort", false, okCall, nil)
+	store.Start(context.Background(), 1, cfgB, "zh-Hans", "seg-effort", false, okCall, nil)
+	store.WaitPending()
+
+	// 同主机变更 ReasoningEffort：应清 host-a 译文并保留 host-b。
+	cfgANone := cfgA
+	cfgANone.ReasoningEffort = "none"
+	if st, _ := store.Lookup(cfgANone, "zh-Hans", "seg-effort"); st != ThinkingTranslateIdle {
+		t.Fatalf("ReasoningEffort 变更后 host-a 旧译文应清空，实际 %v", st)
+	}
+	if st, tr := store.Lookup(cfgB, "zh-Hans", "seg-effort"); st != ThinkingTranslateTranslated || tr != "tr:seg-effort" {
+		t.Fatalf("host-a 变更 ReasoningEffort 不应影响 host-b 缓存：st=%v tr=%q", st, tr)
+	}
+
+	// 变更 ReasoningEffort 应取消在途请求。
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+	store.Start(context.Background(), 2, cfgANone, "zh-Hans", "seg-inflight", false, func(ctx context.Context, _, _ string, _ bool) (ThinkingTranslateResult, error) {
+		started <- struct{}{}
+		<-ctx.Done()
+		canceled <- struct{}{}
+		return ThinkingTranslateResult{}, ctx.Err()
+	}, nil)
+	<-started
+	cfgAHigh := cfgANone
+	cfgAHigh.ReasoningEffort = "high"
+	store.SyncConfig(cfgAHigh)
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("ReasoningEffort 变更后未取消该主机在途翻译请求")
+	}
+	store.WaitPending()
+
+	// 仅轮换 KeyRev 不应丢弃同 ReasoningEffort 下的有效译文。
+	store.Start(context.Background(), 3, cfgAHigh, "zh-Hans", "seg-keyrev", false, okCall, nil)
+	store.WaitPending()
+	cfgAHighKey2 := cfgAHigh
+	cfgAHighKey2.KeyRev = 2
+	if st, tr := store.Lookup(cfgAHighKey2, "zh-Hans", "seg-keyrev"); st != ThinkingTranslateTranslated || tr != "tr:seg-keyrev" {
+		t.Fatalf("仅 KeyRev 轮换不应丢弃有效译文：st=%v tr=%q", st, tr)
+	}
+}
+
+func TestThinkingTranslateStreamingSegmentedAndTransition(t *testing.T) {
+	ch := New()
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-stream",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	var mu sync.Mutex
+	calls := map[string]int{}
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(_ context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		mu.Lock()
+		calls[text]++
+		mu.Unlock()
+		return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "ZH:" + text[:18]}, nil
+	}
+
+	seg0 := makeProseParagraph("seg0", 200)
+	fence := "```go\nfunc hello() { return }\n```"
+	tail := "Still streaming final sentence without blank line"
+	runningBody := seg0 + "\n\n" + fence + "\n\n" + tail
+
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-stream",
+		Steps: []items.Step{{
+			Kind:     items.Thinking,
+			ID:       "th-stream",
+			Thinking: true,
+			Live:     true,
+			Text:     runningBody,
+		}},
+	}})
+	tt := newTester(t, ch, 800, 900, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	// 折叠态零请求，且 LivePreview 保持纯原文。
+	if !tt.HasText(tail) {
+		t.Fatalf("折叠态运行中思考步应展示纯原文 LivePreview：%q", tt.Texts())
+	}
+	mu.Lock()
+	if len(calls) != 0 {
+		t.Fatalf("折叠态运行中思考步不应触发任何请求，实际 %+v", calls)
+	}
+	mu.Unlock()
+
+	// 展开运行中思考步：仅闭合正文段 seg0 触发翻译；围栏代码块与未闭合尾段保持原文且不发请求。
+	uitest.Click(t, tt, tail)
+	waitCond(t, tt, func() bool { return tt.HasText("ZH:" + seg0[:18]) }, "运行中思考步展开后未自动翻译已闭合首段")
+	if !tt.HasText("func hello() { return }") || !tt.HasText(tail) {
+		t.Fatalf("围栏代码块与未闭合尾段应原样保留：%q", tt.Texts())
+	}
+	mu.Lock()
+	if calls[seg0] != 1 || calls[fence] != 0 || calls[tail] != 0 || len(calls) != 1 {
+		t.Fatalf("运行中只应翻译闭合正文段 seg0，实际 calls=%+v", calls)
+	}
+	mu.Unlock()
+
+	// 运行结束（running: true -> false）：seg0 命中缓存零重翻，围栏代码块仍直通，原尾段闭合后被翻译 1 次。
+	sec := 4
+	finishedTail := tail + " and now completed."
+	finishedBody := seg0 + "\n\n" + fence + "\n\n" + finishedTail
+	tester.Update(tt, func() {
+		ch.SetItems([]items.Item{{
+			Kind: items.Work,
+			ID:   "w-stream",
+			Steps: []items.Step{{
+				Kind:     items.Thinking,
+				ID:       "th-stream",
+				Thinking: false,
+				Live:     true,
+				Seconds:  &sec,
+				Text:     finishedBody,
+			}},
+		}})
+	})
+	waitCond(t, tt, func() bool { return tt.HasText("ZH:" + finishedTail[:18]) }, "结束后原未闭合尾段未自动翻译")
+	mu.Lock()
+	if calls[seg0] != 1 || calls[fence] != 0 || calls[finishedTail] != 1 || len(calls) != 2 {
+		t.Fatalf("running->finished 转换不应重翻 seg0 且不应翻译围栏块，实际 calls=%+v", calls)
+	}
+	mu.Unlock()
+}
+
+func TestThinkingTranslateMaxTwoConcurrentAndCancelQueue(t *testing.T) {
+	ch := New()
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-conc",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	var curInFlight, maxInFlight, totalCalls atomic.Int32
+	gate := make(chan struct{})
+	started := make(chan string, 10)
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(ctx context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		cur := curInFlight.Add(1)
+		defer curInFlight.Add(-1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		totalCalls.Add(1)
+		started <- text[:22]
+		select {
+		case <-ctx.Done():
+			return ThinkingTranslateResult{}, ctx.Err()
+		case <-gate:
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "T:" + text[:22]}, nil
+		}
+	}
+
+	// 用围栏代码块分隔出 5 个独立闭合正文段。
+	fence := "```txt\ncode\n```"
+	segs := []string{
+		makeProseParagraph("c0", 200),
+		makeProseParagraph("c1", 200),
+		makeProseParagraph("c2", 200),
+		makeProseParagraph("c3", 200),
+		makeProseParagraph("c4", 200),
+	}
+	body := segs[0] + "\n\n" + fence + "\n\n" + segs[1] + "\n\n" + fence + "\n\n" + segs[2] + "\n\n" + fence + "\n\n" + segs[3] + "\n\n" + fence + "\n\n" + segs[4]
+	sec := 8
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-conc",
+		Steps: []items.Step{{
+			Kind:    items.Thinking,
+			ID:      "th-conc",
+			Live:    true,
+			Seconds: &sec,
+			Text:    body,
+		}},
+	}})
+	tt := newTester(t, ch, 800, 900, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	uitest.Click(t, tt, locales.ChatThinkingDoneIn(8))
+	// 等待首批并发启动，确认最多并发 2 段且按自上而下顺序。
+	<-started
+	<-started
+	time.Sleep(30 * time.Millisecond)
+	tt.Frame()
+	if got := maxInFlight.Load(); got > 2 {
+		t.Fatalf("单思考块最多允许并发 2 段，实际 maxInFlight=%d", got)
+	}
+	if got := totalCalls.Load(); got != 2 {
+		t.Fatalf("首批应只发出 2 段请求，实际 %d", got)
+	}
+
+	// 取消后放行 gate：后续 3 段队列不得再被派发。
+	ch.CancelThinkingTranslations()
+	close(gate)
+	ch.thinkingTranslateStore().WaitPending()
+	tester.Refresh(tt)
+	time.Sleep(30 * time.Millisecond)
+	tt.Frame()
+	if got := totalCalls.Load(); got != 2 {
+		t.Fatalf("CancelThinkingTranslations 后不应再派发后续段队列，实际总调用 %d", got)
+	}
+}
+
+func TestThinkingTranslateAutoBudget24kAndContinueButton(t *testing.T) {
+	ch := New()
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-budget",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	var mu sync.Mutex
+	var autoTexts, manualTexts []string
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(_ context.Context, text, _ string, manual bool) (ThinkingTranslateResult, error) {
+		mu.Lock()
+		if manual {
+			manualTexts = append(manualTexts, text[:24])
+		} else {
+			autoTexts = append(autoTexts, text[:24])
+		}
+		mu.Unlock()
+		return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "B:" + text[:24]}, nil
+	}
+
+	// 构造总长度超过 24,000 runes 的实时思考块（16 个 ~1600 runes 段落，约 25,600 runes）。
+	fence := "```txt\nsep\n```"
+	parts := make([]string, 0, 16)
+	for i := range 16 {
+		parts = append(parts, makeProseParagraph("p"+string(rune('A'+i)), 1600))
+	}
+	var body string
+	for i, p := range parts {
+		if i > 0 {
+			body += "\n\n" + fence + "\n\n"
+		}
+		body += p
+	}
+
+	sec := 12
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-budget",
+		Steps: []items.Step{{
+			Kind:    items.Thinking,
+			ID:      "th-budget",
+			Live:    true,
+			Seconds: &sec,
+			Text:    body,
+		}},
+	}})
+	tt := newTester(t, ch, 800, 900, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	uitest.Click(t, tt, locales.ChatThinkingDoneIn(12))
+	// 15 * 1600 = 24000 正好触顶，第 16 段超出预算 -> 应出现「继续翻译」按钮且第 16 段仍为原文。
+	waitCond(t, tt, func() bool { return tt.HasText(locales.ChatThinkingContinueTranslate()) }, "超过 24k 自动预算后应展示「继续翻译」按钮")
+	mu.Lock()
+	autoCount := len(autoTexts)
+	mu.Unlock()
+	if autoCount != 15 {
+		t.Fatalf("24k 自动预算应恰好自动翻译前 15 段（24,000 runes），实际 %d 段", autoCount)
+	}
+	if tt.HasText("B:"+parts[15][:24]) || !tt.HasText(parts[15][:24]) {
+		t.Fatalf("超预算的第 16 段应保持原文：%q", tt.Texts())
+	}
+
+	// 点击「继续翻译」以 manual=true 续翻第 16 段，完成后变为「原文」切换按钮。
+	uitest.Click(t, tt, locales.ChatThinkingContinueTranslate())
+	waitCond(t, tt, func() bool {
+		return tt.HasText("B:"+parts[15][:24]) && tt.HasText(locales.ChatThinkingShowOriginal())
+	}, "点击「继续翻译」后未续翻剩余段并切换为「原文」按钮")
+	mu.Lock()
+	if len(manualTexts) != 1 {
+		t.Fatalf("继续翻译应仅以 manual=true 请求剩余 1 段，实际 %+v", manualTexts)
+	}
+	mu.Unlock()
+}
+
+func TestThinkingTranslatePartialFailureRetryOnlyFailedAndButtonPriority(t *testing.T) {
+	ch := New()
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-prio",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	fence := "```txt\nsep\n```"
+	seg0 := makeProseParagraph("ok0", 1600)
+	seg1 := makeProseParagraph("fl1", 1600)
+	var parts []string
+	parts = append(parts, seg0, seg1)
+	for i := range 14 {
+		parts = append(parts, makeProseParagraph("bk"+string(rune('A'+i)), 1600))
+	}
+	var body string
+	for i, p := range parts {
+		if i > 0 {
+			body += "\n\n" + fence + "\n\n"
+		}
+		body += p
+	}
+
+	var mu sync.Mutex
+	calls := map[string]int{}
+	var failSeg1 atomic.Bool
+	failSeg1.Store(true)
+	gate := make(chan struct{})
+	started := make(chan struct{}, 20)
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(_ context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		key := text[:24]
+		mu.Lock()
+		calls[key]++
+		mu.Unlock()
+		started <- struct{}{}
+		<-gate
+		if text == seg1 && failSeg1.Load() {
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusError}, nil
+		}
+		return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "P:" + key}, nil
+	}
+
+	sec := 9
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-prio",
+		Steps: []items.Step{{
+			Kind:    items.Thinking,
+			ID:      "th-prio",
+			Live:    true,
+			Seconds: &sec,
+			Text:    body,
+		}},
+	}})
+	tt := newTester(t, ch, 800, 900, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	hasExactText := func(want string) bool {
+		for _, txt := range tt.Texts() {
+			if txt == want {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 1. 在途态：仅显示「翻译中…」，绝不同时出现重试/继续翻译/原文/翻译按钮。
+	uitest.Click(t, tt, locales.ChatThinkingDoneIn(9))
+	<-started
+	tt.Frame()
+	if !hasExactText(locales.ChatThinkingTranslating()) ||
+		hasExactText(locales.CommonRetry()) ||
+		hasExactText(locales.ChatThinkingContinueTranslate()) ||
+		hasExactText(locales.ChatThinkingShowOriginal()) ||
+		hasExactText(locales.ChatThinkingTranslate()) {
+		t.Fatalf("在途态应严格仅显示「翻译中…」：%q", tt.Texts())
+	}
+
+	// 2. 放行 gate：前 15 段完成（seg1 失败、其余成功），第 16 段超预算。
+	// 优先级：重试 > 继续翻译 > 原文/译文 > 翻译 -> 必须仅显示「重试」！
+	close(gate)
+	waitCond(t, tt, func() bool { return hasExactText(locales.CommonRetry()) }, "存在失败段且无在途时应显示「重试」")
+	if hasExactText(locales.ChatThinkingTranslating()) ||
+		hasExactText(locales.ChatThinkingContinueTranslate()) ||
+		hasExactText(locales.ChatThinkingShowOriginal()) ||
+		hasExactText(locales.ChatThinkingTranslate()) {
+		t.Fatalf("失败态应严格仅显示「重试」：%q", tt.Texts())
+	}
+	// seg0 译文保留，seg1 保留原文。
+	if !tt.HasText("P:"+seg0[:24]) || !tt.HasText(seg1[:24]) {
+		t.Fatalf("部分失败应保留成功段译文且失败段回退原文：%q", tt.Texts())
+	}
+
+	// 3. 点击「重试」：仅补翻 seg1（绝不重翻 seg0，也不提前翻超预算的第 16 段）。
+	failSeg1.Store(false)
+	uitest.Click(t, tt, locales.CommonRetry())
+	waitCond(t, tt, func() bool { return hasExactText(locales.ChatThinkingContinueTranslate()) }, "失败段重试成功后仍有超预算段应显示「继续翻译」")
+	mu.Lock()
+	if calls[seg0[:24]] != 1 || calls[seg1[:24]] != 2 || calls[parts[15][:24]] != 0 {
+		t.Fatalf("重试应仅补翻失败段 seg1：calls=%+v", calls)
+	}
+	mu.Unlock()
+	if hasExactText(locales.ChatThinkingTranslating()) ||
+		hasExactText(locales.CommonRetry()) ||
+		hasExactText(locales.ChatThinkingShowOriginal()) ||
+		hasExactText(locales.ChatThinkingTranslate()) {
+		t.Fatalf("超预算态应严格仅显示「继续翻译」：%q", tt.Texts())
+	}
+
+	// 4. 点击「继续翻译」续翻第 16 段后，应严格仅显示「原文」。
+	uitest.Click(t, tt, locales.ChatThinkingContinueTranslate())
+	waitCond(t, tt, func() bool { return hasExactText(locales.ChatThinkingShowOriginal()) }, "全部完成后应显示「原文」")
+	if hasExactText(locales.ChatThinkingTranslating()) ||
+		hasExactText(locales.CommonRetry()) ||
+		hasExactText(locales.ChatThinkingContinueTranslate()) ||
+		hasExactText(locales.ChatThinkingTranslate()) {
+		t.Fatalf("已译态应严格仅显示「原文」：%q", tt.Texts())
+	}
+}
+
+func TestThinkingTranslateHistoricalInterruptedShowsContinueAndFinishesRemaining(t *testing.T) {
+	ch := New()
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-hist-resume",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	fence := "```txt\nsep\n```"
+	seg0 := makeProseParagraph("h0", 200)
+	seg1 := makeProseParagraph("h1", 200)
+	seg2 := makeProseParagraph("h2", 200)
+	seg3 := makeProseParagraph("h3", 200)
+	body := seg0 + "\n\n" + fence + "\n\n" + seg1 + "\n\n" + fence + "\n\n" + seg2 + "\n\n" + fence + "\n\n" + seg3
+
+	var mu sync.Mutex
+	calls := map[string]int{}
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(_ context.Context, text, _ string, manual bool) (ThinkingTranslateResult, error) {
+		if !manual {
+			return ThinkingTranslateResult{}, errors.New("unexpected auto translate on historical step")
+		}
+		key := text[:24]
+		mu.Lock()
+		calls[key]++
+		mu.Unlock()
+		return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "H:" + key}, nil
+	}
+
+	// 预先模拟前 2 段已译出写入共享 store（例如手动翻译到一半被切会话中断），后 2 段仍处于 Idle 且全部在 24k 预算内。
+	store := ch.thinkingTranslateStore()
+	store.Start(context.Background(), 99, cfg, "zh-Hans", seg0, true, ch.TranslateThinking, nil)
+	store.Start(context.Background(), 99, cfg, "zh-Hans", seg1, true, ch.TranslateThinking, nil)
+	store.WaitPending()
+
+	sec := 7
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-hist-resume",
+		Steps: []items.Step{{
+			Kind:    items.Thinking,
+			ID:      "th-hist-resume",
+			Live:    false,
+			Seconds: &sec,
+			Text:    body,
+		}},
+	}})
+	tt := newTester(t, ch, 800, 900, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	// 展开该历史步：前 2 段展示缓存译文，后 2 段仍为原文，按钮必须显示「继续翻译」而非「原文」。
+	uitest.Click(t, tt, locales.ChatThinkingDoneIn(7))
+	tt.Frame()
+	if !tt.HasText("H:"+seg0[:24]) || !tt.HasText("H:"+seg1[:24]) {
+		t.Fatalf("历史步已译前两段应展示缓存译文：%q", tt.Texts())
+	}
+	if !tt.HasText(seg2[:24]) || !tt.HasText(seg3[:24]) {
+		t.Fatalf("历史步未译后两段应保留原文：%q", tt.Texts())
+	}
+	if !tt.HasText(locales.ChatThinkingContinueTranslate()) {
+		t.Fatalf("历史多段思考步部分已译且仍有 Idle 段时应显示「继续翻译」，实际文本：%q", tt.Texts())
+	}
+
+	// 点击「继续翻译」：仅续翻后 2 段（前 2 段命中缓存不重发），完成后切换为「原文」。
+	uitest.Click(t, tt, locales.ChatThinkingContinueTranslate())
+	waitCond(t, tt, func() bool {
+		return tt.HasText("H:"+seg2[:24]) && tt.HasText("H:"+seg3[:24]) && tt.HasText(locales.ChatThinkingShowOriginal())
+	}, "点击「继续翻译」后未续翻历史步剩余段并切换为「原文」")
+	mu.Lock()
+	defer mu.Unlock()
+	if calls[seg0[:24]] != 1 || calls[seg1[:24]] != 1 || calls[seg2[:24]] != 1 || calls[seg3[:24]] != 1 {
+		t.Fatalf("每段应恰好请求 1 次（不重翻缓存段）：calls=%+v", calls)
 	}
 }

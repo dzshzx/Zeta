@@ -1,0 +1,326 @@
+[
+  {
+    "name": "empty_finished",
+    "running": false,
+    "input": "",
+    "segments": []
+  },
+  {
+    "name": "empty_running",
+    "running": true,
+    "input": "",
+    "segments": []
+  },
+  {
+    "name": "short_single_paragraph_finished",
+    "running": false,
+    "input": "Let us check the layout bounds carefully.",
+    "segments": [
+      {
+        "text": "Let us check the layout bounds carefully.",
+        "separator": "",
+        "passthrough": false,
+        "open": false
+      }
+    ]
+  },
+  {
+    "name": "short_single_paragraph_running_stays_open",
+    "running": true,
+    "input": "Let us check the layout bounds carefully.",
+    "segments": [
+      {
+        "text": "Let us check the layout bounds carefully.",
+        "separator": "",
+        "passthrough": false,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "first_segment_flushes_at_160_runes_on_blank_line_while_running",
+    "running": true,
+    "input": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.\n\nSecond paragraph still streaming",
+    "segments": [
+      {
+        "text": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "Second paragraph still streaming",
+        "separator": "",
+        "passthrough": false,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "first_segment_flushes_same_bytes_when_finished",
+    "running": false,
+    "input": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.\n\nSecond paragraph still streaming",
+    "segments": [
+      {
+        "text": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "Second paragraph still streaming",
+        "separator": "",
+        "passthrough": false,
+        "open": false
+      }
+    ]
+  },
+  {
+    "name": "short_first_paragraph_merges_until_160_runes",
+    "running": true,
+    "input": "Step 1: inspect.\n\nStep 2: verify the component tree.\n\nStep 3: check all remaining constraints and verify that every single layout token matches the specification without drift.\n\nTail still growing",
+    "segments": [
+      {
+        "text": "Step 1: inspect.\n\nStep 2: verify the component tree.\n\nStep 3: check all remaining constraints and verify that every single layout token matches the specification without drift.",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "Tail still growing",
+        "separator": "",
+        "passthrough": false,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "fenced_code_flushes_preceding_prose_and_passes_through",
+    "running": false,
+    "input": "Look at this:\n\n```go\nfunc main() {\n\tfmt.Println(\"hello\")\n}\n```\n\nAfter the snippet we verify behavior.",
+    "segments": [
+      {
+        "text": "Look at this:",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "```go\nfunc main() {\n\tfmt.Println(\"hello\")\n}\n```",
+        "separator": "\n\n",
+        "passthrough": true,
+        "open": false
+      },
+      {
+        "text": "After the snippet we verify behavior.",
+        "separator": "",
+        "passthrough": false,
+        "open": false
+      }
+    ]
+  },
+  {
+    "name": "adjacent_fenced_code_without_blank_line",
+    "running": false,
+    "input": "Consider this call:\n```kotlin\nval x = 1\n```\nAnd then check the result.",
+    "segments": [
+      {
+        "text": "Consider this call:",
+        "separator": "\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "```kotlin\nval x = 1\n```",
+        "separator": "\n",
+        "passthrough": true,
+        "open": false
+      },
+      {
+        "text": "And then check the result.",
+        "separator": "",
+        "passthrough": false,
+        "open": false
+      }
+    ]
+  },
+  {
+    "name": "unclosed_fence_while_running_flushes_preceding_prose_and_stays_open",
+    "running": true,
+    "input": "Short intro.\n\n```go\nfunc incomplete() {\n\t// streaming",
+    "segments": [
+      {
+        "text": "Short intro.",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "```go\nfunc incomplete() {\n\t// streaming",
+        "separator": "",
+        "passthrough": true,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "tilde_fence_and_blank_lines_inside_fence_stay_atomic",
+    "running": false,
+    "input": "Intro line.\n\n~~~\nline one\n\nline two\n~~~\n\nOutro line.",
+    "segments": [
+      {
+        "text": "Intro line.",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "~~~\nline one\n\nline two\n~~~",
+        "separator": "\n\n",
+        "passthrough": true,
+        "open": false
+      },
+      {
+        "text": "Outro line.",
+        "separator": "",
+        "passthrough": false,
+        "open": false
+      }
+    ]
+  },
+  {
+    "name": "leading_and_trailing_blank_lines_preserved",
+    "running": false,
+    "input": "\n\nAlpha paragraph.\n\n",
+    "segments": [
+      {
+        "text": "",
+        "separator": "\n\n",
+        "passthrough": true,
+        "open": false
+      },
+      {
+        "text": "Alpha paragraph.",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      }
+    ]
+  },
+  {
+    "name": "pending_second_segment_merged_into_single_open_tail_while_running",
+    "running": true,
+    "input": "First paragraph is definitely longer than one hundred and sixty characters so it flushes immediately as segment zero when followed by a blank line in streaming mode.\n\nClosed paragraph B under 1000 runes.\n\nGrowing paragraph C",
+    "segments": [
+      {
+        "text": "First paragraph is definitely longer than one hundred and sixty characters so it flushes immediately as segment zero when followed by a blank line in streaming mode.",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "Closed paragraph B under 1000 runes.\n\nGrowing paragraph C",
+        "separator": "",
+        "passthrough": false,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "backtick_in_info_string_is_prose_not_fence",
+    "running": false,
+    "input": "```foo`bar\nstill prose line",
+    "segments": [
+      {
+        "text": "```foo`bar\nstill prose line",
+        "separator": "",
+        "passthrough": false,
+        "open": false
+      }
+    ]
+  },
+  {
+    "name": "running_incomplete_backtick_fence_open_without_newline_stays_prose",
+    "running": true,
+    "input": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.\n```",
+    "segments": [
+      {
+        "text": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.\n```",
+        "separator": "",
+        "passthrough": false,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "running_incomplete_backtick_fence_close_without_newline_stays_open",
+    "running": true,
+    "input": "```go\nx := 1\n```",
+    "segments": [
+      {
+        "text": "```go\nx := 1\n```",
+        "separator": "",
+        "passthrough": true,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "running_incomplete_tilde_fence_close_without_newline_stays_open",
+    "running": true,
+    "input": "~~~\nx := 1\n~~~",
+    "segments": [
+      {
+        "text": "~~~\nx := 1\n~~~",
+        "separator": "",
+        "passthrough": true,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "running_trailing_spaces_without_newline_does_not_flush_prose",
+    "running": true,
+    "input": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.\n  ",
+    "segments": [
+      {
+        "text": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.\n  ",
+        "separator": "",
+        "passthrough": false,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "running_leading_spaces_without_newline_stays_open_prose",
+    "running": true,
+    "input": "  ",
+    "segments": [
+      {
+        "text": "  ",
+        "separator": "",
+        "passthrough": false,
+        "open": true
+      }
+    ]
+  },
+  {
+    "name": "running_trailing_spaces_after_blank_line_does_not_mutate_closed_separator",
+    "running": true,
+    "input": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.\n\n  ",
+    "segments": [
+      {
+        "text": "Component inspection reveals that ThinkingStepDetail utilizes StreamingMarkdown nested within FoldBlock inside TimelineNode, invalidating the initial alignment line proposal.",
+        "separator": "\n\n",
+        "passthrough": false,
+        "open": false
+      },
+      {
+        "text": "  ",
+        "separator": "",
+        "passthrough": false,
+        "open": true
+      }
+    ]
+  }
+]

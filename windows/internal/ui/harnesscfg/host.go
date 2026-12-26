@@ -45,21 +45,22 @@ type Host struct {
 }
 
 type thinkingTranslateForm struct {
-	open        bool
-	busy        bool
-	saving      bool
-	testing     bool
-	enabled     bool
-	baseURL     string
-	origBaseURL string
-	model       string
-	hasKey      bool
-	apiKey      string
-	clearKey    bool
-	showKey     bool
-	problem     error
-	testOK      bool
-	testErr     error
+	open            bool
+	busy            bool
+	saving          bool
+	testing         bool
+	enabled         bool
+	baseURL         string
+	origBaseURL     string
+	model           string
+	reasoningEffort string
+	hasKey          bool
+	apiKey          string
+	clearKey        bool
+	showKey         bool
+	problem         error
+	testOK          bool
+	testErr         error
 }
 
 func (f *thinkingTranslateForm) syncBusy() {
@@ -192,6 +193,7 @@ func (h *Host) Group(title, footer string) {
 		translateEnabled                   bool
 		translateBaseURL                   string
 		translateModel                     string
+		translateReasoningEffort           string
 		translateHasKey                    bool
 		translateKeyRev                    uint64
 		autoTitleWorking                   bool
@@ -204,28 +206,29 @@ func (h *Host) Group(title, footer string) {
 		cs, csReady := h.currentCoreSettings()
 		fgEnabled, fgReady, fgActiveName := fastGUIScalarKey(cs)
 		return state{
-			offline:               h.core == nil,
-			peer:                  h.peerMcp,
-			phone:                 h.phoneMcp,
-			csReady:               csReady,
-			fastGUIEnabled:        fgEnabled,
-			fastGUIReady:          fgReady,
-			fastGUIActiveName:     fgActiveName,
-			autoTitle:             cs.AutoTitle,
-			nextSuggestion:        cs.NextSuggestion,
-			idle:                  cs.IdleMinutes,
-			translateEnabled:      cs.ThinkingTranslateEnabled,
-			translateBaseURL:      cs.ThinkingTranslateBaseURL,
-			translateModel:        cs.ThinkingTranslateModel,
-			translateHasKey:       cs.ThinkingTranslateHasKey,
-			translateKeyRev:       cs.ThinkingTranslateKeyRev,
-			autoTitleWorking:      h.autoTitleWorking,
-			nextSuggestionWorking: h.nextSuggestionWorking,
-			idleWorking:           h.idleWorking,
-			peerWorking:           h.peerMcpWorking,
-			phoneWorking:          h.phoneMcpWorking,
-			syncGen:               h.syncGen,
-			locale:                c.Locale(),
+			offline:                  h.core == nil,
+			peer:                     h.peerMcp,
+			phone:                    h.phoneMcp,
+			csReady:                  csReady,
+			fastGUIEnabled:           fgEnabled,
+			fastGUIReady:             fgReady,
+			fastGUIActiveName:        fgActiveName,
+			autoTitle:                cs.AutoTitle,
+			nextSuggestion:           cs.NextSuggestion,
+			idle:                     cs.IdleMinutes,
+			translateEnabled:         cs.ThinkingTranslateEnabled,
+			translateBaseURL:         cs.ThinkingTranslateBaseURL,
+			translateModel:           cs.ThinkingTranslateModel,
+			translateReasoningEffort: cs.ThinkingTranslateReasoningEffort,
+			translateHasKey:          cs.ThinkingTranslateHasKey,
+			translateKeyRev:          cs.ThinkingTranslateKeyRev,
+			autoTitleWorking:         h.autoTitleWorking,
+			nextSuggestionWorking:    h.nextSuggestionWorking,
+			idleWorking:              h.idleWorking,
+			peerWorking:              h.peerMcpWorking,
+			phoneWorking:             h.phoneMcpWorking,
+			syncGen:                  h.syncGen,
+			locale:                   c.Locale(),
 		}
 	}), func(state) {
 		widget.Group(title, footer, func(l *widget.List) {
@@ -531,12 +534,13 @@ func (h *Host) thinkingTranslateRow(l *widget.List) {
 
 func (h *Host) openThinkingTranslate(cs sessionproto.CoreSettings) {
 	h.translateForm = thinkingTranslateForm{
-		open:        true,
-		enabled:     cs.ThinkingTranslateEnabled,
-		baseURL:     cs.ThinkingTranslateBaseURL,
-		origBaseURL: cs.ThinkingTranslateBaseURL,
-		model:       cs.ThinkingTranslateModel,
-		hasKey:      cs.ThinkingTranslateHasKey,
+		open:            true,
+		enabled:         cs.ThinkingTranslateEnabled,
+		baseURL:         cs.ThinkingTranslateBaseURL,
+		origBaseURL:     cs.ThinkingTranslateBaseURL,
+		model:           cs.ThinkingTranslateModel,
+		reasoningEffort: cs.ThinkingTranslateReasoningEffort,
+		hasKey:          cs.ThinkingTranslateHasKey,
 	}
 }
 
@@ -547,8 +551,13 @@ func (h *Host) saveThinkingTranslate() {
 	}
 	baseURL := strings.TrimSpace(f.baseURL)
 	model := strings.TrimSpace(f.model)
+	reasoningEffort := strings.TrimSpace(f.reasoningEffort)
 	if f.enabled && (baseURL == "" || model == "") {
 		f.problem = clientlocales.Err(locales.HarnesscfgThinkingTranslateNeedConfig)
+		return
+	}
+	if !sessionproto.ValidOpenAIReasoningEffort(reasoningEffort) {
+		f.problem = clientlocales.Err(locales.HarnesscfgFastGUIEffortInvalid)
 		return
 	}
 	if f.needsKeyOnOriginChange() {
@@ -557,10 +566,11 @@ func (h *Host) saveThinkingTranslate() {
 	}
 	enabled := f.enabled
 	patch := sessionproto.CoreSettingsPatch{
-		ThinkingTranslateEnabled: &enabled,
-		ThinkingTranslateBaseURL: &baseURL,
-		ThinkingTranslateModel:   &model,
-		ThinkingTranslateAPIKey:  f.apiKeyPatch(),
+		ThinkingTranslateEnabled:         &enabled,
+		ThinkingTranslateBaseURL:         &baseURL,
+		ThinkingTranslateModel:           &model,
+		ThinkingTranslateReasoningEffort: &reasoningEffort,
+		ThinkingTranslateAPIKey:          f.apiKeyPatch(),
 	}
 	f.problem = nil
 	f.testOK, f.testErr = false, nil
@@ -585,10 +595,15 @@ func (h *Host) runThinkingTranslateTest() {
 	}
 	baseURL := strings.TrimSpace(f.baseURL)
 	model := strings.TrimSpace(f.model)
+	reasoningEffort := strings.TrimSpace(f.reasoningEffort)
 	f.problem = nil
 	f.testOK, f.testErr = false, nil
 	if baseURL == "" || model == "" {
 		f.testErr = clientlocales.Err(locales.HarnesscfgThinkingTranslateNeedConfig)
+		return
+	}
+	if !sessionproto.ValidOpenAIReasoningEffort(reasoningEffort) {
+		f.testErr = clientlocales.Err(locales.HarnesscfgFastGUIEffortInvalid)
 		return
 	}
 	if f.needsKeyOnOriginChange() {
@@ -596,9 +611,10 @@ func (h *Host) runThinkingTranslateTest() {
 		return
 	}
 	req := coreapi.ThinkingTranslateTestRequest{
-		BaseURL: &baseURL,
-		APIKey:  f.apiKeyPatch(),
-		Model:   &model,
+		BaseURL:         &baseURL,
+		APIKey:          f.apiKeyPatch(),
+		Model:           &model,
+		ReasoningEffort: &reasoningEffort,
 	}
 	f.testing = true
 	f.syncBusy()
@@ -641,27 +657,29 @@ func (h *Host) thinkingTranslateDialog() {
 	c := ui.Current()
 	f := &h.translateForm
 	type key struct {
-		open     bool
-		saving   bool
-		testing  bool
-		hasKey   bool
-		clearKey bool
-		problem  errorKey
-		testOK   bool
-		testErr  errorKey
-		locale   string
+		open            bool
+		saving          bool
+		testing         bool
+		hasKey          bool
+		clearKey        bool
+		reasoningEffort string
+		problem         errorKey
+		testOK          bool
+		testErr         errorKey
+		locale          string
 	}
 	ui.DynamicOn(viewstate.Bind(func() key {
 		return key{
-			open:     f.open,
-			saving:   f.saving,
-			testing:  f.testing,
-			hasKey:   f.hasKey,
-			clearKey: f.clearKey,
-			problem:  errorKeyIf(f.open, f.problem),
-			testOK:   f.open && f.testOK,
-			testErr:  errorKeyIf(f.open, f.testErr),
-			locale:   c.Locale(),
+			open:            f.open,
+			saving:          f.saving,
+			testing:         f.testing,
+			hasKey:          f.hasKey,
+			clearKey:        f.clearKey,
+			reasoningEffort: f.reasoningEffort,
+			problem:         errorKeyIf(f.open, f.problem),
+			testOK:          f.open && f.testOK,
+			testErr:         errorKeyIf(f.open, f.testErr),
+			locale:          c.Locale(),
 		}
 	}), func(k key) {
 		if !k.open {
@@ -706,6 +724,30 @@ func (h *Host) thinkingTranslateDialog() {
 				widget.Notice(locales.HarnesscfgThinkingTranslateOriginChangedNote(), widget.Caution)
 			})
 			widget.InputField("thinking-translate-model", &f.model, locales.HarnesscfgThinkingTranslateModel(), "gpt-4o-mini", locales.HarnesscfgThinkingTranslateModelNote(), 1).Disabled(disabled)
+			effortOpts := FastGUIEffortOptions()
+			effortLabels := make([]string, len(effortOpts))
+			selectedEffort := -1
+			for i, opt := range effortOpts {
+				effortLabels[i] = opt.Label()
+				if opt.Value == f.reasoningEffort {
+					selectedEffort = i
+				}
+			}
+			labeled(locales.HarnesscfgAgentEffort(), func() {
+				widget.SelectMenuWithValue(
+					"thinking-translate-effort",
+					locales.HarnesscfgAgentEffort(),
+					FastGUIEffortLabel(f.reasoningEffort),
+					effortLabels,
+					selectedEffort,
+					disabled,
+					func(i int) {
+						f.reasoningEffort = effortOpts[i].Value
+						f.testOK, f.testErr = false, nil
+					},
+				)
+			})
+			widget.Footnote(locales.HarnesscfgThinkingTranslateReasoningEffortNote())
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 				testLabel := locales.HarnesscfgThinkingTranslateTest()
 				if f.testing {

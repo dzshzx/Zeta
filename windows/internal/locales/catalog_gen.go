@@ -23321,6 +23321,22 @@ func (msgs Messages) ChatThinkingTranslating() string {
 	return Catalog.Format(msgs.locale, "chatThinkingTranslating", nil)
 }
 
+// ChatThinkingContinueTranslate says "继续翻译"
+// in the language the app shows.
+//
+// 长思考块超过自动翻译预算后，在标题栏按钮位置继续翻译剩余段落的轻量按钮文案。
+func ChatThinkingContinueTranslate() string {
+	return i18n.Say(func(l string) string { return In(l).ChatThinkingContinueTranslate() })
+}
+
+// ChatThinkingContinueTranslate says "继续翻译"
+// in the language of msgs.
+//
+// 长思考块超过自动翻译预算后，在标题栏按钮位置继续翻译剩余段落的轻量按钮文案。
+func (msgs Messages) ChatThinkingContinueTranslate() string {
+	return Catalog.Format(msgs.locale, "chatThinkingContinueTranslate", nil)
+}
+
 // ChatThinkingShowOriginal says "原文"
 // in the language the app shows.
 //
@@ -23577,6 +23593,22 @@ func HarnesscfgThinkingTranslateModelNote() string {
 // 思维链翻译设置弹窗中模型字段下方的简短建议。
 func (msgs Messages) HarnesscfgThinkingTranslateModelNote() string {
 	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateModelNote", nil)
+}
+
+// HarnesscfgThinkingTranslateReasoningEffortNote says "默认开启思考的模型可手动设为「不思考」或更低强度，加快首段翻译速度"
+// in the language the app shows.
+//
+// 思维链翻译设置弹窗中思考强度下拉下方的厂商中立说明。
+func HarnesscfgThinkingTranslateReasoningEffortNote() string {
+	return i18n.Say(func(l string) string { return In(l).HarnesscfgThinkingTranslateReasoningEffortNote() })
+}
+
+// HarnesscfgThinkingTranslateReasoningEffortNote says "默认开启思考的模型可手动设为「不思考」或更低强度，加快首段翻译速度"
+// in the language of msgs.
+//
+// 思维链翻译设置弹窗中思考强度下拉下方的厂商中立说明。
+func (msgs Messages) HarnesscfgThinkingTranslateReasoningEffortNote() string {
+	return Catalog.Format(msgs.locale, "harnesscfgThinkingTranslateReasoningEffortNote", nil)
 }
 
 // HarnesscfgThinkingTranslateTest says "测试连接"

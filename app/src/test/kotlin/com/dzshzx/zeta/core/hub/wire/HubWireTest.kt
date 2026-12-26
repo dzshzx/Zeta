@@ -153,6 +153,7 @@ class HubWireTest {
             )
         assertEquals(7L, androidState.seq)
         assertEquals(1, androidState.devices?.size)
+        assertEquals("none", androidState.devices!!.single().thinkingTranslateReasoningEffort)
         assertEquals(2, androidState.conversations?.size)
         assertEquals(listOf("s-old"), androidState.side?.draftsForgotten)
 
@@ -674,6 +675,7 @@ class HubWireTest {
                   "thinking_translate_enabled": true,
                   "thinking_translate_base_url": "https://translate.example.com/v1",
                   "thinking_translate_model": "mini",
+                  "thinking_translate_reasoning_effort": "none",
                   "thinking_translate_has_key": true,
                   "thinking_translate_key_rev": 4,
                   "fastgui_enabled": true,
@@ -695,6 +697,7 @@ class HubWireTest {
                     .trimIndent(),
             )
         assertTrue(strictCore.fastguiEnabled)
+        assertEquals("none", strictCore.thinkingTranslateReasoningEffort)
         assertEquals("ep-primary", strictCore.fastguiActiveId)
         assertEquals(60, strictCore.fastguiMaxTurns)
         assertEquals(1, strictCore.fastguiEndpoints?.size)
@@ -753,6 +756,7 @@ class HubWireTest {
                           "target": "u@h",
                           "home": "/home/u",
                           "settings_ready": true,
+                          "thinking_translate_reasoning_effort": "low",
                           "fastgui_enabled": true,
                           "fastgui_active_id": "ep-2",
                           "fastgui_max_turns": 80,
@@ -767,6 +771,7 @@ class HubWireTest {
                 ),
             )
         val devSettings = snap.coreSettingsByBackend["dev-1"]!!
+        assertEquals("low", devSettings.thinkingTranslateReasoningEffort)
         assertTrue(devSettings.fastguiReady)
         assertEquals("Backup", devSettings.activeFastGuiEndpoint?.name)
         assertEquals("none", devSettings.activeFastGuiEndpoint?.reasoningEffort)

@@ -21,9 +21,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 
 /** `system.translate_thinking` / `system.test_thinking_translate` 的短护栏超时（ms，避免继承默认 7 分钟超时）。 */
-const val THINKING_TRANSLATE_TIMEOUT_MS = 35_000L
+const val THINKING_TRANSLATE_TIMEOUT_MS = 50_000L
 
 /** `system.set_settings` 中思维链翻译写补丁（[apiKey]：`null` 保持不变，`""` 清空已存密钥，非空写入新密钥）。 */
 @Immutable
@@ -31,6 +32,7 @@ data class ThinkingTranslatePatch(
     val enabled: Boolean? = null,
     val baseUrl: String? = null,
     val model: String? = null,
+    val reasoningEffort: String? = null,
     val apiKey: String? = null,
 )
 
@@ -137,12 +139,15 @@ data class ThinkingTranslateDraft(
     val enabled: Boolean = false,
     val baseUrl: String = "",
     val model: String = "",
+    val reasoningEffort: String = "",
     val apiKey: String = "",
     val clearApiKey: Boolean = false,
 ) {
     fun normalizedBaseUrl(): String = baseUrl.trim()
 
     fun normalizedModel(): String = model.trim()
+
+    fun normalizedReasoningEffort(): String = reasoningEffort.trim()
 
     fun normalizedApiKey(): String = apiKey.trim()
 
@@ -161,6 +166,7 @@ data class ThinkingTranslateDraft(
     fun problem(savedBaseUrl: String, savedHasKey: Boolean): String? {
         val url = normalizedBaseUrl()
         val m = normalizedModel()
+        val effort = normalizedReasoningEffort()
         val key = normalizedApiKey()
         return when {
             enabled && url.isEmpty() -> Strings.settingsThinkingTranslateErrBaseUrlRequired()
@@ -168,6 +174,7 @@ data class ThinkingTranslateDraft(
                 Strings.settingsThinkingTranslateErrBaseUrlInvalid()
             enabled && m.isEmpty() -> Strings.settingsThinkingTranslateErrModelRequired()
             m.isNotEmpty() && !validModel(m) -> Strings.settingsThinkingTranslateErrModelInvalid()
+            !validReasoningEffort(effort) -> Strings.settingsThinkingTranslateErrEffortInvalid()
             !validApiKey(key) -> Strings.settingsThinkingTranslateErrKeyInvalid()
             needsOriginKeyAction(savedBaseUrl, savedHasKey) ->
                 Strings.settingsThinkingTranslateOriginChangedWarning()
@@ -178,9 +185,11 @@ data class ThinkingTranslateDraft(
     fun canTest(savedBaseUrl: String, savedHasKey: Boolean): Boolean {
         val url = normalizedBaseUrl()
         val m = normalizedModel()
+        val effort = normalizedReasoningEffort()
         val key = normalizedApiKey()
         return validBaseUrl(url) &&
             validModel(m) &&
+            validReasoningEffort(effort) &&
             validApiKey(key) &&
             !needsOriginKeyAction(savedBaseUrl, savedHasKey)
     }
@@ -191,6 +200,7 @@ data class ThinkingTranslateDraft(
             enabled = enabled,
             baseUrl = normalizedBaseUrl(),
             model = normalizedModel(),
+            reasoningEffort = normalizedReasoningEffort(),
             apiKey = toTestApiKey(),
         )
 
@@ -201,6 +211,10 @@ data class ThinkingTranslateDraft(
     fun toTestApiKey(): String? = OpenAiEndpointRules.triStateApiKey(apiKey, clearApiKey)
 
     companion object {
+        /** 合法的 OpenAI 兼容思考强度枚举（含空串表示跟随默认，拒绝 `max`）。 */
+        val VALID_REASONING_EFFORTS: Set<String> =
+            setOf("", "none", "low", "medium", "high", "xhigh")
+
         fun of(settings: HubDeviceCoreSettings?): ThinkingTranslateDraft =
             if (settings == null) {
                 ThinkingTranslateDraft()
@@ -209,6 +223,7 @@ data class ThinkingTranslateDraft(
                     enabled = settings.thinkingTranslateEnabled,
                     baseUrl = settings.thinkingTranslateBaseUrl,
                     model = settings.thinkingTranslateModel,
+                    reasoningEffort = settings.thinkingTranslateReasoningEffort,
                 )
             }
 
@@ -218,6 +233,9 @@ data class ThinkingTranslateDraft(
         /** 校验模型名：非空、`<= 200` 字符且不含空白或控制字符。 */
         fun validModel(raw: String): Boolean = OpenAiEndpointRules.validModel(raw)
 
+        /** 校验思考强度：仅允许 `"" | "none" | "low" | "medium" | "high" | "xhigh"`（拒绝 `"max"`）。 */
+        fun validReasoningEffort(raw: String): Boolean = raw.trim() in VALID_REASONING_EFFORTS
+
         /** 校验 API Key：允许为空，非空经 trim 后不含空白或控制字符。 */
         fun validApiKey(raw: String): Boolean = OpenAiEndpointRules.validApiKey(raw)
 
@@ -226,7 +244,7 @@ data class ThinkingTranslateDraft(
     }
 }
 
-/** 思维链译文缓存键：包含主机、目标语言、端点、模型、密钥修订号与原文 SHA-256 哈希。 */
+/** 思维链译文缓存键：包含主机、目标语言、端点、模型、思考强度、密钥修订号与原文 SHA-256 哈希。 */
 @Immutable
 data class ThinkingTranslationKey(
     val backend: String,
@@ -235,9 +253,58 @@ data class ThinkingTranslationKey(
     val model: String,
     val keyRev: Long,
     val contentHash: String,
+    val reasoningEffort: String = "",
 )
 
-/** 单条思维链步骤的翻译与展示状态（保存在长生命周期 [ThinkingTranslationStore] 中，不依赖局部 `remember`）。 */
+/** 单个闭合正文段的调度请求。 */
+@Immutable
+data class ThinkingSegmentRequest(
+    val key: ThinkingTranslationKey,
+    val text: String,
+)
+
+/** 单思考块内可翻译闭合正文段及其自动预算归属。 */
+@Immutable
+data class ThinkingBudgetSegment(
+    val segmentIndex: Int,
+    val segment: ThinkingSegment,
+    val runes: Int,
+    val withinAutoBudget: Boolean,
+)
+
+/** 按顺序标记哪些闭合正文段处于自动翻译预算上限（默认 24,000 code points）之内。 */
+fun assignThinkingAutoBudget(
+    segments: List<ThinkingSegment>,
+    maxAutoRunes: Int = ThinkingTranslationStore.DEFAULT_MAX_AUTO_RUNES,
+): List<ThinkingBudgetSegment> {
+    val result = ArrayList<ThinkingBudgetSegment>()
+    var usedRunes = 0
+    var exceeded = false
+    for (idx in segments.indices) {
+        val seg = segments[idx]
+        if (seg.open || seg.passthrough || seg.text.isBlank()) continue
+        val runes = seg.text.codePointCount(0, seg.text.length)
+        val within =
+            if (exceeded || usedRunes + runes > maxAutoRunes) {
+                exceeded = true
+                false
+            } else {
+                usedRunes += runes
+                true
+            }
+        result.add(
+            ThinkingBudgetSegment(
+                segmentIndex = idx,
+                segment = seg,
+                runes = runes,
+                withinAutoBudget = within,
+            ),
+        )
+    }
+    return result
+}
+
+/** 单条思维链段落或步骤的翻译与展示状态（保存在长生命周期 [ThinkingTranslationStore] 中，不依赖局部 `remember`）。 */
 @Immutable
 sealed interface ThinkingTranslationState {
     data object Idle : ThinkingTranslationState
@@ -261,9 +328,10 @@ sealed interface ThinkingTranslationState {
 
 /**
  * 思维链展开懒翻译的长生命周期有界状态容器：
- * - 维护 `256` 条 / `4 MiB` 双上限 LRU 缓存（含单步原文/译文切换态），防止列表回收或退后台 `whileStarted` 丢态及大思考块内存驻留；
+ * - 维护 `2048` 条 / `4 MiB` 双上限 LRU 缓存（含段级译文与步级原文/译文切换态），防止分段后过早淘汰；
  * - 同 [ThinkingTranslationKey] 在途请求严格单飞去重；
- * - 监听主机配置变更（`baseUrl`/`model`/`keyRev`/`enabled`）定向取消在途请求与失效陈旧缓存；
+ * - 提供 [driveSegments] 按索引自上而下最多 `2` 并发段流式调度，支持折叠/离开/退后台立即停止后续派发队列；
+ * - 监听主机配置变更（`baseUrl`/`model`/`reasoningEffort`/`keyRev`/`enabled`）定向取消在途请求与失效陈旧缓存；
  * - 按键分发状态变更给订阅者，避免无关聊天条目重组。
  */
 class ThinkingTranslationStore
@@ -291,8 +359,11 @@ internal constructor(
         val enabled: Boolean,
         val baseUrl: String,
         val model: String,
+        val reasoningEffort: String,
         val keyRev: Long,
     )
+
+    private data class StepKey(val backend: String, val stepId: String)
 
     private val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -300,6 +371,8 @@ internal constructor(
     private val inFlight = HashMap<ThinkingTranslationKey, InFlightCall>()
     private val observers =
         HashMap<ThinkingTranslationKey, LinkedHashSet<MutableState<ThinkingTranslationState>>>()
+    private val stepShowOriginal = HashMap<StepKey, Boolean>()
+    private val stepViewObservers = HashMap<StepKey, LinkedHashSet<MutableState<Boolean>>>()
     private val hostStamps = HashMap<String, HostStamp>()
     private var usedBytes: Long = 0L
 
@@ -316,6 +389,49 @@ internal constructor(
     fun peekState(key: ThinkingTranslationKey): ThinkingTranslationState =
         synchronized(lock) { stateForLocked(key) }
 
+    /** 读取指定思考步是否处于「显示原文」视图模式（长生命周期保存，随配置变更清除）。 */
+    fun isStepShowingOriginal(backend: String, stepId: String): Boolean =
+        synchronized(lock) { stepShowOriginal[StepKey(backend, stepId)] == true }
+
+    /** 切换指定思考步的「原文 / 译文」视图模式。 */
+    fun toggleStepShowOriginal(backend: String, stepId: String) {
+        val key = StepKey(backend, stepId)
+        val next =
+            synchronized(lock) {
+                val updated = !(stepShowOriginal[key] ?: false)
+                if (updated) {
+                    stepShowOriginal[key] = true
+                } else {
+                    stepShowOriginal.remove(key)
+                }
+                updated
+            }
+        notifyStepView(key, next)
+    }
+
+    /** 在 Compose 中订阅指定思考步的原文/译文视图开关。 */
+    @Composable
+    fun observeStepShowOriginal(backend: String, stepId: String): Boolean {
+        val key = remember(backend, stepId) { StepKey(backend, stepId) }
+        val state = remember(this, key) { mutableStateOf(isStepShowingOriginal(backend, stepId)) }
+        DisposableEffect(this, key) {
+            val current =
+                synchronized(lock) {
+                    stepViewObservers.getOrPut(key) { LinkedHashSet() }.add(state)
+                    stepShowOriginal[key] == true
+                }
+            state.value = current
+            onDispose {
+                synchronized(lock) {
+                    val set = stepViewObservers[key] ?: return@synchronized
+                    set.remove(state)
+                    if (set.isEmpty()) stepViewObservers.remove(key)
+                }
+            }
+        }
+        return state.value
+    }
+
     /** 在 Compose 中按精确键订阅译文状态：仅该键变化时重组，列表回收离开后自动反注册且缓存保留在 LRU 中。 */
     @Composable
     fun observe(key: ThinkingTranslationKey): ThinkingTranslationState {
@@ -328,6 +444,29 @@ internal constructor(
         return state.value
     }
 
+    /** 在 Compose 中批量订阅同一思考步的多个段键状态：任意段更新即触发当前思考步局部重组，离开时反注册且缓存保留。 */
+    @Composable
+    fun observeAll(keys: List<ThinkingTranslationKey>): List<ThinkingTranslationState> {
+        if (keys.isEmpty()) return emptyList()
+        val holders =
+            remember(this, keys) {
+                keys.map { k -> mutableStateOf(peekState(k)) }
+            }
+        DisposableEffect(this, keys) {
+            for (i in keys.indices) {
+                val k = keys[i]
+                val holder = holders[i]
+                holder.value = registerObserver(k, holder)
+            }
+            onDispose {
+                for (i in keys.indices) {
+                    unregisterObserver(keys[i], holders[i])
+                }
+            }
+        }
+        return holders.map { it.value }
+    }
+
     /** 实时思考步首次展开自动懒翻译（`manual = false`）：已有缓存态或同键在途时严格跳过。 */
     fun requestAuto(key: ThinkingTranslationKey, text: String, bridge: HubBridge) {
         startRequest(key, text, manual = false, bridge = bridge)
@@ -338,7 +477,79 @@ internal constructor(
         startRequest(key, text, manual = true, bridge = bridge)
     }
 
-    /** 单点切换单步的原文/译文视图模式（保存在长生命周期 LRU 条目中）。 */
+    /**
+     * 段级流式调度：按 [requests] 顺序自上而下最多并发 [maxConcurrent] 段执行翻译。
+     * - 协程被取消（折叠 / 离开 / `occluded` / 退后台）时立即停止派发后续未发出段；
+     * - 已发出的单段请求运行在 [scope] 中按单飞解耦，完成后照常写入 LRU 缓存；
+     * - [retryOnlyFailed] 为 `true` 时仅补翻当前处于 `Failed` 的段（及已在途的单飞段）。
+     */
+    suspend fun driveSegments(
+        requests: List<ThinkingSegmentRequest>,
+        manual: Boolean,
+        bridge: HubBridge,
+        maxConcurrent: Int = DEFAULT_MAX_BLOCK_CONCURRENT,
+        retryOnlyFailed: Boolean = false,
+    ) {
+        if (requests.isEmpty() || maxConcurrent <= 0) return
+        val activeJobs = ArrayList<Job>(maxConcurrent)
+        for (req in requests) {
+            if (req.text.isBlank()) continue
+            val job =
+                resolveDispatchJob(
+                    req = req,
+                    manual = manual,
+                    bridge = bridge,
+                    retryOnlyFailed = retryOnlyFailed,
+                ) ?: continue
+            if (job.isActive) {
+                activeJobs.add(job)
+            }
+            while (activeJobs.size >= maxConcurrent) {
+                awaitFirstCompleted(activeJobs)
+            }
+        }
+        while (activeJobs.isNotEmpty()) {
+            awaitFirstCompleted(activeJobs)
+        }
+    }
+
+    private fun resolveDispatchJob(
+        req: ThinkingSegmentRequest,
+        manual: Boolean,
+        bridge: HubBridge,
+        retryOnlyFailed: Boolean,
+    ): Job? {
+        val existingInFlight = synchronized(lock) { inFlight[req.key]?.job }
+        if (existingInFlight != null) return existingInFlight
+        val existingState = synchronized(lock) { entries[req.key]?.state }
+        if (retryOnlyFailed) {
+            if (existingState !is ThinkingTranslationState.Failed) return null
+        } else if (!manual) {
+            if (existingState != null) return null
+        } else {
+            if (
+                existingState is ThinkingTranslationState.Translated ||
+                    existingState is ThinkingTranslationState.Failed
+            ) {
+                return null
+            }
+        }
+        return startRequest(req.key, req.text, manual = manual, bridge = bridge)
+    }
+
+    private suspend fun awaitFirstCompleted(activeJobs: MutableList<Job>) {
+        activeJobs.removeAll { !it.isActive }
+        if (activeJobs.isEmpty()) return
+        val done =
+            select<Job> {
+                for (job in activeJobs) {
+                    job.onJoin { job }
+                }
+            }
+        activeJobs.remove(done)
+    }
+
+    /** 单点切换单键的原文/译文视图模式（保存在长生命周期 LRU 条目中）。 */
     fun toggleShowOriginal(key: ThinkingTranslationKey) {
         val changed =
             synchronized(lock) {
@@ -353,7 +564,7 @@ internal constructor(
 
     /**
      * 主机思维链翻译配置变化时定向协调：
-     * - `baseUrl` / `model` / `keyRev` 变化：取消该主机全部在途请求并清空陈旧缓存槽位；
+     * - `baseUrl` / `model` / `reasoningEffort` / `keyRev` 变化：取消该主机全部在途请求、清空陈旧缓存槽位并重置步级视图模式；
      * - 仅关闭开关（`enabled`: true -> false）：取消在途请求，保留同配置已有缓存译文；
      * - 仅重新开启开关（`enabled`: false -> true）：清除该主机已缓存的 `Disabled` 条目并通知观察者回到 `Idle`，保留有效译文。
      */
@@ -363,16 +574,19 @@ internal constructor(
                 enabled = settings.thinkingTranslateEnabled,
                 baseUrl = settings.thinkingTranslateBaseUrl,
                 model = settings.thinkingTranslateModel,
+                reasoningEffort = settings.thinkingTranslateReasoningEffort,
                 keyRev = settings.thinkingTranslateKeyRev,
             )
         val toCancel = ArrayList<Job>()
         val notifyKeys = LinkedHashSet<ThinkingTranslationKey>()
+        val resetStepKeys = ArrayList<StepKey>()
         synchronized(lock) {
             val prev = hostStamps.put(backend, next)
             if (prev == null || prev == next) return
             val configChanged =
                 prev.baseUrl != next.baseUrl ||
                     prev.model != next.model ||
+                    prev.reasoningEffort != next.reasoningEffort ||
                     prev.keyRev != next.keyRev
             val disabledNow = prev.enabled && !next.enabled
             val enabledNow = !prev.enabled && next.enabled
@@ -382,30 +596,38 @@ internal constructor(
             }
             if (configChanged) {
                 evictBackendEntriesLocked(backend, notifyKeys)
+                clearStepViewsForBackendLocked(backend, resetStepKeys)
             } else if (enabledNow) {
                 evictBackendEntriesLocked(backend, notifyKeys, onlyDisabled = true)
             }
         }
         toCancel.forEach { it.cancel() }
         notifyKeys(notifyKeys)
+        resetStepKeys.forEach { notifyStepView(it, false) }
     }
 
-    /** 清理已删除主机的全部缓存与在途请求。 */
+    /** 清理已删除主机的全部缓存、步级视图态与在途请求。 */
     fun retainBackends(activeBackends: Set<String>) {
         val toCancel = ArrayList<Job>()
         val notifyKeys = LinkedHashSet<ThinkingTranslationKey>()
+        val resetStepKeys = ArrayList<StepKey>()
         synchronized(lock) {
             val removed = hostStamps.keys.filterNot { it in activeBackends }.toMutableSet()
             entries.keys.forEach { if (it.backend !in activeBackends) removed.add(it.backend) }
             inFlight.keys.forEach { if (it.backend !in activeBackends) removed.add(it.backend) }
+            stepShowOriginal.keys.forEach {
+                if (it.backend !in activeBackends) removed.add(it.backend)
+            }
             for (backend in removed) {
                 hostStamps.remove(backend)
                 cancelInFlightForBackendLocked(backend, toCancel, notifyKeys)
                 evictBackendEntriesLocked(backend, notifyKeys)
+                clearStepViewsForBackendLocked(backend, resetStepKeys)
             }
         }
         toCancel.forEach { it.cancel() }
         notifyKeys(notifyKeys)
+        resetStepKeys.forEach { notifyStepView(it, false) }
     }
 
     /** 清空全部缓存并取消全部在途请求（供测试隔离或重置使用）。 */
@@ -413,6 +635,7 @@ internal constructor(
     fun clear() {
         val toCancel = ArrayList<Job>()
         val notifyKeys = LinkedHashSet<ThinkingTranslationKey>()
+        val resetStepKeys = ArrayList<StepKey>()
         synchronized(lock) {
             inFlight.values.forEach { it.job?.let(toCancel::add) }
             inFlight.clear()
@@ -420,9 +643,13 @@ internal constructor(
             usedBytes = 0L
             hostStamps.clear()
             notifyKeys.addAll(observers.keys)
+            resetStepKeys.addAll(stepShowOriginal.keys)
+            resetStepKeys.addAll(stepViewObservers.keys)
+            stepShowOriginal.clear()
         }
         toCancel.forEach { it.cancel() }
         notifyKeys(notifyKeys)
+        resetStepKeys.distinct().forEach { notifyStepView(it, false) }
     }
 
     @VisibleForTesting
@@ -436,15 +663,16 @@ internal constructor(
         text: String,
         manual: Boolean,
         bridge: HubBridge,
-    ) {
-        if (text.isBlank()) return
+    ): Job? {
+        if (text.isBlank()) return null
         val call = InFlightCall()
         val launched: Job
         synchronized(lock) {
-            if (inFlight.containsKey(key)) return
+            val existingCall = inFlight[key]
+            if (existingCall != null) return existingCall.job
             val existing = entries[key]?.state
-            if (!manual && existing != null) return
-            if (manual && existing is ThinkingTranslationState.Translated) return
+            if (!manual && existing != null) return null
+            if (manual && existing is ThinkingTranslationState.Translated) return null
             launched =
                 scope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
                     val outcome =
@@ -465,6 +693,7 @@ internal constructor(
         }
         notifyKey(key)
         launched.start()
+        return launched
     }
 
     private fun finishCancelled(key: ThinkingTranslationKey, call: InFlightCall) {
@@ -541,6 +770,21 @@ internal constructor(
         }
     }
 
+    private fun clearStepViewsForBackendLocked(
+        backend: String,
+        resetStepKeys: MutableList<StepKey>,
+    ) {
+        val iter = stepShowOriginal.keys.iterator()
+        while (iter.hasNext()) {
+            val key = iter.next()
+            if (key.backend != backend) continue
+            iter.remove()
+            if (!stepViewObservers[key].isNullOrEmpty()) {
+                resetStepKeys.add(key)
+            }
+        }
+    }
+
     private fun stateForLocked(key: ThinkingTranslationKey): ThinkingTranslationState =
         when {
             inFlight.containsKey(key) -> ThinkingTranslationState.Loading
@@ -592,9 +836,24 @@ internal constructor(
         }
     }
 
+    private fun notifyStepView(key: StepKey, value: Boolean) {
+        val hasObs = synchronized(lock) { !stepViewObservers[key].isNullOrEmpty() }
+        if (!hasObs) return
+        publish {
+            val targets = synchronized(lock) { stepViewObservers[key]?.toList().orEmpty() }
+            val current = synchronized(lock) { stepShowOriginal[key] == true }
+            val resolved = if (targets.isNotEmpty()) current else value
+            for (target in targets) {
+                target.value = resolved
+            }
+        }
+    }
+
     companion object {
-        const val DEFAULT_MAX_ENTRIES: Int = 256
+        const val DEFAULT_MAX_ENTRIES: Int = 2048
         const val DEFAULT_MAX_BYTES: Long = 4L * 1024L * 1024L
+        const val DEFAULT_MAX_BLOCK_CONCURRENT: Int = 2
+        const val DEFAULT_MAX_AUTO_RUNES: Int = 24_000
 
         fun hashContent(text: String): String =
             MessageDigest.getInstance("SHA-256")
@@ -628,6 +887,7 @@ internal constructor(
                             key.targetLocale.length +
                             key.baseUrl.length +
                             key.model.length +
+                            key.reasoningEffort.length +
                             key.contentHash.length)
                         .toLong() * 2L
             if (state is ThinkingTranslationState.Translated) {

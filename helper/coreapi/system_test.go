@@ -217,14 +217,16 @@ func TestSystemMethods(t *testing.T) {
 			`{"ok":true}`,
 			ThinkingTranslateTestResult{OK: true}},
 		{"TestThinkingTranslate draft empty key", func(cl *Client) (any, error) {
+			effort := "none"
 			return cl.TestThinkingTranslate(ctx, ThinkingTranslateTestRequest{
-				BaseURL: &ttBaseURL,
-				APIKey:  &ttEmptyKey,
-				Model:   &ttModel,
+				BaseURL:         &ttBaseURL,
+				APIKey:          &ttEmptyKey,
+				Model:           &ttModel,
+				ReasoningEffort: &effort,
 			})
 		},
 			"system.test_thinking_translate",
-			`{"api_key":"","base_url":"https://api.example.com/v1","model":"gpt-4o-mini"}`,
+			`{"api_key":"","base_url":"https://api.example.com/v1","model":"gpt-4o-mini","reasoning_effort":"none"}`,
 			`{"ok":false,"error":"HTTP 401"}`,
 			ThinkingTranslateTestResult{OK: false, Error: "HTTP 401"}},
 		{"WatchSettings", func(cl *Client) (any, error) { return nil, cl.WatchSettings(ctx, true) },

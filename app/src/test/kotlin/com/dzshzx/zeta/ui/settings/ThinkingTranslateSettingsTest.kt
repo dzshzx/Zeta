@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextReplacement
 import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -163,12 +164,114 @@ class ThinkingTranslateSettingsTest : ComposeUiTest() {
             (savedPatch["thinking_translate_base_url"] as JsonPrimitive).content,
         )
         assertEquals("", (savedPatch["thinking_translate_api_key"] as JsonPrimitive).content)
+        assertEquals(
+            "",
+            (savedPatch["thinking_translate_reasoning_effort"] as JsonPrimitive).content,
+        )
         val updated = runtime.deviceSettings.coreSettings(Fixtures.workstation.id)
         assertNotNull(updated)
         assertEquals("https://other.example.com/v1", updated!!.thinkingTranslateBaseUrl)
         assertFalse(updated.thinkingTranslateHasKey)
         assertEquals(3L, updated.thinkingTranslateKeyRev)
         assertTrue(updated.thinkingTranslateReady)
+    }
+
+    @Test
+    fun reasoningEffortDropdownSavesAndSendsDraftEffortOnTest() {
+        var lastTestParams: JsonObject? = null
+        var lastSaveParams: JsonObject? = null
+        val initialSettings =
+            HubDeviceCoreSettings(
+                autoTitle = true,
+                idleMinutes = 10,
+                thinkingTranslateEnabled = true,
+                thinkingTranslateBaseUrl = "https://api.example.com/v1",
+                thinkingTranslateModel = "qwen-turbo",
+                thinkingTranslateReasoningEffort = "",
+                thinkingTranslateHasKey = true,
+                thinkingTranslateKeyRev = 1L,
+            )
+        val transport =
+            InMemoryHubTransport()
+                .onCore("system.settings") {
+                    buildJsonObject {
+                        put("auto_title", true)
+                        put("idle_minutes", 10)
+                        put("thinking_translate_enabled", true)
+                        put("thinking_translate_base_url", "https://api.example.com/v1")
+                        put("thinking_translate_model", "qwen-turbo")
+                        put("thinking_translate_reasoning_effort", "")
+                        put("thinking_translate_has_key", true)
+                        put("thinking_translate_key_rev", 1L)
+                    }
+                }
+                .onCore("system.test_thinking_translate") { params ->
+                    lastTestParams = params
+                    buildJsonObject { put("ok", true) }
+                }
+                .onCore("system.set_settings") { params ->
+                    lastSaveParams = params
+                    buildJsonObject {
+                        put("auto_title", true)
+                        put("idle_minutes", 10)
+                        put("thinking_translate_enabled", true)
+                        put("thinking_translate_base_url", "https://api.example.com/v1")
+                        put("thinking_translate_model", "qwen-turbo")
+                        put("thinking_translate_reasoning_effort", "none")
+                        put("thinking_translate_has_key", true)
+                        put("thinking_translate_key_rev", 1L)
+                    }
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                remoteHosts = listOf(Fixtures.workstation),
+                coreSettingsByBackend = mapOf(Fixtures.workstation.id to initialSettings),
+            ),
+        )
+
+        var backed = false
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    ThinkingTranslateScreen(
+                        backend = Fixtures.workstation.id,
+                        onBack = { backed = true },
+                    )
+                }
+            }
+        }
+        awaitNodes(hasText(Strings.settingsThinkingTranslateEnable()))
+
+        // Open reasoning effort dropdown and select "none" (CoreStrings.effortNone()).
+        scrollTopListTo(Strings.settingsThinkingTranslateReasoningEffort()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(CoreStrings.effortNone()).performClick()
+        compose.waitForIdle()
+
+        // Test connection sends reasoning_effort = "none" from draft.
+        scrollTopListTo(Strings.settingsThinkingTranslateTest()).performClick()
+        awaitNodes(hasText(Strings.settingsThinkingTranslateTestSuccess()))
+        assertEquals(
+            "none",
+            (checkNotNull(lastTestParams)["reasoning_effort"] as JsonPrimitive).content,
+        )
+
+        // Save sends thinking_translate_reasoning_effort = "none" and updates store.
+        compose.onNode(hasContentDescription(Strings.commonSave())).performClick()
+        awaitUi { backed }
+        assertEquals(
+            "none",
+            (checkNotNull(lastSaveParams)["thinking_translate_reasoning_effort"] as JsonPrimitive)
+                .content,
+        )
+        assertEquals(
+            "none",
+            runtime.deviceSettings
+                .coreSettings(Fixtures.workstation.id)
+                ?.thinkingTranslateReasoningEffort,
+        )
     }
 
     @Test

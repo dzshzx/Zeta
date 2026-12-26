@@ -546,11 +546,16 @@ class HubBridgeStateTest {
                 thinkingTranslateEnabled = true,
                 thinkingTranslateBaseUrl = "https://api.example.com/v1",
                 thinkingTranslateModel = "gpt-4o-mini",
+                thinkingTranslateReasoningEffort = "none",
                 thinkingTranslateHasKey = true,
                 thinkingTranslateKeyRev = 1L,
             )
         val updated =
-            old.copy(thinkingTranslateModel = "gpt-4.1-mini", thinkingTranslateKeyRev = 2L)
+            old.copy(
+                thinkingTranslateModel = "gpt-4.1-mini",
+                thinkingTranslateReasoningEffort = "low",
+                thinkingTranslateKeyRev = 2L,
+            )
         settings.applyHubDevices(
             HubDevicesPatch(
                 full = false,
@@ -572,6 +577,7 @@ class HubBridgeStateTest {
         write1.applySuccess(updated)
         assertFalse(settings.hasPendingCoreSettingsWrite(backend))
         assertEquals(updated, settings.coreSettings(backend))
+        assertEquals("low", settings.coreSettings(backend)?.thinkingTranslateReasoningEffort)
 
         // 2. finish() on failure/cancel releases pending so later pushes apply normally.
         val write2 = settings.beginCoreSettingsWrite(backend)

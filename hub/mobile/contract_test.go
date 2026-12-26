@@ -199,6 +199,9 @@ func TestJSONContractFixtures(t *testing.T) {
 					t.Fatalf("state_android.json devices len = %d, want 1", len(st.Devices))
 				}
 				dev := st.Devices[0]
+				if dev.ThinkingTranslateReasoningEffort != "none" {
+					t.Fatalf("state_android.json ThinkingTranslateReasoningEffort = %q, want none", dev.ThinkingTranslateReasoningEffort)
+				}
 				if !dev.FastGUIEnabled || dev.FastGUIActiveID != "ep-primary" || dev.FastGUIMaxTurns != 60 || len(dev.FastGUIEndpoints) != 2 {
 					t.Fatalf("state_android.json FastGUI 投影往返不匹配：%+v", dev)
 				}
@@ -294,13 +297,14 @@ func androidState() State {
 			{
 				ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me",
 				Fingerprint: "SHA256:def", DefaultHarness: "agy",
-				ThinkingTranslateEnabled: true,
-				ThinkingTranslateBaseURL: "https://api.example.com/v1",
-				ThinkingTranslateModel:   "gpt-4o-mini",
-				ThinkingTranslateHasKey:  true,
-				ThinkingTranslateKeyRev:  2,
-				FastGUIEnabled:           true,
-				FastGUIActiveID:          "ep-primary",
+				ThinkingTranslateEnabled:         true,
+				ThinkingTranslateBaseURL:         "https://api.example.com/v1",
+				ThinkingTranslateModel:           "gpt-4o-mini",
+				ThinkingTranslateReasoningEffort: "none",
+				ThinkingTranslateHasKey:          true,
+				ThinkingTranslateKeyRev:          2,
+				FastGUIEnabled:                   true,
+				FastGUIActiveID:                  "ep-primary",
 				FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
 					{
 						ID:              "ep-primary",

@@ -38,14 +38,19 @@ func ValidFastGUIEndpointName(name string) bool {
 	return !strings.ContainsFunc(trimmed, unicode.IsControl)
 }
 
-// ValidFastGUIReasoningEffort 判断思考强度是否为 FastGUI 协议允许的取值（"" | "none" | "low" | "medium" | "high" | "xhigh"，拒绝 "max"）。
-func ValidFastGUIReasoningEffort(effort string) bool {
+// ValidOpenAIReasoningEffort 判断思考强度是否为 OpenAI-compatible 协议允许的取值（"" | "none" | "low" | "medium" | "high" | "xhigh"，拒绝 "max"）。
+func ValidOpenAIReasoningEffort(effort string) bool {
 	switch effort {
 	case "", "none", "low", "medium", "high", "xhigh":
 		return true
 	default:
 		return false
 	}
+}
+
+// ValidFastGUIReasoningEffort 判断思考强度是否为 FastGUI 协议允许的取值（同 ValidOpenAIReasoningEffort）。
+func ValidFastGUIReasoningEffort(effort string) bool {
+	return ValidOpenAIReasoningEffort(effort)
 }
 
 // ValidFastGUIMaxTurns 判断最大轮数是否合法（0 表示默认 45，或显式正数 1..200）。
@@ -97,6 +102,8 @@ type CoreSettings struct {
 	ThinkingTranslateBaseURL string `json:"thinking_translate_base_url,omitempty"`
 	// ThinkingTranslateModel 是思维链翻译所用的模型名。
 	ThinkingTranslateModel string `json:"thinking_translate_model,omitempty"`
+	// ThinkingTranslateReasoningEffort 是思维链翻译所用的思考强度（"" | "none" | "low" | "medium" | "high" | "xhigh"，拒绝 "max"）。
+	ThinkingTranslateReasoningEffort string `json:"thinking_translate_reasoning_effort,omitempty"`
 	// ThinkingTranslateHasKey 仅标识主机是否已保存独立密钥文件，绝不回传密文。
 	ThinkingTranslateHasKey bool `json:"thinking_translate_has_key,omitempty"`
 	// ThinkingTranslateKeyRev 是无敏感单调修订号，每次密钥文件实际新建、内容变化或删除时递增。
@@ -125,6 +132,7 @@ func (s CoreSettings) Equal(other CoreSettings) bool {
 		s.ThinkingTranslateEnabled == other.ThinkingTranslateEnabled &&
 		s.ThinkingTranslateBaseURL == other.ThinkingTranslateBaseURL &&
 		s.ThinkingTranslateModel == other.ThinkingTranslateModel &&
+		s.ThinkingTranslateReasoningEffort == other.ThinkingTranslateReasoningEffort &&
 		s.ThinkingTranslateHasKey == other.ThinkingTranslateHasKey &&
 		s.ThinkingTranslateKeyRev == other.ThinkingTranslateKeyRev &&
 		s.FastGUIEnabled == other.FastGUIEnabled &&
@@ -208,14 +216,15 @@ func DefaultCoreSettings(defaultHarness string) CoreSettings {
 
 // CoreSettingsPatch 是更新主机核心设置的局部补丁；nil 字段保持不变。
 type CoreSettingsPatch struct {
-	DefaultHarness           *string `json:"default_harness,omitempty"`
-	AutoTitle                *bool   `json:"auto_title,omitempty"`
-	NextSuggestion           *bool   `json:"next_suggestion,omitempty"`
-	DefaultCwd               *string `json:"default_cwd,omitempty"`
-	IdleMinutes              *int    `json:"idle_minutes,omitempty"`
-	ThinkingTranslateEnabled *bool   `json:"thinking_translate_enabled,omitempty"`
-	ThinkingTranslateBaseURL *string `json:"thinking_translate_base_url,omitempty"`
-	ThinkingTranslateModel   *string `json:"thinking_translate_model,omitempty"`
+	DefaultHarness                   *string `json:"default_harness,omitempty"`
+	AutoTitle                        *bool   `json:"auto_title,omitempty"`
+	NextSuggestion                   *bool   `json:"next_suggestion,omitempty"`
+	DefaultCwd                       *string `json:"default_cwd,omitempty"`
+	IdleMinutes                      *int    `json:"idle_minutes,omitempty"`
+	ThinkingTranslateEnabled         *bool   `json:"thinking_translate_enabled,omitempty"`
+	ThinkingTranslateBaseURL         *string `json:"thinking_translate_base_url,omitempty"`
+	ThinkingTranslateModel           *string `json:"thinking_translate_model,omitempty"`
+	ThinkingTranslateReasoningEffort *string `json:"thinking_translate_reasoning_effort,omitempty"`
 	// ThinkingTranslateAPIKey 为只写字段：nil 保持不变，"" 清空并删除已存密钥，非空原子写入独立 0o600 密钥文件。
 	ThinkingTranslateAPIKey *string `json:"thinking_translate_api_key,omitempty"`
 	// FastGUIEnabled 开关主机级 FastGUI 手机快速操作。

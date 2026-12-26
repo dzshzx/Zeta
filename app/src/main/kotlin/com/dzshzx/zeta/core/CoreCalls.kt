@@ -89,6 +89,7 @@ fun HubBridge.setThinkingTranslateSettings(
         patch.enabled?.let { put("thinking_translate_enabled", it) }
         patch.baseUrl?.let { put("thinking_translate_base_url", it) }
         patch.model?.let { put("thinking_translate_model", it) }
+        patch.reasoningEffort?.let { put("thinking_translate_reasoning_effort", it) }
         patch.apiKey?.let { put("thinking_translate_api_key", it) }
     }
     val reply =
@@ -132,11 +133,13 @@ fun HubBridge.testThinkingTranslate(
     baseUrl: String? = null,
     apiKey: String? = null,
     model: String? = null,
+    reasoningEffort: String? = null,
 ): ThinkingTranslateTestReply {
     val params = buildJsonObject {
         baseUrl?.let { put("base_url", it) }
         apiKey?.let { put("api_key", it) }
         model?.let { put("model", it) }
+        reasoningEffort?.let { put("reasoning_effort", it) }
     }
     val reply =
         callCore(backend, "system.test_thinking_translate", params, THINKING_TRANSLATE_TIMEOUT_MS)

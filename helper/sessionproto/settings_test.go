@@ -3,6 +3,7 @@ package sessionproto
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestCoreSettingsThinkingTranslateReadyAndJSON(t *testing.T) {
@@ -65,18 +66,24 @@ func TestCoreSettingsThinkingTranslateReadyAndJSON(t *testing.T) {
 
 	// 验证 Equal/Clone 语义与精确 JSON 字段名。
 	orig := CoreSettings{
-		DefaultHarness:           HarnessAgy,
-		AutoTitle:                true,
-		IdleMinutes:              DefaultIdleMinutes,
-		ThinkingTranslateEnabled: true,
-		ThinkingTranslateBaseURL: "https://api.example.com/v1",
-		ThinkingTranslateModel:   "gpt-4o-mini",
-		ThinkingTranslateHasKey:  true,
-		ThinkingTranslateKeyRev:  3,
+		DefaultHarness:                   HarnessAgy,
+		AutoTitle:                        true,
+		IdleMinutes:                      DefaultIdleMinutes,
+		ThinkingTranslateEnabled:         true,
+		ThinkingTranslateBaseURL:         "https://api.example.com/v1",
+		ThinkingTranslateModel:           "gpt-4o-mini",
+		ThinkingTranslateReasoningEffort: "none",
+		ThinkingTranslateHasKey:          true,
+		ThinkingTranslateKeyRev:          3,
 	}
 	same := orig.Clone()
 	if !orig.Equal(same) {
 		t.Fatal("identical CoreSettings should compare equal")
+	}
+	diffEffort := orig.Clone()
+	diffEffort.ThinkingTranslateReasoningEffort = "low"
+	if orig.Equal(diffEffort) {
+		t.Fatal("CoreSettings with different ThinkingTranslateReasoningEffort should not compare equal")
 	}
 	diffRev := orig.Clone()
 	diffRev.ThinkingTranslateKeyRev++
@@ -96,6 +103,7 @@ func TestCoreSettingsThinkingTranslateReadyAndJSON(t *testing.T) {
 		"thinking_translate_enabled",
 		"thinking_translate_base_url",
 		"thinking_translate_model",
+		"thinking_translate_reasoning_effort",
 		"thinking_translate_has_key",
 		"thinking_translate_key_rev",
 	} {
@@ -117,9 +125,9 @@ func TestCoreSettingsThinkingTranslateReadyAndJSON(t *testing.T) {
 		t.Fatalf("ParseCoreSettings round-trip mismatch:\ngot:  %#v\nwant: %#v", parsed, orig)
 	}
 
-	// 验证 CoreSettingsPatch JSON 解码（含只写 thinking_translate_api_key 三态）。
+	// 验证 CoreSettingsPatch JSON 解码（含只写 thinking_translate_api_key 三态与思考强度）。
 	var patch CoreSettingsPatch
-	if err := json.Unmarshal([]byte(`{"thinking_translate_enabled":true,"thinking_translate_base_url":"https://api.example.com/v1","thinking_translate_model":"gpt-4o-mini","thinking_translate_api_key":""}`), &patch); err != nil {
+	if err := json.Unmarshal([]byte(`{"thinking_translate_enabled":true,"thinking_translate_base_url":"https://api.example.com/v1","thinking_translate_model":"gpt-4o-mini","thinking_translate_reasoning_effort":"none","thinking_translate_api_key":""}`), &patch); err != nil {
 		t.Fatal(err)
 	}
 	if patch.ThinkingTranslateEnabled == nil || !*patch.ThinkingTranslateEnabled {
@@ -131,8 +139,22 @@ func TestCoreSettingsThinkingTranslateReadyAndJSON(t *testing.T) {
 	if patch.ThinkingTranslateModel == nil || *patch.ThinkingTranslateModel != "gpt-4o-mini" {
 		t.Fatalf("unexpected ThinkingTranslateModel: %v", patch.ThinkingTranslateModel)
 	}
+	if patch.ThinkingTranslateReasoningEffort == nil || *patch.ThinkingTranslateReasoningEffort != "none" {
+		t.Fatalf("unexpected ThinkingTranslateReasoningEffort: %v", patch.ThinkingTranslateReasoningEffort)
+	}
 	if patch.ThinkingTranslateAPIKey == nil || *patch.ThinkingTranslateAPIKey != "" {
 		t.Fatalf("unexpected ThinkingTranslateAPIKey: %v", patch.ThinkingTranslateAPIKey)
+	}
+	for _, effort := range []string{"", "none", "low", "medium", "high", "xhigh"} {
+		if !ValidOpenAIReasoningEffort(effort) {
+			t.Errorf("ValidOpenAIReasoningEffort(%q) = false, want true", effort)
+		}
+	}
+	if ValidOpenAIReasoningEffort("max") {
+		t.Error("ValidOpenAIReasoningEffort(\"max\") = true, want false")
+	}
+	if ThinkingTranslateTimeout != 45*time.Second {
+		t.Fatalf("ThinkingTranslateTimeout = %v, want 45s", ThinkingTranslateTimeout)
 	}
 }
 

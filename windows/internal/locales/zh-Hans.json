@@ -8084,6 +8084,10 @@
   "@chatThinkingTranslating": {
     "description": "思考块正在翻译时的轻量状态提示。"
   },
+  "chatThinkingContinueTranslate": "继续翻译",
+  "@chatThinkingContinueTranslate": {
+    "description": "长思考块超过自动翻译预算后，在标题栏按钮位置继续翻译剩余段落的轻量按钮文案。"
+  },
   "chatThinkingShowOriginal": "原文",
   "@chatThinkingShowOriginal": {
     "description": "思考块当前展示译文时切回原文的轻量按钮文案。"
@@ -8153,6 +8157,10 @@
   "harnesscfgThinkingTranslateModelNote": "建议使用轻量非推理模型，响应更快、成本更低",
   "@harnesscfgThinkingTranslateModelNote": {
     "description": "思维链翻译设置弹窗中模型字段下方的简短建议。"
+  },
+  "harnesscfgThinkingTranslateReasoningEffortNote": "默认开启思考的模型可手动设为「不思考」或更低强度，加快首段翻译速度",
+  "@harnesscfgThinkingTranslateReasoningEffortNote": {
+    "description": "思维链翻译设置弹窗中思考强度下拉下方的厂商中立说明。"
   },
   "harnesscfgThinkingTranslateTest": "测试连接",
   "@harnesscfgThinkingTranslateTest": {

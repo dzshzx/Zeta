@@ -11,9 +11,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import com.dzshzx.zeta.core.FastGuiEffortLevels
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.ThinkingTranslateDraft
 import com.dzshzx.zeta.core.coreSettings
+import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubDeviceCoreSettings
 import com.dzshzx.zeta.core.testThinkingTranslate
 import com.dzshzx.zeta.i18n.Strings
@@ -104,7 +106,7 @@ private sealed interface TestOutcome {
 }
 
 /**
- * 单主机思维链翻译配置子页：配置 4 项（开关、Base URL、API Key、Model）+ 测试连接按钮 + 轻量非推理模型建议提示。 API Key
+ * 单主机思维链翻译配置子页：配置 5 项（开关、Base URL、API Key、Model、思考强度）+ 测试连接按钮 + 轻量非推理模型建议提示。 API Key
  * 为密码输入且绝不回显已存值，支持清除与更改 Base URL 源站防泄密校验，经 `system.set_settings` 直写远端主机、绝不进 `SettingsBackupCore`。
  */
 @Composable
@@ -231,6 +233,7 @@ internal fun ThinkingTranslateScreen(
         testOutcome = null
         val url = draft.normalizedBaseUrl()
         val model = draft.normalizedModel()
+        val effort = draft.normalizedReasoningEffort()
         val apiKey = draft.toTestApiKey()
         scope.runConfig(
             {
@@ -239,6 +242,7 @@ internal fun ThinkingTranslateScreen(
                     baseUrl = url,
                     apiKey = apiKey,
                     model = model,
+                    reasoningEffort = effort,
                 )
             },
         ) { result ->
@@ -397,6 +401,24 @@ internal fun ThinkingTranslateScreen(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 )
+            }
+        }
+
+        item(key = "reasoning-effort") {
+            PreferenceGroup(footer = Strings.settingsThinkingTranslateReasoningEffortFooter()) {
+                item {
+                    FollowDropdownPreference(
+                        title = Strings.settingsThinkingTranslateReasoningEffort(),
+                        choices = FastGuiEffortLevels,
+                        value = draft.reasoningEffort.ifEmpty { null },
+                        unknown = { effortLabel(it) ?: it },
+                        followLabel = Strings.settingsThinkingTranslateEffortDefault(),
+                        enabled = initialized && ready && !saving,
+                        onChange = { picked ->
+                            updateDraft(draft.copy(reasoningEffort = picked.orEmpty()))
+                        },
+                    )
+                }
             }
         }
 

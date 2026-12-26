@@ -57,6 +57,8 @@ internal data class CoreSettingsWire(
     @SerialName("thinking_translate_enabled") val thinkingTranslateEnabled: Boolean = false,
     @SerialName("thinking_translate_base_url") val thinkingTranslateBaseUrl: String = "",
     @SerialName("thinking_translate_model") val thinkingTranslateModel: String = "",
+    @SerialName("thinking_translate_reasoning_effort")
+    val thinkingTranslateReasoningEffort: String = "",
     @SerialName("thinking_translate_has_key") val thinkingTranslateHasKey: Boolean = false,
     @SerialName("thinking_translate_key_rev") val thinkingTranslateKeyRev: Long = 0L,
     @SerialName("fastgui_enabled") val fastguiEnabled: Boolean = false,
@@ -86,6 +88,8 @@ internal data class DeviceWire(
     @SerialName("thinking_translate_enabled") val thinkingTranslateEnabled: Boolean = false,
     @SerialName("thinking_translate_base_url") val thinkingTranslateBaseUrl: String = "",
     @SerialName("thinking_translate_model") val thinkingTranslateModel: String = "",
+    @SerialName("thinking_translate_reasoning_effort")
+    val thinkingTranslateReasoningEffort: String = "",
     @SerialName("thinking_translate_has_key") val thinkingTranslateHasKey: Boolean = false,
     @SerialName("thinking_translate_key_rev") val thinkingTranslateKeyRev: Long = 0L,
     @SerialName("fastgui_enabled") val fastguiEnabled: Boolean = false,
@@ -103,6 +107,7 @@ internal data class DeviceWire(
             thinkingTranslateEnabled = thinkingTranslateEnabled,
             thinkingTranslateBaseUrl = thinkingTranslateBaseUrl,
             thinkingTranslateModel = thinkingTranslateModel,
+            thinkingTranslateReasoningEffort = thinkingTranslateReasoningEffort,
             thinkingTranslateHasKey = thinkingTranslateHasKey,
             thinkingTranslateKeyRev = thinkingTranslateKeyRev,
             fastguiEnabled = fastguiEnabled,

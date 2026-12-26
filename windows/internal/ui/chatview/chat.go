@@ -181,6 +181,8 @@ type Chat struct {
 	translateMu                  sync.Mutex
 	translateCtx                 context.Context
 	translateCancel              context.CancelFunc
+	translatePaused              bool
+	thinkingSteps                map[string]*thinkingStepState
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
 	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
@@ -233,7 +235,8 @@ func New() *Chat {
 		MermaidCache: NewMermaidCache(0), fallbackImages: NewImageStore(0),
 		fallbackThinkingTranslations: NewThinkingTranslateStore(0, 0), thinkingTranslateOwner: nextThinkingTranslateOwner(),
 		thinkingTranslateRev: ui.NewSignal(uint64(0)), thinkingOriginal: map[string]*ui.Signal[bool]{},
-		saved: map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{}, thinkingProgress: map[string]thinkingProgressState{},
+		thinkingSteps: map[string]*thinkingStepState{},
+		saved:         map[string]string{}, thumbnails: map[string]ui.Element{}, workLen: map[string]int{}, workRunning: map[int]ui.Element{}, thinkingProgress: map[string]thinkingProgressState{},
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
 	ch.reading.rows = make(map[string]ui.Element)
@@ -784,6 +787,9 @@ func (ch *Chat) view(empty func()) ui.Element {
 		}
 	})
 	list.TrackScroll(ch.scroll)
+	ch.translateMu.Lock()
+	ch.translatePaused = false
+	ch.translateMu.Unlock()
 	if empty == nil {
 		list.Children(func() {
 			ui.DynamicOn(func() Earlier {

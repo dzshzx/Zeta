@@ -1378,6 +1378,7 @@ internal fun WorkStepRow(
                 step = thinkingStep,
                 text = thinkingStep.text,
                 expanded = expanded,
+                liveThinking = liveThinking,
             )
         } else {
             null
@@ -1424,17 +1425,15 @@ internal fun WorkStepRow(
                 FilePathBar(path = filePath, inset = 0.dp)
             }
             if (thinkingStep != null && hasThinkingText) {
-                val retainedShownText =
-                    rememberRetained(thinkingTranslation?.shownText?.takeIf { expanded })
-                        ?: thinkingStep.text
+                val retainedPresentation =
+                    rememberRetained(thinkingTranslation?.takeIf { expanded })
                 ThinkingStepDetail(
                     step = thinkingStep,
-                    text = thinkingStep.text,
-                    shownText = retainedShownText,
-                    liveText =
-                        if (thinkingStep.running && liveThinking != null) {
-                            { liveThinking(thinkingStep).text }
-                        } else null,
+                    segments = retainedPresentation?.segments.orEmpty(),
+                    hasOpenTail = retainedPresentation?.hasOpenTail == true,
+                    openTailIndex = retainedPresentation?.openTailIndex ?: 0,
+                    openTailTextProvider = retainedPresentation?.openTailTextProvider,
+                    fallbackText = thinkingStep.text,
                 )
             } else if (toolStep != null && fileActivity != null) {
                 FileActivityCard(

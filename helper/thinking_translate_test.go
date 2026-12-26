@@ -24,6 +24,7 @@ import (
 func TestThinkingTranslateRPCOverServe(t *testing.T) {
 	var seenAuth atomic.Value
 	var seenSystem atomic.Value
+	var seenEffort atomic.Value
 	var upstreamHits atomic.Int32
 	var forceErr atomic.Bool
 
@@ -32,12 +33,14 @@ func TestThinkingTranslateRPCOverServe(t *testing.T) {
 		seenAuth.Store(r.Header.Get("Authorization"))
 		body, _ := io.ReadAll(r.Body)
 		var req struct {
-			Messages []struct {
+			ReasoningEffort string `json:"reasoning_effort"`
+			Messages        []struct {
 				Role    string `json:"role"`
 				Content string `json:"content"`
 			} `json:"messages"`
 		}
 		_ = json.Unmarshal(body, &req)
+		seenEffort.Store(req.ReasoningEffort)
 		if len(req.Messages) > 0 {
 			seenSystem.Store(req.Messages[0].Content)
 		}
@@ -60,14 +63,15 @@ func TestThinkingTranslateRPCOverServe(t *testing.T) {
 		t.Fatalf("expected disabled by default, got %v", disabledRes)
 	}
 
-	// 2. 通过 system.set_settings 启用并写入密钥（回包绝不含密钥）
+	// 2. 通过 system.set_settings 启用并写入密钥与思考强度（回包绝不含密钥）
 	secret := "custom-opaque-key"
 	setRes := result(c, "system.set_settings",
 		`"thinking_translate_enabled":true,`+
 			`"thinking_translate_base_url":`+quoted(srv.URL+"/v1")+`,`+
 			`"thinking_translate_model":"gpt-4o-mini",`+
+			`"thinking_translate_reasoning_effort":"none",`+
 			`"thinking_translate_api_key":`+quoted(secret))
-	if setRes["thinking_translate_enabled"] != true || setRes["thinking_translate_has_key"] != true || num(t, setRes["thinking_translate_key_rev"]) != 1 {
+	if setRes["thinking_translate_enabled"] != true || setRes["thinking_translate_reasoning_effort"] != "none" || setRes["thinking_translate_has_key"] != true || num(t, setRes["thinking_translate_key_rev"]) != 1 {
 		t.Fatalf("unexpected set_settings result: %v", setRes)
 	}
 	rawSet, _ := json.Marshal(setRes)
@@ -85,6 +89,9 @@ func TestThinkingTranslateRPCOverServe(t *testing.T) {
 	}
 	if gotSys, _ := seenSystem.Load().(string); !strings.Contains(gotSys, "Simplified Chinese") {
 		t.Fatalf("expected Simplified Chinese default target, got system prompt: %q", gotSys)
+	}
+	if gotEffort, _ := seenEffort.Load().(string); gotEffort != "none" {
+		t.Fatalf("expected reasoning_effort=none forwarded to upstream, got %q", gotEffort)
 	}
 
 	// 4. 切换客户端语言为 en，缺省 lang 自动跟进 c.Lang() -> English
@@ -137,6 +144,28 @@ func TestThinkingTranslateRPCOverServe(t *testing.T) {
 	}
 	if gotAuth, _ := seenAuth.Load().(string); gotAuth != "Bearer "+draftKey {
 		t.Fatalf("draft api_key header = %q, want Bearer %s", gotAuth, draftKey)
+	}
+	if gotEffort, _ := seenEffort.Load().(string); gotEffort != "none" {
+		t.Fatalf("omitted reasoning_effort should reuse stored none, got %q", gotEffort)
+	}
+	// 6c2. test_thinking_translate 显式传草稿 reasoning_effort（含空串覆盖已存值）及非法值拒绝
+	testDraftEffort := result(c, "system.test_thinking_translate", `"reasoning_effort":"low"`)
+	if testDraftEffort["ok"] != true {
+		t.Fatalf("draft reasoning_effort=low test failed: %v", testDraftEffort)
+	}
+	if gotEffort, _ := seenEffort.Load().(string); gotEffort != "low" {
+		t.Fatalf("draft reasoning_effort header = %q, want low", gotEffort)
+	}
+	testEmptyEffort := result(c, "system.test_thinking_translate", `"reasoning_effort":""`)
+	if testEmptyEffort["ok"] != true {
+		t.Fatalf("draft reasoning_effort='' test failed: %v", testEmptyEffort)
+	}
+	if gotEffort, _ := seenEffort.Load().(string); gotEffort != "" {
+		t.Fatalf("explicit empty reasoning_effort should override stored value, got %q", gotEffort)
+	}
+	badEffortRes := c.call("system.test_thinking_translate", `"reasoning_effort":"max"`)
+	if badEffortRes["ok"] != false || asString(badEffortRes["code"]) != "errFastGUIReasoningEffort" {
+		t.Fatalf("invalid reasoning_effort must be rejected with errFastGUIReasoningEffort: %v", badEffortRes)
 	}
 
 	// 6d. 换源站且省略或 null api_key -> 拒绝沿用旧密钥且绝不发任何 HTTP 请求

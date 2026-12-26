@@ -332,7 +332,7 @@ func TestCoreForwardsThinkingTranslateViaBulkWith30sTimeout(t *testing.T) {
 	if _, inSlow := slowMethods["system.test_thinking_translate"]; inSlow {
 		t.Fatal("system.test_thinking_translate 不得混入 slowMethods")
 	}
-	if thinkingTranslateTimeout != 30*time.Second || thinkingTranslateTimeout >= coreTimeout {
+	if thinkingTranslateTimeout != 45*time.Second || thinkingTranslateTimeout >= coreTimeout {
 		t.Fatalf("thinkingTranslateTimeout = %v, coreTimeout = %v", thinkingTranslateTimeout, coreTimeout)
 	}
 

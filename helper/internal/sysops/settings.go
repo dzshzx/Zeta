@@ -38,19 +38,20 @@ type storedFastGUIEndpoint struct {
 }
 
 type storedCoreSettings struct {
-	DefaultHarness           *string                 `json:"default_harness,omitempty"`
-	AutoTitle                *bool                   `json:"auto_title,omitempty"`
-	NextSuggestion           *bool                   `json:"next_suggestion,omitempty"`
-	DefaultCwd               *string                 `json:"default_cwd,omitempty"`
-	IdleMinutes              *int                    `json:"idle_minutes,omitempty"`
-	ThinkingTranslateEnabled *bool                   `json:"thinking_translate_enabled,omitempty"`
-	ThinkingTranslateBaseURL *string                 `json:"thinking_translate_base_url,omitempty"`
-	ThinkingTranslateModel   *string                 `json:"thinking_translate_model,omitempty"`
-	ThinkingTranslateKeyRev  uint64                  `json:"thinking_translate_key_rev,omitempty"`
-	FastGUIEnabled           *bool                   `json:"fastgui_enabled,omitempty"`
-	FastGUIActiveID          *string                 `json:"fastgui_active_id,omitempty"`
-	FastGUIEndpoints         []storedFastGUIEndpoint `json:"fastgui_endpoints,omitempty"`
-	FastGUIMaxTurns          *int                    `json:"fastgui_max_turns,omitempty"`
+	DefaultHarness                   *string                 `json:"default_harness,omitempty"`
+	AutoTitle                        *bool                   `json:"auto_title,omitempty"`
+	NextSuggestion                   *bool                   `json:"next_suggestion,omitempty"`
+	DefaultCwd                       *string                 `json:"default_cwd,omitempty"`
+	IdleMinutes                      *int                    `json:"idle_minutes,omitempty"`
+	ThinkingTranslateEnabled         *bool                   `json:"thinking_translate_enabled,omitempty"`
+	ThinkingTranslateBaseURL         *string                 `json:"thinking_translate_base_url,omitempty"`
+	ThinkingTranslateModel           *string                 `json:"thinking_translate_model,omitempty"`
+	ThinkingTranslateReasoningEffort *string                 `json:"thinking_translate_reasoning_effort,omitempty"`
+	ThinkingTranslateKeyRev          uint64                  `json:"thinking_translate_key_rev,omitempty"`
+	FastGUIEnabled                   *bool                   `json:"fastgui_enabled,omitempty"`
+	FastGUIActiveID                  *string                 `json:"fastgui_active_id,omitempty"`
+	FastGUIEndpoints                 []storedFastGUIEndpoint `json:"fastgui_endpoints,omitempty"`
+	FastGUIMaxTurns                  *int                    `json:"fastgui_max_turns,omitempty"`
 }
 
 // FastGUIEndpointInput 是新建或编辑单套 FastGUI 端点配置的输入参数。
@@ -393,6 +394,7 @@ func (s *SettingsStore) Update(patch sessionproto.CoreSettingsPatch) (sessionpro
 	changed = applyPtrPatch(&stored.ThinkingTranslateEnabled, patch.ThinkingTranslateEnabled, patch.IfUnset) || changed
 	changed = applyOptionalStringPatch(&stored.ThinkingTranslateBaseURL, patch.ThinkingTranslateBaseURL, patch.IfUnset, strings.TrimSpace) || changed
 	changed = applyOptionalStringPatch(&stored.ThinkingTranslateModel, patch.ThinkingTranslateModel, patch.IfUnset, strings.TrimSpace) || changed
+	changed = applyOptionalStringPatch(&stored.ThinkingTranslateReasoningEffort, patch.ThinkingTranslateReasoningEffort, patch.IfUnset, strings.TrimSpace) || changed
 	changed = applyPtrPatch(&stored.FastGUIEnabled, patch.FastGUIEnabled, patch.IfUnset) || changed
 	changed = applyOptionalStringPatch(&stored.FastGUIActiveID, patch.FastGUIActiveID, patch.IfUnset, strings.TrimSpace) || changed
 	changed = applyOptionalPositiveIntPatch(&stored.FastGUIMaxTurns, patch.FastGUIMaxTurns, patch.IfUnset) || changed
@@ -814,6 +816,11 @@ func validateCoreSettingsPatch(p sessionproto.CoreSettingsPatch) error {
 	if err := ValidateThinkingTranslateEndpoint(baseURL, model, true); err != nil {
 		return err
 	}
+	if p.ThinkingTranslateReasoningEffort != nil {
+		if !sessionproto.ValidOpenAIReasoningEffort(strings.TrimSpace(*p.ThinkingTranslateReasoningEffort)) {
+			return locales.Err("errFastGUIReasoningEffort")
+		}
+	}
 	if p.ThinkingTranslateAPIKey != nil {
 		if _, err := ValidateThinkingTranslateAPIKey(*p.ThinkingTranslateAPIKey); err != nil {
 			return err
@@ -1065,6 +1072,14 @@ func sanitizeStored(stored *storedCoreSettings) {
 			stored.ThinkingTranslateModel = &v
 		}
 	}
+	if stored.ThinkingTranslateReasoningEffort != nil {
+		v := strings.TrimSpace(*stored.ThinkingTranslateReasoningEffort)
+		if v == "" || !sessionproto.ValidOpenAIReasoningEffort(v) {
+			stored.ThinkingTranslateReasoningEffort = nil
+		} else {
+			stored.ThinkingTranslateReasoningEffort = &v
+		}
+	}
 	if stored.FastGUIMaxTurns != nil {
 		v := *stored.FastGUIMaxTurns
 		if !sessionproto.ValidFastGUIMaxTurns(v) || v == 0 {
@@ -1184,6 +1199,9 @@ func (s *SettingsStore) snapshotLocked(stored storedCoreSettings, hasKey bool, f
 	}
 	if stored.ThinkingTranslateModel != nil {
 		out.ThinkingTranslateModel = *stored.ThinkingTranslateModel
+	}
+	if stored.ThinkingTranslateReasoningEffort != nil {
+		out.ThinkingTranslateReasoningEffort = *stored.ThinkingTranslateReasoningEffort
 	}
 	out.ThinkingTranslateHasKey = hasKey
 	out.ThinkingTranslateKeyRev = stored.ThinkingTranslateKeyRev

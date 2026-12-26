@@ -5,9 +5,11 @@ import (
 	"container/list"
 	"context"
 	"crypto/sha256"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/thinktranslate"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -16,9 +18,13 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
-const maxThinkingTranslateAttempts = 1024
+const (
+	maxThinkingTranslateAttempts         = 1024
+	maxThinkingTranslateBlockConcurrency = 2
+)
 
 // ThinkingTranslateStatus 是思考块翻译请求返回的结果状态。
 type ThinkingTranslateStatus string
@@ -40,18 +46,20 @@ type ThinkingTranslateResult struct {
 
 // ThinkingTranslateConfig 描述当前对话所在主机的思维链翻译配置快照（可比较值类型）。
 type ThinkingTranslateConfig struct {
-	Backend string
-	Enabled bool
-	BaseURL string
-	Model   string
-	HasKey  bool
-	KeyRev  uint64
-	Offline bool
+	Backend         string
+	Enabled         bool
+	BaseURL         string
+	Model           string
+	ReasoningEffort string
+	HasKey          bool
+	KeyRev          uint64
+	Offline         bool
 }
 
 func (c ThinkingTranslateConfig) normalized() ThinkingTranslateConfig {
 	c.BaseURL = strings.TrimSpace(c.BaseURL)
 	c.Model = strings.TrimSpace(c.Model)
+	c.ReasoningEffort = strings.TrimSpace(c.ReasoningEffort)
 	return c
 }
 
@@ -63,11 +71,12 @@ func (c ThinkingTranslateConfig) Ready() bool {
 
 // ThinkingTranslateKey 唯一标识一条已缓存的思考块译文（不含 KeyRev，仅密钥轮换不丢弃同端点同模型译文）。
 type ThinkingTranslateKey struct {
-	Backend      string
-	TargetLocale string
-	BaseURL      string
-	Model        string
-	ContentHash  [32]byte
+	Backend         string
+	TargetLocale    string
+	BaseURL         string
+	Model           string
+	ReasoningEffort string
+	ContentHash     [32]byte
 }
 
 type thinkingTranslateAttemptKey struct {
@@ -108,12 +117,13 @@ type thinkingTranslateFlight struct {
 }
 
 type thinkingTranslateSeenConfig struct {
-	has     bool
-	enabled bool
-	offline bool
-	baseURL string
-	model   string
-	keyRev  uint64
+	has             bool
+	enabled         bool
+	offline         bool
+	baseURL         string
+	model           string
+	reasoningEffort string
+	keyRev          uint64
 }
 
 var thinkingTranslateOwnerSeq atomic.Uint64
@@ -123,8 +133,8 @@ func nextThinkingTranslateOwner() uint64 {
 }
 
 // ThinkingTranslateStore 是桌面端思考块译文的有界内存 LRU 缓存与单飞去重状态机：
-//   - 双上限淘汰：默认最多 256 条、译文总字节不超过 4 MiB；
-//   - 配置定向失效：baseURL/model 变更清该主机译文与失败态并取消在途请求，仅 keyRev 变更只清失败/跳过态并保留已有译文；
+//   - 双上限淘汰：默认最多 2048 条、译文总字节不超过 4 MiB；
+//   - 配置定向失效：baseURL/model/reasoningEffort 变更清该主机译文与失败态并取消在途请求，仅 keyRev 变更只清失败/跳过态并保留已有译文；
 //   - 单飞去重与会话级取消：同键并发请求合并为一次上游调用，单个调用方取消不连坐其他活跃等待者，全部取消时立即取消上游。
 type ThinkingTranslateStore struct {
 	mu         sync.Mutex
@@ -137,7 +147,7 @@ type ThinkingTranslateStore struct {
 	pending    sync.WaitGroup
 }
 
-// NewThinkingTranslateStore 创建思考块译文 LRU 缓存；maxEntries 或 maxBytes <= 0 时使用默认值（256 条 / 4 MiB）。
+// NewThinkingTranslateStore 创建思考块译文 LRU 缓存；maxEntries 或 maxBytes <= 0 时使用默认值（2048 条 / 4 MiB）。
 func NewThinkingTranslateStore(maxEntries int, maxBytes int64) *ThinkingTranslateStore {
 	if maxEntries <= 0 {
 		maxEntries = thinktranslate.DefaultMaxCacheEntries
@@ -158,11 +168,12 @@ func NewThinkingTranslateStore(maxEntries int, maxBytes int64) *ThinkingTranslat
 func makeThinkingTranslateKeys(cfg ThinkingTranslateConfig, targetLocale, text string) (ThinkingTranslateKey, thinkingTranslateAttemptKey) {
 	cfg = cfg.normalized()
 	k := ThinkingTranslateKey{
-		Backend:      cfg.Backend,
-		TargetLocale: targetLocale,
-		BaseURL:      cfg.BaseURL,
-		Model:        cfg.Model,
-		ContentHash:  sha256.Sum256([]byte(text)),
+		Backend:         cfg.Backend,
+		TargetLocale:    targetLocale,
+		BaseURL:         cfg.BaseURL,
+		Model:           cfg.Model,
+		ReasoningEffort: cfg.ReasoningEffort,
+		ContentHash:     sha256.Sum256([]byte(text)),
 	}
 	return k, thinkingTranslateAttemptKey{ThinkingTranslateKey: k, KeyRev: cfg.KeyRev}
 }
@@ -215,18 +226,19 @@ func (s *ThinkingTranslateStore) SyncConfig(cfg ThinkingTranslateConfig) {
 func (s *ThinkingTranslateStore) syncConfigLocked(cfg ThinkingTranslateConfig) []context.CancelFunc {
 	prev := s.seen[cfg.Backend]
 	next := thinkingTranslateSeenConfig{
-		has:     true,
-		enabled: cfg.Enabled,
-		offline: cfg.Offline,
-		baseURL: cfg.BaseURL,
-		model:   cfg.Model,
-		keyRev:  cfg.KeyRev,
+		has:             true,
+		enabled:         cfg.Enabled,
+		offline:         cfg.Offline,
+		baseURL:         cfg.BaseURL,
+		model:           cfg.Model,
+		reasoningEffort: cfg.ReasoningEffort,
+		keyRev:          cfg.KeyRev,
 	}
 	s.seen[cfg.Backend] = next
 	if !prev.has {
 		return nil
 	}
-	endpointChanged := prev.baseURL != next.baseURL || prev.model != next.model
+	endpointChanged := prev.baseURL != next.baseURL || prev.model != next.model || prev.reasoningEffort != next.reasoningEffort
 	keyChanged := prev.keyRev != next.keyRev
 	enabledNow := !prev.enabled && next.enabled
 	disabledNow := (prev.enabled && !next.enabled) || (!prev.offline && next.offline)
@@ -601,7 +613,83 @@ func (ch *Chat) ensureTranslateCtx() context.Context {
 	return ch.translateCtx
 }
 
-// CancelThinkingTranslations 取消当前会话所有在途思考块翻译等待（切换会话或关闭窗口时调用）。
+type thinkingStepCfgKey struct {
+	backend         string
+	baseURL         string
+	model           string
+	reasoningEffort string
+	keyRev          uint64
+	locale          string
+}
+
+type thinkingStepState struct {
+	cfgKey      thinkingStepCfgKey
+	manualQueue map[[32]byte]struct{}
+	continueAll bool
+}
+
+type thinkingTranslateBarAction uint8
+
+const (
+	thinkingBarNone thinkingTranslateBarAction = iota
+	thinkingBarPending
+	thinkingBarRetry
+	thinkingBarContinue
+	thinkingBarToggle
+	thinkingBarTranslate
+)
+
+type resolvedThinkingSeg struct {
+	text        string
+	passthrough bool
+	open        bool
+	state       ThinkingTranslateState
+	translation string
+}
+
+type thinkingStepResolved struct {
+	showBar        bool
+	action         thinkingTranslateBarAction
+	hasTranslated  bool
+	hasPending     bool
+	hasFailed      bool
+	budgetExceeded bool
+	locale         string
+	segs           []resolvedThinkingSeg
+}
+
+func makeThinkingStepCfgKey(cfg ThinkingTranslateConfig, locale string) thinkingStepCfgKey {
+	cfg = cfg.normalized()
+	return thinkingStepCfgKey{
+		backend:         cfg.Backend,
+		baseURL:         cfg.BaseURL,
+		model:           cfg.Model,
+		reasoningEffort: cfg.ReasoningEffort,
+		keyRev:          cfg.KeyRev,
+		locale:          locale,
+	}
+}
+
+func (ch *Chat) ensureThinkingStepStateLocked(stepID string, key thinkingStepCfgKey) (*thinkingStepState, bool) {
+	if ch.thinkingSteps == nil {
+		ch.thinkingSteps = map[string]*thinkingStepState{}
+	}
+	st := ch.thinkingSteps[stepID]
+	if st == nil {
+		st = &thinkingStepState{cfgKey: key}
+		ch.thinkingSteps[stepID] = st
+		return st, false
+	}
+	if st.cfgKey != key {
+		st.cfgKey = key
+		clear(st.manualQueue)
+		st.continueAll = false
+		return st, true
+	}
+	return st, false
+}
+
+// CancelThinkingTranslations 取消当前会话所有在途思考块翻译等待，并清空待派发段队列（切换会话或关闭窗口时调用）。
 func (ch *Chat) CancelThinkingTranslations() {
 	if ch == nil {
 		return
@@ -610,6 +698,11 @@ func (ch *Chat) CancelThinkingTranslations() {
 	cancel := ch.translateCancel
 	ch.translateCtx = nil
 	ch.translateCancel = nil
+	ch.translatePaused = true
+	for _, st := range ch.thinkingSteps {
+		clear(st.manualQueue)
+		st.continueAll = false
+	}
 	ch.translateMu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -628,14 +721,267 @@ func (ch *Chat) thinkingTranslateDone(c *ui.Context, waitCtx context.Context) fu
 	}
 }
 
-func (ch *Chat) startThinkingTranslate(c *ui.Context, cfg ThinkingTranslateConfig, targetLocale, text string, manual bool) bool {
-	call := ch.TranslateThinking
-	if call == nil {
-		return false
+func (ch *Chat) triggerThinkingAction(c *ui.Context, s items.Step, running bool, action thinkingTranslateBarAction) {
+	cfg := ch.thinkingTranslateConfig()
+	if ch.TranslateThinking == nil || !cfg.Ready() || strings.TrimSpace(s.Text) == "" {
+		return
 	}
-	waitCtx := ch.ensureTranslateCtx()
+	locale := c.Locale()
 	store := ch.thinkingTranslateStore()
-	return store.Start(waitCtx, ch.thinkingTranslateOwner, cfg, targetLocale, text, manual, call, ch.thinkingTranslateDone(c, waitCtx))
+	store.SyncConfig(cfg)
+	rawSegs := thinktranslate.SplitThinkingSegments(s.Text, running)
+	cfgKey := makeThinkingStepCfgKey(cfg, locale)
+
+	ch.translateMu.Lock()
+	ch.translatePaused = false
+	st, _ := ch.ensureThinkingStepStateLocked(s.ID, cfgKey)
+	switch action {
+	case thinkingBarContinue:
+		st.continueAll = true
+	case thinkingBarRetry:
+		if st.manualQueue == nil {
+			st.manualQueue = map[[32]byte]struct{}{}
+		}
+		for _, seg := range rawSegs {
+			if seg.Passthrough || seg.Open || strings.TrimSpace(seg.Text) == "" {
+				continue
+			}
+			cur, _ := store.Lookup(cfg, locale, seg.Text)
+			if cur == ThinkingTranslateFailed {
+				st.manualQueue[sha256.Sum256([]byte(seg.Text))] = struct{}{}
+			}
+		}
+	case thinkingBarTranslate:
+		if st.manualQueue == nil {
+			st.manualQueue = map[[32]byte]struct{}{}
+		}
+		for _, seg := range rawSegs {
+			if seg.Passthrough || seg.Open || strings.TrimSpace(seg.Text) == "" {
+				continue
+			}
+			cur, _ := store.Lookup(cfg, locale, seg.Text)
+			if cur == ThinkingTranslateIdle || cur == ThinkingTranslateSkipped {
+				st.manualQueue[sha256.Sum256([]byte(seg.Text))] = struct{}{}
+			}
+		}
+	}
+	ch.translateMu.Unlock()
+	ch.thinkingOriginalFlag(s.ID).Set(false)
+	ch.thinkingTranslateRev.Update(func(v uint64) uint64 { return v + 1 })
+}
+
+func (ch *Chat) resolveThinkingSegments(c *ui.Context, s items.Step, running bool, cfg ThinkingTranslateConfig, locale string, hasCall bool) thinkingStepResolved {
+	store := ch.thinkingTranslateStore()
+	hasText := strings.TrimSpace(s.Text) != ""
+	if !hasCall || !hasText || !cfg.Ready() {
+		if cfg.Backend != "" {
+			store.SyncConfig(cfg)
+		}
+		return thinkingStepResolved{locale: locale}
+	}
+	store.SyncConfig(cfg)
+	rawSegs := thinktranslate.SplitThinkingSegments(s.Text, running)
+	if len(rawSegs) == 0 {
+		return thinkingStepResolved{locale: locale}
+	}
+
+	ch.translateMu.Lock()
+	paused := ch.translatePaused
+	st, cfgReset := ch.ensureThinkingStepStateLocked(s.ID, makeThinkingStepCfgKey(cfg, locale))
+	ch.translateMu.Unlock()
+	if cfgReset {
+		if orig := ch.thinkingOriginal[s.ID]; orig != nil {
+			orig.Set(false)
+		}
+	}
+
+	var waitCtx context.Context
+	var onDone func()
+	if !paused {
+		waitCtx = ch.ensureTranslateCtx()
+		onDone = ch.thinkingTranslateDone(c, waitCtx)
+	}
+
+	outSegs := make([]resolvedThinkingSeg, len(rawSegs))
+	segHashes := make([][32]byte, len(rawSegs))
+	pendingHashes := map[[32]byte]struct{}{}
+	eligibleCount := 0
+
+	// 第一遍：读取各段当前状态并挂载仍在途段的等待者，统计当前唯一并发槽位。
+	for i, seg := range rawSegs {
+		rseg := resolvedThinkingSeg{
+			text:        seg.Text,
+			passthrough: seg.Passthrough,
+			open:        seg.Open,
+		}
+		if !seg.Passthrough && !seg.Open && strings.TrimSpace(seg.Text) != "" {
+			eligibleCount++
+			segHashes[i] = sha256.Sum256([]byte(seg.Text))
+			state, tr := store.Lookup(cfg, locale, seg.Text)
+			if state == ThinkingTranslatePending {
+				if !paused && waitCtx != nil && waitCtx.Err() == nil {
+					state, tr = store.lookupOrStart(waitCtx, ch.thinkingTranslateOwner, cfg, locale, seg.Text, false, ch.TranslateThinking, onDone)
+				}
+				if state == ThinkingTranslatePending {
+					pendingHashes[segHashes[i]] = struct{}{}
+				}
+			}
+			rseg.state = state
+			rseg.translation = tr
+		}
+		outSegs[i] = rseg
+	}
+
+	if eligibleCount == 0 {
+		return thinkingStepResolved{
+			showBar: false,
+			locale:  locale,
+			segs:    outSegs,
+		}
+	}
+
+	// 第二遍：自上而下按单块最多 2 并发与 24k 自动预算推进待发段。
+	inFlight := len(pendingHashes)
+	autoRunesUsed := 0
+	autoBudgetHit := false
+	hasTranslated := false
+	hasPending := false
+	hasFailed := false
+	hasSkipped := false
+	hasUnqueuedManualIdle := false
+	budgetExceeded := false
+	startedHashes := map[[32]byte]struct{}{}
+
+	canLaunch := func() bool {
+		return !paused && waitCtx != nil && waitCtx.Err() == nil && inFlight < maxThinkingTranslateBlockConcurrency
+	}
+
+	launch := func(i int, h [32]byte, text string, manual bool) {
+		if store.Start(waitCtx, ch.thinkingTranslateOwner, cfg, locale, text, manual, ch.TranslateThinking, onDone) {
+			outSegs[i].state = ThinkingTranslatePending
+			startedHashes[h] = struct{}{}
+			if _, exists := pendingHashes[h]; !exists {
+				pendingHashes[h] = struct{}{}
+				inFlight++
+			}
+			hasPending = true
+		}
+	}
+
+	for i, seg := range rawSegs {
+		if seg.Passthrough || seg.Open || strings.TrimSpace(seg.Text) == "" {
+			continue
+		}
+		h := segHashes[i]
+		segRunes := utf8.RuneCountInString(seg.Text)
+		if _, justStarted := startedHashes[h]; justStarted {
+			outSegs[i].state = ThinkingTranslatePending
+			autoRunesUsed += segRunes
+			hasPending = true
+			continue
+		}
+		cur := outSegs[i].state
+		switch cur {
+		case ThinkingTranslateTranslated:
+			autoRunesUsed += segRunes
+			hasTranslated = true
+			ch.translateMu.Lock()
+			delete(st.manualQueue, h)
+			ch.translateMu.Unlock()
+		case ThinkingTranslatePending:
+			autoRunesUsed += segRunes
+			hasPending = true
+			ch.translateMu.Lock()
+			delete(st.manualQueue, h)
+			ch.translateMu.Unlock()
+		case ThinkingTranslateFailed:
+			autoRunesUsed += segRunes
+			ch.translateMu.Lock()
+			_, queued := st.manualQueue[h]
+			if queued && canLaunch() {
+				delete(st.manualQueue, h)
+				ch.translateMu.Unlock()
+				launch(i, h, seg.Text, true)
+				continue
+			}
+			ch.translateMu.Unlock()
+			hasFailed = true
+		case ThinkingTranslateSkipped:
+			autoRunesUsed += segRunes
+			ch.translateMu.Lock()
+			_, queued := st.manualQueue[h]
+			if queued && canLaunch() {
+				delete(st.manualQueue, h)
+				ch.translateMu.Unlock()
+				launch(i, h, seg.Text, true)
+				continue
+			}
+			ch.translateMu.Unlock()
+			hasSkipped = true
+		case ThinkingTranslateIdle:
+			ch.translateMu.Lock()
+			_, queued := st.manualQueue[h]
+			contAll := st.continueAll
+			if queued {
+				if canLaunch() {
+					delete(st.manualQueue, h)
+					ch.translateMu.Unlock()
+					autoRunesUsed += segRunes
+					launch(i, h, seg.Text, true)
+					continue
+				}
+				ch.translateMu.Unlock()
+				autoRunesUsed += segRunes
+				continue
+			}
+			ch.translateMu.Unlock()
+
+			if contAll {
+				autoRunesUsed += segRunes
+				if canLaunch() {
+					launch(i, h, seg.Text, true)
+				}
+				continue
+			}
+			if !s.Live {
+				hasUnqueuedManualIdle = true
+				continue
+			}
+			if autoBudgetHit || autoRunesUsed+segRunes > thinktranslate.DefaultMaxAutoRunes {
+				autoBudgetHit = true
+				budgetExceeded = true
+				continue
+			}
+			autoRunesUsed += segRunes
+			if canLaunch() {
+				launch(i, h, seg.Text, false)
+			}
+		}
+	}
+
+	// 严格单按钮 5 级互斥优先级：正在翻译… > 重试 > 继续翻译 > 原文/译文 > 翻译。
+	action := thinkingBarTranslate
+	switch {
+	case hasPending:
+		action = thinkingBarPending
+	case hasFailed:
+		action = thinkingBarRetry
+	case budgetExceeded || (hasUnqueuedManualIdle && (hasTranslated || hasSkipped)):
+		action = thinkingBarContinue
+	case hasTranslated:
+		action = thinkingBarToggle
+	}
+
+	return thinkingStepResolved{
+		showBar:        true,
+		action:         action,
+		hasTranslated:  hasTranslated,
+		hasPending:     hasPending,
+		hasFailed:      hasFailed,
+		budgetExceeded: budgetExceeded,
+		locale:         locale,
+		segs:           outSegs,
+	}
 }
 
 func (ch *Chat) thinkingStepPanel(s items.Step) {
@@ -643,24 +989,21 @@ func (ch *Chat) thinkingStepPanel(s items.Step) {
 	window := viewstate.Changes()
 	showOrig := ch.thinkingOriginalFlag(s.ID)
 	running := s.Running()
-	hasText := strings.TrimSpace(s.Text) != ""
 	type translateInput struct {
 		locale  string
 		cfg     ThinkingTranslateConfig
 		rev     uint64
 		hasCall bool
 	}
-	type translateResolved struct {
-		showBar     bool
-		st          ThinkingTranslateState
-		translation string
-		locale      string
-	}
 	type barKey struct {
 		showBar  bool
-		st       ThinkingTranslateState
+		action   thinkingTranslateBarAction
 		showOrig bool
 		locale   string
+	}
+	type segRenderKey struct {
+		display string
+		blank   bool
 	}
 	input := ui.NewMemo(func() translateInput {
 		window()
@@ -671,29 +1014,16 @@ func (ch *Chat) thinkingStepPanel(s items.Step) {
 			hasCall: ch.TranslateThinking != nil,
 		}
 	})
-	resolved := ui.NewMemo(func() translateResolved {
+	resolved := ui.NewMemo(func() *thinkingStepResolved {
 		in := input.Get()
-		store := ch.thinkingTranslateStore()
-		if running || !in.hasCall || !hasText || !in.cfg.Ready() {
-			if in.cfg.Backend != "" {
-				store.SyncConfig(in.cfg)
-			}
-			return translateResolved{locale: in.locale}
-		}
-		waitCtx := ch.ensureTranslateCtx()
-		st, translated := store.lookupOrStart(waitCtx, ch.thinkingTranslateOwner, in.cfg, in.locale, s.Text, s.Live, ch.TranslateThinking, ch.thinkingTranslateDone(c, waitCtx))
-		return translateResolved{
-			showBar:     true,
-			st:          st,
-			translation: translated,
-			locale:      in.locale,
-		}
+		res := ch.resolveThinkingSegments(c, s, running, in.cfg, in.locale, in.hasCall)
+		return &res
 	})
 	ui.DynamicOn(func() barKey {
 		res := resolved.Get()
 		return barKey{
 			showBar:  res.showBar,
-			st:       res.st,
+			action:   res.action,
 			showOrig: showOrig.Get(),
 			locale:   res.locale,
 		}
@@ -701,31 +1031,77 @@ func (ch *Chat) thinkingStepPanel(s items.Step) {
 		if !bk.showBar {
 			return
 		}
-		ch.thinkingTranslateBar(bk.st, bk.showOrig, showOrig, func() {
-			showOrig.Set(false)
-			ch.startThinkingTranslate(c, ch.thinkingTranslateConfig(), c.Locale(), s.Text, true)
-			ch.thinkingTranslateRev.Update(func(v uint64) uint64 { return v + 1 })
+		ch.thinkingTranslateBar(bk.action, bk.showOrig, showOrig, func(act thinkingTranslateBarAction) {
+			ch.triggerThinkingAction(c, s, running, act)
 		})
 	})
-	ui.DynamicOn(func() string {
-		res := resolved.Get()
-		if res.showBar && res.st == ThinkingTranslateTranslated && !showOrig.Get() && res.translation != "" {
-			return res.translation
+	ui.DynamicOn(func() int {
+		return len(resolved.Get().segs)
+	}, func(n int) {
+		if n == 0 {
+			ch.stepDetailView(s, s.Text)
+			return
 		}
-		return s.Text
-	}, func(display string) {
-		ch.stepDetailView(s, display)
+		ch.SelectableContent(func() ui.Element {
+			port := ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Selectable().CopyData(markdown.CopyData)
+			port.Children(func() {
+				for i := range n {
+					idx := i
+					ui.DynamicOn(func() segRenderKey {
+						res := resolved.Get()
+						if idx >= len(res.segs) {
+							return segRenderKey{blank: true}
+						}
+						seg := res.segs[idx]
+						display := seg.text
+						if !seg.passthrough && !seg.open && !showOrig.Get() && seg.state == ThinkingTranslateTranslated && seg.translation != "" {
+							display = seg.translation
+						}
+						return segRenderKey{
+							display: display,
+							blank:   strings.TrimSpace(display) == "",
+						}
+					}, func(rk segRenderKey) {
+						if rk.blank {
+							return
+						}
+						markdown.View(ch.preparedMarkdownFor("", rk.display, false), &ch.thinking).
+							Key("thinking-seg-" + strconv.Itoa(idx)).
+							Style(style.Width(style.Fill))
+					})
+				}
+			})
+			return port
+		})
 	})
 }
 
-func (ch *Chat) thinkingTranslateBar(st ThinkingTranslateState, showOrig bool, showOrigSig *ui.Signal[bool], triggerManual func()) {
+func (ch *Chat) thinkingTranslateBar(action thinkingTranslateBarAction, showOrig bool, showOrigSig *ui.Signal[bool], triggerAction func(thinkingTranslateBarAction)) {
 	k := widget.Of()
 	ui.Row().Key("thinking-translate-bar").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
-		switch st {
-		case ThinkingTranslatePending:
+		switch action {
+		case thinkingBarPending:
 			widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
 			ui.Text(locales.ChatThinkingTranslating()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
-		case ThinkingTranslateTranslated:
+		case thinkingBarRetry:
+			widget.MutedTextButton(locales.CommonRetry()).Key("thinking-translate-retry").
+				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
+				OnClick(func() {
+					triggerAction(thinkingBarRetry)
+					if ch.list != nil {
+						ch.list.HoldPlace()
+					}
+				})
+		case thinkingBarContinue:
+			widget.MutedTextButton(locales.ChatThinkingContinueTranslate()).Key("thinking-translate-continue").
+				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
+				OnClick(func() {
+					triggerAction(thinkingBarContinue)
+					if ch.list != nil {
+						ch.list.HoldPlace()
+					}
+				})
+		case thinkingBarToggle:
 			label := locales.ChatThinkingShowOriginal()
 			nextOrig := true
 			if showOrig {
@@ -740,17 +1116,11 @@ func (ch *Chat) thinkingTranslateBar(st ThinkingTranslateState, showOrig bool, s
 						ch.list.HoldPlace()
 					}
 				})
-		default:
-			label := locales.ChatThinkingTranslate()
-			key := "thinking-translate-trigger"
-			if st == ThinkingTranslateFailed {
-				label = locales.CommonRetry()
-				key = "thinking-translate-retry"
-			}
-			widget.MutedTextButton(label).Key(key).
+		case thinkingBarTranslate:
+			widget.MutedTextButton(locales.ChatThinkingTranslate()).Key("thinking-translate-trigger").
 				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
 				OnClick(func() {
-					triggerManual()
+					triggerAction(thinkingBarTranslate)
 					if ch.list != nil {
 						ch.list.HoldPlace()
 					}

@@ -177,13 +177,14 @@ func (a *Page) syncThinkingTranslate(list *chatview.Chat, backend string, boundR
 			cs, ready := a.hub.CoreSettings(backend)
 			offline := !ready || !a.hub.Usable(backend) || a.hub.Remote(backend) == nil
 			return chatview.ThinkingTranslateConfig{
-				Backend: backend,
-				Enabled: cs.ThinkingTranslateEnabled,
-				BaseURL: cs.ThinkingTranslateBaseURL,
-				Model:   cs.ThinkingTranslateModel,
-				HasKey:  cs.ThinkingTranslateHasKey,
-				KeyRev:  cs.ThinkingTranslateKeyRev,
-				Offline: offline,
+				Backend:         backend,
+				Enabled:         cs.ThinkingTranslateEnabled,
+				BaseURL:         cs.ThinkingTranslateBaseURL,
+				Model:           cs.ThinkingTranslateModel,
+				ReasoningEffort: cs.ThinkingTranslateReasoningEffort,
+				HasKey:          cs.ThinkingTranslateHasKey,
+				KeyRev:          cs.ThinkingTranslateKeyRev,
+				Offline:         offline,
 			}
 		}
 	}

@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	// DefaultMaxCacheEntries is the maximum number of cached translations kept in memory.
-	DefaultMaxCacheEntries = 256
+	// DefaultMaxCacheEntries is the maximum number of cached segment translations kept in memory.
+	DefaultMaxCacheEntries = 2048
 	// DefaultMaxCacheBytes is the maximum aggregate byte size of cached translation values (4 MiB).
 	DefaultMaxCacheBytes = 4 << 20
 )
@@ -26,7 +26,7 @@ type lruCache struct {
 	entries    map[[32]byte]*list.Element
 }
 
-func cacheKey(normLang, sourceText string) [32]byte {
+func cacheKey(normLang, reasoningEffort, sourceText string) [32]byte {
 	h := sha256.New()
 	var buf [256]byte
 	writeString := func(s string) {
@@ -37,6 +37,9 @@ func cacheKey(normLang, sourceText string) [32]byte {
 		}
 	}
 	writeString(normLang)
+	buf[0] = 0
+	_, _ = h.Write(buf[:1])
+	writeString(reasoningEffort)
 	buf[0] = 0
 	_, _ = h.Write(buf[:1])
 	writeString(sourceText)

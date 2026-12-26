@@ -187,16 +187,17 @@ func TestSettingsStoreThinkingTranslateKeyIsolationAndOriginGuard(t *testing.T) 
 	// 1. 初始保存配置与密钥：密钥单独落 0o600 文件，绝不进 settings.json
 	secret1 := "sk-first-secret-111111"
 	snap, changed, err := store.Update(sessionproto.CoreSettingsPatch{
-		ThinkingTranslateEnabled: boolPtr(true),
-		ThinkingTranslateBaseURL: strPtr("https://api.example.com/v1"),
-		ThinkingTranslateModel:   strPtr("gpt-4o-mini"),
-		ThinkingTranslateAPIKey:  strPtr(secret1),
+		ThinkingTranslateEnabled:         boolPtr(true),
+		ThinkingTranslateBaseURL:         strPtr("https://api.example.com/v1"),
+		ThinkingTranslateModel:           strPtr("gpt-4o-mini"),
+		ThinkingTranslateReasoningEffort: strPtr("none"),
+		ThinkingTranslateAPIKey:          strPtr(secret1),
 	})
 	if err != nil || !changed {
 		t.Fatalf("initial Update failed: changed=%v err=%v", changed, err)
 	}
 	if !snap.ThinkingTranslateEnabled || snap.ThinkingTranslateBaseURL != "https://api.example.com/v1" ||
-		snap.ThinkingTranslateModel != "gpt-4o-mini" || !snap.ThinkingTranslateHasKey || snap.ThinkingTranslateKeyRev != 1 {
+		snap.ThinkingTranslateModel != "gpt-4o-mini" || snap.ThinkingTranslateReasoningEffort != "none" || !snap.ThinkingTranslateHasKey || snap.ThinkingTranslateKeyRev != 1 {
 		t.Fatalf("unexpected initial snap: %#v", snap)
 	}
 	if !snap.ThinkingTranslateReady() {
@@ -346,6 +347,8 @@ func TestSettingsStoreThinkingTranslateValidationAndKeyFileLimits(t *testing.T) 
 		{"model with space", sessionproto.CoreSettingsPatch{ThinkingTranslateModel: strPtr("gpt 4")}},
 		{"model too long", sessionproto.CoreSettingsPatch{ThinkingTranslateModel: strPtr(strings.Repeat("a", 201))}},
 		{"model with control char", sessionproto.CoreSettingsPatch{ThinkingTranslateModel: strPtr("gpt-4\nmini")}},
+		{"reasoning effort max rejected", sessionproto.CoreSettingsPatch{ThinkingTranslateReasoningEffort: strPtr("max")}},
+		{"reasoning effort unknown rejected", sessionproto.CoreSettingsPatch{ThinkingTranslateReasoningEffort: strPtr("turbo")}},
 		{"api key with space", sessionproto.CoreSettingsPatch{ThinkingTranslateAPIKey: strPtr("sk-abc def")}},
 		{"api key with newline", sessionproto.CoreSettingsPatch{ThinkingTranslateAPIKey: strPtr("sk-abc\ndef")}},
 		{"api key over 64KiB", sessionproto.CoreSettingsPatch{ThinkingTranslateAPIKey: strPtr(strings.Repeat("k", (64<<10)+1))}},

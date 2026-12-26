@@ -51,6 +51,9 @@ func (cl *Client) SetSettings(ctx context.Context, patch sessionproto.CoreSettin
 	if patch.ThinkingTranslateModel != nil {
 		p["thinking_translate_model"] = *patch.ThinkingTranslateModel
 	}
+	if patch.ThinkingTranslateReasoningEffort != nil {
+		p["thinking_translate_reasoning_effort"] = *patch.ThinkingTranslateReasoningEffort
+	}
 	if patch.ThinkingTranslateAPIKey != nil {
 		p["thinking_translate_api_key"] = *patch.ThinkingTranslateAPIKey
 	}
@@ -177,9 +180,10 @@ func (cl *Client) TranslateThinking(ctx context.Context, req ThinkingTranslateRe
 // ThinkingTranslateTestRequest 是测试远端主机思维链翻译端点的参数（system.test_thinking_translate）。
 // 各字段均可选：省略表示沿用已存配置；APIKey 为 nil 时仅在同源站下沿用已存密钥，指向 "" 时按无密钥探测，非空时用草稿密钥。
 type ThinkingTranslateTestRequest struct {
-	BaseURL *string `json:"base_url,omitempty"`
-	APIKey  *string `json:"api_key,omitempty"`
-	Model   *string `json:"model,omitempty"`
+	BaseURL         *string `json:"base_url,omitempty"`
+	APIKey          *string `json:"api_key,omitempty"`
+	Model           *string `json:"model,omitempty"`
+	ReasoningEffort *string `json:"reasoning_effort,omitempty"`
 }
 
 // ThinkingTranslateTestResult 是 system.test_thinking_translate 的应答。
@@ -199,6 +203,9 @@ func (cl *Client) TestThinkingTranslate(ctx context.Context, req ThinkingTransla
 	}
 	if req.Model != nil {
 		p["model"] = *req.Model
+	}
+	if req.ReasoningEffort != nil {
+		p["reasoning_effort"] = *req.ReasoningEffort
 	}
 	return get[ThinkingTranslateTestResult](ctx, cl.c, "system.test_thinking_translate", p)
 }

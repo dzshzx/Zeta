@@ -128,12 +128,13 @@ func TestThinkingTranslateRecoversAfterHostOfflineAndReconnect(t *testing.T) {
 func TestSyncThinkingTranslateOfflineCancelsInflightViaStore(t *testing.T) {
 	f := newChatFixture(t)
 	readySettings := sessionproto.CoreSettings{
-		DefaultHarness:           sessionproto.HarnessAgy,
-		ThinkingTranslateEnabled: true,
-		ThinkingTranslateBaseURL: "https://api.example.com/v1",
-		ThinkingTranslateModel:   "gpt-4o-mini",
-		ThinkingTranslateHasKey:  true,
-		ThinkingTranslateKeyRev:  1,
+		DefaultHarness:                   sessionproto.HarnessAgy,
+		ThinkingTranslateEnabled:         true,
+		ThinkingTranslateBaseURL:         "https://api.example.com/v1",
+		ThinkingTranslateModel:           "gpt-4o-mini",
+		ThinkingTranslateReasoningEffort: "low",
+		ThinkingTranslateHasKey:          true,
+		ThinkingTranslateKeyRev:          1,
 	}
 	f.hub.ReceiveCoreSettings(f.id, readySettings)
 
@@ -143,8 +144,8 @@ func TestSyncThinkingTranslateOfflineCancelsInflightViaStore(t *testing.T) {
 		f.app.syncThinkingTranslate(list, f.id, &boundRemote, true)
 	})
 	cfg := list.ThinkingTranslateConfig()
-	if !cfg.Ready() {
-		t.Fatalf("期望初始翻译配置就绪，实际 %+v", cfg)
+	if !cfg.Ready() || cfg.ReasoningEffort != "low" {
+		t.Fatalf("期望初始翻译配置就绪且透传 ReasoningEffort=low，实际 %+v", cfg)
 	}
 
 	started := make(chan struct{}, 1)

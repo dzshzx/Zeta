@@ -141,19 +141,22 @@ func TestHeuristicAndManualBypass(t *testing.T) {
 }
 
 func TestLRUCache_DualBoundsEntriesAndBytes(t *testing.T) {
-	// Entry bound: 256
+	// Entry bound: DefaultMaxCacheEntries (2048)
+	if DefaultMaxCacheEntries != 2048 {
+		t.Fatalf("DefaultMaxCacheEntries = %d, want 2048", DefaultMaxCacheEntries)
+	}
 	c := newLRUCache(DefaultMaxCacheEntries, DefaultMaxCacheBytes)
 	for i := 0; i < DefaultMaxCacheEntries+5; i++ {
-		k := cacheKey("zh-Hans", strings.Repeat("x", i+1))
+		k := cacheKey("zh-Hans", "", strings.Repeat("x", i+1))
 		c.Put(k, "v")
 	}
 	if c.Len() != DefaultMaxCacheEntries {
 		t.Fatalf("Len = %d, want %d", c.Len(), DefaultMaxCacheEntries)
 	}
-	if _, ok := c.Get(cacheKey("zh-Hans", "x")); ok {
+	if _, ok := c.Get(cacheKey("zh-Hans", "", "x")); ok {
 		t.Fatal("oldest key should have been evicted")
 	}
-	if _, ok := c.Get(cacheKey("zh-Hans", strings.Repeat("x", DefaultMaxCacheEntries+5))); !ok {
+	if _, ok := c.Get(cacheKey("zh-Hans", "", strings.Repeat("x", DefaultMaxCacheEntries+5))); !ok {
 		t.Fatal("newest key should remain cached")
 	}
 
@@ -161,7 +164,7 @@ func TestLRUCache_DualBoundsEntriesAndBytes(t *testing.T) {
 	c2 := newLRUCache(DefaultMaxCacheEntries, DefaultMaxCacheBytes)
 	chunk := strings.Repeat("a", 1<<20) // 1 MiB
 	for i := 0; i < 6; i++ {
-		c2.Put(cacheKey("zh-Hans", string(rune('A'+i))), chunk)
+		c2.Put(cacheKey("zh-Hans", "", string(rune('A'+i))), chunk)
 	}
 	if c2.Bytes() > DefaultMaxCacheBytes {
 		t.Fatalf("Bytes = %d, exceeds cap %d", c2.Bytes(), DefaultMaxCacheBytes)
@@ -169,15 +172,15 @@ func TestLRUCache_DualBoundsEntriesAndBytes(t *testing.T) {
 	if c2.Len() != 4 {
 		t.Fatalf("Len = %d, want 4 (4 x 1 MiB = 4 MiB)", c2.Len())
 	}
-	if _, ok := c2.Get(cacheKey("zh-Hans", "A")); ok {
+	if _, ok := c2.Get(cacheKey("zh-Hans", "", "A")); ok {
 		t.Fatal("evicted 1 MiB entry A should not remain")
 	}
-	if _, ok := c2.Get(cacheKey("zh-Hans", "F")); !ok {
+	if _, ok := c2.Get(cacheKey("zh-Hans", "", "F")); !ok {
 		t.Fatal("most recent 1 MiB entry F should remain")
 	}
 
 	// Entry larger than maxBytes is ignored without wiping existing cache.
-	c2.Put(cacheKey("zh-Hans", "HUGE"), strings.Repeat("b", DefaultMaxCacheBytes+1))
+	c2.Put(cacheKey("zh-Hans", "", "HUGE"), strings.Repeat("b", DefaultMaxCacheBytes+1))
 	if c2.Len() != 4 || c2.Bytes() != DefaultMaxCacheBytes {
 		t.Fatalf("oversized Put mutated cache: len=%d bytes=%d", c2.Len(), c2.Bytes())
 	}
@@ -488,9 +491,16 @@ func TestService_ConcurrencyLimitAndSlotCtxCancel(t *testing.T) {
 	svc := NewService(Config{Enabled: true, BaseURL: srv.URL, Model: "m"})
 	defer svc.Drain()
 
+	if DefaultMaxConcurrent != 3 {
+		t.Fatalf("DefaultMaxConcurrent = %d, want 3", DefaultMaxConcurrent)
+	}
+	if DefaultRequestTimeout != 40*time.Second {
+		t.Fatalf("DefaultRequestTimeout = %v, want 40s", DefaultRequestTimeout)
+	}
+
 	var wg sync.WaitGroup
-	wg.Add(2)
-	for i := 0; i < 2; i++ {
+	wg.Add(DefaultMaxConcurrent)
+	for i := 0; i < DefaultMaxConcurrent; i++ {
 		text := sampleEnglishThinking + " [slot-" + string(rune('1'+i)) + "]"
 		go func() {
 			defer wg.Done()
@@ -502,12 +512,12 @@ func TestService_ConcurrencyLimitAndSlotCtxCancel(t *testing.T) {
 	}
 	<-twoRunning
 
-	// 3rd distinct key tries to acquire slot with short ctx timeout: must fail fast and never reach server.
-	ctx3, cancel3 := context.WithTimeout(context.Background(), 40*time.Millisecond)
-	defer cancel3()
-	r3 := svc.Translate(ctx3, Request{Text: sampleEnglishThinking + " [slot-3]", Lang: "zh-Hans"})
-	if r3.Status != StatusError {
-		t.Fatalf("3rd caller = %+v, want canceled error", r3)
+	// (DefaultMaxConcurrent+1)th distinct key tries to acquire slot with short ctx timeout: must fail fast and never reach server.
+	ctxExtra, cancelExtra := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancelExtra()
+	rExtra := svc.Translate(ctxExtra, Request{Text: sampleEnglishThinking + " [slot-extra]", Lang: "zh-Hans"})
+	if rExtra.Status != StatusError {
+		t.Fatalf("extra caller = %+v, want canceled error", rExtra)
 	}
 
 	close(release)
@@ -516,8 +526,8 @@ func TestService_ConcurrencyLimitAndSlotCtxCancel(t *testing.T) {
 	if maxInFlight.Load() > DefaultMaxConcurrent {
 		t.Fatalf("max concurrent upstream calls = %d, want <= %d", maxInFlight.Load(), DefaultMaxConcurrent)
 	}
-	if totalCalls.Load() != 2 {
-		t.Fatalf("canceled queued 3rd caller must not hit upstream; totalCalls = %d, want 2", totalCalls.Load())
+	if totalCalls.Load() != DefaultMaxConcurrent {
+		t.Fatalf("canceled queued extra caller must not hit upstream; totalCalls = %d, want %d", totalCalls.Load(), DefaultMaxConcurrent)
 	}
 }
 
@@ -898,7 +908,7 @@ func TestCachePutClonesTrimmedSubstringToAvoidPinningBackingArray(t *testing.T) 
 	trimmed := strings.TrimSpace(padded)
 
 	c := newLRUCache(8, 1024)
-	key := cacheKey("zh-Hans", "src")
+	key := cacheKey("zh-Hans", "", "src")
 	c.Put(key, trimmed)
 	got, ok := c.Get(key)
 	if !ok || got != "短译文" {
@@ -910,5 +920,216 @@ func TestCachePutClonesTrimmedSubstringToAvoidPinningBackingArray(t *testing.T) 
 	gotAddr := uintptr(unsafe.Pointer(unsafe.StringData(got)))
 	if gotAddr >= baseAddr && gotAddr < endAddr {
 		t.Fatalf("lruCache.Put 保留了原大字符串底层数组引用（base=%x got=%x end=%x），可能绕过 4 MiB 内存上限", baseAddr, gotAddr, endAddr)
+	}
+}
+
+func TestService_ReasoningEffortPassThroughAndHotReload(t *testing.T) {
+	var mu sync.Mutex
+	var seenEfforts []any
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		seenEfforts = append(seenEfforts, body["reasoning_effort"])
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"content":"强度译文"}}]}`))
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{
+		Enabled:         true,
+		BaseURL:         srv.URL,
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "none",
+	})
+	defer svc.Drain()
+
+	if r := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"}); r.Status != StatusTranslated {
+		t.Fatalf("translate none = %+v", r)
+	}
+	// Changing ReasoningEffort must invalidate cache & autoFailed and send the new value.
+	if err := svc.UpdateConfig(Config{
+		Enabled:         true,
+		BaseURL:         srv.URL,
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "low",
+	}); err != nil {
+		t.Fatalf("UpdateConfig low: %v", err)
+	}
+	if entries, _ := svc.CacheStats(); entries != 0 {
+		t.Fatalf("changing ReasoningEffort must clear cache, got entries=%d", entries)
+	}
+	if r := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"}); r.Status != StatusTranslated {
+		t.Fatalf("translate low = %+v", r)
+	}
+	// Clearing ReasoningEffort back to "" omits the key again.
+	if err := svc.UpdateConfig(Config{
+		Enabled:         true,
+		BaseURL:         srv.URL,
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "",
+	}); err != nil {
+		t.Fatalf("UpdateConfig empty: %v", err)
+	}
+	if r := svc.Translate(context.Background(), Request{Text: sampleEnglishThinking, Lang: "zh-Hans"}); r.Status != StatusTranslated {
+		t.Fatalf("translate empty = %+v", r)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seenEfforts) != 3 || seenEfforts[0] != "none" || seenEfforts[1] != "low" || seenEfforts[2] != nil {
+		t.Fatalf("seen reasoning_effort = %#v, want [\"none\", \"low\", <nil>]", seenEfforts)
+	}
+}
+
+func TestService_TruncatedFinishReasonRejectedNotCachedAndSanitizedLog(t *testing.T) {
+	var logsMu sync.Mutex
+	var logs []string
+	origLogf := logf
+	logf = func(format string, args ...any) {
+		logsMu.Lock()
+		logs = append(logs, strings.TrimSpace(format)+"|"+strings.Join(func() []string {
+			out := make([]string, len(args))
+			for i, a := range args {
+				out[i] = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(toString(a), "\n", " "), "\r", " "))
+			}
+			return out
+		}(), "|"))
+		logsMu.Unlock()
+	}
+	defer func() { logf = origLogf }()
+
+	secretSource := "SECRET_SOURCE_PROSE_NEVER_LOG_ME analyzing redirect validation and keep-alive transport boundaries carefully."
+	secretTranslation := "SECRET_PARTIAL_TRANSLATION_NEVER_LOG_ME"
+	secretKey := "sk-super-secret-translate-key"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"length","message":{"content":"` + secretTranslation + `"}}],"usage":{"prompt_tokens":120,"completion_tokens":8192,"completion_tokens_details":{"reasoning_tokens":7900}}}`))
+	}))
+	defer srv.Close()
+
+	svc := NewService(Config{
+		Enabled:         true,
+		BaseURL:         srv.URL,
+		APIKey:          secretKey,
+		Model:           "qwen4-35b-a3b",
+		ReasoningEffort: "high",
+	})
+	defer svc.Drain()
+
+	res := svc.Translate(context.Background(), Request{Text: secretSource, Lang: "zh-Hans"})
+	if res.Status != StatusError || !strings.Contains(strings.ToLower(res.Reason), "truncat") {
+		t.Fatalf("truncated reply = %+v, want StatusError with truncation reason", res)
+	}
+	if entries, _ := svc.CacheStats(); entries != 0 {
+		t.Fatalf("truncated reply must never be cached, entries=%d", entries)
+	}
+
+	logsMu.Lock()
+	joined := strings.Join(logs, "\n")
+	logsMu.Unlock()
+	if joined == "" {
+		t.Fatal("expected sanitized failure log entry")
+	}
+	for _, forbidden := range []string{secretSource, secretTranslation, secretKey} {
+		if strings.Contains(joined, forbidden) {
+			t.Fatalf("failure log leaked forbidden text %q: %s", forbidden, joined)
+		}
+	}
+	if !strings.Contains(joined, "length") || !strings.Contains(joined, "7900") {
+		t.Fatalf("expected finish_reason and reasoning_tokens in sanitized log, got: %s", joined)
+	}
+}
+
+func TestProbe_ReasoningEffortMaxTokensAndLengthDiagnostic(t *testing.T) {
+	var mu sync.Mutex
+	var lastBody map[string]any
+	var mode atomic.Int32 // 0=ok, 1=length+empty content, 2=json 400, 3=html 502
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		lastBody = body
+		mu.Unlock()
+
+		switch mode.Load() {
+		case 0:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"stop","message":{"content":"OK"}}]}`))
+		case 1:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"length","message":{"content":"","reasoning_content":"thinking forever..."}}]}`))
+		case 2:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"code":"invalid_param","message":"unsupported reasoning_effort for sk-secret-json"}}`))
+		case 3:
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`<html><body>502 Bad Gateway sk-secret-html</body></html>`))
+		}
+	}))
+	defer srv.Close()
+
+	// Normal effort -> MaxTokens 1024 and reasoning_effort forwarded.
+	if err := Probe(context.Background(), Config{BaseURL: srv.URL, Model: "qwen4-35b-a3b", ReasoningEffort: "none"}); err != nil {
+		t.Fatalf("Probe none failed: %v", err)
+	}
+	mu.Lock()
+	if lastBody["reasoning_effort"] != "none" || lastBody["max_tokens"] != float64(DefaultProbeMaxTokens) {
+		t.Fatalf("Probe none body = %#v, want reasoning_effort=none max_tokens=%d", lastBody, DefaultProbeMaxTokens)
+	}
+	mu.Unlock()
+
+	// High effort -> MaxTokens 2048.
+	if err := Probe(context.Background(), Config{BaseURL: srv.URL, Model: "qwen4-35b-a3b", ReasoningEffort: "high"}); err != nil {
+		t.Fatalf("Probe high failed: %v", err)
+	}
+	mu.Lock()
+	if lastBody["reasoning_effort"] != "high" || lastBody["max_tokens"] != float64(DefaultHighEffortProbeMaxTokens) {
+		t.Fatalf("Probe high body = %#v, want reasoning_effort=high max_tokens=%d", lastBody, DefaultHighEffortProbeMaxTokens)
+	}
+	mu.Unlock()
+
+	// finish_reason=length with empty content -> actionable diagnostic error.
+	mode.Store(1)
+	err := Probe(context.Background(), Config{BaseURL: srv.URL, Model: "qwen4-35b-a3b", ReasoningEffort: "high"})
+	if err == nil || (!strings.Contains(err.Error(), "截断") && !strings.Contains(strings.ToLower(err.Error()), "truncat")) {
+		t.Fatalf("Probe length+empty err = %v, want truncation diagnostic", err)
+	}
+
+	// JSON 400 -> extracts redacted JSON error message and preserves APIStatusError chain.
+	mode.Store(2)
+	err = Probe(context.Background(), Config{BaseURL: srv.URL, APIKey: "sk-secret-json", Model: "m"})
+	if err == nil || !strings.Contains(err.Error(), "invalid_param") || strings.Contains(err.Error(), "sk-secret-json") {
+		t.Fatalf("Probe json 400 err = %v", err)
+	}
+	var statusErr *openaiclient.APIStatusError
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusBadRequest {
+		t.Fatalf("Probe json 400 lost APIStatusError chain: %v", err)
+	}
+
+	// Non-JSON HTML 502 -> drops raw HTML body and preserves APIStatusError chain.
+	mode.Store(3)
+	err = Probe(context.Background(), Config{BaseURL: srv.URL, APIKey: "sk-secret-html", Model: "m"})
+	if err == nil || strings.Contains(err.Error(), "<html>") || strings.Contains(err.Error(), "sk-secret-html") {
+		t.Fatalf("Probe html 502 err = %v", err)
+	}
+	if !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusBadGateway {
+		t.Fatalf("Probe html 502 lost APIStatusError chain: %v", err)
+	}
+}
+
+func toString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case error:
+		return x.Error()
+	default:
+		b, _ := json.Marshal(x)
+		return string(b)
 	}
 }
