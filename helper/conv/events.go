@@ -792,9 +792,19 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 	c.steeringUUID = ""
 	if stopped && !steered && len(c.queued) > 0 {
 		for _, m := range c.queued {
-			c.recallOrDropPeer(m, "cancelled_by_interrupt")
+			if isPeerOutgoing(m) {
+				if m.phase == held {
+					c.markPeerRejected(m, "cancelled_by_interrupt")
+				}
+				continue
+			}
+			c.recalled = merge(c.recalled, m)
 		}
 		c.queued = nil
+	} else if steered && len(c.queued) > 0 {
+		c.queued = slices.DeleteFunc(c.queued, func(m *outgoing) bool {
+			return isPeerOutgoing(m) && m.phase != held
+		})
 	}
 	if b.ForkMessageID != "" && (!failed || stopped) {
 		c.setLastUserForkAnchor(b.ForkMessageID)

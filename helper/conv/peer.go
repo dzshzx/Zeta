@@ -26,6 +26,7 @@ var errPeerDeliveryUnverified = errors.New("delivery unconfirmed before link clo
 
 type peerAckOutcome struct {
 	status string
+	detail string
 	err    error
 }
 
@@ -255,6 +256,12 @@ func (c *Conversation) markPeerRejected(m *outgoing, detail string) {
 	if err := c.deps.Store.PeerLedger.UpdateStatus(msgID, PeerStatusRejected, detail); err != nil {
 		c.surfaceLedgerError(err)
 	}
+	if m.peerAck != nil {
+		select {
+		case m.peerAck <- peerAckOutcome{status: PeerStatusRejected, detail: detail}:
+		default:
+		}
+	}
 }
 
 func (c *Conversation) recallOrDropPeer(m *outgoing, rejectDetail string) {
@@ -294,7 +301,7 @@ func (c *Conversation) recallOrRequeueOutgoing(m *outgoing) {
 func (c *Conversation) persistPeerStateOnHandover() {
 	if c.session != "" {
 		for _, m := range c.queued {
-			if isPeerOutgoing(m) && m.phase == held {
+			if isPeerOutgoing(m) && m.phase == held && !m.everHanded {
 				c.recallOrRequeueOutgoing(m)
 			}
 		}
@@ -563,7 +570,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 	}
 	wasBusy := c.busy
 	c.peerHopCount = hop
-	willHand := !wasBusy || (busyMode == sessionproto.BusySendAfterStep && !c.forkPending() && c.steeringUUID == "" && !c.hasHeldQueued())
+	willHand := !wasBusy || (busyMode == sessionproto.BusySendAfterStep && !c.forkPending() && !c.interruptRequested && c.steeringUUID == "" && !c.hasHeldQueued())
 	initialStatus := PeerStatusQueued
 	var ackCh chan peerAckOutcome
 	if willHand {
@@ -595,6 +602,7 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 				SessionID: c.session,
 				Harness:   c.harness,
 				Title:     c.displayTitle(),
+				Detail:    res.detail,
 			}, nil, nil
 		default:
 		}
@@ -614,14 +622,15 @@ func (c *Conversation) deliverPeerNow(from sessionproto.PeerMeta, idemKey, body 
 func (c *Conversation) transmitPeer(p *process, m *outgoing) {
 	msgID := cmp.Or(m.peer.MsgID, m.uuid)
 	finish := func(status, detail string, outErr error) {
-		if !m.peerCancelled {
-			if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, status, detail); perr != nil {
-				c.surfaceLedgerError(perr)
-			}
+		if m.peerCancelled {
+			return
+		}
+		if perr := c.deps.Store.PeerLedger.UpdateStatus(msgID, status, detail); perr != nil {
+			c.surfaceLedgerError(perr)
 		}
 		if m.peerAck != nil {
 			select {
-			case m.peerAck <- peerAckOutcome{status: status, err: outErr}:
+			case m.peerAck <- peerAckOutcome{status: status, detail: detail, err: outErr}:
 			default:
 			}
 		}
@@ -944,7 +953,7 @@ func (m *Manager) fireIdleWatches(watches []peerIdleWatch) {
 }
 
 func (m *Manager) registerIdleWatchForResult(sessionID, harness, title string, req PeerDeliveryRequest, res *PeerDeliveryResult) {
-	if !req.NotifyWhenIdle || res.Deduplicated || res.Status == PeerStatusBlockedElsewhere || res.Status == PeerStatusFailed {
+	if !req.NotifyWhenIdle || res.Deduplicated || res.Status == PeerStatusBlockedElsewhere || res.Status == PeerStatusFailed || res.Status == PeerStatusRejected {
 		return
 	}
 	res.IdleWatchRegistered = m.registerIdleWatch(peerIdleWatch{
@@ -1061,6 +1070,9 @@ func (m *Manager) DeliverPeerContext(ctx context.Context, sessionID, harness, ti
 				}
 				if haveAck {
 					res.Status = out.status
+					if out.detail != "" {
+						res.Detail = out.detail
+					}
 					if out.err != nil {
 						res.Detail = out.err.Error()
 						return res, out.err

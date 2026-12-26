@@ -49,6 +49,7 @@ type outgoing struct {
 	peerIdemKey         string
 	peerAck             chan peerAckOutcome
 	peerCancelled       bool
+	everHanded          bool
 	delegatedRound      int
 	delegatedGeneration int
 	images              []Image

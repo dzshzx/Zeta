@@ -141,7 +141,7 @@ func (c *Conversation) deliverStaged(p *process, out *outgoing, immediate bool) 
 		return
 	case out.waitMode == sessionproto.BusySendInterrupt:
 		c.steer()
-	case out.waitMode == sessionproto.BusySendAfterStep && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out):
+	case out.waitMode == sessionproto.BusySendAfterStep && !c.interruptRequested && c.steeringUUID == "" && !c.hasHeldQueuedBefore(out):
 		c.deliver(p, out)
 		c.changed()
 	}
@@ -304,6 +304,7 @@ func (c *Conversation) transmit(p *process, m *outgoing) {
 		return
 	}
 	m.phase = handed
+	m.everHanded = true
 	if m.delegatedRound > 0 {
 		c.delegatedTurnRound = m.delegatedRound
 		c.delegatedTurnGen = m.delegatedGeneration
@@ -411,18 +412,39 @@ func (c *Conversation) canCancelQueued(m *outgoing) bool {
 	return !c.isStepInjectNonCancellable()
 }
 
+func (c *Conversation) isSteerable(m *outgoing) bool {
+	if m.asyncAnswer {
+		return false
+	}
+	if m.phase == held {
+		return true
+	}
+	return !isPeerOutgoing(m) || c.canCancelQueued(m)
+}
+
 // steer 统一三家引擎的「立即打断并发送」：
-// 撤回/作废所有已提前写入子进程 stdin 的排队消息并换新线协议 UUID，发 interrupt(cancel_queued=true) 中断当前轮，
+// 撤回/作废所有可撤回的已提前写入子进程 stdin 的排队消息并换新线协议 UUID，发 interrupt(cancel_queued=true) 中断当前轮，
 // 等当前轮 result 到达后由 handleResult 统一调用 startNextQueuedTurn 以新轮发出。
+// 已写入不可撤回桥接的跨对话消息严守 at-most-once，不轮换 wireUUID 强行重发。
 func (c *Conversation) steer() {
 	p := c.proc
 	if p == nil || !c.busy || len(c.queued) == 0 || c.steeringUUID != "" {
 		return
 	}
-	c.steeringUUID = c.queued[0].uuid
+	firstSteerable := ""
+	for _, m := range c.queued {
+		if c.isSteerable(m) {
+			firstSteerable = m.uuid
+			break
+		}
+	}
+	if firstSteerable == "" {
+		return
+	}
+	c.steeringUUID = firstSteerable
 	c.stopForSteer()
 	for _, m := range c.queued {
-		if m.phase == held || m.asyncAnswer {
+		if m.phase == held || !c.isSteerable(m) {
 			continue
 		}
 		oldWire := m.sendUUID()
@@ -457,6 +479,9 @@ func (c *Conversation) renewRetired() *process {
 	p := c.ensureProcessFor(mode, c.allow.user)
 	if p == nil {
 		for _, m := range queued {
+			if isPeerOutgoing(m) && (m.phase != held || m.everHanded) {
+				continue
+			}
 			c.recallOrRequeueOutgoing(m)
 		}
 		c.endTurn(outcomeDone)
@@ -529,6 +554,7 @@ func (c *Conversation) cancelQueued(id string, recall bool) {
 	}
 	wireID := m.sendUUID()
 	m.phase = handed
+	m.everHanded = true
 	if recall {
 		m.phase = recalling
 	}

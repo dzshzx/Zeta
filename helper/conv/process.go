@@ -485,7 +485,7 @@ func (c *Conversation) closeProcess(end bool) {
 func (c *Conversation) endTurnState() {
 	wasBusy := c.busy
 	for _, m := range c.queued {
-		if isPeerOutgoing(m) && m.phase != held {
+		if isPeerOutgoing(m) && (m.phase != held || m.everHanded) {
 			continue
 		}
 		c.recallOrRequeueOutgoing(m)
