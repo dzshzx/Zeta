@@ -4,9 +4,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -32,6 +34,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
@@ -431,5 +434,131 @@ class ThinkingTranslationUiTest : ComposeUiTest() {
         compose.runOnIdle { occluded = false }
         awaitNodes(hasText("自动翻译结果-2", substring = true))
         assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun translateControlSitsInlineAfterHeaderChevronAndHidesWhenCollapsed() {
+        val transport =
+            InMemoryHubTransport().onCore("system.translate_thinking") {
+                buildJsonObject {
+                    put("status", "translated")
+                    put("translation", "同行内嵌布局译文内容。")
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        pushCoreSettings(runtime, readySettings())
+
+        val step =
+            ThinkingStep(
+                id = "th-inline-b-prime",
+                text = "Inspect fold header geometry for inline translation toggle.",
+                running = false,
+                seconds = 4,
+                live = true,
+            )
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                CompositionLocalProvider(LocalBackend provides Fixtures.workstation.id) {
+                    ZetaTheme {
+                        Scaffold { WorkGroup(item = WorkItem("w-inline", listOf(step))) }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Collapsed => control never rendered
+        compose.onNodeWithText(Strings.chatThinkingShowOriginal()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatThinkingTranslate()).assertDoesNotExist()
+
+        // Expand => control shares the header row right after header title/chevron, above body
+        val headerText = Strings.chatThinkingDoneIn(4)
+        compose.onNodeWithText(headerText).performClick()
+        awaitNodes(hasText("同行内嵌布局译文内容。", substring = true))
+
+        val headerBounds = compose.onNodeWithText(headerText).getUnclippedBoundsInRoot()
+        val controlBounds =
+            compose.onNodeWithText(Strings.chatThinkingShowOriginal()).getUnclippedBoundsInRoot()
+        val bodyBounds =
+            compose.onNodeWithText("同行内嵌布局译文内容。", substring = true).getUnclippedBoundsInRoot()
+
+        // Same horizontal header band (not dropped onto a separate row below header)
+        assertTrue(
+            "翻译按钮应与思考标题处于同一行：header=$headerBounds, control=$controlBounds",
+            controlBounds.top < headerBounds.bottom && headerBounds.top < controlBounds.bottom,
+        )
+        // Positioned right after header title + chevron (not flush-right across empty gap)
+        assertTrue(
+            "翻译按钮应紧邻标题行右侧：header=$headerBounds, control=$controlBounds",
+            controlBounds.left >= headerBounds.right &&
+                (controlBounds.left - headerBounds.right) < 64.dp,
+        )
+        // Body sits directly below the header row
+        assertTrue(
+            "思考正文应位于标题行下方：control=$controlBounds, body=$bodyBounds",
+            bodyBounds.top >= headerBounds.bottom,
+        )
+
+        // Collapse => control disappears cleanly
+        compose.onNodeWithText(headerText).performClick()
+        advanceUi(400)
+        compose.onNodeWithText(Strings.chatThinkingShowOriginal()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.chatThinkingShowTranslation()).assertDoesNotExist()
+    }
+
+    @Test
+    fun longEnglishHeaderWithTokensKeepsInlineTranslationToggleVisibleAndClickable() {
+        UiLanguage.current = "en"
+        val transport =
+            InMemoryHubTransport().onCore("system.translate_thinking") {
+                buildJsonObject {
+                    put("status", "translated")
+                    put("translation", "Translated long header thinking block.")
+                }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        pushCoreSettings(runtime, readySettings())
+
+        val step =
+            ThinkingStep(
+                id = "th-long-en",
+                text = "Original long English reasoning text.",
+                running = false,
+                seconds = 14,
+                thoughtTokens = 2400L,
+                live = true,
+            )
+
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                CompositionLocalProvider(LocalBackend provides Fixtures.workstation.id) {
+                    ZetaTheme {
+                        Scaffold { WorkGroup(item = WorkItem("w-long-en", listOf(step))) }
+                    }
+                }
+            }
+        }
+        val titlePrefix = Strings.chatThinkingDoneIn(14)
+        compose.onNodeWithText(titlePrefix, substring = true).performClick()
+        awaitNodes(hasText("Translated long header thinking block.", substring = true))
+
+        // Switch to Original so the longer "Translation" label is displayed
+        compose.onNodeWithText(Strings.chatThinkingShowOriginal()).performClick()
+        compose.waitForIdle()
+        val toggleNode = compose.onNodeWithText(Strings.chatThinkingShowTranslation())
+        val toggleBounds = toggleNode.getUnclippedBoundsInRoot()
+        val headerBounds =
+            compose.onNodeWithText(titlePrefix, substring = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "英文长标题下 Translation 按钮必须保持可见宽度且与标题同行：header=$headerBounds, toggle=$toggleBounds",
+            toggleBounds.right > toggleBounds.left &&
+                toggleBounds.top < headerBounds.bottom &&
+                headerBounds.top < toggleBounds.bottom,
+        )
+        toggleNode.performClick()
+        compose.waitForIdle()
+        compose
+            .onNodeWithText("Translated long header thinking block.", substring = true)
+            .assertExists()
     }
 }

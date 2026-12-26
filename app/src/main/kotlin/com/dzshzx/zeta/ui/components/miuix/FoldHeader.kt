@@ -171,6 +171,7 @@ fun FoldHeaderRow(
     level: FoldHeaderLevel = FoldHeaderLevel.Card,
     active: Boolean = false,
     fillTitle: Boolean = true,
+    fillWidth: Boolean = true,
     onClickLabel: String? = null,
     hint: String = "",
     hintFromEnd: Boolean = false,
@@ -201,7 +202,7 @@ fun FoldHeaderRow(
     Row(
         modifier =
             modifier
-                .fillMaxWidth()
+                .let { if (fillWidth) it.fillMaxWidth() else it }
                 .heightIn(min = level.minHeight)
                 .then(press)
                 .padding(horizontal = level.inset),

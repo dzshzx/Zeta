@@ -2,6 +2,8 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,6 +96,7 @@ import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
@@ -1325,6 +1328,16 @@ internal fun WorkStepRow(
         liveConversation != null &&
             !hasStaticBody &&
             rememberHasLiveCommandOutput(liveConversation, step.id)
+    val thinkingTranslation =
+        if (thinkingStep != null && hasThinkingText) {
+            rememberThinkingTranslationPresentation(
+                step = thinkingStep,
+                text = thinkingStep.text,
+                expanded = expanded,
+            )
+        } else {
+            null
+        }
     Column(Modifier.fillMaxWidth()) {
         FoldBlock(
             open = expanded && (hasStaticBody || hasLiveOutputBody),
@@ -1346,6 +1359,7 @@ internal fun WorkStepRow(
                         subagent = subagent.takeIf { images.isEmpty() },
                         place = place,
                         liveThinking = liveThinking,
+                        thinkingControl = thinkingTranslation?.control,
                         onToggle = { onExpandedChange(!expanded) },
                     )
                 }
@@ -1366,10 +1380,13 @@ internal fun WorkStepRow(
                 FilePathBar(path = filePath, inset = 0.dp)
             }
             if (thinkingStep != null && hasThinkingText) {
+                val retainedShownText =
+                    rememberRetained(thinkingTranslation?.shownText?.takeIf { expanded })
+                        ?: thinkingStep.text
                 ThinkingStepDetail(
                     step = thinkingStep,
                     text = thinkingStep.text,
-                    expanded = expanded,
+                    shownText = retainedShownText,
                     liveText =
                         if (thinkingStep.running && liveThinking != null) {
                             { liveThinking(thinkingStep).text }
@@ -1613,6 +1630,7 @@ private fun WorkStepHeaderRow(
     subagent: ((String) -> Unit)?,
     place: StepPlace,
     liveThinking: ((ThinkingStep) -> ThinkingStep)? = null,
+    thinkingControl: ThinkingControlSpec? = null,
     onToggle: () -> Unit,
 ) {
     val tool = step as? ToolStep
@@ -1620,50 +1638,78 @@ private fun WorkStepHeaderRow(
     val stall = rememberRunningThinkingStall(step, liveThinking)
     val shownTitle =
         resolveThinkingStallTitle(stall, place.stepTitle(title, tool?.filePath.orEmpty()))
-    FoldHeaderRow(
-        icon = summary.icon.takeIf { place != StepPlace.Nested },
-        title = shownTitle,
-        hint = tool?.let(place::stepHint).orEmpty(),
-        hintFromEnd = outcome.isEmpty() && !tool?.filePath.isNullOrEmpty(),
-        hintMono = tool?.look?.act == "run" && tool.resultCode.isEmpty(),
-        halo = place == StepPlace.Timeline && step.highlighted(),
-        bullet = place == StepPlace.Nested,
-        iconTint = place.iconTint(step),
-        expanded = expanded.takeIf { subagent == null && expandable },
-        onClick =
-            when {
-                subagent != null -> ({ subagent(step.id) })
-                expandable -> onToggle
-                else -> null
-            },
-        level = FoldHeaderLevel.Step,
-        active = step.running,
-        fillTitle = step !is ThinkingStep,
-        onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
-    ) {
-        if (step is ToolStep) {
-            val diffCounts =
-                remember(step.diffs, step.diff) {
-                    val diffs = step.allDiffs()
-                    if (diffs.isEmpty()) null
-                    else diffs.sumOf { it.added } to diffs.sumOf { it.removed }
+    val headerRow: @Composable (Modifier, Boolean) -> Unit = { rowModifier, fillWidth ->
+        FoldHeaderRow(
+            icon = summary.icon.takeIf { place != StepPlace.Nested },
+            title = shownTitle,
+            hint = tool?.let(place::stepHint).orEmpty(),
+            hintFromEnd = outcome.isEmpty() && !tool?.filePath.isNullOrEmpty(),
+            hintMono = tool?.look?.act == "run" && tool.resultCode.isEmpty(),
+            halo = place == StepPlace.Timeline && step.highlighted(),
+            bullet = place == StepPlace.Nested,
+            iconTint = place.iconTint(step),
+            expanded = expanded.takeIf { subagent == null && expandable },
+            onClick =
+                when {
+                    subagent != null -> ({ subagent(step.id) })
+                    expandable -> onToggle
+                    else -> null
+                },
+            modifier = rowModifier,
+            level = FoldHeaderLevel.Step,
+            active = step.running,
+            fillTitle = step !is ThinkingStep,
+            fillWidth = fillWidth,
+            onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
+        ) {
+            if (step is ToolStep) {
+                val diffCounts =
+                    remember(step.diffs, step.diff) {
+                        val diffs = step.allDiffs()
+                        if (diffs.isEmpty()) null
+                        else diffs.sumOf { it.added } to diffs.sumOf { it.removed }
+                    }
+                if (diffCounts != null) {
+                    ChangeCounts(
+                        added = diffCounts.first,
+                        removed = diffCounts.second,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
                 }
-            if (diffCounts != null) {
-                ChangeCounts(
-                    added = diffCounts.first,
-                    removed = diffCounts.second,
-                    modifier = Modifier.padding(start = 8.dp),
-                )
+                FileActivityBadge(step)
             }
-            FileActivityBadge(step)
+            if (stall != null) {
+                if (stall.hasText) ElapsedText(thinkingStalledLabel(stall.seconds, hasText = true))
+            } else {
+                ToolStatusTrail(step, place)
+            }
+            if (step is ToolStep && step.look.phoneTool == BrowserTools.NAME) BrowserStepButton()
+            if (subagent != null) SubagentOpener()
         }
-        if (stall != null) {
-            if (stall.hasText) ElapsedText(thinkingStalledLabel(stall.seconds, hasText = true))
-        } else {
-            ToolStatusTrail(step, place)
+    }
+    if (step is ThinkingStep) {
+        val hasThinkingControl = thinkingControl != null
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            headerRow(
+                Modifier.weight(1f, fill = !hasThinkingControl),
+                !hasThinkingControl,
+            )
+            AnimatedVisibility(
+                visible = hasThinkingControl,
+                enter = fadeIn(ZetaMotion.EffectsFast),
+                exit = fadeOut(ZetaMotion.EffectsFast),
+            ) {
+                val retainedControl = rememberRetained(thinkingControl)
+                if (retainedControl != null) {
+                    ThinkingTranslateControl(retainedControl)
+                }
+            }
         }
-        if (step is ToolStep && step.look.phoneTool == BrowserTools.NAME) BrowserStepButton()
-        if (subagent != null) SubagentOpener()
+    } else {
+        headerRow(Modifier, true)
     }
 }
 
