@@ -56,14 +56,24 @@ func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 		t.Fatalf("zeta-peers 应暴露 6 个固定工具（2 互通 + 4 委派），got=%d", len(defs))
 	}
 	names := map[string]bool{}
+	checkedDelegateEffort := false
 	for _, d := range defs {
 		var item struct {
-			Name string `json:"name"`
+			Name        string `json:"name"`
+			InputSchema struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"inputSchema"`
 		}
 		if err := json.Unmarshal(d, &item); err != nil {
 			t.Fatal(err)
 		}
 		names[item.Name] = true
+		if item.Name == "delegate_task" {
+			if _, ok := item.InputSchema.Properties["effort"]; !ok {
+				t.Fatalf("delegate_task schema 应暴露可选 effort 字段: %s", string(d))
+			}
+			checkedDelegateEffort = true
+		}
 	}
 	for _, want := range []string{
 		"list_conversations",
@@ -80,19 +90,8 @@ func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 	if names["read_conversation_recent"] {
 		t.Fatalf("不应暴露任意历史读取工具: %v", names)
 	}
-	var delegateDef struct {
-		Name        string `json:"name"`
-		InputSchema struct {
-			Properties map[string]json.RawMessage `json:"properties"`
-		} `json:"inputSchema"`
-	}
-	for _, d := range defs {
-		if err := json.Unmarshal(d, &delegateDef); err == nil && delegateDef.Name == "delegate_task" {
-			if _, ok := delegateDef.InputSchema.Properties["effort"]; !ok {
-				t.Fatalf("delegate_task schema 应暴露可选 effort 字段: %s", string(d))
-			}
-			break
-		}
+	if !checkedDelegateEffort {
+		t.Fatalf("未校验 delegate_task schema")
 	}
 }
 

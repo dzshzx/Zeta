@@ -18,9 +18,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-func emitChildTurnResult(link *fakeLink, childSid, text string, isErr bool) {
-	link.emit(host.Line{N: 1, Data: []byte(initLine(childSid))})
-	link.emit(host.Line{N: 2, Data: []byte(busOut("agy", bridgeproto.AssistantMessageBody{
+func emitChildTurn(link *fakeLink, harness, initData, text string, isErr bool) {
+	link.emit(host.Line{N: 1, Data: []byte(initData)})
+	link.emit(host.Line{N: 2, Data: []byte(busOut(harness, bridgeproto.AssistantMessageBody{
 		MessageID: "msg-1",
 		Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: text}},
 	}))})
@@ -29,7 +29,11 @@ func emitChildTurnResult(link *fakeLink, childSid, text string, isErr bool) {
 		res.Outcome = bridgeproto.OutcomeFailed
 		res.ErrorMessage = text
 	}
-	link.emit(host.Line{N: 3, Data: []byte(busOut("agy", res))})
+	link.emit(host.Line{N: 3, Data: []byte(busOut(harness, res))})
+}
+
+func emitChildTurnResult(link *fakeLink, childSid, text string, isErr bool) {
+	emitChildTurn(link, "agy", initLine(childSid), text, isErr)
 }
 
 func waitForDelegation(t *testing.T, m *Manager, taskID string, pred func(DelegationTask) bool) DelegationTask {
@@ -1915,31 +1919,16 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	link18.emit(host.Exit{Code: 1, Stderr: "stopped"})
 }
 
-func hasFlagValue(args []string, flag, want string) bool {
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == flag && args[i+1] == want {
-			return true
-		}
-	}
-	return false
-}
-
 func emitChildTurnWithEffort(link *fakeLink, harness, childSid, appliedEffort, text string) {
-	link.emit(host.Line{N: 1, Data: []byte(busOutHdr(
+	initData := busOutHdr(
 		bridgeproto.Header{Harness: harness, SessionID: childSid},
 		bridgeproto.SessionInitBody{
 			SessionID: childSid,
 			Effort:    appliedEffort,
 			Mode:      bridgeproto.ModeState{Canonical: "default"},
 		},
-	))})
-	link.emit(host.Line{N: 2, Data: []byte(busOut(harness, bridgeproto.AssistantMessageBody{
-		MessageID: "msg-1",
-		Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: text}},
-	}))})
-	link.emit(host.Line{N: 3, Data: []byte(busOut(harness, bridgeproto.TurnResultBody{
-		Outcome: bridgeproto.OutcomeCompleted,
-	}))})
+	)
+	emitChildTurn(link, harness, initData, text, false)
 }
 
 // TestDelegationEffortValidationColdRestartAndFallback 覆盖跨工具委派 effort 的入口校验、
@@ -2017,7 +2006,7 @@ func TestDelegationEffortValidationColdRestartAndFallback(t *testing.T) {
 	r1Args := argsByKey[task1.ChildHostKey]
 	r1Link := linksByKey[task1.ChildHostKey]
 	mu.Unlock()
-	if !hasFlagValue(r1Args, "--effort", "xhigh") {
+	if argAfter(r1Args, "--effort") != "xhigh" {
 		t.Fatalf("首轮启动参数应带 --effort xhigh，实际=%v", r1Args)
 	}
 
@@ -2079,7 +2068,7 @@ func TestDelegationEffortValidationColdRestartAndFallback(t *testing.T) {
 	r2Args := argsByKey[r2.ChildHostKey]
 	r2Link := linksByKey[r2.ChildHostKey]
 	mu.Unlock()
-	if !hasFlagValue(r2Args, "--effort", "xhigh") {
+	if argAfter(r2Args, "--effort") != "xhigh" {
 		t.Fatalf("冷重启追问必须继承持久化 --effort xhigh，实际=%v", r2Args)
 	}
 	emitChildTurnWithEffort(r2Link, sessionproto.HarnessCodex, "codex-effort-sid", "xhigh", "二轮收口意见")

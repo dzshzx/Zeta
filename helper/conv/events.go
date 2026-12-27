@@ -1047,7 +1047,7 @@ func (c *Conversation) turnFinished(outcome string) {
 		} else {
 			text = c.delegatedLastAnswerText()
 		}
-		c.mgr.onDelegatedChildTurnFinished(c, c.delegatedTaskID, round, gen, outcome, text, c.usageView().Total.Total())
+		c.mgr.onDelegatedChildTurnFinished(c, c.delegatedTaskID, round, gen, outcome, text)
 	}
 }
 
