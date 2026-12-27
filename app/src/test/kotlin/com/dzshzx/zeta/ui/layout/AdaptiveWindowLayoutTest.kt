@@ -55,7 +55,7 @@ class AdaptiveWindowLayoutTest : ComposeUiTest() {
                         backHandlerEnabled = true,
                         onOpen = { expanded = true },
                         onDismiss = { expanded = false },
-                        pane = { _, _, modifier ->
+                        pane = { _, _, _, modifier ->
                             Box(modifier.testTag("permanent-pane")) {}
                         },
                     ) {
@@ -105,7 +105,7 @@ class AdaptiveWindowLayoutTest : ComposeUiTest() {
                         backHandlerEnabled = true,
                         onOpen = {},
                         onDismiss = {},
-                        pane = { _, _, modifier -> Box(modifier.testTag("book-pane")) {} },
+                        pane = { _, _, _, modifier -> Box(modifier.testTag("book-pane")) {} },
                     ) {
                         Box(Modifier.fillMaxSize().testTag("book-stage")) {}
                     }

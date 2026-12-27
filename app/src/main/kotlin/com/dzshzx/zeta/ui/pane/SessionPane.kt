@@ -392,6 +392,7 @@ private fun SessionPaneBody(
 
     SearchBackHandler(
         revealed = revealed,
+        closing = closing,
         backHandlerEnabled = backHandlerEnabled,
         selecting = flow.selecting,
         active = query.isNotEmpty() || flow.searchExpanded,
@@ -402,6 +403,7 @@ private fun SessionPaneBody(
     )
     PaneModeEffects(
         revealed = revealed,
+        closing = closing,
         backHandlerEnabled = backHandlerEnabled,
         selecting = flow.selecting,
         pinned = groups.pinned,
@@ -594,6 +596,7 @@ private suspend fun findRevealTarget(
 @Composable
 private fun PaneModeEffects(
     revealed: Boolean,
+    closing: Boolean,
     backHandlerEnabled: Boolean,
     selecting: Boolean,
     pinned: List<SessionSummary>,
@@ -606,7 +609,7 @@ private fun PaneModeEffects(
     LaunchedEffect(revealed) { if (!revealed) onPaneHidden() }
     LaunchedEffect(pinned, chats, farKeys) { reorderState.syncGroups(pinned, chats, farKeys) }
     BackHandler(
-        enabled = selecting && revealed && backHandlerEnabled,
+        enabled = selecting && revealed && !closing && backHandlerEnabled,
         onBack = onExitSelection,
     )
 }
@@ -654,6 +657,7 @@ private fun PaneTopHeader(onCancelDrag: () -> Unit, onNewChat: () -> Unit) {
 @Composable
 private fun SearchBackHandler(
     revealed: Boolean,
+    closing: Boolean,
     backHandlerEnabled: Boolean,
     selecting: Boolean,
     active: Boolean,
@@ -662,7 +666,7 @@ private fun SearchBackHandler(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     BackHandler(
-        enabled = revealed && backHandlerEnabled && !selecting && active,
+        enabled = revealed && !closing && backHandlerEnabled && !selecting && active,
     ) {
         onExitSearch()
         focusManager.clearFocus()

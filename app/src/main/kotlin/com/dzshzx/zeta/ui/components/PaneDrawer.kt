@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -44,6 +46,11 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /** 当前侧栏抽屉的连续展开进度 `[0f, 1f]`（只在布局/绘制阶段读取，拖动过程不触发重组）；未挂在抽屉宿主下时为 null。 */
 val LocalSidePaneProgress = staticCompositionLocalOf<(() -> Float)?> { null }
@@ -67,14 +74,26 @@ private const val BackScrubFraction = 0.55f
 internal val PaneSettleSpec: AnimationSpec<Float> =
     ZetaMotion.spatialStandard(visibilityThreshold = PaneRestTolerancePx)
 
+internal val PaneCloseSettleSpec: AnimationSpec<Float> =
+    ZetaMotion.spatialStandardExit(visibilityThreshold = PaneRestTolerancePx)
+
+/** 与 `AnchoredDraggableDefaults.flingBehavior` 内部 `AnchoredDraggableMinFlingVelocity` 一致。 */
+internal val PaneMinFlingVelocity: Dp = 125.dp
+
 internal fun paneOffset(raw: Float, widthPx: Float): Float =
     if (raw.isFinite() && widthPx.isFinite() && widthPx > 0f) raw.coerceIn(0f, widthPx) else 0f
 
 internal fun paneProgress(raw: Float, widthPx: Float): Float =
     if (widthPx.isFinite() && widthPx > 0f) paneOffset(raw, widthPx) / widthPx else 0f
 
+@Composable
+internal fun rememberPaneDrawerState(initiallyOpen: Boolean): PaneDrawerState {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { PaneDrawerState(initiallyOpen = initiallyOpen, scope = scope) }
+}
+
 @Stable
-internal class PaneDrawerState(initiallyOpen: Boolean) {
+internal class PaneDrawerState(initiallyOpen: Boolean, private val scope: CoroutineScope) {
     val anchored = AnchoredDraggableState(if (initiallyOpen) PaneStop.Open else PaneStop.Closed)
 
     val interactions = MutableInteractionSource()
@@ -82,6 +101,18 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
     /** 手指是否正拖着抽屉。只在快照流和小范围的组合里读，拖动起止不让整个容器重组。 */
     var dragging by mutableStateOf(false)
         private set
+
+    /** 是否处于预测性返回手势持久化拖曳中。 */
+    var scrubbingBack by mutableStateOf(false)
+        private set
+
+    /** 松手甩动期间锁存的目标停靠点；非甩动期为 null。 */
+    var flingingTo by mutableStateOf<PaneStop?>(null)
+        private set
+
+    private val backScrubProgress = MutableStateFlow(0f)
+    private var backScrubJob: Job? = null
+    private val cancellingBackScrubJobs = ArrayDeque<Job>()
 
     val revealed by derivedStateOf {
         val d = anchored.offset
@@ -98,7 +129,7 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
         return paneProgress(d, widthPx)
     }
 
-    /** 按侧栏宽更新停靠点；宽度没变时不动。宽度变了且没在动画中时，直接吸附到新宽度上同一个停靠点。 */
+    /** 按侧栏宽更新停靠点；宽度没变时不动。宽度变了且没在动画或返回拖曳中时，直接吸附到新宽度上同一个停靠点。 */
     fun updateWidth(widthPx: Int) {
         val current = Snapshot.withoutReadObservation { anchored.anchors.positionOf(PaneStop.Open) }
         if (current == widthPx.toFloat()) return
@@ -109,64 +140,191 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
         anchored.updateAnchors(anchors, Snapshot.withoutReadObservation { anchored.targetValue })
     }
 
+    /** 等待已通过 [endBackScrub] 取消但尚未释锁的返回拖曳协程退出，绝不误打断仍活跃的返回手势。 */
+    suspend fun joinCancelledBackScrub() {
+        while (true) {
+            val pending = cancellingBackScrubJobs.firstOrNull() ?: return
+            if (pending.isCompleted) {
+                cancellingBackScrubJobs.removeFirstOrNull()
+                continue
+            }
+            pending.join()
+        }
+    }
+
     /**
      * 没停在 [stop] 上时用归位动画移过去。[takeOver] 为假时，中途被拖动打断，这次协程以取消结束；为真时（拖动已被禁用）优先级高于拖动和松手后的甩动，
      * 会打断还在进行的拖动，自己不会被它们打断，保证归位到 [stop]。
      */
     suspend fun settleTo(stop: PaneStop, takeOver: Boolean = false) {
+        joinCancelledBackScrub()
         val d = anchored.offset
         val target = anchored.anchors.positionOf(stop)
         if (!d.isFinite() || !target.isFinite()) return
         val resting =
-            anchored.targetValue == stop &&
+            flingingTo == null &&
+                anchored.targetValue == stop &&
                 anchored.settledValue == stop &&
                 abs(d - target) < PaneRestTolerancePx
         if (resting) return
+        val spec = if (stop == PaneStop.Closed) PaneCloseSettleSpec else PaneSettleSpec
         val priority = if (takeOver) MutatePriority.PreventUserInput else MutatePriority.Default
-        anchored.anchoredDrag(stop, priority) { anchors, latest ->
-            val to = anchors.positionOf(latest)
-            val from = anchored.offset.let { if (it.isNaN()) 0f else it }
-            if (to.isFinite() && from != to) {
-                animate(from, to, anchored.lastVelocity, PaneSettleSpec) { value, velocity ->
-                    dragTo(value, velocity)
+        if (stop == PaneStop.Closed) {
+            anchored.anchoredDrag(priority) { anchors ->
+                val to = anchors.positionOf(PaneStop.Closed)
+                val from = anchored.offset.let { if (it.isNaN()) 0f else it }
+                if (to.isFinite() && from != to) {
+                    animate(from, to, anchored.lastVelocity, spec) { value, velocity ->
+                        dragTo(value, velocity)
+                    }
                 }
             }
-        }
-    }
-
-    /** 预测性返回手势拖曳：把抽屉从展开位平滑向左推回，保持暗幕、圆角与位移同步联动。 */
-    suspend fun scrubBack(progress: Float) {
-        val p = progress.coerceIn(0f, 1f)
-        val openPos = anchored.anchors.positionOf(PaneStop.Open)
-        if (!openPos.isFinite() || openPos <= 0f) return
-        val target = openPos * (1f - BackScrubFraction * p)
-        anchored.anchoredDrag(MutatePriority.UserInput) { _ -> dragTo(target, 0f) }
-    }
-
-    /** 预测性返回取消：0x 缩放直接吸附回展开位，其余按 [PaneSettleSpec] 弹簧回弹。 */
-    suspend fun settleBackCancel() {
-        if (currentMotionScale() <= 0f) {
-            val target = anchored.anchors.positionOf(PaneStop.Open)
-            if (target.isFinite()) {
-                anchored.anchoredDrag(PaneStop.Open, MutatePriority.Default) { _, _ ->
-                    dragTo(target, 0f)
-                }
+            if (anchored.isAnimationRunning) {
+                anchored.anchoredDrag(PaneStop.Closed, priority) { _, _ -> }
             }
         } else {
-            settleTo(PaneStop.Open)
+            anchored.anchoredDrag(stop, priority) { anchors, latest ->
+                val to = anchors.positionOf(latest)
+                val from = anchored.offset.let { if (it.isNaN()) 0f else it }
+                if (to.isFinite() && from != to) {
+                    animate(from, to, anchored.lastVelocity, spec) { value, velocity ->
+                        dragTo(value, velocity)
+                    }
+                }
+            }
         }
     }
 
     /**
-     * 给松手后的甩动包一层：甩动正常放完时把停下的停靠点交给 [onSettled]。甩动跑在停靠拖动的互斥里，被新的拖动或带 takeOver 的 [settleTo]
-     * 打断时以取消结束，不报。 不带 takeOver 的归位优先级低于甩动，甩动途中外部改了开合时让位于手势：甩动放完按停下的位置上报，由调用方决定。
+     * 预测性返回手势拖曳：启动并复用单次持久化 `anchoredDrag(MutatePriority.UserInput)`，从手势起点锁存的当前展开比例 `startFraction`
+     * 向左平滑收拢，避免半途介入瞬移回满开位；中途改宽时由 `anchoredDrag` 内部 `restartable` 按新宽度按比例重算位置且不吸附。
      */
-    fun trackFling(base: FlingBehavior, onSettled: (PaneStop) -> Unit): FlingBehavior =
+    fun scrubBack(progress: Float) {
+        val p = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+        val openPos = anchored.anchors.positionOf(PaneStop.Open)
+        if (!openPos.isFinite() || openPos <= 0f) return
+        backScrubProgress.value = p
+        if (backScrubJob?.isActive == true) return
+        val rawOffset = anchored.offset
+        val startOffset =
+            if (rawOffset.isFinite()) {
+                rawOffset
+            } else if (anchored.currentValue == PaneStop.Open) {
+                openPos
+            } else {
+                0f
+            }
+        val startFraction = (startOffset / openPos).coerceIn(0f, 1f)
+        scrubbingBack = true
+        var job: Job? = null
+        job =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    anchored.anchoredDrag(MutatePriority.UserInput) { anchors ->
+                        backScrubProgress.collect { latestProgress ->
+                            val liveOpenPos = anchors.positionOf(PaneStop.Open)
+                            if (liveOpenPos.isFinite() && liveOpenPos > 0f) {
+                                val target =
+                                    (liveOpenPos *
+                                            startFraction *
+                                            (1f - BackScrubFraction * latestProgress))
+                                        .coerceIn(0f, liveOpenPos)
+                                dragTo(target, 0f)
+                            }
+                        }
+                    }
+                } finally {
+                    if (job != null && backScrubJob === job) {
+                        backScrubJob = null
+                        scrubbingBack = false
+                    }
+                    if (job != null) {
+                        cancellingBackScrubJobs.remove(job)
+                    }
+                }
+            }
+        if (job.isActive) {
+            backScrubJob = job
+        } else {
+            scrubbingBack = false
+        }
+    }
+
+    /** 结束当前预测性返回拖曳：立即复位 [scrubbingBack] 并异步取消持久化 `anchoredDrag`，供后续归位等待释锁。 */
+    fun endBackScrub() {
+        val job = backScrubJob
+        backScrubJob = null
+        scrubbingBack = false
+        if (job != null && !job.isCompleted) {
+            cancellingBackScrubJobs.addLast(job)
+            job.cancel()
+        }
+    }
+
+    /** 预测性返回取消：按显式目标停靠点 [target] 归位（0x 缩放直接吸附，其余按对应停靠弹簧回弹）。 */
+    suspend fun settleBackCancel(target: PaneStop) {
+        joinCancelledBackScrub()
+        if (currentMotionScale() <= 0f) {
+            val targetPos = anchored.anchors.positionOf(target)
+            if (targetPos.isFinite()) {
+                anchored.anchoredDrag(target, MutatePriority.Default) { anchors, latest ->
+                    val to = anchors.positionOf(latest)
+                    if (to.isFinite()) dragTo(to, 0f)
+                }
+            }
+        } else {
+            settleTo(target)
+        }
+    }
+
+    /**
+     * 给松手后的甩动包一层：经 [TargetedFlingBehavior] 锁存目标停靠点 [flingingTo]，甩动正常放完时先将停靠点交给 [onSettled]，再在
+     * `finally` 清空 [flingingTo]。被新的拖动或带 takeOver 的 [settleTo] 打断时以取消结束，不报。
+     */
+    fun trackFling(
+        base: TargetedFlingBehavior,
+        onSettled: (PaneStop) -> Unit,
+        velocityThresholdPx: Float = Float.POSITIVE_INFINITY,
+    ): FlingBehavior =
         object : FlingBehavior {
             override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
-                val left = with(base) { performFling(initialVelocity) }
-                onSettled(anchored.currentValue)
-                return left
+                val initialOffset = anchored.offset
+                if (initialOffset.isFinite()) {
+                    flingingTo =
+                        if (
+                            velocityThresholdPx.isFinite() &&
+                                velocityThresholdPx > 0f &&
+                                abs(initialVelocity) >= velocityThresholdPx
+                        ) {
+                            if (initialVelocity > 0f) PaneStop.Open else PaneStop.Closed
+                        } else {
+                            anchored.anchors.closestAnchor(initialOffset)
+                        }
+                }
+                var latchedFromRemaining = false
+                return try {
+                    val left =
+                        with(base) {
+                            performFling(initialVelocity) { remaining ->
+                                if (
+                                    !latchedFromRemaining &&
+                                        remaining.isFinite() &&
+                                        abs(remaining) > 0f
+                                ) {
+                                    val offset = anchored.offset
+                                    if (offset.isFinite()) {
+                                        flingingTo =
+                                            anchored.anchors.closestAnchor(offset + remaining)
+                                        latchedFromRemaining = true
+                                    }
+                                }
+                            }
+                        }
+                    onSettled(anchored.currentValue)
+                    left
+                } finally {
+                    flingingTo = null
+                }
             }
         }
 

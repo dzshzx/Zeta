@@ -436,7 +436,7 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                     backHandlerEnabled = true,
                     onOpen = {},
                     onDismiss = {},
-                    pane = { _, _, mod -> Box(mod.fillMaxSize()) { Text("侧栏") } },
+                    pane = { _, _, _, mod -> Box(mod.fillMaxSize()) { Text("侧栏") } },
                 ) {
                     Box(Modifier.fillMaxSize()) { Text("主内容") }
                 }

@@ -19,12 +19,13 @@ internal fun TestSessionPane(
         backHandlerEnabled = true,
         onOpen = {},
         onDismiss = {},
-        pane = { width, revealed, modifier ->
+        pane = { width, revealed, isClosing, modifier ->
             SessionPane(
                 width = width,
                 sessions = sessions,
                 currentSessionId = currentSessionId,
                 revealed = revealed,
+                closing = isClosing,
                 statusOf = statusOf,
                 onNewChat = {},
                 onOpen = {},

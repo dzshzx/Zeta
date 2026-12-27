@@ -291,7 +291,6 @@ internal fun ConversationBottomOverlay(
                         earlierLeft = earlierLeft,
                         earlierProblem = earlierProblem,
                         modifier = solidBottomModifier,
-                        backEnabled = !paneOpen,
                     )
                 }
                 blockedByExternal ->

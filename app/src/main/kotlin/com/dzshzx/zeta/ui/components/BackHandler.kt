@@ -19,11 +19,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -131,8 +134,23 @@ private class PredictiveBackGestureTracker {
     var inProgress: Boolean = false
     var settled: Boolean = false
     var generation: Int = 0
+    var disposed: Boolean = false
+    var progressJob: Job? = null
+
+    fun cancelProgressJob() {
+        progressJob?.cancel()
+        progressJob = null
+    }
+
+    fun reset() {
+        cancelProgressJob()
+        inProgress = false
+        settled = true
+        generation++
+    }
 
     fun cancelIfActive(onCancel: () -> Unit) {
+        cancelProgressJob()
         if (!inProgress) return
         inProgress = false
         if (!settled) {
@@ -144,8 +162,9 @@ private class PredictiveBackGestureTracker {
 }
 
 /**
- * 预测性返回处理：[enabled] 为真时接管返回手势，在手势拖曳期经 [onProgress] 持续透出归一化进度（`0f..1f`）与边缘方向， 取消时回调
- * [onCancel]，提交完成时回调 [onBack]。当系统手势异常中断直接回到 `Idle` 而未触发 `onBackCancelled` 时兜底复位，防止页面卡死在半途。
+ * 预测性返回处理：[enabled] 为真且未被页面导航隔离时接管返回手势，在手势拖曳期经 [onProgress] 持续透出归一化进度（`0f..1f`）与边缘方向， 取消时回调
+ * [onCancel]，提交完成时回调 [onBack]。当系统手势异常中断直接回到 `Idle` 而未触发 `onBackCancelled` 时兜底复位，防止页面卡死在半途。 外部将
+ * [enabled] 置假、父级导航隔离或组件离树仅重置追踪器并取消挂起中的 [onProgress] 协程，不误派发 [onCancel] 或 [onBack]。
  */
 @Composable
 fun PredictiveBackHandler(
@@ -156,18 +175,32 @@ fun PredictiveBackHandler(
     onBack: () -> Unit,
 ) {
     val state = rememberNavigationEventState(NavigationEventInfo.None)
+    val effectiveEnabled = enabled && !LocalPageNavigationIsolated.current
+    val latestEnabled by rememberUpdatedState(effectiveEnabled)
+    val latestNavDispatcher by
+        rememberUpdatedState(LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher)
     val latestProgress by rememberUpdatedState(onProgress)
     val latestEvent by rememberUpdatedState(onEvent)
     val latestCancel by rememberUpdatedState(onCancel)
     val latestBack by rememberUpdatedState(onBack)
     val tracker = remember { PredictiveBackGestureTracker() }
-    LaunchedEffect(state) {
+    LaunchedEffect(state, effectiveEnabled) {
+        if (!effectiveEnabled) {
+            tracker.reset()
+            return@LaunchedEffect
+        }
         snapshotFlow { state.transitionState }
             .collect { transition ->
                 if (
                     transition is NavigationEventTransitionState.InProgress &&
                         transition.direction == NavigationEventTransitionState.TRANSITIONING_BACK
                 ) {
+                    if (
+                        !isBackHandlerActive(latestEnabled, tracker.disposed, latestNavDispatcher)
+                    ) {
+                        tracker.reset()
+                        return@collect
+                    }
                     // 同步 onBackCompleted/onBackCancelled 可能已将 transitionState 切回 Idle，丢弃排队的过期
                     // InProgress
                     if (state.transitionState != transition) return@collect
@@ -175,34 +208,77 @@ fun PredictiveBackHandler(
                     tracker.inProgress = true
                     tracker.settled = false
                     val event = transition.latestEvent
-                    if (tracker.generation == gen) {
-                        latestEvent?.invoke(event)
-                    }
-                    if (tracker.generation == gen) {
-                        latestProgress(clampProgress(event.progress), event.swipeEdge)
+                    tracker.cancelProgressJob()
+                    var job: Job? = null
+                    job =
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            try {
+                                if (
+                                    tracker.generation == gen &&
+                                        isBackHandlerActive(
+                                            latestEnabled,
+                                            tracker.disposed,
+                                            latestNavDispatcher,
+                                        )
+                                ) {
+                                    latestEvent?.invoke(event)
+                                }
+                                if (
+                                    tracker.generation == gen &&
+                                        isBackHandlerActive(
+                                            latestEnabled,
+                                            tracker.disposed,
+                                            latestNavDispatcher,
+                                        )
+                                ) {
+                                    latestProgress(clampProgress(event.progress), event.swipeEdge)
+                                }
+                            } finally {
+                                if (job != null && tracker.progressJob === job) {
+                                    tracker.progressJob = null
+                                }
+                            }
+                        }
+                    if (tracker.generation == gen && job.isActive) {
+                        tracker.progressJob = job
+                    } else if (job.isActive) {
+                        job.cancel()
                     }
                 } else {
-                    tracker.cancelIfActive(latestCancel)
+                    if (isBackHandlerActive(latestEnabled, tracker.disposed, latestNavDispatcher)) {
+                        tracker.cancelIfActive(latestCancel)
+                    } else {
+                        tracker.reset()
+                    }
                 }
             }
     }
-    LaunchedEffect(enabled) {
-        if (!enabled) tracker.cancelIfActive(latestCancel)
-    }
     // 截屏、录屏浮窗、下拉通知栏或系统中断手势时，HyperOS 可能丢失 onBackCancelled 且状态停在 InProgress；
-    // 仅在 enabled 时订阅窗口失焦与生命周期，后台/失焦时兜底取消，避免页面长期卡在缩小偏移态。
-    if (enabled) {
+    // 仅在 effectiveEnabled 时订阅窗口失焦与生命周期，后台/失焦时兜底取消，避免页面长期卡在缩小偏移态。
+    if (effectiveEnabled) {
         val windowInfo = LocalWindowInfo.current
         LaunchedEffect(windowInfo) {
             snapshotFlow { windowInfo.isWindowFocused }
                 .collect { focused ->
-                    if (!focused) tracker.cancelIfActive(latestCancel)
+                    if (
+                        !focused &&
+                            isBackHandlerActive(
+                                latestEnabled,
+                                tracker.disposed,
+                                latestNavDispatcher,
+                            )
+                    ) {
+                        tracker.cancelIfActive(latestCancel)
+                    }
                 }
         }
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                if (
+                    (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) &&
+                        isBackHandlerActive(latestEnabled, tracker.disposed, latestNavDispatcher)
+                ) {
                     tracker.cancelIfActive(latestCancel)
                 }
             }
@@ -212,33 +288,60 @@ fun PredictiveBackHandler(
     }
     NavigationBackHandler(
         state = state,
-        isBackEnabled = enabled,
+        isBackEnabled = effectiveEnabled,
         onBackCancelled = {
+            tracker.cancelProgressJob()
             tracker.inProgress = false
             tracker.generation++
-            if (!tracker.settled) {
+            if (!isBackHandlerActive(latestEnabled, tracker.disposed, latestNavDispatcher)) {
+                tracker.settled = true
+            } else if (!tracker.settled) {
                 tracker.settled = true
                 latestCancel()
             }
         },
         onBackCompleted = {
-            tracker.inProgress = false
-            tracker.settled = true
-            tracker.generation++
+            tracker.reset()
+            if (!isBackHandlerActive(latestEnabled, tracker.disposed, latestNavDispatcher)) {
+                return@NavigationBackHandler
+            }
             latestBack()
         },
     )
+    // 必须紧置于 NavigationBackHandler 之后：Compose 按反序执行 onForgotten，确保离树时先置 disposed 再由
+    // NavigationBackHandler 注销触发同步 onBackCancelled，从而区分真实手势取消与组件离树。
+    DisposableEffect(Unit) {
+        onDispose {
+            tracker.disposed = true
+            tracker.cancelProgressJob()
+        }
+    }
 }
+
+private fun isBackHandlerActive(
+    enabled: Boolean,
+    disposed: Boolean,
+    dispatcher: NavigationEventDispatcher?,
+): Boolean = enabled && !disposed && dispatcher?.isEnabled != false
 
 private fun clampProgress(value: Float): Float =
     if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
 
-/** 返回键（返回手势）在 [enabled] 时交给 [onBack]。 */
+/** 返回键（返回手势）在 [enabled] 且未被页面导航隔离时交给 [onBack]。 */
 @Composable
 fun BackHandler(enabled: Boolean = true, onBack: () -> Unit) {
+    val effectiveEnabled = enabled && !LocalPageNavigationIsolated.current
+    val latestEnabled by rememberUpdatedState(effectiveEnabled)
+    val latestNavDispatcher by
+        rememberUpdatedState(LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher)
+    val latestOnBack by rememberUpdatedState(onBack)
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = enabled,
-        onBackCompleted = onBack,
+        isBackEnabled = effectiveEnabled,
+        onBackCompleted = {
+            if (latestEnabled && latestNavDispatcher?.isEnabled != false) {
+                latestOnBack()
+            }
+        },
     )
 }

@@ -93,6 +93,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
     fun searchBackDoesNotStealWhenOverlayPageOpenOrHidden() {
         val runtime = Fixtures.readyRuntime(app)
         var revealed by mutableStateOf(true)
+        var closing by mutableStateOf(false)
         var backEnabled by mutableStateOf(true)
         var outerBack = 0
         compose.mainClock.autoAdvance = true
@@ -105,6 +106,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
                         sessions = sessions,
                         currentSessionId = null,
                         revealed = revealed,
+                        closing = closing,
                         backHandlerEnabled = backEnabled,
                         statusOf = { null },
                         onNewChat = {},
@@ -128,11 +130,19 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
         compose.onNodeWithText("关键字").assertExists()
 
         backEnabled = true
+        closing = true
+        compose.waitForIdle()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals("侧栏关闭动画期搜索返回处理器不应抢占返回键", 2, outerBack)
+        compose.onNodeWithText("关键字").assertExists()
+
+        closing = false
         revealed = false
         compose.waitForIdle()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        assertEquals(2, outerBack)
+        assertEquals(3, outerBack)
     }
 
     @Test
@@ -150,6 +160,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
                     backend = "local",
                 )
         var backEnabled by mutableStateOf(true)
+        var closing by mutableStateOf(false)
         var outerBack = 0
         compose.mainClock.autoAdvance = true
         compose.setContent {
@@ -162,6 +173,7 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
                             sessions = twoSessions,
                             currentSessionId = null,
                             revealed = true,
+                            closing = closing,
                             backHandlerEnabled = backEnabled,
                             statusOf = { null },
                             onNewChat = {},
@@ -190,10 +202,18 @@ class SessionPaneSearchBackTest : ComposeUiTest(motionScale = 1f) {
         compose.onNodeWithContentDescription(Strings.sidebarExitSelection()).assertExists()
 
         backEnabled = true
+        closing = true
         compose.waitForIdle()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
-        assertEquals(1, outerBack)
+        assertEquals("侧栏关闭动画期多选返回处理器不应抢占返回键", 2, outerBack)
+        compose.onNodeWithContentDescription(Strings.sidebarExitSelection()).assertExists()
+
+        closing = false
+        compose.waitForIdle()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(2, outerBack)
         compose.onNodeWithContentDescription(Strings.sidebarExitSelection()).assertDoesNotExist()
     }
 

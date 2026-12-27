@@ -354,14 +354,14 @@ internal fun ZetaApp(conversationRequests: Int) {
                         sessionList.refresh()
                     },
                     onDismiss = { setPaneVisible(false) },
-                    pane = { width, revealed, modifier ->
+                    pane = { width, revealed, isClosing, modifier ->
                         SessionPane(
                             width = width,
                             sessions = whileStarted { sessionList.sessions },
                             currentSessionId = whileStarted { conversations.current.sessionId },
                             revealed = revealed,
                             active = paneVisible || revealed,
-                            closing = !paneVisible && revealed,
+                            closing = isClosing,
                             statusOf = sessionList::sessionStatus,
                             onNewChat = {
                                 conversations.startNew()

@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,6 +34,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -63,7 +68,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * - [visible]：侧栏该开还是收，由调用方保存；首次组合直接停在对应位置，之后变化时用归位动画移过去。
  * - [backHandlerEnabled]：聊天页上面没盖别的页面。它为假或界面不在 RESUMED 时不能拖、返回键也不归这一层；拖到一半变成不可用时归位到 [visible] 对应的位置。
  * - [onOpen]、[onDismiss]：松手后的甩动正常放完、停的位置和 [visible] 不一致时调用（手势打开或收起）；点聊天页遮罩、按返回也调用 [onDismiss]。
- * - [pane]：侧栏槽位，拿到侧栏宽、是否露出，和必须加在根节点上的 modifier（收起时屏蔽焦点和读屏）。
+ * - [pane]：侧栏槽位，拿到侧栏宽、是否露出、是否处于收起动画中，和必须加在根节点上的 modifier（收起与关闭退场期屏蔽焦点和读屏）。
  * - [content]：聊天页槽位，始终铺满容器。
  *
  * 外面一层 Miuix `Scaffold` 是整个窗口的弹窗宿主：侧栏里弹出的对话框、菜单盖住整个屏幕。系统栏和键盘留白由两个槽位各自处理。
@@ -75,7 +80,9 @@ fun ConversationSidePaneScaffold(
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    pane: @Composable (width: Dp, isRevealed: Boolean, modifier: Modifier) -> Unit,
+    pane:
+        @Composable
+        (width: Dp, isRevealed: Boolean, isClosing: Boolean, modifier: Modifier) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val windowLayout = rememberWindowLayout()
@@ -127,7 +134,9 @@ internal fun permanentSidePaneWidth(
 private fun PermanentDualPane(
     visible: Boolean,
     windowLayout: ZetaWindowLayout,
-    pane: @Composable (width: Dp, isRevealed: Boolean, modifier: Modifier) -> Unit,
+    pane:
+        @Composable
+        (width: Dp, isRevealed: Boolean, isClosing: Boolean, modifier: Modifier) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -142,6 +151,7 @@ private fun PermanentDualPane(
     val showPane by remember { derivedStateOf { animatedWidthState.value > 0.dp } }
     Row(Modifier.fillMaxSize()) {
         if (showPane) {
+            val isClosing = !visible && showPane
             Box(
                 Modifier.layout { measurable, constraints ->
                         val widthPx =
@@ -157,10 +167,15 @@ private fun PermanentDualPane(
                     .fillMaxHeight()
                     .clipToBounds(),
             ) {
-                ProvidePageOcclusion(occluded = { !showPane }, modifier = Modifier) {
+                ProvidePageOcclusion(
+                    occluded = { !showPane },
+                    isolateNavigation = { !visible },
+                    modifier = Modifier.swallowPointerWhen(!visible),
+                ) {
                     pane(
                         targetWidth,
                         visible,
+                        isClosing,
                         Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                             .width(targetWidth)
                             .fillMaxHeight()
@@ -177,6 +192,11 @@ private fun PermanentDualPane(
     }
 }
 
+private val CloseGuardThreshold: Dp = 4.dp
+
+private fun PaneDrawerState.isOpeningOrOpen(visible: Boolean): Boolean =
+    dragging || flingingTo == PaneStop.Open || (visible && flingingTo != PaneStop.Closed)
+
 @Composable
 private fun SidePaneDrawer(
     visible: Boolean,
@@ -184,14 +204,17 @@ private fun SidePaneDrawer(
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     paneWidth: Dp,
-    pane: @Composable (width: Dp, isRevealed: Boolean, modifier: Modifier) -> Unit,
+    pane:
+        @Composable
+        (width: Dp, isRevealed: Boolean, isClosing: Boolean, modifier: Modifier) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val drawer = remember { PaneDrawerState(initiallyOpen = visible) }
+    val drawer = rememberPaneDrawerState(initiallyOpen = visible)
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val systemGestures = WindowInsets.systemGestures
     val paneWidthPx = with(density) { paneWidth.roundToPx() }
+    val closeGuardPx = with(density) { CloseGuardThreshold.toPx() }
     val minEdgeYieldPx = with(density) { SystemBackEdgeYield.toPx() }
     val leftEdgeYieldPx =
         remember(systemGestures, density, layoutDirection, minEdgeYieldPx) {
@@ -210,26 +233,51 @@ private fun SidePaneDrawer(
 
     SyncWithVisible(drawer, visible, paneWidthPx, dragEnabled, releaseFocus)
     val revealed = drawer.revealed
+    val beyondCloseGuard by
+        remember(drawer, closeGuardPx) {
+            derivedStateOf {
+                val d = drawer.anchored.offset
+                if (d.isNaN()) drawer.anchored.currentValue == PaneStop.Open else d > closeGuardPx
+            }
+        }
+    val openingOrOpen = drawer.isOpeningOrOpen(visible)
+    val closing = revealed && !openingOrOpen
+    val closeGuarded = closing && beyondCloseGuard
+    val chatBlocked = openingOrOpen || closeGuarded
+    val backEnabled = visible && drawer.flingingTo != PaneStop.Closed && dragEnabled
+    val currentVisible by rememberUpdatedState(visible)
     val isDrawerRevealed = remember(drawer) { { drawer.revealed } }
     val backScope = rememberCoroutineScope()
     val backCancel = remember { BackCancelJob() }
+    SideEffect { if (!backEnabled) drawer.endBackScrub() }
     PredictiveBackHandler(
-        enabled = revealed && dragEnabled,
+        enabled = backEnabled,
         onProgress = { progress, _ ->
             backCancel.cancel()
             drawer.scrubBack(progress)
         },
         onCancel = {
             backCancel.cancel()
-            backCancel.job = backScope.launch { drawer.settleBackCancel() }
+            drawer.endBackScrub()
+            val target =
+                if (drawer.isOpeningOrOpen(currentVisible)) PaneStop.Open else PaneStop.Closed
+            backCancel.job = backScope.launch { drawer.settleBackCancel(target) }
         },
         onBack = {
             backCancel.cancel()
+            drawer.endBackScrub()
             dismiss()
         },
     )
+    BackHandler(
+        enabled =
+            !visible && (drawer.dragging || drawer.flingingTo == PaneStop.Open) && dragEnabled,
+    ) {
+        if (drawer.flingingTo == PaneStop.Open) dismiss()
+    }
+    BackHandler(enabled = closeGuarded && dragEnabled) {}
 
-    val paneActive = visible || revealed || drawer.dragging
+    val paneActive = visible || revealed || openingOrOpen
     PaneDrawerLayout(
         drawer = drawer,
         paneWidthPx = paneWidthPx,
@@ -252,14 +300,29 @@ private fun SidePaneDrawer(
                     leftEdgeYieldPx = leftEdgeYieldPx,
                 ),
         pane = {
-            ProvidePageOcclusion(occluded = { !paneActive }, modifier = Modifier) {
-                pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
+            ProvidePageOcclusion(
+                occluded = { !paneActive },
+                isolateNavigation = { !paneActive || closing },
+                modifier = Modifier.swallowPointerWhen(closing),
+            ) {
+                pane(paneWidth, revealed, closing, Modifier.shieldedWhen(!openingOrOpen))
             }
         },
         content = {
             val progressProvider = remember(drawer) { { drawer.progress() } }
             CompositionLocalProvider(LocalSidePaneProgress provides progressProvider) {
-                ChatStage(revealed, dismiss, content)
+                ProvidePageOcclusion(
+                    occluded = { false },
+                    isolateNavigation = { chatBlocked },
+                    modifier = Modifier,
+                ) {
+                    ChatStage(
+                        openingOrOpen = openingOrOpen,
+                        closeGuarded = closeGuarded,
+                        dismiss = dismiss,
+                        content = content,
+                    )
+                }
             }
         },
     )
@@ -299,10 +362,16 @@ private fun Modifier.yieldLeftEdgeToSystemBack(
     }
 
 @Composable
-private fun ChatStage(revealed: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {
+private fun ChatStage(
+    openingOrOpen: Boolean,
+    closeGuarded: Boolean,
+    dismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val chatBlocked = openingOrOpen || closeGuarded
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().shieldedWhen(revealed)) { content() }
-        if (revealed) {
+        Box(Modifier.fillMaxSize().shieldedWhen(chatBlocked)) { content() }
+        if (openingOrOpen) {
             Box(
                 Modifier.fillMaxSize()
                     .semantics { contentDescription = Strings.commonClose() }
@@ -314,7 +383,18 @@ private fun ChatStage(revealed: Boolean, dismiss: () -> Unit, content: @Composab
                         onClick = dismiss,
                     ),
             )
+        } else if (closeGuarded) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} })
         }
+    }
+}
+
+private fun Modifier.swallowPointerWhen(enabled: Boolean): Modifier =
+    pointerInput(enabled) { if (enabled) swallowAll() }
+
+private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
+    while (true) {
+        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 
@@ -330,9 +410,12 @@ private fun rememberTrackedFling(
     drawer: PaneDrawerState,
     report: (PaneStop) -> Unit,
 ): FlingBehavior {
+    val velocityThresholdPx = with(LocalDensity.current) { PaneMinFlingVelocity.toPx() }
     val base =
         AnchoredDraggableDefaults.flingBehavior(drawer.anchored, animationSpec = PaneSettleSpec)
-    return remember(drawer, base, report) { drawer.trackFling(base, report) }
+    return remember(drawer, base, report, velocityThresholdPx) {
+        drawer.trackFling(base, report, velocityThresholdPx = velocityThresholdPx)
+    }
 }
 
 @Composable
