@@ -1,19 +1,28 @@
 package com.dzshzx.zeta.ui.settings
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.dzshzx.zeta.core.HarnessCaps
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
+import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import com.dzshzx.zeta.ui.setup.AgyHooksScreen
 import com.dzshzx.zeta.ui.setup.AgyPluginsScreen
 import com.dzshzx.zeta.ui.setup.AgySettingsScreen
@@ -55,30 +64,60 @@ internal fun HarnessSettingsScreen(
     val resolvedHarness = Harnesses.resolveOrDefault(harness)
     val desc = deviceSettings.harnessDescription(backend, resolvedHarness)
     val caps = desc.caps
+    val pageTransition = remember(backend, resolvedHarness) { MutableTransitionState(page != null) }
+    pageTransition.targetState = page != null
+    var pageScrubbing by remember(backend, resolvedHarness) { mutableStateOf(false) }
+    val retainedPage =
+        rememberRetainedWhile(
+            value = page,
+            keepWhenNull = pageTransition.isVisibleOrTransitioning,
+        )
+    val openSubPage: (HarnessPage) -> Unit = { target -> if (page == null) onOpen(target) }
+    val closeSubPage: () -> Unit = { onOpen(null) }
     LaunchedEffect(backend, resolvedHarness, ready) {
         if (ready) deviceSettings.refreshHarnessDefaults(backend, resolvedHarness)
     }
     Box(Modifier.fillMaxSize()) {
-        MiuixPage(title = desc.title, onBack = onBack) {
-            item(key = "account-cli") {
-                accountAndCliGroup(backend, resolvedHarness, ready, reason, cliVersion, onOpen)
-            }
-            item(key = "defaults") { hostDefaultsGroup(backend, resolvedHarness, problem) }
-            if (caps.contextWindow || caps.autoCompactLimit) {
-                item(key = "context") {
-                    contextAndCompactionGroup(backend, resolvedHarness, ready, problem)
+        ProvidePageOcclusion(
+            occluded = { page != null && pageTransition.isSettledVisible && !pageScrubbing },
+            isolateNavigation = { page != null || pageTransition.isVisibleOrTransitioning },
+        ) {
+            MiuixPage(title = desc.title, onBack = onBack) {
+                item(key = "account-cli") {
+                    accountAndCliGroup(
+                        backend,
+                        resolvedHarness,
+                        ready,
+                        reason,
+                        cliVersion,
+                        openSubPage,
+                    )
+                }
+                item(key = "defaults") { hostDefaultsGroup(backend, resolvedHarness, problem) }
+                if (caps.contextWindow || caps.autoCompactLimit) {
+                    item(key = "context") {
+                        contextAndCompactionGroup(backend, resolvedHarness, ready, problem)
+                    }
+                }
+                item(key = "config") {
+                    hostConfigGroup(backend, resolvedHarness, ready, openSubPage)
                 }
             }
-            item(key = "config") { hostConfigGroup(backend, resolvedHarness, ready, onOpen) }
         }
-        SlideInPage(page, onBack = { onOpen(null) }) { shown ->
-            HarnessSubPage(
-                backend = backend,
-                harness = resolvedHarness,
-                shown = shown,
-                close = { onOpen(null) },
-                onOpenSetup = onOpenSetup,
-            )
+        SlideInPage(
+            state = pageTransition,
+            onBack = closeSubPage,
+            onBackScrubChange = { pageScrubbing = it },
+        ) {
+            retainedPage?.let { shown ->
+                HarnessSubPage(
+                    backend = backend,
+                    harness = resolvedHarness,
+                    shown = shown,
+                    close = closeSubPage,
+                    onOpenSetup = onOpenSetup,
+                )
+            }
         }
     }
 }

@@ -8,11 +8,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,14 +26,16 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.chat.KeepQuotaCurrent
 import com.dzshzx.zeta.ui.chat.QuotaWindows
 import com.dzshzx.zeta.ui.chat.severityColor
-import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.LocalPageLeaving
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -51,6 +54,7 @@ import com.dzshzx.zeta.ui.components.miuix.RowEndIconButton
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.setup.LoginScreen
+import java.util.concurrent.atomic.AtomicInteger
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -138,6 +142,18 @@ internal fun AccountsEntry(
     )
 }
 
+private sealed interface AccountsOverlay {
+    data object Login : AccountsOverlay
+
+    data class Relay(val target: OpenTarget) : AccountsOverlay
+}
+
+internal fun canOpenAddAccount(adding: Boolean, editing: OpenTarget?): Boolean =
+    !adding && editing == null
+
+internal fun canOpenEditRelay(adding: Boolean, editing: OpenTarget?): Boolean =
+    !adding && editing == null
+
 @Composable
 internal fun AccountsScreen(
     backend: String,
@@ -147,6 +163,9 @@ internal fun AccountsScreen(
     val accounts = LocalAccounts.current
     val service = accounts.accounts(backend, harness)
     val quota = accounts.quota(backend, harness)
+    val leaving = LocalPageLeaving.current
+    val latestLeaving by rememberUpdatedState(leaving)
+    val prepareLoginEpoch = remember { AtomicInteger(0) }
     var adding by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf<HarnessAccount?>(null) }
     var removing by remember { mutableStateOf<HarnessAccount?>(null) }
@@ -155,118 +174,183 @@ internal fun AccountsScreen(
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
         rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
+    val settledOverlays = remember { SettledPageSet<AccountsOverlay>() }
+    var shownOverlays by remember { mutableStateOf<List<AccountsOverlay>>(emptyList()) }
+    val overlayPages =
+        listOfNotNull(
+            if (adding) AccountsOverlay.Login else editing?.let(AccountsOverlay::Relay),
+        )
+    LaunchedEffect(overlayPages) { settledOverlays.retainOnly(overlayPages) }
+    val dismissAdding = {
+        prepareLoginEpoch.incrementAndGet()
+        adding = false
+    }
+    val closeAdding = {
+        service.login.cancel()
+        dismissAdding()
+    }
+    SideEffect { if (leaving) prepareLoginEpoch.incrementAndGet() }
+    DisposableEffect(backend, harness) { onDispose { prepareLoginEpoch.incrementAndGet() } }
     LaunchedEffect(backend, harness) {
         service.refresh()
         quota.refresh()
     }
     Box(Modifier.fillMaxSize()) {
-        MiuixPage(
-            title = Strings.settingsAccountsTitle(),
-            onBack = onBack,
-            actions = {
-                if (quota.unavailableNote == null && quota.view != null)
-                    IconActionButton(
-                        MiuixSymbolIcons.Refresh,
-                        Strings.settingsAccountsRefresh(),
-                        enabled = !quota.refreshing,
-                    ) {
-                        quota.refresh(force = true)
-                    }
-            },
-            dialogs = {
-                AccountDialogs(
-                    command = Harnesses.desc(harness).command,
-                    confirming = confirming,
-                    removing = removing,
-                    onSwitch = { account ->
-                        service.switchTo(account)
-                        confirming = null
-                    },
-                    onRemove = { account ->
-                        service.remove(account)
-                        removing = null
-                    },
-                    onDismissSwitch = { confirming = null },
-                    onDismissRemove = { removing = null },
-                )
-                ConfirmDialog(
-                    show = switchingRelay != null,
-                    title = Strings.settingsAccountsSwitchTitle(switchingRelay?.name.orEmpty()),
-                    summary = Strings.settingsRelaysSwitchSummary(),
-                    confirmText = Strings.settingsAccountsSwitch(),
-                    onConfirm = {
-                        switchingRelay?.let(service::switchTo)
-                        switchingRelay = null
-                    },
-                    onDismissRequest = { switchingRelay = null },
-                )
-                ConfirmDialog(
-                    show = confirmingLogout,
-                    title = Strings.setupLogout(),
-                    summary = Strings.setupLogoutSummary(Harnesses.cliName(harness)),
-                    confirmText = Strings.setupLogoutConfirm(),
-                    destructive = true,
-                    onConfirm = {
-                        service.logout()
-                        confirmingLogout = false
-                    },
-                    onDismissRequest = { confirmingLogout = false },
-                )
-            },
+        ProvidePageOcclusion(
+            occluded = { settledOverlays.anySettledIn(overlayPages) },
+            isolateNavigation = { overlayPages.isNotEmpty() || shownOverlays.isNotEmpty() },
         ) {
-            service.state?.blocker?.let { blocker ->
-                item(key = "blocker") {
-                    ListNotice(blocker, StatusTone.Warning)
-                }
-            }
-            item(key = "quota") {
-                QuotaGroup(quota)
-            }
-            item(key = "accounts") {
-                AccountsGroup(
-                    service = service,
-                    onSwitch = { confirming = it },
-                    onRemove = { removing = it },
-                    onAdd = { service.prepareLogin { adding = true } },
-                    onLogout = { confirmingLogout = true },
-                )
-            }
-            item(key = "relays") {
-                RelaysGroup(
-                    service = service,
-                    onSwitch = { switchingRelay = it },
-                    onEdit = { editing = OpenTarget(++nextOpenId, it?.name) },
-                )
-            }
-            service.problem?.let { problem ->
-                item(key = "problem") {
-                    ListNotice(problem, StatusTone.Error)
-                }
-            }
-        }
-        SlideInPage(adding) {
-            LoginScreen(
-                backend = backend,
-                harness = harness,
-                onBack = { adding = false },
-            )
-        }
-        SlideInPage(editing, onBack = { editing = null }) { target ->
-            key(target.openId) {
-                RelayScreen(
-                    service = service,
-                    original =
-                        target.id?.let { name ->
-                            service.state?.relays?.firstOrNull { it.name == name }
+            MiuixPage(
+                title = Strings.settingsAccountsTitle(),
+                onBack = onBack,
+                actions = {
+                    if (quota.unavailableNote == null && quota.view != null)
+                        IconActionButton(
+                            MiuixSymbolIcons.Refresh,
+                            Strings.settingsAccountsRefresh(),
+                            enabled = !quota.refreshing,
+                        ) {
+                            quota.refresh(force = true)
+                        }
+                },
+                dialogs = {
+                    AccountDialogs(
+                        command = Harnesses.desc(harness).command,
+                        confirming = confirming,
+                        removing = removing,
+                        onSwitch = { account ->
+                            prepareLoginEpoch.incrementAndGet()
+                            service.switchTo(account)
+                            confirming = null
                         },
-                    onBack = { editing = null },
-                )
+                        onRemove = { account ->
+                            prepareLoginEpoch.incrementAndGet()
+                            service.remove(account)
+                            removing = null
+                        },
+                        onDismissSwitch = { confirming = null },
+                        onDismissRemove = { removing = null },
+                    )
+                    ConfirmDialog(
+                        show = switchingRelay != null,
+                        title = Strings.settingsAccountsSwitchTitle(switchingRelay?.name.orEmpty()),
+                        summary = Strings.settingsRelaysSwitchSummary(),
+                        confirmText = Strings.settingsAccountsSwitch(),
+                        onConfirm = {
+                            prepareLoginEpoch.incrementAndGet()
+                            switchingRelay?.let(service::switchTo)
+                            switchingRelay = null
+                        },
+                        onDismissRequest = { switchingRelay = null },
+                    )
+                    ConfirmDialog(
+                        show = confirmingLogout,
+                        title = Strings.setupLogout(),
+                        summary = Strings.setupLogoutSummary(Harnesses.cliName(harness)),
+                        confirmText = Strings.setupLogoutConfirm(),
+                        destructive = true,
+                        onConfirm = {
+                            prepareLoginEpoch.incrementAndGet()
+                            service.logout()
+                            confirmingLogout = false
+                        },
+                        onDismissRequest = { confirmingLogout = false },
+                    )
+                },
+            ) {
+                service.state?.blocker?.let { blocker ->
+                    item(key = "blocker") {
+                        ListNotice(blocker, StatusTone.Warning)
+                    }
+                }
+                item(key = "quota") {
+                    QuotaGroup(quota)
+                }
+                item(key = "accounts") {
+                    AccountsGroup(
+                        service = service,
+                        onSwitch = {
+                            if (!latestLeaving) {
+                                prepareLoginEpoch.incrementAndGet()
+                                confirming = it
+                            }
+                        },
+                        onRemove = {
+                            if (!latestLeaving) {
+                                prepareLoginEpoch.incrementAndGet()
+                                removing = it
+                            }
+                        },
+                        onAdd = {
+                            if (!latestLeaving && canOpenAddAccount(adding, editing)) {
+                                val epoch = prepareLoginEpoch.incrementAndGet()
+                                service.prepareLogin {
+                                    if (
+                                        epoch == prepareLoginEpoch.get() &&
+                                            !latestLeaving &&
+                                            canOpenAddAccount(adding, editing)
+                                    ) {
+                                        adding = true
+                                    }
+                                }
+                            }
+                        },
+                        onLogout = {
+                            if (!latestLeaving) {
+                                prepareLoginEpoch.incrementAndGet()
+                                confirmingLogout = true
+                            }
+                        },
+                    )
+                }
+                item(key = "relays") {
+                    RelaysGroup(
+                        service = service,
+                        onSwitch = {
+                            if (!latestLeaving) {
+                                prepareLoginEpoch.incrementAndGet()
+                                switchingRelay = it
+                            }
+                        },
+                        onEdit = {
+                            if (!latestLeaving && canOpenEditRelay(adding, editing)) {
+                                prepareLoginEpoch.incrementAndGet()
+                                editing = OpenTarget(++nextOpenId, it?.name)
+                            }
+                        },
+                    )
+                }
+                service.problem?.let { problem ->
+                    item(key = "problem") {
+                        ListNotice(problem, StatusTone.Error)
+                    }
+                }
             }
         }
-    }
-    BackHandler(enabled = adding) {
-        service.login.cancel()
-        adding = false
+        SlideInPageStack(
+            pages = overlayPages,
+            onBack = { if (adding) closeAdding() else editing = null },
+            onSettledChange = settledOverlays::setSettled,
+            onShownChange = { shownOverlays = it },
+        ) { entry ->
+            when (entry) {
+                AccountsOverlay.Login ->
+                    LoginScreen(
+                        backend = backend,
+                        harness = harness,
+                        onBack = { if (adding) dismissAdding() },
+                    )
+                is AccountsOverlay.Relay ->
+                    RelayScreen(
+                        service = service,
+                        original =
+                            entry.target.id?.let { name ->
+                                service.state?.relays?.firstOrNull { it.name == name }
+                            },
+                        onBack = { if (editing == entry.target) editing = null },
+                    )
+            }
+        }
     }
     DisposableEffect(service) { onDispose { service.dismissProblem() } }
 }

@@ -1,9 +1,12 @@
 package com.dzshzx.zeta.ui.tasks
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -42,12 +45,15 @@ import com.dzshzx.zeta.ui.components.AgentSectionTitle
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.agentTimeText
+import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -69,6 +75,7 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -186,20 +193,42 @@ private fun SwarmEntriesGroup(
 
 internal fun Conversation.label(): String = title.ifBlank { Strings.tasksUntitled() }
 
-private data class TaskRef(val conversation: String, val task: String)
+internal sealed interface TaskSubPage {
+    data class Task(val conversation: String, val task: String) : TaskSubPage
 
-private class OpenedTask {
-    var viewing by mutableStateOf<TaskRef?>(null)
-    var steps by mutableStateOf<TaskRef?>(null)
-    var swarm by mutableStateOf<String?>(null)
-    var agentTree by mutableStateOf<String?>(null)
-    var workflow by mutableStateOf<TaskRef?>(null)
+    data class Subagent(val conversation: String, val toolUseId: String) : TaskSubPage
+
+    data class Workflow(val conversation: String, val runId: String) : TaskSubPage
+
+    data class Swarm(val conversation: String) : TaskSubPage
+
+    data class AgentTree(val conversation: String) : TaskSubPage
+}
+
+internal class TaskSubPageHostState(initial: TaskSubPage? = null) {
+    var current by mutableStateOf(initial)
+        private set
+
+    fun open(target: TaskSubPage): Boolean {
+        if (current != null) return false
+        current = target
+        return true
+    }
 
     /** 点了对话 [conversation] 的 [task]：子代理直接进它的查看页；还不知道是哪一步发起的（task_started 没到）才看任务详情。 */
-    fun open(conversation: String, task: BackgroundTask) {
+    fun openTask(conversation: String, task: BackgroundTask): Boolean {
         val use = task.toolUseId
-        if (task.kind == TaskKind.Agent && !use.isNullOrBlank()) steps = TaskRef(conversation, use)
-        else viewing = TaskRef(conversation, task.id)
+        val target =
+            if (task.kind == TaskKind.Agent && !use.isNullOrBlank()) {
+                TaskSubPage.Subagent(conversation, use)
+            } else {
+                TaskSubPage.Task(conversation, task.id)
+            }
+        return open(target)
+    }
+
+    fun close() {
+        current = null
     }
 }
 
@@ -220,39 +249,62 @@ fun BackgroundTasksScreen(
     val all = scope == AllConversations
     val shown = if (all) live else live.filter { it.key == scope }
     val opened =
-        remember(task) {
-            OpenedTask().apply { if (!all && task != null) viewing = TaskRef(scope, task) }
+        remember(scope, task) {
+            TaskSubPageHostState(
+                initial = if (!all && task != null) TaskSubPage.Task(scope, task) else null,
+            )
         }
+    val subPageTransition = remember(opened) { MutableTransitionState(opened.current != null) }
+    subPageTransition.targetState = opened.current != null
+    var subPageScrubbing by remember(opened) { mutableStateOf(false) }
     val withTasks = shown.mapNotNull { c ->
         extraBackgroundTasks(c).takeIf { it.isNotEmpty() }?.let { c to it }
     }
     val finished = withTasks.any { (_, list) -> list.any { !it.running } }
 
-    MiuixPage(
-        title = Strings.tasksTitle(),
-        onBack = onBack,
-        actions = {
-            if (finished)
-                IconActionButton(
-                    icon = MiuixSymbolIcons.Clear,
-                    contentDescription = Strings.tasksClearFinished(),
-                    onClick = { shown.forEach { it.tasks.clearFinished() } },
+    Box(Modifier.fillMaxSize()) {
+        ProvidePageOcclusion(
+            occluded = {
+                opened.current != null && subPageTransition.isSettledVisible && !subPageScrubbing
+            },
+            isolateNavigation = {
+                opened.current != null || subPageTransition.isVisibleOrTransitioning
+            },
+        ) {
+            MiuixPage(
+                title = Strings.tasksTitle(),
+                onBack = onBack,
+                actions = {
+                    if (finished)
+                        IconActionButton(
+                            icon = MiuixSymbolIcons.Clear,
+                            contentDescription = Strings.tasksClearFinished(),
+                            onClick = { shown.forEach { it.tasks.clearFinished() } },
+                        )
+                },
+            ) {
+                backgroundTaskPageItems(
+                    conversations = conversations,
+                    sessionList = sessionList,
+                    shown = shown,
+                    withTasks = withTasks,
+                    all = all,
+                    opened = opened,
+                    onBack = onBack,
+                    onOpenConversation = onOpenConversation,
                 )
-        },
-    ) {
-        backgroundTaskPageItems(
-            conversations = conversations,
-            sessionList = sessionList,
-            shown = shown,
-            withTasks = withTasks,
-            all = all,
-            opened = opened,
-            onBack = onBack,
+            }
+        }
+
+        BackgroundTaskOverlay(
+            live = live,
+            subPage = opened.current,
+            transition = subPageTransition,
+            onClose = opened::close,
+            onBackScrubChange = { subPageScrubbing = it },
             onOpenConversation = onOpenConversation,
         )
     }
-
-    BackgroundTaskOverlays(live, opened, onOpenConversation)
 }
 
 private fun LazyListScope.backgroundTaskPageItems(
@@ -261,7 +313,7 @@ private fun LazyListScope.backgroundTaskPageItems(
     shown: List<Conversation>,
     withTasks: List<Pair<Conversation, List<BackgroundTask>>>,
     all: Boolean,
-    opened: OpenedTask,
+    opened: TaskSubPageHostState,
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit,
 ) {
@@ -303,9 +355,11 @@ private fun LazyListScope.backgroundTaskPageItems(
                 title = taskGroupTitle(c, all, current = c === conversations.current),
                 footer = if (index == withTasks.lastIndex) Strings.tasksListFooter() else null,
             ) { task ->
-                // 任务页只跟着当前对话刷新
-                focusConversation(conversations, c)
-                opened.open(c.key, task)
+                if (opened.current == null) {
+                    // 任务页只跟着当前对话刷新
+                    focusConversation(conversations, c)
+                    opened.openTask(c.key, task)
+                }
             }
         }
     }
@@ -315,7 +369,7 @@ private fun LazyListScope.backgroundBoardEntryItems(
     conversations: ConversationStore,
     shown: List<Conversation>,
     all: Boolean,
-    opened: OpenedTask,
+    opened: TaskSubPageHostState,
 ): Boolean {
     val workflowConvs = shown.filter { it.workflows.isNotEmpty() }
     if (workflowConvs.isNotEmpty()) {
@@ -324,8 +378,10 @@ private fun LazyListScope.backgroundBoardEntryItems(
                 conversations = workflowConvs,
                 current = conversations.current,
                 onOpenWorkflow = { c, run ->
-                    focusConversation(conversations, c)
-                    opened.workflow = TaskRef(c.key, run)
+                    if (opened.current == null) {
+                        focusConversation(conversations, c)
+                        opened.open(TaskSubPage.Workflow(c.key, run))
+                    }
                 },
             )
         }
@@ -338,8 +394,10 @@ private fun LazyListScope.backgroundBoardEntryItems(
                 all = all,
                 current = conversations.current,
                 onOpenAgentTree = { c ->
-                    focusConversation(conversations, c)
-                    opened.agentTree = c.key
+                    if (opened.current == null) {
+                        focusConversation(conversations, c)
+                        opened.open(TaskSubPage.AgentTree(c.key))
+                    }
                 },
             )
         }
@@ -352,8 +410,10 @@ private fun LazyListScope.backgroundBoardEntryItems(
                 all = all,
                 current = conversations.current,
                 onOpenSwarm = { c ->
-                    focusConversation(conversations, c)
-                    opened.swarm = c.key
+                    if (opened.current == null) {
+                        focusConversation(conversations, c)
+                        opened.open(TaskSubPage.Swarm(c.key))
+                    }
                 },
             )
         }
@@ -366,52 +426,63 @@ private fun focusConversation(conversations: ConversationStore, c: Conversation)
 }
 
 @Composable
-private fun BackgroundTaskOverlays(
+private fun BackgroundTaskOverlay(
     live: List<Conversation>,
-    opened: OpenedTask,
+    subPage: TaskSubPage?,
+    transition: MutableTransitionState<Boolean>,
+    onClose: () -> Unit,
+    onBackScrubChange: (Boolean) -> Unit,
     onOpenConversation: (String) -> Unit,
 ) {
-    SlideInPage(opened.viewing, onBack = { opened.viewing = null }) { ref ->
-        TaskPage(
-            live = live,
-            ref = ref,
-            onBack = { opened.viewing = null },
-            onOpenConversation = onOpenConversation,
+    val shown =
+        rememberRetainedWhile(
+            value = subPage,
+            keepWhenNull = transition.isVisibleOrTransitioning,
         )
-    }
-
-    SlideInPage(opened.steps, onBack = { opened.steps = null }) { ref ->
-        SubagentScreen(
-            ref.conversation,
-            ref.task,
-            onBack = { opened.steps = null },
-            onOpenConversation = onOpenConversation,
-        )
-    }
-
-    SlideInPage(opened.workflow, onBack = { opened.workflow = null }) { ref ->
-        WorkflowScreen(
-            conversationKey = ref.conversation,
-            runId = ref.task,
-            onBack = { opened.workflow = null },
-            onOpenConversation = onOpenConversation,
-        )
-    }
-
-    SlideInPage(opened.swarm, onBack = { opened.swarm = null }) { convKey ->
-        SwarmBoardScreen(
-            conversationKey = convKey,
-            onBack = { opened.swarm = null },
-            onOpenConversation = onOpenConversation,
-        )
-    }
-
-    SlideInPage(opened.agentTree, onBack = { opened.agentTree = null }) { convKey ->
-        AgentTreeBoardScreen(
-            conversationKey = convKey,
-            onBack = { opened.agentTree = null },
-            onOpenConversation = onOpenConversation,
-        )
+    SlideInPage(
+        state = transition,
+        onBack = onClose,
+        onBackScrubChange = onBackScrubChange,
+    ) {
+        shown?.let { target ->
+            key(target) {
+                when (target) {
+                    is TaskSubPage.Task ->
+                        TaskPage(
+                            live = live,
+                            subPage = target,
+                            onBack = onClose,
+                            onOpenConversation = onOpenConversation,
+                        )
+                    is TaskSubPage.Subagent ->
+                        SubagentScreen(
+                            target.conversation,
+                            target.toolUseId,
+                            onBack = onClose,
+                            onOpenConversation = onOpenConversation,
+                        )
+                    is TaskSubPage.Workflow ->
+                        WorkflowScreen(
+                            conversationKey = target.conversation,
+                            runId = target.runId,
+                            onBack = onClose,
+                            onOpenConversation = onOpenConversation,
+                        )
+                    is TaskSubPage.Swarm ->
+                        SwarmBoardScreen(
+                            conversationKey = target.conversation,
+                            onBack = onClose,
+                            onOpenConversation = onOpenConversation,
+                        )
+                    is TaskSubPage.AgentTree ->
+                        AgentTreeBoardScreen(
+                            conversationKey = target.conversation,
+                            onBack = onClose,
+                            onOpenConversation = onOpenConversation,
+                        )
+                }
+            }
+        }
     }
 }
 
@@ -433,7 +504,7 @@ private fun LazyListScope.todoCenterItems(
     activeChats: List<ActiveChatItem>,
     conversations: ConversationStore,
     sessionList: SessionList,
-    opened: OpenedTask,
+    opened: TaskSubPageHostState,
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit,
 ) {
@@ -456,7 +527,7 @@ private fun LazyListScope.todoCenterItems(
         }
         if (item.current) {
             if (openSwarmIfCurrent && conversations.current.swarm?.hasBoard == true) {
-                opened.swarm = conversations.current.key
+                opened.open(TaskSubPage.Swarm(conversations.current.key))
             } else {
                 onBack()
             }
@@ -741,12 +812,12 @@ private fun BackgroundAgentGroup(
 @Composable
 private fun TaskPage(
     live: List<Conversation>,
-    ref: TaskRef,
+    subPage: TaskSubPage.Task,
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit,
 ) {
-    val conversation = live.firstOrNull { it.key == ref.conversation }
-    val task = conversation?.tasks?.list?.firstOrNull { it.id == ref.task }
+    val conversation = live.firstOrNull { it.key == subPage.conversation }
+    val task = conversation?.tasks?.list?.firstOrNull { it.id == subPage.task }
     if (conversation == null || task == null) {
         UnavailablePage(Strings.tasksTitle(), Strings.tasksGone(), onBack)
         return
