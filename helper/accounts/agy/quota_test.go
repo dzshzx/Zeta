@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,5 +282,87 @@ func TestUsageCannotFollowAccountSwitch(t *testing.T) {
 	}
 	if snap, err := store.Get(); err != nil || snap != nil {
 		t.Fatalf("新账号不应有额度缓存: %v", err)
+	}
+}
+
+func TestRunAgyCommandUsesDedicatedProbeDir(t *testing.T) {
+	home, _ := setupAgyHost(t)
+	writeFakeToken(t, home, `{"id_token_email":"probe@example.com"}`)
+
+	logDir := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "fake-agy")
+	script := `#!/bin/bash
+set -euo pipefail
+case "${1:-}" in
+  usage)
+    printf '%s\n%s\n%s\n' "$(pwd -P)" "$HOME" "$*" > "` + logDir + `/usage.txt"
+    printf '{"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.6,"reset_time":"2026-12-16T00:00:00Z"}]}]}}}\n'
+    ;;
+  -p)
+    printf '%s\n%s\n%s\n' "$(pwd -P)" "$HOME" "$*" > "` + logDir + `/credits.txt"
+    printf '{"conversation_id":"","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":777}}}\n'
+    ;;
+  *)
+    printf 'unexpected args: %s\n' "$*" >&2
+    exit 2
+    ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZETA_AGY_BIN", bin)
+
+	raw, err := QueryUsageJSON(context.Background(), home)
+	if err != nil {
+		t.Fatalf("QueryUsageJSON: %v", err)
+	}
+	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC))
+	if err != nil || len(snap.Windows) != 1 || snap.Extra == nil || !snap.Extra.Enabled ||
+		snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 777 {
+		t.Fatalf("ParseUsage: snap=%+v err=%v", snap, err)
+	}
+
+	wantDir := filepath.Join(home, ".cache", "zeta-quota-probe")
+	info, err := os.Lstat(wantDir)
+	if err != nil {
+		t.Fatalf("专用探测目录未创建 (%s): %v", wantDir, err)
+	}
+	if !info.Mode().IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("专用探测目录类型/权限异常: mode=%v", info.Mode())
+	}
+	if entries, err := os.ReadDir(wantDir); err != nil || len(entries) != 0 {
+		t.Fatalf("专用探测目录应保持为空: len=%d err=%v", len(entries), err)
+	}
+	wantReal, err := filepath.EvalSymlinks(wantDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpReal, _ := filepath.EvalSymlinks(os.TempDir())
+
+	for _, tc := range []struct {
+		file string
+		args string
+	}{
+		{"usage.txt", "usage --json"},
+		{"credits.txt", "-p /credits --output-format json"},
+	} {
+		data, err := os.ReadFile(filepath.Join(logDir, tc.file))
+		if err != nil {
+			t.Fatalf("读取 %s: %v", tc.file, err)
+		}
+		lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+		if len(lines) < 3 {
+			t.Fatalf("%s 记录不完整: %q", tc.file, string(data))
+		}
+		if lines[0] != wantReal || lines[0] == tmpReal {
+			t.Fatalf("%s cwd = %q, want %q (not %q)", tc.file, lines[0], wantReal, tmpReal)
+		}
+		if lines[1] != home {
+			t.Fatalf("%s HOME = %q, want %q", tc.file, lines[1], home)
+		}
+		if lines[2] != tc.args {
+			t.Fatalf("%s args = %q, want %q", tc.file, lines[2], tc.args)
+		}
 	}
 }

@@ -1,9 +1,13 @@
 package codex
 
 import (
+	"context"
 	"encoding/json"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -388,5 +392,84 @@ func TestUnknownPlanReplacesSavedPlan(t *testing.T) {
 		if err != nil || snap.Plan != c.plan || snap.PlanCode != c.code {
 			t.Errorf("%s：额度 = %q/%q (%v)，应为 %q/%q", c.raw, snap.Plan, snap.PlanCode, err, c.plan, c.code)
 		}
+	}
+}
+
+func TestWithAppServerUsesDedicatedProbeDir(t *testing.T) {
+	home := t.TempDir()
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"access_token":"dummy-tok","account_id":"acct-probe"}}`)
+
+	logFile := filepath.Join(t.TempDir(), "codex-probe.txt")
+	bin := filepath.Join(t.TempDir(), "fake-codex")
+	script := `#!/bin/bash
+set -euo pipefail
+printf '%s\n%s\n%s\n%s\n%s\n' "$(pwd -P)" "$HOME" "${CODEX_HOME:-}" "${ZETA_CODEX_QUOTA_PROBE:-}" "$*" > "` + logFile + `"
+while IFS= read -r line; do
+  case "$line" in
+    *'"id":1'*)
+      printf '{"id":1,"result":{"userAgent":"fake-codex"}}\n'
+      ;;
+    *'"id":2'*)
+      printf '{"id":2,"result":{"account":{"type":"chatgpt","email":"probe@example.com","planType":"plus"}}}\n'
+      ;;
+    *'"id":3'*)
+      printf '{"id":3,"result":{"accountId":"acct-probe","rateLimits":{"limitId":"codex","primary":{"usedPercent":12,"windowDurationMins":300},"secondary":{"usedPercent":34,"windowDurationMins":10080},"planType":"plus"}}}\n'
+      ;;
+  esac
+done
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZETA_CODEX_BIN", bin)
+
+	raw, err := QueryUsageJSON(context.Background(), home)
+	if err != nil {
+		t.Fatalf("QueryUsageJSON: %v", err)
+	}
+	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC))
+	if err != nil || len(snap.Windows) != 2 || snap.Subscription != "codex" {
+		t.Fatalf("ParseUsage: snap=%+v err=%v", snap, err)
+	}
+
+	wantDir := filepath.Join(home, ".cache", "zeta-quota-probe")
+	info, err := os.Lstat(wantDir)
+	if err != nil {
+		t.Fatalf("专用探测目录未创建 (%s): %v", wantDir, err)
+	}
+	if !info.Mode().IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("专用探测目录类型/权限异常: mode=%v", info.Mode())
+	}
+	if entries, err := os.ReadDir(wantDir); err != nil || len(entries) != 0 {
+		t.Fatalf("专用探测目录应保持为空: len=%d err=%v", len(entries), err)
+	}
+	wantReal, err := filepath.EvalSymlinks(wantDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpReal, _ := filepath.EvalSymlinks(os.TempDir())
+
+	data, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatalf("读取日志失败: %v", err)
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	if len(lines) < 5 {
+		t.Fatalf("记录不完整: %q", string(data))
+	}
+	if lines[0] != wantReal || lines[0] == tmpReal {
+		t.Fatalf("cwd = %q, want %q (not %q)", lines[0], wantReal, tmpReal)
+	}
+	if lines[1] != home {
+		t.Fatalf("HOME = %q, want %q", lines[1], home)
+	}
+	if lines[2] != CodexDir(home) {
+		t.Fatalf("CODEX_HOME = %q, want %q", lines[2], CodexDir(home))
+	}
+	if lines[3] != "1" {
+		t.Fatalf("ZETA_CODEX_QUOTA_PROBE = %q, want 1", lines[3])
+	}
+	if lines[4] != "app-server --listen stdio://" {
+		t.Fatalf("args = %q, want %q", lines[4], "app-server --listen stdio://")
 	}
 }

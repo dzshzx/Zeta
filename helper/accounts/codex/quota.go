@@ -526,7 +526,7 @@ func withAppServer[T any](ctx context.Context, home string, run func(context.Con
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-lc",
 		harnessdef.ShellPath+`exec `+harnessdef.CodexBin+` app-server --listen stdio://`)
-	cmd.Dir = os.TempDir()
+	cmd.Dir = accounts.EnsureQuotaProbeDir(home)
 	fsutil.SetProcessGroupKill(cmd, time.Second)
 	cmd.Env = fsutil.ReplaceEnv(os.Environ(), "HOME="+home, "CODEX_HOME="+CodexDir(home), codexQuotaProbeEnv+"=1")
 

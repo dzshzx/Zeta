@@ -41,7 +41,7 @@ func runAgyCommand(ctx context.Context, home string, agyArgs ...string) ([]byte,
 	}
 	args := append([]string{"-lc", harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` "$@"`, "zeta-agy"}, agyArgs...)
 	cmd := exec.CommandContext(ctx, "bash", args...)
-	cmd.Dir = os.TempDir()
+	cmd.Dir = accounts.EnsureQuotaProbeDir(home)
 	fsutil.SetProcessGroupKill(cmd, time.Second)
 	cmd.Env = bridgekit.ReplaceEnvHome(os.Environ(), home)
 	var stdout, stderr bytes.Buffer
