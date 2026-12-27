@@ -29,6 +29,9 @@ internal data class SideMiniPlacement(
     val bleedRightPx: Int,
 )
 
+internal fun Int.withWindowFlag(flag: Int, enabled: Boolean): Int =
+    if (enabled) this or flag else this and flag.inv()
+
 /**
  * 悬浮窗口焦点与手势排除不变量（纯逻辑，独立于 Android 运行时以便 JVM 单测守护）：
  * 1. 结果卡片窗口始终携带 `FLAG_NOT_FOCUSABLE` 与 `FLAG_NOT_TOUCH_MODAL`，且不带
@@ -38,11 +41,12 @@ internal data class SideMiniPlacement(
  * 3. 横屏 [OverlayGestureForm.EdgePeek] 水平坐标须避开 `displayCutout`，防止耳标压进前摄挖孔。
  */
 internal object OverlayWindowPolicy {
-    fun resultCardFlags(baseFlags: Int): Int =
+    fun resultCardFlags(baseFlags: Int, touchable: Boolean = true): Int =
         (baseFlags or
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) and
-            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM.inv()
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
+            .withWindowFlag(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM, false)
+            .withWindowFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, !touchable)
 
     fun isResultCardNonFocusable(flags: Int): Boolean =
         (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0 &&

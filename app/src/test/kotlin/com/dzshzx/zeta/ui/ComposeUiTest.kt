@@ -21,6 +21,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.dzshzx.zeta.RobolectricTests
@@ -62,10 +65,7 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
 
             override fun before() {
                 // View 一侧的动画（Miuix 对话框和玻璃效果用的 ValueAnimator）也直接跳到终点
-                ValueAnimator::class
-                    .java
-                    .getMethod("setDurationScale", Float::class.javaPrimitiveType)
-                    .invoke(null, 0f)
+                setPlatformMotionScale(0f)
                 // 测试用的空 Activity 不进应用清单（免得装到手机上的包里多一个可启动入口），开测前登记给 Robolectric
                 val app = ApplicationProvider.getApplicationContext<Application>()
                 Shadows.shadowOf(app.packageManager)
@@ -93,12 +93,14 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
     val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
-    fun advanceUi(ms: Long = 500) {
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(ms)
-        shadowOf(Looper.getMainLooper()).idle()
-        compose.waitForIdle()
+    protected fun setPlatformMotionScale(scale: Float) {
+        ValueAnimator::class
+            .java
+            .getMethod("setDurationScale", Float::class.javaPrimitiveType)
+            .invoke(null, scale)
     }
+
+    fun advanceUi(ms: Long = 500) = compose.advanceUi(ms)
 
     /**
      * 等界面上的异步结果：每轮推一帧 Compose 时钟、执行主线程排队的消息，再看 [condition]，[timeoutMs] 毫秒内等不到就失败。页面里
@@ -185,3 +187,23 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
 
 /** 固定的动画时长倍率，放进测试的 effect 协程上下文：0 时动画一开始就是放完的样子，1 时按真实时长走。 */
 class FixedMotion(override val scaleFactor: Float) : MotionDurationScale
+
+internal fun createTestNavInput():
+    Pair<NavigationEventDispatcherOwner, DirectNavigationEventInput> {
+    val dispatcher = NavigationEventDispatcher()
+    val input = DirectNavigationEventInput()
+    dispatcher.addInput(input)
+    val owner =
+        object : NavigationEventDispatcherOwner {
+            override val navigationEventDispatcher = dispatcher
+        }
+    return owner to input
+}
+
+internal fun AndroidComposeTestRule<*, *>.advanceUi(ms: Long = 500) {
+    waitForIdle()
+    shadowOf(Looper.getMainLooper()).idle()
+    mainClock.advanceTimeBy(ms)
+    shadowOf(Looper.getMainLooper()).idle()
+    waitForIdle()
+}
