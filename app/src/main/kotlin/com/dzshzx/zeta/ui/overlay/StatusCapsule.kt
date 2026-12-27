@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -126,6 +127,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.miuix.swallowAll
 import com.dzshzx.zeta.ui.components.rememberPredictiveBackProgress
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.scaledDelay
@@ -155,10 +157,22 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
     val supplement = remember(focus) { mutableStateOf("") }
     var supplementText by supplement
     var leavingInput by remember(focus) { mutableStateOf(false) }
+    var leaveDispatched by remember(focus) { mutableStateOf(false) }
 
-    fun leaveInput(clearDraft: Boolean = true, then: () -> Unit = {}) {
-        if (leavingInput) return
+    fun leaveInput(
+        clearDraft: Boolean = true,
+        explicit: Boolean = clearDraft,
+        then: () -> Unit = {},
+    ) {
+        if (leavingInput) {
+            if (!explicit || leaveDispatched) return
+            leaveDispatched = true
+            if (clearDraft) supplementText = ""
+            then()
+            return
+        }
         leavingInput = true
+        leaveDispatched = explicit
         if (clearDraft) supplementText = ""
         focusManager.clearFocus(force = true)
         keyboard?.hide()
@@ -171,11 +185,12 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             } finally {
                 controls.setInputMode(false)
                 leavingInput = false
+                leaveDispatched = false
             }
         }
     }
-    LaunchedEffect(expanded) {
-        if (!expanded && state.inputMode) leaveInput(clearDraft = false)
+    LaunchedEffect(expanded, state.inputMode) {
+        if (!expanded && state.inputMode) leaveInput(clearDraft = false, explicit = false)
     }
     val configuration = LocalConfiguration.current
     LaunchedEffect(
@@ -212,8 +227,17 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             inputMode = state.inputMode,
             hasScreen = screen != null,
             collapsedWidth = collapsedWidth,
-            onCollapsedSettled = controls::onCollapsedSettled,
         )
+    val latestOnCollapsedSettled by rememberUpdatedState(controls::onCollapsedSettled)
+    val collapsedSettled by
+        remember(state, motion) {
+            derivedStateOf {
+                state.windowExpanded && !state.expanded && motion.expansion <= 0.001f
+            }
+        }
+    LaunchedEffect(collapsedSettled) {
+        if (collapsedSettled) latestOnCollapsedSettled()
+    }
     val accent =
         animateColorAsState(
             phaseAccent(phase),
@@ -281,9 +305,12 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 headerSource = headerSource,
                 toggle = toggle,
                 controls = controls,
-                onCancelInput = { leaveInput(clearDraft = true) },
-                onBlurInput = { leaveInput(clearDraft = false) },
-                onSendInput = { text -> leaveInput(clearDraft = true) { focus.supplement(text) } },
+                leavingInput = leavingInput,
+                onCancelInput = { leaveInput(clearDraft = true, explicit = true) },
+                onBlurInput = { leaveInput(clearDraft = false, explicit = false) },
+                onSendInput = { text ->
+                    leaveInput(clearDraft = true, explicit = true) { focus.supplement(text) }
+                },
                 supplement = supplement,
             )
         }
@@ -384,6 +411,7 @@ private fun CapsulePanelFold(
     accent: State<Color>,
     supplement: MutableState<String>,
     controls: CapsuleControls,
+    leavingInput: Boolean,
     onCancelInput: () -> Unit,
     onBlurInput: () -> Unit,
     onSendInput: (String) -> Unit,
@@ -395,10 +423,12 @@ private fun CapsulePanelFold(
             animationSpec = ZetaMotion.EffectsFast,
             label = "capsule_panel_alpha",
         )
-    val keepPanel by remember(motion) { derivedStateOf { motion.expansion > 0f } }
+    val keepPanel by remember(motion) { derivedStateOf { motion.expansion > 0.001f } }
     if (!expanded && !keepPanel) return
     Box(
-        modifier = Modifier.capsuleFoldReveal({ motion.expansion }, { panelAlpha.value }),
+        modifier =
+            Modifier.pointerInput(expanded) { if (!expanded) swallowAll() }
+                .capsuleFoldReveal({ motion.expansion }, { panelAlpha.value }),
     ) {
         CapsulePanel(
             state = state,
@@ -408,6 +438,7 @@ private fun CapsulePanelFold(
             accent = accent,
             supplement = supplement,
             controls = controls,
+            leavingInput = leavingInput,
             onCancelInput = onCancelInput,
             onBlurInput = onBlurInput,
             onSendInput = onSendInput,
@@ -434,7 +465,6 @@ private fun rememberCapsuleMotion(
     inputMode: Boolean,
     hasScreen: Boolean,
     collapsedWidth: Dp?,
-    onCollapsedSettled: () -> Unit,
 ): CapsuleMotion {
     val clearance =
         animateFloatAsState(
@@ -447,7 +477,6 @@ private fun rememberCapsuleMotion(
             targetValue = if (expanded) 1f else 0f,
             animationSpec = ZetaMotion.SpatialSnappy,
             label = "capsule_expansion",
-            finishedListener = { value -> if (value == 0f) onCollapsedSettled() },
         )
     val width =
         rememberCapsuleWidth(
@@ -519,6 +548,7 @@ private fun CapsuleCard(
     headerSource: MutableInteractionSource,
     toggle: Modifier,
     controls: CapsuleControls,
+    leavingInput: Boolean,
     supplement: MutableState<String>,
     onCancelInput: () -> Unit,
     onBlurInput: () -> Unit,
@@ -650,7 +680,9 @@ private fun CapsuleCard(
             modifier =
                 Modifier.onSizeChanged { controls.reportContentSize(it.width, it.height) }
                     .then(
-                        if (expanded) sized
+                        // 折叠动画期间（!isMorphingCollapsed）保持 toggle 挂在 CapsuleHeader 上，
+                        // 避免 CapsulePanelFold 高度缩至 <48dp 时经 minimumTouchTargetSize 向上扩张吞掉标题点击。
+                        if (!isMorphingCollapsed) sized
                         else
                             toggle
                                 .capsuleMoves(state, controls)
@@ -706,7 +738,7 @@ private fun CapsuleCard(
                     collapsedHeight = collapsedHeight,
                     controls = controls,
                     onMeasureHome = onMeasureHome,
-                    toggle = if (expanded) toggle else Modifier,
+                    toggle = toggle.then(rememberCapsuleDrag(controls)),
                 )
             }
             CapsulePanelFold(
@@ -717,6 +749,7 @@ private fun CapsuleCard(
                 accent = accent,
                 supplement = supplement,
                 controls = controls,
+                leavingInput = leavingInput,
                 onCancelInput = onCancelInput,
                 onBlurInput = onBlurInput,
                 onSendInput = onSendInput,
@@ -961,9 +994,7 @@ private fun CapsuleHeader(
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .then(
-                    if (expanded) toggle.then(rememberCapsuleDrag(controls)) else Modifier,
-                )
+                .then(toggle)
                 .onSizeChanged { size ->
                     if (!expanded) {
                         val hDp = with(density) { size.height.toDp() }
@@ -1056,6 +1087,7 @@ private fun CapsulePanel(
     accent: State<Color>,
     supplement: MutableState<String>,
     controls: CapsuleControls,
+    leavingInput: Boolean,
     onCancelInput: () -> Unit,
     onBlurInput: () -> Unit,
     onSendInput: (String) -> Unit,
@@ -1087,6 +1119,7 @@ private fun CapsulePanel(
         if (state.inputMode) {
             SupplementInput(
                 value = supplement.value,
+                leavingInput = leavingInput,
                 onValueChange = { supplement.value = it },
                 onCancel = onCancelInput,
                 onBlur = onBlurInput,
@@ -1228,6 +1261,7 @@ private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick
 @Composable
 private fun SupplementInput(
     value: String,
+    leavingInput: Boolean,
     onValueChange: (String) -> Unit,
     onCancel: () -> Unit,
     onBlur: () -> Unit,
@@ -1237,19 +1271,26 @@ private fun SupplementInput(
     val keyboard = LocalSoftwareKeyboardController.current
     val cancel by rememberUpdatedState(onCancel)
     val blur by rememberUpdatedState(onBlur)
+    val latestLeaving by rememberUpdatedState(leavingInput)
 
     val backProgress = rememberPredictiveBackProgress()
 
     LaunchedEffect(Unit) {
         scaledDelay(180)
-        focusRequester.requestFocus()
-        keyboard?.show()
+        if (!latestLeaving) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+    LaunchedEffect(leavingInput) {
+        if (leavingInput) backProgress.snapZero()
     }
     OverlayBackHandler(
+        enabled = !leavingInput,
         onProgress = backProgress::update,
         onCancel = { backProgress.settleToZero(ZetaMotion.SpatialSnappy) },
         onBack = {
-            backProgress.cancel()
+            backProgress.snapZero()
             blur()
         },
     )

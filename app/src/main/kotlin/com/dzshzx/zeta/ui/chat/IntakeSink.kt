@@ -7,11 +7,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ComposerDraft
+import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.FileUpload
@@ -37,6 +42,7 @@ import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.SyncDialogSystemBarsAppearance
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.swallowAll as swallowOverlayTouches
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -273,7 +279,26 @@ fun IntakeProblemsDialog(sink: IntakeSink) {
 @Composable
 fun IntakeChooser() {
     val conversations = LocalConversations.current
+    IntakeChooserDialog(
+        conversations = conversations,
+        onDismissRequest = conversations::dropIntake,
+    )
+}
+
+@Composable
+internal fun IntakeChooserDialog(
+    conversations: ConversationStore,
+    onDismissRequest: () -> Unit,
+    onPlace: (Boolean) -> Unit = { conversations.placeIntake(intoNew = it) },
+) {
     val pending = conversations.pendingIntake
+    val show = pending != null
+    val latestShow by rememberUpdatedState(show)
+    val latestDismiss by rememberUpdatedState(onDismissRequest)
+    val latestPlace by rememberUpdatedState(onPlace)
+    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
+    val guardedContinue: () -> Unit = remember { { if (latestShow) latestPlace(false) } }
+    val guardedNewConversation: () -> Unit = remember { { if (latestShow) latestPlace(true) } }
     val message =
         rememberRetained(
             pending?.let {
@@ -285,10 +310,11 @@ fun IntakeChooser() {
             },
         )
     WindowDialog(
-        show = pending != null,
+        show = show,
+        modifier = Modifier.pointerInput(show) { if (!show) swallowOverlayTouches() },
         title = Strings.composerIntakeTitle(),
         summary = message,
-        onDismissRequest = conversations::dropIntake,
+        onDismissRequest = guardedDismiss,
         cornerRadius = ZetaCorner.Sheet,
         outsideMargin = DialogOutsideMargin,
         insideMargin = DpSize(DialogContentPadding, DialogContentPadding),
@@ -300,13 +326,13 @@ fun IntakeChooser() {
                     ButtonBarAction(
                         Strings.composerContinueThis(),
                         role = ButtonRole.Primary,
-                        onClick = { conversations.placeIntake(intoNew = false) },
+                        onClick = guardedContinue,
                     ),
                 )
                 ButtonBar(
                     ButtonBarAction(
                         Strings.composerNewConversation(),
-                        onClick = { conversations.placeIntake(intoNew = true) },
+                        onClick = guardedNewConversation,
                     ),
                 )
             }

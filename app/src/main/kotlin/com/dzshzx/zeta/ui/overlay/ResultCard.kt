@@ -128,25 +128,48 @@ internal fun ResultCard(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val dismissed = rememberUpdatedState(onDismiss)
+    val currentVisible = rememberUpdatedState(visible)
     var leaving by remember { mutableStateOf(false) }
     val shown = visible && !leaving
+    fun isShown(): Boolean = currentVisible.value && !leaving
     fun dismiss() {
-        if (leaving) return
+        if (!isShown()) return
         leaving = true
         dismissed.value()
     }
+    fun openAndDismiss(action: () -> Unit) {
+        if (!isShown()) return
+        leaving = true
+        action()
+        dismissed.value()
+    }
+
+    val currentDensity = rememberUpdatedState(density)
+    val card = remember {
+        CardDrag(scope, currentDensity, enabled = ::isShown, onDismiss = ::dismiss)
+    }
+    LaunchedEffect(visible) {
+        if (visible) {
+            leaving = false
+            card.reset()
+        } else {
+            card.cancelSettle()
+        }
+    }
 
     val visibility = remember { MutableTransitionState(false) }
-    LaunchedEffect(shown) { visibility.targetState = shown }
+    LaunchedEffect(shown) {
+        visibility.targetState = shown
+        if (!shown) card.cancelSettle()
+    }
     val exited = rememberUpdatedState(onExitSettled)
     LaunchedEffect(visibility) {
         snapshotFlow { visibility.isIdle && !visibility.currentState && !visibility.targetState }
             .collect { if (it) exited.value() }
     }
 
-    val currentDensity = rememberUpdatedState(density)
-    val card = remember { CardDrag(scope, currentDensity, onDismiss = ::dismiss) }
     val drag = rememberDraggableState { delta ->
+        if (!isShown()) return@rememberDraggableState
         card.offset = (card.offset + delta).coerceAtLeast(0f)
     }
 
@@ -201,6 +224,7 @@ internal fun ResultCard(
         ) {
             ResultPanel(
                 failed = failed,
+                shown = shown,
                 maxHeight = maxHeight,
                 card = card,
                 drag = drag,
@@ -215,23 +239,14 @@ internal fun ResultCard(
                     title = title,
                     failed = failed,
                     showBackToChat = hasVirtualScreen,
-                    onBackToChat = {
-                        onOpen()
-                        dismiss()
-                    },
+                    onBackToChat = { openAndDismiss(onOpen) },
                 )
                 ResultText(text, listState)
                 ResultButtons(
                     hasVirtualScreen = hasVirtualScreen,
                     onDone = ::dismiss,
-                    onOpen = {
-                        onOpen()
-                        dismiss()
-                    },
-                    onOpenScreen = {
-                        onOpenScreen()
-                        dismiss()
-                    },
+                    onOpen = { openAndDismiss(onOpen) },
+                    onOpenScreen = { openAndDismiss(onOpenScreen) },
                 )
             }
         }
@@ -242,6 +257,7 @@ internal fun ResultCard(
 private class CardDrag(
     private val scope: CoroutineScope,
     private val density: State<Density>,
+    private val enabled: () -> Boolean,
     private val onDismiss: () -> Unit,
 ) {
     var offset by mutableFloatStateOf(0f)
@@ -249,16 +265,23 @@ private class CardDrag(
 
     fun cancelSettle() {
         settleJob?.cancel()
+        settleJob = null
+    }
+
+    fun reset() {
+        cancelSettle()
+        offset = 0f
     }
 
     fun settle(velocity: Float) {
+        if (!enabled()) return
         val far = offset > with(density.value) { DismissDistance.toPx() }
         val flung = velocity > with(density.value) { DismissVelocity.toPx() }
         if (far || flung) {
             onDismiss()
             return
         }
-        settleJob?.cancel()
+        cancelSettle()
         settleJob = scope.launch {
             animate(
                 offset,
@@ -274,7 +297,7 @@ private class CardDrag(
     val nested =
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y >= 0f || offset <= 0f) return Offset.Zero
+                if (!enabled() || available.y >= 0f || offset <= 0f) return Offset.Zero
                 val used = maxOf(available.y, -offset)
                 offset += used
                 return Offset(0f, used)
@@ -285,14 +308,16 @@ private class CardDrag(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (available.y <= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
-                settleJob?.cancel()
+                if (!enabled() || available.y <= 0f || source != NestedScrollSource.UserInput) {
+                    return Offset.Zero
+                }
+                cancelSettle()
                 offset += available.y
                 return Offset(0f, available.y)
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (offset <= 0f) return Velocity.Zero
+                if (!enabled() || offset <= 0f) return Velocity.Zero
                 settle(available.y)
                 return available
             }
@@ -302,6 +327,7 @@ private class CardDrag(
 @Composable
 private fun ResultPanel(
     failed: Boolean,
+    shown: Boolean,
     maxHeight: Dp,
     card: CardDrag,
     drag: DraggableState,
@@ -309,6 +335,8 @@ private fun ResultPanel(
     onRelease: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val currentPress by rememberUpdatedState(onPress)
+    val currentRelease by rememberUpdatedState(onRelease)
     Column(
         modifier =
             Modifier.widthIn(max = BottomSheetDefaults.maxWidth)
@@ -321,16 +349,29 @@ private fun ResultPanel(
                         if (failed) Strings.overlayResultFailed()
                         else Strings.overlayPhaseFinished()
                 }
-                .pointerInput(Unit) { watchTouches(onPress, onRelease) }
+                .pointerInput(shown) {
+                    if (!shown) {
+                        swallowAll()
+                    } else {
+                        watchTouches({ currentPress() }, { currentRelease() })
+                    }
+                }
                 .nestedScroll(card.nested)
                 .draggable(
                     state = drag,
                     orientation = Orientation.Vertical,
+                    enabled = shown,
                     onDragStarted = { card.cancelSettle() },
                     onDragStopped = { velocity -> card.settle(velocity) },
                 ),
     ) {
         content()
+    }
+}
+
+private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
+    while (true) {
+        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 

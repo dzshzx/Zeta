@@ -133,24 +133,33 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     ) {
         ImmersiveWindow()
         MiuixTheme(colors = dark) {
+            val leaving = !shown.targetState
             AnimatedVisibility(
                 shown,
                 enter = fadeIn(ZetaMotion.EffectsStandard),
                 exit = fadeOut(ZetaMotion.EffectsStandard),
             ) {
-                Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize().pointerInput(leaving) {
+                        if (leaving) swallowAll()
+                    },
+                ) {
                     Box(
                         Modifier.fillMaxSize()
                             .background(MiuixTheme.colorScheme.surface)
-                            .pointerInput(pager) {
-                                pinchGestures { zooms.getOrPut(pager.currentPage) { ZoomState() } }
+                            .pointerInput(pager, leaving) {
+                                if (!leaving) {
+                                    pinchGestures {
+                                        zooms.getOrPut(pager.currentPage) { ZoomState() }
+                                    }
+                                }
                             },
                     ) {
                         HorizontalPager(
                             state = pager,
                             modifier = Modifier.fillMaxSize(),
                             pageSpacing = 16.dp,
-                            userScrollEnabled = !zoomed,
+                            userScrollEnabled = !zoomed && !leaving,
                             key = { page -> latest.getOrNull(page)?.key ?: page },
                         ) { page ->
                             val ref = latest.getOrNull(page) ?: return@HorizontalPager
@@ -158,7 +167,7 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                                 ref,
                                 zooms.getOrPut(page) { ZoomState() },
                                 originals = originals,
-                                onTap = { chrome = !chrome },
+                                onTap = { if (shown.targetState) chrome = !chrome },
                             )
                         }
                     }
@@ -170,6 +179,7 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                             it,
                             originals[imageContext.cacheKey(it, backend)],
                             close,
+                            leaving = leaving,
                         )
                     }
                 }
@@ -185,6 +195,7 @@ private fun ViewerBars(
     ref: ImageRef,
     original: ImageOriginal?,
     onBack: () -> Unit,
+    leaving: Boolean,
 ) {
     val count = pager.pageCount
     Box(Modifier.fillMaxSize()) {
@@ -202,7 +213,7 @@ private fun ViewerBars(
             enter = fadeIn(ZetaMotion.EffectsStandard),
             exit = fadeOut(ZetaMotion.EffectsStandard),
         ) {
-            ViewerBottomBar(pager, ref, original)
+            ViewerBottomBar(pager, ref, original, leaving = leaving)
         }
     }
 }
@@ -227,7 +238,12 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, original: ImageOriginal?) {
+private fun ViewerBottomBar(
+    pager: PagerState,
+    ref: ImageRef,
+    original: ImageOriginal?,
+    leaving: Boolean,
+) {
     val exporter = rememberPhoneImageExporter()
     val export = remember(ref, original) { ImageExport.of(ref, original, LocalDateTime.now()) }
     Box(Modifier.fillMaxWidth()) {
@@ -245,10 +261,10 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, original: ImageOri
         FloatingBarHost {
             ActionPillGroup(modifier = Modifier.align(Alignment.Center)) {
                 BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
-                    export?.let(exporter::save)
+                    if (!leaving) export?.let(exporter::save)
                 }
                 BarAction(MiuixSymbolIcons.Share, Strings.chatShare(), export != null) {
-                    export?.let(exporter::share)
+                    if (!leaving) export?.let(exporter::share)
                 }
             }
         }
@@ -420,5 +436,11 @@ private fun PageDots(pager: PagerState, modifier: Modifier = Modifier) {
                     ),
             )
         }
+    }
+}
+
+private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
+    while (true) {
+        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

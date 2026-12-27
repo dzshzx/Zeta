@@ -14,10 +14,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,6 +77,7 @@ import com.dzshzx.zeta.ui.components.miuix.SheetSectionCard
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatusTag
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.textTone
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -192,6 +195,19 @@ private fun buildStatusSheetModel(
 private const val ActiveLimit = 4
 private const val DonePageSize = 10
 
+internal class StatusSheetOpenEpoch(initialShow: Boolean) {
+    private var committedShow = initialShow
+    private var committedEpoch = 0
+
+    fun currentEpoch(show: Boolean): Int =
+        if (show && !committedShow) committedEpoch + 1 else committedEpoch
+
+    fun commit(show: Boolean) {
+        committedEpoch = currentEpoch(show)
+        committedShow = show
+    }
+}
+
 private class AgentPanelState {
     val scroll = ScrollState(0)
     val todosScroll = ScrollState(0)
@@ -207,27 +223,38 @@ internal fun ComposerStatusSheet(
     onOpen: (SheetTarget) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
-    var selectedTab by rememberSaveable(show, initialTab) { mutableStateOf(initialTab) }
+    val openTracker = remember { StatusSheetOpenEpoch(show) }
+    val openEpoch = openTracker.currentEpoch(show)
+    SideEffect { openTracker.commit(show) }
+    val activeInitialTab = rememberRetained(initialTab.takeIf { show }) ?: initialTab
+    var selectedTab by
+        rememberSaveable(openEpoch, activeInitialTab) { mutableStateOf(activeInitialTab) }
 
     // 详情页覆盖时由外层 ProvidePageOcclusion 负责隔离返回键、暂停 whileStarted 与跳过底层绘制；
     // 抽屉自身保持挂载在弹层宿主里，返回时直接原地露出而不再重播底部弹出动画，并保留分页与滚动位置。
-    val panel = remember(conversation, show) { AgentPanelState() }
+    // 仅在 show: false -> true 递增 openEpoch 重置面板，避免关闭第 0 帧滚顶与闪切页签。
+    val panel = remember(conversation, openEpoch) { AgentPanelState() }
+    val latestShow by rememberUpdatedState(show)
+    val latestOnOpen by rememberUpdatedState(onOpen)
     val summary = rememberComposerStatusSummary(conversation)
     val hasContent = summary.todos != null || summary.background != null
     LaunchedEffect(show, hasContent) { if (show && !hasContent) onDismissRequest() }
 
     val model = buildStatusSheetModel(summary, selectedTab)
-    val onlyAgents = whileStarted {
-        show &&
+    val onlyAgentsLive = whileStarted {
+        if (!show) null
+        else {
             !model.showBothTabs &&
-            summary.todos == null &&
-            conversation.background.agentsOnly &&
-            conversation.workflows.isEmpty() &&
-            conversation.swarm?.hasBoard != true &&
-            conversation.phoneTools?.agentDisplay == null &&
-            extraBackgroundTasks(conversation).all { it.kind == TaskKind.Agent }
+                summary.todos == null &&
+                conversation.background.agentsOnly &&
+                conversation.workflows.isEmpty() &&
+                conversation.swarm?.hasBoard != true &&
+                conversation.phoneTools?.agentDisplay == null &&
+                extraBackgroundTasks(conversation).all { it.kind == TaskKind.Agent }
+        }
     }
-    val headerTabs = statusSheetHeaderTabs(model) { selectedTab = it }
+    val onlyAgents = rememberRetained(onlyAgentsLive) ?: false
+    val headerTabs = statusSheetHeaderTabs(model) { if (latestShow) selectedTab = it }
 
     PageBottomSheet(
         scrollable = false,
@@ -245,7 +272,11 @@ internal fun ComposerStatusSheet(
                 when (tab) {
                     StatusSheetTab.Todos -> summary.todos?.let { TodoSheetBody(it) }
                     StatusSheetTab.Agents ->
-                        AgentsSheetBody(conversation = conversation, panel = panel, onOpen = onOpen)
+                        AgentsSheetBody(
+                            conversation = conversation,
+                            panel = panel,
+                            onOpen = { if (latestShow) latestOnOpen(it) },
+                        )
                 }
             }
         }

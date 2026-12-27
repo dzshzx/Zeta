@@ -36,6 +36,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -213,6 +215,9 @@ fun PageBottomSheet(
     val fill = SolidSurface.panelFill()
     val stroke = SolidSurface.panelStrokeColor()
     val dimColor = MiuixTheme.colorScheme.windowDimming
+    val latestShow by rememberUpdatedState(show)
+    val latestDismiss by rememberUpdatedState(onDismissRequest)
+    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
     val startSlot = rememberPanelHeaderAction(startAction)
     val endSlot = rememberPanelHeaderAction(endAction)
     val headerBottom: (@Composable () -> Unit)? =
@@ -235,7 +240,6 @@ fun PageBottomSheet(
         // 整屏重复朗读。
         val dialogVisible = remember { mutableStateOf(show) }
         SideEffect { dialogVisible.value = show }
-        val latestDismiss by rememberUpdatedState(onDismissRequest)
         MiuixPopupUtils.DialogLayout(
             visible = dialogVisible,
             enterTransition =
@@ -249,12 +253,12 @@ fun PageBottomSheet(
             onDismissFinished = onDismissFinished,
             renderInRootScaffold = true,
         ) {
-            BackHandler(enabled = show) { if (allowDismiss) latestDismiss() }
-            Box(Modifier.fillMaxSize()) {
+            BackHandler(enabled = show) { if (allowDismiss) guardedDismiss() }
+            Box(Modifier.fillMaxSize().pointerInput(show) { if (!show) swallowAll() }) {
                 if (allowDismiss) {
                     Box(
                         Modifier.fillMaxSize().pointerInput(Unit) {
-                            detectTapGestures { latestDismiss() }
+                            detectTapGestures { guardedDismiss() }
                         },
                     )
                 }
@@ -337,16 +341,18 @@ fun PageBottomSheet(
     BottomSheetOverlayLayout(
         show = show,
         modifier =
-            modifier.sheetFrameLayout(
-                SheetFrameRole.SheetContainer,
-                show,
-                outsideMargin.height,
-                safeInsets,
-                navInsets,
-                imeInsets,
-                windowInfo,
-                cache,
-            ),
+            modifier
+                .pointerInput(show) { if (!show) swallowAll() }
+                .sheetFrameLayout(
+                    SheetFrameRole.SheetContainer,
+                    show,
+                    outsideMargin.height,
+                    safeInsets,
+                    navInsets,
+                    imeInsets,
+                    windowInfo,
+                    cache,
+                ),
         title = null,
         startAction = null,
         endAction = null,
@@ -364,7 +370,7 @@ fun PageBottomSheet(
         },
         cornerRadius = cornerRadius,
         dimColor = dimColor,
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = guardedDismiss,
         onDismissFinished = onDismissFinished,
         outsideMargin = DpSize(outsideMargin.width, 0.dp),
         insideMargin = insideMargin,
@@ -534,5 +540,11 @@ fun SheetSectionCard(
         ) {
             content()
         }
+    }
+}
+
+internal suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
+    while (true) {
+        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

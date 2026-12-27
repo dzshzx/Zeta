@@ -8,6 +8,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.WindowManager
+import android.window.BackEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,7 @@ import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -55,6 +57,8 @@ import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
@@ -755,6 +759,189 @@ class StatusCapsuleTest : ComposeUiTest() {
     }
 
     @Test
+    fun supplementBlurWithin80msAllowsSendAndCancelWithoutRestartingDelayAndPreventsDoubleSend() {
+        Fixtures.readyRuntime(app)
+        var focused by mutableStateOf(true)
+        val fakeWindowInfo =
+            object : WindowInfo {
+                override val isWindowFocused: Boolean
+                    get() = focused
+            }
+        val sent = mutableListOf<String>()
+        val focus =
+            object :
+                OverlayFocus by FakeOverlayFocus(
+                    OverlayPhase.RUNNING,
+                    step = "执行中",
+                    thought = "",
+                ) {
+                override fun supplement(text: String) {
+                    sent += text
+                }
+            }
+        val state =
+            CapsuleState().apply {
+                this.focus = focus
+                shown = true
+                expanded = true
+                inputMode = true
+            }
+        var clearInputModeCount = 0
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun setInputMode(enabled: Boolean) {
+                    state.inputMode = enabled
+                    if (!enabled) clearInputModeCount++
+                }
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                CompositionLocalProvider(LocalWindowInfo provides fakeWindowInfo) {
+                    StatusCapsule(state, controls)
+                }
+            }
+        }
+        advanceUi(300)
+        compose.onNode(hasSetTextAction()).performTextInput("失焦窗口内发送")
+        compose.waitForIdle()
+
+        // 路径 A：失焦启动 80ms 退场窗口后，窗口内点发送必须生效且防双击重发，同时不重开第二个 delay(80)
+        compose.runOnUiThread { focused = false }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(16)
+        compose.waitForIdle()
+        assertEquals("失焦 16ms 内仍在 80ms 窗口中", true, state.inputMode)
+
+        compose.onNodeWithText(Strings.overlaySend()).performClick()
+        compose.waitForIdle()
+        assertEquals("失焦 80ms 内点击发送必须生效", listOf("失焦窗口内发送"), sent)
+        assertEquals("点发送瞬间仍在原 80ms 退场窗口内", true, state.inputMode)
+
+        // 仍在同一 80ms 窗口内：即使再输入文字并二次点击发送，leaveDispatched 必须防双击重发
+        compose.onNode(hasSetTextAction()).performTextInput("重复发送")
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.overlaySend()).performClick()
+        compose.waitForIdle()
+        assertEquals("leaveDispatched 必须阻止同一退场窗口内重复发送", listOf("失焦窗口内发送"), sent)
+
+        // 推进至距失焦超过 80ms（距点发送仍不足 80ms）：应由原定时任务准时关输入态，证明未重开第二个 delay(80)
+        compose.mainClock.advanceTimeBy(45)
+        compose.waitForIdle()
+        assertEquals("未重开第二个 delay(80)，原 80ms 到点应立即退出输入态", false, state.inputMode)
+        assertEquals(1, clearInputModeCount)
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        assertEquals("不应存在残留的第二个 delay(80) 二次关闭 inputMode", 1, clearInputModeCount)
+
+        // 路径 B：失焦启动 80ms 窗口后，窗口内点取消必须清空草稿且同样不重开第二个 delay(80)
+        compose.runOnUiThread {
+            focused = true
+            state.inputMode = true
+        }
+        advanceUi(300)
+        compose.onNode(hasSetTextAction()).performTextInput("失焦窗口内取消")
+        compose.waitForIdle()
+
+        compose.runOnUiThread { focused = false }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(20)
+        compose.waitForIdle()
+        assertEquals(true, state.inputMode)
+
+        compose.onNodeWithText(Strings.commonCancel()).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(60)
+        compose.waitForIdle()
+        assertEquals("点取消不重开第二个 delay(80)，原 80ms 到点立即退出输入态", false, state.inputMode)
+        assertEquals(2, clearInputModeCount)
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        assertEquals("点取消后也不应存在第二个 delay(80)", 2, clearInputModeCount)
+
+        compose.runOnUiThread {
+            focused = true
+            state.inputMode = true
+        }
+        advanceUi(300)
+        compose.onNodeWithText("失焦窗口内取消").assertDoesNotExist()
+    }
+
+    @Test
+    fun supplementInputDisablesOverlayBackHandlerWhileLeaving() {
+        Fixtures.readyRuntime(app)
+        val dispatcher = FakeOverlayBackDispatcher(cancelOnUnregister = true)
+        var focused by mutableStateOf(true)
+        val fakeWindowInfo =
+            object : WindowInfo {
+                override val isWindowFocused: Boolean
+                    get() = focused
+            }
+        val state =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "执行中", thought = "")
+                shown = true
+                expanded = true
+                inputMode = true
+            }
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun setInputMode(enabled: Boolean) {
+                    state.inputMode = enabled
+                }
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                CompositionLocalProvider(
+                    LocalOverlayBackDispatcher provides dispatcher,
+                    LocalWindowInfo provides fakeWindowInfo,
+                ) {
+                    StatusCapsule(state, controls)
+                }
+            }
+        }
+        advanceUi(300)
+        val firstCallback = dispatcher.activeCallback
+        assertNotNull("进入补充输入时应注册 OverlayBackHandler", firstCallback)
+
+        // 预测性返回提交后，80ms 退场窗口内 OverlayBackHandler 必须立即随 !leavingInput 禁用并注销
+        compose.runOnUiThread {
+            firstCallback!!.onBackStarted(BackEvent(0f, 100f, 0.7f, BackEvent.EDGE_LEFT))
+            firstCallback.onBackInvoked()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertEquals("仍在 80ms 退场窗口内", true, state.inputMode)
+        assertNull("退场窗口内 OverlayBackHandler 应立即禁用注销", dispatcher.activeCallback)
+        assertEquals(1, dispatcher.unregisterCount)
+
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        assertEquals(false, state.inputMode)
+
+        // 重新进入补充输入，手势拖动中点击取消也应立即禁用注销 OverlayBackHandler
+        compose.runOnUiThread {
+            focused = true
+            state.inputMode = true
+        }
+        advanceUi(300)
+        val secondCallback = dispatcher.activeCallback
+        assertNotNull(secondCallback)
+        compose.runOnUiThread {
+            secondCallback!!.onBackStarted(BackEvent(0f, 100f, 0.6f, BackEvent.EDGE_LEFT))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.commonCancel()).performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertEquals("点取消后仍在 80ms 退场窗口内", true, state.inputMode)
+        assertNull("点取消进入 leavingInput 后应立即注销 OverlayBackHandler", dispatcher.activeCallback)
+        assertEquals(2, dispatcher.unregisterCount)
+    }
+
+    @Test
     fun rotationResetsCapsuleDragWithoutFreezingSubsequentDrag() {
         var orientation by mutableIntStateOf(Configuration.ORIENTATION_PORTRAIT)
         var starts = 0
@@ -1095,6 +1282,239 @@ class StatusCapsuleMotionTest : ComposeUiTest(motionScale = 1f) {
         advanceUi()
         compose.onNodeWithText(Strings.overlayNeedsUserContinue()).assertExists().performClick()
         assertTrue("点击「我已完成，继续」应触发 resumeAfterNeedsUser", resumed)
+    }
+
+    @Test
+    fun sameFrameExpandAndCollapseStillFiresOnCollapsedSettled() {
+        Fixtures.readyRuntime(app)
+        var settledCount = 0
+        lateinit var state: CapsuleState
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun onCollapsedSettled() {
+                    settledCount++
+                    state.windowExpanded = false
+                }
+            }
+        state =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "执行中", thought = "")
+                shown = true
+                expanded = false
+                windowExpanded = false
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Box(
+                    Modifier.width(
+                        CapsuleLayout.windowWidth(expanded = true, hasScreen = false).dp,
+                    ),
+                ) {
+                    StatusCapsule(state, controls)
+                }
+            }
+        }
+        advanceUi(16)
+        assertEquals(0, settledCount)
+
+        // 同帧展开后立刻收起：motion.expansion 仍为 0f，derivedStateOf 必须触发 onCollapsedSettled
+        compose.runOnUiThread {
+            state.windowExpanded = true
+            state.expanded = true
+            state.expanded = false
+        }
+        advanceUi(16)
+        assertEquals("同帧开关必须触发一次 onCollapsedSettled", 1, settledCount)
+        assertEquals(false, state.windowExpanded)
+
+        // 正常展开后收起：动画中段不提前触发，落定到 <= 0.001f 后触发第二次
+        compose.runOnUiThread {
+            state.windowExpanded = true
+            state.expanded = true
+        }
+        advanceUi(350)
+        assertEquals("展开期间不得误触发 onCollapsedSettled", 1, settledCount)
+
+        compose.runOnUiThread { state.expanded = false }
+        advanceUi(32)
+        assertEquals("折叠动画中段不得提前触发 onCollapsedSettled", 1, settledCount)
+
+        advanceUi(400)
+        assertEquals("折叠动画落定后应触发 onCollapsedSettled", 2, settledCount)
+        assertEquals(false, state.windowExpanded)
+    }
+
+    @Test
+    fun collapsingPanelSwallowsActionRowTouchesWhileHeaderStillReopens() {
+        Fixtures.readyRuntime(app)
+        val inputModeCalls = mutableListOf<Boolean>()
+        var pauseCalls = 0
+        var stopCalls = 0
+        var toggleCalls = 0
+        val focus =
+            object :
+                OverlayFocus by FakeOverlayFocus(
+                    OverlayPhase.RUNNING,
+                    step = "执行中",
+                    thought = "",
+                ) {
+                override fun pause() {
+                    pauseCalls++
+                }
+
+                override fun stop() {
+                    stopCalls++
+                }
+            }
+        lateinit var state: CapsuleState
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun toggle() {
+                    toggleCalls++
+                    state.expanded = !state.expanded
+                    if (state.expanded) state.windowExpanded = true
+                }
+
+                override fun setInputMode(enabled: Boolean) {
+                    inputModeCalls += enabled
+                    state.inputMode = enabled
+                }
+
+                override fun onCollapsedSettled() {
+                    state.windowExpanded = false
+                }
+            }
+        state =
+            CapsuleState().apply {
+                this.focus = focus
+                shown = true
+                expanded = true
+                windowExpanded = true
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Box(
+                    Modifier.width(
+                        CapsuleLayout.windowWidth(expanded = true, hasScreen = false).dp,
+                    ),
+                ) {
+                    StatusCapsule(state, controls)
+                }
+            }
+        }
+        advanceUi(350)
+        compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertExists()
+
+        // 触发收起后进入折叠动画前半段：面板区仍在视口内，点击 ActionRow 各按钮应全部被 swallowAll 吞掉
+        compose.runOnUiThread { state.expanded = false }
+        advanceUi(16)
+        compose.onNodeWithContentDescription(Strings.overlaySupplement()).performClick()
+        compose.onNodeWithContentDescription(Strings.overlayPause()).performClick()
+        compose.onNodeWithContentDescription(Strings.overlayStop()).performClick()
+        advanceUi(16)
+        assertEquals("折叠动画期点击补充输入钮应被吞掉", emptyList<Boolean>(), inputModeCalls)
+        assertEquals("折叠动画期 state.inputMode 应保持 false", false, state.inputMode)
+        assertEquals("折叠动画期点击暂停钮应被吞掉", 0, pauseCalls)
+        assertEquals("折叠动画期点击停止钮应被吞掉", 0, stopCalls)
+        assertEquals("折叠动画期点击面板区不得误触发外层 toggle", 0, toggleCalls)
+
+        // 推进至折叠中后段（内层 placeable 上移越入 CapsuleHeader 纵坐标区间，面板仍未卸载）：
+        // 即使 CapsulePanelFold 高度缩至 <48dp，点击 CapsuleHeader 仍须触发 toggle 重新展开且不误触面板按钮
+        advanceUi(80)
+        compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertExists()
+        compose.onNodeWithText("执行中", useUnmergedTree = true).performTouchInput { click() }
+        advanceUi(16)
+        assertEquals("折叠动画期点击 CapsuleHeader 仍应触发 toggle 重新展开", 1, toggleCalls)
+        assertEquals("点击 CapsuleHeader 后应切回 expanded = true", true, state.expanded)
+        assertEquals("点击 CapsuleHeader 重开时不得误触已裁切的补充输入钮", emptyList<Boolean>(), inputModeCalls)
+        assertEquals("点击 CapsuleHeader 重开时不得误触已裁切的暂停钮", 0, pauseCalls)
+        assertEquals("点击 CapsuleHeader 重开时不得误触已裁切的停止钮", 0, stopCalls)
+
+        // 重新展开后解除吞触，ActionRow 补充输入钮恢复正常点击
+        advanceUi(350)
+        compose.onNodeWithContentDescription(Strings.overlaySupplement()).performClick()
+        advanceUi(16)
+        assertEquals("重新展开后补充输入钮应恢复正常触发", listOf(true), inputModeCalls)
+        assertEquals(true, state.inputMode)
+
+        // 再次收起至折叠中后段：直接点击 CapsuleHeader 内与补充输入钮未裁切区域重叠的坐标，
+        // 仍须由 CapsuleHeader 命中 toggle 重开，既不被 swallowAll 截胡也不穿透到已裁切按钮
+        compose.runOnUiThread {
+            state.inputMode = false
+            state.expanded = false
+        }
+        advanceUi(112)
+        val suppUnclipped =
+            compose
+                .onNodeWithContentDescription(Strings.overlaySupplement())
+                .getUnclippedBoundsInRoot()
+        val headerNode = compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("执行中"))
+        val headerBounds = headerNode.fetchSemanticsNode().boundsInRoot
+        val density = app.resources.displayMetrics.density
+        assertTrue(
+            "折叠中后段补充输入钮未裁切区应上移与 CapsuleHeader 重叠：header=$headerBounds supp=$suppUnclipped",
+            suppUnclipped.bottom.value * density > headerBounds.top &&
+                suppUnclipped.top.value * density < headerBounds.bottom,
+        )
+        val overlapX =
+            (((suppUnclipped.left.value + suppUnclipped.right.value) / 2f) * density).coerceIn(
+                headerBounds.left + 1f,
+                headerBounds.right - 1f,
+            )
+        val overlapY =
+            (((suppUnclipped.top.value + suppUnclipped.bottom.value) / 2f) * density).coerceIn(
+                headerBounds.top + 1f,
+                headerBounds.bottom - 1f,
+            )
+        headerNode.performTouchInput {
+            click(Offset(overlapX - headerBounds.left, overlapY - headerBounds.top))
+        }
+        advanceUi(16)
+        assertEquals("点击与被裁切按钮重叠的 CapsuleHeader 区域仍应触发 toggle", 2, toggleCalls)
+        assertEquals(true, state.expanded)
+        assertEquals("点击重叠标题区不得误触已裁切的补充输入钮", listOf(true), inputModeCalls)
+    }
+
+    @Test
+    fun collapsedCapsuleLeavesInputModeWhenInputModeTurnsTrueWhileCollapsed() {
+        Fixtures.readyRuntime(app)
+        var clearCount = 0
+        lateinit var state: CapsuleState
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun setInputMode(enabled: Boolean) {
+                    state.inputMode = enabled
+                    if (!enabled) clearCount++
+                }
+            }
+        state =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "执行中", thought = "")
+                shown = true
+                expanded = false
+                inputMode = false
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme {
+                Box(
+                    Modifier.width(
+                        CapsuleLayout.windowWidth(expanded = false, hasScreen = false).dp,
+                    ),
+                ) {
+                    StatusCapsule(state, controls)
+                }
+            }
+        }
+        advanceUi(32)
+
+        // 折叠态下若 state.inputMode 被置为 true，LaunchedEffect(expanded, state.inputMode) 须自动退出输入态
+        compose.runOnUiThread { state.inputMode = true }
+        advanceUi(120)
+        assertEquals("折叠态 inputMode 异常置 true 后必须自动清回 false", false, state.inputMode)
+        assertEquals("应调用一次 setInputMode(false) 清理输入态", 1, clearCount)
     }
 }
 

@@ -13,15 +13,22 @@ import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.UriHandler
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
@@ -200,6 +207,26 @@ internal class OverlayUriHandler(private val context: Context) : UriHandler {
 internal fun ScreenLock.hides(service: AccessibilityService?): Boolean =
     service != null && hides(OverlayWindow.mainDisplay(service))
 
+internal val LocalOverlayBackDispatcher =
+    staticCompositionLocalOf<OnBackInvokedDispatcher?> { null }
+
+private class OverlayBackTracker {
+    var inProgress: Boolean = false
+
+    fun reset() {
+        inProgress = false
+    }
+
+    fun cancelIfActive(onCancel: () -> Unit) {
+        if (!inProgress) return
+        inProgress = false
+        onCancel()
+    }
+}
+
+private fun clampOverlayBackProgress(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
 internal fun overlayBackAnimationCallback(
     onProgress: (Float) -> Unit,
     onCancel: () -> Unit,
@@ -207,11 +234,11 @@ internal fun overlayBackAnimationCallback(
 ): OnBackAnimationCallback =
     object : OnBackAnimationCallback {
         override fun onBackStarted(backEvent: BackEvent) {
-            onProgress(backEvent.progress.coerceIn(0f, 1f))
+            onProgress(clampOverlayBackProgress(backEvent.progress))
         }
 
         override fun onBackProgressed(backEvent: BackEvent) {
-            onProgress(backEvent.progress.coerceIn(0f, 1f))
+            onProgress(clampOverlayBackProgress(backEvent.progress))
         }
 
         override fun onBackCancelled() {
@@ -225,7 +252,8 @@ internal fun overlayBackAnimationCallback(
 
 /**
  * 悬浮窗里接系统返回：[enabled] 时调 [onBack]，并经 `OnBackAnimationCallback`（minSdk 35）透出预测性返回进度与取消事件。
- * 按悬浮层的优先级登记；窗口可获焦点时才收得到。
+ * 按悬浮层的优先级登记；窗口可获焦点时才收得到。对齐全仓返回契约：仅在 [enabled] 为真且手势进行中遇窗口失焦或 `ON_PAUSE`/`ON_STOP`/`ON_DESTROY` 时兜底
+ * [onCancel]；外部将 [enabled] 置假或组件离树仅清状态与注销，不误发 [onCancel]。
  */
 @Composable
 internal fun OverlayBackHandler(
@@ -235,22 +263,72 @@ internal fun OverlayBackHandler(
     onBack: () -> Unit,
 ) {
     val view = LocalView.current
+    val overrideDispatcher = LocalOverlayBackDispatcher.current
+    val latestEnabled by rememberUpdatedState(enabled)
     val progress by rememberUpdatedState(onProgress)
     val cancel by rememberUpdatedState(onCancel)
     val back by rememberUpdatedState(onBack)
-    DisposableEffect(view, enabled) {
-        if (!enabled) return@DisposableEffect onDispose {}
-        val dispatcher = view.findOnBackInvokedDispatcher()
+    val tracker = remember { OverlayBackTracker() }
+    if (enabled) {
+        val windowInfo = LocalWindowInfo.current
+        LaunchedEffect(windowInfo) {
+            snapshotFlow { windowInfo.isWindowFocused }
+                .collect { focused ->
+                    if (!focused && latestEnabled) {
+                        tracker.cancelIfActive(cancel)
+                    }
+                }
+        }
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (
+                    (event == Lifecycle.Event.ON_PAUSE ||
+                        event == Lifecycle.Event.ON_STOP ||
+                        event == Lifecycle.Event.ON_DESTROY) && latestEnabled
+                ) {
+                    tracker.cancelIfActive(cancel)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
+    DisposableEffect(view, overrideDispatcher, enabled) {
+        if (!enabled) {
+            tracker.reset()
+            return@DisposableEffect onDispose {}
+        }
+        var active = true
+        val dispatcher = overrideDispatcher ?: view.findOnBackInvokedDispatcher()
         val callback =
             overlayBackAnimationCallback(
-                onProgress = { progress(it) },
-                onCancel = { cancel() },
-                onBack = { back() },
+                onProgress = { value ->
+                    if (!active || !latestEnabled) return@overlayBackAnimationCallback
+                    tracker.inProgress = true
+                    progress(value)
+                },
+                onCancel = {
+                    if (!active || !latestEnabled) {
+                        tracker.reset()
+                        return@overlayBackAnimationCallback
+                    }
+                    tracker.cancelIfActive(cancel)
+                },
+                onBack = {
+                    tracker.reset()
+                    if (!active || !latestEnabled) return@overlayBackAnimationCallback
+                    back()
+                },
             )
         dispatcher?.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_OVERLAY,
             callback,
         )
-        onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
+        onDispose {
+            active = false
+            tracker.reset()
+            dispatcher?.unregisterOnBackInvokedCallback(callback)
+        }
     }
 }

@@ -50,6 +50,7 @@ import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.platformMotionScale
 import com.dzshzx.zeta.ui.components.scaledPlatformDelayMs
 import com.dzshzx.zeta.ui.components.scaledPlatformSafetyTimeoutMs
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
@@ -66,6 +67,9 @@ internal class CapsuleState {
     /** 要不要显示（焦点没了时为 false，放退场动画）。 */
     var shown by mutableStateOf(false)
     var expanded by mutableStateOf(false)
+
+    /** 窗口当前是否维持在展开尺寸（收起动画尚未落定前保持 true，防止提前裁切展开面板）。 */
+    var windowExpanded by mutableStateOf(false)
 
     var inputMode by mutableStateOf(false)
 
@@ -196,7 +200,6 @@ object OverlayHost {
     private var scope: CoroutineScope? = null
 
     private var capsule: OverlayWindow? = null
-    private var windowExpanded by mutableStateOf(false)
     private var contentHeightPx = 0
     private var contentWidthPx = 0
     private var screenWidthPx = 0
@@ -436,7 +439,7 @@ object OverlayHost {
                             if (!held) {
                                 pendingRevealOnCollapse = false
                             } else if (!lastHeld && state.shown && state.spot.isEdgePeek) {
-                                if (state.expanded || windowExpanded || drag != null) {
+                                if (state.expanded || state.windowExpanded || drag != null) {
                                     pendingRevealOnCollapse = true
                                 } else {
                                     land(
@@ -522,7 +525,7 @@ object OverlayHost {
         } else if (foregroundRetreatedFromHome) {
             clearForegroundRetreat()
             if (state.shown && !state.materializing && drag == null && state.spot.isSideMini) {
-                if (state.expanded || windowExpanded) {
+                if (state.expanded || state.windowExpanded) {
                     if (pendingSpotOnCollapse == null) {
                         pendingSpotOnCollapse =
                             PendingCollapseSpot(CapsuleSpot.Home, persist = false)
@@ -657,10 +660,10 @@ object OverlayHost {
         val window =
             OverlayWindow(service, OverlayWindow.mainDisplay(service), params) {
                 val dragging by remember(state) { derivedStateOf { state.dragging } }
-                val edgePeek = state.isEdgePeek && !dragging && !windowExpanded
+                val edgePeek = state.isEdgePeek && !dragging && !state.windowExpanded
                 // 折叠态拖拽切为顶部对齐以匹配 cardTopOffsetPx；展开态按整体窗口平移，保留原竖向对齐避免起拖跳变
                 val fall =
-                    if (dragging && !windowExpanded) Alignment.Top
+                    if (dragging && !state.windowExpanded) Alignment.Top
                     else BiasAlignment.Vertical(state.spot.y * 2 - 1)
                 val pad =
                     if (edgePeek) Modifier
@@ -683,7 +686,7 @@ object OverlayHost {
             updateGestureExclusion()
         }
         capsule = window
-        windowExpanded = false
+        state.windowExpanded = false
         pendingShrink = false
         contentHeightPx = 0
         contentWidthPx = 0
@@ -716,7 +719,7 @@ object OverlayHost {
         appliedExclusion = null
         capsule?.destroy()
         capsule = null
-        windowExpanded = false
+        state.windowExpanded = false
         windowForm = WindowForm.Normal
         contentHeightPx = 0
         contentWidthPx = 0
@@ -757,11 +760,11 @@ object OverlayHost {
 
     /** 宽 [width]、高 [height] 的窗口在 [spot] 处的位置，按 [WindowManager.LayoutParams] 的 x（相对居中）、y。 */
     private fun place(spot: CapsuleSpot, width: Int, height: Int, density: Float): Point {
-        val area = area(density, docked = spot.docked && !windowExpanded)
+        val area = area(density, docked = spot.docked && !state.windowExpanded)
         val y = CapsulePlacement.start(area.top, area.bottom, height, spot.y)
         val x =
             when {
-                !windowExpanded && spot.isEdgePeek ->
+                !state.windowExpanded && spot.isEdgePeek ->
                     edgePeekWindowX(
                         screenWidth = screenWidthPx,
                         width = width,
@@ -769,7 +772,7 @@ object OverlayHost {
                         cutoutLeft = cutout.left,
                         cutoutRight = cutout.right,
                     )
-                !windowExpanded && spot.isSideMini -> {
+                !state.windowExpanded && spot.isSideMini -> {
                     val baseWidth =
                         (CapsuleLayout.dockedWindowWidth(state.focus?.screen != null) * density)
                             .roundToInt()
@@ -930,13 +933,13 @@ object OverlayHost {
         when {
             // 退场期间冻结最后一次窗口形态，防止取消 settle/清 pendingShrink 后误缩窗
             !state.shown -> windowForm
-            windowExpanded || drag != null || pendingShrink -> WindowForm.Normal
+            state.windowExpanded || drag != null || pendingShrink -> WindowForm.Normal
             else -> currentWindowForm()
         }
 
     private fun shrinkIfReady(force: Boolean = false) {
         if (!pendingShrink) return
-        if (!force && (drag != null || settle != null || windowExpanded)) return
+        if (!force && (drag != null || settle != null || state.windowExpanded)) return
         pendingShrink = false
         main.removeCallbacks(shrinkFallback)
         applyWindow()
@@ -965,24 +968,25 @@ object OverlayHost {
                 compactForm == WindowForm.EdgePeek -> CapsuleLayout.edgePeekWindowWidth()
                 compactForm == WindowForm.SideMini ->
                     CapsuleLayout.dockedWindowWidth(hasAgentDisplay)
-                state.dragging && !windowExpanded ->
+                state.dragging && !state.windowExpanded ->
                     maxOf(
                         CapsuleLayout.windowWidth(false, hasAgentDisplay),
                         CapsuleLayout.dockedWindowWidth(hasAgentDisplay),
                     )
-                else -> CapsuleLayout.windowWidth(windowExpanded, hasAgentDisplay)
+                else -> CapsuleLayout.windowWidth(state.windowExpanded, hasAgentDisplay)
             }
         val heightDp =
             when {
                 compactForm == WindowForm.EdgePeek -> CapsuleLayout.edgePeekWindowHeight()
                 compactForm == WindowForm.SideMini ->
                     CapsuleLayout.dockedWindowHeight(hasAgentDisplay)
-                (state.dragging || (pendingShrink && state.spot.isSideMini)) && !windowExpanded ->
+                (state.dragging || (pendingShrink && state.spot.isSideMini)) &&
+                    !state.windowExpanded ->
                     maxOf(
                         CollapsedHeightDp,
                         CapsuleLayout.dockedWindowHeight(hasAgentDisplay),
                     )
-                !windowExpanded -> CollapsedHeightDp
+                !state.windowExpanded -> CollapsedHeightDp
                 state.inputMode -> InputHeightDp
                 hasAgentDisplay -> CapsuleLayout.stageWindowHeight(state.stageCanvas)
                 else -> ControlsHeightDp
@@ -1021,7 +1025,8 @@ object OverlayHost {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 state.yielded || state.materializing || !state.shown,
             )
-        flags = flags.with(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, windowExpanded)
+        flags =
+            flags.with(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, state.windowExpanded)
         // 拖着、正滑向停靠处时位置归它们管；拖曳期间若虚拟屏变化则实时同步尺寸与锚点
         val activeDrag = drag
         val at =
@@ -1111,7 +1116,7 @@ object OverlayHost {
         val bounds =
             OverlayWindowPolicy.gestureExclusionBounds(
                 shown = state.shown,
-                expanded = windowExpanded,
+                expanded = state.windowExpanded,
                 dragging = state.dragging,
                 materializing = state.materializing,
                 yielded = state.yielded,
@@ -1189,7 +1194,7 @@ object OverlayHost {
                 }
                 pendingSpotOnCollapse = null
                 clearTransientMotion(cancelAutoDock = true)
-                windowExpanded = true
+                state.windowExpanded = true
                 state.expanded = true
                 applyWindow()
                 haptic(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -1202,8 +1207,8 @@ object OverlayHost {
             }
 
             override fun onCollapsedSettled() {
-                if (state.expanded || !windowExpanded) return
-                windowExpanded = false
+                if (state.expanded || !state.windowExpanded) return
+                state.windowExpanded = false
                 val targetSpot = pendingSpotOnCollapse
                 pendingSpotOnCollapse = null
                 when {
@@ -1228,7 +1233,7 @@ object OverlayHost {
                 if (pendingShrink) {
                     shrinkIfReady()
                 } else if (
-                    !state.expanded && !windowExpanded && drag == null && !state.spot.docked
+                    !state.expanded && !state.windowExpanded && drag == null && !state.spot.docked
                 ) {
                     applyWindow()
                 }
@@ -1240,6 +1245,7 @@ object OverlayHost {
             }
 
             override fun setInputMode(enabled: Boolean) {
+                if (enabled && (!state.expanded || !state.shown || state.materializing)) return
                 if (state.inputMode == enabled) return
                 state.inputMode = enabled
                 applyWindow()
@@ -1287,7 +1293,7 @@ object OverlayHost {
                 val window = capsule ?: return
                 val lp = window.params
                 if (!state.shown || state.materializing || state.inputMode) return
-                if (windowExpanded && !state.expanded) return
+                if (state.windowExpanded && !state.expanded) return
                 val density = window.context.resources.displayMetrics.density
                 val hasScreen = state.focus?.screen != null
                 clearTransientMotion(cancelAutoDock = true, clearDrag = false)
@@ -1604,8 +1610,25 @@ object OverlayHost {
 
             override fun onDragCancel() {
                 if (drag == null && state.dragMorph == null) return
+                val morph = state.dragMorph
+                val waitMorphShrink =
+                    !state.windowExpanded &&
+                        state.isSideMini &&
+                        platformMotionScale() > 0f &&
+                        morph != null &&
+                        abs(morph - 1f) > 0.01f
                 clearTransientMotion(bumpDragReset = false)
-                applyWindow()
+                if (waitMorphShrink) {
+                    pendingShrink = true
+                    morphSettled = false
+                    applyWindow()
+                    main.postDelayed(
+                        shrinkFallback,
+                        scaledPlatformDelayMs(DragCancelShrinkFallbackMs),
+                    )
+                } else {
+                    applyWindow()
+                }
                 syncAutoDock()
             }
 
@@ -1677,7 +1700,7 @@ object OverlayHost {
         state.autoDockBlocked = true
         pendingRevealOnCollapse = false
         clearTransientMotion(cancelAutoDock = true)
-        if (state.expanded || windowExpanded) {
+        if (state.expanded || state.windowExpanded) {
             pendingSpotOnCollapse = PendingCollapseSpot(target, persist = true)
             state.inputMode = false
             state.expanded = false
@@ -1693,7 +1716,7 @@ object OverlayHost {
             !pendingRevealOnCollapse ||
                 drag != null ||
                 state.expanded ||
-                windowExpanded ||
+                state.windowExpanded ||
                 !state.shown ||
                 !state.spot.isEdgePeek ||
                 state.focus?.phase?.held != true
@@ -1824,7 +1847,7 @@ object OverlayHost {
             service?.let { ZetaRuntime.get(it.application).settings.capsuleSpot = spot.saved() }
         }
         main.removeCallbacks(shrinkFallback)
-        pendingShrink = !windowExpanded && spot.isSideMini && !immediateDockShrink
+        pendingShrink = !state.windowExpanded && spot.isSideMini && !immediateDockShrink
         morphSettled = !pendingShrink || !changed
         val keepVisualAnchor = !spot.isEdgePeek && (anchor != null || !old.isEdgePeek)
         val fallbackPos = Point(lp.x, lp.y)
@@ -2090,6 +2113,7 @@ object OverlayHost {
     private const val LandSpringMaxMs = 520L
     private const val ImeSpringMaxMs = 140L
     private const val ShrinkFallbackMs = 240L
+    private const val DragCancelShrinkFallbackMs = 400L
     private const val ControlsHeightDp = 124f
     private const val InputHeightDp = 260f
     private const val MaterializeTimeoutMs = 3_000L

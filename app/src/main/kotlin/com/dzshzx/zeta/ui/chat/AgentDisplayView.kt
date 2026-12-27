@@ -20,7 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +30,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -42,6 +47,7 @@ import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.drawFrame
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -52,6 +58,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.topBarScrim
+import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
@@ -67,19 +74,32 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
     val targetVisible = show && screen != null
     val transition = remember { MutableTransitionState(false) }
     transition.targetState = targetVisible
-    LaunchedEffect(show, screen) {
-        if (show && screen == null) onDismiss()
+    val activeScreen =
+        rememberRetainedWhile(screen, keepWhenNull = transition.isVisibleOrTransitioning)
+    val activeTitle =
+        rememberRetainedWhile(
+            phone.agentDisplayApp,
+            keepWhenNull = !targetVisible && transition.isVisibleOrTransitioning,
+        )
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val latestTargetVisible by rememberUpdatedState(targetVisible)
+    val dismissIfVisible = {
+        if (latestTargetVisible) latestOnDismiss()
     }
-    if (!targetVisible && !transition.currentState && transition.isIdle) return
-    val activeScreen = screen ?: return
+    LaunchedEffect(show, screen) {
+        if (show && screen == null) latestOnDismiss()
+    }
+    if (!transition.isVisibleOrTransitioning) return
+    activeScreen ?: return
     DisposableEffect(phone) {
         ZetaRuntime.ifCreated()?.platform?.setViewingVirtualDisplay(phone, true)
         onDispose { ZetaRuntime.ifCreated()?.platform?.setViewingVirtualDisplay(phone, false) }
     }
     val primary = MiuixTheme.colorScheme.primary
     val dark = remember(primary) { darkColorScheme(primary = primary) }
+    val leaving = !targetVisible
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissIfVisible,
         properties =
             DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
@@ -90,7 +110,11 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
                 enter = fadeIn(ZetaMotion.EffectsStandard),
                 exit = fadeOut(ZetaMotion.EffectsFast),
             ) {
-                Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize().pointerInput(leaving) {
+                        if (leaving) swallowAll()
+                    },
+                ) {
                     Column(
                         modifier =
                             Modifier.fillMaxSize()
@@ -114,7 +138,7 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
                             LiveScreen(
                                 screen = activeScreen,
                                 rate = FrameRate.Live,
-                                keepAwake = true,
+                                keepAwake = targetVisible,
                                 modifier =
                                     Modifier.aspectRatio(
                                             activeScreen.width / activeScreen.height.toFloat(),
@@ -132,18 +156,20 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
                                 Strings.chatCloseAgentDisplay(),
                                 role = ButtonRole.Destructive,
                             ) {
+                                if (!latestTargetVisible) return@ButtonBarAction
                                 phone.closeAgentDisplayByUser()
-                                onDismiss()
+                                latestOnDismiss()
                             },
                             ButtonBarAction(Strings.chatMoveToMain(), role = ButtonRole.Primary) {
+                                if (!latestTargetVisible) return@ButtonBarAction
                                 phone.handoffToMainByUser()
-                                onDismiss()
+                                latestOnDismiss()
                             },
                         )
                     }
                     AgentDisplayTopBar(
-                        title = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
-                        onDismiss = onDismiss,
+                        title = activeTitle ?: Strings.chatNoAppOpen(),
+                        onDismiss = dismissIfVisible,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                 }
@@ -185,5 +211,11 @@ internal fun LiveScreen(
     val frame = screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     Canvas(modifier.background(Color.Black)) {
         frame.value?.let { drawFrame(it, Rect(Offset.Zero, size)) }
+    }
+}
+
+private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
+    while (true) {
+        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

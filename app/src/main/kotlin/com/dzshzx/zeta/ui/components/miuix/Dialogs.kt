@@ -19,14 +19,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
@@ -103,14 +106,17 @@ fun PageDialog(
     customContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val latestShow by rememberUpdatedState(show)
+    val latestDismiss by rememberUpdatedState(onDismissRequest)
+    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
     val fill = SolidSurface.panelFill()
     val stroke = SolidSurface.panelStrokeColor()
     val surface: @Composable DialogSurfaceScope.() -> Modifier =
         remember(fill, stroke) { { Modifier.solidPanelSurface(DialogCornerRadius, fill, stroke) } }
     OverlayDialog(
         show = show,
-        modifier = modifier,
-        onDismissRequest = onDismissRequest,
+        modifier = modifier.pointerInput(show) { if (!show) swallowAll() },
+        onDismissRequest = guardedDismiss,
         outsideMargin = DialogOutsideMargin,
         insideMargin = PanelInsideMargin,
         cornerRadius = DialogCornerRadius,
@@ -302,9 +308,24 @@ fun ConfirmDialog(
     options: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
+    val latestShow by rememberUpdatedState(show)
+    val latestConfirm by rememberUpdatedState(onConfirm)
+    val latestDismiss by rememberUpdatedState(onDismissRequest)
+    val latestSecondary by rememberUpdatedState(onSecondary)
+    val guardedConfirm: () -> Unit = remember { { if (latestShow) latestConfirm() } }
+    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
+    val hasSecondary = onSecondary != null
+    val guardedSecondary: (() -> Unit)? =
+        remember(hasSecondary) {
+            if (hasSecondary) {
+                { if (latestShow) latestSecondary?.invoke() }
+            } else {
+                null
+            }
+        }
     PageDialog(
         show,
-        onDismissRequest,
+        guardedDismiss,
         modifier,
         title,
         summary,
@@ -312,11 +333,11 @@ fun ConfirmDialog(
     ) {
         ConfirmButtonBar(
             confirmText,
-            onConfirm,
-            onDismissRequest,
+            guardedConfirm,
+            guardedDismiss,
             cancelText,
             secondaryText,
-            onSecondary,
+            guardedSecondary,
             secondaryEnabled,
             confirmEnabled,
             destructive = destructive,
@@ -361,15 +382,18 @@ fun NoticeDialog(
     closeText: String = Strings.commonClose(),
     content: (@Composable () -> Unit)? = null,
 ) {
+    val latestShow by rememberUpdatedState(show)
+    val latestDismiss by rememberUpdatedState(onDismissRequest)
+    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
     PageDialog(
         show,
-        onDismissRequest,
+        guardedDismiss,
         modifier,
         title,
         summary,
         rememberDialogExtras(null, content),
     ) {
-        ButtonBar(ButtonBarAction(closeText, role = ButtonRole.Primary, onClick = onDismissRequest))
+        ButtonBar(ButtonBarAction(closeText, role = ButtonRole.Primary, onClick = guardedDismiss))
     }
 }
 

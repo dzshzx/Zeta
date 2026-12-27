@@ -1550,6 +1550,208 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
         }
     }
 
+    @Test
+    fun sameFrameExpandAndCollapseDoesNotDeadlockWindowExpanded() {
+        callPhone()
+        val collapsedW = params().width
+        val collapsedH = params().height
+        val collapsedY = params().y
+        val density = app.resources.displayMetrics.density
+
+        // 同帧展开后立刻收起：即使 expansion 动画尚未起步，windowExpanded 也必须收敛回 false
+        controls().toggle()
+        controls().collapse()
+        idle(16)
+        advanceUi(16)
+        idle(16)
+        advanceUi(16)
+
+        assertEquals("同帧开关后窗口宽度必须收回折叠态", collapsedW, params().width)
+        assertTrue(
+            "同帧开关后窗口高度必须收回折叠态：now=${params().height} collapsed=$collapsedH",
+            params().height <= collapsedH + 4,
+        )
+        assertEquals(
+            "同帧开关后必须清除 FLAG_WATCH_OUTSIDE_TOUCH",
+            0,
+            params().flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+        )
+
+        // 验证未锁死：随后的起拖与移动必须正常响应
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        controls().onDrag(120f * density, 140f * density)
+        idle(16)
+        advanceUi(16)
+        assertTrue(
+            "同帧开关收起后起拖不得被 windowExpanded 锁死：x=${params().x} y=${params().y}",
+            params().x != 0 || params().y != collapsedY,
+        )
+        controls().onDragCancel()
+        settleMotion()
+    }
+
+    @Test
+    fun onDragCancelFromSideMiniWaitsMorphShrinkOnlyWhenMidMorphWithAnimatorsEnabled() {
+        callPhone()
+        controls().moveTo(CapsuleSpot.docked(1f, 0.3f))
+        settleMotion()
+        val miniWidth = params().width
+        val screenW = app.resources.displayMetrics.widthPixels
+        val setDurationScale =
+            ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
+
+        fun dragTowardHomeFromSideMini() {
+            controls().onDragStart()
+            idle(16)
+            advanceUi(16)
+            val lp = params()
+            val startCenterX = (screenW - lp.width) / 2 + lp.x + lp.width / 2f
+            controls().onDrag(screenW / 2f - startCenterX, -lp.y.toFloat())
+            idle(16)
+            advanceUi(16)
+            assertTrue("拖向顶中期间窗口应维持宽窗", params().width > miniWidth)
+        }
+
+        try {
+            setDurationScale.invoke(null, 1f)
+
+            // 1. SideMini + 开启动画 + 拖离中段（dragMorph 远离 1f）：onDragCancel 挂 pendingShrink 等流变落定
+            dragTowardHomeFromSideMini()
+            controls().onDragCancel()
+            assertTrue(
+                "中段取消拖拽应等待流变动画而非立即裁切缩窗：now=${params().width} mini=$miniWidth",
+                params().width > miniWidth,
+            )
+            // 仅推进 Compose 时钟（不推进主 Looper 延时任务），确保由 onMorphSettled() 而非 shrinkFallback 缩窗
+            advanceUi(16)
+            assertTrue(
+                "流变动画进行中不应提前缩窗：now=${params().width} mini=$miniWidth",
+                params().width > miniWidth,
+            )
+            advanceUi(400)
+            assertEquals("流变落定（onMorphSettled）后应缩回 SideMini 紧凑窗", miniWidth, params().width)
+            idle(450)
+            assertEquals(
+                "onMorphSettled 已撤掉 shrinkFallback，兜底超时后仍保持 SideMini",
+                miniWidth,
+                params().width,
+            )
+
+            // 2. 流变未回报时，shrinkFallback 在 400ms 后兜底缩回 SideMini
+            dragTowardHomeFromSideMini()
+            controls().onDragCancel()
+            idle(340)
+            assertTrue("未满 shrinkFallback 超时前仍维持宽窗等待流变", params().width > miniWidth)
+            idle(80)
+            assertEquals("超过 shrinkFallback 后应兜底缩回 SideMini", miniWidth, params().width)
+            settleMotion()
+
+            // 3. SideMini 起拖未离位（dragMorph == 1f，abs(dragMorph - 1f) <= 0.01f）：立即缩窗
+            controls().onDragStart()
+            idle(16)
+            advanceUi(16)
+            assertTrue(params().width > miniWidth)
+            controls().onDragCancel()
+            assertEquals("dragMorph 仍在 1f 时 onDragCancel 应立即缩回 SideMini", miniWidth, params().width)
+
+            // 4. 同样拖离中段但遇 onScreenChanged：维持立即缩窗
+            dragTowardHomeFromSideMini()
+            controls().onScreenChanged()
+            assertEquals("onScreenChanged 应维持立即缩回 SideMini", miniWidth, params().width)
+
+            // 5. 关闭系统动画（platformMotionScale() == 0f）下中段 onDragCancel：立即缩窗
+            setDurationScale.invoke(null, 0f)
+            dragTowardHomeFromSideMini()
+            controls().onDragCancel()
+            assertEquals("动画关闭时 onDragCancel 应立即缩回 SideMini", miniWidth, params().width)
+        } finally {
+            setDurationScale.invoke(null, 0f)
+            controls().moveTo(CapsuleSpot.Home)
+            settleMotion()
+        }
+    }
+
+    @Test
+    fun setInputModeTrueIsRejectedWhenNotExpandedOrNotShownAndKeepsNotFocusable() {
+        callPhone()
+        val density = app.resources.displayMetrics.density
+        assertTrue(
+            "折叠态初始应置 FLAG_NOT_FOCUSABLE",
+            params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0,
+        )
+
+        // 1. 稳态折叠（!expanded）：setInputMode(true) 必须被拦截且不阻断后续拖曳
+        controls().setInputMode(true)
+        idle()
+        assertTrue(
+            "未展开时 setInputMode(true) 必须被拦截并维持 FLAG_NOT_FOCUSABLE",
+            params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0,
+        )
+        val startY = params().y
+        controls().onDragStart()
+        idle(16)
+        advanceUi(16)
+        controls().onDrag(100f * density, 120f * density)
+        idle(16)
+        advanceUi(16)
+        assertTrue(
+            "拦截 setInputMode(true) 后折叠态起拖不得被 inputMode 锁死",
+            params().x != 0 || params().y != startY,
+        )
+        controls().onDragCancel()
+        settleMotion()
+
+        // 2. 折叠动画进行中（windowExpanded=true, expanded=false）：setInputMode(true) 同样被拦截
+        controls().toggle()
+        settleMotion()
+        controls().collapse()
+        idle(16)
+        advanceUi(16)
+        controls().setInputMode(true)
+        idle()
+        assertTrue(
+            "折叠动画期 !expanded 调用 setInputMode(true) 必须被拦截并维持 FLAG_NOT_FOCUSABLE",
+            params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0,
+        )
+        settleMotion()
+        assertTrue(
+            "折叠动画落定后仍维持 FLAG_NOT_FOCUSABLE",
+            params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0,
+        )
+
+        // 3. 正常展开态仍可正常开关 inputMode
+        controls().toggle()
+        settleMotion()
+        controls().setInputMode(true)
+        idle()
+        assertEquals(
+            "正常展开态应允许进入补充输入并清除 FLAG_NOT_FOCUSABLE",
+            0,
+            params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        )
+        controls().setInputMode(false)
+        idle()
+        assertTrue(
+            "退出补充输入后应恢复 FLAG_NOT_FOCUSABLE",
+            params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0,
+        )
+
+        // 4. 退场期（!shown）窗口尚未卸载时调用 setInputMode(true) 同样被拦截
+        stopClient()
+        idle(16)
+        assertEquals(1, capsuleWindows().size)
+        controls().setInputMode(true)
+        idle()
+        assertTrue(
+            "退场期 !shown 调用 setInputMode(true) 必须被拦截并维持 FLAG_NOT_FOCUSABLE",
+            params().flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0,
+        )
+        animate()
+        assertEquals(emptyList<View>(), capsuleWindows())
+    }
+
     private fun controls() = OverlayHost.controls
 
     private companion object {

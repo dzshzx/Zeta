@@ -117,16 +117,39 @@ object ResultCardHost {
     private fun show(card: TurnResult) {
         state.card = card
         state.shown = true
-        if (window == null) createWindow()
+        val current = window
+        if (current == null) {
+            createWindow()
+        } else {
+            setWindowTouchable(current, touchable = true)
+        }
     }
 
     private fun hide(immediate: Boolean = false) {
         state.shown = false
-        if (window == null || immediate) {
+        val current = window
+        if (current == null || immediate) {
             removeWindow()
             state.card = null
+        } else {
+            setWindowTouchable(current, touchable = false)
         }
     }
+
+    private fun setWindowTouchable(window: OverlayWindow, touchable: Boolean) {
+        val nextFlags = resultCardTouchableFlags(window.params.flags, touchable)
+        if (window.params.flags != nextFlags) {
+            window.params.flags = nextFlags
+            window.update()
+        }
+    }
+
+    internal fun resultCardTouchableFlags(flags: Int, touchable: Boolean): Int =
+        if (touchable) {
+            flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
 
     internal fun windowParams(): WindowManager.LayoutParams =
         OverlayWindow.params(
@@ -245,7 +268,10 @@ object ResultCardHost {
                 text = card.text,
                 failed = card.failed,
                 visible = state.shown,
-                onDismiss = { alerts?.dismissResultCard(card) },
+                onDismiss = {
+                    alerts?.dismissResultCard(card)
+                    if (state.card === card && alerts?.resultCard !== card) hide()
+                },
                 onOpen = card::openInZeta,
                 hasVirtualScreen = card.hasVirtualScreen,
                 onOpenScreen = card::openScreen,
