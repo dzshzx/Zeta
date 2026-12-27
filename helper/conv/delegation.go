@@ -1180,8 +1180,9 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 		}
 		m.mu.Lock()
 		c := m.bySession[h.Session]
-		candidates := make([]*Conversation, 0, len(m.all))
+		var candidates []*Conversation
 		if c == nil {
+			candidates = make([]*Conversation, 0, len(m.all))
 			for conv := range m.all {
 				candidates = append(candidates, conv)
 			}
